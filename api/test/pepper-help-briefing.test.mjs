@@ -74,6 +74,13 @@ test('searchHelp finds the passage that answers the question', () => {
   assert.equal(searchHelp('what does variance mean?')[0].link, '/help#how-the-variance-works')
   assert.match(searchHelp('where do I add a fridge?')[0].heading, /H&S settings/)
   assert.deepEqual(searchHelp('xyzzy plugh'), [])
+  // What the ordering pages called things until 23 Dec 2026: people still ask by it.
+  const first = q => searchHelp(q)[0]?.heading
+  assert.equal(first('purchasing'), 'Supplier orders')
+  assert.equal(first('how do I raise a purchase order'), 'Supplier orders')
+  assert.match(first('inventory'), /Items and prices/)
+  assert.match(first('how do I set the par levels'), /Order lists/)
+  for (const q of ['order cutoff', 'supplier cut-off']) assert.ok(searchHelp(q).some(p => /Suppliers/.test(p.heading)), q)
   // Long passages are cut at a word.
   for (const a of searchHelp('rota tips points pots shares', { limit: 5, maxChars: 200 })) assert.ok(a.text.length <= 202)
 })

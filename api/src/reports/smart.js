@@ -128,6 +128,9 @@ const SYNONYMS = {
   online: ['order', 'web'], delivery: ['online', 'order'], website: ['online', 'web'], gloriafood: ['online'],
   category: ['section'], bill: ['check'], tab: ['check'], ticket: ['check'], receipt: ['check'],
   service: ['charge'], z: ['day', 'trading'], shift: ['day', 'trading'], spend: ['average'],
+  // What the ordering pages called things until 23 Dec 2026 ("purchas" is the root of purchases): people still ask by it.
+  purchasing: ['supplier'], purchase: ['supplier'], purchas: ['supplier'], po: ['supplier'],
+  inventory: ['stock'], par: ['usual'], cutoff: ['deadline'],
 }
 
 // BM25: how fast a word's repeats stop counting, and how much a subject with

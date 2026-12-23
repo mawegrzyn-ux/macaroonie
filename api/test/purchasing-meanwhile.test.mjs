@@ -9,7 +9,8 @@
 //     refused (409 booked_in, changed_meanwhile), and what was booked in stays;
 //   - correcting a delivery keeps its food safety check on the day it came, and
 //     says who corrected it; the check of one nothing had come of is made then;
-//   - a delivery without an order whose answer was lost is found, not made again;
+//   - a delivery without an order whose answer was lost is found, not made again, and a
+//     correction of a temperature or a day only is told by the order's stamp;
 //   - a caller that says nothing of what it showed works as before.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -19,7 +20,7 @@ import { fillTenant } from './support/fixtures.mjs'
 import { addDays, nowAt, poNumberLabel } from '../../shared/procurement.js'
 import { makeContext } from '../src/ai/context.js'
 import { audienceTools, parseInput } from '../src/ai/tools/index.js'
-import { madeAlready } from '../../admin/src/components/purchasing/receiveAgain.js'
+import { gotIn, madeAlready } from '../../admin/src/components/purchasing/receiveAgain.js'
 
 let ids, owner, admin, V, farm, dairy, milk, milkCrate, dairyCrate, oil, oilCase
 const day = n => addDays(nowAt('Europe/London').date, n)
@@ -211,6 +212,24 @@ test('a delivery without an order whose answer was lost is found again, not made
   assert.equal(await madeAlready(api, form, { ...sent, body: { ...body, lines: body.lines.slice(0, 1) } }), null)
   assert.equal(await madeAlready(api, form, { ...sent, body: { ...body, notes: '' } }), null)
   assert.equal(await madeAlready(api, form, { ...sent, at: Date.now() + 3_600_000 }), null, 'one from before this try')
+})
+
+test('a correction whose answer was lost: whether it got there shows in the order, a temperature or an answer only too', async () => {
+  const cream = await ok(owner.post('/api/inventory/items', { name: 'Cream', base_unit: 'ml', storage: 'chilled' }), 'cream')
+  const tub = await priceOf(cream, { supplier_id: farm.id, pack_name: 'Tub', pack_qty: 1, pack_unit: 'l', price: 4 })
+  const answers = { ...check, chilled_temp_c: 4, corrective_action: '' }
+  const made = await ok(owner.post(`/api/purchasing/venues/${V}/deliveries`, { supplier_id: farm.id, received_date: day(0), check: answers, lines: [{ item_id: cream.id, quote_id: tub.id, received_qty: 2 }] }), 'came')
+  const form = async extra => {
+    const now = await po(made.id)
+    return { stamp: now.stamp, lines: now.lines.map(l => ({ id: l.id, received_qty: Number(l.received_qty), status: l.receive_status, note: '' })), notes: '', check: answers, ...extra }
+  }
+  for (const [what, change] of Object.entries({ 'a temperature': { check: { ...answers, chilled_temp_c: 5.5 } }, 'an answer': { check: { ...answers, chilled_temp_c: 5.5, quality_ok: false, corrective_action: 'Two dented' } }, 'the notes': { notes: 'By the side door' } })) {
+    const body = await form(change)
+    assert.equal(gotIn(await po(made.id), body), false, what + ': it never got there, though every line says the same')
+    await ok(owner.post(`/api/purchasing/pos/${made.id}/receive`, body), what)
+    assert.equal(gotIn(await po(made.id), body), true, what + ': it did')
+    await refused(owner.post(`/api/purchasing/pos/${made.id}/receive`, body), 'booked_in')
+  }
 })
 
 // ── Pepper's cards ──

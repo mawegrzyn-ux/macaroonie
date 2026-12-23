@@ -18,6 +18,7 @@ import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard
 import { answersNow } from '@/components/kit/rules'
 import { Ask, Btn, Check, ConfirmDelete, EmptyPage, ErrorNote, Field, Note, Section, Segmented, inputCls } from '@/components/kit'
 import { fmtDate } from '@/components/purchasing/shared'
+import { useVenues } from '@/components/staff/shared'
 import { fitQty, packsToPar, orderTotals, convertQty, nowAt, parStock } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { waitSuggestions, unwaitSuggestion, putBackQuantities } from '@shared/forecast.js'
@@ -86,6 +87,7 @@ export function matchOrderItems(items, wanted) {
 export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrder, onVenue, embedded = false }) {
   const api = useApi()
   const qc = useQueryClient()
+  const { data: venues = [] } = useVenues()
   const { data: order, error } = useQuery({ queryKey: ['supply-order', orderId], queryFn: () => api.get(`/purchasing/orders/${orderId}`) })
   // What was changed here and isn't saved, over the order as it was read: item id -> { qty, quote_id }
   // (lineOf()). A line nobody touched, and one that is saved, is the order's own: also when somebody
@@ -351,12 +353,14 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
       </div>
     )
   }
-  if (result) return <PlacedView result={result} prices={prices} phone={phone} embedded={embedded} onDone={onPlaced} onOpenPo={onOpenPo} />
+  // The office's bar says which venue; the phone and Pepper's window have none.
+  const where = (phone || embedded) && venues.length > 1 ? order?.venue_name || '' : ''
+  if (result) return <PlacedView result={result} prices={prices} phone={phone} embedded={embedded} where={where} onDone={onPlaced} onOpenPo={onOpenPo} />
   if (order.status === 'submitted') {
     return (
       <div className={cn(wrap, 'max-w-3xl')}>
         <OrdersHead title={orderName(order)}
-          says={`Ordered${order.submitted_at ? ` on ${when(order.submitted_at)}` : ''}${order.submitted_by ? ` by ${order.submitted_by}` : ''}.${order.requested_by ? ` Asked for by ${order.requested_by}${order.requested_at ? ` on ${when(order.requested_at)}` : ''}.` : ''}`}>
+          says={`${where ? `For ${where}. ` : ''}Ordered${order.submitted_at ? ` on ${when(order.submitted_at)}` : ''}${order.submitted_by ? ` by ${order.submitted_by}` : ''}.${order.requested_by ? ` Asked for by ${order.requested_by}${order.requested_at ? ` on ${when(order.requested_at)}` : ''}.` : ''}`}>
           <Btn onClick={onBack} data-testid="order-back"><ChevronLeft className="w-4 h-4" />All orders</Btn>
         </OrdersHead>
         <div className="space-y-2">{(order.purchase_orders || []).map(p => <PoCard key={p.id} po={p} prices={prices} onOpen={() => onOpenPo(p.id)} />)}</div>
@@ -427,8 +431,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
 
   return (
     <div className={wrap} data-testid="order-form">
-      <OrdersHead title={orderName(order)} says={formSays(order, when)}>{backBtn}</OrdersHead>
-      {embedded && <h3 className="text-lg font-bold">{orderName(order)}</h3>}
+      <OrdersHead title={orderName(order)} says={<>{where && <span className="block font-semibold text-foreground" data-testid="order-venue">For {where}</span>}{formSays(order, when)}</>}>{backBtn}</OrdersHead>
+      {embedded && <div><h3 className="text-lg font-bold">{orderName(order)}</h3>{where && <p className="text-sm font-semibold" data-testid="order-venue">For {where}</p>}</div>}
 
       <RequestPanel order={order} busy={withdraw.isPending || decline.isPending} held={waiting.length + suggestWaiting.length > 0}
         onSplit={once(setSplitting)} onSendBack={once(setSendingBack)}
@@ -601,8 +605,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
           onClose={() => setAdding(false)} onAdd={(i, quote) => addItem.mutate({ item: i, quote })} />
       )}
       {reviewing && mainAction && (
-        <ReviewModal order={order} groups={bySupplier} prices={prices} mode={reviewing} answers={answers} onAnswers={setAnswers} onClose={() => setReviewing(null)}
-          onPlaced={r => { setAnswers({}); setReviewing(null); setResult(r); qc.invalidateQueries({ queryKey: ['supply-orders'] }); qc.invalidateQueries({ queryKey: ['purchase-orders'] }) }}
+        <ReviewModal order={order} where={where} groups={bySupplier} prices={prices} mode={reviewing} answers={answers} onAnswers={setAnswers} onClose={() => setReviewing(null)}
+          onPlaced={r => { setAnswers({}); setReviewing(null); setResult(r); readAgain(); qc.invalidateQueries({ queryKey: ['supply-orders'] }); qc.invalidateQueries({ queryKey: ['purchase-orders'] }) }}
           onRequested={fresh => { setAnswers({}); setReviewing(null); reload(fresh) }} />
       )}
       {order.can_split && splitting && (
@@ -611,7 +615,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
       )}
       {order.can_return && sendingBack && (
         <SendBackModal order={order} onClose={() => setSendingBack(false)}
-          onDone={() => { setSendingBack(false); qc.invalidateQueries({ queryKey: ['supply-orders'] }); onBack() }} />
+          onDone={() => { setSendingBack(false); readAgain(); qc.invalidateQueries({ queryKey: ['supply-orders'] }); onBack() }} />
       )}
     </div>
   )

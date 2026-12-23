@@ -166,7 +166,7 @@ function SupplierPart({ name, right, children }) {
  * `for` is the day the quantities were suggested for when a day was picked: once
  * they are suggested for another, that day is where it starts again.
  */
-export function ReviewModal({ order, groups, prices, mode = 'place', answers = {}, onAnswers, onClose, onPlaced, onRequested }) {
+export function ReviewModal({ order, where = '', groups, prices, mode = 'place', answers = {}, onAnswers, onClose, onPlaced, onRequested }) {
   const api = useApi()
   const qc = useQueryClient()
   // What it does follows the order as read now, both ways. On a shared device the order is
@@ -268,6 +268,7 @@ export function ReviewModal({ order, groups, prices, mode = 'place', answers = {
         </Note>
       )}
       <p className="text-sm text-muted-foreground">
+        {where && <strong className="block text-foreground" data-testid="review-venue">For {where}</strong>}
         {request
           ? 'A manager checks it and orders it, or sends it back. Pick the day you would like each delivery.'
           : groups.length === 1 ? 'Check the day and what is on it.' : 'Each supplier gets an order of its own. Check the days and what is on each.'}
@@ -461,7 +462,7 @@ export function SendBackModal({ order, onClose, onDone }) {
 }
 
 /** What was just ordered: an order for each supplier, what its email is doing, and what each still needs from the person. */
-export function PlacedView({ result, prices, phone, embedded = false, onDone, onOpenPo }) {
+export function PlacedView({ result, prices, phone, embedded = false, where = '', onDone, onOpenPo }) {
   const api = useApi()
   // Lines added to an order already open for the same day (migration 233)
   // are on that order, not a new one.
@@ -472,7 +473,7 @@ export function PlacedView({ result, prices, phone, embedded = false, onDone, on
     queries: queued.map(p => ({ queryKey: ['purchase-order', p.id], queryFn: () => api.get(`/purchasing/pos/${p.id}`), refetchInterval: whileEmailing, staleTime: 0 })),
   })
   const now = Object.fromEntries(queued.map((p, i) => [p.id, reads[i].data]).filter(([, d]) => d))
-  const says = placedSays(result, now)
+  const says = (where ? 'For ' + where + '. ' : '') + placedSays(result, now)
   // Its email didn't go, or may not have: the next step is on its own page.
   const stuck = result.purchase_orders.filter(p => of(p.id).error || (['failed', 'unsure'].includes(now[p.id]?.email?.status) && now[p.id].send_error))
   return (

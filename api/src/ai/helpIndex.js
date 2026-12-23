@@ -82,7 +82,7 @@ export function jsxText(src) {
 }
 
 function tokens(text) {
-  return String(text).toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/)
+  return String(text).toLowerCase().replace(/[’']/g, '').replace(/\bcut[- ]off/g, 'cutoff').split(/[^a-z0-9]+/)
     .filter(w => w.length > 1 && !STOP.has(w))
     .map(w => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
 }

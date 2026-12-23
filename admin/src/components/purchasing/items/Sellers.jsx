@@ -69,7 +69,7 @@ export function Sellers({ item, venues, canEdit, canMark, onSaved }) {
                 onStock={() => { qc.invalidateQueries({ queryKey: ['inv-item', item.id] }); onSaved(null) }} />
             ))}
           </div>
-          {(s.live.length > 1 || choose.error) && (
+          {(s.live.length > 1 || s.how === 'default' || choose.error) && (
             <div className="border-t px-4 py-3 flex flex-wrap items-center gap-3">
               <p className="text-sm flex-1 min-w-[14rem]" data-testid="ordered-words">{orderedWords(s, item.base_unit, canEdit)}</p>
               {canEdit && s.how === 'default' && <Btn onClick={() => pickOne(null)} disabled={choose.isPending} data-testid="order-cheapest">Go back to the cheapest</Btn>}
@@ -121,7 +121,7 @@ function SellerRow({ q, item, s, canEdit, canMark, today, justSaved, choosing, o
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {canEdit && <Btn onClick={() => onOpen('price')} data-testid="price-new">New price</Btn>}
-        {canEdit && live && !mine && <Btn onClick={onPick} disabled={choosing} data-testid="price-pick">Always order this one</Btn>}
+        {canEdit && live && item.preferred?.default !== q.id && <Btn onClick={onPick} disabled={choosing} data-testid="price-pick">Always order this one</Btn>}
         <Btn kind="quiet" aria-expanded={more} onClick={() => setMore(!more)} data-testid="price-more">
           More<ChevronDown className={cn('w-4 h-4 transition-transform', more && 'rotate-180')} />
         </Btn>

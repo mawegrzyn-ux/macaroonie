@@ -833,7 +833,8 @@ export function Section() {
       </P>
       <P>
         Shared UI in <Mono>components/purchasing/shared.jsx</Mono> (<Mono>NumInput</Mono>, read by <Mono>numberFrom()</Mono> in <Mono>orderWords.js</Mono>,{' '}
-        <Mono>useOpenOrders()</Mono>, <Mono>QtyStepper</Mono>, <Mono>DayPicker</Mono>, <Mono>DateButton</Mono>, <Mono>Drawer</Mono>,{' '}
+        <Mono>useOpenOrders()</Mono>, <Mono>LoadFailed</Mono> (what couldn&apos;t be read, and Try again, in place of a page that needs
+        it), <Mono>QtyStepper</Mono>, <Mono>DayPicker</Mono>, <Mono>DateButton</Mono>, <Mono>Drawer</Mono>,{' '}
         <Mono>printHtml()</Mono>). The test data tool's past orders are now purchase orders (see Test Data Tools).
       </P>
       <H3>The Order tab and the order form</H3>
@@ -918,17 +919,21 @@ export function Section() {
       <P>
         <Mono>ReceiveForm</Mono> (<Mono>receive.jsx</Mono>) is a page in the order&apos;s place, at <Mono>?po=&lt;id&gt;&amp;book=1</Mono>{' '}
         (Back closes it). Each ordered line is ticked, one by one or all at once; <Mono>bookingLeft()</Mono> is what still stops it,
-        and Book it in goes to the first of them rather than being disabled. A line counted by hand (<Mono>changed</Mono>) keeps its
-        count when an invoice is read. Not delivered sets the line to 0.
+        and Book it in goes to the first of them rather than being disabled. A line counted by hand (<Mono>changed</Mono>, and
+        every line of a delivery booked in before) keeps its count when an invoice is read, and takes only that another product came,
+        with its note (<Mono>readOver()</Mono>), when it has no word of its own. Not delivered sets the line to 0.
       </P>
       <P>
         What is typed is kept in <Mono>localStorage</Mono> (<Mono>receiveKeep.js</Mono>, <Mono>maca_booking_in:&lt;po id&gt;</Mono>{' '}
         or <Mono>new:&lt;venue&gt;:&lt;supplier&gt;</Mono>, a week) until it is saved, with the reading; the order&apos;s page and the
         list offer Carry on. A save goes out at once also with no connection (<Mono>networkMode: 'always'</Mono>), and again by itself
         when the connection is back while the form is open. What was sent is kept with it: after a save with no answer the next try
-        first reads the order (or the supplier&apos;s deliveries of that day) and <Mono>sameDelivery()</Mono> tells whether it got
-        there, since posting <Mono>add[]</Mono> or a delivery without an order twice would book it in twice. When the device can&apos;t
-        keep anything, leaving the page asks instead.
+        first reads the order (or the supplier&apos;s deliveries of that day), since posting <Mono>add[]</Mono> or a delivery without
+        an order twice would book it in twice. <Mono>gotIn()</Mono> (<Mono>receiveAgain.js</Mono>) tells whether an order&apos;s got
+        there: not while the order still has the <Mono>stamp</Mono> it was sent on, and otherwise when the lines, the food safety
+        check, the invoice and the day are what was sent. <Mono>madeAlready()</Mono> looks for a delivery without an order by its
+        lines and notes, also after Start again. What was changed after the try that got there is not saved, and the page, the order
+        and the list say so (<Mono>later</Mono>). When the device can&apos;t keep anything, leaving the page asks instead.
       </P>
       <P>
         Only lines somebody ticked or changed are kept, with how many were ordered then and the order&apos;s <Mono>stamp</Mono>. Once

@@ -50,8 +50,13 @@ function OrderLists() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['order-lists'] }), onError: () => setFailed(n => n + 1),
   })
   const venueNames = l => venues.filter(v => l.venue_ids.includes(v.id)).map(v => v.name)
-  const openId = asked || lists?.[0]?.id
-  const go = id => { if (id !== openId) leave(() => setOpen(id)) }
+  // With none in the address the first one is open, and stays the open one when another is dragged to the top.
+  const opened = useRef(null)
+  if (asked) opened.current = asked
+  else if (lists?.length && !lists.some(l => l.id === opened.current)) opened.current = lists[0].id
+  const openId = asked || opened.current
+  // On a phone the open one isn't on the page until it is tapped: only the address says it is.
+  const go = id => { if (id === openId) { if (id !== asked) setOpen(id) } else leave(() => setOpen(id)) }
   const nothing = !!lists && !lists.length
   const add = canEdit && <Btn kind="main" onClick={() => leave(() => setCreating(true))} data-testid="list-new"><Plus className="w-4 h-4" />New list</Btn>
   return (
@@ -352,7 +357,11 @@ function ListSettings({ list, venues, canEdit, onSaved, onClose, onOpen }) {
   const copy = useMutation({ mutationFn: () => api.post(`/purchasing/lists/${list.id}/duplicate`), onSuccess: onSaved })
   const del = useMutation({
     mutationFn: () => api.delete(`/purchasing/lists/${list.id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['order-lists'] }),
+    // Gone from the page at once: the next one opens, not this one again until the lists are read.
+    onSuccess: () => {
+      qc.setQueryData(['order-lists'], was => was?.filter(l => l.id !== list.id))
+      qc.invalidateQueries({ queryKey: ['order-lists'] })
+    },
   })
   const busy = copy.isPending || del.isPending
   return (

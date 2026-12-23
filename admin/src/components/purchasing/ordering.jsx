@@ -58,7 +58,7 @@ export function PurchasingApp({ venueId, phone = false, onVenue }) {
   const go = useCallback(next => setParams(next, { replace: false }), [setParams])
   // Something typed on this tab and not kept asks before another one opens.
   const leave = useLeaveQuestion()
-  const { data: meta } = usePurchasingMeta()
+  const { data: meta, error: metaError } = usePurchasingMeta()
   const venues = useVenues()
   const home = !orderId && !poId
   const requests = useRequests(venueId)
@@ -78,7 +78,7 @@ export function PurchasingApp({ venueId, phone = false, onVenue }) {
       onBack={() => go({})} onPlaced={() => go({ tab: 'deliveries' })} onOpenPo={id => go({ po: id })}
       onOpenOrder={id => go({ order: id })} />
   }
-  if (poId) return <PoDetail key={poId} poId={poId} meta={meta} phone={phone} onVenue={onVenue} onBack={() => go({ tab: 'deliveries' })} onOpenPo={id => go({ po: id })} />
+  if (poId) return <PoDetail key={poId} poId={poId} meta={meta} metaError={metaError} phone={phone} onVenue={onVenue} onBack={() => go({ tab: 'deliveries' })} onOpenPo={id => go({ po: id })} />
 
   const orders = open.data || []
   return (
@@ -93,8 +93,8 @@ export function PurchasingApp({ venueId, phone = false, onVenue }) {
             { key: 'returns', label: 'Returns' },
           ]} />
       )}
-      {tab === 'order' && <OrderHome venueId={venueId} meta={meta} onOpen={id => go({ order: id })} onDeliveries={() => go({ tab: 'deliveries' })} />}
-      {tab === 'deliveries' && <Deliveries venueId={venueId} meta={meta} phone={phone} onOpen={(id, more) => go({ po: id, ...more })} onOrder={() => go({})} />}
+      {tab === 'order' && <OrderHome venueId={venueId} meta={meta} metaError={metaError} onOpen={id => go({ order: id })} onDeliveries={() => go({ tab: 'deliveries' })} />}
+      {tab === 'deliveries' && <Deliveries venueId={venueId} meta={meta} metaError={metaError} phone={phone} onOpen={(id, more) => go({ po: id, ...more })} onOrder={() => go({})} />}
       {tab === 'returns' && (
         <Suspense fallback={<Spinner />}>
           <ReturnsTab venueId={venueId} phone={phone} openId={returnId} onOpen={id => go({ tab: 'returns', return: id })} onClose={() => go({ tab: 'returns' })} />
@@ -112,7 +112,7 @@ export function PurchasingApp({ venueId, phone = false, onVenue }) {
  */
 export function OrderSheet({ venueId }) {
   const [orderId, setOrderId] = useState(null)
-  const { data: meta } = usePurchasingMeta()
+  const { data: meta, error: metaError } = usePurchasingMeta()
   const fill = useFormFill()
   const navigate = useNavigate()
   if (!venueId) return null
@@ -122,7 +122,7 @@ export function OrderSheet({ venueId }) {
         <OrderForm key={orderId} orderId={orderId} meta={meta} phone={false} embedded
           onBack={() => setOrderId(null)} onPlaced={() => { fill?.saved('Ordered', 'order'); setOrderId(null) }}
           onOpenPo={id => navigate('/purchasing?po=' + id)} onOpenOrder={setOrderId} />
-      ) : <OrderHome venueId={venueId} meta={meta} onOpen={setOrderId} onDeliveries={() => navigate('/purchasing?tab=deliveries')} />}
+      ) : <OrderHome venueId={venueId} meta={meta} metaError={metaError} onOpen={setOrderId} onDeliveries={() => navigate('/purchasing?tab=deliveries')} />}
     </OrdersHeadPlaces.Provider>
   )
 }

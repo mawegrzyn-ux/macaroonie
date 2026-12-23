@@ -53,6 +53,7 @@ test('a choice that costs more says who is cheaper, and one as cheap as any does
   assert.equal(w.orderedWords(same, 'g'), 'Thames is your choice for every venue. It is the cheapest too.')
   assert.equal(w.sellers(item('Salt', [a])).cheapest, null, 'one price is not the cheapest of anything')
   assert.equal(w.orderedWords(w.sellers(item('Salt', [a])), 'g'), '')
+  assert.equal(w.orderedWords(w.sellers(item('Salt', [a], { preferred: { default: 'a', venues: {} } })), 'g'), 'Greens stays your choice when somebody else sells it too.')
 })
 
 test('the page says how many items, what has no price and what is cheaper elsewhere', () => {

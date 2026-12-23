@@ -94,4 +94,7 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - Pepper's split_order and start_return cards don't pin the quantities they showed (a card runs once, so nothing is made twice; somebody else's change between the card and Confirm isn't noticed).
 - **Send for approval sends whatever is on the draft**, also what somebody else changed while its review was open: `POST /orders/:id/request` takes no lines on today's page (placing does). The person who approves sees the amounts as they are.
 - **Goods that come after their delivery was booked in as Not delivered** go into stock as of that first booking in (`purchase_orders.received_at` keeps it): a count taken between the two hides them until the next count. Booking them in when they come needs a moment of its own on the line.
+- **Lines added to an order that isn't sent yet can go on twice after a lost answer**: `PUT /purchasing/pos/:id/lines` tops an item up by `add` each time it is asked. It needs what the page showed (`of`), as a split has.
+- **Suggest reads the supplier from what was typed here** (`lines[id].quote_id` in `orderForm.jsx`), also after somebody else moved the line to another supplier: the amount is worked out for the pack of before.
+- **An added item taken off while its suggested amount waits for OK** leaves Review and order grey until the page is opened again.
 

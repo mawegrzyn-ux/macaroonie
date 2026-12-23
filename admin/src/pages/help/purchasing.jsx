@@ -18,7 +18,8 @@ export function Section() {
         for), the <strong>Suppliers</strong>, and <strong>Order lists</strong>. Staff then open a list, say how
         many packs, and tap <strong>Review and order</strong>: each supplier gets an order of its own, the ones
         that go by email are emailed, and the deliveries are booked in as they arrive. It works at the venue in
-        the bar at the top, and on your phone at <strong>/mobile → Supplier orders</strong>.
+        the bar at the top, and on your phone at <strong>/mobile → Supplier orders</strong>. This part used to be called
+        Purchasing, and an order to a supplier a purchase order (PO): to raise a purchase order, start from a list.
       </P>
 
       <H3>1. Suppliers (Stock → Suppliers)</H3>
@@ -59,7 +60,7 @@ export function Section() {
       </P>
       <P>
         Under <strong>Orders</strong>, tap the days they deliver on (none tapped means any day), then pick the time to
-        order by and how long before the delivery. The page says it back as a sentence with an example: <em>For Tuesday,
+        order by (the supplier&apos;s cutoff, or cut-off) and how long before the delivery. The page says it back as a sentence with an example: <em>For Tuesday,
         order by 14:00 on Monday.</em> An order after that time counts as the next day&apos;s. These work out the day
         each order is for. Tick <strong>They give a reference for each order</strong> for a supplier who confirms with a
         reference of its own (its website, app or confirmation email, e.g. S043172591): nobody can mark an order sent
@@ -88,7 +89,7 @@ export function Section() {
 
       <H3>2. Items and prices (Stock → Items and prices)</H3>
       <P>
-        Everything you buy, once, however many suppliers sell it. The table has a row for each supplier an item comes
+        Everything you buy, once, however many suppliers sell it. This page used to be called Inventory. The table has a row for each supplier an item comes
         from: the pack, the price, and what that comes to per kg, litre or each, so you can compare down the column. The
         one you order first is on top, and <strong>Cheapest</strong> marks the cheapest. The line under the page&apos;s
         name says how many items have no price yet, and how many are cheaper from another supplier: pick{' '}
@@ -164,7 +165,7 @@ export function Section() {
       </P>
       <P>
         Beside each item is the <strong>usual amount</strong> for each venue, in packs (with more than two venues, pick the
-        venue above the items). Staff can fill an order to its usual amounts in one tap. Type them and tap{' '}
+        venue above the items). It used to be called the par, or par level: to set your pars, type them here. Staff can fill an order to its usual amounts in one tap. Type them and tap{' '}
         <strong>Save the amounts</strong>; adding, moving and taking off items is saved as you do it.{' '}
         <strong>Name and venues</strong> has the list&apos;s name, its venues, a note for staff, a switch to stop using it,
         a copy and delete.
@@ -285,7 +286,8 @@ export function Section() {
         It also writes the delivery check in Food safety, so nobody types it twice. What you type is kept on that phone or tablet
         until it is booked in: if it goes to sleep, or you go back to the list, the order says{' '}
         <strong>Carry on</strong>. With no connection you can fill it all in and tap Book it in: it is booked in by itself when the
-        connection is back, if you leave the page open. Trying again never books a delivery in twice.{' '}
+        connection is back, if you leave the page open. Trying again never books a delivery in twice. If a try got there after all
+        and you changed something since, the page says that change isn&apos;t saved: correct the delivery.{' '}
         <strong>Correct the delivery</strong> (behind More) puts right one that is booked in; its food safety check stays on the
         day the goods came, and its notes say who corrected it and when. If nothing had come the first time, the check is of the
         day it did.

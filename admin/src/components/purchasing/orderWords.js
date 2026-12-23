@@ -123,15 +123,18 @@ export function savesSay({ busy = 0, failed = 0 } = {}) {
   return busy ? { tone: 'busy', text: 'Saving' } : { tone: 'done', text: 'Saved' }
 }
 
-/** What is known about an item beside its quantity, in one line. view: which of it is asked for; counted: the venue counts its stock. */
-export function itemFacts(it, { quote = null, view = {}, suggested = null, counted = true } = {}) {
-  const base = n => (it.base_unit === 'each' ? fmtNum(n) : formatBase(n, it.base_unit))
+/**
+ * What is known about an item beside its quantity, in one line. view: which of it is asked for; counted: the venue
+ * counts its stock; said: the usual amount is on its button already, in packs, so it isn't said twice in two units.
+ */
+export function itemFacts(it, { quote = null, view = {}, suggested = null, counted = true, said = false } = {}) {
+  const base = n => formatBase(n, it.base_unit)
   const s = it.stock
   const last = view.last && it.last
   return [
     view.supplier && quote && 'From ' + quote.supplier_name,
     s && (s.on_hand != null ? 'on hand ' + base(s.on_hand) : counted && 'not counted yet'),
-    it.par_base != null && 'usual ' + base(it.par_base),
+    it.par_base != null && !said && 'usual ' + base(it.par_base),
     s?.on_order > 0 && base(s.on_order) + ' on its way',
     s?.on_order_later > 0 && base(s.on_order_later) + ' more coming later',
     s?.used_7d > 0 && 'sales used ' + base(s.used_7d) + ' in 7 days',
@@ -141,7 +144,7 @@ export function itemFacts(it, { quote = null, view = {}, suggested = null, count
 }
 
 /** The button that puts the usual amount on a line: what is missing up to it, or the amount as it is. */
-export const usualLabel = (packs, mode) => (mode === 'up_to' ? 'Needs ' : 'Usual ') + fmtNum(packs)
+export const usualLabel = (packs, mode) => (mode === 'up_to' ? 'Needs ' : 'Usual ') + count(packs, 'pack')
 
 /** How this venue's usual amounts are read, for whoever wonders. o: the order. */
 export function usualWords(o) {

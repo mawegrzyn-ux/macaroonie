@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Ask, Btn, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, Modal, Note, SaveRow, Section, inputCls } from '@/components/kit'
 import {
-  QtyStepper, DateButton, StorageBadge, PoStatusBadge, money, fmtDate, fmtDateLong, printHtml, IS_TOUCH, CodeTag,
+  QtyStepper, DateButton, StorageBadge, PoStatusBadge, LoadFailed, money, fmtDate, fmtDateLong, printHtml, IS_TOUCH, CodeTag,
 } from '@/components/purchasing/shared'
 import {
   fitQty, qtyProblem, orderTotals, lineAmounts, fmtNum, poNumberLabel, deliveryDayProblem, bankHolidayNote, nowAt, slotText, outOfStock,
@@ -34,7 +34,8 @@ import { ReceiveForm, NoOrderBadge, NotOrderedBadge, NewLineBadge, addedAsLine, 
 import { OrdersHead } from './head'
 import { RowBtn, Rows, Spinner } from './deliveryParts'
 import { checkSays, count, itsNo, lineCame, nearTime, nextStep, orderNo, orderNoIn, orderSays, packWords, when } from './deliveryWords'
-import { dropKept, keptFor, readKept, sameDelivery } from './receiveKeep'
+import { dropKept, keptFor, readKept } from './receiveKeep'
+import { gotIn } from './receiveAgain'
 
 // Returns to the supplier and their credit notes (inventory phase 9b): their own file, loaded when shown.
 const PoReturns = lazy(() => import('@/components/purchasing/returns').then(m => ({ default: m.PoReturns })))
@@ -42,7 +43,7 @@ const PoReturns = lazy(() => import('@/components/purchasing/returns').then(m =>
 const MoveSupplierModal = lazy(() => import('@/components/purchasing/moveSupplier').then(m => ({ default: m.MoveSupplierModal })))
 
 /** onVenue(id): the order's own venue, for the page to work at it too (an order opened from a link may be another's). */
-export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
+export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVenue }) {
   const api = useApi()
   const qc = useQueryClient()
   const leave = useLeaveQuestion()
@@ -104,13 +105,14 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
   const [thrown, setThrown] = useState(0)
   const kept = useMemo(() => (po && !receiving && ['sent', 'received'].includes(po.status) ? keptFor(po) : null), [po, receiving, thrown])
   // Booked in, or corrected, since: theirs stays, what was typed here goes, and that is said once. A save of our own
-  // that got there after all, though its answer never came, leaves nothing to say.
+  // that got there after all, though its answer never came, leaves only what was changed after it to say (`later`).
   const [passed, setPassed] = useState(null)
   useEffect(() => {
     const k = po && !receiving ? readKept(poId) : null
     if (!k || keptFor(po)) return
     dropKept(poId)
-    if (!sameDelivery(po, k.sent?.body) && po.status === 'received') setPassed({ at: k.at, corrected: String(k.stamp).startsWith('received') })
+    const own = gotIn(po, k.sent?.body)
+    if (po.status === 'received' && (!own || k.later)) setPassed({ at: k.at, own, corrected: String(k.stamp).startsWith('received') })
   }, [po, poId, receiving])
 
   const done = saved => {
@@ -169,7 +171,7 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
   // The phone's pages have no question of their own when something typed would go (leaveGuard.jsx).
   const changed = editQty != null && !!po && (added.some(x => x.qty > 0) || po.lines.some(l => editQty[l.id] != null && editQty[l.id] !== l.qty))
   const back = <Btn onClick={() => (phone && changed ? setAsk('leave') : leave(onBack))} data-testid="po-back">All orders</Btn>
-  if (!po || (asked && !receiving && !meta)) return <div className={cn(phone && 'p-3')}><OrdersHead title="Order">{back}</OrdersHead>{isLoading || po ? <Spinner /> : <ErrorNote error={error} />}</div>
+  if (!po || (asked && !receiving && !meta)) return <div className={cn(phone && 'p-3')}><OrdersHead title="Order">{back}</OrdersHead>{isLoading || (po && !metaError) ? <Spinner /> : <LoadFailed error={error || metaError} />}</div>
 
   const onReceived = saved => {
     done(saved)
@@ -265,12 +267,15 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
           text={step.ask ? 'They may already have it. Ask them first, or they could deliver it twice.' : 'They already have this order. A second copy could be taken for a second order.'}
           yes="Yes, email it again" danger={false} busy={send.isPending} onYes={() => { setAsk(null); send.mutate() }} onNo={() => setAsk(null)} />
       )}
+      {!meta && metaError && <LoadFailed error={metaError} />}
       <ErrorNote error={send.error || fileErr} />
       {busy && <p className="text-sm text-muted-foreground flex items-center gap-2" role="status"><Loader2 className="w-4 h-4 animate-spin" />{busy === 'html' ? 'Getting it ready to print' : 'Making the file'}</p>}
       {(po.email?.status !== 'sent' || (po.status === 'sent' && po.sent_via === 'email')) && <EmailState po={po} />}
       {passed && (
         <Note tone="late" testid="po-passed">
-          {passed.corrected ? 'It was corrected' : 'It was booked in'} after it was typed here, {nearTime(passed.at, now, po.timezone)}. What was typed here isn&apos;t saved: this is what {po.received_by || 'somebody else'} booked in.
+          {passed.own
+            ? <>Your last try got there: {passed.corrected ? 'the correction is saved' : 'it is booked in'}. What you changed after it isn&apos;t saved: correct the delivery, behind More, if it should be.</>
+            : <>{passed.corrected ? 'It was corrected' : 'It was booked in'} after it was typed here, {nearTime(passed.at, now, po.timezone)}. What was typed here isn&apos;t saved: this is what {po.received_by || 'somebody else'} booked in.</>}
         </Note>
       )}
       {kept && canOrder && (

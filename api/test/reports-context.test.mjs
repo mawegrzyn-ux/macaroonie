@@ -83,6 +83,14 @@ test('topicCoverage: words found in some subject, words found nowhere', () => {
   assert.deepEqual([named.found, named.missing], [['sale'], ['oak', 'ware']])
 })
 
+test('the words the ordering pages used until 23 Dec 2026 still find their subjects', () => {
+  const best = q => rankSubjects(view, q).slice(0, 3).map(r => r.key)
+  for (const [q, key] of Object.entries({ purchasing: 'purchasing.orders', 'purchase orders': 'purchasing.orders', inventory: 'purchasing.items', 'par levels': 'stock.suggestions', cutoff: 'purchasing.orders', 'cut-off': 'purchasing.orders' })) {
+    assert.deepEqual(topicCoverage(view, q).missing, [], q)
+    assert.ok(best(q).includes(key), q + ': ' + best(q))
+  }
+})
+
 test('find_fields: a question asked in other words finds its figure, with the note and examples', async () => {
   const out = await tool('find_fields', { topic: 'how many pax did we do last week' })
   const lines = out.subjects.flatMap(s => s.matching || [])

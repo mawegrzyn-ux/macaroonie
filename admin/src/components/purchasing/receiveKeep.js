@@ -15,13 +15,13 @@
 //   readKept(key) / keep(key, what) / dropKept(key)
 //   keptFor(po)                       what was typed for it, while it still is what it was typed on
 //   formToKeep(form, start) / formFromKept(kept, start, po)
-//   keptNew(venueId)                  deliveries with no order, started here and not saved (sent: a try with no answer)
-//   sameDelivery(po, body)            does this order say what was sent (receiveAgain.js)
+//   keptNew(venueId)                  deliveries with no order, started here and not saved (sent: a try with no answer;
+//                                     later: something was changed after it)
 //   beforeAgain(api, po, sent)        the order as saved, when the last try got there after all
 //   takenSays(taken, now, tz)         who booked it in, or corrected it, meanwhile
 
 import { nearTime } from './deliveryWords.js'
-import { madeAlready, sameDelivery } from './receiveAgain.js'
+import { gotIn, madeAlready } from './receiveAgain.js'
 
 const PREFIX = 'maca_booking_in:'
 const KEEP_MS = 7 * 86_400_000
@@ -53,7 +53,7 @@ export function dropKept(key) {
   try { store()?.removeItem(PREFIX + key) } catch { /* nothing kept */ }
 }
 
-/** [{ key, at, supplier: { id, name }, sent }], the last one first. */
+/** [{ key, at, supplier: { id, name }, sent, later }], the last one first. */
 export function keptNew(venueId) {
   const s = store()
   const out = []
@@ -61,7 +61,7 @@ export function keptNew(venueId) {
     for (const k of Object.keys(s || {}).filter(k => k.startsWith(PREFIX + 'new:' + venueId + ':'))) {
       const key = k.slice(PREFIX.length)
       const x = readKept(key)
-      if (x?.supplier) out.push({ key, at: x.at, supplier: x.supplier, sent: x.sent || null })
+      if (x?.supplier) out.push({ key, at: x.at, supplier: x.supplier, sent: x.sent || null, later: !!x.later })
     }
   } catch { /* nothing kept */ }
   return out.sort((a, b) => b.at - a.at)
@@ -95,14 +95,12 @@ export function formFromKept(kept, start, po) {
 }
 
 
-export { sameDelivery }
-
 /** sent: { at, body }, the last try with no answer. The order it made or booked in, or null when it never got there. */
 export async function beforeAgain(api, po, sent) {
   if (!sent) return null
   if (!po.id) return madeAlready(api, po, sent)
   const now = await api.get('/purchasing/pos/' + po.id)
-  return sameDelivery(now, sent.body) ? now : null
+  return gotIn(now, sent.body) ? now : null
 }
 
 /** Said when somebody else got to a delivery first (own: the same person, whose last try got there with no answer). taken: { by, at, corrected, own }, or { changed } while it isn't booked in; kept: whether what was typed is on this device, null when nothing was. */

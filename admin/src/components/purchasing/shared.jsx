@@ -6,12 +6,12 @@
 // shared/procurement.js, the same file the API uses.
 
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import { Minus, Plus, Snowflake, Thermometer } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Btn, Chip, DateButton as KitDate, IconBtn, Section, Switch, btnCls, inputCls, pickedCls } from '@/components/kit'
+import { Btn, Chip, DateButton as KitDate, ErrorNote, IconBtn, Section, Switch, btnCls, inputCls, pickedCls } from '@/components/kit'
 import { DAY_LABELS, PO_STATUSES } from '@shared/procurement.js'
 import { numberFrom } from './orderWords'
 
@@ -27,6 +27,25 @@ export const fmtDateLong = d => (d ? format(parseISO(String(d).slice(0, 10)), 'E
 export function usePurchasingMeta() {
   const api = useApi()
   return useQuery({ queryKey: ['purchasing-meta'], queryFn: () => api.get('/purchasing/meta'), staleTime: 60_000 })
+}
+
+/**
+ * A page that can't be drawn, because something it needs couldn't be read: what went wrong, and reading it
+ * again. Reads that failed aren't tried again by themselves while the page stays open.
+ */
+export function LoadFailed({ error }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const again = () => {
+    setBusy(true)
+    qc.refetchQueries({ type: 'active', predicate: q => q.state.status === 'error' }).finally(() => setBusy(false))
+  }
+  return (
+    <div className="space-y-3" data-testid="load-failed">
+      <ErrorNote error={error} />
+      <Btn onClick={again} busy={busy}>Try again</Btn>
+    </div>
+  )
 }
 
 export function useCategories(enabled = true) {

@@ -133,7 +133,8 @@ export const COUNTED_IN = BASE_UNITS.map(b => ({ value: b.key, label: b.label })
 
 /** What an item with several prices is ordered on, in a sentence under them. */
 export function orderedWords({ pick, how, live, cheaper }, baseUnit, canPick = true) {
-  if (!pick || live.length < 2) return ''
+  if (!pick) return ''
+  if (live.length < 2) return how === 'default' ? pick.supplier_name + ' stays your choice when somebody else sells it too.' : ''
   if (how === 'cheapest') return 'You order the cheapest, by ' + (baseUnit === 'g' ? 'the kg' : baseUnit === 'ml' ? 'the litre' : 'the piece') + '.' + (canPick ? ' Pick another if you would rather.' : '')
   return pick.supplier_name + ' is your choice for every venue.' + (cheaper ? ' ' + cheaper.supplier_name + ' is cheaper.' : ' It is the cheapest too.')
 }

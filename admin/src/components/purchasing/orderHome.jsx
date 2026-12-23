@@ -13,7 +13,7 @@ import { Link } from 'react-router-dom'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Chip, EmptyPage, ErrorNote, Section, btnCls } from '@/components/kit'
-import { money, fmtDate, useOpenOrders } from '@/components/purchasing/shared'
+import { LoadFailed, money, fmtDate, useOpenOrders } from '@/components/purchasing/shared'
 import { when } from './deliveries'
 import { OrdersHead } from './head'
 import { count, homeSays, listDeliveries, nextToOrder, orderName, toFinish, unsentWords } from './orderWords'
@@ -72,7 +72,7 @@ function NextDeliveries({ list }) {
   )
 }
 
-export function OrderHome({ venueId, meta, onOpen, onDeliveries }) {
+export function OrderHome({ venueId, meta, metaError, onOpen, onDeliveries }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: lists, error: listsError } = useQuery({ queryKey: ['order-lists', venueId], queryFn: () => api.get(`/purchasing/lists?venue_id=${venueId}`) })
@@ -91,11 +91,12 @@ export function OrderHome({ venueId, meta, onOpen, onDeliveries }) {
   const unsent = (openOrders.data || []).filter(p => p.status === 'to_send')
   const open = toFinish(drafts, lists)
   const openFor = listId => open.find(d => (d.list_id || null) === (listId || null))
-  const error = listsError || draftsQuery.error || requestsQuery.error || openOrders.error
+  // What the person may do here (meta) is needed like the lists are: without it the page says so, it doesn't guess.
+  const error = listsError || (!meta && metaError) || draftsQuery.error || requestsQuery.error || openOrders.error
   const loading = !error && (!lists || !meta || draftsQuery.isLoading || requestsQuery.isLoading || openOrders.isLoading)
-  const says = loading ? '' : homeSays({ lists, requests, drafts, unsent, canApprove, canOrder })
-  if (loading || !lists) {
-    return <><OrdersHead says={says} />{error ? <ErrorNote error={error} /> : <Loader2 className="w-5 h-5 animate-spin my-6 text-muted-foreground" aria-label="Loading" />}</>
+  const says = loading || !meta ? '' : homeSays({ lists, requests, drafts, unsent, canApprove, canOrder })
+  if (loading || !lists || !meta) {
+    return <><OrdersHead says={says} />{error ? <LoadFailed error={error} /> : <Loader2 className="w-5 h-5 animate-spin my-6 text-muted-foreground" aria-label="Loading" />}</>
   }
 
   // The header's one filled button: what waits longest for this person, else the list to order from first.

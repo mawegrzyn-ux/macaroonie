@@ -14,7 +14,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useVenues } from '@/components/staff/shared'
 import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, Note, Section } from '@/components/kit'
-import { PoStatusBadge, money, useOpenOrders } from '@/components/purchasing/shared'
+import { LoadFailed, PoStatusBadge, money, useOpenOrders } from '@/components/purchasing/shared'
 import { nowAt } from '@shared/procurement.js'
 import { NoOrderSupplierModal, PurchasingSettingsButton, noOrderPo } from './noOrder'
 import { EMAIL_MOVING } from './orderEmail'
@@ -76,7 +76,7 @@ function Orders({ title, hint, pos, total = pos.length, prices, onOpen, action, 
 
 const PAST_AT_ONCE = 20
 
-export function Deliveries({ venueId, meta, onOpen, onOrder, phone = false }) {
+export function Deliveries({ venueId, meta, metaError, onOpen, onOrder, phone = false }) {
   const api = useApi()
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
@@ -89,7 +89,7 @@ export function Deliveries({ venueId, meta, onOpen, onOrder, phone = false }) {
   const [supplier, setSupplier] = useState(null)
   const [kept, setKept] = useState(() => keptNew(venueId))
   // One of them was sent and no answer came: whether it is booked in after all is looked up, not left to be typed again.
-  const [arrived, setArrived] = useState(null)   // { id, name }
+  const [arrived, setArrived] = useState(null)   // { id, name, later: something was changed after it was sent }
   useEffect(() => {
     if (newFor) return undefined
     let here = true
@@ -98,7 +98,7 @@ export function Deliveries({ venueId, meta, onOpen, onOrder, phone = false }) {
         if (!made) return
         dropKept(k.key)
         qc.invalidateQueries({ queryKey: ['purchase-orders'] })
-        if (here) { setKept(keptNew(venueId)); setArrived({ id: made.id, name: k.supplier.name }) }
+        if (here) { setKept(keptNew(venueId)); setArrived({ id: made.id, name: k.supplier.name, later: k.later }) }
       }, () => { /* no connection: it stays, and Carry on looks again */ })
     }
     return () => { here = false }
@@ -170,10 +170,11 @@ export function Deliveries({ venueId, meta, onOpen, onOrder, phone = false }) {
       <OrdersHead says={deliveriesSays(groups, now)}>
         {!phone && <><PurchasingSettingsButton meta={meta} />{noOrder}</>}
       </OrdersHead>
+      {!meta && metaError && <LoadFailed error={metaError} />}
       {picking && <NoOrderSupplierModal venueId={venueId} onClose={() => setPicking(false)} onPick={start} />}
       {arrived && (
-        <Note tone="done" className="flex flex-wrap items-center gap-2" testid="no-order-arrived">
-          <span className="flex-1 min-w-[14rem]">The delivery from {arrived.name} got there after all: it is booked in.</span>
+        <Note tone={arrived.later ? 'due' : 'done'} className="flex flex-wrap items-center gap-2" testid="no-order-arrived">
+          <span className="flex-1 min-w-[14rem]">The delivery from {arrived.name} got there after all: it is booked in.{arrived.later && ' What you changed after you sent it isn\'t saved: open it and correct it.'}</span>
           <Btn className="text-foreground" onClick={() => onOpen(arrived.id)}>Open it</Btn>
         </Note>
       )}

@@ -187,6 +187,18 @@ export function bookingSays(po, now) {
 }
 
 /**
+ * A line of the booking-in form once an invoice was read over it. row: { received_qty, status, note, ticked, changed };
+ * said: what the invoice says of it. A line nobody touched takes all of it. One counted by hand keeps its count (the
+ * invoice says what was charged, not what is on the pallet) and takes only that another product came, which its price
+ * and its allergens go by, unless it has a word of its own. Without an order nothing came instead of anything.
+ */
+export function readOver(row, said, { noOrder = false } = {}) {
+  if (!row?.changed) return { ...row, ...said, note: said.note ?? row?.note ?? '', ticked: !!row?.ticked && said.received_qty === row?.received_qty && !said.status }
+  const instead = said.status === 'substituted' && !noOrder && !row.status && Number(row.received_qty) > 0
+  return instead ? { ...row, status: 'substituted', note: row.note || said.note, ticked: false } : row
+}
+
+/**
  * What still stops a delivery from being booked in, in the order it is on the page: [{ key, text }], empty when
  * nothing does. key: the part of the page it is in.
  *   lines: [{ ticked }], extras: how many aren't decided, nothing: a delivery without an order with nothing on it

@@ -4,12 +4,13 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  bookingLeft, bookingSays, cardWords, checkSays, deliveriesSays, deliveryGroups, emailSays, itsNo, lineCame, nearDay, nearTime,
+  bookingLeft, readOver, bookingSays, cardWords, checkSays, deliveriesSays, deliveryGroups, emailSays, itsNo, lineCame, nearDay, nearTime,
   nextStep, orderNo, orderSays, packWords, poLateness, returnSays, returnsSays, tempProblem,
 } from '../../admin/src/components/purchasing/deliveryWords.js'
 import {
-  beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, keptNew, readKept, sameDelivery, takenSays,
+  beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, keptNew, readKept, takenSays,
 } from '../../admin/src/components/purchasing/receiveKeep.js'
+import { gotIn, sameDelivery } from '../../admin/src/components/purchasing/receiveAgain.js'
 
 const now = { date: '2026-12-23', time: '10:00' }
 const tz = 'Europe/London'
@@ -183,10 +184,48 @@ test('a save with no answer is known by what it said', () => {
   assert.equal(sameDelivery(saved, { ...body, lines: [...body.lines, { id: 'gone', received_qty: 0, status: 'missing' }] }), true)
 })
 
+test('a correction that never arrived is sent again, whatever it was of', () => {
+  const lines = [{ id: 'a', item_id: 'i', item_name: 'Prawns', storage: 'frozen', received_qty: 2, receive_status: 'ok', receive_note: null }]
+  const check = { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true, corrective_action: null, items: [{ name: 'Prawns', temp_c: -18 }] }
+  const then = { id: 'p1', stamp: 'received:1', status: 'received', delivery_date: '2026-12-22', receive_notes: null, lines, invoices: [], delivery_check: check }
+  const was = { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true, chilled_temp_c: null, frozen_temp_c: -18, corrective_action: '' }
+  const body = x => ({ stamp: 'received:1', notes: '', lines: [{ id: 'a', received_qty: 2, status: 'ok', note: '' }], add: [], ...x, check: { ...was, ...x?.check } })
+  const temperature = body({ check: { frozen_temp_c: -12 } }), refused = body({ check: { accepted: false, corrective_action: 'Sent back' } })
+  const invoice = body({ invoice_id: 'inv', lines: [{ id: 'a', received_qty: 2, status: 'ok', note: '', invoice_idx: 0, invoice_price: 9 }] }), moved = body({ received_date: '2026-12-21' })
+  // The order untouched: none of them is there, though every quantity, word and note is the same.
+  for (const [what, b] of Object.entries({ temperature, refused, invoice, moved })) assert.equal(gotIn(then, b), false, what)
+  // Saved, with an answer that never came: the stamp has moved, and all of it is there.
+  const now = x => ({ ...then, stamp: 'received:2', ...x })
+  assert.equal(gotIn(now({ delivery_check: { ...check, items: [{ name: 'Prawns', temp_c: -12 }] } }), temperature), true)
+  assert.equal(gotIn(now({ delivery_check: { ...check, accepted: false, corrective_action: 'Sent back' } }), refused), true)
+  assert.equal(gotIn(now({ invoices: [{ id: 'inv' }] }), invoice), true)
+  assert.equal(gotIn(now({ delivery_date: '2026-12-21' }), moved), true)
+  // Somebody else's correction moved it: ours isn't in it.
+  for (const [what, b] of Object.entries({ temperature, refused, invoice, moved })) assert.equal(gotIn(now({ delivery_check: { ...check, quality_ok: true } }), b), false, what)
+  // The check taken off in Food safety: nothing to know it by, so the API says.
+  assert.equal(gotIn(now({ delivery_check: null }), temperature), false)
+})
+
+test('an invoice read over a line: the count stays, that something else came is taken', () => {
+  const said = { received_qty: 8, status: 'substituted', note: 'Came as Tiger prawns' }
+  const counted = { received_qty: 5, status: null, note: '', ticked: true, changed: true }
+  assert.deepEqual(readOver(counted, said), { ...counted, status: 'substituted', note: 'Came as Tiger prawns', ticked: false })
+  assert.deepEqual(readOver({ ...counted, note: 'Bigger ones' }, said).note, 'Bigger ones')
+  assert.deepEqual(readOver({ ...counted, status: 'damaged' }, said), { ...counted, status: 'damaged' }, 'a word of its own stays')
+  assert.deepEqual(readOver({ ...counted, received_qty: 0 }, said), { ...counted, received_qty: 0 }, 'none of it came')
+  assert.deepEqual(readOver(counted, { received_qty: 8, status: null }), counted)
+  assert.deepEqual(readOver(counted, said, { noOrder: true }), counted)
+  // Nobody touched it: the invoice's.
+  const as = { received_qty: 8, status: null, note: '', ticked: true, changed: false }
+  assert.deepEqual(readOver(as, { received_qty: 8, status: null }), as)
+  assert.deepEqual(readOver(as, said), { ...as, ...said, ticked: false })
+})
+
 test('trying again looks first, for an order and for a delivery that had none', async () => {
-  const sent = { at: Date.parse('2026-12-23T10:00:00Z'), body }
+  const good = { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true }
+  const sent = { at: Date.parse('2026-12-23T10:00:00Z'), body: { ...body, stamp: 'open:1', check: { ...good, corrective_action: null } } }
   assert.equal(await beforeAgain({ get: async () => saved }, { id: 'p1' }, null), null)
-  assert.equal((await beforeAgain({ get: async () => saved }, { id: 'p1' }, sent)).id, 'p1')
+  assert.equal((await beforeAgain({ get: async () => ({ ...saved, stamp: 'received:1', delivery_check: { ...good, items: [] } }) }, { id: 'p1' }, sent)).id, 'p1')
   assert.equal(await beforeAgain({ get: async () => ({ ...saved, status: 'sent' }) }, { id: 'p1' }, sent), null)
   const made = { ...saved, id: 'n', lines: [saved.lines[1]] }
   const asked = []

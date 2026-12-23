@@ -30,7 +30,7 @@ import { Sparkles, Camera, Upload, FileText, X, Search, AlertTriangle, Plus, Rec
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Btn, Chip, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, btnCls, inputCls } from '@/components/kit'
+import { Btn, Chip, ErrorNote, Field, IconBtn, Modal, Pick, Section, Segmented, btnCls, inputCls } from '@/components/kit'
 import { FileDropArea } from '@/components/FileDropArea'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { prepareFile, sizeText } from '@/components/ai/attachments'
@@ -263,7 +263,7 @@ export function InvoiceLineNote({ inv, line, prices, onPrice, onUnlink, came = i
       {prices && (
         <div className="flex flex-wrap items-center gap-2">
           <span>Its price for one</span>
-          <NumberBox value={inv.price} onChange={onPrice} decimals={2} className="text-foreground" ariaLabel={'Invoice price of ' + line.item_name} />
+          <NumInput value={inv.price} onChange={onPrice} className="w-24 text-foreground" aria-label={'Invoice price of ' + line.item_name} />
           {differs && (
             <Chip tone={inv.price > line.price ? 'due' : 'done'}>
               Ordered at {money(line.price)}, {inv.price > line.price ? '+' : ''}{Math.round(((inv.price - line.price) / (line.price || 1)) * 100)}%
@@ -359,7 +359,7 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
                     <span className="flex items-center gap-2 text-sm">Came <QtyStepper value={x.qty} onChange={q => set(x.key, { qty: q })} label={x.description} /></span>
                     {prices && (
                       <span className="flex items-center gap-2 text-sm">Price for one
-                        <NumberBox value={x.price} onChange={p => set(x.key, { price: p })} decimals={2} ariaLabel={'Invoice price of ' + x.description} />
+                        <NumInput value={x.price} onChange={p => set(x.key, { price: p })} className="w-24" aria-label={'Invoice price of ' + x.description} />
                       </span>
                     )}
                   </div>
@@ -416,7 +416,7 @@ function ManualLine({ x, prices, set, onRemove }) {
       {prices && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm">Price paid for one</span>
-          <NumberBox value={x.price} onChange={p => set({ price: p })} decimals={2} ariaLabel={'Price paid for ' + x.item.name} />
+          <NumInput value={x.price} onChange={p => set({ price: p })} className="w-24" aria-label={'Price paid for ' + x.item.name} />
           {x.quote_price != null && priceTyped(x) && <span className="text-[13px] text-muted-foreground">{money(x.quote_price)} in the price list</span>}
           {x.price == null && <span className="text-[13px] text-amber-800">With no price the line counts as £0</span>}
         </div>

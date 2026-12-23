@@ -87,13 +87,15 @@ test('what is known about an item, in one line', () => {
   assert.equal(itemFacts(it), 'On hand 300 g, usual 1 kg, 500 g on its way')
   assert.equal(itemFacts(it, { quote: { supplier_name: 'Market Greens', pack_label: 'Bunch · 100 g' }, view: { supplier: true, last: true }, suggested: 5 }),
     'From Market Greens, on hand 300 g, usual 1 kg, 500 g on its way, last time 8 (Box, 1 kg) for Tue 22 Dec, suggested 5')
-  assert.equal(itemFacts({ base_unit: 'each', par_base: 96, stock: { on_hand: null } }, { counted: false }), 'Usual 96')
+  assert.equal(itemFacts({ base_unit: 'each', par_base: 96, stock: { on_hand: null } }, { counted: false }), 'Usual 96 each')
+  assert.equal(itemFacts({ base_unit: 'each', par_base: 24, stock: { on_hand: 5 } }, { said: true }), 'On hand 5 each', 'its button says it, in packs')
   assert.equal(itemFacts({ base_unit: 'each', par_base: null, stock: { on_hand: null } }), 'Not counted yet')
 })
 
 test('the usual amounts: the button, how they are read, and what filling them in did', () => {
-  assert.equal(usualLabel(7, 'up_to'), 'Needs 7')
-  assert.equal(usualLabel(10, 'order'), 'Usual 10')
+  assert.equal(usualLabel(7, 'up_to'), 'Needs 7 packs')
+  assert.equal(usualLabel(10, 'order'), 'Usual 10 packs')
+  assert.equal(usualLabel(1, 'order'), 'Usual 1 pack')
   assert.match(usualWords({ par_mode: 'up_to', sees_stock: true }), /taken off it\. Change that on the Stock page/)
   assert.match(usualWords({ par_mode: 'order', par_mode_venue: 'up_to' }), /your role can't see Stock/)
   assert.equal(usualWords({}), '')

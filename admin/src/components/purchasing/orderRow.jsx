@@ -52,7 +52,7 @@ export function OrderRow({ it, quote, gone, qty, view, counted, showCode, hasPar
   const par = quote && it.par_base != null ? packsToPar(it.par_base, quote, parStock(parMode, it.stock)) : null
   // Kept from an earlier Suggest and not what is on the line: said among the facts, its working is in the window.
   const kept = suggestion && !suggest ? suggestionPacks(suggestion, quote, it.quotes) : null
-  const facts = itemFacts(it, { quote, view, counted, suggested: kept != null && kept !== qty ? kept : null })
+  const facts = itemFacts(it, { quote, view, counted, suggested: kept != null && kept !== qty ? kept : null, said: par > 0 && !readOnly && parMode !== 'up_to' })
   const usual = par > 0 && !readOnly && (
     <Btn onClick={() => onQty(par)} aria-pressed={qty === par} title="Put the usual amount on the order" data-testid="order-line-usual"
       className={cn('h-12 px-3', qty === par && 'border-transparent bg-transparent text-emerald-700')}>{qty === par && <Check className="w-4 h-4" />}{usualLabel(par, parMode)}</Btn>
@@ -102,7 +102,7 @@ export function OrderRow({ it, quote, gone, qty, view, counted, showCode, hasPar
         {(usual || remove) && <div className="sm:hidden flex items-center gap-1 shrink-0">{usual}{remove}</div>}
       </div>
       <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-auto">
-        {hasPars && <div className="hidden sm:flex min-w-[6.5rem] justify-end">{usual}</div>}
+        {hasPars && <div className="hidden sm:flex min-w-[7.75rem] justify-end">{usual}</div>}
         <PackLabel quote={shownQuote} price={view.price} gone={!!gone && gone.why !== 'item_off'} canOpen={canOpen} onOpen={onOpen}
           label={canSwitch ? 'order from another supplier' : 'the supplier\'s price and stock'} />
         <QtyStepper value={qty} onChange={onQty} step={quote?.order_multiple || 1} min={quote?.min_qty || 0}

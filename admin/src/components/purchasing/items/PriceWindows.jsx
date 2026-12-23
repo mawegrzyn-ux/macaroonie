@@ -16,8 +16,8 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Btn, Check, ErrorNote, Field, Modal, NumberBox, Pick, Segmented, inputCls } from '@/components/kit'
-import { money, useSuppliers } from '@/components/purchasing/shared'
+import { Btn, Check, ErrorNote, Field, Modal, Pick, Segmented, inputCls } from '@/components/kit'
+import { NumInput, money, useSuppliers } from '@/components/purchasing/shared'
 import { Spinner } from '@/components/purchasing/items/parts'
 import { UNITS, formatBase, fmtNum, packBaseQty, packParts, unitsForBase } from '@shared/procurement.js'
 import { barcodeProblem } from '@shared/catalogue.js'
@@ -49,7 +49,7 @@ export function NewPriceModal({ item, quote, onClose, onSaved }) {
       <div onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go() } }}>
         <Field label={'What one ' + pack + ' costs now, before VAT (£)'}
           hint={price != null ? perWords(price, quote.pack_base_qty, item.base_unit) + '. ' + priceMove(quote.price, price) : 'For the same pack. A new pack size goes under More, Pack and details.'}>
-          <NumberBox value={price} onChange={setPrice} decimals={4} placeholder={Number(quote.price).toFixed(2)} className="w-36 text-lg font-semibold" />
+          <NumInput value={price} onChange={setPrice} placeholder={Number(quote.price).toFixed(2)} className="w-36 text-lg font-semibold" />
         </Field>
       </div>
       {own > 0 && <p className="text-sm text-muted-foreground">{own === 1 ? 'One venue has its own price and keeps it.' : own + ' venues have their own price and keep it.'}</p>}
@@ -113,15 +113,15 @@ export function PriceModal({ item, quote, onClose, onSaved }) {
             <div className="flex flex-wrap gap-2 items-center">
               <input className={cn(inputCls, 'w-32')} list="pack-names" value={f.pack_name} onChange={e => set('pack_name', e.target.value)} aria-label="Pack name" />
               <span className="text-sm text-muted-foreground">of</span>
-              <NumberBox value={f.pack_count} onChange={v => set('pack_count', v)} decimals={3} ariaLabel="How many in the pack" className="w-16" />
+              <NumInput value={f.pack_count} onChange={v => set('pack_count', v)} aria-label="How many in the pack" className="w-16" />
               <span className="text-sm text-muted-foreground">×</span>
-              <NumberBox value={f.pack_qty} onChange={v => set('pack_qty', v)} decimals={3} ariaLabel="Size of each" placeholder="Size" className="w-24" />
+              <NumInput value={f.pack_qty} onChange={v => set('pack_qty', v)} aria-label="Size of each" placeholder="Size" className="w-24" />
               <Pick value={f.pack_unit} onChange={v => set('pack_unit', v)} label="Unit" options={units.map(u => ({ value: u, label: UNITS[u].label }))} />
             </div>
             <datalist id="pack-names">{PACK_NAMES.map(n => <option key={n} value={n} />)}</datalist>
           </Field>
           <Field label={'What one ' + pack + ' costs, before VAT (£)'}>
-            <NumberBox value={f.price} onChange={v => set('price', v)} decimals={4} className="w-36" />
+            <NumInput value={f.price} onChange={v => set('price', v)} className="w-36" />
           </Field>
           {pbq && (
             <p className="text-sm" data-testid="price-comes-to">
@@ -144,8 +144,8 @@ export function PriceModal({ item, quote, onClose, onSaved }) {
             <input className={inputCls} value={f.product_name} onChange={e => set('product_name', e.target.value)} placeholder={item.name} maxLength={200} />
           </Field>
           <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="Minimum order (packs)"><NumberBox value={f.min_qty} onChange={v => set('min_qty', v || null)} decimals={3} /></Field>
-            <Field label="Ordered in steps of (packs)" hint="0.5 for half cases."><NumberBox value={f.order_multiple} onChange={v => set('order_multiple', v || null)} decimals={3} /></Field>
+            <Field label="Minimum order (packs)"><NumInput value={f.min_qty} onChange={v => set('min_qty', v || null)} className="w-24" /></Field>
+            <Field label="Ordered in steps of (packs)" hint="0.5 for half cases."><NumInput value={f.order_multiple} onChange={v => set('order_multiple', v || null)} className="w-24" /></Field>
           </div>
           <Field label="Notes"><input className={inputCls} value={f.notes} onChange={e => set('notes', e.target.value)} /></Field>
           {quote && <Check checked={f.is_active} onChange={v => set('is_active', v)} label="Can be ordered" hint="Off: nobody orders at this price. It keeps its history." />}
@@ -184,8 +184,8 @@ export function VenuePricesModal({ item, quote, venues, canEdit, onClose, onSave
               {prices[v.id] != null ? perWords(prices[v.id], quote.pack_base_qty, item.base_unit) : !canEdit && 'The same'}
             </span>
             {canEdit ? (
-              <NumberBox value={prices[v.id]} onChange={n => setPrices(p => ({ ...p, [v.id]: n }))} decimals={4} placeholder={Number(quote.price).toFixed(2)}
-                className="w-28" ariaLabel={'Price at ' + v.name + ' (£)'} />
+              <NumInput value={prices[v.id]} onChange={n => setPrices(p => ({ ...p, [v.id]: n }))} placeholder={Number(quote.price).toFixed(2)}
+                className="w-28" aria-label={'Price at ' + v.name + ' (£)'} />
             ) : prices[v.id] != null && <span className="text-sm font-semibold tabular-nums">{money(prices[v.id])}</span>}
           </div>
         ))}

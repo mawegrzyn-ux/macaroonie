@@ -36,8 +36,9 @@ import {
 } from '@/components/purchasing/invoice'
 import { OrdersHead } from './head'
 import { EndBar, useOnline } from './deliveryParts'
-import { TEMP_WORDS, bookingLeft, bookingSays, count, nearTime, packWords, tempProblem } from './deliveryWords'
-import { beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, sameDelivery, takenSays } from './receiveKeep'
+import { TEMP_WORDS, bookingLeft, bookingSays, count, nearTime, packWords, readOver, tempProblem } from './deliveryWords'
+import { beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, takenSays } from './receiveKeep'
+import { gotIn, tempsOf } from './receiveAgain'
 
 // How far back a delivery without an order can be booked in (as the API).
 const NO_ORDER_DAYS = 31
@@ -49,7 +50,7 @@ const COLD = ['chilled', 'frozen']
  */
 function startForm(po) {
   const prev = po.delivery_check
-  const wasTemp = storage => prev?.items?.find(i => i.temp_c != null && po.lines.find(l => l.item_name === i.name)?.storage === storage)?.temp_c ?? null
+  const temps = tempsOf(po)
   // A word the quantity says by itself isn't held: 3 of 4 typed on a line that came in full is Short, not OK.
   const said = l => (l.receive_status && l.receive_status !== (po.no_order ? 'ok' : receiveStatusFor(l.qty, l.received_qty)) ? l.receive_status : null)
   return {
@@ -60,7 +61,7 @@ function startForm(po) {
     chk: {
       packaging_ok: prev?.packaging_ok ?? true, damage_ok: prev?.damage_ok ?? true, quality_ok: prev?.quality_ok ?? true,
       accepted: prev?.accepted ?? true, corrective_action: prev?.corrective_action || '',
-      chilled_temp_c: wasTemp('chilled'), frozen_temp_c: wasTemp('frozen'),
+      chilled_temp_c: temps.chilled, frozen_temp_c: temps.frozen,
     },
     notes: po.receive_notes || '', day: po.delivery_date, ref: po.supplier_ref || '',
     // The invoice Pepper read (migration 197): what it says for each ordered line, its lines that weren't
@@ -228,7 +229,9 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
   const touched = typed !== fresh
   const latest = useRef(f)
   latest.current = f
-  const remember = () => setKeptHere(keep(key, { form: formToKeep(latest.current, start, po), sent: sent.current, stamp: po.stamp, supplier: { id: po.supplier_id, name: po.supplier_name } }))
+  // later: something was changed after the last try, so there is something to say should that one have got there.
+  const later = () => !!sent.current && JSON.stringify(bodyNow.current()) !== JSON.stringify(sent.current.body)
+  const remember = () => setKeptHere(keep(key, { form: formToKeep(latest.current, start, po), sent: sent.current, later: later(), stamp: po.stamp, supplier: { id: po.supplier_id, name: po.supplier_name } }))
   useEffect(() => {
     if (finished.current) return
     // Why it was refused may not hold any more once something is changed.
@@ -239,7 +242,8 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
   }, [typed])
   // Only a device that can't keep it (a private window) has something to lose.
   useUnsavedWork(touched && !keptHere)
-  const startAgain = () => { sent.current = null; dropKept(key); setF(start); setCarriedOn(false); setTried(false); save.reset() }
+  // A delivery without an order that was sent stays known: it may have got there, and the next try looks for it first.
+  const startAgain = () => { if (!isNew) sent.current = null; if (!sent.current) dropKept(key); setF(start); setCarriedOn(false); setTried(false); save.reset() }
   const goOut = go => { if (phone && leaveGuarded(window)) setLeaving(() => go); else leave(go) }
 
   // The last try got there after all: it is booked in, and nothing is sent again.
@@ -248,8 +252,8 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
     finished.current = true
     dropKept(key)
     if (!here.current) return
-    if (JSON.stringify(bodyNow.current()) === JSON.stringify(sent.current?.body)) onSaved(there)
-    else setGotThere(there)
+    if (later()) setGotThere(there)
+    else onSaved(there)
   }
   const takenBy = x => { setWaits(false); setTaken(x) }
   // Left with no answer and opened again: whether it got there is looked up before anything is typed twice.
@@ -259,7 +263,7 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
   // The order read again while this is open, and it is something else now.
   useEffect(() => {
     if (isNew || finished.current || save.isPending || live.stamp === po.stamp) return
-    if (sent.current && sameDelivery(live, sent.current.body)) settled(live)
+    if (sent.current && gotIn(live, sent.current.body)) settled(live)
     else takenBy(live.status === 'received' ? { by: live.received_by, at: correcting ? live.updated_at : live.received_at, corrected: correcting } : { changed: true })
   }, [live.stamp])
 
@@ -276,7 +280,7 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
     set(x => {
       const rows = { ...x.rows }
       // What somebody counted by hand stays: the invoice says what was charged, not what is on the pallet.
-      for (const [id, v] of Object.entries(r.rows)) if (!rows[id]?.changed) rows[id] = { ...rows[id], ...v, note: v.note ?? rows[id]?.note ?? '', ticked: !!rows[id]?.ticked && v.received_qty === rows[id]?.received_qty && !v.status }
+      for (const l of po.lines) if (r.rows[l.id]) rows[l.id] = readOver(rows[l.id], r.rows[l.id], { noOrder })
       return {
         reading: { invoice: res.invoice }, rows, lineInv: r.lineInv, missing: r.missing,
         // Products added by hand stay; the invoice's lines come in beside them.
@@ -378,7 +382,7 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
     mutationFn: async () => {
       const body = toSend()
       const there = await beforeAgain(api, po, sent.current)
-      if (there) return { saved: there, asSent: JSON.stringify(body) === JSON.stringify(sent.current.body) }
+      if (there) return { saved: there, asSent: !later() }
       sent.current = { at: Date.now(), body }
       remember()
       try {
@@ -418,8 +422,9 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
   const inv = reading?.invoice
   const charges = inv ? inv.lines.filter(l => l.is_charge) : []
   const what = correcting ? 'Save the correction' : 'Book it in'
-  // The day of the food safety check: a correction stays on the day the goods came.
-  const day = noOrder ? f.day : (correcting && po.delivery_check?.delivery_date) || now.date
+  // The day of the food safety check: a correction stays on the day the goods came, which is today when nothing had come yet.
+  const had = po.lines.some(l => Number(l.received_qty) > 0)
+  const day = noOrder ? f.day : (correcting && had && po.delivery_check?.delivery_date) || now.date
   return (
     <div className={cn('space-y-4 scroll-mt-4', phone && 'pb-44')} role="region" aria-label={correcting ? 'Correct the delivery' : 'Book it in'} data-testid="receive-form" ref={top}>
       <OrdersHead title={(correcting ? 'Correct ' : 'Book in ') + po.supplier_name} says={taken ? '' : bookingSays(po, now)}>

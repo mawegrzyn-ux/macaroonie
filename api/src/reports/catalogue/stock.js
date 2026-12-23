@@ -704,7 +704,7 @@ export const subjects = [
     fields: {
       ...itemFields(),
       supplier: text('supplier_name', { label: 'Supplier', needs: ORDERING }),
-      basis: choice('suggestion_basis', SUGGEST_BASIS, { label: 'Suggested from' }),
+      basis: choice('suggestion_basis', SUGGEST_BASIS, { label: 'Suggested from', synonyms: ['par', 'up to par'] }),
       order_status: choice('order_status', ORDER_STATUS, { label: 'Order', needs: ORDERING }),
       suggested_at: moment('suggested_at', { label: 'Suggested at' }),
       suggested_by: text('suggested_by', { label: 'Suggested by', needs: ORDERING }),
