@@ -82,8 +82,9 @@ test('what someone gains and loses, both ways, with what only an owner can do', 
   assert.match(roleChange(builtin.operator, builtin.viewer, modules), /^They will be able to do less in \d+ areas, among them /)
   assert.match(roleChange(builtin.admin, builtin.owner, modules), /They will also be able to invite people, change roles and switch areas on or off\.$/)
   assert.match(roleChange(builtin.owner, builtin.admin, modules), /They will no longer be able to invite people/)
-  // A role the group made leaves users.role as it was, so an owner keeps those: nothing is promised.
-  assert.doesNotMatch(roleChange(builtin.owner, custom({ bookings: 'view' }), modules), /no longer/)
+  // A role the group made replaces the built-in one (core-team-role.test.mjs), so an owner loses those there too.
+  assert.match(roleChange(builtin.owner, custom({ bookings: 'view' }), modules), /They will no longer be able to invite people, change roles or switch areas on or off\.$/)
+  assert.doesNotMatch(roleChange(custom({ rota: 'view' }), custom({ bookings: 'view' }), modules), /no longer/)
 })
 
 test('a role is found by the value Team gives it: a built-in key, or the id', () => {

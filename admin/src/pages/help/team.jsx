@@ -66,6 +66,12 @@ export function Section() {
         role. The next time the user signs in, their session also reflects the new role at the Auth0
         level. You cannot change your own role.
       </P>
+      <P>
+        A role your group made replaces the one the person had. An owner who is given one can no
+        longer invite people, change roles or switch areas on or off, and an admin loses what only
+        owners and admins can do; the question says so for an owner. To give it back, pick{' '}
+        <strong>Owner</strong> or <strong>Admin</strong> in the list again.
+      </P>
 
       <H3>Resetting a password</H3>
       <P>

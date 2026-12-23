@@ -73,8 +73,8 @@ export function roleChange(from, to, modules) {
   if (more.length) out.push('They will be able to do more in ' + areas(more) + '.')
   if (less.length) out.push('They will be able to do less in ' + areas(less) + '.')
   if (isOwner(to) && !isOwner(from)) out.push('They will also be able to invite people, change roles and switch areas on or off.')
-  // Only for a built-in role: given a role the group made, someone keeps the
-  // built-in role underneath (users.role), and an owner what only owners can do.
-  if (isOwner(from) && to.is_builtin && !isOwner(to)) out.push('They will no longer be able to invite people, change roles or switch areas on or off.')
+  // For a role the group made too: it replaces the built-in one (routes/team.js
+  // stores 'operator' underneath), and only a built-in Owner passes requireRole('owner').
+  if (isOwner(from) && !isOwner(to)) out.push('They will no longer be able to invite people, change roles or switch areas on or off.')
   return out.length ? out.join(' ') : 'What they can do stays the same.'
 }

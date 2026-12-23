@@ -52,7 +52,7 @@ export function Section() {
           ['GET',    '/api/team/roles',                    'any',    'Role catalogue: value (a built-in key or a custom role\'s id) and label. Its fixed description is not shown anywhere: see below.'],
           ['GET',    '/api/team/auth0-status',             'any',    'Feature flags (mgmt configured / invitations ready)'],
           ['POST',   '/api/team/invite',                   'owner',  'Create local row + send Auth0 invitation email'],
-          ['PATCH',  '/api/team/:userId',                  'owner',  'Change role/name/active. Role syncs to Auth0 app_metadata.'],
+          ['PATCH',  '/api/team/:userId',                  'owner',  'Change role/name/active. A custom role (its id) replaces the built-in one. The built-in role syncs to Auth0 app_metadata.'],
           ['DELETE', '/api/team/:userId',                  'owner',  'Soft-deactivate locally + remove from Auth0 org membership'],
           ['POST',   '/api/team/:userId/reset-password',   'owner',  'Trigger Auth0 password change email'],
         ]}
@@ -67,6 +67,13 @@ export function Section() {
         Picking another role and Deactivate ask first (<Mono>roleAsk()</Mono>, <Mono>deactivateAsk()</Mono> in{' '}
         <Mono>lib/accessAsks.js</Mono>); the page&apos;s Deactivate and Reactivate are the PATCH with{' '}
         <Mono>is_active</Mono>, which leaves the Auth0 organisation alone, not the DELETE.
+      </P>
+      <P>
+        A custom role stores <Mono>operator</Mono> in <Mono>users.role</Mono> beside{' '}
+        <Mono>custom_role_id</Mono>, on an invite and on the PATCH, so its person never passes{' '}
+        <Mono>requireRole(&apos;owner&apos;)</Mono> or <Mono>requireRole(&apos;admin&apos;, &apos;owner&apos;)</Mono>.
+        Migration 402 did the same for the people given one before, except a group&apos;s only signed-in owner.
+        A built-in role is given by its key: its id is refused (404).
       </P>
 
       <H3>Platform API</H3>
