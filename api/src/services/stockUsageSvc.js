@@ -40,8 +40,8 @@
 //     out, under the refunds setting it was kept with (its mark says it), so
 //     switching the setting never makes late sales of days whose sales are
 //     the same.
-//   - Costs are pounds per base unit at the day's last sale: the average paid
-//     at the venue over the 90 days before, else the last paid (costLookup()),
+//   - Costs are pounds per base unit at the day's last sale: the weighted average
+//     paid at the venue carried through its ledger, else the last paid (costLookup()),
 //     else the standard price (chooseQuote()); none is a gap, the dish is
 //     uncosted.
 //

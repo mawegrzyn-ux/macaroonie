@@ -37,7 +37,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { PageHeader, Segmented, Field, inputCls, ErrorNote, ConfirmDelete } from '@/components/staff/shared'
 import { Card, NumInput, Drawer, btn } from '@/components/purchasing/shared'
-import { pounds, penceText, pctText, BandBadge, bandWord, CoverageBadge } from '@/components/recipes/shared'
+import { pounds, penceText, pctText, BandBadge, bandWord, CoverageBadge, BASES } from '@/components/recipes/shared'
 
 // The Sold tab (inventory phase 5): what really sold, from usage from sales. Loaded on demand.
 const SoldMargins = lazy(() => import('@/components/recipes/SoldMargins'))
@@ -71,6 +71,8 @@ export default function MenuMargins() {
   const streamId = params.get('stream') || ''
   const typeId = params.get('type') || ''
   const version = params.get('version') === 'draft' ? 'draft' : 'live'
+  // inventory.margins-paid-basis: costs at standard (today's supplier prices), last paid or average paid.
+  const basis = ['last', 'average'].includes(params.get('basis')) ? params.get('basis') : 'standard'
   const tab = TAB_KEYS.includes(params.get('tab')) ? params.get('tab') : 'margins'
   const [sort, setSort] = useState('cost_pct')
   const [open, setOpen] = useState(null)
@@ -87,7 +89,7 @@ export default function MenuMargins() {
   }, [c])
   const q = new URLSearchParams({
     ...(menuId ? { menu_id: menuId } : {}), ...(venueId ? { venue_id: venueId } : {}), ...(streamId ? { revenue_stream_id: streamId } : {}),
-    ...(typeId ? { order_type_id: typeId } : {}), version,
+    ...(typeId ? { order_type_id: typeId } : {}), version, ...(basis !== 'standard' ? { basis } : {}),
   }).toString()
   const margins = useQuery({
     queryKey: ['menu-margins', q], queryFn: () => api.get('/menu-margins?' + q), enabled: !!canView && !!menuId, placeholderData: prev => prev,
@@ -162,6 +164,10 @@ export default function MenuMargins() {
               <Field label="Menu version" group>
                 <Segmented value={version} onChange={v => set({ version: v === 'live' ? '' : v })} options={[{ value: 'live', label: 'Live' }, { value: 'draft', label: 'Draft' }]}
                   className="[&>button]:h-12" testid="margins-version" />
+              </Field>
+              <Field label="Costs at" group>
+                <Segmented value={basis} onChange={v => set({ basis: v === 'standard' ? '' : v })} options={BASES.map(b => ({ value: b.key, label: b.label }))}
+                  className="[&>button]:h-12" testid="margins-basis" />
               </Field>
             </div>
           )}
@@ -284,6 +290,10 @@ function MarginRow({ r, onOpen }) {
         <td className="px-2 py-2 text-right tabular-nums">
           {deal ? (r.cost_min != null ? pounds(r.cost_min) + ' to ' + pounds(r.cost_max) : '-')
             : r.cost != null ? pounds(r.cost) : r.coverage === 'not_needed' ? 'Service' : '-'}
+          {deal && r.typical_cost != null && (
+            <span className="block text-[11px] text-muted-foreground" data-testid="margins-deal-typical"
+              title={r.typical_picks?.length ? 'Typically: ' + r.typical_picks.join(', ') : undefined}>typically {pounds(r.typical_cost)}</span>
+          )}
           {r.coverage === 'partial' && <span className="block text-[11px] text-amber-800">partly costed</span>}
         </td>
         <td className="px-2 py-2 text-right tabular-nums">{deal ? (r.gp_min_pence != null ? penceText(r.gp_min_pence) + ' to ' + penceText(r.gp_max_pence) : '-') : r.gp_pence != null ? penceText(r.gp_pence) : '-'}</td>

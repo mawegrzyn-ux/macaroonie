@@ -42,8 +42,9 @@ export function Section() {
         <strong>On hand</strong> lists every item in use at the venue: what is on hand, what came in since the last
         count (deliveries, adjustments, waste, transfers and what was sold), when it was last counted, which storage areas it is kept in, and <strong>Below par</strong> when it is
         under the venue&apos;s par from its order lists. An item never counted here says <em>Not counted</em>. With
-        Costing view you also see what the stock is worth, at what the venue paid for it lately (the average over
-        the last 90 days, else the last price paid). Search by name, code or barcode; in the Macaroonie Office app
+        Costing view you also see what the stock is worth, at the average the venue paid for what it holds: each
+        delivery or transfer in weighs against what was already on hand, and what went back to a supplier leaves at
+        what was credited for it. Search by name, code or barcode; in the Macaroonie Office app
         the scan button reads a barcode.
       </P>
       <P>
@@ -252,9 +253,9 @@ export function Section() {
         it (asked twice): the stock comes back there. Sending, receiving and cancelling need Stock use.
       </P>
       <P>
-        A transfer is valued at what the sending venue paid for the stock lately (its average over the last 90 days),
-        so both venues see the same pounds (with Costing view); when the sending venue has paid nothing for it yet,
-        it has no value at either venue. On a shared tablet a person can only send from, and
+        A transfer is valued at the sending venue&apos;s average paid when it is sent (what came to it by transfer
+        counts), so both venues see the same pounds (with Costing view), and the receiving venue&apos;s average takes
+        it in like a delivery. When the sending venue has paid nothing for it yet, it has no value at either venue. On a shared tablet a person can only send from, and
         receive at, the tablet&apos;s own venue.
       </P>
       <H3>Waste on the phone</H3>

@@ -42,7 +42,8 @@ import { httpError } from '../middleware/error.js'
 import { loadMenuVersion } from '../services/menuReleases.js'
 import { loadDishCosting, loadScopes, loadCostingSettings } from '../services/dishCostSvc.js'
 import { loadTaxRates } from '../services/taxSvc.js'
-import { menuMargins, thresholdProblem, scopeText, soldMargins } from '../../../shared/costing.js'
+import { menuMargins, thresholdProblem, scopeText, soldMargins, pickMix, BASIS_KEYS, COVERAGE_DAYS } from '../../../shared/costing.js'
+import { loadPickMix } from '../services/recipeCoverageSvc.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { CLASSES } from '../../../shared/engineering.js'
 import { engineeringFor } from '../services/menuEngineeringSvc.js'
@@ -51,6 +52,8 @@ const uuid = z.string().uuid()
 const Query = z.object({
   menu_id: uuid.optional(), venue_id: uuid.optional(), revenue_stream_id: uuid.optional(), order_type_id: uuid.optional(),
   version: z.enum(['live', 'draft']).optional(),
+  // inventory.margins-paid-basis: standard (today's supplier prices), last paid or the weighted average paid.
+  basis: z.enum(BASIS_KEYS).optional(),
 })
 // The Sold tab (inventory phase 5): what sold at a venue (or every venue) on some days, from usage from sales.
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -123,13 +126,21 @@ export default async function menuMarginRoutes(app) {
       }
       const menu = resolveItemTypes(loaded)
       const scope = { venue_id: stream?.venue_id || venue?.id || null, revenue_stream_id: stream?.id || null, order_type_id: q.order_type_id || null }
-      const [ctx, rates] = await Promise.all([loadDishCosting(tx, req.tenantId, scope.venue_id, { menus: [] }), loadTaxRates(tx, req.tenantId)])
+      const basis = q.basis || 'standard'
+      const [ctx, rates] = await Promise.all([loadDishCosting(tx, req.tenantId, scope.venue_id, { menus: [], basis }), loadTaxRates(tx, req.tenantId)])
+      // A meal deal's typical cost (inventory.margins-deal-typical): at the picks guests made most over the
+      // last COVERAGE_DAYS days (pickMix()), else each step's first.
+      const dealIds = (menu.sections || []).flatMap(s => (s.items || []).filter(i => i.kind === 'combo').map(i => i.id))
+      if (dealIds.length) {
+        const [range] = await tx`SELECT (current_date - ${COVERAGE_DAYS}::int)::text AS from, (current_date - 1)::text AS to`
+        ctx.pickMix = pickMix(await loadPickMix(tx, req.tenantId, dealIds, { from: range.from, to: range.to }))
+      }
       const rows = menuMargins(menu, scope, ctx, { rates, settings })
       const uncosted = rows.filter(r => r.coverage === 'none').map(r => ({ dish_id: r.dish_id, name: r.name, section: r.section, kind: r.kind, fix: r.gaps[0]?.fix ?? null, text: r.gaps[0]?.text ?? null, goods_item: r.goods_item }))
       return {
         ...out,
         menu: { id: menu.id, name: menu.name, version, venue_id: menu.venue_id ?? null, release_goes_live_at: menu.release_goes_live_at ?? null },
-        scope, where: scopeText(scope, ctx.names),
+        scope, where: scopeText(scope, ctx.names), basis,
         sections: (menu.sections || []).map(s => ({ id: s.id, title: s.title })),
         rows, uncosted,
         counts: {

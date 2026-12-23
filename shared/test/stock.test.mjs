@@ -6,6 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  paidLedger, paidLedgers,
   stockOnHand, runningBalance, countUnits, defaultCountUnit, unitChoice, entriesToBase, entriesText, countReview,
   notCounted, approvalProblem, countDueOn, signedBase, lineSaves, MAX_ENTRIES, MOVE_KINDS,
 } from '../stock.js'
@@ -142,4 +143,45 @@ test('lineSaves: a line goes a moment after it is typed; flush() waits for every
   assert.equal(await second, false, 'a line that didn\'t save stops the submit')
   assert.equal(saves.pending(), 0)
   assert.equal(await saves.flush(), true, 'nothing waiting: nothing to wait for')
+})
+
+// ── paidLedger(): the weighted average paid carried through the ledger (inventory.paid-cost-follows-stock) ──
+
+
+test('paidLedger: deliveries weigh by what is on hand, sales leave the average', () => {
+  const L = paidLedger([
+    { at: '2026-01-01T10:00:00Z', kind: 'delivery', qty_base: 1000, cost_per_base: 0.01 },
+    { at: '2026-01-02T10:00:00Z', kind: 'usage', qty_base: -500 },
+    { at: '2026-01-03T10:00:00Z', kind: 'delivery', qty_base: 500, cost_per_base: 0.02 },
+  ])
+  assert.equal(L.at('2025-12-31T00:00:00Z'), null)
+  assert.equal(L.at('2026-01-02T12:00:00Z').average, 0.01)
+  // 500 left at 1p and 500 at 2p: 1.5p.
+  assert.equal(L.at('2026-01-04T00:00:00Z').average, 0.015)
+  assert.equal(L.at('2026-01-04T00:00:00Z').last, 0.02)
+  assert.equal(L.at('2026-01-03T10:00:00Z', { before: true }).average, 0.01, 'just before the second delivery')
+})
+
+test('paidLedger: a count sets the level, nothing on hand takes the new price whole, a transfer in weighs like a delivery', () => {
+  const L = paidLedger([
+    { at: '2026-01-01T10:00:00Z', kind: 'delivery', qty_base: 100, cost_per_base: 1 },
+    { at: '2026-01-02T10:00:00Z', kind: 'count', qty_base: 0 },
+    { at: '2026-01-03T10:00:00Z', kind: 'delivery', qty_base: 100, cost_per_base: 3 },
+    { at: '2026-01-04T10:00:00Z', kind: 'transfer_in', qty_base: 100, cost_per_base: 1 },
+  ])
+  assert.equal(L.at('2026-01-03T12:00:00Z').average, 3, 'counted to nothing: the new price whole')
+  assert.equal(L.at('2026-01-05T00:00:00Z').average, 2)
+  assert.equal(L.at('2026-01-05T00:00:00Z').last_from, 'transfer_in')
+})
+
+test('paidLedger: a return out at less than the average leaves what was not credited on the rest', () => {
+  const L = paidLedger([
+    { at: '2026-01-01T10:00:00Z', kind: 'delivery', qty_base: 10, cost_per_base: 2 },
+    { at: '2026-01-02T10:00:00Z', kind: 'return', qty_base: -5, cost_per_base: 2, credit_per_base: 1 },
+  ])
+  // 10 at £2 = £20; 5 went back credited £5; the 5 left carry £15: £3 each.
+  assert.equal(L.at('2026-01-03T00:00:00Z').average, 3)
+  const by = paidLedgers([{ venue_id: 'v', item_id: 'i', at: '2026-01-01T00:00:00Z', kind: 'delivery', qty_base: 1, cost_per_base: 4 }])
+  assert.equal(by('v', 'i').at(null).average, 4)
+  assert.equal(by('w', 'i').at(null), null)
 })

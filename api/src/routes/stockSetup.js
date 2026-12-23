@@ -35,7 +35,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { entriesToBase, entriesText, COUNT_KINDS, COUNT_BACK_DAYS } from '../../../shared/stock.js'
-import { loadCountItems, loadStockSettings, itemCostsAt } from '../services/stockSvc.js'
+import { loadCountItems, loadStockSettings, costLookup } from '../services/stockSvc.js'
 import { stockAccess, who } from './stock.js'
 import { markUsageDirty } from '../services/stockUsageSvc.js'
 
@@ -293,12 +293,12 @@ export default async function stockSetupRoutes(app) {
          ORDER BY a.adjusted_at DESC, a.created_at DESC LIMIT 200`
       if (!access.sees_values || !rows.length) return rows
       // Valued at what the item cost at the venue when it was adjusted (the ledger's rule).
-      const out = []
-      for (const r of rows) {
-        const per = (await itemCostsAt(tx, req.tenantId, req.params.venueId, [r.item_id], r.adjusted_at)).get(r.item_id)
-        out.push({ ...r, cost_per_base: per, value: per == null ? null : Math.round(r.qty_base * per * 100) / 100 })
-      }
-      return out
+      // The ledger is read once for every row's item (costLookup()), never once per row.
+      const costOf = await costLookup(tx, req.tenantId, [req.params.venueId], [...new Set(rows.map(r => r.item_id))])
+      return rows.map(r => {
+        const per = costOf(req.params.venueId, r.item_id, r.adjusted_at)
+        return { ...r, cost_per_base: per, value: per == null ? null : Math.round(r.qty_base * per * 100) / 100 }
+      })
     })
   })
 

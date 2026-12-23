@@ -240,16 +240,18 @@ test('the report subject Stock transfers: each end of each line, lost in transit
   await ok(operator.post(`/api/stock/transfers/${open.id}/cancel`, {}))
 })
 
-test('a transfer from a venue that paid nothing for it has no value at either end, never the receiver\'s own average', async () => {
-  // Leeds never bought chicken (what it has came by transfer), Soho paid £0.004 a gram.
+test('a transfer from a venue whose chicken all came by transfer carries what that cost it, the same at both ends', async () => {
+  // Leeds never bought chicken: what it has came by transfer from Soho, so its average paid is what the
+  // transfers in cost it (inventory.paid-cost-follows-stock), never Soho's own price at the receiving end.
   const t = await ok(operator.post(`/api/stock/venues/${leeds}/transfers`, { to_venue_id: soho, item_id: chicken.id, qty: 1, unit: 'kg' }))
   await ok(operator.post(`/api/stock/transfers/${t.id}/receive`, { lines: [{ line_id: t.lines[0].id, qty: 1, unit: 'kg' }] }))
-  assert.equal(lineOf(await ok(owner.get('/api/stock/transfers/' + t.id)), 'Chicken thighs').value, null)
+  const line = lineOf(await ok(owner.get('/api/stock/transfers/' + t.id)), 'Chicken thighs')
+  assert.ok(line.value > 0, 'Leeds\'s average from its transfers in: ' + line.value)
   const at = async venue => (await ok(owner.get(`/api/stock/venues/${venue}/items/${chicken.id}/moves`))).moves.find(m => m.source.id === t.id)
   const into = await at(soho)
-  assert.deepEqual([into.kind, into.change, into.value], ['transfer_in', 1000, null], 'Soho\'s own price is no part of it')
+  assert.deepEqual([into.kind, into.change, into.value], ['transfer_in', 1000, line.value], 'the line\'s cost at the receiver')
   const out = await at(leeds)
-  assert.deepEqual([out.kind, out.change, out.value], ['transfer_out', -1000, null])
+  assert.deepEqual([out.kind, out.change, out.value], ['transfer_out', -1000, -line.value])
 })
 
 test('Pepper receives a line not mentioned as what left the sender, whatever its pack weighs now', async () => {
