@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { normTax, taxProblems, taxFor } from '@shared/tax.js'
+import { inputCls, IconBtn, Btn } from '@/components/kit'
 
 /** The tenant's rates, order types, locations and revenue streams. */
 export function useTaxLookups() {
@@ -72,7 +73,7 @@ function Rule({ rule, lk, onChange, onRemove, readOnly }) {
                 <span className="text-[11px] text-muted-foreground">Location</span>
                 <select disabled={readOnly} value={loc} aria-label="Location"
                   onChange={e => onChange({ ...rule, venues: e.target.value ? [e.target.value] : [], streams: [] })}
-                  className="w-full text-sm border rounded-md px-2 bg-background min-h-[40px] touch-manipulation">
+                  className={inputCls}>
                   <option value="">Any location</option>
                   {lk.venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
                 </select>
@@ -92,17 +93,14 @@ function Rule({ rule, lk, onChange, onRemove, readOnly }) {
           <label className="block">
             <span className="text-[11px] text-muted-foreground">Then charge</span>
             <select disabled={readOnly} value={rule.rate || ''} aria-label="Exception rate" onChange={e => onChange({ ...rule, rate: e.target.value || null })}
-              className="w-full text-sm border rounded-md px-2 bg-background min-h-[40px] touch-manipulation">
+              className={inputCls}>
               <option value="">Pick a rate</option>
               {lk.rates.filter(r => r.is_active || r.id === rule.rate).map(r => <option key={r.id} value={r.id}>{rateLabel(r)}{r.is_active ? '' : ' (removed)'}</option>)}
             </select>
           </label>
         </div>
         {!readOnly && (
-          <button type="button" onClick={onRemove} aria-label="Remove exception"
-            className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
+          <IconBtn icon={X} label="Remove exception" onClick={onRemove} />
         )}
       </div>
     </div>
@@ -126,7 +124,7 @@ export function TaxBox({ value, onChange, under, inheritLabel, readOnly = false,
       <label className="block">
         <span className="text-[11px] text-muted-foreground">Rate</span>
         <select disabled={readOnly} value={t.rate || ''} aria-label="Tax rate" onChange={e => set({ ...t, rate: e.target.value || null })}
-          className="w-full text-sm border rounded-md px-2 bg-background min-h-[44px] touch-manipulation">
+          className={inputCls}>
           <option value="">{inheritLabel}</option>
           {lk.rates.filter(r => r.is_active || r.id === t.rate).map(r => <option key={r.id} value={r.id}>{rateLabel(r)}{r.is_active ? '' : ' (removed)'}</option>)}
         </select>
@@ -138,10 +136,9 @@ export function TaxBox({ value, onChange, under, inheritLabel, readOnly = false,
           onRemove={() => set({ ...t, rules: t.rules.filter((_, j) => j !== i) })} />
       ))}
       {!readOnly && (
-        <button type="button" onClick={() => set({ ...t, rules: [...t.rules, { venues: [], streams: [], types: [], rate: null }] })}
-          className="inline-flex items-center gap-1.5 text-xs border rounded-md px-3 min-h-[40px] hover:bg-accent touch-manipulation">
+        <Btn onClick={() => set({ ...t, rules: [...t.rules, { venues: [], streams: [], types: [], rate: null }] })}>
           <Plus className="w-3.5 h-3.5" /> Add an exception
-        </button>
+        </Btn>
       )}
       {problems.length > 0 && (
         <ul className="text-xs text-destructive space-y-0.5" data-testid="tax-problems">{problems.map(p => <li key={p}>{p}</li>)}</ul>

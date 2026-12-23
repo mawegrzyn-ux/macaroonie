@@ -40,7 +40,7 @@ import {
 } from '@dnd-kit/sortable'
 import { restrictToVerticalAxis, restrictToParentElement } from '@dnd-kit/modifiers'
 import { CSS } from '@dnd-kit/utilities'
-import { AlertTriangle, ChevronDown, ChevronRight, Copy, GripVertical, Loader2, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight, Copy, GripVertical, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useApi } from '@/lib/api'
 import {
@@ -51,6 +51,7 @@ import { variantOptionId } from '@shared/orderPricing.js'
 import { DISPLAY_LABELS } from '@shared/kiosk.js'
 import { OptionPicture } from './VariantGroupsManager'
 import { Field, Input, PriceInput, formatPrice, PickScale } from './shared'
+import { IconBtn, Btn, inputCls } from '@/components/kit'
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
   const r = Math.random() * 16 | 0
@@ -259,7 +260,7 @@ export function ComboStepsModal({ item, index, library = [], readOnly, onChange,
             <h2 className="text-sm font-semibold truncate">Steps: {item.name || 'Combo'}</h2>
             <p className="text-xs text-muted-foreground">In order. Drag the grip to move a step.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 flex items-center justify-center rounded-md hover:bg-accent"><X className="w-4 h-4" /></button>
+          <IconBtn icon={X} label="Close" onClick={onClose} />
         </div>
         {/* The scroll is on a div: a fieldset can't scroll in Chromium. */}
         <div className="flex-1 min-h-0 overflow-y-auto">
@@ -281,16 +282,15 @@ export function ComboStepsModal({ item, index, library = [], readOnly, onChange,
             </SortableContext>
           </DndContext>
           {!readOnly && steps.length < 12 && (
-            <button type="button" onClick={add}
-              className="inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[44px] bg-background hover:bg-accent touch-manipulation">
+            <Btn onClick={add}>
               <Plus className="w-4 h-4" /> Add a step
-            </button>
+            </Btn>
           )}
         </fieldset>
         </div>
         <div className="px-5 py-3 border-t flex items-center gap-3 shrink-0">
           <p className="text-[11px] text-muted-foreground flex-1">Changes are kept in this menu. Save the menu to keep them.</p>
-          <button type="button" onClick={onClose} className="bg-primary text-primary-foreground rounded-md px-5 min-h-[44px] text-sm font-medium">Done</button>
+          <Btn kind="main" onClick={onClose}>Done</Btn>
         </div>
       </div>
     </div>
@@ -326,13 +326,11 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
         </button>
         {!readOnly && (confirmDel ? (
           <span className="flex items-center gap-1 text-xs">
-            <button type="button" onClick={onRemove} className="px-2 min-h-[40px] rounded-md bg-destructive text-white">Remove step</button>
-            <button type="button" onClick={onCancelDel} className="px-2 min-h-[40px] rounded-md border">Keep</button>
+            <Btn kind="danger" onClick={onRemove}>Remove step</Btn>
+            <Btn onClick={onCancelDel}>Keep</Btn>
           </span>
         ) : (
-          <button type="button" onClick={onAskDel} aria-label="Remove step" className="w-10 h-10 flex items-center justify-center rounded-md text-destructive hover:bg-destructive/10">
-            <Trash2 className="w-4 h-4" />
-          </button>
+          <IconBtn icon={Trash2} label="Remove step" danger onClick={onAskDel} />
         ))}
       </div>
       {open && (
@@ -344,12 +342,12 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
             <Field label="How many">
               <div className="flex items-center gap-2 text-sm">
                 <select value={min} aria-label="At least" onChange={e => { const v = Number(e.target.value); onChange({ min: v, max: Math.max(v, max), ...(v > 0 ? { ask: 'always' } : {}) }) }}
-                  className="border rounded-md px-2 min-h-[44px] bg-background">
+                  className={cn(inputCls, 'w-auto')}>
                   {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
                 </select>
                 <span>to</span>
                 <select value={max} aria-label="At most" onChange={e => { const v = Number(e.target.value); onChange({ max: v, min: Math.min(v, min) }) }}
-                  className="border rounded-md px-2 min-h-[44px] bg-background">
+                  className={cn(inputCls, 'w-auto')}>
                   {Array.from({ length: 10 }, (_, n) => <option key={n + 1} value={n + 1}>{n + 1}</option>)}
                 </select>
                 <span className="text-muted-foreground text-xs">{min === 0 ? 'optional' : ''}</span>
@@ -397,7 +395,7 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
             <Field label="When it shows">
               <select value={step.when?.step_id || ''} aria-label="When it shows"
                 onChange={e => onChange({ when: e.target.value ? { step_id: e.target.value, option_ids: [] } : null })}
-                className="w-full border rounded-md px-2 min-h-[44px] bg-background text-sm">
+                className={inputCls}>
                 <option value="">Always</option>
                 {earlier.map((s, k) => <option key={s.id} value={s.id}>Only after step {k + 1}: {s.name || 'Choice ' + (k + 1)}</option>)}
               </select>
@@ -466,10 +464,7 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
                           <PriceInput pence={o.price_pence || null} onChange={p => setOption(j, { price_pence: p || 0 })} placeholder="+£0.00"
                             className="w-24 font-mono mt-1.5" aria-label={'Extra charge for ' + optionLabel(o, itemIndex)} />
                           {!readOnly && (
-                            <button type="button" onClick={() => onChange({ options: options.filter((_, k) => k !== j) })} aria-label={'Remove ' + optionLabel(o, itemIndex)}
-                              className="w-10 h-11 flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent mt-0.5">
-                              <X className="w-4 h-4" />
-                            </button>
+                            <IconBtn icon={X} label={'Remove ' + optionLabel(o, itemIndex)} onClick={() => onChange({ options: options.filter((_, k) => k !== j) })} className="mt-0.5" />
                           )}
                         </div>
                       )}
@@ -481,21 +476,20 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
             {options.length === 0 && <p className="text-[11px] text-amber-700">Add at least one choice.</p>}
             {!readOnly && (
               <div className="flex flex-wrap gap-2 mt-2">
-                <button type="button" onClick={() => setPicker(true)} className="inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[44px] bg-background hover:bg-accent touch-manipulation">
+                <Btn onClick={() => setPicker(true)}>
                   <Plus className="w-4 h-4" /> Dishes
-                </button>
+                </Btn>
                 {sectionsLeft.length > 0 && (
                   <select value="" aria-label="Add a whole section"
                     onChange={e => { if (e.target.value) onChange({ options: [...options, { id: newId(), type: 'section', section_id: e.target.value, price_pence: 0 }] }) }}
-                    className="text-sm border rounded-md px-2 min-h-[44px] bg-background">
+                    className={cn(inputCls, 'w-auto')}>
                     <option value="">+ A whole section…</option>
                     {sectionsLeft.map(sec => <option key={sec.id} value={sec.id}>{sec.title || 'Untitled'}</option>)}
                   </select>
                 )}
-                <button type="button" onClick={() => onChange({ options: [...options, { id: newId(), type: 'custom', label: '', kitchen_name: '', price_pence: 0 }] })}
-                  className="inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[44px] bg-background hover:bg-accent touch-manipulation">
+                <Btn onClick={() => onChange({ options: [...options, { id: newId(), type: 'custom', label: '', kitchen_name: '', price_pence: 0 }] })}>
                   <Plus className="w-4 h-4" /> New choice
-                </button>
+                </Btn>
               </div>
             )}
             <p className="text-[11px] text-muted-foreground mt-1">
@@ -661,7 +655,7 @@ function DealOptionsModal({ option, title, groups, library, readOnly, onChange, 
               What this dish asks inside the deal, one group at a time, and what its options cost extra. It stays the menu's dish: the kitchen, stock, allergens and photos follow it.
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 flex items-center justify-center rounded-md hover:bg-accent"><X className="w-4 h-4" /></button>
+          <IconBtn icon={X} label="Close" onClick={onClose} />
         </div>
         {/* The scroll is on a div: a fieldset can't scroll in Chromium. */}
         <div className="flex-1 min-h-0 overflow-y-auto">
@@ -678,7 +672,7 @@ function DealOptionsModal({ option, title, groups, library, readOnly, onChange, 
           <p className="text-[11px] text-muted-foreground flex-1">
             Change a copy's options and prices on <a href="/menus/variant-groups" target="_blank" rel="noreferrer" className="underline">Dish options</a> (opens a new tab). Save the menu to keep these.
           </p>
-          <button type="button" onClick={onClose} className="bg-primary text-primary-foreground rounded-md px-5 min-h-[44px] text-sm font-medium">Done</button>
+          <Btn kind="main" onClick={onClose}>Done</Btn>
         </div>
       </div>
     </div>
@@ -748,16 +742,15 @@ function DealGroupRow({ group, change, library, copying, onCopy, onChange }) {
           <div className="flex flex-wrap items-center gap-2">
             <select value={change?.group_id || ''} aria-label={'Group the deal asks instead of ' + group.name} data-testid="deal-swap"
               onChange={e => { if (e.target.value) { setWaiting(false); onChange({ use: 'swap', group_id: e.target.value, ...limits, ...(e.target.value === change?.group_id && change?.prices ? { prices: change.prices } : {}) }) } }}
-              className="text-sm border rounded-md px-2 min-h-[44px] bg-background min-w-[12rem] max-w-full">
+              className={cn(inputCls, 'min-w-[12rem] max-w-full w-auto')}>
               <option value="">Choose a group…</option>
               {others.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
               {change?.group_id && !swapTo && <option value={change.group_id}>A group that's gone</option>}
             </select>
             {group.key !== 'variants' && (
-              <button type="button" onClick={onCopy} disabled={copying} data-testid="deal-copy"
-                className="inline-flex items-center gap-1.5 text-xs border rounded-md px-3 min-h-[44px] bg-background hover:bg-accent touch-manipulation">
-                {copying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />} Make a copy of {group.name} for this deal
-              </button>
+              <Btn busy={copying} onClick={onCopy} disabled={copying} data-testid="deal-copy">
+                {!copying && <Copy className="w-3.5 h-3.5" />} Make a copy of {group.name} for this deal
+              </Btn>
             )}
           </div>
           {change?.group_id && !swapTo && <p className="text-[11px] text-amber-700">That group was deleted: the deal leaves {group.name} out until you choose another.</p>}
@@ -767,13 +760,13 @@ function DealGroupRow({ group, change, library, copying, onCopy, onChange }) {
         <div className="flex items-center gap-2 text-xs flex-wrap">
           <span>How many</span>
           <select value={change?.min ?? ''} aria-label={'At least, ' + group.name} onChange={e => setLimit('min', e.target.value)} data-testid="deal-min"
-            className="border rounded-md px-2 min-h-[40px] bg-background">
+            className={cn(inputCls, 'w-auto')}>
             <option value="">As the group ({base.min})</option>
             {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
           </select>
           <span>to</span>
           <select value={change?.max ?? ''} aria-label={'At most, ' + group.name} onChange={e => setLimit('max', e.target.value)} data-testid="deal-max"
-            className="border rounded-md px-2 min-h-[40px] bg-background">
+            className={cn(inputCls, 'w-auto')}>
             <option value="">As the group ({base.max})</option>
             {Array.from({ length: 10 }, (_, n) => <option key={n + 1} value={n + 1}>{n + 1}</option>)}
           </select>
@@ -872,7 +865,7 @@ function DishPicker({ dishes, chosen, onToggle, onClose }) {
       <div className="bg-background rounded-xl shadow-xl w-full max-w-lg flex flex-col max-h-[85vh]" role="dialog" aria-label="Choose dishes">
         <div className="px-4 py-3 section-head flex items-center gap-2 shrink-0">
           <p className="text-sm font-semibold flex-1">Dishes from this menu</p>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 flex items-center justify-center rounded-md hover:bg-accent"><X className="w-4 h-4" /></button>
+          <IconBtn icon={X} label="Close" onClick={onClose} />
         </div>
         <div className="px-4 pt-3 shrink-0">
           <div className="relative">
@@ -900,7 +893,7 @@ function DishPicker({ dishes, chosen, onToggle, onClose }) {
           {!bySection.length && <p className="text-sm text-muted-foreground">No dishes match.</p>}
         </div>
         <div className="px-4 py-3 border-t flex justify-end shrink-0">
-          <button type="button" onClick={onClose} className="bg-primary text-primary-foreground rounded-md px-5 min-h-[44px] text-sm font-medium">Done</button>
+          <Btn kind="main" onClick={onClose}>Done</Btn>
         </div>
       </div>
     </div>

@@ -3,6 +3,7 @@
 // section or dish can follow the level above ("Same as ...") or set its own,
 // the most specific winning, as tax does.
 import { ITEM_TYPES, TYPE_LABELS } from '@shared/catalogue.js'
+import { inputCls } from '@/components/kit'
 
 export function ItemTypePicker({ value, onChange, inherit = null, inheritLabel = '', readOnly = false, title, hint }) {
   const own = ITEM_TYPES.includes(value) ? value : ''
@@ -11,7 +12,7 @@ export function ItemTypePicker({ value, onChange, inherit = null, inheritLabel =
       <span className="text-xs font-medium">{title}</span>
       <select value={own} disabled={readOnly} data-testid="item-type"
         onChange={e => onChange(e.target.value || null)}
-        className="w-full min-h-[44px] rounded-md border bg-background px-2 text-sm touch-manipulation">
+        className={inputCls}>
         {inherit && <option value="">{inheritLabel} ({TYPE_LABELS[inherit]})</option>}
         {ITEM_TYPES.map(t => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
       </select>

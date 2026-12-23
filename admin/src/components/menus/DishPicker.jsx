@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react'
 import { Search, ChevronDown, ChevronRight, X, ListChecks } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Btn } from '@/components/kit'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
 
@@ -56,10 +57,9 @@ export function DishPicker({ catalog, itemIds, sectionIds = [], onChange, allowS
           {itemIds.map(id => chip('item', id, names.items[id] || 'Removed dish'))}
         </div>
       )}
-      <button type="button" onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 min-h-[44px] px-3 border rounded-md text-sm bg-background touch-manipulation">
+      <Btn onClick={() => setOpen(true)}>
         <ListChecks className="w-4 h-4" /> {count ? 'Change dishes' : emptyLabel}
-      </button>
+      </Btn>
       {open && (
         <DishPickerModal catalog={catalog} title={title} allowSections={allowSections}
           itemIds={itemIds} sectionIds={sections}
@@ -151,9 +151,8 @@ export function DishPickerModal({ catalog, title, allowSections, itemIds, sectio
             <button type="button" onClick={() => { setItemSet(new Set()); setSectionSet(new Set()) }}
               className="min-h-[48px] px-3 text-sm text-muted-foreground underline touch-manipulation">Clear</button>
           )}
-          <button type="button" onClick={onCancel} className="min-h-[48px] px-4 border rounded-lg text-sm touch-manipulation">Cancel</button>
-          <button type="button" onClick={() => onDone({ item_ids: [...itemSet], section_ids: [...sectionSet] })}
-            className="min-h-[48px] px-5 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation">Done</button>
+          <Btn onClick={onCancel}>Cancel</Btn>
+          <Btn kind="main" onClick={() => onDone({ item_ids: [...itemSet], section_ids: [...sectionSet] })}>Done</Btn>
         </div>
       </div>
     </div>

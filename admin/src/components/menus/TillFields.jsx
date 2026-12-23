@@ -13,6 +13,7 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
 import { Field, Input } from './shared'
+import { inputCls } from '@/components/kit'
 
 const COLOURS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#4b5563']
 
@@ -43,7 +44,7 @@ function ColourRow({ value, onChange, inheritLabel }) {
 function CourseSelect({ courses, value, onChange, inheritLabel }) {
   return (
     <select value={value || ''} onChange={e => onChange(e.target.value || null)}
-      className="w-full text-sm border rounded-md px-2 bg-background min-h-[44px] touch-manipulation">
+      className={inputCls}>
       <option value="">{inheritLabel}</option>
       {courses.filter(c => c.is_active || c.id === value).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
     </select>

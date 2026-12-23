@@ -29,3 +29,36 @@ export function menusSentence(menus, one = 'menu', many = one + 's') {
 /** A menu's web address from its name: lower case, digits and hyphens. */
 export const addressFrom = name => String(name).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
+
+/** The sentence on Tax rates: how many there are, and the one used where nothing is set. */
+export function taxSentence(rates) {
+  const on = rates.filter(r => r.is_active)
+  if (!on.length) return 'No tax rates yet.'
+  const usual = on.find(r => r.is_default)
+  return on.length + (on.length === 1 ? ' rate.' : ' rates.')
+    + (usual ? ' A dish with no rate of its own is charged ' + usual.name + ', ' + Number(usual.rate) + '%.' : '')
+}
+
+/** The sentence on Allergen and diet tags. `missing`: how many of the 14 aren't set up. */
+export function tagsSentence(allergens, diets, missing) {
+  const n = (c, one, many) => c + ' ' + (c === 1 ? one : many)
+  return n(allergens, 'allergen', 'allergens') + ' and ' + n(diets, 'diet tag', 'diet tags') + '.'
+    + (missing ? ' ' + missing + ' of the 14 the law names ' + (missing === 1 ? 'is' : 'are') + ' missing.' : '')
+}
+
+/** The sentence on Menu translations. */
+export function translationSentence(done, total, language) {
+  if (!total) return 'Nothing to translate yet. Make a menu first.'
+  if (done >= total) return 'Everything is in ' + language + '.'
+  const left = total - done
+  return done + ' of ' + total + ' are in ' + language + '. ' + left + (left === 1 ? ' shows' : ' show') + ' as written.'
+}
+
+/** The sentence on the Menu print designer: how many menus have a design of their own. */
+export function printSentence(menus, designs) {
+  if (!menus.length) return 'No menus yet.'
+  const own = menus.filter(m => m.print_design_id)
+  if (!own.length) return (designs ? '' : 'No designs yet. ') + 'Every menu prints in the automatic layout.'
+  if (own.length === menus.length) return menus.length === 1 ? own[0].name + ' prints with its own design.' : 'Every menu prints with its own design.'
+  return list(own.length > 3 ? [own.length + ' menus'] : own.map(m => m.name)) + (own.length === 1 ? ' prints' : ' print') + ' with a design. The rest use the automatic layout.'
+}

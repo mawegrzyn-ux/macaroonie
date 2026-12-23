@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PICK_SCALE_MIN, PICK_SCALE_MAX } from '@shared/combos.js'
-import { Btn as KitBtn, Field as KitField, Section, inputCls } from '@/components/kit'
+import { Btn as KitBtn, Field as KitField, Section, inputCls, IconBtn } from '@/components/kit'
 
 // The plain parts are the office kit's (components/kit): new code imports them from there.
 export const Card = ({ description, action, ...props }) => <Section hint={description} actions={action} {...props} />
@@ -97,13 +97,11 @@ export function PickScale({ value, onChange, testid = 'pick-scale' }) {
           ? <p className="flex-1 min-w-[10rem] text-[11px] text-muted-foreground">About a quarter of the photo's width, smaller when several picks share the corner.</p>
           : (
             <div className="flex-1 min-w-[12rem] flex items-center gap-1.5">
-              <button type="button" onClick={() => step(-5)} disabled={value <= PICK_SCALE_MIN} aria-label="Smaller"
-                className="w-11 h-11 shrink-0 rounded-md border bg-background flex items-center justify-center touch-manipulation disabled:opacity-40"><Minus className="w-4 h-4" /></button>
+              <IconBtn icon={Minus} label="Smaller" onClick={() => step(-5)} disabled={value <= PICK_SCALE_MIN} />
               <input type="range" min={PICK_SCALE_MIN} max={PICK_SCALE_MAX} step={1} value={value}
                 onChange={e => onChange(Number(e.target.value))} aria-label="Corner picture size, % of the photo's width"
                 className="flex-1 min-w-0 h-11 touch-manipulation" data-testid={testid + '-range'} />
-              <button type="button" onClick={() => step(5)} disabled={value >= PICK_SCALE_MAX} aria-label="Bigger"
-                className="w-11 h-11 shrink-0 rounded-md border bg-background flex items-center justify-center touch-manipulation disabled:opacity-40"><Plus className="w-4 h-4" /></button>
+              <IconBtn icon={Plus} label="Bigger" onClick={() => step(5)} disabled={value >= PICK_SCALE_MAX} />
               <span className="text-xs tabular-nums w-[5.5rem] shrink-0" data-testid={testid + '-value'}>{value}% of the photo</span>
             </div>
           )}

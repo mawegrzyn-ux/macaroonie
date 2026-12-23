@@ -24,6 +24,7 @@ import { prepareFile, sizeText } from '@/components/ai/attachments'
 import { Field, Input, TextArea, Btn, PriceInput } from '@/components/menus/shared'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { photoCapture } from '../../lib/officeApp'
+import { IconBtn, inputCls } from '@/components/kit'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,application/pdf,.pdf'
@@ -79,14 +80,8 @@ function DishRow({ d, onChange, onRemove }) {
           <PriceInput pence={d.price != null ? Math.round(d.price * 100) : null} aria-label={'Price of ' + d.name}
             onChange={p => onChange({ price: p == null ? undefined : p / 100 })} className="w-24 shrink-0" placeholder="Price" />
         )}
-        <button type="button" onClick={() => setMore(m => !m)} aria-label={more ? 'Less' : 'Description'} aria-expanded={more}
-          className="w-11 h-11 shrink-0 rounded-md border flex items-center justify-center touch-manipulation">
-          <ChevronDown className={cn('w-4 h-4 transition-transform', more && 'rotate-180')} />
-        </button>
-        <button type="button" onClick={onRemove} aria-label={'Remove ' + d.name}
-          className="w-11 h-11 shrink-0 rounded-md border flex items-center justify-center text-destructive touch-manipulation">
-          <Trash2 className="w-4 h-4" />
-        </button>
+        <IconBtn icon={ChevronDown} label={more ? 'Less' : 'Description'} onClick={() => setMore(m => !m)} aria-expanded={more} />
+        <IconBtn icon={Trash2} label={'Remove ' + d.name} danger onClick={onRemove} />
       </div>
       {(more || d.description) && (more
         ? <TextArea rows={2} value={d.description || ''} onChange={e => onChange({ description: e.target.value || undefined })} aria-label={'Description of ' + d.name} />
@@ -273,7 +268,7 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
         {!hideVenue && (
           <Field label="For">
             <select value={draft.venue_id} onChange={e => setDraft(d => ({ ...d, venue_id: e.target.value }))}
-              className="w-full h-11 border rounded-md px-3 text-sm bg-background" data-testid="mi-venue">
+              className={inputCls} data-testid="mi-venue">
               <option value="">All venues</option>
               {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
@@ -288,14 +283,8 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
             <div className="flex items-center gap-2 px-3 py-2 section-head">
               <Input value={s.section} onChange={e => setSection(s.key, { section: e.target.value })} aria-label="Section title" className="flex-1 min-w-0 font-medium" />
               <span className="text-xs text-muted-foreground shrink-0">{s.dishes.length}</span>
-              <button type="button" onClick={() => setSection(s.key, { open: !s.open })} aria-label={s.open ? 'Fold' : 'Open'} aria-expanded={s.open}
-                className="w-11 h-11 shrink-0 rounded-md border bg-background flex items-center justify-center touch-manipulation">
-                <ChevronDown className={cn('w-4 h-4 transition-transform', s.open && 'rotate-180')} />
-              </button>
-              <button type="button" onClick={() => setDraft(d => ({ ...d, sections: d.sections.filter(x => x.key !== s.key) }))} aria-label={'Remove the section ' + s.section}
-                className="w-11 h-11 shrink-0 rounded-md border bg-background flex items-center justify-center text-destructive touch-manipulation">
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <IconBtn icon={ChevronDown} label={s.open ? 'Fold' : 'Open'} onClick={() => setSection(s.key, { open: !s.open })} aria-expanded={s.open} />
+              <IconBtn icon={Trash2} label={'Remove the section ' + s.section} danger onClick={() => setDraft(d => ({ ...d, sections: d.sections.filter(x => x.key !== s.key) }))} />
             </div>
             {s.open && (
               <ul className="divide-y px-3">
@@ -333,9 +322,7 @@ export function MenuImportModal({ onClose, onCreated, ...props }) {
         <div className="flex items-center gap-3 px-4 py-3 border-b">
           <Sparkles className="w-4 h-4 text-primary shrink-0" />
           <h2 className="text-sm font-semibold flex-1">New menu from a photo or PDF</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="h-11 w-11 -mr-2 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
+          <IconBtn icon={X} label="Close" onClick={onClose} className="-mr-2" />
         </div>
         <div className="flex-1 overflow-y-auto max-h-[85vh] p-4">
           <MenuImport {...props} onCancel={onClose} onCreated={r => setDone(r)} />

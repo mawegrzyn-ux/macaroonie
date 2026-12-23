@@ -56,7 +56,7 @@ import { itemType, cleanItemType, needsAllergens, typeSwitches, codeProblems, cl
 import { MenuList, MenuChips } from '@/components/menus/MenuList'
 import { inRole } from '@/components/InRole'
 import { Fold } from '@/components/menus/Fold'
-import { Btn, Check, Chip, EmptyPage, IconBtn, Modal, Note, Pick, Segmented, SortableRows, ViewOnly, WorkBar, errorText, inputCls } from '@/components/kit'
+import { Btn, Check, Chip, EmptyPage, IconBtn, Modal, Note, Pick, Segmented, SortableRows, Tabs, ViewOnly, WorkBar, errorText, inputCls } from '@/components/kit'
 import { normTax, cleanTax } from '@shared/tax.js'
 import { moveDealGroup } from '@shared/combos.js'
 import { variantOptionId } from '@shared/orderPricing.js'
@@ -512,170 +512,68 @@ function EditorChips({ id }) {
 
 // ── Menu details modal (name, slug, scope, print settings…) ─
 
-function MenuDetailsModal({ draft, venues, onChange, onClose }) {
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="px-5 h-14 border-b flex items-center justify-between sticky top-0 bg-background">
-          <h2 className="font-semibold text-sm">Menu details</h2>
-          <button onClick={onClose} className="p-1 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Name"><Input value={draft.name} onChange={e => onChange('name', e.target.value)} /></Field>
-          <Field label="URL slug">
-            <Input value={draft.slug} onChange={e => onChange('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
-          </Field>
-          <Field label="Tagline"><Input value={draft.tagline || ''} onChange={e => onChange('tagline', e.target.value)} /></Field>
-          <Field label="Service times" hint="e.g. 'Tue–Sat · Dinner 6 PM – 10 PM'">
-            <Input value={draft.service_times || ''} onChange={e => onChange('service_times', e.target.value)} />
-          </Field>
-          <Field label="Scope">
-            <select value={draft.venue_id || ''} onChange={e => onChange('venue_id', e.target.value || null)}
-              className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
-              <option value="">All venues (tenant-wide)</option>
-              {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Paper size">
-            <select value={draft.print_paper_size || 'A4'} onChange={e => onChange('print_paper_size', e.target.value)}
-              className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
-              <option value="A4">A4</option>
-              <option value="A3">A3</option>
-            </select>
-          </Field>
-          <Field label="Orientation">
-            <select value={draft.print_orientation || 'landscape'} onChange={e => onChange('print_orientation', e.target.value)}
-              className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
-              <option value="landscape">Landscape</option>
-              <option value="portrait">Portrait</option>
-            </select>
-          </Field>
-          <Field label="Print columns" hint="A3 or portrait leaves more/less room per column — adjust this to match.">
-            <select value={draft.print_columns ?? 4} onChange={e => onChange('print_columns', Number(e.target.value))}
-              className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
-              {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </Field>
-          <PrintLayoutFields draft={draft} onChange={onChange} />
-          <div className="sm:col-span-2">
-            <Field label="Intro line" hint="Short note shown at the top of the menu. Formatting and font choices apply on the website — the printable PDF always uses the menu's print styling.">
-              <RichTextEditor
-                value={draft.intro_line || ''}
-                onChange={html => onChange('intro_line', html)}
-                compact
-                showFontFamily
-                minHeight={90}
-                placeholder="Looking for starters? Our dinner menu is available all day…"
-              />
-            </Field>
-          </div>
-          <div className="sm:col-span-2">
-            <ItemTypePicker value={cleanItemType(draft.item_type) || 'food'} onChange={t => onChange('item_type', t || 'food')}
-              title="What this menu sells (a section's or a dish's own setting wins)"
-              hint="Retail goods and services have no allergens, diet tags or calories. Food is food and drink." />
-          </div>
-          <div className="sm:col-span-2">
-            <TaxBox value={draft.tax} onChange={tax => onChange('tax', tax)} under={t => [null, null, t]}
-              inheritLabel="The default rate (Menus, Tax rates)"
-              title="Tax for this menu (a section's or a dish's own setting wins)" />
-          </div>
-          <div className="sm:col-span-2 space-y-2 pt-1 border-t">
-            <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
-              <input type="checkbox" checked={!!draft.is_published}
-                onChange={e => onChange('is_published', e.target.checked)} />
-              Shown to guests: on the website, online ordering and the till once the menu is published
-            </label>
-            <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
-              <input type="checkbox" checked={!!draft.print_hide_variant_group_headers}
-                onChange={e => onChange('print_hide_variant_group_headers', e.target.checked)} />
-              Don't print option group headers (e.g. "Choose your protein")
-            </label>
-            <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
-              <input type="checkbox" checked={!!draft.hide_zero_priced_variants}
-                onChange={e => onChange('hide_zero_priced_variants', e.target.checked)} />
-              Don't show a price on zero-priced variants (print, website, online ordering)
-            </label>
-            <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
-              <input type="checkbox" checked={!!draft.hide_unpriced_variants}
-                onChange={e => onChange('hide_unpriced_variants', e.target.checked)} />
-              Don't show the variant option at all if it isn't priced (print, website, online ordering)
-            </label>
-          </div>
-        </div>
-        <div className="px-5 py-3 border-t flex items-center justify-end">
-          <Btn onClick={onClose}>Done</Btn>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // Print layout (menus.print_settings, migration 120). Missing keys mean the
 // original layout, so an untouched menu prints as before.
-const FONT_SCALES = [80, 85, 90, 95, 100, 105, 110, 115, 120, 130]
-const MARGINS = [
-  { value: '', label: 'Standard (8mm top and bottom, 12mm sides)' },
-  { value: '5', label: 'Narrow (5mm)' },
-  { value: '10', label: '10mm' },
-  { value: '15', label: 'Wide (15mm)' },
-  { value: '20', label: 'Extra wide (20mm)' },
-]
-const selectCls = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[44px] touch-manipulation'
+const opts = pairs => pairs.map(([value, label]) => ({ value, label }))
+const FONT_SCALES = opts([80, 85, 90, 95, 100, 105, 110, 115, 120, 130].map(n => [n, n + '%' + (n === 100 ? ' (usual)' : '')]))
+const MARGINS = opts([['', 'Usual (8 mm top and bottom, 12 mm sides)'], ['5', 'Narrow (5 mm)'], ['10', '10 mm'], ['15', 'Wide (15 mm)'], ['20', 'Extra wide (20 mm)']])
 
-function PrintLayoutFields({ draft, onChange }) {
+function MenuDetailsModal({ draft, venues, onChange, onClose }) {
+  const [tab, setTab] = useState('about')
   const ps = draft.print_settings || {}
   const setPs = (k, v) => onChange('print_settings', { ...ps, [k]: v })
   return (
-    <div className="sm:col-span-2 border-t pt-3 space-y-3">
-      <div>
-        <p className="text-sm font-semibold">Print layout</p>
-        <p className="text-xs text-muted-foreground">
-          Each section can also start on a new page or column, or be kept in one piece (under its title in the menu).
-          The print page marks any page that is too long for one sheet.
-        </p>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Font size">
-          <select value={ps.font_scale ?? 100} onChange={e => setPs('font_scale', Number(e.target.value))} className={selectCls}>
-            {FONT_SCALES.map(n => <option key={n} value={n}>{n}%{n === 100 ? ' (standard)' : ''}</option>)}
-          </select>
+    <Modal wide title={menuWord(draft.item_type) + ' settings'} onClose={onClose} dirty={false} testid="menu-settings"
+      footer={<><Btn kind="main" onClick={onClose}>Done</Btn><span className="text-sm text-muted-foreground self-center">Kept when you save the menu.</span></>}>
+      <Tabs value={tab} onChange={setTab} label="Menu settings" tabs={[{ key: 'about', label: 'About it' }, { key: 'print', label: 'Printing' }, { key: 'more', label: 'Prices and tax' }]} />
+      {tab === 'about' && <>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Name"><Input value={draft.name} onChange={e => onChange('name', e.target.value)} /></Field>
+          <Field label="Where it is sold">
+            <Pick label="Where it is sold" value={draft.venue_id || ''} onChange={v => onChange('venue_id', v || null)} className="w-full" options={[{ value: '', label: 'Every venue' }, ...venues.map(v => ({ value: v.id, label: 'Only ' + v.name }))]} />
+          </Field>
+          <Field label="A line under the name"><Input value={draft.tagline || ''} onChange={e => onChange('tagline', e.target.value)} placeholder="e.g. Classics, curries and everything in between" /></Field>
+          <Field label="When it is served" hint="In words, for guests to read."><Input value={draft.service_times || ''} onChange={e => onChange('service_times', e.target.value)} placeholder="e.g. Tuesday to Saturday, 6 to 10 pm" /></Field>
+        </div>
+        <Check checked={!!draft.is_published} onChange={v => onChange('is_published', v)} label="Show it to guests" hint="On the website, online ordering and the till, once it is published." />
+        <Field label="A note at the top" hint="Its fonts and colours show on the website. The printed menu keeps its own style.">
+          <RichTextEditor value={draft.intro_line || ''} onChange={html => onChange('intro_line', html)} compact showFontFamily minHeight={90} placeholder="e.g. Looking for starters? They are on the all day menu." />
         </Field>
-        <Field label="Page margins">
-          <select value={ps.margin_mm == null ? '' : String(ps.margin_mm)}
-            onChange={e => setPs('margin_mm', e.target.value === '' ? null : Number(e.target.value))} className={selectCls}>
-            {MARGINS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+        <Field label="Its web address" hint="Changing it breaks links people have saved.">
+          <span className="flex items-center gap-1 text-sm"><span className="text-muted-foreground shrink-0">/menus/</span>
+            <Input value={draft.slug} aria-label="Its web address" onChange={e => onChange('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} /></span>
         </Field>
-        <Field label="Header on later pages">
-          <select value={ps.repeat_header || 'first'} onChange={e => setPs('repeat_header', e.target.value)} className={selectCls}>
-            <option value="first">None (first page only)</option>
-            <option value="compact">One line: menu name</option>
-            <option value="full">Full header on every page</option>
-          </select>
-        </Field>
-        <Field label="Variant options per row" hint="Side by side saves space on dishes with several options (Chicken, Prawns, Beef...).">
-          <select value={ps.variant_columns ?? 1} onChange={e => setPs('variant_columns', Number(e.target.value))} className={selectCls}>
-            <option value={1}>1 (one per line)</option>
-            <option value={2}>2 side by side</option>
-            <option value={3}>3 side by side</option>
-          </select>
-        </Field>
-      </div>
-      <div className="space-y-1">
-        <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
-          <input type="checkbox" checked={!!ps.repeat_footer} onChange={e => setPs('repeat_footer', e.target.checked)} />
-          Repeat the footer (allergen key, notes and footer line) on every page
-        </label>
-        <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
-          <input type="checkbox" checked={!!ps.page_numbers} onChange={e => setPs('page_numbers', e.target.checked)} />
-          Page numbers ("Page 1 of 3")
-        </label>
-        <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
-          <input type="checkbox" checked={!!ps.keep_sections} onChange={e => setPs('keep_sections', e.target.checked)} />
-          Keep every section in one piece
-        </label>
-      </div>
-    </div>
+      </>}
+      {tab === 'print' && <>
+        <p className="text-sm text-muted-foreground">For the simple printed menu. For full control of the page, use Design the print.</p>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Paper"><Pick label="Paper" value={draft.print_paper_size || 'A4'} onChange={v => onChange('print_paper_size', v)} className="w-full" options={opts([['A4', 'A4'], ['A3', 'A3']])} /></Field>
+          <Field label="Which way round"><Pick label="Which way round" value={draft.print_orientation || 'landscape'} onChange={v => onChange('print_orientation', v)} className="w-full" options={opts([['landscape', 'Landscape'], ['portrait', 'Portrait']])} /></Field>
+          <Field label="Columns"><Pick label="Columns" value={draft.print_columns ?? 4} onChange={v => onChange('print_columns', Number(v))} className="w-full" options={opts([1, 2, 3, 4, 5, 6].map(n => [n, String(n)]))} /></Field>
+          <Field label="Size of the words"><Pick label="Size of the words" value={ps.font_scale ?? 100} onChange={v => setPs('font_scale', Number(v))} className="w-full" options={FONT_SCALES} /></Field>
+          <Field label="Margins"><Pick label="Margins" value={ps.margin_mm == null ? '' : String(ps.margin_mm)} onChange={v => setPs('margin_mm', v === '' ? null : Number(v))} className="w-full" options={MARGINS} /></Field>
+          <Field label="Top of the later pages"><Pick label="Top of the later pages" value={ps.repeat_header || 'first'} onChange={v => setPs('repeat_header', v)} className="w-full" options={opts([['first', 'Nothing'], ['compact', 'The menu\'s name'], ['full', 'The whole heading again']])} /></Field>
+          <Field label="A dish's options" hint="Side by side saves room when a dish has several.">
+            <Pick label="A dish's options" value={ps.variant_columns ?? 1} onChange={v => setPs('variant_columns', Number(v))} className="w-full" options={opts([[1, 'One on each line'], [2, 'Two side by side'], [3, 'Three side by side']])} />
+          </Field>
+        </div>
+        <div>
+          <Check checked={!!ps.repeat_footer} onChange={v => setPs('repeat_footer', v)} label="Repeat the foot on every page" hint="The allergen signs, the notes and the last line." />
+          <Check checked={!!ps.page_numbers} onChange={v => setPs('page_numbers', v)} label="Number the pages" />
+          <Check checked={!!ps.keep_sections} onChange={v => setPs('keep_sections', v)} label="Keep every section in one piece" />
+          <Check checked={!!draft.print_hide_variant_group_headers} onChange={v => onChange('print_hide_variant_group_headers', v)} label="Leave out the questions above options" hint="e.g. Choose your protein" />
+        </div>
+      </>}
+      {tab === 'more' && <>
+        <div>
+          <Check checked={!!draft.hide_zero_priced_variants} onChange={v => onChange('hide_zero_priced_variants', v)} label="Don't show £0.00 beside an option" hint="In print, on the website and online." />
+          <Check checked={!!draft.hide_unpriced_variants} onChange={v => onChange('hide_unpriced_variants', v)} label="Leave out options with no price" hint="In print, on the website and online." />
+        </div>
+        <TaxBox value={draft.tax} onChange={tax => onChange('tax', tax)} under={t => [null, null, t]} inheritLabel="The usual rate (Menus, Tax rates)" title="Tax (a section's or a dish's own setting wins)" />
+        <ItemTypePicker value={cleanItemType(draft.item_type) || 'food'} onChange={t => onChange('item_type', t || 'food')} title="What it sells (a section's or a dish's own setting wins)"
+          hint="Goods and services have no allergens, diet tags or calories. Food is food and drink." />
+      </>}
+    </Modal>
   )
 }
 
@@ -815,12 +713,10 @@ function RemoveAsk({ ask, onYes, onNo, testId, className }) {
       className={cn('flex flex-wrap items-center gap-2 bg-destructive/5 cursor-default scroll-mb-20', className)}>
       <p className="text-sm flex-1 min-w-[12rem]"><strong>{ask.question}</strong> {ask.detail}</p>
       <div className="flex gap-2">
-        <button type="button" onClick={onYes} data-testid="remove-yes"
-          className="text-sm font-medium rounded-md px-3 min-h-[48px] bg-destructive text-destructive-foreground touch-manipulation">
+        <Btn kind="danger" onClick={onYes} data-testid="remove-yes">
           {ask.yes}
-        </button>
-        <button type="button" onClick={onNo} data-testid="remove-no"
-          className="text-sm rounded-md px-3 min-h-[48px] border bg-background touch-manipulation">{ask.no}</button>
+        </Btn>
+        <Btn onClick={onNo} data-testid="remove-no">{ask.no}</Btn>
       </div>
     </div>
   )
@@ -974,14 +870,11 @@ function SectionImagePicker({ url, onChange, disabled }) {
   return (
     <>
       <FileDropArea onFiles={drop.onFiles} onRefused={drop.onRefused} disabled={disabled || drop.busy} label={null} className="shrink-0">
-        <button type="button" onClick={() => setOpen(true)} title="Category icon/image (optional): pick one, or drop a picture here"
-          className="w-9 h-9 rounded-md border overflow-hidden bg-white flex items-center justify-center hover:border-primary">
-          {drop.busy
-            ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-            : url
+        <Btn busy={drop.busy} onClick={() => setOpen(true)} title="Category icon/image (optional): pick one, or drop a picture here">
+          {url
               ? <img src={url} alt="" draggable={false} className="w-full h-full object-cover" />
               : <ImageIcon className="w-4 h-4 text-muted-foreground" />}
-        </button>
+        </Btn>
         {url && (
           <button type="button" onClick={() => onChange(null)}
             className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-background border text-destructive flex items-center justify-center shadow-sm"
@@ -1008,14 +901,11 @@ function ItemImagePicker({ url, onChange, disabled }) {
   return (
     <>
       <FileDropArea onFiles={drop.onFiles} onRefused={drop.onRefused} disabled={disabled || drop.busy} label="Drop" className="shrink-0">
-        <button type="button" onClick={() => setOpen(true)} title="Pick a photo, or drop one here"
-          className="w-16 h-16 rounded-md border overflow-hidden bg-muted/30 flex items-center justify-center hover:border-primary">
-          {drop.busy
-            ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-            : url
+        <Btn busy={drop.busy} onClick={() => setOpen(true)} title="Pick a photo, or drop one here" className="w-16">
+          {url
               ? <img src={url} alt="" draggable={false} className="w-full h-full object-cover" />
               : <ImageIcon className="w-5 h-5 text-muted-foreground" />}
-        </button>
+        </Btn>
         {url && (
           <button type="button" onClick={() => onChange(null)}
             className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-background border text-destructive flex items-center justify-center shadow-sm"
@@ -1164,10 +1054,9 @@ function AttachedGroupCard({ group: g, open, onToggle, onDetach, onOverride }) {
           </span>
         </div>
         {!readOnly && (
-          <button type="button" onClick={ask ? () => setAsking(true) : onDetach}
-            className="text-[11px] text-destructive hover:underline px-2 min-h-[44px] shrink-0 touch-manipulation">
+          <Btn kind="quiet" onClick={ask ? () => setAsking(true) : onDetach}>
             Detach
-          </button>
+          </Btn>
         )}
       </div>
       {asking && ask && (
@@ -1188,9 +1077,7 @@ function AttachedGroupCard({ group: g, open, onToggle, onDetach, onOverride }) {
                 className={cn('w-24 font-mono text-xs', o.overridden && 'border-violet-400')}
               />
               {o.overridden && (
-                <button type="button"
-                  onClick={() => onOverride(g.group_id, o.option_id, o.default_pence, o.default_pence)}
-                  className="text-[10px] text-violet-700 hover:underline">Reset</button>
+                <Btn kind="quiet" onClick={() => onOverride(g.group_id, o.option_id, o.default_pence, o.default_pence)}>Reset</Btn>
               )}
             </div>
           ))}
@@ -1302,15 +1189,13 @@ function OwnOptionsCard({ item, variantGroups, attachedIds, onToGroup, onRemove 
       {!readOnly && !confirmRemove && (
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={toGroup} disabled={busy} data-testid="own-options-to-group"
-              className="inline-flex items-center gap-1.5 text-xs font-medium rounded-md px-3 min-h-[40px] bg-amber-700 text-white hover:bg-amber-800 disabled:opacity-60 touch-manipulation">
-              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Layers className="w-3.5 h-3.5" />}
+            <Btn kind="quiet" busy={busy} onClick={toGroup} disabled={busy} data-testid="own-options-to-group">
+              {!busy && <Layers className="w-3.5 h-3.5" />}
               {match ? 'Use the option group' : 'Turn into an option group'}
-            </button>
-            <button type="button" onClick={() => setConfirmRemove(true)} data-testid="own-options-remove"
-              className="text-xs rounded-md px-3 min-h-[40px] border border-amber-300 text-amber-900 hover:bg-amber-100 touch-manipulation">
+            </Btn>
+            <Btn onClick={() => setConfirmRemove(true)} data-testid="own-options-remove">
               Remove
-            </button>
+            </Btn>
           </div>
           <p className="text-[11px] text-amber-900/80" data-testid="own-options-hint">
             {match
@@ -1329,12 +1214,10 @@ function OwnOptionsCard({ item, variantGroups, attachedIds, onToGroup, onRemove 
             {' '}{WHEN}
           </p>
           <div className="flex gap-2">
-            <button type="button" onClick={() => { setConfirmRemove(false); onRemove() }}
-              className="text-xs font-medium rounded-md px-3 min-h-[40px] bg-destructive text-destructive-foreground touch-manipulation">
+            <Btn kind="danger" onClick={() => { setConfirmRemove(false); onRemove() }}>
               Yes, remove
-            </button>
-            <button type="button" onClick={() => setConfirmRemove(false)}
-              className="text-xs rounded-md px-3 min-h-[40px] border touch-manipulation">Cancel</button>
+            </Btn>
+            <Btn onClick={() => setConfirmRemove(false)}>Cancel</Btn>
           </div>
         </div>
       )}

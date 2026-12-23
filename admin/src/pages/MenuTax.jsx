@@ -1,29 +1,33 @@
 // src/pages/MenuTax.jsx
 //
 // Menus > Tax rates (/menus/tax, migration 170): the tenant's tax rates
-// (Standard 20%, Zero 0%, ...), each with its own % at a location if it
-// differs, one of them the default; and a check showing every dish's rate
-// per order type at a location and revenue stream (shared/tax.js, the same
-// rule the till, online ordering and the Deliveroo file use).
+// (Standard 20%, Zero 0%, ...), each with its own % at a venue if it
+// differs, one of them the default; and what every dish is charged per
+// order type at a venue and revenue stream (shared/tax.js, the same rule
+// the till, online ordering and the Deliveroo file use).
 // Rates change with Menus manage; reading is open.
 
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Percent, Plus, Star, Loader2, Pencil } from 'lucide-react'
+import { Loader2, Pencil, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { Card, Field, Input, Btn } from '@/components/menus/shared'
-import { SortableRows, Modal, ConfirmDelete } from '@/components/staff/shared'
-
-const errText = e => e?.body?.error || e?.message || 'Something went wrong'
+import { inRole } from '@/components/InRole'
+import { useOfficeVenue } from '@/components/layout/venue'
+import { taxSentence } from '@/components/menus/menuWords'
+import {
+  Ask, Btn, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, Modal, PageHeader, Pick, Section, SortableRows, ViewOnly, inputCls,
+} from '@/components/kit'
 
 // A % box that keeps what is typed while focused.
-function PctInput({ value, onChange, placeholder, ...rest }) {
+function PctInput({ value, onChange, className, ...rest }) {
   return (
-    <Input type="text" inputMode="decimal" value={value ?? ''} placeholder={placeholder}
-      onChange={e => onChange(e.target.value.replace(/[^0-9.]/g, '').slice(0, 6))} {...rest} />
+    <span className="flex items-center gap-2">
+      <input inputMode="decimal" value={value ?? ''} className={cn(inputCls, 'w-24 tabular-nums', className)}
+        onChange={e => onChange(e.target.value.replace(',', '.').replace(/[^0-9.]/g, '').slice(0, 6))} {...rest} />
+      <span className="text-sm">%</span>
+    </span>
   )
 }
 const pctOk = v => v !== '' && v != null && !Number.isNaN(Number(v)) && Number(v) >= 0 && Number(v) <= 100
@@ -31,98 +35,99 @@ const pctOk = v => v !== '' && v != null && !Number.isNaN(Number(v)) && Number(v
 function RateModal({ rate, venues, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
+  const at = v => (rate?.values?.[v.id] != null ? String(Number(rate.values[v.id])) : '')
   const [name, setName] = useState(rate?.name || '')
-  const [pct, setPct] = useState(rate ? String(rate.rate) : '')
-  const [values, setValues] = useState(() => Object.fromEntries(venues.map(v => [v.id, rate?.values?.[v.id] != null ? String(rate.values[v.id]) : ''])))
+  const [pct, setPct] = useState(rate ? String(Number(rate.rate)) : '')
+  const [values, setValues] = useState(() => Object.fromEntries(venues.map(v => [v.id, at(v)])))
+  const [made, setMade] = useState(null)   // the new rate, when its venues' % were refused
   const save = useMutation({
     mutationFn: async () => {
-      const id = rate ? rate.id : (await api.post('/tax-rates', { name: name.trim(), rate: Number(pct) })).id
-      if (rate) await api.patch('/tax-rates/' + id, { name: name.trim(), rate: Number(pct) })
-      const changed = Object.fromEntries(venues
-        .filter(v => (values[v.id] || '') !== (rate?.values?.[v.id] != null ? String(rate.values[v.id]) : ''))
+      const id = rate?.id ?? made ?? (await api.post('/tax-rates', { name: name.trim(), rate: Number(pct) })).id
+      if (rate || made) await api.patch('/tax-rates/' + id, { name: name.trim(), rate: Number(pct) })
+      else setMade(id)
+      const changed = Object.fromEntries(venues.filter(v => (values[v.id] || '') !== at(v))
         .map(v => [v.id, values[v.id] === '' ? null : Number(values[v.id])]))
       if (Object.keys(changed).length) await api.put('/tax-rates/' + id + '/values', { values: changed })
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['tax-rates'] }); onClose() },
+    onSuccess: () => onClose(),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['tax-rates'] }),
   })
   const bad = !name.trim() || !pctOk(pct) || venues.some(v => values[v.id] !== '' && !pctOk(values[v.id]))
+  const dirty = name !== (rate?.name || '') || pct !== (rate ? String(Number(rate.rate)) : '') || venues.some(v => values[v.id] !== at(v))
   return (
-    <Modal title={rate ? 'Edit ' + rate.name : 'New tax rate'} onClose={onClose}
-      footer={<Btn disabled={bad || save.isPending} onClick={() => save.mutate()} data-testid="rate-save">{save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}Save</Btn>}>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Name"><Input value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="e.g. Reduced" autoFocus /></Field>
-        <Field label="%"><PctInput value={pct} onChange={setPct} placeholder="e.g. 5" aria-label="Rate %" /></Field>
+    <Modal title={rate ? rate.name : 'New tax rate'} onClose={onClose} dirty={dirty}
+      footer={<>
+        <Btn kind="main" busy={save.isPending} disabled={bad || !dirty} onClick={() => save.mutate()} data-testid="rate-save">{rate ? 'Save' : 'Add the rate'}</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>}>
+      <div className="flex flex-wrap gap-4">
+        <Field label="Name" className="flex-1 min-w-[12rem]"><input value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="e.g. Reduced" autoFocus={!rate} className={inputCls} /></Field>
+        <Field label="How much"><PctInput value={pct} onChange={setPct} placeholder="5" aria-label="Rate %" /></Field>
       </div>
       {venues.length > 0 && (
-        <div className="space-y-2">
-          <p className="text-xs font-medium">A different % at a location</p>
-          <p className="text-[11px] text-muted-foreground">Leave empty to use {pctOk(pct) ? Number(pct) + '%' : 'the rate above'} there.</p>
-          {venues.map(v => (
-            <div key={v.id} className="flex items-center gap-2">
-              <span className="flex-1 text-sm">{v.name}</span>
-              <div className="w-28"><PctInput value={values[v.id]} onChange={x => setValues(s => ({ ...s, [v.id]: x }))} placeholder={pctOk(pct) ? String(Number(pct)) : ''} aria-label={'% at ' + v.name} /></div>
-            </div>
-          ))}
-        </div>
+        <Field group label="Different at a venue?" hint={'Leave one empty to use ' + (pctOk(pct) ? Number(pct) + '%' : 'the rate above') + ' there.'}>
+          <div className="space-y-2">
+            {venues.map(v => (
+              <div key={v.id} className="flex items-center gap-3">
+                <span className="flex-1 text-sm min-w-0 break-words">{v.name}</span>
+                <PctInput value={values[v.id]} onChange={x => setValues(s => ({ ...s, [v.id]: x }))} placeholder={pctOk(pct) ? String(Number(pct)) : ''} aria-label={'% at ' + v.name} />
+              </div>
+            ))}
+          </div>
+        </Field>
       )}
-      {save.isError && <p className="text-sm text-destructive">{errText(save.error)}</p>}
+      <ErrorNote error={save.error} />
     </Modal>
   )
 }
 
-function RatesCard({ data, canManage }) {
+function Rates({ data, canManage, onEdit }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [editing, setEditing] = useState(null)   // rate | 'new'
-  const [error, setError] = useState(null)
+  const [asking, setAsking] = useState(null)   // the rate to use where nothing is set
   const refresh = () => qc.invalidateQueries({ queryKey: ['tax-rates'] })
-  const act = fn => async () => {
-    setError(null)
-    try { await fn(); refresh() } catch (e) { setError(errText(e)) }
-  }
-  const active = data.rates.filter(r => r.is_active)
+  const act = useMutation({ mutationFn: fn => fn(), onSuccess: () => setAsking(null), onSettled: refresh })
   return (
-    <Card title="Tax rates" action={canManage && (
-      <Btn onClick={() => setEditing('new')} data-testid="rate-add"><Plus className="w-3.5 h-3.5" /> Add rate</Btn>
-    )} description="Menus, sections and dishes pick a rate from this list. The default is used where nothing is set.">
-      <SortableRows items={active} locked={!canManage}
-        onReorder={ids => api.put('/tax-rates/order', { ids }).then(refresh)}
+    <div className="space-y-3">
+      {asking && (
+        <Ask title={'Charge ' + asking.name + ', ' + Number(asking.rate) + '%, where nothing else is set?'} text="Every dish with no rate of its own, and none on its section or menu, changes to it."
+          yes={'Yes, use ' + asking.name} busy={act.isPending} onYes={() => act.mutate(() => api.patch('/tax-rates/' + asking.id, { is_default: true }))} onNo={() => setAsking(null)} danger={false} testid="rate-default" />
+      )}
+      <ErrorNote error={act.error} />
+      <SortableRows items={data.rates.filter(r => r.is_active)} locked={!canManage}
+        onReorder={ids => act.mutate(() => api.put('/tax-rates/order', { ids }))}
         renderItem={r => {
           const local = data.venues.filter(v => r.values?.[v.id] != null)
           return (
-            <div className="flex items-center gap-2 min-h-[48px]" data-testid="rate-row">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium flex items-center gap-2">
-                  {r.name} <span className="text-muted-foreground font-normal">{Number(r.rate)}%</span>
-                  {r.is_default && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary inline-flex items-center gap-0.5"><Star className="w-3 h-3" /> Default</span>}
-                </p>
-                {local.length > 0 && <p className="text-xs text-muted-foreground truncate">{local.map(v => v.name + ' ' + Number(r.values[v.id]) + '%').join(' · ')}</p>}
-              </div>
-              {canManage && !r.is_default && (
-                <button type="button" onClick={act(() => api.patch('/tax-rates/' + r.id, { is_default: true }))}
-                  className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Make default</button>
-              )}
-              {canManage && (
-                <button type="button" onClick={() => setEditing(r)} aria-label={'Edit ' + r.name}
-                  className="h-11 w-11 inline-flex items-center justify-center rounded-lg border touch-manipulation hover:bg-muted"><Pencil className="w-4 h-4" /></button>
-              )}
-              {canManage && !r.is_default && <ConfirmDelete label="Remove" confirmLabel="Yes, remove" onConfirm={act(() => api.delete('/tax-rates/' + r.id))} />}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[52px]" data-testid="rate-row">
+              <span className="text-xl font-extrabold tabular-nums w-16">{Number(r.rate)}%</span>
+              <span className="flex-1 basis-40 min-w-0">
+                <span className="text-base font-semibold flex flex-wrap items-center gap-2">{r.name}{r.is_default && <Chip>Used where nothing is set</Chip>}</span>
+                {local.length > 0 && <span className="block text-sm text-muted-foreground">{local.map(v => v.name + ' ' + Number(r.values[v.id]) + '%').join(', ')}</span>}
+              </span>
+              {canManage && !r.is_default && <Btn kind="quiet" onClick={() => { act.reset(); setAsking(r) }}>Use where nothing is set</Btn>}
+              {canManage && <IconBtn icon={Pencil} label={'Change ' + r.name} onClick={() => onEdit(r)} />}
+              {canManage && !r.is_default && <ConfirmDelete label={'Remove ' + r.name} confirmLabel="Yes, remove it" onConfirm={() => act.mutate(() => api.delete('/tax-rates/' + r.id))} />}
             </div>
           )
         }} />
-      {error && <p className="text-sm text-destructive mt-2" data-testid="rate-error">{error}</p>}
-      {editing && <RateModal rate={editing === 'new' ? null : editing} venues={data.venues} onClose={() => setEditing(null)} />}
-    </Card>
+      <p className="text-sm text-muted-foreground">
+        A dish uses its own rate, or its section&apos;s, or its menu&apos;s. Each of them can have a different one for an order type, a venue or a
+        revenue stream: Take out at 0%, say. Set it in the menu, under Tax.
+      </p>
+    </div>
   )
 }
 
-const FROM = { dish: 'dish', section: 'section', menu: 'menu', default: 'default' }
+const FROM = { dish: 'its own', section: 'from the section', menu: 'from the menu', default: '' }
 
-function CheckCard({ data }) {
+function Charged({ data }) {
   const api = useApi()
-  const [venueId, setVenueId] = useState(data.venues[0]?.id || '')
+  const office = useOfficeVenue()
+  const [picked, setPicked] = useState('')
   const [streamId, setStreamId] = useState('')
   const [menuId, setMenuId] = useState('')
+  const venueId = picked || (data.venues.some(v => v.id === office?.venueId) ? office.venueId : data.venues[0]?.id) || ''
   const streams = data.streams.filter(s => s.venue_id === venueId && s.is_active)
   const { data: menus = [] } = useQuery({ queryKey: ['menus'], queryFn: () => api.get('/menus') })
   const q = useQuery({
@@ -133,110 +138,77 @@ function CheckCard({ data }) {
   const rateName = id => data.rates.find(r => r.id === id)?.name || ''
   const types = q.data?.order_types || []
   return (
-    <Card title="Check" description="Every dish's rate for each order type, as the till, online ordering and the Deliveroo file work it out (draft menus, so check before publishing).">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
-        <Field label="Location">
-          <select value={venueId} onChange={e => { setVenueId(e.target.value); setStreamId('') }} aria-label="Check location"
-            className="w-full text-sm border rounded-md px-2 bg-background min-h-[44px] touch-manipulation">
-            {data.venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Revenue stream">
-          <select value={streamId} onChange={e => setStreamId(e.target.value)} aria-label="Check revenue stream"
-            className="w-full text-sm border rounded-md px-2 bg-background min-h-[44px] touch-manipulation">
-            <option value="">None (online ordering, Deliveroo)</option>
-            {streams.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Menu">
-          <select value={menuId} onChange={e => setMenuId(e.target.value)} aria-label="Check menu"
-            className="w-full text-sm border rounded-md px-2 bg-background min-h-[44px] touch-manipulation">
-            <option value="">Every menu here</option>
-            {menus.filter(m => !m.venue_id || m.venue_id === venueId).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </Field>
+    <Section title="What each dish is charged" hint="As the till, online ordering and the Deliveroo file work it out, from the menus as they are now, published or not.">
+      <div className="flex flex-wrap gap-4">
+        <Field label="At"><Pick value={venueId} label="Check venue" onChange={v => { setPicked(v); setStreamId(''); setMenuId('') }} options={data.venues.map(v => ({ value: v.id, label: v.name }))} /></Field>
+        <Field label="On"><Pick value={menuId} label="Check menu" onChange={setMenuId}
+          options={[{ value: '', label: 'Every menu here' }, ...menus.filter(m => !m.venue_id || m.venue_id === venueId).map(m => ({ value: m.id, label: m.name }))]} /></Field>
+        {streams.length > 0 && <Field label="Sold through"><Pick value={streamId} label="Check revenue stream" onChange={setStreamId}
+          options={[{ value: '', label: 'Online ordering or Deliveroo' }, ...streams.map(s => ({ value: s.id, label: s.name }))]} /></Field>}
       </div>
-      {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {q.data && (
-        <div className="overflow-x-auto border rounded-lg max-h-[60vh] overflow-y-auto" data-testid="tax-check">
+      <ErrorNote error={q.error} />
+      {q.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+      {q.data && !q.data.menus.length && <p className="text-sm text-muted-foreground">No menus at this venue.</p>}
+      {q.data?.menus.length > 0 && (
+        <div className="overflow-auto rounded-xl max-h-[60vh] bg-background" data-testid="tax-check">
           <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-muted">
-              <tr>
-                <th className="text-left px-3 py-2 font-medium">Dish</th>
-                {types.map(t => <th key={t.id} className="text-left px-3 py-2 font-medium whitespace-nowrap">{t.name}</th>)}
+            <thead className="sticky top-0 bg-background z-10">
+              <tr className="border-b">
+                <th className="text-left px-4 py-3 font-semibold">Dish</th>
+                {types.map(t => <th key={t.id} className="text-left px-3 py-3 font-semibold whitespace-nowrap">{t.name}</th>)}
               </tr>
             </thead>
-            <tbody>
-              {q.data.menus.map(m => (
-                <MenuRows key={m.id} menu={m} types={types} rateName={rateName} />
-              ))}
-            </tbody>
+            {q.data.menus.flatMap(m => m.sections.map(s => (
+              <tbody key={m.id + s.id}>
+                <tr><th scope="rowgroup" colSpan={types.length + 1} className="text-left px-4 pt-5 pb-1 text-sm font-extrabold">{s.title}<span className="font-normal text-muted-foreground"> in {m.name}</span></th></tr>
+                {s.items.map(i => (
+                  <tr key={i.id} className="border-t" data-testid="tax-check-row">
+                    <td className="px-4 py-2.5">{i.name}</td>
+                    {types.map(t => {
+                      const r = i.rates[t.id]
+                      return (
+                        <td key={t.id} className="px-3 py-2.5 align-top">
+                          <span className="block font-semibold tabular-nums">{Number(r.vat_rate)}%</span>
+                          <span className="block text-xs text-muted-foreground">{[rateName(r.rate_id), FROM[r.from]].filter(Boolean).join(', ')}</span>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            )))}
           </table>
-          {!q.data.menus.length && <p className="text-sm text-muted-foreground p-3">No menus at this location.</p>}
         </div>
       )}
-    </Card>
+    </Section>
   )
 }
 
-function MenuRows({ menu, types, rateName }) {
-  return (
-    <>
-      <tr className="bg-muted/50"><td colSpan={types.length + 1} className="px-3 py-1.5 font-semibold">{menu.name}</td></tr>
-      {menu.sections.map(s => (
-        <SectionRows key={s.id} section={s} types={types} rateName={rateName} />
-      ))}
-    </>
-  )
-}
-
-function SectionRows({ section, types, rateName }) {
-  return (
-    <>
-      <tr><td colSpan={types.length + 1} className="px-3 pt-2 pb-1 text-xs text-muted-foreground uppercase tracking-wide">{section.title}</td></tr>
-      {section.items.map(i => (
-        <tr key={i.id} className="border-t" data-testid="tax-check-row">
-          <td className="px-3 py-1.5">{i.name}</td>
-          {types.map(t => {
-            const r = i.rates[t.id]
-            return (
-              <td key={t.id} className="px-3 py-1.5 whitespace-nowrap">
-                <span className="font-medium tabular-nums">{r.vat_rate}%</span>{' '}
-                <span className="text-xs text-muted-foreground">{rateName(r.rate_id)} · {FROM[r.from]}</span>
-              </td>
-            )
-          })}
-        </tr>
-      ))}
-    </>
-  )
-}
-
-export default function MenuTax() {
+function MenuTax() {
   const api = useApi()
-  const { canManage } = usePermission('menus')
-  const { data, isLoading } = useQuery({ queryKey: ['tax-rates'], queryFn: () => api.get('/tax-rates') })
+  const perm = usePermission('menus')
+  const { canManage } = perm
+  const [editing, setEditing] = useState(null)   // rate | 'new'
+  const { data, isLoading, error } = useQuery({ queryKey: ['tax-rates'], queryFn: () => api.get('/tax-rates') })
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-4">
-        <div>
-          <Link to="/menus" className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
-            <ChevronLeft className="w-3.5 h-3.5" /> All menus
-          </Link>
-          <h1 className="text-xl font-semibold mt-1 flex items-center gap-2"><Percent className="w-5 h-5 text-primary" /> Tax rates</h1>
-          <p className="text-sm text-muted-foreground">
-            A dish's rate comes from its own Tax setting, else its section's, else its menu's, else the default rate.
-            Each setting can have exceptions for order types (e.g. Take out at 0%), locations or revenue streams.
-          </p>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Tax rates" says={data ? taxSentence(data.rates) : ' '}>
+        <ViewOnly perm={perm} />
+        {canManage && data && <Btn kind="main" onClick={() => setEditing('new')} data-testid="rate-add"><Plus className="w-4 h-4" /> New rate</Btn>}
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-5xl space-y-8">
+          <ErrorNote error={error} />
+          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />}
+          {data && <>
+            <Rates data={data} canManage={canManage} onEdit={setEditing} />
+            {data.venues.length > 0 && <Charged data={data} />}
+          </>}
         </div>
-        {!canManage && <ReadOnlyNotice what="tax rates" />}
-        {isLoading || !data ? <p className="text-sm text-muted-foreground">Loading…</p> : (
-          <>
-            <RatesCard data={data} canManage={canManage} />
-            <CheckCard data={data} />
-          </>
-        )}
       </div>
+      {editing && <RateModal rate={editing === 'new' ? null : editing} venues={data.venues} onClose={() => setEditing(null)} />}
     </div>
   )
 }
+
+export default inRole('menus', 'Tax rates', MenuTax)
