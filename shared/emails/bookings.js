@@ -12,7 +12,7 @@
 // Imports shared/emailDesign.js only, never shared/emails/index.js or
 // files.js (rule 31).
 
-import { kindFields, richText, makeDesign } from '../emailDesign.js'
+import { kindFields, venueValues, richText, makeDesign } from '../emailDesign.js'
 
 export const group = 'Table bookings'
 
@@ -64,10 +64,8 @@ export function fieldsFor({ booking, venue, customer, manageBaseUrl }) {
     guest_notes: booking.guest_notes || '',
     booking_reference: ref,
     manage_link: `${manageBaseUrl}/manage/${booking.manage_token}`,
-    venue_name: venue?.name || '',
-    venue_address: [venue?.address_line1, venue?.city, venue?.postcode].filter(Boolean).join(', '),
-    venue_phone: venue?.phone || '',
-    venue_email: venue?.email || '',
+    // The location's fields: the one rule for them (shared/emailDesign.js).
+    ...venueValues(venue),
   }
 }
 

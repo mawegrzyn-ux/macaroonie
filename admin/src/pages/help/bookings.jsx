@@ -141,6 +141,8 @@ export function Section() {
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
         <li>When the start changes, the reminder moves with it: a reminder already sent goes again before the new time, and one for the old time is never sent.</li>
         <li>A booking made for a time that has already begun gets no reminder.</li>
+        <li>A booking made, or moved, inside the reminder time (for example 24 hours before) gets no reminder: the confirmation or the change email has just told the guest. Moved later, past that time, it gets its reminder as usual.</li>
+        <li>Once a booking has started, or the guest has arrived or is seated, no confirmation or change email goes, however the change is made (here, on the phone or by Pepper). Sent emails lists it as skipped, Not sent: guest is seated. A cancellation email still goes.</li>
         <li>Dragging a booking on the Timeline sends nothing.</li>
         <li>Each edit starts from these defaults, also when you edit the same booking again without closing it.</li>
       </ul>
@@ -165,9 +167,9 @@ export function Section() {
       <DataTable
         head={['Email', 'When it goes', 'The built-in design']}
         rows={[
-          ['Booking confirmed', 'When a booking is confirmed (free or paid), and to a new email address when staff leave Send the booking confirmation to the new address ticked.', 'You\'re booked, the booking\'s details and a View or manage your booking button.'],
-          ['Booking reminder', 'Hours before the booking (Emails > Settings > Reminders; 24 by default).', 'See you soon, the details, a View your booking button and a note asking the guest to say if they can\'t make it.'],
-          ['Booking changed', 'When the guest changes the booking on the manage page, or staff save a change with Email the guest the new details ticked.', 'Booking updated, the new details and the manage button.'],
+          ['Booking confirmed', 'When a booking is confirmed (free or paid), and to a new email address when staff leave Send the booking confirmation to the new address ticked. Not once the booking has started or the guest is in.', 'You\'re booked, the booking\'s details and a View or manage your booking button.'],
+          ['Booking reminder', 'Hours before the booking (Emails > Settings > Reminders; 24 by default). None for a booking made or moved inside that time.', 'See you soon, the details, a View your booking button and a note asking the guest to say if they can\'t make it.'],
+          ['Booking changed', 'When the guest changes the booking on the manage page, or staff save a change with Email the guest the new details ticked. Not once the booking has started or the guest is in.', 'Booking updated, the new details and the manage button.'],
           ['Booking cancelled', 'When the booking is cancelled, by the guest or by staff.', 'Booking cancelled, the details and a line inviting the guest to book again. No manage button: a cancelled booking can\'t be changed.'],
         ]}
       />
@@ -219,7 +221,10 @@ export function Section() {
       </ul>
       <P>
         What guests may do is set per location in Emails &gt; Settings (Guest permissions). The page
-        is themed with your brand colour and logo from <strong>Brand &amp; theme</strong>.
+        has the logo and main colour your website shows for the booking&apos;s location: its own
+        look where it has one (Website, Brand &amp; theme), else the group&apos;s. Like the website, it
+        shows them once you publish: a change you haven&apos;t published yet doesn&apos;t show there, and
+        before your first publish the page has no logo and the standard colour.
       </P>
       <P>
         Its heading is your brand name (<strong>Brand &amp; theme</strong> &gt; Brand identity &gt;{' '}
