@@ -50,7 +50,7 @@ import {
   historyDays, windowDays, bookedCovers, coversFactor, forecastUsage, suggestedOrder, deliveryAfter, bufferPct, FORECAST_WEEKS,
   salesOutlook, otherUse, arrivingBefore, OTHER_USE_KINDS,
 } from '../../../shared/forecast.js'
-import { addDays, packLabel } from '../../../shared/procurement.js'
+import { addDays, weekdayOf, packLabel } from '../../../shared/procurement.js'
 
 const round4 = n => Math.round(Number(n) * 10000) / 10000
 
@@ -188,6 +188,16 @@ export async function loadOtherMoves(tx, tenantId, venueId, itemIds, days, { tim
   return out
 }
 
+/** Those of some days that a dated closure or a day's own opening times say about (not the weekly schedule). -> Set of days */
+async function datedClosures(tx, tenantId, venueId, days) {
+  if (!days.length) return new Set()
+  const rows = await tx`
+    SELECT d::text AS day FROM unnest(${days}::date[]) AS d
+     WHERE EXISTS (SELECT 1 FROM schedule_exceptions e WHERE e.tenant_id = ${tenantId} AND e.venue_id = ${venueId} AND d BETWEEN e.date_from AND e.date_to)
+        OR EXISTS (SELECT 1 FROM schedule_date_overrides o WHERE o.tenant_id = ${tenantId} AND o.venue_id = ${venueId} AND o.override_date = d)`
+  return new Set(rows.map(r => r.day))
+}
+
 /** Each item's par at the venue: the highest on the venue's active order lists (as the Stock page reads it). */
 export async function venuePars(tx, tenantId, venueId, itemIds) {
   if (!itemIds.length) return new Map()
@@ -231,10 +241,17 @@ export async function suggestFor(tx, tenantId, { venue, supplier, items, deliver
   ])
   // A past day that sold nothing on any channel was closed (the sales forecast's rule), once the venue
   // has sold anything in those weeks: it is no history. Closed ahead is what the opening times say now.
-  const traded = d => Object.values(sales.sold[d] || {}).some(p => p > 0)
+  const real = new Set(sales.traded)
+  const traded = d => real.has(d)
   const closed = new Set(back.some(traded) ? back.filter(d => !traded(d)) : [])
   const marked = history.marked.filter(d => !closed.has(d))
   const openSet = open ? new Set(open) : null
+  // The opening times are the booking schedule's: a weekday switched off there that sold in those weeks
+  // (takeaway, the till) isn't closed. A date closed on purpose is, whatever its weekday did.
+  const soldOn = new Set(back.filter(traded).map(weekdayOf))
+  const doubtful = openSet ? days.filter(d => !openSet.has(d) && soldOn.has(weekdayOf(d))) : []
+  const onPurpose = await datedClosures(tx, tenantId, venue.id, doubtful)
+  for (const d of doubtful) if (!onPurpose.has(d)) openSet.add(d)
   const outlook = new Map(days.map(d => {
     const isClosed = openSet ? !openSet.has(d) : !!sales.ahead[d]?.closed
     // A run kept before the opening times changed had the day closed: covers stand for it.

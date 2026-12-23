@@ -106,7 +106,7 @@ export const subjects = [
       amended_at: moment('amended_at', { label: 'Changed at' }),
       amended_by: text('amended_by', { label: 'Changed by' }),
       day_agreed: yesno({ sql: '({t}.day_agreed_at IS NOT NULL)' }, { label: 'Day agreed with the supplier', synonyms: ['off-day delivery', 'special delivery'], about: 'Placed for a day the supplier doesn\'t normally deliver, is closed or was past its deadline, which someone said the supplier agreed to.' }),
-      day_agreed_by: text('day_agreed_by', { label: 'Day agreed by' }),
+      day_agreed_by: text('day_agreed_by', { label: 'Agreement recorded by', about: 'The member of staff who said the supplier agreed to the day.' }),
       day_agreed_with: text('day_agreed_with', { label: 'Agreed with, at the supplier' }),
       day_agreed_for: text('day_agreed_for', { label: 'What was agreed to' }),
       day_agreed_at: moment('day_agreed_at', { label: 'Day agreed at' }),

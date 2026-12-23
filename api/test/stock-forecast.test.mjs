@@ -124,7 +124,7 @@ test('a supplier\'s suggestion at a venue: the forecast to the delivery after ne
   const todayRow = c.days.find(d => d.day === today)
   assert.deepEqual([todayRow.used, todayRow.rest], [USED_TODAY, Math.max(0, usual(today) - USED_TODAY)])
   assert.ok(c.words.some(w => w.startsWith('Forecast ')), 'the working in words')
-  assert.match(c.summary, /forecast to .+\(\w+days use [\d.]+ kg\)/)
+  assert.match(c.summary, /^Sales should use [\d.]+ kg by /)
   // No sales use in four weeks: up to par, raised to the bag's minimum of 4.
   const r = s.lines.find(l => l.item_id === rice.id)
   assert.equal(r.basis, 'par')
@@ -246,7 +246,7 @@ test('the order form\'s Suggest: one supplier\'s lines, kept on each line beside
   // The person orders one case more than suggested and the rice as suggested; then it is placed.
   await ok(owner.put(`/api/purchasing/orders/${order.id}/lines`, { lines: [{ item_id: chicken.id, qty: c.qty + 1, quote_id: chicken.quote.id }, { item_id: rice.id, qty: 4, quote_id: rice.quote.id }] }))
   await ok(owner.post(`/api/purchasing/orders/${order.id}/submit`, { suppliers: { [brakes.id]: { delivery_date: r.next_delivery, existing: 'separate' } } }))
-  const kept = await sql`SELECT s.item_id, l.placed_qty::float8 AS qty, s.qty::float8 AS suggested FROM supply_order_suggestions s
+  const kept = await sql`SELECT s.item_id, (l.placed_base / 5000)::float8 AS qty, s.qty::float8 AS suggested FROM supply_order_suggestions s
     JOIN supply_order_lines l ON l.order_id = s.order_id AND l.item_id = s.item_id WHERE s.order_id = ${order.id} ORDER BY s.item_id`
   assert.equal(kept.length, 2, 'the rice asked twice with one answer is kept once')
   assert.deepEqual(Object.fromEntries(kept.map(k => [k.item_id, [k.suggested, k.qty]])), { [chicken.id]: [c.qty, c.qty + 1], [rice.id]: [4, 4] })

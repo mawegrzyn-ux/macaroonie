@@ -36,11 +36,8 @@ export function ClosuresCard({ s, canEdit, onSaved }) {
     },
     onSuccess: out => { if (out) { setF({ closures: out.closures, no_bank_holidays: out.no_bank_holidays }); onSaved(out) } },
   })
-  const add = () => setF(x => {
-    const last = x.closures.reduce((d, c) => (c.date_to > d ? c.date_to : d), today)
-    const from = addDays(last, 1)
-    return { ...x, closures: [...x.closures, { date_from: from, date_to: from, note: null }] }
-  })
+  const tomorrow = addDays(today, 1)
+  const add = () => setF(x => ({ ...x, closures: [...x.closures, { date_from: tomorrow, date_to: tomorrow, note: null }] }))
   const gone = f.closures.filter(c => c.date_to < today).length
   return (
     <Section title="Closed days">
@@ -48,7 +45,7 @@ export function ClosuresCard({ s, canEdit, onSaved }) {
         <div className="flex items-start gap-3">
           <div className="flex-1">
             <p className="text-sm font-medium">Doesn&apos;t deliver on bank holidays</p>
-            <p className="text-sm text-muted-foreground">Off: an order for a bank holiday only says so. On: the next delivery skips them. Bank holidays are those of England and Wales.</p>
+            <p className="text-sm text-muted-foreground">On: their next delivery skips bank holidays, and an order for one needs their agreement. Off: you are reminded to check. England and Wales bank holidays.</p>
           </div>
           <Switch checked={f.no_bank_holidays} disabled={!canEdit} label="Doesn't deliver on bank holidays" testid="supplier-bank-holidays"
             onChange={v => setF(x => ({ ...x, no_bank_holidays: v }))} />

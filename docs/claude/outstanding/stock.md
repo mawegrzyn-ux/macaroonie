@@ -117,9 +117,10 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **538. Stock: what the forecast from sales (wave 8) left for later** *(inventory.forecast-better, suggest-on-order-timing and suggest-report-placed, 23 Dec 2026, migration 407)*
 - **Pepper's figure is used, not the manager's**: a manager's own forecast on the Forecast page doesn't move a suggestion (a target would order stock nobody eats). Say if it should.
 - **An item's own trend** is only the weeks' weights (4, 3, 2, 1): a dish launched last week is still averaged over days without it, and an item's own season isn't known.
-- **Closed ahead** is the venue's opening times, the sales forecast's rule: a venue closed for bookings on a day it still sells takeaway forecasts nothing for it, there and here.
+- **Closed ahead** is the venue's opening times (the booking schedule's), except a weekday switched off there that sold in the last four weeks: the suggestion then takes its usual use by covers, though the Forecast page still shows that day as closed.
+- **Test till sales** are in the pounds use is divided by, as they are in the sales forecast: a venue that made them for a while and stopped reads a little low until they are out of the four weeks.
 - **A week the usage job hasn't worked out** isn't history, as before; sales no recipe covers use nothing.
 - **Waste and transfers out** need two weeks, are the middle of the weeks, and aren't added for an item that goes up to its par. What was lost in transit and count losses aren't in them.
 - **The kept run may be this morning's**: bookings made since move the suggestion the next morning (or when Pepper's figures are made again on the Forecast page).
 - **A transfer in has no expected day**, so one on the road always counts, however old.
-- **The report** counts an order added to another one's purchase order at what it placed, never more than the line has; two orders added to the same line and then cut down each still count in full up to what is left. A suggestion on a request split twice over follows the first split only.
+- **The report** counts what an order added to another one's purchase order up to what was added to the line and is still there; when two orders added to the same line and it is then cut down, each still counts in full up to that.

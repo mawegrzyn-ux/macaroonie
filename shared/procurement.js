@@ -285,7 +285,7 @@ export function packsToPar(parBase, quote, stock = null) {
 
 // How a venue's order lists read their pars (stock_venue_settings.par_mode, migration 311).
 export const PAR_MODES = {
-  up_to: { label: 'Order up to par', hint: 'What is on hand and already on order is taken off the par.' },
+  up_to: { label: 'Order up to par', hint: 'What is on hand and on its way in time is taken off the par.' },
   order: { label: 'Order the par', hint: 'The par is what to order, whatever is on the shelf.' },
 }
 
@@ -642,6 +642,14 @@ export function basketDiff({ basket, quotes, lines, supplierId, removeMissing = 
   return out
 }
 
+/**
+ * The day a supplier's part of a restaurant order is for: the day its
+ * quantities were last suggested for, else the day the order asks for, while
+ * each can still come, else the supplier's next delivery.
+ */
+export const orderDay = ({ suggested, asked, next } = {}, today = null) =>
+  [suggested, asked].find(d => d && (!today || d >= today)) || next || null
+
 // How far ahead a day the supplier delivers is looked for (past any closed weeks).
 const LOOK_AHEAD_DAYS = 120
 
@@ -771,8 +779,10 @@ export function deadlineText(settings, date, now) {
  *   late              its order deadline (orderDeadline()) has passed
  * Placing for a closed, not_delivery_day or late day needs the person to say it was
  * agreed with the supplier (the API takes `agreed`); a past day never goes.
+ * dated: the words name every day by its date, never today or tomorrow, for
+ * words that are kept.
  */
-export function deliveryDayProblem(settings = {}, date, now, name = 'The supplier') {
+export function deliveryDayProblem(settings = {}, date, now, name = 'The supplier', { dated = false } = {}) {
   if (!date) return null
   if (now?.date && date < now.date) return { code: 'past', message: `${dayText(date)} is in the past` }
   const closed = supplierClosedOn(settings, date)
@@ -791,11 +801,12 @@ export function deliveryDayProblem(settings = {}, date, now, name = 'The supplie
   }
   if (now?.date && deadlinePassed(settings, date, now)) {
     const dl = orderDeadline(settings, date)
+    const said = deadlineWords(dl, dated ? null : now)
     return {
       code: 'late',
       message: dl.time
-        ? `Too late for ${dayText(date)}: ${name}'s cutoff for it was ${deadlineWords(dl, now)}`
-        : `Too late for ${dayText(date)}: it had to be ordered by ${deadlineWords(dl, now)}`,
+        ? `Too late for ${dayText(date)}: ${name}'s cutoff for it was ${said}`
+        : `Too late for ${dayText(date)}: it had to be ordered by ${said}`,
     }
   }
   return null

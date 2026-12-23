@@ -117,6 +117,11 @@ test('a day the venue is closed uses nothing, and closed weeks behind don\'t pul
   const shut = await suggested()
   assert.deepEqual([shut.outlook[1].closed, line(shut, chicken).days[1].qty], [true, 0])
   await ok(owner.delete(`/api/venues/${V}/schedule/exceptions/${ex.id}`))
+  // The weekday switched off in the booking schedule, but it sold every week: takeaway goes on, so it is used.
+  const dow = new Date(day + 'T00:00:00Z').getUTCDay()
+  await ok(owner.put(`/api/venues/${V}/schedule/template/${dow}`, { is_open: false }))
+  near(line(await suggested(), chicken).days[1].qty, 10000, 'no bookings that day is not closed')
+  await ok(owner.put(`/api/venues/${V}/schedule/template/${dow}`, { is_open: true }))
   // Shut for the second week back: nothing sold and nothing used, marked all the same.
   const gone = historyDays(today).slice(14, 21)
   await sql`DELETE FROM pos_check_lines WHERE venue_id = ${V} AND day_id IN (SELECT id FROM pos_days WHERE venue_id = ${V} AND business_date = ANY(${gone}::date[]))`
@@ -165,6 +170,10 @@ test('on its way in time: transfers in and orders before the delivery after, for
   // Sent for approval since for another day: that day is the order's, until someone suggests again.
   const sent = await ok(owner.post(`/api/purchasing/orders/${o.id}/request`, { suppliers: { [brakes.id]: { delivery_date: addDays(today, 3) } } }))
   assert.deepEqual([sent.suggested_for, sent.items.find(i => i.item_id === chicken.id).stock.on_order], [{}, 6000])
+  // Placed with no day given (as Pepper does): the day it was suggested for.
+  const p = await order(chicken, 1)
+  await ok(owner.post(`/api/purchasing/orders/${p.id}/suggest`, { supplier_id: brakes.id, delivery_date: addDays(today, 9) }))
+  assert.equal((await ok(submit(p, {}))).purchase_orders[0].delivery_date, addDays(today, 9))
   await sql`UPDATE purchase_orders SET status = 'cancelled' WHERE venue_id = ${V}`
   await sql`DELETE FROM stock_transfers WHERE id = ${t.id}`
   await sql`DELETE FROM supply_orders WHERE venue_id = ${V}`
@@ -228,6 +237,27 @@ test('lines added to an order already open: each order is judged by its own part
   assert.deepEqual([l.qty, l.added], [9, 5])
   const all = (await report(a.o.id)).map(x => Number(x.ordered_qty)).sort((x, y) => x - y)
   assert.deepEqual(all, [20000, 25000], 'four bags for the first order, five for the second')
+  // The shared line split over two days: each order still has its own bags.
+  const [pl] = await sql`SELECT id FROM purchase_order_lines WHERE po_id = ${po.id}`
+  await sql`UPDATE inv_quotes SET min_qty = NULL WHERE id = ${rice.quote.id}`
+  await ok(owner.post(`/api/purchasing/pos/${po.id}/split`, { lines: [{ id: pl.id, qty: 7 }], delivery_date: addDays(day, 2) }))
+  assert.deepEqual((await report(a.o.id)).map(x => Number(x.ordered_qty)).sort((x, y) => x - y), [20000, 25000], 'the same after the split')
+})
+
+test('a day suggested for is dropped once its deadline has passed; a request split for an agreed day keeps who agreed it', async () => {
+  const o = await order(chicken, 4)
+  await ok(owner.post(`/api/purchasing/orders/${o.id}/suggest`, { supplier_id: brakes.id, delivery_date: addDays(today, 2) }))
+  assert.deepEqual((await ok(owner.get('/api/purchasing/orders/' + o.id))).suggested_for, { [brakes.id]: addDays(today, 2) })
+  await ok(owner.patch('/api/suppliers/' + brakes.id, { lead_days: 3 }))
+  assert.deepEqual((await ok(owner.get('/api/purchasing/orders/' + o.id))).suggested_for, {}, 'three days\' notice now: too late for it')
+  await ok(owner.post(`/api/purchasing/orders/${o.id}/request`, { suppliers: { [brakes.id]: { delivery_date: addDays(today, 5) } } }))
+  const split = await ok(owner.post(`/api/purchasing/orders/${o.id}/split`, { lines: [{ item_id: chicken.id, qty: 1 }], suppliers: { [brakes.id]: { delivery_date: addDays(today, 1), agreed: true, agreed_with: 'Jo' } } }))
+  const po = (await ok(owner.post(`/api/purchasing/orders/${split.new_order_id}/submit`, {}))).purchase_orders[0]
+  const d = await ok(owner.get('/api/purchasing/pos/' + po.id))
+  assert.deepEqual([d.delivery_date, d.day_agreed_with, d.day_agreed_by], [addDays(today, 1), 'Jo', A.owner + '@test.local'])
+  assert.doesNotMatch(d.day_agreed_for, /today|yesterday|tomorrow/, 'kept words name their days')
+  await ok(owner.patch('/api/suppliers/' + brakes.id, { lead_days: 1 }))
+  await sql`UPDATE purchase_orders SET status = 'cancelled' WHERE venue_id = ${V}`
 })
 
 test('closed days and bank holidays: skipped, refused until agreed, and who agreed kept on the order', async () => {
@@ -249,6 +279,12 @@ test('closed days and bank holidays: skipped, refused until agreed, and who agre
   let d = await ok(owner.get('/api/purchasing/pos/' + po.id))
   assert.deepEqual([d.day_agreed_by, d.day_agreed_with], [A.owner + '@test.local', 'Sam in the office'])
   assert.match(d.day_agreed_for, /^Brakes is closed on .+ \(Stocktake\)/)
+  // Saved again with another closure beside it: who added the first stays.
+  const [c0] = await sql`SELECT created_at FROM supplier_closures WHERE supplier_id = ${brakes.id}`
+  await ok(as(A.admin, ids.a).put(`/api/suppliers/${brakes.id}/closures`, { closures: [shut, { date_from: addDays(today, 90), date_to: addDays(today, 91) }] }))
+  const cs = await sql`SELECT created_by, created_at FROM supplier_closures WHERE supplier_id = ${brakes.id} ORDER BY date_from`
+  assert.deepEqual(cs.map(c => c.created_by), [A.owner + '@test.local', A.admin + '@test.local'])
+  assert.equal(+cs[0].created_at, +c0.created_at)
   assert.ok(d.day_agreed_at)
   // Moved to an ordinary day: nothing left to agree. Split for a closed day again: kept on the new one.
   d = await ok(owner.patch('/api/purchasing/pos/' + po.id, { delivery_date: addDays(today, 6) }))

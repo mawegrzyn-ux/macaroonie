@@ -999,7 +999,8 @@ function changeLine(e, prices, cur) {
 
 /**
  * The order split per supplier, as place_order will submit it: the day
- * given here, else the one a request asked for, else the supplier's next
+ * given here, else the one its quantities were last suggested for, else the
+ * one a request asked for, else the supplier's next
  * delivery day (override: false, pinned on the card).
  */
 function orderGroups(plan, deliveries = []) {
@@ -1016,7 +1017,8 @@ function orderGroups(plan, deliveries = []) {
     const s = sup[id]
     const d = given.get(id)
     const wanted = asked[id]?.delivery_date || null
-    const date = d?.date || wanted || s.next_delivery
+    const suggested = order.suggested_for?.[id] || null
+    const date = d?.date || suggested || wanted || s.next_delivery
     if (date < order.today) throw new ToolError('The delivery date for ' + s.name + ' (' + longDate(date) + ') is in the past.', 422)
     // A day the supplier doesn't deliver, or past its order deadline (a
     // request's day may have gone past it since): placing it needs
@@ -1037,7 +1039,7 @@ function orderGroups(plan, deliveries = []) {
       .sort((a, b) => (a.status === 'to_send' ? 0 : 1) - (b.status === 'to_send' ? 0 : 1) || a.number - b.number)[0] || null
     const existing = d?.existing_order === 'add_to_it' ? 'add' : d?.existing_order === 'separate' ? 'separate' : null
     return {
-      id, s, date, override: !!(d?.date || wanted), given: !!d?.date, wanted, problem, agreed: !!d?.agreed_with_supplier, now,
+      id, s, date, override: !!(d?.date || suggested || wanted), given: !!(d?.date || suggested), wanted, problem, agreed: !!d?.agreed_with_supplier, now,
       notes, open, existing, lines: gl, totals, cur: venue.currency,
     }
   })

@@ -224,9 +224,9 @@ export function Section() {
       <P>
         The same card (<strong>Count days and pars</strong>) says how the venue&apos;s order lists read their pars.
         <strong> Order up to par</strong>: Fill to par and each line&apos;s Par button order the par less what is on hand
-        and what is already on order (orders placed and not yet received), in whole packs. <strong>Order the
+        and what is on its way in time (orders and transfers in that arrive before the delivery after this one), in whole packs. What comes later is shown but not taken off. <strong>Order the
         par</strong>: the par is ordered as it is. Left on its own it is up to par once the venue has an approved count,
-        and the par as it is before. On the order form each line shows on hand, on order and what sales used in the
+        and the par as it is before. On the order form each line shows on hand, on its way and what sales used in the
         last 7 days, and the form says which way its pars read. Up to par needs <strong>Stock view</strong>, since it
         uses what is on hand: for someone without it the order form, and Pepper, order the par as it is, and the form
         says so.
@@ -596,7 +596,7 @@ export function Section() {
       </P>
       <P>
         <strong>Suggest</strong> on the order form (Purchasing, see Purchasing in this guide) uses it: for each line from
-        a supplier, the forecast until the <em>delivery after next</em> (the order arrives on the supplier&apos;s next
+        a supplier, the forecast until the <em>delivery after this one</em> (the order arrives on the supplier&apos;s next
         delivery, or the day you pick, and has to last until the one after), plus the <strong>buffer</strong>, less what is
         on hand and what is on its way in time, placed orders and transfers in, in whole packs up to the supplier&apos;s minimum. An item sales
         never used in the four weeks (cleaning stock, an item with no recipe) is filled up to its par instead; with no

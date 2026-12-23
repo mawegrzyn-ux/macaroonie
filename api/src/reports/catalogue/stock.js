@@ -56,18 +56,18 @@ const DISH_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', i
 // Phase 9a, since 23 Dec 2026 judged against what was placed and received (inventory.suggest-report-placed,
 // migration 407): each suggestion Suggest made for a restaurant order's line (every one; `latest` the last on
 // its line), with its order's venue and status. What was placed is read from the purchase orders the order
-// made (its own, those split off it, and those of a second request split from it), as they stand: a quantity
+// made (its own, those split off it, and those of every request split from it, once none waits for approval), as they stand: a quantity
 // changed there, a split or a cancelled order is followed. What another restaurant order added to one of its lines
 // (added_qty) isn't its own; what this one added to an order already open is its placed_base there, never more
-// than the line has now. Received: the same share of what was booked in, once none of those orders is still to
+// than was added to the line and is still on it. Received: the same share of what was booked in, once none of those orders is still to
 // come. And what sales took over the days the suggestion was for (from the day it was made, less what sales had
 // taken that day before it, up to the delivery after next), only once the usage job has worked out a day after them.
 const SUGGESTIONS = `(
   SELECT g.id, g.tenant_id, g.venue_id, g.order_id, g.item_id, g.item_name, g.base_unit, g.latest, g.suggested_qty, g.suggested_base,
          g.suggestion_basis, g.forecast_base, g.window_from, g.window_to, g.delivery_date, g.suggested_at, g.suggested_by, g.order_status,
          g.submitted_at, g.supplier_name, g.pack_base, g.actual_base,
-         CASE WHEN g.order_status = 'submitted' THEN pl.placed_base END AS placed_base,
-         CASE WHEN g.order_status = 'submitted' AND pl.waiting = 0 THEN pl.received_base END AS received_base
+         CASE WHEN pl.unplaced = 0 THEN pl.placed_base END AS placed_base,
+         CASE WHEN pl.unplaced = 0 AND pl.waiting = 0 THEN pl.received_base END AS received_base
     FROM (
       SELECT x.id::text AS id, x.tenant_id, o.venue_id, x.order_id, x.item_id, i.name AS item_name, i.base_unit, x.latest,
              x.qty AS suggested_qty, x.qty_base AS suggested_base, x.basis AS suggestion_basis, x.forecast_base, x.window_from, x.window_to,
@@ -85,21 +85,28 @@ const SUGGESTIONS = `(
         JOIN inv_items i ON i.id = x.item_id AND i.tenant_id = x.tenant_id
     ) g
     CROSS JOIN LATERAL (
-      SELECT COALESCE(sum(p.part * p.pack_base_qty), 0) AS placed_base,
+      WITH RECURSIVE fam AS (
+        SELECT g.order_id AS id
+        UNION
+        SELECT so.id FROM supply_orders so JOIN fam f ON so.split_from = f.id WHERE so.tenant_id = g.tenant_id
+      )
+      SELECT (SELECT count(so.id) FROM supply_orders so JOIN fam f ON f.id = so.id WHERE so.tenant_id = g.tenant_id AND so.status <> 'submitted') AS unplaced,
+             COALESCE(sum(p.part * p.pack_base_qty), 0) AS placed_base,
              COALESCE(sum(CASE WHEN p.qty > 0 THEN COALESCE(p.received_qty, 0) * p.pack_base_qty * p.part / p.qty END), 0) AS received_base,
              count(*) FILTER (WHERE p.status <> 'received') AS waiting
         FROM (
           SELECT l.qty, l.received_qty, l.pack_base_qty, po.status, GREATEST(l.qty - l.added_qty, 0) AS part
             FROM purchase_order_lines l JOIN purchase_orders po ON po.id = l.po_id AND po.tenant_id = l.tenant_id
            WHERE l.tenant_id = g.tenant_id AND l.item_id = g.item_id AND po.status <> 'cancelled'
-             AND po.supply_order_id IN (SELECT so.id FROM supply_orders so WHERE so.tenant_id = g.tenant_id AND (so.id = g.order_id OR so.split_from = g.order_id))
+             AND po.supply_order_id IN (SELECT f.id FROM fam f)
           UNION ALL
-          SELECT l.qty, l.received_qty, l.pack_base_qty, po.status, LEAST(l.qty, sl.placed_base / l.pack_base_qty) AS part
-            FROM supply_orders so
+          SELECT l.qty, l.received_qty, l.pack_base_qty, po.status, LEAST(l.added_qty, sl.placed_base / l.pack_base_qty) AS part
+            FROM fam f
+            JOIN supply_orders so ON so.id = f.id
             JOIN supply_order_lines sl ON sl.order_id = so.id AND sl.item_id = g.item_id AND sl.tenant_id = so.tenant_id AND sl.placed_base > 0
             JOIN purchase_orders po ON po.id = ANY(so.added_to_po_ids) AND po.tenant_id = so.tenant_id AND po.status <> 'cancelled'
             JOIN purchase_order_lines l ON l.po_id = po.id AND l.tenant_id = po.tenant_id AND l.item_id = g.item_id AND l.added_qty > 0
-           WHERE so.tenant_id = g.tenant_id AND (so.id = g.order_id OR so.split_from = g.order_id)
+           WHERE so.tenant_id = g.tenant_id
         ) p
     ) pl
 )`
@@ -133,7 +140,7 @@ export const decisions = {
     'what the cost targets sweep last found, so a rule fires once a crossing: Dish margins has the figures': ['cost_target_states'],
   },
   // Phase 9a (migration 319): stock_settings.buffer_pct is a setting (stock_settings is listed above);
-  // supply_order_suggestions and supply_order_lines' placed columns (migration 407) are read by Suggested orders.
+  // supply_order_suggestions and supply_order_lines.placed_base (migration 407) are read by Suggested orders.
 }
 
 const itemFields = () => ({
@@ -703,8 +710,8 @@ export const subjects = [
       suggested_by: text('suggested_by', { label: 'Suggested by', needs: ORDERING }),
       placed_at: moment('submitted_at', { label: 'Placed at', needs: ORDERING }),
       latest: yesno('latest', { label: 'Latest suggestion', about: 'The last suggestion made for the line; an earlier one was asked again on another day, or came out differently.' }),
-      arrives: date('delivery_date', { label: 'Suggested for', about: 'The delivery day the suggestion was for.' }),
-      until: date('window_to', { label: 'To last until', about: 'The delivery after next: the suggestion is for the dates up to it.' }),
+      arrives: date('delivery_date', { label: 'For delivery on', about: 'The delivery day the suggestion was for.' }),
+      until: date('window_to', { label: 'To last until', about: 'The delivery after the one it was for: the suggestion is for the dates up to it.' }),
       suggested: number('suggested_qty', { label: 'Packs suggested', adds: true, synonyms: ['suggested order', 'suggestion', 'suggested quantity'] }),
       ordered: number({ sql: '({t}.placed_base / NULLIF({t}.pack_base, 0))' }, { label: 'Packs placed', adds: true, needs: ORDERING, synonyms: ['packs ordered'], about: 'What went on the purchase orders, in the packs suggested; empty until the order is placed.' }),
       suggested_qty: number('suggested_base', { label: 'Suggested', adds: true, about: 'In the item\'s own unit.' }),

@@ -9,7 +9,7 @@
 --     purchase order: who, when, who agreed it there and what was wrong with it.
 --   inventory.suggest-report-placed: every Suggest is kept (supply_order_suggestions),
 --     not only the latest on each line, and what was placed for a line
---     (supply_order_lines.placed_*), with what another restaurant order added to a
+--     (supply_order_lines.placed_base), with what another restaurant order added to a
 --     purchase order's line (purchase_order_lines.added_qty), so a suggestion is
 --     judged against what was placed and received.
 --
@@ -96,8 +96,7 @@ ALTER TABLE supply_order_lines
   DROP COLUMN suggestion,
   DROP COLUMN suggested_at,
   DROP COLUMN suggested_by,
-  -- What went on a purchase order for the line when it was placed: packs of the price it was placed on, and the item's base unit.
-  ADD COLUMN placed_qty  numeric(12,3),
+  -- What went on a purchase order for the line when it was placed, in the item's base unit.
   ADD COLUMN placed_base numeric(16,4);
 
 -- Packs of the line another restaurant order added (Place's "add to it"), out of its qty.

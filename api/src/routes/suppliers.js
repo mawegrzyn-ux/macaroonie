@@ -204,10 +204,16 @@ export default async function supplierRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const [s] = await tx`SELECT id FROM suppliers WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} FOR UPDATE`
       if (!s) throw httpError(404, 'Supplier not found')
+      // Who added a row that stays as it was, and when, stay with it.
+      const had = new Map((await tx`
+        SELECT date_from::text AS date_from, date_to::text AS date_to, note, created_by, created_at FROM supplier_closures
+         WHERE supplier_id = ${s.id} AND tenant_id = ${req.tenantId}`).map(c => [[c.date_from, c.date_to, c.note].join('|'), c]))
+      const was = c => had.get([c.date_from, c.date_to, c.note ?? null].join('|'))
       await tx`DELETE FROM supplier_closures WHERE supplier_id = ${s.id} AND tenant_id = ${req.tenantId}`
       if (closures.length) {
         await tx`INSERT INTO supplier_closures ${tx(closures.map(c => ({
-          tenant_id: req.tenantId, supplier_id: s.id, date_from: c.date_from, date_to: c.date_to, note: c.note ?? null, created_by: by,
+          tenant_id: req.tenantId, supplier_id: s.id, date_from: c.date_from, date_to: c.date_to, note: c.note ?? null,
+          created_by: was(c) ? was(c).created_by : by, created_at: was(c)?.created_at ?? new Date(),
         })))}`
       }
       return loadSupplier(tx, req.tenantId, s.id)

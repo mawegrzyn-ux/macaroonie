@@ -152,7 +152,7 @@ export function Section() {
         head={['The date picked', 'What happens']}
         rows={[
           ['A delivery day, in time', 'Says when to order by for it. Place as normal.'],
-          ['A day they don\'t deliver, or too late for it', 'Says why (e.g. "Too late for Tue 3 Nov: Fresh Direct\'s cutoff for it was 18:00 today"). Pick another day, or switch on Agreed with the supplier if you have arranged it with them, say who agreed it there if you know, then place. The order keeps who said it was agreed, when and with whom, under its delivery day.'],
+          ['A day they don\'t deliver or are closed, a bank holiday they stop for, or too late for it', 'Says why (e.g. "Too late for Tue 3 Nov: Fresh Direct\'s cutoff for it was 18:00 today"). Pick another day, or switch on Agreed with the supplier if you have arranged it with them, say who agreed it there if you know, then place. The order keeps who said it was agreed, when and with whom, under its delivery day.'],
           ['A day in the past', 'Can\'t be placed: pick another day.'],
         ]}
       />
@@ -533,7 +533,7 @@ export function Section() {
       <H3>18. Suggested quantities from sales</H3>
       <P>
         <strong>Suggest</strong> on the order form works out how much of each line to order from one supplier: what
-        sales are forecast to use until the supplier&apos;s <em>delivery after next</em> (the same weekday over the last
+        sales are forecast to use until the supplier&apos;s <em>delivery after the one you pick</em> (the same weekday over the last
         four weeks, at what the sales forecast says each day will sell), plus waste and transfers out, plus the buffer,
         less what is on hand and what is on its way in time (placed orders and transfers in), in whole packs up to the supplier&apos;s minimum. An item sales never used is filled up to its
         par. It needs Stock view, as it reads what is on hand (see Stock, Forecasts and suggested orders).

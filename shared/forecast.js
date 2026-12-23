@@ -88,6 +88,7 @@ export const SALES_FACTOR_MIN = 0.25
 export const SALES_FACTOR_MAX = 3
 // Moves that take stock off without a sale and happen again: shared/stock.js MOVE_KINDS.
 export const OTHER_USE_KINDS = ['waste', 'transfer_out']
+export const OTHER_USE_MIN_DAYS = 3
 
 export const SUGGEST_BASES = {
   forecast: { label: 'From sales', hint: 'What sales used on the same weekdays over the last four weeks (later weeks count for more), at what the sales forecast says each day will sell, plus waste and transfers out.' },
@@ -329,7 +330,7 @@ function salesWords(pct, held, how, weekday, outlook) {
   const why = outlookReasons(outlook)
   const size = pct > 0 ? `${pct}% above ${usual}` : pct < 0 ? `${-pct}% below ${usual}` : `the same as ${usual}`
   return `sales forecast ${size}${why.length ? ` (${why.join(', ')})` : ''}`
-    + (held ? (pct > 0 ? ', counted as three times the usual at most' : ', counted as a quarter of the usual at least') : '')
+    + (held ? (pct > 0 ? '; three times the usual is the most we count' : '; a quarter of the usual is the least we count') : '')
 }
 
 /**
@@ -351,7 +352,8 @@ export function salesOutlook(history, day, outlook) {
  * What leaves the shelf without a sale, an open day (OTHER_USE_KINDS: waste,
  * staff food logged as waste, transfers out): each week's total over its open
  * days, then the middle of the weeks, so a freezer that died once doesn't
- * order more for a month. moves = [{ day, kind, qty_base (below zero) }] of
+ * order more for a month. Only what left on those open days counts, and a week with
+ * fewer than OTHER_USE_MIN_DAYS of them says too little. moves = [{ day, kind, qty_base (below zero) }] of
  * one item; history gives the open days and today. Two weeks at least.
  * -> { per_day, weeks } (per_day 0 when there is none, or too little to say).
  */
@@ -360,13 +362,14 @@ export function otherUse(moves, history) {
   if (!today) return { per_day: 0, weeks: 0 }
   const weekOf = d => Math.floor((daysApart(d, today) - 1) / 7)
   const open = new Map(), used = new Map()
-  for (const d of markedDays(history)) open.set(weekOf(d), (open.get(weekOf(d)) || 0) + 1)
+  const days = new Set(markedDays(history))
+  for (const d of days) open.set(weekOf(d), (open.get(weekOf(d)) || 0) + 1)
   for (const m of moves || []) {
-    if (!OTHER_USE_KINDS.includes(m.kind)) continue
+    if (!OTHER_USE_KINDS.includes(m.kind) || !days.has(m.day)) continue
     const w = weekOf(m.day)
     if (w >= 0) used.set(w, (used.get(w) || 0) - num(m.qty_base))
   }
-  const rates = [...open].map(([w, n]) => Math.max(0, used.get(w) || 0) / n).sort((a, b) => a - b)
+  const rates = [...open].filter(([, n]) => n >= OTHER_USE_MIN_DAYS).map(([w, n]) => Math.max(0, used.get(w) || 0) / n).sort((a, b) => a - b)
   if (rates.length < 2) return { per_day: 0, weeks: rates.length }
   const mid = rates.length / 2
   return { per_day: round4(Number.isInteger(mid) ? (rates[mid - 1] + rates[mid]) / 2 : rates[Math.floor(mid)]), weeks: rates.length }
@@ -466,7 +469,7 @@ export function suggestedOrder({ forecast, par_base = null, stock = {}, quote, b
   const onHand = stock?.on_hand == null ? null : num(stock.on_hand)
   const onOrder = num(stock?.on_order)
   const q = quantity => quantityWords(quantity, unit)
-  const until = after ? ` until ${dayText(after)}, the delivery after next` : ''
+  const until = after ? ` until ${dayText(after)}, the delivery after this one` : ''
   const other = forecast?.has_history ? num(forecast.other) : 0
   const base = {
     buffer_pct: pct, on_hand: onHand, on_order: round4(onOrder),
@@ -507,12 +510,12 @@ export function suggestedOrder({ forecast, par_base = null, stock = {}, quote, b
   if (onOrder > 0) words.push(`On its way ${q(onOrder)} (orders and transfers in), arriving before then.`)
   if (num(stock?.later) > 0) words.push(`Another ${q(num(stock.later))} is on order for later: not counted.`)
   const packs = quote ? `${fmtNum(qty)} x ${quote.pack_label || packLabel(quote)}` : null
-  if (need <= 0) words.push('Nothing more needed: on hand and on order cover it.')
+  if (need <= 0) words.push('Nothing more needed: what is here and on its way covers it.')
   else if (qty != null) {
     words.push(`Needed ${q(need)}: ${packs}${raised ? (raised.kind === 'min' ? `, the minimum of ${fmtNum(raised.value)}` : `, in steps of ${fmtNum(raised.value)}`) : ''}.`)
   }
-  const lead = basis === 'forecast' ? `${q(forecast.total)} forecast${after ? ` to ${dayText(after)}` : ''} (${forecast.summary})` : `Up to par ${q(target)} (no sales use in ${FORECAST_WEEKS} weeks)`
-  const summary = need <= 0 ? `${lead}: on hand and on order cover it` : `${lead}: ${q(need)} needed${packs ? `, ${packs}` : ''}`
+  const lead = basis === 'forecast' ? `Sales should use ${q(forecast.total)}${after ? ` by ${dayText(after)}` : ''}` : `Up to par ${q(target)} (no sales use in ${FORECAST_WEEKS} weeks)`
+  const summary = need <= 0 ? `${lead}: what is here and on its way covers it` : `${lead}: ${q(need)} needed${packs ? `, ${packs}` : ''}`
   return {
     ...base, basis, qty, suggested_base: qty == null ? null : round4(qty * packBase),
     buffer_base: buffer, target_base: target, need_base: need, pack_base_qty: packBase || null, raised,

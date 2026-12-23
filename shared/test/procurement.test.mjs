@@ -14,7 +14,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  qtyProblem, fitQty, splitProblem, convertQty, nextDeliveryDate, orderDeadline, deadlineText, deliveryDayProblem, bankHolidayNote, deliveryDateChoices,
+  qtyProblem, fitQty, splitProblem, convertQty, nextDeliveryDate, orderDeadline, deadlineText, deliveryDayProblem, bankHolidayNote, orderDay, deliveryDateChoices,
   dayText, nowAt, addDays, supplierForVenue, slotText, checkoutText, deadlinePassed, quickOrder, quickOrderCsv,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, outOfStock, outOfStockText, packsToPar, parModeOf, parStock,
 } from '../procurement.js'
@@ -137,6 +137,21 @@ test('a supplier\'s closed days and bank holidays: skipped by the next delivery,
   assert.equal(deliveryDayProblem(stops, '2026-12-20', now).code, 'past', 'past comes first')
   // Closed for longer than anyone looks ahead: a day is still answered.
   assert.equal(nextDeliveryDate({ ...s, closures: [{ date_from: '2026-01-01', date_to: '2027-12-31' }] }, now), '2026-12-22')
+})
+
+test('words that are kept name every day by its date', () => {
+  const s = { delivery_days: [], cutoff_time: '18:00', lead_days: 1 }
+  const now = { date: '2026-11-02', time: '19:00' }
+  assert.equal(deliveryDayProblem(s, '2026-11-03', now, 'Fresh').message, "Too late for Tue 3 Nov: Fresh's cutoff for it was 18:00 today")
+  assert.equal(deliveryDayProblem(s, '2026-11-03', now, 'Fresh', { dated: true }).message, "Too late for Tue 3 Nov: Fresh's cutoff for it was Mon 2 Nov 18:00")
+})
+
+test('the day an order is for: last suggested for, else asked for, while they can come, else the next delivery', () => {
+  const d = { suggested: '2026-11-06', asked: '2026-11-05', next: '2026-11-04' }
+  assert.equal(orderDay(d, '2026-11-02'), '2026-11-06')
+  assert.equal(orderDay({ ...d, suggested: '2026-11-01' }, '2026-11-02'), '2026-11-05')
+  assert.equal(orderDay({ next: '2026-11-04' }, '2026-11-02'), '2026-11-04')
+  assert.equal(orderDay(), null)
 })
 
 test('nowAt reads the venue\'s clock', () => {

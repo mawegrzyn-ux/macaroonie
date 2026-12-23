@@ -1138,7 +1138,7 @@ const OUTLOOK_FRESH_MS = 30 * 3600000
  * Every channel, for sums inside the service only: a caller shows shares,
  * never these pounds.
  * -> { ahead: { [day]: { figure, channels, quality, closed, holiday, steps: [{ key, pence }] } | null },
- *      sold: { [day]: { [channel]: pence } } }
+ *      sold: { [day]: { [channel]: pence } }, traded: [day, ...] (days with sales that weren't all the till's test sales) }
  */
 export async function salesOutlookFor(tx, tenantId, { venueId, days, from, to, now = new Date() }) {
   const v = await venueRow(tx, tenantId, venueId)
@@ -1161,7 +1161,11 @@ export async function salesOutlookFor(tx, tenantId, { venueId, days, from, to, n
     } : null]
   }))
   const read = await salesByChannel(tx, tenantId, { venueIds: [venueId], from, to, by: 'day', test: true, now })
-  return { ahead, sold: Object.fromEntries(groupSales(read.rows).map(g => [g.day, g.channels])) }
+  const by = groupSales(read.rows)
+  return {
+    ahead, sold: Object.fromEntries(by.map(g => [g.day, g.channels])),
+    traded: by.filter(g => g.sales_pence - (g.test_pence || 0) > 0).map(g => g.day),
+  }
 }
 
 /**

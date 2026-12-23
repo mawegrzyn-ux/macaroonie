@@ -142,7 +142,7 @@ export function DeliveryDayPicker({ value, onChange, choices, min, exclude, labe
       <DateButton value={value} min={min} onChange={onChange} label={label} />
       {chips.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Their delivery days:</span>
+          <span className="text-[13px] text-muted-foreground">Their delivery days:</span>
           {chips.map(d => {
             const on = value === d
             return (

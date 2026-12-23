@@ -779,8 +779,7 @@ export function Section() {
         <Mono>working</Mono> (jsonb), <Mono>suggested_at</Mono> / <Mono>suggested_by</Mono> (the stock
         area&apos;s <Mono>stockPerson()</Mono>, the PIN person on a shared device); the last on a line is{' '}
         <Mono>latest</Mono> (one a line, a unique index), and the same answer asked again the same day replaces it. The
-        order&apos;s lines are never touched. Placing keeps <Mono>supply_order_lines.placed_qty</Mono> and{' '}
-        <Mono>placed_base</Mono> (after <Mono>fitQty()</Mono>), and <Mono>addToPo()</Mono> keeps what it added to a line
+        order&apos;s lines are never touched. Placing keeps <Mono>supply_order_lines.placed_base</Mono> (after <Mono>fitQty()</Mono>), and <Mono>addToPo()</Mono> keeps what it added to a line
         in <Mono>purchase_order_lines.added_qty</Mono> (a split shares it out), so the report tells each order&apos;s part.
         The reply is sent after the transaction commits.
       </P>
@@ -801,7 +800,7 @@ export function Section() {
         later, else the next delivery. Placing and sending for approval wait while any is marked. The report subject{' '}
         <Mono>stock.suggestions</Mono> reads the kept rows (see Stock). <Mono>loadOrder()</Mono>&apos;s{' '}
         <Mono>suggested_for</Mono> (supplier id to the day last suggested for, today or later) is where the review
-        starts; its lines&apos; <Mono>stock.on_order</Mono> is what arrives before the delivery after the line&apos;s day
+        starts and what submit, a request and Pepper take when no day is given (<Mono>orderDay()</Mono>); its lines&apos; <Mono>stock.on_order</Mono> is what arrives before the delivery after the line&apos;s day
         (<Mono>loadIncoming()</Mono> with <Mono>arrivingBefore()</Mono>, transfers in included) and{' '}
         <Mono>on_order_later</Mono> the rest: up to par takes only the first off.
       </P>

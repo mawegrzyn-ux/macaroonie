@@ -57,7 +57,7 @@ import {
 import {
   fitQty, qtyProblem, packsToPar, orderTotals, lineAmounts, fmtNum, poNumberLabel, receiveStatusFor,
   deliveryTempOk, RECEIVE_STATUSES, DELIVERY_TEMP_MAX, deliveryDateChoices, addDays,
-  convertQty, splitProblem, deliveryDayProblem, bankHolidayNote, deadlineText, nowAt, formatBase, slotText, checkoutText,
+  convertQty, splitProblem, deliveryDayProblem, bankHolidayNote, orderDay, deadlineText, nowAt, formatBase, slotText, checkoutText,
   deadlinePassed, quickOrder, quickOrderCsv, outOfStock, parStock, PAR_MODES,
 } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
@@ -770,7 +770,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       )}
       {basket && <BasketModal order={order} meta={meta} onClose={() => setBasket(false)} onApplied={reload} />}
       {suggesting && (
-        <SuggestModal suppliers={suggestSuppliers} today={order.today} busy={suggestBusy} error={suggestError}
+        <SuggestModal suppliers={suggestSuppliers} now={now} busy={suggestBusy} error={suggestError}
           onSuggest={suggestFor} onClose={() => setSuggesting(false)} />
       )}
       {switching && (() => {
@@ -915,7 +915,7 @@ function StockLine({ stock, unit }) {
     stock.on_order_later > 0 && formatBase(stock.on_order_later, unit) + ' more on order for later',
     stock.used_7d > 0 && 'sales used ' + formatBase(stock.used_7d, unit) + ' in 7 days',
   ].filter(Boolean)
-  return <p className="text-xs text-muted-foreground" data-testid="order-line-stock-figures">{parts.join(' · ')}</p>
+  return <p className="text-[13px] text-muted-foreground" data-testid="order-line-stock-figures">{parts.join(' · ')}</p>
 }
 
 function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, asked, stockDay, canMark, parMode = 'order', onQty, onSwitch, onRemove, pepper = false, onPepperOk, suggest = false, suggestion = null, onSuggestOk }) {
@@ -1181,6 +1181,7 @@ function DayCheck({ supplier: s, date, now, agreed, onAgree, asking = false }) {
     <div className={cn('rounded-lg border px-3 py-2 text-sm space-y-1', past ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900')}
       data-testid="day-problem" data-problem={problem.code}>
       <p className="flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{problem.message}.</p>
+      {problem.code !== 'closed' && bankHolidayNote(s, date, s.name) && <p>{bankHolidayNote(s, date, s.name)}.</p>}
       {!past && (asking
         ? <p>The manager agrees it with {s.name}, or picks another day, when placing it.</p>
         : <>
@@ -1294,11 +1295,12 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
   // A note never written starts as the venue's driver instructions for the
   // supplier; one a request cleared stays empty (noteFor()).
   const [opts, setOpts] = useState(() => Object.fromEntries(groups.map(g => [g.supplier.id, {
-    delivery_date: order.suggested_for?.[g.supplier.id] || asked[g.supplier.id]?.delivery_date || g.supplier.next_delivery || order.today,
+    delivery_date: orderDay({ suggested: order.suggested_for?.[g.supplier.id], asked: asked[g.supplier.id]?.delivery_date, next: g.supplier.next_delivery }, order.today) || order.today,
     notes: noteFor(asked[g.supplier.id], g.supplier),
   }])))
   const [note, setNote] = useState(order.notes || '')
-  const [agreed, setAgreed] = useState({})
+  // Agreed when the request was split for its day: it stands here.
+  const [agreed, setAgreed] = useState(() => Object.fromEntries(Object.entries(asked).filter(([, o]) => o?.agreed).map(([sid, o]) => [sid, { with: o.agreed.day_agreed_with || '' }])))
   // An order already open from a supplier for the picked day: add to it, or
   // place a separate one (supplier id -> 'add' | 'separate'), asked again
   // when the day changes.
@@ -1387,6 +1389,16 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
                   }} label={`Delivery date for ${s.name}`} />
               </div>
             </div>
+            {!request && order.status === 'requested' && wanted && wanted !== opts[s.id].delivery_date && (
+              <p className="text-sm text-amber-900" data-testid="review-asked">
+                The restaurant asked for {fmtDate(wanted)}.{order.suggested_for?.[s.id] === opts[s.id].delivery_date ? ' This is the day you suggested for.' : ''}
+              </p>
+            )}
+            {order.suggested_for?.[s.id] && order.suggested_for[s.id] !== opts[s.id].delivery_date && (
+              <p className="text-sm text-amber-900" data-testid="review-suggested-day">
+                Quantities were suggested for {fmtDate(order.suggested_for[s.id])}. Go back and suggest again for {fmtDate(opts[s.id].delivery_date)}, or check them.
+              </p>
+            )}
             <DayCheck supplier={s} date={opts[s.id].delivery_date} now={now} asking={request}
               agreed={agreed[s.id]} onAgree={v => setAgreed(a => ({ ...a, [s.id]: v }))} />
             <StockNote date={opts[s.id].delivery_date} supplierName={s.name} testId="review-stock"
@@ -1396,7 +1408,6 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
               <OpenPoChoice po={openFor(s.id)} supplier={s} asking={request} value={existing[s.id]}
                 onChange={v => setExisting(x => ({ ...x, [s.id]: v }))} />
             )}
-            {!request && wanted && wanted !== opts[s.id].delivery_date && <p className="text-xs text-blue-800">Asked for {fmtDate(wanted)}</p>}
             {!request && <p className="text-xs text-muted-foreground">{sendHint(s)}</p>}
             <Field label="Note for the supplier (optional)">
               <textarea className={cn(inputCls, 'min-h-[48px]')} rows={2} value={opts[s.id].notes} data-testid="review-note"
@@ -1858,7 +1869,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
           <div className={cn('rounded-lg border px-3 py-2 text-sm space-y-2',
             dateAsk.problem.code === 'past' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900')}
             data-testid="po-date-problem" data-problem={dateAsk.problem.code}>
-            <p className="flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{dateAsk.problem.message}.</p>
+            <p className="flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{dateAsk.problem.message}.{dateAsk.problem.code !== 'closed' && bankHolidayNote(po, dateAsk.date, po.supplier_name) ? ` ${bankHolidayNote(po, dateAsk.date, po.supplier_name)}.` : ''}</p>
             {dateAsk.problem.code !== 'past' && (
               <AgreedWith value={dateAsk.with} supplierName={po.supplier_name} onChange={v => setDateAsk(a => ({ ...a, with: v }))} />
             )}

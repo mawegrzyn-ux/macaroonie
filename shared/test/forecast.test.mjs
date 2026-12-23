@@ -174,7 +174,7 @@ test('the suggested order: forecast and buffer, less on hand and on order, in wh
   assert.equal(s.qty, 2, '7.63 kg is 1.53 cases: 2')
   assert.equal(s.suggested_base, 10000)
   assert.equal(s.raised, null)
-  assert.match(s.summary, /^13.3 kg forecast to Fri 11 Dec \(Tuesdays use 6.2 kg\): 7.6 kg needed, 2 x Case · 5 kg$/)
+  assert.match(s.summary, /^Sales should use 13.3 kg by Fri 11 Dec: 7.6 kg needed, 2 x Case · 5 kg$/)
   assert.ok(s.words.some(w => w === 'Plus a 10% buffer: 1.3 kg, 14.6 kg in all.'))
   assert.ok(s.words.some(w => w === 'On its way 2 kg (orders and transfers in), arriving before then.'))
   // Up to the minimum, and in steps: the same rounding as Fill to par (fitQty()).
@@ -189,7 +189,7 @@ test('the suggested order: forecast and buffer, less on hand and on order, in wh
   // Enough on hand and on order: nothing.
   const enough = suggestedOrder({ forecast, stock: { on_hand: 20000, on_order: 0 }, quote: caseOf5, unit: 'g' })
   assert.equal(enough.qty, 0)
-  assert.match(enough.summary, /on hand and on order cover it$/)
+  assert.match(enough.summary, /what is here and on its way covers it$/)
   // Never counted: nothing on hand is taken off, and it says so.
   const uncounted = suggestedOrder({ forecast, stock: { on_hand: null, on_order: 0 }, quote: caseOf5, buffer_pct: 0, unit: 'g' })
   assert.equal(uncounted.qty, 3, '13.3 kg with no buffer: 3 cases')
@@ -303,7 +303,7 @@ test('use at the sales forecast: bookings move the till\'s part only, each chann
   // A holiday names itself; a wild figure is held.
   const wild = forecastDay({ history, day: '2026-12-08', sales: { ...o, holiday: { name: 'Boxing Day' }, channels: { till: 900000, online: 450000 }, figure: 1350000 }, unit: 'g' })
   assert.equal(wild.qty, 30000)
-  assert.match(wild.words, /800% above recent Tuesdays \(Boxing Day, bookings\), counted as three times the usual at most/)
+  assert.match(wild.words, /800% above recent Tuesdays \(Boxing Day, bookings\); three times the usual is the most we count/)
 })
 
 test('no figure, or a rough one: the covers as before; a closed day uses nothing', () => {
@@ -334,6 +334,10 @@ test('waste and transfers out: the middle of the weeks an open day, one bad week
   const open = marked.filter(d => d >= '2026-11-17' && ![0, 1].includes(weekdayOf(d)))
   assert.deepEqual(otherUse(weekly.slice(0, 2), { marked: open, today: TODAY }), { per_day: 140, weeks: 2 })
   assert.equal(otherUse(weekly.slice(0, 1), { marked: marked.slice(-7), today: TODAY }).per_day, 0, 'one week is too little to say')
+  // Eight days worked out, a kilo a day: the week with one of them says nothing.
+  const eight = marked.slice(-8)
+  assert.equal(otherUse(marked.map(d => m(d, 'waste', -1000)), { marked: eight, today: TODAY }).per_day, 0)
+  assert.equal(otherUse(marked.map(d => m(d, 'waste', -1000)), { marked: marked.slice(-10), today: TODAY }).per_day, 1000)
 })
 
 test('what is on its way: in time before the delivery after next, a transfer always, the rest later', () => {
