@@ -24,11 +24,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { format, addDays, addWeeks, subWeeks, parseISO } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import {
-  ChevronLeft, ChevronRight, Loader2,
-  Users, Receipt, Table2, Scale, CalendarDays, LayoutGrid, ListChecks, Sigma,
-  AlertTriangle, UserCog, Coins, Download, Check, Lock,
+  Loader2, Users, Receipt, Table2, Scale, CalendarDays, LayoutGrid, ListChecks, Sigma, AlertTriangle, UserCog, Coins,
+  Download, Check, Lock,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -37,6 +36,7 @@ import {
   SpreadsheetView, DayView, useReconWeek,
 } from '@/pages/CashRecon'
 import { STATUS_WORDS } from '@/components/cashRecon/cashWords'
+import WeekNav from '@/components/cashRecon/WeekNav'
 import { PettyCashPanel } from '@/pages/mobile/MobileExpenses'
 import { WeekWagesEditor } from './WagesTable'
 import { usePermission } from '@/hooks/usePermission'
@@ -44,7 +44,7 @@ import { useRotaPay, useRotaPerms, tipRows, TipMoneyCell, TipsLeftNote } from '@
 import { useLoyverseLink, LoyverseFillModal } from './Loyverse'
 import { useGloriaFoodLink, GloriaFoodFillModal } from './GloriaFood'
 import { useReconLinkPerms } from './reconShared'
-import { IconBtn, Btn } from '@/components/kit'
+import { Btn } from '@/components/kit'
 
 // Display options for the two wage widgets (widget.settings), passed to
 // WeekWagesEditor. Saving still writes the whole week (hidden fields are
@@ -116,21 +116,7 @@ export function useWeekNav() {
     setSelectedDay(isoWeekDates(next).includes(today) ? today : next)
   }
 
-  const isThisWeek = weekStart === getMonday(new Date())
-  const element = (
-    <div className="flex items-center gap-1.5 shrink-0">
-      <IconBtn icon={ChevronLeft} label="Previous week" onClick={() => setWeekStart(getMonday(subWeeks(parseISO(weekStart), 1)))} />
-      <span className="w-48 shrink-0 text-center text-sm font-medium whitespace-nowrap">
-        {format(parseISO(weekStart), 'd MMM')} – {format(addDays(parseISO(weekStart), 6), 'd MMM yyyy')}
-      </span>
-      <IconBtn icon={ChevronRight} label="Next week" onClick={() => setWeekStart(getMonday(addWeeks(parseISO(weekStart), 1)))} />
-      {!isThisWeek && (
-        <Btn onClick={() => setWeekStart(getMonday(new Date()))} className="ml-1">
-          This week
-        </Btn>
-      )}
-    </div>
-  )
+  const element = <WeekNav weekStart={weekStart} onChange={setWeekStart} />
 
   return { ctx: { weekStart, selectedDay, setSelectedDay }, element, setWeekStart }
 }

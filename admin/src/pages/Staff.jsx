@@ -27,22 +27,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { UsersRound, Plus, Loader2, LogOut, CalendarOff, ChevronDown, History } from 'lucide-react'
+import { Plus, Loader2, LogOut, CalendarOff, ChevronDown, History } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { PlainForm } from '@/components/forms/PlainForm'
 import { CustomFieldsCard } from '@/components/forms/CustomFields'
 import { cn } from '@/lib/utils'
-import { PAY_TYPES, staffRateLabel } from '@/pages/CashRecon'
-import { PAY_METHODS, payMethodLabel } from '@shared/payMethod.js'
+import { PAY_TYPES } from '@/pages/CashRecon'
+import { PAY_METHODS } from '@shared/payMethod.js'
 import {
   useVenues, useVenueChoice, useRotaSetup, PageHeader, Segmented,
   SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote, PAY_BASES, hhmm,
   DateButton, fmtDay, addDay, staffStanding,
   wcText, RuleWeekField, useRuleSave, RuleSaveButtons, RuleChangeList, ruleNames, DeleteButton, useIntoView,
 } from '@/components/staff/shared'
-import { Btn } from '@/components/kit'
+import { Btn, Chip, EmptyPage, Check } from '@/components/kit'
+import { payWords, staffSentence } from '@/components/staff/rotaWords'
 
 const todayStr = () => format(new Date(), 'yyyy-MM-dd')
 
@@ -294,13 +295,13 @@ function StandingBadges({ person, today }) {
   const s = staffStanding(person, today)
   return (
     <>
-      {s.left && <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">Left {fmtDay(s.leftOn)}</span>}
-      {s.leaving && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Last day {fmtDay(s.leftOn)}</span>}
+      {s.left && <Chip>Left {fmtDay(s.leftOn)}</Chip>}
+      {s.leaving && <Chip tone="due">Last day {fmtDay(s.leftOn)}</Chip>}
       {!s.left && s.offNow && (
-        <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Off rota until {fmtDay(s.offNow.to_date)}</span>
+        <Chip tone="due">Off the rota until {fmtDay(s.offNow.to_date)}</Chip>
       )}
       {!s.left && !s.offNow && s.offNext && (
-        <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">Off rota from {fmtDay(s.offNext.from_date)}</span>
+        <Chip>Off the rota from {fmtDay(s.offNext.from_date)}</Chip>
       )}
     </>
   )
@@ -389,8 +390,8 @@ function StaffDelete({ name, busy, onYes, onCancel }) {
   return (
     <div ref={ref} className="w-full rounded-lg border border-red-200 bg-red-50 p-3 space-y-3" data-testid="staff-delete">
       <p className="text-xs text-red-900">
-        {name} is deleted only if they have never had hours, pay or tips in any week. Otherwise they are made
-        inactive instead, so the weeks they are in keep them.
+        {name} is deleted only if they have never had hours, pay or tips in any week. Otherwise they are
+        taken off new rotas instead, so the weeks they are in keep them.
       </p>
       <div ref={buttonsRef} className="flex flex-wrap gap-2">
         <Btn kind="danger" busy={busy} onClick={onYes} disabled={busy}>
@@ -471,7 +472,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   })
 
   return (
-    <Modal title={`Edit ${initial.name}`} onClose={onClose}
+    <Modal title={initial.name} onClose={onClose}
       footer={<>
         <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!form.name.trim() || deleting} quiet={deleting} />
         <DeleteButton label="Delete staff member" disabled={remove.isPending || deleting}
@@ -480,11 +481,11 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
       <Field label="Name">
         <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} maxLength={200} />
       </Field>
-      <Field label="Role" hint={roles.length ? 'The role sets the tip points multiplier.' : 'Add roles on the Job roles page.'}>
+      <Field label="Job role" hint={roles.length ? 'It says how many tip points they earn.' : 'Add roles on the Job roles page.'}>
         <select className={inputCls} value={form.role_id ?? ''} onChange={e => set({ role_id: e.target.value || null })}>
           <option value="">No role</option>
           {roles.filter(r => r.is_active || r.id === form.role_id).map(r => (
-            <option key={r.id} value={r.id}>{r.name} (×{r.points_multiplier})</option>
+            <option key={r.id} value={r.id}>{r.name}</option>
           ))}
         </select>
       </Field>
@@ -513,7 +514,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
                     {s.name} <span className="text-xs text-muted-foreground">{hhmm(s.start_time)}–{hhmm(s.end_time)}</span>
                   </span>
                   <span className="text-sm text-muted-foreground">£</span>
-                  <input className="h-12 w-24 rounded-lg border bg-background px-2 text-sm text-right tabular-nums touch-manipulation"
+                  <input className={cn(inputCls, 'w-24 text-right tabular-nums')}
                     inputMode="decimal" aria-label={`${s.name} rate`}
                     value={form.shift_rates[s.id] ?? ''} placeholder={form.default_rate || '0.00'}
                     onChange={e => set({ shift_rates: { ...form.shift_rates, [s.id]: e.target.value.replace(/[^0-9.]/g, '') } })} />
@@ -535,14 +536,11 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
         </Field>
       )}
       <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated && !deleting} names={names} label="Role and pay apply from"
-        hint={w => `Weeks before ${wcText(w)} keep the role and pay they had. Name and Active apply to every week.`} />
-      <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
-        <input type="checkbox" className="w-5 h-5" checked={form.is_active} onChange={e => set({ is_active: e.target.checked })} />
-        <span className="text-sm">Active (shown on the rota and new wage weeks)</span>
-      </label>
+        hint={w => `Weeks before ${wcText(w)} keep the role and pay they had. The name, and whether they are on the rota, apply to every week.`} />
+      <Check checked={form.is_active} onChange={v => set({ is_active: v })} label="On the rota and in new wage weeks" />
       <p className="text-[11px] text-muted-foreground -mt-2">
-        Turning Active off hides them from every week they have no hours, pay or tips in. To keep them on
-        earlier weeks, set a leaving date below instead.
+        Off, they are hidden from every week they have no hours, pay or tips in. For someone who is leaving,
+        set a leaving date below instead.
       </p>
       {deleting && (
         <StaffDelete name={initial.name} busy={remove.isPending} onYes={() => remove.mutate()}
@@ -551,7 +549,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
       <ErrorNote error={rs.error || remove.error} />
       {live && (
         <div className="space-y-3 pt-1">
-          <p className="text-[11px] text-muted-foreground">These save straight away, separately from Save below.</p>
+          <p className="text-sm text-muted-foreground">Each of these saves by itself, not with the Save below.</p>
           <section className="rounded-xl border p-3 space-y-3" data-testid="staff-rule-changes">
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-muted-foreground" />
@@ -611,69 +609,53 @@ export default function Staff() {
 
   function personRow(s) {
     const role = s.role_id ? roleById[s.role_id] : null
-    const rate = staffRateLabel(s)
-    const shiftRateCount = Object.keys(s.shift_rates ?? {}).length
     return (
-      <button type="button" onClick={() => setEditing(s)} disabled={!canManage}
-        className={cn('w-full min-h-[48px] flex flex-wrap items-center gap-x-3 gap-y-1 text-left rounded-lg px-2 py-1.5 hover:bg-muted disabled:hover:bg-transparent disabled:cursor-default touch-manipulation', !s.is_active && 'opacity-60')}>
-        <span className="flex-1 basis-32 min-w-0 truncate text-sm font-medium">{s.name}</span>
-        <StandingBadges person={s} today={today} />
-        {role && <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary/10 text-primary">{role.name}</span>}
-        <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-          {s.pay_type === 'hourly' ? 'Hourly' : `Fixed ${PAY_BASES.find(b => b.value === s.pay_basis)?.label.toLowerCase() ?? ''}`}
-          {rate ? ` · ${rate}` : ''}
-          {shiftRateCount > 0 ? ` · ${shiftRateCount} shift rate${shiftRateCount > 1 ? 's' : ''}` : ''}
+      // kit-ok: the whole row is one tap target
+      <button type="button" onClick={() => setEditing(s)} disabled={!canManage} data-staff={s.name}
+        className="w-full min-h-[60px] flex flex-wrap items-center gap-x-4 gap-y-1 text-left rounded-lg px-2 py-2 hover:bg-muted disabled:hover:bg-transparent disabled:cursor-default touch-manipulation">
+        <span className="flex-1 basis-40 min-w-0">
+          <span className="flex flex-wrap items-center gap-2 text-base font-semibold">{s.name}<StandingBadges person={s} today={today} />{!s.is_active && <Chip>Not on the rota</Chip>}</span>
+          <span className="block text-sm text-muted-foreground">{role?.name ?? 'No job role'}</span>
         </span>
-        {(s.pay_method ?? 'cash') !== 'cash' && (
-          <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">{payMethodLabel(s.pay_method, s.bank_amount)}</span>
-        )}
-        {!s.is_active && <span className="text-[11px] text-muted-foreground">Inactive</span>}
+        <span className="text-sm text-right">{payWords(s)}</span>
       </button>
     )
   }
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={UsersRound} title="Staff">
+      <PageHeader title="Staff" says={isLoading ? ' ' : staffSentence(staff, today)}>
         {canManage && (
           <Btn kind="main" onClick={() => setEditing('new')} disabled={!venueId}>
-            <Plus className="w-4 h-4" /> Add staff
+            <Plus className="w-4 h-4" /> Add someone
           </Btn>
         )}
       </PageHeader>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto p-4 space-y-3">
-          {canManage ? (
-            <p className="text-xs text-muted-foreground">
-              Drag to change the order used on the rota and wages. Tap a person to edit their role and pay.
-            </p>
-          ) : <ReadOnlyNotice what="the staff list" />}
+        <div className="max-w-4xl px-4 sm:px-6 pt-1 pb-10 space-y-3">
+          {!canManage && <ReadOnlyNotice what="the staff list" />}
           {isLoading ? (
             <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
           ) : staff.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-8 text-center">No staff for this venue yet.</p>
-          ) : current.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-6 text-center">Everyone on this venue's staff has left.</p>
-          ) : (
-            <SortableRows items={current} locked={!canManage} onReorder={ids => reorder.mutate(ids)} renderItem={personRow} />
-          )}
-          {current.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {current.filter(s => s.is_active).length} active. Rates shown are each person's default; per-shift rates are set inside the person.
-            </p>
+            <EmptyPage title="Nobody here yet" text="Add the people who work at this venue. They go on the rota, and their pay is worked out from it.">
+              {canManage && <Btn kind="next" onClick={() => setEditing('new')}><Plus className="w-4 h-4" /> Add someone</Btn>}
+            </EmptyPage>
+          ) : current.length > 0 && (
+            <>
+              <SortableRows items={current} locked={!canManage} onReorder={ids => reorder.mutate(ids)} renderItem={personRow} />
+              {canManage && <p className="text-sm text-muted-foreground">Tap someone to change their job role, pay, leaving date or time off. Drag them into the order the rota and the wages show.</p>}
+            </>
           )}
           {left.length > 0 && (
             <div className="space-y-2 pt-2">
               <Btn kind="quiet" onClick={() => setShowLeft(v => !v)} aria-expanded={showLeft} className="-ml-2">
                 <ChevronDown className={cn('w-4 h-4 transition-transform', showLeft && 'rotate-180')} />
-                Left ({left.length})
+                {left.length === 1 ? '1 person who left' : left.length + ' people who left'}
               </Btn>
               {showLeft && (
                 <>
-                  <p className="text-xs text-muted-foreground">
-                    Past their last working day: not on the rota or new wage weeks. Weeks up to their last day still show them.
-                  </p>
+                  <p className="text-sm text-muted-foreground">They are not on new rotas or wages. The weeks up to their last day still show them.</p>
                   <div className="rounded-xl border divide-y overflow-hidden">
                     {left.map(s => <div key={s.id} className="px-2 py-1">{personRow(s)}</div>)}
                   </div>
@@ -688,7 +670,7 @@ export default function Staff() {
           same one Pepper's open_form opens, Pepper-first 8A3); per-shift rates,
           leaving dates and time off are set by opening them afterwards. */}
       {editing === 'new' && (
-        <Modal title="Add staff member" onClose={() => setEditing(null)}>
+        <Modal title="Add someone" onClose={() => setEditing(null)}>
           <PlainForm formKey="staff_member" venueId={venueId} onSaved={() => setEditing(null)} onCancel={() => setEditing(null)} />
         </Modal>
       )}

@@ -27,7 +27,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO, subWeeks } from 'date-fns'
-import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, RotateCcw, Wallet, Printer, ImageDown, ChevronDown, Eraser, UserMinus, UserPlus, Sparkles } from 'lucide-react'
+import {
+  Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, RotateCcw, Wallet, Printer, ImageDown, Eraser,
+  UserMinus, UserPlus, Sparkles,
+} from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { keptWork, useUnsavedWork } from '@/components/layout/leaveGuard'
@@ -117,76 +120,8 @@ export function StatusBadge({ status, className }) {
   return <span className={cn('inline-block rounded px-1 text-[10px] font-semibold', STATUS_CLS[status], className)} title={st.name}>{st.label}</span>
 }
 
-// The per-person tap mode, kept across weeks for the session.
-const modeCache = new Map()
-
-/**
- * Square button next to a name: picks what a tap on that person's cells
- * puts in (ON/OFF, SICK/OFF, PTO/OFF, UTO/OFF, ABS/OFF). The menu is fixed
- * positioned and portalled to <body> so the grid's scroll box and the
- * sticky name cells (their own stacking contexts) don't clip or cover it.
- */
-function ModeButton({ value, onChange, name }) {
-  const [open, setOpen] = useState(null) // { top, left } when open
-  const btnRef = useRef(null)
-  const menuRef = useRef(null)
-  const st = STATUS_BY_KEY[value] ?? STATUS_BY_KEY.on
-
-  useEffect(() => {
-    if (!open) return
-    const close = e => {
-      if (menuRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return
-      setOpen(null)
-    }
-    const shut = () => setOpen(null)
-    document.addEventListener('pointerdown', close)
-    window.addEventListener('resize', shut)
-    window.addEventListener('scroll', shut, true)
-    return () => {
-      document.removeEventListener('pointerdown', close)
-      window.removeEventListener('resize', shut)
-      window.removeEventListener('scroll', shut, true)
-    }
-  }, [open])
-
-  function toggleMenu() {
-    if (open) { setOpen(null); return }
-    const r = btnRef.current.getBoundingClientRect()
-    const menuH = ENTRY_STATUSES.length * 48 + 12
-    const top = r.bottom + 4 + menuH > window.innerHeight ? Math.max(8, r.top - 4 - menuH) : r.bottom + 4
-    setOpen({ top, left: Math.min(r.left, window.innerWidth - 228) })
-  }
-
-  return (
-    <>
-      <button ref={btnRef} type="button" onClick={toggleMenu}
-        aria-haspopup="menu" aria-expanded={!!open} aria-label={`What a tap puts in for ${name}: ${st.label} / OFF`}
-        title={`Tap puts in: ${st.name}`}
-        className={cn('relative w-11 h-11 shrink-0 rounded-lg border-2 flex flex-col items-center justify-center touch-manipulation text-[10px] font-bold leading-none',
-          value === 'on' ? 'border-green-600 text-green-700 bg-green-50' : cn('border-transparent', STATUS_CLS[value]))}>
-        {st.label}
-        <ChevronDown className="w-3 h-3 mt-0.5" />
-      </button>
-      {open && createPortal(
-        <div ref={menuRef} role="menu" style={{ top: open.top, left: open.left }}
-          className="fixed z-50 w-[220px] rounded-xl border bg-background shadow-xl p-1.5">
-          {ENTRY_STATUSES.map(s => (
-            <button key={s.key} type="button" role="menuitemradio" aria-checked={value === s.key}
-              onClick={() => { onChange(s.key); setOpen(null) }}
-              className={cn('w-full h-11 px-2 rounded-lg flex items-center gap-2 text-sm touch-manipulation hover:bg-muted',
-                value === s.key && 'bg-muted')}>
-              <span className={cn('w-12 h-7 rounded-md text-[11px] font-bold flex items-center justify-center', STATUS_CLS[s.key])}>{s.label}</span>
-              <span className="text-xs text-muted-foreground">/ OFF</span>
-              <span className="flex-1 text-left text-xs truncate">{s.name}</span>
-              {value === s.key && <Check className="w-4 h-4 text-primary" />}
-            </button>
-          ))}
-        </div>,
-        document.body,
-      )}
-    </>
-  )
-}
+// What a tap puts in, kept while people move between weeks and pages.
+let lastBrush = 'on'
 
 function signature(list) {
   return JSON.stringify(list.map(clean).map(e => JSON.stringify(e)).sort())
@@ -391,12 +326,8 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   }
 
   const [editingCell, setEditingCell] = useState(null) // { staff, date }
-  const [modes, setModes] = useState(() => Object.fromEntries(modeCache))
-  const modeFor = staffId => modes[staffId] ?? 'on'
-  function setMode(staffId, value) {
-    modeCache.set(staffId, value)
-    setModes(m => ({ ...m, [staffId]: value }))
-  }
+  const [brush, setBrushRaw] = useState(lastBrush) // what a tap on a cell puts in, for everyone
+  const setBrush = v => { lastBrush = v; setBrushRaw(v) }
 
   const shifts = useMemo(() => {
     const all = week?.shifts ?? []
@@ -414,17 +345,16 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
     return m
   }, [entries])
 
-  // A tap flicks the cell between OFF and the person's mode; a cell holding
-  // another status (e.g. ON while the mode is SICK) switches to the mode.
+  // A tap puts the brush in an empty cell and takes it out of one that has it;
+  // a cell holding something else (On while the brush is Sick) becomes the brush.
   function toggle(staffId, date, shiftId) {
     if (!canEdit || offOn(staffId, date)) return
-    const mode = modeFor(staffId)
     const match = e => e.shift_id === shiftId && e.staff_id === staffId && e.work_date === date
     setDraft(prev => {
       const current = prev.find(match)
-      if (!current) return [...prev, { staff_id: staffId, work_date: date, shift_id: shiftId, status: mode }]
-      if (statusOf(current) === mode) return prev.filter(e => !match(e))
-      return prev.map(e => (match(e) ? { ...e, status: mode } : e))
+      if (!current) return [...prev, { staff_id: staffId, work_date: date, shift_id: shiftId, status: brush }]
+      if (statusOf(current) === brush) return prev.filter(e => !match(e))
+      return prev.map(e => (match(e) ? { ...e, status: brush } : e))
     })
   }
 
@@ -451,7 +381,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   const today = format(new Date(), 'yyyy-MM-dd')
   const minutesFor = staffId => entries.filter(e => e.staff_id === staffId).reduce((s, e) => s + workedMinutes(e, shiftById), 0)
 
-  const cellW = dense ? 'w-11 min-w-[44px]' : 'w-14 min-w-[56px]'
+  const cellW = dense ? 'w-11 min-w-[44px]' : 'w-12 min-w-[48px] xl:w-14 xl:min-w-[56px]'
   const nameCol = 'sticky left-0 z-10 bg-background border-r'
 
   function sheet() {
@@ -489,6 +419,13 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
         <div className="flex justify-end">{exportButtons}</div>
       )}
       <ErrorNote error={save.error || exportError} />
+      {canEdit && staff.length > 0 && (mode !== 'day_parts' || shifts.length > 0) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-sm font-medium">{mode === 'day_parts' ? 'A tap puts in' : 'New hours are'}</span>
+          <Segmented value={brush} onChange={setBrush} label="What a tap puts in" testid="rota-brush" options={ENTRY_STATUSES.map(s => ({ value: s.key, label: s.name }))} />
+          <span className="text-sm text-muted-foreground">{mode === 'day_parts' ? 'Tap it again to take it out.' : 'Tap a day to set them.'}</span>
+        </div>
+      )}
       {pepper && canEdit && fill.filled('changes') && (
         <div className="rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 space-y-1" data-testid="pepper-rota">
           <ul className="text-sm text-violet-900 list-disc pl-5">
@@ -503,8 +440,8 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
         <p className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-px" />
           <span>
-            This week also has {otherModeCount} entr{otherModeCount === 1 ? 'y' : 'ies'} made {mode === 'day_parts' ? 'by hours' : 'by day parts'}.
-            They still count for pay, but saving this week replaces them.
+            {otherModeCount} of this week&apos;s entries {otherModeCount === 1 ? 'was' : 'were'} made {mode === 'day_parts' ? 'by the hour' : 'by shifts'}, before the setting changed.
+            They still count for pay. Saving this week replaces them.
           </span>
         </p>
       )}
@@ -520,13 +457,13 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
       ) : staff.length === 0 ? (
         <p className="text-sm text-muted-foreground py-6 text-center">Everyone is off this week's rota.</p>
       ) : mode === 'day_parts' && shifts.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-6 text-center">No shifts set up yet. Add day parts on the Rota setup page.</p>
+        <p className="text-sm text-muted-foreground py-6 text-center">No shifts yet. Add them on the Rota setup page.</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border">
           <table className="border-collapse text-sm">
             <thead>
               <tr className="bg-muted">
-                <th rowSpan={mode === 'day_parts' ? 2 : 1} className={cn(nameCol, 'bg-muted text-left px-3 py-2 font-medium', canEdit ? 'min-w-[236px] w-[236px]' : 'min-w-[140px]')}>Staff</th>
+                <th rowSpan={mode === 'day_parts' ? 2 : 1} className={cn(nameCol, 'bg-muted text-left px-3 py-2 font-medium', canEdit ? 'min-w-[196px] w-[196px]' : 'min-w-[140px]')}>Who</th>
                 {dates.map(d => (
                   <th key={d} colSpan={mode === 'day_parts' ? shifts.length : 1}
                     className={cn('border-l px-1 py-1.5 font-medium text-center whitespace-nowrap',
@@ -570,7 +507,6 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                         {canEdit && (
                           <IconBtn icon={UserMinus} label={`Take ${st.name} off this week's rota`} danger onClick={() => setConfirmRemove(st.id)} />
                         )}
-                        {canEdit && <ModeButton value={modeFor(st.id)} onChange={v => setMode(st.id, v)} name={st.name} />}
                       </div>
                     )}
                   </td>
@@ -581,16 +517,16 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                         </td>
                       ) : shifts.map((s, i) => {
                         const status = cellStatus.get(`${st.id}|${d}|${s.id}`)
-                        const label = status ? STATUS_BY_KEY[status].label : 'OFF'
+                        const label = status ? STATUS_BY_KEY[status].label : ''
                         return (
                           <td key={`${d}${s.id}`} className={cn('p-0.5 text-center', i === 0 && 'border-l', pepperCell(st.id, d) && FILLED_CLASS)} data-pepper={pepperCell(st.id, d) ? 'yes' : undefined}>
                             <button type="button" disabled={!canEdit} onClick={() => toggle(st.id, d, s.id)}
-                              aria-pressed={!!status} aria-label={`${st.name} ${format(parseISO(d), 'EEE')} ${s.name} ${status ? STATUS_BY_KEY[status].name : 'off'}`}
+                              aria-pressed={!!status} aria-label={`${st.name}, ${format(parseISO(d), 'EEEE')} ${s.name}: ${status ? STATUS_BY_KEY[status].name : 'not on'}`}
                               className={cn(cellW, 'h-11 rounded-md font-semibold touch-manipulation transition-colors',
                                 pepperCell(st.id, d) && 'ring-2 ring-violet-500 ring-offset-1',
-                                label.length > 3 ? 'text-[10px]' : 'text-xs',
-                                status ? STATUS_CLS[status] : 'bg-muted/40 text-muted-foreground/60',
-                                canEdit ? (!status && 'hover:bg-muted') : 'cursor-default')}>
+                                label.length > 5 ? 'text-xs tracking-tight' : 'text-sm',
+                                status ? STATUS_CLS[status] : 'bg-muted/50',
+                                canEdit ? (!status && 'hover:bg-accent') : 'cursor-default')}>
                               {label}
                             </button>
                           </td>
@@ -628,7 +564,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
             </tbody>
             <tfoot>
               <tr className="bg-muted/40 text-[11px] text-muted-foreground border-t">
-                <td className={cn(nameCol, 'bg-muted px-3 py-1.5 font-medium')}>{mode === 'day_parts' ? 'On shift' : 'Hours'}</td>
+                <td className={cn(nameCol, 'bg-muted px-3 py-1.5 font-medium')}>{mode === 'day_parts' ? 'How many are on' : 'Hours'}</td>
                 {mode === 'day_parts'
                   ? dates.map(d => shifts.map((s, i) => (
                       <td key={`${d}${s.id}`} className={cn('text-center py-1.5 tabular-nums', i === 0 && 'border-l')}>
@@ -659,7 +595,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
             <span key={s.id} className="text-sm rounded-lg bg-muted px-2.5 py-1">{s.name}</span>
           ))}
           {canEdit && removedIds.some(id => !serverRemoved.includes(id)) && (
-            <span className="w-full text-[11px] text-muted-foreground">Save rota to take them off. This week only; other weeks keep them.</span>
+            <span className="w-full text-sm text-muted-foreground">Save to take them off. This week only; other weeks keep them.</span>
           )}
         </div>
       )}
@@ -682,7 +618,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
           staff={editingCell.staff} date={editingCell.date} step={step}
           shifts={(week.shifts ?? []).filter(s => s.is_active)}
           initial={periodsByCell[`${editingCell.staff.id}|${editingCell.date}`] ?? []}
-          defaultStatus={modeFor(editingCell.staff.id)}
+          defaultStatus={brush}
           onApply={periods => { setPeriods(editingCell.staff.id, editingCell.date, periods); setEditingCell(null) }}
           onClose={() => setEditingCell(null)} />
       )}
@@ -696,7 +632,7 @@ function AwayCell({ off, name, date }) {
   return (
     <div role="img" aria-label={`${name} ${format(parseISO(date), 'EEE')}: ${text}`} title={text} style={AWAY_STYLE}
       className="h-11 min-w-[44px] rounded-md bg-muted/40 text-[10px] font-semibold text-muted-foreground flex items-center justify-center px-1">
-      {off.kind === 'left' ? 'LEFT' : 'AWAY'}
+      {off.kind === 'left' ? 'Left' : 'Away'}
     </div>
   )
 }
@@ -745,28 +681,28 @@ function RotaToolbar({ venueId, weekStart, dirty, saving, onSave, onDiscard, onC
       {/* Clearing only empties the draft; nothing is removed until Save. */}
       {!confirmClear ? (
         <Btn onClick={() => setConfirmClear(true)} disabled={!hasEntries}>
-          <Eraser className="w-4 h-4" /> Clear rota
+          <Eraser className="w-4 h-4" /> Clear the week
         </Btn>
       ) : (
         <span className="inline-flex items-center gap-1">
-          <span className="text-xs text-muted-foreground">Clear everyone this week?</span>
+          <span className="text-xs text-muted-foreground">Take everyone off this week? Nothing changes until you save.</span>
           <Btn kind="danger" onClick={() => { onClear(); setConfirmClear(false) }}>Yes, clear</Btn>
           <Btn onClick={() => setConfirmClear(false)}>Cancel</Btn>
         </span>
       )}
       {dirty && (
         <>
-          <Btn onClick={onDiscard}>Discard changes</Btn>
-          <span className="text-xs text-amber-700 font-medium">Unsaved changes</span>
+          <Btn onClick={onDiscard}>Undo the changes</Btn>
+          <span className="text-sm text-amber-800 font-medium" role="status">Not saved yet</span>
         </>
       )}
       <div className="flex-1" />
       {extra}
       <select value={copyFrom} onChange={e => { setCopyFrom(e.target.value); setConfirming(false) }} disabled={dirty}
         aria-label="Copy from week"
-        className="h-11 rounded-lg border bg-background px-2 text-sm touch-manipulation disabled:opacity-50">
-        <option value="">Copy from week…</option>
-        {weeks.map(w => <option key={w} value={w}>w/c {format(parseISO(w), 'd MMM yyyy')}</option>)}
+        className={cn(inputCls, 'w-auto')}>
+        <option value="">Copy another week</option>
+        {weeks.map(w => <option key={w} value={w}>Week of {format(parseISO(w), 'd MMM yyyy')}</option>)}
       </select>
       {copyFrom && !confirming && (
         <Btn onClick={() => (hasEntries ? setConfirming(true) : copy.mutate())} disabled={copy.isPending}>
@@ -775,12 +711,12 @@ function RotaToolbar({ venueId, weekStart, dirty, saving, onSave, onDiscard, onC
       )}
       {confirming && (
         <span className="inline-flex items-center gap-1">
-          <span className="text-xs text-muted-foreground">Replace this week?</span>
+          <span className="text-xs text-muted-foreground">Replace this week&apos;s rota?</span>
           <Btn kind="danger" onClick={() => copy.mutate()} disabled={copy.isPending}>Yes, replace</Btn>
           <Btn onClick={() => setConfirming(false)}>Cancel</Btn>
         </span>
       )}
-      {dirty && <span className="w-full text-[11px] text-muted-foreground text-right">Save or discard before copying another week.</span>}
+      {dirty && <span className="w-full text-[11px] text-muted-foreground text-right">Save or undo your changes before you copy another week.</span>}
       {copy.data?.skipped > 0 && !copyFrom && (
         <span className="w-full text-[11px] text-muted-foreground text-right">
           {copy.data.skipped} shift{copy.data.skipped === 1 ? '' : 's'} {copy.data.skipped === 1 ? 'was' : 'were'} not copied: the person is off this week's rota, away on that day, or has left.
@@ -838,8 +774,8 @@ function PeriodEditor({ staff, date, step, shifts, initial, defaultStatus = 'on'
               {hhmm(p.start_time) !== hhmm(p.end_time) ? fmtHours(rangeMinutes(p.start_time, p.end_time) / 60) : ''}
             </span>
             <select value={statusOf(p)} onChange={e => update(i, { status: e.target.value })} aria-label="Working or time off"
-              className={cn('h-11 rounded-lg border px-2 text-xs font-semibold touch-manipulation', STATUS_SOFT[statusOf(p)])}>
-              {ENTRY_STATUSES.map(s => <option key={s.key} value={s.key}>{s.label} · {s.name}</option>)}
+              className={cn(inputCls, 'w-auto font-semibold', STATUS_SOFT[statusOf(p)])}>
+              {ENTRY_STATUSES.map(s => <option key={s.key} value={s.key}>{s.name}</option>)}
             </select>
             <IconBtn icon={Trash2} label="Remove period" danger onClick={() => setPeriods(ps => ps.filter((_, j) => j !== i))} className="ml-auto" />
           </div>
@@ -1032,7 +968,7 @@ function PayAdjustModal({ venueId, weekStart, row, canEdit, setPay, onClose }) {
     <Modal title={`Pay: ${row.name}`} onClose={onClose}>
       <div className="rounded-xl border divide-y">
         <div className="flex items-center justify-between px-3 py-2 text-sm">
-          <span>Rota pay{row.pay_override != null ? ' (override)' : ''}</span>
+          <span>Rota pay{row.pay_override != null ? ', set by hand' : ''}</span>
           <span className="tabular-nums">{fmt(row.base_pay)}</span>
         </div>
         {(row.adjustments ?? []).length > 0 && (
@@ -1094,12 +1030,12 @@ function MoneyEdit({ value, onSave, onClear, saving, placeholder }) {
   const [v, setV] = useState(value == null ? '' : String(value))
   return (
     <span className="inline-flex items-center gap-1">
-      <input className="h-10 w-24 rounded-lg border bg-background px-2 text-sm text-right tabular-nums touch-manipulation"
+      <input className={cn(inputCls, 'w-24 text-right tabular-nums')}
         inputMode="decimal" value={v} placeholder={placeholder} autoFocus
         onChange={e => setV(e.target.value.replace(/[^0-9.]/g, ''))} />
       <Btn kind="main" onClick={() => onSave(v === '' ? null : Number(v))} disabled={saving}>Save</Btn>
       {onClear && (
-        <Btn onClick={onClear} disabled={saving}>Use calculated</Btn>
+        <Btn onClick={onClear} disabled={saving}>Use the worked out pay</Btn>
       )}
     </span>
   )
@@ -1184,14 +1120,14 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
                     {r.role_name && <div className="text-[11px] text-muted-foreground">{r.role_name}</div>}
                   </td>
                   <td className="px-2 py-1.5 text-xs text-muted-foreground whitespace-nowrap">
-                    {r.pay_type === 'hourly' ? 'Hourly' : `Fixed / ${r.pay_basis}`}
+                    {r.pay_type === 'hourly' ? 'By the hour' : 'By the ' + r.pay_basis}
                     {r.days_worked ? ` · ${r.days_worked} day${r.days_worked === 1 ? '' : 's'}` : ''}
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">
                     {fmtHours(r.hours)}
                     {ENTRY_STATUSES.slice(1).filter(s => r.absence_hours?.[s.key] > 0).map(s => (
                       <div key={s.key} className="text-[10px] text-muted-foreground whitespace-nowrap">
-                        {s.label} {fmtHours(r.absence_hours[s.key])}{s.key === 'pto' ? ' paid' : ''}
+                        {s.name} {fmtHours(r.absence_hours[s.key])}
                       </div>
                     ))}
                   </td>
@@ -1204,7 +1140,7 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
                       <button type="button" disabled={!canEdit} onClick={() => setEditing(r.staff_id)}
                         className={cn('min-h-[44px] px-2 rounded-lg tabular-nums touch-manipulation', canEdit && 'hover:bg-muted underline decoration-dotted underline-offset-4')}>
                         {fmt(r.base_pay)}
-                        {r.pay_override != null && <span className="block text-[10px] text-amber-700 no-underline">override (calc {fmt(r.computed_pay)})</span>}
+                        {r.pay_override != null && <span className="block text-xs text-amber-800 no-underline">set by hand, {fmt(r.computed_pay)} worked out</span>}
                       </button>
                     )}
                   </td>
@@ -1275,25 +1211,25 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
         <div className="flex flex-wrap items-center gap-2">
           {!confirmFill ? (
             <Btn onClick={() => setConfirmFill(true)}>
-              <Wallet className="w-4 h-4" /> Fill cash-up wages
+              <Wallet className="w-4 h-4" /> Put this pay in the wages
             </Btn>
           ) : (
             <>
-              <span className="text-xs text-muted-foreground">Write {rows.length} people's pay into this week's wages?</span>
+              <span className="text-xs text-muted-foreground">Put {rows.length} {rows.length === 1 ? 'person\'s' : 'people\'s'} pay in this week's wages in Cash-up?</span>
               <Btn kind="main" busy={fill.isPending} onClick={() => fill.mutate()} disabled={fill.isPending}>
-                 Yes, fill wages
+                 Yes, put it in
               </Btn>
               <Btn onClick={() => setConfirmFill(false)}>Cancel</Btn>
             </>
           )}
-          {fill.isSuccess && <span className="text-xs text-green-700">Wages updated: {fill.data.updated} changed, {fill.data.added} added.</span>}
+          {fill.isSuccess && <span className="text-xs text-green-700">Done: {fill.data.updated} changed, {fill.data.added} added.</span>}
         </div>
       )}
       <p className="text-[11px] text-muted-foreground">
-        Hours are hours worked. Paid time off (PTO) is paid like the shift; SICK, UTO and ABS are unpaid, and none of them earn tip points.
-        Tap a rota pay figure to override it for this week. Tap Adjustments to add extra pay, a deduction or a cash advance (paid now, taken off next week's pay).
+        Hours are hours worked. Paid holiday is paid like the shift. Sick, unpaid time off and absent are not paid, and none of them earn tip points.
+        Tap a pay figure to set another for this week. Tap Add to put in extra pay, a deduction or a cash advance (paid now, taken off next week's pay).
         Wages not paid in full last week in Cash-up are added as Owed from last week.
-        Filling wages writes each person's total pay into this week's wage rows (a row already paid in full stays paid) and adds anyone missing; tips are not added to wages.
+        Putting the pay in the wages writes each person's total there (one already paid in full stays paid) and adds anyone missing. Tips are not added.
       </p>
       <RulesInForce from={data.rules_changed_from} />
       {adjusting && data.rows.find(r => r.staff_id === adjusting) && (
@@ -1504,8 +1440,7 @@ function PotCard({ pot, data, canEdit, base, setPay, onEditManual, onPickPayees 
                     {neg ? '−' : '+'}
                   </button>
                   <div className="relative shrink-0">
-                    <input className={cn('h-10 w-28 rounded-lg border bg-background pl-2 text-sm text-right tabular-nums touch-manipulation',
-                      pct ? 'pr-6' : 'pr-2', neg && 'text-red-700')}
+                    <input className={cn(inputCls, 'w-28 text-right tabular-nums', pct ? 'pr-6' : 'pr-2', neg && 'text-red-700')}
                       inputMode="decimal" placeholder={pct ? '0' : '0.00'} aria-label={`${l.name} ${pct ? 'percent' : 'amount'}`}
                       value={draft[l.id] ?? ''} onChange={e => setDraft(d => ({ ...d, [l.id]: signedInput(e.target.value) }))} />
                     {pct && <span className="absolute right-2 top-1/2 -translate-y-1/2 text-sm text-muted-foreground pointer-events-none">%</span>}
@@ -1632,7 +1567,7 @@ function ManualShareModal({ pot, data, base, setPay, onClose }) {
               </span>
             </span>
             <span className="text-sm text-muted-foreground">£</span>
-            <input className="h-10 w-24 rounded-lg border bg-background px-2 text-sm text-right tabular-nums touch-manipulation"
+            <input className={cn(inputCls, 'w-24 text-right tabular-nums')}
               inputMode="decimal" placeholder="0.00" aria-label={`${r.name} amount`}
               value={amounts[r.staff_id] ?? ''} onChange={e => setAmounts(a => ({ ...a, [r.staff_id]: moneyInput(e.target.value) }))} />
           </div>
@@ -1766,7 +1701,7 @@ function TipMoveModal({ data, base, setPay, hasPoints, onClose }) {
       {isMove && <label className="block">
         <span className="block text-xs font-medium text-muted-foreground mb-1">Take from</span>
         <select value={from} onChange={e => { setFrom(e.target.value); setTo(t => t.filter(x => x !== e.target.value)) }}
-          className="h-11 w-full rounded-lg border bg-background px-2 text-sm touch-manipulation">
+          className={inputCls}>
           <option value="">Choose…</option>
           {fromOptions.map(r => <option key={r.staff_id} value={r.staff_id}>{r.name} ({show(valueOf(r))})</option>)}
         </select>
@@ -1826,12 +1761,12 @@ function TipMoveModal({ data, base, setPay, hasPoints, onClose }) {
                 <div key={id} className="flex items-center gap-2 px-3 py-1.5 min-h-[48px]">
                   <span className="flex-1 min-w-0 truncate text-sm">{r?.name}</span>
                   {split === 'amount' && (
-                    <input className="h-10 w-24 rounded-lg border bg-background px-2 text-sm text-right tabular-nums touch-manipulation"
+                    <input className={cn(inputCls, 'w-24 text-right tabular-nums')}
                       inputMode="decimal" placeholder="0.00" aria-label={`${r?.name} amount`}
                       value={amounts[id] ?? ''} onChange={e => setAmounts(a => ({ ...a, [id]: moneyInput(e.target.value) }))} />
                   )}
                   {split === 'percent' && <>
-                    <input className="h-10 w-20 rounded-lg border bg-background px-2 text-sm text-right tabular-nums touch-manipulation"
+                    <input className={cn(inputCls, 'w-20 text-right tabular-nums')}
                       inputMode="decimal" placeholder="0" aria-label={`${r?.name} percent`}
                       value={pcts[id] ?? ''} onChange={e => setPcts(p => ({ ...p, [id]: moneyInput(e.target.value) }))} />
                     <span className="text-sm text-muted-foreground">%</span>

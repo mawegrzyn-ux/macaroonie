@@ -39,7 +39,7 @@ import {
   wcText, RuleWeekField, useRuleSave, RuleSaveButtons, DeleteButton, RuleDelete, datedQuery, listText, NO_POT_TEXT,
 } from '@/components/staff/shared'
 import { cleanSurcharges } from '@shared/tipPots.js'
-import { Btn, IconBtn } from '@/components/kit'
+import { Btn, IconBtn, Check } from '@/components/kit'
 
 export const POT_DISTRIBUTIONS = [
   { value: 'points', label: 'By points', hint: 'Shared by each person\'s tip points (shift points x role multiplier).' },
@@ -381,10 +381,7 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
       )}
 
       {pot && (
-        <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
-          <input type="checkbox" className="w-5 h-5" checked={active} onChange={e => { setActive(e.target.checked); rs.cancel() }} />
-          <span className="text-sm">On (shown on the Rota page)</span>
-        </label>
+        <Check checked={active} onChange={v => { setActive(v); rs.cancel() }} label="On (shown on the Rota page)" />
       )}
       <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated && !deleting} names={names}
         label={pot ? 'Sharing, payout, fees, On and sources apply from' : 'Pot starts from'}

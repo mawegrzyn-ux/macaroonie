@@ -12,12 +12,12 @@
 
 import { useCallback, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { addDays, addWeeks, format, parseISO } from 'date-fns'
-import { ArrowLeft, ChevronLeft, ChevronRight, Loader2, Settings } from 'lucide-react'
+import { format, parseISO } from 'date-fns'
+import { ArrowLeft, Loader2, Settings } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { Btn, DateButton, IconBtn, PageHeader, Segmented } from '@/components/kit'
+import { Btn, IconBtn, PageHeader, Segmented } from '@/components/kit'
 import { usePageVenue } from '@/components/layout/venue'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { usePepperPage } from '@/lib/pepperPage'
@@ -25,6 +25,7 @@ import { useDeepLink } from '@/lib/deepLink'
 import { WeekWagesEditor } from '@/components/cashRecon/WagesTable'
 import { RetrieveButton } from '@/components/cashRecon/Retrieve'
 import { SpreadsheetView } from '@/components/cashRecon/WeekGrid'
+import WeekNav, { weekText } from '@/components/cashRecon/WeekNav'
 import { WeekDays } from '@/components/cashRecon/WeekDays'
 import { WeekSubmitButton } from '@/components/cashRecon/WeekSubmit'
 import { SettingsView } from '@/components/cashRecon/CashSettings'
@@ -36,12 +37,6 @@ export * from '@/components/cashRecon/parts'
 export { DayView, SpreadsheetView, WeekSubmitButton }
 
 const LOOK = 'maca_cash_week' // the grid or the days, as this person left it
-
-/** "21 to 27 December", "28 December to 3 January". */
-function weekText(monday) {
-  const a = parseISO(monday), b = addDays(a, 6)
-  return format(a, a.getMonth() === b.getMonth() ? 'd' : 'd MMM') + ' to ' + format(b, 'd MMM')
-}
 
 function WeekPage({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings }) {
   const api = useApi()
@@ -59,7 +54,6 @@ function WeekPage({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
   const days = (week?.days ?? [])
     .filter(d => !week.open_dates || week.open_dates.includes(d.date) || d.status)
     .map(d => ({ name: format(parseISO(d.date), 'EEEE'), date: d.date, status: d.status, variance: d.total_income != null ? d.variance : null }))
-  const now = getMonday(new Date())
   const go = monday => leave(() => setWeekStart(monday))
   const pickLook = v => leave(() => { grid.current = null; localStorage.setItem(LOOK, v); setLook(v) })
 
@@ -68,12 +62,7 @@ function WeekPage({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
       <PageHeader title="Cash-up" says={week ? weekSentence(days, week.today ?? todayStr()) : ' '}>
        {/* One block, so on a narrow screen the tools take a row of their own. */}
        <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1 shrink-0" data-testid="week-nav">
-          <IconBtn icon={ChevronLeft} label="The week before" onClick={() => go(getMonday(addWeeks(parseISO(weekStart), -1)))} />
-          <DateButton value={weekStart} label="Week" text={weekText(weekStart)} className="font-semibold" onChange={d => go(getMonday(parseISO(d)))} />
-          <IconBtn icon={ChevronRight} label="The week after" onClick={() => go(getMonday(addWeeks(parseISO(weekStart), 1)))} />
-          {weekStart !== now && <Btn onClick={() => go(now)}>This week</Btn>}
-        </div>
+        <WeekNav weekStart={weekStart} onChange={go} />
         <Segmented value={look} label="How the week is shown" onChange={pickLook} options={[{ value: 'grid', label: 'Grid' }, { value: 'days', label: 'Days' }]} />
         <RetrieveButton venueId={venueId} dates={isoWeekDates(weekStart)} onApplied={() => grid.current?.clear()} />
         <IconBtn icon={Settings} label="Cash-up settings" onClick={() => leave(onSettings)} />

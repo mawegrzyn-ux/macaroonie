@@ -26,7 +26,7 @@ import {
   frameAt, journeySteps, journeyLength, OUTCOME_LABELS, SCREEN_LABELS, OUTCOMES,
 } from '@shared/kioskJourney.js'
 import { PageHeader, usePosVenue, ErrorNote, Btn, Segmented, money } from '@/components/pos/shared'
-import { inputCls } from '@/components/kit'
+import { inputCls, Check } from '@/components/kit'
 
 const isoDate = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -458,10 +458,7 @@ function Player({ data }) {
             </Btn>
             <Btn onClick={() => { setPlaying(false); seek(steps[Math.min(steps.length - 1, current + 1)]?.t ?? length) }} title="Next step" data-testid="ka-next"><SkipForward className="w-4 h-4" /></Btn>
             <Segmented value={String(speed)} options={SPEEDS.map(s => ({ value: String(s), label: s + 'x' }))} onChange={v => setSpeed(Number(v))} />
-            <label className="inline-flex items-center gap-2 h-11 px-3 text-sm touch-manipulation cursor-pointer">
-              <input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} className="w-5 h-5" data-testid="ka-skip" />
-              Skip long pauses
-            </label>
+            <Check checked={skip} onChange={v => setSkip(v)} label="Skip long pauses" testid="ka-skip" />
           </div>
         </div>
       </div>
