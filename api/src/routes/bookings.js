@@ -132,6 +132,10 @@ function changedFrom(before, after) {
 /** The name a walk-in gets when staff give none (R13). */
 const WALK_IN_NAME = 'Walk In'
 
+// A booking dragged or moved to a table its party is too big for, with no tables beside it to use.
+const NO_JOIN = 'That table is too small for them, and no tables that join with it have enough seats. '
+  + 'Add them on the Tables page, under Tables that join, then try again.'
+
 /**
  * The venue's places by name (R14), for who moves where: a table's label, a
  * combination its member tables' labels joined ' + ' in floor order.
@@ -1173,7 +1177,7 @@ export default async function bookingsRoutes(app) {
       }
 
       if (!allocationTableIds || allocationTableIds.length === 0) {
-        throw httpError(422, 'No suitable table arrangement found for this booking size')
+        throw httpError(422, NO_JOIN)
       }
 
       // ── 4. Find existing combination for multi-table (never auto-create) ─────
@@ -1201,8 +1205,7 @@ export default async function bookingsRoutes(app) {
           // valid allocation — surface a clear error rather than silently booking
           // onto a table that can't hold the party.
           throw httpError(422,
-            'That table is too small for them, and no tables that join with it have enough seats. ' +
-            'Add them on the Tables page, under Tables that join, then try again.'
+            NO_JOIN
           )
         }
       }
@@ -1274,7 +1277,7 @@ export default async function bookingsRoutes(app) {
       const plan = await planMoves(tx, booking.venue_id, place, newStart, newEnd, {
         covers: booking.covers, excludeBookingId: booking.id, unallocated: true,
       })
-      if (!plan) throw httpError(422, 'No suitable table arrangement found for this booking size')
+      if (!plan) throw httpError(422, NO_JOIN)
       if (plan.blocked) throw blockedAnswer(plan.blocked)
       if (body.dry_run) throw await dryRun(tx, moved, plan.displacements)
       const done = await carryOutMoves(tx, booking.venue_id, plan, newStart, newEnd, {

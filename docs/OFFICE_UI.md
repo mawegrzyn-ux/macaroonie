@@ -300,9 +300,10 @@ hand-drawn controls from coming back while other sessions keep building.
 | 0 | The seven single taps that did damage, fixed in the old look; the deep dive's twenty faults recorded (items 740 to 759) | Built 23 Dec 2026 |
 | 1 | The look: this document, the colour rules, the typeface, plain section headings, the focus ring, one set of status colours. On for the office only. Rule 12 rewritten | Built 23 Dec 2026 |
 | 2 | One kit: the nine part-made kits folded into one, plus a saved message, an empty page, tabs, a window that closes on Escape. The check. (A table part comes with the first page of figures that needs it.) | Built 23 Dec 2026 |
-| 3 | The shell: the rail, the where bar with one venue for the whole office, find or ask, Home. The floating menu button goes | |
-| 4 | Controls by rule: a script moves hand-drawn buttons and fields onto the kit by what they are for, folder by folder | |
-| 5 to 11 | The pages by hand, in order of use: Service; Money and People; Menus, Stock and Health & safety; Venues and Admin; Home and Reports; Brand & web; Store tech | |
+| 3 | The shell: the rail, the where bar with one venue for the whole office, find or ask, Home. The floating menu button goes | Built 23 Dec 2026 |
+| 4 | Controls onto the kit. Done with each area's pages below, not as a sweep before them: a page drawn by hand once is read once | With each area |
+| 5 | Service: Timeline, Bookings, Customers, Booking hours, Tables, Booking rules | Built 23 Dec 2026 |
+| 6 to 11 | The other pages by hand, in order of use: Money and People; Menus, Stock and Health & safety; Venues and Admin; Home and Reports; Brand & web; Store tech | |
 
 **Budgets every step keeps:** the admin's main bundle under 6,291,456 bytes (the typeface is served as
 files, not bundled; heavy parts load lazily); no side scroll at 1015 px; every page still opens for

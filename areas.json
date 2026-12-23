@@ -89,6 +89,7 @@
     "api/test/booking-deposits.test.mjs",
     "api/test/bookings-business-names.test.mjs",
     "api/test/bookings-holds-checks.test.mjs",
+    "api/test/bookings-office-pages.test.mjs",
     "api/test/bookings-one-tap.test.mjs",
     "api/test/bookings-email-followups.test.mjs",
     "api/test/bookings-exception-days.test.mjs",

@@ -34,9 +34,9 @@ export function Section() {
       <DataTable
         head={['Page', 'Route', 'Purpose']}
         rows={[
-          ['Timeline', '/timeline', 'Gantt view. Drag-to-reschedule, drag-to-relocate, resize, canvas click → ManualAllocModal. Grey columns = closed or cap=0. Red current-time line (today only). FAB (+ button) bottom-right for new bookings. Two tile modes: compact (configurable S/M/L row height, 3px inner padding) and extensive (3-line). Hour column width: 80 px (standard) or 120 px (wide). Session-start lines: one per sitting (sessionStartXs array), configurable colour, toggleable. Header shading: closed-area background optionally extended to the hours header row. Per-sitting stats bar in top bar (hidden on mobile): shows count, covers, and name per sitting with at least one active booking. Overlap detection: ⛔ badge + red ring-2 ring-red-500 ring-inset on tiles that share a table at the same time (overlappingIds useMemo, frontend-only). Date displayed as full weekday + date (EEEE d MMMM yyyy) via styled button with invisible <input type="date"> overlay. All controlled via TimelineSettingsContext + SettingsContext.'],
-          ['Bookings', '/bookings', 'Guestplan-style time-grouped list. Per-sitting stats bar in top bar (hidden on mobile, mirrors Timeline stats). Date displayed as full weekday + date (EEEE d MMMM yyyy) via styled button with invisible date input overlay. Inline status change. Phone visible. Permanent resizable right panel (BookingDrawer inlineMode).'],
-          ['Customers', '/customers', 'Customer profiles. Search by name/email/phone. GDPR anonymise and export. Auto-populated from booking confirms.'],
+          ['Timeline', '/timeline', 'Gantt view. Drag-to-reschedule, drag-to-relocate, resize, a tap on an empty cell opens New booking there. Grey columns = closed or cap=0. Red current-time line (today only). Opens an hour before now, or half an hour before another day\'s first sitting. Two tile modes: compact (configurable S/M/L row height, 44 px at least) and extensive (3-line). Hour column width: 80 px (standard) or 120 px (wide). Session-start lines: one per sitting (sessionStartXs array), configurable colour, toggleable. Header shading: closed-area background optionally extended to the hours header row. Its sentence is daySentence() (Office bookings). Overlap detection: ⛔ badge + red ring-2 ring-red-500 ring-inset on tiles that share a table at the same time (overlappingIds useMemo, frontend-only). All controlled via TimelineSettingsContext + SettingsContext.'],
+          ['Bookings', '/bookings', 'A day as a list under its sittings, with the step that comes next on each row. See Office bookings.'],
+          ['Customers', '/customers', 'The group\'s customers: search (phone numbers by their digits), visits, bookings, newsletter, export and erasure. See Office bookings.'],
           ['Venues', '/venues', 'Create and manage restaurant locations.'],
           ['Tables', '/tables', 'Add tables, define sections, create combinations, set sort order, manage disallowed pairs.'],
           ['Booking hours', '/schedule', 'Weekly template sittings, slot caps, date overrides, schedule exceptions.'],
@@ -85,35 +85,6 @@ export function Section() {
         file. Pepper&apos;s help index reads the Help files in the same order.
       </P>
 
-      <H3>New booking — FAB &amp; two paths</H3>
-      <P>
-        A round <strong>floating action button (FAB)</strong> sits at the bottom-right of the Timeline canvas
-        (<Mono>absolute bottom-6 right-6</Mono>). Tapping it opens the new booking modal.
-        Clicking an empty canvas cell opens <strong>ManualAllocModal</strong> directly with that time and table
-        pre-populated. There are two paths through the modal:
-      </P>
-      <DataTable
-        head={['Path', 'How to trigger', 'Behaviour']}
-        rows={[
-          ['Automatic allocation', 'Select a slot → Continue', 'Slot resolver assigns the best available table/combination. Obeys all schedule, capacity, and booking-window rules.'],
-          ['Manual allocation', 'Click "Manual allocation" button', 'Opens ManualAllocModal. Admin freely picks date, time, and any table(s) — or Unallocated. No schedule or capacity checks. POST /bookings/admin-override.'],
-          ['Walk In', 'Click "Walk In" on the slot step or the guest step', 'Books with walk_in: true, so the booking is stored with source walk_in (the Walk-in chip on the timeline, the list and the drawer; reports read it as Walked in). A walk-in with no name is named Walk In; a walk-in is told apart by its source, never by that name. Seated at once, with no guest details and no email.'],
-        ]}
-      />
-      <InfoBox type="warn">
-        Manual allocation bypasses all rules. Use it for walk-ins, VIP overrides, or bookings outside normal hours.
-        The booking is still broadcast to all timeline clients via WebSocket.
-      </InfoBox>
-
-      <H3>Customer search in booking modal</H3>
-      <P>
-        When the admin reaches the guest details step, typing in the name, email, or phone field
-        triggers a debounced search against the customer database (<Mono>GET /customers?q=</Mono>).
-        If matching records are found, a suggestions panel appears to the right of the modal. Clicking
-        a suggestion pre-fills all three fields. The customer database is populated automatically — a
-        customer record is upserted on every booking confirmation.
-      </P>
-
       <H3>Timeline — grey column overlay</H3>
       <P>
         The Timeline fetches <Mono>GET /slots?covers=1</Mono> for the displayed date and renders grey vertical
@@ -160,11 +131,11 @@ export function Section() {
       <DataTable
         head={['Control', 'Description']}
         rows={[
-          ['Refresh', 'Reads the day\'s bookings again (the query\'s refetch).'],
-          ['Full screen', 'document.documentElement.requestFullscreen() / exitFullscreen(). Not offered where the browser has neither (an iPad\'s home screen app).'],
+          ['View: Refresh', 'Reads the day\'s bookings again (the query\'s refetch).'],
+          ['View: Full screen', 'document.documentElement.requestFullscreen() / exitFullscreen(). Not offered where the browser has neither (an iPad\'s home screen app).'],
           ['View: Hide finished and cancelled', 'hideInactive: leaves out cancelled, no-show and checked-out bookings.'],
           ['View: Tables by section', 'groupBySections: section rows between groups of tables.'],
-          ['View: Booking beside the grid', 'panelMode: BookingDrawer docked on the right, or over the grid.'],
+          ['View: Booking beside the grid', 'panelMode: a booking opens beside the grid when the screen is 1240 px or wider (useWide()), else over it.'],
           ['View: More on each booking', 'tileMode compact or extensive.'],
           ['View: Manual', 'manualMode: a drag sends manual_mode, so nobody is moved to make room. An amber Manual chip shows while it is on.'],
         ]}
@@ -181,10 +152,10 @@ export function Section() {
           ['Booking status colours', 'maca_settings (SettingsContext)', '9 statuses. Each stores a bg hex. Border auto-derived via deriveBorderFromBg() (HSL lightness −30pp). Written as --status-{name}-bg/bd CSS custom properties. applyStatusColours() called on mount + on every change.'],
           ['Timeline background colour', 'maca_settings (SettingsContext)', 'Applied as backgroundColor on the Timeline rows wrapper div. Default #ffffff.'],
           ['Closed/unavailable area colour', 'maca_settings (SettingsContext)', 'Applied at 38% opacity via hexToRgba() inside the greyBackground CSS linear-gradient. Default #8c8c8c.'],
-          ['Default tile mode', 'maca_timeline_prefs (TimelineSettingsContext)', "'compact' | 'extensive'. Compact = single-row tile with configurable font size. Extensive = 3-line tile (name+covers, phone, table). Row height: compact sm=36, md=44, lg=52; extensive=72."],
+          ['Default tile mode', 'maca_timeline_prefs (TimelineSettingsContext)', "'compact' | 'extensive'. Compact = single-row tile with configurable font size. Extensive = 3-line tile (name+covers, phone, table). Row height: compact sm=44, md=50, lg=58; extensive=76."],
           ['Compact tile size', 'maca_timeline_prefs (TimelineSettingsContext)', "'sm' | 'md' | 'lg'. Only applies in compact mode. Controls font sizes and row height via ROW_HEIGHT_MAP."],
           ['Wide time columns', 'maca_timeline_prefs (TimelineSettingsContext)', 'Boolean. hourWidth = wideColumns ? 120 : 80. All pixel calculations (timeToX, durationToWidth, sittingTimeToX, canvas width, drag/resize deltas) use hourWidth at runtime.'],
-          ['Side panel mode', 'maca_timeline_prefs (TimelineSettingsContext)', 'BookingDrawer rendered as docked panel (inlineMode) vs floating overlay.'],
+          ['Side panel mode', 'maca_timeline_prefs (TimelineSettingsContext)', 'BookingDrawer beside the grid (inlineMode) or over it. Beside only from 1240 px wide.'],
           ['Section dividers', 'maca_timeline_prefs (TimelineSettingsContext)', 'Show/hide section label rows in Timeline.'],
           ['Hide inactive', 'maca_timeline_prefs (TimelineSettingsContext)', 'Filter out cancelled/no_show/checked_out bookings from canvas.'],
           ['Opening hour line (showStartLine)', 'maca_settings (SettingsContext)', 'Boolean toggle. When true, a 3px vertical line is rendered at firstOpenX + LABEL_WIDTH as a position:absolute full-height overlay on the Timeline wrapper div (z=2, pointer-events:none). Colour configurable via startLineColour. Default: enabled, colour #630812.'],
