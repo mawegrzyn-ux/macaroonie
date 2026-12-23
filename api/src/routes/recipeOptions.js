@@ -33,7 +33,7 @@ import { httpError } from '../middleware/error.js'
 import { loadRecipes, loadCostItems } from '../services/costingSvc.js'
 import { loadOptionRules, loadOptionLibrary, menusFor, dishIdsOnMenus } from '../services/dishCostSvc.js'
 import {
-  ruleFor, ruleText, ruleProblem, dishMap, unitChoices, recipeUnitChoices, optionDefault, RULE_ACTION_KEYS,
+  ruleFor, ruleText, ruleProblem, dishMap, unitChoices, recipeUnitChoices, optionDefault, ruleThings, RULE_ACTION_KEYS, ALSO_MAX,
 } from '../../../shared/costing.js'
 
 const uuid = z.string().uuid()
@@ -52,6 +52,10 @@ export const RuleBody = z.object({
   factor:        opt(z.number().positive().max(20)),
   recipe_id:     opt(uuid),
   note:          opt(z.string().trim().max(500)),
+  // inventory.option-rules-more: what else a rule that adds puts in (a loaded topping), each a line of its own.
+  also:          z.array(z.object({
+    item_id: opt(uuid), sub_recipe_id: opt(uuid), qty: z.number().positive().max(100000), unit: z.string().trim().min(1).max(30),
+  }).strict()).max(ALSO_MAX).default([]),
 }).strict()
 
 const canView = requirePermission('recipes', 'view')
@@ -76,7 +80,7 @@ function ruleValues(b) {
     add: ['item_id', 'sub_recipe_id', 'qty', 'unit'], remove: ['item_id'], swap: ['item_id', 'swap_item_id', 'qty', 'unit'],
     scale: ['factor'], recipe: ['recipe_id', 'qty'], nothing: [],
   }[b.action]
-  const out = { action: b.action, note: b.note || null }
+  const out = { action: b.action, note: b.note || null, also: b.action === 'add' ? (b.also || []).map(l => ({ item_id: l.item_id ?? null, sub_recipe_id: l.sub_recipe_id ?? null, qty: l.qty, unit: l.unit })) : [] }
   for (const k of ['item_id', 'sub_recipe_id', 'swap_item_id', 'qty', 'unit', 'factor', 'recipe_id']) out[k] = keep.includes(k) ? (b[k] ?? null) : null
   return out
 }
@@ -92,7 +96,7 @@ export default async function recipeOptionRoutes(app) {
     const [options, rules, recipes, menus] = await Promise.all([
       loadOptionLibrary(tx, req.tenantId), loadOptionRules(tx, req.tenantId), loadRecipes(tx, req.tenantId), menusFor(tx, req.tenantId, 'draft'),
     ])
-    const items = await loadCostItems(tx, req.tenantId, [...new Set(rules.flatMap(r => [r.item_id, r.swap_item_id]).filter(Boolean))])
+    const items = await loadCostItems(tx, req.tenantId, [...new Set(rules.flatMap(r => ruleThings(r).map(t => t.item_id)).filter(Boolean))])
     const ctx = { items, recipes }
     const byGroup = dishesByGroup(menus)
     const groups = []
@@ -119,7 +123,7 @@ export default async function recipeOptionRoutes(app) {
     const o = id ? options.get(id) : null
     if (!o) throw httpError(404, 'Option not found')
     const [rules, recipes, menus] = await Promise.all([loadOptionRules(tx, req.tenantId, { optionId: o.id }), loadRecipes(tx, req.tenantId), menusFor(tx, req.tenantId, 'draft')])
-    const items = await loadCostItems(tx, req.tenantId, [...new Set(rules.flatMap(r => [r.item_id, r.swap_item_id]).filter(Boolean))])
+    const items = await loadCostItems(tx, req.tenantId, [...new Set(rules.flatMap(r => ruleThings(r).map(t => t.item_id)).filter(Boolean))])
     const ctx = { items, recipes }
     const dishes = dishMap(menus)
     const own = rules.find(r => !r.dish_id) || null
@@ -146,9 +150,19 @@ export default async function recipeOptionRoutes(app) {
       }
       if (b.dish_id && !(await dishIdsOnMenus(tx, req.tenantId)).has(b.dish_id)) throw httpError(404, 'Dish not found')
       const v = ruleValues(b)
-      const itemIds = [...new Set([v.item_id, v.swap_item_id].filter(Boolean))]
+      const itemIds = [...new Set(ruleThings(v).map(t => t.item_id).filter(Boolean))]
       const items = await loadCostItems(tx, req.tenantId, itemIds)
       if (items.size !== itemIds.length) throw httpError(404, 'Inventory item not found')
+      // Each line it also adds: the group's prep recipes, units spelled as the item or recipe spells them.
+      const alsoSubs = [...new Set(v.also.map(l => l.sub_recipe_id).filter(Boolean))]
+      const subs = alsoSubs.length ? await tx`SELECT id, name, kind, yield_unit FROM recipes WHERE tenant_id = ${req.tenantId} AND id = ANY(${alsoSubs}::uuid[])` : []
+      if (subs.length !== alsoSubs.length) throw httpError(404, 'Recipe not found')
+      const notPrep = subs.find(r => r.kind !== 'prep')
+      if (notPrep) throw httpError(422, notPrep.name + ' is a dish recipe: a rule adds prep recipes or items', { code: 'recipe_kind' })
+      v.also = v.also.map(l => {
+        const choices = l.item_id ? unitChoices(items.get(l.item_id)) : recipeUnitChoices(subs.find(r => r.id === l.sub_recipe_id))
+        return { ...l, unit: choices.find(u => u.toLowerCase() === l.unit.toLowerCase()) || (l.item_id ? l.unit : l.unit.toLowerCase()) }
+      })
       for (const [field, kind] of [['sub_recipe_id', 'prep'], ['recipe_id', 'dish']]) {
         if (!v[field]) continue
         const [r] = await tx`SELECT id, name, kind FROM recipes WHERE id = ${v[field]} AND tenant_id = ${req.tenantId}`
@@ -171,10 +185,10 @@ export default async function recipeOptionRoutes(app) {
         ? await tx`SELECT id FROM recipe_option_rules WHERE tenant_id = ${req.tenantId} AND option_id = ${b.option_id} AND dish_id IS NOT DISTINCT FROM ${key.dish_id}::uuid`
         : await tx`SELECT id FROM recipe_option_rules WHERE tenant_id = ${req.tenantId} AND option_id IS NULL AND dish_id = ${b.dish_id} AND lower(option_label) = lower(${b.option_label})`
       const [rule] = found
-        ? await tx`UPDATE recipe_option_rules SET ${tx({ ...v, option_label: key.option_label })}, missing_since = NULL, updated_at = now()
+        ? await tx`UPDATE recipe_option_rules SET ${tx({ ...v, also: tx.json(v.also), option_label: key.option_label })}, missing_since = NULL, updated_at = now()
                     WHERE id = ${found.id} AND tenant_id = ${req.tenantId} RETURNING *`
-        : await tx`INSERT INTO recipe_option_rules ${tx({ ...v, ...key, tenant_id: req.tenantId, created_by: who(req) })} RETURNING *`
-      const recipes = await loadRecipes(tx, req.tenantId, [v.recipe_id, v.sub_recipe_id].filter(Boolean))
+        : await tx`INSERT INTO recipe_option_rules ${tx({ ...v, also: tx.json(v.also), ...key, tenant_id: req.tenantId, created_by: who(req) })} RETURNING *`
+      const recipes = await loadRecipes(tx, req.tenantId, [v.recipe_id, v.sub_recipe_id, ...alsoSubs].filter(Boolean))
       // What the option brings into a dish changed: the allergen checks of the dishes offering it (phase 8b).
       await allergensChanged(tx, req, rule.dish_id ? { kind: 'option_rule', dishIds: [rule.dish_id] } : { kind: 'option_rule', optionIds: [rule.option_id] })
       return { rule: { ...rule, qty: rule.qty == null ? null : Number(rule.qty), factor: rule.factor == null ? null : Number(rule.factor), text: ruleText({ ...v }, { items, recipes }) }, made: !found }

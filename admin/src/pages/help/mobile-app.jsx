@@ -103,6 +103,14 @@ export function Section() {
         <strong>shared</strong> (see Shared devices and PINs).
       </P>
       <P>
+        Downloads in the app open the phone&apos;s share menu, where you save the file to the phone or Drive,
+        or send it: an export of a Pepper chat, a table&apos;s or chart&apos;s CSV, PNG or SVG, a slide deck,
+        the order form&apos;s quick order CSV, the rota as a picture, menu margins and scenarios as CSV, the
+        Deliveroo file, the bookings list, and the files other pages download from Macaroonie (price lists,
+        reports, voucher files). This needs a copy of the app from after 23 Dec 2026: update it from Google
+        Play. On an older copy a download does nothing; open Macaroonie in the phone&apos;s browser instead.
+      </P>
+      <P>
         More mobile-optimised pages will appear on the <strong>/mobile</strong> hub screen
         over time — it's a home screen of tiles, two to a row, one per available mobile module,
         with <strong>Pepper</strong> in a bar at the bottom (for people who can use it; Pepper has no tile):

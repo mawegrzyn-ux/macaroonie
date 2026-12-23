@@ -329,21 +329,22 @@ async function loadGloriaLines(tx, tenantId, venueId, from, to) {
  * [{ deal_id, step_id, dish_id, qty }]. Read for typical picks only when a
  * sale of a deal says nothing of its picks (another till's mapped deal).
  */
-export async function loadPickMix(tx, tenantId, dealIds, { from, to } = {}) {
+// inventory.margins-basis-more: venueIds (one venue's sales, its own pick mix) or null (every venue's).
+export async function loadPickMix(tx, tenantId, dealIds, { from, to, venueIds = null } = {}) {
   if (!dealIds?.length) return []
   const [till, online] = await Promise.all([
     tx`
       SELECT s.deal_id, p->>'step_id' AS step_id, p->>'item_id' AS dish_id, sum(s.qty)::float8 AS qty
         FROM (SELECT l.item_id AS deal_id, l.qty,
                      (SELECT j->'combo' FROM jsonb_array_elements(c.state->'lines') j WHERE j->>'id' = l.id LIMIT 1) AS combo
-              ${SOLD_FROM.till(tx, tenantId, null, from, to)}
+              ${SOLD_FROM.till(tx, tenantId, venueIds, from, to)}
                  AND l.item_id = ANY(${dealIds}::uuid[])) s
        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.combo) = 'array' THEN s.combo ELSE '[]'::jsonb END) p
        GROUP BY 1, 2, 3`,
     tx`
       SELECT s.deal_id, p->>'step_id' AS step_id, p->>'item_id' AS dish_id, sum(s.qty)::float8 AS qty
         FROM (SELECT i.menu_item_id AS deal_id, i.qty, i.parts
-              ${SOLD_FROM.online(tx, tenantId, null, from, to)}
+              ${SOLD_FROM.online(tx, tenantId, venueIds, from, to)}
                  AND i.menu_item_id = ANY(${dealIds}::uuid[]) AND jsonb_typeof(i.parts) = 'array') s
        CROSS JOIN LATERAL jsonb_array_elements(s.parts) p
        GROUP BY 1, 2, 3`,

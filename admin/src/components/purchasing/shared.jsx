@@ -179,7 +179,8 @@ export { Drawer } from '@/components/kit'
 export const DateButton = props => <KitDate dateFormat="EEE d MMM" {...props} />
 export const Card = ({ bodyClass, ...props }) => <Section bodyClass={cn('space-y-0', bodyClass)} {...props} />
 export const Toggle = ({ label, ...props }) => (label
-  ? <span className="inline-flex items-center gap-1"><Switch label={label} {...props} /><span className="text-sm" aria-hidden="true">{label}</span></span>
+  // A label: its words work the switch too.
+  ? <label className={cn('inline-flex items-center gap-1 touch-manipulation', !props.disabled && 'cursor-pointer')}><Switch label={label} {...props} /><span className="text-sm" aria-hidden="true">{label}</span></label>
   : <Switch {...props} />)
 export const btn = { primary: btnCls('main'), outline: btnCls('plain'), ghost: btnCls('quiet') }
 

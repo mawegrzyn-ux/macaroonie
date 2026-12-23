@@ -198,7 +198,8 @@ export default function AssistantDrawer({ open, onClose, ask = null, onAsked = n
 
   useEffect(() => {
     if (!open) return
-    const onKey = e => { if (e.key === 'Escape') onClose() }
+    // A window open under it took the Escape: one press closes one thing.
+    const onKey = e => { if (e.key === 'Escape' && !e.defaultPrevented) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])

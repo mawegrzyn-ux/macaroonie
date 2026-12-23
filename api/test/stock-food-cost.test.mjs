@@ -432,10 +432,10 @@ test('the rule trigger "a dish goes over its cost target": once per crossing, th
   assert.equal((await firings(rule.id)).length, 1)
   // Back under (targets raised), then over again: a new event, a second run.
   const was = await ok(owner.get('/api/menu-margins/settings'))
-  await ok(owner.put('/api/menu-margins/settings', { target_pct: 80, limit_pct: 90, sections: [] }))
+  await ok(owner.put('/api/menu-margins/settings', { target_pct: 80, limit_pct: 90, sections: [], dishes: [], alerts_basis: 'standard' }))
   await sweepCostTargets(app, quiet, { tenantIds: [ids.a] })
   assert.equal((await sql`SELECT count(*)::int AS n FROM cost_target_states WHERE tenant_id = ${ids.a} AND venue_id = ${soho}`)[0].n, 0, 'back under: forgotten')
-  await ok(owner.put('/api/menu-margins/settings', { target_pct: was.target_pct, limit_pct: was.limit_pct, sections: was.sections.map(s => ({ section_id: s.section_id, target_pct: s.target_pct, limit_pct: s.limit_pct })) }))
+  await ok(owner.put('/api/menu-margins/settings', { target_pct: was.target_pct, limit_pct: was.limit_pct, sections: was.sections.map(s => ({ section_id: s.section_id, target_pct: s.target_pct, limit_pct: s.limit_pct })), dishes: [], alerts_basis: was.alerts_basis || 'standard' }))
   await sweepCostTargets(app, quiet, { tenantIds: [ids.a] })
   assert.deepEqual((await firings(rule.id)).map(r => r.status), ['done', 'done'])
   // A person without Costing view can't make it (it would tell them costs).
@@ -453,7 +453,7 @@ test('a rule with a cost % of its own tells as a dish passes it, a rise in the s
   const platterNow = async () => (await sql`
     SELECT band, cost_pct::float8 AS cost_pct FROM cost_target_states WHERE tenant_id = ${ids.a} AND venue_id = ${soho} AND dish_id = ${platter}`)[0] || null
   const was = await ok(owner.get('/api/menu-margins/settings'))
-  const targets = (target_pct, limit_pct) => ok(owner.put('/api/menu-margins/settings', { target_pct, limit_pct, sections: [] }))
+  const targets = (target_pct, limit_pct) => ok(owner.put('/api/menu-margins/settings', { target_pct, limit_pct, sections: [], dishes: [], alerts_basis: 'standard' }))
   const chickenAt = price => ok(owner.patch('/api/inventory/quotes/' + chicken.quote.id, { price }))
   // The platter's cost % with chicken at £6 a kg, as the last sweep kept it; the rule's % a little above it,
   // the target under it and the limit well above, so dearer chicken moves it within its band first.
@@ -505,7 +505,7 @@ test('a rule with a cost % of its own tells as a dish passes it, a rise in the s
     assert.deepEqual((await firings(atLimit.id)).map(r => r.status), ['done'])
   } finally {
     await chickenAt(6)
-    await ok(owner.put('/api/menu-margins/settings', { target_pct: was.target_pct, limit_pct: was.limit_pct, sections: was.sections.map(x => ({ section_id: x.section_id, target_pct: x.target_pct, limit_pct: x.limit_pct })) }))
+    await ok(owner.put('/api/menu-margins/settings', { target_pct: was.target_pct, limit_pct: was.limit_pct, sections: was.sections.map(x => ({ section_id: x.section_id, target_pct: x.target_pct, limit_pct: x.limit_pct })), dishes: [], alerts_basis: was.alerts_basis || 'standard' }))
     await sweep()
     await ok(owner.delete('/api/ai/rules/' + pct.id))
     await ok(owner.delete('/api/ai/rules/' + atLimit.id))

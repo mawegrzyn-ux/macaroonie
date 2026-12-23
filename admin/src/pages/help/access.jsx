@@ -64,7 +64,8 @@ export function Section() {
         or &ldquo;Host&rdquo; with their own matrix. Custom roles can be deleted as long
         as no users are assigned: tap the bin on its row, then <strong>Delete</strong> (or
         <strong> Keep</strong>); a role someone still has says how many people to move to another
-        role first. Assign custom roles in the Team page once they exist.
+        role first. Assign custom roles in the Team page once they exist: a custom role replaces
+        the role the person had, so an owner given one is no longer an owner.
       </P>
       <H3>Role description: what the role does day to day</H3>
       <P>

@@ -393,8 +393,15 @@ export function Section() {
         or makes the usual link download in a browser. <Mono>api.download()</Mono> and{' '}
         <Mono>api.postDownload()</Mono> (<Mono>lib/api.js</Mono>) and Pepper&apos;s cards
         (<Mono>components/ai/artifacts.jsx</Mono>: CSV, PNG, SVG, a picture, a deck&apos;s .html with{' '}
-        <Mono>appType</Mono> text/html) all go through it; a page with its own link download elsewhere doesn&apos;t
-        yet. App side: the bridge call <Mono>files.save</Mono> (<Mono>bridge.js</Mono>, behind{' '}
+        <Mono>appType</Mono> text/html) all go through it, and so (23 Dec 2026, item 662) do the pages that made
+        their own link download: the rota image (<Mono>saveRotaImage()</Mono>, <Mono>components/staff/rotaExport.js</Mono>),
+        scenarios (<Mono>components/recipes/Scenarios.jsx</Mono>), menu margins (<Mono>pages/MenuMargins.jsx</Mono>),
+        the Deliveroo CSV and .xlsx (<Mono>pages/MenuDeliveroo.jsx</Mono>), the quick order CSV
+        (<Mono>saveBlob()</Mono> in <Mono>components/purchasing/ordering.jsx</Mono>) and the bookings list
+        (<Mono>pages/Bookings.jsx</Mono>). The other <Mono>createObjectURL()</Mono> uses only show or read a picture
+        (previews, <Mono>mediaSize()</Mono>, the theme maker&apos;s reader) and stay; the hub installers in Store
+        tech are plain links to the API, for a computer, not a phone. A new download goes through{' '}
+        <Mono>saveFile()</Mono>. App side: the bridge call <Mono>files.save</Mono> (<Mono>bridge.js</Mono>, behind{' '}
         <Mono>bridgeAllowed()</Mono>), <Mono>office-app/saveCore.js</Mono> (<Mono>cleanSave()</Mono>: base64 only,
         at most <Mono>SAVE_MAX_BYTES</Mono> 20 MB, checked before the data is read; <Mono>saveName()</Mono>: no
         folders, no hidden name, 120 characters with the extension kept; <Mono>saveType()</Mono>: a known type

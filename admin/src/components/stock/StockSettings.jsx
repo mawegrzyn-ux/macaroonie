@@ -40,11 +40,11 @@ function ItemsEditor({ title, subtitle, venueId, initial, name, onSave, saving, 
   return (
     <Drawer title={title} subtitle={subtitle} onClose={onClose}
       footer={canManage && <>
-        <button type="button" className={btn.primary + ' h-12'} disabled={saving || (label !== null && !label.trim())}
+        <button type="button" className={cn(btn.primary, 'h-12')} disabled={saving || (label !== null && !label.trim())}
           onClick={() => onSave({ item_ids: ids, ...(label !== null ? { name: label.trim() } : {}) })} data-testid="stock-items-save">
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}Save
         </button>
-        <button type="button" className={btn.outline + ' h-12'} onClick={onClose}>Close</button>
+        <button type="button" className={cn(btn.outline, 'h-12')} onClick={onClose}>Close</button>
         {onDelete && <span className="ml-auto"><ConfirmDelete onConfirm={onDelete} label="Delete this list" big /></span>}
       </>}>
       <ReadOnlyFieldset disabled={!canManage} className="space-y-3">
@@ -126,7 +126,7 @@ function AreasCard({ venueId, canManage }) {
         {canManage && (
           <div className="flex gap-2">
             <input value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="A new area, e.g. Walk-in" className={cn(inputCls, 'h-12 flex-1')} data-testid="stock-area-name" />
-            <button type="button" className={btn.primary + ' h-12'} disabled={!name.trim() || add.isPending} onClick={() => add.mutate()} data-testid="stock-area-add"><Plus className="w-4 h-4" />Add</button>
+            <button type="button" className={cn(btn.primary, 'h-12')} disabled={!name.trim() || add.isPending} onClick={() => add.mutate()} data-testid="stock-area-add"><Plus className="w-4 h-4" />Add</button>
           </div>
         )}
         <ErrorNote error={error || add.error || rename.error || remove.error || order.error} />
@@ -204,7 +204,7 @@ function ApprovalCard({ canManage }) {
             <p className="text-xs text-muted-foreground">Off: a refund from Loyverse or Square gives nothing back to stock (the food was usually made and eaten). On: what the refunded dishes used goes back on.</p>
           </div>
           {canManage && (
-            <button type="button" className={btn.primary + ' h-12'} disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="stock-approval-save">
+            <button type="button" className={cn(btn.primary, 'h-12')} disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="stock-approval-save">
               {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
             </button>
           )}
@@ -263,7 +263,7 @@ function CountDayCard({ venueId, canManage }) {
           </Field>
           <p className="text-xs text-muted-foreground">Up to par: Fill to par on an order orders the par less what is on hand and already on order. Order the par: the par is ordered as it is.</p>
           {canManage && (
-            <button type="button" className={btn.primary + ' h-12'} disabled={save.isPending || (draft.count_kind === 'key' && !lists.data?.length)} onClick={() => save.mutate()} data-testid="stock-count-day-save">
+            <button type="button" className={cn(btn.primary, 'h-12')} disabled={save.isPending || (draft.count_kind === 'key' && !lists.data?.length)} onClick={() => save.mutate()} data-testid="stock-count-day-save">
               {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
             </button>
           )}
@@ -336,7 +336,7 @@ function WasteReasonsCard({ canManage }) {
             <select value={kind} onChange={e => setKind(e.target.value)} aria-label="Kind" className={cn(inputCls, 'h-12 w-40')} data-testid="waste-reason-kind">
               {kinds.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
             </select>
-            <button type="button" className={btn.primary + ' h-12'} disabled={!name.trim() || add.isPending} onClick={() => add.mutate()} data-testid="waste-reason-add"><Plus className="w-4 h-4" />Add</button>
+            <button type="button" className={cn(btn.primary, 'h-12')} disabled={!name.trim() || add.isPending} onClick={() => add.mutate()} data-testid="waste-reason-add"><Plus className="w-4 h-4" />Add</button>
           </div>
         )}
         <ErrorNote error={error || add.error || save.error || remove.error || order.error} />
@@ -377,7 +377,7 @@ function VarianceBandCard({ canManage }) {
           </div>
           <p className="text-xs text-muted-foreground">An item is flagged when its unexplained loss, or gain, is over both: by default over 3% and over £50.</p>
           {canManage && (
-            <button type="button" className={btn.primary + ' h-12'} disabled={!dirty || bad || save.isPending} onClick={() => save.mutate()} data-testid="variance-band-save">
+            <button type="button" className={cn(btn.primary, 'h-12')} disabled={!dirty || bad || save.isPending} onClick={() => save.mutate()} data-testid="variance-band-save">
               {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
             </button>
           )}
@@ -411,7 +411,7 @@ function BufferCard({ canManage }) {
               onChange={e => setDraft(e.target.value)} data-testid="stock-buffer-pct" />
           </Field>
           {canManage && (
-            <button type="button" className={btn.primary + ' h-12'} disabled={!dirty || !!problem || save.isPending} onClick={() => save.mutate()} data-testid="stock-buffer-save">
+            <button type="button" className={cn(btn.primary, 'h-12')} disabled={!dirty || !!problem || save.isPending} onClick={() => save.mutate()} data-testid="stock-buffer-save">
               {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
             </button>
           )}

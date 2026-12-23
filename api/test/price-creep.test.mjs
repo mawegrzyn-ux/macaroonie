@@ -80,7 +80,7 @@ test.before(async () => {
   leeds = (await ok(owner.post('/api/venues', { name: 'Leeds', slug: 'leeds-pc', timezone: 'Europe/London', currency: 'GBP' }))).id
   bVenue = (await ok(bOwner.post('/api/venues', { name: 'Away', slug: 'away-pc', timezone: 'Europe/London' }))).id
   await ok(owner.put('/api/purchasing/settings', { receive_without_order: 'anyone' }))
-  await ok(owner.put('/api/menu-margins/settings', { target_pct: 30, limit_pct: 35, sections: [] }))
+  await ok(owner.put('/api/menu-margins/settings', { target_pct: 30, limit_pct: 35, sections: [], dishes: [], alerts_basis: 'standard' }))
   sup = await ok(owner.post('/api/suppliers', { name: 'Brakes', send_method: 'print' }))
   const item = async (name, price, code, pack = { pack_qty: 1, pack_unit: 'kg' }) => {
     const i = await ok(owner.post('/api/inventory/items', { name, base_unit: 'g' }))
