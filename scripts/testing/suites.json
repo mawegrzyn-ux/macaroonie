@@ -396,12 +396,12 @@
     {
       "id": "email-test", "name": "Email designer test", "group": "office", "kind": "office",
       "file": "admin/src/components/emails/EmailDesigner.jsx",
-      "command": "Office: an email's designer, Send test",
+      "command": "Office: an email's designer, Send a test",
       "needs": [], "wipes": null,
       "who": "People with the Guest emails module at Manage",
       "runs": { "where": "office", "trigger": "In the office" },
       "items": [
-        { "name": "Send a test email to yourself", "match": "Send test" }
+        { "name": "Send a test email to yourself", "match": "Send the test" }
       ],
       "docs": "admin/src/pages/help/emails.jsx"
     },
