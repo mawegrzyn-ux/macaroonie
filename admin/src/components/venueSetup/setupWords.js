@@ -91,8 +91,8 @@ export function setupSentence(o, steps) {
 export function startSentence(openings) {
   const going = (openings || []).filter(o => o.status !== 'created')
   if (!going.length) return 'Set up a venue step by step. Nothing is made until you create it at the end.'
-  if (going.length === 1) return (going[0].name || 'A new venue') + ' is being set up. Carry on where you stopped.'
-  return going.length + ' venues are being set up. Carry on where you stopped.'
+  if (going.length === 1) return (going[0].name || 'A new venue') + ' is being set up. Carry on with it.'
+  return going.length + ' venues are being set up. Pick one to carry on with it.'
 }
 
 /** What a setup on the list says about itself: { label, tone }. */

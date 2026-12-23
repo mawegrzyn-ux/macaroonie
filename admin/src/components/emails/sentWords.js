@@ -43,11 +43,13 @@ export const PROVIDER_NAMES = { sendgrid: 'SendGrid', postmark: 'Postmark', mail
 
 // Not something a service said: it was never reached.
 const NOT_REACHED = /ECONN|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|timed? ?out|fetch failed|socket|network/i
+// Something this app said before any service was asked.
+const OURS = /not configured|token required|key and domain required|missing credentials|unknown email provider/i
 const WHY = [
   [/inactive|suppress/i, "This address is blocked, because an earlier email to it bounced or was marked as spam."],
   [/credits|quota|rate limit|too many|exceeded|\b429\b/i, "The email service's limit was reached. It takes more later, or on a bigger plan."],
   [/sender (identity|signature)|from address|not verified|unverified|sender.*(verif|allow|authori[sz])/i, "The email service hasn't approved the address your emails come from. Approve it there, or change it in Emails, Settings."],
-  [/not configured|token required|key and domain required|missing credentials|unknown email provider/i, "The email service has no key. Add it in Emails, Settings."],
+  [OURS, "The email service has no key. Add it in Emails, Settings."],
   [/\b40[13]\b|unauthori[sz]ed|forbidden|invalid login|EAUTH|authenticat|(invalid|valid|wrong).*(key|token|password)/i, "The email service didn't accept the key or password. Check it in Emails, Settings."],
   [/(valid|invalid|malformed|unknown|no such|bad).*(address|recipient|mailbox|user|email)|(address|recipient|mailbox|user).*(invalid|not found|unknown|does not exist)|\b550\b/i, "That isn't an address that gets email. Check the spelling with the guest."],
   [NOT_REACHED, "The email service couldn't be reached."],
@@ -61,14 +63,25 @@ export function whyFailed(row) {
   return WHY.find(([test]) => test.test(said))?.[1] || 'The email service refused it.'
 }
 
+// What the API puts before a refused test's reason (routes/emailTemplates.js).
+const TEST_FAILED = /^Test email failed: /
+
 /** What the service itself said, short enough to read out to it: '' when it said nothing. */
 export function theySaid(row) {
-  let said = String(row.error || '').replace(/\s+/g, ' ').trim()
-  if (NOT_REACHED.test(said)) return ''
+  let said = String(row.error || '').replace(/\s+/g, ' ').trim().replace(TEST_FAILED, '')
+  if (NOT_REACHED.test(said) || OURS.test(said)) return ''
   // SendGrid's and Mailgun's answers come as JSON after the number.
   const m = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(said)
   if (m) said = m[1].replace(/\\"/g, '"')
   return said.length > 200 ? said.slice(0, 199).trimEnd() + '…' : said
+}
+
+/** Why a test wasn't sent, in the log's words, with what the service said. A refusal of this app's own (too many tests, a problem in the email) is said as it is. */
+export function testFailed(error) {
+  const said = String(error?.body?.error || error?.message || '')
+  if (!TEST_FAILED.test(said)) return said || 'The test wasn\'t sent. Try again.'
+  const row = { status: 'failed', error: said }, theirs = theySaid(row)
+  return 'The test wasn\'t sent. ' + whyFailed(row) + (theirs ? ' It said: ' + theirs : '')
 }
 
 /**
@@ -98,7 +111,7 @@ const n = (c, one, many = one + 's') => c + ' ' + (c === 1 ? one : many)
 export function sentSentence({ local = {}, days, venue = null }) {
   const sent = (local.sent ?? 0) + (local.retry ?? 0), failed = local.failed ?? 0, bounced = local.bounced ?? 0
   const when = ' in the last ' + days + ' days' + (venue ? ' at ' + venue : '')
-  if (!sent && !failed && !bounced) return 'No emails' + when + '.'
+  if (!sent && !failed && !bounced) return 'No emails sent' + when + '.'
   const bad = [failed && failed + ' failed', bounced && bounced + ' bounced'].filter(Boolean).join(' and ')
   return n(sent, 'email') + ' sent' + when + '. ' + (bad ? bad + '.' : 'None failed.')
 }

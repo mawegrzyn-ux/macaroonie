@@ -31,6 +31,7 @@ export function Section() {
           ['That isn\'t an address that gets email', 'The guest\'s address is misspelt. Put it right on their booking and send it again.'],
           ['The email service didn\'t accept the key or password', 'Put the key right in Emails, Settings. Every email from that venue fails until you do.'],
           ['The email service hasn\'t approved the address your emails come from', 'Approve the address with the service, or change it in Emails, Settings.'],
+          ['The email service has no key', 'Add it in Emails, Settings. Nothing goes out until you do.'],
           ['The email service\'s limit was reached', 'It takes more later, or on a bigger plan.'],
           ['This address is blocked', 'An earlier email to it bounced or was marked as spam. See Addresses that get nothing.'],
           ['The email service couldn\'t be reached', 'Nothing: it is tried again by itself.'],
@@ -43,7 +44,7 @@ export function Section() {
         before those. At a venue it is the emails for its bookings and its online orders. Under{' '}
         <strong>Every venue</strong> each says which venue it was for, and the ones that belong to none are there too
         (<em>No venue</em>): the tests sent from Emails or from Try the booking widget. <strong>Not sent</strong> is an
-        email that was no longer needed, such as a confirmation for a guest already seated.
+        email that was no longer needed, as the booking had started: a confirmation for a guest already seated, say.
       </P>
 
       <H3>What SendGrid says</H3>

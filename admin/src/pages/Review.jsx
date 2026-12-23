@@ -40,9 +40,10 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { BeforeAfter } from '@/components/ai/ActionCard'
+import { useAiStatus } from '@/components/ai/ChatView'
 import { useAsk } from '@/components/layout/AskBar'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
-import { RISK, agoWords, outcomeOf, reviewSentence, togetherWords, waitsWords } from '@/components/ai/pepperWords'
+import { RISK, agoWords, cantAsk, outcomeOf, reviewSentence, togetherWords, waitsWords } from '@/components/ai/pepperWords'
 import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Note, PageHeader, Tabs, btnCls, errorText, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
@@ -285,6 +286,8 @@ function CaptureAnswers({ item, first, refused, onAnswer }) {
   const api = useApi()
   const ask = useAsk()
   const navigate = useNavigate()
+  // Opened with no chat to go to, the note would leave the list and be lost.
+  const cant = cantAsk(useAiStatus().data)
   const [src, setSrc] = useState(null)
   const [noPhoto, setNoPhoto] = useState(false)
   const [dismissing, setDismissing] = useState(false)
@@ -319,9 +322,10 @@ function CaptureAnswers({ item, first, refused, onAnswer }) {
           busy={busy} error={refused ? { message: refused } : null} onYes={() => go('dismiss', 'Taken off the list.')} onNo={() => setDismissing(false)} />
       ) : (
         <>
-          {refused && <ErrorNote error={{ message: refused }} />}
+          {refused && !cant && <ErrorNote error={{ message: refused }} />}
+          {cant && <p className="text-sm" data-testid="review-capture-cant">It waits here. {cant}</p>}
           <div className="flex flex-wrap gap-2">
-            <Btn kind={first ? 'main' : 'next'} busy={busy} onClick={open} data-testid="review-capture-open">Open in {ASSISTANT_NAME}</Btn>
+            <Btn kind={first && !cant ? 'main' : 'next'} busy={busy} disabled={!!cant} onClick={open} data-testid="review-capture-open">Open in {ASSISTANT_NAME}</Btn>
             <Btn disabled={busy} onClick={() => setDismissing(true)} data-testid="review-capture-dismiss"><X className="w-4 h-4" /> Dismiss</Btn>
           </div>
         </>

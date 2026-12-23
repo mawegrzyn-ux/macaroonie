@@ -424,13 +424,14 @@ export function Section() {
         (Emails sent) puts the local <Mono>email_log</Mono> first: its totals, then Didn&apos;t arrive, the failed and
         bounced rows once for each email (<Mono>failures()</Mono> in <Mono>components/emails/sentWords.js</Mono>: a sender
         that tries again writes a row for each try, and a later one that went says so) with why in words
-        (<Mono>whyFailed()</Mono>, from the provider&apos;s message) and what the provider said (<Mono>theySaid()</Mono>), then
+        (<Mono>whyFailed()</Mono>, from the provider&apos;s message) and what the provider said (<Mono>theySaid()</Mono>, empty for
+        what this app said itself; a refused test is put in the same words by <Mono>testFailed()</Mono>), then
         the log, 100 rows at a time. After them, for a venue with a SendGrid key that works, SendGrid&apos;s figures and
         the addresses it blocks; with no key, a refused key or another provider, a line says which.
       </P>
       <P>
         One venue or Every venue (outstanding 270, 18 Dec 2026). The page is at the bar&apos;s
-        venue, and <Mono>Every venue</Mono> beside it (no <Mono>venue_id</Mono>) is the
+        venue (<Mono>?venue=every</Mono> opens it on every one: the Emails page counts the whole group&apos;s failures), and <Mono>Every venue</Mono> beside it (no <Mono>venue_id</Mono>) is the
         group&apos;s totals and log, each row with its venue and the rows that belong to no venue,
         and no SendGrid figures or suppressions, since SendGrid is asked with a venue&apos;s own
         key. <Mono>loadSendgridKey()</Mono> takes only the venue&apos;s sealed{' '}

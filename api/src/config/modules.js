@@ -83,7 +83,7 @@ export const MODULES = [
     key:    'test_data',
     label:  'Test data',
     group:  'bookings',
-    description: 'Made-up bookings to try things with, and clearing them.',
+    description: 'Made-up bookings, till sales and food safety records, deleting them again, and bringing in old records.',
     default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
   },
   {
@@ -140,8 +140,8 @@ export const MODULES = [
     key:    'cash_recon',
     label:  'Cash-up',
     group:  'cash_recon',
-    description: 'The day\'s takings, week by week, and the service charge.',
-    use: 'Fill in and submit days, add expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and record the wages paid. The settings (sources, channels, categories, staff) and setting a wage list as the default need Manage.',
+    description: 'The day\'s takings, week by week, the service charge and each person\'s pay.',
+    use: 'Fill in days and send them in, add expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and record the wages paid. The settings (sources, channels, categories, staff) and setting a wage list as the default need Manage.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'none' },
   },
   {
@@ -259,7 +259,7 @@ export const MODULES = [
     key:    'team',
     label:  'Logins',
     core:   true,
-    description: 'Who can sign in, and as what.',
+    description: 'Who can sign in, and what each role can do. Only owners and admins can see the logins, and only an owner changes anything here, whatever is set.',
     default: { owner: 'manage', admin: 'view', operator: 'none', viewer: 'none' },
   },
   {
@@ -280,7 +280,7 @@ export const MODULES = [
     key:    'dashboard',
     label:  'Overview',
     core:   true,
-    description: 'The first page: shortcuts, the day\'s bookings and what needs doing.',
+    description: 'Tiles with the day\'s bookings and figures, your venues and your pins.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'view' },
   },
   {
@@ -513,7 +513,7 @@ export const MODULE_GROUPS = [
   {
     key:    'cash_recon',
     label:  'Cash-up',
-    description: 'The day\'s takings, week by week, and the service charge.',
+    description: 'The day\'s takings, week by week, the service charge and each person\'s pay.',
     moduleKeys: ['cash_recon', 'cash_dashboard'],
   },
   {
@@ -555,7 +555,7 @@ export const MODULE_GROUPS = [
   {
     key:    'support',
     label:  'Problems and ideas',
-    description: 'Reporting a problem, asking for something new, and what\'s new.',
+    description: 'Reporting a problem and asking for something new.',
     moduleKeys: ['issue_log', 'feature_requests'],
   },
   {

@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  agoWords, doneSentence, doneState, doneWho, fromWords, noChat, outcomeOf, pepperSentence, reviewSentence, startsAgain, togetherWords, usedPct, waitsWords,
+  agoWords, cantAsk, doneSentence, doneState, doneWho, fromWords, noChat, outcomeOf, pepperSentence, reviewSentence, startsAgain, togetherWords, usedPct, waitsWords,
 } from '../../admin/src/components/ai/pepperWords.js'
 
 const status = { configured: true, enabled: true, can_chat: true }
@@ -26,6 +26,14 @@ test('no chat says why, and where it is switched on', () => {
   assert.equal(noChat({ configured: true, enabled: false }).settings, true)
   assert.match(noChat({ configured: true, enabled: true, can_chat: false }).title, /isn't in your role/)
   assert.equal(pepperSentence({ configured: true, enabled: false }, info(1)), 'Pepper is switched off.')
+})
+
+test('a note stays on For review while nothing can be asked, with why', () => {
+  assert.equal(cantAsk(undefined), null, 'not known yet')
+  assert.equal(cantAsk({ ...status, units_left: 10, share_left: null }), null, 'no share is no limit')
+  assert.match(cantAsk({ configured: false, can_chat: false }), /isn't set up yet\. .*Ask Macaroonie support\./)
+  assert.match(cantAsk({ ...status, units_left: 0 }), /allowance is used up/)
+  assert.match(cantAsk({ ...status, units_left: 10, share_left: 0 }), /share for today/)
 })
 
 test('For review counts what waits, by kind', () => {

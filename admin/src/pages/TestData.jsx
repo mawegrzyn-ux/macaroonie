@@ -76,20 +76,21 @@ function TestData() {
 
 export default inRole('test_data', 'Test data', TestData)
 
-/** What is added and what is deleted again. "Added 28 ..." goes once a delete has run. */
+/** What is added and what is deleted again. "Added 28 ..." goes once a delete has run, and the delete starts on the days just added. */
 function Part({ hidden, Add, Clear, at }) {
   const [clearedAt, setClearedAt] = useState(0)
+  const [added, setAdded] = useState(null)   // { from, to }
   return (
     <div hidden={hidden} className="space-y-4">
-      <Add at={at} clearedAt={clearedAt} />
-      <Clear at={at} onCleared={() => setClearedAt(Date.now())} />
+      <Add at={at} clearedAt={clearedAt} onAdded={setAdded} />
+      <Clear key={added ? added.from + added.to : ''} at={at} added={added} onCleared={() => setClearedAt(Date.now())} />
     </div>
   )
 }
 
 // ── Bookings ─────────────────────────────────────────────────
 
-function AddBookings({ at, clearedAt }) {
+function AddBookings({ at, clearedAt, onAdded }) {
   const api = useApi()
   const qc = useQueryClient()
   const [from, setFrom] = useState(at.today)
@@ -99,7 +100,7 @@ function AddBookings({ at, clearedAt }) {
   const [asking, setAsking] = useState(false)
   const seed = useMutation({
     mutationFn: () => api.post(`/venues/${at.venueId}/test-data/seed`, { date_from: from, date_to: to, occupancy_pct: pct, status }),
-    onSuccess: () => { setAsking(false); qc.invalidateQueries() },
+    onSuccess: () => { setAsking(false); onAdded({ from, to }); qc.invalidateQueries() },
   })
   const change = fn => v => { fn(v); setAsking(false); seed.reset() }
   const wrong = seedProblem({ from, to, pct })
@@ -121,12 +122,12 @@ function AddBookings({ at, clearedAt }) {
   )
 }
 
-function ClearBookings({ at, onCleared }) {
+function ClearBookings({ at, added, onCleared }) {
   const api = useApi()
   const qc = useQueryClient()
   const [all, setAll] = useState(false)
-  const [from, setFrom] = useState(at.today)
-  const [to, setTo] = useState(addDays(at.today, 29))
+  const [from, setFrom] = useState(added?.from ?? at.today)
+  const [to, setTo] = useState(added?.to ?? addDays(at.today, 29))
   const [asking, setAsking] = useState(false)
   const [round, setRound] = useState(0)
   const wrong = clearProblem({ all, from, to })
@@ -155,7 +156,7 @@ function ClearBookings({ at, onCleared }) {
       <Wrong>{wrong}</Wrong>
       {asking ? (
         <TypedAsk key={round} testid="bookings-clear" title={all ? 'Delete every test booking at ' + at.name + '?' : 'Delete the test bookings at ' + at.name + ' ' + rangeWords(from, to) + '?'}
-          yes={'Yes, delete ' + plural(n, 'test booking')} ready={!!preview.data && !preview.isFetching && n > 0} busy={clear.isPending} error={clear.error}
+          yes={'Yes, delete ' + plural(n, 'test booking')} ready={!!preview.data && !preview.isFetching && n > 0} none={!!preview.data && !preview.isFetching && !n} busy={clear.isPending} error={clear.error}
           onYes={() => clear.mutate()} onNo={() => { setAsking(false); clear.reset() }}>
           {preview.error ? <ErrorNote error={preview.error} /> : preview.isFetching || !preview.data ? <Counting /> : (
             <><p>{n ? plural(n, 'test booking') + (n === 1 ? ' goes' : ' go') + ' for good.' : 'There are no test bookings to delete.'}</p><Kept data={preview.data} future /></>
@@ -187,7 +188,7 @@ function Kept({ data, future }) {
 
 // ── Till sales (migration 245) ───────────────────────────────
 
-function AddTillSales({ at, clearedAt }) {
+function AddTillSales({ at, clearedAt, onAdded }) {
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -197,24 +198,26 @@ function AddTillSales({ at, clearedAt }) {
   const [skipClosed, setSkipClosed] = useState(true)
   const [run, setRun] = useState(null)
   // null, 'user' (Stop: say so after the request it is on) or 'reset'.
-  const stop = useRef(null)
+  // One of its own for each run, so a run let go of never carries on beside the next.
+  const stop = useRef({})
   // Another choice: an earlier answer no longer applies. Leaving the page or
   // the venue stops a run after the request it is on, so nothing is made unseen.
-  const change = fn => v => { fn(v); stop.current = 'reset'; setRun(null) }
-  useEffect(() => () => { stop.current = 'reset' }, [])
+  const change = fn => v => { fn(v); stop.current.why = 'reset'; setRun(null) }
+  useEffect(() => () => { stop.current.why = 'reset' }, [])
 
   const wrong = tillProblem({ from, to, perDay, today: at.today })
   const busy = run?.phase === 'running'
 
   async function go(dry) {
     const parts = tillChunks(from, to, perDay)
-    stop.current = null
+    stop.current.why = 'reset'
+    const mine = stop.current = { why: null }
     let sums = NO_SUMS
     const say = (phase, done, more) => setRun({ phase, dry, done, total: parts.length, sums, at: Date.now(), ...more })
     say('running', 0)
     for (let i = 0; i < parts.length; i++) {
-      if (stop.current) {
-        if (stop.current === 'user') say('stopped', i)
+      if (mine.why) {
+        if (mine.why === 'user') say('stopped', i)
         if (!dry && i) qc.invalidateQueries()
         return
       }
@@ -222,10 +225,11 @@ function AddTillSales({ at, clearedAt }) {
         sums = addSums(sums, await api.post(`/venues/${at.venueId}/test-data/till/generate`, {
           date_from: parts[i][0], date_to: parts[i][1], per_day: perDay, skip_closed: skipClosed, dry_run: dry,
         }))
-        if (stop.current === 'reset') { if (!dry) qc.invalidateQueries(); return }
+        if (!dry) onAdded({ from, to })
+        if (mine.why === 'reset') { if (!dry) qc.invalidateQueries(); return }
         say('running', i + 1)
       } catch (err) {
-        if (stop.current !== 'reset') say('error', i, { error: err?.message || 'That didn\'t work.' })
+        if (mine.why !== 'reset') say('error', i, { error: err?.message || 'That didn\'t work.' })
         if (!dry && i) qc.invalidateQueries()
         return
       }
@@ -249,7 +253,7 @@ function AddTillSales({ at, clearedAt }) {
       {run && (busy || run.dry || run.at > clearedAt) && (
         <TillResult run={run}>
           {run.phase === 'done' && run.dry && run.sums.orders > 0 && <Btn kind="main" onClick={() => go(false)} data-testid="till-generate">Add them to {at.name}</Btn>}
-          {busy && !run.dry && <Btn onClick={() => { stop.current = 'user' }} data-testid="till-stop"><Square className="w-4 h-4" /> Stop after these days</Btn>}
+          {busy && !run.dry && <Btn onClick={() => { stop.current.why = 'user' }} data-testid="till-stop"><Square className="w-4 h-4" /> Stop after these days</Btn>}
           {run.phase === 'done' && !run.dry && <><Btn onClick={() => navigate('/pos/reports')}>See them in Till reports</Btn><Btn onClick={() => navigate('/reports')}>Open Reports</Btn></>}
         </TillResult>
       )}
@@ -282,12 +286,12 @@ function TillResult({ run, children }) {
   )
 }
 
-function ClearTillSales({ at, onCleared }) {
+function ClearTillSales({ at, added, onCleared }) {
   const api = useApi()
   const qc = useQueryClient()
   const [all, setAll] = useState(false)
-  const [from, setFrom] = useState(addDays(at.today, -28))
-  const [to, setTo] = useState(addDays(at.today, -1))
+  const [from, setFrom] = useState(added?.from ?? addDays(at.today, -28))
+  const [to, setTo] = useState(added?.to ?? addDays(at.today, -1))
   const [asking, setAsking] = useState(false)
   const wrong = clearProblem({ all, from, to })
   const path = `/venues/${at.venueId}/test-data/till/clear`
@@ -307,7 +311,7 @@ function ClearTillSales({ at, onCleared }) {
       <Wrong>{wrong}</Wrong>
       {asking ? (
         <TypedAsk testid="till-clear" title={all ? 'Delete every test day of till sales at ' + at.name + '?' : 'Delete the test till sales at ' + at.name + ' ' + rangeWords(from, to) + '?'}
-          yes={'Yes, delete ' + plural(n, 'test day')} ready={!!preview.data && !preview.isFetching && n > 0} busy={clear.isPending} error={clear.error}
+          yes={'Yes, delete ' + plural(n, 'test day')} ready={!!preview.data && !preview.isFetching && n > 0} none={!!preview.data && !preview.isFetching && !n} busy={clear.isPending} error={clear.error}
           onYes={() => clear.mutate()} onNo={() => { setAsking(false); clear.reset() }}>
           {preview.error ? <ErrorNote error={preview.error} /> : preview.isFetching || !preview.data ? <Counting />
             : <p>{n ? plural(n, 'test day') + ' with ' + plural(preview.data.checks, 'check') + (n === 1 ? ' goes' : ' go') + ' for good.' : 'There are no test days to delete.'}</p>}
@@ -335,7 +339,7 @@ function Kinds({ kinds, onChange, withHints }) {
   )
 }
 
-function AddLogs({ at, clearedAt }) {
+function AddLogs({ at, clearedAt, onAdded }) {
   const api = useApi()
   const qc = useQueryClient()
   const [from, setFrom] = useState(addDays(at.today, -30))
@@ -350,7 +354,7 @@ function AddLogs({ at, clearedAt }) {
     date_from: from, date_to: to, kinds, issue_pct: Math.max(0, Math.min(30, Number(issuePct) || 0)), skip_closed: skipClosed, checklist_template_ids: lists, dry_run: dry,
   })
   const preview = useMutation({ mutationFn: () => send(true) })
-  const make = useMutation({ mutationFn: () => send(false), onSuccess: () => { preview.reset(); qc.invalidateQueries() } })
+  const make = useMutation({ mutationFn: () => send(false), onSuccess: () => { preview.reset(); onAdded({ from, to }); qc.invalidateQueries() } })
   // Any change makes an earlier answer stale.
   const change = fn => v => { fn(v); preview.reset(); make.reset() }
   const chosen = lists ?? templates.map(t => t.id)
@@ -404,11 +408,11 @@ function LogsResult({ data, done, children }) {
   )
 }
 
-function ClearLogs({ at, onCleared }) {
+function ClearLogs({ at, added, onCleared }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [from, setFrom] = useState(addDays(at.today, -30))
-  const [to, setTo] = useState(at.today)
+  const [from, setFrom] = useState(added?.from ?? addDays(at.today, -30))
+  const [to, setTo] = useState(added?.to ?? at.today)
   const [kinds, setKinds] = useState(EVERY_KIND)
   const [asking, setAsking] = useState(false)
   const wrong = clearProblem({ from, to }) || (kinds.length ? null : 'Tick what to delete.')
@@ -428,7 +432,7 @@ function ClearLogs({ at, onCleared }) {
       <Wrong>{wrong}</Wrong>
       {asking ? (
         <TypedAsk testid="hs-clear" title={'Delete the test logs at ' + at.name + ' ' + rangeWords(from, to) + '?'}
-          yes={'Yes, delete ' + plural(n, 'record')} ready={!!preview.data && !preview.isFetching && n > 0} busy={clear.isPending} error={clear.error}
+          yes={'Yes, delete ' + plural(n, 'record')} ready={!!preview.data && !preview.isFetching && n > 0} none={!!preview.data && !preview.isFetching && !n} busy={clear.isPending} error={clear.error}
           onYes={() => clear.mutate()} onNo={() => { setAsking(false); clear.reset() }}>
           {preview.error ? <ErrorNote error={preview.error} /> : preview.isFetching || !preview.data ? <Counting />
             : <p>{n ? countWords(preview.data) + (n === 1 ? ' goes' : ' go') + ' for good.' : 'There are no test logs to delete.'}</p>}

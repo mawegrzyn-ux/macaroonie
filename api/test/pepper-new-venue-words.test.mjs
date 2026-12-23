@@ -69,9 +69,9 @@ test('once created it says what is left to do', () => {
 test('the page that starts one says what is going on', () => {
   assert.match(startSentence([]), /^Set up a venue step by step/)
   assert.match(startSentence([{ status: 'created', name: 'Bath' }]), /^Set up a venue step by step/)
-  assert.equal(startSentence([{ status: 'draft', name: 'Leeds' }]), 'Leeds is being set up. Carry on where you stopped.')
-  assert.equal(startSentence([{ status: 'draft', name: '' }]), 'A new venue is being set up. Carry on where you stopped.')
-  assert.equal(startSentence([{ status: 'draft' }, { status: 'ready' }]), '2 venues are being set up. Carry on where you stopped.')
+  assert.equal(startSentence([{ status: 'draft', name: 'Leeds' }]), 'Leeds is being set up. Carry on with it.')
+  assert.equal(startSentence([{ status: 'draft', name: '' }]), 'A new venue is being set up. Carry on with it.')
+  assert.equal(startSentence([{ status: 'draft' }, { status: 'ready' }]), '2 venues are being set up. Pick one to carry on with it.')
   assert.equal(listState({ status: 'questions' }).tone, 'due')
   assert.equal(listState({ status: 'draft' }).label, 'Being set up')
 })

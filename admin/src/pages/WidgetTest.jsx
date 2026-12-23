@@ -16,6 +16,7 @@ import { inRole } from '@/components/InRole'
 import BookingWidget from '@/components/widget/BookingWidget'
 import { usePageVenue } from '@/components/layout/venue'
 import { addDays, dayAt } from '@/components/bookings/testDataWords'
+import { testFailed } from '@/components/emails/sentWords'
 import { Btn, DateButton, EmptyPage, ErrorNote, Field, Note, PageHeader, PageLink, Pick, Section, Segmented, inputCls } from '@/components/kit'
 
 const GUESTS = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -97,7 +98,7 @@ function TestEmail({ venueId }) {
         <Field label="Send it to"><input type="email" value={to} onChange={e => change(setTo)(e.target.value)} placeholder="you@example.com" className={inputCls} /></Field>
         <Btn type="submit" busy={send.isPending} disabled={!address}><Mail className="w-4 h-4" /> Send the test</Btn>
         {send.isSuccess && <Note tone="done">Sent to {address}. Its subject starts with [TEST], and it is listed on Emails sent.</Note>}
-        <ErrorNote error={send.error} />
+        <ErrorNote error={send.error && testFailed(send.error)} />
       </form>
     </Section>
   )

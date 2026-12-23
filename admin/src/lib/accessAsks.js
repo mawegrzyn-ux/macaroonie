@@ -15,6 +15,8 @@ const BEYOND_THE_OFFICE = {
   bookings:     'Guests can still book online.',
   web_ordering: 'Guests can still order online.',
   website:      'The website itself stays up.',
+  loyalty:      'Guests can still join, and earn and spend their points.',
+  vouchers:     'Guests can still buy vouchers and spend them.',
   pos:          'The tills, kiosks and kitchen screens are cut off as well.',
   screens:      'The menu screens are cut off as well.',
 }

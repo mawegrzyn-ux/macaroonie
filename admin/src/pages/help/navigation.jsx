@@ -63,14 +63,14 @@ export function Section() {
       </P>
       <H3>Leaving a page with changes not saved</H3>
       <P>
-        On the pages below, open another page from the menu or the search while you have changes not
+        Open another page from the menu or the search while you have changes not
         saved, and Macaroonie asks <strong>Leave without saving?</strong> first. To stay, tap{' '}
         <strong>Keep editing</strong>: it closes the question and leaves everything as it was, so you can press
         Save. <strong>Leave without saving</strong> drops the changes and opens the page you picked.
         With nothing to save, links open at once.
       </P>
       <P>
-        It asks in the menu editor and Menu times, the rota, the wages of a week, a role&apos;s details and
+        It asks in every part of Settings, a new venue&apos;s steps, Pepper&apos;s settings, the menu editor and Menu times, the rota, the wages of a week, a role&apos;s details and
         permissions (Roles and access), Online ordering setup, Floor plan, the report builder and report pages, the designers
         (menus for print, receipts and tickets, tills, kiosks, kitchen screens, menu screens, emails), gift
         voucher designs and settings, and the website&apos;s page builder. A figure on Cash-up that
@@ -82,8 +82,8 @@ export function Section() {
         forecast holds changes for a week you worked on earlier, as those would be lost.
       </P>
       <InfoBox type="warn">
-        Other pages don&apos;t ask, nor does your browser&apos;s Back button or a link in one of
-        Pepper&apos;s answers. Press Save before you go.
+        A few pages don&apos;t ask, nor does your browser&apos;s Back button or a link in one of
+        Pepper&apos;s answers. Where it says <strong>Not saved yet</strong>, press Save before you go.
       </InfoBox>
       <H3>What each menu entry is for</H3>
       <P>
@@ -179,27 +179,28 @@ export function Section() {
       <H3>The standard menu</H3>
       <P>
         Every group starts with the same menu, grouped by job: <strong>Home</strong> (Home, Local info,
-        Overview, Dashboards, Reports, Pepper), <strong>Service</strong> (Timeline, Bookings, Customers, Loyalty,
-        Online orders), <strong>Money</strong> (Till reports, Kiosk reports, Cash-up, Cash dashboard),{' '}
+        Overview, Dashboards, Reports, Pepper, For review, Done by Pepper), <strong>Service</strong> (Timeline, Bookings,
+        Customers, Loyalty, Gift vouchers, Online orders, Allergy check), <strong>Money</strong> (Till reports, Forecast,
+        Kiosk reports, Cash-up, Sales imports, Cash dashboard),{' '}
         <strong>Health &amp; safety</strong>,{' '}
-        <strong>Stock</strong> (Purchasing, with Order lists, Inventory and Suppliers under it),{' '}
+        <strong>Stock</strong> (Purchasing, with Order lists, Inventory and Suppliers under it, Recipes, Stock, Menu margins),{' '}
         <strong>People</strong> (Staff, Rota, Rota dashboard), <strong>Menus</strong> (Menus with its pages
         under it, the Menu print designer among them, and Promotions),{' '}
         <strong>Brand &amp; web</strong> (Brand &amp; theme, Website, Page builder, Booking widget,
         Media, Reviews, Emails), <strong>Venues</strong> (Venues and New venue, Booking hours, Tables, Booking
-        rules, Online ordering setup), <strong>Store tech</strong> (Tills, Till layouts, Floor plan, Kiosks, Kiosk
+        rules, Online ordering setup), <strong>Store tech</strong> (Device status, Tills, Till layouts, Floor plan, Kiosks, Kiosk
         designer, Kitchen screens, Kitchen flow designer, Menu screens, Screen board designer, Screen
         playlists, Screen walls, Venue hub, Printers, What prints where, Receipt &amp; ticket designer, Card machines,
-        Device updates, Order types, Discounts, Charges, Order flows, Revenue streams, Courses, Till staff and
+        Device updates, Remote access, Order types, Discounts, Charges, Order flows, Revenue streams, Courses, Till staff and
         PINs, Till roles, Receipts and payments, Till to cash-up), <strong>Admin</strong> and{' '}
         <strong>Help</strong>. Each page is in it once.
         Pages your role can&apos;t open, and modules switched off, don&apos;t show.
       </P>
       <P>
-        The standard menu replaced every group&apos;s menu once, in October 2026 (changes made on this page
+        The standard menu replaced every group&apos;s menu once, in October 2026 (changes made to the menu
         before then went, and the menu went back to the side). In October 2026 the Store tech section
         replaced the Till setup link (whose tabs are now its pages) and took Menu screens from Menus; other
-        changes made here were kept. <strong>Put the standard menu back</strong>, at the foot of this page, does that
+        changes made here were kept. <strong>Put the standard menu back</strong>, at the foot of the Side menu page, does that
         at any time: type RESET first, as your group&apos;s own names, order and what you hid are lost.
       </P>
       <H3>Arranging the menu</H3>

@@ -29,6 +29,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { inOfficeApp } from '@/lib/officeApp'
+import { useOfficeVenue } from '@/components/layout/venue'
 import { Ask, Btn, ErrorNote, Field, Note, Pick, Section, inputCls } from '@/components/kit'
 import {
   useSharedDevice, setWhoHandler, setServerCalls, startPerson, endPerson, personToken, touched,
@@ -257,11 +258,13 @@ export function SharedDeviceSettings() {
   const { data: devices = [] } = useQuery({ queryKey: ['shared-devices'], queryFn: () => api.get('/shared-devices'), enabled: canView })
   // This device as the server sees it: can_stop is Settings Manage or having shared it.
   const { data: here } = useQuery({ queryKey: ['shared-device-this', device?.id], queryFn: () => api.get('/shared-devices/this'), enabled: !!device })
-  const [venueId, setVenueId] = useState('')
+  const [picked, setVenueId] = useState('')
+  // It starts on the venue being worked at (the bar's), else the first one open to guests.
+  const office = useOfficeVenue()
+  const venueId = picked || office?.venueId || (venues.find(v => v.is_active) ?? venues[0])?.id || ''
   const [name, setName] = useState('')
   const [message, setMessage] = useState(null)   // what was just done
   const [asking, setAsking] = useState(null)     // the shared device being stopped
-  useEffect(() => { if (!venueId && venues.length) setVenueId(venues[0].id) }, [venues, venueId])
 
   const mark = useMutation({
     mutationFn: () => api.post('/shared-devices', { venue_id: venueId, name: name.trim(), kind: inOfficeApp() ? 'office_app' : 'browser' }),
@@ -290,7 +293,7 @@ export function SharedDeviceSettings() {
 
   return (
     <>
-      <Section title="This device" testid="shared-settings">
+      <Section title="The device you are using" testid="shared-settings">
         {device ? (
           <>
             <p className="text-sm" data-testid="shared-this">
@@ -318,7 +321,7 @@ export function SharedDeviceSettings() {
               <Tablet className="w-4 h-4" /> Share this device
             </Btn>
           </>
-        ) : <p className="text-sm">This device isn&apos;t shared. Someone with Settings, Manage can share it.</p>}
+        ) : <p className="text-sm">This device isn&apos;t shared. Someone who can change Settings can share it.</p>}
         {message && <Note tone="done" testid="shared-message">{message}</Note>}
       </Section>
 

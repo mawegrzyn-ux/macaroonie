@@ -27,7 +27,7 @@ const PARTS = [
   { key: 'business', label: 'Your business', says: 'The company behind your brand, for the wording guests agree to and your Privacy page.', group: true, draw: () => <BusinessDetails /> },
   { key: 'look', label: 'Look', says: 'The office\'s colour, for everyone.', group: true, draw: () => <OfficeLook /> },
   { key: 'fields', label: 'Your own fields', says: 'Things you want to note that aren\'t here yet, on customers, staff, suppliers and inventory items. Reports and Pepper know them too.', group: true, draw: () => <CustomFieldSettings /> },
-  { key: 'rules', label: 'Rules', says: 'When this happens, do that: written in a sentence.', group: true, draw: () => <RuleSettings /> },
+  { key: 'rules', label: 'Rules', says: 'When this happens, do that: written in a sentence.', group: true, module: 'ai_assistant', draw: () => <RuleSettings /> },
   { key: 'devices', label: 'Shared devices', says: 'A tablet or phone several people use, where each says who they are with a PIN.', draw: () => <><SharedDeviceSettings /><OfficePinSettings /></> },
   { key: 'notices', label: 'My notices', says: 'What reaches your own phone or computer when a task is due or late.', draw: () => <NoticeSettings /> },
   { key: 'device', label: 'This device', says: 'How the Timeline looks and opens here.', draw: () => <TimelineLook /> },
@@ -37,7 +37,8 @@ export default function Settings() {
   const perm = usePermission('settings')
   const [params, setParams] = useSearchParams()
   const leave = useLeaveQuestion()
-  const parts = PARTS.filter(p => !p.group || perm.canView)
+  const pepper = usePermission('ai_assistant')
+  const parts = PARTS.filter(p => (!p.group || perm.canView) && (!p.module || pepper.canView))
   const part = parts.find(p => p.key === params.get('tab')) ?? parts[0]
   if (!perm.loaded) return null
   return (

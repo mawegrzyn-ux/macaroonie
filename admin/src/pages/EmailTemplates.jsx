@@ -95,8 +95,9 @@ function EmailTemplatesPage() {
   }
 
   const mine = KIND_LIST.filter(k => (ctx.data?.designs || []).some(d => d.kind === k.id)).length
+  const theirs = venueId ? [] : [...new Set(Object.values(at.designsAt).flat())]
   const says = ctx.data
-    ? emailsSentence({ total: KIND_LIST.length, own: mine, venue: venues.find(v => v.id === venueId)?.name, off: at.off.byKind['booking.reminder'], venues: venues.length })
+    ? emailsSentence({ total: KIND_LIST.length, own: mine, venue: venues.find(v => v.id === venueId)?.name, at: theirs, off: at.off.byKind['booking.reminder'], venues: venues.length })
     : ' '
   return (
     <div className="h-full flex flex-col overflow-hidden">

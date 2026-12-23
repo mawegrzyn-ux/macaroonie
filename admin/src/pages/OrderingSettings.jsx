@@ -27,7 +27,7 @@ import { usePageVenue } from '@/components/layout/venue'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { PriceInput } from '@/components/menus/shared'
 import {
-  DAY_NAMES, DAY_ORDER, keepChanges, MOST_WINDOWS, setupProblem, setupSentence, tipsOf, whatStops, windowsOf, withDay,
+  DAY_NAMES, DAY_ORDER, keepChanges, MOST_WINDOWS, setupProblem, setupSentence, tipsOf, tipsProblem, whatStops, windowsOf, withDay,
 } from '@/components/orders/setupWords'
 import {
   Btn, Check, Chip, EmptyPage, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, SaveRow, Section, SortableRows, Switch, Tabs, ViewOnly, inputCls,
@@ -84,14 +84,15 @@ function DayHours({ day, windows, onChange, canManage }) {
   )
 }
 
-/** The tips offered, kept as typed until the box is left: a comma just typed stays. */
-function TipsBox({ value, onChange }) {
-  const [text, setText] = useState(value.join(', '))
+/** The tips offered, kept as typed until the box is left with nothing wrong in it: one that can't be offered stays, and is named. typed: null while the box says what is set. */
+function TipsBox({ value, typed, onType, tried }) {
   const [typing, setTyping] = useState(false)
-  useEffect(() => { if (!typing) setText(value.join(', ')) }, [value, typing])
+  const wrong = typed === null ? null : tipsProblem(typed)
   return (
-    <input value={text} inputMode="text" onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} data-testid="ordering-tips"
-      onChange={e => { setText(e.target.value); onChange(tipsOf(e.target.value)) }} className={cn(inputCls, 'max-w-xs block')} />
+    <Field label="Tips to offer, in %" hint="Up to five whole numbers, with a comma between them." error={(!typing || tried) && wrong}>
+      <input value={typed ?? value.join(', ')} inputMode="text" data-testid="ordering-tips" className={cn(inputCls, 'max-w-xs block')}
+        onFocus={() => setTyping(true)} onBlur={() => { setTyping(false); if (typed !== null && !wrong) onType(null) }} onChange={e => onType(e.target.value)} />
+    </Field>
   )
 }
 
@@ -124,7 +125,13 @@ function OrderingSettings() {
   const f = mine?.f
   const setF = fn => setForm(x => ({ ...x, f: fn(x.f) }))
   const set = (k, v) => { setTried(false); setF(s => ({ ...s, [k]: v })) }
-  const dirty = !!f && JSON.stringify(f) !== JSON.stringify(mine.base)
+  // The tips as typed at this venue while one can't be offered (TipsBox).
+  const [typedTips, setTips] = useState(null)
+  const tips = typedTips?.venueId === venueId ? typedTips.text : null
+  // Asking for a tip with none to offer shows guests nothing: refused, unless it was saved so before.
+  const none = b => b?.tips_enabled && !b.tip_percents.length
+  const wrongTips = f?.tips_enabled && (tips !== null || (none(f) && !none(mine.base))) ? tipsProblem(tips ?? '') : null
+  const dirty = !!f && (JSON.stringify(f) !== JSON.stringify(mine.base) || !!wrongTips)
 
   const [tried, setTried] = useState(false)   // Save was pressed with something to put right
   const save = useMutation({
@@ -135,9 +142,11 @@ function OrderingSettings() {
       qc.invalidateQueries({ queryKey: ['orders', v.venueId] })
     },
   })
-  const problem = f ? setupProblem(f) : null
+  const problem = f ? setupProblem(f) || (wrongTips && { text: wrongTips, part: 'payment' }) : null
   const asked = params.get('part')
   const part = PARTS.some(p => p.key === asked) ? asked : params.has('stripe') ? 'payment' : 'orders'
+  const [paySeen, setPaySeen] = useState(false)
+  useEffect(() => { if (part === 'payment') setPaySeen(true) }, [part])
   // ?stripe= is spent by then: kept in the address, the Stripe card would act on it again.
   const setPart = p => setParams(old => { const n = new URLSearchParams(old); n.delete('stripe'); if (p === 'orders') n.delete('part'); else n.set('part', p); return n }, { replace: true })
   const onSave = () => {
@@ -209,7 +218,7 @@ function OrderingSettings() {
                       )}
                     </SwitchRow>
                     <SwitchRow title="Pause for now" checked={f.is_paused} onChange={v => set('is_paused', v)} testid="ordering-paused"
-                      hint="Guests still see the menu but can't order. Staff can pause from Online orders too.">
+                      hint="Guests still see the menu but can't order. It stays paused until someone resumes it, here or on Online orders.">
                       {f.is_paused && (
                         <Field label="What guests read while it is paused (optional)">
                           <input value={f.pause_message || ''} maxLength={300} onChange={e => set('pause_message', e.target.value || null)} placeholder="e.g. We are very busy. Try again in half an hour." className={inputCls} />
@@ -244,8 +253,9 @@ function OrderingSettings() {
                   </>
                 )}
 
-                {part === 'payment' && (
-                  <>
+                {/* Kept while another part is looked at: keys typed for Stripe save by themselves, and stay until they do. */}
+                {(part === 'payment' || paySeen) && (
+                  <div className={cn('space-y-6', part !== 'payment' && 'hidden')}>
                     <Section title="How guests pay">
                       <div className="space-y-1">
                         {(q.data.gateways || []).map(g => {
@@ -277,9 +287,7 @@ function OrderingSettings() {
                       </Sentence>
                       <SwitchRow title="Ask guests for a tip" checked={f.tips_enabled} onChange={v => set('tips_enabled', v)} hint="Shown at checkout. A guest can always say no.">
                         {f.tips_enabled && (
-                          <Field label="Tips to offer, in %" hint="Up to five whole numbers, with a comma between them.">
-                            <TipsBox value={f.tip_percents} onChange={v => set('tip_percents', v)} />
-                          </Field>
+                          <TipsBox value={f.tip_percents} typed={tips ?? (wrongTips ? '' : null)} tried={tried} onType={text => { setTips({ venueId, text }); if (text !== null) set('tip_percents', tipsOf(text)) }} />
                         )}
                       </SwitchRow>
                     </Section>
@@ -292,7 +300,7 @@ function OrderingSettings() {
                         <StreamPick f={f} set={set} streams={q.data.revenue_streams || []} />
                       </div>
                     </Section>
-                  </>
+                  </div>
                 )}
 
                 {part === 'messages' && (
@@ -321,7 +329,7 @@ function OrderingSettings() {
                 <div className="sticky -bottom-10 z-10 bg-page py-3 border-t" data-testid="ordering-save-row">
                   <SaveRow dirty={dirty} mutation={save} mine={save.variables?.venueId === venueId && !(save.isSuccess && dirty)} onSave={onSave} label="Save changes"
                     refused={tried && problem && <span className="text-red-700" data-testid="ordering-refused">Not saved. {problem.text}</span>}>
-                    {dirty && <Btn disabled={save.isPending} onClick={() => { setTried(false); save.reset(); setF(() => mine.base) }}>Undo changes</Btn>}
+                    {dirty && <Btn disabled={save.isPending} onClick={() => { setTried(false); setTips(null); save.reset(); setF(() => mine.base) }}>Undo changes</Btn>}
                   </SaveRow>
                 </div>
               )}

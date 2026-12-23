@@ -48,9 +48,9 @@ export function Section() {
       <DataTable
         head={['Method', 'Path', 'Role', 'Purpose']}
         rows={[
-          ['GET',    '/api/team',                          'admin',  'List members'],
-          ['GET',    '/api/team/roles',                    'any',    'Role catalogue: value (a built-in key or a custom role\'s id) and label. Its fixed description is not shown anywhere: see below.'],
-          ['GET',    '/api/team/auth0-status',             'any',    'Feature flags (mgmt configured / invitations ready)'],
+          ['GET',    '/api/team',                          'admin',  'List members. Owners and admins by built-in role, whatever a role of the group\'s own has on Logins: the page asks only for them, and tells the others so.'],
+          ['GET',    '/api/team/roles',                    'any',    'Role catalogue: value (a built-in key or a custom role\'s id), label and is_active (a role switched off isn\'t offered to anyone new). Its fixed description is not shown anywhere: see below.'],
+          ['GET',    '/api/team/auth0-status',             'any',    'Whether an invitation can go: mgmt_configured, invitations_ready (one can be emailed) and group_ready (the group has its own sign-in; without one /invite answers 400). Logins says each before anybody types.'],
           ['POST',   '/api/team/invite',                   'owner',  'Create local row + send Auth0 invitation email'],
           ['PATCH',  '/api/team/:userId',                  'owner',  'Change role/name/active. A custom role (its id) replaces the built-in one. The built-in role syncs to Auth0 app_metadata.'],
           ['DELETE', '/api/team/:userId',                  'owner',  'Soft-deactivate locally + remove from Auth0 org membership'],
@@ -64,8 +64,8 @@ export function Section() {
         applies on every module) and <Mono>GET /api/access/modules</Mono>, rank a level by its place in the
         module&apos;s own <Mono>levels</Mono>, and leave out modules switched off. The Logins page uses them for
         the invite form&apos;s hint, the Role permissions table and the question before a role change.
-        Picking another role and Deactivate ask first (<Mono>roleAsk()</Mono>, <Mono>deactivateAsk()</Mono> in{' '}
-        <Mono>lib/accessAsks.js</Mono>); the page&apos;s Deactivate and Reactivate are the PATCH with{' '}
+        Picking another role and Stop them signing in ask first (<Mono>roleAsk()</Mono>, <Mono>deactivateAsk()</Mono> in{' '}
+        <Mono>lib/accessAsks.js</Mono>); the page&apos;s Stop them signing in and Let them back in are the PATCH with{' '}
         <Mono>is_active</Mono>, which leaves the Auth0 organisation alone, not the DELETE.
       </P>
       <P>

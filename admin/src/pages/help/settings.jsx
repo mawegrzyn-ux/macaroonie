@@ -42,8 +42,9 @@ export function Section() {
         used.
       </P>
       <InfoBox type="info">
-        These details are not shown to guests yet. The gift voucher shop, loyalty, online orders and your
-        website&apos;s Privacy, Terms and Cookies pages start using them in coming updates.
+        Guests see these as soon as you save them: at the foot of every email, in the boxes they tick when they
+        order online, buy a voucher or join loyalty, and in the small print of your website. Fill them in as they
+        should be read.
       </InfoBox>
 
       <H3>Your group&apos;s look</H3>

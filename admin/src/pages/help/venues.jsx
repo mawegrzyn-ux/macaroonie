@@ -15,7 +15,8 @@ export function Section() {
       <P>
         A venue is one place you run. Each has its own tables, opening hours and booking rules. <strong>Venues</strong>{' '}
         lists them, with how many tables each has and links to its Tables and Booking hours. Tap{' '}
-        <strong>Change</strong> on one for its name, time zone and the rest.
+        <strong>Change</strong> on one for its name, time zone and the rest. Its address and phone number are on your website:
+        open <strong>Website</strong>, pick the venue, then <strong>Find us</strong> and <strong>Contact</strong>.
       </P>
 
       <H3>Creating a venue</H3>
@@ -59,7 +60,7 @@ export function Section() {
       <H3>Venue settings</H3>
       <P>
         Booking length, party sizes, how far ahead guests can book and deposits are set per venue on the{' '}
-        <strong>Booking rules</strong> page, for the venue picked at the top of the menu.
+        <strong>Booking rules</strong> page, for the venue in the bar at the top.
       </P>
     </section>
   )

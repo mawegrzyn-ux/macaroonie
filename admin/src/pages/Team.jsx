@@ -29,7 +29,9 @@ function Team() {
   const [openId, setOpenId] = useState(null)
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 120_000 })
   const isOwner = me?.role === 'owner' || !!me?.is_platform_admin
-  const team = useQuery({ queryKey: ['team'], queryFn: () => api.get('/team') })
+  // Held to the Owner and Admin roles by the API itself, whatever a role of the group's own says.
+  const canSee = isOwner || me?.role === 'admin'
+  const team = useQuery({ queryKey: ['team'], queryFn: () => api.get('/team'), enabled: canSee })
   const { data: teamRoles = [] } = useQuery({ queryKey: ['team-roles'], queryFn: () => api.get('/team/roles') })
   // Each role with its permissions, and the areas they are about: what Roles and access shows.
   const { data: accessRoles } = useQuery({ queryKey: ['access-roles'], queryFn: () => api.get('/access/roles') })
@@ -41,6 +43,7 @@ function Team() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
   })
 
+  const mailed = mail?.invitations_ready !== false, noSignIn = mail?.group_ready === false
   const members = team.data ?? []
   const active = members.filter(m => m.is_active), off = members.filter(m => !m.is_active)
   const open = active.find(m => m.id === openId)
@@ -48,14 +51,18 @@ function Team() {
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      <PageHeader title="Logins" says={team.data ? loginsSentence(members) : ' '}>
+      <PageHeader title="Logins" says={team.data ? loginsSentence(members, mailed) : ' '}>
         {me && <ViewOnly perm={{ loaded: true, canView: true, canManage: isOwner }} />}
-        {isOwner && <Btn kind="main" onClick={() => setInviting(true)} data-testid="team-invite"><UserPlus className="w-4 h-4" /> Invite someone</Btn>}
+        {isOwner && <Btn kind="main" disabled={noSignIn} onClick={() => setInviting(true)} data-testid="team-invite"><UserPlus className="w-4 h-4" /> Invite someone</Btn>}
       </PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-4xl space-y-6">
           <ErrorNote error={team.error || back.error} />
-          {isOwner && mail && !mail.invitations_ready && (
+          {me && !canSee && <Note tone="info" testid="team-not-yours">Only owners and admins can see the logins.</Note>}
+          {isOwner && noSignIn && (
+            <Note testid="team-no-sign-in">Nobody can be added yet: your group&apos;s sign-in isn&apos;t set up. Ask Macaroonie support.</Note>
+          )}
+          {isOwner && !noSignIn && !mailed && (
             <Note testid="team-no-mail">
               Invitations can&apos;t be emailed yet: that isn&apos;t set up for your account. Someone you invite is added here, but gets no email.
               {me?.is_platform_admin && ' On the server it needs AUTH0_MGMT_CLIENT_ID, AUTH0_MGMT_CLIENT_SECRET and AUTH0_INVITE_CLIENT_ID.'}
@@ -70,7 +77,7 @@ function Team() {
                   <>
                     <span className="flex-1 min-w-0">
                       <span className="block text-base font-semibold break-words">{nameOf(m)}{self && <span className="font-normal text-muted-foreground"> (you)</span>}</span>
-                      <span className="block text-sm text-muted-foreground break-words">{m.full_name ? m.email + '. ' : ''}{lastWords(m)}.</span>
+                      <span className="block text-sm text-muted-foreground break-words">{m.full_name ? m.email + '. ' : ''}{lastWords(m, mailed)}.</span>
                     </span>
                     <Chip tone={isWaiting(m) ? 'due' : 'plain'} testid="team-role">{roleLabel(m)}</Chip>
                   </>
@@ -131,9 +138,11 @@ function PersonWindow({ member: m, roles, modules, groupName, canMail, onClose }
   const [copied, setCopied] = useState(false)
   const act = useMutation({
     mutationFn: ({ go }) => go(),
-    onSuccess: (_, { closes }) => { setAsking(null); if (closes) onClose() },
+    onSuccess: () => setAsking(null),
     onSettled: () => qc.invalidateQueries({ queryKey: ['team'] }),
   })
+  // Given to mutate(): only while this window is still open, never the next person's.
+  const closes = { onSuccess: () => onClose() }
   const done = act.isSuccess && !asking ? act.variables.done : null
   const link = done === 'invited' ? act.data?.invitation?.url : null
   const ask = v => { act.reset(); setAsking(v) }
@@ -141,9 +150,9 @@ function PersonWindow({ member: m, roles, modules, groupName, canMail, onClose }
   const stop = deactivateAsk({ name, group: groupName }), gone = deleteLoginAsk({ name })
   return (
     <Modal title={name} onClose={onClose} dirty={false} testid="team-person" footer={<Btn onClick={onClose}>Close</Btn>}>
-      <p className="text-sm text-muted-foreground">{m.full_name ? m.email + '. ' : ''}{lastWords(m)}.</p>
+      <p className="text-sm text-muted-foreground">{m.full_name ? m.email + '. ' : ''}{lastWords(m, canMail)}.</p>
       <Field label="Role" hint={roleSummary(roleOf(roleNow), modules)}>
-        <Pick value={roleNow} label={'Role of ' + name} className="w-full" onChange={role => ask({ role })} options={roles.map(r => ({ value: r.value, label: r.label }))} />
+        <Pick value={roleNow} label={'Role of ' + name} className="w-full" onChange={role => ask({ role })} options={roles.filter(r => r.is_active || r.value === roleNow).map(r => ({ value: r.value, label: r.label }))} />
       </Field>
       {change && <Ask key={asking.role} title={change.question} text={change.detail} yes={change.yes} no={change.no} busy={act.isPending} error={act.error} testid="team-role-ask"
         onYes={() => act.mutate({ go: () => api.patch(`/team/${m.id}`, { role: asking.role }), done: 'role' })} onNo={() => ask(null)} />}
@@ -154,9 +163,9 @@ function PersonWindow({ member: m, roles, modules, groupName, canMail, onClose }
         {asking !== 'delete' && <Btn kind="quiet" onClick={() => ask('delete')} data-testid="team-delete">Delete this login</Btn>}
       </div>
       {asking === 'stop' && <Ask title={stop.question} text={stop.detail} yes={stop.yes} no={stop.no} busy={act.isPending} error={act.error} testid="team-deactivate-ask"
-        onYes={() => act.mutate({ go: () => api.patch(`/team/${m.id}`, { is_active: false }), closes: true })} onNo={() => ask(null)} />}
+        onYes={() => act.mutate({ go: () => api.patch(`/team/${m.id}`, { is_active: false }) }, closes)} onNo={() => ask(null)} />}
       {asking === 'delete' && <Ask title={gone.question} text={gone.detail} yes={gone.yes} no={gone.no} busy={act.isPending} error={act.error} testid="team-delete-ask"
-        onYes={() => act.mutate({ go: () => api.delete(`/team/${m.id}/permanent`), closes: true })} onNo={() => ask(null)} />}
+        onYes={() => act.mutate({ go: () => api.delete(`/team/${m.id}/permanent`) }, closes)} onNo={() => ask(null)} />}
       {!asking && <ErrorNote error={act.error} />}
       {done === 'role' && <Note tone="done">Their role is changed.</Note>}
       {done === 'password' && <Note tone="done">Sent to {m.email}.</Note>}
@@ -183,12 +192,12 @@ function InviteWindow({ roles, modules, canMail, onClose }) {
   const [role, setRole] = useState('operator')
   const invite = useMutation({
     mutationFn: () => api.post('/team/invite', { email: email.trim().toLowerCase(), full_name: name.trim() || undefined, role }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['team'] }); onClose() },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
   })
   return (
     <Modal title="Invite someone" onClose={onClose} dirty={!!(email.trim() || name.trim())} testid="team-invite-window"
       footer={<>
-        <Btn kind="main" busy={invite.isPending} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} onClick={() => invite.mutate()}>{canMail ? 'Send the invitation' : 'Add them'}</Btn>
+        <Btn kind="main" busy={invite.isPending} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} onClick={() => invite.mutate(undefined, { onSuccess: () => onClose() })}>{canMail ? 'Send the invitation' : 'Add them'}</Btn>
         <Btn onClick={onClose}>Cancel</Btn>
       </>}>
       <Field label="Their email">
@@ -196,7 +205,7 @@ function InviteWindow({ roles, modules, canMail, onClose }) {
       </Field>
       <Field label="Their name"><input value={name} onChange={e => setName(e.target.value)} className={inputCls} /></Field>
       <Field label="Role" hint={<span data-testid="team-invite-hint">{roleSummary(roles.find(r => r.value === role), modules)}</span>}>
-        <Pick value={role} label="Role" className="w-full" onChange={setRole} options={roles.map(r => ({ value: r.value, label: r.label }))} />
+        <Pick value={role} label="Role" className="w-full" onChange={setRole} options={roles.filter(r => r.is_active).map(r => ({ value: r.value, label: r.label }))} />
       </Field>
       {/* In a tab of its own: what is typed here stays. */}
       <Link to="/access" target="_blank" rel="noopener noreferrer" data-testid="team-invite-access-link" className="inline-flex items-center min-h-[48px] text-sm underline touch-manipulation">

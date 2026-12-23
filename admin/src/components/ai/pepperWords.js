@@ -34,6 +34,15 @@ export function noChat(status) {
   return { title: ASSISTANT_NAME + ' isn\'t in your role', text: 'Ask an owner or admin if you need it.' }
 }
 
+/** Why nothing can be asked just now, in a sentence or two, or null: no chat, or an allowance used up (GET /ai/status units_left, share_left). */
+export function cantAsk(status) {
+  const none = noChat(status)
+  if (none) return none.title + '. ' + none.text
+  if (status?.units_left === 0) return 'This month\'s allowance is used up.'
+  if (status?.share_left === 0) return 'You\'ve used your share for today. It starts again tomorrow.'
+  return null
+}
+
 /** How much of the month's allowance is used, as a whole percentage: none left at all is 100. */
 export const usedPct = (units, limit) => (limit ? Math.min(100, Math.round((units / limit) * 100)) : 100)
 /** The day the allowance starts again: "1 January" for '2026-12-01'. */

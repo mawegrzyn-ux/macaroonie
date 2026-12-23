@@ -35,14 +35,16 @@ function VenueWindow({ venue, onClose }) {
   const problem = venueProblem(form)
   const save = useMutation({
     mutationFn: () => api.patch('/venues/' + venue.id, Object.fromEntries(changed.map(f => [f, f === 'google_place_id' ? form[f].trim() || null : f === 'name' ? form[f].trim() : form[f]]))),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['venues'] }); onClose() },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['venues'] }),
     onError: () => setAsking(false),
   })
+  // Given to mutate(): it closes this window, never one opened since.
+  const send = () => save.mutate(undefined, { onSuccess: () => onClose() })
   const hiding = start.is_active && !form.is_active
   return (
     <Modal title={venue.name} onClose={onClose} dirty={changed.length > 0} testid="venue-window"
       footer={<>
-        <Btn kind="main" busy={save.isPending} disabled={!changed.length || !!problem || asking} onClick={() => (hiding ? setAsking(true) : save.mutate())} data-testid="venue-save">Save</Btn>
+        <Btn kind="main" busy={save.isPending} disabled={!changed.length || !!problem || asking} onClick={() => (hiding ? setAsking(true) : send())} data-testid="venue-save">Save</Btn>
         <Btn onClick={onClose}>Cancel</Btn>
         {changed.length > 0 && problem && <span className="self-center text-sm text-amber-800">{problem}</span>}
       </>}>
@@ -78,8 +80,9 @@ function VenueWindow({ venue, onClose }) {
       </Field>
       {asking && (
         <Ask title={'Hide ' + venue.name + ' from guests?'} text="It leaves your website and guests can't book or order there until you open it again. Bookings already made stay." yes="Yes, hide it"
-          busy={save.isPending} onYes={() => save.mutate()} onNo={() => setAsking(false)} testid="venue-hide" />
+          busy={save.isPending} onYes={send} onNo={() => setAsking(false)} testid="venue-hide" />
       )}
+      <p className="text-sm text-muted-foreground">Its address is on your website: open Website, pick the venue, then Find us.</p>
       <ErrorNote error={save.error} />
     </Modal>
   )

@@ -1281,7 +1281,8 @@ export function Section() {
         the chat&apos;s own checks and its 5 MB image limit, and must be an image; or JSON{' '}
         <Mono>{'{ venue_id, kind, note }'}</Mono>), <Mono>GET /:id/photo</Mono>, <Mono>POST /:id/open</Mono> (copies
         the photo as the opener&apos;s own unsent chat file and returns <Mono>{'{ text, files }'}</Mono>; the chat
-        sends them, which is the only model call), <Mono>POST /:id/dismiss</Mono>. Seen by the account that made
+        sends them, which is the only model call; refused with 503, 403 or 429 while no chat can start, and the
+        capture stays on the list: <Mono>chatCanStart()</Mono>), <Mono>POST /:id/dismiss</Mono>. Seen by the account that made
         it and by anyone with Pepper Manage; making one needs Pepper View. <Mono>waitingCaptures()</Mono> adds
         them to <Mono>GET /api/ai/review</Mono> (kind <Mono>capture</Mono>). A capture&apos;s photo is kept out of
         the one-day clean-up of unsent chat files (<Mono>saveUpload()</Mono>, <Mono>ai/erase.js</Mono>); captures

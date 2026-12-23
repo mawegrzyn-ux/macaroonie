@@ -69,3 +69,13 @@ test('tips as they are typed', () => {
   assert.deepEqual(w.tipsOf('5, 60, 12.5, 5 8 9 10 11 12'), [5, 8, 9, 10, 11])
   assert.deepEqual(w.tipsOf(''), [])
 })
+
+test('a tip that can\'t be offered is refused by name', () => {
+  assert.equal(w.tipsProblem('10, 12, 15'), null)
+  assert.equal(w.tipsProblem('10% 12%,'), null)
+  assert.equal(w.tipsProblem('10, 12.5, 15'), '12.5 can\'t be offered as a tip: use whole numbers from 1 to 50.')
+  assert.match(w.tipsProblem('10, sixty'), /^sixty can't/)
+  assert.match(w.tipsProblem('10, 60'), /^60 can't/)
+  assert.match(w.tipsProblem('5 8 9 10 11 12'), /five tips at most/)
+  assert.match(w.tipsProblem(' '), /at least one tip/)
+})

@@ -10,7 +10,7 @@
 // {legal_name} become, what guests see, and its problems under it before
 // Save. Settings module: View reads, Manage saves.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -37,7 +37,15 @@ export default function BusinessDetails() {
   const [form, setForm] = useState(EMPTY)
   const [shown, setShown] = useState(null)          // problems under the newsletter box, after a Save
   const [emailError, setEmailError] = useState(null)
-  useEffect(() => { if (data) setForm(formOf(data.details)) }, [data])
+  // A newer copy (a save's reply, another tab's) fills a box only where it
+  // still holds `was`: what is typed meanwhile stays.
+  const base = useRef(EMPTY)
+  const take = (details, was) => {
+    const next = formOf(details)
+    base.current = next
+    setForm(f => Object.fromEntries(FIELDS.map(k => [k, f[k] === was[k] ? next[k] : f[k]])))
+  }
+  useEffect(() => { if (data) take(data.details, base.current) }, [data])
 
   // The names as the card stands, from what is typed (the same rule the server uses).
   const names = useMemo(() => businessNames({
@@ -50,14 +58,14 @@ export default function BusinessDetails() {
     [form.newsletter_text])
 
   const save = useMutation({
-    mutationFn: () => api.put('/business-details', form),
-    onSuccess: async r => {
+    mutationFn: sent => api.put('/business-details', sent),
+    onSuccess: async (r, sent) => {
       // A read sent before the save (a person switch on a shared device
       // re-reads every query) must not land after it and put the old details
       // back (core.md, 29 Nov 2026).
       await qc.cancelQueries({ queryKey: ['business-details'] })
       qc.setQueryData(['business-details'], r)
-      setForm(formOf(r.details))
+      take(r.details, sent)
       setShown(null); setEmailError(null)
     },
     onError: e => {
@@ -70,7 +78,7 @@ export default function BusinessDetails() {
   const set = patch => setForm(f => ({ ...f, ...patch }))
   const saved = formOf(data?.details)
   const dirty = !!data && FIELDS.some(f => form[f] !== saved[f])
-  const onSave = () => { if (problems.length) setShown(problems); else save.mutate() }
+  const onSave = () => { if (problems.length) setShown(problems); else save.mutate(form) }
   const legalUsing = usingLine(names.legal, 'legal')
   const underNews = shown ?? []
   const newsLength = form.newsletter_text.trim().length

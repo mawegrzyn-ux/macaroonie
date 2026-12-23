@@ -64,6 +64,7 @@ import { LineInput, Problems } from './FieldPicker'
 import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
 import { wroteWords } from './PepperAssist'
 import { sourceWords } from './emailWords'
+import { testFailed } from './sentWords'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 
 export const LOOK = 'look'
@@ -463,7 +464,7 @@ export default function EmailDesigner({ perm, onBack }) {
             It goes as it is on screen{dirty ? ', with the changes you haven\'t saved,' : ''} and with a made-up guest. Its subject starts with [TEST].
           </p>
           {errors && <Note tone="late">Put right what is marked in red first.</Note>}
-          <ErrorNote error={test.error} />
+          <ErrorNote error={test.error && testFailed(test.error)} />
         </Modal>
       )}
     </div>

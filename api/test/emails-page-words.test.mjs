@@ -45,6 +45,8 @@ test('1: what isn\'t being sent is said, and only what is known', () => {
   assert.equal(emails.offChip(['Soho'], 3, true), 'Not being sent')
   assert.equal(emails.emailsSentence({ total: 14, own: 1, off: ['Soho'], venues: 3 }), '14 emails go to your guests. 1 has your own words, the rest are standard. Booking reminders are switched off at Soho.')
   assert.equal(emails.emailsSentence({ total: 14, own: 0, venue: 'Soho', off: ['Soho'] }), '14 emails go to guests at Soho, all in the standard words. Booking reminders are switched off.')
+  assert.equal(emails.emailsSentence({ total: 14, own: 1, at: ['Soho', 'Bath'], venues: 3 }), '14 emails go to your guests. 1 has your own words, the rest are standard. Soho and Bath have some words of their own.')
+  assert.equal(emails.emailsSentence({ total: 14, own: 0, at: ['Soho'], venues: 3 }), '14 emails go to your guests, in the standard words. Soho has some words of its own.')
   assert.equal(emails.switchedOff('vouchers', ['bookings']), true)
   assert.equal(emails.switchedOff('kiosk', ['bookings']), false, 'no module of its own')
   assert.equal(emails.switchedOff('vouchers', undefined), false, 'not known yet')
@@ -73,7 +75,7 @@ test('3: every email has the designer\'s own name in the log, however its sender
   assert.equal(sent.statusWords('skipped').label, 'Not sent')
   assert.equal(sent.sentSentence({ local: { sent: 40, retry: 2, failed: 3, bounced: 1 }, days: 30 }), '42 emails sent in the last 30 days. 3 failed and 1 bounced.')
   assert.equal(sent.sentSentence({ local: { sent: 1 }, days: 7, venue: 'Soho' }), '1 email sent in the last 7 days at Soho. None failed.')
-  assert.equal(sent.sentSentence({ local: { skipped: 1 }, days: 7 }), 'No emails in the last 7 days.')
+  assert.equal(sent.sentSentence({ local: { skipped: 1 }, days: 7 }), 'No emails sent in the last 7 days.')
 })
 
 test('3: a failure says why in words, from what each service answers', () => {
@@ -94,6 +96,16 @@ test('3: a failure says why in words, from what each service answers', () => {
   assert.equal(sent.theySaid({ error: 'SendGrid 400: ' + json('Does not contain a valid address.') }), 'Does not contain a valid address.')
   assert.equal(sent.theySaid({ error: 'fetch failed' }), '', 'nothing was said: it was never reached')
   assert.equal(sent.theySaid({ error: 'x'.repeat(500) }).length, 200)
+  assert.equal(sent.theySaid({ error: 'Test email failed: SendGrid API key not configured' }), '', 'this app said it, not the service')
+})
+
+test('3: a test that isn\'t sent says why in the same words', () => {
+  const why = error => sent.testFailed({ body: { error } })
+  assert.equal(why('Test email failed: SendGrid API key not configured'), 'The test wasn\'t sent. The email service has no key. Add it in Emails, Settings.')
+  assert.match(why('Test email failed: Invalid login: 535 5.7.8 Username and Password not accepted'), /didn't accept the key or password.* It said: Invalid login/)
+  // This app's own refusals are words already, and aren't the service's limit.
+  const own = 'That is 20 test emails in the last hour: try again later.'
+  assert.equal(why(own), own)
 })
 
 test('4: an email tried three times is one failure, and a later try that went says so', () => {

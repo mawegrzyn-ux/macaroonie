@@ -40,6 +40,8 @@ test('switching any area off asks, naming it; switching one on never does', () =
   assert.match(said('pos'), /tills, kiosks and kitchen screens are cut off as well/)
   assert.match(said('screens'), /menu screens are cut off as well/)
   assert.match(said('bookings'), /Guests can still book online/)
+  assert.match(said('loyalty'), /Guests can still join, and earn and spend/)
+  assert.match(said('vouchers'), /Guests can still buy vouchers and spend them/)
   assert.doesNotMatch(said('cash_recon'), /Guests|cut off/)
 })
 

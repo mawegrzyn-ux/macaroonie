@@ -16,12 +16,12 @@ export function Section() {
         A tablet in the kitchen or a phone at the pass is often used by several people while one person is
         signed in on it. Mark it as <strong>shared</strong> and every change on it is made as the person who
         typed their PIN, not as whoever signed in: the food safety log says who took the reading, the task
-        history says who snoozed the task, and Pepper&apos;s Done list says who confirmed the card.
+        history says who snoozed the task, and Done by Pepper says who confirmed the card.
       </P>
       <H3>Marking a device as shared</H3>
       <P>
         On the device itself, open <strong>Settings, Shared devices</strong> (on the phone pages: <strong>This device</strong>
-        in the three-dot menu), pick the venue, give the device a name (Kitchen tablet) and tap <strong>Share this
+        in the three-dot menu), check the venue (it starts on the one you are working at), give the device a name (Kitchen tablet) and tap <strong>Share this
         device</strong>. It needs Manage on Settings. <strong>Every shared device</strong>, under it, lists them with who is on
         each. It works in a browser and in the Macaroonie Office app.
       </P>
@@ -63,7 +63,7 @@ export function Section() {
       <DataTable
         head={['PIN', 'What it is', 'What it lets you do on a shared device']}
         rows={[
-          ['Till PIN', 'The PIN you sign in to the till with (set in Till setup)', 'Log checks only: fridge, hold, cooking and delivery checks, checklist ticks, corrective actions, and Pepper\'s cards for those'],
+          ['Till PIN', 'The PIN you sign in to the till with (set in Store tech, Till staff and PINs)', 'Log checks only: fridge, hold, cooking and delivery checks, checklist ticks, corrective actions, and Pepper\'s cards for those'],
           ['Office PIN', 'Your own PIN, set by you in Settings, Shared devices (or This device on the phone)', 'Anything your own role may do, and never more than the account signed in on the device'],
         ]}
       />

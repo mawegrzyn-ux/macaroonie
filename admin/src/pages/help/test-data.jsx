@@ -34,7 +34,8 @@ export function Section() {
         Deletes the test bookings made here, between the two days you choose or every test
         booking of the venue. The dates are the venue&apos;s days, as the Timeline shows them:
         a test booking at 00:30 is on that day. Press <strong>Delete test bookings</strong>: it first says how
-        many it will delete and what it keeps, then asks you to type DELETE. If test bookings
+        many it will delete and what it keeps, then asks you to type DELETE. With nothing to delete it says so and
+        asks for nothing. The two days start as the ones you just added. If test bookings
         were made or removed after it counted, it deletes nothing, counts again and asks you
         to type DELETE again.
       </P>
@@ -86,9 +87,9 @@ export function Section() {
         choose or every test day of the venue, after you type DELETE. Real till sales are
         never removed.
       </P>
-      <H3>Add past food safety logs and checklists</H3>
+      <H3>Made-up food safety logs and checklists</H3>
       <P>
-        Choose a past date range (up to today, a year at most) and what to make. Press
+        On the page this is <strong>Add past food safety logs and checklists</strong>. Choose a past date range (up to today, a year at most) and what to make. Press
         <strong> See what it would add</strong> to see roughly how much it will make, then
         <strong> Add them</strong>.
       </P>
@@ -104,7 +105,7 @@ export function Section() {
         ]}
       />
       <P>
-        <strong>Readings out of range</strong> is roughly the share of readings that fall
+        <strong>Put about 3% of the readings out of range</strong>: roughly that share falls
         outside the limits, each with a corrective action written in, so reports and the
         Overview tiles show what a real log looks like. 0 keeps everything in range.
         <strong> Leave out days the venue is closed</strong> leaves closed days empty.

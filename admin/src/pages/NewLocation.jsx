@@ -20,7 +20,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
-import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { useBrandKit } from '@/components/themes/ThemeMaker'
 import { printHtml } from '@/components/purchasing/shared'
@@ -199,6 +199,8 @@ function WizardView({ id, venues, perm }) {
   const [pending, setPending] = useState(null)
   const [savingAway, setSavingAway] = useState(false)
   const [asksDelete, setAsksDelete] = useState(false)
+  // What is typed for Pepper and not sent (null: nothing). Kept here, so moving to another step keeps it.
+  const [told, setTold] = useState(null)
   const { data: ai } = useAiStatus()
   const brandKit = useBrandKit()
   const readOnly = !perm.canManage
@@ -226,6 +228,8 @@ function WizardView({ id, venues, perm }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['store-openings'] }); nav('/new-location') },
   })
 
+  useUnsavedWork(!readOnly && told !== null && told.trim() !== (o?.input || '').trim())
+
   const steps = o ? stepStates(o, { first: venues.length === 0, brand: !!brandKit }) : []
   // Someone who comes back carries on at the first step with nothing yet. Worked out once, so a save never moves the page.
   if (o && !start.current) start.current = carryOnAt(steps)
@@ -238,7 +242,8 @@ function WizardView({ id, venues, perm }) {
   }
   const go = key => {
     if (key === step) return
-    if (guard.current?.dirty) setPending(key)
+    if (guard.current?.apart) leave(() => setStep(key))
+    else if (guard.current?.dirty) setPending(key)
     else setStep(key)
   }
   const next = () => setStep(STEP_KEYS[Math.min(STEP_KEYS.length - 1, index + 1)])
@@ -284,7 +289,7 @@ function WizardView({ id, venues, perm }) {
                   <QuestionsCard opening={o} readOnly={readOnly} busy={working} onAnswer={answers => aiStep.mutate({ path: 'answers', body: { answers } })} />
                 </div>
               )}
-              {step === 'venue' && <VenueStep {...props} onBack={null} ai={ai} describing={working} onDescribe={input => aiStep.mutate({ path: 'describe', body: { input } })} />}
+              {step === 'venue' && <VenueStep {...props} onBack={null} ai={ai} told={told} setTold={setTold} describing={working} onDescribe={input => aiStep.mutate({ path: 'describe', body: { input } }, { onSuccess: () => setTold(null) })} />}
               {step === 'brand' && <BrandStep {...props} />}
               {step === 'menu' && <MenuStep {...props} />}
               {step === 'hours' && <HoursStep {...props} />}

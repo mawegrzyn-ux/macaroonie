@@ -32,7 +32,7 @@ import {
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { BrandIdentitySection, BrandThemeSection } from '@/pages/Website'
 import { ThemeMakerButton, KitPreview, KitSwatches, useBrandKit } from '@/components/themes/ThemeMaker'
@@ -53,11 +53,11 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0]
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const areaOf = (o, key) => o.areas.find(a => a.key === key)
 
-/** Tells the page about this step's unsaved changes and how to save them. */
-function useGuard(guard, dirty, save) {
+/** Tells the page about this step's unsaved changes and how to save them. `apart`: a part that saves by itself holds something typed, which `save` doesn't cover. */
+function useGuard(guard, dirty, save, apart = false) {
   useUnsavedWork(dirty)
   useEffect(() => {
-    if (guard) guard.current = { dirty, save }
+    if (guard) guard.current = { dirty, save, apart }
   })
   useEffect(() => () => { if (guard) guard.current = null }, [guard])
 }
@@ -144,7 +144,7 @@ const readVenue = o => ({
   ...Object.fromEntries(LOCATION_KEYS.map(k => [k, o.plan.location[k] || ''])),
 })
 
-export function VenueStep({ o, venues, readOnly, patch, guard, onNext, ai, onDescribe, describing }) {
+export function VenueStep({ o, venues, readOnly, patch, guard, onNext, ai, onDescribe, describing, told, setTold }) {
   const { f, base, set, dirty } = useStepDraft(o, readVenue)
   const [slugTouched, setSlugTouched] = useState(false)
   const [dated, setDated] = useState(false)          // On a date was picked, with no date yet
@@ -187,7 +187,7 @@ export function VenueStep({ o, venues, readOnly, patch, guard, onNext, ai, onDes
   const template = venues.find(v => v.id === f.template_venue_id)
   return (
     <div className="space-y-4">
-      {ai?.can_chat && <DescribeCard o={o} readOnly={readOnly} onDescribe={onDescribe} busy={describing} />}
+      {ai?.can_chat && <DescribeCard o={o} told={told} setTold={setTold} readOnly={readOnly} onDescribe={onDescribe} busy={describing} />}
       <StepFrame title="The venue" testid="wz-step-venue" readOnly={readOnly} onNext={onNext}
         intro="Only the name is needed now. Leave blank what you don't know yet."
         dirty={dirty} saving={saving} error={error} onSave={() => run(body())}>
@@ -212,7 +212,7 @@ export function VenueStep({ o, venues, readOnly, patch, guard, onNext, ai, onDes
 
           <div className="space-y-3">
             <Sub>Where it is</Sub>
-            <p className="text-sm text-muted-foreground">For its receipts and its page on your website. You can add it later.</p>
+            <p className="text-sm text-muted-foreground">For its receipts and its page on your website. You can add it later: in Website, pick the venue, then Find us.</p>
             <div className="grid sm:grid-cols-2 gap-4">
               {box('address_line1', 'Address')}
               {box('address_line2', 'Address, second line')}
@@ -256,11 +256,10 @@ export function VenueStep({ o, venues, readOnly, patch, guard, onNext, ai, onDes
   )
 }
 
-/** Pepper's optional help: a description fills in the steps. */
-function DescribeCard({ o, readOnly, onDescribe, busy }) {
-  const [open, setOpen] = useState(false)
-  const [text, setText] = useState(o.input || '')
-  useUnsavedWork(!readOnly && open && text.trim() !== (o.input || '').trim())
+/** Pepper's optional help: a description fills in the steps. `told`: what is typed and not sent, which the page holds, so another step doesn't drop it. */
+function DescribeCard({ o, told, setTold, readOnly, onDescribe, busy }) {
+  const [open, setOpen] = useState(told !== null)
+  const text = told ?? o.input ?? ''
   return (
     <div className="rounded-xl border px-4 py-3 space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -275,7 +274,7 @@ function DescribeCard({ o, readOnly, onDescribe, busy }) {
       {open && (
         <div className="space-y-3">
           <Field label="In a few sentences: where it is, how big, what it is like">
-            <textarea value={text} onChange={e => setText(e.target.value)} rows={4} maxLength={6000} disabled={readOnly || busy} data-testid="wz-describe"
+            <textarea value={text} onChange={e => setTold(e.target.value)} rows={4} maxLength={6000} disabled={readOnly || busy} data-testid="wz-describe"
               placeholder="For example: a new store in Leeds city centre like our busiest one, about 80 seats, two tills and two kiosks, opening 1 December."
               className={cn(inputCls, 'h-auto py-2 resize-y')} />
           </Field>
@@ -297,17 +296,22 @@ export function BrandStep({ o, venues, readOnly, patch, guard, onNext, onBack })
   const { data: names } = useWebsiteNames()
   const first = venues.length === 0
   const [editing, setEditing] = useState(first)
+  // The brand's own two parts save by themselves: Continue and Hide ask while one holds something typed.
+  const leave = useLeaveQuestion()
+  const [open, setOpen] = useState({})
+  const typed = editing && website.canManage && (open.identity || open.theme)
+  useUnsavedWork(!!typed)
   const { f, set, dirty } = useStepDraft(o, x => ({ own: !!x.plan.brand?.kit, kit: x.plan.brand?.kit || null }))
   const { own, kit } = f
   const { saving, error, run } = useStepSave(patch, onNext, own && !kit ? 'Make its look first, or choose The same as your other venues.' : null)
   const body = () => (dirty ? { settings: { brand: own && kit ? { kit } : null } } : null)
-  useGuard(guard, dirty, () => run(body(), false))
+  useGuard(guard, dirty, () => run(body(), false), !!typed)
   return (
     <StepFrame title="Brand & theme" testid="wz-step-brand" readOnly={readOnly} locked={saving} onNext={onNext}
       intro={first
         ? 'Your name, logo, colours and fonts. Set them once: every venue, screen and menu uses them.'
         : 'This venue uses the brand you have. Most people just continue.'}
-      dirty={dirty} saving={saving} error={error} onSave={() => run(body())} onBack={onBack}>
+      dirty={dirty} saving={saving} error={error} onSave={() => (typed ? leave(() => run(body())) : run(body()))} onBack={onBack}>
       <div className="space-y-6">
         <div className="space-y-3">
           <Sub>Your brand</Sub>
@@ -318,7 +322,7 @@ export function BrandStep({ o, venues, readOnly, patch, guard, onNext, onBack })
               <p className="text-sm text-muted-foreground">{brandKit ? site?.tagline || 'Every venue shares it.' : 'No colours chosen yet.'}</p>
             </div>
             {website.canManage && (
-              <Btn onClick={() => setEditing(v => !v)} aria-expanded={editing} data-testid="wz-brand-edit">
+              <Btn onClick={() => (typed ? leave(() => { setOpen({}); setEditing(false) }) : setEditing(v => !v))} aria-expanded={editing} data-testid="wz-brand-edit">
                 {editing ? 'Hide the brand' : first ? 'Set up the brand' : 'Change it for every venue'}
               </Btn>
             )}
@@ -326,8 +330,8 @@ export function BrandStep({ o, venues, readOnly, patch, guard, onNext, onBack })
           {editing && website.canManage && (
             <div className="space-y-4" data-testid="wz-brand-editor">
               <p className="text-sm text-muted-foreground">Each part here has its own Save, and changes every venue.</p>
-              <BrandIdentitySection part="brand" />
-              <BrandThemeSection />
+              <BrandIdentitySection part="brand" onDirty={v => setOpen(o => ({ ...o, identity: v }))} />
+              <BrandThemeSection onDirty={v => setOpen(o => ({ ...o, theme: v }))} />
             </div>
           )}
           {website.loaded && !website.canManage && <Locked>Your role can&apos;t change the brand. Ask an owner or admin if it needs changing.</Locked>}

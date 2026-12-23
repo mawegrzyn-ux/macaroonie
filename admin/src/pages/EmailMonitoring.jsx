@@ -18,7 +18,7 @@
 // Guest emails View reads; only an owner with Manage unblocks an address.
 
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Loader2, RefreshCw, Send } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -45,7 +45,8 @@ function EmailMonitoring() {
   const qc = useQueryClient()
   const office = useOfficeVenue()
   const perm = usePermission('email_templates')
-  const [every, setEvery] = useState(false)
+  const [params] = useSearchParams()
+  const [every, setEvery] = useState(params.get('venue') === 'every')   // the Emails page counts the whole group's failures
   const [days, setDays] = useState(30)
 
   const { data: venues = [], isFetched: venuesFetched, error: venuesError } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
@@ -156,7 +157,7 @@ function Figures({ local }) {
   const rest = [
     bounced > 0 && { key: 'bounced', label: 'Bounced', value: bounced, tone: 'text-red-700', about: 'The mailbox sent them back' },
     (local.queued ?? 0) > 0 && { key: 'queued', label: 'Waiting', value: local.queued, about: 'Not gone yet' },
-    (local.skipped ?? 0) > 0 && { key: 'skipped', label: 'Not sent', value: local.skipped, about: 'No longer needed: the guest was there' },
+    (local.skipped ?? 0) > 0 && { key: 'skipped', label: 'Not sent', value: local.skipped, about: 'No longer needed: the booking had started' },
   ].filter(Boolean)
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-testid="email-figures">

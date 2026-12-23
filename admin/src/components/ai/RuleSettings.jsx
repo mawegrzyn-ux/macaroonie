@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useAiStatus } from '@/components/ai/ChatView'
+import { cantAsk } from '@/components/ai/pepperWords'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { TRIGGERS, RULE_ACTIONS, MAX_PER_DAY, editableRule, ruleProblem } from '@shared/rules.js'
 import { Ask, Btn, Chip, ErrorNote, Field, Modal, Note, NumberBox, Pick, Section, Switch, ViewOnly, inputCls } from '@/components/kit'
@@ -205,6 +207,8 @@ export function RuleSettings() {
   const api = useApi()
   const perm = usePermission('ai_assistant')
   const { canView, canManage } = perm
+  const { data: status } = useAiStatus()
+  const cant = cantAsk(status)
   const { data, isLoading, error } = useQuery({ queryKey: ['ai-rules'], queryFn: () => api.get('/ai/rules'), enabled: canView })
   if (!canView) return null
   return (
@@ -214,7 +218,8 @@ export function RuleSettings() {
       <ErrorNote error={error} />
       {data && !data.rules.length && <p className="text-sm">No rules yet.</p>}
       {data?.rules.length > 0 && <ul className="rounded-lg bg-background divide-y">{data.rules.map(r => <RuleRow key={r.id} rule={r} canManage={canManage} />)}</ul>}
-      {canManage && <NewRule />}
+      {/* Said before the box: a sentence typed first was refused after. */}
+      {canManage && (cant ? <Note testid="rule-no-pepper">{ASSISTANT_NAME} reads each new rule from a sentence. {cant}</Note> : <NewRule />)}
     </Section>
   )
 }

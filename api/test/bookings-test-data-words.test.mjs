@@ -4,6 +4,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as w from '../../admin/src/components/bookings/testDataWords.js'
 
+test('the statuses are in the Bookings page\'s words', () => {
+  assert.deepEqual(w.BOOKING_STATUSES.map(s => s.label), ['Confirmed', 'Not confirmed', 'Re-confirmed', 'Arrived', 'Seated', 'Left'])
+})
+
 test("the day is the venue's own", () => {
   const halfPastMidnight = new Date('2026-07-14T23:30:00Z')
   assert.equal(w.dayAt('Europe/London', halfPastMidnight), '2026-07-15')

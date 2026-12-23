@@ -211,6 +211,9 @@ export function SenderSettings({ venueId, venueName, canManage }) {
   const save = useMutation({
     mutationFn: b => {
       const body = { ...b }
+      // A box whose switch is off isn't on the page: emptied before, it keeps its saved number.
+      if (!b.reminder_enabled) body.reminder_hours_before = saved.reminder_hours_before
+      if (!b.allow_guest_cancel) body.cancel_cutoff_hours = saved.cancel_cutoff_hours
       for (const k of MAY_BE_EMPTY) if (!body[k]) body[k] = null
       // Keys: typed = replace, null = remove, empty = keep the saved one.
       for (const k of SECRET_KEYS) if (body[k] === '') delete body[k]

@@ -391,6 +391,7 @@
     "shared/test/email*.test.mjs"
    ],
    "public": [
+    "admin/src/components/emails/sentWords.js",
     "api/src/services/emailSvc.js",
     "api/src/services/guestEmails.js",
     "shared/emailDesign.js",

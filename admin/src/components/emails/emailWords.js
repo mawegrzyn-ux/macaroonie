@@ -70,13 +70,14 @@ export function offChip(names, venues, atVenue = false) {
   return names.length > 2 ? 'Not sent at ' + names.length + ' venues' : 'Not sent at ' + list(names)
 }
 
-/** The sentence under Emails. own: how many are in the group's (or that venue's) own words; off: the reminder's venues. */
-export function emailsSentence({ total, own, venue = null, off = [], venues = 1 }) {
+/** The sentence under Emails. own: how many are in the group's (or that venue's) own words; at: the venues with words of their own, when none is picked; off: the reminder's venues. */
+export function emailsSentence({ total, own, venue = null, at = [], off = [], venues = 1 }) {
   const head = total + ' emails go to ' + (venue ? "guests at " + venue : 'your guests')
-  const words = own === 0 ? ', all in the standard words.' : own >= total ? ', all in your own words.'
+  const words = own === 0 ? (at.length ? ', in the standard words.' : ', all in the standard words.') : own >= total ? ', all in your own words.'
     : '. ' + own + (own === 1 ? ' has' : ' have') + ' your own words, the rest are standard.'
+  const theirs = at.length ? ' ' + (at.length > 2 ? at.length + ' venues' : list(at)) + (at.length === 1 ? ' has some words of its own.' : ' have some words of their own.') : ''
   const reminder = off.length ? ' Booking reminders are switched off' + (venue || off.length >= venues ? '.' : ' at ' + (off.length > 2 ? off.length + ' venues' : list(off)) + '.') : ''
-  return head + words + reminder
+  return head + words + theirs + reminder
 }
 
 const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/

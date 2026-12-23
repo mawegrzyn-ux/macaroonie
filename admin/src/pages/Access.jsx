@@ -24,7 +24,7 @@ import { RichTextJsonEditor } from '@/components/RichTextEditor'
 import { useAsk } from '@/components/layout/AskBar'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { inRole } from '@/components/InRole'
-import { accessSentence, byArea, keyFrom, LEVEL_WORDS } from '@/components/team/accessWords'
+import { accessSentence, byArea, keyFor, nameTaken, LEVEL_WORDS } from '@/components/team/accessWords'
 import {
   Ask, Btn, Check, Chip, ConfirmDelete, ErrorNote, Field, Note, PageHeader, SaveRow, Section, Segmented, Switch, Tabs, ViewOnly, inputCls,
 } from '@/components/kit'
@@ -241,8 +241,7 @@ function RoleEditor({ role, modules, groups, onClose }) {
     refetchInterval: () => (pepperAskedAt && Date.now() - pepperAskedAt < PEPPER_POLL_FOR ? PEPPER_POLL_MS : false),
   })
   const listed = base ? roles?.find(r => r.id === base.id) : null
-  // A new role's key comes from its name: two can't share one.
-  const clash = isNew && label.trim() && (!keyFrom(label) ? 'Use letters or numbers in the name.' : roles?.some(r => r.key === keyFrom(label)) ? 'There is a role with that name already.' : null)
+  const clash = isNew && label.trim() && nameTaken(label, roles ?? []) ? 'There is a role with that name already.' : null
 
   const setPerm = (modKey, level) => setPermissions(p => ({ ...p, [modKey]: level }))
   // Pepper reads the saved description, so suggesting waits for a Save.
@@ -251,7 +250,7 @@ function RoleEditor({ role, modules, groups, onClose }) {
   const descriptionSaved = sameDoc(roleDescription, base?.role_description)
 
   const detailsChanged = isNew
-    ? !!(label.trim() || description.trim() || storedDoc(roleDescription))
+    ? !!(label.trim() || description.trim() || storedDoc(roleDescription) || Object.values(permissions).some(l => l && l !== 'none'))
     : label.trim() !== (base.label || '').trim()
       || description.trim() !== (base.description || '').trim()
       || active !== (base.is_active ?? true)
@@ -335,7 +334,7 @@ function RoleEditor({ role, modules, groups, onClose }) {
   function onSaveDetails() {
     if (isNew) {
       return saveDetails.mutate({ body: {
-        key: keyFrom(label), label: label.trim(), description: description.trim() || null,
+        key: keyFor(label, roles ?? []), label: label.trim(), description: description.trim() || null,
         role_description: roleDescription, is_active: active, sort_order: 99, permissions,
       } })
     }
@@ -375,7 +374,7 @@ function RoleEditor({ role, modules, groups, onClose }) {
 
   const q = find.trim().toLowerCase()
   const areas = byArea(modules, groups)
-    .map(g => ({ ...g, modules: g.modules.filter(m => !q || (g.label + ' ' + m.label + ' ' + (m.description || '')).toLowerCase().includes(q)) }))
+    .map(g => ({ ...g, modules: g.modules.filter(m => !q || (g.label + ' ' + m.label + ' ' + (m.description || '') + ' ' + (m.use || '')).toLowerCase().includes(q)) }))
     .filter(g => g.modules.length)
 
   return (

@@ -14,7 +14,8 @@ export function Section() {
       <H2>Logins</H2>
       <P>
         The people who can sign in to the office, and what each may do. Tap a person to change their role, email them a new
-        password or stop them signing in. Only an owner can change anything here.
+        password or stop them signing in. Only owners and admins see this page&apos;s list, whatever a role of your own
+        is set to, and only an owner can change anything here.
       </P>
 
       <H3>Roles</H3>
@@ -42,8 +43,9 @@ export function Section() {
           invitation again.</li>
       </ol>
       <InfoBox type="info">
-        If the button says <strong>Add them</strong>, invitation emails aren&apos;t set up for your platform yet: ask the platform
-        admin, or let the person know yourself.
+        If the button says <strong>Add them</strong>, invitations can&apos;t be emailed yet: the person is added to the list,
+        and their row says <strong>Added, with no invitation sent</strong>. Ask Macaroonie support, or let the person
+        know yourself. When Invite someone is greyed out, your group&apos;s sign-in isn&apos;t set up yet: the page says so.
       </InfoBox>
 
       <H3>Changing a role</H3>
@@ -69,7 +71,7 @@ export function Section() {
       <H3>Stopping someone signing in</H3>
       <P>
         Tap the person, then <strong>Stop them signing in</strong>. It asks first. They are shut out at once, even if they are
-        signed in now, and nothing they did is deleted. They move to <strong>Can&apos;t sign in</strong> at the foot of the page:{' '}
+        signed in now, and nothing they did is deleted. They move to <strong>Can&apos;t sign in</strong>, under the others:{' '}
         <strong>Let them back in</strong> gives them the role they had, with no new invitation.
       </P>
       <H3>Deleting a login</H3>
@@ -86,10 +88,10 @@ export function Section() {
 
       <H3>Platform admins</H3>
       <P>
-        Platform admins are Macaroonie staff who can manage all tenants. They see a
+        Platform admins are Macaroonie staff who look after every restaurant group. They see a
         <strong> Platform</strong> section in the menu (under More, shield icon) and
-        can create, edit, and deactivate tenants from the platform dashboard. Platform
-        admins bypass all role restrictions within any tenant.
+        can add a group, change it and switch it off there. No role holds
+        a platform admin back in any group.
       </P>
       <P>
         The platform dashboard's <strong>Registered interest</strong> tab lists everyone who filled in
@@ -99,14 +101,14 @@ export function Section() {
         <strong>Open</strong> hides closed ones; <strong>All</strong> shows everything.
       </P>
       <P>
-        The <strong>Services</strong> tab&apos;s Platform status shows whether Macaroonie is up, running slow or
+        <strong>How the platform is running</strong>, on the <strong>Services</strong> tab, shows whether Macaroonie is up, running slow or
         down, and why. Platform admins are emailed when it has been <strong>down</strong> for two minutes or
         <strong> slow</strong> for half an hour, and again when it is <strong>back up</strong>; each once a spell.
         The card says when the last one was sent. The emails go from the platform&apos;s own email account, so
         they need its email key set on the server.
       </P>
 
-      <H3>A tenant&apos;s card payments: Stripe Connect or its own Stripe account</H3>
+      <H3>A group&apos;s card payments: Stripe Connect or its own Stripe account</H3>
       <P>
         Tap a group on the <strong>Groups</strong> tab: it opens with a <strong>Card payments</strong>{' '}
         part with its own <strong>Save card payments</strong> button. Only platform admins can change it; the group sees
@@ -127,7 +129,7 @@ export function Section() {
           a guest paying at that moment may need refunding by hand.</li>
       </ul>
 
-      <H3>Creating a new tenant (master franchisee)</H3>
+      <H3>Adding a new restaurant group</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Open <strong>Platform</strong> from the menu (platform admins only) and stay on its <strong>Groups</strong> tab.</li>
         <li>Press <strong>New group</strong>.</li>
@@ -143,7 +145,7 @@ export function Section() {
         <li>Press <strong>Add the group</strong>. It is in the list at once.</li>
         <li>
           Tap your own key at the foot of the menu, then <strong>Switch restaurant</strong>, to enter
-          the new tenant. Then go
+          the new group. Then go
           to <strong>Logins</strong> and invite the franchise owner.
         </li>
       </ol>

@@ -66,5 +66,15 @@ export function keepChanges(before, mine, now) {
   return Object.fromEntries(Object.keys({ ...now, ...mine }).map(k => [k, same(mine[k], before[k]) ? now[k] : mine[k]]))
 }
 
+const TIPS_MOST = 5
+/** What is wrong with the tips as typed, naming the one that is, or null. */
+export function tipsProblem(text) {
+  const typed = String(text).split(/[\s,;%]+/).filter(Boolean)
+  if (!typed.length) return 'Say at least one tip to offer, or stop asking for tips.'
+  const bad = typed.find(t => !(Number.isInteger(Number(t)) && Number(t) >= 1 && Number(t) <= 50))
+  if (bad) return bad + ' can\'t be offered as a tip: use whole numbers from 1 to 50.'
+  return new Set(typed.map(Number)).size > TIPS_MOST ? 'Offer five tips at most.' : null
+}
+
 /** Tips as typed ("10, 12.5, 15"): the whole numbers from 1 to 50, five at most. */
-export const tipsOf = text => [...new Set(String(text).split(/[^\d.]+/).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 50))].slice(0, 5)
+export const tipsOf = text => [...new Set(String(text).split(/[^\d.]+/).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 50))].slice(0, TIPS_MOST)

@@ -58,6 +58,6 @@ export const pages = [
     path: '/test-data', label: 'Test data', icon: 'FlaskConical', module: 'test_data',
     section: 'Admin', order: 60, catalogOrder: 860,
     keywords: 'test data dummy bookings generate clear qa pretend',
-    description: 'Make pretend bookings and health and safety records for testing, and clear them again.',
+    description: 'Made-up bookings, till sales and food safety records to try things out with, and deleting them again.',
   },
 ]

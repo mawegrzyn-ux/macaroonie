@@ -327,7 +327,7 @@ test('Pepper off and no AI key: refused with no model call', async () => {
   try {
     const none = await owner.post(url(design.id), sent)
     assert.equal(none.status, 503, 'no AI key')
-    assert.match(none.json.error, /isn't set up on this server/)
+    assert.match(none.json.error, /isn't set up yet\. Ask Macaroonie support/)
   } finally {
     env.ANTHROPIC_API_KEY = key
     await removeKey()

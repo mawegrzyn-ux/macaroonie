@@ -128,7 +128,7 @@ export const PAGES = [
     path: '/delete-account', view: 'platform/site/delete-account.eta', foot: 'Delete your account',
     title: 'Delete your Macaroonie account | ' + BASE,
     description: 'How to have your Macaroonie staff account deleted, including the one you use in the Macaroonie Office app: ask your employer or email us, and what is deleted and what is kept.',
-    updated: '29 November 2026',
+    updated: '23 December 2026',
     cta: false,
   },
 ]

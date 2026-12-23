@@ -8,7 +8,7 @@ export const pages = [
     path: '/venues', label: 'Venues', icon: 'Building2', module: 'venues',
     section: 'Venues', order: 10, catalogOrder: 740,
     keywords: 'venues locations restaurants sites addresses time zones currency',
-    description: 'Your locations: name, address, time zone and currency.',
+    description: 'Your locations: their names, time zones and currency, and whether guests see them.',
   },
   {
     path: '/team', label: 'Logins', icon: 'Users', module: 'team',

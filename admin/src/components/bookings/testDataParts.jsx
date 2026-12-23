@@ -2,7 +2,7 @@
 // a delete that waits for the word DELETE.
 
 import { useEffect, useRef, useState } from 'react'
-import { Btn, DateButton, ErrorNote, Field, inputCls } from '@/components/kit'
+import { Btn, DateButton, ErrorNote, Field, Note, inputCls } from '@/components/kit'
 
 /** The first and the last day. ids: test ids for the two. */
 export function Days({ from, to, onFrom, onTo, min, max, ids = [] }) {
@@ -17,14 +17,23 @@ export function Days({ from, to, onFrom, onTo, min, max, ids = [] }) {
 /**
  * A question that needs the word DELETE typed: what goes (children, counted
  * by the server first), the box, then the button that names it.
- * ready: the count is in and there is something to delete. A new `key` asks
- * for the word again (what would go changed since it was typed).
+ * ready: the count is in and there is something to delete. none: it is in and
+ * there is nothing, so nothing is asked. A new `key` asks for the word again
+ * (what would go changed since it was typed).
  */
-export function TypedAsk({ title, children, yes, ready, busy, error, onYes, onNo, testid }) {
+export function TypedAsk({ title, children, yes, ready, none, busy, error, onYes, onNo, testid }) {
   const [typed, setTyped] = useState('')
   const box = useRef(null)
   useEffect(() => { box.current?.scrollIntoView({ block: 'nearest' }) }, [])
   const word = typed.trim() === 'DELETE'
+  if (none) {
+    return (
+      <Note tone="info">
+        <span className="flex flex-wrap items-center gap-3"><span className="flex-1 min-w-[14rem] space-y-1" data-testid={testid + '-count'}>{children}</span>
+          <Btn className="text-foreground" onClick={onNo} data-testid={testid + '-cancel'}>Close</Btn></span>
+      </Note>
+    )
+  }
   return (
     <form ref={box} aria-label={title} className="rounded-lg border border-red-300 bg-red-50 text-red-900 px-4 py-4 space-y-3"
       onSubmit={e => { e.preventDefault(); if (word && ready && !busy) onYes() }}>

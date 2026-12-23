@@ -211,12 +211,12 @@ function NavDesigner() {
       }
       return { ...node, parent_id }
     },
-    onSuccess: saved => {
+    onSuccess: (saved, { from }) => {
       // The section it is in now is the one shown.
       let at = saved
       while (at?.parent_id) { const up = at.parent_id; at = items.find(i => i.id === up) }
       if (at) setOpenId(at.id)
-      setEditing(null)
+      setEditing(now => (now === from ? null : now))   // not a window opened since
     },
     onSettled: settled,
   })
@@ -250,6 +250,7 @@ function NavDesigner() {
       <Ask {...removeWords(node)} busy={remove.isPending} error={remove.error} onYes={() => remove.mutate(node.id)} onNo={() => setAsking(null)} testid="nav-remove" />
     </div>
   )
+  const failed = !!error && !items.length   // not the same as an empty menu
   const held = dragging && items.find(i => i.id === dragging.id)
   // Counted along the first level: the entries with a key, then More.
   let count = 0
@@ -258,9 +259,9 @@ function NavDesigner() {
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      <PageHeader title="Side menu" says={isLoading ? ' ' : menuSentence(tree, keys)}>
+      <PageHeader title="Side menu" says={isLoading || failed ? ' ' : menuSentence(tree, keys)}>
         <ViewOnly perm={perm} />
-        {canManage && !isLoading && (
+        {canManage && !isLoading && !failed && (
           <>
             <Btn onClick={() => startEdit({ kind: 'section', parentId: null })} data-testid="nav-add-section"><Plus className="w-4 h-4" /> Add a section</Btn>
             <Btn kind="main" onClick={() => startEdit({ kind: 'link', parentId: open?.kind === 'section' ? open.id : null })} data-testid="nav-add-page"><Plus className="w-4 h-4" /> Add a page</Btn>
@@ -331,14 +332,14 @@ function NavDesigner() {
           {/* The Team signal (Pepper-first step 7b): pages suggested to a role, shown on their Home. */}
           <TeamSuggestionsCard />
 
-          {canManage && !isLoading && <StandardMenu busy={reset.isPending} error={reset.error} onReset={done => reset.mutate(undefined, { onSuccess: () => { setOpenId(null); done() } })} />}
+          {canManage && !isLoading && !failed && <StandardMenu busy={reset.isPending} error={reset.error} onReset={done => reset.mutate(undefined, { onSuccess: () => { setOpenId(null); done() } })} />}
         </div>
       </div>
 
       {editing && (
         <EntryWindow node={editing.node || null} kind={editing.node?.kind || editing.kind} parentId={editing.parentId ?? null} tree={tree}
           roles={roles} modules={modules} routeCatalog={routeCatalog} onClose={() => setEditing(null)}
-          onSave={({ body, parent_id }) => save.mutate({ node: editing.node, body, parent_id })} saving={save.isPending} error={save.error} />
+          onSave={({ body, parent_id }) => save.mutate({ node: editing.node, body, parent_id, from: editing })} saving={save.isPending} error={save.error} />
       )}
     </div>
   )

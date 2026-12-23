@@ -28,6 +28,7 @@ import { CheckCircle2, AlertTriangle, ExternalLink, Loader2, RefreshCw, Unlink, 
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Ask, Btn, Chip, ErrorNote, Field, Note, btnCls, inputCls } from '@/components/kit'
 
 const STALE_MS = 5 * 60_000
@@ -48,6 +49,7 @@ export default function StripeAccountCard({ module = 'web_ordering_setup', purpo
   const qc = useQueryClient()
   const { canManage, isOwnerOrAdmin } = usePermission(module)
   const canChange = canManage && isOwnerOrAdmin
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
   const q = useStripeAccount()
   const s = q.data
   const [confirmUnlink, setConfirmUnlink] = useState(false)
@@ -127,8 +129,9 @@ export default function StripeAccountCard({ module = 'web_ordering_setup', purpo
 
       {!s.platform_ready && (
         <Note testid="stripe-platform-off">
-          Stripe isn't switched on for this platform yet: a platform admin adds Stripe's keys on the{' '}
-          <Link to="/platform?tab=payments" className="underline">Platform page, Payments</Link>.
+          {me?.is_platform_admin
+            ? <>Stripe isn&apos;t switched on for the platform yet. Add its keys on the <Link to="/platform?tab=payments" className="underline">Platform page, Payments</Link>.</>
+            : 'Stripe can\'t be connected yet. Ask Macaroonie support.'}
         </Note>
       )}
 
@@ -172,6 +175,7 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
   const [secret, setSecret] = useState('')
   const [publishable, setPublishable] = useState('')
   const [confirmRemove, setConfirmRemove] = useState(false)
+  useUnsavedWork(!!(secret.trim() || publishable.trim()))
   const done = d => {
     setData(d)
     setSecret('')

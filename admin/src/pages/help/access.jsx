@@ -38,7 +38,8 @@ export function Section() {
         ]}
       />
       <P>
-        Home, Logins, Settings and Help are always on.
+        Home, Logins, Settings, Side menu, Overview, Dashboards, Help and What&apos;s new are always on. Someone who
+        opens a page of an area that is off reads that it is switched off for everyone.
       </P>
 
       <H3>Roles and what they can do</H3>
@@ -46,17 +47,18 @@ export function Section() {
         Every group has four roles: Owner, Admin, Operator and Viewer. You can change what they can do, but not delete them.
         Tap <strong>New role</strong> for one of your own, such as Host. Tap a role to open it: its name and description are first,
         then every page under its area, each set to <strong>None</strong>, <strong>View</strong>, <strong>Use</strong> (on some) or{' '}
-        <strong>Manage</strong>. <strong>Find a page</strong> finds one by its name.
+        <strong>Manage</strong>. <strong>Find a page</strong> finds one by its name or by what it lets someone
+        do: &quot;pay&quot; brings up Cash-up too.
       </P>
       <P>
         Give someone the role on <strong>Logins</strong>. A role of your own replaces the one the person had, so an owner given one is no
         longer an owner. To delete a role of your own, tap its bin; a role someone still has says how many people to move first.
         Untick <strong>In use</strong> to keep a role but stop offering it.
       </P>
-      <H3>Role description: what the role does day to day</H3>
+      <H3>What they do day to day: the role&apos;s description</H3>
       <P>
-        Each role has a <strong>Role description</strong>: write it like a job description, what people in the role do day to day.
-        Only an owner can change it; everyone else can read it.
+        Each role has a box for <strong>What they do day to day</strong>: write it like a job description. Only an owner
+        can change it; whoever can open Roles and access can read it.
       </P>
       <P>
         <strong>Ask Pepper to help write it</strong> sends Pepper the role&apos;s name and what you have typed so far.{' '}
@@ -85,7 +87,7 @@ export function Section() {
         The same rule applies on every page: <strong>View</strong> lets someone open the
         page and use it to look things up, <strong>Manage</strong> lets them change things
         there, and <strong>None</strong> hides it. With View, the buttons that change things
-        aren&apos;t there and the page says <strong>View only</strong> at the top. For example: View on
+        are greyed out or not there, and the page says <strong>View only</strong> at the top. For example: View on
         Cash-up shows the week and each day with every figure, but nothing can be
         typed, sent in or set up; View on Menus opens each menu without Save; View on a
         dashboard shows its widgets but no Edit layout.
@@ -93,20 +95,21 @@ export function Section() {
       <P>
         A few changes also need an Owner or Admin login on top of Manage, because they undo
         finished work or touch money: Cash-up settings and opening a day or
-        week again once it is sent in, deleting a booking, refunding a deposit. Removing an email suppression needs the
-        Owner. Logins and Roles and access themselves stay Owner only.
+        week again once it is sent in, deleting a booking, refunding a deposit. Unblocking an email address needs the
+        Owner. Only owners and admins see the logins, and only an owner changes them or a role, whatever a role
+        is set to.
       </P>
       <P>
         The built-in roles start from sensible defaults: an Operator manages bookings, the
         cash-up, the rota, online orders and H&amp;S checks, and can view customers, venues,
         tables, the schedule and menus; a Viewer can view bookings, customers, menus and the
-        H&amp;S pages. Change any of these in the role&apos;s matrix.
+        H&amp;S pages. To change any of these, open the role.
       </P>
 
       <H3>Use: the checks without the setup</H3>
       <P>
-        Checklists, Food safety, the Action log, Cash-up, Purchasing, Stock and
-        Reports have a fourth level between View and Manage: <strong>Use</strong>. It is for people who do
+        Checklists, Food safety, the Action log, Cash-up, the Sales forecast, Reports, Purchasing, Stock,
+        Gift vouchers and Remote access have a fourth level between View and Manage: <strong>Use</strong>. It is for people who do
         the everyday work but shouldn&apos;t change how it is set up, such as a supervisor who completes the
         checklists, logs the temperature checks and fills in the supplier order for a manager to place, or a
         manager who does the cash-up. Those pages show{' '}
@@ -115,10 +118,10 @@ export function Section() {
       <DataTable
         head={['Area', 'Use can', 'Still needs Manage']}
         rows={[
-          ['Checklists', 'Tick checklists (Tick all too) and write their notes, wherever they show: the Checklists page, dashboards, Today and the phone', 'Making and changing the checklists and their tasks'],
+          ['Checklists', 'Tick checklists (Tick all too) and write their notes, wherever they show: the Checklists page, dashboards, Home and the phone', 'Making and changing the checklists and their tasks'],
           ['Food safety', 'Log and correct temperature, hold, cooking and delivery checks, and write corrective actions', 'Everything in H&S settings (the units, check times, hold stations, cooking sessions and dishes), and deleting a cooking reading'],
           ['Action log', 'Log actions, change them and tick them off', 'Deleting an action and changing the categories'],
-          ['Cash-up', 'Fill in and submit days, add, change and delete expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and change the week\'s wage list and what was paid, wherever they show: Cash-up, the Cash dashboard, Today and the phone', 'Cash-up settings (sources, channels, categories, staff), Set as default on a wage list, unsubmitting a day (also owner or admin) and linking Loyverse or GloriaFood'],
+          ['Cash-up', 'Fill in days and send them in, add, change and delete expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and change the week\'s wage list and what was paid, wherever they show: Cash-up, the Cash dashboard, Home and the phone. This is what each person was paid: someone who shouldn\'t see that needs None', 'Cash-up settings (sources, channels, categories, staff), Set as default on a wage list, opening a day again once it is sent in (also owner or admin) and linking Loyverse or GloriaFood'],
           ['Purchasing', 'Start an order, fill it in and send it for approval, and take your own request back to change it (the Order tab, the phone, or Pepper); return goods to the supplier from a delivery that was booked in, and cancel a return not sent yet', 'Sending purchase orders and booking deliveries in. Placing an order, sending a return and recording its credit note need Purchasing approval'],
         ]}
       />
@@ -127,7 +130,7 @@ export function Section() {
         (Checklists, Food safety and the Action log; Purchasing too if they order from
         suppliers, with Purchasing approval left at None so their orders go to a manager) and View on
         the H&amp;S dashboard: they open the dashboards and fill in their widgets but can&apos;t
-        change the layout. On <strong>Today</strong> they get each check&apos;s own button instead
+        change the layout. On <strong>Home</strong> they get each check&apos;s own button instead
         of View, and Pepper logs readings, ticks checklists and logs actions for them too. The
         built-in roles keep their levels (Operator Manage, Viewer View) unless you change them.
       </P>

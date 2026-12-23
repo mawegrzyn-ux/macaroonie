@@ -89,15 +89,15 @@ export function Section() {
           ['Bookings', '"Is there a table for 4 on Friday at 7?", "Book a table for 2 at 7 tonight for Sam Jones", "Mark the Patel booking arrived"', 'Bookings'],
           ['Customers', '"What\'s Jane Smith\'s phone number?", "Take her off the newsletter", "This guest asked us to delete their details"', 'Customers'],
           ['Opening times, closures, tables, booking rules', '"When can people book on Sunday?", "Close Ware on 25 and 26 December", "Let people book up to 60 days ahead"', 'Booking hours, Tables, Booking rules'],
-          ['Health & safety', '"Which checks are still to do today?", "Walk-in fridge is 4 degrees", "Tick everything on the opening checklist"', 'Checklists, Food safety, H&S action log'],
-          ['Staff and the rota', '"Who\'s working tomorrow?", "Put Jo on Tuesday lunch", "Sam is off sick on Friday", "Copy last week\'s rota", "Jo\'s last day is 30 November"', 'Staff, Rota, Rota pay, Rota tips'],
+          ['Health & safety', '"Which checks are still to do today?", "Walk-in fridge is 4 degrees", "Tick everything on the opening checklist"', 'Checklists, Food safety, Action log'],
+          ['Staff and the rota', '"Who\'s working tomorrow?", "Put Jo on Tuesday lunch", "Sam is off sick on Friday", "Copy last week\'s rota", "Jo\'s last day is 30 November"', 'Staff & rota setup, Rota, Rota pay, Rota tips'],
           ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash-up'],
           ['Online orders and sold out', '"Any orders waiting?", "Accept 12, ready in 20 minutes", "Refund order 7", "Pause online orders", "Pad Thai is sold out"', 'Online orders'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
           ['Purchasing', '"Order 3 boxes of tomatoes and fill the rest to par", "Which deliveries are due today?"', 'Purchasing, Purchasing setup'],
-          ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Which menu screens are offline?"', 'Website, Promotions, Menu screens, Emails'],
+          ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Which menu screens are offline?"', 'Website, Promotions, Menu screens, Guest emails'],
           ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Reported problems, Feature requests'],
           ['Finding a page', '"Where do I change the opening times?"', 'The pages you can open'],
           ['How the app works', '"How do I set up tip pots?", "Where do I add a fridge?", "What does variance mean?"', 'Everyone who can use Pepper'],
@@ -184,7 +184,7 @@ export function Section() {
         temperatures you said are listed at the top; open each, check it and press OK to save it.{' '}
         <strong>A checklist</strong>: the tasks you said are done are marked; press OK or tick the box to save
         each tick. <strong>The cash-up</strong>: the amounts you said go in their lines, marked, but count in neither
-        the totals nor a Submit until you press OK beside each one or type over it (a note at the top says
+        the totals nor what is sent in until you press OK beside each one or type over it (a note at the top says
         so).{' '}
         <strong>The wages</strong>: each person&apos;s total and cash paid go into the week, marked. OK there only
         says you have checked the row: nothing is kept until you press Save. <strong>Sold out</strong>: the dishes you named are marked with the button Pepper picked (today or
@@ -299,6 +299,10 @@ export function Section() {
         ]}
       />
       <P>
+        While Pepper can&apos;t answer (it isn&apos;t set up, it is switched off, or the allowance is used up) a capture
+        stays on the list, with why beside <strong>Open in Pepper</strong>.
+      </P>
+      <P>
         Cards of one kind that are easy to put right (several sold out cards, say) can be approved together with{' '}
         <strong>Approve all</strong>, which lists them and asks first; each still goes through its own
         Confirm, and it says how many went through. Nothing about money, pay, allergens or a deletion is ever
@@ -395,7 +399,7 @@ export function Section() {
         As with bookings, every change shows a card first. A reading out of range shows an{' '}
         <strong>Out of range</strong> box on the card; Pepper then asks what was done about it
         so you can add the corrective action. What it can do follows your permissions for
-        Checklists, Food safety and the H&S action log.
+        Checklists, Food safety and the Action log.
       </P>
       <H3>Purchasing by chat</H3>
       <P>

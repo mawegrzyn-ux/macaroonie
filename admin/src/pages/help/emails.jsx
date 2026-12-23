@@ -69,7 +69,7 @@ export function Section() {
           reminders are switched off, and a red line at the top when a venue&apos;s own email service isn&apos;t set up,
           with <strong>Set it up</strong>. With more than 12 venues, pick one to see this.
         </li>
-        <li>How many failed in the last 7 days, with the way to Emails sent, which says why.</li>
+        <li>How many failed in the last 7 days at every venue, tests included. <strong>See which, and why</strong> opens them on Emails sent.</li>
         <li>A part of the work that is switched off for your group, such as Gift vouchers, says so.</li>
         <li>
           <strong>The look</strong>, at the end, is what goes round every email: your logo at the top, your
@@ -175,7 +175,7 @@ export function Section() {
           ['{year}', 'This year, for a copyright line.'],
           ['{site_link}', 'Your website\'s address (a link field).'],
           ['{privacy_link}', 'Your privacy policy page (a link field).'],
-          ['{venue_name}', 'The venue\'s name (emails about one venue). Listed as Location name.'],
+          ['{venue_name}', 'The venue\'s name (emails about one venue). Listed as Venue name.'],
           ['{venue_address}', 'The venue\'s address (emails about one venue).'],
           ['{venue_phone}', 'The venue\'s phone number (emails about one venue).'],
           ['{venue_email}', 'The venue\'s email address (emails about one venue).'],
@@ -362,7 +362,7 @@ export function Section() {
         every venue, the settings of the venue that sends for the group). The subject starts
         with <strong>[TEST]</strong>, and it is listed in Last 50 sent. Up to 20 tests an hour for the
         group, tests sent at the same moment included. On the look, the test is the look round the
-        first email. If it can&apos;t be sent, the window says why.
+        first email. If it can&apos;t be sent, the window says why in the words Emails sent uses.
       </P>
 
       <H3>Saving and going back</H3>

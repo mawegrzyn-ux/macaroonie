@@ -3815,7 +3815,7 @@ const IDENTITY_PARTS = {
   all:   ['site_name', 'tagline', 'logo_url', 'favicon_url', 'og_image_url'],
 }
 
-export function BrandIdentitySection({ venueId = null, part = 'all', title, description }) {
+export function BrandIdentitySection({ venueId = null, part = 'all', title, description, onDirty }) {
   const api = useApi()
   const qc  = useQueryClient()
   const isVenue  = !!venueId
@@ -3836,6 +3836,7 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
   const [state, setState] = useState(initial)
   useEffect(() => setState(initial), [initial])
   const dirty = JSON.stringify(state) !== JSON.stringify(initial)
+  useEffect(() => { onDirty?.(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
   const [saveError, setSaveError]   = useState(null)
   const [savedFlash, setSavedFlash] = useState(false)
 
@@ -3935,7 +3936,7 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
   )
 }
 
-export function BrandThemeSection({ venueId = null, onSaved }) {
+export function BrandThemeSection({ venueId = null, onSaved, onDirty }) {
   const api = useApi()
   const qc  = useQueryClient()
   const { canManage } = usePermission('website')
@@ -3953,6 +3954,7 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
   const baseline = useMemo(() => mergeTheme(brand.theme), [brand.theme])
   useEffect(() => setTheme(mergeTheme(brand.theme)), [brand.theme])
   const dirty = JSON.stringify(theme) !== JSON.stringify(baseline)
+  useEffect(() => { onDirty?.(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
   const [saveError, setSaveError]   = useState(null)
   const [savedFlash, setSavedFlash] = useState(false)
 

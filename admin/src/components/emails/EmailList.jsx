@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { ChevronRight, Loader2, Mail, Palette } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { Btn, Chip, ErrorNote, Field, Note, Pick, Section } from '@/components/kit'
+import { Btn, Chip, ErrorNote, Field, Note, Pick, Section, btnCls } from '@/components/kit'
 import { GROUPS } from '@shared/emails/index.js'
 import { commonValues, fieldMap, fillLine } from '@shared/emailDesign.js'
 import { notSent, offChip, switchedOff, whoseWords } from './emailWords'
@@ -83,7 +83,11 @@ export function EmailList({ venues, venueId, onVenue, ctx, error, at, me, onOpen
       ))}
       {failed > 0 && (
         <Note tone="late" testid="email-week-failed">
-          {failed} {failed === 1 ? 'email' : 'emails'} failed in the last 7 days. <Link to="/email-monitoring" className="underline font-semibold">See which, and why</Link>
+          {/* Counted for the whole group, so the page opens on every venue. */}
+          <span className="flex flex-wrap items-center gap-3">
+            <span className="flex-1 min-w-[14rem]"><strong>{failed} {failed === 1 ? 'email' : 'emails'} failed in the last 7 days.</strong> Tests count too.</span>
+            <Link to="/email-monitoring?venue=every" className={btnCls('plain', 'text-foreground')} data-testid="email-week-which">See which, and why</Link>
+          </span>
         </Note>
       )}
       {venues.length > 1 && (

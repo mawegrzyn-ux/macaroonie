@@ -27,7 +27,7 @@ const rangeProblem = (from, to, most) => (!from || !to ? 'Pick the first and the
 
 /** The booking statuses, in the words of the Bookings page. */
 export const BOOKING_STATUSES = [
-  { value: 'confirmed', label: 'Confirmed' }, { value: 'unconfirmed', label: 'Unconfirmed' }, { value: 'reconfirmed', label: 'Reconfirmed' },
+  { value: 'confirmed', label: 'Confirmed' }, { value: 'unconfirmed', label: 'Not confirmed' }, { value: 'reconfirmed', label: 'Re-confirmed' },
   { value: 'arrived', label: 'Arrived' }, { value: 'seated', label: 'Seated' }, { value: 'checked_out', label: 'Left' },
 ]
 export const seedProblem = ({ from, to, pct }) => rangeProblem(from, to, 92) || (pct >= 1 && pct <= 100 ? null : 'Say how full, from 1 to 100%.')
