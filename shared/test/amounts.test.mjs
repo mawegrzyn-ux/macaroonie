@@ -10,7 +10,7 @@ test('an amount is read as it was typed: pounds, thousands, a decimal comma', ()
     ['12,345,678', 12345678], [' 9 ', 9], ['', 0], [null, 0], ['.', 0], ['abc', 0], [7.25, 7.25], [NaN, 0]]) assert.equal(readAmount(typed), want, JSON.stringify(typed))
   assert.equal(amountKeys('£1,2'), '1,2', 'the comma stays until it is read: "1,2" may be on its way to "1,234"')
   assert.equal(amountKeys('-12a,5', { minus: false }), '12,5')
-  assert.equal(rateKeys('12,5%'), '12.5')
+  for (const [typed, want] of [['12,5%', '12.5'], ['7.5', '7.5'], ['20', '20'], ['1.250,00', '1.25000'], ['1.2.3', '1.23'], ['.', '.'], ['', '']]) assert.equal(rateKeys(typed), want, typed)
 })
 
 test('what isn\'t an amount is said, not read as part of one', () => {

@@ -37,5 +37,8 @@ export function isAmount(v) {
   return /\d/.test(t) && /^[\s£]*-?[\s£\d.,]*$/.test(t) && Number.isFinite(Number(plain(t)))
 }
 
-/** What the box of a percentage, a multiplier or points keeps: they have no thousands, so a comma is a point. */
-export const rateKeys = text => String(text).replace(/,/g, '.').replace(/[^0-9.]/g, '')
+/** What the box of a percentage, a multiplier or points keeps: they have no thousands, so a comma is a point, and only the first counts. */
+export function rateKeys(text) {
+  const [whole, ...rest] = String(text).replace(/,/g, '.').replace(/[^0-9.]/g, '').split('.')
+  return rest.length ? whole + '.' + rest.join('') : whole
+}
