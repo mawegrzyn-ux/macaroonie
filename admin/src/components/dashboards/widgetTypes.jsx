@@ -10,7 +10,7 @@
 // cashRecon/widgets.jsx, ROTA_WIDGET_TYPES in staff/rotaWidgets.jsx,
 // STOCK_WIDGET_TYPES in stock/widgetTypes.js with its bodies lazy in
 // stock/widgets.jsx, the H&S and Menus ones below):
-//   group   which heading it sits under in Add widget (WIDGET_GROUPS)
+//   group   which heading it sits under in Add a card (WIDGET_GROUPS)
 //   module  the module whose data it shows; without view on it the widget
 //           isn't offered and shows "no access" instead of its body
 //   nav     'day' | 'week' | 'both' | null, what the shared navigator must
@@ -76,7 +76,7 @@ const LOCAL_TYPES = [
     ] },
 ]
 
-// A saved or starter report, picked in Edit layout (settings.report).
+// A saved or starter report, picked with Change the layout (settings.report).
 const REPORT_TYPES = [
   { key: 'report', label: 'A report', icon: BarChart3, defaultTitle: 'Report', module: 'reports', nav: null, group: 'reports',
     options: [
@@ -148,16 +148,17 @@ export function renderWidget(props) {
 // Same wording as MODULE_LABEL in hsDashboards.js (the 403 on adding one).
 export const MODULE_LABEL = {
   checklists: 'Checklists', food_safety: 'Food safety', hs_action_log: 'the H&S Action Log',
-  menus: 'Menus', cash_recon: 'Cash-up', rota: 'the Rota',
+  menus: 'Menus', cash_recon: 'Cash-up', rota: 'the Rota', allergens: 'the Allergy check',
   rota_pay: 'Rota pay', rota_tips: 'Rota tips', local_info: 'Local info', reports: 'Reports',
-  stock: 'Stock', costing: 'Costing',
+  stock: 'Stock', costing: 'Costing', bookings: 'Bookings',
 }
 
 /** Shown in place of a widget's body when the viewer lacks its module. */
 export function NoAccess({ meta }) {
+  const about = MODULE_LABEL[meta?.module]
   return (
     <p className="text-sm text-muted-foreground py-6 text-center">
-      You don't have access to {MODULE_LABEL[meta?.module] ?? 'this'}, so this widget is hidden for you.
+      {about ? 'This card is about ' + about + ', which your role doesn\'t open.' : 'Your role doesn\'t open what this card shows.'}
     </p>
   )
 }

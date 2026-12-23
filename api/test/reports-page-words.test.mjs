@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import {
   areasShown, findReports, foundSentence, needsWords, reportLine, reportsSentence, resultLine, sharedWords, whoseSentence,
 } from '../../admin/src/components/reports/reportWords.js'
+import { QUESTIONS } from '../../admin/src/components/reports/builderWords.js'
 
 const starter = (name, area, description = '', more = {}) => ({ id: 'starter:' + name, kind: 'starter', name, area, description, runs: true, shared: 'everyone', is_starter: true, ...more })
 const saved = (name, more = {}) => ({ id: name, kind: 'saved', name, area: 'till', runs: true, mine: true, shared: 'private', tags: [], ...more })
@@ -79,6 +80,49 @@ test('a report is found by its name, and by what somebody wants to know', () => 
   assert.equal(first('tax'), 'Sales by day')
 })
 
+// More of the starters as they are, with the descriptions that hold everybody's words.
+const MORE = [
+  ...LIST,
+  starter('Sales by day, every till', 'till', 'Each trading day\'s sales on our till and on other tills together: checks and receipts, gross and net sales, discounts, the total and what other tills refunded.'),
+  starter('Dishes sold, every till', 'till', 'Dishes sold on every till, best seller first. Quantity, sales before and after discounts, the average price and each dish\'s share of net sales.'),
+  starter('Uncosted dishes by sales', 'stock', 'The dishes sold in the last 14 days that couldn\'t be costed as they were sold, most units first.'),
+  starter('Discounts and comps, by whom and why', 'till', 'Discounts, comps, promotions, meal deal savings and loyalty rewards on closed checks: who gave them, what kind, and the reason written down.'),
+  starter('Charges added and taken off', 'till', 'Service charges, deposits and other charges on closed checks, by name: how often each was charged and for how much, and how often it was taken off.'),
+  starter('Average spend per check and per guest', 'till', 'What a closed check and a guest came to on average at each venue, against the period before.'),
+  starter('Bookings by source', 'bookings', 'Where bookings came from: the website and staff, or Pepper. Bookings made, their guests, and those cancelled or not turned up for.'),
+  starter('Online orders and sales by day and channel', 'online', 'Orders that count as sales, day by day: how many, and what they came to.'),
+  starter('Spend by supplier', 'purchasing', 'Each supplier\'s orders and what they came to: goods, VAT and delivery charges.'),
+  starter('Cash variance by day', 'cash', 'Each day\'s cash-up: income, takings, cash paid out of the till, and the variance (a minus is short).'),
+  starter('Days the cash was short', 'cash', 'Every reported day whose variance was a minus, shortest first, with what was expected and counted.'),
+]
+const ANSWERS = {
+  dishes: 'Sales by dish', takings: 'Sales by day', busiest: 'Sales by hour and weekday', paid: 'Payments by tender', servers: 'Sales by server',
+  discounts: 'Discounts and comps, by whom and why', bookings: 'Bookings by source', online: 'Online orders and sales by day and channel',
+  hours: 'Hours and pay by person', suppliers: 'Spend by supplier', cash: 'Days the cash was short', waste: 'Waste by reason this week',
+}
+
+test('the questions New report offers find the report that answers them', () => {
+  for (const q of QUESTIONS) assert.equal(findReports(MORE, q.ask, NAMES).found[0]?.name, ANSWERS[q.key], q.ask)
+})
+
+test('a question in everyday words finds the report that answers it', () => {
+  const top = q => findReports(MORE, q, NAMES).found[0]?.name
+  const last = findReports(MORE, 'how much did we take last week', NAMES)
+  assert.deepEqual([last.found[0].name, last.near, last.when], ['Sales by day', false, true])
+  for (const [q, name] of [
+    ['average bill', 'Average spend per check and per guest'], ['spend per head', 'Average spend per check and per guest'],
+    ['food waste', 'Waste by reason this week'], ['sickness', 'Time off by person'], ['who was off sick', 'Time off by person'], ['who is on holiday', 'Time off by person'],
+    ['how did we do yesterday', 'Sales by day'], ['best selling dishes', 'Sales by dish'], ['cancelled bookings', 'No-shows and cancellations'], ['cash short', 'Days the cash was short'],
+  ]) assert.equal(top(q), name, q)
+})
+
+test('a word in a report\'s name counts for more than words that are only in descriptions', () => {
+  const two = [starter('Till activity', 'till', 'Voids, cheese and the drawer.'), starter('Cheese by month', 'stock', 'What was bought.')]
+  assert.deepEqual(findReports(two, 'cheese', {}).found.map(r => r.name), ['Cheese by month', 'Till activity'])
+  // Both words are only in a description: the one named after a word still goes first, and the other stays.
+  assert.deepEqual(findReports(two, 'cheese drawer', {}).found.map(r => r.name), ['Cheese by month', 'Till activity'])
+})
+
 test('words about when are put aside, and said to be', () => {
   const r = findReports(LIST, 'how many no shows last week', NAMES)
   assert.equal(r.found[0].name, 'No-shows and cancellations')
@@ -122,4 +166,10 @@ test('whose a report is', () => {
   assert.equal(whoseSentence({ kind: 'saved', mine: true }), 'Your own report.')
   assert.equal(whoseSentence({ kind: 'saved', owner_email: 'jo@x.test' }), 'Made by jo@x.test.')
   assert.equal(whoseSentence({ kind: 'saved', mine: true, report_kind: 'page' }), 'Several reports on one page, put together by you.')
+  // Who can open it, for the people who can change that.
+  assert.equal(whoseSentence(saved('A')), 'Your own report. Only you can open it.')
+  assert.equal(whoseSentence(saved('A', { shared: 'everyone' })), 'Your own report. Shared with everyone.')
+  assert.equal(whoseSentence(saved('A', { shared: 'roles', report_kind: 'page' })), 'Several reports on one page, put together by you. Shared with some roles.')
+  assert.equal(whoseSentence(saved('A', { mine: false, owner_email: 'jo@x.test', can_share: true, shared: 'everyone', is_starter: true })), 'Made by jo@x.test. Offered to the team.')
+  assert.equal(whoseSentence(saved('A', { mine: false, owner_email: 'jo@x.test', shared: 'everyone' })), 'Made by jo@x.test.')
 })

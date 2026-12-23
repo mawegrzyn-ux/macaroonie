@@ -77,9 +77,24 @@ export function numberTyped(typed, { decimals = 0, min = 0, max = 1e9 } = {}) {
   return { text, value: Math.min(max, Math.max(min, cut)) }
 }
 
-/** An error in words: the server's own, unless it only says that something failed. */
+// A check's own words for a value ("Expected string, received null"), not a
+// sentence somebody wrote for the person who typed it. The same words as
+// issueWords() in components/forms/plainWords.js; api/test/shell-kit.test.mjs
+// holds the two together.
+const CHECKERS = /^(Invalid|Expected|String must|Number must|Array must|Unrecognized)/
+
+/** A refused save's issues ({ url: ['Use a web address'] } or { url: 'Use a web address' }): the first that is a sentence, else which kind of thing is wrong. */
+function issueText(issues) {
+  const said = Object.values(issues && typeof issues === 'object' ? issues : {}).flat().filter(s => typeof s === 'string' && s)
+  const sentence = said.find(s => s !== 'Required' && !CHECKERS.test(s))
+  if (sentence) return sentence
+  return said[0] === 'Required' ? 'Something needed is still empty.' : 'Something here isn\'t right. Look at it again.'
+}
+
+/** An error in words: the server's own, unless it only says that something failed or wasn't right. */
 export function errorText(error) {
   const said = error?.body?.error
+  if (said === 'Validation error' || (!said && error?.body?.issues)) return issueText(error.body.issues)
   if (said === 'Internal server error' || (error?.status >= 500 && !said)) return 'Something went wrong on our side. Try again in a moment.'
   if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return 'No answer. Check the connection and try again.'
   return said || error?.message || String(error)

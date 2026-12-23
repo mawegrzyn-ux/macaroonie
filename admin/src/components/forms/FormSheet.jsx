@@ -140,7 +140,12 @@ export function FormSheet({ form, venueId, date, onClose, onSaved, linkFor }) {
     if (wagesDirty.current && !wages.dirty && !wages.saving) addSaved('Wages saved', 'wages')
     wagesDirty.current = !!wages.dirty
   }, [form.form, wages, addSaved])
-  const close = () => (unsaved ? setAsking(true) : finish())
+  const close = () => {
+    // Escape leaves the cursor in its box, and a cash-up figure is saved as its box is left.
+    document.activeElement?.blur?.()
+    if (unsaved) setAsking(true)
+    else finish()
+  }
   const saveAndClose = async () => { if (await wages.save()) finish() }
   const foot = asking ? (
     <>

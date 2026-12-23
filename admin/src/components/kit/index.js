@@ -2,7 +2,7 @@
 // with these: scripts/check-kit.mjs fails a change that adds hand-drawn ones.
 export { Btn, IconBtn, btnCls } from './button'
 export { Field, Pick, NumberBox, DateButton, inputCls } from './fields'
-export { Segmented, Tabs, Switch, Check } from './choice'
+export { Segmented, Tabs, Switch, Check, pickedCls } from './choice'
 export { PageHeader, WorkBar, Section, PageLink, EmptyPage } from './surfaces'
 export { ErrorNote, errorText, Note, Chip, ViewOnly, SaveRow, Ask, ConfirmDelete } from './feedback'
 export { Modal, Drawer } from './window'

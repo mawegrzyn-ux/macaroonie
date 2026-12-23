@@ -41,7 +41,7 @@ export function Section() {
       <H3>Made a mistake? Untick it</H3>
       <P>
         Untick any job and the checklist goes back to not done; tick it again to finish it. If <strong>Tick all</strong>{' '}
-        was tapped by mistake on the H&amp;S Dashboard, tap <strong>All done</strong> at the top of the widget, then{' '}
+        was tapped by mistake on the H&amp;S Dashboard, tap <strong>All done</strong> at the top of the card, then{' '}
         <strong>Untick all</strong>.
       </P>
       <H3>Closed days (H&amp;S settings)</H3>

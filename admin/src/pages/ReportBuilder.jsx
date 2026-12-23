@@ -50,7 +50,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useVenues } from '@/components/staff/shared'
 import { inRole } from '@/components/InRole'
-import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion, useShellLeave, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Ask, Btn, EmptyPage, Field, IconBtn, Modal, Note, PageHeader, PageLink, Pick, Section, Segmented, btnCls, inputCls } from '@/components/kit'
 import ResultCard from '@/components/reports/ResultCard'
 import { DrillTrail, DrillWindow, drillBody, drillChoices, stepOf } from '@/components/reports/drill'
@@ -138,6 +138,7 @@ function SubjectPicker({ catalogue }) {
   const location = useLocation()
   const navigate = useNavigate()
   const leave = useLeaveQuestion()
+  const { link: leaveLink } = useShellLeave()
   const { data: ai } = useAiStatus()
   const [q, setQ] = useState('')
   const areas = useMemo(() => areasOf(catalogue), [catalogue])
@@ -201,7 +202,7 @@ function SubjectPicker({ catalogue }) {
               ))}
             </Section>
           )}
-          <PageLink to="/reports" title="There may be one already" label="See the reports">Open one that is close and choose Customise to make your own from it.</PageLink>
+          <PageLink to="/reports" onClick={leaveLink('/reports')} title="There may be one already" label="See the reports">Open one that is close and choose Customise to make your own from it.</PageLink>
         </div>
       </div>
     </div>
@@ -607,7 +608,8 @@ function Builder({ catalogue, id, from, initial }) {
         setSpec(now => (now === sent.spec ? kept : now))
         setSaved(snapshot(sent.name, sent.description, kept))
         setJustSaved(true)
-        setWin(null)
+        // Only the window that asked for the name: another opened meanwhile stays.
+        setWin(w => (w?.what === 'details' ? null : w))
       } else {
         const out = await api.post('/reports', { ...body, ...(!asNew && initial.starterKey ? { starter_key: initial.starterKey } : {}) })
         qc.setQueryData(['report', out.report.id], { report: out.report })

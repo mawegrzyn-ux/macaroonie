@@ -23,8 +23,8 @@ export function Section() {
         head={['Card', 'Shows']}
         rows={[
           ['Your pins', 'Your own pins, the same as on Home.'],
-          ['Bookings today', 'Today\'s confirmed bookings: how many, how many guests, how many are still to come and what was paid in deposits.'],
-          ['Next to arrive', 'The next eight bookings today, soonest first.'],
+          ['Bookings today', 'Today\'s confirmed bookings: how many, how many guests, how many are still to come and what was paid in deposits. For people who can open Bookings.'],
+          ['Next to arrive', 'The next eight bookings today, soonest first. For people who can open Bookings.'],
           ['Venues', 'Your venues, how many tables each has, and which are hidden from guests.'],
           ['H&S checks today', 'How today\'s checklists and temperature, holding, cooking and delivery checks stand, venue by venue. A delivery that failed a check with nothing written about it counts as late.'],
           ['H&S checks this week', 'The same for each day of this week, Monday to Sunday, with how many checks were done.'],

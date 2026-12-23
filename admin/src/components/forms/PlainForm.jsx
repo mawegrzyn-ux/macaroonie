@@ -14,10 +14,14 @@
 // a category) gets Pepper's name and finds the row here. Every change goes to
 // fill.change() (the sheet's draft) and Save to fill.saved() (the chat's line).
 //
+// A save that can't go says which fields stop it beside Save, writes why under
+// each (what the route refused too: its issues, ./plainWords.js) and goes to
+// the first of them.
+//
 // Props: formKey; venueId (':venue' in its routes); date (the sheet's day, for
 // a field the form takes from it); onSaved(row, line); onCancel (shows Cancel).
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Camera, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -25,6 +29,7 @@ import { useApi } from '@/lib/api'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Btn, Check, DateButton, ErrorNote, Field, Note, Pick, Segmented, inputCls } from '@/components/kit'
 import { useFormFill, FilledMark, filledClass } from './fill'
+import { issuesByField, stopsSaving } from './plainWords'
 import { photoCapture } from '../../lib/officeApp'
 import {
   NUMBER_TYPES, controlOf, layoutOf, startOf, problemOf, bodyOf, savedLine,
@@ -47,7 +52,14 @@ function FieldInput({ field, value, onChange, options, disabled, filled }) {
     return <Pick label={field.label} value={value ?? ''} disabled={disabled} onChange={onChange} className={cn('w-full', filled)} {...test}
       options={[{ value: '', label: field.required ? 'Pick one' : 'None' }, ...list]} />
   }
-  if (control === 'date') return <DateButton value={value || ''} onChange={onChange} disabled={disabled} label={field.label} className={filled} testid={test['data-testid']} />
+  if (control === 'date') {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <DateButton value={value || ''} onChange={onChange} disabled={disabled} label={field.label} className={filled} testid={test['data-testid']} />
+        {value && !field.required && !disabled && <Btn kind="quiet" onClick={() => onChange('')} data-testid={'plain-clear-' + field.key}>No date</Btn>}
+      </span>
+    )
+  }
   if (control === 'textarea') {
     return <textarea rows={3} aria-label={field.label} className={cn(cls, 'h-auto py-2')} value={value ?? ''} disabled={disabled}
       maxLength={field.maxLength} onChange={e => onChange(e.target.value)} {...test} />
@@ -102,6 +114,9 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
   const [touched, setTouched] = useState(false)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(null)
+  const [refused, setRefused] = useState({})   // what the route said of a field, by its key
+  const [look, setLook] = useState(0)           // a save that couldn't go: the page goes to the first problem
+  const box = useRef(null)
   const [done, setDone] = useState(null)
   const [file, setFile] = useState(null)
   const [lost, setLost] = useState(false)   // saved, but its photo wasn't
@@ -111,6 +126,8 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
   const change = key => v => {
     setValues(p => ({ ...p, [key]: v }))
     setDone(null)
+    setFailed(null)
+    setRefused(({ [key]: _fixed, ...others }) => others)
     fill?.clear(key)
     // The draft keeps a pick from the group's list by its name, as Pepper gives it.
     const f = fields.find(x => x.key === key)
@@ -120,12 +137,23 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
   const layout = layoutOf(fields, values)
   const visible = layout.map(l => fields.find(f => f.key === l.key))
   const problems = Object.fromEntries(visible.map(f => [f.key, problemOf(f, values[f.key])]).filter(([, p]) => p))
+  const said = { ...refused, ...problems }
+  const stops = touched ? stopsSaving(visible, said) : ''
+  useEffect(() => {
+    if (!look) return
+    const first = box.current?.querySelector('[data-problem]')
+    // Its box, before the button that accepts Pepper's value beside its name.
+    ;(first?.querySelector('input, select, textarea') ?? first?.querySelector('button'))?.focus({ preventScroll: true })
+    first?.scrollIntoView({ block: 'center' })
+  }, [look])
 
   async function save() {
     setTouched(true)
-    if (Object.keys(problems).length || readOnly) return
+    if (readOnly) return
+    if (Object.keys(problems).length) return setLook(n => n + 1)
     setSaving(true)
     setFailed(null)
+    setRefused({})
     setLost(false)
     try {
       const body = bodyOf(fields, values, form.from, date)
@@ -145,25 +173,26 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
       setFile(null)
       setTouched(false)
     } catch (err) {
-      setFailed(err)
+      const { byField, rest } = issuesByField(err?.body?.issues, visible)
+      setRefused(byField)
+      if (Object.keys(byField).length) setLook(n => n + 1)
+      setFailed(rest.length ? new Error('Not saved. ' + rest.join('. ') + '.') : Object.keys(byField).length ? null : err)
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <div className={cn('space-y-4', className)} data-testid="plain-form" data-form={form.key}>
+    <div ref={box} className={cn('space-y-4', className)} data-testid="plain-form" data-form={form.key}>
       {readOnly && <ReadOnlyNotice what="this form" />}
-      {done && <Note tone="done" testid="plain-saved">Saved: {done}</Note>}
-      {lost && <Note tone="late" testid="plain-photo-lost">The photo wasn&apos;t kept. Add it again on the page.</Note>}
       {visible.map(f => {
         const has = fill?.values?.[f.key] !== undefined && fill?.values?.[f.key] !== null && fill?.values?.[f.key] !== ''
         const mark = has ? filledClass(fill, f.key) : ''
         return (
-          <div key={f.key} data-testid={'plain-field-' + f.key} data-type={f.type}>
+          <div key={f.key} data-testid={'plain-field-' + f.key} data-type={f.type} data-problem={touched && said[f.key] ? '' : undefined}>
             {f.type === 'bool' && has && <FilledMark fill={fill} k={f.key} has={has} className="mb-1" />}
             <Field group label={f.type !== 'bool' && <span className="flex flex-wrap items-center gap-2">{f.label}{f.required && <span className="font-normal text-muted-foreground">(needed)</span>}<FilledMark fill={fill} k={f.key} has={has} /></span>}
-              hint={f.help} error={touched && problems[f.key] ? <span data-testid={'plain-problem-' + f.key}>{problems[f.key]}</span> : null}>
+              hint={f.help} error={touched && said[f.key] ? <span data-testid={'plain-problem-' + f.key}>{said[f.key]}</span> : null}>
               <FieldInput field={f} value={values[f.key]} onChange={change(f.key)} options={options[f.key]} disabled={readOnly || saving} filled={mark} />
             </Field>
           </div>
@@ -176,11 +205,14 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
           <Btn onClick={() => fileRef.current?.click()} data-testid="plain-attach"><Camera className="w-4 h-4" /> {file ? file.name : form.attach.label}</Btn>
         </div>
       )}
+      {done && <Note tone="done" testid="plain-saved">Saved: {done}</Note>}
+      {lost && <Note tone="late" testid="plain-photo-lost">The photo wasn&apos;t kept. Add it again on the page.</Note>}
       {failed && <div data-testid="plain-error"><ErrorNote error={failed} /></div>}
       {!readOnly && (
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <Btn kind="main" onClick={save} busy={saving} data-testid="plain-save">Save</Btn>
           {onCancel && <Btn onClick={onCancel} data-testid="plain-cancel">Cancel</Btn>}
+          {stops && <span role="alert" className="text-sm text-red-700" data-testid="plain-stops">{stops}</span>}
         </div>
       )}
     </div>

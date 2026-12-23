@@ -35,7 +35,7 @@ const TILE_TYPES = TILE_CATALOG.map(t => t.tile_type)
 
 // The module a tile's data needs, for the tiles that have one: /api/me leaves
 // a tile out for someone without it (the other tiles are for everyone).
-export const TILE_MODULE = { allergen_lookup: 'allergens', stock_status: 'stock' }
+export const TILE_MODULE = { stats_today: 'bookings', upcoming_bookings: 'bookings', allergen_lookup: 'allergens', stock_status: 'stock' }
 
 const TileBody = z.object({
   tile_type:  z.enum(TILE_TYPES),
@@ -68,7 +68,7 @@ export default async function dashboardTilesRoutes(app) {
       const [existing] = await tx`
         SELECT id FROM dashboard_tiles WHERE tenant_id = ${req.tenantId} AND tile_type = ${body.tile_type}
       `
-      if (existing) throw httpError(422, 'That tile is already on the Overview page')
+      if (existing) throw httpError(422, 'That card is on the Overview already')
 
       const [{ max_sort }] = await tx`
         SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM dashboard_tiles WHERE tenant_id = ${req.tenantId}
@@ -89,7 +89,7 @@ export default async function dashboardTilesRoutes(app) {
     const { ids } = z.object({ ids: z.array(z.string().uuid()).min(1) }).parse(req.body)
     await withTenant(req.tenantId, async tx => {
       const owned = await tx`SELECT id FROM dashboard_tiles WHERE id = ANY(${ids}::uuid[]) AND tenant_id = ${req.tenantId}`
-      if (owned.length !== ids.length) throw httpError(404, 'One or more tiles not found')
+      if (owned.length !== ids.length) throw httpError(404, 'A card has been taken off since. Open the page again')
       for (let i = 0; i < ids.length; i++) {
         await tx`UPDATE dashboard_tiles SET sort_order = ${i}, updated_at = now() WHERE id = ${ids[i]} AND tenant_id = ${req.tenantId}`
       }
@@ -113,7 +113,7 @@ export default async function dashboardTilesRoutes(app) {
          RETURNING *
       `
     })
-    if (!row) throw httpError(404, 'Tile not found')
+    if (!row) throw httpError(404, 'That card has been taken off already')
     return row
   })
 
@@ -121,7 +121,7 @@ export default async function dashboardTilesRoutes(app) {
     const [row] = await withTenant(req.tenantId, tx => tx`
       DELETE FROM dashboard_tiles WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} RETURNING id
     `)
-    if (!row) throw httpError(404, 'Tile not found')
+    if (!row) throw httpError(404, 'That card has been taken off already')
     return { ok: true }
   })
 

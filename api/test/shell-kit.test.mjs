@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { losesWork, picksSomething, windowStack, outsideAction, wrapFocus, saveState, answersNow, ANSWER_AFTER_MS, numberTyped, errorText } from '../../admin/src/components/kit/rules.js'
+import { issueWords } from '../../admin/src/components/forms/plainWords.js'
 import { handDrawn, countsOf, rises, lowered, isOffice } from '../../scripts/check-kit.mjs'
 
 // `is` holds the simple selectors the element answers to, as its closest() would.
@@ -171,4 +172,17 @@ test('an error is said in words somebody can act on', () => {
   assert.equal(errorText({ status: 503, body: { error: 'Pepper is busy. Try again in a moment.' } }), 'Pepper is busy. Try again in a moment.')
   assert.match(errorText(new TypeError('Failed to fetch')), /connection/)
   assert.equal(errorText(new Error('Pick a day first.')), 'Pick a day first.')
+})
+
+test('a refused save says what is wrong, never "Validation error" or the checker\'s own words', () => {
+  const refused = issues => errorText({ status: 400, body: { error: 'Validation error', issues } })
+  assert.equal(refused({ title: [], url: ['Use a web address starting with https://'] }), 'Use a web address starting with https://')
+  assert.equal(refused({ email: 'Enter a valid email address' }), 'Enter a valid email address', 'one message on its own')
+  assert.equal(refused({ rate: ['Expected number, received string'], email: ['Enter a valid email address', 'Too long'] }), 'Enter a valid email address', 'a sentence before the checker\'s words')
+  assert.equal(refused({ name: ['Required'] }), 'Something needed is still empty.')
+  for (const issues of [{}, undefined, { rate: ['Expected number, received nan'] }]) assert.equal(refused(issues), 'Something here isn\'t right. Look at it again.')
+  assert.equal(errorText({ status: 400, body: { error: 'That day is closed.', issues: { day: ['Invalid'] } } }), 'That day is closed.', 'the route\'s own sentence stays')
+  // PlainForm says a field's issue under the field: the same words count as a sentence in both.
+  for (const said of ['Required', 'Invalid', 'Invalid uuid', 'Expected string, received null', 'String must contain at most 200 character(s)', 'Number must be greater than 0', 'Array must contain at least 1 element(s)', 'Unrecognized key(s) in object: \'x\'', 'Enter a valid email address', 'Pick one'])
+    assert.equal(refused({ f: [said] }) === said, issueWords(said) === said, said)
 })

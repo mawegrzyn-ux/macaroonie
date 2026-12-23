@@ -19,9 +19,8 @@ import { useEffect, useState } from 'react'
 import { X, Plus } from 'lucide-react'
 import { WEEKDAYS_LONG } from '@shared/reports/format.js'
 import { shownNumber, storedNumber } from '@shared/reports/build.js'
-import { Btn, DateButton, IconBtn, Pick, Segmented, inputCls } from '@/components/kit'
+import { Btn, DateButton, IconBtn, Pick, Segmented, inputCls, pickedCls } from '@/components/kit'
 import PeriodPicker from '@/components/reports/PeriodPicker'
-import { pickedCls } from '@/components/reports/shared'
 import { cn } from '@/lib/utils'
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h)

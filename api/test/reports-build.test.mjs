@@ -17,7 +17,7 @@ import { resetAndSeed, A } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { sellTwoDays } from './support/tillDays.mjs'
 import { runner, refused, rowsOf, totalsRow, LEVELS } from './support/reports.mjs'
-import { CATALOGUE, catalogueView, listColumns, worksAcross, ACROSS_AGGS } from '../src/reports/catalogue/index.js'
+import { AREAS, CATALOGUE, catalogueView, listColumns, worksAcross, ACROSS_AGGS } from '../src/reports/catalogue/index.js'
 import { normaliseReport, reportProblems, rowId, LIMITS } from '../../shared/reports/spec.js'
 import { resolvePath } from '../../shared/reports/paths.js'
 import { drillSpec } from '../../shared/reports/drill.js'
@@ -29,6 +29,8 @@ import {
   rowName, valueName, sortChoices, addDrillLevel, setDrillRows, drillLevels, drillRoom,
 } from '../../shared/reports/build.js'
 import { QUESTIONS, questionReport, questionsFor } from '../../admin/src/components/reports/builderWords.js'
+import { findReports } from '../../admin/src/components/reports/reportWords.js'
+import { STARTERS } from '../src/reports/starters/index.js'
 
 let ids, run, t, view, d1, d2, d3
 const TODAY = { relative: 'today' }
@@ -630,4 +632,10 @@ test('every question a new report can start from is one the catalogue answers', 
   assert.equal(questionsFor(view).length, 8)
   // Somebody whose role sees no part of a question isn't offered it.
   assert.deepEqual(questionsFor(catalogueView({})).map(q => q.key), [])
+})
+
+test('the same questions, typed on the Reports page, find a starter about the same thing first', () => {
+  const list = STARTERS.map(s => ({ name: s.name, description: s.about, area: s.area, subject: s.subject, runs: true }))
+  const areaNames = Object.fromEntries(AREAS.map(a => [a.key, a.label]))
+  for (const q of QUESTIONS) assert.equal(findReports(list, q.ask, areaNames).found[0]?.subject, q.subject, q.ask)
 })

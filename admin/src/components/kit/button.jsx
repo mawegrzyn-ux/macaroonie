@@ -1,12 +1,12 @@
 // The kit's buttons (docs/OFFICE_UI.md, section 7). Heights come from
-// --control-h, which only the office sets (index.css); elsewhere they are 44 px.
+// --control-h, which only the office sets (index.css); elsewhere they are 48 px too.
 
 import { forwardRef, useRef } from 'react'
 import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { answersNow } from './rules'
 
-const BASE = 'inline-flex items-center justify-center gap-2 px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0 h-[var(--control-h,2.75rem)]'
+const BASE = 'inline-flex items-center justify-center gap-2 px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0 h-[var(--control-h,3rem)]'
 
 const KINDS = {
   // The one thing most people came to do: one a screen.

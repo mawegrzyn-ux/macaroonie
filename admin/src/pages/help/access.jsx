@@ -132,7 +132,7 @@ export function Section() {
         the app also refuses the change if it&apos;s tried another way. For example: View on
         Cash-up shows the week and each day with every figure, but nothing can be
         typed, sent in or set up; View on Menus opens each menu without Save; View on a
-        dashboard shows its widgets but no Edit layout.
+        dashboard shows its cards but no Change the layout.
       </P>
       <P>
         A few changes also need an Owner or Admin login on top of Manage, because they undo
@@ -171,7 +171,7 @@ export function Section() {
         For a supervisor, make a role (for example Supervisor) with Use on the modules they work in
         (Checklists, Food safety logs and the H&amp;S Action Log; Purchasing too if they order from
         suppliers, with Purchasing approval left at None so their orders go to a manager) and View on
-        the H&amp;S Dashboard: they open the dashboards and fill in their widgets but can&apos;t
+        the H&amp;S Dashboard: they open the dashboards and fill in their cards but can&apos;t
         change the layout. On <strong>Today</strong> they get each check&apos;s own button instead
         of View, and Pepper logs readings, ticks checklists and logs actions for them too. The
         built-in roles keep their levels (Operator Manage, Viewer View) unless you change them.

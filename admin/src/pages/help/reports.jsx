@@ -14,12 +14,12 @@ export function Section() {
     <section id="reports" data-help="">
       <H2>Reports</H2>
       <P>
-        <strong>Reports</strong> (main menu, under Dashboards) answers questions about your own
+        <strong>Reports</strong> (under Home in the menu) answers questions about your own
         figures: till sales, online orders, table bookings, cash reconciliation, staff, the rota
-        with its pay and tips, the kitchen screens, self-order kiosk visits, loyalty, purchasing,
+        with its pay and tips, the kitchen screens, self-order kiosk visits, loyalty, gift vouchers,
+        purchasing, recipes and what dishes cost, stock,
         food safety, checklists and the H&S action log, menus, reviews and the website, local news
-        and the weather, and Store tech&apos;s tills, card machines, printers and menu screens,
-        with the rest to follow. It comes with over a hundred starter reports, such as Sales by day (and Sales by day, every till, with another till such as Loyverse), Payments by tender, No-shows and
+        and the weather, and Store tech&apos;s tills, card machines, printers and menu screens. It comes with over a hundred starter reports, such as Sales by day (and Sales by day, every till, with another till such as Loyverse), Payments by tender, No-shows and
         cancellations, Cash variance by day, Hours and pay by person, Ticket times by station and
         Spend by supplier, and you can build your own. A report can be
         drawn as a chart above its table, opened up row by row down to the check, order or
@@ -89,7 +89,7 @@ export function Section() {
       </P>
       <H3>Charts</H3>
       <P>
-        A report can have a chart above its table. Eleven of the starter reports open with one
+        A report can have a chart above its table. Many of the starter reports open with one
         (Sales by day as bars, Sales by section as parts of a whole, Guests by day and time as
         a heat table), and you choose one for a report of your own in the builder. The chart
         draws the same figures as the table, for the period, venues and other choices showing.{' '}
@@ -222,7 +222,7 @@ export function Section() {
         day they are delivered, cancelled orders are left out of spend, and deliveries booked in
         without an order count with the rest; prices and money need Purchasing setup, as on the
         purchasing pages. A reading out of range with nothing written in its corrective action is
-        unresolved, the rule the Overview's H&amp;S tiles use, and a checklist sits on the first
+        unresolved, the rule the Overview's H&amp;S cards use, and a checklist sits on the first
         day of its day, week or month.
       </P>
       <H3>Reports on menus, the website and Store tech</H3>
@@ -351,7 +351,7 @@ export function Section() {
         stands: <strong>Which days and venues it is for</strong>, <strong>Whether it sends</strong>{' '}
         (every time, only when the report has rows, or only when a figure is over or under an
         amount you set: net sales under £500 on any row, say), <strong>Its title and a
-        note</strong>, <strong>A task on Today</strong> and, for owners and admins with Manage,{' '}
+        note</strong>, <strong>A task on Home</strong> and, for owners and admins with Manage,{' '}
         <strong>Send the figures to another app</strong>.
       </P>
       <P>
@@ -406,7 +406,7 @@ export function Section() {
         <Mono>X-Macaroonie-Signature</Mono> header with it. Addresses must start with https:// and be
         on the public internet.
       </P>
-      <H3>Reports on dashboards, the phone, the menu search and Today</H3>
+      <H3>Reports on dashboards, the phone, the search and Home</H3>
       <P>
         <strong>On a dashboard:</strong> in <strong>Change the layout</strong>, <strong>Add a card</strong>,{' '}
         <strong>A report</strong> (under Reports), then pick the report in the card. It shows the
@@ -420,20 +420,21 @@ export function Section() {
         building, sharing and schedules stay on the office pages.
       </P>
       <P>
-        <strong>In the ask bar:</strong> typing in the ask bar (on Home, or Search or ask at the top of
-        the menu) also lists reports you can run whose name or description has your words, under{' '}
+        <strong>In the search:</strong> typing in <strong>Find a page or ask Pepper</strong>, in the bar at
+        the top, also lists reports you can run whose name or description has your words, under{' '}
         <strong>Saved reports</strong>: your own and your team&apos;s, and the starters you have starred.
       </P>
       <P>
-        <strong>On Today:</strong> tick <strong>Also put a task on Today</strong> (under A task on Today) in a schedule&apos;s window and
-        each time it sends (only when its condition is met, if it has one) the venue&apos;s Today page
-        shows a task with the report&apos;s name, opening the report. A schedule can do just that, with
+        <strong>On Home:</strong> tick <strong>Also put a task on Home</strong> (under A task on Home) in a schedule&apos;s window and
+        each time it sends (only when its condition is met, if it has one) Home shows a task with the
+        report&apos;s name, opening the report, and so does Today on the phone. A schedule can do just that, with
         nobody to email. The task shows for the venues the report covers, to people who can open
         the report.
       </P>
       <H3>How reports look on paper</H3>
       <P>
-        <strong>Reports</strong>, then <strong>Layouts</strong>, lists your group&apos;s layouts. A layout
+        <strong>Layouts: how they look on paper</strong>, at the foot of the Reports page under{' '}
+        <strong>On paper</strong>, lists your group&apos;s layouts. A layout
         says how a report prints and how its PDF looks: the paper (the printer&apos;s own, A4 or Letter),
         which way round, the margins, what goes at the top of the first sheet (logo, group name, the
         report&apos;s description, the period, venues and rows, when it was read), the foot of every sheet
@@ -449,7 +450,8 @@ export function Section() {
       </P>
       <H3>A page of reports</H3>
       <P>
-        <strong>New page</strong> on the Reports page puts several saved or starter reports on one page,
+        <strong>Put several reports on one page</strong>, at the foot of the Reports page under{' '}
+        <strong>On paper</strong>, puts saved or starter reports together on one page,
         in the order you drag them into, with headings, words of your own and page breaks between them.
         Under <strong>What is on it</strong>, <strong>Add a report</strong>, <strong>Add words</strong> or{' '}
         <strong>Start a new sheet</strong>. Each report can show its chart and table, the chart only or
@@ -473,7 +475,7 @@ export function Section() {
       <DataTable
         head={['Area', 'Reports']}
         rows={[
-          ['Till sales', 'Sales by day; Sales by hour and weekday; Sales by dish; Sales by section; Sales by server; Sales by order type and revenue stream; Payments by tender; Discounts and comps, by whom and why; Voids, by whom and why; Cancelled orders, by whom and why; Charges added and taken off; Tips, by who took the payment; Average spend per check and per guest; VAT by rate; Trading days: cash counted against expected; Sales against the weather; Sales, labour and bookings by venue.'],
+          ['Till sales', 'Sales by day; Sales by hour and weekday; Sales by dish; Sales by section; Sales by day, every till; Sales by till; Dishes sold, every till; Sales by section, every till; Payments by tender, every till; Items still to map; Sales by server; Sales by order type and revenue stream; Payments by tender; Discounts and comps, by whom and why; Voids, by whom and why; Cancelled orders, by whom and why; Charges added and taken off; Tips, by who took the payment; Average spend per check and per guest; VAT by rate; Trading days: cash counted against expected; Sales against the weather; Sales, labour and bookings by venue; Till activity by person; Till activity by till; Till buttons tapped.'],
           ['Online orders', 'Online orders and sales by day and channel; Top dishes online; Promotions used online; Online orders: time to accept and to get ready; Online refunds; GloriaFood beside your own ordering.'],
           ['Bookings', 'Guests by day and time; Bookings by source; No-shows and cancellations; How far ahead people book; Party sizes; Deposits taken and refunded; New and returning guests; Emails sent and failed.'],
           ['Cash-up', 'Cash variance by day; Cash variance by week; Cash variance by venue; Days the cash was short; Income against takings; Takings by payment channel; Expenses by category; Wages by week.'],
@@ -481,16 +483,18 @@ export function Section() {
           ['Kitchen', 'Ticket times by station; Dish times by station; Ticket times by hour; Remakes and why; Kitchen screens: taps by screen.'],
           ['Self-order kiosks', 'Kiosk visits and orders by day; Where kiosk guests gave up.'],
           ['Loyalty', 'Members joined by week; Points given and spent; Rewards used; Stamp cards: stamps and cards filled.'],
-          ['Purchasing', 'Spend by supplier; Spend by month; Spend by category; Delivery problems by supplier; Orders sent late; Invoices above the price ordered; Price changes; Products out of stock.'],
+          ['Gift vouchers', 'Outstanding vouchers; Vouchers sold and redeemed by venue; Cross-venue voucher settlement; Vouchers expiring in the next 30 days; Expired voucher value by month; Website voucher sales; Item vouchers redeemed.'],
+          ['Purchasing', 'Spend by supplier; Spend by month; Spend by category; Delivery problems by supplier; Orders sent late; Invoices above the price ordered; Price changes; Credits still owed; Products out of stock; Items with no energy figure.'],
+          ['Recipes and costing', 'Recipes not fully costed; Dishes over the target cost %; Dishes with no recipe; Menu engineering this month; Recipe cost by venue; Dishes that crossed the cost limit; Dishes with allergen differences; Items with unknown allergens; Allergen checks by venue; Dishes with calorie differences.'],
+          ['Stock', 'Last count\'s differences; Waste by reason this week; Transfers in transit; Theoretical food cost by week; Variance by item; Theoretical against actual food cost by week; How good are the suggested orders; Uncosted dishes by sales.'],
           ['Food safety and H&S', 'Fridge and freezer readings out of range; Hot and cold hold readings out of range; Cooking checks out of range; Delivery checks failed; Checklists done; Open H&S actions by age; H&S status by day; Food safety checks missed by venue; Food safety days needing action.'],
           ['Customers', 'Newsletter sign-ups by month.'],
           ['Menus', 'Dishes with no photo, price or allergens; Allergens by dish; Price list; Publishing history.'],
           ['Website and reviews', 'Reviews by rating, site and month.'],
           ['Local info', 'Local events and incidents coming up; Weather by the hour.'],
           ['Store tech', 'Card machine payments by machine; Tickets printed by printer; Menu screens offline.'],
-          ['Till activity', 'Till activity by person; Till activity by till; Till buttons tapped.'],
-          ['Pepper', 'Pepper\'s use by month; Pepper\'s use by person; Pepper\'s changes.'],
-          ['Your group', 'Team sign-ins; Issues by priority.'],
+          ['Pepper', 'Pepper\'s use by month; Pepper\'s cost by model; Pepper\'s use by person; Pepper\'s changes; Pepper\'s cards: approved, changed and turned down.'],
+          ['Your group', 'Last sign-ins; Issues by priority; Pages opened; Menu searches by week.'],
         ]}
       />
       <P>
@@ -503,12 +507,14 @@ export function Section() {
         the rota), Loyalty members for loyalty, Purchasing for supplier orders (and Purchasing
         setup for prices, price changes and what is out of stock), and Food safety logs,
         Checklists or the H&amp;S Action Log for theirs (H&amp;S days need Food safety logs, and
-        Checklists as well for their colour and anything that counts checklists). The newer
-        ones need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
+        Checklists as well for their colour and anything that counts checklists), Gift vouchers for
+        vouchers, Recipes for recipes and allergens (Costing as well for what a dish costs) and
+        Stock for counts, waste, transfers and variance. The rest need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
         menus, Website CMS for reviews, Local info, Till reports for card machine payments,
-        Store tech for printed tickets, Menu screens for screens offline, Logins for team
+        Store tech for printed tickets, Menu screens for screens offline, Logins for last
         sign-ins, Reported problems for issues, and Pepper (AI assistant) for Pepper&apos;s use by month
-        (Manage on it for use by person and for Pepper&apos;s changes). A figure
+        and its cost (Manage on it for use by person, Pepper&apos;s changes and its cards), and Side menu
+        for pages opened and menu searches. A figure
         your role can't see is left out of the report with a note saying so, and so are the
         figures a starter takes from another area (the weather, bookings, the rota) when your
         role can't see that area.
@@ -516,7 +522,7 @@ export function Section() {
       <P>
         Cash variance, rota pay and tips and each venue's H&amp;S day are worked out each time a
         report runs, by the same rules as the Cash-up page, the Rota page and the Overview's
-        H&amp;S tiles, so a report always shows what those pages show. Pay belongs to the week
+        H&amp;S cards, so a report always shows what those pages show. Pay belongs to the week
         (Hours on the rota by day shows hours only), and each week is worked out with the tip and
         pay rules in force that week: a rate, a role's tip points or a shift's hours changed from a
         week changes that week and later ones, never the weeks before it, in reports as on the
@@ -544,7 +550,7 @@ export function Section() {
         asks, and a tap on a choice changes the report straight away; answering a second
         question keeps the first answer. Ask about what is so now (H&amp;S actions still open,
         the points members hold) and the report covers every day instead of a period. When
-        nothing the reports hold can show it (stock on the shelf, recipe costs), Pepper says so,
+        nothing the reports hold can show it (your electricity bill, say), Pepper says so,
         and <strong>Ask in other words</strong> puts your words back in the box.
       </P>
       <P>
@@ -726,7 +732,8 @@ export function Section() {
       <P>
         <strong>Share</strong> (with Manage on Reports) sets who else can open it:{' '}
         <strong>Only me</strong>, <strong>Some roles</strong> (tick them) or{' '}
-        <strong>Everyone</strong> whose role has Reports. <strong>Offer it to the team as a
+        <strong>Everyone</strong> whose role has Reports. The line under the report&apos;s name says who can
+        open it now (<strong>Only you can open it</strong>, <strong>Shared with everyone</strong>). <strong>Offer it to the team as a
         starter report</strong> opens it to everyone with Reports, whatever is picked above, to
         run and to make their own from; they find it under From your team. Sharing a report
         shares how it is set up, never the figures: each person who opens it sees only what

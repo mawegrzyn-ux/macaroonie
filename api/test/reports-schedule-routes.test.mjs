@@ -131,7 +131,7 @@ test('who may schedule what to whom: Use to themselves, Manage to the team, owne
   assert.equal(s.timing_text, 'Every Monday at 07:30')
   assert.equal(s.delivery_text, 'The report in the email and a CSV file attached')
   assert.equal(s.condition_text, 'Every time')
-  assert.deepEqual(s.choices.map(c => [c.key, c.text]), [['period', 'Today'], ['venues', venueName]])
+  assert.deepEqual(s.choices.map(c => [c.key, c.label, c.text]), [['period', 'Period', 'Today'], ['venues', 'Venues', venueName]], 'called what the report\'s own page calls them')
   assert.deepEqual(s.params, { period: { relative: 'today' }, venues: [V] })
   assert.equal(s.recipients.length, 1)
   assert.equal(s.recipients[0].email, BUILDER + '@test.local')

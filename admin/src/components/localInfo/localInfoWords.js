@@ -160,14 +160,14 @@ export function lookedWords(s, tz, now = new Date()) {
   return last + (new Date(s.next_run_at) <= now ? ' Looks in the next few minutes.' : ' Looks again ' + clockWords(s.next_run_at, tz, now) + '.')
 }
 
-/** How the venue's look-ups stand, for the page: { tone, text }, or null when there is nothing to say. */
+/** How the venue's look-ups stand, for the page: { tone, text, action } (the button's words), or null when there is nothing to say. */
 export function setUpWords(sources, venue) {
-  if (!sources.length) return { tone: 'info', text: "Pepper isn't looking anything up for " + venue + ' yet. Start with the weather, then what is on nearby.' }
+  if (!sources.length) return { tone: 'info', action: 'Set it up', text: "Pepper isn't looking anything up for " + venue + ' yet. Start with the weather, then what is on nearby.' }
   const on = sources.filter(s => s.enabled)
-  if (!on.length) return { tone: 'info', text: 'Everything Pepper looks up for ' + venue + ' is switched off.' }
+  if (!on.length) return { tone: 'info', action: 'Switch it on', text: 'Everything Pepper looks up for ' + venue + ' is switched off.' }
   const failed = on.filter(s => s.last_error && !s.running)
   if (!failed.length) return null
-  return { tone: 'due', text: list(failed.slice(0, 3).map(lookUpName)) + (failed.length > 3 ? ' and ' + (failed.length - 3) + ' more' : '') + " couldn't be looked up last time." }
+  return { tone: 'due', action: 'See why', text: list(failed.slice(0, 3).map(lookUpName)) + (failed.length > 3 ? ' and ' + (failed.length - 3) + ' more' : '') + " couldn't be looked up last time." }
 }
 
 // ── What it learned ──────────────────────────────────────────────────────────

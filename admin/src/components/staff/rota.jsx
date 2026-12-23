@@ -2016,7 +2016,7 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
   const onPointsNudge = (staff_id, direction) => pointsNudge.mutate({ staff_id, direction })
 
   if (!sections.pots && !sections.shares && !sections.moves) {
-    return <p className="text-sm text-muted-foreground py-4 text-center">Every part of this widget is hidden. Turn one back on in Edit layout.</p>
+    return <p className="text-sm text-muted-foreground py-4 text-center">Every part of this card is hidden. Turn one back on with Change the layout.</p>
   }
 
   return (

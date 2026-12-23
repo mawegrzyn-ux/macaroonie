@@ -1424,7 +1424,9 @@ export function Section() {
         drafts and saves through the form&apos;s own route; used by <Mono>FormSheet</Mono> and by the Suppliers
         (New supplier), Staff (Add staff) and Schedule (New exception) pages. Test ids <Mono>plain-form</Mono>,{' '}
         <Mono>plain-field-&lt;key&gt;</Mono>, <Mono>plain-input-&lt;key&gt;</Mono>, <Mono>plain-save</Mono>,{' '}
-        <Mono>plain-saved</Mono>, <Mono>plain-problem-&lt;key&gt;</Mono>. Tests:{' '}
+        <Mono>plain-saved</Mono>, <Mono>plain-problem-&lt;key&gt;</Mono>, <Mono>plain-stops</Mono>. A save that can&apos;t go
+        names the fields beside Save and goes to the first (<Mono>components/forms/plainWords.js</Mono>:{' '}
+        <Mono>issuesByField()</Mono> puts the route&apos;s <Mono>issues</Mono> under their fields). Tests:{' '}
         <Mono>api/test/pepper-plain-forms.test.mjs</Mono>, <Mono>shared/test/plainForm.test.mjs</Mono>.
       </P>
       <H3>A group&apos;s own fields (step 8B1, migration 285)</H3>

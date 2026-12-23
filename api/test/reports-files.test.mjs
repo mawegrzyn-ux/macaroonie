@@ -167,7 +167,7 @@ test('a kept CSV file is the download, kept 30 days in the private store, and it
   assert.equal(runs[0].report.open, true)
   assert.equal(runs[0].report.subject_label, 'Checks')
   const period = runs[0].choices.find(c => c.key === 'period')
-  assert.ok(period && period.label && period.text, 'the period in words: ' + JSON.stringify(runs[0].choices))
+  assert.ok(period?.label === 'Period' && period.text, 'the period in words: ' + JSON.stringify(runs[0].choices))
   // The download on the page itself is recorded as a download, without a file.
   const { runs: mine } = await ok(owner.get('/api/reports/runs?limit=2'))
   assert.equal(mine[0].what, 'downloaded')

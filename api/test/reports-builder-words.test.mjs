@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import * as b from '../../admin/src/components/reports/builderWords.js'
 import * as w from '../../admin/src/components/reports/scheduleWords.js'
 import {
-  addAlso, addColumn, addDrillLevel, addFilter, addRow, addValue, setCompare, setKind, setLimit, setOpen, setSort, setTotals, setView, startReport,
+  addAlso, addColumn, addDrillLevel, addFilter, addRow, addValue, inputLabel, setCompare, setKind, setLimit, setOpen, setSort, setTotals, setView, startReport,
 } from '../../shared/reports/build.js'
 import { reportProblems } from '../../shared/reports/spec.js'
 import { chartChoices } from '../../shared/reports/chart.js'
@@ -113,17 +113,25 @@ test('3: a name to take, whether it is kept, and what is missing', () => {
   assert.equal(b.plainly('Something else entirely'), 'Something else entirely')
 })
 
+test('3: a report\'s one period is Period and its venues Venues, wherever they are asked for', () => {
+  const day = { type: 'period', label: 'Trading day' }, venue = { type: 'venues', label: 'Venue' }, server = { type: 'value', label: 'Server' }
+  assert.deepEqual([day, venue, server].map(i => inputLabel([day, venue, server], i)), ['Period', 'Venues', 'Server'])
+  const booked = { type: 'period', label: 'Booked on' }
+  assert.deepEqual([day, booked].map(i => inputLabel([day, booked], i)), ['Trading day', 'Booked on'], 'two of them say which is which')
+  assert.equal(inputLabel([{ ...day, label: 'Payday', named: true }], { ...day, label: 'Payday', named: true }), 'Payday')
+})
+
 test('4: a schedule says who gets what, when, in one sentence', () => {
   const daily = { report: 'Sales by day', names: ['you'], timing: { every: 'day', time: '07:30' }, condition: { when: 'always' }, delivery: { in_message: true, attach: 'none' } }
   assert.equal(w.scheduleSentence(daily), 'Emails Sales by day to you, every day at 07:30.')
   assert.equal(w.scheduleSentence({ ...daily, names: ['you', 'Ann'], timing: { every: 'week', days: [1, 5], time: '08:00' }, delivery: { in_message: true, attach: 'xlsx', today: true } }),
-    'Emails Sales by day to you and Ann, on Mondays and Fridays at 08:00, with an Excel file, and puts a task on Today.')
+    'Emails Sales by day to you and Ann, on Mondays and Fridays at 08:00, with an Excel file, and puts a task on Home.')
   assert.equal(w.scheduleSentence({ ...daily, timing: { every: 'week', days: [1, 2, 3, 4, 5], time: '08:00' }, delivery: { in_message: false, attach: 'csv' } }), 'Emails Sales by day as a CSV file to you, on weekdays at 08:00.')
   assert.equal(w.scheduleSentence({ ...daily, timing: { every: 'month', on: { day: 1 }, time: '08:00' }, condition: { when: 'rows' } }), 'Emails Sales by day to you, on the 1st of every month at 08:00, when there are rows to show.')
   assert.equal(w.scheduleSentence({ ...daily, condition: { when: 'figure', value: 'n', op: 'under', than: 500, scope: 'any' }, figure: { label: 'Net sales', type: 'money' }, currency: 'GBP' }),
     'Emails Sales by day to you, every day at 07:30, only when Net sales is under £500.00 on any row.')
   assert.match(w.scheduleSentence({ ...daily, names: [] }), /to nobody yet/)
-  assert.match(w.scheduleSentence({ ...daily, names: [], delivery: { in_message: true, attach: 'none', today: true } }), /^Puts a task for Sales by day on Today/)
+  assert.match(w.scheduleSentence({ ...daily, names: [], delivery: { in_message: true, attach: 'none', today: true } }), /^Puts a task for Sales by day on Home/)
   assert.match(w.scheduleSentence({ ...daily, names: [], posts: true }), /^Posts Sales by day to your web address/)
   assert.equal(w.namesText(['you', 'Ann', 'Bo', 'Cy', 'Di']), 'you, Ann and 3 others')
 
