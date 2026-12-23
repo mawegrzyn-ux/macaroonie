@@ -1,6 +1,6 @@
-// When a window may close by itself (Escape, a tap beside it), and which of
-// several open windows answers: the part of window.jsx with no React, tested
-// in api/test/shell-kit.test.mjs.
+// The kit's rules, with no React in them (api/test/shell-kit.test.mjs):
+// when a window may close by itself and which of several answers Escape, what
+// a Save says, and when a question takes an answer.
 
 /** Typing here changes something the window would lose: a search box doesn't. */
 export function losesWork(target) {
@@ -35,3 +35,19 @@ export function wrapFocus(items, active, back) {
   if (!back && (i === -1 || i === items.length - 1)) return items[0]
   return null
 }
+
+/**
+ * What a section's Save says: 'saving', 'failed', 'unsaved', 'saved' or
+ * 'none'. A change made after a save is unsaved again; between a save and the
+ * page's fresh copy `dirty` still holds, and that is saved.
+ */
+export function saveState({ dirty, isPending, isSuccess, failed, changedSince }) {
+  if (isPending) return 'saving'
+  if (failed) return 'failed'
+  if (dirty && (changedSince || !isSuccess)) return 'unsaved'
+  return isSuccess ? 'saved' : 'none'
+}
+
+/** A question answers nothing in its first moments, so a double tap on what asked it doesn't. */
+export const ANSWER_AFTER_MS = 400
+export const answersNow = (openedAt, now) => now - openedAt >= ANSWER_AFTER_MS

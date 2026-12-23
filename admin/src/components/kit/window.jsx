@@ -1,12 +1,12 @@
 // The kit's window and drawer: something to finish before going on. Escape
 // and a tap beside it close it, unless something was typed in it: then it
 // asks first, so a slip never loses work. The keyboard stays inside while it
-// is open and goes back where it was after (windowRule.js holds the rules).
+// is open and goes back where it was after (rules.js holds the rules).
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { losesWork, outsideAction, picksSomething, windowStack, wrapFocus } from './windowRule'
+import { losesWork, outsideAction, picksSomething, windowStack, wrapFocus } from './rules'
 
 const open = windowStack()
 const REACH = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])'

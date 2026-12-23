@@ -6,7 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Save } from 'lucide-react'
+import { Field, PageHeader, Pick, SaveRow, Section, inputCls } from '@/components/kit'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
@@ -43,37 +43,14 @@ const DepositSchema = z.object({
   cancel_charge_hours: z.preprocess(blankToNull, z.coerce.number().int().min(1, 'At least 1 hour').max(720).nullable()).optional(),
 })
 
-function FormField({ label, hint, error, children }) {
-  return (
-    <div>
-      <label className="text-sm font-medium block mb-1">{label}</label>
-      {hint && <p className="text-xs text-muted-foreground mb-1.5">{hint}</p>}
-      {children}
-      {error && <p className="text-xs text-destructive mt-1">{error}</p>}
-    </div>
-  )
-}
+// react-hook-form's register() hands its input a ref.
+const TextInput = forwardRef((props, ref) => <input ref={ref} {...props} className={inputCls} />)
 
-const TextInput = forwardRef(function TextInput({ className = '', ...props }, ref) {
-  return (
-    <input
-      ref={ref}
-      className={`w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary ${className}`}
-      {...props}
-    />
-  )
-})
-
-function Section({ title, description, children }) {
-  return (
-    <div className="border rounded-xl bg-background overflow-hidden">
-      <div className="px-5 py-3 section-head">
-        <h3 className="font-semibold text-sm">{title}</h3>
-        {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-      </div>
-      <div className="p-5 space-y-4">{children}</div>
-    </div>
-  )
+const SECTION_FIELDS = {
+  slots:  ['slot_duration_mins', 'buffer_after_mins', 'min_covers', 'max_covers', 'book_from_days', 'book_until_days', 'cutoff_before_mins', 'hold_ttl_secs'],
+  tables: ['allow_cross_section_combo', 'allow_non_adjacent_combo'],
+  flow:   ['enable_unconfirmed_flow', 'enable_reconfirmed_status', 'enable_arrived_status'],
+  hours:  ['allow_widget_bookings_after_doors_close'],
 }
 
 export default function Rules() {
@@ -105,7 +82,7 @@ export default function Rules() {
   const {
     register: regRules,
     handleSubmit: submitRules,
-    formState: { errors: errRules },
+    formState: { errors: errRules, dirtyFields: dirtyRules },
   } = useForm({
     resolver: zodResolver(BookingRulesSchema),
     values: rules?.venue_id ? rules : {
@@ -131,12 +108,19 @@ export default function Rules() {
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['booking-rules', venueId] }),
   })
 
+  // The four sections are one form and one save: each says Saved, or Not saved
+  // yet, for its own fields, where its button is.
+  const [savedIn, setSavedIn] = useState(null)
+  const saveRules = section => ({
+    mutation: rulesMutation, mine: savedIn === section, dirty: SECTION_FIELDS[section].some(f => dirtyRules[f]),
+  })
+
   // ── Deposit rules form ──────────────────────────────────
   const {
     register: regDeposit,
     handleSubmit: submitDeposit,
     watch: watchDeposit,
-    formState: { errors: errDeposit },
+    formState: { errors: errDeposit, isDirty: depositFormDirty },
   } = useForm({
     resolver: zodResolver(DepositSchema),
     values: deposit?.venue_id ? { ...deposit, collect: deposit.collect || 'charge' } : { requires_deposit: false, deposit_type: 'fixed', currency: 'GBP', collect: 'charge' },
@@ -153,10 +137,18 @@ export default function Rules() {
     setDepositError(null)
   }, [deposit])
 
+  const depositDirty = depositFormDirty
+    || JSON.stringify(bandsToSend(bands)) !== JSON.stringify(bandsToSend((deposit?.bands || []).map(bandForm)))
+
   const depositMutation = useMutation({
     mutationFn: (data) => api.post(`/venues/${venueId}/deposit-rules`, data),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['deposit-rules', venueId] }),
   })
+
+  // Another venue's rules: what was said about the last one's save goes.
+  const { reset: forgetRules } = rulesMutation
+  const { reset: forgetDeposit } = depositMutation
+  useEffect(() => { setSavedIn(null); forgetRules(); forgetDeposit() }, [venueId, forgetRules, forgetDeposit])
 
   // The rule's own amount is for parties no band fits: with bands it may be left empty.
   const saveDeposit = data => {
@@ -170,69 +162,55 @@ export default function Rules() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
-        <h1 className="font-semibold">Booking rules</h1>
-        <select
-          value={venueId ?? ''}
-          onChange={e => setVenueId(e.target.value)}
-          className="text-sm border rounded px-2 py-1"
-        >
-          {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select>
-      </div>
+      <PageHeader title="Booking rules">
+        <Pick label="Venue" value={venueId ?? ''} onChange={setVenueId} options={venues.map(v => ({ value: v.id, label: v.name }))} />
+      </PageHeader>
 
       <div className="flex-1 overflow-y-auto p-6">
         <ReadOnlyFieldset disabled={!canManage} className="max-w-xl space-y-5">
           {!canManage && <ReadOnlyNotice what="the booking rules" />}
 
           {/* ── Booking rules ────────────────────────────── */}
-          <form onSubmit={submitRules(data => rulesMutation.mutate(data))}>
+          <form onSubmit={submitRules(data => { setSavedIn('slots'); rulesMutation.mutate(data) })}>
             <Section
               title="Slot & timing"
-              description="Controls how slots are sized and when guests can book."
+              hint="Controls how slots are sized and when guests can book."
             >
               <div className="grid grid-cols-2 gap-4">
-                <FormField label="Slot duration (mins)" error={errRules.slot_duration_mins?.message}>
+                <Field label="Slot duration (mins)" error={errRules.slot_duration_mins?.message}>
                   <TextInput type="number" {...regRules('slot_duration_mins')} className="w-full" />
-                </FormField>
-                <FormField label="Buffer after slot (mins)" hint="Cleaning / turnover time">
+                </Field>
+                <Field label="Buffer after slot (mins)" hint="Cleaning / turnover time">
                   <TextInput type="number" {...regRules('buffer_after_mins')} className="w-full" />
-                </FormField>
-                <FormField label="Min covers" error={errRules.min_covers?.message}>
+                </Field>
+                <Field label="Min covers" error={errRules.min_covers?.message}>
                   <TextInput type="number" {...regRules('min_covers')} className="w-full" />
-                </FormField>
-                <FormField label="Max covers" error={errRules.max_covers?.message}>
+                </Field>
+                <Field label="Max covers" error={errRules.max_covers?.message}>
                   <TextInput type="number" {...regRules('max_covers')} className="w-full" />
-                </FormField>
-                <FormField label="Book from (days ahead)" hint="0 = same day allowed">
+                </Field>
+                <Field label="Book from (days ahead)" hint="0 = same day allowed">
                   <TextInput type="number" {...regRules('book_from_days')} className="w-full" />
-                </FormField>
-                <FormField label="Book until (days ahead)" hint="How far in future guests can book">
+                </Field>
+                <Field label="Book until (days ahead)" hint="How far in future guests can book">
                   <TextInput type="number" {...regRules('book_until_days')} className="w-full" />
-                </FormField>
-                <FormField label="Cutoff before slot (mins)" hint="e.g. 60 = can't book within 1h of start">
+                </Field>
+                <Field label="Cutoff before slot (mins)" hint="e.g. 60 = can't book within 1h of start">
                   <TextInput type="number" {...regRules('cutoff_before_mins')} className="w-full" />
-                </FormField>
-                <FormField label="Hold duration (secs)" hint="60–1800. Time guest has to complete payment.">
+                </Field>
+                <Field label="Hold duration (secs)" hint="60–1800. Time guest has to complete payment.">
                   <TextInput type="number" {...regRules('hold_ttl_secs')} className="w-full" />
-                </FormField>
+                </Field>
               </div>
-              <button
-                type="submit"
-                disabled={rulesMutation.isPending}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50"
-              >
-                <Save className="w-4 h-4" />
-                {rulesMutation.isPending ? 'Saving…' : 'Save booking rules'}
-              </button>
+              <SaveRow {...saveRules('slots')} label="Save booking rules" />
             </Section>
           </form>
 
           {/* ── Smart allocation ─────────────────────────── */}
-          <form onSubmit={submitRules(data => rulesMutation.mutate(data))}>
+          <form onSubmit={submitRules(data => { setSavedIn('tables'); rulesMutation.mutate(data) })}>
             <Section
               title="Smart allocation"
-              description="Controls how the engine combines tables when a drag-to-table drop needs extra capacity."
+              hint="Controls how the engine combines tables when a drag-to-table drop needs extra capacity."
             >
               <div className="space-y-3">
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -265,22 +243,15 @@ export default function Rules() {
                   </div>
                 </label>
               </div>
-              <button
-                type="submit"
-                disabled={rulesMutation.isPending}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50"
-              >
-                <Save className="w-4 h-4" />
-                {rulesMutation.isPending ? 'Saving…' : 'Save allocation rules'}
-              </button>
+              <SaveRow {...saveRules('tables')} label="Save allocation rules" />
             </Section>
           </form>
 
           {/* ── Booking confirmation flow ─────────────────── */}
-          <form onSubmit={submitRules(data => rulesMutation.mutate(data))}>
+          <form onSubmit={submitRules(data => { setSavedIn('flow'); rulesMutation.mutate(data) })}>
             <Section
               title="Booking confirmation"
-              description="When enabled, new bookings start as 'Not confirmed'. Operators call the guest to confirm, then manually set the status to Confirmed. When disabled (default), all bookings start as Confirmed immediately."
+              hint="When enabled, new bookings start as 'Not confirmed'. Operators call the guest to confirm, then manually set the status to Confirmed. When disabled (default), all bookings start as Confirmed immediately."
             >
               <div className="space-y-3">
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -329,22 +300,15 @@ export default function Rules() {
                   </div>
                 </label>
               </div>
-              <button
-                type="submit"
-                disabled={rulesMutation.isPending}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50"
-              >
-                <Save className="w-4 h-4" />
-                {rulesMutation.isPending ? 'Saving…' : 'Save rules'}
-              </button>
+              <SaveRow {...saveRules('flow')} label="Save rules" />
             </Section>
           </form>
 
           {/* ── Opening hours enforcement ─────────────────── */}
-          <form onSubmit={submitRules(data => rulesMutation.mutate(data))}>
+          <form onSubmit={submitRules(data => { setSavedIn('hours'); rulesMutation.mutate(data) })}>
             <Section
               title="Opening hours enforcement"
-              description="Controls whether the booking widget respects the Doors Close time set on each day's schedule."
+              hint="Controls whether the booking widget respects the Doors Close time set on each day's schedule."
             >
               <div className="space-y-3">
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -363,14 +327,7 @@ export default function Rules() {
                   </div>
                 </label>
               </div>
-              <button
-                type="submit"
-                disabled={rulesMutation.isPending}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50"
-              >
-                <Save className="w-4 h-4" />
-                {rulesMutation.isPending ? 'Saving…' : 'Save rules'}
-              </button>
+              <SaveRow {...saveRules('hours')} label="Save rules" />
             </Section>
           </form>
 
@@ -378,7 +335,7 @@ export default function Rules() {
           <form onSubmit={submitDeposit(saveDeposit)}>
             <Section
               title="Deposit"
-              description="Guests booking online pay a deposit by card to hold their table, to your Stripe account. It can depend on the party's size and the sitting (bands)."
+              hint="Guests booking online pay a deposit by card to hold their table, to your Stripe account. It can depend on the party's size and the sitting (bands)."
             >
               <label className="flex items-center gap-2 cursor-pointer min-h-[48px] touch-manipulation">
                 <input type="checkbox" {...regDeposit('requires_deposit')} className="w-5 h-5" data-testid="deposit-on" />
@@ -399,7 +356,7 @@ export default function Rules() {
 
               {requiresDeposit && (
                 <div className="space-y-4 pl-6 border-l-2 border-primary/30">
-                  <FormField
+                  <Field
                     label="Charge or hold the card"
                     hint="Hold a card: nothing is charged when the guest books; their card is kept, and you charge the fee from the booking if they don't come."
                   >
@@ -407,39 +364,39 @@ export default function Rules() {
                       <option value="charge">Charge a deposit</option>
                       <option value="card_hold">Hold a card (no-show fee)</option>
                     </select>
-                  </FormField>
-                  <FormField label="How it's worked out">
+                  </Field>
+                  <Field label="How it's worked out">
                     <select {...regDeposit('deposit_type')} className="w-full border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation">
                       <option value="fixed">One amount per booking</option>
                       <option value="per_cover">An amount per guest</option>
                     </select>
-                  </FormField>
+                  </Field>
                   <div className="grid grid-cols-2 gap-4">
-                    <FormField label="Amount" hint="With bands: for parties no band fits (empty: nothing)." error={errDeposit.deposit_amount?.message}>
+                    <Field label="Amount" hint="With bands: for parties no band fits (empty: nothing)." error={errDeposit.deposit_amount?.message}>
                       <TextInput type="number" step="0.01" inputMode="decimal" {...regDeposit('deposit_amount')} data-testid="deposit-amount" />
-                    </FormField>
-                    <FormField label="Currency">
+                    </Field>
+                    <Field label="Currency">
                       <TextInput {...regDeposit('currency')} maxLength={3} className="uppercase" />
-                    </FormField>
+                    </Field>
                   </div>
                   {!holdsCards && (
-                    <FormField
+                    <Field
                       label="Refunded when the guest cancels at least this many hours before"
                       hint="Leave empty to keep the deposit when a guest cancels. Staff can always refund it from the booking."
                       error={errDeposit.refund_hours_before?.message}
                     >
                       <TextInput type="number" inputMode="numeric" {...regDeposit('refund_hours_before')} className="w-40" data-testid="deposit-refund-hours" />
-                    </FormField>
+                    </Field>
                   )}
                   {holdsCards && (
                     <>
-                      <FormField
+                      <Field
                         label="A cancel can be charged when it is less than this many hours before"
                         hint="Leave empty to charge only a no-show. A cancel earlier than this is never charged."
                         error={errDeposit.cancel_charge_hours?.message}
                       >
                         <TextInput type="number" inputMode="numeric" {...regDeposit('cancel_charge_hours')} className="w-40" data-testid="deposit-cancel-hours" />
-                      </FormField>
+                      </Field>
                       <div className="text-sm rounded-md border px-3 py-2 bg-muted/30" data-testid="deposit-policy">
                         <p className="text-xs text-muted-foreground mb-1">What guests agree to before giving their card, for example:</p>
                         <p>{policyExample(watchDeposit, bands)}</p>
@@ -458,22 +415,7 @@ export default function Rules() {
                 </div>
               )}
               {depositError && <p className="text-sm text-destructive" data-testid="deposit-error">{depositError}</p>}
-              {depositMutation.isError && (
-                <p className="text-sm text-destructive">{depositMutation.error?.message || 'Couldn\'t save'}</p>
-              )}
-
-              <div className="flex items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={depositMutation.isPending}
-                  className="flex items-center gap-2 px-4 min-h-[48px] bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50 touch-manipulation"
-                  data-testid="deposit-save"
-                >
-                  <Save className="w-4 h-4" />
-                  {depositMutation.isPending ? 'Saving…' : 'Save deposit rules'}
-                </button>
-                {depositMutation.isSuccess && <span className="text-sm text-green-700" data-testid="deposit-saved">Saved</span>}
-              </div>
+              <SaveRow mutation={depositMutation} dirty={depositDirty} label="Save deposit rules" testid="deposit-save" />
             </Section>
           </form>
         </ReadOnlyFieldset>

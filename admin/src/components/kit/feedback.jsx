@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check as Tick, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Btn } from './button'
+import { saveState, answersNow } from './rules'
 
 /** An error in words: the server's own when it gave some. */
 export const errorText = error => error?.body?.error || error?.message || String(error)
@@ -38,30 +39,33 @@ export function Chip({ tone = 'plain', children, testid, className }) {
 
 /**
  * A section's Save, and whether it worked, said where the person is looking.
- * mutation: the TanStack mutation it runs (isPending, isSuccess, error).
- * dirty: whether there is something to save. "Saved" shows after a save until
- * the next change.
+ *
+ *   mutation   the TanStack mutation it runs (isPending, isSuccess, error)
+ *   dirty      whether this section holds something not saved
+ *   onSave     what the button does; with none it submits the form it is in
+ *   mine       false when another section's Save ran the shared mutation last
+ *
+ * "Saved" shows after a save until the next change.
  */
-export function SaveRow({ dirty = true, mutation, onSave, label = 'Save', children, disabled, testid }) {
+export function SaveRow({ dirty = true, mutation, mine = true, onSave, label = 'Save', children, disabled, testid }) {
   const { isPending, isSuccess, error } = mutation
-  const [touched, setTouched] = useState(false)
-  // A change made after a save: Saved no longer says the truth.
+  // A change made after the save: "Saved" no longer says the truth.
+  const [changedSince, setChangedSince] = useState(false)
   const was = useRef(dirty)
   useEffect(() => {
-    if (dirty && !was.current) setTouched(true)
+    if (dirty && !was.current) setChangedSince(true)
     was.current = dirty
   }, [dirty])
-  useEffect(() => { if (isPending) setTouched(false) }, [isPending])
+  useEffect(() => { if (isPending) setChangedSince(false) }, [isPending])
+  const state = saveState({ dirty, isPending: isPending && mine, isSuccess: isSuccess && mine, failed: !!error && mine, changedSince })
   return (
     <div className="flex flex-wrap items-center gap-3" data-testid={testid}>
-      <Btn kind="main" busy={isPending} disabled={disabled || !dirty} onClick={onSave}>{label}</Btn>
+      <Btn kind="main" type={onSave ? 'button' : 'submit'} busy={isPending && mine} disabled={disabled || !dirty || isPending} onClick={onSave}>{label}</Btn>
       {children}
-      <span role="status" className="text-sm">
-        {isPending ? null
-          : error ? <span className="text-red-700">Not saved. {errorText(error)}</span>
-            : dirty && (touched || !isSuccess) ? <span className="text-amber-800">Not saved yet</span>
-              : isSuccess ? <span className="inline-flex items-center gap-1 text-emerald-700 font-medium"><Tick className="w-4 h-4" />Saved</span>
-                : null}
+      <span role="status" className="text-sm" data-state={state}>
+        {state === 'failed' && <span className="text-red-700">Not saved. {errorText(error)}</span>}
+        {state === 'unsaved' && <span className="text-amber-800">Not saved yet</span>}
+        {state === 'saved' && <span className="inline-flex items-center gap-1 text-emerald-700 font-medium"><Tick className="w-4 h-4" />Saved</span>}
       </span>
     </div>
   )
@@ -72,15 +76,20 @@ export function SaveRow({ dirty = true, mutation, onSave, label = 'Save', childr
  * 6): what will happen, then "Yes, ..." naming the act, then the way out.
  */
 export function Ask({ title, text, yes, no = 'Cancel', onYes, onNo, busy, danger = true, error, className, testid }) {
+  const box = useRef(null)
+  const openedAt = useRef(Date.now())
+  // It opens under the finger that asked: the second tap of a double tap doesn't answer it.
+  const answer = fn => () => { if (answersNow(openedAt.current, Date.now())) fn() }
+  useEffect(() => { box.current?.scrollIntoView({ block: 'nearest' }) }, [])
   return (
-    <div role="group" aria-label={title} data-testid={testid}
+    <div ref={box} role="group" aria-label={title} data-testid={testid}
       className={cn('rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 space-y-2', className)}>
       <p className="text-sm font-semibold">{title}</p>
       {text && <p className="text-sm">{text}</p>}
       {error && <ErrorNote error={error} />}
       <div className="flex flex-wrap gap-2">
-        <Btn kind={danger ? 'danger' : 'main'} className="h-12" busy={busy} onClick={onYes}>{yes}</Btn>
-        <Btn className="h-12 text-foreground" disabled={busy} onClick={onNo}>{no}</Btn>
+        <Btn kind={danger ? 'danger' : 'main'} className="h-12" busy={busy} onClick={answer(onYes)} data-testid={testid && testid + '-yes'}>{yes}</Btn>
+        <Btn className="h-12 text-foreground" disabled={busy} onClick={answer(onNo)} data-testid={testid && testid + '-no'}>{no}</Btn>
       </div>
     </div>
   )
