@@ -100,7 +100,7 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
         <li><strong>Save as new</strong> — creates a fresh image (with a "-edited" suffix on the filename) so the original stays untouched.</li>
-        <li><strong>Replace original</strong> — puts the edited picture in the old one&apos;s place in Media. Galleries and gift voucher cards follow by themselves. Pages, menus, screens and the logo go on showing the old picture until you pick it there again.</li>
+        <li><strong>Replace original</strong> — puts the edited picture in the old one&apos;s place in Media. Galleries follow by themselves, and so do the pictures on gift voucher cards. Pages, menus, screens and your logo go on showing the old picture until you pick it there again. Do that for the logo straight away: until then a printed gift voucher comes out without it.</li>
       </ul>
       <InfoBox type="info">
         Brightness, contrast, and other adjustments aren&apos;t in this release —

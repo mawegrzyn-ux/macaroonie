@@ -119,6 +119,10 @@ test('4: the check goes by what was recorded, and says so', () => {
   assert.equal(combo({ milk: 'contains' }, false).key, 'clear')
   assert.equal(combo({ milk: 'contains' }, false, { vegan: 'has' }).key, 'unknown')
   assert.equal(allergy.recordedWords({ levels: { milk: 'contains' }, combo: { gaps: true, diets: [] } }, tags).allergens, 'Some of its dishes contain milk. Some of its dishes have nothing recorded: check them.')
+  // The phone's and the dashboards' list shows a combo's tags: beside them, that one of its dishes has nothing recorded.
+  assert.equal(allergy.missingWords({ levels: { milk: 'contains' }, combo: { gaps: true, diets: [] } }), 'Some of its dishes have nothing recorded: check them.')
+  assert.match(allergy.missingWords({ levels: { milk: 'contains' }, lost: true }), /isn't in your list any more: check it\.$/)
+  assert.equal(allergy.missingWords({ levels: { milk: 'contains' } }) + allergy.missingWords({ levels: {}, combo: { gaps: false, diets: [] } }), '')
   // One dish with nothing recorded matters more than one that can be made without it.
   assert.deepEqual(combo({ nut: 'removable' }, true, { nut: 'not', vegan: 'has' }),
     { key: 'unknown', why: 'Some of its dishes have nothing recorded. Check each dish in it is marked Vegan. Ask for it without peanuts.' })
