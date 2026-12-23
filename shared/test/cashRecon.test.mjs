@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { scEffectAmount, amountOf, pennies, reconSetup, cashDay, cashWeek } from '../cashRecon.js'
+import { scEffectAmount, amountOf, pennies, reconSetup, cashDay, cashWeek, dayHasFigures, weekSubmitPlan } from '../cashRecon.js'
 
 const CONFIG = {
   income_sources: [
@@ -173,4 +173,45 @@ test('cashWeek: other money in adds up with the days', () => {
   assert.equal(week.other_in, 75.5)
   assert.equal(week.expected, 175.5)
   assert.equal(week.variance, 0)
+})
+
+test('dayHasFigures: any amount entered, on a source left out or by card too; zeros and wages are not', () => {
+  const setup = reconSetup(CONFIG)
+  const day = (values, extra) => dayHasFigures(cashDay(setup, { amount: amounts(values), ...extra }))
+  assert.equal(day({}), false)
+  assert.equal(day({ 'income:pos': 0, 'takings:cash': '0.00' }, { wagesPaid: 60 }), false)
+  assert.equal(day({ 'income:pos': '-5' }), true)
+  assert.equal(day({ 'income:delivery_paid_out': 10 }), true)
+  assert.equal(day({ 'sc:tips': 3 }), true)
+  assert.equal(day({}, { cardExpenses: 8 }), true)
+  assert.equal(dayHasFigures(undefined), false)
+})
+
+test('weekSubmitPlan: a day with a report goes, one without only with bulk on and the venue open', () => {
+  const days = [
+    { date: '2026-11-02', status: 'submitted', has_figures: true },
+    { date: '2026-11-03', status: 'draft', has_figures: true },
+    { date: '2026-11-04', status: 'draft', has_figures: false },
+    { date: '2026-11-05', status: null },
+    { date: '2026-11-06', status: null },
+    { date: '2026-11-07', status: 'draft', has_figures: true },
+    { date: '2026-11-08', status: null },
+  ]
+  // Closed on Friday the 6th; closed on Saturday the 7th too, which has a report.
+  const openDates = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-08']
+  const today = '2026-11-08'
+  assert.deepEqual(weekSubmitPlan({ days, today, bulk: true, openDates }), {
+    submit: ['2026-11-03', '2026-11-04', '2026-11-05', '2026-11-07', '2026-11-08'],
+    with_figures: ['2026-11-03', '2026-11-07'],
+    empty: ['2026-11-04', '2026-11-05', '2026-11-08'],
+    already: ['2026-11-02'],
+    skipped: ['2026-11-06'],
+  })
+  const off = weekSubmitPlan({ days, today, bulk: false, openDates })
+  assert.deepEqual(off.submit, ['2026-11-03', '2026-11-04', '2026-11-07'])
+  assert.deepEqual(off.skipped, ['2026-11-05', '2026-11-06', '2026-11-08'])
+  assert.deepEqual(weekSubmitPlan({ days, today, bulk: true }).skipped, [], 'no schedule: open every day')
+  const thursday = weekSubmitPlan({ days, today: '2026-11-05', bulk: true, openDates })
+  assert.deepEqual(thursday.submit, ['2026-11-03', '2026-11-04', '2026-11-05'], 'never a day after today, with figures or not')
+  assert.deepEqual(thursday.skipped, [])
 })

@@ -29,6 +29,9 @@
 // (other_in), never in income, so no Total income counts them twice.
 //
 // Money is in pounds; every figure comes back rounded to the penny.
+//
+// Also here, at the foot: which days Submit week sends (weekSubmitPlan()),
+// worked out the same way by the server and by the page that asks first.
 
 /** What a service charge source can do to each side of the variance. */
 export const SC_EFFECTS = ['none', 'add', 'subtract']
@@ -156,4 +159,40 @@ export function cashWeek(days, cashWages = 0) {
   out.counted = pennies(out.counted + offDays)
   out.variance = pennies(out.variance + offDays)
   return out
+}
+
+/** Why a submitted day's figures are refused: the day PUT's 422, and the line above the day view's locked boxes. */
+export const DAY_SUBMITTED = 'This day is submitted. Unsubmit it to change it.'
+
+const ENTERED = ['income', 'other_in', 'income_left_out', 'takings', 'service_charges', 'expenses', 'card_expenses']
+
+/** Whether a day (cashDay()'s result) has anything entered: a report of nothing but zeros has not. */
+export const dayHasFigures = day => ENTERED.some(k => amountOf(day?.[k]) !== 0)
+
+/**
+ * Which days Submit week sends. The server acts on it (submitWeek() in
+ * api/src/routes/cashRecon.js) and the page asks from it first
+ * (WeekSubmitButton, over what GET .../cash-recon/week/:monday returns).
+ *
+ *   days       the week's days, Monday first: { date, status, has_figures },
+ *              status null (no report), 'draft' or 'submitted'
+ *   today      the venue's today: a day after it is never sent
+ *   bulk       the venue's "Allow bulk week submission"
+ *   openDates  the days the venue is open; null = no schedule, open every day
+ *
+ * A day with a report that isn't submitted is sent. A day with no report is
+ * sent (an empty one is made) only with bulk on and the venue open that day,
+ * else skipped. with_figures and empty split the days sent.
+ */
+export function weekSubmitPlan({ days = [], today, bulk = false, openDates = null }) {
+  const plan = { submit: [], with_figures: [], empty: [], already: [], skipped: [] }
+  for (const { date, status, has_figures } of days) {
+    if (date > today) continue
+    if (status === 'submitted') plan.already.push(date)
+    else if (status || (bulk && (!openDates || openDates.includes(date)))) {
+      plan.submit.push(date)
+      plan[has_figures ? 'with_figures' : 'empty'].push(date)
+    } else plan.skipped.push(date)
+  }
+  return plan
 }
