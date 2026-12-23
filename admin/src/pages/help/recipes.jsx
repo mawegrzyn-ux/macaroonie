@@ -163,7 +163,9 @@ export function Section() {
       <P>
         Tap a cell to change it: the recipe&apos;s own variations come first, then any recipe, and the portions.
         Each cell has its own <strong>Save this cell</strong>. To clear a set cell tap it, tap the bin and confirm:
-        it then follows the next closest cell. On a phone the matrix is a list per venue.
+        it then follows the next closest cell. On a phone the matrix is a list per venue.{' '}
+        <strong>Costs at</strong> above the matrix shows each cell&apos;s cost at standard prices, last paid or
+        average paid at that venue.
       </P>
       <H3>Options</H3>
       <P>
@@ -176,7 +178,9 @@ export function Section() {
         <strong>Changes nothing</strong>, then <strong>Save rule</strong>. One dish can have its own rule for an
         option (from the option, or from the dish&apos;s matrix, where its one-off options are too). A rule acts
         on whichever recipe the dish uses there, so oat milk has nothing to swap in a takeaway version made
-        without milk.
+        without milk. A rule that adds can add more than one thing: <strong>It adds something else too</strong> puts
+        in another item or prep recipe (a loaded topping: 30 g bacon and 20 g cheddar), up to nine in all. Rules of an
+        option deleted from your option groups are cleared overnight.
       </P>
       <P>
         An option with no rule follows its group&apos;s type (set on the option group): an option that{' '}
@@ -209,7 +213,10 @@ export function Section() {
         sales, each step&apos;s first choice). <strong>Costs at</strong> switches every cost on the page between{' '}
         <strong>Standard</strong> (today&apos;s supplier prices), <strong>Last paid</strong> and{' '}
         <strong>Average paid</strong> at the venue; the cost targets and their colours apply to whichever is picked.
-        Scenarios have the same switch beside their figures (it is how you look at them, not saved with them).
+        A meal deal&apos;s typical picks are the ones guests made at the venue picked (every venue&apos;s with none).
+        Scenarios have the same switch beside their figures, saved with the scenario. In Reports, the{' '}
+        <strong>Dish margins</strong> subject has each dish&apos;s cost, GP and cost % at last paid and at average
+        paid beside the standard ones.
       </P>
       <H3>What really sold: the Sold tab</H3>
       <P>
@@ -229,8 +236,10 @@ export function Section() {
         Cost % is coloured against two figures: at or under the <strong>target</strong> is green (on target), up
         to the <strong>limit</strong> is amber (over target), above the limit is red (over the limit). They start
         at 30% and 35%. People with Costing manage change them in the <strong>Cost targets</strong> card at the
-        bottom of Menu margins, and can give a menu section its own (drinks often run lower), then{' '}
-        <strong>Save</strong>.
+        bottom of Menu margins, and can give a menu section its own (drinks often run lower) or one dish its own
+        (a dish&apos;s own beats its section&apos;s), then <strong>Save</strong>. The same card says which prices the
+        price alerts follow (see Price creep). Targets of a section or dish no longer on any menu are cleared
+        overnight.
       </P>
       <H3>How much of what you sell is costed</H3>
       <P>
@@ -297,7 +306,10 @@ export function Section() {
         <strong>Make a recipe for this dish</strong>; a dish&apos;s matrix has it too. The new recipe starts with the
         dish&apos;s name, its product code as the recipe&apos;s code and its section as the category, and is linked to
         the dish for every venue when the dish has no recipe yet. The dish&apos;s options are listed with what each
-        does, each a tap from its rule.
+        does, each a tap from its rule. On the Menus page, a dish&apos;s editor has <strong>Recipe and cost</strong>:
+        <strong> Its recipe</strong> opens its matrix and <strong>Make a recipe for this dish</strong> starts one (save
+        the menu first if you have just added the dish). From a recipe, <strong>Link a dish</strong> links it for every
+        venue or, with <strong>Where</strong>, for one venue only.
       </P>
       <H3>A recipe&apos;s history</H3>
       <P>

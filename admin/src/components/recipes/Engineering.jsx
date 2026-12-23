@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils'
 import { Field, inputCls, ErrorNote, addDay } from '@/components/staff/shared'
 import { Card, DateButton, Drawer, btn } from '@/components/purchasing/shared'
 import { penceText, pctText } from '@/components/recipes/shared'
-import { CLASSES, NOT_COSTED, averageText } from '@shared/engineering.js'
+import { CLASSES, NOT_COSTED, UNSOLD, averageText } from '@shared/engineering.js'
 
 const qtyText = n => (Number.isInteger(n) ? String(n) : Number(n).toFixed(1))
 const ICONS = { star: Star, plough_horse: Tractor, puzzle: Puzzle, dog: Dog }
@@ -43,7 +43,8 @@ const PLURALS = { star: 'Stars', plough_horse: 'Plough-horses', puzzle: 'Puzzles
 /** A class as a badge with its icon and its name (never colour alone). */
 export function ClassBadge({ cls, className }) {
   const Icon = ICONS[cls] || CircleDashed
-  const words = CLASSES[cls]?.label || 'Not costed'
+  // inventory.engineering-more: a dish on the menu that sold nothing in the days looked at.
+  const words = CLASSES[cls]?.label || (cls === 'unsold' ? UNSOLD.label : 'Not costed')
   return (
     <span className={cn('inline-flex items-center gap-1 h-7 px-2 rounded-full border text-xs font-medium whitespace-nowrap', LOOK[cls] || 'bg-muted text-muted-foreground border-border', className)}
       data-testid="eng-class" data-class={cls || 'none'}>
@@ -116,6 +117,7 @@ export default function Engineering({ venues = [], menus = [] }) {
               <Chip label="Units" value={qtyText(t.units)} />
               {sales && ['star', 'plough_horse', 'puzzle', 'dog'].map(k => <Chip key={k} label={PLURALS[k]} value={t.classes?.[k] ?? 0} cls={LOOK[k]} />)}
               {sales && t.classes?.not_costed > 0 && <Chip label="Not costed" value={t.classes.not_costed} />}
+              {t.classes?.unsold > 0 && <Chip label={UNSOLD.label} value={t.classes.unsold} />}
               {sales && t.gp_pence != null && <Chip label="GP" value={penceText(t.gp_pence)} />}
               {t.uncosted_units > 0 && <Chip label="Left out of GP" value={qtyText(t.uncosted_units) + ' units'} cls="bg-amber-50 border-amber-200 text-amber-900" />}
             </div>
@@ -322,7 +324,7 @@ function SectionTable({ section, sales, onOpen }) {
 }
 
 function DishDrawer({ dish, section, sales, onClose }) {
-  const words = CLASSES[dish.class]
+  const words = dish.class === 'unsold' ? UNSOLD : CLASSES[dish.class]
   return (
     <Drawer title={dish.name} subtitle={sectionName(section)} onClose={onClose}
       footer={(

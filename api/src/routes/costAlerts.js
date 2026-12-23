@@ -15,6 +15,11 @@
 //                    not (latest_id: Today's card key, which marking them seen leaves as it was)
 //   POST /seen       { ids } or { venue_id } (every unseen alert there) or {} (every unseen
 //                    alert)   marked seen by the person, for everyone (Costing manage)
+//   POST /:id/snooze { until } (a day, or null)   off the banner and Today until then (Costing manage)
+//   PUT  /:id/note   { note } (or null)   a note on the alert, by the person (Costing manage)
+//   An alert is also a dish back under (direction 'down', inventory.cost-alerts-more), and follows the
+//   group's alerts basis (inventory.alerts-basis-decision; basis on the alert). The banner leaves out
+//   alerts snoozed past today.
 //   GET  /why        ?dish_id &venue_id &order_type_id &since (a day; 30 days back when left
 //                    out)   a live dish's cost now against its cost at the start of that day:
 //                    which items moved and by how much (whyCostChanged(), the price history)
@@ -58,6 +63,18 @@ async function seesPrices(req) {
 const causeView = (c, prices) => (prices ? c : { ...c, quote_before: null, quote_after: null })
 const alertView = (a, prices) => ({ ...a, causes: (Array.isArray(a.causes) ? a.causes : []).map(c => causeView(c, prices)) })
 
+export const SnoozeBody = z.object({ until: Day.nullable() }).strict()
+export const NoteBody = z.object({ note: z.string().max(500).nullable() }).strict()
+// The furthest an alert can be snoozed.
+export const SNOOZE_MAX_DAYS = 90
+const addDays = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+
+async function ownAlert(tx, tenantId, id) {
+  const [a] = uuid.safeParse(id).success ? await tx`SELECT id FROM cost_alerts WHERE id = ${id} AND tenant_id = ${tenantId}` : []
+  if (!a) throw httpError(404, 'Cost alert not found')
+  return a
+}
+
 async function checkVenue(tx, tenantId, venueId) {
   if (!venueId) return
   const [v] = await tx`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
@@ -92,7 +109,7 @@ export default async function costAlertRoutes(app) {
       const s = alertSummary(rows)
       return {
         venue_id: q.venue_id ?? null, count: s.count, dishes: s.dishes, venues: s.venues, threshold_pct: s.threshold_pct, since: s.since,
-        top: s.top ? { name: s.top.name, pct: s.top.pct } : null, words: s.words,
+        top: s.top ? { name: s.top.name, pct: s.top.pct } : null, words: s.words, back_under: s.back_under,
         newest_id: rows[0]?.id ?? null, newest_at: rows[0]?.at ?? null, latest_id: latest?.id ?? null,
       }
     })
@@ -113,6 +130,33 @@ export default async function costAlertRoutes(app) {
            ${b.venue_id ? tx`AND venue_id = ${b.venue_id}` : tx``}
         RETURNING id`
       return { seen: rows.length }
+    })
+  })
+
+  // inventory.cost-alerts-more: an alert snoozed to a day (it leaves the banner and Today until then; null
+  // takes the snooze off) and a note on it, each by the person, for the group (Costing manage).
+  app.post('/:alertId/snooze', { preHandler: canManage }, async req => {
+    const b = SnoozeBody.parse(req.body || {})
+    return withTenant(req.tenantId, async tx => {
+      const a = await ownAlert(tx, req.tenantId, req.params.alertId)
+      const [{ today }] = await tx`SELECT current_date::text AS today`
+      if (b.until && (b.until <= today || b.until > addDays(today, SNOOZE_MAX_DAYS))) {
+        throw httpError(422, 'Pick a day after today, up to ' + SNOOZE_MAX_DAYS + ' days ahead', { code: 'until' })
+      }
+      await tx`UPDATE cost_alerts SET snoozed_until = ${b.until}::date, snoozed_by = ${b.until ? who(req) : null}
+                WHERE id = ${a.id} AND tenant_id = ${req.tenantId}`
+      return { id: a.id, snoozed_until: b.until, snoozed_by: b.until ? who(req) : null }
+    })
+  })
+
+  app.put('/:alertId/note', { preHandler: canManage }, async req => {
+    const b = NoteBody.parse(req.body || {})
+    const note = b.note && b.note.trim() ? b.note.trim() : null
+    return withTenant(req.tenantId, async tx => {
+      const a = await ownAlert(tx, req.tenantId, req.params.alertId)
+      await tx`UPDATE cost_alerts SET note = ${note}, noted_by = ${note ? who(req) : null}, noted_at = ${note ? tx`now()` : null}
+                WHERE id = ${a.id} AND tenant_id = ${req.tenantId}`
+      return { id: a.id, note, noted_by: note ? who(req) : null }
     })
   })
 

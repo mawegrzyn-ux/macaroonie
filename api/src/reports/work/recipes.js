@@ -160,7 +160,7 @@ export const RECIPE_WORKS = {
 
   menu_engineering: {
     columns: [
-      ['tenant_id', 'uuid'], ['id', 'text'], ['date', 'date'], ['menu_id', 'uuid'], ['section_id', 'uuid'], ['dish_id', 'uuid'],
+      ['tenant_id', 'uuid'], ['id', 'text'], ['date', 'date'], ['venue_id', 'uuid'], ['menu_id', 'uuid'], ['section_id', 'uuid'], ['dish_id', 'uuid'],
       ['dish', 'text'], ['section', 'text'], ['menu', 'text'], ['kind', 'text'], ['class', 'text'], ['popular', 'boolean'], ['profitable', 'boolean'],
       ['units', 'numeric'], ['share_pct', 'numeric'], ['popular_pct', 'numeric'], ['costed_units', 'numeric'], ['uncosted_units', 'numeric'],
       ['net_pence', 'bigint'], ['cost_pence', 'bigint'], ['gp_pence', 'bigint'], ['gp_per_unit_pence', 'numeric'], ['avg_gp_per_unit_pence', 'numeric'],
@@ -175,18 +175,25 @@ export const RECIPE_WORKS = {
       // would engineer days past it and date every row after it, where the period's filter drops them.
       const asked = periods !== undefined ? periods : ranges
       const span = asked?.length ? asked[0] : last
-      const e = await engineeringFor(tx, tenantId, { venueIds, from: span.from, to: span.to })
+      // inventory.engineering-more: each venue engineered on its own (its own sales, its own sections' averages).
+      // Every venue with sales in the span, switched off since or not (review fix).
+      const venues = venueIds
+        ? (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} AND id = ANY(${venueIds}::uuid[]) ORDER BY created_at`)
+        : (await tx`SELECT DISTINCT venue_id AS id FROM dish_cost_days WHERE tenant_id = ${tenantId} AND day BETWEEN ${span.from}::date AND ${span.to}::date`)
       const rows = []
-      for (const s of e.sections) {
+      for (const { id: venueId } of venues) {
+       const e = await engineeringFor(tx, tenantId, { venueIds: [venueId], from: span.from, to: span.to })
+       for (const s of e.sections) {
         for (const d of s.dishes) {
           rows.push({
-            tenant_id: tenantId, id: s.section_id + '|' + d.dish_id, date: span.to, menu_id: s.menu_id, section_id: s.section_id, dish_id: d.dish_id,
-            dish: d.name, section: s.section, menu: s.menu, kind: d.kind || 'dish', class: d.class || 'not_costed', popular: d.popular, profitable: d.profitable,
+            tenant_id: tenantId, id: venueId + '|' + s.section_id + '|' + d.dish_id, date: span.to, venue_id: venueId, menu_id: s.menu_id, section_id: s.section_id, dish_id: d.dish_id,
+            dish: d.name, section: s.section, menu: s.menu, kind: d.kind || 'dish', class: d.class || 'not_costed', popular: !!d.popular, profitable: d.profitable === true,
             units: d.units, share_pct: d.share_pct, popular_pct: s.popular_pct, costed_units: d.costed_units, uncosted_units: d.uncosted_units,
             net_pence: d.net_pence, cost_pence: d.cost_pence, gp_pence: d.gp_pence, gp_per_unit_pence: d.gp_per_unit_pence,
             avg_gp_per_unit_pence: s.avg_gp_per_unit_pence, cost_pct: d.cost_pct, suggestion: classWords(d.class).suggestion,
           })
         }
+       }
       }
       return rows
     },
@@ -200,6 +207,9 @@ export const RECIPE_WORKS = {
       ['price_pence', 'int'], ['net_pence', 'int'], ['vat_rate', 'numeric'],
       ['cost', 'numeric'], ['cost_low', 'numeric'], ['cost_high', 'numeric'], ['gp_pence', 'int'], ['cost_pct', 'numeric'],
       ['band', 'text'], ['target_pct', 'numeric'], ['coverage', 'text'], ['gaps', 'int'],
+      // inventory.margins-basis-more: the same dish at what was paid there (last paid, average paid).
+      ['cost_last', 'numeric'], ['gp_last_pence', 'int'], ['cost_pct_last', 'numeric'],
+      ['cost_average', 'numeric'], ['gp_average_pence', 'int'], ['cost_pct_average', 'numeric'],
     ],
     async fill(tx, { tenantId, venueIds }) {
       // Loaded when a run asks for it: the menu and dish loaders reach the menus' own files.
@@ -217,11 +227,23 @@ export const RECIPE_WORKS = {
       ])
       const rows = []
       for (const { id: venueId } of venues) {
+        // One ctx (at a venue it holds what was paid there too), looked at on each basis.
         const ctx = await loadDishCosting(tx, tenantId, venueId, { recipes })
+        const on = basis => ({ ...ctx, basis, _memo: new Map() })
+        const last = on('last')
+        const average = on('average')
         for (const menu of menus.filter(m => !m.venue_id || m.venue_id === venueId)) {
           for (const t of types) {
-            for (const r of menuMargins(menu, { venue_id: venueId, revenue_stream_id: null, order_type_id: t.id }, ctx, { rates, settings, withOptions: false })) {
+            const scope = { venue_id: venueId, revenue_stream_id: null, order_type_id: t.id }
+            const paid = c => new Map(menuMargins(menu, scope, c, { rates, settings, withOptions: false }).map(r => [r.dish_id, r]))
+            const [byLast, byAverage] = [paid(last), paid(average)]
+            const pctOf = r => (!r ? null : r.kind === 'deal' ? r.cost_pct_max : r.cost_pct)
+            for (const r of menuMargins(menu, scope, ctx, { rates, settings, withOptions: false })) {
+              const l = byLast.get(r.dish_id)
+              const a = byAverage.get(r.dish_id)
               rows.push({
+                cost_last: l?.cost ?? null, gp_last_pence: l?.gp_pence ?? null, cost_pct_last: pctOf(l),
+                cost_average: a?.cost ?? null, gp_average_pence: a?.gp_pence ?? null, cost_pct_average: pctOf(a),
                 tenant_id: tenantId, id: [r.dish_id, venueId, t.id].join('|'), venue_id: venueId, menu_id: menu.id, dish_id: r.dish_id,
                 order_type_id: t.id, dish: r.name, menu: menu.name, section: r.section, kind: r.kind, order_type: t.name,
                 recipe: r.recipe?.name ?? null, why: r.why, has_recipe: !!r.recipe,

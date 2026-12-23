@@ -141,7 +141,7 @@ export default function Inventory() {
             <div className="rounded-xl border bg-background p-4 space-y-2" data-testid="stock-moved">
               <p className="text-sm font-medium">Stock on hand has a page of its own</p>
               <p className="text-sm text-muted-foreground">On hand, counts by storage area, approvals, adjustments and each item&apos;s history are on the Stock page.</p>
-              <Link to="/stock" className={btn.primary + ' h-12 w-fit'} data-testid="stock-moved-open">Open Stock</Link>
+              <Link to="/stock" className={cn(btn.primary, 'h-12 w-fit')} data-testid="stock-moved-open">Open Stock</Link>
             </div>
           ) : (<>
           <div className="flex flex-wrap gap-2">
@@ -843,7 +843,7 @@ function CategoriesModal({ onClose }) {
   const reorder = useMutation({ mutationFn: ids => api.patch('/inventory/categories/reorder', { ids }), onSuccess: inval })
   const del = useMutation({ mutationFn: id => api.delete(`/inventory/categories/${id}`), onSuccess: inval })
   return (
-    <Modal title="Categories" onClose={onClose}>
+    <Modal title="Categories" onClose={onClose} dirty={!!name.trim()}>
       <p className="text-sm text-muted-foreground">Drag to set the order items are grouped in on order lists and orders.</p>
       <SortableRows items={categories} onReorder={ids => reorder.mutate(ids)}
         renderItem={c => <CategoryRow c={c} onSaved={inval} onDelete={() => del.mutate(c.id)} />} />

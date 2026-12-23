@@ -10,7 +10,9 @@ import { engineer, withoutSales } from '../../../shared/engineering.js'
 
 /**
  * Menu engineering over dish_cost_days (inventory phase 7a): the rows summed
- * by dish, section and whether every unit was costed, the dishes' kinds (a
+ * by dish, section and whether any unit was costed (wave 5: the costed units
+ * of a partly costed day count for GP; the dishes of the draft's sections that
+ * sold nothing join them), the dishes' kinds (a
  * meal deal) and their sections' menus, then engineer(). Shared by the route,
  * the report work and Pepper (through the route). { sections (each with
  * menu_id and menu), total, left_out, auto_deals, worked_out_at }; with
@@ -22,9 +24,9 @@ import { engineer, withoutSales } from '../../../shared/engineering.js'
  */
 export async function engineeringFor(tx, tenantId, { venueIds = null, from, to, menuId = null, sales = true } = {}) {
   const rows = await tx`
-    SELECT d.dish_id, d.name, d.section_id, d.section, d.left_out, (d.cost IS NOT NULL AND d.uncosted_qty = 0) AS costed,
+    SELECT d.dish_id, d.name, d.section_id, d.section, d.left_out, (d.cost IS NOT NULL) AS costed,
            sum(d.qty)::float8 AS qty, sum(d.net_pence)::bigint AS net_pence, sum(d.cost)::float8 AS cost,
-           sum(d.typical_qty)::float8 AS typical_qty
+           sum(d.uncosted_qty)::float8 AS uncosted_qty, sum(d.typical_qty)::float8 AS typical_qty
       FROM dish_cost_days d
      WHERE d.tenant_id = ${tenantId} AND d.day BETWEEN ${from}::date AND ${to}::date
        ${venueIds ? tx`AND d.venue_id = ANY(${venueIds}::uuid[])` : tx``}
@@ -42,13 +44,18 @@ export async function engineeringFor(tx, tenantId, { venueIds = null, from, to, 
   const kindOf = new Map(dishes.map(d => [d.id, d.kind === 'combo' ? 'deal' : 'dish']))
   // A menu named: its sections only (the draft's; a release keeps the draft's ids).
   const kept = menuId ? rows.filter(r => r.section_id && secOf.get(r.section_id)?.menu_id === menuId) : rows
+  // inventory.engineering-more: the draft's dishes in the sections that sold, so a dish that sold nothing is one of them.
+  const onMenu = sectionIds.length ? await tx`
+    SELECT i.id AS dish_id, i.name, i.section_id, CASE WHEN i.kind = 'combo' THEN 'deal' ELSE 'dish' END AS kind
+      FROM menu_items i
+     WHERE i.tenant_id = ${tenantId} AND i.section_id = ANY(${sectionIds}::uuid[]) AND COALESCE(i.item_type, '') <> 'service'` : []
   const result = engineer(kept.map(r => ({
     dish_id: r.dish_id, name: r.name, section_id: r.section_id, section: secOf.get(r.section_id)?.title ?? r.section,
     kind: r.dish_id ? (kindOf.get(r.dish_id) ?? null) : null, left_out: r.left_out,
     qty: r.qty, net_pence: Number(r.net_pence), typical_qty: r.typical_qty,
-    // A row with any unit not costed is left out of GP (all its units), never priced at nil.
-    cost: r.costed ? r.cost : null, uncosted_qty: r.costed ? 0 : r.qty,
-  })))
+    // A day with some units not costed counts its costed ones for GP (engineer()'s into()); none costed is no GP.
+    cost: r.costed ? r.cost : null, uncosted_qty: r.costed ? r.uncosted_qty : r.qty,
+  })), { onMenu })
   for (const s of result.sections) {
     const m = secOf.get(s.section_id)
     s.menu_id = m?.menu_id ?? null

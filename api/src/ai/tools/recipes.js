@@ -356,6 +356,8 @@ export const marginTools = [
       order_type: TypeText.describe('The order type: eat in, take out, delivery...'),
       only: z.enum(['over_target', 'all']).optional().describe('over_target for the dishes above the target only'),
       draft: z.boolean().optional(),
+      // inventory.margins-basis-more
+      basis: z.enum(BASIS_KEYS).optional().describe('standard (today\'s supplier prices; unless asked), last (last paid at the venue) or average (average paid there)'),
     }),
     readOnly: true,
     async run(ctx, input) {
@@ -363,15 +365,15 @@ export const marginTools = [
       const choices = await callApi(ctx, 'GET', '/api/menu-margins')
       const menu = pickByName(choices.choices.menus, input.menu, m => m.name, 'menu', 'No menus yet.')
       const { scope, where } = await scopeFor(ctx, input)
-      const q = new URLSearchParams({ menu_id: menu.id, ...scope, version: input.draft ? 'draft' : 'live' })
+      const q = new URLSearchParams({ menu_id: menu.id, ...scope, version: input.draft ? 'draft' : 'live', ...(input.basis && input.basis !== 'standard' ? { basis: input.basis } : {}) })
       const r = await callApi(ctx, 'GET', '/api/menu-margins?' + q.toString())
       if (r.message) return { menu: menu.name, where, message: r.message, page: '/menu-margins' }
       const pctOf = x => (x.kind === 'deal' ? x.cost_pct_max : x.cost_pct)
       const rows = r.rows.filter(x => pctOf(x) != null && (input.only !== 'over_target' || x.band === 'watch' || x.band === 'over'))
         .sort((a, b) => pctOf(b) - pctOf(a))
       return {
-        menu: menu.name, where, version: r.menu.version,
-        targets: 'target ' + pct(r.settings.target_pct) + ', limit ' + pct(r.settings.limit_pct),
+        menu: menu.name, where, version: r.menu.version, costs_at: basisWords(r.basis || 'standard'),
+        targets: 'target ' + pct(r.settings.target_pct) + ', limit ' + pct(r.settings.limit_pct) + ((r.settings.dishes || []).length ? ' (some dishes have their own)' : ''),
         counts: { dishes: r.counts.dishes, over_the_limit: r.counts.over, over_target: r.counts.watch, partly_costed: r.counts.partial, not_costed: r.counts.uncosted },
         dishes: rows.slice(0, MAX_LIST).map(x => ({
           dish: x.name, ...(x.section ? { section: x.section } : {}),
@@ -799,6 +801,7 @@ async function savedScope(ctx, input, saved) {
   return { venue_id: venueId || null, revenue_stream_id: streamId || null, order_type_id: typeId || null }
 }
 
+const basisWords = b => (b === 'last' ? 'last paid' : b === 'average' ? 'average paid' : 'standard prices')
 const noteWords = n => (n == null || n === '' ? 'none' : n.length > 80 ? n.slice(0, 77) + '...' : n)
 
 /**
@@ -822,12 +825,14 @@ async function scenarioPlan(ctx, input) {
     base = {
       name: saved.name, menu_id: menu.id, ...(await savedScope(ctx, input, saved)),
       mix_days: input.days || saved.mix_days, notes: input.notes !== undefined ? input.notes || null : saved.notes ?? null,
+      basis: input.basis || saved.basis || 'standard',
     }
   } else {
     const { scope } = await scopeFor(ctx, input, { onlyVenue: false })
     base = {
       name: input.name, menu_id: menu.id, venue_id: scope.venue_id || null, revenue_stream_id: scope.revenue_stream_id || null,
       order_type_id: scope.order_type_id || null, mix_days: input.days || 28, notes: input.notes || null,
+      basis: input.basis || 'standard',
     }
   }
   // The draft's sections and dishes, from the scenario's own read (Costing view, like the tool).
@@ -854,6 +859,7 @@ async function scenarioPlan(ctx, input) {
       changed.push('Where: ' + was.where + ' to ' + fig.where)
     }
     if (base.mix_days !== saved.mix_days) changed.push('The mix: the last ' + plural(saved.mix_days, 'day') + ' to the last ' + plural(base.mix_days, 'day'))
+    if (base.basis !== (saved.basis || 'standard')) changed.push('Costs at: ' + basisWords(saved.basis) + ' to ' + basisWords(base.basis))
     if ((base.notes ?? null) !== (saved.notes ?? null)) changed.push('Notes: ' + noteWords(saved.notes) + ' to ' + noteWords(base.notes))
   }
   return { menu, where: fig.where, body, fig, same, saved, changed }
@@ -968,6 +974,7 @@ export const engineeringTools = [
       stream: StreamText.describe('A revenue stream at that venue'),
       order_type: TypeText.describe('The order type (its VAT and its sales): eat in, take out...'),
       days: z.number().int().min(1).max(93).optional().describe('The mix: units sold over the last days up to yesterday (28 unless asked)'),
+      basis: z.enum(BASIS_KEYS).optional().describe('The costs it is worked out on, kept with it: standard (today\'s supplier prices; unless asked), last (last paid) or average (average paid)'),
       changes: z.array(ChangeIn).min(1).max(20),
       notes: z.string().trim().max(1000).optional(),
       replace: z.boolean().optional(),

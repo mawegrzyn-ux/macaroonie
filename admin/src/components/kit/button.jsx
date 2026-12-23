@@ -1,6 +1,7 @@
 // The kit's buttons (docs/OFFICE_UI.md, section 7). Heights come from
 // --control-h, which only the office sets (index.css); elsewhere they are 44 px.
 
+import { forwardRef } from 'react'
 import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -20,23 +21,23 @@ const KINDS = {
 export const btnCls = (kind = 'plain', className) => cn(BASE, KINDS[kind] || KINDS.plain, className)
 
 /** A button. `busy` shows a spinner and stops a second tap. */
-export function Btn({ kind = 'plain', busy = false, disabled, type = 'button', className, title, children, ...rest }) {
+export const Btn = forwardRef(function Btn({ kind = 'plain', busy = false, disabled, type = 'button', className, title, children, ...rest }, ref) {
   return (
-    <button {...rest} type={type} title={title} aria-label={rest['aria-label'] ?? title} disabled={disabled || busy}
+    <button ref={ref} {...rest} type={type} title={title} aria-label={rest['aria-label'] ?? title} disabled={disabled || busy}
       className={btnCls(kind, className)}>
       {busy && <Loader2 className="w-4 h-4 animate-spin" />}
       {children}
     </button>
   )
-}
+})
 
 /** A button that is only an icon everyone knows (close, back, a bin): `label` is what it says to a screen reader. */
-export function IconBtn({ icon: Icon, label, danger = false, className, ...rest }) {
+export const IconBtn = forwardRef(function IconBtn({ icon: Icon, label, danger = false, className, ...rest }, ref) {
   return (
-    <button type="button" {...rest} aria-label={label} title={label}
+    <button ref={ref} type="button" {...rest} aria-label={label} title={label}
       className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-lg text-muted-foreground touch-manipulation disabled:opacity-50',
         danger ? 'hover:text-destructive hover:bg-destructive/10' : 'hover:bg-muted office:hover:bg-accent', className)}>
       <Icon className="w-5 h-5" />
     </button>
   )
-}
+})

@@ -68,7 +68,8 @@ export default function PrintDesigner() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { canManage } = usePermission('pos_setup')
-  const { venues, venueId: storeVenueId } = usePosVenue()
+  // The design is the company's: the venue only says what the preview is filled with.
+  const { venues, venueId: storeVenueId } = usePosVenue({ keepsWork: true })
   const { data: design, error, isLoading } = useQuery({ queryKey: ['print-design', id], queryFn: () => api.get('/pos/print-designs/' + id) })
   const [draft, setDraft] = useState(null)
   const [where, setWhere] = useState('')

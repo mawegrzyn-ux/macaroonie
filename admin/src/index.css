@@ -236,6 +236,6 @@
 /* A control drawn by the box round an input nobody sees (a switch, a date
    button) shows the ring on that box; a control in a box that cuts what
    sticks out of it (a row of tabs) shows it inside its own edge. */
-:root[data-office] :has(> input:is(.sr-only, .opacity-0):focus-visible) { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
+:root[data-office] :has(> :is(input, select):is(.sr-only, .opacity-0):focus-visible) { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
 :root[data-office] .overflow-hidden > :is(button, a, label):focus-visible { outline-offset: -4px; }
 :root[data-office] .overflow-hidden > :is(.bg-primary, .bg-foreground, .office\:bg-foreground):focus-visible { outline-color: currentColor; }

@@ -293,7 +293,7 @@ export function scenarioFigures(menu, scope, ctx, { rates = [], settings = null,
     const { i, s, row, deal, priceBefore, priceAfter, ap, costBefore, costAfter } = w
     const sec = bySection.get(s.id) || bySection.set(s.id, { b: sideSums(), a: sideSums(), units: 0, left_out_units: 0 }).get(s.id)
     {
-      const t = thresholdsFor(settings, s.id)
+      const t = thresholdsFor(settings, s.id, i.id)
       const side = (price, cost) => {
         const m = margin({ gross_pence: price ?? 0, vat_rate: row.vat_rate, cost })
         return {
@@ -369,9 +369,71 @@ export function pushPrices(full, changes = []) {
   return { full: out, prices, skipped: [...new Set(skipped)] }
 }
 
+const low = t => String(t ?? '').trim().toLowerCase()
+
+/**
+ * A scenario's changes for another menu (inventory.push-prices-more): its
+ * dishes and sections found there by name (each menu's dish is its own row),
+ * every-dish changes as they are, cost changes left out (a push writes
+ * prices). names: the scenario menu's { sections: { id: title }, dishes:
+ * { id: name } }; other: the other menu's whole tree.
+ * -> { changes, missing: [words] } (a dish or section it hasn't)
+ */
+export function changesFor(changes = [], names = {}, other = {}) {
+  const out = []
+  const missing = []
+  const dishes = (other.sections || []).flatMap(s => (s.items || []).map(i => ({ id: i.id, name: i.name })))
+  for (const c of changes || []) {
+    if (c.what !== 'price') continue
+    if (c.applies === 'all') { out.push(c); continue }
+    if (c.applies === 'section') {
+      const title = names.sections?.[c.section_id]
+      const hit = (other.sections || []).find(s => low(s.title) === low(title))
+      if (hit) out.push({ ...c, section_id: hit.id }); else missing.push((title || 'A section') + ' is not on ' + (other.name || 'that menu'))
+      continue
+    }
+    const name = names.dishes?.[c.dish_id]
+    const hits = dishes.filter(d => low(d.name) === low(name))
+    if (hits.length) for (const h of hits) out.push({ ...c, dish_id: h.id })
+    else missing.push((name || 'A dish') + ' is not on ' + (other.name || 'that menu'))
+  }
+  return { changes: out, missing: [...new Set(missing)] }
+}
+
+/**
+ * Undo a push on a menu's whole tree (inventory.push-prices-more): each price
+ * the push wrote (pushPrices()'s rows) put back to what it was, where it is
+ * still what the push wrote; one changed since is kept as it is now and
+ * listed. -> { full, undone: [rows], kept: [rows with now_pence] }
+ */
+export function undoPrices(full, prices = []) {
+  const out = clone(full)
+  const undone = []
+  const kept = []
+  const itemOf = id => { for (const s of out.sections || []) for (const i of s.items || []) if (i.id === id) return i; return null }
+  for (const p of prices || []) {
+    const it = itemOf(p.dish_id)
+    let at = null
+    if (it && p.kind === 'dish') at = { get: () => it.price_pence ?? null, set: v => { it.price_pence = v } }
+    else if (it && p.kind === 'option') {
+      const o = (it.variant_groups || []).flatMap(g => g.options || []).find(x => (x.option_id ?? x.id) === p.option_id)
+      if (o) at = { get: () => o.price_pence ?? null, set: v => { o.price_pence = v; o.overridden = o.default_pence === undefined || v !== o.default_pence } }
+    } else if (it && p.kind === 'variant') {
+      const v = (it.variants || []).find(x => low(x.label) === low(p.label))
+      if (v) at = { get: () => v.price_pence ?? null, set: n => { v.price_pence = n } }
+    }
+    if (!at) { kept.push({ ...p, now_pence: null, why: 'gone' }); continue }
+    const now = at.get()
+    if (now !== (p.to_pence ?? null)) { kept.push({ ...p, now_pence: now, why: 'changed' }); continue }
+    at.set(p.from_pence ?? null)
+    undone.push(p)
+  }
+  return { full: out, undone, kept }
+}
+
 /** A short fingerprint of a list of price changes: Push prices saves only what its preview showed. */
 export function priceStamp(prices = []) {
-  const text = JSON.stringify(prices.map(p => [p.dish_id, p.kind, p.option_id || p.label || '', p.from_pence, p.to_pence]))
+  const text = JSON.stringify(prices.map(p => [p.menu_id || '', p.dish_id, p.kind, p.option_id || p.label || '', p.from_pence, p.to_pence]))
   let h = 5381
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0
   return h.toString(36) + '-' + prices.length

@@ -259,7 +259,7 @@ function Counting({ c, venueId, phone, onClose }) {
 
       {canCount && <div className={cn('flex flex-wrap gap-2', phone && 'fixed bottom-0 inset-x-0 bg-background border-t p-3 z-20')}>
         {area && (
-          <button type="button" className={btn.outline + ' h-12'} disabled={areaDone.isPending}
+          <button type="button" className={cn(btn.outline, 'h-12')} disabled={areaDone.isPending}
             onClick={() => areaDone.mutate({ id: area.id, done: !area.done })} data-testid="stock-count-area-done">
             {area.done ? <><Circle className="w-4 h-4" />Not done yet</> : <><CheckCircle2 className="w-4 h-4" />{area.name} done</>}
           </button>
@@ -268,12 +268,12 @@ function Counting({ c, venueId, phone, onClose }) {
         {cancelling ? (
           <span className="inline-flex gap-1">
             <button type="button" className="h-12 px-3 rounded-lg bg-destructive text-destructive-foreground text-sm" onClick={() => cancel.mutate()} data-testid="stock-count-cancel-yes">Yes, cancel the count</button>
-            <button type="button" className={btn.outline + ' h-12'} onClick={() => setCancelling(false)}>Keep it</button>
+            <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setCancelling(false)}>Keep it</button>
           </span>
         ) : (
-          <button type="button" className={btn.ghost + ' h-12'} onClick={() => setCancelling(true)} data-testid="stock-count-cancel">Cancel count</button>
+          <button type="button" className={cn(btn.ghost, 'h-12')} onClick={() => setCancelling(true)} data-testid="stock-count-cancel">Cancel count</button>
         )}
-        <button type="button" className={btn.primary + ' h-12'} disabled={submit.isPending || flushing} onClick={startSubmit} data-testid="stock-count-submit">
+        <button type="button" className={cn(btn.primary, 'h-12')} disabled={submit.isPending || flushing} onClick={startSubmit} data-testid="stock-count-submit">
           {(submit.isPending || flushing) && <Loader2 className="w-4 h-4 animate-spin" />}Submit the count
         </button>
       </div>}
@@ -284,10 +284,10 @@ function Counting({ c, venueId, phone, onClose }) {
       {missing && (
         <Modal title="Not counted yet" onClose={() => setMissing(null)}
           footer={<>
-            <button type="button" className={btn.primary + ' h-12'} disabled={submit.isPending || flushing} onClick={zeroAndSubmit} data-testid="stock-count-zero-all">
+            <button type="button" className={cn(btn.primary, 'h-12')} disabled={submit.isPending || flushing} onClick={zeroAndSubmit} data-testid="stock-count-zero-all">
               Confirm all {missing.length} as zero and submit
             </button>
-            <button type="button" className={btn.outline + ' h-12'} onClick={() => setMissing(null)}>Go back and count</button>
+            <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setMissing(null)}>Go back and count</button>
           </>}>
           <p className="text-sm">A full count covers every item at the venue. These have no count: is there none of each?</p>
           <ul className="text-sm divide-y rounded-lg border" data-testid="stock-count-missing">

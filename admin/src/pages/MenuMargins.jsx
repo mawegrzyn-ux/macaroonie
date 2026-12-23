@@ -32,12 +32,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { BadgePercent, Loader2, Download, AlertTriangle, ChevronRight, Layers, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { PageHeader, Segmented, Field, inputCls, ErrorNote, ConfirmDelete } from '@/components/staff/shared'
 import { Card, NumInput, Drawer, btn } from '@/components/purchasing/shared'
 import { pounds, penceText, pctText, BandBadge, bandWord, CoverageBadge, BASES } from '@/components/recipes/shared'
+import { ALERT_BASES, ALERT_BASIS_KEYS } from '@shared/priceCreep.js'
 
 // The Sold tab (inventory phase 5): what really sold, from usage from sales. Loaded on demand.
 const SoldMargins = lazy(() => import('@/components/recipes/SoldMargins'))
@@ -189,7 +191,7 @@ export default function MenuMargins() {
             <MarginTable rows={rows} onOpen={setOpen} loading={margins.isFetching} />
           </>
         )}
-        {c && <TargetsCard settings={choices.data.settings} sections={data?.sections || []} canManage={canManage} />}
+        {c && <TargetsCard settings={choices.data.settings} sections={data?.sections || []} dishes={data?.rows || []} canManage={canManage} />}
         </>)}
       </div>
       {open && <DishExplain row={open} q={{ venue_id: data?.scope?.venue_id, revenue_stream_id: data?.scope?.revenue_stream_id, order_type_id: data?.scope?.order_type_id, version }}
@@ -365,14 +367,25 @@ function Steps({ title, rows }) {
 }
 
 /** The target and limit cost %, with sections' own; one Save for the card, sent whole. */
-function TargetsCard({ settings, sections, canManage }) {
+function TargetsCard({ settings, sections, dishes = [], canManage }) {
   const api = useApi()
   const qc = useQueryClient()
-  const from = s => ({ target_pct: s.target_pct, limit_pct: s.limit_pct, sections: (s.sections || []).map(x => ({ section_id: x.section_id, target_pct: x.target_pct, limit_pct: x.limit_pct })) })
+  // The whole settings go back on Save (rule 13): the group's, each section's own, each dish's own, the alerts' basis.
+  const from = s => ({
+    target_pct: s.target_pct, limit_pct: s.limit_pct,
+    sections: (s.sections || []).map(x => ({ section_id: x.section_id, target_pct: x.target_pct, limit_pct: x.limit_pct })),
+    dishes: (s.dishes || []).map(x => ({ dish_id: x.dish_id, target_pct: x.target_pct, limit_pct: x.limit_pct })),
+    alerts_basis: s.alerts_basis || 'standard',
+  })
+  const savedNames = Object.fromEntries((settings?.dishes || []).filter(x => x.name).map(x => [x.dish_id, x.name + (x.menu ? ' (' + x.menu + ')' : '')]))
   const [d, setD] = useState(() => from(settings))
   useEffect(() => { setD(from(settings)) }, [settings?.updated_at, settings?.target_pct, settings?.limit_pct])
   const dirty = JSON.stringify(d) !== JSON.stringify(from(settings))
   const [adding, setAdding] = useState('')
+  const [addingDish, setAddingDish] = useState('')
+  const dishName = id => dishes.find(x => x.dish_id === id)?.name || savedNames[id] || 'A dish of another menu'
+  const freeDishes = dishes.filter(x => x.dish_id && !d.dishes.some(y => y.dish_id === x.dish_id))
+  const setDish = (i, patch) => setD(x => ({ ...x, dishes: x.dishes.map((s, j) => (j === i ? { ...s, ...patch } : s)) }))
   const save = useMutation({
     mutationFn: () => api.put('/menu-margins/settings', d),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['menu-margins'] }),
@@ -417,11 +430,44 @@ function TargetsCard({ settings, sections, canManage }) {
             </button>
           </div>
         )}
+        {d.dishes.length > 0 && (
+          <ul className="space-y-2" data-testid="targets-dishes">
+            {d.dishes.map((x, i) => (
+              <li key={x.dish_id} className="flex flex-wrap items-end gap-3 rounded-lg border p-2">
+                <span className="flex-1 min-w-[10rem] text-sm font-medium self-center">{dishName(x.dish_id)} <span className="text-xs text-muted-foreground">its own</span></span>
+                <Field label="Target %"><NumInput value={x.target_pct} onChange={v => setDish(i, { target_pct: v })} disabled={!canManage} className="h-12 w-24" /></Field>
+                <Field label="Limit %"><NumInput value={x.limit_pct} onChange={v => setDish(i, { limit_pct: v })} disabled={!canManage} className="h-12 w-24" /></Field>
+                {canManage && <ConfirmDelete label="Take the dish's own off" onConfirm={() => setD(y => ({ ...y, dishes: y.dishes.filter((_, j) => j !== i) }))} big />}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canManage && freeDishes.length > 0 && (
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label="A dish with its own (beats its section's)">
+              <select className={cn(inputCls, 'h-12 w-56')} value={addingDish} onChange={e => setAddingDish(e.target.value)} data-testid="targets-dish">
+                <option value="">Pick a dish</option>
+                {freeDishes.map(x => <option key={x.dish_id} value={x.dish_id}>{x.name}</option>)}
+              </select>
+            </Field>
+            <button type="button" className={cn(btn.outline, 'h-12')} disabled={!addingDish} onClick={() => { setD(x => ({ ...x, dishes: [...x.dishes, { dish_id: addingDish, target_pct: x.target_pct, limit_pct: x.limit_pct }] })); setAddingDish('') }}>
+              <Plus className="w-4 h-4" />Add
+            </button>
+          </div>
+        )}
+        <Field label="Price alerts follow">
+          <select className={cn(inputCls, 'h-12 w-full max-w-md')} value={d.alerts_basis} disabled={!canManage} onChange={e => setD(x => ({ ...x, alerts_basis: e.target.value }))} data-testid="targets-alerts-basis">
+            {ALERT_BASIS_KEYS.map(k => <option key={k} value={k}>{ALERT_BASIS_LABELS[k]}</option>)}
+          </select>
+        </Field>
+        <p className="text-xs text-muted-foreground">{ALERT_BASES[d.alerts_basis]}. Dishes over target on Today and in rules follow the same prices.</p>
         <ErrorNote error={save.error} />
       </div>
     </Card>
   )
 }
+
+const ALERT_BASIS_LABELS = { standard: 'List prices (each venue\'s supplier prices)', last: 'Last paid', average: 'Average paid' }
 
 /** The rows as a CSV file, as the page shows them (the options under their dish). */
 function downloadCsv(data, rows) {
@@ -439,10 +485,6 @@ function downloadCsv(data, rows) {
     }
   }
   const blob = new Blob([out.map(r => r.map(cell).join(',')).join('\n') + '\n'], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'menu-margins-' + String(data.menu?.name || 'menu').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  // A browser's download, or the Office app's share sheet (lib/officeApp.jsx).
+  saveFile(blob, 'menu-margins-' + String(data.menu?.name || 'menu').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv').catch(() => {})
 }

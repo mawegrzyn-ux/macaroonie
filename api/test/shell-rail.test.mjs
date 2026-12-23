@@ -2,7 +2,7 @@
 // sections have a key, which one the person is in, icons, and the venue kept.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { KEYS_MAX, initials, keysThatFit, linkAt, railSections, sectionIcon } from '../../admin/src/components/layout/railRule.js'
+import { KEYS_MAX, initials, keysThatFit, linkAt, railSections, rowsOf, sectionIcon } from '../../admin/src/components/layout/railRule.js'
 import { chosenVenue } from '../../admin/src/components/layout/venueRule.js'
 import { SECTIONS } from '../../shared/nav/sections.js'
 
@@ -17,6 +17,15 @@ const TREE = [
 test('a section with no page in it has no key, and a link alone has its own', () => {
   assert.deepEqual(railSections(TREE).map(s => [s.label, s.links.length]), [['Service', 3], ['Our own', 2], ['Home', 1]])
   assert.deepEqual(railSections(undefined), [])
+})
+
+test('a section inside a section: its pages are in the outer one\'s panel', () => {
+  const nested = [{ kind: 'section', id: 'o', label: 'Outer', children: [link('Menus', '/menus', [link('Tax rates', '/menus/tax')]),
+    { kind: 'section', id: 'i', label: 'Inner', children: [link('Rota', '/rota')] }] }]
+  const [outer] = railSections(nested)
+  assert.deepEqual(outer.links.map(l => l.route), ['/menus', '/menus/tax', '/rota'])
+  assert.deepEqual(rowsOf(outer.node).map(n => n.route), ['/menus', '/rota'], 'a page\'s own sub-pages stay under it')
+  assert.equal(linkAt([outer], '/rota').section.label, 'Outer')
 })
 
 test('the key lit is the section of the page with the longest address the person is under', () => {

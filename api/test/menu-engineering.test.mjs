@@ -63,7 +63,7 @@ const CHANGES = () => [
   { what: 'price', applies: 'dish', section_id: null, dish_id: coke.id, how: 'set', value: 3, round_to: null, round: null },
 ]
 const body = (extra = {}) => ({
-  name: 'Ten percent', menu_id: menu.id, venue_id: soho, revenue_stream_id: null, order_type_id: eatIn, mix_days: 7, changes: CHANGES(), notes: null, ...extra,
+  name: 'Ten percent', menu_id: menu.id, venue_id: soho, revenue_stream_id: null, order_type_id: eatIn, mix_days: 7, changes: CHANGES(), notes: null, basis: 'standard', ...extra,
 })
 
 test.before(async () => {
@@ -457,7 +457,7 @@ test('push prices: a preview of every price, refused without Menus manage, writt
 
 test('push prices at a venue menu and its stream: the dish\'s one price, wherever the menu is sold', async () => {
   const s = await ok(owner.post('/api/cost-scenarios', {
-    name: 'Bar burger up', menu_id: sohoMenu.id, venue_id: soho, revenue_stream_id: bar, order_type_id: takeOut, mix_days: 7, notes: null,
+    name: 'Bar burger up', menu_id: sohoMenu.id, venue_id: soho, revenue_stream_id: bar, order_type_id: takeOut, mix_days: 7, notes: null, basis: 'standard',
     changes: [{ what: 'price', applies: 'dish', section_id: null, dish_id: sohoBurger.id, how: 'amount', value: 0.5, round_to: 1, round: 'nearest' }],
   }))
   const p = await ok(owner.post(`/api/cost-scenarios/${s.id}/push/preview`, {}))

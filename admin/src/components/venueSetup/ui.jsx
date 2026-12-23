@@ -11,7 +11,8 @@ import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { Section, btnCls, inputCls } from '@/components/kit'
 
 // The plain parts are the office kit's (components/kit): new code imports them from there.
-export const btn = btnCls('quiet', 'px-4')
+// No colour of its own, under the pointer either: callers give it one.
+export const btn = btnCls('quiet', 'px-4 hover:bg-transparent office:hover:bg-transparent')
 export const primary = btnCls('main')
 export const outline = btnCls('plain')
 export const inp = inputCls

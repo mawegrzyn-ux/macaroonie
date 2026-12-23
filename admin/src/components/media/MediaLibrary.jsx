@@ -100,9 +100,10 @@ export function MediaLibraryModal({
   // ESC closes
   useEffect(() => {
     if (!open || inline) return
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // First, and as answered: the kit window it was opened from stays open (components/kit/window.jsx).
+    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() } }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open, inline, onClose])
 
   // Queries

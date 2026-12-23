@@ -172,20 +172,25 @@ export function matchLink(terms, { labelWords, keywordWords, descriptionWords, p
 /** What a page's own ask is worth: more than any query's words can score. */
 export const ASK_SCORE = 1000
 
+/** Whether the terms are these words, each as typed, in any order. */
+const asTyped = (terms, words) => terms.length === words.length && terms.every(t => words.includes(t)) && words.every(w => terms.includes(w))
+
 /**
- * Whether the query is one of a page's asks (its record's `asks`): 2 = the
- * whole of one, in any order, 1 = the start of one while it is being typed
- * ("new boo", "close a"), 0 = none. Filler words count for neither.
+ * Whether the query is one of a page's asks (its record's `asks`): 3 = the
+ * whole of one as typed, in any order, 2 = the whole of one in another form
+ * ("orders" for "order"), 1 = the start of one while it is being typed
+ * ("new boo", "close a"), 0 = none. Filler words count for none.
  */
 export function askHit(terms, asks) {
   let best = 0
   for (const ask of asks || []) {
     const words = searchTerms(ask)
     if (terms.length > words.length) continue
+    if (asTyped(terms, words)) return 3
     const same = (t, w) => t === w || wordForms(w).some(f => wordForms(t).includes(f))
-    if (terms.length === words.length && terms.every(t => words.some(w => same(t, w))) && words.every(w => terms.some(t => same(t, w)))) return 2
+    if (terms.length === words.length && terms.every(t => words.some(w => same(t, w))) && words.every(w => terms.some(t => same(t, w)))) { best = 2; continue }
     const started = terms.every((t, i) => (i === terms.length - 1 ? words[i].startsWith(t) : same(t, words[i])))
-    if (started && (terms.length > 1 || terms[0].length > 2)) best = 1
+    if (started && (terms.length > 1 || terms[0].length > 2)) best = Math.max(best, 1)
   }
   return best
 }
@@ -225,9 +230,11 @@ export function searchNavTree(nodes, query) {
         const keywordWords = searchWords(NAV_KEYWORDS[n.route] || '').concat(searchWords(n.route))
         const asked = askHit(terms, NAV_ASKS[n.route])
         const words = matchLink(terms, { labelWords, keywordWords, descriptionWords: searchWords(description), pathWords })
-        // The start of an ask is worth its words as search words: a page of that name still comes first.
-        const hit = asked === 2 ? { score: ASK_SCORE, labelHits: words?.labelHits || 0 }
-          : words ?? (asked ? { score: terms.length * SEARCH_WEIGHTS.keywords, labelHits: 0 } : null)
+        // A page's whole name goes first, then an ask as typed, then one in another form. The start of
+        // an ask is worth a little less than its words as search words.
+        const whole = asTyped(terms, searchTerms(label)) ? ASK_SCORE + 1 : asked >= 2 ? ASK_SCORE - (asked === 2 ? 1 : 0) : 0
+        const hit = whole ? { score: whole, labelHits: words?.labelHits || 0 }
+          : words ?? (asked ? { score: terms.length * SEARCH_WEIGHTS.keywords - FORM_PENALTY / 2, labelHits: 0 } : null)
         if (hit) {
           out.push({
             key: (n.id || n.route) + '@' + path.join('/'),

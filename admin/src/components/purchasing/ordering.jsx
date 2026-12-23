@@ -46,7 +46,7 @@ import {
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { useSharedDevice } from '@/lib/sharedDevice'
-import { canScan, scanBarcode } from '@/lib/officeApp'
+import { canScan, scanBarcode, saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { Modal, Field, inputCls, ErrorNote, Segmented, ConfirmDelete } from '@/components/staff/shared'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
@@ -747,7 +747,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       )}
 
       {showing && (
-        <Modal title="Show on each line" onClose={() => setShowing(false)}>
+        <Modal title="Show on each line" onClose={() => setShowing(false)} dirty={false}>
           <div className="space-y-3">
             {showOptions.map(o => (
               <div key={o.key}>
@@ -2431,14 +2431,8 @@ async function copyText(text) {
   return ok
 }
 
-/** Save a file made in the browser (the order form's quick order CSV). */
-function saveBlob(blob, name) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = name
-  document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
+/** Save a file made in the browser (the order form's quick order CSV): a download, or the Office app's share sheet. */
+const saveBlob = (blob, name) => saveFile(blob, name)
 
 const QUICK_SEP_KEY = 'maca_quick_order_sep'
 
@@ -2469,7 +2463,7 @@ function QuickOrderModal({ groups, onCsv, onClose }) {
     setBusy(g.key); setErr(null)
     try {
       if (onCsv) await onCsv(g)
-      else saveBlob(new Blob([quickOrderCsv(g.lines)], { type: 'text/csv;charset=utf-8' }), `${String(g.name || 'supplier').replace(/[^\w-]+/g, '-')}-quick-order.csv`)
+      else await saveBlob(new Blob([quickOrderCsv(g.lines)], { type: 'text/csv;charset=utf-8' }), `${String(g.name || 'supplier').replace(/[^\w-]+/g, '-')}-quick-order.csv`)
     } catch (e) { setErr(e) } finally { setBusy(null) }
   }
   return (

@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Field, PageHeader, SaveRow, Section, inputCls } from '@/components/kit'
 import { useApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import DepositBands, { bandForm, bandsToSend } from '@/components/bookings/DepositBands'
@@ -45,7 +46,7 @@ const DepositSchema = z.object({
 })
 
 // react-hook-form's register() hands its input a ref.
-const TextInput = forwardRef((props, ref) => <input ref={ref} {...props} className={inputCls} />)
+const TextInput = forwardRef(({ className, ...props }, ref) => <input ref={ref} {...props} className={cn(inputCls, className)} />)
 
 const SECTION_FIELDS = {
   slots:  ['slot_duration_mins', 'buffer_after_mins', 'min_covers', 'max_covers', 'book_from_days', 'book_until_days', 'cutoff_before_mins', 'hold_ttl_secs'],
@@ -53,6 +54,11 @@ const SECTION_FIELDS = {
   flow:   ['enable_unconfirmed_flow', 'enable_reconfirmed_status', 'enable_arrived_status'],
   hours:  ['allow_widget_bookings_after_doors_close'],
 }
+
+// The four sections are one form, so a box that is wrong in the first stops each one's Save.
+const Refused = ({ elsewhere }) => (
+  <span className="text-sm text-red-700" role="alert">Not saved: a box{elsewhere ? ' under Slot & timing' : ' above'} needs putting right.</span>
+)
 
 export default function Rules() {
   const api     = useApi()
@@ -112,6 +118,11 @@ export default function Rules() {
   // The four sections are one form and one save: each says Saved, or Not saved
   // yet, for its own fields, where its button is.
   const [savedIn, setSavedIn] = useState(null)
+  const [refused, setRefused] = useState(null)     // the section whose Save found a box that needs putting right
+  const saveFrom = section => submitRules(
+    data => { setRefused(null); setSavedIn(section); rulesMutation.mutate(data) },
+    () => setRefused(section),
+  )
   const saveRules = section => ({
     mutation: rulesMutation, mine: savedIn === section, dirty: SECTION_FIELDS[section].some(f => dirtyRules[f]),
   })
@@ -171,43 +182,43 @@ export default function Rules() {
           {!canManage && <ReadOnlyNotice what="the booking rules" />}
 
           {/* ── Booking rules ────────────────────────────── */}
-          <form onSubmit={submitRules(data => { setSavedIn('slots'); rulesMutation.mutate(data) })}>
+          <form onSubmit={saveFrom('slots')}>
             <Section
               title="Slot & timing"
               hint="Controls how slots are sized and when guests can book."
             >
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Slot duration (mins)" error={errRules.slot_duration_mins?.message}>
-                  <TextInput type="number" {...regRules('slot_duration_mins')} className="w-full" />
+                  <TextInput type="number" {...regRules('slot_duration_mins', { valueAsNumber: true })} className="w-full" />
                 </Field>
-                <Field label="Buffer after slot (mins)" hint="Cleaning / turnover time">
-                  <TextInput type="number" {...regRules('buffer_after_mins')} className="w-full" />
+                <Field label="Buffer after slot (mins)" hint="Cleaning / turnover time" error={errRules.buffer_after_mins?.message}>
+                  <TextInput type="number" {...regRules('buffer_after_mins', { valueAsNumber: true })} className="w-full" />
                 </Field>
                 <Field label="Min covers" error={errRules.min_covers?.message}>
-                  <TextInput type="number" {...regRules('min_covers')} className="w-full" />
+                  <TextInput type="number" {...regRules('min_covers', { valueAsNumber: true })} className="w-full" />
                 </Field>
                 <Field label="Max covers" error={errRules.max_covers?.message}>
-                  <TextInput type="number" {...regRules('max_covers')} className="w-full" />
+                  <TextInput type="number" {...regRules('max_covers', { valueAsNumber: true })} className="w-full" />
                 </Field>
-                <Field label="Book from (days ahead)" hint="0 = same day allowed">
-                  <TextInput type="number" {...regRules('book_from_days')} className="w-full" />
+                <Field label="Book from (days ahead)" hint="0 = same day allowed" error={errRules.book_from_days?.message}>
+                  <TextInput type="number" {...regRules('book_from_days', { valueAsNumber: true })} className="w-full" />
                 </Field>
-                <Field label="Book until (days ahead)" hint="How far in future guests can book">
-                  <TextInput type="number" {...regRules('book_until_days')} className="w-full" />
+                <Field label="Book until (days ahead)" hint="How far in future guests can book" error={errRules.book_until_days?.message}>
+                  <TextInput type="number" {...regRules('book_until_days', { valueAsNumber: true })} className="w-full" />
                 </Field>
-                <Field label="Cutoff before slot (mins)" hint="e.g. 60 = can't book within 1h of start">
-                  <TextInput type="number" {...regRules('cutoff_before_mins')} className="w-full" />
+                <Field label="Cutoff before slot (mins)" hint="e.g. 60 = can't book within 1h of start" error={errRules.cutoff_before_mins?.message}>
+                  <TextInput type="number" {...regRules('cutoff_before_mins', { valueAsNumber: true })} className="w-full" />
                 </Field>
-                <Field label="Hold duration (secs)" hint="60–1800. Time guest has to complete payment.">
-                  <TextInput type="number" {...regRules('hold_ttl_secs')} className="w-full" />
+                <Field label="Hold duration (secs)" hint="60–1800. Time guest has to complete payment." error={errRules.hold_ttl_secs?.message}>
+                  <TextInput type="number" {...regRules('hold_ttl_secs', { valueAsNumber: true })} className="w-full" />
                 </Field>
               </div>
-              <SaveRow {...saveRules('slots')} label="Save booking rules" />
+              <SaveRow {...saveRules('slots')} label="Save booking rules">{refused === 'slots' && <Refused elsewhere={false} />}</SaveRow>
             </Section>
           </form>
 
           {/* ── Smart allocation ─────────────────────────── */}
-          <form onSubmit={submitRules(data => { setSavedIn('tables'); rulesMutation.mutate(data) })}>
+          <form onSubmit={saveFrom('tables')}>
             <Section
               title="Smart allocation"
               hint="Controls how the engine combines tables when a drag-to-table drop needs extra capacity."
@@ -243,12 +254,12 @@ export default function Rules() {
                   </div>
                 </label>
               </div>
-              <SaveRow {...saveRules('tables')} label="Save allocation rules" />
+              <SaveRow {...saveRules('tables')} label="Save allocation rules">{refused === 'tables' && <Refused elsewhere={true} />}</SaveRow>
             </Section>
           </form>
 
           {/* ── Booking confirmation flow ─────────────────── */}
-          <form onSubmit={submitRules(data => { setSavedIn('flow'); rulesMutation.mutate(data) })}>
+          <form onSubmit={saveFrom('flow')}>
             <Section
               title="Booking confirmation"
               hint="When enabled, new bookings start as 'Not confirmed'. Operators call the guest to confirm, then manually set the status to Confirmed. When disabled (default), all bookings start as Confirmed immediately."
@@ -300,12 +311,12 @@ export default function Rules() {
                   </div>
                 </label>
               </div>
-              <SaveRow {...saveRules('flow')} label="Save rules" />
+              <SaveRow {...saveRules('flow')} label="Save rules">{refused === 'flow' && <Refused elsewhere={true} />}</SaveRow>
             </Section>
           </form>
 
           {/* ── Opening hours enforcement ─────────────────── */}
-          <form onSubmit={submitRules(data => { setSavedIn('hours'); rulesMutation.mutate(data) })}>
+          <form onSubmit={saveFrom('hours')}>
             <Section
               title="Opening hours enforcement"
               hint="Controls whether the booking widget respects the Doors Close time set on each day's schedule."
@@ -327,7 +338,7 @@ export default function Rules() {
                   </div>
                 </label>
               </div>
-              <SaveRow {...saveRules('hours')} label="Save rules" />
+              <SaveRow {...saveRules('hours')} label="Save rules">{refused === 'hours' && <Refused elsewhere={true} />}</SaveRow>
             </Section>
           </form>
 

@@ -376,6 +376,36 @@ export function Section() {
         section has the rest. Not yet: engineering and scenarios. They are the later phases of <Mono>docs/INVENTORY.md</Mono>; what is left is in{' '}
         <Mono>docs/claude/outstanding/recipes.md</Mono>.
       </InfoBox>
+      <H3>Inventory wave 5: margins and prices (migration 402)</H3>
+      <P>
+        A dish&apos;s own cost target: <Mono>costing_settings.dishes</Mono> ([{'{'} dish_id, target_pct, limit_pct {'}'}],
+        plain menu ids, checked as on a menu by <Mono>dishIdsOnMenus()</Mono>), part of the whole settings save;{' '}
+        <Mono>thresholdsFor(settings, sectionId, dishId)</Mono> picks the dish&apos;s, then the section&apos;s, then the
+        group&apos;s (<Mono>from</Mono>: dish, section, group, default), in <Mono>dishMargin()</Mono>,{' '}
+        <Mono>soldMargins()</Mono> and <Mono>scenarioFigures()</Mono>. The nightly links sweep (
+        <Mono>sweepTenantLinks()</Mono>) now also deletes rules of a deleted library option and drops section and dish
+        targets on no menu, and sweeps every group with costing settings.
+      </P>
+      <P>
+        Option rules: <Mono>recipe_option_rules.also</Mono> ([{'{'} item_id | sub_recipe_id, qty, unit {'}'}], add rules
+        only, up to <Mono>ALSO_MAX</Mono> 8; plain ids, a deleted item is a gap): <Mono>applyOption()</Mono>&apos;s add
+        pushes one work line each, so costing, usage, allergens and calories all see them; <Mono>ruleAlso()</Mono>,{' '}
+        <Mono>ruleThings()</Mono> (every item and prep a rule names: the loaders), <Mono>ruleText()</Mono> and{' '}
+        <Mono>ruleProblem()</Mono> know them; <Mono>PUT /api/recipe-options/rules</Mono> takes <Mono>also</Mono> (default
+        empty), checks each id is the group&apos;s and spells units as the item does. Admin: <Mono>AlsoLines</Mono> in{' '}
+        <Mono>OptionRules.jsx</Mono> (<Mono>rule-also-*</Mono>).
+      </P>
+      <P>
+        At a basis: the matrix <Mono>GET /api/recipe-links/dishes/:dishId?basis=</Mono> (each venue row&apos;s ledger by{' '}
+        <Mono>loadPaidMany()</Mono>; <Mono>matrix-basis</Mono> in <Mono>DishMatrix.jsx</Mono>); the work{' '}
+        <Mono>dish_margins</Mono> adds <Mono>cost_last</Mono>, <Mono>gp_last_pence</Mono>, <Mono>cost_pct_last</Mono>{' '}
+        and the <Mono>_average</Mono> three (subject <Mono>recipes.margins</Mono>); Pepper&apos;s{' '}
+        <Mono>menu_margins</Mono> takes <Mono>basis</Mono>. Menu margins&apos; deal pick mix is the venue&apos;s own.{' '}
+        <Mono>GET /api/recipes/pickers</Mono> lists the active venues: the recipe editor&apos;s Link a dish links one
+        venue&apos;s cell (<Mono>link-dish-venue</Mono>). The menus area&apos;s dish editor has{' '}
+        <Mono>DishRecipeLinks</Mono> in <Mono>pages/Menus.jsx</Mono> (<Mono>menu-dish-recipe-open</Mono>,{' '}
+        <Mono>menu-dish-recipe-make</Mono>: <Mono>/recipes?recipe=new&amp;for_dish=</Mono>), for Recipes view and manage.
+      </P>
     </section>
   )
 }
