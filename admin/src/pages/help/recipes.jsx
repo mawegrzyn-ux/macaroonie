@@ -277,6 +277,17 @@ export function Section() {
         the dish for every venue when the dish has no recipe yet. The dish&apos;s options are listed with what each
         does, each a tap from its rule.
       </P>
+      <H3>A recipe&apos;s history</H3>
+      <P>
+        Each time a recipe&apos;s lines, portions, what it makes or its cooking loss change, the change is kept with the
+        moment it was saved (changing only the method, the photo or the notes keeps nothing new). Open a recipe and tap{' '}
+        <strong>Show</strong> on its <strong>History</strong> card: each change is listed newest first with what
+        changed (&quot;Cheddar: 30 g to 40 g&quot;, &quot;Portions 1 to 2&quot;) and, with Costing view, what a portion
+        cost when it was saved and what those lines would cost at today&apos;s prices, so two versions compare on their
+        lines alone. Costs are at the venue picked at the top, at standard prices. Changes made before recipe history started weren&apos;t kept: the first entry is the recipe as it was then, dated
+        at its last change. In Reports, <strong>Recipe costs on past days</strong> gives each recipe&apos;s cost at the end
+        of a period&apos;s first day and at the end of its last day, as the recipe was then and at that day&apos;s prices.
+      </P>
       <H3>A typical yield</H3>
       <P>
         In an inventory item&apos;s <strong>Units and yield</strong> card, <strong>Suggest a typical yield</strong> asks

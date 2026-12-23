@@ -266,6 +266,8 @@ test('why_cost_changed: the platter\'s cost now against a day, from the price hi
   // The first chicken price (£6) a fortnight ago; the changes since are today's.
   await sql`UPDATE inv_quotes SET created_at = now() - interval '14 days' WHERE id = ${chicken.quote.id}`
   await sql`UPDATE inv_price_history SET changed_at = now() - interval '14 days' WHERE quote_id = ${chicken.quote.id} AND price = 6`
+  // The menu live a fortnight ago too (recipe history: the cost % then is at the menu price live then).
+  await sql`UPDATE menu_releases SET goes_live_at = now() - interval '14 days' WHERE menu_id = ${menu.id}`
   const since = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)
   const r = await ok(owner.get(`/api/cost-alerts/why?dish_id=${platter}&venue_id=${leeds}&since=${since}`))
   assert.equal(r.cost_then, 3)
@@ -399,6 +401,8 @@ test('a "choose a main" deal: two price changes at once keep its crossing, named
   // why_cost_changed: its cost, what moved and its cost % all at the platter. A week ago chicken was £6 and the
   // butter had no price yet (its price is today's), so the toast couldn't be costed then.
   const since = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)
+  // Both releases live a fortnight back: the newest (with the deal) counts then, as now.
+  await sql`UPDATE menu_releases SET goes_live_at = now() - interval '14 days' WHERE menu_id = ${menu.id}`
   const w = await ok(owner.get(`/api/cost-alerts/why?dish_id=${choose}&venue_id=${leeds}&since=${since}`))
   assert.deepEqual([w.cost_then, w.cost_now, w.cost_pct_then, w.cost_pct_now], [3, 4, 24, 32])
   assert.deepEqual(w.picks_then, ['Chicken platter'])

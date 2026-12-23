@@ -64,6 +64,8 @@ export async function fill(ctx) {
     portions: 1, loss_pct: 0, method: mark + ' Toast both sides.', photo_url: null, shelf_life_hours: null, variant_of: null,
     notes: null, is_active: true, lines,
   }))
+  // Recipe history (migration 379): the versions the saves kept, read at a venue.
+  await step('recipe history', () => get(`/api/recipes/${dish.id}/history?venue_id=${V}`))
   // The editor's live cost: nothing written, the other group's ids refused.
   await step('recipe preview', () => post('/api/recipes/preview', { id: dish.id, name: dish.name, kind: 'dish', portions: 2, lines }))
   const variation = await step('recipe variation', () => post(`/api/recipes/${dish.id}/copy`, { name: mark + ' Toastie to take away', variant: true }))

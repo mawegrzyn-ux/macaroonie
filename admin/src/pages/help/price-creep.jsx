@@ -69,11 +69,13 @@ export function Section() {
       </P>
       <P>
         Ask Pepper &quot;why did the chicken platter&apos;s cost go up since 1 November?&quot;: it compares what one
-        serving costs now with what the same recipe cost at that day&apos;s supplier prices, lists the ingredients whose
-        price moved and what each did to a serving, gives the cost % then and now, and lists the cost alerts for the
-        dish. For a meal deal it compares the dishes that give it its highest cost %, then and now, and says which they
-        are. Recipes keep no history, so it compares prices only, on today&apos;s recipe, and says when the recipe was
-        changed since.
+        serving costs now with what it cost that day, on the recipe as it was then and that day&apos;s supplier prices.
+        It splits the change into what recipe changes did and what supplier prices did, lists the ingredients whose
+        price moved and what each did to a serving, says what changed in each recipe since (&quot;Cheddar: 30 g to 40
+        g&quot;), gives the cost % then at the menu price then and now at today&apos;s, and lists the cost alerts for
+        the dish. For a meal deal it compares the dishes that give it its highest cost %, then and now, and says which
+        they are. Changes made before recipe history started weren&apos;t kept: before a recipe&apos;s first kept
+        version (dated at its last change before then) it is taken as that version, and Pepper says so.
       </P>
       <H3>Reports and who sees what</H3>
       <P>

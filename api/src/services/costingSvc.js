@@ -9,6 +9,12 @@
 // Read as the tenant and filtered by tenant_id, as every query is.
 //
 //   loadRecipes(tx, tenantId)            Map id -> recipe with its lines
+//   loadVersions(tx, tenantId, ids)      recipe_versions rows (migration 379), oldest
+//                                        first; recipesAt() of shared/recipeHistory.js
+//                                        makes them the recipes of a past moment
+//   loadRecipesAt(tx, tenantId, at, { strict, later, recipes })
+//                                        { recipes, unknown, added, versions }: every
+//                                        recipe as it was at `at`
 //   loadCosting(tx, tenantId, venueId, { basis, recipes, itemIds })
 //                                        the ctx recipeCost() / explain() take
 //                                        (itemIds: items no recipe line uses
@@ -20,6 +26,7 @@
 
 import { loadItemQuotes, loadPreferred } from './purchasingSvc.js'
 import { recipeCost, explain, AVERAGE_DAYS, BASIS_KEYS } from '../../../shared/costing.js'
+import { recipesAt } from '../../../shared/recipeHistory.js'
 
 const RECIPE_COLS = tx => tx`
   r.id, r.name, r.kind, r.category, r.yield_qty::float8 AS yield_qty, r.yield_unit, r.portions::float8 AS portions,
@@ -41,6 +48,26 @@ export async function loadRecipes(tx, tenantId, ids = null) {
   const map = new Map(rows.map(r => [r.id, { ...r, lines: [] }]))
   for (const l of lines) map.get(l.recipe_id)?.lines.push(l)
   return map
+}
+
+/** The kept versions of every recipe of the group (or these), oldest first. */
+export function loadVersions(tx, tenantId, ids = null) {
+  return tx`
+    SELECT recipe_id, valid_from, content, seeded FROM recipe_versions
+     WHERE tenant_id = ${tenantId} ${ids ? tx`AND recipe_id = ANY(${ids}::uuid[])` : tx``}
+     ORDER BY recipe_id, valid_from`
+}
+
+/** Every recipe of the group as it was at `at` (recipesAt()), with the versions read. */
+export async function loadRecipesAt(tx, tenantId, at, { strict = false, later = 'leave', recipes = null } = {}) {
+  const [now, versions] = await Promise.all([recipes || loadRecipes(tx, tenantId), loadVersions(tx, tenantId)])
+  return { ...recipesAt(now, versions, at, { strict, later }), now, versions }
+}
+
+/** The item ids any line of these recipes (a Map or a list) uses. */
+export function lineItemIds(recipes) {
+  const list = recipes instanceof Map ? [...recipes.values()] : recipes || []
+  return [...new Set(list.flatMap(r => (r.lines || []).map(l => l.item_id).filter(Boolean)))]
 }
 
 /** Inventory items by id with their own units (no prices). */

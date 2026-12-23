@@ -36,18 +36,22 @@
 //   historyFor(tx, tenantId, quoteIds) the price history rows pricesAt() reads
 //   whyCostChanged(tx, tenantId, { dishId, venueId, orderTypeId, since })
 //       a live dish's cost now against its cost at the start of a day (Pepper's
-//       why_cost_changed, GET /api/cost-alerts/why): the same recipe at that
-//       day's supplier prices (pricesAt() over the price history) and at
-//       today's, each item it uses that moved and what that did to a serving
-//       (dishMoves()), its cost % then and now at today's menu price (a meal
-//       deal's cost, what moved and its cost % all at the picks its cost % is
-//       judged at then and now: bandedPicks(), its highest), the
-//       recipes changed since (recipes keep no history, so that is said, not
-//       priced), the items with no price history back then, and the cost
+//       why_cost_changed, GET /api/cost-alerts/why): then = the recipes as they
+//       were (recipe_versions, loadRecipesAt()) at that day's supplier prices
+//       (pricesAt() over the price history), on the menu live then; now =
+//       today's. The change is split (changeSplit()) into recipe changes
+//       (today's recipes at then's prices, less then) and supplier prices
+//       (now, less that), each item that moved and what that did to a serving
+//       on today's recipe (dishMoves()), its cost % then at the menu price live
+//       then and now at today's (a meal deal's cost, what moved and its cost %
+//       all at the picks its cost % is judged at then and now: bandedPicks(),
+//       its highest), the recipes changed since with what changed
+//       (versionChanges()), the items with no price history back then, the
+//       recipes with no version back then (recipes_no_history), and the cost
 //       alerts recorded for it since
 
 import { fireRulesLater } from '../ai/ruleRunner.js'
-import { loadRecipes } from './costingSvc.js'
+import { loadRecipes, loadRecipesAt, lineItemIds } from './costingSvc.js'
 import { loadDishCosting, loadLinks, loadCostingSettings, menusFor } from './dishCostSvc.js'
 import { loadTaxRates } from './taxSvc.js'
 import { keepCrossings, lockCostTargets, localDay } from './stockFoodCostSvc.js'
@@ -58,6 +62,8 @@ import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { variantRules } from '../../../shared/orderPricing.js'
 import { zonedToUtc } from './orderSvc.js'
 import { httpError } from '../middleware/error.js'
+import { loadMenuVersions } from './menuReleases.js'
+import { changeSplit, versionChanges } from '../../../shared/recipeHistory.js'
 import { pricesAt, dishesUsing, dealsHolding, dishMoves, priceCrossings, crossingMoves, causeWords, CREEP_SOURCE_KEYS } from '../../../shared/priceCreep.js'
 
 export const ALERT_COLS = `a.id, a.venue_id, v.name AS venue, a.dish_id, a.name, a.menu_id, a.menu, a.section, a.order_type_id, a.order_type,
@@ -245,47 +251,87 @@ export async function whyCostChanged(tx, tenantId, { dishId, venueId = null, ord
   const tz = venue?.timezone || 'Europe/London'
   const at = zonedToUtc(since, '00:00', tz)
   const scope = { venue_id: venue?.id ?? null, revenue_stream_id: null, order_type_id: type?.id ?? null }
-  const [ctx, rates, settings] = await Promise.all([
-    loadDishCosting(tx, tenantId, scope.venue_id, { menus: [menu] }), loadTaxRates(tx, tenantId), loadCostingSettings(tx, tenantId),
+  // The recipes as they were then (recipe_versions, migration 379), and the menu as it was live then.
+  // A recipe made since is taken as its first version (and named as made since).
+  const history = await loadRecipesAt(tx, tenantId, at, { later: 'first' })
+  const [ctx, rates, settings, menusThen] = await Promise.all([
+    loadDishCosting(tx, tenantId, scope.venue_id, { menus: [menu], recipes: history.now, itemIds: lineItemIds(history.recipes) }),
+    loadTaxRates(tx, tenantId), loadCostingSettings(tx, tenantId),
+    loadMenuVersions(tx, tenantId, { menuIds: [menu.id], at }),
   ])
+  const thenFound = liveDish(menusThen.map(m => resolveItemTypes(m)), dishId)
   const now = onMenu({ ...ctx, _memo: new Map() }, menu)
-  // The items one serving can use now (a meal deal: every dish its steps can hold, since it is judged at
-  // the picks with its highest cost %, then and now), and their supplier prices as they were.
+  // The items one serving can use then or now (a meal deal: every dish its steps can hold, since it is
+  // judged at the picks with its highest cost %, then and now), and their supplier prices as they were.
   const mctx = menuCtx(menu)
   const parts = isCombo(item) ? [dishId, ...comboItemIds(item, mctx)] : [dishId]
-  const itemIds = [...new Set(parts.flatMap(id => usageOf({ dish_id: id, qty: 1 }, scope, now).items.map(i => i.item_id)))]
+  const recipesThenCtx = onMenu({ ...ctx, recipes: history.recipes, _memo: new Map() }, thenFound?.menu || menu)
+  const itemIds = [...new Set(parts.flatMap(id => [
+    ...usageOf({ dish_id: id, qty: 1 }, scope, now).items, ...usageOf({ dish_id: id, qty: 1 }, scope, recipesThenCtx).items,
+  ].map(i => i.item_id)))]
   const quotes = new Map(itemIds.map(id => [id, ctx.quotes.get(id) || []]))
-  const history = await historyFor(tx, tenantId, [...quotes.values()].flat().map(q => q.id))
-  const then = pricesAt(quotes, history, at)
+  const priceRows = await historyFor(tx, tenantId, [...quotes.values()].flat().map(q => q.id))
+  const then = pricesAt(quotes, priceRows, at)
   const priorQuotes = new Map(ctx.quotes)
   for (const [id, qs] of then.quotes) priorQuotes.set(id, qs)
+  // Three costs: then (then's recipes and prices, on the menu as it was), today's recipes at then's
+  // prices (mid), and now. Recipe changes are mid less then, supplier prices now less mid.
   const before = onMenu({ ...ctx, quotes: priorQuotes, _memo: new Map() }, menu)
+  const thenCtx = onMenu({ ...ctx, recipes: history.recipes, quotes: priorQuotes, _memo: new Map() }, thenFound?.menu || menu)
   const rules = variantRules(menu)
-  const rowThen = dishMargin(item, section, menu, scope, before, { rates, settings, rules, mctx, withOptions: false })
+  const rowMid = dishMargin(item, section, menu, scope, before, { rates, settings, rules, mctx, withOptions: false })
   const rowNow = dishMargin(item, section, menu, scope, now, { rates, settings, rules, mctx, withOptions: false })
-  // The cost and what moved at the picks the cost % is judged at on each side (a meal deal's highest).
-  const moves = dishMoves(dishId, scope, before, now, { picksBefore: bandedPicks(rowThen), picksAfter: bandedPicks(rowNow) })
-  // Recipes keep no history: the ones this dish uses that were changed since are named, not priced.
+  const rowThen = thenFound
+    ? dishMargin(thenFound.item, thenFound.section, thenFound.menu, scope, thenCtx,
+      { rates, settings, rules: variantRules(thenFound.menu), mctx: menuCtx(thenFound.menu), withOptions: false })
+    : dishMargin(item, section, menu, scope, thenCtx, { rates, settings, rules, mctx, withOptions: false })
+  // What moved in supplier prices, on today's recipe, at the picks the cost % is judged at on each side.
+  const moves = dishMoves(dishId, scope, before, now, { picksBefore: bandedPicks(rowMid), picksAfter: bandedPicks(rowNow) })
+  const costThen = usageOf({ dish_id: dishId, qty: 1, picks: bandedPicks(rowThen) ?? null }, scope, thenCtx).cost
+  const split = changeSplit(costThen, moves.cost_before, moves.cost_after)
+  // The recipes this dish uses that changed since, with what changed (their version then against now).
   const recipeIds = [...new Set(ctx.links.filter(l => parts.includes(l.dish_id)).map(l => l.recipe_id))]
-  const changed = recipeIds.length ? await tx`
-    SELECT name, updated_at FROM recipes WHERE tenant_id = ${tenantId} AND id = ANY(${recipeIds}::uuid[]) AND updated_at >= ${at}
-     ORDER BY updated_at DESC` : []
+  const names = { items: new Map([...ctx.items].map(([id, i]) => [id, i.name])), recipes: new Map([...history.now].map(([id, r]) => [id, r.name])) }
+  const changed = recipeIds.map(id => {
+    const nowR = history.now.get(id)
+    if (!nowR) return null
+    const kept = history.versions.filter(v => v.recipe_id === id)
+    const since = kept.filter(v => new Date(v.valid_from) > at && !v.seeded)
+    if (history.added.includes(id)) {
+      const changes = versionChanges(history.recipes.get(id), nowR, names).map(c => c.text)
+      return { name: nowR.name, at: kept.at(-1)?.valid_from ?? nowR.created_at, added: true, changes }
+    }
+    if (!since.length) return null
+    const changes = versionChanges(history.recipes.get(id), nowR, names)
+    if (!changes.length) return null
+    return { name: nowR.name, at: since.at(-1).valid_from, added: false, changes: changes.map(c => c.text) }
+  }).filter(Boolean).sort((a, b) => new Date(b.at) - new Date(a.at))
   const unknownItems = [...new Set(then.unknown.map(qid => [...quotes.entries()].find(([, qs]) => qs.some(q => q.id === qid))?.[0]).filter(Boolean))]
     .map(id => ctx.items.get(id)?.name).filter(Boolean)
+  // Recipes with no version back then: taken at their first kept version (made when history started, at their last change before it).
+  const unknownRecipes = history.unknown.filter(id => recipeIds.includes(id)).map(id => ({
+    name: history.now.get(id)?.name, as_of: history.versions.find(v => v.recipe_id === id)?.valid_from ?? null,
+  })).filter(r => r.name)
   const alerts = await loadCostAlerts(tx, tenantId, { venueId: scope.venue_id, since, dishId })
+  const pctOf = (a, b) => (a > 0 && b != null ? Math.round((b - a) / a * 1000) / 10 : null)
   return {
     dish: { id: item.id, name: item.name, menu: menu.name, section: section.title ?? null, kind: rowNow.kind },
     venue: venue ? { id: venue.id, name: venue.name } : null, order_type: type ? { id: type.id, name: type.name } : null,
     since, at,
-    cost_then: moves.cost_before, cost_now: moves.cost_after, change: moves.change,
-    change_pct: moves.cost_before > 0 && moves.cost_after != null ? Math.round((moves.cost_after - moves.cost_before) / moves.cost_before * 1000) / 10 : null,
-    cost_pct_then: bandedPct(rowThen), cost_pct_now: bandedPct(rowNow), band_then: rowThen.band ?? null, band_now: rowNow.band ?? null,
+    cost_then: costThen ?? null, cost_now: moves.cost_after, change: split.change, change_pct: pctOf(costThen, moves.cost_after),
+    // The change split: recipe changes (then's recipes to today's, at then's prices) and supplier prices.
+    from_recipes: split.from_recipes, from_prices: split.from_prices,
+    // Cost % then at the menu price live then; now at today's.
+    // Not on the live menu then: no price then, so no cost % then (the cost then is still the recipes then).
+    cost_pct_then: thenFound ? bandedPct(rowThen) : null, cost_pct_now: bandedPct(rowNow),
+    band_then: thenFound ? rowThen.band ?? null : null, band_now: rowNow.band ?? null,
     // A meal deal: the dishes its cost and cost % are taken at, then and now (its highest cost %).
-    picks_then: rowThen.kind === 'deal' ? rowThen.range?.cost_pct_max_picks ?? null : null,
+    picks_then: thenFound && rowThen.kind === 'deal' ? rowThen.range?.cost_pct_max_picks ?? null : null,
     picks_now: rowNow.kind === 'deal' ? rowNow.range?.cost_pct_max_picks ?? null : null,
-    price_pence: rowNow.price_pence ?? null, thresholds: rowNow.thresholds,
+    price_pence: rowNow.price_pence ?? null, price_then_pence: thenFound ? rowThen.price_pence ?? null : null,
+    on_menu_then: !!thenFound, thresholds: rowNow.thresholds,
     items: moves.items, uncosted: moves.uncosted,
-    no_history: unknownItems, recipes_changed: changed.map(r => ({ name: r.name, at: r.updated_at })),
+    no_history: unknownItems, recipes_no_history: unknownRecipes, recipes_changed: changed,
     alerts,
   }
 }

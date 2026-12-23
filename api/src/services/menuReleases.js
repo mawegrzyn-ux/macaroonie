@@ -143,8 +143,10 @@ export async function loadMenuVersion(tx, menuId, tenantId, { version = 'live', 
  * Several menus at once, sorted like the Menus page. Filters use the
  * version's own settings: venueId keeps menus for that venue or all
  * venues, publishedOnly keeps those shown to guests, menuIds keeps those.
+ * at (live only): the versions live at that moment, not now (the release
+ * whose goes_live_at had passed then; a menu not yet published then has none).
  */
-export async function loadMenuVersions(tx, tenantId, { menuIds = null, venueId = null, publishedOnly = false, version = 'live' } = {}) {
+export async function loadMenuVersions(tx, tenantId, { menuIds = null, venueId = null, publishedOnly = false, version = 'live', at = null } = {}) {
   let menus
   if (version === 'draft') {
     const rows = await tx`
@@ -156,7 +158,8 @@ export async function loadMenuVersions(tx, tenantId, { menuIds = null, venueId =
       if (full) { full.version = 'draft'; menus.push(resolveItemTypes(full)) }
     }
   } else {
-    const rows = await liveRows(tx, tenantId, menuIds)
+    // at: what was live at that moment (recipe history's menu prices then); default now.
+    const rows = await liveRows(tx, tenantId, menuIds, at)
     if (!rows.length) return []
     const contents = await contentsFor(tx, tenantId, rows)
     const extras = await tenantExtras(tx, tenantId, rows.map(r => r.menu_id))
