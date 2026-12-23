@@ -8,7 +8,7 @@ The Pepper-first plan is built, steps 0 to 8 (`docs/PEPPER_FIRST.md` section 13)
 
 **1. Try it against the real models.** Almost everything since step 3 has run only against the stand-in model. This needs `ANTHROPIC_API_KEY`, and a key per image maker, on the live site or a test group. Nothing to build; anything that fails becomes a fix.
 - Run the evaluation set live with `--trials 3` (item 51). The last live run was 23 Nov 2026 (27 of 27, one trial each), and its result files stayed on the owner's computer. The tasks added after it (rules on 24 Nov, recipes on 27 Nov) haven't run live. Pictures and the table, chart and diagram cards have no task.
-- Then add the missing tasks: reports and schedules, new locations, purchase orders, tips and pay, `open_form` with values, and a conversation of more than one message (items 51, 53).
+- Then add the missing tasks: reports and schedules, new locations, purchase orders, tips and pay, `open_form` with values, and a conversation of more than one message (items 51, 53). (Built 23 Dec 2026, pepper.eval-missing-tasks, all but `open_form` with values, which Pepper session B adds: item 681. None has run live yet.)
 - On the live site, watch:
   - an answer stream through the real nginx, and a chat moving to the main model (item 15);
   - web search on, off and on again in one chat (item 15);
@@ -108,7 +108,7 @@ Built (0c): the evaluation set in `api/eval/` (27 tasks, harness, `npm run eval 
 - The tasks were written from the tools and the notes, not from real chats (there are none yet): replace or add tasks from the first real failures once staff use Pepper.
 - One message per task in all 27; multi-turn tasks (Pepper asks, the person answers) are supported (`say` returns a list) but none is written. A "nothing" task passes when Pepper asks the right question, but whether it asked is not checked.
 - Each trial empties the whole test database, so trials run one after another (no parallel trials).
-- No task covers reports (`build_report`, schedules), new locations, purchasing orders, tips or pay: their end states take longer setups; add them next.
+- No task covers reports (`build_report`, schedules), new locations, purchasing orders, tips or pay: their end states take longer setups; add them next. (Built 23 Dec 2026: item 681.)
 - The result files stay on the computer that ran them (`api/eval/results/`, not committed): no history of runs to compare against yet.
 
 **53. Filled forms, step 3 follow-ups (Pepper-first, 23 Nov 2026; migration 275)**
@@ -363,4 +363,14 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - The choices are fixed lists (5 to 50 per person, 25 to 1,000 a day); the API takes any whole number in 1 to 100 and 1 to 1,000.
 - The window is the last 24 hours, not the venue's trading day.
 - Usage rows written before migration 396 have no pictures (the month of 23 Dec 2026 starts counting then).
+
+**681. Evaluation tasks added 23 Dec 2026, follow-ups** *(pepper.eval-missing-tasks, no migration)*
+
+- **Run only against the stand-in model**: the ten new tasks (save_report, schedule_report, new_location_plan, po_phoned_through, pay_bonus, tips_bonus, chart_from_answer, diagram_steps, picture_for_the_site, book_after_asking) prove their setups and checks in CI; whether the live model passes them is the owner's run (pepper.live-eval-trials), with `--trials 3`.
+- **The question is read from Pepper's words**: `askedFirst()` wants a question mark and words matching `about` (`/venue|which|where|Ware|Hertford/` in book_after_asking). A fair question in other words fails it: read the reply in the result file before changing the prompt (as with holiday, item 51).
+- **picture_for_the_site checks the choice only**: the test tenant has no image maker, so make_picture is refused before its card; the task checks Pepper called it with the subject in its instructions. Making the picture needs a maker key on a test group.
+- **chart_from_answer** passes only with `from_data` (pepper.chart-to-report, item 680); a live model that draws the chart without it fails, which is the point.
+- **new_location_plan** grades the draft only: the planner's questions, its answers (answer_location_questions) and create_location aren't covered.
+- **Tips and pay**: one tip add for a past fixture week and one pay bonus this week; moving points, deductions and advances, and set_tip_pot_amounts, have no task.
+- **Not here**: open_form with values (Pepper session B) and the stock, purchasing and costing tools (inventory.pepper-evals).
 
