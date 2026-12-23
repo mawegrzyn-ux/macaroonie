@@ -17,7 +17,7 @@ import {
   qtyProblem, fitQty, splitProblem, convertQty, nextDeliveryDate, orderDeadline, deadlineText, deliveryDayProblem, bankHolidayNote, orderDay, deliveryDateChoices,
   dayText, nowAt, addDays, supplierForVenue, slotText, checkoutText, deadlinePassed, quickOrder, quickOrderCsv,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, outOfStock, outOfStockText, packsToPar, parModeOf, parStock, orderDue, similarOrders, leftProblem,
-  arrivedQty, withArrived,
+  arrivedQty, withArrived, asShown,
 } from '../procurement.js'
 
 test('qtyProblem keeps its words', () => {
@@ -507,4 +507,15 @@ test('a delivery line: Not delivered is none of it, and a quantity typed on it m
   assert.deepEqual(withArrived(gone, 4), { received_qty: 4, status: null, note: 'Rang them' })
   assert.deepEqual(withArrived(gone, 0), gone, 'still none')
   assert.equal(withArrived({ received_qty: 4, status: 'damaged' }, 3).status, 'damaged', 'another word stays')
+})
+
+test('asShown: an order is what its review showed only with the same items, quantities and prices', () => {
+  const now = [{ item_id: 'milk', qty: 3, quote_id: 'farm' }, { item_id: 'oil', qty: 0.3, quote_id: 'mill' }]
+  assert.equal(asShown(undefined, now), true, 'nothing shown: any order will do')
+  assert.equal(asShown([{ item_id: 'oil', qty: 0.1 + 0.2, quote_id: 'mill' }, { item_id: 'milk', qty: 3 }], now), true, 'in any order; the price only when it is given')
+  assert.equal(asShown([{ ...now[0], qty: 9 }, now[1]], now), false)
+  assert.equal(asShown([{ ...now[0], quote_id: 'dairy' }, now[1]], now), false)
+  assert.equal(asShown([now[0]], now), false)
+  assert.equal(asShown([...now, { item_id: 'rice', qty: 1 }], now), false)
+  assert.equal(asShown([], now), false)
 })

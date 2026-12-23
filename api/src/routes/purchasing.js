@@ -48,6 +48,7 @@
 // Restaurant staff see prices only with purchasing_setup view. Every query
 // filters tenant_id itself.
 
+import { createHash } from 'node:crypto'
 import { z }          from 'zod'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
@@ -57,7 +58,7 @@ import { httpError }  from '../middleware/error.js'
 import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
-  fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, arrivedQty, deliveryTempOk, poNumberLabel, fmtNum,
+  fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, arrivedQty, asShown, deliveryTempOk, poNumberLabel, fmtNum,
   DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty, leftProblem,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
   PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
@@ -701,14 +702,59 @@ async function poList(tx, tenantId, f) {
   `
 }
 
-async function poDetail(tx, tenantId, id, prices) {
-  const po = await loadPo(tx, tenantId, id)
-  const lines = await loadPoLines(tx, tenantId, id)
+/** A purchase order's food safety delivery check, or null. */
+async function loadPoCheck(tx, tenantId, id) {
   const [check] = await tx`
     SELECT id, delivery_date::text AS delivery_date, packaging_ok, damage_ok, quality_ok, temp_ok,
            product_temp_c::float8 AS product_temp_c, items, accepted, corrective_action, notes, recorded_by, recorded_at
       FROM fs_delivery_checks WHERE purchase_order_id = ${id} AND tenant_id = ${tenantId}
   `
+  return check || null
+}
+
+/**
+ * What a delivery is booked in on, in one word: the booking-in form sends back the one it was opened on, and
+ * assertAsOpened() refuses when the order was booked in, corrected or changed since. Made from what is saved,
+ * not from a time: a reference typed on the order meanwhile is no reason to refuse.
+ */
+function bookedStamp(po, lines, check) {
+  const booked = po.status === 'received'
+  const facts = [
+    lines.map(l => [l.id, Number(l.qty), ...(booked ? [Number(l.received_qty ?? 0), l.receive_status || '', l.receive_note || ''] : [])]).sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    ...(booked ? [po.receive_notes || '', check && [check.packaging_ok, check.damage_ok, check.quality_ok, check.accepted, check.corrective_action || '', (check.items || []).map(i => i.temp_c ?? null)]] : []),
+  ]
+  return (booked ? 'received:' : 'open:') + createHash('sha256').update(JSON.stringify(facts)).digest('hex').slice(0, 32)
+}
+
+/** Under the order's lock: refuses a booking in from a form opened before somebody else booked it in, corrected it or changed the order. Theirs stays. */
+async function assertAsOpened(tx, tenantId, po, stamp) {
+  if (!stamp || stamp === bookedStamp(po, await loadPoLines(tx, tenantId, po.id), await loadPoCheck(tx, tenantId, po.id))) return
+  const who = po.received_by ? `, by ${po.received_by}` : ''
+  if (po.status !== 'received') throw httpError(409, 'This order was changed while you had it open. What you typed isn\'t saved: look at the order again, then book it in.', { code: 'changed_meanwhile' })
+  const corrected = stamp.startsWith('received:')
+  throw httpError(409, corrected
+    ? `This delivery was corrected while you had it open${who}. What you typed isn't saved: look at what is there now.`
+    : `This delivery was booked in while you had it open${who}. What you typed isn't saved: look at what is there now.`,
+  { code: 'booked_in', corrected, by: po.received_by, at: corrected ? po.updated_at : po.received_at })
+}
+
+/** Refuses an order that isn't what its review showed (shown: SubmitBody's lines; left out, anything goes). lines: orderLines()'s. */
+function assertAsShown(shown, lines) {
+  if (!asShown(shown, lines.map(l => ({ item_id: l.item_id, qty: l.qty, quote_id: l.quote.id })))) {
+    throw httpError(409, 'This order changed while you had it open, so nothing was ordered. Look at what is on it now, then order it.', { code: 'order_changed' })
+  }
+}
+
+/** Refuses to move or return part of a line whose figure isn't the one the page showed (of; left out, anything goes): a second go after a lost answer, or somebody else's. */
+function assertStill(of, now, name) {
+  if (of == null || Math.abs(Number(of) - Number(now)) < 0.0005) return
+  throw httpError(409, `${name} is ${fmtNum(now)} now, not ${fmtNum(of)}: the order changed while you had it open, or your last try did get there. Look at it again first.`, { code: 'changed_meanwhile' })
+}
+
+async function poDetail(tx, tenantId, id, prices) {
+  const po = await loadPo(tx, tenantId, id)
+  const lines = await loadPoLines(tx, tenantId, id)
+  const check = await loadPoCheck(tx, tenantId, id)
   const strip = l => {
     if (prices) return l
     const { price, invoice_price, ...rest } = l
@@ -748,7 +794,9 @@ async function poDetail(tx, tenantId, id, prices) {
     split_from_po: splits.find(x => x.id === po.split_from) || null,
     split_into: splits.filter(x => x.id !== po.split_from),
     lines: lines.map(strip),
-    delivery_check: check || null,
+    delivery_check: check,
+    // For the booking-in form to send back (ReceiveBody's stamp).
+    stamp: bookedStamp(po, lines, check),
     invoices: (await tx`
       SELECT *, invoice_date::text AS invoice_date FROM purchase_invoices
        WHERE po_id = ${id} AND tenant_id = ${tenantId} AND applied_at IS NOT NULL
@@ -882,7 +930,9 @@ function movesOf(given, lineBy) {
   const moves = new Map()
   for (const m of given) {
     const l = lineBy.get(m.id)
+    if (!l && m.of != null) throw httpError(409, 'A line you picked isn\'t on this order any more: it changed while you had it open, or your last try did get there. Look at it again first.', { code: 'changed_meanwhile' })
     if (!l) throw httpError(404, 'Line not found')
+    assertStill(m.of, l.qty, l.item_name)
     const total = (moves.get(m.id) || 0) + m.qty
     if (total > l.qty + 1e-9) throw httpError(422, `Only ${fmtNum(l.qty)} of ${l.item_name} can move`)
     moves.set(m.id, total)
@@ -971,7 +1021,9 @@ export const SuggestBody = z.object({
 // existing: what to do when the venue already has an open purchase order
 // from that supplier for the same day (409 po_exists): add these lines to
 // it (only while it hasn't been sent), or place a separate order anyway.
+// lines: what the review showed (assertAsShown()); left out by callers that show none.
 const SubmitBody = z.object({
+  lines: z.array(z.object({ item_id: uuid, qty: qtyNum, quote_id: uuid.nullable().optional() })).max(2000).optional(),
   suppliers: z.record(uuid, z.object({
     delivery_date: date.optional(),
     notes:         optText(2000),
@@ -993,13 +1045,14 @@ const RequestBody = z.object({
   note:      optText(2000),
 })
 
+// of: the quantity the page showed on the line (assertStill()).
 const SplitOrderBody = z.object({
-  lines:     z.array(z.object({ item_id: uuid, qty: qtyNum.positive() })).min(1).max(2000),
+  lines:     z.array(z.object({ item_id: uuid, qty: qtyNum.positive(), of: qtyNum.optional() })).min(1).max(2000),
   suppliers: z.record(uuid, z.object({ delivery_date: date, notes: optText(2000), agreed: z.boolean().optional(), agreed_with: optText(200) })),
 })
 
 const SplitPoBody = z.object({
-  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive() })).min(1).max(2000),
+  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive(), of: qtyNum.optional() })).min(1).max(2000),
   delivery_date: date,
   notes:         optText(2000),
   agreed:        z.boolean().optional(),
@@ -1008,7 +1061,7 @@ const SplitPoBody = z.object({
 
 const MovePoBody = z.object({
   supplier_id:   uuid,
-  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive() })).min(1).max(2000),
+  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive(), of: qtyNum.optional() })).min(1).max(2000),
   delivery_date: date,
   notes:         optText(2000),
   agreed:        z.boolean().optional(),
@@ -1068,6 +1121,8 @@ const ReceiveCheck = z.object({
 })
 
 const ReceiveBody = z.object({
+  // What the form was opened on (poDetail()'s stamp): 409 when it was booked in, corrected or changed since.
+  stamp:         z.string().max(80).optional(),
   received_date: date.optional(),
   notes:         optText(2000),
   invoice_id:    uuid.nullable().optional(),
@@ -1302,8 +1357,7 @@ async function receiveInto(tx, req, po, b, prices) {
     ...extra.map(l => `Not ordered, arrived: ${fmtNum(l.received_qty)} × ${l.item_name}${l.receive_note ? ` (${l.receive_note})` : ''}`),
     b.notes || null,
   ].filter(Boolean).join('\n')
-  const check = {
-    delivery_date: b.received_date || (noOrder ? poDay : venueNow(venue).date),
+  const answers = {
     vendor_name: supplier.name,
     packaging_ok: c.packaging_ok, damage_ok: c.damage_ok, quality_ok: c.quality_ok, temp_ok: tempOk,
     product_temp_c: chilled ?? frozen ?? null,
@@ -1311,13 +1365,17 @@ async function receiveInto(tx, req, po, b, prices) {
     accepted: c.accepted,
     corrective_action: c.corrective_action ?? null,
     notes: summary.slice(0, 2000),
-    recorded_by: by(req),
   }
   const [existing] = await tx`SELECT id FROM fs_delivery_checks WHERE purchase_order_id = ${po.id} AND tenant_id = ${req.tenantId}`
   if (existing) {
-    await tx`UPDATE fs_delivery_checks SET ${tx(check)}, recorded_at = now() WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
+    // A correction changes the answers. The check stays the one of the day the goods came, by whoever took them in:
+    // moved to today, that day would have none. Only a day the caller gives moves it (a delivery without an order).
+    const moved = b.received_date ? { ...answers, delivery_date: b.received_date } : answers
+    await tx`UPDATE fs_delivery_checks SET ${tx(moved)} WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
   } else {
-    await tx`INSERT INTO fs_delivery_checks ${tx({ ...check, tenant_id: req.tenantId, venue_id: po.venue_id, purchase_order_id: po.id })}`
+    // Taken off on the Food safety page meanwhile: written again for the day it was booked in.
+    const day = b.received_date || (noOrder ? poDay : po.received_at ? nowAt(venue.timezone, new Date(po.received_at)).date : venueNow(venue).date)
+    await tx`INSERT INTO fs_delivery_checks ${tx({ ...answers, delivery_date: day, recorded_by: by(req), tenant_id: req.tenantId, venue_id: po.venue_id, purchase_order_id: po.id })}`
   }
   // A product substituted on receiving (or a line no longer marked so, on correcting the delivery): the
   // allergen checks of the dishes using the item (the recipes area's, inventory phase 8b). What came may
@@ -2001,6 +2059,7 @@ export default async function purchasingRoutes(app) {
       for (const m of b.lines) {
         const l = lineBy.get(m.item_id)
         if (!l) throw httpError(422, 'That item is not on this order')
+        assertStill(m.of, l.qty, l.name)
         const total = (moves.get(m.item_id) || 0) + m.qty
         if (total > l.qty + 1e-9) throw httpError(422, `Only ${fmtNum(l.qty)} of ${l.name} can move`)
         moves.set(m.item_id, total)
@@ -2088,6 +2147,7 @@ export default async function purchasingRoutes(app) {
       if (!who.approve && (o.status !== 'draft' || !who.manage || limit == null)) throw httpError(403, NOT_APPROVER)
       const venue = await loadVenue(tx, req.tenantId, o.venue_id)
       const { lines: all, groups } = await orderLines(tx, req.tenantId, o, venue)
+      assertAsShown(b.lines, all)
       const overLimit = extra => !who.approve && !mayPlace(who, { limit, total: orderValue(all, venue.id) + extra })
       const tooMuch = () => httpError(403, 'This order is over the value you can place yourself. Send it for approval instead.', { code: 'needs_approval' })
       if (overLimit(0)) throw tooMuch()
@@ -2604,6 +2664,7 @@ export default async function purchasingRoutes(app) {
     const prices = await showPrices(req)
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
+      await assertAsOpened(tx, req.tenantId, po, b.stamp)
       await receiveInto(tx, req, po, b, prices)
       return poDetail(tx, req.tenantId, po.id, prices)
     })
