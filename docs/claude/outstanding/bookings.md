@@ -249,7 +249,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **746. Schedule's weekly day switch closed that day every week at one tap** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
 - ~~Pressed on a test venue: one tap on Monday's switch took guests from 38 times on a Monday to none, every week, under a line that read as the way to close one date.~~ Switching a day off asks first, on the week and inside an exception (`scheduleAsk.js`); the intro says how one date is closed.
-- Left: switching a day on inside an exception closes it to guests until a sitting is added (39 times to none on the test venue), and it can't go back to "uses base schedule" without deleting the exception.
+- ~~Switching a day on inside an exception closed it to guests with nothing said (39 times to none on the test venue).~~ It asks, and opens the new sitting's form. Left: a day given its own times can't go back to "uses base schedule" without deleting the exception.
 - Left: the bin on a sitting deletes it at one tap, on the week and in exceptions (read in the code, not pressed).
 
 **747. A guest who books by phone with no email never becomes a customer** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*

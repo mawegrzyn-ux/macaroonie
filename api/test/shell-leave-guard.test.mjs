@@ -92,5 +92,5 @@ test('once the answer is to go, no page can hold the window back, so another res
 })
 
 test('work kept from another week is named when the whole page goes', () => {
-  assert.equal(keptText(['The rota']), 'The rota has changes that aren\'t saved, from a week you looked at before. If you leave now, they\'re lost.')
+  assert.equal(keptText(['The rota']), 'The rota has changes that aren\'t saved, for a week you worked on. If you leave now, they\'re lost.')
 })

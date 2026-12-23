@@ -54,11 +54,14 @@ import { moneyWords, placeKey, cellKey, partKey, REST_PART, FORECAST_LEVELS } fr
 import { PepperDay } from './PepperDay'
 import { PepperNotes, PepperReview, verdictsByDay, reviewChannels, VERDICT_CLS } from './PepperNotes'
 import { useWeekLocal, HeadWeather, LocalMark, PaceChip, paceOf, headWords, missingWords } from './dayHead'
+import { keptWork } from '@/components/layout/leaveGuard'
 
 // ── The draft cache ─────────────────────────────────────────
 
 /** `${venueId}|${week}` -> { values: { [cellKey]: typed text } } */
 const drafts = new Map()
+// Another restaurant or signing out loses them (components/layout/leaveGuard.jsx).
+keptWork(() => (drafts.size ? 'The sales forecast' : null))
 /** `${venueId}|${week}` -> 'all' | 'channels': the form picked, kept after a save. */
 const modes = new Map()
 const draftKey = (venueId, week) => venueId + '|' + week

@@ -134,8 +134,9 @@ const Change = z.object({
 
 const overlaps = (a, b) => a[0] < b[1] && b[0] < a[1]
 
-/** What set_rota will save: the whole week's entries with the changes made. */
-async function rotaPlan(ctx, input) {
+/** What set_rota will save: the whole week's entries with the changes made.
+ *  Also open_form's rota_day values (tools/forms.js): `named` is who the changes name. */
+export async function rotaPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
   const mondays = [...new Set(input.changes.map(c => mondayOf(c.date)))]
   if (mondays.length > 1) {
@@ -159,6 +160,8 @@ async function rotaPlan(ctx, input) {
   }))
   const lines = []
   const warnings = []
+  // Who the changes name (open_form's rota_day places their entries on the day).
+  const named = new Set()
   // The card's Now and After: each person and day a change touches, as the week had it and as it will be.
   const dayText = list => (list.length ? list.map(e => entryText(e, shiftById)).join(', ') : 'nothing')
   const keyOf = (id, date) => id + '|' + date
@@ -174,6 +177,7 @@ async function rotaPlan(ctx, input) {
 
   for (const c of input.changes) {
     const p = pickPerson(people, c.person)
+    named.add(p.id)
     const day = shortDate(c.date)
     const who = p.name + ', ' + day + ': '
     const touch = () => { if (!touched.some(t => t.k === keyOf(p.id, c.date))) touched.push({ k: keyOf(p.id, c.date), id: p.id, date: c.date, who }) }
@@ -287,7 +291,7 @@ async function rotaPlan(ctx, input) {
     before.push(t.who + dayText(was.get(t.k) || []))
     after.push(t.who + dayText(entries.filter(e => e.staff_id === t.id && e.work_date === t.date)))
   }
-  return { venue, monday, mode, entries, removed, lines, before, after, warnings }
+  return { venue, monday, mode, entries, removed, lines, before, after, warnings, named: [...named] }
 }
 
 const entryBody = e => (e.shift_id

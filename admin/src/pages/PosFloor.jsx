@@ -19,6 +19,7 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import {
   PageHeader, VenueSelect, usePosVenue, usePosSetup, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Btn, NumberBox,
 } from '@/components/pos/shared'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const SNAP = 0.5
 const snap = v => Math.round(v / SNAP) * SNAP
@@ -214,6 +215,7 @@ export default function PosFloor() {
   const [draft, setDraft] = useState(saved)
   useEffect(() => { setDraft(saved); setSelected(null) }, [saved])
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
+  useUnsavedWork(canManage && dirty)
 
   const save = useMutation({
     mutationFn: () => api.put(`/pos/floor-areas/${area.id}/layout`, draft),

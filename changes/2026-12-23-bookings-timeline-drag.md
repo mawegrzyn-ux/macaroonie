@@ -5,3 +5,4 @@
 - To reach a time that is off the screen, drag the tile sideways to the edge and hold it there: the grid scrolls at a steady pace.
 - After a move, a line says what was saved and who was moved to make room, with Undo. Undo puts the booking back on its old table and time, and the others back on theirs. If one of them has been changed since, it leaves them all as they are and says so.
 - A move that can't be saved says why, as before.
+- Fixed: with a booking across two joined tables, other bookings on the second table couldn't be opened or dragged all day, and an empty time on it couldn't be tapped.
