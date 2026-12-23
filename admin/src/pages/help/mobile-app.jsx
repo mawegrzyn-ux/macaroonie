@@ -138,8 +138,8 @@ export function Section() {
       <P>
         On the phone the <strong>H&amp;S Dashboard</strong> is for logging checks only: switch
         between your dashboards with the tabs (the small arrows scroll them when there are
-        more), tick checklists and enter temperatures. Adding, removing and arranging widgets
-        and dashboards is done on the H&amp;S Dashboard in the office admin. It shows any widget
+        more), tick checklists and enter temperatures. Adding, removing and arranging cards
+        and dashboards is done on the H&amp;S Dashboard in the office admin. It shows any card
         the dashboard holds, cash and rota ones included, with the same date bar as the desktop.
         The dashboards you make on the Dashboards page aren&apos;t on the phone.
       </P>

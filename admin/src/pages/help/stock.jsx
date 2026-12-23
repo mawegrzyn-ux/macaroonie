@@ -468,7 +468,7 @@ export function Section() {
       </P>
       <H3>Food cost week by week</H3>
       <P>
-        The <strong>Food cost</strong> widget on a dashboard (Add widget, Stock and costing) shows it a week at a time
+        The <strong>Food cost</strong> card on a dashboard (Add a card, Stock and costing) shows it a week at a time
         (for people with Costing view and Till reports view). Cash Recon shows the cash only, not food cost. <strong>Theoretical, this week</strong> is what the week&apos;s sales should have used
         by their recipes, as a share of its net food sales; dishes sold without a full recipe make it read low, and so
         do open items and dishes no longer on a menu (their sales count, with nothing to cost them by): the card says
@@ -479,7 +479,7 @@ export function Section() {
       </P>
       <H3>On dashboards and the Overview</H3>
       <P>
-        <strong>Add widget</strong> on any dashboard has a <strong>Stock and costing</strong> group:
+        <strong>Add a card</strong> on any dashboard has a <strong>Stock and costing</strong> group:
       </P>
       <DataTable
         head={['Widget', 'Shows', 'Needs']}
@@ -491,7 +491,7 @@ export function Section() {
         ]}
       />
       <P>
-        The Overview has a <strong>Stock</strong> tile (Customise layout, Add tile): each venue in a line with what
+        The Overview has a <strong>Stock</strong> card (Change the layout, Add a card): each venue in a line with what
         waits (counts to approve, transfers to receive, flagged items to review), when it was last fully counted and,
         with Costing view and Till reports view, this week&apos;s theoretical food cost and the latest actual.
         This week is the venue&apos;s trading week: a trading day runs from the till&apos;s day start (04:00 when

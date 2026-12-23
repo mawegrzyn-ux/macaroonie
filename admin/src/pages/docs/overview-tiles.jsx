@@ -116,7 +116,7 @@ export function Section() {
         The tile grid is <Mono>grid-cols-1 sm:grid-cols-2 lg:grid-cols-4</Mono> — it only
         actually has 4 columns at the <Mono>lg</Mono> breakpoint. Each tile's stored{' '}
         <Mono>col_span</Mono> (1-4 "quarters") maps through a <Mono>SPAN_CLASSES</Mono>{' '}
-        lookup on <Mono>TileCard</Mono> (<Mono>{"{1: 'col-span-1', 2: 'col-span-1 sm:col-span-2', 3: '... lg:col-span-3', 4: '... lg:col-span-4'}"}</Mono>)
+        lookup beside <Mono>LayoutCard</Mono> (<Mono>components/dashboards/LayoutCard.jsx</Mono>, the card every dashboard and the Overview draw) (<Mono>{"{1: 'col-span-1', 2: 'col-span-1 sm:col-span-2', 3: '... lg:col-span-3', 4: '... lg:col-span-4'}"}</Mono>)
         instead of a raw <Mono>{"style={{ gridColumn: `span ${colSpan}` }}"}</Mono>, so a
         tile configured 4-wide degrades to full-width on a 1- or 2-column grid rather than
         overflowing it.

@@ -515,7 +515,7 @@ export function Section() {
         picture (on a tablet or phone it is <strong>Share image</strong>, which opens the share
         sheet so you can send it straight to a staff group chat). Both print exactly what is on screen; if you
         have unsaved changes the sheet is marked "DRAFT, not saved". The buttons are also on the
-        Rota grid dashboard widget, and anyone who can view the rota can use them.
+        Rota grid dashboard card, and anyone who can view the rota can use them.
       </P>
       <H3>Hours and pay</H3>
       <P>
@@ -728,7 +728,7 @@ export function Section() {
       <P>
         <strong>Half-point +/−.</strong> When a pot is shared by points, each person's{' '}
         <strong>Points</strong> also has a <strong>−</strong> and a <strong>+</strong> button
-        (Rota page and the Rota dashboard's Tips widget). They work like the £ buttons:{' '}
+        (Rota page and the Rota dashboard's Tips card). They work like the £ buttons:{' '}
         <strong>−</strong> takes half a point off someone and puts it in the week's{' '}
         <strong>spare points</strong>, shown in the Unallocated box; <strong>+</strong> gives half
         a spare point to someone, so you take off someone first. Spare points keep their share of
@@ -801,14 +801,14 @@ export function Section() {
         isn't tied to one of them.
       </P>
       <P>
-        The same line is on the Tips widget of any dashboard, the phone's included, unless its
-        Hide pots is on, and on the Cash dashboard's Tips to pay out widget unless its Hide notes
+        The same line is on the Tips card of any dashboard, the phone's included, unless its
+        Hide pots is on, and on the Cash dashboard's Tips to pay out card unless its Hide notes
         is on. Pepper says it when asked about a week's tips.
       </P>
       <H3>Rota dashboard</H3>
       <P>
         The <strong>Rota dashboard</strong> works like the Cash and H&amp;S dashboards: named
-        tabs, Edit layout to add, resize and reorder widgets, and any other widget can go on it
+        tabs, Change the layout to add, resize and reorder cards, and any other card can go on it
         too (see Dashboards).
       </P>
       <DataTable

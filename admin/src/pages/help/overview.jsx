@@ -1,7 +1,7 @@
 // src/pages/help/overview.jsx
 // The Help page's "The Overview Page" section. Help.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
-import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
+import { H2, H3, P, DataTable } from './parts.jsx'
 
 export const id = 'overview'
 export const label = 'The Overview Page'
@@ -12,56 +12,44 @@ export function Section() {
     <section id="overview" data-help="">
       <H2>The Overview Page</H2>
       <P>
-        <strong>Overview</strong> (the home page, in the menu) is built from tiles — your
-        pins, today's stats, upcoming bookings, venue status, and (if your
-        owner has added them) H&amp;S status tiles. An owner or admin can click
-        <strong> Customise layout</strong> to add, remove, resize, reorder, rename, and set which
-        roles can see each tile. To rename a tile, type in its <strong>Name</strong> box and tap
-        Save; <strong>Use default</strong> puts the built-in name back.
+        <strong>Overview</strong> (under Home in the menu) is a page of cards everyone in your group shares: the day&apos;s
+        bookings, who arrives next, your venues and how the checks stand. An owner or admin taps{' '}
+        <strong>Change the layout</strong> to add cards, move them, set their size and name, and say which roles see each one.
+        Each change is kept as it is made, for everyone.
       </P>
-      <H3>Available tiles</H3>
+
+      <H3>The cards</H3>
       <DataTable
-        head={['Tile', 'Shows']}
+        head={['Card', 'Shows']}
         rows={[
-          ['Your pins', 'Your own pins, the same as on Home (see the info box below).'],
-          ['Today\'s stats', 'Bookings today, covers today, deposit revenue, upcoming today.'],
-          ['Upcoming bookings', 'Today\'s remaining bookings from now, soonest first.'],
-          ['Venues status', 'One card per venue with an active/inactive dot and table count.'],
-          ['H&S checks today', 'Combined Checklists + Food safety status for today. Below the overall badge, every checklist is listed by name (done/not done), plus one line each for fridge/freezer checks, hot/cold hold checks, and cooking checks (only the categories you actually have configured), and a delivery checks line showing how many deliveries were logged that day — grouped by venue if you have more than one. A delivery that failed a check with no corrective action noted turns the day red.'],
-          ['Week\'s H&S status', 'The same status as a Monday-to-Sunday strip for the current week — one coloured cell per day.'],
+          ['Your pins', 'Your own pins, the same as on Home.'],
+          ['Bookings today', 'Today\'s confirmed bookings: how many, how many guests, how many are still to come and what was paid in deposits.'],
+          ['Next to arrive', 'The next eight bookings today, soonest first.'],
+          ['Venues', 'Your venues, how many tables each has, and which are hidden from guests.'],
+          ['H&S checks today', 'How today\'s checklists and temperature, holding, cooking and delivery checks stand, venue by venue. A delivery that failed a check with nothing written about it counts as late.'],
+          ['H&S checks this week', 'The same for each day of this week, Monday to Sunday, with how many checks were done.'],
           ['Allergy check', 'Pick a menu, search a dish, or press Allergens & diet and tap tags in the grid to list dishes that have them or are free from them. Contains, May contain and Can be removed look different, and Nothing recorded means nobody has filled that dish in: check first. For a guest who is waiting, the Allergy check page is quicker (see Menus).'],
           ['Stock', 'Each venue in a line: counts to approve, transfers to receive, flagged items to review, the last full count and, with Costing view and Till reports view, this week\'s theoretical food cost and the latest actual. Needs Stock view; tap a venue for its Stock page.'],
         ]}
       />
-      <H3>H&amp;S status colours</H3>
+      <H3>What the H&amp;S words mean</H3>
       <DataTable
-        head={['Colour', 'Meaning']}
+        head={['It says', 'Meaning']}
         rows={[
-          ['Green', 'Everything due today is complete, with no unresolved out-of-range readings.'],
-          ['Amber', 'Some checks are done, some aren\'t yet.'],
-          ['Red', 'Either nothing has been done yet, or there\'s an out-of-range reading (temperature, hold, or cooking check) still missing a corrective action — that always takes priority over the completion count.'],
-          ['Grey', 'Nothing is due or configured for that day.'],
+          ['All done, green', 'Everything due is done and no reading is waiting for an action.'],
+          ['Some to do, amber', 'Some checks are done, some aren\'t yet.'],
+          ['Late or out of range, red', 'Nothing is done yet, or a reading is out of range and nobody has written what they did about it.'],
+          ['Nothing set up, grey', 'Nothing is due that day.'],
         ]}
       />
+      <H3>Which roles see a card</H3>
       <P>
-        The status combines Checklists (every active checklist counts, regardless of its
-        daily/weekly/monthly frequency — see the Checklists section) with Food safety
-        (equipment and hold temperature checks against their configured capture times, and
-        cooking-check sessions against their required item count).
+        While you change the layout, <strong>Seen by</strong> on a card says who does. Tap it and untick the roles that don&apos;t
+        need it: the card isn&apos;t there for them.
       </P>
-      <H3>Per-role visibility</H3>
       <P>
-        In edit mode, each tile shows a <strong>Visible to all</strong> / <strong>Hidden
-        from N</strong> button — click it to untick specific roles. A hidden tile simply
-        doesn't appear for anyone in that role; there's no partial/blurred state.
+        What is inside <strong>Your pins</strong> is each person&apos;s own, whatever the layout: see Home, Your pins.
       </P>
-      <InfoBox type="info">
-        The <strong>Your pins</strong> tile is different from the Overview's own tile
-        layout: an admin decides whether the tile appears at all (and for which roles), but
-        what is inside it is each person's own pins, picked from the pages of their own menu
-        with <strong>Edit pins</strong>. They are kept with your login, so the same pins show
-        on any device, and nobody else sees them (see Home, Your pins).
-      </InfoBox>
     </section>
   )
 }

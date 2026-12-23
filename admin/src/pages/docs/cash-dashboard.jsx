@@ -72,9 +72,8 @@ export function Section() {
       </InfoBox>
       <H3>Renaming widgets and tiles</H3>
       <P>
-        <Mono>components/dashboards/TitleRename.jsx</Mono> is the Edit-layout name row used by{' '}
-        <Mono>WidgetCard</Mono> (H&amp;S and Cash dashboards) and the Overview&apos;s{' '}
-        <Mono>TileCard</Mono>. It PATCHes <Mono>title_override</Mono> on explicit Save; an empty
+        <Mono>components/dashboards/TitleRename.jsx</Mono> is the name row of a card while its layout is changed, in{' '}
+        <Mono>LayoutCard</Mono> (every dashboard and the Overview). It PATCHes <Mono>title_override</Mono> on explicit Save; an empty
         name, a name equal to the default, or <strong>Use default</strong> sends{' '}
         <Mono>null</Mono>, so the built-in title (or the checklist name) shows again. Both PATCH
         routes already accepted <Mono>title_override</Mono>; there was just no UI for it.

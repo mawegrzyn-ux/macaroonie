@@ -80,7 +80,7 @@ export function Section() {
       </P>
       <P>
         Admin: <Mono>components/dashboards/RoleVisibilityModal.jsx</Mono>{' '}
-        (<Mono>RoleVisibilityModal</Mono>, a tick per role; <Mono>visibilityText()</Mono>) is
+        (<Mono>RoleVisibilityModal</Mono>, a tick per role; <Mono>seenByWords()</Mono> in <Mono>dashboardWords.js</Mono>) is
         shared by the Overview tiles and <Mono>DashboardPage</Mono> (<Mono>HSDashboard.jsx</Mono>):
         the edit strip&apos;s <Mono>Seen by</Mono> button (<Mono>dash-roles</Mono>), tabs marked
         with an eye while editing (<Mono>data-hidden</Mono>, <Mono>data-hidden-from-me</Mono>),
@@ -93,7 +93,7 @@ export function Section() {
         <Mono>WIDGET_TYPES</Mono> (H&amp;S and Menus types defined there, plus{' '}
         <Mono>CASH_WIDGET_TYPES</Mono> from <Mono>cashRecon/widgets.jsx</Mono> and{' '}
         <Mono>ROTA_WIDGET_TYPES</Mono> from <Mono>staff/rotaWidgets.jsx</Mono>), each with{' '}
-        <Mono>group</Mono> (Add widget heading, <Mono>WIDGET_GROUPS</Mono>),{' '}
+        <Mono>group</Mono> (a heading in Add a card, <Mono>WIDGET_GROUPS</Mono>),{' '}
         <Mono>module</Mono> (same map as the API) and <Mono>nav</Mono> (<Mono>'day'</Mono> |{' '}
         <Mono>'week'</Mono> | <Mono>null</Mono>). <Mono>renderWidget()</Mono> draws any type;{' '}
         <Mono>canUseWidget(meta, me)</Mono> decides whether a viewer sees it (from{' '}
@@ -108,13 +108,13 @@ export function Section() {
         <Mono>defaultNav</Mono> (navigator mode while no widget needs a date), the optional{' '}
         <Mono>HeaderExtra</Mono>, the empty-state texts and <Mono>moduleKey</Mono> (the
         page&apos;s dashboard module, the same one the API mount uses). Every layout control
-        (Edit layout, New dashboard, Create dashboard, Add widget, and everything inside Edit
+        (Change the layout, New dashboard, Add a card, and everything while the layout is changed; was Edit
         layout) shows only when <Mono>canEditLayout</Mono>: platform admin or{' '}
         <Mono>me.permissions[moduleKey] === &apos;manage&apos;</Mono>, matching the API, which
         refuses every layout write without Manage. View users get read-only empty-state
         wording instead of the buttons. <Mono>AddWidgetModal</Mono> lists
         every type the person can use, grouped, and says how many it left out. The header has
-        a <Mono>New dashboard</Mono> button (no need to enter Edit layout).{' '}
+        a <Mono>New dashboard</Mono> button (while the layout is changed).{' '}
         <Mono>ClosedDayNotice</Mono> shows on any dashboard with an H&amp;S day widget (
         <Mono>hasHsDayWidget()</Mono>), not only the H&amp;S one.
       </P>
