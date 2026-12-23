@@ -135,7 +135,7 @@ export function Section() {
         A reason that names the email address shows it as s***@... only, and forgetting the person clears it.
         Emails go through your venue&apos;s email settings (the selling venue&apos;s, else your website&apos;s default
         venue&apos;s). They come from the <strong>From name</strong> in Settings; left empty, from that venue&apos;s
-        email From name, else your brand name (Brand name in Website, Brand &amp; theme, else your account name). The
+        email From name, else your brand name (Brand &amp; theme, Name and logo, else your account name). The
         voucher&apos;s page and its emails name your brand the same way; a printed card shows your logo, not your
         name. The recipient&apos;s email is
         used only to deliver the voucher: they aren&apos;t added to your customers or your mailing list.
@@ -152,9 +152,9 @@ export function Section() {
         taken off hold. A new code gives the voucher a new link. Search engines are told not to list these pages.
       </P>
       <P>
-        The emailed links use your live website address, so guests can open their voucher while your website is in
-        staging with a password: the page doesn&apos;t ask for it there. Only the staging address (staging- in front of
-        your site&apos;s name) asks for the password, as it does for every page.
+        The emailed links use your website&apos;s own address, so guests can open their voucher before you have
+        published anything, and are never asked for the preview&apos;s password. Only the preview&apos;s address
+        (Website, Preview) asks for it, as it does for every page.
       </P>
       <P>
         The voucher&apos;s Emails section says whether its page has been opened, and how often. Treat this as
@@ -285,7 +285,7 @@ export function Section() {
         yourname.macaroonie.com/vouchers). It works as soon as gift vouchers are switched on, even if your website isn&apos;t
         published yet: until it is, the page shows your logo and colours with the shop on its own. Once your website is
         published, the page uses your website&apos;s look, and you can design it like any other page in{' '}
-        <strong>Website, Page builder, Pages, Gift vouchers</strong>: change its title and add anything around the shop. It
+        the <strong>Page builder</strong>, under Pages, <strong>Gift vouchers</strong>: change its title and add anything around the shop. It
         can&apos;t be deleted, unpublished or moved, and it shows nothing while gift vouchers are switched off. Link to it
         from your menu or a button like any page. A website published before this update shows the standard page until
         you publish again.
@@ -321,11 +321,11 @@ export function Section() {
       <DataTable
         head={['Block setting', 'What it does']}
         rows={[
-          ['Heading', 'The title above the shop. Leave it blank for the title in Gift vouchers, Settings (Your website\'s gift voucher page).'],
-          ['Words under it', 'A line under the title. Leave it blank for the line in Settings.'],
+          ['Heading', 'The title above the shop. Leave it empty for the title in Gift vouchers, Settings (Your website\'s gift voucher page).'],
+          ['Words under it', 'A line under the title. Leave it empty for the line in Settings.'],
           ['Show the card', 'Each design\'s card, and the chosen one drawn as the guest fills the form in. Off: names and prices only.'],
-          ['Width', 'Narrow, Boxed or Wide (the block\'s own setting: its Layout section keeps only the Boxed inset). From about 760 px across, the card sits beside the steps.'],
-          ['Buttons and Boxes', 'The colours of the buttons and of the boxes round each step, from your website\'s colours. The words on a button are dark on a light colour and white on a dark one, in the page builder as on your website.'],
+          ['Width', 'Narrow, Normal or Wide. From about 760 px across, the card sits beside the steps.'],
+          ['Colours', 'Buttons and Boxes: the colours of the buttons and of the boxes round each step, from your website\'s colours. The words on a button are dark on a light colour and white on a dark one, in the page builder as on your website.'],
         ]}
       />
       <InfoBox type="info">
@@ -391,11 +391,11 @@ export function Section() {
       <DataTable
         head={['Block setting', 'What it does']}
         rows={[
-          ['Heading', 'The title above it. Leave it blank for Check a gift voucher.'],
+          ['Heading', 'The title above it. Leave it empty for Check a gift voucher.'],
           ['Words under it', 'A line under the title.'],
-          ['My account tab', 'Off: only Code and email. It also shows only while guest accounts are open.'],
-          ['Width', 'Narrow (the standard), Boxed or Wide.'],
-          ['Buttons and Boxes', 'The colours of the buttons and the boxes, from your website\'s colours, the sign-in\'s too.'],
+          ['My account', 'Off: only Code and email. It also shows only while guest accounts are open.'],
+          ['Width', 'Narrow (the usual), Normal or Wide.'],
+          ['Colours', 'Buttons and Boxes: the colours of the buttons and the boxes, from your website\'s colours, the sign-in\'s too.'],
         ]}
       />
 
@@ -697,7 +697,7 @@ export function Section() {
         under it is your group&apos;s newsletter sentence, the one online orders show too: it is shown there as buyers
         see it, and you change it in Settings, Your business. It also says which privacy page the shop links to,
         or that there is none yet. The shop links only the privacy page your live website shows: make one in Website,
-        Legal &amp; cookies, then publish your website. A website that isn&apos;t published, or is switched off, gives
+        Legal pages and cookies, then publish your website. A website that isn&apos;t published, or is switched off, gives
         no link, and a privacy page made or renamed since you last published is linked once you publish again.
       </P>
 

@@ -139,9 +139,9 @@ export function Section() {
         ]}
       />
       <P>
-        A colour is one of your brand&apos;s, from <strong>Brand &amp; theme</strong> (Primary,
+        A colour is one of your brand&apos;s, from <strong>Brand &amp; theme</strong> (Primary is its Main colour,
         Accent, Text, Muted, Border, Card, Outer), or one of its own. Pick a brand colour and a change
-        in Brand &amp; theme changes every email with it; a venue with its own Brand &amp; theme gets its own
+        in Brand &amp; theme changes every email with it; a venue with a look of its own gets its own
         colours. The font is Arial, the one every mail app has, unless the look asks for your brand&apos;s.
       </P>
 

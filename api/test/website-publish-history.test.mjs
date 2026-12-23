@@ -85,7 +85,7 @@ test('a publish records who, how, what changed and the check\'s errors; the same
   assert.equal(r.publish.by_name, OWNER_EMAIL)
   assert.ok(r.publish.check_errors >= 1, 'went out with the broken link: ' + r.publish.check_errors)
   const labels = r.publish.changes.map(c => c.label)
-  for (const l of ['Home page', 'SEO', 'New page "Zqh news"']) assert.ok(labels.includes(l), l + ' in ' + JSON.stringify(labels))
+  for (const l of ['Home page', 'On Google', 'New page "Zqh news"']) assert.ok(labels.includes(l), l + ' in ' + JSON.stringify(labels))
   assert.ok(r.publish.changes.find(c => c.label === 'New page "Zqh news"').page_id, 'a page change names its page')
 
   const s = await status()
@@ -198,7 +198,7 @@ test('Copy to staging: words and pages come back; banner, brand, location facts 
   assert.equal(pre.version.is_live, false)
   assert.equal(pre.brand_differs, true, 'the colour differs')
   assert.ok(pre.kept.some(k => /brand and theme/.test(k)), 'kept: the brand')
-  assert.deepEqual(pre.lost.map(c => c.label), ['SEO'], 'the waiting change it replaces')
+  assert.deepEqual(pre.lost.map(c => c.label), ['On Google'], 'the waiting change it replaces')
   const draft = pre.drafts.find(d => d.id === newer.id)
   assert.equal(draft?.renamed_to, 'zqh-about-2')
   assert.equal(draft.was_live, true, 'on the live site, so it comes off it')
@@ -490,7 +490,7 @@ test('the brand tick counts a location\'s own brand only while it shows, as the 
   const v1 = (await publish()).publish
   await setConfig({ primary_colour: '#654321' })
   const v2 = (await publish()).publish
-  assert.ok(!v2.changes.some(c => /own brand/.test(c.label)), 'the change list doesn\'t count it')
+  assert.ok(!v2.changes.some(c => /its own look$/.test(c.label)), 'the change list doesn\'t count it')
   const off = await ok(owner.get(URL_TS + '/publishes/' + v1.id))
   assert.deepEqual([off.brand_differs, off.brand_differs_live], [false, false], 'its own look is off on every side: nothing shows')
   // Staging shows the location's own look: the version's (off) differs from it.
@@ -504,7 +504,7 @@ test('the confirm lists a setting only where the roll back overwrites a change s
   const base = await homeBlocks()
   const setConfig = body => ok(owner.patch('/api/website/config?venue_id=' + W, body))
   const [{ name: ware }] = await sql`SELECT name FROM venues WHERE id = ${W} AND tenant_id = ${ids.a}`
-  const ours = pre => pre.lost.map(c => c.label).filter(l => ['SEO', 'Home page', ware + ': location page'].includes(l)).sort()
+  const ours = pre => pre.lost.map(c => c.label).filter(l => ['On Google', 'Home page', ware + ': its own page'].includes(l)).sort()
   const words = async w => {
     await patchSite({ meta_title: 'Zqh ' + w, home_blocks: [...base, text('zqh-set', 'Zqh home ' + w)] })
     await setConfig({ page_blocks: [text('zqh-setloc', 'Zqh location ' + w)] })
@@ -520,7 +520,7 @@ test('the confirm lists a setting only where the roll back overwrites a change s
   assert.deepEqual(ours(back), [], 'staging already holds the version\'s settings: ' + JSON.stringify(back.lost))
   // The Live row: staging back to the live copy, every unpublished change discarded.
   const onLive = await ok(owner.get(URL_TS + '/publishes/' + v2.id))
-  assert.deepEqual(ours(onLive), ['Home page', 'SEO', ware + ': location page'].sort())
+  assert.deepEqual(ours(onLive), ['Home page', 'On Google', ware + ': its own page'].sort())
 
   // A change staging shares with the version is not lost, even where the
   // version writes another field of the same area that staging hasn't
@@ -531,9 +531,9 @@ test('the confirm lists a setting only where the roll back overwrites a change s
   await publish()
   await patchSite({ meta_description: 'Zqh D0' })
   const shared = await ok(owner.get(URL_TS + '/publishes/' + va.id))
-  assert.ok(!shared.lost.some(c => c.label === 'SEO'), 'the description staging changed is the version\'s: ' + JSON.stringify(shared.lost))
+  assert.ok(!shared.lost.some(c => c.label === 'On Google'), 'the description staging changed is the version\'s: ' + JSON.stringify(shared.lost))
   await patchSite({ meta_title: 'Zqh C' })
-  assert.ok((await ok(owner.get(URL_TS + '/publishes/' + va.id))).lost.some(c => c.label === 'SEO'), 'a title staging changed since is overwritten')
+  assert.ok((await ok(owner.get(URL_TS + '/publishes/' + va.id))).lost.some(c => c.label === 'On Google'), 'a title staging changed since is overwritten')
 
   await patchSite({ meta_title: null, meta_description: 'Zqh site words.', home_blocks: base })
   await setConfig({ page_blocks: null })

@@ -1,55 +1,51 @@
 // canvas/DesignPanel.jsx
 //
-// The block settings' Design tab (website builder steps D1 and D2): the
+// The block settings' Look tab (website builder steps D1 and D2): the
 // block's data.design, the same for every block (shared/blockStyle.js):
-// scheme, background, spacing and devices (D1), then the colours of its
-// headings, words, links, buttons and cards, its fonts and type, and its box
-// (border, corners, shadow, width and height) (D2). Each part starts at
-// "Theme"; one that is set shows a dot and a Reset, and so does each setting
-// in it. The site's blocks/renderer.eta and the canvas's BlockNode draw it
-// from the same rule.
+// colours, background and the space above and below first; then, folded, the
+// colours of each part, the letters, its size and edges, and where it shows.
+// Everything starts "As usual" (the website's own); a part that is changed
+// says so and has a Reset. The site's blocks/renderer.eta and the canvas's
+// BlockNode draw it from the same rule.
 
 import { useState } from 'react'
-import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Btn, Check, Field, Segmented } from '@/components/kit'
 import {
-  normaliseDesign, schemeColours, designContrasts, withPicture, SCHEMES, SPACE_STEPS, GRADIENT_ANGLES,
+  normaliseDesign, schemeColours, designContrasts, withPicture, SCHEMES, GRADIENT_ANGLES,
   DEFAULT_GRADIENT, DEFAULT_SHADE, HEADING_SIZES, TEXT_SIZES, HEADING_WEIGHTS, RADII, SHADOWS, BOX_WIDTHS,
   MIN_HEIGHTS, BORDER_WIDTHS, OWN_FONT_BLOCKS, MIN_CONTRAST,
 } from '@shared/blockStyle.js'
 import { DEFAULT_BOXED_STEPS } from '../boxedLayout'
-import { ThemeColourPicker } from '../ThemeColourPicker'
-import { ImageField, FormRow } from '../shared'
-import { FontChoice } from '../FontChoice'
+import { spaceChoices } from '../builderWords'
+import { Choice, ColourRow, Fold, FontRow, Hint, List, PictureRow, Slide } from '../editors/parts'
 
 const SCHEME_LABELS = {
-  light: ['Light', "The page's own colours"],
-  dark: ['Dark', 'A dark band, light words'],
-  brand: ['Brand', 'Your primary colour'],
+  light: ['Light', 'The page\'s colours'],
+  dark: ['Dark', 'Light words on dark'],
+  brand: ['Brand', 'Your main colour'],
   accent: ['Accent', 'Your accent colour'],
 }
-const BG_LABELS = [['', 'Theme'], ['colour', 'Colour'], ['gradient', 'Gradient'], ['image', 'Picture']]
-const ANGLE_LABELS = { 0: 'Upwards', 45: 'To top right', 90: 'Left to right', 135: 'To bottom right',
-  180: 'Downwards', 225: 'To bottom left', 270: 'Right to left', 315: 'To top left' }
-
-const choice = (on) => cn('text-sm border rounded-md min-h-[48px] px-2 touch-manipulation',
-  on ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')
-
+const ANGLE_LABELS = { 0: 'Upwards', 45: 'To the top right', 90: 'Left to right', 135: 'To the bottom right',
+  180: 'Downwards', 225: 'To the bottom left', 270: 'Right to left', 315: 'To the top left' }
 const SIZE_LABELS = { sm: 'Small', md: 'Medium', lg: 'Large', xl: 'Extra large' }
 const WEIGHT_LABELS = { 400: 'Regular', 500: 'Medium', 600: 'Semi-bold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' }
-const RADIUS_LABELS = { none: 'Square', sm: 'Small', md: 'Medium', lg: 'Large' }
+const RADIUS_LABELS = { none: 'Square', sm: 'A little round', md: 'Round', lg: 'Very round' }
 const SHADOW_LABELS = { sm: 'Soft', md: 'Medium', lg: 'Deep' }
 const HEIGHT_LABELS = { sm: 'Short', md: 'Medium', lg: 'Tall', screen: 'Full screen' }
+const WIDTH_LABELS = { narrow: 'Narrow', medium: 'Medium', wide: 'Wide' }
+const LINE_LABELS = { 0: 'None', 1: 'Thin', 2: 'Medium', 4: 'Thick', 8: 'Very thick' }
 // The element colours: [key, label, hint], button ones under colours.button.
 const ELEMENT_COLOURS = [
   ['heading', 'Headings', null],
-  ['text', 'Text', 'The block\'s paragraphs and lists; quieter words follow them.'],
+  ['text', 'Words', 'Paragraphs and lists. Quieter words follow them.'],
   ['link', 'Links', null],
   ['button.bg', 'Buttons', null],
-  ['button.fg', 'Button words', 'Theme picks dark or light words that read on the button.'],
-  ['card', 'Cards', 'Boxes inside the block (menu items, reviews, hours).'],
+  ['button.fg', 'Words on buttons', 'As usual: dark or light, whichever reads on the button.'],
+  ['card', 'Boxes', 'Boxes inside the block, such as dishes, reviews and hours.'],
 ]
-const CONTRAST_PARTS = { text: 'Text', heading: 'Headings', link: 'Links', button: 'Button words' }
+const CONTRAST_PARTS = { text: 'The words', heading: 'The headings', link: 'The links', button: 'The words on the buttons' }
+const usual = list => [['', 'As usual'], ...list]
 
 export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type }) {
   const d = normaliseDesign(design)
@@ -74,7 +70,7 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
   const contrasts = designContrasts(d, colours, type).filter(x => x.ratio < MIN_CONTRAST)
   const textOwn = !!d.colours?.text
   // The words on the background are noted under Background, unless their
-  // colour is set here: then under Colours of parts, with the rest.
+  // colour is set here: then under Colours of each part, with the rest.
   const bgLow = textOwn ? [] : contrasts.filter(x => x.part === 'text')
   const partLow = contrasts.filter(x => x.part !== 'text' || textOwn)
 
@@ -117,68 +113,40 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
     if (!next.length) return
     put({ ...cur, visibility: { devices: next } })
   }
+  const low = (x, on) => CONTRAST_PARTS[x.part] + ' are hard to read ' + on + ' (' + x.ratio.toFixed(1) + ' to 1, aim for ' + MIN_CONTRAST + ' or more). '
 
   return (
     <div className="space-y-5" data-testid="design-panel">
       <Part title="Colours" changed={!!d.scheme} onReset={() => put(without('scheme'))}>
-        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Colour scheme">
-          <button type="button" onClick={() => put(without('scheme'))} aria-pressed={!d.scheme} className={choice(!d.scheme)}>
-            Theme
-          </button>
-          {SCHEMES.map(k => {
-            const s = schemeColours(k, colours)
-            return (
-              <button key={k} type="button" onClick={() => put({ ...cur, scheme: k })} aria-pressed={d.scheme === k}
-                className={cn(choice(d.scheme === k), 'flex items-center gap-2 text-left')}>
-                <span aria-hidden="true" className="w-7 h-7 rounded-md border shrink-0 inline-flex items-center justify-center text-[11px] font-bold"
-                  style={{ background: s.bg, color: s.text }}>Aa</span>
-                <span className="min-w-0 leading-tight">
-                  <span className="block">{SCHEME_LABELS[k][0]}</span>
-                  <span className="block text-[10px] text-muted-foreground font-normal truncate">{SCHEME_LABELS[k][1]}</span>
-                </span>
-              </button>
-            )
-          })}
+        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Colours">
+          <Scheme on={!d.scheme} onClick={() => put(without('scheme'))} label="As usual" />
+          {SCHEMES.map(k => (
+            <Scheme key={k} on={d.scheme === k} onClick={() => put({ ...cur, scheme: k })}
+              colours={schemeColours(k, colours)} label={SCHEME_LABELS[k][0]} says={SCHEME_LABELS[k][1]} />
+          ))}
         </div>
-        <p className="text-xs text-muted-foreground mt-1.5">A scheme sets the block&apos;s background, words, links and buttons from Brand &amp; theme; blocks inside it follow.</p>
+        <Hint>One tap sets the background, words, links and buttons from Brand &amp; theme. Blocks inside this one follow.</Hint>
       </Part>
 
       <Part title="Background" changed={!!cur.bg} onReset={() => put(without('bg'))}>
-        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Background">
-          {BG_LABELS.map(([k, label]) => (
-            <button key={k || 'theme'} type="button" aria-pressed={bgType === k} className={choice(bgType === k)}
-              onClick={() => {
-                if (!k) return put(without('bg'))
-                if (k === bgType) return
-                if (k === 'colour') return put({ ...cur, bg: { type: 'colour', colour: 'surface' } })
-                if (k === 'gradient') return put({ ...cur, bg: { ...DEFAULT_GRADIENT } })
-                // A picture is chosen below; until then the type shows as chosen.
-                put(withPicture(cur, null))
-              }}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Background" value={bgType} options={[['', 'As usual'], ['colour', 'Colour'], ['gradient', 'Two colours'], ['image', 'Picture']].map(([value, label]) => ({ value, label }))}
+          onChange={k => {
+            if (!k) return put(without('bg'))
+            if (k === bgType) return
+            if (k === 'colour') return put({ ...cur, bg: { type: 'colour', colour: 'surface' } })
+            if (k === 'gradient') return put({ ...cur, bg: { ...DEFAULT_GRADIENT } })
+            // A picture is chosen below; until then the type shows as chosen.
+            put(withPicture(cur, null))
+          }} />
         {d.bg?.type === 'colour' && (
-          <FormRow label="Colour">
-            <ThemeColourPicker value={d.bg.colour} allowNone={false}
-              onChange={v => put({ ...cur, bg: { type: 'colour', colour: v } })} />
-          </FormRow>
+          <ColourRow label="Colour" required value={d.bg.colour} onChange={v => put({ ...cur, bg: { type: 'colour', colour: v } })} />
         )}
         {d.bg?.type === 'gradient' && (
           <>
-            <FormRow label="From">
-              <ThemeColourPicker value={d.bg.from} allowNone={false} onChange={v => put({ ...cur, bg: { ...d.bg, from: v } })} />
-            </FormRow>
-            <FormRow label="To">
-              <ThemeColourPicker value={d.bg.to} allowNone={false} onChange={v => put({ ...cur, bg: { ...d.bg, to: v } })} />
-            </FormRow>
-            <FormRow label="Direction">
-              <select value={d.bg.angle} onChange={e => put({ ...cur, bg: { ...d.bg, angle: Number(e.target.value) } })}
-                className="w-full text-sm border rounded-md px-2 bg-background min-h-[48px] touch-manipulation">
-                {GRADIENT_ANGLES.map(a => <option key={a} value={a}>{ANGLE_LABELS[a]}</option>)}
-              </select>
-            </FormRow>
+            <ColourRow label="From" required value={d.bg.from} onChange={v => put({ ...cur, bg: { ...d.bg, from: v } })} />
+            <ColourRow label="To" required value={d.bg.to} onChange={v => put({ ...cur, bg: { ...d.bg, to: v } })} />
+            <List label="Which way" value={String(d.bg.angle)} onChange={v => put({ ...cur, bg: { ...d.bg, angle: Number(v) } })}
+              options={GRADIENT_ANGLES.map(a => [String(a), ANGLE_LABELS[a]])} />
           </>
         )}
         {bgType === 'image' && (
@@ -186,196 +154,125 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
             onChange={bg => put(bg ? { ...cur, bg } : withPicture(cur, null))} />
         )}
         {bgLow.map(x => (
-          <p key={x.part} className="text-xs mt-1.5 text-amber-700" data-testid="design-contrast">
-            Text on this background: {x.ratio.toFixed(1)} to 1, hard to read (aim for {MIN_CONTRAST} or more). Try a scheme, or another colour.
+          <p key={x.part} className="text-sm text-amber-800" data-testid="design-contrast">
+            {low(x, 'on this background') + 'Try one of the colours above, or another background.'}
           </p>
         ))}
       </Part>
 
-      <Part title="Colours of parts" changed={!!d.colours} onReset={() => put(without('colours'))}>
-        <p className="text-xs text-muted-foreground -mt-1">Theme: the colour from the scheme above, or from Brand &amp; theme.</p>
-        {ELEMENT_COLOURS.map(([key, label, hint]) => (
-          <Setting key={key} label={label} hint={hint} set={!!elementColour(key)} onReset={() => setElementColour(key, '')}
-            testid={'design-colour-' + key.replace('.', '-')}>
-            <ThemeColourPicker value={elementColour(key) || ''} noneLabel="Theme"
-              onChange={v => setElementColour(key, v)} />
-          </Setting>
-        ))}
-        {partLow.map(x => (
-          <p key={x.part} className="text-xs text-amber-700" data-testid={'design-contrast-' + x.part}>
-            {CONTRAST_PARTS[x.part]}: {x.ratio.toFixed(1)} to 1 {x.part === 'button' ? 'on the button' : 'on this background'}, hard to read (aim for {MIN_CONTRAST} or more). Pick a darker or lighter colour, or Theme.
-          </p>
-        ))}
-      </Part>
-
-      <Part title="Type" changed={!!d.type} onReset={() => put(without('type'))}>
-        {ownFonts ? (
-          <p className="text-xs text-muted-foreground" data-testid="design-type-own">
-            This block&apos;s fonts and sizes are in its Content tab.
-          </p>
-        ) : (
-          <>
-            <Setting label="Heading font" set={!!ty.heading?.font} onReset={() => setType('heading', 'font', '')}>
-              <FontChoice label="Heading font" part="heading" value={ty.heading?.font || ''} onChange={v => setType('heading', 'font', v)} />
-            </Setting>
-            <Setting label="Heading size" set={!!ty.heading?.size} onReset={() => setType('heading', 'size', '')}>
-              <Choices label="Heading size" value={ty.heading?.size || ''} onChange={v => setType('heading', 'size', v)}
-                options={[['', 'Theme'], ...Object.keys(HEADING_SIZES).map(k => [k, SIZE_LABELS[k]])]} />
-            </Setting>
-            <Setting label="Heading weight" set={!!ty.heading?.weight} onReset={() => setType('heading', 'weight', null)}>
-              <select value={ty.heading?.weight || ''} aria-label="Heading weight" data-testid="design-heading-weight"
-                onChange={e => setType('heading', 'weight', e.target.value ? Number(e.target.value) : null)}
-                className="w-full text-sm border rounded-md px-2 bg-background min-h-[48px] touch-manipulation">
-                <option value="">Theme</option>
-                {HEADING_WEIGHTS.map(w => <option key={w} value={w}>{WEIGHT_LABELS[w]} ({w})</option>)}
-              </select>
-            </Setting>
-            <Setting label="Heading letters" set={!!ty.heading?.case} onReset={() => setType('heading', 'case', '')}>
-              <Choices label="Heading letters" value={ty.heading?.case || ''} onChange={v => setType('heading', 'case', v)}
-                options={[['', 'Theme'], ['none', 'As typed'], ['upper', 'CAPITALS']]} />
-            </Setting>
-            <Setting label="Text font" set={!!ty.text?.font} onReset={() => setType('text', 'font', '')}>
-              <FontChoice label="Text font" part="body" value={ty.text?.font || ''} onChange={v => setType('text', 'font', v)} />
-            </Setting>
-            <Setting label="Text size" set={!!ty.text?.size} onReset={() => setType('text', 'size', '')}>
-              <Choices label="Text size" value={ty.text?.size || ''} onChange={v => setType('text', 'size', v)}
-                options={[['', 'Theme'], ...Object.keys(TEXT_SIZES).map(k => [k, SIZE_LABELS[k]])]} />
-            </Setting>
-          </>
-        )}
-      </Part>
-
-      <Part title="Box" changed={!!d.box} onReset={() => put(without('box'))}>
-        <Setting label="Largest width" hint="The whole block, background too, centred on the page. Container width (above) is for what is inside it." set={!!bx.width} onReset={() => setBox('width', '')}>
-          <Choices label="Largest width" value={bx.width || ''} onChange={v => setBox('width', v)}
-            options={[['', 'No limit'], ...Object.keys(BOX_WIDTHS).map(k => [k, BOX_WIDTHS[k] + ' px'])]} />
-        </Setting>
-        <Setting label="Minimum height" hint="Its content sits in the middle when the block is taller." set={!!bx.min_height} onReset={() => setBox('min_height', '')}>
-          <Choices label="Minimum height" value={bx.min_height || ''} onChange={v => setBox('min_height', v)}
-            options={[['', 'Theme'], ...Object.keys(MIN_HEIGHTS).map(k => [k, HEIGHT_LABELS[k]])]} />
-        </Setting>
-        <Setting label="Corners" set={!!bx.radius} onReset={() => setBox('radius', '')}>
-          <Choices label="Corners" value={bx.radius || ''} onChange={v => setBox('radius', v)}
-            options={[['', 'Theme'], ...Object.keys(RADII).map(k => [k, RADIUS_LABELS[k]])]} />
-        </Setting>
-        <Setting label="Shadow" set={!!bx.shadow} onReset={() => setBox('shadow', '')}>
-          <Choices label="Shadow" value={bx.shadow || ''} onChange={v => setBox('shadow', v)}
-            options={[['', 'None'], ...Object.keys(SHADOWS).map(k => [k, SHADOW_LABELS[k]])]} />
-        </Setting>
-        <Setting label="Border" set={!!bx.border} onReset={() => setBox('border', null)}>
-          <Choices label="Border" value={bx.border?.width || 0}
-            onChange={w => setBox('border', w ? { width: w, colour: bx.border?.colour || 'border' } : null)}
-            options={BORDER_WIDTHS.map(w => [w, w ? w + ' px' : 'None'])} />
-          {bx.border && (
-            <div className="mt-2">
-              <ThemeColourPicker value={bx.border.colour} allowNone={false}
-                onChange={v => setBox('border', { ...bx.border, colour: v })} />
-            </div>
-          )}
-        </Setting>
-      </Part>
-
-      <Part title="Spacing" changed={!!d.space} onReset={() => put(without('space'))}>
-        <div className="grid grid-cols-2 gap-1.5 mb-2" role="group" aria-label="Spacing for">
-          {[['desktop', 'Desktop'], ['mobile', 'Phones']].map(([k, label]) => (
-            <button key={k} type="button" onClick={() => setDevice(k)} aria-pressed={device === k} className={choice(device === k)}>
-              {label}
-            </button>
+      <Part title="Space above and below" changed={!!d.space} onReset={() => put(without('space'))}>
+        <Segmented label="The space on" value={device} onChange={setDevice}
+          options={[{ value: 'desktop', label: 'Computers' }, { value: 'mobile', label: 'Phones' }]} />
+        {device === 'mobile' && <Hint>Phones take the same space as computers unless you set theirs here. The phone view shows it.</Hint>}
+        <div className="grid grid-cols-2 gap-2">
+          {[['top', 'Above'], ['bottom', 'Below']].map(([side, label]) => (
+            <List key={side} label={label} value={spFor[side] == null ? '' : String(spFor[side])}
+              onChange={v => setSpace(side, v === '' ? null : Number(v))}
+              options={spaceChoices(steps, { usual: device === 'mobile' ? 'As on computers' : 'As usual' }).map(o => [o.value, o.label])} />
           ))}
         </div>
-        {device === 'mobile' && (
-          <p className="text-xs text-muted-foreground mb-2">Phones use the desktop spacing unless you set theirs here. The phone preview shows it.</p>
-        )}
-        {[['top', 'Space above'], ['bottom', 'Space below']].map(([side, label]) => (
-          <FormRow key={side} label={label}>
-            <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={label + (device === 'mobile' ? ' on phones' : '')}>
-              <button type="button" onClick={() => setSpace(side, null)} aria-pressed={spFor[side] == null}
-                className={cn(choice(spFor[side] == null), 'text-xs px-0')}>
-                {device === 'mobile' ? 'Same' : 'Theme'}
-              </button>
-              {SPACE_STEPS.map(n => (
-                <button key={n} type="button" onClick={() => setSpace(side, n)} aria-pressed={spFor[side] === n}
-                  title={n === 0 ? 'None' : `Step ${n}: ${steps[n - 1].value}${steps[n - 1].unit}`}
-                  className={cn(choice(spFor[side] === n), 'text-xs px-0 leading-tight')}>
-                  <span className="block">{n}</span>
-                  <span className="block text-[9px] text-muted-foreground">{n === 0 ? '0' : `${steps[n - 1].value}${steps[n - 1].unit}`}</span>
-                </button>
-              ))}
-            </div>
-          </FormRow>
+      </Part>
+
+      <div>
+        <Fold id="look-parts" title="Colours of each part" says={says(d.colours)}>
+          <Hint>As usual: from the colours above, or from Brand &amp; theme.</Hint>
+          {ELEMENT_COLOURS.map(([key, label, hint]) => (
+            <ColourRow key={key} label={label} hint={hint} testid={'design-colour-' + key.replace('.', '-')}
+              value={elementColour(key) || ''} onChange={v => setElementColour(key, v)} />
+          ))}
+          <Reset on={!!d.colours} onClick={() => put(without('colours'))} />
+        </Fold>
+        {partLow.map(x => (
+          <p key={x.part} className="text-sm text-amber-800 mt-2" data-testid={'design-contrast-' + x.part}>
+            {low(x, x.part === 'button' ? 'on them' : 'on this background') + 'Pick a darker or lighter colour under Colours of each part.'}
+          </p>
         ))}
-      </Part>
 
-      <Part title="Show on" changed={!!d.visibility} onReset={() => put(without('visibility'))}>
-        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Show on">
-          {[['desktop', 'Desktop'], ['mobile', 'Phones']].map(([k, label]) => {
-            const on = devices.includes(k)
-            return (
-              <button key={k} type="button" role="checkbox" aria-checked={on} onClick={() => toggleDevice(k)}
-                disabled={on && devices.length === 1} className={cn(choice(on), 'disabled:opacity-60')}>
-                <span className="inline-flex items-center gap-1.5">{on && <Check className="w-4 h-4" />}{label}</span>
-              </button>
-            )
-          })}
-        </div>
-        <p className="text-xs text-muted-foreground mt-1.5">Phones are screens 700 px wide or less. A hidden block shows faded in that preview. To hide it everywhere, use Hide on the site (Advanced tab).</p>
-      </Part>
-    </div>
-  )
-}
+        <Fold id="look-letters" title="Letters" says={ownFonts ? 'Under What it says for this block.' : says(d.type)}>
+          {ownFonts ? (
+            <Hint testid="design-type-own">This block&apos;s fonts and sizes are under What it says.</Hint>
+          ) : (
+            <>
+              <FontRow label="Font of the headings" part="heading" value={ty.heading?.font || ''} onChange={v => setType('heading', 'font', v)} />
+              <List label="Size of the headings" value={ty.heading?.size || ''} onChange={v => setType('heading', 'size', v)}
+                options={usual(Object.keys(HEADING_SIZES).map(k => [k, SIZE_LABELS[k]]))} />
+              <List label="How bold the headings are" testid="design-heading-weight" value={String(ty.heading?.weight || '')}
+                onChange={v => setType('heading', 'weight', v ? Number(v) : null)}
+                options={usual(HEADING_WEIGHTS.map(w => [String(w), WEIGHT_LABELS[w]]))} />
+              <Choice label="Letters of the headings" value={ty.heading?.case || ''} onChange={v => setType('heading', 'case', v)}
+                options={usual([['none', 'As typed'], ['upper', 'CAPITALS']])} />
+              <FontRow label="Font of the words" part="body" value={ty.text?.font || ''} onChange={v => setType('text', 'font', v)} />
+              <List label="Size of the words" value={ty.text?.size || ''} onChange={v => setType('text', 'size', v)}
+                options={usual(Object.keys(TEXT_SIZES).map(k => [k, SIZE_LABELS[k]]))} />
+              <Reset on={!!d.type} onClick={() => put(without('type'))} />
+            </>
+          )}
+        </Fold>
 
-// One setting in a part: its label, a dot and its own Reset when it is set.
-function Setting({ label, hint, set, onReset, testid, children }) {
-  return (
-    <div data-testid={testid}>
-      <div className="flex items-center gap-2 min-h-[32px]">
-        <p className="text-xs font-medium text-foreground flex items-center gap-1.5">
-          {label}
-          {set && <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-label="set" />}
-        </p>
-        {set && (
-          <button type="button" onClick={onReset} aria-label={'Reset ' + label.toLowerCase()}
-            className="ml-auto text-xs text-primary underline underline-offset-2 min-h-[48px] -my-2 px-2 touch-manipulation">
-            Reset
-          </button>
-        )}
+        <Fold id="look-box" title="Size and edges" says={says(d.box)}>
+          <Choice label="No wider than" hint="The whole block with its background, in the middle of the page." value={bx.width || ''} onChange={v => setBox('width', v)}
+            options={[['', 'No limit'], ...Object.keys(BOX_WIDTHS).map(k => [k, WIDTH_LABELS[k]])]} />
+          <List label="At least this tall" hint="What is in it sits in the middle when there is room to spare." value={bx.min_height || ''} onChange={v => setBox('min_height', v)}
+            options={usual(Object.keys(MIN_HEIGHTS).map(k => [k, HEIGHT_LABELS[k]]))} />
+          <List label="Corners" value={bx.radius || ''} onChange={v => setBox('radius', v)}
+            options={usual(Object.keys(RADII).map(k => [k, RADIUS_LABELS[k]]))} />
+          <Choice label="Shadow" value={bx.shadow || ''} onChange={v => setBox('shadow', v)}
+            options={[['', 'None'], ...Object.keys(SHADOWS).map(k => [k, SHADOW_LABELS[k]])]} />
+          <List label="Line round it" value={String(bx.border?.width || 0)}
+            onChange={v => setBox('border', Number(v) ? { width: Number(v), colour: bx.border?.colour || 'border' } : null)}
+            options={BORDER_WIDTHS.map(w => [String(w), LINE_LABELS[w] || w + ' px'])} />
+          {bx.border && (
+            <ColourRow label="Colour of the line" required value={bx.border.colour} onChange={v => setBox('border', { ...bx.border, colour: v })} />
+          )}
+          <Reset on={!!d.box} onClick={() => put(without('box'))} />
+        </Fold>
+
+        <Fold id="look-devices" title="Computers and phones" says={devices.length === 2 ? 'Shows on both.' : devices[0] === 'mobile' ? 'Shows on phones only.' : 'Shows on computers only.'}>
+          <div role="group" aria-label="Show on">
+            {[['desktop', 'Show on computers'], ['mobile', 'Show on phones']].map(([k, label]) => (
+              <Check key={k} label={label} checked={devices.includes(k)} disabled={devices.includes(k) && devices.length === 1} onChange={() => toggleDevice(k)} />
+            ))}
+          </div>
+          <Hint>A phone is a screen up to 700 px wide. To hide the block everywhere, use Hide from guests under More.</Hint>
+          <Reset on={!!d.visibility} onClick={() => put(without('visibility'))} />
+        </Fold>
       </div>
-      {hint && <p className="text-[11px] text-muted-foreground mb-1">{hint}</p>}
-      {children}
     </div>
   )
 }
 
-// Choice buttons in a wrapping row (values may be numbers or '').
-function Choices({ label, value, options, onChange }) {
+const says = set => (set ? 'Changed for this block.' : 'As usual.')
+
+function Reset({ on, onClick }) {
+  return on ? <Btn kind="quiet" onClick={onClick}>Reset</Btn> : null
+}
+
+// Colours that go together, shown on a pair of letters.
+function Scheme({ on, onClick, colours, label, says: line }) {
   return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
-      {options.map(([k, text]) => (
-        <button key={String(k)} type="button" onClick={() => onChange(k)} aria-pressed={value === k}
-          className={cn(choice(value === k), 'px-3')}>
-          {text}
-        </button>
-      ))}
-    </div>
+    <button type="button" onClick={onClick} aria-pressed={on}
+      className={cn('flex items-center gap-2 text-left text-sm rounded-lg min-h-[56px] px-2.5 py-1.5 touch-manipulation',
+        on ? 'bg-foreground text-background font-medium' : 'bg-accent hover:bg-muted')}>
+      {colours && (
+        <span aria-hidden="true" className="w-8 h-8 rounded-md border shrink-0 inline-flex items-center justify-center text-sm font-bold"
+          style={{ background: colours.bg, color: colours.text }}>Aa</span>
+      )}
+      <span className="min-w-0 leading-tight">
+        <span className="block">{label}</span>
+        {line && <span className={cn('block text-xs font-normal', on ? 'opacity-80' : 'text-muted-foreground')}>{line}</span>}
+      </span>
+    </button>
   )
 }
 
 function Part({ title, changed, onReset, children }) {
   return (
-    <section>
-      <div className="flex items-center gap-2 mb-2 min-h-[48px]">
-        <h4 className="text-[13px] font-semibold text-foreground flex items-center gap-1.5">
-          {title}
-          {changed && <span className="w-2 h-2 rounded-full bg-primary" aria-label="changed from the theme" />}
-        </h4>
-        {changed && (
-          <button type="button" onClick={onReset}
-            className="ml-auto text-sm text-primary underline underline-offset-2 min-h-[48px] px-2 touch-manipulation">
-            Reset
-          </button>
-        )}
+    <section className="space-y-3">
+      <div className="flex items-center gap-2 min-h-[48px] -mb-1">
+        <h3 className="text-base font-extrabold flex-1">{title}</h3>
+        {changed && <Btn kind="quiet" aria-label={'Reset ' + title.toLowerCase()} onClick={onReset}>Reset</Btn>}
       </div>
-      <div className="space-y-3">{children}</div>
+      {children}
     </section>
   )
 }
@@ -402,34 +299,24 @@ function PictureBackground({ bg, onChange, scope }) {
   }
   return (
     <>
-      <FormRow label="Picture">
-        <ImageField url={bg?.image_url || null} scope={scope || 'website:block-background'}
-          onChange={url => onChange(url ? withPicture({ bg }, url).bg : null)} />
-      </FormRow>
+      <PictureRow label="Picture" url={bg?.image_url || null} scope={scope || 'website:block-background'}
+        onChange={url => onChange(url ? withPicture({ bg }, url).bg : null)} />
       {bg?.image_url && (
         <>
-          <FormRow label="Focal point" hint="Tap the part of the picture that should always stay in view.">
-            <button type="button" onClick={setFocal} onKeyDown={nudgeFocal} aria-label="Set the focal point: tap the picture, or use the arrow keys" data-testid="design-focal"
-              className="relative block w-full rounded-md border overflow-hidden touch-manipulation bg-muted">
+          <Field group label="Keep this part in view" hint="Tap what should always show, whatever the size of the screen.">
+            <button type="button" onClick={setFocal} onKeyDown={nudgeFocal} aria-label="Set the part to keep in view: tap the picture, or use the arrow keys" data-testid="design-focal"
+              className="relative block w-full rounded-lg border overflow-hidden touch-manipulation bg-muted">
               <img src={bg.image_url} alt="" draggable={false} className="block w-full h-auto" />
               <span aria-hidden="true" className="absolute w-6 h-6 -ml-3 -mt-3 rounded-full border-2 border-white shadow-[0_0_0_2px_rgba(0,0,0,0.6)]"
                 style={{ left: `${focal[0] * 100}%`, top: `${focal[1] * 100}%` }} />
             </button>
-          </FormRow>
-          <FormRow label="Shade over the picture" hint="Darken or tint the picture so the words read.">
-            <ThemeColourPicker value={overlay?.colour || ''} noneLabel="None"
-              onChange={v => onChange(v ? { ...bg, overlay: { colour: v, opacity: overlay?.opacity || DEFAULT_SHADE.opacity } } : { ...bg, overlay: undefined })} />
-            {overlay && (
-              <label className="flex items-center gap-3 min-h-[48px]">
-                <span className="text-xs text-muted-foreground w-16">Strength</span>
-                <input type="range" min={0.05} max={0.9} step={0.05} value={overlay.opacity}
-                  aria-label="Shade strength"
-                  onChange={e => onChange({ ...bg, overlay: { ...overlay, opacity: Number(e.target.value) } })}
-                  className="flex-1 h-12 touch-manipulation" />
-                <span className="text-xs tabular-nums w-10 text-right">{Math.round(overlay.opacity * 100)}%</span>
-              </label>
-            )}
-          </FormRow>
+          </Field>
+          <ColourRow label="Shade over the picture" hint="Darkens or tints the picture so the words read." none="None" value={overlay?.colour || ''}
+            onChange={v => onChange(v ? { ...bg, overlay: { colour: v, opacity: overlay?.opacity || DEFAULT_SHADE.opacity } } : { ...bg, overlay: undefined })} />
+          {overlay && (
+            <Slide label="How strong the shade is" min={0.05} max={0.9} step={0.05} value={overlay.opacity} says={Math.round(overlay.opacity * 100) + '%'}
+              onChange={v => onChange({ ...bg, overlay: { ...overlay, opacity: v } })} />
+          )}
         </>
       )}
     </>

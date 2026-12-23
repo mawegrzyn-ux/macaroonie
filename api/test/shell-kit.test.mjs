@@ -156,10 +156,12 @@ test('a file that hands the kit on also imports what it draws itself', () => {
 
 test('a box of whole numbers keeps the point it was given, and cuts there', () => {
   assert.deepEqual(numberTyped('12.5'), { text: '12.5', value: 12 })
-  assert.deepEqual(numberTyped('12,5', { max: 100 }), { text: '12.5', value: 12 })
+  assert.deepEqual(numberTyped('12,5', { max: 100 }), { text: '12,5', value: 12 })
   assert.deepEqual(numberTyped('12.5', { decimals: 1 }), { text: '12.5', value: 12.5 })
   assert.deepEqual(numberTyped('1.234', { decimals: 2 }), { text: '1.234', value: 1.23 })
   assert.deepEqual(numberTyped('250', { max: 100 }), { text: '250', value: 100 })
+  assert.deepEqual(numberTyped('12,50', { decimals: 2 }), { text: '12,50', value: 12.5 }, 'a decimal comma')
+  assert.deepEqual(numberTyped('1,250', { decimals: 2 }), { text: '1,250', value: 1250 }, 'and one that parts the thousands')
   assert.deepEqual(numberTyped(''), { text: '', value: null })
   assert.equal(numberTyped('.').value, undefined)
   assert.deepEqual(numberTyped('4%'), { text: '4', value: 4 })

@@ -94,7 +94,7 @@ export default function PinStrip({ title = null, className }) {
           )
         })}
         {pins.isSuccess && (
-          <Btn kind="quiet" onClick={() => setEditing(true)} data-testid="pins-edit">
+          <Btn kind="quiet" onClick={() => { save.reset(); setEditing(true) }} data-testid="pins-edit">
             {list.length ? <Pencil className="w-4 h-4" /> : <Pin className="w-4 h-4" />}{list.length ? 'Change your pins' : 'Pin a page'}
           </Btn>
         )}

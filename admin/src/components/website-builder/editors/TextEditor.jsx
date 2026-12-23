@@ -1,29 +1,17 @@
-// Editor for the rich-text block.
+// Editor for the Text block.
 import { RichTextEditor } from '@/components/RichTextEditor'
-import { FormRow } from '../shared'
+import { Choice, Hint } from './parts'
 
 export function TextEditor({ data, onChange, scope }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      <Hint>Write here or straight on the page.</Hint>
       <RichTextEditor value={data.html || ''} onChange={set('html')} scope={scope || 'website:text'} />
-      <div className="grid grid-cols-2 gap-2">
-        <FormRow label="Width">
-          <select value={data.max_width || 'normal'} onChange={e => set('max_width')(e.target.value)}
-            className="w-full text-sm border rounded-md px-2 py-1.5 bg-background">
-            <option value="narrow">Narrow (700px)</option>
-            <option value="normal">Normal (980px)</option>
-            <option value="wide">Wide (1200px)</option>
-          </select>
-        </FormRow>
-        <FormRow label="Align">
-          <select value={data.align || 'left'} onChange={e => set('align')(e.target.value)}
-            className="w-full text-sm border rounded-md px-2 py-1.5 bg-background">
-            <option value="left">Left</option>
-            <option value="center">Center</option>
-          </select>
-        </FormRow>
-      </div>
+      <Choice label="Width of the words" value={data.max_width || 'normal'} onChange={set('max_width')}
+        options={[['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]} />
+      <Choice label="Line the words up" value={data.align || 'left'} onChange={set('align')}
+        options={[['left', 'Left'], ['center', 'Middle']]} />
     </div>
   )
 }

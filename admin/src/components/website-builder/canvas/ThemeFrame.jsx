@@ -153,14 +153,14 @@ export function ThemeFrame({ config, children, className = '' }) {
     .${scopeId} .pcf-drag-handle { opacity: 0; transition: opacity .12s; }
     /* Only the block under the pointer shows its handle and outline, not the
        Columns or Tabs block around it too (:has, the innermost hovered one). */
-    .${scopeId} .pcf-block:hover:not(:has(.pcf-block:hover)) > .pcf-drag-handle { opacity: 1; }
-    .${scopeId} .pcf-block[data-selected="true"] > .pcf-drag-handle { opacity: 1; }
+    .${scopeId} .pcf-block:hover:not(:has(.pcf-block:hover)) > .pcf-drag-handle,
+    .${scopeId} .pcf-drag-handle:focus-visible { opacity: 1; }
     @media (hover: none) { .${scopeId} .pcf-drag-handle { opacity: 0.85 !important; } }
     .${scopeId} .pcf-block img { -webkit-touch-callout: none; }
     /* A hidden block (step E3) shows faded: the site doesn't draw it. */
-    .${scopeId} .pcf-block[data-hidden="true"] > :not(.pcf-drag-handle):not([role="toolbar"]):not([data-testid="hidden-block-note"]) { opacity: .4; }
+    .${scopeId} .pcf-block[data-hidden="true"] > :not(.pcf-drag-handle):not(span) { opacity: .4; }
     .${scopeId} .pcf-block:not([data-selected="true"]):hover:not(:has(.pcf-block:hover)) {
-      outline-color: rgba(99, 8, 18, 0.35) !important;
+      outline-color: rgba(27, 32, 38, 0.35) !important;
     }
     .${scopeId} .ProseMirror { outline: none; min-height: 1.4em; }
     .${scopeId} .ProseMirror p:empty::before {

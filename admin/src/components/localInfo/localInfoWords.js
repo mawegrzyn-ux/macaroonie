@@ -6,7 +6,7 @@
 // Relative imports only: api/test reads this file.
 
 import {
-  addDays, everyHours, isWeatherDay, localDateTime, weatherSeverity, weatherText,
+  addDays, everyHours, isWeatherDay, localDateTime, lookUpName, weatherSeverity, weatherText,
 } from '../../../../shared/localInfo.js'
 
 export const DAYS_AHEAD = 7
@@ -118,10 +118,7 @@ export const emptyText = canManage => (canManage
 
 // ── What Pepper looks up ─────────────────────────────────────────────────────
 
-const LOOK_UP = { weather: 'Weather for ', traffic: 'Traffic around ', events: 'Events around ', incidents: 'Incidents around ' }
-
-/** "Weather for Ware". */
-export const lookUpName = s => (LOOK_UP[s.kind] || '') + s.place
+export { lookUpName }
 
 /** "every day", "every 4 hours", "every Monday". */
 export function howOften(s) {

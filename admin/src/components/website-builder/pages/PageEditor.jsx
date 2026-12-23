@@ -1,20 +1,21 @@
 // components/website-builder/pages/PageEditor.jsx
 //
-// One page or modal in the Page builder (its own item in the menu, nested
+// One page or pop-up in the Page builder (its own item in the list, nested
 // pages, 22 Dec 2026): the title, a line with its address, whether it is a
-// draft and the pages it sits inside, Edit details (title, address, Opens
-// as, Inside, Published, search and sharing, HTML fallback), New page
-// inside, Delete, then its page builder. Website.jsx gives it a key per page
+// draft and the pages it sits inside, Details (a window: title, address, how
+// it opens, Inside, whether it goes live, Google and sharing, its HTML), New
+// page inside, Delete, then its page builder. builder.jsx gives it a key per page
 // (a builder for another record is a new builder) and loads it lazily.
 //
-// - The details not saved count as changes while closed too (leaveGuard.jsx).
+// - Details not saved: its window asks before it closes, and Close without
+//   saving puts them back. What was typed while a save was on its way stays,
+//   with the window open.
 // - A page that leaves the list while open (deleted elsewhere) stays on
 //   screen read only, its last copy, with Go to All pages: the builder is not
 //   taken away under the person. A page just made is not gone: the shell
 //   says so (made) until the list has it.
-// - View on Website: Website.jsx leaves this section out of its read only
-//   fieldset, so Details, Go to and Try again work; the details' fields and
-//   the builder sit in this file's own (disabled for View or once gone).
+// - View on Website: Details opens with its fields read only, and the builder
+//   shows the page and changes nothing (its own View rules).
 // - The scope's pages not read: why, with Try again (refetch()), never a
 //   spinner that doesn't stop.
 // - Opens as keeps Inside while the kind changes: only a modal's save sends
@@ -22,21 +23,21 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronDown, ChevronUp, Loader2, Plus } from 'lucide-react'
+import { Loader2, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { ConfirmDelete, ErrorNote } from '@/components/staff/shared'
+import { Btn, Check, Chip, ConfirmDelete, ErrorNote, Field, Modal, Note, Segmented, inputCls } from '@/components/kit'
 import { isLegalPage } from '@shared/sitePages.js'
 import { nestingProblem, pageTrail } from '@shared/pageTree.js'
 import { PageBuilder } from '../PageBuilder'
 import { useReportUnsaved } from '../leaveGuard'
 import { useWebsiteNames } from '../siteNames'
-import { SectionCard, FormRow, TextInput, TextArea, refusalText } from './formParts'
+import { refusalText } from './formParts'
 import {
   useScopePages, pagesKey, addressOf, addressInside, pagesInside, slugInput,
-  InsideField, PageSeoFields, LegalNamesHint, BuiltInNote, pageSeo,
+  AddressField, InsideField, PageHead, PageSeoFields, LegalNamesHint, BuiltInNote, pageSeo,
 } from './pageForm'
 import { usePagesShell, listKey } from './shell'
 
@@ -56,11 +57,10 @@ const sameForm = (a, b) => !!a && !!b && Object.keys(b).every(k => (a[k] ?? '') 
 // The form as it would save: a modal sits inside nothing, so the Inside kept
 // for a switch back to Standalone page isn't a change of its own.
 const asSaving = f => (f && f.kind === 'modal' && f.parent_id ? { ...f, parent_id: null } : f)
-const plural = (n, one, many) => (n === 1 ? one : n + ' ' + many)
 
 const KIND_CHOICES = [
-  { value: 'page',  label: 'Standalone page' },
-  { value: 'modal', label: 'Modal overlay' },
+  { value: 'page', label: 'As a page' },
+  { value: 'modal', label: 'As a pop-up, over the page a guest is on' },
 ]
 
 export default function PageEditor({ pageId, venueId = null, venues = NONE, tenantSite }) {
@@ -99,7 +99,9 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
     lastBase.current = base
     if (base) setForm(f => (!f || !prev || sameForm(asSaving(f), prev) ? base : f))
   }, [base])
-  const [open, setOpen] = useState(() => !!made)
+  const [open, setOpen] = useState(false)
+  const typedNow = useRef(form)
+  typedNow.current = form
   const dirty = !!base && !!form && !sameForm(asSaving(form), base)
   useReportUnsaved(dirty && !gone)
 
@@ -113,7 +115,7 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
   const { data: names = null } = useWebsiteNames(venueId || (venues.length === 1 ? venues[0].id : null))
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: form => {
       const body = { title: form.title }
       if (!system) {
         body.slug = form.slug
@@ -131,11 +133,15 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
       })
       return api.patch(`/website/pages/${page.id}`, body)
     },
-    onSuccess: row => {
+    onSuccess: (row, sent) => {
+      // Nothing typed since: the details are the record's as it is kept now.
+      if (sameForm(asSaving(typedNow.current), asSaving(sent))) {
+        if (row?.id) setForm(formOf({ ...page, ...row }))
+        setOpen(false)
+      }
       if (row?.id) qc.setQueryData(key, old => old?.map(p => (p.id === row.id ? row : p)))
       // The pages inside a moved or renamed page have new paths too.
       qc.invalidateQueries({ queryKey: key })
-      setOpen(false)
     },
   })
 
@@ -152,39 +158,23 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
 
   // Why the scope's pages couldn't be read, with Try again.
   const readFailed = listError && (
-    <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 flex flex-wrap items-center gap-3"
-      data-testid="page-read-failed">
-      <p className="text-sm flex-1 min-w-[12rem]">{'Couldn\'t read this site\'s pages: ' + refusalText(listError)}</p>
-      <button type="button" onClick={() => refetch()} disabled={isFetching}
-        className="min-h-[48px] px-4 rounded-md border bg-background text-sm font-medium hover:bg-accent touch-manipulation inline-flex items-center gap-1.5 disabled:opacity-50">
-        {isFetching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-        Try again
-      </button>
+    <div className="space-y-2" data-testid="page-read-failed">
+      <ErrorNote error={{ message: 'Couldn\'t read this website\'s pages: ' + refusalText(listError) }} />
+      <Btn onClick={() => refetch()} busy={isFetching}>Try again</Btn>
     </div>
   )
 
   if (!page) {
-    if (!pages) {
-      if (listError) return <div className="space-y-4">{readFailed}</div>
-      return (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-        </div>
-      )
-    }
+    if (!pages) return readFailed || <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-semibold">Page not found</h1>
-        <p className="text-sm text-muted-foreground">That page isn't one of this site's pages any more.</p>
-        <button type="button" onClick={() => shell?.open(listKey(tenant, 'page'))}
-          className="min-h-[48px] px-4 rounded-md border text-sm font-medium hover:bg-accent touch-manipulation">
-          Go to All pages
-        </button>
+        <PageHead title="This page is gone" says="It isn't one of the website's pages any more." />
+        <Btn onClick={() => shell?.open(listKey(tenant, 'page'))}>Go to All pages</Btn>
       </div>
     )
   }
 
-  const what = page.kind === 'modal' ? 'modal' : 'page'
+  const what = page.kind === 'modal' ? 'pop-up' : 'page'
   const address = addressOf(page, venueSlug)
   const trail = pageTrail(page, list)
   const draft = !system && !page.is_published
@@ -205,166 +195,101 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
         : 'The ' + inside.length + ' pages inside it move too (' + address + ' becomes ' + newAddress + '); their old addresses forward, but links to ')
         + address + ' will go nowhere, and the check lists them before you publish.'
       : (inside.length === 1 ? 'The page inside it moves' : 'The ' + inside.length + ' pages inside it move')
-        + ' too (' + address + ' \u2192 ' + newAddress + '); old links forward, and the check lists them before you publish.'
+        + ' too (' + address + ' becomes ' + newAddress + '); old links forward, and the check lists them before you publish.'
 
+  const closeDetails = () => { setForm(base); save.reset(); setOpen(false) }
   return (
-    <div className="space-y-5" data-testid="page-editor">
-      <div className="space-y-2">
-        <h1 className="text-xl font-semibold">
-          {venue ? venue.name + ' \u2014 ' : ''}{page.title || page.slug}
-        </h1>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {/* A width of its own (basis-64), so an open Delete confirm wraps
-              onto the next line instead of squeezing the address to nothing */}
-          <p className="text-sm text-muted-foreground grow basis-64 min-w-0" data-testid="page-summary">
-            {page.kind === 'modal' && !system
-              ? <>Modal: opens over the page a guest is on with <span className="font-mono">{address}</span></>
-              : <span className="font-mono break-all">{address}</span>}
-            {draft && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium uppercase">Draft</span>}
-            {trail.length > 0 && <span className="ml-2">{'\u00b7 Inside ' + trail.join(' \u203a ')}</span>}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
-              data-testid="page-details-toggle"
-              className="min-h-[48px] px-4 rounded-md border text-sm font-medium hover:bg-accent touch-manipulation inline-flex items-center gap-1.5">
-              {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              {open ? 'Close details' : canManage ? 'Edit details' : 'Details'}
-            </button>
-            {canManage && canHold && !gone && (
-              <button type="button" data-testid="new-page-inside"
-                onClick={() => shell?.startNew({ tenant, kind: 'page', parentId: page.id })}
-                className="min-h-[48px] px-4 rounded-md border text-sm font-medium hover:bg-accent touch-manipulation inline-flex items-center gap-1.5">
-                <Plus className="w-4 h-4" /> New page inside
-              </button>
-            )}
-            {canManage && !system && !gone && (inside.length > 0 ? (
-              <span className="text-xs text-muted-foreground max-w-[14rem]" data-testid="page-delete-inside">To delete it, move or delete the pages inside first.</span>
-            ) : (
-              <ConfirmDelete text="Delete" label={'Delete this ' + what} confirmLabel={'Yes, delete the ' + what}
-                disabled={del.isPending}
-                message="Links to it will go nowhere; the check lists them before you publish."
-                onConfirm={() => del.mutate()} />
-            ))}
-          </div>
-        </div>
-        {del.error && <ErrorNote error={{ message: 'Not deleted: ' + refusalText(del.error) }} />}
-      </div>
+    <div className="space-y-4" data-testid="page-editor">
+      <PageHead title={page.title || page.slug} saysTestid="page-summary"
+        chips={system ? <Chip>Built in</Chip> : draft ? <Chip tone="due">Draft</Chip> : null}
+        says={(venue ? venue.name + '. ' : '') + (page.kind === 'modal' && !system ? 'A pop-up: it opens over the page a guest is on, from links to ' : '') + address +
+          (trail.length > 0 ? ', inside ' + trail.join(', ') : '')}>
+        <Btn onClick={() => { save.reset(); setForm(base); setOpen(true) }} data-testid="page-details-toggle">Details</Btn>
+        {canManage && canHold && !gone && (
+          <Btn onClick={() => shell?.startNew({ tenant, kind: 'page', parentId: page.id })} data-testid="new-page-inside"><Plus className="w-4 h-4" /> New page inside</Btn>
+        )}
+        {canManage && !system && !gone && !inside.length && (
+          <ConfirmDelete label={'Delete this ' + what} confirmLabel={'Yes, delete the ' + what}
+            disabled={del.isPending}
+            message="Links to it will go nowhere. The check lists them before you publish."
+            onConfirm={() => del.mutate()} />
+        )}
+      </PageHead>
+      {del.error && <ErrorNote error={{ message: 'Not deleted: ' + refusalText(del.error) }} />}
 
       {gone && (
-        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center gap-3">
-          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-          <p className="text-sm flex-1 min-w-[12rem]">
-            {'This ' + what + ' was deleted. What you see is the last copy read, and it can\'t be saved.'}
+        <Note className="flex flex-wrap items-center gap-3">
+          <p className="flex-1 min-w-[12rem]" role="alert">
+            {'This ' + what + ' was deleted. What you see is the last copy, and it can\'t be saved.'}
           </p>
-          <button type="button" onClick={() => shell?.open(listKey(tenant, page.kind))}
-            className="min-h-[48px] px-4 rounded-md border bg-background text-sm font-medium hover:bg-accent touch-manipulation">
-            {page.kind === 'modal' ? 'Go to All modals' : 'Go to All pages'}
-          </button>
-        </div>
+          <Btn onClick={() => shell?.open(listKey(tenant, page.kind))} className="text-foreground">{page.kind === 'modal' ? 'Go to All pop-ups' : 'Go to All pages'}</Btn>
+        </Note>
       )}
 
       {readFailed}
 
-      {/* The details' fields and the builder: read only for View and once
-          gone (the toggle and Go to above stay usable). */}
-      <ReadOnlyFieldset disabled={!canManage || gone}>
-        <div className="space-y-5">
-          {open && form && (
-            <SectionCard title="Details">
-              <FormRow label="Title">
-                <TextInput value={form.title} aria-label="Title"
-                  onChange={e => setForm(f => ({ ...f, title: e.target.value }))} />
-              </FormRow>
-              {system ? <BuiltInNote systemKey={system} /> : (<>
-                <FormRow label="URL slug"
-                  hint={form.kind === 'modal'
-                    ? `Opens as an overlay via #modal/${form.slug || 'your-slug'} (also at /p/${form.slug || 'your-slug'})`
-                    : 'Lives at ' + addressInside(page, parentRow, form.slug, venueSlug)}>
-                  <TextInput value={form.slug} aria-label="URL slug"
-                    onChange={e => setForm(f => ({ ...f, slug: slugInput(e.target.value) }))} />
-                </FormRow>
-                <FormRow label="Opens as"
-                  hint="Standalone is a full page. Modal is an overlay on the current page: pick it in any link selector.">
-                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Opens as">
-                    {KIND_CHOICES.map(opt => {
-                      const off = opt.value === 'modal' && !!modalWhy
-                      return (
-                        <button key={opt.value} type="button" disabled={off} aria-pressed={form.kind === opt.value}
-                          onClick={() => setForm(f => ({ ...f, kind: opt.value }))}
-                          className={cn('text-sm border rounded-md py-2 min-h-[48px] touch-manipulation disabled:opacity-50',
-                            form.kind === opt.value
-                              ? 'bg-primary/10 border-primary text-primary font-medium'
-                              : 'hover:bg-accent')}>
-                          {opt.label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  {modalWhy && <p className="text-xs text-muted-foreground mt-1">{modalWhy + '.'}</p>}
-                </FormRow>
-                {form.kind === 'page' && (
-                  <InsideField page={asSaved} pages={list} value={form.parent_id} venueSlug={venueSlug}
-                    onChange={v => setForm(f => ({ ...f, parent_id: v }))} />
-                )}
-                {movesNote && (
-                  <p className="text-sm rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="page-moves-inside">
-                    {movesNote}
-                  </p>
-                )}
-                <label className="inline-flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
-                  <input type="checkbox" className="w-5 h-5" checked={form.is_published} aria-label="Published"
-                    onChange={e => setForm(f => ({ ...f, is_published: e.target.checked }))} />
-                  Published
-                </label>
-              </>)}
-              {form.kind !== 'modal' && (
-                <PageSeoFields form={form} setForm={setForm} siteTitle={names?.website?.name || ''} />
+      {open && form && (
+        <Modal title={'Details of ' + (page.title || page.slug)} wide onClose={closeDetails} dirty={canManage && !gone && dirty} testid="page-details"
+          footer={canManage && !gone && <>
+            {save.error && <div className="basis-full"><ErrorNote error={{ message: 'Not saved: ' + refusalText(save.error) }} /></div>}
+            <Btn kind="main" busy={save.isPending} disabled={!dirty || !form.title || (!system && !form.slug)} onClick={() => save.mutate(form)} data-testid="page-details-save">Save details</Btn>
+            <Btn onClick={closeDetails} disabled={save.isPending}>Cancel</Btn>
+          </>}>
+          <ReadOnlyFieldset disabled={!canManage || gone} className="space-y-4">
+            <Field label="Title">
+              <input value={form.title} aria-label="Title" className={inputCls} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} />
+            </Field>
+            {system ? <BuiltInNote systemKey={system} /> : (<>
+              <AddressField page={page} parent={parentRow} modal={form.kind === 'modal'} slug={form.slug} venueSlug={venueSlug}
+                onChange={v => setForm(f => ({ ...f, slug: slugInput(v) }))} />
+              <Field group label="How it opens" hint={modalWhy ? modalWhy.replace(/\bmodal\b/g, 'pop-up') + '.' : undefined}>
+                <Segmented value={form.kind} label="How it opens" onChange={kind => setForm(f => ({ ...f, kind }))}
+                  options={KIND_CHOICES.map(o => ({ ...o, disabled: o.value === 'modal' && !!modalWhy }))} />
+              </Field>
+              {form.kind === 'page' && (
+                <InsideField page={asSaved} pages={list} value={form.parent_id} venueSlug={venueSlug}
+                  onChange={v => setForm(f => ({ ...f, parent_id: v }))} />
               )}
-              {!system && (!page.blocks || page.blocks.length === 0) && (
-                <FormRow label="HTML fallback"
-                  hint="Used only when the page has no blocks. Prefer the builder below.">
-                  <TextArea value={form.content} className="min-h-[120px] font-mono text-xs" aria-label="HTML fallback"
+              {movesNote && <Note testid="page-moves-inside">{movesNote}</Note>}
+              <Check checked={form.is_published} onChange={on => setForm(f => ({ ...f, is_published: on }))} label="Goes live when you next publish"
+                hint={form.is_published ? 'Untick it to take the ' + what + ' off the website, as a draft.' : 'It is a draft: guests don\'t see it.'} />
+            </>)}
+            {form.kind !== 'modal' && (
+              <PageSeoFields form={form} setForm={setForm} siteTitle={names?.website?.name || ''} />
+            )}
+            {!system && (!page.blocks || page.blocks.length === 0) && (
+              <div className="border-t pt-4 space-y-2">
+                <Field label="HTML" hint="Shown only while the page has no blocks. Blocks are easier: close this and add one.">
+                  <textarea value={form.content} aria-label="HTML" className={cn(inputCls, 'h-auto py-2 min-h-[120px] font-mono')}
                     onChange={e => setForm(f => ({ ...f, content: e.target.value }))} />
-                  {isLegalPage({ slug: form.slug, is_legal: page.is_legal }) && names && (
-                    <LegalNamesHint text={form.content} values={names.values} />
-                  )}
-                </FormRow>
-              )}
-              {save.error && <p className="text-sm text-destructive" role="alert">{'Not saved: ' + refusalText(save.error)}</p>}
-              {canManage && (
-                <div className="flex items-center justify-end gap-2 pt-2 border-t">
-                  <button type="button" onClick={() => { setForm(base); save.reset(); setOpen(false) }}
-                    className="text-sm text-muted-foreground px-3 min-h-[48px] touch-manipulation">Cancel</button>
-                  <button type="button" onClick={() => save.mutate()} data-testid="page-details-save"
-                    disabled={save.isPending || !dirty || !form.title || (!system && !form.slug)}
-                    className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[48px] inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation">
-                    {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    Save details
-                  </button>
-                </div>
-              )}
-            </SectionCard>
-          )}
-          {!open && dirty && (
-            <p className="text-xs text-amber-800" data-testid="page-details-unsaved">
-              The details have changes not saved: open them to save or cancel.
-            </p>
-          )}
+                </Field>
+                {isLegalPage({ slug: form.slug, is_legal: page.is_legal }) && names && (
+                  <LegalNamesHint text={form.content} values={names.values} />
+                )}
+              </div>
+            )}
+            {canManage && !system && inside.length > 0 && (
+              <p className="border-t pt-4 text-sm text-muted-foreground" data-testid="page-delete-inside">To delete this page, move or delete the pages inside it first.</p>
+            )}
+          </ReadOnlyFieldset>
+        </Modal>
+      )}
 
-          <PageBuilder
-            config={builderConfig}
-            pageKind={page.kind}
-            blocksField="blocks"
-            saveEndpoint={`/website/pages/${page.id}`}
-            invalidateKey={key}
-            tenantSite={tenantSite}
-            venues={venues}
-            showTemplates={false}
-            currentLabel={form?.title || page.title || 'This page'}
-            initialAsk={shell?.ask?.pageId === page.id ? shell.ask.brief : null}
-            onInitialAsk={() => shell?.setAsk(null)}
-          />
-        </div>
+      {/* Once gone nothing in the builder works (Details and Go to above do). */}
+      <ReadOnlyFieldset disabled={gone}>
+        <PageBuilder
+          config={builderConfig}
+          pageKind={page.kind}
+          blocksField="blocks"
+          saveEndpoint={`/website/pages/${page.id}`}
+          invalidateKey={key}
+          tenantSite={tenantSite}
+          venues={venues}
+          showTemplates={false}
+          currentLabel={form?.title || page.title || 'This page'}
+          initialAsk={shell?.ask?.pageId === page.id ? shell.ask.brief : null}
+          onInitialAsk={() => shell?.setAsk(null)}
+        />
       </ReadOnlyFieldset>
     </div>
   )

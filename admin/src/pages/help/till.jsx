@@ -956,8 +956,8 @@ export function Section() {
       />
       <P>
         A theme colour follows its theme when the theme changes. On tills and online ordering the theme is
-        your brand (<strong>Brand &amp; theme</strong>; a venue with its own Brand &amp; theme uses its
-        own). On kiosks it is each kiosk&apos;s design, so one prompt can be blue on one kiosk and purple on
+        your brand (<strong>Brand &amp; theme</strong>; a venue with a look of its own uses
+        that). On kiosks it is each kiosk&apos;s design, so one prompt can be blue on one kiosk and purple on
         another; the preview asks which kiosk design to show when you have more than one. Words on a colour
         you pick (on a band, the dishes, the button) are picked to read well.
       </P>

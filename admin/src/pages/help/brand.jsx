@@ -14,51 +14,64 @@ export function Section() {
       <H2>Brand &amp; Theme</H2>
       <P>
         <strong>Brand &amp; theme</strong> (under Brand &amp; web in the menu) holds your restaurant
-        group&apos;s brand: the brand name, tagline, logo and browser icon, the colours and the fonts. It is
-        more than the website: every designer offers its logo, colours and fonts (kiosk designs, menu screen
-        boards, printed menus), the phone app&apos;s card headings use its accent colour, and the colour swatches in
-        every builder start with it. Changing it needs Manage on Website; everyone else sees it read only.
+        group&apos;s brand: its name, tagline, logo and browser icon, its colours and its fonts. It is
+        more than the website: every designer offers its colours and fonts (kiosk designs, menu screen
+        boards, printed menus), and the colours to tap in every builder start with it. The sentence under the
+        page&apos;s name says how it stands: what is missing, and whether the website shows it yet. Changing it
+        needs Manage on Website; everyone else who can open it sees it, View only.
+      </P>
+      <P>
+        It has four parts: <strong>Name and logo</strong>, <strong>Colours and fonts</strong>,{' '}
+        <strong>Your own fonts</strong> and <strong>Other designs</strong>. Beside the first two you see the
+        website with your brand on it, changing as you type. What you typed stays while you look at another
+        part, whose name then says <em>not saved</em> beside it, and leaving the page asks first.
       </P>
 
-      <H3>Setting the brand</H3>
+      <H3>Colours and fonts</H3>
       <P>
-        The <strong>Brand</strong> card takes the name, tagline, logo and browser icon; the{' '}
-        <strong>Colours</strong> and <strong>Fonts</strong> cards set the seven colours and the heading and
-        text fonts. <strong>Theme ideas</strong> makes a theme from your logo or a photo and a few words (see
-        Website Builder, Make a theme from a picture) or starts from a ready-made one. Each card has its own
-        Save. The website shows a new logo, colours or fonts once it is published (Website &gt; Publish); the
-        designers and the admin use them straight away.
+        <strong>Start from an idea</strong> fills in the colours and fonts: tap a ready-made one, or{' '}
+        <strong>Make it from a picture</strong>, your logo or a photo (see Website Builder, Make a look from a
+        picture). Then change any of the seven colours: <strong>Main colour</strong> (buttons, headings, links),{' '}
+        <strong>Accent</strong>, <strong>Page</strong>, <strong>Cards</strong>, <strong>Text</strong>,{' '}
+        <strong>Quiet text</strong> and <strong>Lines</strong>. Tap a colour to pick another, or type its code if
+        you have one, with or without the #. A line under a colour says when words will be hard to read with it.
+        Nothing changes until you press <strong>Save colours and fonts</strong>; <strong>Undo changes</strong> goes
+        back to what is saved, and <strong>Start again from the standard look</strong> (at the end) fills in the
+        colours and fonts you began with.
+      </P>
+      <P>
+        The website shows a new logo, colours or fonts once you publish: until then a line on the page says so,
+        with <strong>Go to Publish</strong>. The designers and the office use them straight away.
       </P>
 
       <H3>The brand name</H3>
       <P>
         The <strong>Brand name</strong> is your group&apos;s name, the one guests see: in the website&apos;s
-        header and footer, its tab titles and search results, both booking widgets, the staging page and the
-        theme maker. A new brand name shows on the website at once, with nothing to publish. Leave it empty and
-        everything uses your <strong>account name</strong> (the name Macaroonie set up your account with); the
-        line under the box says which name is in use. A location with its own look can have a name of its own
-        (Website &gt; Look &amp; layout).
+        header and footer, its tab titles and search results, both booking widgets, the preview and the
+        samples of a new look. A new brand name shows on the website at once, with nothing to publish. Leave it
+        empty and everything uses your <strong>account name</strong> (the name Macaroonie set up your account
+        with); the line under the box says which name is in use. A venue with its own look can have a name of its
+        own (Website, Look and layout).
       </P>
 
       <H3>Putting the brand on other designs</H3>
       <P>
-        <strong>Use the brand on other designs</strong> lists your kiosk designs, menu screen boards and printed
-        menu designs (the ones your role can change). Tick the ones that should take the brand, check the before
-        and after preview, tap <strong>Use the brand on the ticked designs</strong>, then{' '}
-        <strong>Yes, use the brand</strong>. Each design takes the brand&apos;s colours and
-        fonts and keeps everything else: its layout, pictures and words. Each one says when it is done, or why
-        it couldn&apos;t be saved.
+        <strong>Other designs</strong> lists your kiosk designs, menu screens and printed menus (the ones your
+        role can change), with their colours now. Tick the ones that should take the brand, press{' '}
+        <strong>Use the brand on 3 designs</strong> (it counts them), then <strong>Yes, use the brand</strong>. Each
+        design takes the brand&apos;s colours and fonts and keeps everything else: its layout, pictures and words.
+        The colours and fonts it had aren&apos;t kept. Each one says Done, or why it wasn&apos;t changed.
       </P>
       <P>
-        In the kiosk designer, the menu screen designer and the printed menu designer, the theme maker&apos;s
-        button has <strong>Use the brand</strong> beside it: it fills that design&apos;s colours and fonts from
-        the brand, and nothing is saved until you save the design. The theme maker also shows{' '}
-        <strong>Your brand</strong> as the first theme.
+        In the kiosk designer, the menu screen designer and the printed menu designer, <strong>Make a look</strong>{' '}
+        has <strong>Use the brand</strong> beside it: it fills that design&apos;s colours and fonts from
+        the brand, and nothing is saved until you save the design. The window that makes a look also shows{' '}
+        <strong>Your brand</strong>.
       </P>
       <InfoBox type="info">
-        The website&apos;s own settings stay on the Website page: the template, the layout (Look &amp; layout),
-        the header and footer, the picture shared on social media, and a location&apos;s own look and name
-        (see Website Builder, Give a location its own look). The legal business name, the privacy contact email
+        The website&apos;s own settings stay on the Website page: its layout, the header and footer, the picture
+        people see when a page is shared, and a venue&apos;s own look and name (Look and layout, Give a venue its
+        own look). The legal business name, the privacy contact email
         and the company details are in Settings &gt; Your business.
       </InfoBox>
     </section>

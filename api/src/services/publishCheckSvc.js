@@ -99,7 +99,7 @@ export async function checkBundle(tb, { allPublished = false, missing = [] } = {
       locationBlocks[v.slug] = sole ? (tb.tenant_site.home_blocks || []) : (lb.config?.page_blocks || [])
       if (!sole) {
         units.push({
-          place: { label: v.name + ': location page', section: 'page', venue_id: v.id, page_id: null },
+          place: { label: v.name + ': its own page', section: 'page', venue_id: v.id, page_id: null },
           kind: 'location', path: '/locations/' + v.slug, blocks: locationBlocks[v.slug], ctx, venue_slug: v.slug,
         })
       }

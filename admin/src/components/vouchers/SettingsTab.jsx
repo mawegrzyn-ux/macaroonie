@@ -176,7 +176,7 @@ export default function SettingsTab({ data, canManage }) {
         <p className="text-sm text-muted-foreground" data-testid="vch-consent-privacy">
           {data.privacy_url
             ? <>Under the ticks buyers see a link to your privacy page: <span className="break-all">{data.privacy_url}</span></>
-            : <>Buyers see no privacy link yet: your live website has no privacy page. Make one in Website, Legal &amp; cookies, then publish your website, and the shop links to it.</>}
+            : <>Buyers see no privacy link yet: your live website has no privacy page. Make one in Website, Legal pages and cookies, then publish your website, and the shop links to it.</>}
         </p>
       </Section>
 

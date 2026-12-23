@@ -108,9 +108,9 @@ export function Section() {
         means a custom colour.
       </P>
       <P>
-        <strong>Theme maker</strong> (Board settings, Start from your brand): the background, colours and fonts from a
-        picture and a few words. A light theme gives the board a deep background with light words,
-        which reads best from across the room. See Website Builder → Make a theme from a picture.
+        <strong>Make a look</strong> (Board settings, Start from your brand): the background, colours and
+        fonts from a picture and a few words. A light look gives the board a deep background with light words, which
+        reads best from across the room. See Website Builder, Make a look from a picture.
       </P>
       <P>
         <strong>Photos and videos from your computer</strong>: drag them straight onto the board.

@@ -121,6 +121,24 @@ function meets(term, words) {
  * report itself.
  */
 export function findReports(reports, q, areaNames = {}) {
+  const said = byWords(reports, q, areaNames)
+  // A name typed as it is written, in any alphabet, before what its words may ask for: somebody's own "Best
+  // sellers" is that report, whatever else answers the question.
+  const typed = asWritten(q)
+  if (!typed) return said
+  const named = reports.filter(r => holdsWritten(asWritten(r.name), typed))
+  if (!named.length) return said
+  const whole = named.filter(r => asWritten(r.name) === typed)
+  const others = said.near ? [] : said.found
+  const first = [...whole, ...named.filter(r => !whole.includes(r) && !others.includes(r))]
+  return { found: [...first, ...others.filter(r => !first.includes(r))], near: false, when: said.when && !said.near }
+}
+
+const asWritten = s => String(s || '').normalize('NFKC').toLowerCase().replace(/['\u2019]/g, '').replace(/[\s-]+/g, ' ').trim()
+/** Does a name hold what was typed: from the start of a word, or anywhere in writing that has no spaces between words (Thai). */
+const holdsWritten = (name, typed) => (' ' + name).includes(' ' + typed) || (/[^\u0000-\u024f]/.test(typed) && name.includes(typed))
+
+function byWords(reports, q, areaNames) {
   const terms = termsOf(q)
   if (!terms.length) return { found: [], near: false, when: false }
   const named = searchWords(q).join(' ')

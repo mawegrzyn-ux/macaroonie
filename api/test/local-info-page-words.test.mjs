@@ -79,6 +79,10 @@ const look = (more = {}) => ({
 test('what Pepper looks up is a sentence', () => {
   assert.equal(lookUpSentence(look({ kind: 'weather' })), 'Weather for Ware, every day')
   assert.equal(lookUpSentence(look({ kind: 'traffic', frequency: 'hours', every_hours: 4 })), 'Traffic around Ware, every 4 hours')
+  // Two of one kind at one place are told apart, also in the question before one is deleted.
+  assert.equal(lookUpSentence(look({ kind: 'events', query: 'markets' })), 'Events around Ware (markets), every day')
+  assert.equal(lookUpSentence(look({ kind: 'events', site: 'visitherts.co.uk' })), 'Events around Ware on visitherts.co.uk, every day')
+  assert.equal(lookUpSentence(look({ kind: 'events', query: 'markets, fairs, concerts, football at home, school holidays and the river festival' })).length < 95, true)
   assert.equal(howOften(look({ frequency: 'hours', every_hours: 1 })), 'every hour')
   assert.equal(howOften(look({ frequency: 'weekly' })), 'every Monday')
   assert.equal(searchWords(look({ site: 'bbc.co.uk', query: 'markets' })), 'Only on bbc.co.uk. Also looks for: markets.')

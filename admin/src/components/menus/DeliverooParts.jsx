@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react'
 import { Search, X, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { amountKeys } from '@shared/amounts.js'
 import { Btn, Chip, Drawer, Field, Modal, Note, NumberBox, Pick, Section, Segmented, inputCls } from '@/components/kit'
 import {
   FILL_FIELDS, DELIVEROO_ALLERGENS, DELIVEROO_DIETARY, priceText, pricePence, priceRule, dishPrice,
@@ -240,7 +241,7 @@ export function PriceModal({ rows, settings, onApply, onUndo, onClose }) {
         </>
       ) : (
         <Field label="Delivery price, in pounds">
-          <input value={amount} onChange={e => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} inputMode="decimal" className={cn(inputCls, 'w-32')} aria-label="Delivery price" />
+          <input value={amount} onChange={e => setAmount(amountKeys(e.target.value, { minus: false }))} inputMode="decimal" className={cn(inputCls, 'w-32')} aria-label="Delivery price" />
         </Field>
       )}
       <p className="text-sm text-muted-foreground">These count as typed prices: they stay when the menu&apos;s price changes, until you undo them.</p>

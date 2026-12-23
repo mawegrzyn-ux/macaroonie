@@ -187,7 +187,7 @@ test('a draft change to the analytics IDs runs nowhere: staging has none, the li
     assert.doesNotMatch(live.body, /G-ZQXDRAFT|9990001234/, 'live ' + url + ': not the draft')
   }
   const s = await status()
-  assert.deepEqual(s.changes.map(c => c.label), ['Analytics'], 'the IDs wait for a publish')
+  assert.deepEqual(s.changes.map(c => c.label), ['Visitor numbers'], 'the IDs wait for a publish')
 })
 
 test('no template but the shared head writes tracking code', () => {

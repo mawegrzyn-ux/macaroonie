@@ -105,7 +105,7 @@ test('the publish check: a shown picture\'s button that goes nowhere is an error
   const r = checkSite(site([unit(blocks, [pic('p1', { alt_text: 'Ours' })])]))
   const broken = r.errors.filter(x => x.code === 'broken_link')
   assert.equal(broken.length, 1, JSON.stringify(r.errors))
-  assert.match(broken[0].text, /#nowhere/)
+  assert.match(broken[0].text, /a part of this page called nowhere/)
   assert.equal(broken[0].block_id, 'g1', 'Go to block finds the gallery')
   assert.doesNotMatch(JSON.stringify(r.errors), /also-nowhere/)
 

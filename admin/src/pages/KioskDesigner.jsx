@@ -491,7 +491,7 @@ function BrandPanel({ d, set }) {
   return (
     <>
       {!locked && (
-        <Field group label="Theme maker" hint="Colours, fonts, corners and capitals from your logo or a photo and a few words.">
+        <Field group label="The whole look" hint="Colours, fonts, corners and capitals from your logo or a photo and a few words.">
           <ThemeMakerButton target="kiosk" current={d.brand} onApply={kit => set('brand', b => kioskBrandFromKit(kit, b))} />
         </Field>
       )}

@@ -290,7 +290,7 @@ test('Pepper in the chat: a card from the dry run, pinned to its day and capture
   assert.equal(card.card.title, 'Delete 3 local info entries?', card.card.lines.join('\n'))
   assert.equal(card.card.confirmLabel, 'Delete them')
   const lines = card.card.lines.join('\n')
-  assert.match(lines, /What the look-up Events: Ware, Hertfordshire \(markets\) found, starting \d{4}-\d{2}-\d{2} or later\./)
+  assert.match(lines, /What the look-up Events around Ware, Hertfordshire \(markets\) found, starting \d{4}-\d{2}-\d{2} or later\./)
   assert.match(lines, /2 entries will be deleted\./)
   assert.match(lines, /1 finding people flagged will be hidden instead/)
   assert.match(lines, /2 findings someone hid stay as they are\./)

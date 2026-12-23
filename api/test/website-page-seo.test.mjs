@@ -120,7 +120,7 @@ test('the site\'s language: <html lang> and og:locale, published with the site',
   assert.equal(bad.status, 400, 'only a language on the list')
   await ok(owner.patch('/api/website/tenant-site', { language: 'it-IT' }))
   const status = await ok(owner.get('/api/website/tenant-site/publish-status'))
-  assert.ok(status.changes.some(c => c.label === 'SEO'), 'a language change is an SEO change to publish: ' + JSON.stringify(status.changes))
+  assert.ok(status.changes.some(c => c.label === 'On Google'), 'a language change is an On Google change to publish: ' + JSON.stringify(status.changes))
 
   let home = await page('/')
   assert.match(home.body, /<html lang="en-GB">/, 'the live site keeps its language until publishing')

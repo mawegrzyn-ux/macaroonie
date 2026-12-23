@@ -1,34 +1,40 @@
 // src/components/media/PicturePick.jsx
 //
-// One picture from the Media library: a thumbnail that opens the picker,
-// takes a picture dropped on it from the computer (uploaded to Media with
-// this scope, lib/fileDrop.js), and a small remove button. Used where a row
-// needs a picture without taking much room: option group options, combo
-// choices, the kiosk design editor.
+// One picture from Media where a row has little room: a small picture that
+// opens the window to choose one, takes a picture dropped on it from the
+// computer (uploaded to Media with this scope, lib/fileDrop.js), and a small
+// cross that takes it off. Used by option group options, combo choices and
+// the designers.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Image as ImageIcon, Loader2, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { uploadMedia } from '@/lib/fileDrop'
 import { FileDropArea } from '@/components/FileDropArea'
+import { answersNow } from '@/components/kit/rules'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
+import { fileProblem, notUploaded } from '@/components/media/mediaWords'
 
-const SIZES = { sm: 'w-11 h-11', md: 'w-16 h-16', wide: 'w-24 h-14' }
+const SIZES = { sm: 'w-12 h-12', md: 'w-16 h-16', wide: 'w-24 h-14' }
 
 export function PicturePick({ url, onChange, scope = 'shared', size = 'md', contain = false, disabled = false, label = 'picture', testId }) {
   const api = useApi()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const takenAt = useRef(0)   // the second tap of a double tap on the cross opens nothing
+  const take = v => { setError(null); onChange(v) }
   async function onFiles(files) {
+    const problem = fileProblem(files[0], 'image')
+    if (problem) { setError(problem); return }
     setBusy(true)
     setError(null)
     try {
       const item = await uploadMedia(api, files[0], scope)
-      onChange(item.url)
+      take(item.url)
     } catch (e) {
-      setError(e?.body?.error || e.message || 'Upload failed')
+      setError(notUploaded(e))
     } finally {
       setBusy(false)
     }
@@ -36,30 +42,31 @@ export function PicturePick({ url, onChange, scope = 'shared', size = 'md', cont
   return (
     <span className="relative inline-flex flex-col shrink-0" data-testid={testId}>
       <FileDropArea onFiles={onFiles} onRefused={setError} disabled={disabled || busy} label="Drop">
-        <button type="button" onClick={() => setOpen(true)} disabled={disabled}
-          title={url ? 'Change the ' + label + ' (or drop a picture here)' : 'Pick a ' + label + ', or drop one here'}
-          aria-label={url ? 'Change the ' + label : 'Pick a ' + label}
-          className={cn(SIZES[size] || SIZES.md, 'rounded-md border overflow-hidden bg-muted/30 flex items-center justify-center hover:border-primary touch-manipulation disabled:hover:border-border')}>
+        {/* kit-ok: the picture itself is what is tapped */}
+        <button type="button" onClick={() => { if (answersNow(takenAt.current, Date.now())) setOpen(true) }} disabled={disabled || busy}
+          title={url ? 'Change the ' + label + ' (or drop a picture here)' : 'Choose a ' + label + ', or drop one here'}
+          aria-label={url ? 'Change the ' + label : 'Choose a ' + label}
+          className={cn(SIZES[size] || SIZES.md, 'rounded-lg border overflow-hidden bg-muted flex items-center justify-center hover:border-primary touch-manipulation disabled:hover:border-border')}>
           {busy
-            ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+            ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
             : url
               ? <img src={url} alt="" draggable={false} className={cn('w-full h-full', contain ? 'object-contain' : 'object-cover')} />
-              : <ImageIcon className="w-4 h-4 text-muted-foreground" />}
+              : <ImageIcon className="w-5 h-5 text-muted-foreground" />}
         </button>
-        {url && !disabled && (
-          // A finger-sized target around a small round button.
-          <button type="button" onClick={() => onChange(null)} title={'Remove the ' + label} aria-label={'Remove the ' + label}
-            className="absolute -top-5 -right-5 w-11 h-11 flex items-center justify-center bg-transparent touch-manipulation z-20">
-            <span className="w-6 h-6 rounded-full bg-background border text-destructive flex items-center justify-center shadow-sm">
-              <X className="w-3 h-3" />
+        {url && !disabled && !busy && (
+          // kit-ok: a finger-sized target round a small cross on the picture's corner
+          <button type="button" onClick={() => { takenAt.current = Date.now(); take(null) }} title={'Take off the ' + label} aria-label={'Take off the ' + label}
+            className="absolute -top-6 -right-6 w-12 h-12 flex items-center justify-center bg-transparent touch-manipulation z-20">
+            <span className="w-6 h-6 rounded-full bg-background border border-foreground/30 flex items-center justify-center shadow-sm">
+              <X className="w-3.5 h-3.5" />
             </span>
           </button>
         )}
       </FileDropArea>
-      {error && <span className="text-[11px] text-destructive leading-tight max-w-[140px] mt-1">{error}</span>}
+      {error && <span className="text-xs text-red-700 leading-tight max-w-[160px] mt-1" role="alert">{error}</span>}
       {open && (
         <MediaLibraryModal open mode="picker" kind="image" scope={scope} onClose={() => setOpen(false)}
-          onPick={picked => { onChange(picked); setOpen(false) }} />
+          onPick={picked => { take(picked); setOpen(false) }} />
       )}
     </span>
   )

@@ -175,17 +175,17 @@ export const PAGE_FIELDS = freezeEach({
 
 // What each type is, in the model's words and the notes'.
 const TYPES = Object.freeze({
-  hero: ['Hero', 'the big opening banner of a page: a small line above, a heading, a line below and up to three buttons, over a background set with the style settings (a picture, a gradient or a colour)'],
+  hero: ['Welcome banner', 'the big opening banner of a page: a small line above, a heading, a line below and up to three buttons, over a background set with the style settings (a picture, a gradient or a colour)'],
   heading: ['Heading', 'a section title (h1 to h4) with an optional small line above and a line below'],
-  text: ['Rich text', 'paragraphs of words, with ## headings, - lists, **bold** words and [words](address) links'],
-  image: ['Image', 'one picture with alt text and an optional caption'],
-  cta_strip: ['CTA strip', 'a coloured band with a heading, a line below, up to three buttons and an optional picture beside the words'],
-  story_with_stamp: ['Story with stamp', 'a two-column story: a heading, text and a picture, with an optional round stamp such as 25 years'],
-  faq: ['FAQ', 'questions and answers: each item\'s title is the question and its text the answer'],
+  text: ['Text', 'paragraphs of words, with ## headings, - lists, **bold** words and [words](address) links'],
+  image: ['Picture', 'one picture with alt text and an optional caption'],
+  cta_strip: ['Banner with buttons', 'a coloured band with a heading, a line below, up to three buttons and an optional picture beside the words'],
+  story_with_stamp: ['Story', 'a two-column story: a heading, text and a picture, with an optional round stamp such as 25 years'],
+  faq: ['Questions and answers', 'questions and answers: each item\'s title is the question and its text the answer'],
   scrolling_text: ['Scrolling text', 'a band of short phrases moving across the screen: each item\'s title is one phrase'],
-  reviews_band: ['Reviews band', 'the group\'s real guest reviews in a strip; a band Pepper adds shows only real reviews, never written ones'],
-  order_options: ['Order options', 'takeaway and delivery cards; the cards are the person\'s to set, Pepper writes the words above them'],
-  dish_list: ['Dish menu', 'dishes typed into the block; Pepper writes only its heading and line below'],
+  reviews_band: ['Reviews', 'the group\'s real guest reviews in a strip; a band Pepper adds shows only real reviews, never written ones'],
+  order_options: ['Ways to order', 'takeaway and delivery cards; the cards are the person\'s to set, Pepper writes the words above them'],
+  dish_list: ['Dishes you type in', 'dishes typed into the block; Pepper writes only its heading and line below'],
   menu_inline: ['Menu', 'one of the group\'s menus drawn on the page with its dishes and prices (menu_id: a menu\'s ref)'],
   gallery: ['Gallery', 'pictures from the Media library in a grid'],
   opening_hours: ['Opening hours', 'the opening times, from the location\'s own settings'],
@@ -193,21 +193,24 @@ const TYPES = Object.freeze({
   contact: ['Contact', 'phone, email and social links, from the contact details'],
   menu_pdfs: ['PDF menus', 'the location\'s uploaded PDF menus'],
   allergens: ['Allergens', 'allergen information from the location\'s settings'],
-  reservations_widget: ['Booking form', 'the table booking form (its anchor is #reservations)'],
+  reservations_widget: ['Booking widget', 'the table booking form (its anchor is #reservations)'],
   ai_chat: ['AI chat', 'the website chat that answers guests; it shows only while the chat is switched on'],
   loyalty_cta: ['Loyalty', 'promotes the loyalty programme with a button to join; it shows only while loyalty is on'],
   loyalty_card: ['Loyalty card', 'the guest\'s own loyalty card, to join or sign in; it shows only while loyalty is on'],
   voucher_shop: ['Gift voucher shop', 'sells the group\'s gift vouchers'],
   voucher_balance: ['Gift voucher balance', 'guests check what is left on a gift voucher'],
-  divider: ['Divider', 'a line or a space between sections'],
+  divider: ['Line or space', 'a line or a space between sections'],
   columns: ['Columns', 'a row of two to four columns side by side, each holding other blocks (count: how many, when added)'],
   tabs: ['Tabs', 'tabs that each hold other blocks; guests switch between them (tabs: one item per tab, its title the tab\'s label)'],
   header: ['Header', 'the site\'s header'],
   footer: ['Footer', 'the site\'s footer'],
   online_ordering: ['Online ordering', 'the online ordering menu and checkout'],
-  promo_cta: ['Promo', 'one online ordering promotion'],
+  promo_cta: ['Promotion', 'one online ordering promotion'],
   guestplan_widget: ['Guestplan booking widget', 'a third-party booking widget'],
 })
+
+/** A block type's name as the page builder shows it ('cta_strip': 'Banner with buttons'), or null for one there isn't. */
+export const blockTypeName = type => (Object.hasOwn(TYPES, type) ? TYPES[type][0] : null)
 
 export const ADDABLE_TYPES = Object.freeze(Object.keys(PAGE_FIELDS).filter(t => t !== 'dish_list' && t !== 'order_options'))
 const ADDABLE = new Set(ADDABLE_TYPES)
@@ -218,7 +221,7 @@ const PINNED = new Set(['header', 'footer'])
 // Field names as the notes say them.
 const FIELD_WORDS = {
   eyebrow_text: 'line above', eyebrow: 'line above', subheading: 'line below', ctas: 'buttons', html: 'text',
-  body_html: 'text', url: 'picture', image_url: 'picture', alt: 'alt text', image_alt: 'alt text',
+  body_html: 'text', url: 'picture', image_url: 'picture', alt: 'words for what the picture shows', image_alt: 'words for what the picture shows',
   items: 'items', accent_text: 'accent words', body_text: 'text', intro: 'intro', button_text: 'button',
   stamp_number: 'stamp', stamp_label: 'stamp words', tabs: 'tab labels', menu_id: 'menu',
 }
@@ -836,7 +839,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
     }
     const pic = input.pictures.get(v)
     if (!pic) {
-      notes.add(where + ': ' + ASSISTANT_NAME + ' named a picture that isn\'t in your Media library, so it was left as it was.')
+      notes.add(where + ': ' + ASSISTANT_NAME + ' named a picture that isn\'t in Media, so it was left as it was.')
       return null
     }
     return { url: pic.url, alt: pic.alt }
@@ -1205,7 +1208,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
         default: bad = true
       }
     }
-    if (bad) notes.add(title + ': some of ' + ASSISTANT_NAME + '\'s style settings weren\'t ones the Design tab takes, so they were left out.')
+    if (bad) notes.add(title + ': some of ' + ASSISTANT_NAME + '\'s style settings weren\'t ones this block takes, so they were left out.')
     const next = normaliseDesign(d)
     if (JSON.stringify(next) === JSON.stringify(normaliseDesign(block.data.design))) return
     block.data.design = next
@@ -1213,7 +1216,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
       for (const c of designContrasts(next, input.colours, block.type)) {
         if (c.ratio < MIN_CONTRAST) {
           notes.add(title + ': the ' + c.what + ' may be hard to read on its background: ' + c.ratio.toFixed(1)
-            + ' to 1 (aim for ' + MIN_CONTRAST + ' or more). Pick a darker or lighter colour in its Design tab before you save.')
+            + ' to 1 (aim for ' + MIN_CONTRAST + ' or more). Pick a darker or lighter colour under Look in its settings before you save.')
           break
         }
       }

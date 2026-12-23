@@ -19,6 +19,8 @@
 //   savedLine(template, fields, values, options)  the saved line
 //   pickOption(options, said)  a row of the group's list from a name or an id
 
+import { isAmount, readAmount } from './amounts.js'
+
 export const NUMBER_TYPES = ['number', 'int', 'money']
 const INPUT_TYPES = { email: 'email', tel: 'tel', url: 'url', time: 'time', text: 'text', int: 'text', number: 'text', money: 'text' }
 // A choice with this many values or fewer is a row of buttons; more is a list.
@@ -74,8 +76,8 @@ export function problemOf(field, v) {
   const empty = v === '' || v == null
   if (empty) return field.required && field.type !== 'bool' ? 'Needed' : null
   if (NUMBER_TYPES.includes(field.type)) {
-    const n = Number(v)
-    if (!Number.isFinite(n)) return 'A number'
+    if (!isAmount(v)) return 'A number'
+    const n = readAmount(v)
     if (field.type === 'int' && !Number.isInteger(n)) return 'A whole number'
     if (field.min != null && n < field.min) return 'At least ' + field.min
     if (field.max != null && n > field.max) return 'At most ' + field.max
@@ -103,7 +105,7 @@ export function bodyOf(fields, values, from = {}, date = null) {
     if (f.in) body[f.in] ??= {}
     if (f.type === 'bool') { put(f, !!v); continue }
     if (v === '' || v == null) continue
-    put(f, NUMBER_TYPES.includes(f.type) ? Number(v) : f.type === 'time' ? String(v).slice(0, 5) : String(v).trim())
+    put(f, NUMBER_TYPES.includes(f.type) ? readAmount(v) : f.type === 'time' ? String(v).slice(0, 5) : String(v).trim())
   }
   for (const [k, what] of Object.entries(from || {})) if (what === 'date' && date) body[k] = date
   return body
@@ -116,7 +118,7 @@ export function savedLine(template, fields, values, options = {}) {
     const f = fields.find(x => x.key === k)
     const v = values[k]
     if (!f || v === '' || v == null) return ''
-    if (f.type === 'money') return '£' + Number(v).toFixed(2)
+    if (f.type === 'money') return '£' + readAmount(v).toFixed(2)
     if (f.options) return options[k]?.find(o => o.value === v)?.label ?? ''
     if (f.choices) return f.choices.find(c => c.value === v)?.label ?? v
     return String(v)

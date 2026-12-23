@@ -112,15 +112,15 @@ export const subjects = [
     one: 'page',
     area: 'website',
     module: 'website',
-    about: 'The pages and modals on Website, Pages & modals: the group\'s own and each location\'s, as they are being edited. The live site shows them as they were last published. A location\'s pages show only with that venue (or every venue) picked; the group\'s own only with every venue.',
+    about: 'The pages and pop-ups in the Page builder: the group\'s own and each location\'s, as they are being edited. The live site shows them as they were last published. A location\'s pages show only with that venue (or every venue) picked; the group\'s own only with every venue.',
     from: 'website_pages',
     name: 'title',
     venue: 'venue_id',
     fields: {
       title: text('title', { label: 'Title' }),
       slug: text('slug', { label: 'Web address name' }),
-      address: text({ sql: ADDRESS }, { label: 'Address', about: 'Where it is on the site: /p/ and its name, after the names of the pages it sits inside (/p/menus/lunch), a location\'s pages under /locations/, the built-in pages at their own address, and a modal opened by #modal/ and its name.' }),
-      kind: choice('kind', { page: 'Standalone page', modal: 'Modal overlay' }, { label: 'Opens as' }),
+      address: text({ sql: ADDRESS }, { label: 'Address', about: 'Where it is on the site: /p/ and its name, after the names of the pages it sits inside (/p/menus/lunch), a location\'s pages under /locations/, the built-in pages at their own address, and a pop-up at #modal/ and its name.' }),
+      kind: choice('kind', { page: 'Page', modal: 'Pop-up' }, { label: 'Opens as' }),
       built_in: choice('system_key', BUILT_IN, { label: 'Built-in page', empty: 'Your own' }),
       published: yesno('is_published', { label: 'Published' }),
       legal: yesno('is_legal', { label: 'Legal page' }),
@@ -131,9 +131,9 @@ export const subjects = [
       changed_at: moment('updated_at', { label: 'Last changed' }),
     },
     measures: {
-      pages: count({ label: 'Pages and modals' }),
+      pages: count({ label: 'Pages and pop-ups' }),
       standalone: count({ label: 'Pages', where: "{t}.kind = 'page'" }),
-      modals: count({ label: 'Modals', where: "{t}.kind = 'modal'" }),
+      modals: count({ label: 'Pop-ups', where: "{t}.kind = 'modal'" }),
       published_pages: count({ label: 'Published', where: '{t}.is_published' }),
     },
     links: {
@@ -149,18 +149,18 @@ export const subjects = [
 
   subject({
     key: 'website.media',
-    label: 'Media library files',
+    label: 'Media files',
     one: 'file',
     area: 'website',
     module: 'website',
-    about: 'The pictures, videos and PDFs in the Media library, shared by the website, menus, menu screens, kiosks and the rest.',
+    about: 'The pictures, videos and PDFs in Media, shared by the website, menus, menu screens, kiosks and the rest.',
     from: 'media_items',
     name: 'filename',
     fields: {
       filename: text('filename', { label: 'File name' }),
       kind: choice({ sql: KIND_OF_FILE }, FILE_KINDS, { label: 'Kind of file' }),
       file_type: text('mimetype', { label: 'File type' }),
-      scope: text('scope', { label: 'Scope', about: 'Where in the app it was added: shared for everything, else the page it belongs to.' }),
+      scope: text('scope', { label: 'Added for', about: 'What it was uploaded for: shared for no one place, else the part of the app.' }),
       size_mb: number({ sql: MB }, { label: 'Size (MB)', decimals: 1, adds: true }),
       width: number('width', { label: 'Width (px)', decimals: 0 }),
       height: number('height', { label: 'Height (px)', decimals: 0 }),
@@ -173,7 +173,7 @@ export const subjects = [
       videos: count({ label: 'Videos', where: "{t}.mimetype LIKE 'video/%'" }),
     },
     links: {
-      category: one('website.media_categories', 'category_id', { label: 'Category' }),
+      category: one('website.media_categories', 'category_id', { label: 'Folder' }),
     },
     list: ['filename', 'kind', 'category.name', 'size_mb', 'added_at'],
     sort: [{ by: 'added_at', dir: 'desc' }],
@@ -183,11 +183,11 @@ export const subjects = [
 
   subject({
     key: 'website.media_categories',
-    label: 'Media library categories',
-    one: 'category',
+    label: 'Media folders',
+    one: 'folder',
     area: 'website',
     module: 'website',
-    about: 'The categories the Media library sorts its files into.',
+    about: 'The folders Media keeps its files in.',
     from: 'media_categories',
     name: 'name',
     fields: {
@@ -195,7 +195,7 @@ export const subjects = [
       made_at: moment('created_at', { label: 'Made' }),
     },
     measures: {
-      categories: count({ label: 'Categories' }),
+      categories: count({ label: 'Folders' }),
     },
     links: {
       files: many('website.media', 'category_id', { label: 'Files' }),

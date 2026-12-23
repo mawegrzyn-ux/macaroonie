@@ -81,7 +81,7 @@ export function Section() {
         On the Menus list, each menu says <strong>Live</strong>, <strong>Changes not live</strong>,{' '}
         <strong>Not live yet</strong> or <strong>Goes live</strong> with the time that is set, and{' '}
         <strong>Hidden from guests</strong> when it is hidden. Print and Print allergens on the list
-        print the live menu; in the menu editor they print the saved draft. Staging websites show the
+        print the live menu; in the menu editor they print the saved draft. The website&apos;s preview shows the
         draft too, so you can check a website change before publishing.
       </P>
       <P>
@@ -533,7 +533,7 @@ export function Section() {
       </P>
       <P>
         <strong>Your name on the print.</strong> The header prints the menu&apos;s name and,
-        beside it, your <strong>Brand name</strong> (Brand &amp; theme &gt; Brand identity &gt;
+        beside it, your <strong>Brand name</strong> (Brand &amp; theme, Name and logo,
         Brand name), or your account name when the Brand name is empty. A menu for one location
         adds that location&apos;s address and phone, but still prints your Brand name, even when
         the location has its own name on the website. Change the Brand name and printed menus
@@ -698,7 +698,7 @@ export function Section() {
           ['Design a folded menu', 'Page setup > Folded sheet: "Fold left | right" or "Fold top / bottom", and the gap at the fold (for example 10 mm). The page splits into two halves with a striped FOLD strip between them. Blocks snap to either side of the gap and new blocks are kept off it; a block can still stretch across both halves. Tick "Print a fold line" for a faint dashed line to fold along.'],
           ['Put variant options side by side', 'Page setup has "Variant options per row" (1, 2 or 3) for every dish. A dish block, or a section showing its dishes, can pick its own number or use the default.'],
           ['Change the fonts', 'Page setup > Fonts: one font for headings and prices, one for text, one for the handwritten lines (taglines, handwritten text). Any font from the website builder can be used. "Use website fonts" copies the headings and text fonts from the Brand & theme page; "Standard fonts" goes back to the usual three.'],
-          ['Change the colours', 'Page setup > Colours: the text, the prices, lines and handwriting (the menu\'s own colour unless you pick one), and the descriptions. The paper stays cream. Make a theme fills in the fonts and colours from a picture and a few words (see Make a theme from a picture); Standard colours goes back.'],
+          ['Change the colours', 'Page setup > Colours: the text, the prices, lines and handwriting (the menu\'s own colour unless you pick one), and the descriptions. The paper stays cream. Make a look fills in the fonts and colours from a picture and a few words (see Website Builder, Make a look from a picture); Standard colours goes back.'],
           ['Choose which footer notes print', 'Select the Footer notes block and untick "Show all notes", then tick the notes you want in that spot. Put a second Footer notes block elsewhere to print the others there. With "Show all notes" ticked, notes you add to the menu later appear automatically; with your own pick, they don\'t until you tick them.'],
           ['Make another design for the same menu', 'Use the Designs bar under the top bar. "Copy" starts a new design from the one open (handy for an A3 poster and an A5 table card of the same menu); "New design" starts a blank one. Name it in the panel on the right (with nothing selected) and tap Save. Tap a design\'s name to open it; save or undo your changes first.'],
           ['Choose which design prints', 'Open the design and tap "Use this design for printing" in the panel on the right. The design used for printing has a Printing badge. "Use the automatic layout instead" goes back to the automatic layout.'],
