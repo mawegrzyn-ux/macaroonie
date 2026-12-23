@@ -66,3 +66,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Pressing Publish with unsaved changes shows a green "Live, nothing waiting" directly above "You have unsaved changes. Save them first: publishing uses the saved menu.", and the window has no Save button: close, save, open it again.
 - The Publish button's state ("Live, nothing waiting", "1 change not live") is a hover tooltip only. The only way into a menu from the list is a 37 by 28 px text link.
 - The menu editor's half of item 743 (a dish's bin deleting at one tap, fixed 23 Dec 2026, with what is left) is recorded with it in `docs/claude/outstanding/bookings.md`.
+
+**760. Guests still read "Can be removed" where the office says "Can be left out"** *(noted 23 Dec 2026, Counter step 7)*
+- The office, the reports and Pepper say "Can be left out" for an allergen the kitchen can make a dish without. Guests still read "Can be removed" on kiosks (`shared/kioskText.js`, nine languages) and "Can be removed on request" as the standard words of the asterisk note (`REMOVABLE_NOTE`, `shared/menuTags.js`), which every group without words of its own shows. Changing them changes what guests read, so it waits for the owner.

@@ -12,7 +12,7 @@
 // columns and typed values (Save matches). The file is kept in this browser
 // tab only (sessionStorage), never on the server.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronRight, Download, FileSpreadsheet, Loader2, Percent, Search, Tags, Upload } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -20,6 +20,7 @@ import { useApi } from '@/lib/api'
 import { saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { useSavedDraft } from '@/hooks/useSavedDraft'
 import { inRole } from '@/components/InRole'
 import {
   Btn, Check, ErrorNote, Field, Note, NumberBox, PageHeader, Pick, SaveRow, Section, Segmented, ViewOnly, inputCls,
@@ -58,12 +59,18 @@ function readBase64(file) {
 
 function MenuDeliveroo() {
   const api = useApi()
+  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [venueId] = usePageVenue(venues)
+  // Everything below is one venue's: another starts afresh, and a save still on its way answers the one it was for.
+  return <VenueDeliveroo key={venueId} venueId={venueId} />
+}
+
+function VenueDeliveroo({ venueId }) {
+  const api = useApi()
   const qc = useQueryClient()
   const leave = useLeaveQuestion()
   const perm = usePermission('menus')
   const canEdit = perm.canManage
-  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-  const [venueId] = usePageVenue(venues)
 
   const setupQ = useQuery({
     queryKey: ['deliveroo', venueId], queryFn: () => api.get(`/deliveroo/venues/${venueId}`), enabled: !!venueId,
@@ -71,8 +78,7 @@ function MenuDeliveroo() {
   const setup = setupQ.data
 
   // The file (this tab only)
-  const [file, setFile] = useState(null)
-  useEffect(() => { if (venueId) setFile(store.get(fileKey(venueId))) }, [venueId])
+  const [file, setFile] = useState(() => (venueId ? store.get(fileKey(venueId)) : null))
   const [reading, setReading] = useState(false)
   const [readError, setReadError] = useState(null)
   const inputRef = useRef(null)
@@ -93,20 +99,18 @@ function MenuDeliveroo() {
   function closeFile() { setFile(null); store.set(fileKey(venueId), null); setDraftLinks({}); setDownloaded(null) }
 
   // Settings draft (live on the review, saved with Save)
-  const [draft, setDraft] = useState(null)
-  useEffect(() => { if (setup?.settings) setDraft(pickSettings(setup.settings)) }, [setup?.settings])
+  const [draft, setDraft, savedAs] = useSavedDraft(setup?.settings, pickSettings)
   const settings = useMemo(() => ({ ...(setup?.settings || {}), ...(draft || {}) }), [setup?.settings, draft])
   const settingsDirty = !!setup && !!draft && JSON.stringify(pickSettings(setup.settings)) !== JSON.stringify(draft)
   const patch = p => setDraft(d => ({ ...d, ...p }))
   const saveSettings = useMutation({
-    mutationFn: () => api.put(`/deliveroo/venues/${venueId}/settings`, draft),
-    onSuccess: data => qc.setQueryData(['deliveroo', venueId], data),
+    mutationFn: sent => api.put(`/deliveroo/venues/${venueId}/settings`, sent),
+    onSuccess: (data, sent) => { savedAs(sent); qc.setQueryData(['deliveroo', venueId], data) },
   })
 
   // Item links: saved (server) + this page's changes
   const savedLinks = useMemo(() => Object.fromEntries((setup?.links || []).map(l => [l.deliveroo_item_id, l])), [setup?.links])
   const [draftLinks, setDraftLinks] = useState({})
-  useEffect(() => { setDraftLinks({}) }, [venueId])
   const linkFor = id => draftLinks[id] ?? savedLinks[id] ?? null
   const setLink = (id, name, change) => setDraftLinks(d => {
     const cur = d[id] ?? savedLinks[id] ?? { deliveroo_item_id: id, keep: [], overrides: {} }
@@ -141,9 +145,10 @@ function MenuDeliveroo() {
   const unsavedLinks = useMemo(() => rows.filter(r => r.row.item_id && linkKey(r.effective) !== linkKey(savedLinks[r.row.item_id] || {})), [rows, savedLinks])
   const saveLinks = useMutation({
     mutationFn: () => api.put(`/deliveroo/venues/${venueId}/links`, { links: unsavedLinks.map(r => r.effective) }),
-    onSuccess: data => {
+    onSuccess: (data, sent) => {
       qc.setQueryData(['deliveroo', venueId], old => old ? { ...old, links: data.links } : old)
-      setDraftLinks({})
+      // An item changed while they saved stays, and is not saved yet.
+      setDraftLinks(d => Object.fromEntries(Object.entries(d).filter(([id, link]) => sent[id] !== link)))
     },
   })
 
@@ -311,7 +316,7 @@ function MenuDeliveroo() {
                 <Field group label="Allergens">
                   <div className="grid sm:grid-cols-2 gap-x-6">
                     <Check label="Send the ones a dish may contain" checked={draft.include_may_contain} disabled={!canEdit} onChange={v => patch({ include_may_contain: v })} />
-                    <Check label="Send the ones it can be made without" checked={draft.include_removable} disabled={!canEdit} onChange={v => patch({ include_removable: v })} />
+                    <Check label="Send the ones that can be left out" checked={draft.include_removable} disabled={!canEdit} onChange={v => patch({ include_removable: v })} />
                   </div>
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <Btn onClick={() => setCodesOpen(true)}><Tags className="w-4 h-4" /> Deliveroo&apos;s codes for them</Btn>
@@ -323,7 +328,7 @@ function MenuDeliveroo() {
               </>}
               {canEdit && (showRules || settingsDirty) && (
                 <div className={cn(!showRules && 'px-4 pb-4')}>
-                  <SaveRow dirty={settingsDirty || (settings.exists ? false : undefined)} mutation={saveSettings} onSave={() => saveSettings.mutate()} testid="deliveroo-save-rules" />
+                  <SaveRow dirty={settingsDirty || (settings.exists ? false : undefined)} mutation={saveSettings} onSave={() => saveSettings.mutate(draft)} testid="deliveroo-save-rules" />
                 </div>
               )}
             </Section>
@@ -346,7 +351,7 @@ function MenuDeliveroo() {
                 {canEdit && <Btn onClick={() => setPriceOpen(true)} disabled={!shown.length}><Percent className="w-4 h-4" /> Change these prices</Btn>}
               </div>
               {canEdit && (unsavedLinks.length > 0 || saveLinks.isSuccess || saveLinks.error) && (
-                <SaveRow dirty={touched || (unsavedLinks.length ? undefined : false)} mutation={saveLinks} onSave={() => saveLinks.mutate()} testid="deliveroo-save-matches"
+                <SaveRow dirty={touched || (unsavedLinks.length ? undefined : false)} mutation={saveLinks} onSave={() => saveLinks.mutate(draftLinks)} testid="deliveroo-save-matches"
                   label={unsavedLinks.length ? 'Save ' + unsavedLinks.length + (unsavedLinks.length === 1 ? ' match' : ' matches') : 'Save the matches'} />
               )}
               {shown.length > 0 ? (

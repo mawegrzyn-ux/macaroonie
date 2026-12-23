@@ -9,6 +9,9 @@ export const degrees = t => Number(t) + '°C'
 /** The same number for a box: '' when there is none. */
 export const boxValue = t => (t == null || t === '' ? '' : String(Number(t)))
 
+/** Whether two figures are the same reading: the record keeps one decimal, so 64.25 is kept as 64.3. */
+export const sameReading = (a, b) => a != null && a !== '' && b != null && b !== '' && Math.abs(Number(a) - Number(b)) < 0.051
+
 /** '09:00:00' as '09:00'. */
 export const timeLabel = t => (t ? t.slice(0, 5) : '')
 
@@ -31,10 +34,22 @@ export function readingState({ log, value, saving = false, failed = false }) {
   if (saving) return { key: 'saving', word: 'Saving' }
   if (log?.temperature_c == null) return { key: 'none', word: 'Not logged' }
   if (value === '' || value == null) return { key: 'kept', word: 'Still ' + degrees(log.temperature_c) }
-  if (Number(value) !== Number(log.temperature_c)) return { key: 'saving', word: 'Saving' }
+  if (!sameReading(value, log.temperature_c)) return { key: 'saving', word: 'Saving' }
   if (log.is_within_range === false) return log.corrective_action ? { key: 'fixed', word: 'Action noted' } : { key: 'out', word: 'Out of range' }
   return { key: 'logged', word: 'Logged' }
 }
+
+/**
+ * What changed since the last save, or null: only that is sent, so what
+ * somebody else wrote meanwhile is never written over.
+ */
+export function changesSince(kept, now) {
+  const changed = Object.entries(now).filter(([key, value]) => value !== kept[key])
+  return changed.length ? Object.fromEntries(changed) : null
+}
+
+/** The next reading of a review still waiting, after the one just put right; -1 when there is none. waiting: a Set of keys. */
+export const nextWaiting = (queue, index, waiting) => queue.findIndex((q, i) => i > index && waiting.has(q.key))
 
 /** A place's reading at a check time (no time: the day's one reading). key: 'equipment_id' or 'station_id'. */
 export const readingFor = (logs, key, placeId, timeId) =>

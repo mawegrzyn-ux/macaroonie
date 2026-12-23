@@ -25,13 +25,15 @@
 //   landingPeriod(tx, tenantId, venueId, day)     where a late sale on a closed day lands
 //   periodDays(tx, tenantId, period)              the trading days a period holds
 //   periodFigures(tx, tenantId, period, { itemIds, settings, now })   live: periodVariance() and more
-//   foodSales(tx, tenantId, period)               net food sales (pence) with late sales landed
+//   foodSales(tx, tenantId, period)               net food and drink sales (pence) with late sales landed
+//   usualKinds(tx, tenantId, itemIds)             what usually uses each item: food, drinks or retail goods
 //   itemFacts(tx, tenantId, period, item, row)    the facts explainVariance() words
 //   keyFigures(tx, tenantId, venueId, { from, to })   key items between their counts
 //   loadReviews(tx, tenantId, periodIds)          the reviewed flags
 //   toReview(tx, tenantId, venueId, { days })     closed periods with flagged items not reviewed (Today)
 
-import { itemVariance, periodVariance, keyIntervals, isFoodSale, varianceSettings } from '../../../shared/variance.js'
+import { itemVariance, periodVariance, keyIntervals, varianceSettings } from '../../../shared/variance.js'
+import { saleKind } from '../../../shared/drinks.js'
 import { itemCost } from '../../../shared/costing.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { poNumberLabel } from '../../../shared/procurement.js'
@@ -222,33 +224,63 @@ async function landed(tx, tenantId, period) {
     ? tx`l.period_id = ${period.id}`
     : tx`l.period_id IS NULL AND l.venue_id = ${period.venue_id} AND l.closed_period_id IS NOT NULL`
   const [items, sales] = await Promise.all([
-    tx`SELECT li.item_id, sum(li.qty_base)::float8 AS qty FROM stock_usage_late l
+    tx`SELECT li.item_id, sum(li.qty_base)::float8 AS qty, sum((li.kinds->>'food')::float8) AS food,
+              sum((li.kinds->>'drink')::float8) AS drink, sum((li.kinds->>'goods')::float8) AS goods FROM stock_usage_late l
          JOIN stock_usage_late_items li ON li.late_id = l.id AND li.tenant_id = l.tenant_id
         WHERE l.tenant_id = ${tenantId} AND ${where} GROUP BY li.item_id`,
-    tx`SELECT COALESCE(sum(l.net_food_pence), 0)::float8 AS food, COALESCE(sum(l.net_pence), 0)::float8 AS net, count(*)::int AS batches
+    tx`SELECT COALESCE(sum(l.net_food_pence), 0)::float8 AS food, COALESCE(sum(l.net_drink_pence), 0)::float8 AS drink, COALESCE(sum(l.net_pence), 0)::float8 AS net, count(*)::int AS batches
          FROM stock_usage_late l WHERE l.tenant_id = ${tenantId} AND ${where}`,
   ])
-  return { items: new Map(items.map(r => [r.item_id, r.qty])), food: sales[0]?.food || 0, net: sales[0]?.net || 0, batches: sales[0]?.batches || 0 }
+  return { items: new Map(items.map(r => [r.item_id, r.qty])), kinds: new Map(items.map(r => [r.item_id, { food: r.food, drink: r.drink, goods: r.goods }])), food: sales[0]?.food || 0, drink: sales[0]?.drink || 0, net: sales[0]?.net || 0, batches: sales[0]?.batches || 0 }
 }
 
 /**
- * Net sales of the trading days whose last sale is inside the period (as
- * their usage is placed), food (isFoodSale()) and all, in pence, with late
- * sales that landed in it. -> { net_food_pence, net_pence, late_food_pence }
+ * Net sales of the period in pence, food, drink (saleKind()) and all, placed as
+ * their usage is: each trading day at its last sale, a day split by a count
+ * taken in the middle of trading in two, what sold before the count at the
+ * last sale before it (its mark's before_at; outstanding 536). Late sales that
+ * landed in the period are added; a closed day's late dishes (late_id) are
+ * counted there, never on their own day. -> { net_food_pence,
+ * net_drink_pence, net_pence, late_food_pence (food and drink) }
  */
 export async function foodSales(tx, tenantId, period, { now = new Date() } = {}) {
   const to = period.to_at || now
   const rows = await tx`
-    SELECT d.item_type, d.left_out, sum(d.net_pence)::float8 AS net
+    SELECT d.item_type, d.left_out, d.drink,
+           sum(CASE WHEN m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}
+                    THEN d.net_pence - CASE WHEN m.before_at IS NULL THEN 0 ELSE d.before_net_pence END ELSE 0 END
+             + CASE WHEN m.before_at > ${period.from_at} AND m.before_at <= ${to} THEN d.before_net_pence ELSE 0 END)::float8 AS net
       FROM dish_cost_days d
       JOIN stock_usage_marks m ON m.tenant_id = d.tenant_id AND m.venue_id = d.venue_id AND m.day = d.day
-     WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${period.venue_id}
-       AND m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}
-     GROUP BY d.item_type, d.left_out`
+     WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${period.venue_id} AND d.late_id IS NULL
+       AND ((m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}) OR (m.before_at > ${period.from_at} AND m.before_at <= ${to}))
+     GROUP BY d.item_type, d.left_out, d.drink`
   const late = await landed(tx, tenantId, period)
-  const food = rows.filter(isFoodSale).reduce((s, r) => s + r.net, 0)
+  const of = kind => rows.filter(r => saleKind(r) === kind).reduce((s, r) => s + r.net, 0)
   const all = rows.reduce((s, r) => s + r.net, 0)
-  return { net_food_pence: Math.round(food + late.food), net_pence: Math.round(all + late.net), late_food_pence: Math.round(late.food) }
+  return {
+    net_food_pence: Math.round(of('food') + late.food), net_drink_pence: Math.round(of('drink') + late.drink),
+    net_pence: Math.round(all + late.net), late_food_pence: Math.round(late.food + late.drink),
+  }
+}
+
+// How far back what usually uses an item is looked for.
+const USUAL_DAYS = 90
+
+/**
+ * What usually uses each of these items, for one sales didn't use in a period
+ * (its cost has to go somewhere): what sales took of it anywhere in the group
+ * over the last USUAL_DAYS, by kind. Map(item_id -> { food, drink, goods });
+ * an item nothing sold used isn't in it (it counts as food, kindShares()).
+ */
+export async function usualKinds(tx, tenantId, itemIds) {
+  if (!itemIds.length) return new Map()
+  const rows = await tx`
+    SELECT item_id, sum((kinds->>'food')::float8) AS food, sum((kinds->>'drink')::float8) AS drink, sum((kinds->>'goods')::float8) AS goods
+      FROM stock_usage_days
+     WHERE tenant_id = ${tenantId} AND item_id = ANY(${itemIds}::uuid[]) AND day >= current_date - ${USUAL_DAYS}::int AND kinds IS NOT NULL
+     GROUP BY item_id`
+  return new Map(rows.map(r => [r.item_id, { food: r.food, drink: r.drink, goods: r.goods }]))
 }
 
 /**
@@ -256,7 +288,7 @@ export async function foodSales(tx, tenantId, period, { now = new Date() } = {})
  * at its end (carried through the ledger, costLookup()), else the last paid, else the standard price
  * (chooseQuote()'s). -> Map(item_id -> { per_base, how } | null)
  */
-async function pricesAt(tx, tenantId, venueId, itemIds, at) {
+export async function pricesAt(tx, tenantId, venueId, itemIds, at) {
   const out = new Map()
   if (!itemIds.length) return out
   const paid = await costLookup(tx, tenantId, [venueId], itemIds, at, { how: true })
@@ -283,7 +315,7 @@ async function pricesAt(tx, tenantId, venueId, itemIds, at) {
  * by periodVariance() over itemVariance() per item. itemIds narrows the
  * items (one item for By venue); sales: false skips net food sales.
  * -> { period, rows: [{ item_id, name, base_unit, category, how, ...figures }],
- *      totals, food_cost, band, flagged, settings, sales: { net_food_pence, net_pence, late_food_pence }, worked_at }
+ *      totals, food_cost, drink_cost, band, flagged, settings, sales: { net_food_pence, net_drink_pence, net_pence, late_food_pence }, worked_at }
  */
 export async function periodFigures(tx, tenantId, period, { itemIds = null, settings = null, now = new Date(), sales = true } = {}) {
   const to = period.to_at || now
@@ -311,10 +343,13 @@ export async function periodFigures(tx, tenantId, period, { itemIds = null, sett
   const rows = ids.filter(id => itemOf.has(id)).map(id => {
     const i = itemOf.get(id)
     const p = prices.get(id)
-    const r = itemVariance({ moves: byItem.get(id), from: period.from_at, to: period.to_at || null, price: p?.per_base ?? null, late: late.items.get(id) || 0 })
+    const r = itemVariance({ moves: byItem.get(id), from: period.from_at, to: period.to_at || null, price: p?.per_base ?? null, late: late.items.get(id) || 0, lateKinds: late.kinds.get(id) })
     return { item_id: id, name: i.name, base_unit: i.base_unit, category: i.category ?? null, active: i.is_active, how: p?.how ?? null, ...r }
   })
-  const view = periodVariance({ items: rows, net_food_pence: money ? money.net_food_pence : null, settings: set })
+  const unused = rows.filter(r => !Object.values(r.kinds).some(Boolean)).map(r => r.item_id)
+  const usual = await usualKinds(tx, tenantId, unused)
+  for (const r of rows) if (usual.has(r.item_id) && unused.includes(r.item_id)) r.usual_kinds = usual.get(r.item_id)
+  const view = periodVariance({ items: rows, net_food_pence: money ? money.net_food_pence : null, net_drink_pence: money ? money.net_drink_pence : null, settings: set })
   return { period, ...view, sales: money, worked_at: new Date().toISOString() }
 }
 
@@ -346,7 +381,7 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
          FROM dish_cost_days d
          JOIN stock_usage_marks m ON m.tenant_id = d.tenant_id AND m.venue_id = d.venue_id AND m.day = d.day
         WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${v} AND m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}
-          AND (d.uncosted_qty > 0) AND d.left_out IS NULL
+          AND (d.uncosted_qty > 0) AND d.left_out IS NULL AND d.late_id IS NULL
         GROUP BY d.dish_id, d.name, d.recipe_name`,
     // Recipes using the item, directly or in a prep recipe inside (two levels are plenty for a name match).
     tx`SELECT DISTINCT r.id, r.name FROM recipes r

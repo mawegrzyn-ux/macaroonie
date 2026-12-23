@@ -1,5 +1,8 @@
 // The Menus page in words. Relative imports only: api/test reads this file.
 
+import { CHANNELS, channelTimes } from '../../../../shared/menuTimes.js'
+import { PLACES } from './menuTimesWords.js'
+
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
 
 /** Where a menu stands: [{ label, tone }], the first the one that matters most. `when` writes a time. */
@@ -24,6 +27,45 @@ export function menusSentence(menus, one = 'menu', many = one + 's') {
   const never = menus.filter(m => m.publish && !m.publish.live_at)
   if (never.length === menus.length) return head + ' Nothing is live yet.'
   return head + (never.length ? '' : ' Everything is live.')
+}
+
+/**
+ * Where a menu is on once it is live, for the Publish window. venues: GET
+ * /menu-times/menus/:id's; hidden: Show it to guests is off; published: false
+ * for one that isn't live yet. Deliveroo isn't in it: its menu changes when
+ * someone uploads the file.
+ */
+export function liveWords(venues, { hidden = false, published = true } = {}) {
+  const lead = published ? 'It is live now' : 'Once published it is live'
+  if (hidden) {
+    return lead + ". Guests don't see it: it is hidden. "
+      + (published ? 'Tick Show it to guests in its settings, then publish it.' : 'Tick Show it to guests in its settings first.')
+  }
+  const on = [], some = [], off = []
+  let timed = false
+  for (const p of CHANNELS) {
+    const has = venues.filter(v => v.places.includes(p))
+    const at = has.filter(v => channelTimes(v.row, p) !== false)
+    if (at.some(v => channelTimes(v.row, p))) timed = true
+    if (!has.length) continue
+    if (at.length === has.length) on.push(PLACES[p])
+    else if (!at.length) off.push(PLACES[p])
+    else some.push('On ' + PLACES[p] + ' at ' + (at.length === 1 ? at[0].name + ' only.' : at.length + ' of ' + has.length + ' venues.'))
+  }
+  const nowhere = !on.length && !some.length
+  if (nowhere && !off.length) return lead + '. Menu times says where and when it is on.'
+  return [
+    lead + (on.length ? ' on ' + list(on) : '') + '.',
+    ...some,
+    off.length && 'Menu times has it off for ' + list(off) + (nowhere ? ", so guests don't see it yet." : '.'),
+    timed && 'It shows at the times set in Menu times.',
+  ].filter(Boolean).join(' ')
+}
+
+/** What was typed as a price, in pence; null when there is no number. "8,5" is £8.50 and "1,250" is £1,250. */
+export function parsePrice(str) {
+  const n = parseFloat(String(str ?? '').replace(/[£\s]/g, '').replace(/^([^.,]*),(\d{1,2})$/, '$1.$2').replace(/,/g, ''))
+  return Number.isNaN(n) ? null : Math.round(n * 100)
 }
 
 /** A menu's web address from its name: lower case, digits and hyphens. */

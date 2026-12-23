@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { Ask, Btn, Check, DateButton, ErrorNote, Field, Modal, Note, Pick, inputCls } from '@/components/kit'
 import { saleAmountProblem, sendDateProblem, PAID_BY, PAID_BY_WORDS, MAX_ISSUE, MESSAGE_MAX, dayWords } from '@shared/vouchers.js'
 import { AmountPick, IntInput } from './parts'
-import { plural, pounds, priceLine } from './voucherWords'
+import { lostAnswer, plural, pounds, priceLine } from './voucherWords'
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
@@ -104,18 +104,17 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
       ...(toRecipient && deliverOn ? { deliver_on: deliverOn } : {}),
       ...(canCopy && copyToBuyer ? { copy_to_buyer: true } : {}),
     }),
-    onSuccess: () => {
-      onIssued?.()
-      qc.invalidateQueries({ queryKey: ['vouchers', 'list'] })
-      qc.invalidateQueries({ queryKey: ['vouchers', 'summary'] })
-      qc.invalidateQueries({ queryKey: ['vouchers', 'designs'] })
+    onSuccess: () => onIssued?.(),
+    // After an error too: it may have been done and only the answer lost.
+    onSettled: () => {
+      setAsking(false)
+      for (const key of ['list', 'summary', 'designs']) qc.invalidateQueries({ queryKey: ['vouchers', key] })
     },
-    onSettled: () => setAsking(false),
   })
   const done = issue.data
   const shown = done ? done.vouchers.filter(v => v.code) : []
-  const title = !done ? 'Issue vouchers'
-    : !shown.length ? 'Voucher issued'
+  const title = !done ? 'Sell a voucher'
+    : !shown.length ? 'Voucher sold'
     : done.vouchers.length === 1 ? 'Your voucher\'s code' : 'Your ' + done.vouchers.length + ' vouchers\' codes'
 
   const copy = async () => {
@@ -140,7 +139,7 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
     return (
       <Modal key="emailed" dirty={false} title={title} onClose={onClose} footer={<Btn kind="main" onClick={onClose} data-testid="vch-issued-done">Done</Btn>}>
         <Note tone="done" testid="vch-issued-emailed">
-          {v.voucher_no} issued, {pounds(done.sale.total_pence)} paid by {PAID_BY_WORDS[done.sale.paid_by].toLowerCase()}.
+          {v.voucher_no} sold, {pounds(done.sale.total_pence)} paid by {PAID_BY_WORDS[done.sale.paid_by].toLowerCase()}.
           {' '}It is emailed to {v.emailed.to_hint}{v.emailed.deliver_on ? ' on ' + whenWords(v.emailed.due_at) : ' now'}, with its code:
           {' '}you won&apos;t see the code here.{v.copy ? ' A receipt goes to ' + v.copy.to_hint + ' now.' : ''}
         </Note>
@@ -173,7 +172,7 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
             : 'These codes are shown only this once. Copy or print them now: afterwards the vouchers show their last 4 characters only. Whoever has a code can spend the voucher.'}
         </Note>
         <p className="text-sm">
-          {one ? 'Issued' : done.vouchers.length + ' issued'}, {pounds(done.sale.total_pence)} paid by {PAID_BY_WORDS[done.sale.paid_by].toLowerCase()}.
+          {one ? 'Sold' : done.vouchers.length + ' sold'}, {pounds(done.sale.total_pence)} paid by {PAID_BY_WORDS[done.sale.paid_by].toLowerCase()}.
           {one ? ' It can be spent now.' : ' They can be spent now.'}
         </p>
         <div ref={codesRef} className="rounded-xl border divide-y" data-testid="vch-codes">
@@ -194,20 +193,21 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
   const holds = !!(reference || buyer.name || buyer.email || recipient.name || recipient.email || fromName || message || count > 1 || amount !== (design?.product.amounts[0] ?? null))
   const typed = (set, key) => e => set(x => ({ ...x, [key]: e.target.value }))
   return (
-    <Modal title={title} onClose={onClose} dirty={holds} footer={(
+    // It stays open while they are being made: a code is shown only once.
+    <Modal title={title} onClose={() => { if (!issue.isPending) onClose() }} dirty={holds && !issue.isPending} footer={(
       <>
         {/* A refusal shows here, by the button: the form above can be scrolled away from it. */}
-        {issue.error && <div className="w-full" data-testid="vch-issue-error"><ErrorNote error={issue.error} /></div>}
+        {issue.error && <div className="w-full" data-testid="vch-issue-error"><ErrorNote error={lostAnswer(issue.error) ? 'No answer came back, so they may have been sold. Close this and look at the newest vouchers before you try again.' : issue.error} /></div>}
         {asking ? (
           <div className="w-full" data-testid="vch-issue-ask">
-            <Ask title={'Issue ' + (count === 1 ? 'a voucher' : count + ' vouchers') + ' of ' + pounds(pence) + '?'}
-              text={(count === 1 ? '' : pounds(pence * count) + ' in all. ') + (toRecipient ? 'It is emailed to ' + recipient.email.trim() + '.' : count === 1 ? 'You see its code next, once.' : 'You see their codes next, once.')}
-              yes={count === 1 ? 'Yes, issue it' : 'Yes, issue them'} no="Back" danger={false} busy={issue.isPending} onYes={() => issue.mutate()} onNo={() => setAsking(false)} testid="vch-issue" />
+            <Ask title={'Sell ' + (count === 1 ? 'a voucher' : count + ' vouchers') + ' of ' + pounds(pence) + '?'}
+              text={issue.isPending ? 'Making the ' + (count === 1 ? 'voucher' : 'vouchers') + '. Keep this open.' : (count === 1 ? '' : pounds(pence * count) + ' in all. ') + (toRecipient ? 'It is emailed to ' + recipient.email.trim() + '.' : count === 1 ? 'You see its code next, once.' : 'You see their codes next, once.')}
+              yes={count === 1 ? 'Yes, sell it' : 'Yes, sell them'} no="Back" danger={false} busy={issue.isPending} onYes={() => issue.mutate()} onNo={() => setAsking(false)} testid="vch-issue" />
           </div>
         ) : (
           <>
             <Btn kind="main" onClick={() => setAsking(true)} disabled={!!amountProblem || !design || !!sendWhy}
-              data-testid="vch-issue-go">Issue {plural(count, 'voucher')}{pence && !amountProblem ? ', ' + pounds(pence * count) : ''}</Btn>
+              data-testid="vch-issue-go">Sell {plural(count, 'voucher')}{pence && !amountProblem ? ', ' + pounds(pence * count) : ''}</Btn>
             <Btn onClick={onClose}>Cancel</Btn>
           </>
         )}
@@ -219,7 +219,7 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
         <>
           <p className="text-sm text-muted-foreground">
             For vouchers already paid for some other way: a bank transfer, an invoice, a card terminal or cash. They can be
-            spent as soon as they are issued.
+            spent straight away.
           </p>
           <Field label="What they bought">
             <Pick label="What they bought" value={designId} onChange={pickDesign} className="w-full" data-testid="vch-issue-design" options={offered.map(d => ({ value: d.id, label: d.name + ': ' + priceLine(d) }))} />
@@ -250,12 +250,12 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
               </Field>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground" data-testid="vch-issue-many">With more than one voucher, you get the codes to hand out. To email one to someone, issue it on its own.</p>
+            <p className="text-sm text-muted-foreground" data-testid="vch-issue-many">With more than one voucher, you get the codes to hand out. To email one to someone, sell it on its own.</p>
           )}
           {toRecipient && (
             <Field label="Send it on" group hint={'It goes at ' + sendHour + ' on that day (set in Settings), and its expiry runs from then.'}>
               <div className="flex flex-wrap items-center gap-2">
-                <DateButton value={deliverOn} onChange={d => { setDeliverOn(d); setAsking(false) }} label="Send date" placeholder="As soon as it is issued" />
+                <DateButton value={deliverOn} onChange={d => { setDeliverOn(d); setAsking(false) }} label="Send date" placeholder="As soon as it is sold" />
                 {deliverOn && <Btn onClick={() => setDeliverOn('')} data-testid="vch-issue-send-now">Send it now instead</Btn>}
               </div>
               {sendWhy && <p className="text-sm text-amber-800 mt-1" data-testid="vch-issue-send-problem">{sendWhy}</p>}
@@ -291,7 +291,7 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
           )}
           <Note tone="info" testid="vch-issue-how">
             {toRecipient
-              ? 'The voucher is emailed to its recipient' + (deliverOn && !sendWhy ? ' on ' + dayWords(deliverOn) + ' at ' + sendHour : ' as soon as it is issued') + ', with its code: you won\'t see the code here.'
+              ? 'The voucher is emailed to its recipient' + (deliverOn && !sendWhy ? ' on ' + dayWords(deliverOn) + ' at ' + sendHour : ' as soon as it is sold') + ', with its code: you won\'t see the code here.'
               : count === 1
                 ? 'Add the recipient\'s email and the voucher is emailed to them. Without it you see the code, once, to copy or print.'
                 : 'You see the codes, once, to copy or print.'}

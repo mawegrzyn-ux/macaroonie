@@ -461,7 +461,7 @@ export function Section() {
         head={['You can', 'Who', 'Notes']}
         rows={[
           ['See the menus and what is on them', 'Menus view', 'Sections, dishes, prices, options, calories, allergens with their level, dietary tags, where each section shows.'],
-          ['Find dishes', 'Menus view', 'By name, by tag ("vegan"), or free from allergens, on the live menus (what guests are served). A dish where the allergen can be removed on request is listed separately, so the guest can ask for it without.'],
+          ['Find dishes', 'Menus view', 'By name, by tag ("vegan"), or free from allergens, on the live menus (what guests are served). A dish where the allergen can be left out on request is listed separately, so the guest can ask for it without.'],
           ['Make a menu', 'Menus manage', 'Name, venue or all venues, tagline, served times, intro, and its sections and dishes in one go. A new menu isn\'t live anywhere until it is published.'],
           ['Change or copy a menu', 'Menus manage', 'Rename, move to a venue, show to guests or hide, tagline, served times, intro. A copy keeps every section, dish, footer note and print design, and isn\'t live until published.'],
           ['Add dishes', 'Menus manage', 'Into sections already on the menu or new ones. A dish already in that section is left alone unless you ask to update it.'],
@@ -983,8 +983,8 @@ export function Section() {
           ['A task on Today is late', 'The kind of task, words in its name'],
           ['A review is recorded', 'Stars at most, the site it came from'],
           ['A dish goes over its cost target', 'Its cost % over a figure (tells as the dish passes it), over the limit and not only the target, words in the dish\'s or menu\'s name (needs Costing view)'],
-          ['A stock period closes with its variance over the band', 'Over the venue\'s own band, unexplained loss over an amount (needs Costing and Till reports view), how many items flagged (needs Stock view)'],
-          ['Waste is logged', 'Worth over an amount (needs Costing view), the reason, words in what was wasted (needs Stock view)'],
+          ['A stock period closes with its variance over the band', 'Over the venue\'s own band, unexplained loss over an amount (needs Costing and Till reports view), how many items flagged, one item by its name (needs Stock view)'],
+          ['Waste is logged', 'Worth over an amount (needs Costing view), the reason, words in what was wasted, one item in it by its name, how it came: logged, voided on the till, undone or taken back (needs Stock view)'],
         ]}
       />
       <P>
@@ -1101,7 +1101,7 @@ export function Section() {
       <InfoBox type="info">
         Allergy answers come only from the allergen tags on your menu (Menus → Allergen and
         diet tags). Keep them right and publish them: &quot;may contain&quot; is said as may contain,
-        a dish you marked &quot;can be removed&quot; is offered with &quot;ask for it without&quot;,
+        a dish you marked &quot;can be left out&quot; is offered with &quot;ask for it without&quot;,
         and a dish with no allergen tags at all is never called free from anything: the guest is
         told to ask you. Whenever allergies come up, the chat tells the guest to mention any
         allergy when they book and again when they order. A dish with none of the 14 allergens

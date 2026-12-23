@@ -32,8 +32,8 @@ export function Section() {
       </P>
       <H3>Categories</H3>
       <P>
-        There are four to start with: Repairs, Records, Training and Cleaning. People with Manage can tap the tags icon
-        to add, rename, delete or drag them into order. Deleting a job needs Manage too.
+        There are four to start with: Repairs, Records, Training and Cleaning. People with Manage can tap{' '}
+        <strong>Categories</strong> at the top to add, rename, delete or drag them into order. Deleting a job needs Manage too.
       </P>
       <InfoBox type="tip">
         The action log can also be a widget on the H&amp;S Dashboard, beside your checklists and temperature checks.

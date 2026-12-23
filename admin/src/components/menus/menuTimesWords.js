@@ -5,13 +5,13 @@ import { menuOnAt } from '../../../../shared/menuSchedule.js'
 import { channelTimes } from '../../../../shared/menuTimes.js'
 
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
-const PLACES = { web: 'the website', kiosk: 'the kiosks', till: 'the tills' }
+export const PLACES = { web: 'the website', kiosk: 'the kiosks', till: 'the tills' }
 
-/** The menus on at a place at `at` ({ date, dow, minutes }), by name. A menu not published yet is on nowhere. */
+/** The menus on at a place at `at` ({ date, dow, minutes }), by name. A menu not published yet, or hidden from guests, isn't there. */
 export function onAt(rows, menus, place, at) {
   const byId = Object.fromEntries(menus.map(m => [m.id, m]))
   return rows.filter(r => {
-    if (!byId[r.menu_id]?.live) return false
+    if (!byId[r.menu_id]?.shown) return false
     const times = channelTimes(r, place)
     return times !== false && menuOnAt(times, at)
   }).map(r => byId[r.menu_id].name)

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Copy, ExternalLink, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Btn, btnCls, inputCls } from '@/components/kit'
+import { Btn, Note, btnCls, inputCls } from '@/components/kit'
 
 export const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
 
@@ -27,6 +27,11 @@ export function WholeNumber({ value, onChange, min = 0, max, allowEmpty, classNa
       className={cn(inputCls, 'w-28 tabular-nums', className)} />
   )
 }
+
+/** What a guest agrees to, there to be read out before the tick. */
+export const ReadToThem = ({ words }) => (
+  <Note tone="info" testid="loy-read-out"><span className="block font-semibold">Read this to them first</span>{words}</Note>
+)
 
 /** A web address with Copy and Open. */
 export function CopyLink({ url, testId }) {

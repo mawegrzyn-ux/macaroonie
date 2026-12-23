@@ -5,7 +5,9 @@
 // usage from sales (dish_cost_days: each sale costed by the recipe its venue,
 // revenue stream and order type used, with its options and a meal deal's
 // picks), by section and dish: units, net of VAT, theoretical cost, GP and
-// cost %, coloured against the targets only where every unit was costed.
+// cost %, coloured against the targets only where every unit was costed; the
+// same by order type and by revenue stream. GP and cost % are over the sales
+// that were costed, and the total says how much of the sales that is.
 // Worked out by soldMargins() in shared/costing.js on the server. Net, GP,
 // cost % and the colours are sales, so they need till reports view too: the
 // server leaves them out without it (sees_sales false) and so do the tables.
@@ -13,7 +15,7 @@
 //   SoldMargins({ venues })   API GET /api/menu-margins/sold?venue_id=&from=&to=
 
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -26,7 +28,8 @@ const qtyText = n => (Number.isInteger(n) ? String(n) : Number(n).toFixed(1))
 
 export default function SoldMargins({ venues = [] }) {
   const api = useApi()
-  const [venueId, setVenueId] = useState('')
+  const [params] = useSearchParams()
+  const [venueId, setVenueId] = useState(params.get('venue') || '')
   const [range, setRange] = useState(null)
   const [by, setBy] = useState('dish')
   const q = new URLSearchParams({ ...(venueId ? { venue_id: venueId } : {}), ...(range ? range : {}) }).toString()
@@ -71,7 +74,7 @@ export default function SoldMargins({ venues = [] }) {
           Each dish sold is costed by the recipe its venue, revenue stream and order type used, with its options and a meal deal&apos;s
           picks, at what was paid for its items then (usage from sales, worked out every few minutes{data?.worked_out_at ? ', last ' + new Date(data.worked_out_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}).
           {sales
-            ? ' Net is after discounts, VAT out. A dish with units that couldn\'t be costed is coloured only once every unit is.'
+            ? ' Net is after discounts, VAT out. GP and cost % are over the sales that could be costed. A dish is coloured only once every unit is.'
             : ' Sales, GP and cost % are the till\'s figures: they need till reports view as well, so only units and costs show here.'}
         </p>
       </Card>
@@ -85,11 +88,18 @@ export default function SoldMargins({ venues = [] }) {
               <Chip label="Theoretical cost" value={t.cost_pence == null ? '-' : penceText(t.cost_pence)} />
               {sales && <Chip label="GP" value={t.gp_pence == null ? '-' : penceText(t.gp_pence)} />}
               {sales && <Chip label="Cost %" value={t.cost_pct == null ? '-' : pctText(t.cost_pct)} />}
+              {sales && t.uncosted_qty > 0 && t.costed_share_pct != null && (
+                <Chip label="GP and cost % cover" value={penceText(t.costed_net_pence) + ' of ' + penceText(t.net_pence) + ' net (' + pctText(t.costed_share_pct) + ')'} cls="bg-amber-50 border-amber-200 text-amber-900" testid="sold-covers" />
+              )}
               {t.uncosted_qty > 0 && <Chip label="Not costed" value={qtyText(t.uncosted_qty) + ' units'} cls="bg-amber-50 border-amber-200 text-amber-900" />}
             </div>
           )}
-          <Segmented value={by} onChange={setBy} options={[{ value: 'dish', label: 'By dish' }, { value: 'section', label: 'By section' }]} className="[&>button]:h-12" testid="sold-by" />
-          {by === 'section' ? (
+          <Segmented value={by} onChange={setBy} options={BY} className="[&>button]:h-12" testid="sold-by" />
+          {by === 'order_type' ? (
+            <SoldTable title="By order type" first="Order type" sales={sales} rows={data.order_types.map(s => ({ ...s, key: s.id || 'none', name: s.name || 'No order type' }))} />
+          ) : by === 'stream' ? (
+            <SoldTable title="By revenue stream" first="Revenue stream" sales={sales} rows={data.streams.map(s => ({ ...s, key: s.id || 'none', name: s.name || 'No revenue stream' }))} />
+          ) : by === 'section' ? (
             <SoldTable rows={data.sections.map(s => ({ ...s, key: s.section_id || 'none', name: s.section || 'No section' }))} first="Section" sales={sales} />
           ) : (
             <div className="space-y-4">
@@ -106,8 +116,10 @@ export default function SoldMargins({ venues = [] }) {
   )
 }
 
-function Chip({ label, value, cls }) {
-  return <span className={cn('inline-flex items-center gap-1 h-10 px-3 rounded-full border text-sm bg-background', cls)}>{label} <strong className="tabular-nums">{value}</strong></span>
+const BY = [{ value: 'dish', label: 'By dish' }, { value: 'section', label: 'By section' }, { value: 'order_type', label: 'By order type' }, { value: 'stream', label: 'By revenue stream' }]
+
+function Chip({ label, value, cls, testid }) {
+  return <span data-testid={testid} className={cn('inline-flex items-center gap-1 min-h-10 py-1 px-3 rounded-full border text-sm bg-background', cls)}>{label} <strong className="tabular-nums">{value}</strong></span>
 }
 
 function SoldTable({ rows, title, first, sales = true }) {

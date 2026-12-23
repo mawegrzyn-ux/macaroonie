@@ -63,7 +63,7 @@ function dishExtras(d) {
   for (const o of d.options || []) {
     parts.push(o.group + ': ' + o.choices.map(c => c.name + (c.price != null ? ' ' + (o.mode === 'extra' ? '+' : '') + money(c.price) : '')).join(', '))
   }
-  if (d.allergens?.length) parts.push('Allergens: ' + d.allergens.map(a => a.name + (a.level === 'may_contain' ? ' (may contain)' : a.level === 'removable' ? ' (can be removed)' : '')).join(', '))
+  if (d.allergens?.length) parts.push('Allergens: ' + d.allergens.map(a => a.name + (a.level === 'may_contain' ? ' (may contain)' : a.level === 'removable' ? ' (can be left out)' : '')).join(', '))
   if (d.dietary?.length) parts.push(d.dietary.join(', '))
   if (d.calories) parts.push(d.calories + ' kcal')
   return parts

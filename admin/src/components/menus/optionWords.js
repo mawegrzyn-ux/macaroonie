@@ -26,12 +26,28 @@ export function optionsSentence(groups) {
   return head + (empty.length ? ' ' + list(empty.map(g => g.name)) + (empty.length === 1 ? ' has' : ' have') + ' nothing to pick from yet.' : '')
 }
 
+/** An option or a combo's typed choice with something on it and no name: a save leaves it out, so it is asked about first. */
+export const noName = o => !(o.label || '').trim() && !!(o.price_pence || o.image_url || o.photo_url || (o.description || '').trim() || (o.kitchen_name || '').trim() || o.level != null || o.child_group_id)
+
+/** A menu's combos with such a choice in them, a sentence each. */
+export function unnamedChoices(menu) {
+  const out = []
+  for (const s of menu?.sections || []) for (const it of s.items || []) {
+    if (it.kind !== 'combo') continue
+    for (const [i, step] of (it.combo?.steps || []).entries()) {
+      if ((step.options || []).some(o => o.type === 'custom' && noName(o))) {
+        out.push((it.name || 'A combo') + ', ' + ((step.name || '').trim() || 'step ' + (i + 1)) + ': something to pick has no name. Name it or take it off.')
+      }
+    }
+  }
+  return out
+}
+
 /** What stops a group from being saved, or null. */
 export function groupProblem(d) {
   if (!(d.name || '').trim()) return 'Give the group a name.'
   if (Number(d.min_select ?? 1) > Number(d.max_select ?? 1)) return '"At most" can\'t be less than "at least".'
-  const left = (d.options || []).filter(o => !(o.label || '').trim() && (o.price_pence || o.image_url || o.photo_url || (o.description || '').trim() || o.level != null || o.child_group_id))
-  if (left.length) return 'An option has no name. Name it or take it off.'
+  if ((d.options || []).some(noName)) return 'An option has no name. Name it or take it off.'
   return null
 }
 

@@ -207,7 +207,7 @@ test('a saved translation of a changed box gives a note; Pepper never changes it
     claude.script.push(writes({ H: 'Grab your noodles here' }))
     const out = await ok(owner.post(url(design.id), body({ scope: 'box', box: 'headline' })))
     assert.deepEqual(out.changed[0].translations, ['es', 'fr'])
-    assert.deepEqual(out.notes, ['The start screen headline: the Spanish and French translations still hold the old words. Update them on Menus > Translations.'])
+    assert.deepEqual(out.notes, ['The start screen headline: the Spanish and French translations still hold the old words. Update them on Menus > Menu translations.'])
     const rows = await sql`SELECT lang, text FROM menu_translations WHERE tenant_id = ${ids.a} AND key = ${key} ORDER BY lang`
     assert.deepEqual(rows.map(r => r.text), [own, 'Pide aquí', 'Commandez ici'], 'the translations are as they were')
   } finally {

@@ -176,7 +176,7 @@ export const subjects = [
     label: 'Gift voucher purchases',
     one: 'purchase',
     module: 'vouchers',
-    about: 'Gift vouchers bought on the website or issued from the office, one row a purchase (a till sells vouchers on its checks instead). Its day is the day it was paid, or made when it never was. Bought on the website is Head office: it belongs to no venue.',
+    about: 'Gift vouchers bought on the website or sold from the office, one row a purchase (a till sells vouchers on its checks instead). Its day is the day it was paid, or made when it never was. Bought on the website is Head office: it belongs to no venue.',
     from: 'voucher_sales',
     date: { sql: '(COALESCE({t}.paid_at, {t}.created_at) AT TIME ZONE {tz})::date', label: 'Day paid' },
     open: { page: '/vouchers?tab=sales&sale=:id', module: 'vouchers', label: 'Open the purchase' },

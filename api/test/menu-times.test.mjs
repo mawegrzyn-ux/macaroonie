@@ -79,6 +79,19 @@ test('the table lists the menus the venue can use, with the usual cells', async 
   assert.equal((await as(A.viewer, ids.a).put(`/api/menu-times/venues/${V}`, { rows: [] })).status, 403)
 })
 
+test('a menu hidden from guests is live and not shown, once that is published', async () => {
+  const menu = async () => (await ok(owner.get(`/api/menu-times/venues/${V}`))).menus.find(m => m.id === dinner.id)
+  const shown = async is_published => ok(owner.patch(`/api/menus/${dinner.id}`, { ...(await ok(owner.get(`/api/menus/${dinner.id}`))), is_published }))
+  assert.deepEqual(await menu(), { id: dinner.id, name: 'Dinner', own: false, live: true, shown: true })
+  await shown(false)
+  assert.equal((await menu()).shown, true, 'saved, not published: guests still see it')
+  await ok(owner.post(`/api/menus/${dinner.id}/publish`, {}))
+  assert.deepEqual([(await menu()).live, (await menu()).shown], [true, false])
+  await shown(true)
+  await ok(owner.post(`/api/menus/${dinner.id}/publish`, {}))
+  assert.equal((await menu()).shown, true)
+})
+
 test('saving: times per channel, the website on and off, rows that say nothing go', async () => {
   const before = await online()
   const view = await ok(owner.put(`/api/menu-times/venues/${V}`, { rows: [
@@ -109,6 +122,20 @@ test('saving: times per channel, the website on and off, rows that say nothing g
   assert.ok(!(await online()).includes(dinner.id))
   // Rows not sent are left alone.
   assert.ok(await stored(lunch.id))
+})
+
+test('where one menu is on: each venue that can use it, its places and the menu\'s row', async () => {
+  const at = async id => (await ok(owner.get(`/api/menu-times/menus/${id}`))).venues.find(v => v.id === V)
+  const page = await ok(owner.get(`/api/menu-times/venues/${V}`))
+  for (const id of [lunch.id, dinner.id]) {
+    const { updated_at, updated_by, ...row } = rowOf(page, id)
+    assert.deepEqual((await at(id)).row, row, 'as the page has it')
+  }
+  // The website while online ordering is on; tills and kiosks unless a revenue stream limits their menus.
+  const limited = page.streams.some(s => s.menu_ids.length)
+  assert.deepEqual((await at(lunch.id)).places, [page.ordering.is_enabled && 'web', !limited && 'kiosk', !limited && 'till'].filter(Boolean))
+  assert.deepEqual((await ok(owner.get(`/api/menu-times/menus/${own.id}`))).venues.map(v => v.name), ['Hertford'], 'a venue\'s own menu is only there')
+  assert.equal((await as(B.owner, ids.b).get(`/api/menu-times/menus/${lunch.id}`)).status, 404)
 })
 
 test('problems are refused; menus on at once are notes', async () => {
@@ -169,4 +196,17 @@ test('online ordering, the till and the kiosk read their channel\'s times', asyn
   const tc2 = await device(till, '/pos-api/config')
   assert.notEqual(tc2.version, v1)
   assert.deepEqual(tc2.menus.find(m => m.id === lunch.id).times, LUNCH)
+
+  // Hidden from guests: it can't be ordered online, whatever the Website column says.
+  const sold = async () => (await ok(as(null, null).get(`/order-api/venues/${V}`))).menus.map(m => m.name)
+  const show = async is_published => {
+    await ok(owner.patch(`/api/menus/${dinner.id}`, { ...(await ok(owner.get(`/api/menus/${dinner.id}`))), is_published }))
+    await ok(owner.post(`/api/menus/${dinner.id}/publish`, {}))
+  }
+  assert.ok((await sold()).includes('Dinner'))
+  await show(false)
+  assert.ok((await online()).includes(dinner.id), 'still ticked for the website')
+  assert.ok(!(await sold()).includes('Dinner'))
+  await show(true)
+  assert.ok((await sold()).includes('Dinner'))
 })

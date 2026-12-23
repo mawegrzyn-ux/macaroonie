@@ -101,7 +101,7 @@ function SaleList({ designs, onOpen }) {
       <ErrorNote error={list.error} />
       {list.isLoading ? <Spinner /> : !list.data ? null : !rows.length ? (
         !status && !channel
-          ? <EmptyPage icon={Receipt} title="No sales yet" text="Each time someone buys vouchers on your website, or you issue some from the office, the sale is here." testid="vch-sales-empty" />
+          ? <EmptyPage icon={Receipt} title="No sales yet" text="Each time someone buys vouchers on your website, or you sell some from the office, the sale is here." testid="vch-sales-empty" />
           : <p className="text-base" data-testid="vch-sales-empty">{empty}</p>
       ) : (
         <div className={listCls} data-testid="vch-sale-list">

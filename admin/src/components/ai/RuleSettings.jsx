@@ -21,7 +21,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { cantAsk } from '@/components/ai/pepperWords'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { TRIGGERS, RULE_ACTIONS, MAX_PER_DAY, editableRule, ruleProblem } from '@shared/rules.js'
+import { TRIGGERS, triggerWords, conditionLabel, RULE_ACTIONS, MAX_PER_DAY, editableRule, ruleProblem } from '@shared/rules.js'
 import { Ask, Btn, Chip, ErrorNote, Field, Modal, Note, NumberBox, Pick, Section, Switch, ViewOnly, inputCls } from '@/components/kit'
 
 const STATUS = { done: 'Ran', failed: 'Didn\'t work', capped: 'Skipped (its most for the day)', running: 'Running' }
@@ -41,7 +41,7 @@ function ConditionInput({ def, value, onChange }) {
     const opts = def.type === 'yesno' ? { yes: 'Yes', no: 'No' } : def.choices
     const v = def.type === 'yesno' ? (value === true ? 'yes' : value === false ? 'no' : '') : (value ?? '')
     return (
-      <Pick label={def.label} className="w-full" value={v} options={[{ value: '', label: 'Any' }, ...Object.entries(opts).map(([k, label]) => ({ value: k, label }))]}
+      <Pick label={def.label} className="w-full" value={v} options={[{ value: '', label: def.any || 'Any' }, ...Object.entries(opts).map(([k, label]) => ({ value: k, label }))]}
         onChange={x => onChange(x === '' ? undefined : def.type === 'yesno' ? x === 'yes' : x)} />
     )
   }
@@ -95,10 +95,10 @@ function RuleEditor({ rule, onDone }) {
         <Field label="Name"><input className={inputCls} value={draft.name} maxLength={80} onChange={e => set({ name: e.target.value })} data-testid="rule-edit-name" /></Field>
         <Field label="Venue"><Pick label="Venue" className="w-full" value={draft.venue_id || ''} onChange={v => set({ venue_id: v || null })} options={venueOptions} data-testid="rule-edit-venue" /></Field>
       </div>
-      <h3 className="text-base font-extrabold">When {lower(t.label)}, and</h3>
+      <h3 className="text-base font-extrabold">When {triggerWords(draft)}, and</h3>
       <div className="grid gap-4 sm:grid-cols-2">
         {Object.entries(t.conditions).map(([k, d]) => (
-          <Field key={k} label={d.label}><ConditionInput def={d} value={draft.conditions[k]} onChange={v => set({ conditions: { ...draft.conditions, [k]: v } })} /></Field>
+          <Field key={k} label={conditionLabel(draft, k)}><ConditionInput def={d} value={draft.conditions[k]} onChange={v => set({ conditions: { ...draft.conditions, [k]: v } })} /></Field>
         ))}
       </div>
       <h3 className="text-base font-extrabold">Then {lower(a.label)}</h3>

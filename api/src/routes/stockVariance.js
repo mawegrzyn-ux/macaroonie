@@ -96,6 +96,7 @@ function shaped(view, access, reviewsOf = new Map()) {
     rows,
     totals: access.sees_values ? view.totals : strip(view.totals, MONEY),
     food_cost: access.sees_sales ? view.food_cost : null,
+    drink_cost: access.sees_sales ? view.drink_cost ?? null : null,
     band: access.sees_sales ? view.band : { band_pct: view.band?.band_pct ?? null },
     flagged: view.flagged ?? rows.filter(r => r.flagged).length,
     unreviewed: rows.filter(r => r.flagged && !r.reviewed).length,
@@ -277,7 +278,7 @@ export default async function stockVarianceRoutes(app) {
       if (!lease) throw httpError(409, 'Usage is being worked out for this venue right now: try again in a minute', { code: 'running' })
       const view = await periodFigures(tx, req.tenantId, p)
       const days = await periodDays(tx, req.tenantId, p)
-      const frozen = { rows: view.rows, totals: view.totals, food_cost: view.food_cost, band: view.band, flagged: view.flagged, settings: view.settings, sales: view.sales, worked_at: view.worked_at }
+      const frozen = { rows: view.rows, totals: view.totals, food_cost: view.food_cost, drink_cost: view.drink_cost, band: view.band, flagged: view.flagged, settings: view.settings, sales: view.sales, worked_at: view.worked_at }
       const entry = { action: 'closed', by: me, at: new Date().toISOString(), note: null }
       const [row] = await tx`
         UPDATE stock_periods SET status = 'closed', figures = ${tx.json(frozen)}, days_from = ${days.from}, days_to = ${days.to},

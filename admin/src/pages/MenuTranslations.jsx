@@ -64,7 +64,14 @@ function MenuTranslations() {
   // Edits for this language: key -> text ('' = remove). Suggested: filled by Claude, not edited yet.
   const [draft, setDraft] = useState({})
   const [suggested, setSuggested] = useState(() => new Set())
-  useEffect(() => { setDraft({}); setSuggested(new Set()) }, [lang])
+  const [ai, setAi] = useState(null) // { running, filled, left, error }: the suggestions being asked for
+  const asking = useRef(0) // which asking is on: another language, or leaving, ends it
+  useEffect(() => {
+    setDraft({})
+    setSuggested(new Set())
+    setAi(null)
+    return () => { asking.current++ }
+  }, [lang])
   const onChange = useCallback((key, text) => {
     setDraft(d => ({ ...d, [key]: text }))
     setSuggested(s => { if (!s.has(key)) return s; const n = new Set(s); n.delete(key); return n })
@@ -108,8 +115,8 @@ function MenuTranslations() {
   })
 
   const save = useMutation({
-    mutationFn: texts => api.put('/menus/translations', { lang, texts }),
-    onSuccess: (_, texts) => {
+    mutationFn: ({ lang, texts }) => api.put('/menus/translations', { lang, texts }),
+    onSuccess: (_, { wanted, texts }) => {
       // Show the saved words straight away, then reload.
       qc.setQueryData(['menu-translations', wanted], old => {
         if (!old) return old
@@ -125,9 +132,9 @@ function MenuTranslations() {
   })
 
   // Claude's first draft of the missing words, a batch at a time, into the draft.
-  const [ai, setAi] = useState(null) // { running, filled, left, error }
   const stop = useRef(false)
   async function suggest() {
+    const mine = ++asking.current
     stop.current = false
     setAi({ running: true, filled: 0, left: null, error: null })
     const skip = new Set(Object.entries(draft).filter(([, v]) => (v || '').trim()).map(([k]) => k))
@@ -135,6 +142,7 @@ function MenuTranslations() {
     try {
       for (let round = 0; round < 25 && !stop.current; round++) {
         const res = await api.post('/menus/translations/ai', { lang, source: data.source, skip: [...skip] })
+        if (mine !== asking.current) return // its words are for the language that was on the page
         const got = Object.entries(res.texts || {}).filter(([k, v]) => v && !skip.has(k))
         if (got.length) {
           setDraft(d => ({ ...d, ...Object.fromEntries(got) }))
@@ -147,7 +155,7 @@ function MenuTranslations() {
       }
       setAi(a => ({ ...a, running: false }))
     } catch (e) {
-      setAi({ running: false, filled, left: null, error: errorText(e) })
+      if (mine === asking.current) setAi({ running: false, filled, left: null, error: errorText(e) })
     }
   }
 
@@ -190,7 +198,7 @@ function MenuTranslations() {
                   <Check checked={missingOnly} onChange={setMissingOnly} label="Only the missing ones" />
                 </div>
                 {canManage && (dirty || save.isPending || save.isSuccess || save.error) && (
-                  <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(changes)} disabled={!!ai?.running} label={count ? 'Save ' + count + (count === 1 ? ' change' : ' changes') : 'Save'} testid="tr-save">
+                  <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ lang, wanted, texts: changes })} disabled={!!ai?.running} label={count ? 'Save ' + count + (count === 1 ? ' change' : ' changes') : 'Save'} testid="tr-save">
                     {dirty && <Btn onClick={() => { setDraft({}); setSuggested(new Set()) }}>Undo the changes</Btn>}
                   </SaveRow>
                 )}
