@@ -108,6 +108,7 @@
     "shared/test/deposits.test.mjs"
    ],
    "public": [
+    "admin/src/components/bookings/venueTime.js",
     "admin/src/components/bookings/BookingDrawer.jsx",
     "admin/src/components/bookings/NewBookingModal.jsx",
     "admin/src/components/bookings/PhoneBadge.jsx",
@@ -422,6 +423,9 @@
   },
   "hs": {
    "paths": [
+    "api/test/hs-reading-range.test.mjs",
+    "api/test/hs-office-pages.test.mjs",
+    "api/test/food-safety-range.test.mjs",
     "admin/src/components/checklists/**",
     "admin/src/components/foodSafety/**",
     "admin/src/components/hs/**",
@@ -776,6 +780,7 @@
   },
   "loyalty": {
    "paths": [
+    "api/test/loyalty-office-pages.test.mjs",
     "admin/src/components/loyalty/**",
     "admin/src/components/menus/DishPicker.jsx",
     "admin/src/components/platform/WalletCard.jsx",
@@ -825,6 +830,14 @@
   },
   "menus": {
    "paths": [
+    "admin/src/components/menus/Fold.jsx",
+    "admin/src/components/menus/MenuList.jsx",
+    "admin/src/components/menus/allergyWords.js",
+    "admin/src/components/menus/deliverooWords.js",
+    "admin/src/components/menus/menuTimesWords.js",
+    "admin/src/components/menus/menuWords.js",
+    "admin/src/components/menus/optionWords.js",
+    "api/test/menus-office-pages.test.mjs",
     "admin/src/components/menus/AllergenMatrix.jsx",
     "admin/src/components/menus/ComboEditor.jsx",
     "admin/src/components/menus/DeliverooParts.jsx",
@@ -897,6 +910,7 @@
     "shared/test/printGrid.test.mjs"
    ],
    "public": [
+    "admin/src/components/menus/menuWords.js",
     "api/src/services/menuReleases.js",
     "api/src/services/menuSeeds.js",
     "api/src/services/menuTimesSvc.js",
@@ -916,6 +930,9 @@
   },
   "ordering": {
    "paths": [
+    "admin/src/components/orders/orderWords.js",
+    "admin/src/components/orders/promotionWords.js",
+    "api/test/ordering-office-pages.test.mjs",
     "admin/src/components/orders/StripeAccountCard.jsx",
     "admin/src/components/orders/TransactionsReport.jsx",
     "admin/src/components/platform/StripeKeysCard.jsx",
@@ -960,6 +977,8 @@
     "shared/test/ordering-emails.test.mjs"
    ],
    "public": [
+    "admin/src/components/orders/orderWords.js",
+    "admin/src/components/orders/promotionWords.js",
     "admin/src/components/orders/StripeAccountCard.jsx",
     "api/src/jobs/orderEmailWorker.js",
     "api/src/services/cardSvc.js",
@@ -2050,6 +2069,7 @@
   },
   "vouchers": {
    "paths": [
+    "api/test/vouchers-office-pages.test.mjs",
     "admin/src/components/vouchers/**",
     "admin/src/pages/VoucherDesigner.jsx",
     "admin/src/pages/Vouchers.jsx",

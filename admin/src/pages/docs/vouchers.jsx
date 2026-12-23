@@ -17,7 +17,10 @@ export function Section() {
         dish or experience, used once, single-purpose: VAT at sale). The rules are <Mono>shared/vouchers.js</Mono>{' '}
         (no I/O); the service is <Mono>api/src/services/voucherSvc.js</Mono>, which from V2 is the only place a
         balance changes. Admin: <Mono>pages/Vouchers.jsx</Mono> (<Mono>/vouchers</Mono>, tabs Vouchers, Sales, Designs, Printed cards and Settings;{' '}
-        <Mono>components/vouchers/</Mono>). Module <Mono>vouchers</Mono> (view, use, manage; group{' '}
+        <Mono>components/vouchers/</Mono>; the page&apos;s words, with no React, are <Mono>voucherWords.js</Mono>:{' '}
+        <Mono>vouchersSentence()</Mono> and <Mono>voucherFigures()</Mono> on <Mono>GET /summary</Mono>,{' '}
+        <Mono>valueLine()</Mono>, <Mono>whoseLine()</Mono>, <Mono>priceLine()</Mono>, <Mono>emailState()</Mono>; tested by{' '}
+        <Mono>api/test/vouchers-office-pages.test.mjs</Mono>). Module <Mono>vouchers</Mono> (view, use, manage; group{' '}
         <Mono>vouchers</Mono>; owner and admin manage, operator use, viewer none; migration 327 gave custom roles
         their loyalty level).
       </P>
@@ -163,10 +166,10 @@ export function Section() {
         Page setup, Preview, sample amounts) and <Mono>CardFace.jsx</Mono> (<Mono>CardFace</Mono>,{' '}
         <Mono>CardPreview</Mono>, <Mono>useCardStyles()</Mono>, <Mono>useCardFonts()</Mono>,{' '}
         <Mono>useVoucherBrand()</Mono>). Save sends the whole design (name, kind, status and product as loaded, with
-        the card) to <Mono>PUT /designs/:designId</Mono>. The designer&apos;s Back and Discard changes go to{' '}
+        the card) to <Mono>PUT /designs/:designId</Mono>. The designer&apos;s Back (The design) goes to{' '}
         <Mono>/vouchers?tab=designs&amp;design=&lt;id&gt;</Mono> and its not-found link to{' '}
         <Mono>/vouchers?tab=designs</Mono>; the page&apos;s <Mono>closeDesign()</Mono> sets{' '}
-        <Mono>tab=designs</Mono> too, so closing, deleting or discarding a design reached back from the designer lands
+        <Mono>tab=designs</Mono> too, so closing or deleting a design reached back from the designer lands
         on the Designs list. In <Mono>DesignEditor.jsx</Mono> The card (<Mono>TheCard</Mono>) sits between two{' '}
         <Mono>ReadOnlyFieldset</Mono>s, not inside one: a disabled fieldset disables every button in it, and
         Look at the card must stay live for View. The face panel&apos;s Take the back off is drawn only for a manager,
@@ -188,7 +191,7 @@ export function Section() {
           ['fitTexts(block, ctx, amounts)', 'What the fit check measures for a block (D1 review fixes): for a value or a text block with {value}, every cardAmounts() amount as renderBlockInner() draws it on a proof, highest first, each with its words and from; then the sample unless it is one of them. Any other block with words: its sample. A picture, the QR or a line: none.'],
           ['blockFit(block, texts, g, measure, { search, others })', 'The fit check, answered from the measure alone (D1 review fixes; the first D1 cut it from a ratio, and the square root it took for wrapped words offered sizes still cut, or smaller than needed). measure(html, { pt, w, h, one_line }) answers { across, down, width, height } for the words at pt in the block w x h grid squares. ok when every text fits; else words and from (the amount furthest over, one that runs off the side first among equals), one_line (a value), across (D1 second fixes: those words run off the side; false when they are only too tall, which FitNote words as too tall for the block, not off one line), need { w, h }, covers and can, and fit_pt (the largest TEXT_SIZES_PT size below the block\'s at which every text fits the block as it is, measured size by size). need is the smallest block that holds every text (D1 second fixes; the review fixes grew it across only for words that ran off the side, so words that wrap onto too many lines said the card had no room where a wider block fitted): every width from the block\'s own to the grid\'s columns, skipping one where words still run off the side, each with the fewest rows from the block\'s own (a first guess from the measured height, settled by measuring a square either way). Each is judged where fitBlock() puts it (clampToGrid(): at the block\'s place, moved back onto the card if it would run off) against others, the face\'s other blocks in grid squares, a panel too (D1 third fixes: the fewest squares alone made an item card saved with What it buys 8 x 6 into 9 x 6, one column under the QR, where 8 x 7 covers nothing): first one that covers none of them, then the fewest squares, then one that keeps the block\'s place (x + w and y + h on the card), then the narrower. Only when no block that covers nothing holds the words is one that covers others given, with covers true. A taller block at a width only covers more (its place is clamped up, never across), so the fewest rows per width is the one judged, and a width whose block at the block\'s own rows already covers another can\'t cover nothing. The loop stops once a wider block can\'t be fewer squares (w x the block\'s rows over the best) and the best covers nothing; while it covers, it goes on only to widths that may cover nothing, unmeasured otherwise. A value cut only at the bottom keeps its columns, as one line is never fewer squares wider. need null, covers false and can false when no block on the card holds them. search false (a block being dragged): ok, words, from, one_line and across only. A scratch-off panel is left out of others, and a panel growing covers nothing (D1 follow-ups), as the overlap outline and qrContrast() leave panels out.'],
           ['DesignBlock (VoucherDesigner.jsx)', 'Runs fitTexts() and blockFit() on every change of its style (size, font, weight), words or box, and (D1 third fixes) of its own place or another block\'s, with others the face\'s blocks as the layout holds them (CardCanvas passes f.blocks; a block being dragged counts at its old place until it lands, so the other blocks aren\'t measured again on every step of a drag; its own place counts only while it searches, not while it is dragged), with a measure of its own hidden copy of the block (the same classes, its box set to w x h squares by blockBox(), its font size to pt, the red line\'s own 1 px test). A value is measured on one line (white-space nowrap), and then as the card draws it, with wrapping: a line a fraction of a pixel wider than the box passes the 1 px test but splits there, so it counts as across. It reports onFit(id, fit); the designer keeps them in fits. The red line (vd-cut) follows it.'],
-          ['TextSize, FitNote (CardDesignerParts.jsx)', 'The size control: smaller, the list (Standard (24 pt) and every size), bigger, all writing opts.size_pt. The value and what it buys have it as the inspector\'s first section and, with nothing selected, at the top of the face panel (with Select it); other blocks in Look. FitNote words what doesn\'t fit (a value: off one line when across, too tall for the block when not; D1 second fixes) and offers Use N pt, the largest that fits, and Make the block fit (fitBlock(): the block set to need, never smaller, clamped to the card, which moves a block that would run off it). It says the bigger block covers others on the card, which then show the orange outline, only when blockFit()\'s covers is true (D1 third fixes; it said a bigger block can cover others under every Make the block fit).'],
+          ['TextSize, FitNote (CardDesignerParts.jsx)', 'The size control: smaller, the list (24 pt (standard) and every size), bigger, all writing opts.size_pt. The value and what it buys have it as the inspector\'s first section and, with nothing selected, at the top of the face panel (with Change its font, colour and place, which selects it); other blocks in Look. FitNote words what doesn\'t fit (a value: off one line when across, too tall for the block when not; D1 second fixes) and offers Use N pt, which fits (the largest that does), and Make the block fit (fitBlock(): the block set to need, never smaller, clamped to the card, which moves a block that would run off it). It says the bigger block covers others on the card, which then show the orange outline, only when blockFit()\'s covers is true (D1 third fixes; it said a bigger block can cover others under every Make the block fit).'],
           ['The selection outline (VoucherDesigner.jsx CardCanvas)', 'D1 second fixes: the selected block keeps its place in the drawing order, as renderFaceHtml() prints it (.vd-sel no longer raises it, z-index 5, over a picture drawn after a see-through QR while the inspector said the code was covered). Its blue outline is a box of its own (vd-sel-box, data-testid vd-sel-outline, z-index 5) over the card at blockBox(), for View too, which takes the press that moves the selected block (onBlockPointerDown), so a block under another can still be dragged by its outline; the corner handle (z-index 6) comes after it, for a manager only. A block being dragged is still drawn on top while it moves (vd-dragging).'],
           ['ColourPicker size="touch" (components/ColourPicker.jsx, website)', 'D1 second fixes: every colour choice in CardDesignerParts.jsx (a block\'s Colour, the line\'s, the QR\'s Colour and Background, the face\'s background, Page setup\'s two) takes size="touch": 48 px swatches (Swatch and ClearSwatch size touch), a 48 px custom colour box, a 48 px code box and Reset. Without it the picker is the compact one every other page was laid out with (36 px swatches, a 44 x 40 box).'],
           ['QR_CLEAR, qrLight(opts), qrDark(opts)', 'A QR block\'s opts.background: \'#rrggbb\' or \'transparent\' (QR_CLEAR, the word the office\'s ColourPicker stores for See-through); unset is white, so every earlier card looks the same. normaliseOpts() keeps it on a qr block only; optsProblems() refuses anything else, in words. renderBlockInner() passes qrLight() as qrSvg()\'s light.'],
@@ -448,12 +451,14 @@ export function Section() {
         by <Mono>searchText()</Mono> and <Mono>looksLikeCode()</Mono> of <Mono>shared/vouchers.js</Mono>), the drawer
         (<Mono>VoucherDrawer.jsx</Mono>, <Mono>?voucher=&lt;id&gt;</Mono>; a new code stays until put away and closing
         asks first) and <Mono>IssueModal.jsx</Mono> (the codes shown once, in the singular for one voucher, Copy and
-        Print from a hidden frame, the header&apos;s Close asks first; a refusal shows in the footer). The drawer and
-        the modal are drawn into <Mono>document.body</Mono> with <Mono>createPortal</Mono>: inside the page&apos;s{' '}
-        <Mono>space-y-4</Mono> column their fixed layers took a 16 px margin-top, and the shell&apos;s floating menu
-        button (fixed z-40, later in the DOM) stayed tappable above the drawer&apos;s backdrop; the shared{' '}
-        <Mono>Modal</Mono> is unchanged. Every screen of the Issue modal and Make a batch (<Mono>BatchesTab.jsx</Mono>)
-        go the same way (wave 3 merge fixes). The list row and the drawer word what is left with{' '}
+        Print from a hidden frame, closing asks first; a refusal shows in the footer). Both are the kit&apos;s{' '}
+        <Mono>Drawer</Mono> and <Mono>Modal</Mono>, drawn by <Mono>pages/Vouchers.jsx</Mono> outside its scrolling
+        column (Counter step 7; they were portalled to <Mono>document.body</Mono> before). While a code shows, the
+        window gives the kit <Mono>dirty={'{false}'}</Mono> and asks its own question; while a reason or an amount is
+        half typed, the drawer says <Mono>dirty</Mono> and the kit asks. The drawer keeps Send again, Print, Extend and
+        Change recipient out, and the rest behind Put something right. Cancel and Forget take a typed word, Print just prints, and the others ask with{' '}
+        <Mono>AskFirst</Mono> (<Mono>parts.jsx</Mono>), whose question is the kit&apos;s <Mono>Ask</Mono>: it takes no answer in its first
+        400 ms, so a double tap never says yes. The list row and the drawer word what is left with{' '}
         <Mono>leftWords(balance, face)</Mono> of <Mono>shared/vouchers.js</Mono>: &ldquo;left of £50&rdquo;, or
         &ldquo;left (sold for £25)&rdquo; once an adjust took the balance above the face value; a pending sale reads
         &ldquo;£25 when paid&rdquo; (<Mono>valueLine()</Mono>), and the drawer says it is being sold, by which till,
@@ -461,13 +466,11 @@ export function Section() {
         the guest&apos;s page. The registry has <Mono>vouchers.vouchers</Mono>.
       </P>
       <P>
-        Changes not saved: the design editor and the Settings tab report <Mono>onDirty</Mono> to{' '}
-        <Mono>pages/Vouchers.jsx</Mono>, whose tabs ask &ldquo;Open &lt;tab&gt; without saving?&rdquo;; the
-        editor&apos;s Back asks &ldquo;Back to Designs without saving?&rdquo;. One question at a time: the page passes{' '}
-        <Mono>tabAsking</Mono> (the editor closes its own question) and <Mono>onAsk</Mono> (the editor&apos;s Back
-        clears the page&apos;s). A reload or a closed browser tab asks through <Mono>beforeunload</Mono> while
-        there are changes, on the page and in the card designer. The menu and the search
-        (Ctrl K) read the same listener and ask (Navigation, The leave guard). The admin has no router blocker
+        Changes not saved: the design editor and the Settings tab say so through the kit&apos;s <Mono>SaveRow</Mono>{' '}
+        (<Mono>dirty</Mono>) and the card designer through <Mono>useUnsavedWork()</Mono>. The page&apos;s tabs, the
+        editor&apos;s All designs and the designer&apos;s The design go through <Mono>useLeaveQuestion()</Mono>, so they
+        ask the one question the menu and the search (Ctrl K) ask (Navigation, The leave guard), and a reload or a
+        closed browser tab asks too. The admin has no router blocker
         (<Mono>BrowserRouter</Mono>), so the browser&apos;s Back leaves without asking.
       </P>
       <H3>Voucher emails and the guest&apos;s page (step V5)</H3>
@@ -568,9 +571,9 @@ export function Section() {
         Admin: the drawer&apos;s Emails section (due, sent, failed with the reason, held back while on hold; hints
         only), Send again for Use (and why not, also for a gift whose recipient was forgotten), the opened line and the
         new code&apos;s words; the Issue modal&apos;s Send it on (DateButton) and Email the buyer a copy, and a done
-        screen that names where the voucher was emailed. The page&apos;s View only notice is for View on the Vouchers
-        tab (Use sends again there) and for View and Use on Designs, Printed cards and Settings, each naming its own
-        tab (<Mono>TAB_WORDS</Mono> in <Mono>pages/Vouchers.jsx</Mono>).
+        screen that names where the voucher was emailed. The page&apos;s View only mark (the kit&apos;s{' '}
+        <Mono>ViewOnly</Mono>, its <Mono>level</Mono> by tab) is for View on the Vouchers tab (Use sends again there)
+        and for View and Use on the others.
       </P>
       <H3>Holds, issues and the sequencer&apos;s check (step V6)</H3>
       <P>
@@ -985,8 +988,9 @@ export function Section() {
         <Mono>settleVoucherSale()</Mono> words a refund by its cause (<Mono>UNSOLD_REFUND_WORDS</Mono> in{' '}
         <Mono>voucherSales.js</Mono>: given up, its voucher cancelled in the office, an activation refused).{' '}
         <Mono>PAID_SALES</Mono> (paid, refunded, part refunded, disputed) is a sale that was paid: the Sales tab and the
-        drawer say Paid and show the platform fee only for those. The Sales tab&apos;s refund reads the sale again and
-        puts the second tap away when the API refuses.
+        drawer say Paid and show the platform fee only for those. The Sales tab&apos;s refund asks with{' '}
+        <Mono>AskFirst</Mono> (a double tap on Refund only asks), and reads the sale again and puts the question away
+        when the API refuses.
       </P>
       <P>
         <Mono>withLookupTries()</Mono> locks the address&apos;s and the code&apos;s keys only (above).{' '}

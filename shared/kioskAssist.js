@@ -268,8 +268,8 @@ export function translationNotes(changed, saved) {
     if (!langs.length) continue
     const names = andList(langs.map(languageName))
     out.push(cap(c.name) + ': the ' + names + (langs.length === 1
-      ? ' translation still holds the old words. Update it on Menus > Translations.'
-      : ' translations still hold the old words. Update them on Menus > Translations.'))
+      ? ' translation still holds the old words. Update it on Menus > Menu translations.'
+      : ' translations still hold the old words. Update them on Menus > Menu translations.'))
   }
   return out
 }

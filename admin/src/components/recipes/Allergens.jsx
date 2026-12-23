@@ -82,7 +82,7 @@ function StatusBadge({ state }) {
   return <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap', STATUS_LOOK[state])} data-state={state}>{STATUS_WORDS[state]}</span>
 }
 
-/** Allergens as chips: contains filled, may contain outlined, can be removed with its asterisk. */
+/** Allergens as chips: contains filled, may contain outlined, can be left out with its asterisk. */
 export function AllergenChips({ levels, empty, testid }) {
   const keys = STANDARD_ALLERGENS.map(a => a.key).filter(k => levels?.[k])
   if (!keys.length) return <span className="text-xs text-muted-foreground" data-testid={testid}>{empty}</span>

@@ -133,7 +133,7 @@ function normaliseThemes(list) {
   return out
 }
 
-// The joining words (Loyalty > Programme > Joining). Each box keeps the
+// The joining words (Loyalty > Settings > Joining). Each box keeps the
 // group's own words, '' when empty; guests see the box's default then
 // (signupWords()). The newsletter box has no default of its own: empty, it is
 // the group's newsletter sentence (Settings > Your business, decision 13 of

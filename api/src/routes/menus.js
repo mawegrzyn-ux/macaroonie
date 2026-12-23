@@ -44,11 +44,11 @@ import { cleanTax } from '../../../shared/tax.js'
 import { menuSaveBody } from '../../../shared/menuSave.js'
 import { ITEM_TYPES, cleanItemType, itemType, resolveItemTypes, needsAllergens, cleanSku, cleanBarcode, codeProblems, WORD_SETTINGS } from '../../../shared/catalogue.js'
 import { comboMenuPrice, variantOptionId } from '../../../shared/orderPricing.js'
-import { PICK_SCALE_MIN, PICK_SCALE_MAX, DEAL_USES, DEAL_PRICE_MAX, normaliseDealGroups } from '../../../shared/combos.js'
+import { PICK_SCALE_MIN, PICK_SCALE_MAX, DEAL_USES, DEAL_PRICE_MAX, normaliseDealGroups, comboItemIds, menuCtx } from '../../../shared/combos.js'
 import { taxLookups, checkTaxSetting } from '../services/taxSvc.js'
 import { translationSources, saveTranslations, aiTranslate, checkLang, AI_BATCH } from '../services/translationSvc.js'
 import { chatConfigured } from '../ai/apiKey.js'
-import { KIOSK_LANGUAGES, ALLERGEN_NAMES, TK, normaliseDesign, uiText, TILE_STYLES, ENTRANCE_KEYS } from '../../../shared/kiosk.js'
+import { KIOSK_LANGUAGES, ALLERGEN_NAMES, TK, dishLevels, mergeLevels, normaliseDesign, uiText, TILE_STYLES, ENTRANCE_KEYS } from '../../../shared/kiosk.js'
 import { VARIATION_TYPE_KEYS } from '../../../shared/procurement.js'
 // The recipes area's: a copied menu's dishes keep their recipe links (inventory phase 2).
 import { copyRecipeLinks } from '../services/dishCostSvc.js'
@@ -579,6 +579,7 @@ async function liveAllergenMatrix(tx, menuId, tenantId) {
   // Retail goods and services have no allergens (migration 267): left out.
   const full = resolveItemTypes(await loadMenuVersion(tx, menuId, tenantId))
   if (!full) return null
+  const ctx = menuCtx(full)   // before they go: a combo can hold one
   for (const s of full.sections || []) s.items = (s.items || []).filter(i => needsAllergens(i.item_type))
   const [meta] = await tx`
     SELECT m.updated_at, v.name AS venue_name FROM menus m LEFT JOIN venues v ON v.id = ${full.venue_id ?? null}
@@ -586,20 +587,44 @@ async function liveAllergenMatrix(tx, menuId, tenantId) {
   const tags = await tx`SELECT id, code, label, glyph, colour, sort_order, kind, standard_key, show_on_menu FROM menu_dietary_tags
                          WHERE tenant_id = ${tenantId} ORDER BY kind, sort_order, label`
   const idByCode = Object.fromEntries(tags.map(t => [t.code, t.id]))
+  const levelsOf = i => {
+    const levels = {}
+    for (const [code, level] of Object.entries(dishLevels(i))) if (idByCode[code]) levels[idByCode[code]] = level
+    return levels
+  }
+  // Nothing is recorded on a choice (a sauce, a side): the reader is told there are some.
+  const hasOptions = i => (i.variant_groups || []).length > 0 || (i.variants || []).length > 0
+  // A code no tag has any more: something was recorded, and nobody can say what.
+  const lost = i => Object.keys(dishLevels(i)).some(code => !idByCode[code])
+  // A combo's allergens are those of every dish it can hold. `gaps`: one of
+  // them has none recorded, isn't food (nothing is recorded on it) or was
+  // typed in, whatever is recorded on the combo itself. A diet of one dish
+  // says nothing about the others: `diets` lists what any of them is marked.
+  const allergens = new Set(tags.filter(t => t.kind === 'allergen').map(t => t.id))
+  const comboLevels = i => {
+    const items = comboItemIds(i, ctx).map(id => ctx.itemsById[id])
+    const parts = items.map(levelsOf)
+    const told = parts.map(l => Object.fromEntries(Object.entries(l).filter(([id]) => allergens.has(id))))
+    const typed = (i.combo?.steps || []).some(s => (s.options || []).some(o => o.type === 'custom'))
+    return {
+      levels: mergeLevels([levelsOf(i), ...told]),
+      combo: {
+        gaps: typed || !parts.length || lost(i) || items.some(lost) || told.some(l => !Object.keys(l).length),
+        diets: [...new Set(parts.flatMap(l => Object.keys(l)))].filter(id => !allergens.has(id)),
+      },
+    }
+  }
   return {
     menu: { id: full.id, name: full.name, updated_at: meta?.updated_at ?? null, venue_name: meta?.venue_name ?? null,
             version: 'live', goes_live_at: full.release_goes_live_at },
     tags,
     sections: (full.sections || []).map(s => ({
       id: s.id, title: s.title, visibility: s.visibility || 'show',
-      items: (s.items || []).map(i => {
-        const levels = {}
-        for (const code of i.dietary || []) {
-          const id = idByCode[code]
-          if (id) levels[id] = (i.allergen_levels || {})[code] || 'contains'
-        }
-        return { id: i.id, name: i.name, native_name: i.native_name, description: i.description, levels }
-      }),
+      items: (s.items || []).map(i => ({
+        id: i.id, name: i.name, native_name: i.native_name, description: i.description,
+        ...(i.kind === 'combo' ? comboLevels(i) : { levels: levelsOf(i), ...(lost(i) ? { lost: true } : {}) }),
+        ...(hasOptions(i) || (i.kind === 'combo' && comboItemIds(i, ctx).some(id => hasOptions(ctx.itemsById[id]))) ? { options: true } : {}),
+      })),
     })),
   }
 }

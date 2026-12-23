@@ -7,8 +7,7 @@
 import { useMemo, useState } from 'react'
 import { Search, X, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Modal, Field, inputCls, Segmented, Btn, NumberBox } from '@/components/pos/shared'
-import { Drawer } from '@/components/purchasing/shared'
+import { Btn, Chip, Drawer, Field, Modal, Note, NumberBox, Pick, Section, Segmented, inputCls } from '@/components/kit'
 import {
   FILL_FIELDS, DELIVEROO_ALLERGENS, DELIVEROO_DIETARY, priceText, pricePence, priceRule, dishPrice,
 } from '@shared/deliveroo.js'
@@ -20,24 +19,24 @@ export const ROUND_OPTIONS = [
   { value: 50, label: '50p' }, { value: 100, label: '£1' },
 ]
 
-const STATE_BADGE = {
-  linked:    { label: 'Matched',      cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  auto:      { label: 'Auto match',   cls: 'bg-sky-50 text-sky-800 border-sky-200' },
-  suggested: { label: 'Check',        cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  none:      { label: 'Not matched',  cls: 'bg-muted text-muted-foreground border-transparent' },
-  missing:   { label: 'Dish gone',    cls: 'bg-red-50 text-red-800 border-red-200' },
-  skipped:   { label: 'Left as is',   cls: 'bg-muted text-muted-foreground border-transparent' },
+const STATES = {
+  linked:    { label: 'Matched',          tone: 'done' },
+  auto:      { label: 'Matched by name',  tone: 'info' },
+  suggested: { label: 'To match',         tone: 'due' },
+  none:      { label: 'No dish yet',      tone: 'due' },
+  missing:   { label: 'Its dish is gone', tone: 'late' },
+  skipped:   { label: 'Left as it is',    tone: 'plain' },
 }
 
 export function StateBadge({ state }) {
-  const b = STATE_BADGE[state] || STATE_BADGE.none
-  return <span className={cn('inline-flex items-center h-6 px-2 rounded-full border text-[11px] font-medium whitespace-nowrap', b.cls)}>{b.label}</span>
+  const b = STATES[state] || STATES.none
+  return <Chip tone={b.tone}>{b.label}</Chip>
 }
 
 export function dishLine(d) {
   if (!d) return ''
   const p = dishPrice(d)
-  return [d.menu_name, d.section_title, p.pence != null ? money(p.pence) + (p.from ? ' (' + p.from + ')' : '') : 'no price'].filter(Boolean).join(' · ')
+  return [d.menu_name, d.section_title, p.pence != null ? money(p.pence) + (p.from ? ' (' + p.from + ')' : '') : 'no price'].filter(Boolean).join(', ')
 }
 
 /** Pick the dish a Deliveroo item is filled from, or leave the item as it is. */
@@ -51,7 +50,7 @@ export function DishPicker({ row, match, dishes, onPick, onSkip, onAuto, onClose
   const groups = useMemo(() => {
     const out = []
     for (const d of list) {
-      const key = d.menu_name + ' · ' + d.section_title
+      const key = d.menu_name + ', ' + d.section_title
       let g = out.find(x => x.key === key)
       if (!g) out.push(g = { key, dishes: [] })
       g.dishes.push(d)
@@ -59,42 +58,41 @@ export function DishPicker({ row, match, dishes, onPick, onSkip, onAuto, onClose
     return out
   }, [list])
   const current = match?.dish?.id
-  const DishBtn = ({ d, score }) => (
-    <button type="button" onClick={() => onPick(d)}
-      className={cn('w-full text-left min-h-[48px] px-3 py-2 rounded-lg border bg-background hover:bg-muted touch-manipulation flex items-center gap-3',
-        current === d.id && 'ring-2 ring-primary')}>
+  const dishBtn = d => (
+    // kit-ok: a whole row that picks a dish
+    <button key={d.id} type="button" onClick={() => onPick(d)} aria-pressed={current === d.id}
+      className="w-full text-left min-h-[56px] px-4 py-2 bg-background hover:bg-accent touch-manipulation flex items-center gap-3">
       <span className="flex-1 min-w-0">
-        <span className="block text-sm font-medium truncate">{d.name}</span>
-        <span className="block text-xs text-muted-foreground truncate">{dishLine(d)}</span>
+        <span className="block text-base font-semibold break-words">{d.name}</span>
+        <span className="block text-sm text-muted-foreground">{dishLine(d)}</span>
       </span>
-      {score != null && <span className="text-[11px] text-muted-foreground tabular-nums">{Math.round(score * 100)}%</span>}
-      {current === d.id && <Check className="w-4 h-4 text-primary shrink-0" />}
+      {current === d.id && <Check className="w-5 h-5 shrink-0" />}
     </button>
   )
+  const near = !q ? match?.suggestions || [] : []
   return (
-    <Modal title={'Match "' + row.item_name + '"'} onClose={onClose}
+    <Modal title={'Which dish is "' + row.item_name + '"?'} onClose={onClose} dirty={false}
       footer={<>
-        <Btn onClick={onSkip}>Leave this item as it is</Btn>
-        {canAuto && <Btn onClick={onAuto}>Back to automatic</Btn>}
+        <Btn onClick={onSkip}>None, leave it as it is</Btn>
+        {canAuto && <Btn onClick={onAuto}>Match it by name</Btn>}
       </>}>
-      {match?.suggestions?.length > 0 && !q && (
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Closest names</p>
-          {match.suggestions.map(s => <DishBtn key={s.dish.id} d={s.dish} score={s.score} />)}
+      {near.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-sm font-medium">The closest names</p>
+          <div className="rounded-xl border divide-y overflow-hidden">{near.map(s => dishBtn(s.dish))}</div>
         </div>
       )}
       <label className="relative block">
-        <Search className="w-4 h-4 absolute left-3 top-3.5 text-muted-foreground" />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search dishes" aria-label="Search dishes"
-          className={cn(inputCls, 'pl-9')} />
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a dish" aria-label="Find a dish" className={cn(inputCls, 'pl-9')} />
       </label>
       {groups.map(g => (
-        <div key={g.key} className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">{g.key}</p>
-          {g.dishes.map(d => <DishBtn key={d.id} d={d} />)}
+        <div key={g.key} className="space-y-1">
+          <p className="text-sm font-medium">{g.key}</p>
+          <div className="rounded-xl border divide-y overflow-hidden">{g.dishes.map(dishBtn)}</div>
         </div>
       ))}
-      {!groups.length && <p className="text-sm text-muted-foreground">No dish matches that search.</p>}
+      {!groups.length && <p className="text-sm text-muted-foreground">{dishes.length ? 'No dish matches that.' : 'No dishes yet: publish a menu first.'}</p>}
     </Modal>
   )
 }
@@ -103,7 +101,7 @@ export function DishPicker({ row, match, dishes, onPick, onSkip, onAuto, onClose
  * One item, column by column: Deliveroo's value, our menu's, and which is
  * used (or a typed value). Changes stay on the page until Save matches.
  */
-export function ItemEditor({ row, built, ours, link, columns, fill, problems, onChange, onClose, onMatch, match }) {
+export function ItemEditor({ row, built, ours, link, columns, fill, problems, onChange, onClose, onMatch, match, canEdit = true }) {
   const keep = new Set(link.keep || [])
   const overrides = link.overrides || {}
   const fields = FILL_FIELDS.filter(f => columns.includes(f.key))
@@ -118,121 +116,85 @@ export function ItemEditor({ row, built, ours, link, columns, fill, problems, on
   function setText(field, text) {
     onChange({ keep: [...keep].filter(k => k !== field), overrides: { ...overrides, [field]: text } })
   }
+  const own = keep.size > 0 || Object.keys(overrides).length > 0
   return (
-    <Drawer wide title={row.item_name} subtitle={'Deliveroo item_id ' + row.item_id} onClose={onClose}
+    <Drawer wide title={row.item_name} subtitle={'Deliveroo number ' + row.item_id} onClose={onClose} dirty={false}
       footer={<>
-        <Btn variant="primary" onClick={onClose}>Done</Btn>
-        {(keep.size > 0 || Object.keys(overrides).length > 0) && (
-          <Btn onClick={() => onChange({ keep: [], overrides: {} })}>Undo changes to this item</Btn>
-        )}
+        <Btn kind="main" onClick={onClose}>Done</Btn>
+        {own && canEdit && <Btn onClick={() => onChange({ keep: [], overrides: {} })}>Fill it all from the menu</Btn>}
       </>}>
-      <section className="rounded-xl border bg-background p-4 space-y-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold flex-1">Filled from</h3>
-          <StateBadge state={match.state} />
-        </div>
-        <p className="text-sm">{match.dish ? match.dish.name : match.state === 'skipped' ? 'Nothing: this item is left as it is' : 'No dish yet'}</p>
-        {match.dish && <p className="text-xs text-muted-foreground">{dishLine(match.dish)}</p>}
-        <Btn onClick={onMatch}>Change</Btn>
-      </section>
-      {problems.length > 0 && (
-        <ul className="space-y-1">
-          {problems.map((p, i) => (
-            <li key={i} className={cn('text-xs rounded-lg px-3 py-2 border', p.level === 'error' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900')}>
-              <b>{FIELD_LABEL[p.field] || p.field}:</b> {p.text}
-            </li>
-          ))}
-        </ul>
-      )}
-      {fields.map(f => {
-        const theirs = row[f.key] ?? ''
-        const mine = ours?.values?.[f.key]
-        const mode = f.key in overrides ? 'edit' : keep.has(f.key) ? 'keep' : (match.dish && fill[f.key] && mine != null) ? 'menu' : 'keep'
-        const options = [
-          ...(match.dish && fill[f.key] && mine != null ? [{ value: 'menu', label: 'Our menu' }] : []),
-          { value: 'keep', label: 'Deliveroo\'s' },
-          { value: 'edit', label: 'Type it' },
-        ]
-        const long = f.key === 'item_description'
-        return (
-          <section key={f.key} className="rounded-xl border bg-background p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold flex-1 min-w-[8rem]">{f.label}</h3>
-              <Segmented value={mode} options={options} onChange={m => choose(f.key, m === 'menu' ? null : m)} />
-            </div>
-            <div className="grid sm:grid-cols-2 gap-3 text-sm">
-              <div>
-                <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">On Deliveroo now</p>
-                <p className={cn('whitespace-pre-wrap break-words', !theirs && 'text-muted-foreground italic')}>{theirs || 'empty'}</p>
+      <Section title={match.dish ? match.dish.name : match.state === 'skipped' ? 'Left as it is' : 'No dish yet'} hint={match.dish ? dishLine(match.dish) : null} bodyClass="p-0"
+        actions={<><StateBadge state={match.state} />{canEdit && <Btn onClick={onMatch}>{match.dish ? 'Another dish' : 'Choose the dish'}</Btn>}</>} />
+      {problems.map((p, i) => <Note key={i} tone={p.level === 'error' ? 'late' : 'due'}>{(FIELD_LABEL[p.field] || p.field) + ': ' + p.text}</Note>)}
+      <fieldset disabled={!canEdit} className="min-w-0 space-y-4">
+        {fields.map(f => {
+          const theirs = row[f.key] ?? ''
+          const mine = ours?.values?.[f.key]
+          const fromMenu = match.dish && fill[f.key] && mine != null
+          const mode = f.key in overrides ? 'edit' : keep.has(f.key) || !fromMenu ? 'keep' : 'menu'
+          return (
+            <Section key={f.key} title={f.label}
+              actions={<Segmented value={mode} label={f.label} onChange={m => choose(f.key, m === 'menu' ? null : m)}
+                options={[...(fromMenu ? [{ value: 'menu', label: 'Our menu' }] : []), { value: 'keep', label: 'Deliveroo\'s' }, { value: 'edit', label: 'Type it' }]} />}>
+              <div className="grid sm:grid-cols-2 gap-4 text-sm">
+                <div>
+                  <p className="text-muted-foreground">On Deliveroo now</p>
+                  <p className="whitespace-pre-wrap break-words">{theirs || 'Empty'}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">On our menu</p>
+                  <p className="whitespace-pre-wrap break-words">{!match.dish ? 'No dish' : !fill[f.key] ? 'Not filled in: it is off in How it is filled in' : mine ?? 'Nothing set'}</p>
+                  {ours?.notes?.[f.key] && <p className="text-muted-foreground">{ours.notes[f.key]}</p>}
+                </div>
               </div>
-              <div>
-                <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Our menu</p>
-                <p className={cn('whitespace-pre-wrap break-words', mine == null && 'text-muted-foreground italic')}>
-                  {!match.dish ? 'no dish' : !fill[f.key] ? 'not filled (switched off above)' : mine ?? 'nothing set'}
-                </p>
-                {ours?.notes?.[f.key] && <p className="text-xs text-muted-foreground">{ours.notes[f.key]}</p>}
-              </div>
-            </div>
-            {mode === 'edit' && (long
-              ? <textarea value={overrides[f.key] ?? ''} onChange={e => setText(f.key, e.target.value)} rows={4} aria-label={f.label}
-                  className="w-full rounded-lg border bg-background px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40" />
-              : <input value={overrides[f.key] ?? ''} onChange={e => setText(f.key, e.target.value)} aria-label={f.label}
-                  inputMode={/price|calories|kcal|tax/.test(f.key) ? 'decimal' : undefined} className={inputCls} />)}
-            {mode === 'edit' && f.key === 'allergens' && (
-              <p className="text-[11px] text-muted-foreground">Deliveroo codes separated by commas, e.g. eggs,milk,gluten_wheat. no_allergens on its own if there are none.</p>
-            )}
-          </section>
-        )
-      })}
+              {mode === 'edit' && (f.key === 'item_description'
+                ? <textarea value={overrides[f.key] ?? ''} onChange={e => setText(f.key, e.target.value)} rows={4} aria-label={f.label} className={cn(inputCls, 'h-auto py-2')} />
+                : <input value={overrides[f.key] ?? ''} onChange={e => setText(f.key, e.target.value)} aria-label={f.label}
+                    inputMode={/price|calories|kcal|tax/.test(f.key) ? 'decimal' : undefined} className={inputCls} />)}
+              {mode === 'edit' && f.key === 'allergens' && (
+                <p className="text-sm text-muted-foreground">Deliveroo&apos;s codes with commas between: eggs,milk,gluten_wheat. If there are none, no_allergens on its own.</p>
+              )}
+            </Section>
+          )
+        })}
+      </fieldset>
     </Drawer>
   )
 }
 
 /** Our allergen and dietary tags -> Deliveroo codes. */
-export function CodesModal({ tags, settings, onChange, onClose, usedCodes }) {
+export function CodesModal({ tags, settings, onChange, onClose, usedCodes, canEdit = true }) {
   const allergenTags = tags.filter(t => t.kind === 'allergen')
   const dietaryTags = tags.filter(t => t.kind !== 'allergen')
-  const Row = ({ tag, mapKey, choices }) => {
+  const line = (tag, mapKey, choices) => {
     const chosen = settings[mapKey]?.[tag.code] || []
     const left = choices.filter(c => !chosen.includes(c))
     const needed = mapKey === 'allergen_map' && usedCodes.has(tag.code) && !chosen.length
-    function set(list) { onChange({ ...settings, [mapKey]: { ...settings[mapKey], [tag.code]: list } }) }
+    const set = list => onChange({ ...settings, [mapKey]: { ...settings[mapKey], [tag.code]: list } })
     return (
-      <div className={cn('rounded-lg border p-3 space-y-2', needed && 'border-red-300 bg-red-50/50')}>
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium flex-1">{tag.label}</span>
-          {needed && <span className="text-[11px] text-red-700">On matched dishes: needs a code</span>}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {chosen.map(c => (
-            <button key={c} type="button" onClick={() => set(chosen.filter(x => x !== c))} aria-label={'Remove ' + c}
-              className="inline-flex items-center gap-1 h-9 px-3 rounded-full bg-primary/10 text-sm touch-manipulation">
-              {c} <X className="w-3.5 h-3.5" />
-            </button>
-          ))}
-          {!chosen.length && <span className="text-xs text-muted-foreground self-center">Not sent to Deliveroo</span>}
-          {left.length > 0 && (
-            <select value="" onChange={e => e.target.value && set([...chosen, e.target.value])} aria-label={'Add a code for ' + tag.label}
-              className="h-9 rounded-full border bg-background px-3 text-sm touch-manipulation">
-              <option value="">Add code</option>
-              {left.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-          )}
-        </div>
+      <div key={tag.code} className="py-2 flex flex-wrap items-center gap-2" data-testid="deliveroo-code" data-tag={tag.label}>
+        <span className="flex-1 basis-40">
+          <span className="block text-sm font-semibold">{tag.label}</span>
+          <span className={cn('block text-sm', needed ? 'text-red-700' : 'text-muted-foreground')}>{needed ? 'On your dishes, and needs a code' : chosen.length ? '' : 'Not sent'}</span>
+        </span>
+        {chosen.map(c => (
+          <Btn key={c} disabled={!canEdit} onClick={() => set(chosen.filter(x => x !== c))} aria-label={'Remove ' + c}>{c} <X className="w-4 h-4" /></Btn>
+        ))}
+        {left.length > 0 && canEdit && (
+          <Pick value="" label={'Add a code for ' + tag.label} onChange={v => v && set([...chosen, v])}
+            options={[{ value: '', label: 'Add a code' }, ...left.map(c => ({ value: c, label: c }))]} />
+        )}
       </div>
     )
   }
   return (
-    <Modal title="Allergen and dietary codes" onClose={onClose} footer={<Btn variant="primary" onClick={onClose}>Done</Btn>}>
+    <Modal wide title="Deliveroo's codes" onClose={onClose} dirty={false} footer={<Btn kind="main" onClick={onClose}>Done</Btn>}>
       <p className="text-sm text-muted-foreground">
-        Deliveroo uses its own codes. Each of your tags is sent as the codes chosen here. Deliveroo lists nuts one by one
-        (nuts_cashew, nuts_almond, ...), so pick the nuts your dishes have. Save the settings afterwards.
+        Deliveroo has its own code for each allergen and diet. It lists nuts one by one, so pick the nuts your dishes have. Save on the page afterwards.
       </p>
-      <h3 className="text-sm font-semibold">Allergens</h3>
-      {allergenTags.map(t => <Row key={t.code} tag={t} mapKey="allergen_map" choices={DELIVEROO_ALLERGENS.filter(c => c !== 'no_allergens')} />)}
-      <h3 className="text-sm font-semibold pt-2">Dietary</h3>
-      {dietaryTags.map(t => <Row key={t.code} tag={t} mapKey="dietary_map" choices={DELIVEROO_DIETARY} />)}
-      {!tags.length && <p className="text-sm text-muted-foreground">No tags yet. Add them under Menus, Allergen and diet tags.</p>}
+      {allergenTags.length > 0 && <Section title="Allergens" bodyClass="space-y-0 divide-y">{allergenTags.map(t => line(t, 'allergen_map', DELIVEROO_ALLERGENS.filter(c => c !== 'no_allergens')))}</Section>}
+      {dietaryTags.length > 0 && <Section title="Diets" bodyClass="space-y-0 divide-y">{dietaryTags.map(t => line(t, 'dietary_map', DELIVEROO_DIETARY))}</Section>}
+      {!tags.length && <p className="text-sm text-muted-foreground">No tags yet. Add them in Allergen and diet tags.</p>}
     </Modal>
   )
 }
@@ -241,48 +203,47 @@ export function CodesModal({ tags, settings, onChange, onClose, usedCodes }) {
 export function PriceModal({ rows, settings, onApply, onUndo, onClose }) {
   const [mode, setMode] = useState('pct')
   const [pct, setPct] = useState(10)
+  const [down, setDown] = useState(false)
   const [amount, setAmount] = useState('')
   const [round, setRound] = useState(settings.price_round_pence || 1)
   const [roundMode, setRoundMode] = useState(settings.price_round_mode || 'up')
   const priced = rows.filter(r => pricePence(r.values.delivery_price) != null)
   const sample = priced[0]
-  const preview = p => mode === 'pct' ? priceRule(p, pct, round, roundMode) : pricePence(amount)
-  const ok = mode === 'pct' ? pct != null && pct !== 0 : (pricePence(amount) ?? 0) > 0
+  const preview = p => mode === 'pct' ? priceRule(p, down ? -pct : pct, round, roundMode) : pricePence(amount)
+  const ok = mode === 'pct' ? pct > 0 : (pricePence(amount) ?? 0) > 0
+  const many = mode === 'pct' ? priced.length : rows.length
   return (
-    <Modal title={'Delivery price of the ' + rows.length + ' items shown'} onClose={onClose}
+    <Modal title={'Change ' + rows.length + (rows.length === 1 ? ' price' : ' prices')} onClose={onClose} dirty={false}
       footer={<>
-        <Btn variant="primary" disabled={!ok} onClick={() => onApply(r => priceText(preview(pricePence(r.values.delivery_price) ?? 0)))}>
-          Apply to {mode === 'pct' ? priced.length : rows.length} items
+        <Btn kind="main" disabled={!ok} onClick={() => onApply(r => priceText(preview(pricePence(r.values.delivery_price) ?? 0)))}>
+          Change {many} {many === 1 ? 'price' : 'prices'}
         </Btn>
-        <Btn onClick={onUndo}>Undo typed prices on these items</Btn>
+        {rows.some(r => 'delivery_price' in (r.link.overrides || {})) && <Btn onClick={onUndo}>Undo the typed ones</Btn>}
       </>}>
-      <Segmented value={mode} onChange={setMode} options={[{ value: 'pct', label: 'Change by %' }, { value: 'set', label: 'Set a price' }]} />
+      <p className="text-sm text-muted-foreground">Every item in the list as it is shown now, with any search or filter.</p>
+      <Segmented value={mode} label="How" onChange={setMode} options={[{ value: 'pct', label: 'By a percentage' }, { value: 'set', label: 'To one price' }]} />
       {mode === 'pct' ? (
         <>
-          <Field label="Change (%)" hint="From the price each item has now on this page. Use a minus to lower.">
-            <div className="flex items-center gap-2">
-              <Segmented value={pct < 0 ? 'down' : 'up'} onChange={v => setPct(p => Math.abs(p || 0) * (v === 'down' ? -1 : 1))}
-                options={[{ value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }]} />
-              <NumberBox value={Math.abs(pct ?? 0)} decimals={2} max={200} ariaLabel="Percent"
-                onChange={v => setPct(p => (v == null ? null : (p < 0 ? -v : v)))} />
-              <span className="text-sm">%</span>
+          <Field group label="From the price each has now">
+            <div className="flex items-center gap-2 text-sm">
+              <Segmented value={down} label="Up or down" onChange={setDown} options={[{ value: false, label: 'Up' }, { value: true, label: 'Down' }]} />
+              <NumberBox value={pct} decimals={2} max={200} ariaLabel="Percent" className="w-20" onChange={setPct} />%
             </div>
           </Field>
-          <Field label="Round to">
+          <Field group label="Rounded">
             <div className="flex flex-wrap gap-2">
-              <Segmented value={round} onChange={setRound} options={ROUND_OPTIONS} />
-              <Segmented value={roundMode} onChange={setRoundMode} options={[{ value: 'up', label: 'Up' }, { value: 'nearest', label: 'Nearest' }]} />
+              <Segmented value={roundMode} label="Round" onChange={setRoundMode} options={[{ value: 'up', label: 'Up to' }, { value: 'nearest', label: 'To the nearest' }]} />
+              <Segmented value={round} label="Rounded to" onChange={setRound} options={ROUND_OPTIONS} />
             </div>
           </Field>
-          {sample && <p className="text-sm text-muted-foreground">e.g. {sample.row.item_name}: £{sample.values.delivery_price} becomes {money(preview(pricePence(sample.values.delivery_price)))}</p>}
+          {sample && ok && <p className="text-sm">{sample.row.item_name}: {money(pricePence(sample.values.delivery_price))} becomes {money(preview(pricePence(sample.values.delivery_price)))}.</p>}
         </>
       ) : (
-        <Field label="Delivery price (£)">
-          <input value={amount} onChange={e => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} inputMode="decimal" className={inputCls} aria-label="Delivery price" />
+        <Field label="Delivery price, in pounds">
+          <input value={amount} onChange={e => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} inputMode="decimal" className={cn(inputCls, 'w-32')} aria-label="Delivery price" />
         </Field>
       )}
-      <p className="text-xs text-muted-foreground">The new prices are typed values on each item: they stay until you undo them, even if the menu price changes.</p>
+      <p className="text-sm text-muted-foreground">These count as typed prices: they stay when the menu&apos;s price changes, until you undo them.</p>
     </Modal>
   )
 }
-

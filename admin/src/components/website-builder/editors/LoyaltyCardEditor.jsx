@@ -65,7 +65,7 @@ export function LoyaltyCardEditor({ data, onChange }) {
       <FormRow label="Boxes" hint="The background of the sign-in, stamps and rewards boxes.">
         <ThemeColourPicker value={data.panel || 'surface'} onChange={set('panel')} allowNone={false} />
       </FormRow>
-      <FormRow label="Card" hint="Inherit: the card colours set in Loyalty, Programme.">
+      <FormRow label="Card" hint="Inherit: the card colours set in Loyalty, Settings, The card.">
         <ThemeColourPicker value={data.card_bg || ''} onChange={v => set('card_bg')(v || '')} />
       </FormRow>
       <FormRow label="Card text" hint="Inherit: readable on the card.">

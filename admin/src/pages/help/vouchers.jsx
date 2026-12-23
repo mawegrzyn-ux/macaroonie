@@ -15,38 +15,40 @@ export function Section() {
         Gift vouchers let guests give a meal with you. A <strong>money</strong> voucher holds a value (for example
         £50) that is spent over one or more visits, with what is left kept for next time. An <strong>item</strong>{' '}
         voucher buys a set dish or experience (for example Afternoon tea for two) and is used once. Open{' '}
-        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has five tabs: Vouchers (every voucher
-        and what is owed on them), Sales (what was bought on your website and issued from the office), Designs (what
+        <strong>Gift vouchers</strong> in the menu, under Service. The line under the title says how many vouchers
+        are still to be spent and what they are worth. It has five tabs: Vouchers (find one, and see every voucher), Sales (what was bought on your website and sold from the office), Designs (what
         you sell), Printed cards (cards to print, made in batches) and Settings.
       </P>
       <InfoBox type="info">
-        You can set vouchers up, issue them from the office, print them and make printed cards, email them to their
+        You can set vouchers up, sell them from the office, print them and make printed cards, email them to their
         recipients and look after each one; each voucher has its own page for the guest. Guests buy them on your
         website, on its Gift vouchers page or wherever you put the Gift voucher shop block, paid by card to your own
         Stripe account, and check what is left on one, on its own or signed in to their guest account (see Checking
         what is left on a gift voucher, below). Staff sell vouchers at the till and take them as payment there.
         Guests spend them at your online checkout (Online Orders, Gift vouchers at checkout) and can pay with a money
         voucher on a kiosk (see Gift vouchers at the till and the kiosk, below).
-        Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
+        Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and save.
       </InfoBox>
 
       <H3>The Vouchers tab</H3>
       <P>
-        At the top are four totals: <strong>Outstanding</strong> (what is left on every voucher, which your group
-        owes; on item vouchers the VAT was already paid when they were sold), <strong>Sold this month</strong>,{' '}
-        <strong>Redeemed this month</strong> and <strong>Expiring in 30 days</strong> (tap it to see those
-        vouchers). Below is the list, newest first (vouchers issued together in their number order). Each voucher
-        shows its number (V and 8 digits), the last 4 characters of its code, its status, what is left (for example
-        £30 left of £50), its design, where it was sold, who it is for and the last day it can be spent: it can be
+        The box at the top finds a voucher: type its number, the last 4 characters of its code, a buyer&apos;s or
+        recipient&apos;s name, or a whole email address, and tap <strong>Find</strong>. Under it are four figures: what
+        is <strong>still to be spent</strong> on every voucher, which your group owes (on item vouchers the VAT was
+        already paid when they were sold), what was <strong>sold this month</strong> and{' '}
+        <strong>spent this month</strong>, and what <strong>runs out in the next 30 days</strong> (tap{' '}
+        <strong>See them</strong> for those vouchers). Below is the list, newest first (vouchers sold together in
+        their number order). Each voucher shows what is left (for example £30 left of £50) and its status, who it is
+        for and who bought it, its design and where it was sold, its number (V and 8 digits) and the last 4
+        characters of its code, and the last day it can be spent: it can be
         spent all through that day. A voucher that has had more added than it sold for reads, for example, £30 left
         (sold for £25), here and when you open it.
       </P>
       <P>
-        Search by the voucher number, the last 4 characters of the code, a buyer&apos;s or recipient&apos;s name, or
-        a whole email address. If you type or scan a code, the page searches by its last 4 characters only, so the
+        If you type or scan a code, the page searches by its last 4 characters only, so the
         code never ends up anywhere it could be read later. That is also true of a code with a character wrong,
         missing or extra: the page says so, and if the voucher isn&apos;t found, check the code and type its last 4
-        characters. Filter by status, design, kind and where it was sold. Tap a voucher to open it. Printed cards that
+        characters. <strong>Filter</strong> shows one status, design, kind or place it was sold. Tap a voucher to open it. Printed cards that
         were never sold (not sold yet, or cancelled with their batch) are on the Printed cards tab: the list shows them
         when you search for one, or filter by Not sold yet (a card waiting to be sold) or Never sold (one cancelled with
         its batch).
@@ -62,33 +64,39 @@ export function Section() {
 
       <H3>One voucher</H3>
       <P>
-        A voucher shows what is left and until when it can be spent, where it can be spent, how it was sold (and for
-        an office sale how it was paid), who bought it and who it is for (emails show only their first letter and
-        their domain), and its history: every sale, spend, change and note, with what was left after each. The code
-        itself is never shown here.
+        A voucher opens with what is left, its status and until when it can be spent, then what you can do with it, who
+        it is for and who bought it, where it can be spent and how it was sold (and for an office sale how it was
+        paid). Emails show only their first letter and their domain. Its emails and its history follow: every sale,
+        spend, change and note, with what was left after each. The code itself is never shown here.
+      </P>
+      <P>
+        The buttons are the ones this voucher and your role allow. Sending it again, printing, extending and changing
+        the recipient come first; <strong>Put something right</strong> opens the rest: a new code, adjusting, a hold,
+        cancelling and forgetting a person.
       </P>
       <DataTable
         head={['Action', 'Who', 'What it does']}
         rows={[
-          ['Print', 'Gift vouchers Manage', 'Prints the voucher on A4 or A6 to hand over or post: each side on its own page with marks to cut along. Print opens your browser\'s print window (which can also save it as a PDF); Download PDF makes the file on the server. The printout shows the code, so give it only to the person the voucher is for. Each print is kept in the voucher\'s history. A printed card not sold yet isn\'t printed here: its batch\'s files print it.'],
+          ['Print', 'Gift vouchers Manage', 'Prints the voucher on A4 or A6 to hand over or post: each side on its own page with marks to cut along. Print opens your browser\'s print window (which can also save it as a PDF); Download a PDF makes the file on the server. The printout shows the code, so give it only to the person the voucher is for. Each print is kept in the voucher\'s history. A printed card not sold yet isn\'t printed here: its batch\'s files print it.'],
           ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired (and any refund that landed on it after that), less any spend recorded on it since. A used voucher can be extended once its date has passed, so that a correction can be added to it.'],
-          ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save recipient asks you to confirm.'],
+          ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save the recipient asks you to confirm.'],
           ['Send again', 'Gift vouchers Use', 'Emails the voucher, with its code, to the address on file again now (the recipient\'s, or the buyer\'s when there is no recipient email): never to an address typed here, so change the recipient first to send it elsewhere. 5 times in 24 hours at most. A gift waiting for its send date goes on that date. A gift that has gone to its recipient never goes to the buyer, even once the recipient\'s details are cleared: change the recipient to send it again.'],
           ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes; a voucher on hold sends it once it is taken off hold, unless its date has passed), and you don\'t see it. With no email address on file, or once the voucher has expired (no email goes for an expired voucher), it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first. To have an expired voucher\'s new code emailed, extend it first. If someone added the voucher to their guest account on your website with its code from another email address, it comes off that account, so the new code never reaches whoever saw the old one; the person it is for sees it in their own account again, or adds it with the new code.'],
           ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. On an expired voucher, a spend found later comes out of what was left on it when it expired, so it is neither lost nor given back by a later extend. Nothing can be added to a voucher whose date has passed: extend it first. An item voucher can only be marked used, whole.'],
           ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute. Its emails wait too, and go once it is taken off hold.'],
-          ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone. A voucher on a till order that is being paid (Waiting, already on the order) can\'t be cancelled here: take it off the order at the till, or cancel it once the order is closed.'],
+          ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. The buyer gets no money back: to give it back on a website sale, refund the sale instead (the Sales tab). Give a reason and type CANCEL to confirm. It can\'t be undone. A voucher on a till order that is being paid (Waiting, already on the order) can\'t be cancelled here: take it off the order at the till, or cancel it once the order is closed.'],
           ['Forget a person', 'Owners and admins', 'Clears the buyer\'s or the recipient\'s details (name, email, and the message) here and on any other voucher with the same email, and every reason written in those vouchers\' history, the cancel reason too. Forgetting the buyer also clears every voucher of the same purchase, even with no email. The other person\'s details stay, unless they have the same email: then they are the same person, and the panel says so. The voucher keeps working. Type FORGET to confirm.'],
         ]}
       />
       <P>
-        Each action asks you to confirm before it is done. Anonymising a customer in Customers also clears their
+        Each action asks you to confirm before it is done, and the voucher says when it is. If you close the voucher with
+        a reason half typed, it asks first. Anonymising a customer in Customers also clears their
         details on any voucher they bought or were given, in the same way, and their emails waiting to be sent.
       </P>
 
       <H3>Voucher emails</H3>
       <P>
-        A voucher issued with its recipient&apos;s email is emailed to them: the value or what it buys, who it is
+        A voucher sold with its recipient&apos;s email is emailed to them: the value or what it buys, who it is
         from, the message, the code, a QR code, a <strong>View your voucher</strong> button, the last day it can be
         spent, where it can be spent and the terms. A gift with a send date goes at 09:00 (the hour in Settings) on
         that day, in Head office&apos;s time; without one it goes straight away. The buyer can be sent a copy: when
@@ -100,8 +108,8 @@ export function Section() {
         There are three emails, designed on the <strong>Emails</strong> page under Gift vouchers (Guest emails
         explains the designer), like the booking emails: <strong>Voucher sent as a gift</strong> (to the recipient, from the buyer),{' '}
         <strong>Voucher to its holder</strong> (bought for themselves, a new code, or Send again) and{' '}
-        <strong>Buyer&apos;s receipt for a gift</strong>. Open them from the links in the Emails card of the
-        Settings tab. Each is one design for your whole group; until you save one, the built-in design is sent.
+        <strong>Buyer&apos;s receipt for a gift</strong>. Open them from the links under{' '}
+        <strong>Voucher emails</strong> on the Settings tab. Each is one design for your whole group; until you save one, the built-in design is sent.
         Change the subject and the words, add pictures and buttons, and move the voucher&apos;s details block: on
         the first two it is the value on a card in your brand&apos;s colour, the code under Your code with its QR
         code and the keep-it-safe line, and the voucher&apos;s number, last day and where it can be spent; on the
@@ -156,7 +164,7 @@ export function Section() {
       <H3>Gift vouchers at the till and the kiosk</H3>
       <P>
         Guests can pay with a money voucher on a kiosk, for all of an order or part of it with a card for the rest,
-        where a design&apos;s Sold and spent lets its vouchers be spent on kiosks and the kiosk&apos;s design offers it
+        where a design&apos;s <strong>Where it is sold and spent</strong> lets its vouchers be spent on kiosks and the kiosk&apos;s design offers it
         (Self-order kiosks, Paying with a gift voucher). Printed cards and item vouchers are taken at the counter.
       </P>
       <P>
@@ -212,27 +220,29 @@ export function Section() {
         payments from the last 60 days that haven&apos;t been settled.
       </P>
 
-      <H3>Issuing vouchers from the office</H3>
+      <H3>Selling a voucher from the office</H3>
       <P>
         For vouchers paid for outside Macaroonie (a bank transfer, an invoice, a card terminal Macaroonie doesn&apos;t
-        run, or cash at the office), tap <strong>Issue vouchers</strong> on the Vouchers tab. Owners and admins with
+        run, or cash at the office), tap <strong>Sell a voucher</strong> at the top of the Vouchers tab. Owners and admins with
         Gift vouchers Manage can do this. Pick a design that is on sale and sold from the office, an amount it sells for,
-        how many (1 to 50), how it was paid and a reference. You can note who paid, the name it is from and a message
-        (on every voucher you issue) and, for one voucher, who it is for. Press Issue, then confirm. If the voucher
-        can&apos;t be issued, the reason shows above the Issue button.
+        how many (1 to 50), how it was paid and, for one voucher, who it is for. <strong>Who paid, a reference and a
+        message</strong> opens the rest: who paid and their email, a reference, the name it is from and a message (on
+        every voucher you sell). The button says what you are about to do, such as Sell 2 vouchers, £50: tap it, then
+        confirm. If they can&apos;t be sold, the reason shows above the button.
       </P>
       <P>
         For one voucher with the recipient&apos;s email, it is emailed to them with its code, and you don&apos;t see
         the code. Pick <strong>Send it on</strong> to send it on a later day (from today to 12 months ahead): it goes
         at the hour in Settings on that day, and its expiry runs from that day, so a gift never arrives near the end
-        of its life. With the buyer&apos;s email you can tick <strong>Email the buyer a copy</strong>.
+        of its life. With the buyer&apos;s email (under Who paid, a reference and a message) you can tick{' '}
+        <strong>Email the buyer a copy</strong>.
       </P>
       <InfoBox type="warn">
-        Vouchers without a recipient email show their codes once, straight after you issue them. Copy or print them
-        then: afterwards the vouchers show the last 4 characters only, and Close asks before it takes them away. Whoever
+        Vouchers without a recipient email show their codes once, straight after you sell them. Copy or print them
+        then: afterwards the vouchers show the last 4 characters only, and closing asks before it takes them away. Whoever
         has a code can spend the voucher, like cash. Office sales
         count as sold by Head office and don&apos;t appear in a till day or Cash-up. Item vouchers carry their
-        VAT when sold; if a dish&apos;s VAT has changed since the design was saved, issuing asks you to open the design
+        VAT when sold; if a dish&apos;s VAT has changed since the design was saved, selling one asks you to open the design
         and save it again.
       </InfoBox>
 
@@ -311,7 +321,7 @@ export function Section() {
       <DataTable
         head={['Block setting', 'What it does']}
         rows={[
-          ['Heading', 'The title above the shop. Leave it blank for the title in Gift vouchers, Settings, Website.'],
+          ['Heading', 'The title above the shop. Leave it blank for the title in Gift vouchers, Settings (Your website\'s gift voucher page).'],
           ['Words under it', 'A line under the title. Leave it blank for the line in Settings.'],
           ['Show the card', 'Each design\'s card, and the chosen one drawn as the guest fills the form in. Off: names and prices only.'],
           ['Width', 'Narrow, Boxed or Wide (the block\'s own setting: its Layout section keeps only the Boxed inset). From about 760 px across, the card sits beside the steps.'],
@@ -367,7 +377,7 @@ export function Section() {
         shows on anyone&apos;s account or in the check. With your loyalty programme off, the guest&apos;s own details,
         their data download, Sign out and Delete my account are under the vouchers too. With it on, those are on the
         loyalty card, on your website&apos;s Loyalty page and the loyalty web app, as long as the Loyalty web app is on
-        in Loyalty settings. With the programme on and its web app off, a guest has nowhere to see their details or
+        in Loyalty, Settings. With the programme on and its web app off, a guest has nowhere to see their details or
         delete their account themselves: if they ask, erase them in Loyalty, Members (or anonymise them in
         Customers), as below.
       </P>
@@ -395,8 +405,8 @@ export function Section() {
         <strong>Office</strong> to see only those. Each shows the amount, its state (Waiting for payment, Paid,
         Payment failed, Not paid, Refunded or Disputed) and the buyer. Purchases given up before they were paid
         (Payment failed, or Not paid: not paid in 30 minutes, or changed by the guest before paying) are left off so they don&apos;t push your paid sales down: choose{' '}
-        <strong>Given up, never paid</strong> or <strong>Every sale</strong> in <strong>Show</strong> to see them, or one
-        state only. The list shows 50 at a time; tap <strong>Show more</strong> for older ones. Open one to see what was
+        <strong>Given up, never paid</strong> or <strong>Every sale, given up or not</strong> in the list beside those
+        buttons to see them, or one state only. Vouchers sold at a till are on the Vouchers tab. The list shows 50 at a time; tap <strong>Show more</strong> for older ones. Open one to see what was
         bought and for whom, the card payment&apos;s Stripe reference (search for it in your Stripe dashboard), your
         platform fee, whether the buyer ticked the newsletter, its voucher (tap it to open it) and its refunds and card
         disputes. A sale that was never paid says so: its card payment reads Waiting for payment, Not paid or Payment
@@ -406,13 +416,13 @@ export function Section() {
       </P>
       <P>
         To find an older sale quickly, search for its voucher on the Vouchers tab (by its number, name or email), open it
-        and tap <strong>Open its sale</strong>. A change made in the voucher&apos;s drawer (a hold, a cancel) shows on its
+        and tap <strong>Open its sale</strong>. A change made to the voucher (a hold, a cancel) shows on its
         sale straight away.
       </P>
       <DataTable
         head={['Action', 'Who', 'What it does']}
         rows={[
-          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, the platform fee is given back too where one was taken (none is on your own Stripe account), and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded: the sale says so in place of the Refund button (give the money back in your Stripe dashboard and cancel the voucher instead), and if it was spent or held at a till after you opened the sale, the refund is refused and the sale is read again to show why; an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
+          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, the platform fee is given back too where one was taken (none is on your own Stripe account), and the voucher is cancelled. Give a reason, tap Refund, then confirm: a double tap only asks. A voucher that has been spent from can\'t be refunded: the sale says so in place of the Refund button (give the money back in your Stripe dashboard and cancel the voucher instead), and if it was spent or held at a till after you opened the sale, the refund is refused and the sale is read again to show why; an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
         ]}
       />
       <InfoBox type="warn">
@@ -426,7 +436,7 @@ export function Section() {
       <P>
         A design is something you sell. Tap <strong>New money voucher</strong> or <strong>New item voucher</strong>:
         a draft is added to your designs straight away and opens. Fill it in and press <strong>Save design</strong>;
-        your changes are kept only when you press Save. A draft you don&apos;t want can be deleted. Drag the designs
+        your changes are kept only when you save. A draft you don&apos;t want can be deleted. Drag the designs
         by their grip into the order buyers will see them in. Each design has:
       </P>
       <DataTable
@@ -434,12 +444,12 @@ export function Section() {
         rows={[
           ['Name', 'For you and on the website, for example Gift card.'],
           ['Kind', 'Money or Item. Changing it changes the card too: a card you never changed in the designer becomes the other kind\'s standard card (an item card made before What it buys grew a row counts too), and on a card you designed the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
-          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. A design on sale is issued from the office (Issue vouchers) and sold on your website when Website is ticked under where it is sold; selling at the till comes in the next updates.'],
+          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. A design on sale is sold where you tick under where it is sold: on your website, at the till and from the office (Sell a voucher).'],
           ['Amounts', 'A money voucher: up to 8 fixed amounts (drag them into order), and if you like an amount the buyer types between a lowest and a highest. From £1 to £100,000.'],
           ['Price', 'An item voucher has one price.'],
           ['How long it lasts', 'From 1 to 60 months (12 unless you change it). It runs from when the voucher is sold, or from the day a gift is sent if that is later, so a gift never arrives near the end of its life. Months are counted on the selling venue\'s calendar: bought at 00:30 on 1 May, a 3-month voucher lasts to 1 August.'],
           ['Where it can be spent', 'Every venue (including ones you open later) or the venues you pick.'],
-          ['Sold and spent', 'Where it is sold: your website, the till, the office. Where it is spent: the till, the kiosk, online ordering. Printed cards and item vouchers are spent at the till only.'],
+          ['Where it is sold and spent', 'Where it is sold: your website, the till, the office. Where it is spent: the till, the kiosk, online ordering. Printed cards and item vouchers are spent at the till only.'],
           ['Words', 'A description for the website, and terms (empty: the terms in Settings).'],
         ]}
       />
@@ -449,15 +459,14 @@ export function Section() {
       </P>
       <P>
         <strong>Copy</strong> makes a new draft from the design as it was last saved, so it waits until you have
-        saved your changes. Leaving a design or the Settings tab with changes not saved (the Designs button, or
-        the tabs at the top) asks first: <strong>Discard changes</strong> or <strong>Keep editing</strong>. One
-        question shows at a time, and it says where Discard changes takes you: the Designs button goes back to the
-        Designs list, a tab opens that tab. Closing a design, deleting it or discarding its changes always goes
-        back to the Designs list. Reloading the page or closing the browser tab asks too.
+        saved your changes. <strong>Undo changes</strong> beside Save design puts back what was saved. Leaving a design or
+        the Settings tab with changes not saved (All designs, or the tabs at the top) asks first:{' '}
+        <strong>Keep editing</strong> or <strong>Leave without saving</strong>. All designs, and deleting a design, go
+        back to the list of designs. Reloading the page or closing the browser tab asks too.
       </P>
       <InfoBox type="warn">
         The menu and the search (Ctrl K) ask too. Your browser&apos;s Back button doesn&apos;t: leaving a design,
-        the Settings tab or the card designer that way drops changes not saved. Press Save first.
+        the Settings tab or the card designer that way drops changes not saved. Save first.
       </InfoBox>
 
       <H3>Designing the voucher card</H3>
@@ -467,7 +476,7 @@ export function Section() {
         design and look at <strong>The card</strong>: it shows the front and back with sample words. Tap{' '}
         <strong>Design the card</strong> to open the card designer (save your other changes first); with Gift
         vouchers View it reads <strong>Look at the card</strong>, and opens the designer to look only. The
-        designer&apos;s <strong>Design</strong> button takes you back to the design. A design you
+        designer&apos;s <strong>The design</strong> button takes you back to the design. A design you
         made before the designer existed starts with the standard card: your logo, &ldquo;Gift voucher&rdquo;, the value
         (or what an item voucher buys), the QR code, the code and the expiry date on the front, and the terms, where
         it can be used and the voucher number on the back.
@@ -478,8 +487,9 @@ export function Section() {
         resize it, and blocks snap to the grid. The panel on the right sets the selected block&apos;s place (the
         Across, Down, Width and Height buttons are the easy way on a tablet), its font, size, colour, alignment and
         words. With nothing selected it sets the background. <strong>Front</strong> and <strong>Back</strong> switch
-        sides; the chips beside them change the sample amount. Nothing is kept until you press{' '}
-        <strong>Save</strong>; leaving with changes asks first.
+        sides; the amounts after <strong>Shown with</strong> change the sample amount. Nothing is kept until you tap{' '}
+        <strong>Save the card</strong>; leaving with changes asks first. <strong>Make a copy of it</strong> and{' '}
+        <strong>Take it off the card</strong> are at the foot of a block&apos;s panel.
       </P>
       <DataTable
         head={['Block', 'What it shows']}
@@ -494,7 +504,7 @@ export function Section() {
           ['Who it is for, who it is from, message', 'For gifts: the names and message the buyer gives. Empty when there are none (printed cards, vouchers bought for yourself).'],
           ['Logo', 'Your logo from Brand & theme, solid or faded (Transparency).'],
           ['Picture', 'A picture from your Media library, solid or faded (Transparency).'],
-          ['Text', 'Your own words. Tap the chips to add the voucher\'s own words: {value}, {item}, {recipient}, {from}, {message}, {expiry}, {number} and {valid_at}.'],
+          ['Text', 'Your own words. Tap one of the buttons under the box to put in what each voucher says for itself: {value}, {item}, {recipient}, {from}, {message}, {expiry}, {number} and {valid_at}.'],
           ['Line', 'A line across or down, thin, thick, dotted or dashed.'],
           ['Scratch-off panel', 'Where a print shop puts a scratch-off panel over the code and QR on printed cards. Its look is fixed (a grey dashed box); only its words and text size change.'],
         ]}
@@ -502,7 +512,7 @@ export function Section() {
       <P>
         <strong>Page setup</strong> sets the size (Card, the size of a bank card, for printed cards; A6, DL or A4 for
         vouchers printed at home or at the venue), landscape or portrait, the margin, the grid, the fonts and the
-        colours. <strong>Bleed</strong> (3 mm unless you change it) is extra background round the card that a print
+        colours; <strong>Use these</strong> puts them on the card. <strong>Bleed</strong> (3 mm unless you change it) is extra background round the card that a print
         shop cuts off, so the colour reaches the edge: keep it for printed cards, and take a background picture to the
         edge. On the card the red dashed line is where it is cut and the dotted line is the margin. Changing the page
         keeps blocks where they are and moves any that no longer fit back onto the card. <strong>Add a back</strong> puts
@@ -526,13 +536,13 @@ export function Section() {
         <strong>The value&apos;s size.</strong> With nothing selected, the panel on the right starts with{' '}
         <strong>The value</strong> (on an item voucher, <strong>What it buys</strong>) and its{' '}
         <strong>Text size</strong>: tap <strong>+</strong> or <strong>&minus;</strong> to go a size up or down, or pick
-        one from the list, from 5 pt to 96 pt (<strong>Standard</strong> is 24 pt for the value, 14 pt for what it
+        one from the list, from 5 pt to 96 pt (the one marked standard is 24 pt for the value, 14 pt for what it
         buys). Tapping the value on the card shows the same control first. A bigger size needs a bigger block: the
         designer checks every amount the design can show, not only the sample (its highest amount, the most a guest can
         choose and the longest a guest can type, such as £199.99 under £200), and when one doesn&apos;t fit it says
         which, marks the block with a red line and says how: an amount too wide <em>doesn&apos;t fit on one
         line</em>, one cut off only at the bottom is <em>too tall for this block</em>. It offers two ways out, both
-        measured on the card itself: <strong>Use 24 pt, the largest that fits</strong> (the biggest size in the list at
+        measured on the card itself: <strong>Use 24 pt, which fits</strong> (the biggest size in the list at
         which every amount fits the block as it is; nothing else on the card moves) or <strong>Make the block
         fit</strong> (the smallest block that holds it and covers nothing else on the card, in grid squares: it tries
         every width up to the card&apos;s, so words that wrap onto too many lines get a wider block with fewer lines
@@ -621,7 +631,7 @@ export function Section() {
         head={['File', 'What it is for']}
         rows={[
           ['Print-shop PDF', 'For a print shop: a first page of print notes (not a card), then each side of each card on its own page at its trimmed size plus 3 mm of bleed, the front then the back, card by card. In parts of 100 cards. The notes tell the shop the size, the page order and where each scratch-off panel goes.'],
-          ['CSV of the codes', 'For a print shop that prints the codes itself (a variable data run): each card\'s number, code, QR code text and value, one line a card.'],
+          ['The codes as a spreadsheet', 'A CSV file, for a print shop that prints the codes itself (a variable data run): each card\'s number, code, QR code text and value, one line a card.'],
           ['A4 sheets', 'For your own printer: as many cards as fit on an A4 sheet, with crop marks to cut along, and the backs on the next page so they land behind the fronts. How many depends on the card\'s size and which way it is turned: a standard card on its side fits 10 to an upright sheet (2 across, 5 down), an upright card fits 10 to a sheet on its side (5 across, 2 down), and a bigger card fewer. Print at actual size, on both sides, flipping on the side edge: the long edge for an upright sheet, the short edge for a sheet on its side. In parts of 100 cards.'],
         ]}
       />
@@ -667,7 +677,7 @@ export function Section() {
 
       <H3>Switching gift vouchers on</H3>
       <P>
-        In <strong>Settings</strong>, turn on <strong>Gift vouchers are on</strong> and press{' '}
+        In <strong>Settings</strong>, turn on <strong>Gift vouchers are on</strong> and tap{' '}
         <strong>Save settings</strong>. Vouchers need your website address (set in Website), because each
         voucher&apos;s page and the guest&apos;s account are served from it. Your website doesn&apos;t have to be
         published.
@@ -675,7 +685,7 @@ export function Section() {
 
       <H3>What buyers agree to</H3>
       <P>
-        The <strong>What buyers agree to</strong> card in Settings holds the sentence buyers tick before they pay. Leave
+        In Settings, <strong>What buyers agree to</strong> holds the sentence buyers tick before they pay. Leave
         it empty to use the sentence shown in grey, which names your Legal business name. You can write your own, up
         to 600 characters. Write <strong>{'{brand}'}</strong> for your brand name and{' '}
         <strong>{'{legal_name}'}</strong> for your Legal business name (Settings, Your business): the line under the box
@@ -684,8 +694,8 @@ export function Section() {
       </P>
       <P>
         A change applies to new purchases only: past sales keep the words their buyers ticked. The newsletter tick
-        under it is your group&apos;s newsletter sentence, the one online orders show too: the card shows it as buyers
-        see it, and you change it in Settings, Your business. The card also says which privacy page the shop links to,
+        under it is your group&apos;s newsletter sentence, the one online orders show too: it is shown there as buyers
+        see it, and you change it in Settings, Your business. It also says which privacy page the shop links to,
         or that there is none yet. The shop links only the privacy page your live website shows: make one in Website,
         Legal &amp; cookies, then publish your website. A website that isn&apos;t published, or is switched off, gives
         no link, and a privacy page made or renamed since you last published is linked once you publish again.
@@ -697,11 +707,11 @@ export function Section() {
         rows={[
           ['Offer guest accounts', 'Guests can make an account while they buy, to keep their vouchers and check balances. It is the same account as your loyalty programme\'s and works with loyalty switched off.'],
           ['A new design lasts', 'How many months a new design starts with.'],
-          ['The till\'s name for vouchers', 'What the till calls the tender on its Pay screen and receipts.'],
+          ['What the till calls vouchers', 'The name on the till\'s Pay screen and on receipts.'],
           ['Terms', 'Shown on every voucher whose design has no terms of its own (up to 2,000 characters).'],
-          ['Website', 'The title and line of the gift vouchers page on your website.'],
+          ['Your website\'s gift voucher page', 'Its title and the line under it.'],
           ['What buyers agree to', 'The sentence buyers tick before they pay, with your names filled in (see above).'],
-          ['Emails', 'The sender\'s name and reply address for voucher emails, and the hour a gift sent later goes out on its date (09:00 unless you change it), in the selling venue\'s time. Left empty, the From name shows in grey, and says under it, what is used instead: your venue\'s email From name, else your brand name. An address that isn\'t an email is pointed out and can\'t be saved; leave it empty for your venue\'s email settings.'],
+          ['Voucher emails', 'The sender\'s name and reply address, and the hour a gift sent later goes out on its date (09:00 unless you change it), in the selling venue\'s time. Left empty, the From name shows in grey, and says under it, what is used instead: your venue\'s email From name, else your brand name. An address that isn\'t an email is pointed out and can\'t be saved; leave it empty for your venue\'s email settings. The links to change the emails\' words are here too.'],
           ['Card payments on your website', 'Your Stripe account, with its own buttons (Save settings doesn\'t save it): connect Stripe, or add your own Stripe account\'s keys when the platform has set that up for your group. Owners and admins with Gift vouchers Manage can change it; anyone with View sees whether it is ready. A website sale paid on an account your group can\'t reach any more (it moved between Connect and its own Stripe account, or to another account of its own, or it was a test sale and the Stripe keys in use are live now: your own keys, or the platform\'s through Connect) can\'t be refunded from the Sales tab: it says where to refund it, and then you cancel its voucher. A Stripe account you unlinked or replaced through Connect still takes refunds from here.'],
         ]}
       />
@@ -715,7 +725,7 @@ export function Section() {
         Reports has a Gift vouchers part with five things to report on: Gift vouchers (every voucher sold, with its
         status, face value, what is left, where it was sold and when it expires), Gift voucher movements (everything
         sold, redeemed, given back, expired, put back, adjusted, cancelled and lost, on the day it happened, at the venue
-        where it happened), Gift voucher purchases (bought on your website or issued from the office), Gift voucher
+        where it happened), Gift voucher purchases (bought on your website or sold from the office), Gift voucher
         designs, and Gift voucher liability (what you owe on vouchers as at the end of a period: today for Today).
         Vouchers sold on your website or from the office are Head office: they belong to no venue, so they show only with
         every venue picked. Nothing in a report shows a code, an email or a message.
@@ -752,7 +762,7 @@ export function Section() {
         never takes a voucher&apos;s code: if you type one in, it asks for the number instead. That includes a code in
         the reason you give for extending or cancelling, also one with a character wrong, missing or extra; a reason
         with numbers and dates in it, like &ldquo;Extended by 30 days&rdquo; or &ldquo;Lost in post 2026&rdquo;, is
-        fine. Issuing vouchers stays on the Gift vouchers page, where the codes are shown once.
+        fine. Selling vouchers stays on the Gift vouchers page, where the codes are shown once.
       </P>
 
       <H3>Who can do what with gift vouchers</H3>
@@ -762,7 +772,7 @@ export function Section() {
         card. Use also sends a voucher&apos;s email again to
         the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library
         for them, prints a voucher, makes batches of printed cards, and extends a voucher, changes its recipient or
-        gives it a new code. Issuing from the office, adjusting, putting on hold, cancelling, forgetting a person,
+        gives it a new code. Selling from the office, adjusting, putting on hold, cancelling, forgetting a person,
         downloading a batch&apos;s print files, cancelling a batch and refunding a website sale also need the owner or
         admin role. Owners and
         admins manage by default, operators use, viewers have none. A role your group made itself starts with what it

@@ -18,7 +18,7 @@ export function Section() {
       <DataTable
         head={['What', 'Where', 'What it does']}
         rows={[
-          ['Tax rates', 'Menus → Tax rates', 'Your list of rates (Standard 20%, Zero 0%, Reduced 5%...). One is the default. A location can charge another % for a rate.'],
+          ['Tax rates', 'Menus → Tax rates', 'Your list of rates (Standard 20%, Zero 0%, Reduced 5%...). One is used where nothing is set. A venue can charge another % for a rate.'],
           ['Order types', 'Store tech → Order types', 'How an order is served: Eat in, Take out, Delivery, Collection and any you add (Drive thru, Staff meal...). They decide how tickets behave and can change a dish\'s tax.'],
           ['Revenue streams', 'Store tech → Revenue streams', 'Groups of tills for reporting sales by place or device (Restaurant, Bar, Kiosk). A stream picks which order types its tills offer and what each asks for. It doesn\'t decide tax.'],
         ]}
@@ -26,20 +26,19 @@ export function Section() {
 
       <H3>Tax rates</H3>
       <P>
-        <strong>Add rate</strong>: a name and a %, and optionally a different % at a location. The
-        rate marked <strong>Default</strong> is used for any dish that has no rate set anywhere;
-        <strong> Make default</strong> moves it. Drag rates into the order they appear in lists.
-        Removing a rate takes it off the lists; you can't remove the default, or a rate a menu
+        <strong>New rate</strong>: a name and a %, and a different % at a venue if you need one. The rate that
+        says <strong>Used where nothing is set</strong> is for any dish with no rate anywhere;{' '}
+        <strong>Use where nothing is set</strong> on another rate moves it, after asking. Drag rates into the order
+        they appear in lists. Removing a rate takes it off the lists; you can't remove that one, or a rate a menu
         still uses (the message names the menus). Sales already made keep the rate they had.
       </P>
 
       <H3>Setting a dish&apos;s tax</H3>
       <P>
         The <strong>Tax</strong> box is in the menu&apos;s Settings, each section&apos;s panel and each
-        dish&apos;s panel. Pick a <strong>Rate</strong>, or leave it as the default wording (the same as
-        what it sits under). Then add <strong>exceptions</strong> for when a different rate applies:
-        tap the order types it is for (none picked = any), optionally a location and the revenue
-        streams there, then the rate to charge.
+        dish&apos;s panel. Pick a rate, or leave it the same as what it sits under. Then add <strong>an exception</strong> for
+        when a different rate applies: the rate to charge, the order types it is for (none ticked: any), and
+        a venue and its revenue streams if it is only for them.
       </P>
       <DataTable
         head={['Which wins', '']}
@@ -57,8 +56,8 @@ export function Section() {
       <InfoBox type="info">
         Two exceptions that could both apply to the same sale at different rates are flagged in red
         and Save stays off until one changes. Under each Tax box a line shows what it gives for every
-        order type. <strong>Menus → Tax rates → Check</strong> shows every dish&apos;s rate for each
-        order type at a location and revenue stream, exactly as the till, online ordering and the
+        order type. <strong>What each dish is charged</strong>, on Menus → Tax rates, shows every dish&apos;s rate for each
+        order type at a venue and revenue stream, exactly as the till, online ordering and the
         Deliveroo file work it out.
       </InfoBox>
       <P>

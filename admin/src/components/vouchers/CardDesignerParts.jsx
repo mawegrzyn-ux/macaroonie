@@ -23,10 +23,9 @@
 // what is behind it), and offers no transparency as a way out.
 
 import { useEffect, useState } from 'react'
-import {
-  GripVertical, Plus, Minus, X, Copy, Trash2, Image as ImageIcon, Palette, Loader2, AlertTriangle, Maximize2, MousePointerClick,
-} from 'lucide-react'
+import { GripVertical, Plus, Minus, X, Copy, Trash2, Image as ImageIcon, Palette, AlertTriangle, Maximize2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Ask, Btn, Check, Field, IconBtn, Modal, Pick, Segmented, inputCls } from '@/components/kit'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { ColourPicker } from '@/components/ColourPicker'
 import { FONT_OPTIONS } from '@shared/fonts.js'
@@ -45,7 +44,7 @@ import { moneyShort } from '@shared/vouchers.js'
 export function PanelSection({ title, children, testId }) {
   return (
     <div className="px-4 py-3 border-b space-y-2.5" data-testid={testId}>
-      {title && <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</p>}
+      {title && <h3 className="text-sm font-semibold">{title}</h3>}
       {children}
     </div>
   )
@@ -54,50 +53,24 @@ export function PanelSection({ title, children, testId }) {
 function Stepper({ label, value, onChange, min, max }) {
   return (
     <div>
-      <p className="text-[11px] text-muted-foreground mb-0.5">{label}</p>
-      <div className="flex items-center border rounded-md">
-        <button type="button" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label={label + ' less'}
-          className="w-12 h-12 flex items-center justify-center disabled:opacity-30 touch-manipulation"><Minus className="w-4 h-4" /></button>
+      <p className="text-sm text-muted-foreground mb-0.5">{label}</p>
+      <div className="flex items-center border rounded-lg">
+        <IconBtn icon={Minus} label={label + ' less'} onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} />
         <span className="flex-1 text-center text-sm tabular-nums">{value}</span>
-        <button type="button" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label={label + ' more'}
-          className="w-12 h-12 flex items-center justify-center disabled:opacity-30 touch-manipulation"><Plus className="w-4 h-4" /></button>
+        <IconBtn icon={Plus} label={label + ' more'} onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} />
       </div>
     </div>
   )
 }
 
-export function Choice({ value, options, onChange, testId, wrap = false }) {
-  return (
-    <div className={cn('flex border rounded-md overflow-hidden', wrap && 'flex-wrap')} data-testid={testId}>
-      {options.map(([v, l]) => (
-        <button key={String(v)} type="button" onClick={() => onChange(v)} aria-pressed={value === v} data-value={String(v)}
-          className={cn('flex-1 text-xs min-h-[48px] px-2 touch-manipulation', value === v ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
-          {l}
-        </button>
-      ))}
-    </div>
-  )
+/** A few choices side by side. options: [[value, words]]. */
+export function Choice({ value, options, onChange, testId, label }) {
+  return <Segmented value={value} options={options.map(([v, words]) => ({ value: v, label: words }))} onChange={onChange} testid={testId} label={label} />
 }
 
-function Tick({ label, checked, onChange, hint }) {
-  return (
-    <label className="flex items-start gap-2 text-sm min-h-[48px] py-1 cursor-pointer touch-manipulation">
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} className="w-5 h-5 mt-0.5 shrink-0" />
-      <span>{label}{hint && <span className="block text-[11px] text-muted-foreground">{hint}</span>}</span>
-    </label>
-  )
-}
-
-function Select({ value, onChange, children, label, testId, disabled }) {
-  return (
-    <select value={value} onChange={e => onChange(e.target.value)} aria-label={label} data-testid={testId} disabled={disabled}
-      className="w-full text-sm border rounded-md px-2 min-h-[48px] bg-background touch-manipulation disabled:opacity-60">
-      {children}
-    </select>
-  )
-}
-
-const panelBtn = 'w-full inline-flex items-center justify-center gap-1.5 text-sm border rounded-md min-h-[48px] px-3 hover:bg-accent touch-manipulation disabled:opacity-50'
+const FontPick = ({ value, onChange, label, testId, children }) => (
+  <Pick value={value} onChange={onChange} label={label} data-testid={testId} className="w-full">{children}</Pick>
+)
 
 // ── Tray ────────────────────────────────────────────────────────────────────
 
@@ -129,12 +102,12 @@ const TRAY = [
 export function Tray({ face, onAdd, onDragStart, disabled }) {
   return (
     <aside className="w-60 shrink-0 border-r bg-background overflow-y-auto" data-testid="vd-tray">
-      <div className="px-3 py-2 border-b text-xs text-muted-foreground">
-        Drag onto the card, or tap + to add to the {face}.
+      <div className="px-3 py-2 border-b text-sm text-muted-foreground">
+        {disabled ? 'What can go on the ' + face + ' of a card.' : 'Drag one onto the card, or tap + to add it to the ' + face + '.'}
       </div>
       {TRAY.map(([group, rows]) => (
         <div key={group}>
-          <p className="px-3 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{group}</p>
+          <h3 className="px-3 pt-3 pb-1 text-sm font-semibold">{group}</h3>
           <div className="px-2 pb-1">
             {rows.map(([type, hint]) => (
               <div key={type} className={cn('flex items-center gap-1 rounded-md', disabled && 'opacity-50')}>
@@ -143,14 +116,10 @@ export function Tray({ face, onAdd, onDragStart, disabled }) {
                   <GripVertical className="w-4 h-4" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs truncate">{BLOCK_LABELS[type]}</p>
-                  <p className="text-[10px] text-muted-foreground truncate">{hint}</p>
+                  <p className="text-sm">{BLOCK_LABELS[type]}</p>
+                  <p className="text-xs text-muted-foreground">{hint}</p>
                 </div>
-                <button type="button" onClick={() => onAdd(type)} disabled={disabled} aria-label={'Add ' + BLOCK_LABELS[type]}
-                  data-testid={'vd-add-' + type}
-                  className="w-12 h-12 flex items-center justify-center rounded-md hover:bg-accent text-primary shrink-0 touch-manipulation disabled:opacity-50">
-                  <Plus className="w-4 h-4" />
-                </button>
+                <IconBtn icon={Plus} label={'Add ' + BLOCK_LABELS[type]} onClick={() => onAdd(type)} disabled={disabled} data-testid={'vd-add-' + type} className="text-foreground" />
               </div>
             ))}
           </div>
@@ -180,21 +149,14 @@ export function TextSize({ block, onChange, disabled, testId = 'vd-size' }) {
   const list = [...new Set([...TEXT_SIZES_PT, ...(own != null ? [own] : [])])].sort((a, b) => a - b)
   const down = [...list].reverse().find(s => s < now)
   const up = list.find(s => s > now)
-  const step = 'w-12 h-12 shrink-0 flex items-center justify-center border rounded-md hover:bg-accent disabled:opacity-30 touch-manipulation'
   return (
     <div>
-      <p className="text-[11px] text-muted-foreground mb-0.5">Text size</p>
-      <div className="flex items-center gap-1.5">
-        <button type="button" className={step} onClick={() => onChange(down)} disabled={disabled || down == null || now <= SIZE_PT_MIN}
-          aria-label="Smaller text" data-testid={testId + '-down'}><Minus className="w-4 h-4" /></button>
-        <div className="flex-1 min-w-0">
-          <Select value={own == null ? '' : String(own)} onChange={v => onChange(v === '' ? undefined : Number(v))} label="Text size" testId={testId} disabled={disabled}>
-            <option value="">Standard ({std} pt)</option>
-            {list.map(s => <option key={s} value={s}>{s} pt</option>)}
-          </Select>
-        </div>
-        <button type="button" className={step} onClick={() => onChange(up)} disabled={disabled || up == null || now >= SIZE_PT_MAX}
-          aria-label="Bigger text" data-testid={testId + '-up'}><Plus className="w-4 h-4" /></button>
+      <p className="text-sm text-muted-foreground mb-0.5">Text size</p>
+      <div className="flex items-center gap-1">
+        <IconBtn icon={Minus} label="Smaller text" onClick={() => onChange(down)} disabled={disabled || down == null || now <= SIZE_PT_MIN} data-testid={testId + '-down'} className="border" />
+        <Pick value={own == null ? '' : String(own)} onChange={v => onChange(v === '' ? undefined : Number(v))} label="Text size" data-testid={testId} disabled={disabled} className="flex-1 min-w-0"
+          options={[{ value: '', label: std + ' pt (standard)' }, ...list.map(s => ({ value: s, label: s + ' pt' }))]} />
+        <IconBtn icon={Plus} label="Bigger text" onClick={() => onChange(up)} disabled={disabled || up == null || now >= SIZE_PT_MAX} data-testid={testId + '-up'} className="border" />
       </div>
     </div>
   )
@@ -214,22 +176,16 @@ export function Transparency({ value, onChange, disabled, testId = 'vd-opacity' 
   const less = [...list].reverse().find(t => t < now)
   const more = list.find(t => t > now)
   const set = t => onChange(opacityFor(t))
-  const step = 'w-12 h-12 shrink-0 flex items-center justify-center border rounded-md hover:bg-accent disabled:opacity-30 touch-manipulation'
   return (
     <div>
-      <p className="text-[11px] text-muted-foreground mb-0.5">Transparency</p>
-      <div className="flex items-center gap-1.5">
-        <button type="button" className={step} onClick={() => set(less)} disabled={disabled || less == null}
-          aria-label="Less see-through" data-testid={testId + '-down'}><Minus className="w-4 h-4" /></button>
-        <div className="flex-1 min-w-0">
-          <Select value={String(now)} onChange={v => set(Number(v))} label="Transparency" testId={testId} disabled={disabled}>
-            {list.map(t => <option key={t} value={t}>{t === 0 ? 'None (solid)' : t + '%'}</option>)}
-          </Select>
-        </div>
-        <button type="button" className={step} onClick={() => set(more)} disabled={disabled || more == null}
-          aria-label="More see-through" data-testid={testId + '-up'}><Plus className="w-4 h-4" /></button>
+      <p className="text-sm text-muted-foreground mb-0.5">Transparency</p>
+      <div className="flex items-center gap-1">
+        <IconBtn icon={Minus} label="Less see-through" onClick={() => set(less)} disabled={disabled || less == null} data-testid={testId + '-down'} className="border" />
+        <Pick value={String(now)} onChange={v => set(Number(v))} label="Transparency" data-testid={testId} disabled={disabled} className="flex-1 min-w-0"
+          options={list.map(t => ({ value: t, label: t === 0 ? 'None (solid)' : t + '%' }))} />
+        <IconBtn icon={Plus} label="More see-through" onClick={() => set(more)} disabled={disabled || more == null} data-testid={testId + '-up'} className="border" />
       </div>
-      <p className="text-[11px] text-muted-foreground mt-1">
+      <p className="text-xs text-muted-foreground mt-1">
         The higher it is, the fainter the picture and the more of the card&apos;s colour shows through it. The words and
         blocks over it stay as they are.
       </p>
@@ -301,7 +257,7 @@ function JpgNote({ url, where = 'image', fit, align, box, behind }) {
   const fix = 'save it again as a PNG (or WebP, GIF or SVG) with a see-through background (most design apps call it transparent)' +
     (logo ? ' and upload it in Brand & theme' : ', upload it and pick it')
   return (
-    <p className="text-[11px] rounded-md bg-amber-50 text-amber-900 border border-amber-200 p-2" data-testid="vd-picture-jpg"
+    <p className="text-sm rounded-lg bg-amber-50 text-amber-900 border border-amber-200 p-2" data-testid="vd-picture-jpg"
       data-sure={out.sure ? 'yes' : 'no'}>
       {out.sure ? (
         <>
@@ -345,8 +301,8 @@ export function FitNote({ block, fit, onFit, onSize, disabled, testId = 'vd-fit'
     ? fit.words + ' (' + (CARD_AMOUNT_WORDS[fit.from] || 'an amount it sells') + ')'
     : 'The words'
   return (
-    <div className="rounded-md bg-amber-50 text-amber-900 border border-amber-200 p-2.5 space-y-2" data-testid={testId}>
-      <p className="text-xs flex gap-1.5">
+    <div className="rounded-lg bg-amber-50 text-amber-900 border border-amber-200 p-2.5 space-y-2" data-testid={testId}>
+      <p className="text-sm flex gap-1.5">
         <AlertTriangle className="w-4 h-4 shrink-0 mt-px" />
         <span>
           {fit.one_line && fit.across && <>{what} doesn&apos;t fit on one line in this block at {pt} pt, so the card cuts it off or splits it.{' '}</>}
@@ -356,17 +312,13 @@ export function FitNote({ block, fit, onFit, onSize, disabled, testId = 'vd-fit'
         </span>
       </p>
       {fit.fit_pt != null && !disabled && onSize && (
-        <button type="button" onClick={() => onSize(fit.fit_pt)} className={cn(panelBtn, 'bg-background')} data-testid={testId + '-smaller'}>
-          <Minus className="w-4 h-4" /> Use {fit.fit_pt} pt, the largest that fits
-        </button>
+        <Btn onClick={() => onSize(fit.fit_pt)} className="w-full text-foreground" data-testid={testId + '-smaller'}>Use {fit.fit_pt} pt, which fits</Btn>
       )}
       {fit.can && !disabled && (
-        <button type="button" onClick={onFit} className={cn(panelBtn, 'bg-background')} data-testid={testId + '-make'}>
-          <Maximize2 className="w-4 h-4" /> Make the block fit
-        </button>
+        <Btn onClick={onFit} className="w-full text-foreground" data-testid={testId + '-make'}><Maximize2 className="w-4 h-4" /> Make the block fit</Btn>
       )}
       {fit.can && fit.covers && !disabled && (
-        <p className="text-[11px]" data-testid={testId + '-covers'}>The bigger block covers others on the card: they show an orange outline, so move them.</p>
+        <p className="text-sm" data-testid={testId + '-covers'}>The bigger block covers others on the card: they show an orange outline, so move them.</p>
       )}
     </div>
   )
@@ -400,7 +352,7 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
     <div onPointerDown={e => e.stopPropagation()} data-testid="vd-inspector">
       <div className="px-4 h-14 border-b flex items-center justify-between gap-2">
         <p className="text-sm font-semibold truncate" data-testid="vd-inspector-title">{BLOCK_LABELS[block.type]}</p>
-        <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 flex items-center justify-center rounded-md hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
+        <IconBtn icon={X} label="Close" onClick={onClose} />
       </div>
       <fieldset disabled={disabled} className="contents">
         {headline && (
@@ -416,7 +368,7 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
             <Stepper label="Width" value={block.w} min={1} max={g.cols - block.x} onChange={v => onUpdate({ w: v })} />
             <Stepper label="Height" value={block.h} min={1} max={g.rows - block.y} onChange={v => onUpdate({ h: v })} />
           </div>
-          <p className="text-[11px] text-muted-foreground tabular-nums" data-testid="vd-block-mm">
+          <p className="text-sm text-muted-foreground tabular-nums" data-testid="vd-block-mm">
             {Math.round(box.width * 10) / 10} x {Math.round(box.height * 10) / 10} mm
           </p>
         </PanelSection>
@@ -425,11 +377,11 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
           <PanelSection title="Look">
             {textual && (
               <div>
-                <p className="text-[11px] text-muted-foreground mb-0.5">Font</p>
-                <Select value={o.font || ''} onChange={v => onOpts({ font: v || undefined })} label="Font" testId="vd-font">
+                <p className="text-sm text-muted-foreground mb-0.5">Font</p>
+                <FontPick value={o.font || ''} onChange={v => onOpts({ font: v || undefined })} label="Font" testId="vd-font">
                   <option value="">The card&apos;s fonts (Page setup)</option>
                   <FontOptions />
-                </Select>
+                </FontPick>
               </div>
             )}
             {!headline && (
@@ -443,7 +395,7 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
                 <ColourPicker size="touch" label="Colour" optional placeholder="The card's colours" value={o.color || null}
                   onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
                 <div>
-                  <p className="text-[11px] text-muted-foreground mb-0.5">Align</p>
+                  <p className="text-sm text-muted-foreground mb-0.5">Align</p>
                   <Choice value={o.align || 'left'} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={v => onOpts({ align: v })} testId="vd-align" />
                 </div>
                 <Choice value={o.weight || (['value', 'item', 'code'].includes(block.type) ? 'bold' : 'normal')}
@@ -456,12 +408,11 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
         {block.type === 'text' && (
           <PanelSection title="Words">
             <textarea value={o.text || ''} maxLength={500} rows={4} onChange={e => onOpts({ text: e.target.value })} data-testid="vd-text"
-              aria-label="Words" className="w-full text-sm border rounded-md px-2 py-1.5 touch-manipulation" />
-            <p className="text-[11px] text-muted-foreground">Tap to add the voucher&apos;s own words:</p>
+              aria-label="Words" className={cn(inputCls, 'h-auto py-2')} />
+            <p className="text-sm text-muted-foreground">Tap one to put in what each voucher says for itself:</p>
             <div className="flex flex-wrap gap-1.5">
               {PLACEHOLDERS.map(p => (
-                <button key={p} type="button" onClick={() => onOpts({ text: ((o.text || '') + ' {' + p + '}').trim() })}
-                  className="text-xs border rounded-full px-3 min-h-[48px] hover:bg-accent touch-manipulation font-mono">{'{' + p + '}'}</button>
+                <Btn key={p} onClick={() => onOpts({ text: ((o.text || '') + ' {' + p + '}').trim() })} className="px-3 font-mono">{'{' + p + '}'}</Btn>
               ))}
             </div>
           </PanelSection>
@@ -470,19 +421,17 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
         {block.type in DEFAULT_PREFIX && block.type !== 'code' && (
           <PanelSection title="Words before it">
             <input value={o.prefix ?? DEFAULT_PREFIX[block.type]} maxLength={40} onChange={e => onOpts({ prefix: e.target.value })}
-              aria-label="Words before it" data-testid="vd-prefix" className="w-full text-sm border rounded-md px-2 min-h-[48px]" />
-            <p className="text-[11px] text-muted-foreground">Leave it empty for none.</p>
+              aria-label="Words before it" data-testid="vd-prefix" className={inputCls} />
+            <p className="text-sm text-muted-foreground">Leave it empty for none.</p>
           </PanelSection>
         )}
 
         {(block.type === 'image' || block.type === 'logo') && (
           <PanelSection title={block.type === 'image' ? 'Picture' : 'Logo'}>
             {block.type === 'image' && (
-              <button type="button" className={panelBtn} onClick={() => setMediaOpen(true)} data-testid="vd-image-pick">
-                <ImageIcon className="w-4 h-4" /> {o.picture ? 'Change the picture' : 'Pick a picture'}
-              </button>
+              <Btn className="w-full" onClick={() => setMediaOpen(true)} data-testid="vd-image-pick"><ImageIcon className="w-4 h-4" /> {o.picture ? 'Change the picture' : 'Pick a picture'}</Btn>
             )}
-            {mediaError && <p className="text-[11px] text-destructive">{mediaError}</p>}
+            {mediaError && <p className="text-sm text-destructive" role="alert">{mediaError}</p>}
             <JpgNote url={block.type === 'image' ? o.picture?.url : logoUrl} where={block.type} box={box}
               fit={o.fit || (block.type === 'logo' ? 'contain' : 'cover')} align={o.align || 'center'} behind={pictureBehind(face, block)} />
             <Choice value={o.fit || (block.type === 'logo' ? 'contain' : 'cover')} options={[['cover', 'Fill and crop'], ['contain', 'Fit inside']]} onChange={v => onOpts({ fit: v })} />
@@ -495,9 +444,7 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
 
         {block.type === 'line' && (
           <PanelSection title="Line">
-            <Select value={o.style || 'thin'} onChange={v => onOpts({ style: v })} label="Line style">
-              {LINE_STYLES.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
-            </Select>
+            <Pick value={o.style || 'thin'} onChange={v => onOpts({ style: v })} label="Line style" className="w-full" options={LINE_STYLES.map(s => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} />
             <Choice value={o.direction || 'across'} options={[['across', 'Across'], ['down', 'Down']]} onChange={v => onOpts({ direction: v })} />
             <ColourPicker size="touch" label="Colour" optional placeholder="The accent colour" value={o.color || null} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
           </PanelSection>
@@ -506,8 +453,8 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
         {block.type === 'panel' && (
           <PanelSection title="Scratch-off panel">
             <input value={o.text ?? PANEL_TEXT} maxLength={60} onChange={e => onOpts({ text: e.target.value })} aria-label="Words on the proof"
-              className="w-full text-sm border rounded-md px-2 min-h-[48px]" />
-            <p className="text-[11px] text-muted-foreground">
+              className={inputCls} />
+            <p className="text-sm text-muted-foreground">
               Put it over the code and QR. It shows as a grey dashed box here and on proofs, and is left out of the print
               shop&apos;s files, which tell them where it goes, so its look is fixed. Printed cards are spent at the till only.
             </p>
@@ -516,16 +463,13 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
 
         {FROM_WORDS[block.type] && (
           <PanelSection>
-            <p className="text-[11px] text-muted-foreground">{FROM_WORDS[block.type]}</p>
+            <p className="text-sm text-muted-foreground">{FROM_WORDS[block.type]}</p>
           </PanelSection>
         )}
 
         <PanelSection>
-          <button type="button" onClick={onDuplicate} className={panelBtn} data-testid="vd-duplicate"><Copy className="w-4 h-4" /> Duplicate</button>
-          <button type="button" onClick={onRemove} data-testid="vd-remove"
-            className="w-full inline-flex items-center justify-center gap-1.5 text-sm rounded-md min-h-[48px] text-destructive bg-destructive/10 hover:bg-destructive/20 touch-manipulation">
-            <Trash2 className="w-4 h-4" /> Remove from the card
-          </button>
+          <Btn onClick={onDuplicate} className="w-full" data-testid="vd-duplicate"><Copy className="w-4 h-4" /> Make a copy of it</Btn>
+          <Btn onClick={onRemove} className="w-full text-destructive" data-testid="vd-remove"><Trash2 className="w-4 h-4" /> Take it off the card</Btn>
         </PanelSection>
       </fieldset>
       <MediaLibraryModal open={mediaOpen} mode="picker" onClose={() => setMediaOpen(false)}
@@ -554,13 +498,13 @@ function QrPanel({ block, face, box, onOpts, disabled }) {
     <PanelSection title="QR code">
       <ColourPicker size="touch" label="Colour" value={o.color || '#000000'} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} testId="vd-qr-colour" />
       <div className="space-y-1.5">
-        <p className="text-[11px] text-muted-foreground">Background</p>
+        <p className="text-sm text-muted-foreground">Background</p>
         <Choice value={clear ? 'clear' : 'colour'} testId="vd-qr-bg"
           options={[['colour', 'Colour'], ['clear', 'See-through']]}
           onChange={v => onOpts({ background: v === 'clear' ? QR_CLEAR : clear ? undefined : o.background })} />
         {clear ? (
-          <p className="text-[11px] text-muted-foreground" data-testid="vd-qr-clear-note">
-            Transparent: no square behind the code, the card shows through round it.
+          <p className="text-sm text-muted-foreground" data-testid="vd-qr-clear-note">
+            No square behind the code, the card shows through round it.
           </p>
         ) : (
           <ColourPicker size="touch" value={o.background || '#ffffff'} onChange={v => onOpts({ background: !v || v === '#ffffff' ? undefined : v })}
@@ -568,19 +512,19 @@ function QrPanel({ block, face, box, onOpts, disabled }) {
         )}
       </div>
       {check.problems.length > 0 ? (
-        <div className="rounded-md bg-amber-50 text-amber-900 border border-amber-200 p-2.5 space-y-1.5" data-testid="vd-qr-scan">
+        <div className="rounded-lg bg-amber-50 text-amber-900 border border-amber-200 p-2.5 space-y-1.5 text-sm" data-testid="vd-qr-scan">
           {check.problems.map(p => (
-            <p key={p.code} className="text-xs flex gap-1.5" data-code={p.code}><AlertTriangle className="w-4 h-4 shrink-0 mt-px" /><span>{p.words}</span></p>
+            <p key={p.code} className="flex gap-1.5" data-code={p.code}><AlertTriangle className="w-4 h-4 shrink-0 mt-px" /><span>{p.words}</span></p>
           ))}
-          <p className="text-[11px]">You can still save it: check a printed proof scans with a phone first.</p>
+          <p>You can still save it: check a printed proof scans with a phone first.</p>
         </div>
       ) : (
-        <p className="text-[11px] text-muted-foreground" data-testid="vd-qr-scan-ok">
+        <p className="text-sm text-muted-foreground" data-testid="vd-qr-scan-ok">
           It carries the voucher&apos;s code: the till opens the voucher when it is scanned. A dark code on a light background scans best.
         </p>
       )}
       {small && (
-        <p className="text-[11px] text-amber-800" data-testid="vd-qr-size">Make it at least 15 mm across so phones and tills scan it easily.</p>
+        <p className="text-sm text-amber-800" data-testid="vd-qr-size">Make it at least 15 mm across so phones and tills scan it easily.</p>
       )}
     </PanelSection>
   )
@@ -605,16 +549,14 @@ export function FacePanel({ layout, face, fits = {}, onHeadlineSize, onFit, onSe
         <PanelSection key={b.id} title={(b.type === 'value' ? 'The value' : 'What it buys') + (headlines.length > 1 ? ' (' + (i + 1) + ')' : '')} testId="vd-face-headline">
           <TextSize block={b} onChange={pt => onHeadlineSize(b.id, pt)} disabled={disabled} testId="vd-head-size" />
           <FitNote block={b} fit={fits[b.id]} onFit={() => onFit(b.id)} onSize={pt => onHeadlineSize(b.id, pt)} disabled={disabled} testId="vd-head-fit" />
-          <button type="button" className={panelBtn} onClick={() => onSelect(b.id)} data-testid="vd-head-select">
-            <MousePointerClick className="w-4 h-4" /> Select it for its font, colour and place
-          </button>
+          <Btn className="w-full h-auto min-h-[48px] py-2 whitespace-normal" onClick={() => onSelect(b.id)} data-testid="vd-head-select">Change its font, colour and place</Btn>
         </PanelSection>
       ))}
       <fieldset disabled={disabled} className="contents">
         <PanelSection title="Background">
           <ColourPicker size="touch" label="Colour" value={bg.color} onChange={v => onBackground({ color: v || DEFAULT_COLOURS.background })} disabled={disabled} testId="vd-bg-colour" />
           <div className="space-y-2">
-            <p className="text-[11px] text-muted-foreground">Picture</p>
+            <p className="text-sm text-muted-foreground">Picture</p>
             {bg.picture && (
               // Over the card's colour at its transparency, as the card draws it (D2): see-through parts show the colour.
               <div className="w-full h-20 rounded-md border overflow-hidden" style={{ backgroundColor: bg.color }}>
@@ -622,20 +564,16 @@ export function FacePanel({ layout, face, fits = {}, onHeadlineSize, onFit, onSe
                   style={{ opacity: (pictureOpacity(bg.opacity) ?? 100) / 100 }} />
               </div>
             )}
-            <button type="button" className={panelBtn} onClick={() => setMediaOpen(true)} data-testid="vd-bg-pick">
-              <ImageIcon className="w-4 h-4" /> {bg.picture ? 'Change the picture' : 'Pick a picture'}
-            </button>
+            <Btn className="w-full" onClick={() => setMediaOpen(true)} data-testid="vd-bg-pick"><ImageIcon className="w-4 h-4" /> {bg.picture ? 'Change the picture' : 'Pick a picture'}</Btn>
             {bg.picture && (
               <>
                 <JpgNote url={bg.picture.url} where="background" fit={bg.fit} behind={pictureBehind(f)} />
                 <Choice value={bg.fit} options={[['cover', 'Fill the card'], ['contain', 'Fit inside']]} onChange={fit => onBackground({ fit })} testId="vd-bg-fit" />
                 <Transparency value={bg.opacity} onChange={opacity => onBackground({ opacity })} disabled={disabled} testId="vd-bg-opacity" />
-                <button type="button" className={panelBtn} onClick={() => onBackground({ picture: null, opacity: undefined })} data-testid="vd-bg-remove">
-                  <X className="w-4 h-4" /> No picture
-                </button>
+                <Btn className="w-full" onClick={() => onBackground({ picture: null, opacity: undefined })} data-testid="vd-bg-remove"><X className="w-4 h-4" /> No picture</Btn>
               </>
             )}
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Fill the card takes the picture to the edge and into the bleed (the 3 mm a print shop cuts off), so keep
               what matters in it away from the edges. Fit inside shows all of it inside the card. A picture&apos;s
               see-through parts (a PNG, WebP, GIF or SVG saved with them) show this colour, on screen and in print.
@@ -643,10 +581,8 @@ export function FacePanel({ layout, face, fits = {}, onHeadlineSize, onFit, onSe
           </div>
         </PanelSection>
         <PanelSection title="Your brand">
-          <button type="button" className={panelBtn} onClick={onUseBrand} disabled={!brand} data-testid="vd-use-brand">
-            {brand ? <Palette className="w-4 h-4" /> : <Loader2 className="w-4 h-4 animate-spin" />} Use the brand
-          </button>
-          <p className="text-[11px] text-muted-foreground" data-testid="vd-brand-note">
+          <Btn className="w-full" onClick={onUseBrand} busy={!brand} data-testid="vd-use-brand">{brand && <Palette className="w-4 h-4" />} Use the brand</Btn>
+          <p className="text-sm text-muted-foreground" data-testid="vd-brand-note">
             {brandNote || 'Takes the colours and fonts from Brand & theme. The logo block always shows your logo.'}
           </p>
         </PanelSection>
@@ -654,31 +590,22 @@ export function FacePanel({ layout, face, fits = {}, onHeadlineSize, onFit, onSe
         {face === 'back' && !disabled && (
           <PanelSection>
             {confirmBack ? (
-              <div className="space-y-2">
-                <p className="text-xs">Take the back off? Its {f.blocks.length} block{f.blocks.length === 1 ? '' : 's'} go with it when you save.</p>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => { setConfirmBack(false); onRemoveBack() }} data-testid="vd-back-remove-yes"
-                    className="flex-1 text-sm rounded-md min-h-[48px] bg-destructive text-destructive-foreground touch-manipulation">Yes, take it off</button>
-                  <button type="button" onClick={() => setConfirmBack(false)} className="flex-1 text-sm border rounded-md min-h-[48px] touch-manipulation">Keep it</button>
-                </div>
-              </div>
+              <Ask title="Take the back off?" text={(f.blocks.length === 1 ? 'Its block goes' : 'Its ' + f.blocks.length + ' blocks go') + ' with it when you save.'} yes="Yes, take it off" no="Keep it"
+                onYes={() => { setConfirmBack(false); onRemoveBack() }} onNo={() => setConfirmBack(false)} testid="vd-back-remove" />
             ) : (
-              <button type="button" onClick={() => (f.blocks.length ? setConfirmBack(true) : onRemoveBack())} data-testid="vd-back-remove"
-                className="w-full inline-flex items-center justify-center gap-1.5 text-sm border rounded-md min-h-[48px] text-destructive hover:bg-destructive/10 touch-manipulation">
-                <Trash2 className="w-4 h-4" /> Take the back off
-              </button>
+              <Btn className="w-full text-destructive" onClick={() => (f.blocks.length ? setConfirmBack(true) : onRemoveBack())} data-testid="vd-back-remove"><Trash2 className="w-4 h-4" /> Take the back off</Btn>
             )}
           </PanelSection>
         )}
       </fieldset>
       <PanelSection title="How it works">
-        <ul className="text-xs text-muted-foreground space-y-1.5 list-disc pl-4">
+        <ul className="text-sm text-muted-foreground space-y-1.5 list-disc pl-4">
           <li>Drag a block from the left onto the card, or tap + to add it.</li>
           <li>Tap a block to select it, then drag it to move, or drag the blue corner to resize. Blocks snap to the grid.</li>
           <li>The dashed line is where the card is cut; the dotted line is the margin. Keep words inside the margin.</li>
           <li>The words shown are a sample. Each voucher shows its own value, code, names and dates.</li>
           <li>A red line along the bottom of a block means its words are cut off, for the value at any amount the design sells: make it bigger (Make the block fit) or the text smaller.</li>
-          <li>Nothing is kept until you press Save.</li>
+          <li>Nothing is kept until you save the card.</li>
         </ul>
       </PanelSection>
       <MediaLibraryModal open={mediaOpen} mode="picker" onClose={() => setMediaOpen(false)}
@@ -705,90 +632,55 @@ export function PageSetupModal({ layout, brand, onClose, onApply }) {
   const next = normaliseVoucherLayout({ ...layout, ...f })
   const g = cardGeometry(next)
   const siteFonts = [brand?.fonts?.heading, brand?.fonts?.body].filter(Boolean)
+  const [start] = useState(() => JSON.stringify(f))
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-md max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()} data-testid="vd-setup">
-        <div className="px-5 h-14 border-b flex items-center justify-between">
-          <h2 className="font-semibold text-sm">Page setup</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
-        </div>
-        <div className="p-5 space-y-4">
-          <div>
-            <p className="text-xs font-medium mb-1">Size</p>
-            <Choice value={f.size} wrap testId="vd-setup-size" onChange={v => set('size', v)}
-              options={SIZES.map(s => { const [w, h] = pageSizeMm(s, 'portrait'); return [s, (s === 'card' ? 'Card' : s) + ' ' + h + ' x ' + w] })} />
-            <p className="text-[11px] text-muted-foreground mt-1">Card is a bank card&apos;s size, for printed cards. A6, DL and A4 suit vouchers printed at home or at the venue.</p>
-          </div>
-          <div>
-            <p className="text-xs font-medium mb-1">Orientation</p>
-            <Choice value={f.orientation} options={[['landscape', 'Landscape'], ['portrait', 'Portrait']]} onChange={v => set('orientation', v)} testId="vd-setup-orientation" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <p className="text-xs font-medium mb-1">Margin</p>
-              <Select value={String(f.margin_mm)} onChange={v => set('margin_mm', Number(v))} label="Margin">
-                {MARGINS.map(v => <option key={v} value={v}>{v} mm</option>)}
-              </Select>
-            </div>
-            <div>
-              <p className="text-xs font-medium mb-1">Bleed</p>
-              <Choice value={f.bleed_mm} options={[[0, 'None'], [3, '3 mm']]} onChange={v => set('bleed_mm', v)} testId="vd-setup-bleed" />
-            </div>
-          </div>
-          <p className="text-[11px] text-muted-foreground -mt-2">Bleed is extra background round the card that a print shop cuts off, so the colour reaches the edge. Keep 3 mm for printed cards.</p>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <p className="text-xs font-medium mb-1">Grid columns</p>
-              <Choice value={f.cols} options={GRID_COLS.map(c => [c, String(c)])} onChange={v => set('cols', v)} />
-            </div>
-            <div>
-              <p className="text-xs font-medium mb-1">Row height</p>
-              <Choice value={f.row_mm} options={ROW_MM.map(r => [r, String(r)])} onChange={v => set('row_mm', v)} />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-medium">Fonts</p>
-            <div>
-              <p className="text-[11px] text-muted-foreground mb-0.5">Headings and the value</p>
-              <Select value={f.font_heading} onChange={v => set('font_heading', v)} label="Heading font" testId="vd-setup-heading">
-                <FontOptions />
-              </Select>
-            </div>
-            <div>
-              <p className="text-[11px] text-muted-foreground mb-0.5">Text</p>
-              <Select value={f.font_body} onChange={v => set('font_body', v)} label="Text font" testId="vd-setup-body">
-                <FontOptions />
-              </Select>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {siteFonts.length > 0 && (
-                <button type="button" className="text-xs border rounded-md px-3 min-h-[48px] hover:bg-accent touch-manipulation"
-                  onClick={() => setF(s => ({ ...s, font_heading: brand.fonts.heading || s.font_heading, font_body: brand.fonts.body || s.font_body }))}>
-                  Website fonts ({siteFonts.join(' / ')})
-                </button>
-              )}
-              <button type="button" className="text-xs border rounded-md px-3 min-h-[48px] hover:bg-accent touch-manipulation"
-                onClick={() => setF(s => ({ ...s, font_heading: DEFAULT_FONTS.heading, font_body: DEFAULT_FONTS.body }))}>
-                Standard fonts
-              </button>
-            </div>
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-medium">Colours</p>
-            <ColourPicker size="touch" label="Text" value={f.ink_color} onChange={v => set('ink_color', v || DEFAULT_COLOURS.ink)} />
-            <ColourPicker size="touch" label="Value, headings and lines" value={f.accent_color} onChange={v => set('accent_color', v || DEFAULT_COLOURS.accent)} />
-          </div>
-          <p className="text-[11px] text-muted-foreground" data-testid="vd-setup-grid">
-            Grid: {g.cols} columns x {g.rows} rows on {next.size === 'card' ? 'a card' : next.size} {next.orientation}. Changing it keeps blocks where
-            they are; a smaller card moves blocks that no longer fit back onto it.
-          </p>
-        </div>
-        <div className="px-5 py-3 border-t flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="text-sm border rounded-md px-4 min-h-[48px] touch-manipulation">Cancel</button>
-          <button type="button" onClick={() => onApply(f)} data-testid="vd-setup-apply" className="text-sm rounded-md px-4 min-h-[48px] bg-primary text-primary-foreground touch-manipulation">Apply</button>
-        </div>
+    <Modal title="Page setup" onClose={onClose} dirty={JSON.stringify(f) !== start} testid="vd-setup" footer={(
+      <>
+        <Btn kind="main" onClick={() => onApply(f)} data-testid="vd-setup-apply">Use these</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>
+    )}>
+      <Field label="Size" group hint="Card is a bank card's size, for printed cards. A6, DL and A4 suit vouchers printed at home or at the venue.">
+        <Choice value={f.size} testId="vd-setup-size" label="Size" onChange={v => set('size', v)}
+          options={SIZES.map(s => { const [w, h] = pageSizeMm(s, 'portrait'); return [s, (s === 'card' ? 'Card' : s) + ' ' + h + ' x ' + w] })} />
+      </Field>
+      <Field label="Which way round" group>
+        <Choice value={f.orientation} label="Which way round" options={[['landscape', 'Landscape'], ['portrait', 'Portrait']]} onChange={v => set('orientation', v)} testId="vd-setup-orientation" />
+      </Field>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Margin">
+          <Pick value={String(f.margin_mm)} onChange={v => set('margin_mm', Number(v))} label="Margin" className="w-full" options={MARGINS.map(v => ({ value: v, label: v + ' mm' }))} />
+        </Field>
+        <Field label="Bleed" group>
+          <Choice value={f.bleed_mm} label="Bleed" options={[[0, 'None'], [3, '3 mm']]} onChange={v => set('bleed_mm', v)} testId="vd-setup-bleed" />
+        </Field>
       </div>
-    </div>
+      <p className="text-sm text-muted-foreground">Bleed is extra background round the card that a print shop cuts off, so the colour reaches the edge. Keep 3 mm for printed cards.</p>
+      <Field label="Columns across the card" group>
+        <Choice value={f.cols} label="Columns across the card" options={GRID_COLS.map(c => [c, String(c)])} onChange={v => set('cols', v)} />
+      </Field>
+      <Field label="Height of a row, in mm" group>
+        <Choice value={f.row_mm} label="Height of a row, in mm" options={ROW_MM.map(r => [r, String(r)])} onChange={v => set('row_mm', v)} />
+      </Field>
+      <Field label="Font for headings and the value">
+        <FontPick value={f.font_heading} onChange={v => set('font_heading', v)} label="Heading font" testId="vd-setup-heading"><FontOptions /></FontPick>
+      </Field>
+      <Field label="Font for the rest">
+        <FontPick value={f.font_body} onChange={v => set('font_body', v)} label="Text font" testId="vd-setup-body"><FontOptions /></FontPick>
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        {siteFonts.length > 0 && (
+          <Btn onClick={() => setF(s => ({ ...s, font_heading: brand.fonts.heading || s.font_heading, font_body: brand.fonts.body || s.font_body }))}>Your website&apos;s fonts ({siteFonts.join(' and ')})</Btn>
+        )}
+        <Btn onClick={() => setF(s => ({ ...s, font_heading: DEFAULT_FONTS.heading, font_body: DEFAULT_FONTS.body }))}>Standard fonts</Btn>
+      </div>
+      <ColourPicker size="touch" label="Colour of the text" value={f.ink_color} onChange={v => set('ink_color', v || DEFAULT_COLOURS.ink)} />
+      <ColourPicker size="touch" label="Colour of the value, headings and lines" value={f.accent_color} onChange={v => set('accent_color', v || DEFAULT_COLOURS.accent)} />
+      <p className="text-sm text-muted-foreground" data-testid="vd-setup-grid">
+        Grid: {g.cols} columns x {g.rows} rows on {next.size === 'card' ? 'a card' : next.size} {next.orientation}. Changing it keeps blocks where
+        they are; a smaller card moves blocks that no longer fit back onto it.
+      </p>
+    </Modal>
   )
 }
 
@@ -799,36 +691,27 @@ export function PreviewModal({ layout, design, site, amount, amounts, onAmount, 
   const [bleed, setBleed] = useState(false)
   const ctx = sampleContext({ ...design, layout }, site, { amount })
   const g = cardGeometry(layout)
-  const width = Math.min(460, typeof window !== 'undefined' ? window.innerWidth - 96 : 460)
+  // Two faces side by side in the kit's wide window.
+  const width = Math.min(340, typeof window !== 'undefined' ? window.innerWidth - 96 : 340)
   const scale = width / ((g.pageW + (bleed ? 2 * g.bleed : 0)) * PX_PER_MM)
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-5xl max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()} data-testid="vd-preview">
-        <div className="px-5 h-14 border-b flex items-center justify-between">
-          <h2 className="font-semibold text-sm">Preview</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
-        </div>
-        <div className="p-5 space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <SampleAmounts amounts={amounts} value={amount} onChange={onAmount} kind={design.kind} shows={showsValue(layout)} />
-            <Tick label="Show the bleed" checked={bleed} onChange={setBleed} hint="What a print shop's file has round the card" />
-          </div>
-          <div className="flex flex-wrap gap-6">
-            {['front', 'back'].map(face => layout[face] && (
-              <figure key={face} className="space-y-1">
-                <div className="own-look shadow-md border bg-white" data-testid={'vd-preview-' + face}
-                  dangerouslySetInnerHTML={{ __html: renderFaceHtml(layout, ctx, face, { scale, bleed }) }} />
-                <figcaption className="text-xs text-muted-foreground">{face === 'front' ? 'Front' : 'Back'}</figcaption>
-              </figure>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            A sample: the code, number and names are examples, marked Sample. Each voucher shows its own. A scratch-off panel
-            shows as a dashed box on samples and is left out of the print shop&apos;s files.
-          </p>
-        </div>
+    <Modal title="Preview" onClose={onClose} wide dirty={false} testid="vd-preview" footer={<Btn onClick={onClose}>Back to the card</Btn>}>
+      <SampleAmounts amounts={amounts} value={amount} onChange={onAmount} kind={design.kind} shows={showsValue(layout)} />
+      <div className="flex flex-wrap gap-6">
+        {['front', 'back'].map(face => layout[face] && (
+          <figure key={face} className="space-y-1">
+            <div className="own-look shadow-md border bg-white" data-testid={'vd-preview-' + face}
+              dangerouslySetInnerHTML={{ __html: renderFaceHtml(layout, ctx, face, { scale, bleed }) }} />
+            <figcaption className="text-sm text-muted-foreground">{face === 'front' ? 'Front' : 'Back'}</figcaption>
+          </figure>
+        ))}
       </div>
-    </div>
+      <Check label="Show the bleed" checked={bleed} onChange={setBleed} hint="What a print shop's file has round the card." />
+      <p className="text-sm text-muted-foreground">
+        A sample: the code, number and names are examples, marked Sample. Each voucher shows its own. A scratch-off panel
+        shows as a dashed box on samples and is left out of the print shop&apos;s files.
+      </p>
+    </Modal>
   )
 }
 
@@ -842,20 +725,15 @@ export function SampleAmounts({ amounts, value, onChange, kind = 'money', shows 
   if (!amounts.length) {
     if (!shows) return null
     return (
-      <p className="text-xs text-muted-foreground" data-testid="vd-sample-stand-in">
+      <p className="text-sm text-muted-foreground" data-testid="vd-sample-stand-in">
         Sample: {moneyShort(SAMPLE_PENCE)} stands in until the design has {kind === 'item' ? 'a price' : 'an amount'}.
       </p>
     )
   }
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sample amount" data-testid="vd-sample-amounts">
-      <span className="text-xs text-muted-foreground mr-1">Sample</span>
-      {amounts.map(a => (
-        <button key={a} type="button" aria-pressed={value === a} onClick={() => onChange(a)}
-          className={cn('min-h-[48px] px-3 rounded-full border text-sm touch-manipulation tabular-nums', value === a ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-accent')}>
-          {moneyShort(a)}
-        </button>
-      ))}
+    <div className="flex flex-wrap items-center gap-2" data-testid="vd-sample-amounts">
+      <span className="text-sm text-muted-foreground">Shown with</span>
+      <Segmented value={value} onChange={onChange} label="Sample amount" options={amounts.map(a => ({ value: a, label: moneyShort(a) }))} />
     </div>
   )
 }

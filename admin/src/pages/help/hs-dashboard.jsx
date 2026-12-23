@@ -48,10 +48,10 @@ export function Section() {
         head={['Widget', 'Shows']}
         rows={[
           ['Checklist', 'One specific checklist, ticked right on the dashboard. Tick all sits in the widget\'s own header; once every task is ticked it shows All done (tap it to untick all).'],
-          ['Temperature checks', 'The Equipment (fridge/freezer) grid.'],
-          ['Delivery checks', 'The delivery log entry form + this week\'s list.'],
-          ['Hot / cold hold checks', 'The Holds grid.'],
-          ['Cooking / reheat checks', 'The till-style cooking checks panel.'],
+          ['Temperature checks', 'The day\'s fridge and freezer readings, a tile for each check time.'],
+          ['Delivery checks', 'Log a delivery, and this week\'s.'],
+          ['Hot / cold hold checks', 'The day\'s hot and cold holding readings, a tile for each check time.'],
+          ['Cooking / reheat checks', 'Tap the dish you cooked, then log its temperature.'],
           ['Action log', 'The full Action Log list (see below) for one venue.'],
           ['Allergy check', 'Read-only allergen and dietary search over a menu (see Menus, Allergens by dish). The menu picked is remembered on that device for each widget.'],
         ]}

@@ -16,43 +16,47 @@ export function Section() {
         Loyalty gives your guests points, stamp cards and rewards. They collect and spend them at
         every one of your locations that takes part: on the tills, the self-order kiosks and
         online ordering. Each guest has a card in a loyalty web app on your website, and can add it
-        to Apple Wallet or Google Wallet. Open <strong>Loyalty</strong> in the main menu (under
-        Customers). It has six tabs: Overview, Programme, Rewards, Stamp cards, Members and Wallet.
+        to Apple Wallet or Google Wallet. Open <strong>Loyalty</strong> in the menu, under Service. It
+        has five tabs: <strong>Members</strong> (it opens here), <strong>Overview</strong>,{' '}
+        <strong>Rewards</strong>, <strong>Stamp cards</strong> and <strong>Settings</strong>, which
+        you set up once. The line under the title says how many members you have, or that loyalty is off.
       </P>
       <InfoBox type="info">
         Loyalty starts switched off. Nothing reaches guests until you turn on{' '}
-        <strong>Loyalty is on</strong> in the Programme tab and press Save.
+        <strong>Loyalty is on</strong> in Settings and tap <strong>Save changes</strong>.
       </InfoBox>
 
       <H3>Switching loyalty on</H3>
       <P>
-        In <strong>Programme</strong>, give the programme the <strong>Name guests see</strong>{' '}
-        (for example Ware Club) and turn on <strong>Loyalty is on</strong>. The{' '}
-        <strong>Features</strong> card switches each part on or off on its own:
+        <strong>Settings</strong> has five parts, side by side at the top: The programme, Where it
+        works, Joining, The card and Phone wallets. In <strong>The programme</strong>, type{' '}
+        <strong>The name guests see</strong> (for example Ware Club) and turn on{' '}
+        <strong>Loyalty is on</strong>. <strong>What guests can do</strong> switches each part on or
+        off on its own:
       </P>
       <DataTable
-        head={['Feature', 'What it does']}
+        head={['Part', 'What it does']}
         rows={[
           ['Points', 'Guests earn points on what they spend.'],
           ['Stamp cards', 'Buy a set number of dishes, or visit a set number of times, to fill a card.'],
           ['Spend points on rewards', 'Guests swap points for rewards from your list.'],
           ['Apple Wallet / Google Wallet', 'The card in the guest\'s phone wallet, with its balance kept up to date.'],
           ['Loyalty web app', 'Guests join, sign in and see their card at /loyalty on your website.'],
-          ['Macaroonie loyalty', 'Taking part in a Macaroonie-wide programme. Not available yet.'],
         ]}
       />
       <P>
-        Every card on the Programme tab saves together with one <strong>Save</strong> at the
-        bottom. <strong>Discard</strong> puts back what was saved.
+        The first four parts save together: <strong>Save changes</strong> stays at the bottom as you
+        move between them, and <strong>Undo changes</strong> puts back what was saved. If you leave
+        with changes not saved, you are asked first. Phone wallets saves on its own.
       </P>
 
       <H3>Points and how they are earned</H3>
       <P>
-        In the <strong>Points</strong> card choose <strong>What they&apos;re called</strong>{' '}
-        (points, beans, stars), <strong>Points per pound</strong>, the{' '}
-        <strong>Smallest spend that earns</strong>, an optional <strong>Welcome gift</strong>{' '}
-        of points for joining, and whether <strong>Points run out</strong> after a number of
-        months with nothing earned or spent (then the whole balance goes).
+        In Settings, The programme, under <strong>Points</strong>: <strong>What they&apos;re
+        called</strong> (points, beans, stars), <strong>How guests earn them</strong> (how many for
+        every £1, on orders of how much or more), an optional <strong>Welcome gift</strong> for
+        joining, and <strong>When points run out</strong>: after how many months with nothing earned
+        or spent the whole balance goes. Leave it empty and they never run out.
       </P>
       <P>
         Points are counted on what the guest paid: after discounts, without tips or service
@@ -63,7 +67,7 @@ export function Section() {
 
       <H3>Where loyalty works</H3>
       <P>
-        The <strong>Where it works</strong> card has a row for Tills, Self-order kiosks and Online
+        In Settings, <strong>Where it works</strong> has a row for Tills, Self-order kiosks and Online
         ordering, each with <strong>Earn</strong> and <strong>Spend rewards</strong>. Keep{' '}
         <strong>Every venue takes part</strong> ticked, or untick it and pick the venues. A venue
         left out doesn&apos;t offer loyalty on its tills, kiosks or online ordering, but its
@@ -72,25 +76,28 @@ export function Section() {
 
       <H3>Rewards</H3>
       <P>
-        In <strong>Rewards</strong>, <strong>Add a reward</strong>: <strong>Money off</strong>,{' '}
-        <strong>Percent off</strong> or <strong>A free dish</strong> (pick which dishes or
-        sections can be free). Give it a <strong>Points price</strong> to offer it for points, or
-        leave it blank for a reward only stamp cards or staff give. You can also set the{' '}
-        <strong>Smallest order it can go on</strong>, the most it <strong>Takes off</strong>,{' '}
-        <strong>Where it can be used</strong> (tills, kiosks, online), and how long{' '}
-        <strong>A held reward lasts</strong>. Drag the grips to set the order guests see. A reward
-        that has already been used can&apos;t be deleted: switch it off instead.
+        On the <strong>Rewards</strong> tab, tap <strong>Add a reward</strong>: <strong>Money off</strong>,{' '}
+        <strong>Percent off</strong> or <strong>A free dish</strong> (pick which dishes or sections can
+        be free, and the most it <strong>Takes off</strong> if you like). Tick{' '}
+        <strong>Guests can buy it with points</strong> and say how many it costs; without the tick only
+        a full stamp card or staff can give it. You can also set <strong>Where it can be used</strong>{' '}
+        (tills, kiosks, online), the <strong>Smallest order it can go on</strong> and how long it lasts
+        once someone has it. Drag the grips to set the order guests see. A reward that a member holds,
+        that has been used or that a stamp card gives can&apos;t be deleted: open it and untick{' '}
+        <strong>Guests can have it now</strong> instead.
       </P>
 
       <H3>Stamp cards</H3>
       <P>
-        In <strong>Stamp cards</strong>, add a card. <strong>Stamps come from</strong> either a
-        stamp for each dish (pick the dishes or sections that earn one) or a stamp for each
+        On the <strong>Stamp cards</strong> tab, tap <strong>Add a stamp card</strong>.{' '}
+        <strong>Stamps come from</strong> either a stamp for each dish (pick the dishes or sections that earn one) or a stamp for each
         visit. Set the <strong>Stamps to fill it</strong>, the{' '}
         <strong>Most stamps from one order</strong> if you want a cap, and the reward{' '}
         <strong>A full card gives</strong>. A full card gives its reward to the guest to hold and
         starts again; stamps beyond a full card carry on to the next one. Stamp cards only count
-        while the Stamp cards feature is on.
+        while they are switched on in Settings, The programme. Deleting a card takes the stamps guests
+        have on it too: to stop it and keep them, open it and untick{' '}
+        <strong>Guests collect stamps on it now</strong>.
       </P>
 
       <H3>How guests join and sign in</H3>
@@ -100,7 +107,7 @@ export function Section() {
         <Mono>loyalty.macaroonie.com/your-web-address</Mono>. Set up your website address first
         (Website, Domain). The Overview tab shows both links. Guests type their email and get a
         six-digit code that works for 15 minutes; there is no password. A new guest then gives a
-        name (and a phone number, if you ask for one in <strong>Joining</strong>) and must agree
+        name (and a phone number, if you ask for one in Settings, <strong>Joining</strong>) and must agree
         to the words in <strong>What guests agree to</strong>. The newsletter box is optional and
         never ticked for them. When your live website shows a Privacy page (after you publish it), the join form has a{' '}
         <strong>See our privacy policy</strong> link to it, and the link is kept with what the
@@ -122,8 +129,8 @@ export function Section() {
       </P>
       <P>
         The email is <strong>Sign-in code</strong>, designed on the <strong>Emails</strong> page
-        under Loyalty (Guest emails explains the designer), like the booking emails (the Overview
-        tab links to it). It is one design for
+        under Loyalty (Guest emails explains the designer), like the booking emails (<strong>Change the
+        sign-in email</strong> on the Overview opens it). It is one design for
         your whole group, and the same email goes to members and to guests with an account only;
         until you save one, the built-in design is sent. Change the subject and the words, add
         pictures and buttons, and move the code block (the six-digit code in large type). The code
@@ -140,7 +147,7 @@ export function Section() {
 
       <H3>The words guests agree to</H3>
       <P>
-        The <strong>Joining</strong> card on the Programme tab has three wording boxes:{' '}
+        In Settings, <strong>Joining</strong> has three wording boxes:{' '}
         <strong>What guests agree to</strong>, <strong>The newsletter box</strong> and{' '}
         <strong>What guests agree to for an account only</strong>. Leave a box empty to use the
         words shown in grey. Each box takes your names: write <Mono>{'{brand}'}</Mono> for your
@@ -161,10 +168,10 @@ export function Section() {
         box only when loyalty should say something different.
       </P>
       <P>
-        <strong>Save</strong> checks the three boxes first. A misspelt placeholder such as{' '}
+        <strong>Save changes</strong> checks the three boxes first. A misspelt name in braces such as{' '}
         <Mono>{'{brnad}'}</Mono> is refused, and so are words over a box&apos;s limit (600
-        characters for the two agreement boxes, 400 for the newsletter): the reason is under the
-        box, the count under each box turns red when it is too long, and your words are never cut
+        characters for the two agreement boxes, 400 for the newsletter): Joining opens with the reason
+        under the box, the count under each box turns red when it is too long, and your words are never cut
         short. Other words in braces, such as <Mono>{'{venue}'}</Mono>, are left as you typed
         them.
       </P>
@@ -175,8 +182,9 @@ export function Section() {
         <strong>Not a member yet?</strong>. Type their name and email (phone optional), read the
         words on screen to the guest, tick <strong>The guest agrees</strong> and tap{' '}
         <strong>Join and add to the check</strong>. Tick the newsletter only if they ask for it.
-        They get an email with their card. Staff with access to Members can also add someone in
-        the Members tab.
+        They get an email with their card. In the office, <strong>Add a member</strong> on the Members
+        tab does the same for a guest who asks in person: the words to read out are in the window, above{' '}
+        <strong>The guest agreed to join</strong>.
       </P>
       <P>
         Someone who has an account only (see Guest accounts and gift vouchers, below) shows in the
@@ -248,7 +256,7 @@ export function Section() {
         own shows on the card too), the words above the sign-in, which parts show (How it works,
         Stamp cards, Rewards, Wallet buttons, History tab, Vouchers tab, Settings tab), the width
         (Narrow, Boxed, Wide), the button and box colours, and the card&apos;s colours (blank: the
-        ones set in Programme). In the builder the block is your site&apos;s own card in a frame (see
+        ones set in Loyalty, Settings, The card). In the builder the block is your site&apos;s own card in a frame (see
         Live blocks in the page builder): tap <strong>Signed out</strong> or{' '}
         <strong>Signed in (sample)</strong> above it to see it as guests first see it, or as a sample
         member (with a sample gift voucher on the Vouchers tab while vouchers are on). Signing in on one block (or at checkout) signs the guest in on every block on that
@@ -267,15 +275,16 @@ export function Section() {
       <H3>Wallet cards</H3>
       <P>
         Cards use Macaroonie&apos;s Apple Wallet and Google Wallet accounts and your brand&apos;s
-        colours (change them in Programme, <strong>The card&apos;s colours</strong>). An owner or
-        admin can use your own accounts instead in the <strong>Wallet</strong> tab: for Apple your
+        colours (change them in Settings, <strong>The card</strong>). Switch each wallet on in Settings,
+        The programme. An owner or admin can use your own accounts instead in Settings,{' '}
+        <strong>Phone wallets</strong>, <strong>Use our own account</strong>: for Apple your
         Pass Type ID, Team ID, pass certificate, private key and Apple&apos;s WWDR certificate;
         for Google your issuer ID and a service account key file. A wallet card&apos;s balance
         updates within about a minute of a change.
       </P>
       <H3>Card looks members pick</H3>
       <P>
-        In Programme, <strong>Card looks members can pick</strong> offers up to eight looks for the card, each a
+        In Settings, The card, <strong>Looks members can pick</strong> offers up to eight looks for the card, each a
         name and its background, words and highlight colours. <strong>Add a look</strong> starts from a ready-made
         one you can change; drag them into the order members see. Members then choose a look for their own card in
         the loyalty app&apos;s <strong>Settings</strong> (or keep <strong>Standard</strong>, the card&apos;s colours
@@ -285,24 +294,30 @@ export function Section() {
 
       <H3>Members</H3>
       <P>
-        The <strong>Members</strong> tab lists your members, searchable by name, email, phone or
-        member number, with filters for status, newsletter and tag. <strong>CSV</strong> downloads
-        the list. Open a member to:
+        On the <strong>Members</strong> tab, type a name, an email, a phone number or a member number in
+        the box at the top. Each person shows what they have, whether their card is Active, how often
+        they have been and when. <strong>Filter and sort</strong> shows only closed members, people who
+        get the newsletter or one tag, puts them in another order, and has{' '}
+        <strong>Download this list</strong> (a spreadsheet). Tap someone to open them:
       </P>
       <DataTable
-        head={['Action', 'What happens']}
+        head={['Button', 'What happens']}
         rows={[
-          ['Profile', 'Change name, email, phone, the newsletter (only the guest can tick it), staff-only notes and tags.'],
-          ['Points', 'Add or take away points, with a reason. Shows in their history.'],
-          ['Give a reward', 'Gives them a reward to hold, with a note. A given reward can be taken back while unused.'],
-          ['Put it back', 'For a reward taken out on a till or kiosk but never used: the points or reward return.'],
-          ['New card code', 'The old QR code stops working. Use it when someone else has a photo of theirs.'],
-          ['Close membership', 'Their card stops working on tills and kiosks and they are signed out of the web app. Open again undoes it. If they come back on the web, joining gives them their card back; making an account for gift vouchers only gives them an account only.'],
+          ['Add or take off points', 'Say how many and why: it waits until both are there. It shows in their history.'],
+          ['Give a reward', 'Puts a reward on their card, with a note if you like. Take it back removes one they haven\'t used.'],
+          ['Put it back', 'For a reward taken out on a till or kiosk and never used: the points or the reward return.'],
+          ['Change their details', 'Name, email, phone, tags and notes for staff only.'],
+          ['Take off the newsletter', 'Stops it. Only the guest can ask for it again.'],
+          ['New card code', 'The old QR code and wallet cards stop working. Use it for a lost phone, or when someone else has a photo of theirs.'],
+          ['Close membership', 'Their card stops working on tills and kiosks and they are signed out of the web app. What they have is kept: Open the membership again undoes it. If they come back on the web, joining gives them their card back; making an account for gift vouchers only gives them an account only.'],
         ]}
       />
       <P>
-        Two permissions in Roles and access control this: <strong>Loyalty</strong> (programme,
-        rewards, stamp cards, wallet) and <strong>Loyalty members</strong> (the members list, which
+        Each of these asks, or opens a window, before anything changes.
+      </P>
+      <P>
+        Two permissions in Roles and access control this: <strong>Loyalty</strong> (the
+        settings, rewards and stamp cards) and <strong>Loyalty members</strong> (the members list, which
         holds personal data).
       </P>
 
@@ -313,7 +328,7 @@ export function Section() {
         guest&apos;s card, below). Vouchers can open guest
         accounts while the loyalty programme is off: guests then sign in with the same emailed
         code and make an <strong>account only</strong>, agreeing to the words in{' '}
-        <strong>What guests agree to for an account only</strong> (Programme, Joining; see The
+        <strong>What guests agree to for an account only</strong> (Settings, Joining; see The
         words guests agree to, above).
       </P>
       <P>
@@ -336,11 +351,12 @@ export function Section() {
         the check after joining.
       </P>
       <P>
-        In <strong>Members</strong>, they carry an <strong>Account only</strong> badge, and the{' '}
-        <strong>Members and accounts</strong> filter shows In the programme or Account only. The
+        In <strong>Members</strong>, they are marked <strong>Account only</strong>, and under Filter
+        and sort <strong>Members and accounts</strong> can show In the programme or Account only. The
         Overview&apos;s member figures and the Members joined report count people in the
         programme only. Open one to see when they made the account and what they agreed to, and{' '}
-        <strong>Join</strong> them once they agree in person (you tick that they agreed). Points
+        <strong>Join</strong> them once they agree in person (tick The guest agreed to join, then{' '}
+        <strong>Yes, join them</strong>). Points
         and rewards can&apos;t be given to an account only until they join.
       </P>
       <P>

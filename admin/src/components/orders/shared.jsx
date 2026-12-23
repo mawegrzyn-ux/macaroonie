@@ -21,64 +21,47 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth0 } from '@auth0/auth0-react'
 import {
-  X, Clock, Phone, Mail, AlertTriangle, Printer, CheckCircle2, ChefHat, PackageCheck,
-  Ban, RotateCcw, Loader2, Volume2, VolumeX, ChevronDown, ChevronUp, Banknote, CreditCard, MapPin,
-  Pause, Play, Clock3,
+  Phone, Mail, AlertTriangle, Printer, CheckCircle2, ChefHat, PackageCheck,
+  RotateCcw, Loader2, Volume2, VolumeX, ChevronDown, ChevronUp, Banknote, CreditCard, MapPin,
+  Pause, Play, Clock3, ShoppingBag,
 } from 'lucide-react'
 import { useApi, onSignedInAgain } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
+import { useNow } from '@/hooks/useNow'
+import { useStepGuard } from '@/hooks/useStepGuard'
 import { cn } from '@/lib/utils'
 import { useFormFill, PepperMark, FILLED_CLASS } from '@/components/forms/fill'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, Segmented, errorText, inputCls } from '@/components/kit'
 import { formatPence } from '@shared/orderPricing.js'
 import { countParts } from '@shared/combos.js'
 import { needsSignIn } from '@shared/signIn.js'
+import {
+  STATUS, dueWords, eventWords, isOpen, methodWords, paymentWords, refundAmount, salesWords, shortDay, stillDue, windowsWords,
+} from './orderWords'
 
-export const STATUS = {
-  pending_payment: { label: 'Awaiting payment', cls: 'bg-gray-100 text-gray-700' },
-  placed:          { label: 'New',              cls: 'bg-amber-100 text-amber-800' },
-  accepted:        { label: 'Accepted',         cls: 'bg-sky-100 text-sky-800' },
-  preparing:       { label: 'Preparing',        cls: 'bg-indigo-100 text-indigo-800' },
-  ready:           { label: 'Ready',            cls: 'bg-emerald-100 text-emerald-800' },
-  completed:       { label: 'Collected',        cls: 'bg-gray-100 text-gray-600' },
-  rejected:        { label: 'Rejected',         cls: 'bg-red-100 text-red-700' },
-  cancelled:       { label: 'Cancelled',        cls: 'bg-red-100 text-red-700' },
-  expired:         { label: 'Expired',          cls: 'bg-gray-100 text-gray-500' },
-}
-
-const PAYMENT = {
-  unpaid: 'Not paid', pending: 'Payment pending', paid: 'Paid', failed: 'Payment failed',
-  partially_refunded: 'Partly refunded', refunded: 'Refunded',
-}
-// An unpaid order with a gift voucher part paid (O1, migration 358) is Part paid.
-const paymentWords = o => (o.payment_status === 'unpaid' && Number(o.paid_pence) > 0 ? 'Part paid' : PAYMENT[o.payment_status] || '')
+export { STATUS }
 
 export const COLUMNS = [
-  { key: 'new',      label: 'New',         statuses: ['placed'] },
-  { key: 'progress', label: 'In progress', statuses: ['accepted', 'preparing'] },
-  { key: 'ready',    label: 'Ready',       statuses: ['ready'] },
-  { key: 'done',     label: 'Done',        statuses: ['completed', 'rejected', 'cancelled', 'expired', 'pending_payment'] },
+  { key: 'new',      label: 'New',        statuses: ['placed'],                empty: 'No new orders.' },
+  { key: 'progress', label: 'Being made', statuses: ['accepted', 'preparing'], empty: 'Nothing being made.' },
+  { key: 'ready',    label: 'Ready',      statuses: ['ready'],                 empty: 'Nothing ready to collect.' },
+  { key: 'done',     label: 'Done',       statuses: ['completed', 'rejected', 'cancelled', 'expired', 'pending_payment'], empty: 'Nothing finished yet.' },
 ]
+
+// 48 px on the phone too, where the kit's buttons are 44.
+const TALL = 'min-h-[48px]'
 
 export const money = (p, cur = 'GBP') => formatPence(p, cur)
 
 export const isGloriaFood = o => o?.source === 'gloriafood'
 
 export function GloriaFoodBadge({ className }) {
-  return (
-    <span className={cn('text-[11px] px-2 py-0.5 rounded-full font-semibold bg-orange-100 text-orange-800 border border-orange-200', className)}>
-      GloriaFood
-    </span>
-  )
+  return <Chip className={cn('font-semibold bg-orange-100 text-orange-800', className)}>GloriaFood</Chip>
 }
 
 /** An order that came from GloriaFood's order export, not from GloriaFood directly. */
 export function ImportedBadge({ className }) {
-  return (
-    <span className={cn('text-[11px] px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-700 border border-gray-200', className)}
-      title="Imported from GloriaFood's order export">
-      Imported
-    </span>
-  )
+  return <Chip className={className}>Imported</Chip>
 }
 
 export function timeOf(iso, tz) {
@@ -185,16 +168,27 @@ export function useOrderActions(venueId) {
   const api = useApi()
   const qc = useQueryClient()
   const done = data => {
+    const order = data?.order ?? data
+    if (order?.id) {
+      qc.setQueryData(['order', order.id], order)
+      // The card moves with the answer, not with the refetch: until then its button would do the same step again.
+      qc.setQueriesData({ queryKey: ['orders', venueId] }, d => d && { ...d, orders: d.orders.map(o => (o.id === order.id ? { ...o, ...order } : o)) })
+    }
     qc.invalidateQueries({ queryKey: ['orders', venueId] })
-    const id = data?.order?.id ?? data?.id
-    if (id) qc.setQueryData(['order', id], data.order ?? data)
   }
   return {
-    status: useMutation({ mutationFn: ({ id, ...body }) => api.post(`/orders/${id}/status`, body), onSuccess: done }),
+    // take: what was still due is paid at the counter first ('cash' or 'card_terminal').
+    status: useMutation({
+      mutationFn: async ({ id, take, ...body }) => {
+        if (take) done(await api.post(`/orders/${id}/mark-paid`, { method: take }))
+        return api.post(`/orders/${id}/status`, body)
+      },
+      onSuccess: done,
+    }),
     promised: useMutation({ mutationFn: ({ id, promised_at }) => api.post(`/orders/${id}/promised`, { promised_at }), onSuccess: done }),
     markPaid: useMutation({ mutationFn: ({ id, method }) => api.post(`/orders/${id}/mark-paid`, { method }), onSuccess: done }),
     refund: useMutation({ mutationFn: ({ id, ...body }) => api.post(`/orders/${id}/refund`, body), onSuccess: done }),
-    gfStatus: useMutation({ mutationFn: ({ id, to }) => api.post(`/orders/gloriafood/${id}/status`, { to }), onSuccess: () => qc.invalidateQueries({ queryKey: ['orders', venueId] }) }),
+    gfStatus: useMutation({ mutationFn: ({ id, to }) => api.post(`/orders/gloriafood/${id}/status`, { to }), onSuccess: done }),
   }
 }
 
@@ -246,6 +240,84 @@ export function printTicket(order, venue) {
 
 // ── Board ────────────────────────────────────────────────────
 
+const dishes = items => items.map(i => i.qty + ' x ' + i.name).join(', ')
+
+/** One order on the board. The card opens it; `step` is the button for what happens next. */
+function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
+  const fresh = o.status === 'placed'
+  const due = today ? dueWords(o, nowMs) : null
+  const take = isGloriaFood(o) ? 0 : stillDue(o)
+  // New and Ready are their column's name: a card says its status where its column holds several.
+  const several = !['placed', 'ready'].includes(o.status)
+  return (
+    <div data-testid="order-card" data-status={o.status}
+      className={cn('rounded-xl border bg-background overflow-hidden', due?.late && 'border-red-300', fresh && 'border-2 border-amber-500 bg-amber-50')}>
+      {/* kit-ok: the whole order opens it */}
+      <button type="button" onClick={onOpen} className="w-full text-left px-4 pt-3 pb-3 space-y-2 touch-manipulation">
+        <span className="flex items-start justify-between gap-3">
+          <span className="min-w-0">
+            <span className="block text-xl font-extrabold tabular-nums">#{o.order_number}</span>
+            {!o.imported && <span className="block text-sm font-semibold truncate">{o.guest_name}</span>}
+          </span>
+          <span className="text-right shrink-0">
+            <span className="block text-xl font-extrabold tabular-nums">{o.is_asap ? 'ASAP ' : ''}{timeOf(o.promised_at, tz)}</span>
+            {due && <span className={cn('block text-sm font-medium', due.late ? 'text-red-700' : 'text-muted-foreground')} data-testid="order-due">{due.text}</span>}
+          </span>
+        </span>
+        <span className="text-sm line-clamp-3">
+          {o.imported ? 'From GloriaFood\'s order export: no dishes' : dishes(o.items)}
+        </span>
+        {o.allergy_note && (
+          <span className="flex items-start gap-2 rounded-lg bg-red-100 text-red-800 px-3 py-2 text-sm font-semibold">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /><span className="line-clamp-3">Allergy: {o.allergy_note}</span>
+          </span>
+        )}
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span className={cn('text-sm font-semibold tabular-nums mr-1', o.status === 'cancelled' && 'line-through text-muted-foreground')}>{money(o.total_pence, o.currency)}</span>
+          {several && <Chip tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label}</Chip>}
+          {isGloriaFood(o) && <GloriaFoodBadge />}
+          {o.imported && <ImportedBadge />}
+          {isGloriaFood(o) ? (
+            <>
+              <Chip>{o.type_label}</Chip>
+              <Chip tone={o.paid_online ? 'done' : 'plain'}>{o.payment_label}</Chip>
+              {o.is_test && <Chip>Test order</Chip>}
+            </>
+          ) : take
+            ? <Chip tone="due">{paymentWords(o)}{take < o.total_pence ? ', take ' + money(take, o.currency) : ''}</Chip>
+            : <Chip tone={o.payment_status === 'paid' ? 'done' : 'plain'}>{paymentWords(o)}</Chip>}
+        </span>
+      </button>
+      {(step || error) && <div className="px-4 pb-4 space-y-2">{error && <ErrorNote error={error} />}{step}</div>}
+    </div>
+  )
+}
+
+/**
+ * Collected, with money still due: take it now, or say it wasn't paid. In place
+ * of the Collected button. m: actions.status; onCollect: what the order is moved with.
+ */
+function TakeFirst({ due, m: { isPending, variables }, guard, onCollect, onCancel }) {
+  const collect = take => guard(() => onCollect({ take }))
+  const busy = take => isPending && variables.take === take
+  return (
+    <div role="group" aria-label={'Take ' + due + ' first?'} data-testid="order-take-first" className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 p-3 space-y-2">
+      <p className="text-sm font-semibold">Take {due} first?</p>
+      <div className="flex flex-wrap gap-2">
+        <Btn kind="main" className={cn(TALL, 'flex-1 whitespace-nowrap')} disabled={isPending} busy={busy('cash')} onClick={collect('cash')}><Banknote className="w-4 h-4" /> Paid cash</Btn>
+        <Btn kind="main" className={cn(TALL, 'flex-1 whitespace-nowrap')} disabled={isPending} busy={busy('card_terminal')} onClick={collect('card_terminal')}><CreditCard className="w-4 h-4" /> Paid card</Btn>
+      </div>
+      <div className="flex flex-wrap gap-2 text-foreground">
+        <Btn className={cn(TALL, 'px-3')} disabled={isPending} onClick={guard(onCancel)}>Cancel</Btn>
+        <Btn className={cn(TALL, 'px-3')} disabled={isPending} busy={busy(null)} onClick={collect(null)}>Collected without paying</Btn>
+      </div>
+    </div>
+  )
+}
+
+// After the board moves, its cards answer nothing for this long (OrderBoard).
+const BOARD_MOVED_MS = 600
+
 // compact (the phone): `tools` (sold out, pause, hours) share one row with
 // the sound button, icons only; `banner` (paused, longer hours) goes under it.
 export function OrderBoard({ venueId, date, compact = false, showUnpaid = false, tools = null, banner = null }) {
@@ -255,7 +327,9 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
   const { canManage } = usePermission('web_orders')
   const actions = useOrderActions(venueId)
   const chime = useChime()
+  const nowMs = useNow()
   const [openId, setOpenId] = useState(null)
+  const [taking, setTaking] = useState(null)   // the order Collected was tapped on with money still due
   const [tab, setTab] = useState('new')
   const [showDone, setShowDone] = useState(false)
   const seen = useRef(null)
@@ -264,8 +338,9 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
   const orders = q.data?.orders || []
   const venue = q.data?.venue
   const tz = venue?.timezone || 'Europe/London'
+  const today = todayIn(tz)
   // A past day is a record: open Done (where its orders are) straight away.
-  const past = !!date && !!venue && date < todayIn(tz)
+  const past = !!date && !!venue && date < today
   useEffect(() => { setShowDone(past) }, [date, past])
 
   // Chime when a new order arrives (not on first load).
@@ -280,139 +355,111 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
 
   const byCol = useMemo(() => Object.fromEntries(COLUMNS.map(c => [c.key, orders.filter(o => c.statuses.includes(o.status))])), [orders])
   const open = orders.find(o => o.id === openId)
+  // A step takes its card off the column and the next one slides up under the finger: the second
+  // tap of a double tap would move or open that order too, and Ready emails its guest. One guard for them all.
+  const guard = useStepGuard(COLUMNS.map(c => byCol[c.key].map(o => o.id).join()).join('|') + '|' + taking, BOARD_MOVED_MS)
 
-  if (q.isLoading) return <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
-  if (q.isError) return <p className="text-sm text-destructive py-8 text-center">{q.error.message}</p>
+  if (q.isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
+  if (q.isError && !q.data) return <ErrorNote error={q.error} />
 
   const quick = o => {
     const next = { placed: 'accepted', accepted: 'ready', preparing: 'ready', ready: 'completed' }[o.status]
     if (!next || !canManage || o.imported) return null
     const label = { accepted: 'Accept', ready: 'Ready', completed: isGloriaFood(o) && o.order_type === 'delivery' ? 'Sent' : 'Collected' }[next]
     const m = isGloriaFood(o) ? actions.gfStatus : actions.status
+    const due = next === 'completed' && !isGloriaFood(o) ? stillDue(o) : 0
+    if (due && taking === o.id) return <TakeFirst due={money(due, o.currency)} m={m} guard={guard} onCollect={paid => m.mutate({ id: o.id, to: next, ...paid })} onCancel={() => setTaking(null)} />
     return (
-      <button
-        onClick={e => { e.stopPropagation(); m.mutate({ id: o.id, to: next }) }}
-        disabled={m.isPending}
-        className="min-h-[44px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-semibold touch-manipulation disabled:opacity-50">
+      <Btn kind="main" className={cn(TALL, 'w-full', o.status === 'placed' && 'h-14 text-base')} disabled={m.isPending}
+        busy={m.isPending && m.variables?.id === o.id} onClick={guard(() => (due ? setTaking(o.id) : m.mutate({ id: o.id, to: next })))}>
         {label}
-      </button>
+      </Btn>
     )
   }
+  const failed = o => { const m = isGloriaFood(o) ? actions.gfStatus : actions.status; return m.variables?.id === o.id ? m.error : null }
 
   const card = o => (
-    <div key={o.id} role="button" tabIndex={0} onClick={() => setOpenId(o.id)}
-      onKeyDown={e => { if (e.key === 'Enter') setOpenId(o.id) }}
-      className={cn('rounded-lg border bg-background p-3 text-left cursor-pointer touch-manipulation hover:border-primary/50',
-        o.status === 'placed' && 'border-amber-400 ring-1 ring-amber-300')}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-lg font-bold">#{o.order_number}</span>
-            <span className={cn('text-[11px] px-2 py-0.5 rounded-full font-medium', STATUS[o.status]?.cls)}>{STATUS[o.status]?.label}</span>
-            {isGloriaFood(o) && <GloriaFoodBadge />}
-            {o.imported && <ImportedBadge />}
-          </div>
-          {!o.imported && <div className="text-sm font-medium truncate">{o.guest_name}</div>}
-        </div>
-        <div className="text-right shrink-0">
-          <div className="flex items-center gap-1 justify-end text-sm font-semibold"><Clock className="w-3.5 h-3.5" />{o.is_asap ? 'ASAP ' : ''}{timeOf(o.promised_at, tz)}</div>
-          <div className={cn('text-sm', isGloriaFood(o) && o.status === 'cancelled' && 'line-through text-muted-foreground')}>{money(o.total_pence, o.currency)}</div>
-        </div>
-      </div>
-      <div className="mt-2 text-xs text-muted-foreground line-clamp-2">
-        {o.imported ? 'From GloriaFood\'s order export: no dishes' : o.items.map(i => `${i.qty}x ${i.name}`).join(', ')}
-      </div>
-      <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex gap-1.5 flex-wrap">
-          {isGloriaFood(o) ? (
-            <>
-              <span className="text-[11px] px-2 py-0.5 rounded bg-gray-100 text-gray-700">{o.type_label}</span>
-              <span className={cn('text-[11px] px-2 py-0.5 rounded', o.paid_online ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-700')}>{o.payment_label}</span>
-              {o.is_test && <span className="text-[11px] px-2 py-0.5 rounded bg-gray-100 text-gray-700">Test order</span>}
-            </>
-          ) : (
-            <span className={cn('text-[11px] px-2 py-0.5 rounded', o.payment_status === 'paid' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-700')}>{paymentWords(o)}</span>
-          )}
-          {o.allergy_note && <span className="text-[11px] px-2 py-0.5 rounded bg-red-100 text-red-700 font-semibold inline-flex items-center gap-1"><AlertTriangle className="w-3 h-3" />Allergy</span>}
-        </div>
-        {quick(o)}
-      </div>
-    </div>
+    <OrderCard key={o.id} o={o} tz={tz} nowMs={nowMs} today={!date || date === today} onOpen={guard(() => setOpenId(o.id))} step={quick(o)} error={failed(o)} />
   )
 
   const soundBtn = compact ? (
-    <button onClick={chime.on ? chime.disable : chime.enable} data-testid="orders-sound"
-      aria-label={chime.on ? 'Sound on: tap to turn off' : 'Sound off: tap to turn on'} aria-pressed={chime.on}
-      className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center border rounded-md touch-manipulation', chime.on ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-background text-muted-foreground')}>
-      {chime.on ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
-    </button>
+    <IconBtn icon={chime.on ? Volume2 : VolumeX} label={chime.on ? 'Sound on: tap to turn off' : 'Sound off: tap to turn on'}
+      onClick={chime.on ? chime.disable : chime.enable} data-testid="orders-sound" aria-pressed={chime.on}
+      className={cn('border', chime.on && 'bg-primary/10 border-primary/40 text-primary')} />
   ) : (
-    <button onClick={chime.on ? chime.disable : chime.enable}
-      className={cn('inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[44px] touch-manipulation', chime.on && 'bg-primary/10 border-primary/40')}>
-      {chime.on ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />} {chime.on ? 'Sound on' : 'Sound off'}
-    </button>
+    <Btn onClick={chime.on ? chime.disable : chime.enable} data-testid="orders-sound" aria-pressed={chime.on}>
+      {chime.on ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />} {chime.on ? 'Sound is on' : 'Turn the sound on'}
+    </Btn>
   )
 
-  const actionError = actions.status.error?.message || actions.gfStatus.error?.message
-  // The day's sales: GloriaFood's own test orders aren't sales.
-  const sales = orders.filter(o => !['rejected', 'cancelled', 'expired', 'pending_payment'].includes(o.status) && !o.is_test)
+  // The last answer stays on screen while the server can't be reached: old orders beat none.
+  const stale = q.isError && (
+    <Note tone="late" className="mb-3" testid="orders-stale">
+      New orders may be missing: the board couldn&apos;t be brought up to date ({errorText(q.error)}). It tries again by itself every 30 seconds.
+    </Note>
+  )
+  const waiting = COLUMNS.slice(0, 3).some(c => byCol[c.key].length)
+  // Nothing can come in: its own ordering is off and GloriaFood's orders don't show here.
+  const off = !!q.data?.ordering && !q.data.ordering.is_enabled && !q.data.gloriafood?.show_on_board
 
   return (
     <div>
       {compact ? (
         <>
           <div className="flex items-center gap-2 mb-2" data-testid="orders-tools">
-            {tools || <p className="flex-1 text-sm text-muted-foreground">{sales.length} orders · {money(sales.reduce((s, o) => s + o.total_pence, 0))}</p>}
+            {tools || <p className="flex-1 text-sm text-muted-foreground">{salesWords(orders)}</p>}
             {soundBtn}
           </div>
           {banner}
-          {tools && (
-            <p className="text-sm text-muted-foreground mb-2" data-testid="orders-summary">
-              {sales.length} orders · {money(sales.reduce((s, o) => s + o.total_pence, 0))}
-            </p>
-          )}
-        </>
-      ) : (
-        <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-          <p className="text-sm text-muted-foreground">
-            {sales.length} orders · {money(sales.reduce((s, o) => s + o.total_pence, 0))}
-          </p>
-          {soundBtn}
-        </div>
-      )}
-      {actionError && <p className="text-sm text-destructive mb-2">{actionError}</p>}
-
-      {compact ? (
-        <>
+          {tools && <p className="text-sm text-muted-foreground mb-2" data-testid="orders-summary">{salesWords(orders)}</p>}
+          {stale}
           <div className="grid grid-cols-4 gap-1 mb-3">
             {COLUMNS.map(c => (
-              <button key={c.key} onClick={() => setTab(c.key)}
-                className={cn('min-h-[44px] rounded-md text-xs font-medium border touch-manipulation', tab === c.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
+              // kit-ok: the phone's four columns share its width
+              <button key={c.key} type="button" onClick={() => setTab(c.key)} aria-pressed={tab === c.key}
+                className={cn('min-h-[48px] rounded-md text-xs font-medium border touch-manipulation', tab === c.key ? 'bg-primary text-primary-foreground border-primary'
+                  : c.key === 'new' && byCol.new.length ? 'bg-amber-50 border-amber-500 text-amber-900' : 'bg-background')}>
                 {c.label} {byCol[c.key].length ? `(${byCol[c.key].length})` : ''}
               </button>
             ))}
           </div>
           <div className="space-y-2">
-            {byCol[tab].length ? byCol[tab].map(card) : <p className="text-sm text-muted-foreground text-center py-10">Nothing here.</p>}
+            {byCol[tab].length ? byCol[tab].map(card) : <p className="text-sm text-muted-foreground py-8">{COLUMNS.find(c => c.key === tab).empty}</p>}
           </div>
         </>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {COLUMNS.slice(0, 3).map(c => (
-            <div key={c.key} className="rounded-lg bg-muted/40 p-3 min-h-[200px]">
-              <h3 className="text-sm font-semibold mb-2">{c.label} <span className="text-muted-foreground font-normal">{byCol[c.key].length || ''}</span></h3>
-              <div className="space-y-2">
-                {byCol[c.key].length ? byCol[c.key].map(card) : <p className="text-xs text-muted-foreground py-6 text-center">None</p>}
-              </div>
-            </div>
-          ))}
-          <div className="md:col-span-3">
-            <button onClick={() => setShowDone(s => !s)} className="inline-flex items-center gap-1 text-sm font-medium min-h-[44px] touch-manipulation">
-              {showDone ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />} Done ({byCol.done.length})
-            </button>
-            {showDone && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">{byCol.done.map(card)}</div>}
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <p className="text-sm text-muted-foreground" data-testid="orders-summary">{!orders.length ? '' : date === today ? salesWords(orders, ' today') : salesWords(orders)}</p>
+            {!past && !(off && !waiting) && soundBtn}
           </div>
-        </div>
+          {stale}
+          {waiting ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {COLUMNS.slice(0, 3).map(c => (
+                <section key={c.key} aria-label={c.label} className="rounded-xl bg-muted p-3 min-h-[200px]">
+                  <h2 className="text-base font-extrabold mb-3 px-1 flex items-center gap-2">{c.label}
+                    {byCol[c.key].length > 0 && <Chip tone={c.key === 'new' ? 'due' : 'plain'} className="text-sm tabular-nums bg-background">{byCol[c.key].length}</Chip>}
+                  </h2>
+                  <div className="space-y-3">
+                    {byCol[c.key].length ? byCol[c.key].map(card) : <p className="text-sm text-muted-foreground px-1">{c.empty}</p>}
+                  </div>
+                </section>
+              ))}
+            </div>
+          ) : (!past || !byCol.done.length) && (
+            <EmptyPage icon={ShoppingBag} title={past ? 'No online orders on this day' : date && date > today ? 'No orders for this day yet' : 'No orders waiting'}
+              text={past ? undefined : off ? 'Online ordering is switched off here, so none will come in.' : 'A new order shows here by itself, the moment it is placed.' + (chime.on ? '' : ' Turn the sound on to hear it too.')} />
+          )}
+          {byCol.done.length > 0 && (
+            <div className="mt-4 space-y-3">
+              <Btn kind="quiet" onClick={() => setShowDone(s => !s)} aria-expanded={showDone} data-testid="orders-done">
+                {showDone ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />} Done ({byCol.done.length})
+              </Btn>
+              {showDone && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">{byCol.done.map(card)}</div>}
+            </div>
+          )}
+        </>
       )}
 
       {open && (isGloriaFood(open)
@@ -424,7 +471,44 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
 
 // ── Detail ───────────────────────────────────────────────────
 
-const PREP = [0, 10, 15, 20, 30, 45]
+const PREP = [10, 15, 20, 30, 45]
+
+/** What was ordered: each dish with its options, a meal deal's parts and its note. */
+function OrderLines({ o }) {
+  return (o.items || []).map(i => (
+    <div key={i.id} className="flex justify-between gap-3 py-2 border-b last:border-0 text-sm">
+      <div className="min-w-0">
+        <div><strong>{i.qty} x</strong> {i.name}</div>
+        {i.flow && <div className="text-muted-foreground" data-testid="order-line-flow">Added by an order flow</div>}
+        {i.options?.length > 0 && <div className="text-muted-foreground">{i.options.map(x => x.label).join(', ')}</div>}
+        {countParts(i.parts).map(({ part: p, count }, pi) => (
+          <div key={pi} className="text-muted-foreground pl-3">{count > 1 ? count + ' x ' : ''}{p.name}{p.options?.length ? ' (' + p.options.map(x => x.label).join(', ') + ')' : ''}</div>
+        ))}
+        {i.note && <div className="text-muted-foreground">Note: {i.note}</div>}
+      </div>
+      <div className="shrink-0 tabular-nums">{money(i.line_total_pence, o.currency)}</div>
+    </div>
+  ))
+}
+
+/** When it is for: the time, large, and how far off it is. */
+function OrderTime({ o, tz, label, children }) {
+  const nowMs = useNow()
+  const due = dueWords(o, nowMs)
+  const day = o.service_date && o.service_date !== todayIn(tz) ? shortDay(o.service_date) : null
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <div className="text-sm text-muted-foreground">{label}</div>
+        <div className="text-2xl font-extrabold tabular-nums">{day ? day + ', ' : ''}{timeOf(o.promised_at, tz)}</div>
+        {due && !day && <div className={cn('text-sm font-medium', due.late ? 'text-red-700' : 'text-muted-foreground')}>{due.text}</div>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+const phoneLink = 'inline-flex items-center gap-2 min-h-[48px] text-sm touch-manipulation'
 
 export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
   const api = useApi()
@@ -433,16 +517,21 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
   const actions = useOrderActions(venueId)
   const { canManage } = usePermission('web_orders')
   const tz = venue?.timezone || 'Europe/London'
-  const [confirm, setConfirm] = useState(null)   // 'reject' | 'cancel' | 'refund'
+  const [confirm, setConfirm] = useState(null)   // 'collect' | 'reject' | 'cancel' | 'refund'
   const [reason, setReason] = useState('')
-  const [refundAmount, setRefundAmount] = useState('')
+  const [refundText, setRefundText] = useState('')
+  const [notRefunded, setNotRefunded] = useState(null)   // why the money didn't go back with a rejected or cancelled order
   const [showHistory, setShowHistory] = useState(false)
   const busy = actions.status.isPending || actions.markPaid.isPending || actions.refund.isPending || actions.promised.isPending
-  const err = actions.status.error || actions.markPaid.error || actions.refund.error || actions.promised.error
 
-  const setStatus = (to, extra = {}) => actions.status.mutate({ id: o.id, to, ...extra }, { onSuccess: () => { setConfirm(null); setReason('') } })
+  const setStatus = (to, extra = {}) => actions.status.mutate({ id: o.id, to, ...extra }, {
+    onSuccess: res => { setConfirm(null); setReason(''); setNotRefunded(res?.refund?.error ?? null) },
+  })
+  const ask = what => { setReason(''); setConfirm(what); for (const m of [actions.status, actions.refund]) m.reset() }
   const refundable = o.paid_pence - o.refunded_pence
-  const open = ['placed', 'accepted', 'preparing', 'ready'].includes(o.status)
+  const open = isOpen(o)
+  const take = stillDue(o)
+  const refund = refundAmount(refundText, refundable, o.currency)
   const vatByRate = {}
   // Dishes, and the charges an order flow put on (migration 236).
   for (const i of [...(o.items || []), ...(o.charges || [])]) if (Number(i.vat_rate) > 0) vatByRate[i.vat_rate] = (vatByRate[i.vat_rate] || 0) + i.vat_pence
@@ -452,189 +541,177 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
     actions.promised.mutate({ id: o.id, promised_at: new Date(base + mins * 60000).toISOString() })
   }
 
-  const Btn = ({ onClick, children, tone = 'default', disabled }) => !canManage ? null : (
-    <button onClick={onClick} disabled={busy || disabled}
-      className={cn('inline-flex items-center justify-center gap-1.5 min-h-[48px] px-4 rounded-md text-sm font-semibold touch-manipulation disabled:opacity-50',
-        tone === 'primary' && 'bg-primary text-primary-foreground',
-        tone === 'danger' && 'bg-destructive/10 text-destructive',
-        tone === 'default' && 'border bg-background')}>
-      {children}
-    </button>
-  )
+  const stopping = confirm === 'reject' || confirm === 'cancel'
+  const next = !canManage || stopping ? null
+    : o.status === 'placed' ? { to: 'accepted', words: 'Accept', icon: CheckCircle2 }
+    : o.status === 'accepted' || o.status === 'preparing' ? { to: 'ready', words: 'Ready to collect', icon: PackageCheck }
+    : o.status === 'ready' ? { to: 'completed', words: 'Collected', icon: CheckCircle2 }
+    : null
+  const NextIcon = next?.icon
+  // Accept, Ready and Collected stand in the same place: a double tap on one doesn't do the next.
+  // Collected with money still due asks for it first, in the button's place.
+  const taking = confirm === 'collect' && next?.to === 'completed' && take > 0
+  const guard = useStepGuard(taking ? 'take' : next?.to)
 
+  const row = 'flex justify-between gap-3 text-sm'
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="px-5 h-14 border-b flex items-center justify-between sticky top-0 bg-background z-10">
-          <div className="flex items-center gap-2">
-            <h2 className="font-bold text-lg" data-testid="order-detail-number">#{o.order_number}</h2>
-            <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', STATUS[o.status]?.cls)}>{STATUS[o.status]?.label}</span>
+    <Modal onClose={onClose} dirty={!!confirm && !!reason.trim()} testid="order-detail"
+      title={<span className="inline-flex flex-wrap items-center gap-2"><span data-testid="order-detail-number">#{o.order_number}</span> <Chip tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label}</Chip></span>}
+      footer={<>
+        {!stopping && actions.status.error && <div className="basis-full"><ErrorNote error={actions.status.error} /></div>}
+        {taking && <div className="basis-full"><TakeFirst due={money(take, o.currency)} m={actions.status} guard={guard} onCollect={paid => setStatus('completed', paid)} onCancel={() => setConfirm(null)} /></div>}
+        {next && !taking && (
+          <Btn kind="main" className={TALL} disabled={busy} busy={actions.status.isPending} onClick={guard(() => (next.to === 'completed' && take > 0 ? ask('collect') : setStatus(next.to)))}><NextIcon className="w-4 h-4" /> {next.words}</Btn>
+        )}
+        <Btn className={TALL} onClick={() => printTicket(o, venue)}><Printer className="w-4 h-4" /> Print ticket</Btn>
+        <Btn className={TALL} onClick={onClose} data-testid="order-detail-close">Close</Btn>
+      </>}>
+      <ErrorNote error={detail.error} />
+      {o.allergy_note && (
+        <Note tone="late"><span className="flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0" /><span><strong>Allergy:</strong> {o.allergy_note}</span></span></Note>
+      )}
+
+      <OrderTime o={o} tz={tz} label={o.is_asap ? 'As soon as possible, ready by' : 'Collect at'}>
+        {open && canManage && (
+          <div className="flex gap-2" role="group" aria-label="Running behind: move the ready time">
+            {[10, 15, 30].map(m => <Btn key={m} className={cn(TALL, 'px-3')} disabled={busy} onClick={() => pushTime(m)}>+{m} min</Btn>)}
           </div>
-          <div className="flex items-center gap-1">
-            <button onClick={() => printTicket(o, venue)} className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent touch-manipulation" title="Print ticket"><Printer className="w-5 h-5" /></button>
-            <button onClick={onClose} aria-label="Close" data-testid="order-detail-close" className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-5 h-5" /></button>
+        )}
+      </OrderTime>
+      <ErrorNote error={actions.promised.error} />
+
+      {o.status === 'placed' && canManage && !stopping && (
+        <div className="space-y-2">
+          <p className="text-sm">Need longer? Accept it with more time. The guest sees the new time on their order page if it is later than theirs.</p>
+          <div className="flex flex-wrap gap-2">
+            {PREP.map(m => <Btn key={m} className={TALL} disabled={busy} onClick={() => setStatus('accepted', { prep_minutes: m })}>Accept, {m} min</Btn>)}
           </div>
         </div>
+      )}
 
-        <div className="p-5 space-y-5">
-          {err && <p className="text-sm text-destructive">{err.message}</p>}
-
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs text-muted-foreground">{o.is_asap ? 'ASAP, ready by' : 'Collect at'}</div>
-              <div className="text-2xl font-bold">{timeOf(o.promised_at, tz)}</div>
-            </div>
-            {open && (
-              <div className="flex gap-1">
-                {[10, 15, 30].map(m => <Btn key={m} onClick={() => pushTime(m)}>+{m}m</Btn>)}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-1 text-sm">
-            <div className="font-semibold text-base">{o.guest_name}</div>
-            {o.guest_phone && <a href={`tel:${o.guest_phone}`} className="flex items-center gap-2 text-primary min-h-[32px]"><Phone className="w-4 h-4" />{o.guest_phone}</a>}
-            {o.guest_email && <a href={`mailto:${o.guest_email}`} className="flex items-center gap-2 text-muted-foreground min-h-[32px] break-all"><Mail className="w-4 h-4 shrink-0" />{o.guest_email}</a>}
-            {o.data_consent_at && (
-              <div className="text-xs text-muted-foreground">
-                Agreed to order-only use of their details{o.marketing_opt_in ? ' · Subscribed to the newsletter' : ' · No newsletter'}
-              </div>
-            )}
-          </div>
-
-          {o.allergy_note && (
-            <div className="rounded-md bg-red-50 border border-red-200 text-red-800 p-3 text-sm flex gap-2">
-              <AlertTriangle className="w-5 h-5 shrink-0" /><div><strong>Allergy:</strong> {o.allergy_note}</div>
-            </div>
-          )}
-          {o.notes && <div className="rounded-md bg-muted p-3 text-sm"><strong>Note:</strong> {o.notes}</div>}
-
-          <div>
-            {(o.items || []).map(i => (
-              <div key={i.id} className="flex justify-between gap-3 py-2 border-b last:border-0 text-sm">
-                <div className="min-w-0">
-                  <div><strong>{i.qty} x</strong> {i.name}</div>
-                  {i.flow && <div className="text-xs text-muted-foreground" data-testid="order-line-flow">Added by an order flow</div>}
-                  {i.options?.length > 0 && <div className="text-xs text-muted-foreground">{i.options.map(x => x.label).join(', ')}</div>}
-                  {countParts(i.parts).map(({ part: p, count }, pi) => (
-                    <div key={pi} className="text-xs text-muted-foreground pl-3">› {count > 1 ? count + ' x ' : ''}{p.name}{p.options?.length ? ' (' + p.options.map(x => x.label).join(', ') + ')' : ''}</div>
-                  ))}
-                  {i.note && <div className="text-xs text-muted-foreground">Note: {i.note}</div>}
-                </div>
-                <div className="shrink-0">{money(i.line_total_pence, o.currency)}</div>
-              </div>
-            ))}
-            <div className="flex justify-between text-sm pt-2"><span>Subtotal</span><span>{money(o.subtotal_pence, o.currency)}</span></div>
-            {(o.promotions || []).map((p, n) => (
-              <div key={n}className="flex justify-between text-sm text-emerald-700">
-                <span>{p.name}{p.code ? ` (${p.code})` : ''}</span><span>-{money(p.discount_pence, o.currency)}</span>
-              </div>
-            ))}
-            {(o.charges || []).map((x, n) => (
-              <div key={'c' + n} className="flex justify-between text-sm" data-testid="order-charge"><span>{x.label || x.name}</span><span>{money(x.amount_pence, o.currency)}</span></div>
-            ))}
-            {o.tip_pence > 0 && <div className="flex justify-between text-sm"><span>Tip</span><span>{money(o.tip_pence, o.currency)}</span></div>}
-            <div className="flex justify-between font-bold"><span>Total</span><span>{money(o.total_pence, o.currency)}</span></div>
-            {/* A gift voucher pays only once the order is placed: before that it is held, and an order never paid lets it go. */}
-            {o.voucher_pence > 0 && (o.status === 'pending_payment' || o.status === 'expired' ? (
-              <div className="flex justify-between text-sm text-muted-foreground" data-testid="order-gift-voucher">
-                <span>{o.status === 'expired' ? 'Gift voucher held, then let go' : 'Gift voucher held until the order is paid'}</span><span>{money(o.voucher_pence, o.currency)}</span>
-              </div>
-            ) : (
-              <div className="flex justify-between text-sm text-emerald-700" data-testid="order-gift-voucher"><span>Paid by gift voucher</span><span>-{money(o.voucher_pence, o.currency)}</span></div>
-            ))}
-            {Object.entries(vatByRate).map(([r, v]) => (
-              <div key={r} className="flex justify-between text-xs text-muted-foreground"><span>Includes VAT at {Number(r)}%</span><span>{money(v, o.currency)}</span></div>
-            ))}
-          </div>
-
-          <div className="rounded-md border p-3 space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="font-semibold">{paymentWords(o)}</span>
-              <span className="text-muted-foreground">{o.payment_method === 'pay_at_venue' ? 'Pay at the counter' : o.payment_method === 'gift_voucher' ? 'Gift voucher' : o.payment_method}</span>
-            </div>
-            {o.paid_pence > 0 && <div className="text-xs text-muted-foreground">Paid {money(o.paid_pence, o.currency)}{o.voucher_pence > 0 ? ` (${money(o.voucher_pence, o.currency)} by gift voucher)` : ''}{o.refunded_pence ? ` · refunded ${money(o.refunded_pence, o.currency)}` : ''}</div>}
-            {/* Still due on an open order, whatever the method: all of it at the counter, or what the card and gift vouchers didn't pay. */}
-            {open && o.paid_pence < o.total_pence && (
-              <div className="text-sm font-medium" data-testid="order-still-due">Take {money(o.total_pence - o.paid_pence, o.currency)} when the guest collects</div>
-            )}
-            {open && o.paid_pence < o.total_pence && o.status !== 'pending_payment' && (
-              <div className="grid grid-cols-2 gap-2">
-                <Btn onClick={() => actions.markPaid.mutate({ id: o.id, method: 'cash' })}><Banknote className="w-4 h-4" />Paid cash</Btn>
-                <Btn onClick={() => actions.markPaid.mutate({ id: o.id, method: 'card_terminal' })}><CreditCard className="w-4 h-4" />Paid card</Btn>
-              </div>
-            )}
-            {refundable > 0 && confirm !== 'refund' && <Btn onClick={() => { setConfirm('refund'); setRefundAmount((refundable / 100).toFixed(2)) }}><RotateCcw className="w-4 h-4" />Refund</Btn>}
-            {confirm === 'refund' && (
-              <div className="space-y-2 bg-muted/50 rounded p-2">
-                <label className="block text-xs font-medium">Amount (£, up to {money(refundable, o.currency)})
-                  <input value={refundAmount} onChange={e => setRefundAmount(e.target.value)} inputMode="decimal"
-                    className="mt-1 w-full border rounded px-3 min-h-[44px] bg-background" />
-                </label>
-                <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Reason (optional)"
-                  className="w-full border rounded px-3 min-h-[44px] bg-background text-sm" />
-                <p className="text-xs text-muted-foreground">Online payments go back to the card. Cash or card-terminal payments are only recorded: give the money back at the counter.</p>
-                <div className="flex gap-2">
-                  <Btn tone="danger" onClick={() => actions.refund.mutate({ id: o.id, amount_pence: Math.round(Number(refundAmount) * 100), reason: reason || null }, { onSuccess: () => { setConfirm(null); setReason('') } })}
-                    disabled={!(Number(refundAmount) > 0)}>Yes, refund {money(Math.round(Number(refundAmount) * 100) || 0, o.currency)}</Btn>
-                  <Btn onClick={() => setConfirm(null)}>Cancel</Btn>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {o.status === 'placed' && confirm !== 'reject' && (
-            <div className="space-y-2">
-              <div className="text-xs font-medium text-muted-foreground">Accept and set the ready time</div>
-              <div className="grid grid-cols-3 gap-2">
-                {PREP.map(m => (
-                  <Btn key={m} tone={m === 0 ? 'primary' : 'default'} onClick={() => setStatus('accepted', m ? { prep_minutes: m } : {})}>
-                    <CheckCircle2 className="w-4 h-4" />{m ? `${m} min` : 'Accept'}
-                  </Btn>
-                ))}
-              </div>
-              <Btn tone="danger" onClick={() => setConfirm('reject')}><Ban className="w-4 h-4" />Reject</Btn>
-            </div>
-          )}
-          {['accepted'].includes(o.status) && <Btn onClick={() => setStatus('preparing')}><ChefHat className="w-4 h-4" />Preparing</Btn>}
-          {['accepted', 'preparing'].includes(o.status) && <Btn tone="primary" onClick={() => setStatus('ready')}><PackageCheck className="w-4 h-4" />Ready to collect</Btn>}
-          {o.status === 'ready' && <Btn tone="primary" onClick={() => setStatus('completed')}><CheckCircle2 className="w-4 h-4" />Collected</Btn>}
-          {['accepted', 'preparing', 'ready'].includes(o.status) && confirm !== 'cancel' && (
-            <Btn tone="danger" onClick={() => setConfirm('cancel')}><Ban className="w-4 h-4" />Cancel order</Btn>
-          )}
-          {(confirm === 'reject' || confirm === 'cancel') && (
-            <div className="rounded-md border border-destructive/40 p-3 space-y-2">
-              <p className="text-sm font-semibold">{confirm === 'reject' ? 'Reject this order?' : 'Cancel this order?'}</p>
-              <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Reason for the guest (optional)"
-                className="w-full border rounded px-3 min-h-[44px] bg-background text-sm" />
-              {refundable > 0 && <p className="text-xs text-muted-foreground">{money(refundable, o.currency)} paid will be refunded.</p>}
-              <div className="flex gap-2">
-                <Btn tone="danger" onClick={() => setStatus(confirm === 'reject' ? 'rejected' : 'cancelled', { reason: reason || null })}>Yes, {confirm}</Btn>
-                <Btn onClick={() => setConfirm(null)}>Keep it</Btn>
-              </div>
-            </div>
-          )}
-
-          {detail.data?.events && (
-            <div>
-              <button onClick={() => setShowHistory(s => !s)} className="text-sm font-medium inline-flex items-center gap-1 min-h-[44px] touch-manipulation">
-                {showHistory ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />} History
-              </button>
-              {showHistory && (
-                <ul className="text-xs space-y-1">
-                  {detail.data.events.map(e => (
-                    <li key={e.id} className="flex gap-2">
-                      <span className="text-muted-foreground shrink-0">{timeOf(e.created_at, tz)}</span>
-                      <span>{eventLabel(e, o.currency)}{e.actor && e.actor !== 'system' ? ` · ${e.actor}` : ''}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+      <div>
+        <div className="font-semibold">{o.guest_name}</div>
+        <div className="flex flex-wrap gap-x-5">
+          {o.guest_phone && <a href={`tel:${o.guest_phone}`} className={cn(phoneLink, 'text-primary')}><Phone className="w-4 h-4" />{o.guest_phone}</a>}
+          {o.guest_email && <a href={`mailto:${o.guest_email}`} className={cn(phoneLink, 'text-muted-foreground break-all')}><Mail className="w-4 h-4 shrink-0" />{o.guest_email}</a>}
         </div>
+        {o.data_consent_at && (
+          <p className="text-sm text-muted-foreground">
+            Agreed to order-only use of their details. {o.marketing_opt_in ? 'Subscribed to the newsletter.' : 'No newsletter.'}
+          </p>
+        )}
       </div>
-    </div>
+
+      {o.notes && <Note tone="info"><strong>Note:</strong> {o.notes}</Note>}
+
+      <div>
+        <OrderLines o={o} />
+        <div className={cn(row, 'pt-2')}><span>Subtotal</span><span>{money(o.subtotal_pence, o.currency)}</span></div>
+        {(o.promotions || []).map((p, n) => (
+          <div key={n} className={cn(row, 'text-emerald-700')}>
+            <span>{p.name}{p.code ? ` (${p.code})` : ''}</span><span>-{money(p.discount_pence, o.currency)}</span>
+          </div>
+        ))}
+        {(o.charges || []).map((x, n) => (
+          <div key={'c' + n} className={row} data-testid="order-charge"><span>{x.label || x.name}</span><span>{money(x.amount_pence, o.currency)}</span></div>
+        ))}
+        {o.tip_pence > 0 && <div className={row}><span>Tip</span><span>{money(o.tip_pence, o.currency)}</span></div>}
+        <div className="flex justify-between gap-3 font-bold"><span>Total</span><span>{money(o.total_pence, o.currency)}</span></div>
+        {/* A gift voucher pays only once the order is placed: before that it is held, and an order never paid lets it go. */}
+        {o.voucher_pence > 0 && (o.status === 'pending_payment' || o.status === 'expired' ? (
+          <div className={cn(row, 'text-muted-foreground')} data-testid="order-gift-voucher">
+            <span>{o.status === 'expired' ? 'Gift voucher held, then let go' : 'Gift voucher held until the order is paid'}</span><span>{money(o.voucher_pence, o.currency)}</span>
+          </div>
+        ) : (
+          <div className={cn(row, 'text-emerald-700')} data-testid="order-gift-voucher"><span>Paid by gift voucher</span><span>-{money(o.voucher_pence, o.currency)}</span></div>
+        ))}
+        {Object.entries(vatByRate).map(([r, v]) => (
+          <div key={r} className={cn(row, 'text-muted-foreground')}><span>Includes VAT at {Number(r)}%</span><span>{money(v, o.currency)}</span></div>
+        ))}
+      </div>
+
+      <section className="rounded-xl bg-muted p-4 space-y-3" aria-label="Payment">
+        <div className={row}><span className="font-semibold">{paymentWords(o)}</span><span className="text-muted-foreground">{methodWords(o.payment_method)}</span></div>
+        {o.paid_pence > 0 && (
+          <p className="text-sm">
+            {money(o.paid_pence, o.currency)} paid{o.voucher_pence > 0 ? ', ' + money(o.voucher_pence, o.currency) + ' of it by gift voucher' : ''}{o.refunded_pence ? ', ' + money(o.refunded_pence, o.currency) + ' refunded' : ''}.
+          </p>
+        )}
+        {/* Still due, whatever the method: all of it at the counter, or what the card and gift vouchers didn't pay. */}
+        {take > 0 && <p className="text-sm font-semibold" data-testid="order-still-due">{open ? 'Take ' + money(take, o.currency) + ' when the guest collects' : 'Collected without paying ' + money(take, o.currency)}</p>}
+        {take > 0 && canManage && !taking && (
+          <div className="grid grid-cols-2 gap-2">
+            <Btn className={TALL} disabled={busy} onClick={() => actions.markPaid.mutate({ id: o.id, method: 'cash' })}><Banknote className="w-4 h-4" /> Paid cash</Btn>
+            <Btn className={TALL} disabled={busy} onClick={() => actions.markPaid.mutate({ id: o.id, method: 'card_terminal' })}><CreditCard className="w-4 h-4" /> Paid card</Btn>
+          </div>
+        )}
+        <ErrorNote error={actions.markPaid.error} />
+        {/* Rejected or cancelled, but its money didn't go back: said where Refund is. */}
+        {notRefunded && (
+          <Note tone="late" testid="order-not-refunded">
+            The order is {STATUS[o.status]?.label.toLowerCase()}, but {money(refundable, o.currency)} wasn&apos;t given back: {notRefunded}. Tap Refund to try again.
+          </Note>
+        )}
+        {refundable > 0 && canManage && confirm !== 'refund' && (
+          <Btn className={TALL} disabled={busy} onClick={() => { ask('refund'); setRefundText((refundable / 100).toFixed(2)) }}><RotateCcw className="w-4 h-4" /> Refund</Btn>
+        )}
+        {confirm === 'refund' && canManage && (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="How much to give back" error={refund.problem} hint={refund.problem ? undefined : 'Up to ' + money(refundable, o.currency) + '.'}>
+                <input value={refundText} onChange={e => setRefundText(e.target.value)} inputMode="decimal" className={cn(inputCls, TALL)} />
+              </Field>
+              <Field label="Why (optional)">
+                <input value={reason} onChange={e => setReason(e.target.value)} className={cn(inputCls, TALL)} />
+              </Field>
+            </div>
+            <Ask title={'Refund ' + (refund.pence ? money(refund.pence, o.currency) : 'the guest') + '?'} testid="order-refund-ask"
+              text="Online payments go back to the card. Cash or card-terminal payments are only recorded: give the money back at the counter."
+              yes={'Yes, refund' + (refund.pence ? ' ' + money(refund.pence, o.currency) : '')} busy={actions.refund.isPending} error={actions.refund.error}
+              onYes={() => { if (refund.pence) actions.refund.mutate({ id: o.id, amount_pence: refund.pence, reason: reason || null }, { onSuccess: () => { setConfirm(null); setReason(''); setNotRefunded(null) } }) }}
+              onNo={() => setConfirm(null)} />
+          </div>
+        )}
+      </section>
+
+      {canManage && !stopping && open && (
+        <div className="flex flex-wrap gap-2">
+          {o.status === 'accepted' && <Btn className={TALL} disabled={busy} onClick={() => setStatus('preparing')}><ChefHat className="w-4 h-4" /> Preparing</Btn>}
+          <Btn className={cn(TALL, 'text-red-700')} disabled={busy} onClick={() => ask(o.status === 'placed' ? 'reject' : 'cancel')}>
+            {o.status === 'placed' ? 'Reject this order' : 'Cancel this order'}
+          </Btn>
+        </div>
+      )}
+      {stopping && canManage && (
+        <div className="space-y-3">
+          <Field label="Why (optional)" hint="The guest is told this.">
+            <input value={reason} onChange={e => setReason(e.target.value)} className={cn(inputCls, TALL)} />
+          </Field>
+          <Ask title={confirm === 'reject' ? 'Reject this order?' : 'Cancel this order?'} testid="order-stop-ask"
+            text={refundable > 0 ? money(refundable, o.currency) + ' paid will be refunded.' : undefined}
+            yes={confirm === 'reject' ? 'Yes, reject it' : 'Yes, cancel it'} no="Keep it" busy={actions.status.isPending} error={actions.status.error}
+            onYes={() => setStatus(confirm === 'reject' ? 'rejected' : 'cancelled', { reason: reason || null })} onNo={() => setConfirm(null)} />
+        </div>
+      )}
+
+      {detail.data?.events && (
+        <div>
+          <Btn kind="quiet" className={cn(TALL, '-ml-3')} onClick={() => setShowHistory(s => !s)} aria-expanded={showHistory}>
+            {showHistory ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />} History
+          </Btn>
+          {showHistory && (
+            <ul className="text-sm space-y-1">
+              {detail.data.events.map(e => (
+                <li key={e.id} className="flex gap-3">
+                  <span className="text-muted-foreground shrink-0 tabular-nums">{timeOf(e.created_at, tz)}</span>
+                  <span>{eventWords(e, o.currency)}{e.actor && e.actor !== 'system' ? ', by ' + e.actor : ''}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Modal>
   )
 }
 
@@ -647,128 +724,88 @@ export function GloriaFoodOrderModal({ order: o, venue, venueId, onClose }) {
   const { canManage } = usePermission('web_orders')
   const tz = venue?.timezone || 'Europe/London'
   const busy = actions.gfStatus.isPending
-  const err = actions.gfStatus.error
   const delivery = o.order_type === 'delivery'
   const setStatus = to => actions.gfStatus.mutate({ id: o.id, to })
   const cancelled = o.status === 'cancelled'
   const imported = !!o.imported
+  const moves = canManage && !cancelled && !imported
+  const steps = [
+    { to: 'accepted', words: 'Back to Being made', icon: RotateCcw },
+    { to: 'preparing', words: 'Preparing', icon: ChefHat },
+    { to: 'ready', words: 'Ready', icon: PackageCheck },
+    { to: 'completed', words: delivery ? 'Sent' : 'Collected', icon: CheckCircle2 },
+  ]
+  const nextTo = o.status === 'ready' ? 'completed' : o.status === 'completed' ? null : 'ready'
+  // A step's button gives its place to the next one: a double tap doesn't do both.
+  const guard = useStepGuard(o.status)
+  const step = (s, kind) => { const Icon = s.icon; return <Btn key={s.to} kind={kind} className={TALL} disabled={busy} onClick={guard(() => setStatus(s.to))}><Icon className="w-4 h-4" /> {s.words}</Btn> }
   const Line = ({ label, pence, minus }) => pence ? (
     <div className={cn('flex justify-between text-sm', minus && 'text-emerald-700')}>
       <span>{label}</span><span>{minus ? '-' : ''}{money(pence, o.currency)}</span>
     </div>
   ) : null
 
-  const Btn = ({ onClick, children, primary, disabled }) => !canManage ? null : (
-    <button onClick={onClick} disabled={busy || disabled}
-      className={cn('inline-flex items-center justify-center gap-1.5 min-h-[48px] px-4 rounded-md text-sm font-semibold touch-manipulation disabled:opacity-50',
-        primary ? 'bg-primary text-primary-foreground' : 'border bg-background')}>
-      {children}
-    </button>
-  )
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="px-5 min-h-14 py-1.5 border-b flex items-center justify-between gap-2 sticky top-0 bg-background z-10">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-            <h2 className="font-bold text-lg">#{o.order_number}</h2>
-            <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', STATUS[o.status]?.cls)}>{STATUS[o.status]?.label}</span>
-            <GloriaFoodBadge />
-            {imported && <ImportedBadge />}
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            {!imported && <button onClick={() => printTicket(o, venue)} className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent touch-manipulation" title="Print ticket"><Printer className="w-5 h-5" /></button>}
-            <button onClick={onClose} className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-5 h-5" /></button>
-          </div>
+    <Modal onClose={onClose} dirty={false} testid="gloriafood-order"
+      title={<span className="inline-flex flex-wrap items-center gap-2">#{o.order_number} <Chip tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label}</Chip> <GloriaFoodBadge />{imported && <ImportedBadge />}</span>}
+      footer={<>
+        {actions.gfStatus.error && <div className="basis-full"><ErrorNote error={actions.gfStatus.error} /></div>}
+        {moves && nextTo && step(steps.find(s => s.to === nextTo), 'main')}
+        {!imported && <Btn className={TALL} onClick={() => printTicket(o, venue)}><Printer className="w-4 h-4" /> Print ticket</Btn>}
+        <Btn className={TALL} onClick={onClose}>Close</Btn>
+      </>}>
+      {cancelled && <Note tone="late">This order was cancelled in GloriaFood.</Note>}
+      {o.is_test && <Note tone="info">A GloriaFood test order (placed from GloriaFood&apos;s menu preview). It isn&apos;t counted in Cash-up.</Note>}
+      {imported && (
+        <Note tone="info">
+          Imported from GloriaFood&apos;s order export{o.import_file ? <> ({o.import_file}{o.import_line ? `, line ${o.import_line}` : ''})</> : ''}.
+          The export has no dishes or customer details, so only the amounts are here. It can be looked at, not moved.
+        </Note>
+      )}
+
+      <OrderTime o={o} tz={tz} label={o.type_label + (imported ? (delivery ? ', delivered at' : ', collected at') : o.is_asap ? ', as soon as possible by' : delivery ? ', deliver at' : ', ready at')}>
+        {o.table_number && <div className="text-right"><div className="text-sm text-muted-foreground">Table</div><div className="text-2xl font-extrabold">{o.table_number}</div></div>}
+      </OrderTime>
+
+      {!imported && (
+        <div>
+          <div className="font-semibold">{o.guest_name}</div>
+          {o.guest_phone && <a href={`tel:${o.guest_phone}`} className={cn(phoneLink, 'text-primary')}><Phone className="w-4 h-4" />{o.guest_phone}</a>}
+          {o.address && <div className="flex items-start gap-2 text-sm text-muted-foreground"><MapPin className="w-4 h-4 shrink-0 mt-0.5" />{o.address}</div>}
         </div>
+      )}
 
-        <div className="p-5 space-y-5">
-          {err && <p className="text-sm text-destructive">{err.message}</p>}
-          {cancelled && (
-            <div className="rounded-md bg-red-50 border border-red-200 text-red-800 p-3 text-sm">This order was cancelled in GloriaFood.</div>
-          )}
-          {o.is_test && (
-            <div className="rounded-md bg-muted p-3 text-sm">A GloriaFood test order (placed from GloriaFood&apos;s menu preview). It isn&apos;t counted in Cash-up.</div>
-          )}
-          {imported && (
-            <div className="rounded-md bg-muted p-3 text-sm">
-              Imported from GloriaFood&apos;s order export{o.import_file ? <> ({o.import_file}{o.import_line ? `, line ${o.import_line}` : ''})</> : ''}.
-              The export has no dishes or customer details, so only the amounts are here. It can be looked at, not moved.
-            </div>
-          )}
+      {o.notes && <Note tone="info"><strong>Note:</strong> {o.notes}</Note>}
 
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs text-muted-foreground">{o.type_label}{imported ? (delivery ? ', delivered at' : ', collected at') : o.is_asap ? ', as soon as possible by' : delivery ? ', deliver at' : ', ready at'}</div>
-              <div className="text-2xl font-bold">{timeOf(o.promised_at, tz)}</div>
-            </div>
-            {o.table_number && <div className="text-right"><div className="text-xs text-muted-foreground">Table</div><div className="text-xl font-bold">{o.table_number}</div></div>}
-          </div>
-
-          {!imported && (
-            <div className="space-y-1 text-sm">
-              <div className="font-semibold text-base">{o.guest_name}</div>
-              {o.guest_phone && <a href={`tel:${o.guest_phone}`} className="flex items-center gap-2 text-primary min-h-[32px]"><Phone className="w-4 h-4" />{o.guest_phone}</a>}
-              {o.address && <div className="flex items-start gap-2 text-muted-foreground"><MapPin className="w-4 h-4 shrink-0 mt-0.5" />{o.address}</div>}
-            </div>
-          )}
-
-          {o.notes && <div className="rounded-md bg-muted p-3 text-sm"><strong>Note:</strong> {o.notes}</div>}
-
-          <div>
-            {(o.items || []).map(i => (
-              <div key={i.id} className="flex justify-between gap-3 py-2 border-b last:border-0 text-sm">
-                <div className="min-w-0">
-                  <div><strong>{i.qty} x</strong> {i.name}</div>
-                  {i.options?.length > 0 && <div className="text-xs text-muted-foreground">{i.options.map(x => x.label).join(', ')}</div>}
-                  {countParts(i.parts).map(({ part: p, count }, pi) => (
-                    <div key={pi} className="text-xs text-muted-foreground pl-3">› {count > 1 ? count + ' x ' : ''}{p.name}{p.options?.length ? ' (' + p.options.map(x => x.label).join(', ') + ')' : ''}</div>
-                  ))}
-                  {i.note && <div className="text-xs text-muted-foreground">Note: {i.note}</div>}
-                </div>
-                <div className="shrink-0">{money(i.line_total_pence, o.currency)}</div>
-              </div>
-            ))}
-            <div className="pt-2 space-y-0.5">
-              {!(o.items || []).length && <Line label="Food subtotal" pence={o.subtotal_pence} />}
-              <Line label="Discounts" pence={o.discount_pence} minus />
-              <Line label="Delivery" pence={o.delivery_fee_pence} />
-              <Line label="Service fees" pence={o.service_fee_pence} />
-              <Line label="Tip" pence={o.tip_pence} />
-              <div className="flex justify-between font-bold"><span>Total</span><span>{money(o.total_pence, o.currency)}</span></div>
-              {o.tax_pence > 0 && <div className="flex justify-between text-xs text-muted-foreground"><span>Tax</span><span>{money(o.tax_pence, o.currency)}</span></div>}
-            </div>
-          </div>
-
-          <div className="rounded-md border p-3 text-sm flex justify-between gap-3">
-            <span className="font-semibold">{o.payment_label}</span>
-            {o.used_payment_methods?.length > 1 && <span className="text-muted-foreground">Paid two ways</span>}
-          </div>
-
-          {!cancelled && !imported && (
-            <div className="space-y-2">
-              <div className="grid grid-cols-3 gap-2">
-                <Btn onClick={() => setStatus('preparing')} disabled={o.status === 'preparing'}><ChefHat className="w-4 h-4" />Preparing</Btn>
-                <Btn onClick={() => setStatus('ready')} primary={o.status !== 'ready' && o.status !== 'completed'} disabled={o.status === 'ready'}><PackageCheck className="w-4 h-4" />Ready</Btn>
-                <Btn onClick={() => setStatus('completed')} primary={o.status === 'ready'} disabled={o.status === 'completed'}><CheckCircle2 className="w-4 h-4" />{delivery ? 'Sent' : 'Collected'}</Btn>
-              </div>
-              {o.status !== 'accepted' && <Btn onClick={() => setStatus('accepted')}><RotateCcw className="w-4 h-4" />Back to In progress</Btn>}
-              <p className="text-xs text-muted-foreground">These only move the order on this board. GloriaFood isn&apos;t told.</p>
-              {o.board_status_by && <p className="text-xs text-muted-foreground">Last moved by {o.board_status_by}{o.board_status_at ? ' at ' + timeOf(o.board_status_at, tz) : ''}.</p>}
-            </div>
-          )}
+      <div>
+        <OrderLines o={o} />
+        <div className="pt-2 space-y-0.5">
+          {!(o.items || []).length && <Line label="Food subtotal" pence={o.subtotal_pence} />}
+          <Line label="Discounts" pence={o.discount_pence} minus />
+          <Line label="Delivery" pence={o.delivery_fee_pence} />
+          <Line label="Service fees" pence={o.service_fee_pence} />
+          <Line label="Tip" pence={o.tip_pence} />
+          <div className="flex justify-between font-bold"><span>Total</span><span>{money(o.total_pence, o.currency)}</span></div>
+          {o.tax_pence > 0 && <div className="flex justify-between text-sm text-muted-foreground"><span>Tax</span><span>{money(o.tax_pence, o.currency)}</span></div>}
         </div>
       </div>
-    </div>
-  )
-}
 
-function eventLabel(e, cur) {
-  if (e.type === 'status') return STATUS[e.to_status]?.label + (e.detail?.reason ? ` (${e.detail.reason})` : '') + (e.detail?.auto ? ' automatically' : '')
-  if (e.type === 'payment') return e.detail?.method ? `Paid ${e.detail.method === 'cash' ? 'cash' : 'by card'} ${money(e.detail.amount_pence, cur)}` : `Payment ${e.detail?.status}`
-  if (e.type === 'refund') return `Refunded ${money(e.detail?.amount_pence || 0, cur)}${e.detail?.reason ? ` (${e.detail.reason})` : ''}${e.detail?.error ? ` · failed: ${e.detail.error}` : ''}`
-  if (e.type === 'time') return 'Ready time changed'
-  return e.detail?.message || e.type
+      <div className="rounded-xl bg-muted p-4 text-sm flex justify-between gap-3">
+        <span className="font-semibold">{o.payment_label}</span>
+        {o.used_payment_methods?.length > 1 && <span className="text-muted-foreground">Paid two ways</span>}
+      </div>
+
+      {moves && (
+        <div className="space-y-2">
+          <p className="text-sm">Move it to another step. This only moves it on this board: GloriaFood isn&apos;t told.</p>
+          <div className="flex flex-wrap gap-2">{steps.filter(s => s.to !== o.status && s.to !== nextTo).map(s => step(s, 'plain'))}</div>
+        </div>
+      )}
+      {o.board_status_by && !cancelled && !imported && (
+        <p className="text-sm text-muted-foreground">Last moved by {o.board_status_by}{o.board_status_at ? ' at ' + timeOf(o.board_status_at, tz) : ''}.</p>
+      )}
+    </Modal>
+  )
 }
 
 // ── Sold out ─────────────────────────────────────────────────
@@ -794,57 +831,55 @@ export function AvailabilityModal({ venueId, onClose }) {
     const d = (fill?.values?.dishes ?? []).find(x => x.id === i.id)
     return d && !i.sold_out && fill.filled('dishes:' + i.id) ? d : null
   }
+  const menus = q.data?.menus || []
+  const mark = (i, sold_out) => set.mutate({ itemId: i.id, sold_out, name: i.name })
+  const saving = i => set.isPending && set.variables?.itemId === i.id
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="px-5 h-14 border-b flex items-center justify-between sticky top-0 bg-background">
-          <h2 className="font-semibold">Sold out</h2>
-          <button onClick={onClose} className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent"><X className="w-5 h-5" /></button>
-        </div>
-        <div className="p-5">
-          <p className="text-xs text-muted-foreground mb-3">Sold out dishes stay on the online menu but can't be ordered. "Today" turns back on at midnight.</p>
-          {set.error && <p className="text-sm text-destructive mb-2">{set.error.message}</p>}
-          {q.isLoading && <Loader2 className="w-5 h-5 animate-spin" />}
-          {(q.data?.menus || []).map(m => (
-            <div key={m.id} className="mb-4">
-              {q.data.menus.length > 1 && <h3 className="text-sm font-semibold mb-1">{m.name}</h3>}
-              {m.sections.map(s => (
-                <div key={s.id} className="mb-3">
-                  <div className="text-xs uppercase tracking-wide text-muted-foreground mb-1">{s.title}</div>
-                  {s.items.map(i => {
-                    const p = pepperOf(i)
-                    return (
-                    <div key={i.id} className={cn('flex flex-wrap items-center justify-between gap-2 py-1.5 border-b last:border-0', p && FILLED_CLASS + ' rounded-md px-2')}
-                      data-testid="sold-out-row" data-pepper={p ? p.until : undefined}>
-                      <span className={cn('text-sm', i.sold_out && 'line-through text-muted-foreground')}>{i.name}</span>
-                      <div className="flex gap-1 shrink-0">
-                        {i.sold_out ? (
-                          <button onClick={() => set.mutate({ itemId: i.id, sold_out: false, name: i.name })}
-                            className="min-h-[48px] px-3 rounded-md border text-sm font-medium touch-manipulation">Back on</button>
-                        ) : (
-                          <>
-                            <button onClick={() => set.mutate({ itemId: i.id, sold_out: 'today', name: i.name })} aria-pressed={p?.until === 'today' || undefined}
-                              className={cn('min-h-[48px] px-3 rounded-md bg-destructive/10 text-destructive text-sm font-medium touch-manipulation', p?.until === 'today' && 'ring-2 ring-violet-500')}>Today</button>
-                            <button onClick={() => set.mutate({ itemId: i.id, sold_out: 'indefinite', name: i.name })} aria-pressed={p?.until === 'indefinite' || undefined}
-                              className={cn('min-h-[48px] px-3 rounded-md border text-sm touch-manipulation', p?.until === 'indefinite' && 'ring-2 ring-violet-500')}>Until back on</button>
-                          </>
-                        )}
-                      </div>
-                      {p && (
-                        <PepperMark k={'dishes:' + i.id} className="w-full justify-end"
-                          onAccept={() => set.mutate({ itemId: i.id, sold_out: p.until, name: i.name })} />
+    <Modal title="Sold out" onClose={onClose} dirty={false} testid="sold-out"
+      footer={<>
+        {set.error && <div className="basis-full"><ErrorNote error={set.variables?.name ? set.variables.name + ' wasn\'t changed: ' + errorText(set.error) : set.error} /></div>}
+        <Btn kind="main" className={TALL} onClick={onClose}>Done</Btn>
+      </>}>
+      <p className="text-sm text-muted-foreground">
+        A sold out dish stays on the online menu but can&apos;t be ordered. Today puts it back on at midnight. Each tap is saved at once.
+      </p>
+      {q.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+      <ErrorNote error={q.error} />
+      {menus.map(m => (
+        <section key={m.id} className="space-y-3">
+          {menus.length > 1 && <h3 className="text-base font-extrabold">{m.name}</h3>}
+          {m.sections.map(s => (
+            <div key={s.id}>
+              <h4 className="text-sm font-semibold text-muted-foreground mb-1">{s.title}</h4>
+              {s.items.map(i => {
+                const p = pepperOf(i)
+                return (
+                  <div key={i.id} className={cn('flex flex-wrap items-center justify-between gap-2 py-1.5 border-b last:border-0', p && FILLED_CLASS + ' rounded-md px-2')}
+                    data-testid="sold-out-row" data-pepper={p ? p.until : undefined}>
+                    <span className="text-sm font-medium flex-1 min-w-[8rem]">{i.name}</span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      {i.sold_out ? (
+                        <>
+                          <Chip tone="late">{i.sold_out_until ? 'Sold out today' : 'Sold out'}</Chip>
+                          <Btn className={TALL} busy={saving(i)} onClick={() => mark(i, false)}>Back on</Btn>
+                        </>
+                      ) : (
+                        <>
+                          <Btn className={cn(TALL, p?.until === 'today' && 'ring-2 ring-violet-500')} disabled={saving(i)} onClick={() => mark(i, 'today')} aria-pressed={p?.until === 'today' || undefined}>Today</Btn>
+                          <Btn className={cn(TALL, p?.until === 'indefinite' && 'ring-2 ring-violet-500')} disabled={saving(i)} onClick={() => mark(i, 'indefinite')} aria-pressed={p?.until === 'indefinite' || undefined}>Until back on</Btn>
+                        </>
                       )}
-                    </div>
-                    )
-                  })}
-                </div>
-              ))}
+                    </span>
+                    {p && <PepperMark k={'dishes:' + i.id} className="w-full justify-end" onAccept={() => mark(i, p.until)} />}
+                  </div>
+                )
+              })}
             </div>
           ))}
-          {q.data && !q.data.menus.length && <p className="text-sm text-muted-foreground">No menus are set up for online ordering yet (Online ordering setup).</p>}
-        </div>
-      </div>
-    </div>
+        </section>
+      ))}
+      {q.data && !menus.length && <Note tone="info">No menus are set up for online ordering yet. Choose them on Menu times.</Note>}
+    </Modal>
   )
 }
 
@@ -861,68 +896,39 @@ export function PauseButton({ venueId, ordering, iconOnly = false }) {
     onSuccess: () => { setAsking(false); qc.invalidateQueries({ queryKey: ['orders', venueId] }) },
   })
   if (!ordering || !canManage) return null
-  if (iconOnly) {
-    return (
-      <>
-        {ordering.is_paused ? (
-          <button onClick={() => m.mutate({ paused: false })} disabled={m.isPending} data-testid="orders-pause"
-            aria-label="Orders are paused: tap to resume" aria-pressed="true"
-            className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-md bg-amber-500 text-white touch-manipulation disabled:opacity-50">
-            {m.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5" />}
-          </button>
-        ) : (
-          <button onClick={() => setAsking(true)} data-testid="orders-pause" aria-label="Pause orders"
-            className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-md border bg-background touch-manipulation">
-            <Pause className="w-5 h-5" />
-          </button>
-        )}
-        {asking && (
-          <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setAsking(false)}>
-            <div className="bg-background rounded-xl shadow-2xl w-full max-w-sm max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()} data-testid="pause-modal">
-              <div className="px-5 h-14 border-b flex items-center justify-between">
-                <h2 className="font-semibold">Pause online orders</h2>
-                <button onClick={() => setAsking(false)} aria-label="Close" className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent"><X className="w-5 h-5" /></button>
-              </div>
-              <div className="p-5 space-y-3">
-                <p className="text-sm text-muted-foreground">Guests can still see the menu but can&apos;t order until you resume. Orders already placed carry on.</p>
-                <input value={msg} onChange={e => setMsg(e.target.value)} placeholder="Message for guests (optional)"
-                  className="w-full border rounded-md px-3 min-h-[48px] text-sm bg-background" />
-                {m.error && <p className="text-sm text-destructive">{m.error.message}</p>}
-                <div className="flex gap-2">
-                  <button onClick={() => m.mutate({ paused: true, message: msg || null })} disabled={m.isPending}
-                    className="flex-1 min-h-[48px] rounded-md bg-amber-500 text-white text-sm font-semibold touch-manipulation disabled:opacity-50">Pause orders</button>
-                  <button onClick={() => setAsking(false)} className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation">Cancel</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </>
-    )
-  }
-  if (ordering.is_paused) {
-    return (
-      <button onClick={() => m.mutate({ paused: false })} disabled={m.isPending}
-        className="min-h-[44px] px-4 rounded-md bg-amber-500 text-white text-sm font-semibold touch-manipulation">
-        Paused: resume orders
-      </button>
-    )
-  }
-  if (asking) {
-    return (
-      <div className="flex gap-2 items-center flex-wrap">
-        <input value={msg} onChange={e => setMsg(e.target.value)} placeholder="Message for guests (optional)"
-          className="border rounded px-3 min-h-[44px] text-sm bg-background" />
-        <button onClick={() => m.mutate({ paused: true, message: msg || null })}
-          className="min-h-[44px] px-4 rounded-md bg-amber-500 text-white text-sm font-semibold touch-manipulation">Pause</button>
-        <button onClick={() => setAsking(false)} className="min-h-[44px] px-3 rounded-md border text-sm touch-manipulation">Cancel</button>
-      </div>
-    )
-  }
+  // The words guests saw last time are what they see again unless they are changed here.
+  const ask = () => { m.reset(); setMsg(ordering.pause_message || ''); setAsking(true) }
+  const resume = () => m.mutate({ paused: false })
   return (
-    <button onClick={() => setAsking(true)} className="min-h-[44px] px-4 rounded-md border text-sm font-medium touch-manipulation">
-      Pause orders
-    </button>
+    <>
+      {iconOnly ? (
+        ordering.is_paused
+          ? <IconBtn icon={Play} label="Orders are paused: tap to resume" onClick={resume} disabled={m.isPending} data-testid="orders-pause" aria-pressed="true"
+              className="bg-amber-500 text-white hover:bg-amber-600" />
+          : <IconBtn icon={Pause} label="Pause orders" onClick={ask} data-testid="orders-pause" className="border bg-background text-foreground" />
+      ) : ordering.is_paused
+        ? <Btn kind="main" onClick={resume} busy={m.isPending} data-testid="orders-pause"><Play className="w-4 h-4" /> Resume orders</Btn>
+        : <Btn onClick={ask} data-testid="orders-pause"><Pause className="w-4 h-4" /> Pause orders</Btn>}
+      {asking && (
+        <Modal title="Pause online orders" onClose={() => setAsking(false)} testid="pause-modal"
+          footer={<>
+            <Btn kind="main" className={TALL} busy={m.isPending} onClick={() => m.mutate({ paused: true, message: msg.trim() })}>Pause orders</Btn>
+            <Btn className={TALL} onClick={() => setAsking(false)}>Cancel</Btn>
+          </>}>
+          <p className="text-sm">Guests can still see the menu but can&apos;t order until you resume. Orders already placed carry on.</p>
+          <Field label="Message for guests (optional)">
+            <input value={msg} onChange={e => setMsg(e.target.value)} maxLength={300} placeholder="e.g. We are very busy, back at 19:30" className={cn(inputCls, TALL)} />
+          </Field>
+          <ErrorNote error={m.error} />
+        </Modal>
+      )}
+      {!asking && m.error && ordering.is_paused && (
+        <Modal title="Orders are still paused" onClose={() => m.reset()} dirty={false}
+          footer={<><Btn kind="main" className={TALL} busy={m.isPending} onClick={resume}>Try again</Btn><Btn className={TALL} onClick={() => m.reset()}>Close</Btn></>}>
+          <ErrorNote error={m.error} />
+        </Modal>
+      )}
+    </>
   )
 }
 
@@ -930,7 +936,6 @@ export function PauseButton({ venueId, ordering, iconOnly = false }) {
 
 const toMinutes = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m }
 const asTime = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
-const windowsText = ws => ws.map(w => `${w.open}–${w.close}`).join(', ')
 
 // Taking orders later than usual today: shown under the board's buttons.
 export function HoursNotice({ ordering }) {
@@ -938,9 +943,9 @@ export function HoursNotice({ ordering }) {
   if (!ordering?.is_enabled || !h?.extended) return null
   const usual = h.usual.length ? h.usual[h.usual.length - 1].close : null
   return (
-    <div className="rounded-md bg-emerald-50 text-emerald-900 border border-emerald-200 p-3 text-sm mb-2" data-testid="hours-notice">
+    <Note tone="done" className="mb-2" testid="hours-notice">
       Taking online orders until <strong>{h.extended.until}</strong> today{usual ? ` (usually ${usual})` : ''}.
-    </div>
+    </Note>
   )
 }
 
@@ -953,19 +958,10 @@ export function HoursButton({ venueId, ordering, iconOnly = false }) {
   const label = h.extended ? `Ordering hours: open until ${h.extended.until} today` : 'Ordering hours today'
   return (
     <>
-      {iconOnly ? (
-        <button onClick={() => setOpen(true)} aria-label={label} data-testid="orders-hours"
-          className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-md border touch-manipulation',
-            h.extended ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-background')}>
-          <Clock3 className="w-5 h-5" />
-        </button>
-      ) : (
-        <button onClick={() => setOpen(true)} data-testid="orders-hours"
-          className={cn('inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-md border text-sm font-medium touch-manipulation',
-            h.extended && 'bg-emerald-600 border-emerald-600 text-white')}>
-          <Clock3 className="w-4 h-4" /> {h.extended ? `Open until ${h.extended.until}` : 'Hours today'}
-        </button>
-      )}
+      {iconOnly
+        ? <IconBtn icon={Clock3} label={label} onClick={() => setOpen(true)} data-testid="orders-hours"
+            className={cn('border text-foreground', h.extended ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700' : 'bg-background')} />
+        : <Btn onClick={() => setOpen(true)} data-testid="orders-hours"><Clock3 className="w-4 h-4" /> {h.extended ? `Open until ${h.extended.until}` : 'Hours today'}</Btn>}
       {open && <HoursModal venueId={venueId} hours={h} onClose={() => setOpen(false)} />}
     </>
   )
@@ -991,58 +987,34 @@ function HoursModal({ venueId, hours: h, onClose }) {
     : usualClose != null && u <= usualClose ? `Online ordering already runs until ${asTime(usualClose)} today`
     : null
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-sm max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()} data-testid="hours-modal">
-        <div className="px-5 h-14 border-b flex items-center justify-between sticky top-0 bg-background">
-          <h2 className="font-semibold">Online ordering hours today</h2>
-          <button onClick={onClose} aria-label="Close" className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent"><X className="w-5 h-5" /></button>
-        </div>
-        <div className="p-5 space-y-4">
-          <p className="text-sm" data-testid="hours-usual">
-            <span className="text-muted-foreground">Usual hours today: </span>
-            <strong>{h.usual.length ? windowsText(h.usual) : 'closed'}</strong>
-          </p>
-          {h.extended && (
-            <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm space-y-2">
-              <p>Taking orders until <strong>{h.extended.until}</strong> today{h.extended.by ? ` (set by ${h.extended.by})` : ''}.</p>
-              <button onClick={() => m.mutate({ until: null })} disabled={m.isPending} data-testid="hours-reset"
-                className="min-h-[48px] px-4 rounded-md border bg-background text-sm font-medium touch-manipulation disabled:opacity-50">
-                Back to the usual hours
-              </button>
-            </div>
-          )}
-          <div>
-            <p className="text-sm font-medium mb-2">Take orders until</p>
-            {choices.length > 0 && (
-              <div className="grid grid-cols-4 gap-2 mb-2">
-                {choices.map(c => (
-                  <button key={c} onClick={() => setUntil(c)} aria-pressed={until === c}
-                    className={cn('min-h-[48px] rounded-md border text-sm font-semibold touch-manipulation',
-                      until === c ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                    {c}
-                  </button>
-                ))}
-              </div>
-            )}
-            <label className="flex items-center gap-2 text-sm">
-              <span className="text-muted-foreground">Another time</span>
-              <input type="time" value={until} onChange={e => setUntil(e.target.value)} step={300} max="23:59" data-testid="hours-time"
-                className="border rounded-md px-3 min-h-[48px] text-sm bg-background" />
-            </label>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Guests can pick collection times up to then, today only: tomorrow goes back to the usual hours. Menus with set times still follow them.
-          </p>
-          {(m.error || (until && problem)) && <p className="text-sm text-destructive">{m.error?.message || problem}</p>}
-          <div className="flex gap-2">
-            <button onClick={() => m.mutate({ until })} disabled={!!problem || m.isPending} data-testid="hours-save"
-              className="flex-1 min-h-[48px] rounded-md bg-primary text-primary-foreground text-sm font-semibold touch-manipulation disabled:opacity-50">
-              {m.isPending ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : `Take orders until ${problem ? '…' : until}`}
-            </button>
-            <button onClick={onClose} className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation">Cancel</button>
-          </div>
-        </div>
+    <Modal title="Online ordering hours today" onClose={onClose} testid="hours-modal"
+      footer={<>
+        <Btn kind="main" className={TALL} disabled={!!problem} busy={m.isPending && m.variables?.until !== null} onClick={() => m.mutate({ until })} data-testid="hours-save">
+          {problem ? 'Take orders later' : 'Take orders until ' + until}
+        </Btn>
+        <Btn className={TALL} onClick={onClose}>Cancel</Btn>
+      </>}>
+      <p className="text-sm" data-testid="hours-usual">
+        <span className="text-muted-foreground">Usual hours today: </span>
+        <strong>{windowsWords(h.usual)}</strong>
+      </p>
+      {h.extended && (
+        <Note tone="done">
+          <p className="mb-2">Taking orders until <strong>{h.extended.until}</strong> today{h.extended.by ? ` (set by ${h.extended.by})` : ''}.</p>
+          <Btn className={cn(TALL, 'text-foreground')} busy={m.isPending && m.variables?.until === null} onClick={() => m.mutate({ until: null })} data-testid="hours-reset">Back to the usual hours</Btn>
+        </Note>
+      )}
+      <div className="space-y-3">
+        <p className="text-sm font-semibold">Take orders until</p>
+        {choices.length > 0 && <Segmented label="Take orders until" value={until} onChange={setUntil} options={choices.map(c => ({ value: c, label: c }))} />}
+        <Field label="Another time">
+          <input type="time" value={until} onChange={e => setUntil(e.target.value)} step={300} max="23:59" data-testid="hours-time" className={cn(inputCls, TALL, 'w-36')} />
+        </Field>
       </div>
-    </div>
+      <p className="text-sm text-muted-foreground">
+        Guests can pick collection times up to then, today only: tomorrow goes back to the usual hours. Menus with set times still follow them.
+      </p>
+      <ErrorNote error={m.error || (until && problem)} />
+    </Modal>
   )
 }

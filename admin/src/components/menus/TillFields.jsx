@@ -11,10 +11,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { cn } from '@/lib/utils'
-import { Field, Input } from './shared'
+import { Swatch } from '@/components/ColourPicker'
+import { Btn, Field, Pick, inputCls } from '@/components/kit'
 
-const COLOURS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#4b5563']
+const COLOURS = [['#2563eb', 'Blue'], ['#16a34a', 'Green'], ['#d97706', 'Amber'], ['#dc2626', 'Red'], ['#7c3aed', 'Purple'], ['#0891b2', 'Teal'], ['#db2777', 'Pink'], ['#4b5563', 'Grey']]
 
 /** Company courses, or null when the person can't see Store tech. */
 export function useTillCourses() {
@@ -29,36 +29,26 @@ export function useTillCourses() {
 
 function ColourRow({ value, onChange, inheritLabel }) {
   return (
-    <div className="flex flex-wrap gap-1.5">
-      <button type="button" onClick={() => onChange(null)}
-        className={cn('h-9 px-2 rounded-md border text-[11px] touch-manipulation', !value && 'ring-2 ring-primary')}>{inheritLabel}</button>
-      {COLOURS.map(c => (
-        <button key={c} type="button" onClick={() => onChange(c)} aria-label={'Colour ' + c}
-          style={{ background: c }} className={cn('w-9 h-9 rounded-md touch-manipulation', value === c && 'ring-2 ring-offset-1 ring-primary')} />
-      ))}
+    <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Button colour">
+      {COLOURS.map(([c, name]) => <Swatch key={c} hex={c} label={name} size="touch" active={value === c} onClick={() => onChange(c)} />)}
+      <Btn kind="quiet" disabled={!value} onClick={() => onChange(null)}>{value ? inheritLabel : inheritLabel + ' now'}</Btn>
     </div>
   )
 }
 
-function CourseSelect({ courses, value, onChange, inheritLabel }) {
-  return (
-    <select value={value || ''} onChange={e => onChange(e.target.value || null)}
-      className="w-full text-sm border rounded-md px-2 bg-background min-h-[44px] touch-manipulation">
-      <option value="">{inheritLabel}</option>
-      {courses.filter(c => c.is_active || c.id === value).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-    </select>
-  )
-}
+const CourseSelect = ({ courses, value, onChange, inheritLabel }) => (
+  <Pick value={value || ''} label="Course" className="w-full" onChange={v => onChange(v || null)}
+    options={[{ value: '', label: inheritLabel }, ...courses.filter(c => c.is_active || c.id === value).map(c => ({ value: c.id, label: c.name }))]} />
+)
 
 export function SectionTillFields({ section, courses, onChange }) {
   if (!courses) return null
   return (
-    <div className="rounded-md border p-3 space-y-3">
-      <p className="text-xs font-medium">Till</p>
-      <Field label="Course" hint="Its dishes go in this course on the till unless a dish has its own. Courses are set up in Store tech.">
+    <div className="space-y-3">
+      <Field label="Course" hint="Its dishes go in this course unless a dish has its own.">
         <CourseSelect courses={courses} value={section.pos_course_id} onChange={v => onChange({ pos_course_id: v })} inheritLabel="No course" />
       </Field>
-      <Field label="Button colour">
+      <Field group label="Button colour">
         <ColourRow value={section.pos_colour || null} onChange={v => onChange({ pos_colour: v })} inheritLabel="Default" />
       </Field>
     </div>
@@ -69,16 +59,15 @@ export function ItemTillFields({ item, section, courses, onChange }) {
   if (!courses) return null
   const sectionCourse = courses.find(c => c.id === section?.pos_course_id)?.name
   return (
-    <div className="rounded-md border p-3 space-y-3">
-      <p className="text-xs font-medium">Till</p>
-      <Field label="Kitchen name" hint="Shorter name on kitchen tickets. Blank = the dish name.">
-        <Input value={item.kitchen_name || ''} maxLength={60} onChange={e => onChange({ kitchen_name: e.target.value || null })} />
+    <div className="space-y-3">
+      <Field label="Kitchen name" hint="A shorter one for the tickets. Empty: the dish's own.">
+        <input value={item.kitchen_name || ''} maxLength={60} onChange={e => onChange({ kitchen_name: e.target.value || null })} className={inputCls} />
       </Field>
       <Field label="Course">
         <CourseSelect courses={courses} value={item.pos_course_id} onChange={v => onChange({ pos_course_id: v })}
-          inheritLabel={sectionCourse ? 'As the section (' + sectionCourse + ')' : 'As the section (no course)'} />
+          inheritLabel={sectionCourse ? 'As the section, ' + sectionCourse : 'As the section, no course'} />
       </Field>
-      <Field label="Button colour">
+      <Field group label="Button colour">
         <ColourRow value={item.pos_colour || null} onChange={v => onChange({ pos_colour: v })} inheritLabel="As the section" />
       </Field>
     </div>

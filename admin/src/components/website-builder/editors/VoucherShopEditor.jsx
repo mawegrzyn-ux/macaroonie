@@ -36,10 +36,10 @@ export function VoucherShopEditor({ data, onChange }) {
         <Link to="/vouchers?tab=designs" className="text-xs text-primary underline inline-flex items-center min-h-[48px] touch-manipulation">Gift voucher designs</Link>
         <Link to="/vouchers?tab=settings" className="text-xs text-primary underline inline-flex items-center min-h-[48px] touch-manipulation">Gift voucher settings</Link>
       </div>
-      <FormRow label="Heading" hint="Blank: the title in Gift vouchers, Settings, Website.">
+      <FormRow label="Heading" hint="Blank: the title in Gift vouchers, Settings (Your website's gift voucher page).">
         <input value={data.heading || ''} onChange={e => set('heading')(e.target.value)} placeholder={shop?.site?.title || 'Gift vouchers'} className={input} data-testid="voucher-shop-heading" />
       </FormRow>
-      <FormRow label="Words under it" hint="Blank: the line in Gift vouchers, Settings, Website.">
+      <FormRow label="Words under it" hint="Blank: the line in Gift vouchers, Settings (Your website's gift voucher page).">
         <textarea rows={2} value={data.intro || ''} onChange={e => set('intro')(e.target.value)} placeholder={shop?.site?.intro || ''} className={input} data-testid="voucher-shop-intro" />
       </FormRow>
       <label className="flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">

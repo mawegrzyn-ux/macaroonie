@@ -911,7 +911,7 @@ export function Section() {
       </ul>
       <P>On a self-order kiosk:</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>A prompt shows over the kiosk after a dish goes in (or before paying), in the kiosk&apos;s language: the question and the line under it can be translated in Menus → Translations, under Order flows. The guest taps a dish (one with choices opens its page, then the next prompt), or No thanks.</li>
+        <li>A prompt shows over the kiosk after a dish goes in (or before paying), in the kiosk&apos;s language: the question and the line under it can be translated in Menus → Menu translations, under Order flows. The guest taps a dish (one with choices opens its page, then the next prompt), or No thanks.</li>
         <li>What a flow puts on shows in the order under <strong>Added for your order</strong>, with <strong>Remove</strong> on the ones the guest may take off, and <strong>Add it back</strong> for the ones taken off. Its charges show above the total, with a bin on the ones the guest may take off. Nothing goes on until the guest has a dish of their own in the order.</li>
         <li>The kiosk sends the order with all of it, and the prompts answered, to the till; a till that opens a kiosk order keeps the kiosk&apos;s flows on it.</li>
       </ul>
@@ -920,7 +920,7 @@ export function Section() {
         <li>The channel online orders count under is the revenue stream picked in Online ordering setup, and the order type is the one picked there for collection: <strong>If</strong> can name either.</li>
         <li>Prompts, and what flows put on, show in the basket as on a kiosk: <strong>Added for your order</strong> under the dish, a cross on the ones the guest may take off, <strong>Add it back</strong> for the ones taken off, the charges above the total. The order itself is worked out again when it is placed, so what goes on is what the flow says, whatever the page sent; the guest can only take off what may be taken off.</li>
         <li>The order&apos;s page, the order window on Online orders, the printed ticket and the emails show the charges, and the dishes a flow put on. The minimum order counts only the guest&apos;s own dishes.</li>
-        <li>A dish a flow puts on can be in a menu section hidden on the website (Where it shows: Hide on website), like a paper bag guests can&apos;t order by itself. Kiosks get it too.</li>
+        <li>A dish a flow puts on can be in a menu section hidden on the website (Where it shows: Print only), like a paper bag guests can&apos;t order by itself. Kiosks get it too.</li>
       </ul>
 
       <H3>How a prompt looks</H3>

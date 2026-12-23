@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { losesWork, picksSomething, windowStack, outsideAction, wrapFocus, saveState, answersNow, ANSWER_AFTER_MS } from '../../admin/src/components/kit/rules.js'
+import { losesWork, picksSomething, windowStack, outsideAction, wrapFocus, saveState, answersNow, ANSWER_AFTER_MS, numberTyped, errorText } from '../../admin/src/components/kit/rules.js'
 import { handDrawn, countsOf, rises, lowered, isOffice } from '../../scripts/check-kit.mjs'
 
 // `is` holds the simple selectors the element answers to, as its closest() would.
@@ -151,4 +151,24 @@ test('a file that hands the kit on also imports what it draws itself', () => {
     assert.deepEqual(missing, [], f + ' draws these and never imports them')
   }
   assert.ok(read >= 3, 'the files that hand the kit on were found')
+})
+
+test('a box of whole numbers keeps the point it was given, and cuts there', () => {
+  assert.deepEqual(numberTyped('12.5'), { text: '12.5', value: 12 })
+  assert.deepEqual(numberTyped('12,5', { max: 100 }), { text: '12.5', value: 12 })
+  assert.deepEqual(numberTyped('12.5', { decimals: 1 }), { text: '12.5', value: 12.5 })
+  assert.deepEqual(numberTyped('1.234', { decimals: 2 }), { text: '1.234', value: 1.23 })
+  assert.deepEqual(numberTyped('250', { max: 100 }), { text: '250', value: 100 })
+  assert.deepEqual(numberTyped(''), { text: '', value: null })
+  assert.equal(numberTyped('.').value, undefined)
+  assert.deepEqual(numberTyped('4%'), { text: '4', value: 4 })
+})
+
+test('an error is said in words somebody can act on', () => {
+  assert.equal(errorText({ status: 409, body: { error: 'That name is taken.' } }), 'That name is taken.')
+  assert.doesNotMatch(errorText({ status: 500, body: { error: 'Internal server error' } }), /server|internal/i)
+  assert.match(errorText({ status: 502, body: null, message: 'HTTP 502' }), /Try again/)
+  assert.equal(errorText({ status: 503, body: { error: 'Pepper is busy. Try again in a moment.' } }), 'Pepper is busy. Try again in a moment.')
+  assert.match(errorText(new TypeError('Failed to fetch')), /connection/)
+  assert.equal(errorText(new Error('Pick a day first.')), 'Pick a day first.')
 })

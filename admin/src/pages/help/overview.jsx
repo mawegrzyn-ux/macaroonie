@@ -29,7 +29,7 @@ export function Section() {
           ['Venues status', 'One card per venue with an active/inactive dot and table count.'],
           ['H&S checks today', 'Combined Checklists + Food safety status for today. Below the overall badge, every checklist is listed by name (done/not done), plus one line each for fridge/freezer checks, hot/cold hold checks, and cooking checks (only the categories you actually have configured), and a delivery checks line showing how many deliveries were logged that day — grouped by venue if you have more than one. A delivery that failed a check with no corrective action noted turns the day red.'],
           ['Week\'s H&S status', 'The same status as a Monday-to-Sunday strip for the current week — one coloured cell per day.'],
-          ['Allergy check', 'Pick a menu, search a dish, or press Allergens & diet and tap tags in the grid to list dishes that have them or are free from them. Shows Contains, May contain and Can be removed apart (see Menus, Allergens by dish).'],
+          ['Allergy check', 'Pick a menu and search a dish, or tap Allergens & diet and then what the guest can\'t have: dishes with it, or that may contain it, are left out. Contains, May contain and Can be left out look different, and Nothing recorded means nobody has filled that dish in: check first. For a guest who is waiting, the Allergy check page is quicker (see Menus).'],
           ['Stock', 'Each venue in a line: counts to approve, transfers to receive, flagged items to review, the last full count and, with Costing view and Till reports view, this week\'s theoretical food cost and the latest actual. Needs Stock view; tap a venue for its Stock page.'],
         ]}
       />

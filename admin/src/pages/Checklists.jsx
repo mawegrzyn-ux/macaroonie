@@ -1,549 +1,327 @@
 // src/pages/Checklists.jsx
 //
-// Operator-defined recurring checklists (opening/closing/cleaning etc.),
-// per venue — any name, any set of tasks, daily/weekly/monthly frequency.
-// Two tabs: "Today" (tick off what's due) and "Checklists" (the builder).
+// Checklists (/checklists): a venue's own lists of jobs (opening, closing,
+// cleaning), each done every day, week or month. Two tabs:
+//   To do   the checklists due on a day; tapping one opens it to tick (Use)
+//   Set up  the checklists themselves, in the order staff see them, and the
+//           tasks on each (Manage)
+// A tick saves by itself (components/checklists/shared.jsx). What the page
+// says about the day is components/checklists/checklistWords.js.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  Plus, X, ListChecks, Wrench, Check, ChevronUp, ChevronDown, Trash2,
-  Pencil, Loader2, ClipboardList,
-} from 'lucide-react'
+import { Plus, ChevronRight, ClipboardList, Loader2, Pencil } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { FREQUENCY_LABELS, periodLabel, ChecklistRunPanel } from '@/components/checklists/shared'
+import { dueSentence, runState, whenWords } from '@/components/checklists/checklistWords'
 import { HsSettingsButton, ClosedDayNotice } from '@/components/hs/HsSettings'
+import { inRole } from '@/components/InRole'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { usePageVenue } from '@/components/layout/venue'
+import { useVenueDay, NewDayNote } from '@/components/hs/venueDay'
+import {
+  Btn, Chip, ConfirmDelete, DateButton, Drawer, EmptyPage, ErrorNote, Field, IconBtn, Modal, PageHeader, Pick, SaveRow,
+  SortableRows, Tabs, ViewOnly, inputCls,
+} from '@/components/kit'
 
-const TABS = [
-  { key: 'today',     label: 'Today',       icon: ListChecks },
-  { key: 'templates', label: 'Checklists',  icon: Wrench },
-]
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
 
-const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+// ── To do ────────────────────────────────────────────────────────────────────
 
-function todayStr() {
-  return new Date().toISOString().slice(0, 10)
-}
-
-// ── Template (checklist definition) modal ─────────────────────
-
-function TemplateModal({ initial, venueId, onClose, onSave, isSaving }) {
-  const [name, setName] = useState(initial?.name ?? '')
-  const [department, setDepartment] = useState(initial?.department ?? '')
-  const [frequency, setFrequency] = useState(initial?.frequency ?? 'daily')
-  const [dueDayOfWeek, setDueDayOfWeek] = useState(initial?.due_day_of_week ?? 1)
-  const [dueDayOfMonth, setDueDayOfMonth] = useState(initial?.due_day_of_month ?? 1)
-
-  function submit(e) {
-    e.preventDefault()
-    if (!name.trim()) return
-    onSave({
-      venue_id: venueId,
-      name: name.trim(),
-      department: department.trim() || null,
-      frequency,
-      due_day_of_week: frequency === 'weekly' ? Number(dueDayOfWeek) : null,
-      due_day_of_month: frequency === 'monthly' ? Number(dueDayOfMonth) : null,
-    })
-  }
-
-  return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-md max-h-[85vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">{initial ? 'Edit checklist' : 'New checklist'}</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        <form onSubmit={submit} className="space-y-3">
-          <div>
-            <label className="block text-sm font-medium mb-1">Name *</label>
-            <input value={name} onChange={e => setName(e.target.value)} required autoFocus
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]"
-              placeholder="Kitchen opening checklist" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Department (optional)</label>
-            <input value={department} onChange={e => setDepartment(e.target.value)}
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]"
-              placeholder="Kitchen / Bar / Front of house" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Frequency</label>
-            <select value={frequency} onChange={e => setFrequency(e.target.value)}
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]">
-              {Object.entries(FREQUENCY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </div>
-          {frequency === 'weekly' && (
-            <div>
-              <label className="block text-sm font-medium mb-1">Ideally done on</label>
-              <select value={dueDayOfWeek} onChange={e => setDueDayOfWeek(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]">
-                {WEEKDAY_LABELS.map((d, i) => <option key={i} value={i}>{d}</option>)}
-              </select>
-              <p className="text-xs text-muted-foreground mt-1">A reminder only — the checklist stays open for the whole week either way.</p>
-            </div>
-          )}
-          {frequency === 'monthly' && (
-            <div>
-              <label className="block text-sm font-medium mb-1">Ideally done by day of month</label>
-              <input type="number" min={1} max={28} value={dueDayOfMonth}
-                onChange={e => setDueDayOfMonth(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
-              <p className="text-xs text-muted-foreground mt-1">A reminder only — the checklist stays open for the whole month either way.</p>
-            </div>
-          )}
-          <div className="flex gap-2 pt-2">
-            <button type="submit" disabled={isSaving || !name.trim()}
-              className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
-              {isSaving ? 'Saving…' : 'Save'}
-            </button>
-            <button type="button" onClick={onClose}
-              className="px-4 py-2 border rounded text-sm min-h-[44px]">Cancel</button>
-          </div>
-        </form>
-      </div>
-    </div>
-  )
-}
-
-// ── Tasks editor modal (the item list on a template) ──────────
-
-function ItemsModal({ template, api, qc, onClose }) {
-  const [newLabel, setNewLabel] = useState('')
-  const [bulkOpen, setBulkOpen] = useState(false)
-  const [bulkText, setBulkText] = useState('')
-  const [editingId, setEditingId] = useState(null)
-  const [editingLabel, setEditingLabel] = useState('')
-
-  const { data: items = [], isLoading } = useQuery({
-    queryKey: ['checklist-items', template.id],
-    queryFn: () => api.get(`/checklists/templates/${template.id}/items`),
-  })
-
-  const invalidateItems = () => {
-    qc.invalidateQueries({ queryKey: ['checklist-items', template.id] })
-    qc.invalidateQueries({ queryKey: ['checklist-templates'] })
-  }
-
-  const addItem = useMutation({
-    mutationFn: label => api.post(`/checklists/templates/${template.id}/items`, { label, sort_order: items.length }),
-    onSuccess: () => { invalidateItems(); setNewLabel('') },
-  })
-
-  const bulkAdd = useMutation({
-    mutationFn: async (lines) => {
-      let order = items.length
-      for (const line of lines) {
-        await api.post(`/checklists/templates/${template.id}/items`, { label: line, sort_order: order++ })
-      }
-    },
-    onSuccess: () => { invalidateItems(); setBulkText(''); setBulkOpen(false) },
-  })
-
-  const patchItem = useMutation({
-    mutationFn: ({ id, ...body }) => api.patch(`/checklists/templates/${template.id}/items/${id}`, body),
-    onSuccess: () => { invalidateItems(); setEditingId(null) },
-  })
-
-  const deleteItem = useMutation({
-    mutationFn: id => api.delete(`/checklists/templates/${template.id}/items/${id}`),
-    onSuccess: invalidateItems,
-  })
-
-  const reorder = useMutation({
-    mutationFn: ids => api.put(`/checklists/templates/${template.id}/items/reorder`, { ids }),
-    onSuccess: invalidateItems,
-  })
-
-  function move(idx, dir) {
-    const next = [...items]
-    const swapIdx = idx + dir
-    if (swapIdx < 0 || swapIdx >= next.length) return
-    ;[next[idx], next[swapIdx]] = [next[swapIdx], next[idx]]
-    reorder.mutate(next.map(i => i.id))
-  }
-
-  function submitNew(e) {
-    e.preventDefault()
-    if (!newLabel.trim()) return
-    addItem.mutate(newLabel.trim())
-  }
-
-  function submitBulk(e) {
-    e.preventDefault()
-    const lines = bulkText.split('\n').map(l => l.trim()).filter(Boolean)
-    if (!lines.length) return
-    bulkAdd.mutate(lines)
-  }
-
-  return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between mb-1">
-          <h2 className="text-lg font-semibold">{template.name}</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        <p className="text-xs text-muted-foreground mb-4">Tasks on this checklist, in the order staff will see them.</p>
-
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground py-6 text-center">Loading…</p>
-        ) : items.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-4">No tasks yet — add one below, or paste a list.</p>
-        ) : (
-          <ul className="border rounded-lg divide-y mb-3">
-            {items.map((it, idx) => (
-              <li key={it.id} className="flex items-center gap-2 px-3 py-2">
-                <div className="flex flex-col shrink-0">
-                  <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0}
-                    className="w-6 h-5 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation">
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1}
-                    className="w-6 h-5 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation">
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {editingId === it.id ? (
-                  <form className="flex-1 flex items-center gap-2" onSubmit={e => {
-                    e.preventDefault()
-                    if (editingLabel.trim()) patchItem.mutate({ id: it.id, label: editingLabel.trim() })
-                  }}>
-                    <input value={editingLabel} onChange={e => setEditingLabel(e.target.value)} autoFocus
-                      className="flex-1 border rounded px-2 py-1.5 text-sm bg-background min-h-[36px]" />
-                    <button type="submit" className="p-1.5 rounded hover:bg-accent text-emerald-600"><Check className="w-4 h-4" /></button>
-                    <button type="button" onClick={() => setEditingId(null)} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-                  </form>
-                ) : (
-                  <>
-                    <span className="flex-1 text-sm">{it.label}</span>
-                    <button type="button" onClick={() => { setEditingId(it.id); setEditingLabel(it.label) }}
-                      className="p-1.5 rounded hover:bg-accent text-muted-foreground touch-manipulation">
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" onClick={() => deleteItem.mutate(it.id)}
-                      className="p-1.5 rounded hover:bg-accent text-destructive touch-manipulation">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <form onSubmit={submitNew} className="flex gap-2 mb-3">
-          <input value={newLabel} onChange={e => setNewLabel(e.target.value)}
-            placeholder="Add a task…"
-            className="flex-1 border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
-          <button type="submit" disabled={!newLabel.trim() || addItem.isPending}
-            className="px-4 border rounded text-sm min-h-[44px] disabled:opacity-50 touch-manipulation">
-            {addItem.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Add'}
-          </button>
-        </form>
-
-        {!bulkOpen ? (
-          <button type="button" onClick={() => setBulkOpen(true)}
-            className="text-xs text-primary hover:underline">
-            Paste a list of tasks instead
-          </button>
-        ) : (
-          <form onSubmit={submitBulk} className="space-y-2">
-            <label className="block text-xs font-medium">One task per line</label>
-            <textarea value={bulkText} onChange={e => setBulkText(e.target.value)} rows={6} autoFocus
-              placeholder={'Inspect all equipment and switch on if required\nCheck stock and shelf life, rotate stock if required\nRestock blue paper and chemicals'}
-              className="w-full border rounded px-3 py-2 text-sm bg-background resize-none" />
-            <div className="flex gap-2">
-              <button type="submit" disabled={!bulkText.trim() || bulkAdd.isPending}
-                className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
-                {bulkAdd.isPending ? 'Adding…' : 'Add all'}
-              </button>
-              <button type="button" onClick={() => { setBulkOpen(false); setBulkText('') }}
-                className="px-4 py-2 border rounded text-sm min-h-[44px]">Cancel</button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// ── Today: run a single checklist occurrence ──────────────────
-
-function RunChecklistModal({ template, date, onClose }) {
-  return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6">
-        <ChecklistRunPanel template={template} date={date} onClose={onClose} />
-      </div>
-    </div>
-  )
-}
-
-// ── Today tab ──────────────────────────────────────────────────
-
-function TodayTab({ venueId, date, api }) {
+function ToDo({ venueId, date, q, onSetUp }) {
   const [running, setRunning] = useState(null)
-
-  const { data: due = [], isLoading } = useQuery({
-    queryKey: ['checklists-due', venueId, date],
-    queryFn: () => api.get(`/checklists/due?venue_id=${venueId}&date=${date}`),
-    enabled: !!venueId,
-  })
-
-  if (isLoading) return <p className="text-sm text-muted-foreground py-8 text-center">Loading…</p>
-
-  if (due.length === 0) {
+  const due = q.data ?? []
+  if (q.isLoading) return <Spinner />
+  if (q.error) return <ErrorNote error={q.error} />
+  if (!due.length) {
     return (
-      <div className="border rounded-xl p-8 text-center">
-        <p className="text-muted-foreground text-sm">No checklists set up yet for this venue.</p>
-      </div>
+      <EmptyPage icon={ClipboardList} title="No checklists here yet"
+        text={onSetUp ? 'Opening, closing, cleaning: make a list of jobs once, and it is here to tick every day, week or month.' : 'Someone with Manage on Checklists can make the first one.'}>
+        {onSetUp && <Btn kind="main" onClick={onSetUp}><Plus className="w-4 h-4" /> Make a checklist</Btn>}
+      </EmptyPage>
     )
   }
-
-  // Daily checklists on a day the venue is closed (H&S settings: follow
-  // opening days) go in their own dimmed group; they can still be filled in.
-  const NOT_NEEDED = 'Not needed today (closed)'
+  // Daily checklists on a day the venue is closed (H&S settings, follow the
+  // opening days) go last, under their own heading; they can still be ticked.
   const groups = new Map()
   for (const d of due.filter(x => !x.not_required)) {
-    const key = d.template.department || 'General'
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(d)
+    const key = d.template.department || ''
+    groups.set(key, [...(groups.get(key) ?? []), d])
   }
-  const notNeeded = due.filter(x => x.not_required)
-  if (notNeeded.length) groups.set(NOT_NEEDED, notNeeded)
-
+  const closed = due.filter(x => x.not_required)
+  const named = [...groups.keys()].some(Boolean)
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <ClosedDayNotice venueId={venueId} date={date} />
-      {[...groups.entries()].map(([dept, rows]) => (
-        <div key={dept} className={cn(dept === NOT_NEEDED && 'opacity-60')}>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">{dept}</h3>
-          <div className="border rounded-xl divide-y overflow-hidden">
-            {rows.map(({ template, period_start, instance }) => {
-              const total = template.item_count
-              const checked = instance?.checked_count ?? 0
-              const completed = instance?.status === 'completed'
+      {[...groups, ...(closed.length ? [['Not needed: closed on this day', closed]] : [])].map(([name, rows]) => (
+        <section key={name} className="space-y-2">
+          {(named || rows === closed) && <h2 className="text-base font-extrabold">{name || 'Everyone'}</h2>}
+          <div className="rounded-xl border bg-background divide-y overflow-hidden">
+            {rows.map(d => {
+              const s = runState(d)
               return (
-                <button key={template.id} type="button" onClick={() => setRunning(template)}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent touch-manipulation min-h-[56px]">
-                  <span className={cn(
-                    'w-9 h-9 shrink-0 rounded-full flex items-center justify-center',
-                    completed ? 'bg-emerald-100 text-emerald-700' : 'bg-muted text-muted-foreground',
-                  )}>
-                    {completed ? <Check className="w-4 h-4" /> : <ClipboardList className="w-4 h-4" />}
-                  </span>
+                // kit-ok: a whole row that opens a checklist to tick
+                <button key={d.template.id} type="button" onClick={() => setRunning(d.template)} data-testid="checklist-due"
+                  className="w-full flex items-center gap-3 px-4 py-3 min-h-[64px] text-left hover:bg-muted touch-manipulation">
                   <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-medium truncate">{template.name}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {periodLabel(template.frequency, period_start)} · {FREQUENCY_LABELS[template.frequency]}
+                    <span className="block text-sm font-semibold">{d.template.name}</span>
+                    <span className="block text-sm text-muted-foreground">
+                      {periodLabel(d.template.frequency, d.period_start)}{s.total ? ', ' + s.done + ' of ' + s.total + ' ticked' : ''}
                     </span>
                   </span>
-                  <span className={cn(
-                    'text-xs font-medium px-2 py-1 rounded shrink-0',
-                    completed ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground',
-                  )}>
-                    {completed ? 'Completed' : total ? `${checked}/${total}` : 'No tasks'}
-                  </span>
+                  <Chip tone={s.tone}>{s.label}</Chip>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
                 </button>
               )
             })}
           </div>
-        </div>
+        </section>
       ))}
-
       {running && (
-        <RunChecklistModal template={running} date={date} onClose={() => setRunning(null)} />
+        <Modal title={running.name} onClose={() => setRunning(null)} dirty={false} testid="checklist-run"
+          footer={<Btn onClick={() => setRunning(null)}>Close</Btn>}>
+          <ChecklistRunPanel template={running} date={date} />
+        </Modal>
       )}
     </div>
   )
 }
 
-// ── Templates (builder) tab ─────────────────────────────────────
+// ── Set up ───────────────────────────────────────────────────────────────────
 
-function TemplatesTab({ venueId, api, qc }) {
-  const [modal, setModal] = useState(null) // 'new' | template row | null
-  const [itemsFor, setItemsFor] = useState(null)
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+const blank = { name: '', department: '', frequency: 'daily', due_day_of_week: 1, due_day_of_month: 1 }
+const shape = t => ({ name: t.name, department: t.department ?? '', frequency: t.frequency, due_day_of_week: t.due_day_of_week ?? 1, due_day_of_month: t.due_day_of_month ?? 1 })
+const toSend = f => ({
+  name: f.name.trim(), department: f.department.trim() || null, frequency: f.frequency,
+  due_day_of_week: f.frequency === 'weekly' ? Number(f.due_day_of_week) : null,
+  due_day_of_month: f.frequency === 'monthly' ? Number(f.due_day_of_month) : null,
+})
 
-  const { data: templates = [], isLoading } = useQuery({
-    queryKey: ['checklist-templates', venueId],
-    queryFn: () => api.get(`/checklists/templates?venue_id=${venueId}`),
-    enabled: !!venueId,
-  })
-
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['checklist-templates', venueId] })
-
-  const create = useMutation({
-    mutationFn: body => api.post('/checklists/templates', body),
-    onSuccess: () => { invalidate(); setModal(null) },
-  })
-  const patch = useMutation({
-    mutationFn: ({ id, ...body }) => api.patch(`/checklists/templates/${id}`, body),
-    onSuccess: () => { invalidate(); setModal(null) },
-  })
-  const remove = useMutation({
-    mutationFn: id => api.delete(`/checklists/templates/${id}`),
-    onSuccess: () => { invalidate(); setConfirmDeleteId(null) },
-  })
-  const reorder = useMutation({
-    mutationFn: ids => api.put('/checklists/templates/reorder', { venue_id: venueId, ids }),
-    onSuccess: invalidate,
-  })
-
-  function move(idx, dir) {
-    const next = [...templates]
-    const swapIdx = idx + dir
-    if (swapIdx < 0 || swapIdx >= next.length) return
-    ;[next[idx], next[swapIdx]] = [next[swapIdx], next[idx]]
-    reorder.mutate(next.map(t => t.id))
-  }
-
+function Details({ form, set, departments, focus }) {
+  const days = Array.from({ length: 28 }, (_, i) => ({ value: i + 1, label: String(i + 1) }))
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <button type="button" onClick={() => setModal('new')}
-          className="inline-flex items-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium min-h-[44px] touch-manipulation">
-          <Plus className="w-4 h-4" /> New checklist
-        </button>
-      </div>
-
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground py-8 text-center">Loading…</p>
-      ) : templates.length === 0 ? (
-        <div className="border rounded-xl p-8 text-center">
-          <p className="text-muted-foreground text-sm">No checklists yet. Create one to define its tasks.</p>
-        </div>
-      ) : (
-        <div className="border rounded-xl divide-y overflow-hidden">
-          {templates.map((t, idx) => (
-            <div key={t.id} className="flex items-center gap-2 px-4 py-3">
-              <div className="flex flex-col shrink-0">
-                <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0}
-                  className="w-7 h-6 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation">
-                  <ChevronUp className="w-4 h-4" />
-                </button>
-                <button type="button" onClick={() => move(idx, 1)} disabled={idx === templates.length - 1}
-                  className="w-7 h-6 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation">
-                  <ChevronDown className="w-4 h-4" />
-                </button>
-              </div>
-              <button type="button" onClick={() => setItemsFor(t)} className="flex-1 min-w-0 text-left touch-manipulation">
-                <span className="block text-sm font-medium truncate">{t.name}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {FREQUENCY_LABELS[t.frequency]}{t.department ? ` · ${t.department}` : ''} · {t.item_count} task{t.item_count === 1 ? '' : 's'}
-                </span>
-              </button>
-              <button type="button" onClick={() => setItemsFor(t)}
-                className="px-3 py-1.5 border rounded text-xs font-medium min-h-[36px] hover:bg-accent touch-manipulation">
-                Tasks
-              </button>
-              <button type="button" onClick={() => setModal(t)}
-                className="p-2 rounded hover:bg-accent text-muted-foreground touch-manipulation">
-                <Pencil className="w-4 h-4" />
-              </button>
-              {confirmDeleteId === t.id ? (
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => remove.mutate(t.id)} disabled={remove.isPending}
-                    className="px-2 py-1.5 bg-destructive text-destructive-foreground rounded text-xs font-medium min-h-[36px] touch-manipulation">
-                    Confirm
-                  </button>
-                  <button type="button" onClick={() => setConfirmDeleteId(null)}
-                    className="px-2 py-1.5 border rounded text-xs min-h-[36px] touch-manipulation">Cancel</button>
-                </div>
-              ) : (
-                <button type="button" onClick={() => setConfirmDeleteId(t.id)}
-                  className="p-2 rounded hover:bg-accent text-destructive touch-manipulation">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {modal && (
-        <TemplateModal
-          initial={modal === 'new' ? null : modal}
-          venueId={venueId}
-          isSaving={create.isPending || patch.isPending}
-          onClose={() => setModal(null)}
-          onSave={body => modal === 'new' ? create.mutate(body) : patch.mutate({ id: modal.id, ...body })}
-        />
-      )}
-
-      {itemsFor && (
-        <ItemsModal template={itemsFor} api={api} qc={qc} onClose={() => setItemsFor(null)} />
-      )}
-    </div>
-  )
-}
-
-// ── Page ─────────────────────────────────────────────────────
-
-export default function Checklists() {
-  const api = useApi()
-  const qc = useQueryClient()
-
-  const [tab, setTab] = useState('today')
-  const [date, setDate] = useState(todayStr())
-  // Checklists = View: today's checklists can be looked at, not ticked, and
-  // the checklist builder isn't shown. Use ticks them (ChecklistRunPanel);
-  // the builder needs Manage.
-  const { canUse, canManage } = usePermission('checklists')
-  const tabs = canManage ? TABS : TABS.filter(t => t.key === 'today')
-  const shownTab = canManage ? tab : 'today'
-
-  const { data: venues = [] } = useQuery({
-    queryKey: ['venues'],
-    queryFn: () => api.get('/venues'),
-  })
-
-  const [venueId] = usePageVenue(venues)
-
-  return (
-    <div className="h-full overflow-y-auto">
-      <div className="p-4 md:p-6 max-w-4xl mx-auto">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-          <h1 className="text-2xl font-bold">Checklists</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            {shownTab === 'today' && (
-              <input type="date" value={date} onChange={e => setDate(e.target.value)}
-                className="border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
-            )}
-            <HsSettingsButton venueId={venueId || null} />
-          </div>
-        </div>
-
-        {!canUse && <ReadOnlyNotice what="the checklists" className="mb-4" />}
-        {tabs.length > 1 && <div className="flex gap-1 mb-4">
-          {tabs.map(t => {
-            const Icon = t.icon
-            return (
-              <button key={t.key} type="button" onClick={() => setTab(t.key)}
-                className={cn(
-                  'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors touch-manipulation',
-                  tab === t.key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent',
-                )}>
-                <Icon className="w-3.5 h-3.5" />
-                {t.label}
-              </button>
-            )
-          })}
-        </div>}
-
-        {!venueId ? (
-          <p className="text-muted-foreground text-sm py-12 text-center">Select a venue to begin.</p>
-        ) : shownTab === 'today' ? (
-          <TodayTab venueId={venueId} date={date} api={api} />
-        ) : (
-          <TemplatesTab venueId={venueId} api={api} qc={qc} />
+      <Field label="Name">
+        <input value={form.name} onChange={e => set({ name: e.target.value })} autoFocus={focus} maxLength={200} placeholder="e.g. Kitchen opening" className={inputCls} />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="How often">
+          <Pick label="How often" value={form.frequency} onChange={v => set({ frequency: v })} className="w-full"
+            options={Object.entries(FREQUENCY_LABELS).map(([value]) => ({ value, label: { daily: 'Every day', weekly: 'Every week', monthly: 'Every month' }[value] }))} />
+        </Field>
+        {form.frequency === 'weekly' && (
+          <Field label="Best done by">
+            <Pick label="Best done by" value={form.due_day_of_week} onChange={v => set({ due_day_of_week: v })} className="w-full" options={WEEKDAYS.map((label, value) => ({ value, label }))} />
+          </Field>
+        )}
+        {form.frequency === 'monthly' && (
+          <Field label="Best done by day">
+            <Pick label="Best done by day" value={form.due_day_of_month} onChange={v => set({ due_day_of_month: v })} className="w-full" options={days} />
+          </Field>
         )}
       </div>
+      {form.frequency !== 'daily' && <p className="text-sm text-muted-foreground -mt-2">It can be ticked all {form.frequency === 'weekly' ? 'week' : 'month'}. The day is a reminder.</p>}
+      <Field label="Who does it" hint="Lists with the same name here sit together.">
+        <input value={form.department} onChange={e => set({ department: e.target.value })} maxLength={100} list="checklist-departments" placeholder="e.g. Kitchen, Bar, Front of house" className={inputCls} />
+        <datalist id="checklist-departments">{departments.map(d => <option key={d} value={d} />)}</datalist>
+      </Field>
     </div>
   )
 }
+
+function NewChecklist({ venueId, departments, onClose, onMade }) {
+  const api = useApi()
+  const [form, setForm] = useState(blank)
+  const make = useMutation({ mutationFn: () => api.post('/checklists/templates', { venue_id: venueId, ...toSend(form) }), onSuccess: onMade })
+  return (
+    <Modal title="New checklist" onClose={onClose}
+      footer={<><Btn kind="main" busy={make.isPending} disabled={!form.name.trim()} onClick={() => make.mutate()}>Next: its tasks</Btn><Btn onClick={onClose}>Cancel</Btn></>}>
+      <Details form={form} set={p => setForm(f => ({ ...f, ...p }))} departments={departments} focus />
+      <ErrorNote error={make.error} />
+    </Modal>
+  )
+}
+
+/** The tasks on a checklist. Each change here saves at once; the details below have their own Save. onHolds(true) while a task is typed and not added or saved. */
+function Tasks({ template, onChanged, onHolds }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const base = `/checklists/templates/${template.id}/items`
+  const [label, setLabel] = useState('')
+  const [paste, setPaste] = useState(null)      // null | the text
+  const [editing, setEditing] = useState(null)  // { id, label }
+  const holds = !!(label.trim() || paste?.trim() || editing)
+  useEffect(() => onHolds(holds), [holds, onHolds])
+  const q = useQuery({ queryKey: ['checklist-items', template.id], queryFn: () => api.get(base) })
+  const items = q.data ?? []
+  const done = () => { qc.invalidateQueries({ queryKey: ['checklist-items', template.id] }); onChanged() }
+  const add = useMutation({
+    // One at a time, in order: each takes the next place.
+    mutationFn: async lines => { let n = items.length; for (const l of lines) await api.post(base, { label: l, sort_order: n++ }) },
+    onSuccess: () => { setLabel(''); setPaste(null) },
+    onSettled: done,
+  })
+  const change = useMutation({ mutationFn: ({ id, label: l }) => api.patch(`${base}/${id}`, { label: l }), onSuccess: () => { setEditing(null); done() } })
+  const remove = useMutation({ mutationFn: id => api.delete(`${base}/${id}`), onSuccess: done })
+  const order = useMutation({ mutationFn: ids => api.put(`${base}/reorder`, { ids }), onSettled: done })
+  const lines = (paste ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+  return (
+    <section className="space-y-3" data-testid="checklist-tasks">
+      <div>
+        <h3 className="text-base font-extrabold">Tasks</h3>
+        <p className="text-sm text-muted-foreground">In the order staff see them: drag to move one. Changes here save at once.</p>
+      </div>
+      {q.isLoading ? <Spinner /> : items.length > 0 && (
+        <SortableRows items={items} onReorder={ids => order.mutate(ids)} renderItem={it => editing?.id === it.id ? (
+          <form className="flex-1 flex flex-wrap items-center gap-2 py-1" onSubmit={e => { e.preventDefault(); if (editing.label.trim()) change.mutate({ id: it.id, label: editing.label.trim() }) }}>
+            <input value={editing.label} onChange={e => setEditing({ ...editing, label: e.target.value })} autoFocus maxLength={300} aria-label="Task" className={inputCls + ' flex-1 min-w-[12rem]'} />
+            <Btn type="submit" kind="main" busy={change.isPending} disabled={!editing.label.trim()}>Save</Btn>
+            <Btn onClick={() => setEditing(null)}>Cancel</Btn>
+          </form>
+        ) : (
+          <div className="flex items-center gap-1">
+            <span className="flex-1 min-w-0 text-sm py-2">{it.label}</span>
+            <IconBtn icon={Pencil} label={'Change ' + it.label} onClick={() => setEditing({ id: it.id, label: it.label })} />
+            <ConfirmDelete label={'Delete ' + it.label} disabled={remove.isPending} onConfirm={() => remove.mutate(it.id)} />
+          </div>
+        )} />
+      )}
+      {paste == null ? (
+        <>
+          <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (label.trim()) add.mutate([label.trim()]) }}>
+            <input value={label} onChange={e => setLabel(e.target.value)} maxLength={300} aria-label="A new task" placeholder="e.g. Check the fridge temperatures" className={inputCls + ' flex-1'} />
+            <Btn type="submit" busy={add.isPending} disabled={!label.trim()}><Plus className="w-4 h-4" /> Add task</Btn>
+          </form>
+          <Btn kind="quiet" onClick={() => setPaste('')}>Paste a whole list</Btn>
+        </>
+      ) : (
+        <div className="space-y-2">
+          <Field label="One task on each line">
+            <textarea value={paste} onChange={e => setPaste(e.target.value)} rows={6} autoFocus className={inputCls + ' h-auto py-2 resize-y'}
+              placeholder={'Switch on the equipment and check it works\nCheck use-by dates and move older stock forward\nRestock blue paper'} />
+          </Field>
+          <div className="flex gap-2">
+            <Btn kind="main" busy={add.isPending} disabled={!lines.length} onClick={() => add.mutate(lines)}>{lines.length > 1 ? 'Add ' + lines.length + ' tasks' : 'Add it'}</Btn>
+            <Btn onClick={() => setPaste(null)}>Cancel</Btn>
+          </div>
+        </div>
+      )}
+      <ErrorNote error={add.error || change.error || remove.error || order.error || q.error} />
+    </section>
+  )
+}
+
+/** One checklist: what it is (with its Save), its tasks, and Delete. */
+function ChecklistDrawer({ template, departments, onChanged, onClose }) {
+  const api = useApi()
+  const [form, setForm] = useState(() => shape(template))
+  const [saved, setSaved] = useState(() => shape(template))
+  const [taskHeld, setTaskHeld] = useState(false)
+  const dirty = JSON.stringify(toSend(form)) !== JSON.stringify(toSend(saved))
+  const save = useMutation({
+    mutationFn: f => api.patch(`/checklists/templates/${template.id}`, toSend(f)),
+    // What was sent, not what is in the boxes now: they may have changed while it was on its way.
+    onSuccess: (_, sent) => { setSaved(sent); onChanged() },
+  })
+  const remove = useMutation({ mutationFn: () => api.delete(`/checklists/templates/${template.id}`), onSuccess: () => { onChanged(); onClose() } })
+  return (
+    <Drawer title={saved.name} subtitle={whenWords({ ...toSend(saved) })} onClose={onClose} dirty={dirty || taskHeld}>
+      <div className="space-y-6">
+        <Tasks template={template} onChanged={onChanged} onHolds={setTaskHeld} />
+        <section className="space-y-4 border-t pt-5">
+          <h3 className="text-base font-extrabold">About this checklist</h3>
+          <Details form={form} set={p => setForm(f => ({ ...f, ...p }))} departments={departments} />
+          <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(form)} disabled={!form.name.trim()} />
+        </section>
+        <section className="border-t pt-5 space-y-2">
+          <ConfirmDelete big text="Delete this checklist" onConfirm={() => remove.mutate()} disabled={remove.isPending} message="It goes from every day's list." />
+          <ErrorNote error={remove.error} />
+        </section>
+      </div>
+    </Drawer>
+  )
+}
+
+function SetUp({ venueId, making, onMaking }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(null)
+  const q = useQuery({ queryKey: ['checklist-templates', venueId], queryFn: () => api.get(`/checklists/templates?venue_id=${venueId}`) })
+  const list = q.data ?? []
+  const changed = () => { qc.invalidateQueries({ queryKey: ['checklist-templates'] }); qc.invalidateQueries({ queryKey: ['checklists-due'] }) }
+  const order = useMutation({ mutationFn: ids => api.put('/checklists/templates/reorder', { venue_id: venueId, ids }), onSettled: changed })
+  const departments = [...new Set(list.map(t => t.department).filter(Boolean))].sort()
+  return (
+    <div className="space-y-3">
+      {q.isLoading ? <Spinner /> : q.error ? <ErrorNote error={q.error} /> : !list.length ? (
+        <EmptyPage icon={ClipboardList} title="No checklists here yet" text="Make one for each round of jobs: opening the kitchen, closing the bar, the weekly deep clean.">
+          <Btn kind="main" onClick={() => onMaking(true)}><Plus className="w-4 h-4" /> Make a checklist</Btn>
+        </EmptyPage>
+      ) : (
+        <>
+          <SortableRows items={list} onReorder={ids => order.mutate(ids)} renderItem={t => (
+            // kit-ok: a whole row that opens a checklist
+            <button type="button" onClick={() => setOpen(t)} data-testid="checklist-row" className="w-full flex items-center gap-3 px-2 py-2 min-h-[56px] text-left rounded-lg hover:bg-muted touch-manipulation">
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-semibold">{t.name}</span>
+                <span className="block text-sm text-muted-foreground">{[whenWords(t), t.department].filter(Boolean).join(', ')}</span>
+              </span>
+              {t.item_count ? <span className="text-sm text-muted-foreground">{t.item_count} {t.item_count === 1 ? 'task' : 'tasks'}</span> : <Chip tone="due">No tasks yet</Chip>}
+              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+            </button>
+          )} />
+          <p className="text-sm text-muted-foreground">Tap one to change it or its tasks. Drag them into the order staff see.</p>
+          <ErrorNote error={order.error} />
+        </>
+      )}
+      {making && <NewChecklist venueId={venueId} departments={departments} onClose={() => onMaking(false)} onMade={t => { changed(); onMaking(false); setOpen(t) }} />}
+      {open && <ChecklistDrawer key={open.id} template={open} departments={departments} onChanged={changed} onClose={() => setOpen(null)} />}
+    </div>
+  )
+}
+
+// ── The page ─────────────────────────────────────────────────────────────────
+
+function Checklists() {
+  const api = useApi()
+  const perm = usePermission('checklists')
+  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [venueId] = usePageVenue(venues)
+  const day = useVenueDay(venues.find(v => v.id === venueId))
+  const { date } = day
+  const [tab, setTab] = useState('todo')
+  const [making, setMaking] = useState(false)
+  const shown = perm.canManage ? tab : 'todo'
+  const due = useQuery({
+    queryKey: ['checklists-due', venueId, date],
+    queryFn: () => api.get(`/checklists/due?venue_id=${venueId}&date=${date}`),
+    enabled: !!venueId,
+  })
+  const says = shown === 'setup' ? 'The lists of jobs for this venue, and the tasks on each.' : due.data ? dueSentence(due.data) : ' '
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Checklists" says={says}>
+        <ViewOnly perm={perm} level="canUse" />
+        {shown === 'todo' && <DateButton value={date} onChange={day.pick} label="Day" text={date === day.today ? 'Today' : undefined} />}
+        <HsSettingsButton venueId={venueId || null} />
+        {shown === 'setup' && <Btn kind="main" onClick={() => setMaking(true)}><Plus className="w-4 h-4" /> New checklist</Btn>}
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-3xl space-y-4">
+          {perm.canManage && <Tabs value={shown} onChange={setTab} label="Checklists" tabs={[{ key: 'todo', label: 'To do' }, { key: 'setup', label: 'Set up' }]} />}
+          {!venueId ? (venues.length ? null : <EmptyPage icon={ClipboardList} title="Add a venue first" text="Each venue has its own checklists." />)
+            : shown === 'todo' ? (
+              <>
+                <NewDayNote day={day} />
+                <ToDo venueId={venueId} date={date} q={due} onSetUp={perm.canManage ? () => { setTab('setup'); setMaking(true) } : null} />
+              </>
+            )
+            : <SetUp key={venueId} venueId={venueId} making={making} onMaking={setMaking} />}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default inRole('checklists', 'Checklists', Checklists)
