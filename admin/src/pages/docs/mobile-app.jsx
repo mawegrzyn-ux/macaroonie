@@ -383,6 +383,28 @@ export function Section() {
         Everything is feature-detected, so builds of the app from before this behave as they did. Tests:{' '}
         <Mono>office-app/test/share.test.mjs</Mono>.
       </P>
+      <H3>Downloads in the Office app (23 Dec 2026)</H3>
+      <P>
+        A web view can&apos;t save a file the page made (a <Mono>blob:</Mono> address with{' '}
+        <Mono>download</Mono>), so the page hands the file to the app. Page side,{' '}
+        <Mono>lib/officeApp.jsx</Mono>: <Mono>canSaveInApp()</Mono> (the bridge has{' '}
+        <Mono>files.save</Mono>) and <Mono>saveFile(blob, name, {'{ appType }'})</Mono>, which reads the Blob as
+        base64 and calls <Mono>{'MacaroonieOffice.files.save({ name, type, dataBase64 })'}</Mono> in the app,
+        or makes the usual link download in a browser. <Mono>api.download()</Mono> and{' '}
+        <Mono>api.postDownload()</Mono> (<Mono>lib/api.js</Mono>) and Pepper&apos;s cards
+        (<Mono>components/ai/artifacts.jsx</Mono>: CSV, PNG, SVG, a picture, a deck&apos;s .html with{' '}
+        <Mono>appType</Mono> text/html) all go through it; a page with its own link download elsewhere doesn&apos;t
+        yet. App side: the bridge call <Mono>files.save</Mono> (<Mono>bridge.js</Mono>, behind{' '}
+        <Mono>bridgeAllowed()</Mono>), <Mono>office-app/saveCore.js</Mono> (<Mono>cleanSave()</Mono>: base64 only,
+        at most <Mono>SAVE_MAX_BYTES</Mono> 20 MB, checked before the data is read; <Mono>saveName()</Mono>: no
+        folders, no hidden name, 120 characters with the extension kept; <Mono>saveType()</Mono>: a known type
+        without parameters, else <Mono>application/octet-stream</Mono>), and <Mono>saveFile()</Mono> in{' '}
+        <Mono>App.js</Mono>: the folder <Mono>saved</Mono> in the app&apos;s cache is emptied, the file written with{' '}
+        <Mono>expo-file-system</Mono> and handed to <Mono>expo-sharing</Mono>&apos;s share sheet. A build of the app
+        from before this has no <Mono>files</Mono> part: <Mono>canSaveInApp()</Mono> is false and the deck card
+        says to download in the browser. Tests: <Mono>office-app/test/save.test.mjs</Mono>. Needs a new build of
+        the app (two new native modules).
+      </P>
       <H3>The Office app staying signed in (13 Dec 2026)</H3>
       <P>
         <Mono>office-app/auth.js</Mono> keeps the refresh token in the secure store and refreshes the access token

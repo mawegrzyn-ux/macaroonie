@@ -11,9 +11,15 @@
 // web_search (migration 242): Pepper's staff chat may search the web (off
 // until the group switches it on; chat.js adds the tool). Each search counts
 // in the allowance like tokens do (usageUnits()).
+//
+// pictures_per_person, pictures_per_day (migration 396): how many pictures
+// one person may ask the group's image makers for in PICTURE_WINDOW_MINUTES,
+// and the whole group in a day (routes/aiImages.js). Pictures are counted in
+// ai_usage under their own channel ('pictures'), with their cost as units,
+// and never use up the chat allowance: the group's own key pays the maker.
 
 import { withTenant } from '../config/db.js'
-import { usageMonth, usageDay } from './context.js'
+import { usageMonth, usageDay, unitsCost } from './context.js'
 
 export { chatConfigured } from './apiKey.js'
 
@@ -26,13 +32,20 @@ export const DEFAULTS = {
   person_daily_pct:    25,
   chat_retention_days: 90,
   voice_confirm:       false,
+  pictures_per_person: 10,
+  pictures_per_day:    100,
 }
+
+// The choices Settings offers, and what the API takes (SettingsBody in routes/ai.js).
+export const PICTURE_WINDOW_MINUTES = 10
+export const PICTURES_PER_PERSON_MAX = 100
+export const PICTURES_PER_DAY_MAX = 1000
 
 export async function getAiSettings(tenantId) {
   if (!tenantId) return { ...DEFAULTS }
   const [row] = await withTenant(tenantId, tx => tx`
     SELECT guest_mcp_enabled, guest_chat_enabled, staff_enabled, web_search, monthly_token_limit, person_daily_pct,
-           chat_retention_days, voice_confirm
+           chat_retention_days, voice_confirm, pictures_per_person, pictures_per_day
       FROM ai_settings WHERE tenant_id = ${tenantId}
   `)
   return row ? { ...row, monthly_token_limit: Number(row.monthly_token_limit) } : { ...DEFAULTS }
@@ -43,10 +56,11 @@ export async function saveAiSettings(tenantId, fields) {
   const merged = { ...(await getAiSettings(tenantId)), ...fields }
   await withTenant(tenantId, tx => tx`
     INSERT INTO ai_settings (tenant_id, guest_mcp_enabled, guest_chat_enabled, staff_enabled, web_search,
-                             monthly_token_limit, person_daily_pct, chat_retention_days, voice_confirm)
+                             monthly_token_limit, person_daily_pct, chat_retention_days, voice_confirm,
+                             pictures_per_person, pictures_per_day)
     VALUES (${tenantId}, ${merged.guest_mcp_enabled}, ${merged.guest_chat_enabled},
             ${merged.staff_enabled}, ${merged.web_search}, ${merged.monthly_token_limit}, ${merged.person_daily_pct},
-            ${merged.chat_retention_days}, ${merged.voice_confirm})
+            ${merged.chat_retention_days}, ${merged.voice_confirm}, ${merged.pictures_per_person}, ${merged.pictures_per_day})
     ON CONFLICT (tenant_id) DO UPDATE SET
       guest_mcp_enabled   = EXCLUDED.guest_mcp_enabled,
       guest_chat_enabled  = EXCLUDED.guest_chat_enabled,
@@ -56,16 +70,20 @@ export async function saveAiSettings(tenantId, fields) {
       person_daily_pct    = EXCLUDED.person_daily_pct,
       chat_retention_days = EXCLUDED.chat_retention_days,
       voice_confirm       = EXCLUDED.voice_confirm,
+      pictures_per_person = EXCLUDED.pictures_per_person,
+      pictures_per_day    = EXCLUDED.pictures_per_day,
       updated_at          = now()
   `)
   return getAiSettings(tenantId)
 }
 
-/** This month's usage rows plus the chat units the allowance applies to and
- *  the web searches made (the chats' and the local info captures'). */
+/** This month's usage rows plus the chat units the allowance applies to, the
+ *  web searches made (the chats' and the local info captures'), and the
+ *  pictures the image makers made with their units and cost in US dollars
+ *  (an estimate at the makers' list prices). */
 export async function monthUsage(tenantId) {
   const rows = await withTenant(tenantId, tx => tx`
-    SELECT channel, requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, units, web_searches
+    SELECT channel, requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, units, web_searches, pictures
       FROM ai_usage
      WHERE tenant_id = ${tenantId} AND month = ${usageMonth()}
   `)
@@ -80,12 +98,17 @@ export async function monthUsage(tenantId) {
       cache_write_tokens: Number(r.cache_write_tokens),
       units:              Number(r.units),
       web_searches:       Number(r.web_searches),
+      pictures:           Number(r.pictures),
     }
     channels[r.channel] = c
     searches += c.web_searches
     if (r.channel === 'staff_chat' || r.channel === 'guest_chat') chatUnits += c.units
   }
-  return { month: usageMonth(), channels, chat_units: chatUnits, web_searches: searches }
+  const pics = channels.pictures
+  return {
+    month: usageMonth(), channels, chat_units: chatUnits, web_searches: searches,
+    pictures: pics?.pictures || 0, picture_units: pics?.units || 0, picture_cost: unitsCost(pics?.units || 0),
+  }
 }
 
 /** Remaining chat units this month (0 or less = allowance used up). */

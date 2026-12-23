@@ -65,7 +65,7 @@ Built: the six pages open at a venue, day or week, and tab from their address, a
 **50. Usage record, step 0a follow-ups (Pepper-first, 22 Nov 2026, migration 270)**
 
 Built: `usage_events` (pages opened, menu searches with handed to Pepper and what they opened), written in batches from `admin/src/lib/usage.js`, the person's own record (`usage.mine`, `{me}`) and two group subjects with no person (`usage.pages`, `usage.searches`), 90 days. Not done:
-- No browser check yet that a page change and a search reach `POST /api/usage/events` (the API side is tested; the admin side only built). First check: open three pages and search once, then read `usage_events`.
+- ~~No browser check yet that a page change and a search reach `POST /api/usage/events`~~ Checked 23 Dec 2026 (Pepper session C, the browser harness at 1280 px): Home, Bookings, Customers and Pepper opened in one tab and a search for "rota" in the ask bar reached `usage_events` within the 15 s batch, in order, the search with its words; nothing to fix.
 - Only the office sidebar's search box is recorded. Today's Ask Pepper bar on the phone (`AskPepperBar`) and the Pepper drawer aren't searches of the menu and aren't recorded; step 2's home bar should call `useSearchUse()` too.
 - No sessions: "share of sessions that use the bar" (step 2's measure) needs a session id per sign-in or tab; add a `session` column then rather than guessing from times.
 - No median: report figures are sum, average, smallest, largest and counts only, so "median time to the first task" has to wait for a median figure in the report engine.
@@ -272,3 +272,12 @@ Built: `/evaluate`, the owner's five evaluation steps with every statement check
 
 **514. At 1015 px the AppShell's floating menu button covers the top of the Page builder's menu** *(noted 22 Dec 2026, older than the website's nested pages)*
 Below `lg` on a screen without touch, `AppShell.jsx`'s floating menu button (`fixed top-2.5 left-3.5 z-40`) sits over the top left of the Website page's own side panel: it covers part of the Publish button and, once the panel scrolls, whichever item is under it (since nested pages, a page in the Page builder's menu; seen at 1015 px in the browser check of 22 Dec 2026). The same overlap as item 13's sticky headers and website item 121's Publish corner, in a side panel rather than a header: give the panel top padding below `lg` where the button shows (`max-lg:notouch:pt-14`, as item 13's spacer), or move the button clear of it. Website's panel is the website area's file; the button and its spacer rule are the shell's.
+
+**662. Downloads in the Office app, follow-ups** *(noted 23 Dec 2026, Pepper session C, no migration)*
+- Needs a new EAS build of the app (`expo-file-system` and `expo-sharing` are native): phones on an older build keep the old behaviour (nothing happens on a download; the deck card says to use the browser). Not yet tried on a real Android phone or an iPhone: the share sheet's targets ("Save to Files", Drive, Gmail) differ by phone.
+- Only downloads through `saveFile()` work in the app: `api.download()`, `api.postDownload()` and Pepper's cards. Pages that make their own link download (`components/staff/rotaExport.js`, `MenuDeliveroo.jsx`'s `saveFile`, `MenuMargins.jsx`, `CashRecon.jsx`, `Bookings.jsx`, `Review.jsx`, `pages/mobile/MobileExpenses.jsx`, `components/recipes/Scenarios.jsx`, `purchasing/ordering.jsx`, `purchasing/invoice.jsx`, `themes/ThemeMaker.jsx`, `testing/ManualTab.jsx`) still don't; each is a one-line change to `saveFile()` in its own area.
+- There is no plain "Save to Downloads" on Android: the share sheet is the way (Android's folder picker, the Storage Access Framework, would be a further step).
+- Files over 20 MB are refused (`SAVE_MAX_BYTES`), and the whole file crosses the bridge as base64 in one message.
+- A picture card on S3 without CORS still opens the picture instead (item 131), which in the app opens inside the web view.
+- Print from the app (decks, item 398) isn't built.
+

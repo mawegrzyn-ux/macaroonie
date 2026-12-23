@@ -10,13 +10,13 @@
 // AppShell forget them once sent.
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { X, Plus, History, Sparkles, Trash2, Pencil, Download, Loader2 } from 'lucide-react'
+import { X, Plus, History, Sparkles, Trash2, Pencil, Download, Loader2, Search } from 'lucide-react'
 import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import ChatView from './ChatView'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { chatExportName, cleanTitle, TITLE_MAX } from '@shared/chatExport.js'
+import { chatExportName, cleanTitle, chatSearchWords, TITLE_MAX } from '@shared/chatExport.js'
 
 const KEY = 'maca_ai_conversation'
 
@@ -38,8 +38,10 @@ export function useRememberedConversation() {
   return [chat.id, set, 'chat-' + chat.view]
 }
 
-/** Recent conversations: open one, name it (an explicit Save), export it as a
- *  Markdown file, or delete it (an inline double confirm). */
+/** Recent conversations: find one by name, open one, name it (an explicit
+ *  Save), export it as a Markdown file, or delete it (an inline double confirm).
+ *  The search asks the server (GET /ai/conversations?q=), so it finds a chat
+ *  older than the 30 the list shows. */
 export function ConversationList({ activeId, onPick, className }) {
   const api = useApi()
   const qc  = useQueryClient()
@@ -48,7 +50,17 @@ export function ConversationList({ activeId, onPick, className }) {
   const [renaming, setRenaming] = useState(null)        // { id, title }
   const [exporting, setExporting] = useState(null)      // the chat being exported
   const [problem, setProblem] = useState(null)          // { id, text }
-  const { data: list = [] } = useQuery({ queryKey: ['ai-conversations'], queryFn: () => api.get('/ai/conversations') })
+  const [search, setSearch] = useState('')
+  const [q, setQ] = useState('')                        // what was asked for, a moment after typing stops
+  useEffect(() => {
+    const t = setTimeout(() => setQ(chatSearchWords(search).join(' ')), 250)
+    return () => clearTimeout(t)
+  }, [search])
+  const { data: list = [], isFetching, isSuccess } = useQuery({
+    queryKey: ['ai-conversations', q],
+    queryFn: () => api.get('/ai/conversations' + (q ? '?q=' + encodeURIComponent(q) : '')),
+    placeholderData: prev => prev,
+  })
   const del = useMutation({
     mutationFn: id => api.delete('/ai/conversations/' + id),
     onSuccess: (_r, id) => {
@@ -88,9 +100,30 @@ export function ConversationList({ activeId, onPick, className }) {
     rename.mutate({ id: renaming.id, title })
   }
 
-  if (!list.length) return <p className={cn('text-sm text-muted-foreground p-3', className)}>No conversations yet.</p>
+  const searching = !!search.trim()
+  if (!list.length && !searching && !q && isSuccess) return <p className={cn('text-sm text-muted-foreground p-3', className)}>No conversations yet.</p>
   return (
-    <ul className={cn('divide-y', className)}>
+    <div className={className}>
+    <div className="p-2 border-b">
+      <div className="relative">
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+        <input type="search" value={search} maxLength={TITLE_MAX} aria-label="Find a chat by its name"
+          placeholder="Find a chat by its name" data-testid="chat-search"
+          onChange={e => setSearch(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Escape' && search) { e.stopPropagation(); setSearch('') } }}
+          className="w-full h-12 pl-9 pr-12 rounded-md border bg-background text-sm touch-manipulation [&::-webkit-search-cancel-button]:hidden" />
+        {searching && (
+          <button type="button" onClick={() => setSearch('')} aria-label="Clear the search" title="Clear the search"
+            className="absolute right-0 top-0 w-12 h-12 flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation">
+            {isFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}
+          </button>
+        )}
+      </div>
+    </div>
+    {searching && q && !list.length && !isFetching && (
+      <p className="text-sm text-muted-foreground p-3" data-testid="chat-search-none">No chat has a name with those words.</p>
+    )}
+    <ul className="divide-y">
       {list.map(c => (
         <li key={c.id} className={cn(c.id === activeId && 'bg-accent')} data-testid="chat-list-row">
           {confirmId === c.id ? (
@@ -147,6 +180,7 @@ export function ConversationList({ activeId, onPick, className }) {
         </li>
       ))}
     </ul>
+    </div>
   )
 }
 

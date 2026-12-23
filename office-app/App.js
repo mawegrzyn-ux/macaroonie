@@ -15,6 +15,10 @@
 //   - share: a picture (or a link or a note) shared to the app from the
 //     gallery or another app, kept until the page takes it into Capture
 //     (shareCore.js; Android only for now)
+//   - files: a download the page made (a chat export, a card's CSV or PNG, a
+//     slide deck), which a web view can't save itself: written to the app's
+//     cache and handed to the phone's share sheet to save or send
+//     (saveCore.js; 23 Dec 2026)
 // Links off our two hosts open in the phone's browser; the back button goes
 // back in the pages. Android and iPhone from the same code (README.md); what
 // differs is kept in small files the tests run in Node: the keyboard and the
@@ -42,6 +46,9 @@ import { ShareIntentModule } from 'expo-share-intent'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { createShareInbox, whatWasShared, readShared, fitWithin, SHARE_MAX_EDGE } from './shareCore'
 import { Camera } from 'expo-camera'
+import { Directory, File, Paths } from 'expo-file-system'
+import * as Sharing from 'expo-sharing'
+import { cleanSave } from './saveCore'
 import Scanner from './Scanner'
 import { createSession } from './speechCore'
 import { pagePadding, keyboardEvents } from './layout'
@@ -56,6 +63,27 @@ const PINK = '#f4a7b9'
 const auth = createAuth({
   domain: EXTRA.auth0Domain, clientId: EXTRA.auth0ClientId, audience: EXTRA.auth0Audience, scheme: EXTRA.scheme || 'macaroonie-office',
 })
+
+/**
+ * Saves a file the page made: written to the app's own cache folder (the
+ * last one replaced, so the folder never grows) and handed to the share
+ * sheet, where the person saves it to their files or Drive or sends it on.
+ * Resolves true once the sheet has been shown.
+ */
+async function saveFile(args) {
+  const f = cleanSave(args)
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error('This phone can\'t save files from the app. Open Macaroonie in your browser to download it.')
+  }
+  const dir = new Directory(Paths.cache, 'saved')
+  if (dir.exists) dir.delete()
+  dir.create({ intermediates: true })
+  const file = new File(dir, f.name)
+  file.create({ overwrite: true })
+  file.write(f.data, { encoding: 'base64' })
+  await Sharing.shareAsync(file.uri, { mimeType: f.type, dialogTitle: f.name })
+  return true
+}
 
 // Notices show while the app is open too.
 Notifications.setNotificationHandler({
@@ -255,6 +283,7 @@ function Office() {
       scanner: { scan: () => new Promise(resolve => setScanning(() => resolve)) },
       // true when the camera may be used (asked once; Android remembers the answer).
       share: { take: async () => { setShareWaiting(false); return shareInbox.take() } },
+      files: { save: saveFile },
       camera: {
         permission: async () => {
           const now = await Camera.getCameraPermissionsAsync()

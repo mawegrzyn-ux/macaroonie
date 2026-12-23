@@ -31,6 +31,11 @@ export const IMAGE_MAKERS = {
     short: 'ChatGPT',
     defaultModel: 'gpt-image-1',
     models: ['gpt-image-1', 'gpt-image-1-mini'],
+    // What a picture costs at the maker's list prices, in US dollars, for a
+    // square one at the quality Pepper asks for (pictureCost()).
+    prices: { 'gpt-image-1': 0.042, 'gpt-image-1-mini': 0.011 },
+    // A wide or tall picture costs this many times a square one.
+    notSquare: 1.5,
     // Pictures to work from go to its edits endpoint.
     references: true,
     // Its sizes for each shape.
@@ -42,6 +47,7 @@ export const IMAGE_MAKERS = {
     short: 'Gemini',
     defaultModel: 'gemini-2.5-flash-image',
     models: ['gemini-2.5-flash-image'],
+    prices: { 'gemini-2.5-flash-image': 0.039 },
     // Pictures to work from go in as parts of the message.
     references: true,
     ratios: { square: '1:1', landscape: '3:2', portrait: '2:3' },
@@ -52,6 +58,7 @@ export const IMAGE_MAKERS = {
     short: 'Grok',
     defaultModel: 'grok-2-image',
     models: ['grok-2-image'],
+    prices: { 'grok-2-image': 0.07 },
     // Grok draws every picture in its own shape: a shape asked for goes into the words.
     ownShape: true,
     // Its images API takes words only, no picture to work from.
@@ -73,6 +80,17 @@ export const takesReferences = key => isImageMaker(key) && !!IMAGE_MAKERS[key].r
 export const PROMPT_MIN = 10
 export const PROMPT_MAX = 2000   // what a card field can hold (routes/ai.js confirm values)
 export const MODEL_MAX = 80
+
+/** What one picture costs at the maker's list prices, in US dollars: the
+ *  model's price (or the maker's default model's, for a model typed on the
+ *  Platform page that isn't listed), times notSquare for a wide or tall one.
+ *  An estimate: the group's own account with the maker is what is charged. */
+export function pictureCost(provider, model, shape = 'square') {
+  if (!isImageMaker(provider)) return 0
+  const m = IMAGE_MAKERS[provider]
+  const each = m.prices[model] ?? m.prices[m.defaultModel] ?? 0
+  return each * (shape !== 'square' && m.notSquare ? m.notSquare : 1)
+}
 
 export const isImageMaker = key => typeof key === 'string' && Object.hasOwn(IMAGE_MAKERS, key)
 export const imageMakerLabel = key => (isImageMaker(key) ? IMAGE_MAKERS[key].label : 'An image maker')

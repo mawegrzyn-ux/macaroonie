@@ -38,11 +38,13 @@ import { seal, unseal } from '../services/vault.js'
 import { makePicture, checkMakerKey, MakerError, referencePicture } from '../services/imageMakers.js'
 import { mediaBytes } from '../services/printDesignSvc.js'
 import { loadOwnAttachment } from '../ai/attachments.js'
-import { usageMonth } from '../ai/context.js'
+import { usageMonth, addUsage } from '../ai/context.js'
+import { getAiSettings, PICTURE_WINDOW_MINUTES } from '../ai/settings.js'
+import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 import {
   IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MIN, PROMPT_MAX,
   imageMakerLabel, cleanModel, pickMaker, pictureFileName, keyHint, PICTURES_CATEGORY, PICTURE_MODULES,
-  REFERENCES_MAX, noReferencesWords,
+  REFERENCES_MAX, noReferencesWords, pictureCost,
 } from '../../../shared/imageMakers.js'
 
 const MEDIA_MANAGE = requireAnyPermission(PICTURE_MODULES, 'manage')
@@ -50,9 +52,10 @@ const MEDIA_MANAGE = requireAnyPermission(PICTURE_MODULES, 'manage')
 // (every attempt), in Postgres so every API process sees the same count, and
 // for Pepper's own calls too: the route's rate limit lets in-process calls
 // through (the internal header), and Pepper is this route's main caller.
-export const PICTURES_PER_PERSON = 10          // in PICTURE_WINDOW_MINUTES
-export const PICTURE_WINDOW_MINUTES = 10
-export const PICTURES_PER_GROUP_DAY = 100
+// How many: the group's settings (pictures_per_person in
+// PICTURE_WINDOW_MINUTES, pictures_per_day; migration 396, Pepper > Settings).
+// Each picture the maker made is also counted in ai_usage (channel
+// 'pictures') with its cost at the maker's list prices (pictureCost()).
 const NO_MAKER = 'No image maker is set up for your group yet. Ask Macaroonie support to add one (ChatGPT, Gemini or Grok).'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -214,6 +217,7 @@ export default async function aiImageRoutes(app) {
     }
     const key = keys.find(k => k.provider === picked)
     const model = cleanModel(key.model) || IMAGE_MAKERS[picked].defaultModel
+    const { pictures_per_person: perPerson, pictures_per_day: perDay } = await getAiSettings(req.tenantId)
     const [{ mine, in_group: group }] = await withTenant(req.tenantId, tx => tx`
       SELECT count(*) FILTER (WHERE user_sub = ${req.user?.sub || ''}
                                 AND created_at > now() - make_interval(mins => ${PICTURE_WINDOW_MINUTES}))::int AS mine,
@@ -221,11 +225,11 @@ export default async function aiImageRoutes(app) {
         FROM ai_images
        WHERE tenant_id = ${req.tenantId} AND created_at > now() - interval '1 day'
     `)
-    if (mine >= PICTURES_PER_PERSON) {
-      throw httpError(429, 'You have asked for ' + PICTURES_PER_PERSON + ' pictures in the last ' + PICTURE_WINDOW_MINUTES + ' minutes. Wait a few minutes, then ask again.')
+    if (mine >= perPerson) {
+      throw httpError(429, 'You have asked for ' + perPerson + (perPerson === 1 ? ' picture' : ' pictures') + ' in the last ' + PICTURE_WINDOW_MINUTES + ' minutes, the most your group allows. Wait a few minutes, then ask again.')
     }
-    if (group >= PICTURES_PER_GROUP_DAY) {
-      throw httpError(429, 'Your group has asked for ' + PICTURES_PER_GROUP_DAY + ' pictures today, the most a day. Ask again tomorrow.')
+    if (group >= perDay) {
+      throw httpError(429, 'Your group has asked for ' + perDay + (perDay === 1 ? ' picture' : ' pictures') + ' in the last day, the most it allows. Ask again later, or ask someone who manages ' + ASSISTANT_NAME + ' to allow more.')
     }
     // Read before the maker is asked: a picture that can't be used costs nothing.
     const references = withRefs ? await loadReferences(req, body.references) : []
@@ -248,8 +252,10 @@ export default async function aiImageRoutes(app) {
       throw httpError(status, message)
     }
 
-    // The maker has answered (and charged): from here a failure is still
-    // logged, and a file already stored is taken away again.
+    // The maker has answered (and charged): counted in the usage with its
+    // cost, whatever happens next. From here a failure is still logged, and
+    // a file already stored is taken away again.
+    await addUsage(req.tenantId, 'pictures', { pictures: 1, pictureUsd: pictureCost(picked, model, body.shape) })
     const hash = crypto.createHash('sha256').update(made.buffer).digest('hex')
     const filename = pictureFileName(body.name, body.prompt, made.mimetype)
     let stored = null
