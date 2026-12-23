@@ -20,6 +20,7 @@ import ChatView, { useAiStatus } from '@/components/ai/ChatView'
 import { ConversationList, useRememberedConversation } from '@/components/ai/AssistantDrawer'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { CHANNEL_LABELS, ACTION_LABELS as TOOL_LABELS } from '@shared/pepperActions.js'
+import { PICTURE_WINDOW_MINUTES, PICTURES_PER_PERSON_MAX, PICTURES_PER_DAY_MAX } from '@shared/imageMakers.js'
 
 export default function AiAssistant() {
   const api = useApi()
@@ -353,6 +354,8 @@ function SettingsTab({ info }) {
   const mcpCalls = (u.channels.staff_mcp?.requests || 0) + (u.channels.guest_mcp?.requests || 0)
   // Web searches: shown once the group has web search on, or has made any.
   const showSearches = !!info.settings.web_search || (u.web_searches || 0) > 0
+  // Pictures from image makers: shown once the group has made any this month.
+  const showPictures = (u.pictures || 0) > 0
 
   return (
     <>
@@ -398,13 +401,23 @@ function SettingsTab({ info }) {
             the earlier part of a chat it reads again a tenth or less, and a web search 2,500 units.
           </p>
         </div>
-        <div className={cn('grid grid-cols-2 gap-2 text-sm', showSearches ? 'sm:grid-cols-5' : 'sm:grid-cols-4')}>
+        <div className={cn('grid grid-cols-2 gap-2 text-sm', ['sm:grid-cols-4', 'sm:grid-cols-5', 'sm:grid-cols-3 lg:grid-cols-6'][Number(showSearches) + Number(showPictures)])}>
           <Stat label="Staff chat replies" value={u.channels.staff_chat?.requests || 0} />
           <Stat label="Website chat replies" value={u.channels.guest_chat?.requests || 0} />
           <Stat label="Staff app calls" value={u.channels.staff_mcp?.requests || 0} />
           <Stat label="Guest app calls" value={u.channels.guest_mcp?.requests || 0} />
           {showSearches && <Stat label="Web searches" value={u.web_searches || 0} testId="ai-web-searches" />}
+          {showPictures && (
+            <Stat label="Pictures" value={u.pictures} testId="ai-pictures"
+              note={'About $' + (u.picture_cost || 0).toFixed(2) + ' this month'} />
+          )}
         </div>
+        {showPictures && (
+          <p className="text-xs text-muted-foreground">
+            Pictures are paid for by your group&apos;s own account with each image maker, so they don&apos;t use the chat allowance.
+            Their cost is an estimate at the makers&apos; list prices; the maker&apos;s own bill has the real figure.
+          </p>
+        )}
         {mcpCalls === 0 && <p className="text-xs text-muted-foreground">No calls from AI apps yet this month.</p>}
       </Card>
       <PeopleCard people={info.people || []} limit={limit} share={info.daily_share} />
@@ -450,16 +463,23 @@ function PeopleCard({ people, limit, share }) {
 
 const SHARE_CHOICES = [[null, 'No daily limit'], [10, '10% a day'], [25, '25% a day'], [50, '50% a day']]
 const KEEP_CHOICES = [[30, '30 days'], [90, '90 days'], [180, '180 days'], [365, '1 year']]
+// Inside PICTURES_PER_PERSON_MAX and PICTURES_PER_DAY_MAX (shared/imageMakers.js), as the API takes.
+const PERSON_PICTURE_CHOICES = [5, 10, 20, 50].filter(v => v <= PICTURES_PER_PERSON_MAX)
+const DAY_PICTURE_CHOICES = [25, 50, 100, 250, 500, 1000].filter(v => v <= PICTURES_PER_DAY_MAX)
+/** The choices, with the group's own number among them when it was set some other way. */
+const withOwn = (list, v) => (v == null || list.includes(v) ? list : [...list, v].sort((a, b) => a - b))
+const FAIR_USE = ['person_daily_pct', 'chat_retention_days', 'pictures_per_person', 'pictures_per_day']
 
-/** Each person's daily share of the allowance, and how long chats are kept. */
+/** Each person's daily share of the allowance, how many pictures one person
+ *  and the group may ask the image makers for, and how long chats are kept. */
 function FairUseCard({ settings, canManage }) {
   const api = useApi()
   const qc  = useQueryClient()
   const [draft, setDraft] = useState(null)
   const current = draft ?? settings
-  const dirty = !!draft && (draft.person_daily_pct !== settings.person_daily_pct || draft.chat_retention_days !== settings.chat_retention_days)
+  const dirty = !!draft && FAIR_USE.some(k => draft[k] !== settings[k])
   const save = useMutation({
-    mutationFn: () => api.patch('/ai/settings', { person_daily_pct: draft.person_daily_pct, chat_retention_days: draft.chat_retention_days }),
+    mutationFn: () => api.patch('/ai/settings', Object.fromEntries(FAIR_USE.map(k => [k, draft[k]]))),
     onSuccess: res => {
       if (res?.settings) qc.setQueryData(['ai-settings'], old => (old ? { ...old, settings: res.settings } : old))
       setDraft(null)
@@ -497,6 +517,30 @@ function FairUseCard({ settings, canManage }) {
           {KEEP_CHOICES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
         </select>
       </label>
+      <label className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+        <span className="flex-1">
+          <span className="block text-sm font-medium">Pictures each person can ask for</span>
+          <span className="block text-xs text-muted-foreground">
+            In any {PICTURE_WINDOW_MINUTES} minutes, from your image makers. Each picture is charged to your group&apos;s own account with the maker.
+          </span>
+        </span>
+        <select className={select} disabled={!canManage} value={current.pictures_per_person} data-testid="ai-pictures-per-person"
+          onChange={e => setDraft({ ...current, pictures_per_person: Number(e.target.value) })}>
+          {withOwn(PERSON_PICTURE_CHOICES, current.pictures_per_person).map(v => <option key={v} value={v}>{v} in {PICTURE_WINDOW_MINUTES} minutes</option>)}
+        </select>
+      </label>
+      <label className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+        <span className="flex-1">
+          <span className="block text-sm font-medium">Pictures for the whole group</span>
+          <span className="block text-xs text-muted-foreground">
+            In any 24 hours, everyone together. Once it is reached, nobody can ask for a picture until earlier ones are a day old.
+          </span>
+        </span>
+        <select className={select} disabled={!canManage} value={current.pictures_per_day} data-testid="ai-pictures-per-day"
+          onChange={e => setDraft({ ...current, pictures_per_day: Number(e.target.value) })}>
+          {withOwn(DAY_PICTURE_CHOICES, current.pictures_per_day).map(v => <option key={v} value={v}>{v.toLocaleString()} a day</option>)}
+        </select>
+      </label>
       {canManage && (
         <div className="flex items-center justify-end gap-2 pt-1">
           {save.error && <span className="text-sm text-destructive mr-auto">{save.error.message}</span>}
@@ -511,11 +555,12 @@ function FairUseCard({ settings, canManage }) {
   )
 }
 
-function Stat({ label, value, testId }) {
+function Stat({ label, value, testId, note = null }) {
   return (
     <div className="rounded-md border px-3 py-2" data-testid={testId}>
       <div className="text-lg font-semibold">{Number(value).toLocaleString()}</div>
       <div className="text-xs text-muted-foreground">{label}</div>
+      {note && <div className="text-xs text-muted-foreground">{note}</div>}
     </div>
   )
 }
