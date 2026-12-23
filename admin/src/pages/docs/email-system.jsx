@@ -362,6 +362,18 @@ export function Section() {
         <Mono>withTenant()</Mono>, renders after it (soft), and sends HTML and text. The preview and
         the test sends use the kind&apos;s sample, not a booking.
       </P>
+      <P>
+        The email queue&apos;s worker (<Mono>jobs/notifications.js</Mono>, bookings&apos;) runs{' '}
+        <Mono>processNotification(job, log)</Mono>: <Mono>order_email</Mono> jobs go to{' '}
+        <Mono>processOrderEmailJob()</Mono>, <Mono>booking_email</Mono> jobs to{' '}
+        <Mono>processEmailJob()</Mono>. A job it can never send (<Mono>unsendableJob()</Mono>: a job named
+        after the email, as the old SendGrid sender <Mono>notificationSvc.js</Mono> queued them before{' '}
+        <Mono>booking_email</Mono>, a booking job with no <Mono>bookingId</Mono> or{' '}
+        <Mono>tenantId</Mono>, or a type that is no booking kind) is dropped with a warning in the log
+        (Notification job dropped: it can never be sent) and completes, instead of failing on every try.
+        So old jobs left in Redis need no clearing by hand. <Mono>notificationSvc.js</Mono> is deleted
+        (22 Dec 2026, emails outstanding 6).
+      </P>
 
       <H3>Reminders follow the start (BK2, 11 Dec 2026)</H3>
       <P>

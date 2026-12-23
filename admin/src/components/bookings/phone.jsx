@@ -378,7 +378,9 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
               {booking.guest_notes && <Note label="Guest's notes" text={booking.guest_notes} />}
               {booking.operator_notes && <Note label="Staff notes" text={booking.operator_notes} testid="mbk-staff-notes" />}
               {booking.payment_amount != null && (
-                <p className="text-sm text-muted-foreground">Deposit {(Number(booking.payment_amount) / 100).toFixed(2)} {booking.payment_currency?.toUpperCase()} ({booking.payment_status})</p>
+                // payments.amount is numeric(10,2) in pounds (or the deposit's own
+                // currency), not pence: shown as the drawer shows it.
+                <p className="text-sm text-muted-foreground" data-testid="mbk-deposit">Deposit {(Number(booking.payment_amount) || 0).toFixed(2)} {booking.payment_currency?.toUpperCase()} ({booking.payment_status})</p>
               )}
               {canManage ? (
                 booking.status === 'cancelled' ? (
@@ -502,8 +504,10 @@ function GuestEditor({ booking, onSaved, onCancel }) {
 
 /**
  * Day, time and covers. A new day or time moves the booking on its table
- * (PATCH /move, as the drawer: any time, its length kept); then new covers
- * go to PATCH /guest. When the table is taken then, nothing is changed.
+ * (PATCH /move, as the drawer: any time, its length kept), with new covers
+ * in the same request, so the two are saved together or not at all; new
+ * covers alone go to PATCH /guest. When the table is taken then, nothing is
+ * changed.
  * The limits the change goes past are named first (GET /bookings/limits for
  * this booking); the tick emails the guest the new details (notify, sent on
  * the last call only, so one email carries the whole change).
@@ -529,22 +533,18 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
     if (!moveIt && !coversIt) { onCancel(); return }
     const tell = offerNotify && notify ? { notify: true } : {}
     run(async () => {
-      let row = null
+      let row
       if (moveIt) {
         try {
-          row = await api.patch(`/bookings/${booking.id}/move`, { table_id: booking.table_id, starts_at: startIso, ...(coversIt ? {} : tell) })
+          row = await api.patch(`/bookings/${booking.id}/move`, {
+            table_id: booking.table_id, starts_at: startIso, ...(coversIt ? { covers } : {}), ...tell,
+          })
         } catch (e) {
           if (e.status === 409) throw new Error('That table is taken then')
           throw e
         }
-      }
-      if (coversIt) {
-        try {
-          row = await api.patch(`/bookings/${booking.id}/guest`, { covers, ...tell })
-        } catch (e) {
-          if (row) onSaved(row, { close: false })   // the move went through: show it
-          throw e
-        }
+      } else {
+        row = await api.patch(`/bookings/${booking.id}/guest`, { covers, ...tell })
       }
       onSaved(row)
     })

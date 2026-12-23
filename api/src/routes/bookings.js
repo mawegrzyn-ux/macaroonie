@@ -109,7 +109,7 @@ const Notify = z.boolean().optional()
 
 const ListQuery = z.object({
   venue_id: z.string().uuid().optional(),
-  date:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date:     Day.optional(),
   status:   z.enum(['pending_payment', 'unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated', 'checked_out', 'cancelled', 'no_show']).optional(),
   limit:    z.coerce.number().int().min(1).max(200).default(100),
   offset:   z.coerce.number().int().min(0).default(0),
@@ -220,8 +220,8 @@ export default async function bookingsRoutes(app) {
       `
       if (!venue || !venue.is_active) throw httpError(404, 'Venue not found')
 
-      const [rules] = await tx`SELECT * FROM booking_rules WHERE venue_id = ${venue.id}`
-      const windowMins = await slotWindowMins(tx, venue.id)
+      const [rules] = await tx`SELECT * FROM booking_rules WHERE venue_id = ${venue.id} AND tenant_id = ${req.tenantId}`
+      const windowMins = await slotWindowMins(tx, venue.id, venue.tenant_id)
       const rows = await venueSlots(tx, venue, q.date, q.covers, { staff: true })
       const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: venue.timezone || 'UTC', hour: '2-digit', minute: '2-digit', hour12: false })
       const slots = []
@@ -443,7 +443,7 @@ export default async function bookingsRoutes(app) {
 
       // Determine initial status: unconfirmed when the venue has the call-to-confirm flow enabled
       const [bookingRules] = await tx`
-        SELECT enable_unconfirmed_flow FROM booking_rules WHERE venue_id = ${h.venue_id}
+        SELECT enable_unconfirmed_flow FROM booking_rules WHERE venue_id = ${h.venue_id} AND tenant_id = ${req.tenantId}
       `
       const defaultStatus = bookingRules?.enable_unconfirmed_flow ? 'unconfirmed' : 'confirmed'
       const initialStatus = body.status ?? defaultStatus
@@ -534,7 +534,7 @@ export default async function bookingsRoutes(app) {
 
       const [rules] = await tx`
         SELECT slot_duration_mins, enable_unconfirmed_flow
-          FROM booking_rules WHERE venue_id = ${body.venue_id}
+          FROM booking_rules WHERE venue_id = ${body.venue_id} AND tenant_id = ${req.tenantId}
       `
       const durationMins  = rules?.slot_duration_mins ?? 90
       const defaultStatus = rules?.enable_unconfirmed_flow ? 'unconfirmed' : 'confirmed'
@@ -681,14 +681,17 @@ export default async function bookingsRoutes(app) {
   // change, so one email carries both and nothing is half saved). The table
   // sent is the booking's own and the booking is joined: the whole
   // combination is checked and the join kept. Another table: that table is
-  // checked and the join cleared. No guest limit is checked (R1). A new start
-  // clears reminder_sent_at and moves the reminder (R7); `notify` emails the
-  // guest the new details (R6).
+  // checked and the join cleared. No guest limit is checked (R1). `covers`
+  // sets a new party size in the same change (the phone's Time and covers
+  // editor), so a new time and new covers are saved together or not at all.
+  // A new start clears reminder_sent_at and moves the reminder (R7);
+  // `notify` emails the guest the new details (R6).
   app.patch('/:id/move', { preHandler: PERM.manage}, async (req) => {
-    const { table_id, starts_at, ends_at, notify } = z.object({
+    const { table_id, starts_at, ends_at, covers, notify } = z.object({
       table_id:  z.string().uuid(),
       starts_at: z.string().datetime(),
       ends_at:   z.string().datetime().optional(),
+      covers:    z.number().int().min(1).max(999).optional(),
       notify:    Notify,
     }).parse(req.body)
     if (ends_at && new Date(ends_at) <= new Date(starts_at)) throw httpError(422, 'ends_at must be after starts_at')
@@ -737,6 +740,7 @@ export default async function bookingsRoutes(app) {
                combination_id   = ${comboId},
                starts_at        = ${newStart.toISOString()},
                ends_at          = ${newEnd.toISOString()},
+               covers           = ${covers ?? booking.covers},
                reminder_sent_at = ${moved ? null : sql`reminder_sent_at`},
                updated_at       = now()
          WHERE id        = ${req.params.id}

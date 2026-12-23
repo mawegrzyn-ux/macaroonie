@@ -22,7 +22,7 @@ import { broadcastBooking } from './broadcastSvc.js'
 export async function bookFromHold(tx, h, details = {}) {
   // Holds get a table when they are made; one without is from before that.
   if (!h.table_id) throw httpError(409, 'This hold has no table: please start a new booking')
-  const [rules] = await tx`SELECT enable_unconfirmed_flow FROM booking_rules WHERE venue_id = ${h.venue_id}`
+  const [rules] = await tx`SELECT enable_unconfirmed_flow FROM booking_rules WHERE venue_id = ${h.venue_id} AND tenant_id = ${h.tenant_id}`
   const status = rules?.enable_unconfirmed_flow ? 'unconfirmed' : 'confirmed'
   const [booking] = await tx`
     INSERT INTO bookings

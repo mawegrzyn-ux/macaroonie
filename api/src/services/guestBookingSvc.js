@@ -192,7 +192,7 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
     const endsAt = new Date(startsAt.getTime() + durationMs)
 
     const [rules] = await tx`
-      SELECT * FROM booking_rules WHERE venue_id = ${booking.t_venue_id}
+      SELECT * FROM booking_rules WHERE venue_id = ${booking.t_venue_id} AND tenant_id = ${booking.t_tenant_id}
     `
     if (staff) {
       // Every guest limit is named; with override_limits none refuses.
