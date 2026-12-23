@@ -6,6 +6,15 @@ on:
     # The Android app is built by EAS (Expo), not on the server.
     paths-ignore: ['android-app/**', 'office-app/**']
 
+# One deploy at a time: a second merge waits for the first one's job to end,
+# never cuts it off. Two at once pull, install and build in the same folders
+# (23 Dec 2026: two merges 9 seconds apart; it ended well by luck).
+# GitHub keeps only the newest one waiting and shows an older one as
+# cancelled: nothing is lost, since every deploy takes the latest main.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: SSH deploy + PM2 reload
@@ -19,19 +28,73 @@ jobs:
           username:    ${{ secrets.SERVER_USER }}
           key:         ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
+          # A deploy takes 3 to 5 minutes. Past this the action hangs up while
+          # the server may go on for a while, beside the next deploy: so well
+          # above the usual (its default is 10m).
+          command_timeout: 20m
           script: |
             set -euo pipefail
             APP=/home/ubuntu/app
+            NEXT=/home/ubuntu/app-next
 
-            echo "── pulling latest code ──────────────────"
-            # Hard-reset the working tree to origin/main.
+            # The order (docs/claude/areas/infra.md, outstanding 771): the slow
+            # part first, in a folder of its own, while the API, the database
+            # and the office stay as they are; then, within seconds of each
+            # other, the new code, the database, the new builds and the API's
+            # reload. A build that fails ends the deploy with nothing changed.
+            echo "── fetching latest code ─────────────────"
+            git -C $APP fetch --prune origin main
+            SHA=$(git -C $APP rev-parse origin/main)
+            # $NEXT is a second working copy of the same repository, only
+            # built in, never served from. Made the first time, and again
+            # when it can't be set to the new commit (missing, or git was
+            # killed in it and left a lock behind).
+            if ! git -C $NEXT reset --hard $SHA; then
+              echo "Making the build folder $NEXT"
+              rm -rf /home/ubuntu/app-next /home/ubuntu/app/.git/worktrees/app-next
+              git -C $APP worktree add --detach $NEXT $SHA
+            fi
+            git -C $NEXT clean -fd
+
+            echo "── swap ─────────────────────────────────"
+            # 2 GB of swap, made once and kept across reboots, before the
+            # builds below (the deploy's biggest use of memory): the server
+            # has 3.8 GB and no swap of its own (scripts/ensure-swap.sh does
+            # nothing when any swap is on). Never fails the deploy.
+            if sudo -n true 2>/dev/null; then
+              sudo -n bash $NEXT/scripts/ensure-swap.sh \
+                || echo "WARN: swap check failed (the server runs without swap)"
+            else echo "WARN: no passwordless sudo — skipped the swap check"
+            fi
+
+            echo "── admin: install + build ───────────────"
+            # The office's sign-in settings (VITE_...) live only in $APP, in
+            # admin/.env: without them the build would make an office nobody
+            # can sign in to, so a missing file ends the deploy here. The last
+            # copies go first: one deleted from $APP must not stay in use.
+            rm -f /home/ubuntu/app-next/admin/.env /home/ubuntu/app-next/admin/.env.*
+            cp -p $APP/admin/.env $NEXT/admin/
+            for f in $APP/admin/.env.*; do [ ! -e $f ] || cp -p $f $NEXT/admin/; done
+            # The packages already installed move over the first time, so the
+            # builds go on with the versions they have.
+            for d in admin/node_modules pos/node_modules; do [ -e $NEXT/$d ] || [ ! -e $APP/$d ] || mv $APP/$d $NEXT/$d; done
+            cd $NEXT/admin && npm install --silent && npm run build
+            chmod -R 755 $NEXT/admin/dist $NEXT/admin/dist-demo
+
+            echo "── till app (pos.): install + build ─────"
+            # Served by the API on pos.<domain> (routes/posSite.js), through
+            # the existing *.<domain> nginx block: no nginx change needed.
+            cd $NEXT/pos && npm install --silent && npm run build
+            chmod -R 755 $NEXT/pos/dist $NEXT/pos/dist-demo
+
+            echo "── the new code ─────────────────────────"
+            # Hard-reset the working tree to the commit built above.
             # Any hand-edits to tracked files on the server are discarded —
             # this repo is auto-deployed and origin/main is the source of
             # truth. Untracked files (.env, uploads/, node_modules/, etc)
             # are preserved. If you genuinely need to pin a local fix, commit
             # it to the repo so it survives.
-            git -C $APP fetch --prune origin main
-            git -C $APP reset --hard origin/main
+            git -C $APP reset --hard $SHA
             git -C $APP clean -fd --exclude=.env --exclude=node_modules --exclude=dist --exclude=uploads
 
             echo "── api: install production deps ─────────"
@@ -44,7 +107,13 @@ jobs:
 
             echo "── database: run pending migrations ─────"
             # Idempotent — only applies SQL files not yet in schema_migrations.
-            # Fails the deploy if any migration errors, before the API reloads.
+            # Fails the deploy if any migration errors, before the API reloads
+            # and with the old office and till apps still in place.
+            #
+            # Just before the reload, not before the builds: until its reload
+            # the old API runs on the changed tables, and a column added to
+            # one makes it fail once a connection (0A000, "cached plan must
+            # not change result type"), so that time is seconds, not minutes.
             #
             # AUTO_BASELINE_UP_TO=024 is a self-healing fallback: on a
             # server whose schema was built manually via psql before this
@@ -60,27 +129,15 @@ jobs:
               AUTO_BASELINE_UP_TO=024 node scripts/migrate.js
             )
 
-            echo "── swap ─────────────────────────────────"
-            # 2 GB of swap, made once and kept across reboots, before the
-            # builds below (the deploy's biggest use of memory): the server
-            # has 3.8 GB and no swap of its own (scripts/ensure-swap.sh does
-            # nothing when any swap is on). Never fails the deploy.
-            if sudo -n true 2>/dev/null; then
-              sudo -n bash $APP/scripts/ensure-swap.sh \
-                || echo "WARN: swap check failed (the server runs without swap)"
-            else
-              echo "WARN: no passwordless sudo — skipped the swap check"
-            fi
-
-            echo "── admin: install + build ───────────────"
-            cd $APP/admin && npm install --silent && npm run build
-            chmod -R 755 $APP/admin/dist
-
-            echo "── till app (pos.): install + build ─────"
-            # Served by the API on pos.<domain> (routes/posSite.js), through
-            # the existing *.<domain> nginx block: no nginx change needed.
-            cd $APP/pos && npm install --silent && npm run build
-            chmod -R 755 $APP/pos/dist
+            echo "── the new builds in place ──────────────"
+            # nginx serves admin/dist itself; the API serves the rest. Each
+            # folder is swapped whole by a rename, so nobody meets half a
+            # build. The old one waits in $NEXT as <folder>.old until the next
+            # deploy's clean above.
+            for d in admin/dist admin/dist-demo pos/dist pos/dist-demo; do
+              if [ -e $APP/$d ]; then mv $APP/$d $NEXT/$d.old; fi
+              mv $NEXT/$d $APP/$d
+            done
 
             echo "── reload api ───────────────────────────"
             # A cluster reload, one worker at a time: each new worker starts,
@@ -132,8 +189,7 @@ jobs:
               # scripts/custom-domains-sync.sh.
               sudo bash $APP/scripts/install-domain-sync.sh \
                 || echo "WARN: custom domain sync not installed (run scripts/nginx-custom-domain.sh by hand)"
-            else
-              echo "WARN: no passwordless sudo — skipped nginx patches"
+            else echo "WARN: no passwordless sudo — skipped nginx patches"
             fi
 
             echo "── health check ─────────────────────────"
@@ -144,8 +200,7 @@ jobs:
             # A failure shows the API's own log (why a worker that started
             # stopped) and PM2's log (why PM2 could not start one: a file it
             # could not find, a log it could not open).
-            api_failed() {
-              echo "✗ $1"
+            api_failed() { echo "✗ $1"
               pm2 logs macaroonie-api --lines 30 --nostream || true
               echo "── pm2.log ──"
               tail -n 40 "${PM2_HOME:-$HOME/.pm2}/pm2.log" || true
@@ -159,7 +214,10 @@ jobs:
             # that every worker is online before saving: a worker that cannot
             # start would otherwise be saved and come back so after a reboot.
             # script_stop adds an exit check after every line of this script,
-            # so no quoted string, heredoc or pipe may run on to a next line
+            # so no quoted string, heredoc or pipe may run on to a next line,
+            # and what follows a failed command (an else, a function called
+            # after ||) starts on the line that opens it: the check would read
+            # the failure and end the deploy before its first word
             # (api/test/infra-deploy-script.test.mjs checks it).
             pm2 jlist | node "$APP/scripts/pm2-all-online.mjs" || api_failed "a worker is not online"
             pm2 save
