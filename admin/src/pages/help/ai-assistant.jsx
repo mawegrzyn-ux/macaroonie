@@ -692,6 +692,26 @@ export function Section() {
         Pepper looked up in the chat, so check them against the report or page before you
         act on them.
       </P>
+      <H3>Keeping a chart or table as a report</H3>
+      <P>
+        When Pepper draws a chart or table from a report answer (for example after{' '}
+        <em>&quot;Which servers sold most today?&quot;</em>), the card has two more buttons under it:
+      </P>
+      <DataTable
+        head={['Button', 'What it does']}
+        rows={[
+          ['Save as a report', 'Type a name and press Save the report. The report is made from the same question Pepper asked the data, so it shows the latest figures each time you open it, never the figures in the chat. It is yours until you share it on its page. Needs Use on Reports.'],
+          ['Add to a dashboard', 'Pick the venue and one of its dashboards, then press Add it. The report is saved first if it is not already, and goes on the dashboard as a report widget. Needs Manage on Dashboards. People who open the dashboard see the report once it is shared with them.'],
+          ['Open the report', 'Shown once it is saved, or when the card came straight from a report you ran as it is.'],
+        ]}
+      />
+      <P>
+        The card remembers what was done, also after you reload the chat, and Pepper is told
+        too. A card of figures Pepper worked out or put together itself has no such buttons:
+        ask Pepper for the report instead (<em>&quot;save that as a report&quot;</em>). A report run
+        for another period or other venues can&apos;t be kept from its card yet: ask Pepper to
+        answer the question again, then keep that card.
+      </P>
       <H3>Finding an earlier chat</H3>
       <P>
         Open <strong>Earlier chats</strong> and type in <strong>Find a chat by its name</strong>.
