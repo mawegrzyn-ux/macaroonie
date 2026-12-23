@@ -30,6 +30,9 @@ export const decisions = {
     'Secrets and keys': ['venue_email_settings'],
     'Working state that changes from minute to minute': ['booking_holds', 'table_occupancy'],
     'Reached only through the row they belong to': ['table_combination_members'],
+    // Wave 4 (migration 391): what a booking asked the guest for (a pay link,
+    // a card hold); the money itself is the payments subject.
+    'What a booking asked for, its money in the payments subject': ['deposit_requests'],
     'No longer written (booking emails are in email_log, reported as bookings.emails)': ['notification_log'],
   },
 }
@@ -246,7 +249,7 @@ export const subjects = [
       to: text('recipient', { label: 'Sent to', pii: true }),
       subject: text('subject'),
       provider: choice('provider', { sendgrid: 'SendGrid', postmark: 'Postmark', mailgun: 'Mailgun', ses: 'Amazon SES', smtp: 'SMTP' }, { label: 'Sent through' }),
-      status: choice('status', { queued: 'Waiting', sent: 'Sent', failed: 'Failed', bounced: 'Bounced' }),
+      status: choice('status', { queued: 'Waiting', sent: 'Sent', failed: 'Failed', bounced: 'Bounced', skipped: 'Not sent' }),
       error: text('error', { label: 'Problem' }),
       sent_at: moment('sent_at', { label: 'Sent' }),
       made_at: moment('created_at', { label: 'Made' }),

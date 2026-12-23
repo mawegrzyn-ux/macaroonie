@@ -12,6 +12,14 @@ import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { ConfirmDelete } from '@/components/staff/shared'
 import { cn, DAYS, INTERVALS } from '@/lib/utils'
 
+// A schedule or exception save changes the sittings the Timeline, the Bookings list and the
+// phone have cached for a day, so their queries are refreshed with the page's own.
+function refreshSchedule(qc, key, venueId) {
+  qc.invalidateQueries({ queryKey: [key, venueId] })
+  qc.invalidateQueries({ queryKey: ['sittings-for-date', venueId] })
+  qc.invalidateQueries({ queryKey: ['slots-overlay', venueId] })
+}
+
 // ── Slot caps editor ──────────────────────────────────────────
 // Shows all generated slots for a sitting with editable cover caps.
 function SlotCapsEditor({ sitting, venueId, onSaved }) {
@@ -39,7 +47,7 @@ function SlotCapsEditor({ sitting, venueId, onSaved }) {
         .map(([slot_time, max_covers]) => ({ slot_time, max_covers: Number(max_covers) }))
       return api.put(`/venues/${venueId}/schedule/sittings/${sitting.id}/caps`, payload)
     },
-    onSuccess: () => { qc.invalidateQueries(['schedule', venueId]); onSaved?.() },
+    onSuccess: () => { refreshSchedule(qc, 'schedule', venueId); onSaved?.() },
   })
 
   return (
@@ -109,7 +117,7 @@ function DayCard({ dow, template, venueId, allDows }) {
       source_dow: Number(copySourceDow),
       target_dow: dow,
     }),
-    onSuccess: () => { qc.invalidateQueries(['schedule', venueId]); setShowCopyDay(false); setCopySourceDow('') },
+    onSuccess: () => { refreshSchedule(qc, 'schedule', venueId); setShowCopyDay(false); setCopySourceDow('') },
   })
 
   const isOpen = template?.is_open ?? false
@@ -119,7 +127,7 @@ function DayCard({ dow, template, venueId, allDows }) {
       is_open:            !isOpen,
       slot_interval_mins: template?.slot_interval_mins ?? 15,
     }),
-    onSuccess: () => qc.invalidateQueries(['schedule', venueId]),
+    onSuccess: () => refreshSchedule(qc, 'schedule', venueId),
   })
 
   const addSittingMutation = useMutation({
@@ -129,7 +137,7 @@ function DayCard({ dow, template, venueId, allDows }) {
       doors_close_time:   newSitting.doors_close_time || null,
     }),
     onSuccess: () => {
-      qc.invalidateQueries(['schedule', venueId])
+      refreshSchedule(qc, 'schedule', venueId)
       setAddingSitting(false)
       setNewSitting({ opens_at: '12:00', closes_at: '15:00', default_max_covers: '', doors_close_time: '', name: '' })
     },
@@ -137,12 +145,12 @@ function DayCard({ dow, template, venueId, allDows }) {
 
   const deleteSittingMutation = useMutation({
     mutationFn: (sittingId) => api.delete(`/venues/${venueId}/schedule/sittings/${sittingId}`),
-    onSuccess: () => qc.invalidateQueries(['schedule', venueId]),
+    onSuccess: () => refreshSchedule(qc, 'schedule', venueId),
   })
 
   const editSittingMutation = useMutation({
     mutationFn: ({ id, data }) => api.patch(`/venues/${venueId}/schedule/sittings/${id}`, data),
-    onSuccess:  () => { qc.invalidateQueries(['schedule', venueId]); setEditingSittingId(null) },
+    onSuccess:  () => { refreshSchedule(qc, 'schedule', venueId); setEditingSittingId(null) },
   })
 
   function startEditSitting(sitting) {
@@ -176,7 +184,7 @@ function DayCard({ dow, template, venueId, allDows }) {
       is_open:            isOpen,
       slot_interval_mins: interval,
     }),
-    onSuccess: () => qc.invalidateQueries(['schedule', venueId]),
+    onSuccess: () => refreshSchedule(qc, 'schedule', venueId),
   })
 
   return (
@@ -478,7 +486,7 @@ export default function Schedule() {
   const copyMutation = useMutation({
     mutationFn: () => api.post(`/venues/${venueId}/schedule/copy-from`, { source_venue_id: copyFromId }),
     onSuccess: () => {
-      qc.invalidateQueries(['schedule', venueId])
+      refreshSchedule(qc, 'schedule', venueId)
       setShowCopyFrom(false)
       setCopyFromId('')
     },
@@ -632,7 +640,7 @@ function ExceptionCard({ exc, venueId }) {
 
   const deleteMutation = useMutation({
     mutationFn: () => api.delete(`/venues/${venueId}/schedule/exceptions/${exc.id}`),
-    onSuccess:  () => qc.invalidateQueries(['exceptions', venueId]),
+    onSuccess:  () => refreshSchedule(qc, 'exceptions', venueId),
   })
 
   const fmtDate = (d) => {
@@ -714,7 +722,7 @@ function ExceptionDayCard({ exc, dow, template, venueId }) {
       is_open:            !isOpen,
       slot_interval_mins: template?.slot_interval_mins ?? 15,
     }),
-    onSuccess: () => qc.invalidateQueries(['exceptions', venueId]),
+    onSuccess: () => refreshSchedule(qc, 'exceptions', venueId),
   })
 
   const addSittingMutation = useMutation({
@@ -724,7 +732,7 @@ function ExceptionDayCard({ exc, dow, template, venueId }) {
       doors_close_time:   newSitting.doors_close_time || null,
     }),
     onSuccess: () => {
-      qc.invalidateQueries(['exceptions', venueId])
+      refreshSchedule(qc, 'exceptions', venueId)
       setAddingSitting(false)
       setNewSitting({ opens_at: '12:00', closes_at: '15:00', default_max_covers: '', doors_close_time: '', name: '' })
     },
@@ -732,12 +740,12 @@ function ExceptionDayCard({ exc, dow, template, venueId }) {
 
   const editSittingMutation = useMutation({
     mutationFn: ({ id, data }) => api.patch(`/venues/${venueId}/schedule/exceptions/${eid}/sittings/${id}`, data),
-    onSuccess: () => { qc.invalidateQueries(['exceptions', venueId]); setEditingSittingId(null) },
+    onSuccess: () => { refreshSchedule(qc, 'exceptions', venueId); setEditingSittingId(null) },
   })
 
   const deleteSittingMutation = useMutation({
     mutationFn: (sid) => api.delete(`/venues/${venueId}/schedule/exceptions/${eid}/sittings/${sid}`),
-    onSuccess:  () => qc.invalidateQueries(['exceptions', venueId]),
+    onSuccess:  () => refreshSchedule(qc, 'exceptions', venueId),
   })
 
   function startEdit(sitting) {

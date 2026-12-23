@@ -65,6 +65,7 @@ import { pickerLines } from '@/components/bookings/pickerLines'
 import TablePicker, { UNALLOCATED, useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
 import { staffTimes, movesText, movedText } from '@/components/bookings/staffGrid'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import DepositRequestPanel, { DepositChip } from '@/components/bookings/DepositRequestPanel'
 import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
 import { addDays as addDay } from '@shared/localInfo.js'
 
@@ -302,6 +303,7 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
             <h2 className="text-base font-semibold flex items-center gap-2 min-w-0" data-testid="mbk-sheet-name">
               <span className="truncate">{booking.guest_name}</span>
               <WalkInChip booking={booking} />
+              <DepositChip booking={booking} />
             </h2>
             <p className="text-xs text-muted-foreground" data-testid="mbk-sheet-day">{format(parseISO(venueDay(booking.starts_at, tz)), 'EEE d MMM')}</p>
           </div>
@@ -378,7 +380,14 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
               {booking.guest_notes && <Note label="Guest's notes" text={booking.guest_notes} />}
               {booking.operator_notes && <Note label="Staff notes" text={booking.operator_notes} testid="mbk-staff-notes" />}
               {booking.payment_amount != null && (
-                <p className="text-sm text-muted-foreground">Deposit {(Number(booking.payment_amount) / 100).toFixed(2)} {booking.payment_currency?.toUpperCase()} ({booking.payment_status})</p>
+                <p className="text-sm text-muted-foreground" data-testid="mbk-deposit">
+                  {booking.payment_kind === 'no_show' ? 'No-show fee' : booking.payment_kind === 'late_cancel' ? 'Late cancel fee' : 'Deposit'}{' '}
+                  {(Number(booking.payment_amount) || 0).toFixed(2)} {booking.payment_currency?.toUpperCase()} ({booking.payment_status})
+                </p>
+              )}
+              {/* A pay link, a card hold, the no-show fee (bookings wave 4). */}
+              {(booking.deposit_request || (!booking.payment_id && !['cancelled', 'no_show', 'checked_out'].includes(booking.status))) && (
+                <DepositRequestPanel booking={booking} tz={tz} onUpdated={() => qc.invalidateQueries({ queryKey: ['bookings', booking.venue_id] })} />
               )}
               {canManage ? (
                 booking.status === 'cancelled' ? (
@@ -502,8 +511,10 @@ function GuestEditor({ booking, onSaved, onCancel }) {
 
 /**
  * Day, time and covers. A new day or time moves the booking on its table
- * (PATCH /move, as the drawer: any time, its length kept); then new covers
- * go to PATCH /guest. When the table is taken then, nothing is changed.
+ * (PATCH /move, as the drawer: any time, its length kept), with new covers
+ * in the same request, so the two are saved together or not at all; new
+ * covers alone go to PATCH /guest. When the table is taken then, nothing is
+ * changed.
  * The limits the change goes past are named first (GET /bookings/limits for
  * this booking); the tick emails the guest the new details (notify, sent on
  * the last call only, so one email carries the whole change).
@@ -529,22 +540,18 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
     if (!moveIt && !coversIt) { onCancel(); return }
     const tell = offerNotify && notify ? { notify: true } : {}
     run(async () => {
-      let row = null
+      let row
       if (moveIt) {
         try {
-          row = await api.patch(`/bookings/${booking.id}/move`, { table_id: booking.table_id, starts_at: startIso, ...(coversIt ? {} : tell) })
+          row = await api.patch(`/bookings/${booking.id}/move`, {
+            table_id: booking.table_id, starts_at: startIso, ...(coversIt ? { covers } : {}), ...tell,
+          })
         } catch (e) {
           if (e.status === 409) throw new Error('That table is taken then')
           throw e
         }
-      }
-      if (coversIt) {
-        try {
-          row = await api.patch(`/bookings/${booking.id}/guest`, { covers, ...tell })
-        } catch (e) {
-          if (row) onSaved(row, { close: false })   // the move went through: show it
-          throw e
-        }
+      } else {
+        row = await api.patch(`/bookings/${booking.id}/guest`, { covers, ...tell })
       }
       onSaved(row)
     })
@@ -643,7 +650,8 @@ function EndsEditor({ booking, tz, onSaved, onCancel }) {
  * a drag on the timeline, and listed on the sheet after); each pick of one
  * table runs it first with dry_run, and the box says who would move, and
  * where the booking goes when the table is too small for it alone, before
- * Save. Two or more are joined with PATCH /tables; Unallocated goes to PATCH
+ * Save; Save sends the box's list (expect_displaced), so it moves only those
+ * or is refused (409) and the box is checked again. Two or more are joined with PATCH /tables; Unallocated goes to PATCH
  * /tables too.
  */
 function TableEditor({ booking, tz, tables = [], onSaved, onCancel }) {
@@ -685,8 +693,16 @@ function TableEditor({ booking, tz, tables = [], onSaved, onCancel }) {
       if (toUnalloc) {
         onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids, ...tell }))
       } else if (ids.length === 1) {
-        const res = await api.patch(`/bookings/${booking.id}/relocate`, { target_table_id: ids[0], starts_at: booking.starts_at, ...tell })
-        onSaved(res.moved, { displaced: res.displaced ?? [] })
+        // Save moves only who the box listed: when that has changed the
+        // server answers 409 moves_changed, and the box is checked again.
+        const listed = dry.data?.displaced ? { expect_displaced: dry.data.displaced.map(d => d.id) } : {}
+        try {
+          const res = await api.patch(`/bookings/${booking.id}/relocate`, { target_table_id: ids[0], starts_at: booking.starts_at, ...listed, ...tell })
+          onSaved(res.moved, { displaced: res.displaced ?? [] })
+        } catch (e) {
+          if (e.status === 409) dry.refetch()
+          throw e
+        }
       } else {
         try {
           onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids, ...tell }))

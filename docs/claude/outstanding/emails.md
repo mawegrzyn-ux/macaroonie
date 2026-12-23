@@ -9,10 +9,10 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - ~~Stripe webhook confirmation path does not schedule reminder emails~~ — stale: every
   widget, deposit and Pepper booking goes through `afterNewBooking()` (`services/holdBooking.js`),
   which schedules the reminder (migration 220).
-- After deploy, clear stale BullMQ jobs in Redis — the `notificationQueue` job name
+- ~~After deploy, clear stale BullMQ jobs in Redis — the `notificationQueue` job name
   changed to `'booking_email'` (with required `venueId` field), so old-format jobs
-  enqueued before the change will fail forever.
-- Legacy `src/services/notificationSvc.js` is dead code — safe to delete.
+  enqueued before the change will fail forever.~~ — done 22 Dec 2026 (bookings wave 3): nothing to clear by hand. The queue's worker (`jobs/notifications.js`, bookings') drops a job it can never send (`unsendableJob()`: an old job name, a booking job with no `bookingId` or `tenantId`, a type that is no booking kind) with a warning in the log, and the job completes. Test: `api/test/bookings-tidy-ups.test.mjs` 7. Nothing touched the live Redis.
+- ~~Legacy `src/services/notificationSvc.js` is dead code — safe to delete.~~ — done 22 Dec 2026 (bookings wave 3): deleted (nothing imported it), and its line in `areas.json`.
 
 **191. Found in Emails PR 0, not built** *(noted 12 Dec 2026, Emails PR 0)*
 - Infra's notes (`docs/claude/areas/infra.md`, the `api/test/` key file and "A new area's fixture file needs an `order`") and Docs → Deployment → Testing (`admin/src/pages/docs/deployment.jsx`) still give booking emails as an example of a late fixture step ("booking emails after purchasing"; the Docs also say "three" areas have one, which was five and is now four). The email template and settings steps are now the emails fixture's own `fill` at `order` 130. Infra's files, so left as they are.

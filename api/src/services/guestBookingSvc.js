@@ -24,6 +24,8 @@ import { venueSlots } from '../routes/slots.js'
 import { rescheduleReminder } from './holdBooking.js'
 import { zonedInstant, localDateTime, addDays } from '../../../shared/localInfo.js'
 import { CLOSED_STATUSES } from '../../../shared/bookingEmail.js'
+import { mergeLocationConfig } from '../../../shared/siteConfig.js'
+import { siteColours } from '../../../shared/blockStyle.js'
 
 // A fragment per query (postgres.js fragments are built inline). No group
 // name here: a page that shows one reads it through loadBusinessNames()
@@ -36,9 +38,6 @@ const bookingSelect = () => sql`
          v.slug      AS venue_slug,
          v.timezone  AS venue_timezone,
          tbl.label   AS table_label,
-         ts.primary_colour,
-         ts.logo_url,
-         ts.subdomain_slug,
          ves.allow_guest_modify,
          ves.allow_guest_cancel,
          ves.cancel_cutoff_hours
@@ -46,7 +45,6 @@ const bookingSelect = () => sql`
     JOIN tenants t ON t.id = b.tenant_id AND t.is_active = true
     JOIN venues  v ON v.id = b.venue_id  AND v.is_active = true
     LEFT JOIN tables tbl ON tbl.id = b.table_id
-    LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
     LEFT JOIN venue_email_settings ves ON ves.venue_id = v.id AND ves.tenant_id = t.id
 `
 
@@ -62,6 +60,37 @@ export async function loadBookingById(id) {
   if (!id) return null
   const [row] = await systemSql`${bookingSelect()} WHERE b.id = ${id} LIMIT 1`
   return row ?? null
+}
+
+/**
+ * The look a guest booking page is drawn with (the manage page; item 135):
+ * { logo_url, primary } as the live website shows the booking's location,
+ * read from the published copy (tenant_site.live_publish_id's
+ * website_publishes snapshot, as siteDataSvc.js draws the live site), never
+ * the draft. The location's own Brand & theme where it has one, else the
+ * group's: mergeLocationConfig() (shared/siteConfig.js), the website's one
+ * rule for it, and siteColours() (shared/blockStyle.js), its primary colour.
+ * A group that has never published has no published look: no logo and the
+ * default colour. tx is a withTenant() or system mode transaction; venueId
+ * is the booking's venue (the caller's own, checked by its token or id).
+ * Any guest booking page (a deposit's pay page too) calls this.
+ */
+export async function guestPageLook(tx, tenantId, venueId) {
+  const [row] = await tx`
+    SELECT wp.snapshot->'tenant_site' AS site,
+           wp.snapshot->'venue_configs'->${String(venueId)} AS venue
+      FROM tenant_site ts
+      JOIN website_publishes wp ON wp.id = ts.live_publish_id AND wp.tenant_id = ts.tenant_id
+     WHERE ts.tenant_id = ${tenantId}
+     LIMIT 1
+  `
+  const config = mergeLocationConfig(row?.site || {}, row?.venue || null)
+  const primary = siteColours(config).primary
+  return {
+    logo_url: typeof config.logo_url === 'string' && config.logo_url ? config.logo_url : null,
+    // A colour goes into the page's CSS: a hex code only, else the default.
+    primary: /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(primary)) ? primary : siteColours({}).primary,
+  }
 }
 
 /** A booking in one of these statuses is closed: no changes, no more emails but its cancellation. */
@@ -172,6 +201,44 @@ function overlaps(aStart, aEnd, bStart, bEnd) {
  * clears reminder_sent_at and moves the reminder job (rescheduleReminder).
  * Throws httpError 4xx with a message fit for the guest.
  */
+/**
+ * The guest slot grid's check of a time (get_available_slots(), three
+ * arguments: sittings, doors close, the book-ahead window, started times,
+ * covers caps): `startsAt` must be one of the grid's times on its day at the
+ * venue (`timezone`) with room for `covers`. Tables aren't the grid's: a time
+ * free only if others move passes here and is the moves engine's. An edit
+ * passes its `booking` (and the new `endsAt`) so its own covers aren't
+ * counted against it. Throws 422: `words` when given (the widget's guest
+ * refusal), else words naming the fault. The one check for a guest time:
+ * rescheduleBooking() (the manage page, Pepper) and the widget's hold and
+ * one-step /book (wave 1, outstanding 381 and 438).
+ */
+export async function assertGuestSlot(tx, { venueId, timezone, startsAt, endsAt = null, covers, booking = null, words = null }) {
+  const [{ day }] = await tx`
+    SELECT ((${startsAt.toISOString()}::timestamptz) AT TIME ZONE ${timezone || 'UTC'})::date::text AS day
+  `
+  const slots = await tx`
+    SELECT slot_time, available, available_covers, reason
+      FROM get_available_slots(${venueId}::uuid, ${day}::date, ${covers}::int)
+  `
+  const slot = slots.find(s => new Date(s.slot_time).getTime() === startsAt.getTime())
+  if (!slot) throw httpError(422, words ?? 'That time is not a bookable slot')
+
+  // available_covers is NULL when the slot has no covers limit.
+  if (slot.available_covers != null) {
+    const selfInSlot = !!booking && overlaps(
+      new Date(booking.starts_at), new Date(booking.ends_at),
+      startsAt, endsAt ?? startsAt,
+    )
+    const remaining = Number(slot.available_covers) + (selfInSlot ? booking.covers : 0)
+    if (remaining < covers) {
+      throw httpError(422, words ?? (slot.reason && slot.reason !== 'available'
+        ? 'That slot is ' + String(slot.reason).replace('_', ' ')
+        : 'That slot is no longer available for this party size'))
+    }
+  }
+}
+
 export async function rescheduleBooking(booking, { date, time, covers: newCovers } = {}, { staff = false, overrideLimits = false, dryRun = false } = {}) {
   if (!date && !time && !newCovers) throw httpError(422, 'Nothing to change')
   if (CLOSED.includes(booking.status)) throw httpError(422, 'This booking is ' + booking.status.replace('_', ' ') + ' and can\'t be changed')
@@ -192,7 +259,7 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
     const endsAt = new Date(startsAt.getTime() + durationMs)
 
     const [rules] = await tx`
-      SELECT * FROM booking_rules WHERE venue_id = ${booking.t_venue_id}
+      SELECT * FROM booking_rules WHERE venue_id = ${booking.t_venue_id} AND tenant_id = ${booking.t_tenant_id}
     `
     if (staff) {
       // Every guest limit is named; with override_limits none refuses.
@@ -213,26 +280,9 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
       }
 
       // Sitting / doors-close / book-ahead grid for this party size.
-      const slots = await tx`
-        SELECT slot_time, available, available_covers, reason
-          FROM get_available_slots(${booking.t_venue_id}::uuid, ${newDate}::date, ${covers}::int)
-      `
-      const slot = slots.find(s => new Date(s.slot_time).getTime() === startsAt.getTime())
-      if (!slot) throw httpError(422, 'That time is not a bookable slot')
-
-      // available_covers is NULL when the slot has no covers limit.
-      if (slot.available_covers != null) {
-        const selfInSlot = overlaps(
-          new Date(booking.starts_at), new Date(booking.ends_at),
-          startsAt, endsAt,
-        )
-        const remaining = Number(slot.available_covers) + (selfInSlot ? booking.covers : 0)
-        if (remaining < covers) {
-          throw httpError(422, slot.reason && slot.reason !== 'available'
-            ? 'That slot is ' + String(slot.reason).replace('_', ' ')
-            : 'That slot is no longer available for this party size')
-        }
-      }
+      await assertGuestSlot(tx, {
+        venueId: booking.t_venue_id, timezone, startsAt, endsAt, covers, booking,
+      })
     }
 
     let tableId       = booking.table_id
@@ -522,6 +572,8 @@ export async function cancelBooking(booking) {
   `)
   if (row) broadcastBooking('booking.updated', row)
   queueBookingEmail(booking, 'cancellation')
+  // Its open deposit links stop, their payments let go (bookings wave 4; best effort).
+  if (row) import('./depositRequestSvc.js').then(m => m.closeRequestsFor(tenantId, booking.id)).catch(() => {})
   let deposit = null
   const paid = row ? await bookingDeposit(tenantId, booking.id) : null
   if (paid && ['succeeded', 'partially_refunded'].includes(paid.status)) {

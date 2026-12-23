@@ -640,11 +640,15 @@ export const STRIPE_MODES = ['connect', 'own']
  * what the handlers act on (routes/orderApi.js handleStripeEvent()): an
  * online order's payment succeeded, failed or cancelled; a deposit and a
  * voucher sale paid (or cancelled); a card dispute opened or closed on a
- * voucher sale. Connect's account events (account.updated) have no use here.
+ * voucher sale; a booking's card hold saved (setup_intent.succeeded). An
+ * endpoint made before that event was added gets it when the keys are saved
+ * again. Connect's account events (account.updated) have no use here.
  */
 export const OWN_EVENTS = [
   'payment_intent.succeeded', 'payment_intent.payment_failed', 'payment_intent.canceled',
   'charge.dispute.created', 'charge.dispute.closed',
+  // A booking's card hold saved (bookings wave 4: depositSvc.js depositWebhook()).
+  'setup_intent.succeeded',
 ]
 
 export const OWN_NOT_CONNECT_WORDS = 'Your group takes card payments on its own Stripe account (the platform set this): add your Stripe keys in Your Stripe account instead of connecting.'

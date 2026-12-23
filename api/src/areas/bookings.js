@@ -14,6 +14,8 @@ import paymentsRoutes from '../routes/payments.js'
 import widgetApiRoutes from '../routes/widgetApi.js'
 import testDataRoutes from '../routes/testData.js'
 import manageBookingRoutes from '../routes/manageBooking.js'
+import depositRequestsRoutes from '../routes/depositRequests.js'
+import depositLinkRoutes from '../routes/depositLink.js'
 
 export const routes = [
   [venuesRoutes, { prefix: '/api/venues' }],
@@ -25,4 +27,7 @@ export const routes = [
   [widgetApiRoutes, { prefix: '/widget-api' }],
   [testDataRoutes, { prefix: '/api/venues' }],
   [manageBookingRoutes, { prefix: '/manage' }],
+  // Bookings wave 4: deposit links and card holds (migration 391).
+  [depositRequestsRoutes, { prefix: '/api/deposit-requests' }],
+  [depositLinkRoutes, { prefix: '/manage/pay' }],
 ]

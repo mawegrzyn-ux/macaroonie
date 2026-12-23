@@ -159,8 +159,10 @@ test('S1 4: clearing the email of a booking with a customer stores NULL and keep
 })
 
 test('S1 5: the email worker sends a no-email booking nothing and logs nothing; only the booking\'s own email is used', async () => {
-  // The stand-in works: a booking with an email gets its confirmation.
-  const withMail = await book({ date: '2026-09-03', time: '19:00', guest_email: 'mail@zqs.test' })
+  // The stand-in works: a booking with an email gets its confirmation. A day
+  // still ahead: a booking that has started gets no confirmation (bookings
+  // wave 5, item 182).
+  const withMail = await book({ date: ahead(5), time: '19:00', guest_email: 'mail@zqs.test' })
   const from = sent.length
   const res = await processEmailJob(job(withMail, 'confirmation'))
   assert.equal(res.status, 'sent')

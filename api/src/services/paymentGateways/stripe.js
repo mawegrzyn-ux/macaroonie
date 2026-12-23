@@ -62,7 +62,8 @@ const livemodeOf = payment => typeof payment?.raw?.livemode === 'boolean' ? paym
 export function stripeEvent(event, account = null) {
   const obj = event?.data?.object
   // Booking deposits (services/depositSvc.js): the route settles them.
-  if (obj?.object === 'payment_intent' && obj.metadata?.kind === 'deposit') {
+  // A card hold's SetupIntent (bookings wave 4) is a deposit's too.
+  if ((obj?.object === 'payment_intent' || obj?.object === 'setup_intent') && obj.metadata?.kind === 'deposit') {
     return { deposit: { type: event.type, pi: obj, account } }
   }
   // Gift voucher sales on the website (services/voucherSales.js, gift
