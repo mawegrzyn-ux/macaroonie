@@ -1077,7 +1077,7 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   (`returnActions()`), owed and overdue (`creditOverdue()`, 14 days).
 - **The API** `routes/purchaseReturns.js` (`/api/purchasing`): a delivery's returns and what can go back, start (Purchasing
   Use, or approval), the list (owed, overdue, `at`), one, the file (PDF through `pdfDoc.js`, HTML), email (after the
-  transaction, as `emailPo()`), mark sent, the credit note (its amount only from someone who sees prices), refused, cancel;
+  transaction), mark sent, the credit note (its amount only from someone who sees prices), refused, cancel;
   `services/purchaseReturnsSvc.js`. Correct the delivery can't book in fewer than went back. The `purchasing` module gains a
   **Use** level (starting returns); sending, the credit note and refused are Purchasing approval's.
 - **The ledger** (the stock area): a `return` move source (`returnMoves`, `MOVE_KINDS.return`, valued at the price paid and

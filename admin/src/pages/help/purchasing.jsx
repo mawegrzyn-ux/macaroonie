@@ -303,14 +303,14 @@ export function Section() {
       <P>
         <strong>Orders placed without approval, up to</strong> (Purchasing, Settings) lets people with Purchasing
         Manage but no approval place smaller orders themselves: type an amount, before VAT and delivery charges.
-        An order over it still goes for approval. Adding to an order that hasn&apos;t been sent counts both
+        An order over it still goes for approval. If that supplier already has an order for the same day, both count
         together. Leave it empty and they always ask, as before; people with Purchasing Use always ask.
       </P>
       <P>
         <strong>Who is told.</strong> When a request comes in, people who can approve it at that venue get a
         notice on their phone or browser (if they switched notices on, outside their quiet hours). The person
-        who asked gets one when it is placed or sent back. Today shows the person who asked an order that was sent back, and
-        everyone who fills in orders the suppliers to order from today: those whose deadline is today, and
+        who asked gets one when it is placed or sent back. Today shows everyone who fills in orders for the venue
+        an order that was sent back, and the suppliers to order from today: those whose deadline is today, and
         who usually deliver to the venue that weekday.
       </P>
       <DataTable

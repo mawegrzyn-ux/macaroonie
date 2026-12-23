@@ -112,7 +112,7 @@ test('it didn\'t go: failed, said why, sent again by a person only; it may have 
   await sendPoEmails(ids.a)
   let d = await po(p.id)
   assert.deepEqual([d.status, d.email.status], ['to_send', 'failed'])
-  assert.match(d.send_error, /fetch failed/)
+  assert.match(d.send_error, /couldn't reach your email provider/, 'in plain words')
   how = 'ok'
   await sendPoEmails(ids.a)
   assert.equal(mails.length, 0, 'a failed email is not tried again by itself')
@@ -140,6 +140,7 @@ test('it didn\'t go: failed, said why, sent again by a person only; it may have 
   await sendPoEmails(ids.a)
   assert.equal((await po(q.id)).email.status, 'failed')
   assert.equal(mails.length, 1)
+  assert.deepEqual([outcomeOf({ code: 'ESOCKET', command: 'CONN' }), outcomeOf(new Error('SendGrid 504: x'))], ['failed', 'unsure'])
   assert.deepEqual([outcomeOf({ code: 'ETIMEDOUT', command: 'CONN' }), outcomeOf({ code: 'ETIMEDOUT', command: 'DATA' }), outcomeOf(new Error('SendGrid 400: x')), outcomeOf({ name: 'TimeoutError' })], ['failed', 'unsure', 'failed', 'unsure'])
 })
 
@@ -174,7 +175,7 @@ test('marked sent by hand or cancelled before it went: no email; its lines hold 
 
 test('part of an order to another supplier: its packs and prices; the first supplier told only when asked, with what changed', async () => {
   mails = []
-  const p = await placed([[chicken, brakes, 6], [rice, brakes, 2]])
+  const p = await placed([[chicken, brakes, 8], [rice, brakes, 2]])
   await sendPoEmails(ids.a)
   let d = await po(p.id)
   const line = n => d.lines.find(l => l.item_name === n)
@@ -182,11 +183,11 @@ test('part of an order to another supplier: its packs and prices; the first supp
   assert.deepEqual(other.suppliers.map(s => [s.name, Object.keys(s.lines)]), [['Fresh Co', [line('Chicken').id]]], 'nobody else sells the rice')
   const move = body => owner.post(`/api/purchasing/pos/${p.id}/move`, { supplier_id: fresh.id, delivery_date: day(3), ...body })
   assert.equal((await move({ lines: [{ id: line('Rice').id, qty: 1 }] })).status, 422)
-  assert.equal((await move({ lines: [{ id: line('Chicken').id, qty: 7 }] })).status, 422, 'more than there is')
+  assert.equal((await move({ lines: [{ id: line('Chicken').id, qty: 9 }] })).status, 422, 'more than there is')
   assert.equal((await move({ supplier_id: brakes.id, lines: [{ id: line('Chicken').id, qty: 1 }] })).status, 422, 'the same supplier')
   const r = await ok(move({ lines: [{ id: line('Chicken').id, qty: 4 }] }))
   assert.deepEqual([r.new_po.supplier_name, r.new_po.lines[0].qty, r.new_po.lines[0].price, r.new_po.lines[0].pack_base_qty], ['Fresh Co', 2, 38, 10000], '4 x 5 kg is 2 x 10 kg at their price')
-  assert.deepEqual([r.po.status, r.po.lines.find(l => l.item_name === 'Chicken').qty, r.was_sent], ['to_send', 2, true])
+  assert.deepEqual([r.po.status, r.po.lines.find(l => l.item_name === 'Chicken').qty, r.was_sent], ['to_send', 4, true])
   assert.equal(r.results.length, 1, 'only the new order is emailed')
   mails = []
   await sendPoEmails(ids.a)
@@ -196,8 +197,17 @@ test('part of an order to another supplier: its packs and prices; the first supp
   await ok(owner.post(`/api/purchasing/pos/${p.id}/send`))
   await sendPoEmails(ids.a)
   assert.match(mails[1].subject, /^Amended order/)
-  assert.match(mails[1].content[0].value, /Changed since the copy you have: Chicken 2, was 6\./)
+  assert.match(mails[1].content[0].value, /Changed since the copy you have: Chicken 4, was 8\./)
   // A second move, telling the first supplier at once; the other has an order for that day already.
+  // Asked to go again, then more moved with the box off: the first supplier isn't told by that email either.
+  await ok(owner.post(`/api/purchasing/pos/${p.id}/send`))
+  await ok(move({ lines: [{ id: (await po(p.id)).lines.find(l => l.item_name === 'Chicken').id, qty: 2 }], delivery_date: day(4) }))
+  mails = []
+  await sendPoEmails(ids.a)
+  assert.deepEqual(mails.map(m => m.personalizations[0].to[0].email), ['orders@fresh.example'])
+  // It has the changed copy now; the next change is told at once.
+  await ok(owner.post(`/api/purchasing/pos/${p.id}/send`))
+  await sendPoEmails(ids.a)
   d = await po(p.id)
   const clash = await move({ lines: [{ id: line('Chicken').id, qty: 2 }], tell_first: true })
   assert.deepEqual([clash.status, clash.json.code], [409, 'po_exists'])
@@ -211,6 +221,29 @@ test('part of an order to another supplier: its packs and prices; the first supp
   assert.match(whole.json.error, /whole order/)
   d = await po(p.id)
   assert.equal((await buyer.post(`/api/purchasing/pos/${p.id}/move`, { supplier_id: fresh.id, delivery_date: day(3), lines: [{ id: d.lines[0].id, qty: 1 }] })).status, 403, 'approval')
+})
+
+test('what a second order added goes along with the part moved, so each order keeps its own', async () => {
+  const p = await placed([[chicken, brakes, 2], [rice, brakes, 1]], day(40))
+  const second = await order(owner, [[chicken, brakes, 6]], day(40), { existing: 'add' })
+  assert.deepEqual((await ok(second.submit())).added_to, [p.id])
+  const line = (await po(p.id)).lines.find(l => l.item_name === 'Chicken')
+  const r = await ok(owner.post(`/api/purchasing/pos/${p.id}/move`, { supplier_id: fresh.id, delivery_date: day(40), lines: [{ id: line.id, qty: 8 }] }))
+  const [moved] = await sql`SELECT qty::float8 AS qty, added_qty::float8 AS added FROM purchase_order_lines WHERE po_id = ${r.new_po.id}`
+  assert.deepEqual(moved, { qty: 4, added: 3 }, '6 of the 8 x 5 kg were the second order\'s')
+  const [o] = await sql`SELECT added_to_po_ids FROM supply_orders WHERE id = ${second.id}`
+  assert.deepEqual(o.added_to_po_ids, [p.id, r.new_po.id])
+})
+
+test('the amended copy says a new delivery day', async () => {
+  const p = await placed([[chicken, brakes, 3], [rice, brakes, 1]], day(45))
+  await sendPoEmails(ids.a)
+  await ok(owner.patch('/api/purchasing/pos/' + p.id, { delivery_date: day(46), notes: 'Back door' }))
+  const line = (await po(p.id)).lines.find(l => l.item_name === 'Rice')
+  await ok(owner.post(`/api/purchasing/pos/${p.id}/split`, { lines: [{ id: line.id, qty: 1 }], delivery_date: day(47) }))
+  mails = []
+  await sendPoEmails(ids.a)
+  assert.match(mails.find(m => /^Amended/.test(m.subject)).content[0].value, /Changed since the copy you have: delivery [^;]+, was [^;]+; Rice taken off \(was 1\); the notes/)
 })
 
 test('an order value without approval: off nobody places, on up to it, and never by two halves on one order', async () => {
@@ -234,6 +267,8 @@ test('an order value without approval: off nobody places, on up to it, and never
   const more = await order(buyer, [[chicken, brakes, 3]], day(12), { existing: 'add' })
   assert.equal((await more.submit()).json.code, 'needs_approval', '£60 on top of £60')
   assert.equal((await po(p.id)).lines[0].qty, 3, 'nothing added')
+  const apart = await order(buyer, [[chicken, brakes, 3]], day(12))
+  assert.equal((await apart.submit()).json.code, 'needs_approval', 'nor as a second order for that day')
   // Purchasing Use always asks.
   assert.equal((await (await order(supervisor, [[chicken, brakes, 1]], day(13))).submit()).status, 403)
   await sql`DELETE FROM supply_orders WHERE venue_id = ${V} AND status = 'draft'`
@@ -313,6 +348,12 @@ test('phone, slot and account stay as sent; a reference used twice and an order 
   await venues({ account_ref: 'V-2', delivery_phone: '020 2', slot_from: '12:00', slot_to: '13:00' })
   let d = await po(p.id)
   assert.deepEqual([d.account_ref, d.delivery_phone, d.slot_from, d.slot_to], ['V-1', '020 1', '07:00', '10:00'], 'what they were given')
+  // Sent again: with what is right now, and kept as such.
+  mails = []
+  await ok(owner.post(`/api/purchasing/pos/${p.id}/send`))
+  await sendPoEmails(ids.a)
+  assert.match(mails[0].content[0].value, /Account V-2/)
+  assert.equal((await po(p.id)).account_ref, 'V-2')
   const later = await placed([[chicken, brakes, 4]], day(26))
   assert.equal((await po(later.id)).account_ref, 'V-2')
   await sendPoEmails(ids.a)

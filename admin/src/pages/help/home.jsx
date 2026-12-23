@@ -169,7 +169,7 @@ export function Section() {
           ['Send the order to...', 'A supplier order is waiting to be sent (Late once the supplier\'s cutoff for its delivery day has passed)'],
           ['Book in the delivery from...', 'A supplier order sent earlier is due to arrive today, or its day has gone and it was never booked in (Late)'],
           ['Order from...', 'You fill in orders, today is the last day to order for their next delivery, and they usually deliver to this venue that weekday. It goes once the order is placed or sent for approval'],
-          ['Your order was sent back', 'A manager sent back an order you asked for: change it and ask again'],
+          ['Change the order sent back', 'A manager sent an order back: change it and ask again'],
           ['Supplier orders waiting for approval', 'Someone asked for an order and you can approve orders'],
           ['Chase the credit note from...', 'Goods went back to a supplier 14 or more days ago and their credit note hasn\'t come (Late; recording it needs Purchasing approval)'],
           ['Today\'s cash-up', 'The venue is open today; due when it closes (the latest doors close, else last orders, on the booking schedule). It goes once the day is sent in'],

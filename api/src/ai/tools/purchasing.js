@@ -217,7 +217,7 @@ function stockText(q, date) {
 /** Placing needs approval; without it the order goes for approval. */
 async function requirePlace(ctx) {
   if (await staffPermissionLevel(ctx, 'purchasing_approve') !== 'manage') {
-    throw new ToolError('You can\'t place orders yourself: they need approval. Send it for approval with request_order, ' +
+    throw new ToolError('Placing an order from here needs Purchasing approval. Send it for approval with request_order, ' +
       'and a manager places it.', 403)
   }
 }
@@ -858,7 +858,8 @@ function orderView(order, venue, sup, onlyQty) {
     ...requestView(order),
     you_can: [
       order.can_edit && 'change it (update_order)',
-      order.can_place && 'place it (place_order)',
+      // place_order needs Purchasing approval; a small order placed without it is placed on the page.
+      order.can_place && (order.can_request ? 'place it on the Purchasing page (it is within the value they may place without approval)' : 'place it (place_order)'),
       order.can_request && 'send it for approval (request_order)',
       order.can_split && 'split it for another day (split_order)',
       order.can_return && 'send it back (send_back_order)',
@@ -1103,6 +1104,11 @@ async function lateOrders(ctx, q) {
   return out
 }
 
+const EMAIL_WORDS = {
+  waiting: 'being emailed now: don\'t send it again', sending: 'being emailed now: don\'t send it again',
+  failed: 'the last email didn\'t go', unsure: 'nobody can tell whether the email went: ask the supplier before sending it again',
+}
+
 function poRow(p, cur) {
   return {
     po: poNumberLabel(p.number),
@@ -1114,6 +1120,7 @@ function poRow(p, cur) {
     ...(p.line_count != null ? { lines: p.line_count } : {}),
     ...(p.total !== undefined ? { total: money(p.total, cur) } : {}),
     ...(p.status === 'to_send' ? { to_send: p.send_method === 'email' ? (p.has_email === false ? 'by email, but the supplier has no email address' : 'by email') : p.send_method } : {}),
+    ...(EMAIL_WORDS[p.email_status ?? p.email?.status] && (p.send_error || ['waiting', 'sending'].includes(p.email_status ?? p.email?.status)) ? { email: EMAIL_WORDS[p.email_status ?? p.email?.status] } : {}),
     ...(p.send_error ? { send_error: p.send_error } : {}),
     ...(p.sent_at ? { sent: (p.sent_via || 'sent') + (p.sent_to ? ' to ' + p.sent_to : '') } : {}),
     ...(p.supplier_ref ? { supplier_ref: p.supplier_ref } : {}),

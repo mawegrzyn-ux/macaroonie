@@ -96,8 +96,8 @@ function PurchasingSettingsModal({ onClose }) {
             </button>
           ))}
           <div className="border-t pt-4 mt-4 space-y-2">
-            <Field label="Orders placed without approval, up to (£, ex VAT)"
-              hint="For people with Purchasing Manage but no Purchasing approval. Empty: every order of theirs asks a manager. Over it, they send the order for approval. People with Use always ask; people with approval place any order.">
+            <Field label="Orders placed without approval, up to (£, before VAT)"
+              hint="People who manage purchasing but can't approve may place orders up to this themselves. Anything over it asks a manager. Leave it empty and every order of theirs asks.">
               <NumInput value={upTo} onChange={v => setTyped(v)} placeholder="Always ask" data-testid="purchasing-place-up-to" />
             </Field>
           </div>

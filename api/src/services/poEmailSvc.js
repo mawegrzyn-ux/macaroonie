@@ -74,16 +74,27 @@ const NEVER_LEFT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNRE
 export function outcomeOf(err) {
   const code = err?.code || err?.cause?.code
   if (typeof code === 'string' && NEVER_LEFT.has(code)) return 'failed'
-  // nodemailer: a timeout while connecting never got as far as the message.
-  if (code === 'ETIMEDOUT' && err?.command === 'CONN') return 'failed'
+  // nodemailer: a connection refused or timed out never got as far as the message.
+  if (err?.command === 'CONN') return 'failed'
+  // The provider answered that something broke on its side: it may have taken the message first.
+  if (/^(SendGrid|Postmark|Mailgun) 5\d\d/.test(err?.message || '') || err?.$metadata?.httpStatusCode >= 500) return 'unsure'
   const cut = ['ECONNRESET', 'ETIMEDOUT', 'ESOCKET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code)
   return cut || err?.name === 'TimeoutError' || err?.name === 'AbortError' || /fetch failed|socket hang up/i.test(err?.message || '') ? 'unsure' : 'failed'
 }
 
+/** Why it didn't go, for the person who sent it: the provider's own words go to the log and the email's row. */
+export function reasonOf(err) {
+  const code = err?.code || err?.cause?.code
+  const m = String(err?.message || err || '')
+  if (code === 'EAUTH' || /\b(401|403)\b/.test(m)) return 'Your email provider refused the sign-in. Check the venue\'s email settings.'
+  if (NEVER_LEFT.has(code) || err?.command === 'CONN') return 'We couldn\'t reach your email provider. Try again in a few minutes.'
+  return 'Your email provider refused it. Check the supplier\'s email address and the venue\'s email settings.'
+}
+
 /** Record how an email that didn't simply go ended, on it and on the order. */
-async function settle(tx, tenantId, row, status, error) {
+async function settle(tx, tenantId, row, status, error, raw = error) {
   const [mine] = await tx`
-    UPDATE purchase_order_emails SET status = ${status}, error = ${String(error).slice(0, 500)}, finished_at = now()
+    UPDATE purchase_order_emails SET status = ${status}, error = ${String(raw).slice(0, 500)}, finished_at = now()
      WHERE id = ${row.id} AND tenant_id = ${tenantId} AND status IN ('waiting', 'sending') RETURNING id`
   if (mine) await tx`UPDATE purchase_orders SET send_error = ${String(error).slice(0, 500)}, updated_at = now() WHERE id = ${row.po_id} AND tenant_id = ${tenantId}`
 }
@@ -106,7 +117,7 @@ export async function runPoEmail({ tenantId, emailId }, log = null) {
       return { status: 'dropped' }
     }
     if (row.stale) {
-      await settle(tx, tenantId, row, 'failed', 'It could not be sent for two hours, so it was stopped. Send it again if the supplier still needs it.')
+      await settle(tx, tenantId, row, 'failed', 'It could not be sent for two hours, so it was stopped.')
       return { status: 'failed' }
     }
     if (!po.email) {
@@ -124,7 +135,7 @@ export async function runPoEmail({ tenantId, emailId }, log = null) {
   } catch (err) {
     const status = outcomeOf(err)
     log?.warn?.({ po: poNumberLabel(claimed.number), err: err?.message, status }, 'Supplier order email not sent')
-    await withTenant(tenantId, tx => settle(tx, tenantId, row, status, status === 'unsure' ? UNSURE : err?.message || err))
+    await withTenant(tenantId, tx => settle(tx, tenantId, row, status, status === 'unsure' ? UNSURE : reasonOf(err), err?.message || err))
     return { status }
   }
   // From here it has gone. If this can't be written the row stays claimed, and the sweep says it can't tell.

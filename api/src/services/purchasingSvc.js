@@ -531,6 +531,8 @@ export async function createPurchaseOrder(tx, tenantId, { venue, supplier, deliv
     price: quotePrice(l.quote, venue.id),
     vat_rate: num(l.quote.vat_rate),
     qty: num(l.qty),
+    // What another restaurant order had added, when the line is moved from an order it was on.
+    added_qty: num(l.addedQty) || 0,
     sort_order: i,
   }))
   const totals = orderTotals(snap, supplier.delivery_charge)
@@ -565,7 +567,8 @@ export async function loadPoLines(tx, tenantId, poId) {
   `
 }
 
-export async function loadPo(tx, tenantId, poId) {
+/** asSent false: today's settings, for the next copy to go. */
+export async function loadPo(tx, tenantId, poId, { asSent = true } = {}) {
   const [po] = await tx`
     SELECT po.*, po.delivery_date::text AS delivery_date,
            po.subtotal::float8 AS subtotal, po.vat::float8 AS vat, po.delivery_charge::float8 AS delivery_charge,
@@ -591,7 +594,7 @@ export async function loadPo(tx, tenantId, poId) {
   if (!po) throw httpError(404, 'Purchase order not found')
   // Once it has gone, the order says what the supplier was given, whatever the venue's settings are now.
   // One waiting to go again (amended) takes today's settings: that is the copy they get next.
-  if (po.sent_details && ['sent', 'received'].includes(po.status)) {
+  if (asSent && po.sent_details && ['sent', 'received'].includes(po.status)) {
     const { delivery_phone, slot_from, slot_to, account_ref } = po.sent_details
     Object.assign(po, { delivery_phone, slot_from, slot_to, account_ref })
   }
@@ -614,9 +617,9 @@ export async function supplierDocumentName(tx, tenantId) {
 
 // The supplier's copy lists what was ordered: lines added when the delivery
 // was booked in (added_on_receipt, ordered 0) aren't on it.
-async function documentData(tenantId, poId) {
+async function documentData(tenantId, poId, opts = {}) {
   return withTenant(tenantId, async tx => {
-    const po = await loadPo(tx, tenantId, poId)
+    const po = await loadPo(tx, tenantId, poId, opts)
     const lines = (await loadPoLines(tx, tenantId, poId)).filter(l => !l.added_on_receipt)
     const venue = await loadVenue(tx, tenantId, po.venue_id)
     const company = await supplierDocumentName(tx, tenantId)
@@ -644,7 +647,7 @@ export function poChangeNotes(po, lines = []) {
   const out = []
   if (po.amended_at) {
     out.push(`Amended ${fmtDate(isoOf(po.amended_at))}: this replaces any earlier copy of ${poNumberLabel(po.number)}.`)
-    const changes = sinceSent(lines, po.sent_details?.lines)
+    const changes = sinceSent(lines, po.sent_details?.lines, po)
     if (changes.length) out.push(`Changed since the copy you have: ${changes.join('; ')}.`)
   }
   if (splitNote(po)) out.push(splitNote(po))
@@ -661,17 +664,21 @@ function splitNote(po, before = '') {
  * What is different on an order from the copy the supplier has (sent_details'
  * lines), in words: "Chicken thighs 3, was 5"; "Rice taken off"; "Oil 2 added".
  */
-export function sinceSent(lines, sent) {
+export function sinceSent(lines, sent, po = null) {
   if (!sent?.length) return []
+  const was = po?.sent_details || {}
+  const day = isoOf(po?.delivery_date)
   const now = new Map(lines.filter(l => !l.added_on_receipt).map(l => [l.id, l]))
   const had = new Set(sent.map(s => s.id))
   return [
+    ...(was.delivery_date && was.delivery_date !== day ? [`delivery ${fmtDate(day)}, was ${fmtDate(was.delivery_date)}`] : []),
     ...sent.flatMap(s => {
       const l = now.get(s.id)
       if (!l) return [`${s.name} taken off (was ${fmtNum(s.qty)})`]
       return Math.abs(num(l.qty) - num(s.qty)) > 1e-9 ? [`${s.name} ${fmtNum(l.qty)}, was ${fmtNum(s.qty)}`] : []
     }),
     ...[...now.values()].filter(l => !had.has(l.id)).map(l => `${productOf(l)} ${fmtNum(l.qty)} added`),
+    ...('notes' in was && (was.notes || '') !== (po?.notes || '') ? ['the notes'] : []),
   ]
 }
 export const poFileName = (po, ext) => `${poNumberLabel(po.number)}-${String(po.supplier_name).replace(/[^\w-]+/g, '-').slice(0, 40)}.${ext}`
@@ -885,7 +892,8 @@ export async function poFile(tenantId, poId, format, { prices = true } = {}) {
  * it writes nothing. -> { to, details (sentDetails()) }; throws when it didn't go.
  */
 export async function sendPoEmail(tenantId, poId) {
-  const data = await documentData(tenantId, poId)
+  // A copy asked for again takes today's account, phone and slot: it may be sent because one of them was wrong.
+  const data = await documentData(tenantId, poId, { asSent: false })
   const { po, venue } = data
   const settings = await withTenant(tenantId, async tx => {
     const [s] = await tx`SELECT * FROM venue_email_settings WHERE venue_id = ${po.venue_id} AND tenant_id = ${tenantId}`
@@ -928,6 +936,7 @@ export function sentDetails({ po, lines, venue }) {
   return {
     delivery_phone: deliveryPhone(po, venue) || null, slot_from: po.slot_from ? String(po.slot_from).slice(0, 5) : null,
     slot_to: po.slot_to ? String(po.slot_to).slice(0, 5) : null, account_ref: po.account_ref || null,
+    delivery_date: isoOf(po.delivery_date), notes: po.notes || null,
     lines: lines.filter(l => !l.added_on_receipt).map(l => ({ id: l.id, name: productOf(l), pack: l.pack_label, qty: num(l.qty) })),
   }
 }

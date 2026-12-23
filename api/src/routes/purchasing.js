@@ -8,7 +8,8 @@
 //           submitted: split into one purchase order per supplier, each with
 //           its delivery date. Filling in and sending for approval need
 //           Purchasing Use or more (canDraft, 29 Nov 2026); placing needs
-//           Purchasing approval. People without it send the order for
+//           Purchasing approval, or Manage up to the group's value
+//           (place_up_to, migration 408). Others send the order for
 //           approval instead (status requested, migration 180; requested_by
 //           is the PIN person on a shared device): a second person changes
 //           it, places it, splits it into a second order for another day, or
@@ -1273,7 +1274,7 @@ async function receiveInto(tx, req, po, b, prices) {
   await tx`
     UPDATE purchase_orders
        SET status = 'received', received_at = COALESCE(received_at, now()), received_by = ${by(req)},
-           receive_notes = ${b.notes ?? null}, updated_at = now()
+           receive_notes = ${b.notes ?? null}, send_error = NULL, updated_at = now()
            ${own ? tx`, subtotal = ${own.subtotal}, vat = ${own.vat}, total = ${own.total},
                       delivery_date = ${b.received_date || poDay}` : tx``}
      WHERE id = ${po.id} AND tenant_id = ${req.tenantId}
@@ -2114,14 +2115,19 @@ export default async function purchasingRoutes(app) {
           conflicts.push({ supplier_id: sid, po_id: open.id, po_number: open.number, po_status: open.status, delivery_date: deliveryDate })
           continue
         }
+        // An order they already have for that day counts too, added to or not, or two small ones would pass for one big one.
+        if (open) {
+          const [{ had }] = await tx`
+            SELECT COALESCE(sum(subtotal), 0)::float8 AS had FROM purchase_orders
+             WHERE tenant_id = ${req.tenantId} AND venue_id = ${venue.id} AND supplier_id = ${sid}
+               AND delivery_date = ${deliveryDate}::date AND status IN ('to_send', 'sent')`
+          if (overLimit(had)) throw tooMuch()
+        }
         if (open && sent.existing === 'add') {
           if (open.status !== 'to_send') {
             throw httpError(422, `${poNumberLabel(open.number)} has already gone to ${s.name}: place a separate order instead`,
               { code: 'po_sent', supplier_id: sid, po_id: open.id })
           }
-          // Topping up an open order counts what is on it, or two small ones would pass for one big one.
-          const [{ had }] = await tx`SELECT subtotal::float8 AS had FROM purchase_orders WHERE id = ${open.id} AND tenant_id = ${req.tenantId}`
-          if (overLimit(had)) throw tooMuch()
           await addToPo(tx, req.tenantId, open, venue, lines, notes)
           // The day agreed for these lines, kept on the order they joined (an earlier agreement stands).
           if (agreed.day_agreed_by) {
@@ -2331,6 +2337,7 @@ export default async function purchasingRoutes(app) {
   // it) and, when it went earlier, the time it went (the last 14 days, not
   // before the order was made).
   app.post('/pos/:id/mark-sent', { preHandler: canOrderOrApprove }, async req => {
+    const who = (await stockPerson(req)).by
     const b = MarkSentBody.parse(req.body || {})
     const prices = await showPrices(req)
     return withTenant(req.tenantId, async tx => {
@@ -2358,7 +2365,7 @@ export default async function purchasingRoutes(app) {
       await tx`
         UPDATE purchase_orders
            SET status = 'sent', sent_at = COALESCE(${sentAt ? sentAt.toISOString() : null}::timestamptz, now()),
-               sent_by = ${by(req)}, sent_via = ${b.via},
+               sent_by = ${who}, sent_via = ${b.via},
                supplier_ref = COALESCE(${b.supplier_ref ?? null}, supplier_ref), send_error = NULL,
                sent_details = ${tx.json(await loadSentDetails(tx, req.tenantId, po.id))}, updated_at = now()
          WHERE id = ${po.id} AND tenant_id = ${req.tenantId}
@@ -2385,13 +2392,14 @@ export default async function purchasingRoutes(app) {
   })
 
   app.post('/pos/:id/cancel', { preHandler: canApprove }, async req => {
+    const who = (await stockPerson(req)).by
     const prices = await showPrices(req)
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       if (!['to_send', 'sent'].includes(po.status)) throw httpError(409, 'A received or cancelled order cannot be cancelled')
       await dropPoEmails(tx, req.tenantId, po.id, 'The order was cancelled')
       await tx`
-        UPDATE purchase_orders SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${by(req)}, updated_at = now()
+        UPDATE purchase_orders SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${who}, send_error = NULL, updated_at = now()
          WHERE id = ${po.id} AND tenant_id = ${req.tenantId}
       `
       return poDetail(tx, req.tenantId, po.id, prices)
@@ -2486,7 +2494,9 @@ export default async function purchasingRoutes(app) {
       const po = await ownPo(tx, req.tenantId, req.params.id)
       const venue = await loadVenue(tx, req.tenantId, po.venue_id)
       const offers = await otherOffers(tx, req.tenantId, po, venue)
+      const first = (await loadSuppliersForVenue(tx, req.tenantId, venue, [po.supplier_id]))[po.supplier_id]
       return {
+        ...(prices ? { min_order: first?.min_order ?? null } : {}),
         suppliers: [...offers.values()].map(o => ({
           ...supplierView(o.supplier, prices), delivery_choices: deliveryDateChoices(o.supplier, 8),
           lines: Object.fromEntries([...o.lines].map(([id, q]) => [id, quoteView(q, venue.id, prices)])),
@@ -2537,17 +2547,28 @@ export default async function purchasingRoutes(app) {
         const quote = offer.lines.get(id)
         if (!quote) throw httpError(422, `${supplier.name} doesn't sell ${l.item_name}`)
         checkSplitQty(l.item_name, l.qty, qty, l)
-        fresh.push({ item: items.get(l.item_id), quote, qty: convertQty(qty, l, quote) })
+        fresh.push({ id, moved: qty, item: items.get(l.item_id), quote, qty: convertQty(qty, l, quote) })
       }
-      for (const [id, qty] of moves) await takeOff(tx, req.tenantId, lineBy.get(id), qty)
+      // What another restaurant order had added goes along, in the new packs, so the reports still tell each order's part.
+      for (const f of fresh) {
+        const added = await takeOff(tx, req.tenantId, lineBy.get(f.id), f.moved)
+        f.addedQty = Math.round(f.qty * added / f.moved * 1000) / 1000
+      }
       await recalcPo(tx, req.tenantId, po.id)
       const n = await createPurchaseOrder(tx, req.tenantId, {
         venue, supplier, deliveryDate: b.delivery_date, notes: b.notes === undefined ? supplier.driver_instructions ?? null : b.notes, lines: fresh,
         supplyOrderId: po.supply_order_id, createdBy: me, requestedBy: po.requested_by, agreed,
       })
       await tx`UPDATE purchase_orders SET split_from = ${po.id} WHERE id = ${n.id} AND tenant_id = ${req.tenantId}`
+      if (fresh.some(f => f.addedQty > 0)) {
+        await tx`
+          UPDATE supply_orders SET added_to_po_ids = array_append(added_to_po_ids, ${n.id}::uuid)
+           WHERE tenant_id = ${req.tenantId} AND ${po.id}::uuid = ANY(added_to_po_ids)`
+      }
       const wasSent = po.status === 'sent'
       if (wasSent) await amended(tx, req.tenantId, po.id, me)
+      // Another copy to them that hadn't gone yet would tell them: it goes only when the person says so.
+      if (wasSent) await dropPoEmails(tx, req.tenantId, po.id, 'The order changed')
       const first = (await loadSuppliersForVenue(tx, req.tenantId, venue, [po.supplier_id]))[po.supplier_id]
       const [{ subtotal }] = await tx`SELECT subtotal::float8 AS subtotal FROM purchase_orders WHERE id = ${po.id} AND tenant_id = ${req.tenantId}`
       const asked = await askForEmails(tx, req.tenantId, [
@@ -2614,7 +2635,7 @@ export default async function purchasingRoutes(app) {
       const [po] = await tx`
         INSERT INTO purchase_orders ${tx({
           tenant_id: req.tenantId, number, venue_id: venue.id, supplier_id: supplier.id, status: 'sent', no_order: true,
-          delivery_date: day, created_by: by(req), supplier_ref: b.supplier_ref ?? null,
+          delivery_date: day, created_by: (await stockPerson(req)).by, supplier_ref: b.supplier_ref ?? null,
         })}
         RETURNING *
       `

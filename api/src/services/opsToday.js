@@ -318,7 +318,8 @@ const SOURCES = {
         due: null, group: 'now',
         action: { path: '/purchasing?order=' + o.id, label: 'Open it' },
       })),
-      ...due.slice(0, 10).map(d => ({
+      // The deadline is today's: nothing to say on another day's list.
+      ...(s.date === s.today ? due : []).slice(0, 10).map(d => ({
         key: 'order_due:' + d.supplier_id + ':' + d.delivery_date, area: 'purchasing', kind: 'order_due', compliance: false,
         title: 'Order from ' + d.supplier_name,
         detail: 'for delivery ' + shortDate(d.delivery_date) + (d.draft ? ' · started, not sent yet' : ''),
@@ -328,14 +329,15 @@ const SOURCES = {
       ...ordered.slice(0, 10).map(p => {
         const day = dayOnly(p.delivery_date)
         const late = lateToSend(p)
+        const unsure = p.email_status === 'unsure' && !!p.send_error
         return {
           key: 'po_send:' + p.id, area: 'purchasing', kind: 'po_to_send', compliance: false,
-          title: 'Send the order to ' + p.supplier_name,
+          title: (unsure ? 'Check the order reached ' : 'Send the order to ') + p.supplier_name,
           detail: poNumberLabel(p.number) + (day ? ' · delivery ' + shortDate(day) : '') +
             (late ? (day < s.date ? ' · the delivery day has passed' : ' · past the order deadline') : '') +
-            (p.send_error ? ' · last try failed' : ''),
+            (unsure ? ' · the email may or may not have gone' : p.send_error ? ' · last try failed' : ''),
           due: null, group: late ? 'late' : 'now',
-          action: { path: '/purchasing?po=' + p.id, label: 'Send it' },
+          action: { path: '/purchasing?po=' + p.id, label: unsure ? 'Open it' : 'Send it' },
         }
       }),
       ...sent.filter(p => dayOnly(p.delivery_date) === s.date).slice(0, 10).map(p => ({

@@ -14,7 +14,8 @@ import { Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Check as Tick, ErrorNote, Modal, Note, Pick, Field } from '@/components/kit'
 import { CodeTag, DeliveryDayPicker, QtyStepper, fmtDate, money } from '@/components/purchasing/shared'
-import { convertQty, deliveryDayProblem, fmtNum, nowAt, poNumberLabel } from '@shared/procurement.js'
+import { StockNote } from '@/components/purchasing/stock'
+import { convertQty, deliveryDayProblem, fmtNum, nowAt, orderTotals, poNumberLabel, splitProblem } from '@shared/procurement.js'
 
 export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, agreedBody }) {
   const api = useApi()
@@ -34,6 +35,13 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
   const moved = l => (s?.lines[l.id] ? Number(move[l.id]) || 0 : 0)
   const any = lines.some(l => moved(l) > 0)
   const everything = po.lines.every(l => moved(l) >= l.qty)
+  // Both parts of a line must stay orderable, as when splitting for another day.
+  const issue = l => (moved(l) > 0 ? splitProblem(l.qty, moved(l), l) : null)
+  // The money, for people who see prices: what each supplier is left with, before VAT.
+  const priced = !!s && po.subtotal != null && lines.every(l => s.lines[l.id].price != null)
+  const theirs = priced ? orderTotals(lines.filter(l => moved(l) > 0).map(l => ({ price: s.lines[l.id].price, vat_rate: s.lines[l.id].vat_rate, qty: convertQty(moved(l), l, s.lines[l.id]) }))).subtotal : null
+  const ours = priced ? orderTotals(po.lines.map(l => ({ price: l.price, vat_rate: l.vat_rate, qty: l.qty - moved(l) })).filter(l => l.qty > 0)).subtotal : null
+  const emailed = s?.send_method === 'email' && !!s.email
   const sent = po.status === 'sent'
   const canTell = sent && po.send_method === 'email' && !!po.supplier_email
   const go = useMutation({
@@ -48,8 +56,8 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
     <Modal title={`Order part of ${poNumberLabel(po.number)} elsewhere`} onClose={onClose} dirty={any}
       footer={<>
         <Btn kind="main" busy={go.isPending} data-testid="move-supplier-go" onClick={() => go.mutate()}
-          disabled={!s || !any || everything || dayBlocked(s, day, now, agreed) || (!!clash && !separate)}>
-          {s ? `Order from ${s.name}` : 'Order'}
+          disabled={!s || !any || everything || lines.some(issue) || dayBlocked(s, day, now, agreed) || (!!clash && !separate)}>
+          {s ? `${emailed ? 'Order and email' : 'Order from'} ${s.name}` : 'Order'}
         </Btn>
         <Btn onClick={onClose}>Back</Btn>
       </>}>
@@ -63,6 +71,7 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
               {suppliers.map(x => <option key={x.id} value={x.id}>{x.name} ({Object.keys(x.lines).length} of {po.lines.length} lines)</option>)}
             </Pick>
           </Field>
+          <p className="text-sm">{emailed ? `The new order is emailed to ${s.email} straight away.` : 'The new order waits in To send for you to send it.'}</p>
           <div className="divide-y rounded-xl border">
             {lines.map(l => {
               const q = s.lines[l.id]
@@ -76,10 +85,16 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
                   <QtyStepper value={moved(l)} label={l.item_name} step={l.order_multiple || 1} max={l.qty}
                     onChange={v => setMove(m => ({ ...m, [l.id]: Math.min(v, l.qty) }))} />
                   <Btn kind="quiet" onClick={() => setMove(m => ({ ...m, [l.id]: moved(l) >= l.qty ? 0 : l.qty }))}>{moved(l) >= l.qty ? 'None' : 'All'}</Btn>
+                  {issue(l) && <p className="basis-full text-sm text-red-700">{issue(l)}. Move all of it, none, or another amount.</p>}
                 </div>
               )
             })}
           </div>
+          {!any && <p className="text-sm text-muted-foreground">Pick how much of each to move.</p>}
+          {any && theirs != null && <p className="text-sm" data-testid="move-supplier-total">{s.name}: <span className="font-semibold">{money(theirs)}</span> before VAT and delivery.</p>}
+          {any && s.min_order && theirs != null && theirs < s.min_order && <Note tone="due">Below {s.name}&apos;s minimum order of {money(s.min_order)}.</Note>}
+          {any && !everything && data.min_order && ours != null && ours < data.min_order && <Note tone="due">What is left is below {po.supplier_name}&apos;s minimum order of {money(data.min_order)}.</Note>}
+          <StockNote date={day} supplierName={s.name} lines={lines.filter(l => moved(l) > 0).map(l => ({ key: l.id, name: l.item_name, quote: s.lines[l.id] }))} />
           {everything && <Note tone="due">That moves the whole order. Cancel this one and order from {s.name} instead.</Note>}
           <div className="space-y-1">
             <p className="text-sm font-medium">Delivery from {s.name}</p>
@@ -100,9 +115,6 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
                 : <p className="text-sm text-amber-900">Send {po.supplier_name} the amended copy yourself: they still expect the first one.</p>}
             </div>
           )}
-          <p className="text-sm text-muted-foreground">
-            {s.send_method === 'email' && s.email ? `The new order is emailed to ${s.email} straight away.` : 'The new order waits in To send.'}
-          </p>
           {!clash && <ErrorNote error={go.error} />}
         </div>
       )}
