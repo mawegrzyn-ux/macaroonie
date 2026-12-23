@@ -314,7 +314,7 @@
   "admin/src/pages/TestData.jsx": {"button":16,"part":2,"title":1},
   "admin/src/pages/Testing.jsx": {"title":1},
   "admin/src/pages/TillLayoutDesigner.jsx": {"button":23,"field":1},
-  "admin/src/pages/Timeline.jsx": {"button":6},
+  "admin/src/pages/Timeline.jsx": {"button":2},
   "admin/src/pages/Venues.jsx": {"button":3,"field":6,"title":1},
   "admin/src/pages/VoucherDesigner.jsx": {"button":11},
   "admin/src/pages/Vouchers.jsx": {"button":4},

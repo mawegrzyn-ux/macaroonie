@@ -176,7 +176,7 @@ export function useNewBooking({ venues, venueId: startVenue, date: startDate, st
   }
   const holdIt = useMutation({ mutationFn: holdPlace, onError: taken })
   // Taken since it was listed: the times load again.
-  function taken(e) { setProblem(e.message); if (!holdRef.current) { setSlot(null); slotsQ.refetch() } }
+  function taken(e) { setProblem(e.status === 409 ? 'That time was just taken. Pick another.' : e.message); if (!holdRef.current) { setSlot(null); slotsQ.refetch() } }
   // A free time holds at once; a time free only if others move asks first.
   function pick(s) {
     if (slot?.slot_time === s.slot_time && holdRef.current) return

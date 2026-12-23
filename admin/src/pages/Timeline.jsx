@@ -19,26 +19,31 @@
 
 import { useState, useMemo, useCallback, useEffect, useRef, createContext, useContext } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format, addDays, subDays, parseISO, startOfDay } from 'date-fns'
+import { parseISO } from 'date-fns'
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors, useDroppable, useDraggable } from '@dnd-kit/core'
 import { restrictToWindowEdges } from '@dnd-kit/modifiers'
-import { ChevronLeft, ChevronRight, Plus, TriangleAlert, Phone, Info, Lock, X } from 'lucide-react'
+import { Plus, TriangleAlert, Phone, Info, Lock, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { useRealtimeBookings } from '@/hooks/useRealtimeBookings'
 import { usePermission } from '@/hooks/usePermission'
-import { cn, formatTime, STATUS_COLOURS, STATUS_LABELS, openPicker } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
 import { tableRuns } from '@/components/bookings/tableRuns'
 import { DRAG_AUTO_SCROLL, dragMinutes, dropOf, dropWords, movedWords, sameDrop, sideScroll, undoMove } from '@/components/bookings/timelineDrag'
 import { WalkInChip } from '@/components/bookings/walkIn'
-import { venueHours, venueTime, venueToday } from '@/components/bookings/venueTime'
+import { venueDay, venueHours, venueTime, venueToday } from '@/components/bookings/venueTime'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { useSettings, hexToRgba } from '@/contexts/SettingsContext'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { usePageVenue } from '@/components/layout/venue'
-import { ViewOnly, WorkBar, Btn, IconBtn } from '@/components/kit'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { ViewOnly, PageHeader, Btn, IconBtn, Note } from '@/components/kit'
+import BookedNote from '@/components/bookings/BookedNote'
+import DayNav, { useWide } from '@/components/bookings/DayNav'
+import { daySentence } from '@/components/bookings/dayList'
+import { closedDayText } from '@/components/bookings/scheduleWords'
 import TimelineViewMenu from '@/components/bookings/TimelineViewMenu'
 
 // ── Constants ────────────────────────────────────────────────
@@ -46,14 +51,14 @@ const HOUR_WIDTH   = 80     // px per hour
 const START_HOUR   = 9      // timeline starts at 09:00
 
 // Row height per tile mode / compact font size.
-// Compact heights give slightly larger tiles vs the original 32 px for readability.
+// 44 px is the least a finger can hit in a row it may also drag along.
 // Extensive height fits 3 lines of booking info.
 const ROW_HEIGHT_MAP = {
-  compact: { sm: 36, md: 44, lg: 52 },
-  extensive: 72,
+  compact: { sm: 44, md: 50, lg: 58 },
+  extensive: 76,
 }
 // Fallback used anywhere that still references the old constant (e.g. initial render)
-const ROW_HEIGHT   = 36
+const ROW_HEIGHT   = 44
 const END_HOUR     = 24     // timeline ends at 24:00
 const TOTAL_HOURS  = END_HOUR - START_HOUR
 const TOTAL_WIDTH  = TOTAL_HOURS * HOUR_WIDTH
@@ -449,6 +454,10 @@ export default function Timeline() {
   // How it is drawn: its View menu's choices
   const tlSettings = useTimelineSettings()
   const { hideInactive, groupBySections, panelMode } = tlSettings
+  // A booking opens beside the grid when there is room for both, else over it.
+  const wide = useWide()
+  const beside = panelMode && wide
+  const leave = useLeaveQuestion()
   const { timelineBg, greyColour, startLineColour, showStartLine, headerBgStrips } = useSettings()
 
   // date / setDate — kept in the shared context so the day picked survives
@@ -467,9 +476,8 @@ export default function Timeline() {
   const gridRef = useRef(null)              // the scrolling grid
   const dragRef = useRef(null)              // while dragging: { pressX, sideways }
   const [newBookingPrefill, setNewBookingPrefill] = useState(null) // { time, tableId } | null
-  const [panelWidth,       setPanelWidth]       = useState(420)    // px — resizable when docked
+  const [booked, setBooked] = useState(null)  // the booking just made, said over the grid
   const [nowMs,            setNowMs]            = useState(() => Date.now())
-  const isPanelResizing = useRef(false)
   // Set to true by the resize pointerup handler so the subsequent click event
   // on the booking card does not open the drawer after a resize drag.
   const wasResizingRef  = useRef(false)
@@ -480,41 +488,16 @@ export default function Timeline() {
   // Wrapper used as onBookingClick — swallows the first click that follows a resize.
   const handleBookingClick = useCallback((booking) => {
     if (wasResizingRef.current) { wasResizingRef.current = false; return }
-    setSelected(booking)
-  }, [])
+    leave(() => setSelected(booking))
+  }, [leave])
 
   // Long-press (5 s hold) on a stacked booking → open the peer booking beneath.
   // Reads overlapPeerMapRef rather than the memo value directly to avoid TDZ
   // (the memo is declared hundreds of lines below this callback).
   const handleLongPress = useCallback((booking) => {
     const peer = overlapPeerMapRef.current.get(booking.id)
-    if (peer) setSelected(peer)
-  }, [])
-
-  const onPanelResizeStart = useCallback((e) => {
-    e.preventDefault()
-    isPanelResizing.current = true
-    document.body.style.cursor     = 'col-resize'
-    document.body.style.userSelect = 'none'
-    function onMove(ev) {
-      if (!isPanelResizing.current) return
-      const x = ev.touches ? ev.touches[0].clientX : ev.clientX
-      setPanelWidth(Math.min(700, Math.max(280, window.innerWidth - x)))
-    }
-    function onUp() {
-      isPanelResizing.current = false
-      document.body.style.cursor     = ''
-      document.body.style.userSelect = ''
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup',   onUp)
-      window.removeEventListener('touchmove', onMove)
-      window.removeEventListener('touchend',  onUp)
-    }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup',   onUp)
-    window.addEventListener('touchmove', onMove, { passive: false })
-    window.addEventListener('touchend',  onUp)
-  }, [])
+    if (peer) leave(() => setSelected(peer))
+  }, [leave])
 
   // ── Current-time indicator ───────────────────────────────
   // Update every 30 seconds. Only shown when the selected date is today.
@@ -545,7 +528,7 @@ export default function Timeline() {
 
   // ?venue=&date= from a link (Pepper's open_page, lib/deepLink.js): set once,
   // a venue only when it is one of the tenant's.
-  const [venueId, setVenueId] = usePageVenue(venues, { onPick: () => setSelected(null) })
+  const [venueId, setVenueId] = usePageVenue(venues, { onPick: () => { setSelected(null); setBooked(null) } })
   useDeepLink('/timeline', {
     ready: venuesLoaded,
     apply: l => {
@@ -769,6 +752,20 @@ export default function Timeline() {
       return { backgroundColor: timelineBg }
     }
   }, [unavailableStrips, doorsCloseStrips, greyColour, timelineBg])
+
+  // A day opens at the time that matters: an hour before now, or half an hour
+  // before the first sitting or booking of another day. Once for each day and
+  // venue, so it never moves under someone's finger.
+  const placedAt = useRef(null)
+  useEffect(() => {
+    const key = venueId + ' ' + date
+    if (placedAt.current === key || isLoading || !sittingsForDate || !gridRef.current) return
+    placedAt.current = key
+    const first = [...(sittingsForDate.sittings ?? []).map(s => { const [h, m] = s.opens_at.split(':').map(Number); return h + m / 60 }),
+      ...bookingsRes.map(b => venueHours(b.starts_at, tz))].reduce((a, b) => Math.min(a, b), 24)
+    const from = date === today ? venueHours(new Date(), tz) - 1 : first === 24 ? startHour : first - 0.5
+    gridRef.current.scrollLeft = Math.max(0, (from - startHour) * hourWidth)
+  }, [venueId, date, today, tz, isLoading, sittingsForDate, bookingsRes, startHour, hourWidth])
 
   // ── Resize handlers ───────────────────────────────────────
   const resizeMutation = useMutation({
@@ -1030,32 +1027,6 @@ export default function Timeline() {
     return result
   }, [bookingsRes, sections])
 
-  // Per-sitting booking stats for the top bar.
-  // Maps each active booking to a sitting by checking if booking start time (HH:MM,
-  // the venue's clock) falls within the sitting's opens_at–closes_at window.
-  const sittingStats = useMemo(() => {
-    const active = bookingsRes.filter(b =>
-      !['cancelled', 'no_show', 'checked_out'].includes(b.status)
-    )
-    const totalCount  = active.length
-    const totalCovers = active.reduce((s, b) => s + (b.covers ?? 0), 0)
-    const sittings = sittingsForDate?.sittings ?? []
-    const bySitting = sittings.map(sitting => {
-      const label = sitting.name
-        ?? `${sitting.opens_at.slice(0, 5)}–${sitting.closes_at.slice(0, 5)}`
-      const sittingBookings = active.filter(b => {
-        const hhmm = venueTime(b.starts_at, tz)
-        return hhmm >= sitting.opens_at.slice(0, 5) && hhmm < sitting.closes_at.slice(0, 5)
-      })
-      return {
-        label,
-        count:  sittingBookings.length,
-        covers: sittingBookings.reduce((s, b) => s + (b.covers ?? 0), 0),
-      }
-    })
-    return { totalCount, totalCovers, bySitting }
-  }, [bookingsRes, sittingsForDate, tz])
-
   // Set of booking IDs where covers exceeds the table/combination capacity
   const overCapacityIds = useMemo(() => {
     const ids = new Set()
@@ -1104,50 +1075,37 @@ export default function Timeline() {
   const activeBooking = useMemo(() =>
     bookingsRes.find(b => b.id === activeId), [bookingsRes, activeId])
 
+  const closed = closedDayText(sittingsForDate?.closed, date)
+  const goTo = day => leave(() => { setDate(day); setSelected(null) })
+  // The panel shows the booking as the day's list has it. A change that took
+  // it to another day takes the page there with it.
+  const shownBooking = selected ? bookingsRes.find(b => b.id === selected.id) ?? selected : null
+  const panel = shownBooking && (
+    <BookingDrawer key={shownBooking.id} booking={shownBooking} inlineMode={beside} onClose={() => setSelected(null)}
+      onUpdated={row => {
+        const day = row?.starts_at ? venueDay(row.starts_at, tz) : null
+        if (day && day !== date) { setSelected(b => (b ? { ...b, ...row } : b)); setDate(day) }
+      }} />
+  )
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
-      <WorkBar title="Timeline">
+      <PageHeader title="Timeline" says={isLoading ? ' ' : daySentence(bookingsRes, { today: date === today, past: date < today, now: nowMs })}>
         <ViewOnly perm={perm} />
-        <button onClick={() => setDate(format(subDays(parseISO(date), 1), 'yyyy-MM-dd'))}
-          className="p-1.5 rounded hover:bg-accent touch-manipulation"><ChevronLeft className="w-4 h-4" /></button>
-        <div className="relative">
-          <Btn kind="quiet">
-            {date === today ? 'Today' : format(parseISO(date), 'EEEE d MMMM yyyy')}
-          </Btn>
-          <input
-            type="date"
-            value={date}
-            onChange={e => setDate(e.target.value)}
-            onClick={openPicker}
-            className="absolute inset-0 opacity-0 cursor-pointer w-full"
-          />
-        </div>
-        <button onClick={() => setDate(format(addDays(parseISO(date), 1), 'yyyy-MM-dd'))}
-          className="p-1.5 rounded hover:bg-accent touch-manipulation"><ChevronRight className="w-4 h-4" /></button>
-        {date !== today && (
-          <Btn onClick={() => setDate(today)}>Today</Btn>
-        )}
-
-        {/* Per-sitting stats — hidden on mobile */}
-        <div className="hidden sm:flex items-center gap-3 ml-2 min-w-0 overflow-hidden whitespace-nowrap text-sm text-muted-foreground">
-          <span>
-            <span className="font-semibold text-foreground">{sittingStats.totalCount}</span>
-            {' '}bk
-            {' · '}
-            <span className="font-semibold text-foreground">{sittingStats.totalCovers}</span>
-            {' '}cov
-          </span>
-          {sittingStats.bySitting.filter(s => s.count > 0).map((s, i) => (
-            <span key={i} className="text-xs border-l pl-3">
-              <span className="font-medium text-foreground">{s.label}</span>
-              {': '}
-              {s.count} bk · {s.covers} cov
-            </span>
-          ))}
-        </div>
-        <span className="flex-1" />
+        <DayNav date={date} today={today} onChange={goTo} />
         <TimelineViewMenu onRefresh={() => refetch()} refreshing={isFetching} />
-      </WorkBar>
+        {canManage && <Btn kind="main" onClick={() => setShowNew(true)} disabled={!venueId} data-testid="new-booking"><Plus className="w-4 h-4" /> New booking</Btn>}
+      </PageHeader>
+
+      {(closed || booked) && (
+        <div className="px-4 sm:px-6 pb-3 space-y-2 shrink-0">
+          {closed && <Note tone="info" testid="closed-day">{closed}</Note>}
+          {booked && (
+            <BookedNote booking={booked} tables={tables} tz={tz} onClose={() => setBooked(null)}
+              onShow={() => leave(() => { setDate(venueDay(booked.starts_at, tz)); setSelected(booked); setBooked(null) })} />
+          )}
+        </div>
+      )}
 
       {/* Body row — timeline + optional docked panel */}
       <div className="flex-1 flex min-h-0">
@@ -1155,24 +1113,19 @@ export default function Timeline() {
       {/* Left column: error banner + scrollable timeline */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
 
-      {/* Relocate error banner */}
+      {/* Why a drag was refused */}
       {relocateError && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-destructive/10 border-b border-destructive/20 text-sm text-destructive shrink-0">
+        <Note tone="late" className="flex items-center gap-2 mx-4 mb-2 shrink-0" testid="move-refused">
           <TriangleAlert className="w-4 h-4 shrink-0" />
           <span className="flex-1">{relocateError}</span>
-          <button
-            onClick={() => setRelocateError(null)}
-            className="text-xs underline opacity-70 hover:opacity-100 shrink-0"
-          >
-            Dismiss
-          </button>
-        </div>
+          <IconBtn icon={X} label="Close" onClick={() => setRelocateError(null)} />
+        </Note>
       )}
 
       {/* What the last drag saved, with Undo: over the grid, so no row moves under a finger */}
       {moved && !activeId && (
         <div role="status" data-testid="moved-line"
-          className={cn('absolute bottom-6 left-4 z-30 flex items-center gap-1 rounded-lg border bg-background pl-4 pr-1 py-1 text-sm shadow-xl', panelMode ? 'right-4' : 'right-24')}>
+          className="absolute bottom-6 left-4 right-4 z-30 flex items-center gap-1 rounded-lg border bg-background pl-4 pr-1 py-1 text-sm shadow-xl">
           <p className="flex-1 min-w-0">{moved.text}</p>
           {moved.undo && (
             <Btn kind="quiet" disabled={undoMutation.isPending} onClick={() => undoMutation.mutate(moved.undo)}>
@@ -1235,9 +1188,9 @@ export default function Timeline() {
               {unallocatedTable && (bookingsByTable[unallocatedTable.id]?.length ?? 0) > 0 && (
                 <div>
                   <div className="px-3 py-1 bg-orange-50 border-b border-orange-200 sticky top-[40px] z-[9]">
-                    <span className="text-[10px] font-semibold text-orange-700 uppercase tracking-wider flex items-center gap-1">
-                      <TriangleAlert className="w-2.5 h-2.5" />
-                      Unallocated — drag to reassign
+                    <span className="sticky left-3 text-sm font-bold text-orange-800 inline-flex items-center gap-1.5">
+                      <TriangleAlert className="w-4 h-4" />
+                      {canManage ? 'No table yet: drag each one to a table' : 'No table yet'}
                     </span>
                   </div>
                   <TableRow
@@ -1273,7 +1226,7 @@ export default function Timeline() {
                 sections.map(([sectionName, sectionTables]) => (
                   <div key={sectionName}>
                     <div className="px-3 py-1 bg-muted/50 border-b sticky top-[40px] z-[9]">
-                      <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      <span className="sticky left-3 text-sm font-bold">
                         {sectionName}
                       </span>
                     </div>
@@ -1382,72 +1335,11 @@ export default function Timeline() {
       {/* end timeline scroll */}
       </div>
 
-      {/* FAB — New booking, anchored to the timeline content column */}
-      {canManage && <button
-        onClick={() => setShowNew(true)}
-        disabled={!venueId}
-        className="absolute bottom-6 right-6 z-30 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-xl flex items-center justify-center disabled:opacity-50 touch-manipulation hover:bg-primary/90 transition-colors"
-        title="New booking"
-      >
-        <Plus className="w-6 h-6" />
-      </button>}
-
-      {/* end left column */}
-
-      {/* ── Right panel (docked) ─────────────────────────────
-           Always present when panelMode=true so h-full works correctly.
-           Shows a placeholder when no booking is selected, drawer when one is. */}
-      {panelMode && (
-        <>
-        {/* Resize handle */}
-        <div
-          onMouseDown={onPanelResizeStart}
-          onTouchStart={onPanelResizeStart}
-          className="relative w-3 shrink-0 cursor-col-resize group touch-manipulation select-none"
-        >
-          <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-border group-hover:bg-primary/30 transition-colors" />
-          <div className="absolute bottom-[20%] left-1/2 -translate-x-1/2 flex flex-col gap-[3px]">
-            {[0,1,2,3,4].map(i => (
-              <div key={i} className="w-1 h-1 rounded-full bg-muted-foreground/40 group-hover:bg-primary/60 transition-colors" />
-            ))}
-          </div>
-        </div>
-        <div className="shrink-0 flex flex-col overflow-hidden border-l" style={{ width: panelWidth }}>
-          {selected ? (() => {
-            const liveBooking = bookingsRes.find(b => b.id === selected.id) ?? selected
-            return (
-              <BookingDrawer
-                key={liveBooking.id}
-                booking={liveBooking}
-                onClose={() => setSelected(null)}
-                onUpdated={() => queryClient.invalidateQueries({ queryKey: ['bookings', venueId, date] })}
-                inlineMode={true}
-              />
-            )
-          })() : (
-            <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-2">
-              <p className="text-sm">Select a booking to view details</p>
-            </div>
-          )}
-        </div>
-        </>
-      )}
-
+      {/* The booking, beside the grid while there is room for both */}
+      {beside && shownBooking && <div className="w-[25rem] shrink-0 border-l">{panel}</div>}
       </div>
       {/* end body row */}
-
-      {/* Overlay drawer — floating, only when panelMode is off */}
-      {!panelMode && selected && (() => {
-        const liveBooking = bookingsRes.find(b => b.id === selected.id) ?? selected
-        return (
-          <BookingDrawer
-            key={liveBooking.id}
-            booking={liveBooking}
-            onClose={() => setSelected(null)}
-            onUpdated={() => queryClient.invalidateQueries({ queryKey: ['bookings', venueId, date] })}
-          />
-        )
-      })()}
+      {!beside && panel}
 
       {/* New booking modal */}
       {showNew && (
@@ -1458,13 +1350,12 @@ export default function Timeline() {
           prefillTableId={newBookingPrefill?.tableId ?? null}
           openManual={!!newBookingPrefill}
           onClose={() => { setShowNew(false); setNewBookingPrefill(null) }}
-          onCreated={(createdDate) => {
+          onCreated={(createdDate, b) => {
             setShowNew(false)
             setNewBookingPrefill(null)
-            // Navigate the timeline to whatever date the booking was made on
-            // (may differ from current date if the operator changed it in the modal)
+            setBooked(b)
+            // The page goes to the day it was made for, which the person may have changed in the window.
             setDate(createdDate)
-            queryClient.invalidateQueries({ queryKey: ['bookings', venueId, createdDate] })
           }}
         />
       )}

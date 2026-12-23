@@ -13,8 +13,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { addDays, format, parseISO } from 'date-fns'
-import { ArrowRight, ChevronLeft, ChevronRight, Download, Lock, Plus, Search, StickyNote, TriangleAlert, X } from 'lucide-react'
+import { format, parseISO } from 'date-fns'
+import { ArrowRight, Download, Lock, Plus, Search, StickyNote, TriangleAlert, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { saveFile } from '@/lib/officeApp'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
@@ -26,7 +26,8 @@ import { retryUnlessRefused } from '@/components/reports/shared'
 import { usePageVenue } from '@/components/layout/venue'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
-import { Btn, Chip, DateButton, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Segmented, ViewOnly, inputCls } from '@/components/kit'
+import { Btn, Chip, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Segmented, ViewOnly, inputCls } from '@/components/kit'
+import DayNav, { useWide } from '@/components/bookings/DayNav'
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
 import BookedNote from '@/components/bookings/BookedNote'
@@ -39,18 +40,6 @@ import { venueDay, venueToday, venueTime } from '@/components/bookings/venueTime
 import { WalkInChip } from '@/components/bookings/walkIn'
 import { DepositChip } from '@/components/bookings/DepositRequestPanel'
 import { csvCell } from '@shared/reports/format.js'
-
-/** True while the screen is at least this wide. */
-function useWide(px) {
-  const [wide, setWide] = useState(() => window.matchMedia(`(min-width: ${px}px)`).matches)
-  useEffect(() => {
-    const m = window.matchMedia(`(min-width: ${px}px)`)
-    const fn = () => setWide(m.matches)
-    m.addEventListener('change', fn)
-    return () => m.removeEventListener('change', fn)
-  }, [px])
-  return wide
-}
 
 /** The time now, again every half minute: who is late changes with nobody touching the page. */
 function useNow() {
@@ -71,7 +60,7 @@ export default function Bookings() {
   const [show, setShow] = useState('coming')
   const [adding, setAdding] = useState(false)
   const [booked, setBooked] = useState(null)     // the booking just made, said at the top
-  const wide = useWide(1240)
+  const wide = useWide()
   const now = useNow()
   // Bookings = View: no new booking and no status changes from the list.
   const perm = usePermission('bookings')
@@ -117,7 +106,6 @@ export default function Bookings() {
   const shown = selected ? bookings.find(b => b.id === selected.id) ?? selected : null
   const pick = b => leave(() => setSelected(b))
   const goTo = day => leave(() => { setDate(day); setSelected(null) })
-  const step = n => goTo(format(addDays(parseISO(date), n), 'yyyy-MM-dd'))
   // A change that took the booking to another day takes the page there with it.
   function updated(row) {
     const day = row?.starts_at ? venueDay(row.starts_at, tz) : null
@@ -163,12 +151,7 @@ export default function Bookings() {
     <div className="h-full flex flex-col overflow-hidden">
       <PageHeader title="Bookings" says={list.data ? daySentence(bookings, { today: date === today, past: date < today, now }) : ' '}>
         <ViewOnly perm={perm} />
-        <div className="flex items-center gap-1">
-          <IconBtn icon={ChevronLeft} label="The day before" onClick={() => step(-1)} />
-          <DateButton value={date} onChange={goTo} label="Day" text={(date === today ? 'Today, ' : '') + format(parseISO(date), date === today ? 'EEE d MMM' : 'EEEE d MMMM')} className="font-semibold" />
-          <IconBtn icon={ChevronRight} label="The day after" onClick={() => step(1)} />
-          {date !== today && <Btn onClick={() => goTo(today)}>Today</Btn>}
-        </div>
+        <DayNav date={date} today={today} onChange={goTo} />
         {canManage && <Btn kind="main" onClick={() => setAdding(true)} disabled={!venueId} data-testid="new-booking"><Plus className="w-4 h-4" /> New booking</Btn>}
       </PageHeader>
 
