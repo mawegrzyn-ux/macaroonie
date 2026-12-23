@@ -95,6 +95,21 @@ comboSpanMap:
   T2 → spanRows: 0   (secondary; not rendered — covered by T1 card)
   T4 → spanRows: 1   (primary of [T4] group; normal-height tile)`}</Code>
 
+      <H3>Timeline drag — from the pointer to the save</H3>
+      <P>
+        <Mono>components/bookings/timelineDrag.js</Mono> (no React; tested by{' '}
+        <Mono>api/test/bookings-timeline-drag.test.mjs</Mono>) turns a drag into a new start and table.{' '}
+        <Mono>Timeline.jsx</Mono> works the drop out on every move with <Mono>dropOf()</Mono>, shows it on
+        the dragged tile (<Mono>dropWords()</Mono>) and on release saves that same object, so the tile&apos;s
+        words are what is saved. Rules:
+      </P>
+      <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
+        <li><Mono>dragMinutes()</Mono>: the time is kept until the pointer itself has moved 16 px sideways, whatever the grid scrolled; after that it follows the pointer and the scroll, in steps of 15 minutes.</li>
+        <li><Mono>sideScroll()</Mono>: the grid scrolls sideways only after 48 px of travel towards an edge, within 48 px of it, at a steady speed. dnd-kit&apos;s own sideways auto-scroll is off (<Mono>DRAG_AUTO_SCROLL</Mono>); up and down is dnd-kit&apos;s.</li>
+        <li><Mono>restrictToWindowEdges</Mono> is on the <Mono>DragOverlay</Mono> only: on the <Mono>DndContext</Mono> it also changes the drag&apos;s <Mono>delta</Mono>.</li>
+        <li><Mono>undoMove()</Mono>: Undo is <Mono>/move</Mono> back to the old table and start, <Mono>/tables</Mono> for the exact join, then <Mono>/tables</Mono> for each booking that made room. When some did, it asks <Mono>/relocate</Mono> with <Mono>dry_run</Mono> first and sends <Mono>expect_displaced</Mono>, so it never moves anyone else.</li>
+      </ul>
+
       <H3>Smart relocation — drag-to-table flow</H3>
       <P>
         When an operator drags a booking tile onto a <em>different</em> table row, the frontend
