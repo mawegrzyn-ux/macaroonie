@@ -606,3 +606,163 @@ test('17: a deadlock or serialization failure answers 409, try again', async () 
   assert.equal(caught?.code, '40P01', 'Postgres found the deadlock')
   assert.equal(errorResponse(caught).status, 409, 'and it answers 409')
 })
+
+// Wave 2 (outstanding 176, bookings.one-moves-engine): PATCH /relocate makes
+// room through the same engine. Each case below passed on the old cascade
+// in the route, which moved seated, held, other venues' and changed bookings,
+// landed them with no buffer or fit, and took no table locks.
+const relocate = (id, tableId, extra = {}) => owner.patch(`/api/bookings/${id}/relocate`, { target_table_id: tableId, ...extra })
+const placeOf = async id => { const b = await row(id); return [b.table_id, b.combination_id, b.starts_at.toISOString()] }
+
+test('18: relocate onto a table where a party is seated: refused with the reason, dry run too, and nobody moves', async () => {
+  const day = ahead(32)
+  const a = await book(L, day, t3.id, { guest_name: 'Zqm A' })
+  const s = await book(L, day, t1.id, { guest_name: 'Zqm Sat', status: 'seated' })
+  for (const extra of [{ dry_run: true }, {}]) {
+    const r = await relocate(a.id, t1.id, extra)
+    assert.equal(r.status, 422, JSON.stringify(extra) + ' ' + r.body.slice(0, 200))
+    assert.equal(r.json.error, '"Zqm Sat" on the target table is seated, so they can\'t be moved: pick another table.')
+  }
+  assert.deepEqual(await placeOf(a.id), [t3.id, null, at(day, '19:00')], 'A stays on T3')
+  assert.equal((await row(s.id)).table_id, t1.id, 'the seated party stays on T1')
+})
+
+test('19: relocate onto a table with a live hold: 409 held, the hold counts as busy and nothing moves', async () => {
+  const day = ahead(33)
+  const a = await book(L, day, t3.id, { guest_name: 'Zqm A' })
+  const held = await ok(owner.post('/api/bookings/holds', {
+    venue_id: L, table_id: t1.id, starts_at: at(day, '19:00'), covers: 2, guest_name: 'TBC',
+  }), 'the hold on T1')
+  try {
+    const r = await relocate(a.id, t1.id)
+    assert.equal(r.status, 409, r.body.slice(0, 200))
+    assert.equal(r.json.code, 'held')
+    assert.deepEqual(await placeOf(a.id), [t3.id, null, at(day, '19:00')], 'A stays on T3')
+  } finally { await ok(owner.delete(`/api/bookings/holds/${held.id}`)) }
+})
+
+test('20: relocate onto a table with another venue\'s booking on it: refused, that booking is never moved', async () => {
+  const day = ahead(34)
+  const a = await book(L, day, t3.id, { guest_name: 'Zqm A' })
+  const [w] = await withTenant(ids.a, tx => tx`
+    INSERT INTO bookings (tenant_id, venue_id, table_id, starts_at, ends_at, covers, guest_name, status)
+    VALUES (${ids.a}, ${V2}, ${t1.id}, ${at(day, '19:00')}, ${at(day, '20:30')}, 2, 'Zqm W', 'confirmed')
+    RETURNING id
+  `)
+  const r = await relocate(a.id, t1.id)
+  assert.equal(r.status, 422, r.body.slice(0, 200))
+  assert.match(r.json.error, /another venue/)
+  assert.equal((await row(w.id)).table_id, t1.id, 'W stays on T1')
+  assert.equal((await row(a.id)).table_id, t3.id, 'A stays on T3')
+})
+
+test('21: a booking moved by relocate keeps the buffer after and lands only where it fits; with nowhere else it waits on Unallocated', async () => {
+  const V3 = await venue(owner, 'Zqm Third', 'zqm-third')
+  await ok(owner.patch(`/api/venues/${V3}/rules`, { buffer_after_mins: 30 }), 'a 30 minute buffer')
+  const tbl = (label, min, max) => ok(owner.post(`/api/venues/${V3}/tables`, { label, min_covers: min, max_covers: max }), 'table ' + label)
+  const w1 = await tbl('W1', 1, 2), w2 = await tbl('W2', 1, 2), w3 = await tbl('W3', 1, 2), w4 = await tbl('W4', 3, 8)
+  const unallocated = async () => (await sql`SELECT id FROM tables WHERE venue_id = ${V3} AND is_unallocated`)[0]?.id
+
+  // B on W2 19:00 to 20:30. W1 is taken; W3's next booking starts at 20:45,
+  // inside B's buffer; W4 seats 3 to 8, not B's 2.
+  const day = ahead(35)
+  await book(V3, day, w1.id, { guest_name: 'Zqm C' })
+  const b = await book(V3, day, w2.id, { guest_name: 'Zqm B' })
+  await book(V3, day, w3.id, { guest_name: 'Zqm Next', time: '20:45' })
+  const a = await book(V3, day, null, { guest_name: 'Zqm A', table_ids: [] })   // waiting on Unallocated
+  const dry = await ok(relocate(a.id, w2.id, { dry_run: true }), 'dry run')
+  assert.deepEqual(dry.displaced, [{ id: b.id, guest_name: 'Zqm B', covers: 2, from: 'W2', to: 'Unallocated' }])
+  const res = await ok(relocate(a.id, w2.id, { expect_displaced: dry.displaced.map(d => d.id) }), 'relocate')
+  assert.equal(res.moved.table_id, w2.id)
+  assert.deepEqual(res.displaced.map(d => [d.id, d.table_id]), [[b.id, await unallocated()]], 'B waits on Unallocated, not W3 or W4')
+
+  // The next booking at 21:00, the end of the buffer: B goes to W3.
+  const day2 = ahead(36)
+  await book(V3, day2, w1.id, { guest_name: 'Zqm C' })
+  const b2 = await book(V3, day2, w2.id, { guest_name: 'Zqm B' })
+  await book(V3, day2, w3.id, { guest_name: 'Zqm Next', time: '21:00' })
+  const a2 = await book(V3, day2, null, { guest_name: 'Zqm A', table_ids: [] })
+  const res2 = await ok(relocate(a2.id, w2.id), 'relocate')
+  assert.deepEqual(res2.displaced.map(d => [d.id, d.table_id]), [[b2.id, w3.id]], 'B to W3')
+})
+
+test('22: the booking in the way seated between the plan and its move: 409 moves_changed and the whole relocate rolls back', async () => {
+  const day = ahead(37)
+  const a = await book(L, day, t3.id, { guest_name: 'Zqm A' })
+  const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+  let pending
+  await reserved(async ({ r, pid, commit, start }) => {
+    await r`UPDATE bookings SET status = 'seated' WHERE id = ${b.id}`
+    pending = start(relocate(a.id, t1.id))
+    await waitFor(() => waiting(pid, sql`wait_event_type = 'Lock' AND query LIKE '%UPDATE bookings%'`),
+      'the move of B to wait on the change')
+    await commit()
+  })
+  const res = await pending
+  assert.equal(res.status, 409, res.body.slice(0, 200))
+  assert.equal(res.json.code, 'moves_changed')
+  assert.deepEqual(await placeOf(a.id), [t3.id, null, at(day, '19:00')], 'A is back on T3')
+  const still = await row(b.id)
+  assert.deepEqual([still.table_id, still.status], [t1.id, 'seated'], 'B stays, seated, on T1')
+})
+
+test('23: the landing table held under its lock meanwhile: relocate does not wait for it, 409 moves_changed, nothing moved', async () => {
+  const day = ahead(38)
+  const a = await book(L, day, t3.id, { guest_name: 'Zqm A' })
+  const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+  await book(L, day, t2.id, { guest_name: 'Zqm P' })
+  await book(L, day, t4.id, { guest_name: 'Zqm O' })   // T3, A's own, is B's only landing place
+  let pending
+  let answered = false
+  await reserved(async ({ r, commit, start }) => {
+    await r`SELECT pg_advisory_xact_lock(hashtextextended(${t3.id}::text, 0))`
+    pending = start(relocate(a.id, t1.id))
+    answered = await Promise.race([pending.then(() => true), sleep(4000).then(() => false)])
+    await commit()
+  })
+  assert.equal(answered, true, 'answered while T3 was still held')
+  const res = await pending
+  assert.equal(res.status, 409, res.body.slice(0, 200))
+  assert.equal(res.json.code, 'moves_changed')
+  assert.equal((await row(b.id)).table_id, t1.id, 'B stays on T1')
+  assert.equal((await row(a.id)).table_id, t3.id, 'A stays on T3')
+})
+
+test('24: the booking being moved is left out: seated A goes onto T1 and B takes A\'s own table; a run that would move others than listed is 409', async () => {
+  const day = ahead(39)
+  const a = await book(L, day, t3.id, { guest_name: 'Zqm A', status: 'seated' })
+  const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+  await book(L, day, t2.id, { guest_name: 'Zqm P' })
+  await book(L, day, t4.id, { guest_name: 'Zqm O' })
+
+  const listedNone = await relocate(a.id, t1.id, { expect_displaced: [] })
+  assert.equal(listedNone.status, 409, 'B would move, the list said nobody: ' + listedNone.body.slice(0, 200))
+  assert.equal(listedNone.json.code, 'moves_changed')
+  assert.deepEqual([(await row(a.id)).table_id, (await row(b.id)).table_id], [t3.id, t1.id], 'nothing moved')
+
+  const dry = await ok(relocate(a.id, t1.id, { dry_run: true }), 'dry run')
+  assert.deepEqual(dry, { moved: { table: 'T1' }, displaced: [{ id: b.id, guest_name: 'Zqm B', covers: 2, from: 'T1', to: 'T3' }] })
+  const res = await ok(relocate(a.id, t1.id, { expect_displaced: [b.id] }), 'relocate')
+  assert.equal(res.moved.table_id, t1.id)
+  assert.equal(res.moved.status, 'seated')
+  assert.deepEqual(res.displaced.map(d => [d.id, d.table_id]), [[b.id, t3.id]], 'B on T3, A\'s own table')
+})
+
+test('25: the dry run takes no table lock: it answers while another writer holds the target table', async () => {
+  const day = ahead(40)
+  const a = await book(L, day, t3.id, { guest_name: 'Zqm A' })
+  await book(L, day, t1.id, { guest_name: 'Zqm B' })
+  let pending
+  let answered = false
+  await reserved(async ({ r, commit, start }) => {
+    await r`SELECT pg_advisory_xact_lock(hashtextextended(${t1.id}::text, 0))`
+    pending = start(relocate(a.id, t1.id, { dry_run: true }))
+    answered = await Promise.race([pending.then(() => true), sleep(3000).then(() => false)])
+    await commit()
+  })
+  assert.equal(answered, true, 'the dry run did not wait on T1')
+  const res = await pending
+  assert.equal(res.status, 200, res.body.slice(0, 200))
+  assert.equal(res.json.displaced.length, 1)
+  assert.equal((await row(a.id)).table_id, t3.id, 'nothing written')
+})
