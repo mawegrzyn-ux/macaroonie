@@ -133,6 +133,7 @@
   --border:           var(--office-line, 320 8% 86%);
   --primary-ink:      var(--office-ink, 353 85% 21%);
   --on-primary:       var(--office-on-fill, 0 0% 100%);
+  --primary-edge:     var(--office-edge, 353 85% 21%);
 
   --foreground:        213 17% 13%;
   --accent-foreground: 213 17% 13%;
@@ -167,8 +168,29 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* No type under 13 px. */
-:root[data-office] :is(.text-\[9px\], .text-\[10px\], .text-\[11px\], .text-\[12px\]) { font-size: 0.8125rem; }
+/* No type under 13 px, but for what a preview draws (.own-look). */
+:root[data-office] :is(.text-\[9px\], .text-\[10px\], .text-\[11px\], .text-\[12px\]):not(.own-look *) { font-size: 0.8125rem; }
+
+/* A preview drawn in the page (a till layout, a board, a card, a printed menu,
+   the website): the type, corners and figures it has where it is used, not the
+   office's. On the preview's root. */
+:where(:root[data-office]) .own-look {
+  --radius: 0.5rem;
+  --radius-box: initial; --radius-xl: initial; --radius-2xl: initial;
+  --text-xs: initial;    --text-xs-line: initial;
+  --text-sm: initial;    --text-sm-line: initial;
+  --text-base: initial;  --text-base-line: initial;
+  --text-lg: initial;    --text-lg-line: initial;
+  --weight-medium: initial; --weight-semibold: initial;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: normal;
+}
+
+/* A theme colour close to white: what is filled with it gets a line round it,
+   and the knob of a switch that is on is drawn in ink. */
+:root[data-office][data-pale-theme] :is(.bg-primary, .peer:checked ~ .peer-checked\:bg-primary) { box-shadow: inset 0 0 0 1.5px hsl(var(--primary-ink)); }
+:root[data-office][data-pale-theme] .bg-primary > .bg-white.rounded-full,
+:root[data-office][data-pale-theme] .peer:checked ~ .peer-checked\:bg-primary::after { background-color: hsl(var(--primary-ink)); }
 
 /* A card with a heading row is a tile: things that belong together, with no
    line round them and no band across the top. A window stays white. */
@@ -192,9 +214,15 @@
   letter-spacing: -0.01em;
 }
 
-/* A field reads as a place to type. 16 px also stops an iPad zooming into it. */
-:root[data-office] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) { font-size: 1rem; }
-:root[data-office] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea).border { border-width: 2px; border-color: hsl(212 12% 78%); }
+/* A field reads as a place to type. 16 px also stops an iPad zooming into it.
+   Its line is 3 to 1 on white and on a tile, and gives way to a colour of its
+   own (red for a mistake, amber for not saved): a components rule, which the
+   border-* utilities come after. */
+:root[data-office] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):not(.own-look *) { font-size: 1rem; }
+:root[data-office] ::placeholder { color: hsl(var(--muted-foreground)); }
+@layer components {
+  :where(:root[data-office]) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea).border { border-color: hsl(212 12% 54%); }
+}
 
 /* The keyboard's place, on everything that takes it. */
 :root[data-office] :focus-visible { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
@@ -202,3 +230,9 @@
   outline-offset: -1px;
   box-shadow: none;
 }
+/* A control drawn by the box round an input nobody sees (a switch, a date
+   button) shows the ring on that box; a control in a box that cuts what
+   sticks out of it (a row of tabs) shows it inside its own edge. */
+:root[data-office] :has(> input:is(.sr-only, .opacity-0):focus-visible) { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
+:root[data-office] .overflow-hidden > :is(button, a, label):focus-visible { outline-offset: -4px; }
+:root[data-office] .overflow-hidden > .bg-primary:focus-visible { outline-color: hsl(var(--on-primary)); }

@@ -572,7 +572,7 @@ function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, 
   const selBox = selDrawn ? blockBox(selDrawn.b, geo) : null
   const bleed = geo.bleed
   return (
-    <div className="mx-auto relative shadow-md" data-card-wrap="1" style={{ width: geo.sheetW * k, height: geo.sheetH * k }} data-testid="vd-card">
+    <div className="own-look mx-auto relative shadow-md" data-card-wrap="1" style={{ width: geo.sheetW * k, height: geo.sheetH * k }} data-testid="vd-card">
       <div className="vl-face" data-face={face} style={{ ...toReactStyle(faceStyle(layout, face, { bleed: true })), position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: '0 0' }}>
         <div dangerouslySetInnerHTML={{ __html: backgroundHtml(f, layout, { bleed: true }) }} />
         <div ref={contentRef} className="vl-content" style={toReactStyle(contentStyle(layout, { bleed: true }))} data-testid="vd-content">

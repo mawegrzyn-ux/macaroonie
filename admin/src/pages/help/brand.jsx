@@ -16,7 +16,7 @@ export function Section() {
         <strong>Brand &amp; theme</strong> (under Brand &amp; web in the menu) holds your restaurant
         group&apos;s brand: the brand name, tagline, logo and browser icon, the colours and the fonts. It is
         more than the website: every designer offers its logo, colours and fonts (kiosk designs, menu screen
-        boards, printed menus), the admin&apos;s card headers use its accent colour, and the colour swatches in
+        boards, printed menus), the phone app&apos;s card headings use its accent colour, and the colour swatches in
         every builder start with it. Changing it needs Manage on Website; everyone else sees it read only.
       </P>
 

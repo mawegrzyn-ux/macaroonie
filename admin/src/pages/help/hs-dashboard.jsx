@@ -17,9 +17,8 @@ export function Section() {
         screen combining any mix of checklists and food-safety check widgets behind a single
         date navigator — useful for a kitchen-pass tablet showing "everything due right
         now" without switching between the Food safety and Checklists pages. It can also hold
-        any cash, rota or menu widget (see Dashboards). Each widget's
-        header uses your website's brand accent colour, same as Cash Reconciliation's
-        section cards.
+        any cash, rota or menu widget (see Dashboards). Each widget
+        is a card with its name at the top, like Cash Reconciliation's sections.
       </P>
       <H3>Dashboards and widgets</H3>
       <P>

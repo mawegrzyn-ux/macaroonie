@@ -292,7 +292,7 @@ export function PromptPreview({ f, names, app, setApp, themes, kioskId, setKiosk
       <ChannelSwitch f={f} app={app} setApp={setApp} testid="preview-app" />
       {app === 'kiosk' && <KioskDesignPick themes={themes} kioskId={kioskId} setKioskId={setKioskId} />}
       <div className="rounded-2xl bg-slate-900 p-4">
-        <div className="rounded-2xl overflow-hidden shadow-xl" style={{ background: bg, color: ink }} data-testid="preview-prompt"
+        <div className="own-look rounded-2xl overflow-hidden shadow-xl" style={{ background: bg, color: ink }} data-testid="preview-prompt"
           data-app={app} data-look={st.own ? 'own' : 'standard'} data-header={st.header.style} data-dishes={st.dishes} data-pictures={st.pictures ? '1' : '0'}>
           {band && <div className="px-4 py-3" style={{ background: st.band }} data-testid="preview-band">{head}</div>}
           {picture && <img src={picture} alt="" className="block w-full aspect-[3/1] object-cover" data-testid="preview-picture" />}

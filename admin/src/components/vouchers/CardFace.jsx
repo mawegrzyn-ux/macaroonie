@@ -74,7 +74,7 @@ export function CardFace({ layout, ctx, face = 'front', widthPx = 320, shop = fa
   const html = useMemo(() => renderFaceHtml(layout, ctx, face, { scale, shop }), [layout, ctx, face, scale, shop])
   if (!html) return null
   return (
-    <div data-testid={testId} className="shadow-sm rounded-sm overflow-hidden border bg-white" style={{ width: widthPx, height: g.pageH * PX_PER_MM * scale }}
+    <div data-testid={testId} className="own-look shadow-sm rounded-sm overflow-hidden border bg-white" style={{ width: widthPx, height: g.pageH * PX_PER_MM * scale }}
       dangerouslySetInnerHTML={{ __html: html }} />
   )
 }

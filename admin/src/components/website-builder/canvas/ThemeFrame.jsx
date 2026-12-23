@@ -186,7 +186,7 @@ export function ThemeFrame({ config, children, className = '' }) {
   const templateCss = templateKey === 'onethai' ? onethaiCss(scopeId) : ''
 
   return (
-    <div className={`${scopeId} ${className}`} ref={styleRef}>
+    <div className={`own-look ${scopeId} ${className}`} ref={styleRef}>
       <style dangerouslySetInnerHTML={{ __html: css + BLOCK_BASE_CSS }} />
       {templateCss && <style dangerouslySetInnerHTML={{ __html: templateCss }} />}
       {children}
