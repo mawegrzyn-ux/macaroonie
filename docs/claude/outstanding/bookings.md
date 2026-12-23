@@ -257,5 +257,5 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The phone search wants the exact digits: "0770 090 0111" doesn't find 07700900111.
 - Customers for a role that can't edit shows no Edit button and no View only line. At 1280 px the admin's search box is 54 px wide beside Newsletter, Import CSV and Add customer.
 
-**754. Booking rules shows nothing after Save on four of its five buttons** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
-- `admin/src/pages/Rules.jsx`: four of the five sections give no sign that Save worked (no "Saved", no tick, no change in the button). One pattern for every Save comes with the redesign's kit (a Save that says Saved beside it, and marks unsaved changes).
+**754. Booking rules shows nothing after Save on four of its five buttons** *(done 23 Dec 2026, Counter step 2; noted the same day, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- ~~`admin/src/pages/Rules.jsx`: four of the five sections give no sign that Save worked.~~ Each section's Save is the kit's `SaveRow`: Not saved yet, Saved, or why not. The words of the rules themselves are still the system's (their page's step).

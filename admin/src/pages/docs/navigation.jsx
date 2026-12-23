@@ -268,6 +268,21 @@ export function Section() {
           ['Figtree', 'assets/fonts/, SIL OFL (Figtree-OFL.txt beside it), latin and latin-ext files with unicode ranges. A browser fetches it only for a page that uses it; the service worker precaches both files (30 KB).'],
         ]}
       />
+      <H3>The office kit (admin/src/components/kit)</H3>
+      <P>
+        One set of parts for every office page; the list and the rules for each are in{' '}
+        <Mono>docs/OFFICE_UI.md</Mono> section 7. The per-area <Mono>shared.jsx</Mono> kits hand them on
+        under their old names. The rules with no React in them (when a window may close by itself, what
+        a Save says, when a question takes an answer) are in <Mono>kit/rules.js</Mono>, tested by{' '}
+        <Mono>api/test/shell-kit.test.mjs</Mono>. A part&apos;s office look is written with the{' '}
+        <Mono>office:</Mono> variant, since the phone app shares the parts.
+      </P>
+      <P>
+        <Mono>scripts/check-kit.mjs</Mono> (CI&apos;s Areas job) counts each office file&apos;s hand-drawn
+        controls against <Mono>scripts/kit-baseline.json</Mono>: a count may fall and never rise.{' '}
+        <Mono>--lower</Mono> writes the falls down; <Mono>kit-ok: why</Mono> in a comment on the line above
+        excuses one the kit has nothing for.
+      </P>
       <H3>Page records: one file per area</H3>
       <P>
         Since 22 Nov 2026 every page the menu can link to is one record in its area&apos;s file,{' '}

@@ -5,16 +5,18 @@
 // rows, delete confirm) come from the staff pages' shared file.
 
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { Btn as KitBtn, Check, inputCls } from '@/components/kit'
 import { agoText } from '@shared/techBoard.js'
 
-export {
-  PageHeader, Modal, Field, inputCls, ErrorNote, ConfirmDelete, SortableRows, Segmented,
-} from '@/components/staff/shared'
+// The plain parts are the office kit's (components/kit): new code imports them from there.
+export { PageHeader, Modal, Field, inputCls, ErrorNote, ConfirmDelete, SortableRows, Segmented, Section, PageLink, NumberBox } from '@/components/kit'
+export const Toggle = Check
+
+const KIND = { primary: 'main', danger: 'danger' }
+export const Btn = ({ variant, ...props }) => <KitBtn kind={KIND[variant] || 'plain'} {...props} />
 
 export const money = p => (Number(p) < 0 ? '−' : '') + '£' + (Math.abs(Number(p) || 0) / 100).toFixed(2)
 export const pct = n => (Number(n) || 0).toLocaleString('en-GB', { maximumFractionDigits: 2 }) + '%'
@@ -36,7 +38,7 @@ export function VenueSelect({ venues, venueId, onChange }) {
   if (venues.length < 2) return null
   return (
     <select value={venueId} onChange={e => onChange(e.target.value)} aria-label="Venue"
-      className="h-10 rounded-xl border bg-background px-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40">
+      className={cn(inputCls, 'w-auto')}>
       {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
     </select>
   )
@@ -46,60 +48,6 @@ export function VenueSelect({ venues, venueId, onChange }) {
 export function usePosSetup(venueId) {
   const api = useApi()
   return useQuery({ queryKey: ['pos-setup', venueId], queryFn: () => api.get(`/pos/venues/${venueId}/setup`), enabled: !!venueId })
-}
-
-/** A white card with an accent header (design rule 12). */
-export function Section({ title, hint, children, actions, bodyClass }) {
-  return (
-    <section className="rounded-xl border bg-background overflow-hidden">
-      <div className="px-4 py-3 section-head flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-0">
-          <h2 className="text-sm font-semibold">{title}</h2>
-          {hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}
-        </div>
-        {actions}
-      </div>
-      <div className={cn('p-4 space-y-4', bodyClass)}>{children}</div>
-    </section>
-  )
-}
-
-/**
- * A pointer to another page: a designer that has its own page and menu entry
- * (migration 241) says so on the page it used to be part of, and the other
- * way round. A link, not a button, so it works for View users inside a
- * page's disabled fieldset.
- */
-export function PageLink({ to, icon: Icon, title, children, label, testId }) {
-  return (
-    <div className="rounded-xl border bg-background px-4 py-3 flex flex-wrap items-center gap-3" data-testid={testId}>
-      {Icon && (
-        <span className="w-11 h-11 rounded-lg bg-muted flex items-center justify-center shrink-0">
-          <Icon className="w-5 h-5 text-muted-foreground" />
-        </span>
-      )}
-      <div className="flex-1 min-w-[180px]">
-        <p className="text-sm font-semibold">{title}</p>
-        {children && <p className="text-xs text-muted-foreground mt-0.5">{children}</p>}
-      </div>
-      <Link to={to}
-        className="inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg text-sm font-medium border bg-background hover:bg-muted touch-manipulation shrink-0">
-        {label} <ArrowRight className="w-4 h-4" />
-      </Link>
-    </div>
-  )
-}
-
-export function Toggle({ label, hint, checked, onChange, disabled, testid }) {
-  return (
-    <label className={cn('flex items-start gap-3 min-h-[44px] py-1 cursor-pointer touch-manipulation', disabled && 'opacity-50')}>
-      <input type="checkbox" checked={!!checked} disabled={disabled} onChange={e => onChange(e.target.checked)} className="w-5 h-5 mt-0.5 shrink-0" data-testid={testid} />
-      <span className="text-sm">
-        <span className="font-medium">{label}</span>
-        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
-      </span>
-    </label>
-  )
 }
 
 /**
@@ -130,37 +78,6 @@ export function SettingToggle({ label, hint, checked, onChange, disabled, testid
         {hint && <span className="block text-sm text-muted-foreground mt-1">{hint}</span>}
       </span>
     </label>
-  )
-}
-
-export function Btn({ children, onClick, variant = 'default', disabled, type = 'button', className, title, ...rest }) {
-  return (
-    <button {...rest} type={type} title={title} aria-label={title} onClick={onClick} disabled={disabled}
-      className={cn('inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0',
-        variant === 'primary' ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-          : variant === 'danger' ? 'bg-destructive text-destructive-foreground'
-            : 'border bg-background hover:bg-muted', className)}>
-      {children}
-    </button>
-  )
-}
-
-/** A small number box that keeps what was typed while focused (empty is allowed). */
-export function NumberBox({ value, onChange, decimals = 0, min = 0, max = 1e9, className, ariaLabel, placeholder }) {
-  const [text, setText] = useState(value == null ? '' : String(value))
-  const [focused, setFocused] = useState(false)
-  useEffect(() => { if (!focused) setText(value == null ? '' : String(value)) }, [value, focused])
-  return (
-    <input inputMode={decimals ? 'decimal' : 'numeric'} value={text} aria-label={ariaLabel} placeholder={placeholder}
-      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      onChange={e => {
-        const t = e.target.value.replace(decimals ? /[^0-9.]/g : /[^0-9]/g, '')
-        setText(t)
-        if (t === '') return onChange(null)
-        const n = Number(t)
-        if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, decimals ? Math.round(n * 10 ** decimals) / 10 ** decimals : Math.round(n))))
-      }}
-      className={cn('h-11 w-24 rounded-lg border bg-background px-3 text-sm tabular-nums touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40', className)} />
   )
 }
 

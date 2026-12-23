@@ -96,6 +96,10 @@ export default {
     plugin(({ addVariant }) => {
       addVariant('notouch', ':root:not([data-touch]) &')
       addVariant('touch', ':root[data-touch] &')
+      // `office:` applies only in the office (AppShell puts data-office on
+      // <html>, index.css): how the kit's parts (components/kit) look there
+      // while the phone app, which shares them, keeps its look.
+      addVariant('office', ':root[data-office] &')
     }),
   ],
 }

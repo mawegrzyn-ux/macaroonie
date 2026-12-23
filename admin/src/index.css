@@ -147,6 +147,10 @@
   --weight-medium: 600;
   --weight-semibold: 700;
 
+  /* A button's, a box's and a list's height, in the kit (components/kit). It
+     goes to 52 px once hand-drawn controls are on the kit (step 4). */
+  --control-h: 3rem;
+
   --radius:     0.875rem;
   --radius-box: 0.5rem;
   --radius-xl:  1.25rem;
@@ -231,4 +235,4 @@
    sticks out of it (a row of tabs) shows it inside its own edge. */
 :root[data-office] :has(> input:is(.sr-only, .opacity-0):focus-visible) { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
 :root[data-office] .overflow-hidden > :is(button, a, label):focus-visible { outline-offset: -4px; }
-:root[data-office] .overflow-hidden > .bg-primary:focus-visible { outline-color: hsl(var(--on-primary)); }
+:root[data-office] .overflow-hidden > :is(.bg-primary, .bg-foreground, .office\:bg-foreground):focus-visible { outline-color: currentColor; }
