@@ -8,18 +8,16 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 23 Dec 2026 at about 01:10Z, after nested pages in the website builder (#669,
-d53830f, migration 378) was merged. That followed the schedule exception dates fix (#668,
-dc01923, no migration), built in a session of its own and merged by the owner, which fixed
-bookings item 499 and recorded 503. Nested pages had one spec round, one review round (9
-findings, all fixed in one fix round) and a browser check at 1280 and 1015; all 10 checks were
-green on the first CI round. The owner's roadmap artifact ("Macaroonie roadmap") was brought up
-to 23 Dec in the same session. Two sessions were started on 22 Dec to build beside this one (In
-flight). The Table bookings session then merged its five waves on 23 Dec: #670 (holds and moves
-checks), #672 (one moves engine), #673 (tidy-ups), #674 (booking emails, migration 395) and #675
-(deposits, migrations 390 and 391; one review round, 4 confirmed money and rule findings and 2
-more, all fixed in one fix round), each green on the checked head. The next session starts from this file: ask the owner what to work on (SOS step 4);
-nothing below is to be started without them.
+Last written: 23 Dec 2026 at about 08:15Z, after the first three Inventory and food cost waves
+were merged on the owner's "merge when green": #678 (recipe history, migration 379), #682 (what was
+paid follows stock, margins at a paid basis, no migration) and #683 (allergen checks follow menu
+saves and new venues, a rule when one opens, one dish's calories, migration 380). Each had one
+review round (one reviewer with skeptics) and one fix round; all 10 checks were green on each
+checked head (#678 needed main merged in once more, as main moved while its CI ran). Before them
+the Table bookings session merged its five waves (#670, #672 to #675, migrations 390, 391 and
+395), and nested pages (#669, migration 378) and the exception dates fix (#668) were merged. The
+next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is
+to be started without them.
 
 ## Standing instructions
 
@@ -129,11 +127,18 @@ Questions put to the owner with no answer yet, and the work that stops until the
   reload, the full screen title, the 44 px drag grip, `is_legal` on a new page, a group with one
   location reaching its own pages, and AppShell's floating button over the builder's menu at
   1015 px. Say which to build.
-- **The inventory session** shows the owner a wave plan first and asks whether to merge each
-  wave's pull request when green and which "idea" stories to build. (The bookings session asked and
-  was answered on 22 Dec: merge when green; `bookings.deposit-ai-chat` not now; staff email items
-  179, 182 and 185 built, 181 not now; the widget refuses times off the slot grid. The three
-  "email designer" stories had already shipped on 16 Dec.)
+- **Inventory and food cost, waiting on the owner** (the wave plan is in the session that built
+  waves 1 to 3; the remaining waves are in In flight):
+  - which of the eight "idea" stories to build: `inventory.yield-from-pepper-marked`,
+    `matrix-own-venues`, `partial-accept-memory`, `count-undo`, `speed-at-scale`,
+    `quick-order-layouts`, `basket-more`, `receipt-split` (asked 22 Dec, no answer yet; the other question, merge each wave when green, was answered yes on 23 Dec);
+  - price creep alerts stay at standard prices: alerts on what was paid need a group setting naming
+    the basis they follow (`docs/claude/outstanding/stock.md` item 531);
+  - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
+    `invoice-live-check` (real spec sheets and invoices with the live model),
+    `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
+    rules apply) and `purchasing-use-scope` (what Purchasing Use covers; `shared-device-person`
+    waits on it).
 - **Table bookings, left for the owner** (`docs/claude/outstanding/bookings.md`):
   - the Stripe test-mode run of the deposits (`bookings.deposit-test-mode`): the 10 steps are in
     #675's description; first add `setup_intent.succeeded` to the platform's Connect webhook;
@@ -150,9 +155,14 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-- **Inventory and food cost** (session_01N2DW32chTN2oP1ujTexdSh, started 22 Dec 23:44Z): the
-  roadmap's 82 open stories, recipe cost history first. It works on its own branches and merges
-  only when the owner says so.
+- **Inventory and food cost** (session_01N2DW32chTN2oP1ujTexdSh): waves 1 to 3 merged (#678,
+  #682, #683, estimate rows IF1 to IF3; outstanding items 530, 531 and 532). Not started, in this
+  order: the rest of wave 3 (meal deal and goods allergen checks, `inventory.allergen-reports`);
+  wave 4, recipe editing and reading; 5, margins and prices; 6, counts, waste and transfers; 7,
+  usage, variance and food cost; 8, ordering from suppliers; 9, catalogue, invoices and returns;
+  10, Pepper for stock and costing; 11, production and labels; 12, venues per person, central
+  kitchen and franchisor recipes. Its numbers: migrations 381 to 389 left, outstanding 533 to 559.
+  Its three wave branches hold only merged work (their worktrees in this container may remain).
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged. The estimate rows are complete

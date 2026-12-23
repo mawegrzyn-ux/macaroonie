@@ -264,6 +264,12 @@ export function usageUnits(tokens, model = null) {
   return Math.round(costMicros(tokens, model) / UNIT_PRICE)
 }
 
+/** A picture's cost in US dollars (pictureCost() in shared/imageMakers.js) as units. */
+export const pictureUnits = usd => Math.max(0, Math.round((Number(usd) || 0) * 1e6 / UNIT_PRICE))
+
+/** Units back to US dollars at the unit price. */
+export const unitsCost = units => Math.round((Number(units) || 0) * UNIT_PRICE) / 1e6
+
 /** What a call cost in dollars at the list prices (PRICES; OTHER for a model not in it). */
 export function usageCost(tokens, model = null) {
   return Math.round(costMicros(tokens, model)) / 1e6
@@ -281,11 +287,13 @@ export const searchesIn = usage => Math.max(0, Number(usage?.server_tool_use?.we
  *  `searches` the web searches the response made. A call with a `model` is a
  *  model request and is also kept on its own (ai_requests, migration 271):
  *  `use` says what it was for (USES), `ms` how long the call took. */
-export async function addUsage(tenantId, channel, { requests = 1, input = 0, output = 0, cacheRead = 0, cacheWrite = 0, searches = 0, model = null, person = null, use = 'other', ms = null } = {}) {
+export async function addUsage(tenantId, channel, { requests = 1, input = 0, output = 0, cacheRead = 0, cacheWrite = 0, searches = 0, model = null, person = null, use = 'other', ms = null, pictures = 0, pictureUsd = 0 } = {}) {
   if (!tenantId) return
   const month = usageMonth()
   const tokens = { input, output, cacheRead, cacheWrite, searches }
-  const units = usageUnits(tokens, model)
+  // A picture (channel 'pictures', routes/aiImages.js) has no tokens: its
+  // units are its cost at the maker's list prices (pictureUnits()).
+  const units = usageUnits(tokens, model) + pictureUnits(pictureUsd)
   try {
     await withTenant(tenantId, async tx => {
       if (model) {
@@ -296,8 +304,8 @@ export async function addUsage(tenantId, channel, { requests = 1, input = 0, out
         `
       }
       await tx`
-        INSERT INTO ai_usage (tenant_id, month, channel, requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, units, web_searches)
-        VALUES (${tenantId}, ${month}, ${channel}, ${requests}, ${input}, ${output}, ${cacheRead}, ${cacheWrite}, ${units}, ${searches})
+        INSERT INTO ai_usage (tenant_id, month, channel, requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, units, web_searches, pictures)
+        VALUES (${tenantId}, ${month}, ${channel}, ${requests}, ${input}, ${output}, ${cacheRead}, ${cacheWrite}, ${units}, ${searches}, ${pictures})
         ON CONFLICT (tenant_id, month, channel) DO UPDATE SET
           requests           = ai_usage.requests           + EXCLUDED.requests,
           input_tokens       = ai_usage.input_tokens       + EXCLUDED.input_tokens,
@@ -306,6 +314,7 @@ export async function addUsage(tenantId, channel, { requests = 1, input = 0, out
           cache_write_tokens = ai_usage.cache_write_tokens + EXCLUDED.cache_write_tokens,
           units              = ai_usage.units              + EXCLUDED.units,
           web_searches       = ai_usage.web_searches       + EXCLUDED.web_searches,
+          pictures           = ai_usage.pictures           + EXCLUDED.pictures,
           updated_at         = now()
       `
       if (!person?.sub) return

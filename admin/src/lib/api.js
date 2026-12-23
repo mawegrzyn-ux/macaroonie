@@ -6,7 +6,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { useCallback } from 'react'
 import { needsSignIn, mayRenew, leaveGuarded, RENEWAL_KEY, SIGN_IN_WORDS } from '@shared/signIn.js'
 import { sharedHeaders, askWho, forgetDevice, PERSON_CODES, OTHER_GROUP } from './sharedDevice'
-import { inOfficeApp } from './officeApp'
+import { inOfficeApp, saveFile } from './officeApp'
 
 const BASE = '/api'
 
@@ -205,21 +205,15 @@ export function useApi() {
     return sharedRetry(() => request(token, method, path, body))
   }, [getToken])
 
-  // download: fetches a binary resource with auth and triggers a browser Save dialog.
+  // download: fetches a binary resource with auth and saves it: a browser's
+  // Save, or the Office app's share sheet (saveFile() in lib/officeApp.jsx).
   const download = useCallback(async (path, filename) => {
     const token = await getToken()
     const res   = await fetch(`${BASE}${path}`, {
       headers: authHeaders(token),
     })
     if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
-    const blob = await res.blob()
-    const url  = URL.createObjectURL(blob)
-    const a    = document.createElement('a')
-    a.href     = url
-    a.download = filename ?? path.split('/').pop()
-    a.click()
-    // Some browsers start the save after this tick: let go of the blob later.
-    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+    await saveFile(await res.blob(), filename ?? path.split('/').pop())
   }, [getToken])
 
   // upload: posts multipart/form-data (file + optional fields) to the API.
@@ -295,17 +289,9 @@ export function useApi() {
     })
     if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
     const named = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')
-    const blob  = await res.blob()
-    const url   = URL.createObjectURL(blob)
-    const a     = document.createElement('a')
-    a.href      = url
-    a.download  = named?.[1] || fallbackName || 'download'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    // Some browsers start the save after this tick: let go of the blob later.
-    setTimeout(() => URL.revokeObjectURL(url), 30000)
-    return a.download
+    const name  = named?.[1] || fallbackName || 'download'
+    await saveFile(await res.blob(), name)
+    return name
   }, [getToken])
 
   // stream: POSTs JSON asking for server-sent events and calls onEvent with

@@ -108,3 +108,39 @@ test('a chat exports as a Markdown file: what the chat shows, with its cards in 
   assert.match(plain.body, /^# Chat with Pepper\n/)
   assert.match(plain.body, /\*\*You:\*\* Hello there\n\n\*\*Pepper:\*\*\n\nNoted\./)
 })
+
+test('Earlier chats finds a chat by its name: every word, any order, across all of them, only the person\'s own', async () => {
+  const brixton = await say(owner, 'Covers at Brixton on Friday?')
+  await ok(owner.patch('/api/ai/conversations/' + brixton.conversation_id, { title: 'Brixton Friday covers' }))
+  const pct = await say(owner, 'What is 50% of the wage bill?')
+  await say(admin, 'Brixton rota for Friday')
+  // An old, unnamed chat past the 30 the list shows is still found.
+  const [old] = await sql`
+    INSERT INTO ai_conversations (tenant_id, channel, user_sub, system_prompt, title, updated_at)
+    VALUES (${ids.a}, 'staff_chat', ${A.owner}, 'x', 'Brixton deep clean', now() - interval '60 days')
+    RETURNING id`
+  const [blank] = await sql`
+    INSERT INTO ai_conversations (tenant_id, channel, user_sub, system_prompt, title, updated_at)
+    VALUES (${ids.a}, 'staff_chat', ${A.owner}, 'x', NULL, now() - interval '61 days')
+    RETURNING id`
+  await sql`
+    INSERT INTO ai_conversations (tenant_id, channel, user_sub, system_prompt, title)
+    SELECT ${ids.a}, 'staff_chat', ${A.owner}, 'x', 'Filler ' || g FROM generate_series(1, 30) g`
+
+  const find = async (q, who = owner) => (await ok(who.get('/api/ai/conversations?q=' + encodeURIComponent(q)))).map(c => c.id)
+  assert.equal((await ok(owner.get('/api/ai/conversations'))).length, 30, 'the list still shows 30')
+  assert.deepEqual(await find('friday BRIXTON'), [brixton.conversation_id], 'every word, in any order, case ignored')
+  assert.deepEqual(await find('brixton'), [brixton.conversation_id, old.id], 'newest first, older ones included')
+  assert.deepEqual(await find('  deep\n clean '), [old.id])
+  assert.deepEqual(await find('brixton tuesday'), [], 'every word must be in the name')
+  assert.ok((await find('new chat')).includes(blank.id), 'an unnamed chat by the name the list shows')
+  // % and _ are letters here, not patterns.
+  assert.deepEqual(await find('50%'), [pct.conversation_id])
+  assert.deepEqual(await find('%'), [pct.conversation_id])
+  assert.deepEqual(await find('_'), [])
+  assert.equal((await find('')).length, 30, 'an empty search is the list')
+  // Another person's and another group's chats are never found.
+  assert.deepEqual(await find('brixton', admin), [(await ok(admin.get('/api/ai/conversations')))[0].id])
+  assert.deepEqual(await find('brixton', ownerB), [])
+  await sql`DELETE FROM ai_conversations WHERE tenant_id = ${ids.a} AND title LIKE 'Filler %'`
+})
