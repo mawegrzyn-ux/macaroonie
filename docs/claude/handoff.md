@@ -8,14 +8,13 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 22 Dec 2026 at about 21:05Z, after the CI rules check and the schedule exception
-delete (#663, 575948a, no migration) and then the voucher code check (#666, 1d9200d, no
-migration) were merged. That followed #664 (Pepper in the page builder
-and brand fonts, migration 377) and its handoff #665. #663 had one review round with skeptics and
-one fix round. Its first CI run had one failure by chance in a voucher test (the rerun was
-green), which #666 then fixed in a session of its own: a code inside a reason is now found by
-`codeInText()` (`shared/vouchers.js`), ordinary reasons pass, and the test pins its code;
-outstanding 502 holds what it left. Main was then merged in, and all 10 checks were green. The next session starts
+Last written: 23 Dec 2026 at about 00:30Z, after the schedule exception dates fix (#668,
+dc01923, no migration; outstanding 499), asked for by the owner in a fresh session ("fix the exception card dates").
+The exception routes now return `date_from` and `date_to` as `YYYY-MM-DD` text, so the cards
+show DD/MM/YYYY. One CI fix round (the new test file was in no area: the local area map check ran
+before the file was staged) and one re-run: API tests part 4 failed by the clock, the sold-out
+test in `reports-extras` across midnight (outstanding 504). All 10 checks were then green. Before
+that: #663 (CI rules check, exception delete) and #666 (voucher code check). The next session starts
 from this file: ask the owner what to work on (SOS step 4); nothing below is to be started without them.
 
 ## Standing instructions
@@ -102,11 +101,14 @@ Questions put to the owner with no answer yet, and the work that stops until the
   the bucket's CORS (local storage today serves them on every host); say if a "used by" list beside
   each font, or a check of the whole font file, is wanted.
 - **Found by #663, not built** (say whether to fix):
-  - bookings item 499: a schedule exception's card shows its dates as "01T00:00:00.000Z/03/2027",
-    and has since March 2026, because the routes return the date columns as timestamps (rule 9);
   - bookings item 501: `Schedule.jsx` uses TanStack v4's `invalidateQueries([...])`, which
     refreshes every query after a save;
   - core item 500: what the Rules check doesn't do.
+- **Found by #668, not built** (say whether to fix):
+  - bookings item 503: date overrides' answers still send `override_date` as a timestamp (no
+    screen reads it wrongly today);
+  - reports item 504: the sold-out test in `reports-extras` fails when a CI run crosses the
+    venue's midnight (it did on #668; the re-run passed).
 - **Server and settings the owner holds**: rotating the Redis password (`setup.sh`, see
   `docs/claude/outstanding/shell.md`, the server), `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`
   (`till.md`), and bookings item 438 (the widget's one-shot `/book` and the schedule).
@@ -117,6 +119,6 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 "Nothing in flight" once the wave is merged.
 
 Nothing in flight once this file's pull request is merged: no other pull request or background
-run. The estimate rows are complete to the voucher code check (#666) and the CI rules check and
-schedule exception delete (#663); this file's own pull request has no row. The session branch `ccr-8a02ce1e-6lipav`
-holds only merged work.
+run. The estimate rows are complete to the schedule exception dates fix (#668); this file's own
+pull request has no row. The session branch `claude/schedule-exception-dates` holds only merged
+work.
