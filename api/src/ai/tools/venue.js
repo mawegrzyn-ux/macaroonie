@@ -25,7 +25,7 @@ import { withTenant } from '../../config/db.js'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import {
   DateStr, VenueText, venueFor, venueToday, longDate, shortDate, localParts, zonedInstant, addDays,
-  plural, pickByName, audited, surnameOf, CustomIn, customPlan,
+  plural, pickByName, audited, surnameOf, CustomIn, customPlan, splitArrows,
 } from './util.js'
 import { loadDefinitions, customLines } from '../../services/customFields.js'
 
@@ -516,7 +516,8 @@ export const venueTools = [
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'rules', 'manage')
       const p = await rulesPlan(ctx, input)
-      return { title: 'Change booking rules?', lines: p.lines, confirmLabel: 'Save' }
+      const ba = splitArrows(p.lines)
+      return { title: 'Change booking rules?', lines: ba.rest, before: ba.before, after: ba.after, confirmLabel: 'Save' }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'rules', 'manage')

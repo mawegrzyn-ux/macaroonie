@@ -77,6 +77,7 @@ import {
   deliveryDayProblem, deadlineText, slotText, deadlinePassed, quickOrder, outOfStock,
 } from '../../../../shared/procurement.js'
 import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor } from './util.js'
+import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 import { barcodeProblem } from '../../../../shared/catalogue.js'
 import { returnLinesProblem, returnTotals, RETURN_REASONS, RETURN_REASON_KEYS } from '../../../../shared/returns.js'
 
@@ -1529,9 +1530,15 @@ export const purchasingTools = [
     description:
       'Changes an inventory item: name, category (null = none; a new name makes the category), storage, code, notes, ' +
       'or switches it off (active: false; it then isn\'t offered on orders) or back on. counted_in can only change ' +
-      'while the item has no supplier prices or pars. Prices: update_supplier_price.',
+      'while the item has no supplier prices or pars. Prices: update_supplier_price. kcal: its energy from the label or a ' +
+      'food table, per 100 g (kept in g), per 100 ml (kept in ml) or each (kept in each); null clears it. yield_pct: the ' +
+      'usable share after trimming, 1 to 100.',
     input: z.object({
       item:       z.string().min(1).max(200).describe('Name, code or item_id'),
+      // inventory.item-sizes-in-bulk: an item's energy and yield, as the Units and yield card saves them.
+      kcal:       z.number().min(0).max(100000).nullable().optional().describe('kcal per 100 g or 100 ml, or each when it is counted in each'),
+      kcal_source: z.string().max(200).optional().describe('Where the figure came from (the label, a food table)'),
+      yield_pct:  z.number().min(1).max(100).optional(),
       name:       z.string().trim().min(1).max(200).optional(),
       counted_in: BaseUnitIn.optional(),
       storage:    Storage.optional(),
@@ -1644,7 +1651,9 @@ export const purchasingTools = [
       const p = await priceChangePlan(ctx, input)
       return {
         title: 'Change ' + p.item.name + ' from ' + p.quote.supplier_name + '?',
-        lines: [p.quote.supplier_name + ', ' + packLabel(p.quote), ...p.lines],
+        lines: [p.quote.supplier_name + ', ' + packLabel(p.quote)],
+        before: p.before,
+        after: p.after,
         ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
         confirmLabel: 'Save price',
       }
@@ -2993,6 +3002,22 @@ async function itemChangePlan(ctx, input) {
       }
     }
   }
+  // inventory.item-sizes-in-bulk: energy per 100 g / 100 ml, or each, as the item is kept; yield as typed (a person's own).
+  if (input.kcal !== undefined) {
+    const each = item.base_unit === 'each'
+    const now = each ? item.kcal_each : item.kcal_per_100g
+    if ((now == null ? null : Number(now)) !== input.kcal) {
+      body[each ? 'kcal_each' : 'kcal_per_100g'] = input.kcal
+      // A new figure never keeps the old one's source: what Pepper was told, or Pepper's.
+      body.kcal_source = (input.kcal_source?.trim() || 'Told to ' + ASSISTANT_NAME).slice(0, 200)
+      const per = each ? ' each' : item.base_unit === 'ml' ? ' per 100 ml' : ' per 100 g'
+      lines.push('Energy: ' + (now == null ? 'not known' : now + ' kcal' + per) + ' to ' + (input.kcal == null ? 'not known' : input.kcal + ' kcal' + per))
+    }
+  }
+  if (input.yield_pct !== undefined && Number(item.yield_pct ?? 100) !== input.yield_pct) {
+    body.yield_pct = input.yield_pct
+    lines.push('Yield: ' + (item.yield_pct ?? 100) + '% to ' + input.yield_pct + '%')
+  }
   const custom = await customPlan(ctx, 'purchasing.items', input.custom, { current: item.custom })
   if (custom.lines.length) { body.custom = custom.values; lines.push(...custom.lines) }
   if (!lines.length) throw new ToolError('Nothing to change: ' + item.name + ' already has those details.', 422)
@@ -3036,6 +3061,9 @@ async function priceChangePlan(ctx, input) {
   const cur = venues[0]?.currency || 'GBP'
   const body = {}
   const lines = []
+  const before = [], after = []
+  // One field changing: "Label: from" in Now, "Label: to" in After.
+  const pair = (label, from, to) => { before.push(label + ': ' + from); after.push(label + ': ' + to); lines.push(label) }
   const warnings = []
   const packChange = ['pack_name', 'pack_count', 'pack_size', 'pack_unit'].some(k => input[k] !== undefined)
   const spec = {
@@ -3050,37 +3078,36 @@ async function priceChangePlan(ctx, input) {
       ...(input.pack_size !== undefined ? { pack_qty: input.pack_size } : {}),
       ...(input.pack_unit !== undefined ? { pack_unit: input.pack_unit } : {}),
     })
-    lines.push('Pack: ' + packLabel(quote) + ' to ' + packLabel(spec))
+    pair('Pack', packLabel(quote), packLabel(spec))
   }
   if (input.price !== undefined && Math.abs(input.price - quote.price) > 1e-9) {
     body.price = input.price
-    lines.push('Price: ' + money(quote.price, cur) + ' to ' + priceText({ pack_base_qty: pb }, input.price, item.base_unit, cur))
+    pair('Price', priceText(quote, quote.price, item.base_unit, cur), priceText({ pack_base_qty: pb }, input.price, item.base_unit, cur))
     const change = quote.price > 0 ? (input.price - quote.price) / quote.price : 0
     if (Math.abs(change) >= 0.2) warnings.push('That is ' + (change > 0 ? 'up' : 'down') + ' ' + Math.round(Math.abs(change) * 100) + '% on the current price.')
   } else if (packChange) {
-    lines.push('Price stays ' + priceText({ pack_base_qty: pb }, quote.price, item.base_unit, cur))
+    pair('Price', priceText(quote, quote.price, item.base_unit, cur), priceText({ pack_base_qty: pb }, quote.price, item.base_unit, cur) + ' (the same per pack)')
   }
   if (input.vat_rate !== undefined && input.vat_rate !== Number(quote.vat_rate)) {
     body.vat_rate = input.vat_rate
-    lines.push('VAT: ' + fmtNum(quote.vat_rate) + '% to ' + fmtNum(input.vat_rate) + '%')
+    pair('VAT', fmtNum(quote.vat_rate) + '%', fmtNum(input.vat_rate) + '%')
   }
   for (const [k, label] of [['supplier_code', 'Supplier code'], ['barcode', 'Barcode'], ['product_name', 'Product name'], ['min_qty', 'Minimum packs'], ['order_multiple', 'Steps of']]) {
     if (input[k] === undefined) continue
     const v = input[k] === '' ? null : input[k]
     if ((v ?? null) === (quote[k] ?? null)) continue
     body[k] = v
-    lines.push(label + ': ' + show(quote[k]) + ' to ' + show(v))
+    pair(label, show(quote[k]), show(v))
   }
   if (input.active !== undefined && input.active !== quote.is_active) {
     body.is_active = input.active
-    lines.push(input.active ? 'Switch this price back on' : 'Switch this price off (it won\'t be ordered on)')
+    pair('This price', quote.is_active ? 'on' : 'off', input.active ? 'on' : 'off (it won\'t be ordered on)')
   }
   const venuePrices = (input.venue_prices || []).map(v => {
     const venue = venues.find(x => x.id === v.venue_id)
     if (!venue) throw new ToolError('Venue not found. Use list_venues.', 404)
-    const before = quote.venue_prices?.[venue.id]
-    lines.push(venue.name + ': ' + (before == null ? 'company price' : money(before, cur)) + ' to ' +
-      (v.price == null ? 'company price' : money(v.price, cur)))
+    const was = quote.venue_prices?.[venue.id]
+    pair(venue.name, was == null ? 'company price' : money(was, cur), v.price == null ? 'company price' : money(v.price, cur))
     return { id: venue.id, price: v.price }
   })
   if (!lines.length || (!Object.keys(body).length && !venuePrices.length)) throw new ToolError('Nothing to change on that price.', 422)
@@ -3091,7 +3118,7 @@ async function priceChangePlan(ctx, input) {
     const owner = liveCodeOwner(items, quote.supplier_id, code, quote.id)
     if (owner) throw codeClash(owner, code)
   }
-  return { item, quote, body, lines, venuePrices, warnings }
+  return { item, quote, body, lines, before, after, venuePrices, warnings }
 }
 
 async function preferredPlan(ctx, input) {

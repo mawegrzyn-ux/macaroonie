@@ -18,6 +18,7 @@ const { fillTenant } = await import('./support/fixtures.mjs')
 const { MONDAY } = await import('./support/fixtures/parts.mjs')
 const { VOICE_CONFIRM_TOOLS } = await import('../src/ai/chat.js')
 const { audienceTools } = await import('../src/ai/tools/index.js')
+const { splitArrows, capSides } = await import('../src/ai/tools/util.js')
 
 let ids, owner, V, venueName, bob
 const text = s => [{ type: 'text', text: s }]
@@ -65,6 +66,68 @@ async function liveDish() {
 test('only reversible checks can ever be confirmed by voice', () => {
   const tools = audienceTools('staff')
   for (const name of VOICE_CONFIRM_TOOLS) assert.equal(tools.find(t => t.name === name).class, 'reversible', name)
+})
+
+test('splitArrows(): the label ends at the first colon, after a From week; kept lines and long lists', () => {
+  assert.deepEqual(splitArrows(['Jo, Ware', 'Role: Chef: Head → Waiter', 'From w/c 12 Oct 2026: Pay: £10.00 an hour → £11.00 an hour', 'Shoe size: 9 → 10', 'From w/c 12 Oct 2026; earlier weeks keep pay £9.00.'], { keep: ['Shoe size: 9 → 10'] }), {
+    before: ['Role: Chef: Head', 'From w/c 12 Oct 2026: Pay: £10.00 an hour'],
+    after: ['Role: Waiter', 'From w/c 12 Oct 2026: Pay: £11.00 an hour'],
+    rest: ['Jo, Ware', 'Shoe size: 9 → 10', 'From w/c 12 Oct 2026; earlier weeks keep pay £9.00.'],
+  })
+  const many = Array.from({ length: 25 }, (_, i) => 'Dish ' + i + ': £1.00')
+  const capped = capSides(many, many)
+  assert.equal(capped.before.length, 20)
+  assert.equal(capped.before.at(-1), '... and 6 more', 'the last line says how many are left out')
+  assert.deepEqual(capSides(many.slice(0, 20), many.slice(0, 20)).before, many.slice(0, 20), 'twenty fit')
+})
+
+test('prices, supplier prices, the rota, booking rules and staff details show Now and After', async () => {
+  const cancel = card => ok(owner.post(`/api/ai/actions/${card.id}/cancel`, {}))
+  const menu = (await ok(owner.get('/api/menus'))).find(m => / Lunch$/.test(m.name))
+  const mark = menu.name.replace(/ Lunch$/, '')
+  const sameLabels = card => card.before.forEach((b, i) => assert.equal(b.split(': ')[0], card.after[i].split(': ')[0], b))
+
+  const prices = (await cardFor('change_prices', { menu: menu.name, dishes: [mark + ' Pad Thai'], change: { mode: 'percent', value: 10 }, round_to: 5 })).card
+  assert.deepEqual([prices.lines, prices.before, prices.after], [
+    ['Up 10%, rounded to the nearest 5p'], [mark + ' Pad Thai: £12.50, Large £2.50'], [mark + ' Pad Thai: £13.75, Large £2.75'],
+  ])
+  await cancel(prices)
+
+  const quote = (await cardFor('update_supplier_price', { item: mark + ' Oil', supplier: mark + ' Fresh Co', price: 13, vat_rate: 20 })).card
+  assert.match(quote.before[0], /^Price: £9\.00 ex VAT/)
+  assert.match(quote.after[0], /^Price: £13\.00 ex VAT/)
+  assert.equal(quote.after[1], 'VAT: 20%')
+  sameLabels(quote)
+  assert.ok(!quote.lines.some(l => / to /.test(l)), 'no from-to lines left: ' + quote.lines.join(' | '))
+  await cancel(quote)
+
+  const jo = mark + ' Jo Bloggs'
+  const tue = '2026-10-20'
+  const rota = (await cardFor('set_rota', { venue: venueName, changes: [
+    { person: jo, date: MONDAY, status: 'sick' }, { person: jo, date: tue, shift: mark + ' Lunch' },
+  ] })).card
+  const day = d => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(d + 'T12:00:00Z'))
+  assert.deepEqual([rota.before, rota.after], [
+    [jo + ', ' + day(MONDAY) + ': ' + mark + ' Lunch', jo + ', ' + day(tue) + ': nothing'],
+    [jo + ', ' + day(MONDAY) + ': Sick (' + mark + ' Lunch)', jo + ', ' + day(tue) + ': ' + mark + ' Lunch'],
+  ])
+  assert.equal(rota.lines.length, 1, 'the venue and week only')
+  await cancel(rota)
+
+  const rules = (await cardFor('update_booking_rules', { venue: venueName, max_covers: 7, buffer_after_mins: 25 })).card
+  assert.deepEqual(rules.after, ['Largest party: 7 guests', 'Gap after a booking: 25 minutes'])
+  sameLabels(rules)
+  assert.deepEqual(rules.lines, [venueName])
+  await cancel(rules)
+
+  const sam = mark + ' Sam Smith'
+  const leaving = (await cardFor('set_staff_leaving', { venue: venueName, person: sam, last_working_day: '2027-01-31' })).card
+  assert.deepEqual([leaving.before, leaving.after], [['Last working day: none'], ['Last working day: Sunday, 31 January 2027']])
+  await cancel(leaving)
+
+  const staff = (await cardFor('update_staff_member', { venue: venueName, person: sam, name: sam + 'son' })).card
+  assert.deepEqual([staff.before, staff.after], [['Name: ' + sam], ['Name: ' + sam + 'son']])
+  await cancel(staff)
 })
 
 test('a card says its class and shows the record before and after', async () => {

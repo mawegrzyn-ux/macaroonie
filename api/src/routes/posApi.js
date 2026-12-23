@@ -108,7 +108,7 @@ import { deviceEvent } from '../../../shared/pos/deviceRules.js'
 import { printJobKey } from '../../../shared/pos/printing.js'
 import { KITCHEN_DEVICE_EVENTS, BUMP_KINDS, FLOW_SWITCH_OFF } from '../../../shared/pos/kitchen.js'
 import { cleanTaps, TAPS_KEEP_DAYS } from '../../../shared/pos/tillTaps.js'
-import { kioskConfig, readPreviewToken, previewDevice } from '../services/kioskSvc.js'
+import { kioskConfig, visitConfig, readPreviewToken, previewDevice } from '../services/kioskSvc.js'
 import { saveVisits, MAX_VISITS } from '../services/kioskJourneySvc.js'
 import { kioskReceipt, sendWaitingReceipts } from '../services/receiptSvc.js'
 import { settleChangedChecks } from '../services/loyaltySvc.js'
@@ -492,6 +492,12 @@ export default async function posApiRoutes(app) {
     const p = await readPreviewToken(req.query.token)
     if (!p) throw httpError(401, 'This preview link has run out: open the preview again from Store tech')
     return withTenant(p.tenantId, async tx => {
+      if (p.visitId) {
+        // A guest's visit played back as they saw it (Kiosk analytics, migration 401).
+        const config = await visitConfig(tx, p.tenantId, p.visitId)
+        if (!config) throw httpError(404, 'This visit can\'t be played back any more')
+        return config
+      }
       const device = previewDevice(p)
       const [d] = await tx`SELECT id FROM kiosk_designs WHERE id = ${p.designId} AND tenant_id = ${p.tenantId}`
       if (!d) throw httpError(404, 'Kiosk design not found')

@@ -10,7 +10,10 @@
 //                     counter), sold out, tags and the allergen notice, its
 //                     design and the translations for the design's languages.
 //                     No staff and no PINs: a kiosk is a public screen.
-//   loadDesign()      the design a kiosk uses (its own, else the tenant's first)
+//                     `copies` names the design's copy and the menu releases it
+//                     was made from, which the kiosk keeps with each visit
+//   visitConfig()     the same for a recorded visit played back: the design and
+//                     the menus as the guest saw them (migration 401)
 //   previewToken() / readPreviewToken()   a signed link for the design
 //                     editor's live preview (no pairing needed, 12 hours),
 //                     with the menu as published or with its changes not
@@ -56,17 +59,34 @@ function streamOrderTypes(stream, types) {
   }))
 }
 
-/** A kiosk's design: the one it names, else the tenant's first, else the defaults. */
-export async function loadDesign(tx, tenantId, designId) {
+/**
+ * A kiosk's design row: the one it names, else the tenant's first, else null
+ * (the standard look). version_id: its newest copy (kiosk_design_versions,
+ * kept by a trigger), read with it so the two always belong together.
+ */
+async function loadDesign(tx, tenantId, designId) {
+  const cols = tx`d.id, d.name, d.settings, (
+    SELECT v.id FROM kiosk_design_versions v WHERE v.design_id = d.id AND v.tenant_id = d.tenant_id
+     ORDER BY v.saved_at DESC, v.id DESC LIMIT 1) AS version_id`
   const rows = designId
-    ? await tx`SELECT id, name, settings, updated_at FROM kiosk_designs WHERE id = ${designId} AND tenant_id = ${tenantId}`
+    ? await tx`SELECT ${cols} FROM kiosk_designs d WHERE d.id = ${designId} AND d.tenant_id = ${tenantId}`
     : []
   const [row] = rows.length ? rows
-    : await tx`SELECT id, name, settings, updated_at FROM kiosk_designs WHERE tenant_id = ${tenantId} ORDER BY created_at LIMIT 1`
-  return row
-    ? { id: row.id, name: row.name, ...normaliseDesign(row.settings) }
-    : { id: null, name: 'Standard', ...normaliseDesign({}) }
+    : await tx`SELECT ${cols} FROM kiosk_designs d WHERE d.tenant_id = ${tenantId} ORDER BY d.created_at LIMIT 1`
+  return row || null
 }
+
+const designView = row => (row
+  ? { id: row.id, name: row.name, ...normaliseDesign(row.settings) }
+  : { id: null, name: 'Standard', ...normaliseDesign({}) })
+
+/**
+ * What a kiosk's config was made from, for the visits it records (migration
+ * 401): { design_version_id (null for the standard look), release_ids }. A
+ * design without a copy gives null, and its visits are recorded without.
+ */
+const configCopies = (design, releaseIds) => (design && !design.version_id ? null
+  : { design_version_id: design?.version_id ?? null, release_ids: releaseIds })
 
 /** Translations for these languages: { lang: { key: text } }. */
 export async function loadTranslations(tx, tenantId, langs) {
@@ -85,14 +105,16 @@ export async function loadTranslations(tx, tenantId, langs) {
  * settings: { revenue_stream_id, design_id, card_reader } }. designOverride
  * (the editor's preview) replaces the stored design's settings. menuVersion
  * 'draft' (previews only) shows the menus with changes not published yet.
+ * seen (visitConfig(), a visit played back): { design: its copy's row or null
+ * for the standard look, releaseIds } instead of what is live now.
  */
-export async function kioskConfig(tx, tenantId, venueId, device, { designOverride = null, preview = false, menuVersion = 'live' } = {}) {
+export async function kioskConfig(tx, tenantId, venueId, device, { designOverride = null, preview = false, menuVersion = 'live', seen = null } = {}) {
   const version = preview && menuVersion === 'draft' ? 'draft' : 'live'
   const venue = await ownVenue(tx, tenantId, venueId)
   const settings = await ensureSettings(tx, tenantId, venueId)
   await ensureTaxDefaults(tx, tenantId)
   const ds = device.settings || {}
-  const [streams, orderTypes, taxRates, groups, design] = await Promise.all([
+  const [streams, orderTypes, taxRates, groups, designRow] = await Promise.all([
     loadStreams(tx, tenantId, venueId, { activeOnly: true }),
     loadOrderTypes(tx, tenantId),
     loadTaxRates(tx, tenantId),
@@ -106,15 +128,17 @@ export async function kioskConfig(tx, tenantId, venueId, device, { designOverrid
          LEFT JOIN menu_variant_options o ON o.group_id = g.id AND o.tenant_id = g.tenant_id
         WHERE g.tenant_id = ${tenantId}
         GROUP BY g.id`,
-    loadDesign(tx, tenantId, ds.design_id || null),
+    seen ? seen.design : loadDesign(tx, tenantId, ds.design_id || null),
   ])
+  const design = designView(designRow)
   const stream = streams.find(r => r.id === ds.revenue_stream_id) || streams[0] || null
   // The order flows that run on this venue's kiosks (migration 236): the
   // dishes they put on by themselves stay known from a section hidden on
   // the website (a paper bag).
   const flows = await loadOrderFlows(tx, tenantId, venueId, { app: 'kiosk' })
   const { menus, items, section_items, dietary } = await tillMenuData(tx, tenantId, venueId, stream ? [stream] : [], {
-    guest: true, allStreams: streams, version, channel: 'kiosk', keepIds: new Set(flowDishIds({ list: flows })),
+    guest: true, allStreams: streams, version, keepIds: new Set(flowDishIds({ list: flows })),
+    ...(seen ? { releaseIds: seen.releaseIds } : { channel: 'kiosk' }),
   })
   const tz = venue.timezone || 'Europe/London'
   const promotions = (await venuePromotions(tx, { id: venueId, tenant_id: tenantId }, venueNow(tz).date, 'pos'))
@@ -151,6 +175,8 @@ export async function kioskConfig(tx, tenantId, venueId, device, { designOverrid
     allergen_notice: await loadAllergenNotice(tx, tenantId),
     promotions,
     design: finalDesign,
+    // What a visit is played back from (journey.js sends it with each one).
+    copies: preview ? null : configCopies(designRow, menus.map(m => m.release_id)),
     // The kiosk receipt design (migration 190): null = the built-in layout.
     print_layouts: { receipt: (await printLayouts(tx, tenantId, venueId)).kiosk_receipt },
     translations: await loadTranslations(tx, tenantId, finalDesign.languages.enabled),
@@ -178,15 +204,41 @@ export async function kioskConfig(tx, tenantId, venueId, device, { designOverrid
 
 const PREVIEW_HOURS = 12
 
-/** A link token for previewing a design at a venue (with one of its revenue streams; menu 'live' | 'draft'). */
-export function previewToken({ tenantId, venueId, designId, streamId = null, menu = 'live' }) {
-  return makeLink('kiosk', { t: tenantId, v: venueId, d: designId, s: streamId, ...(menu === 'draft' ? { m: 'draft' } : {}) }, PREVIEW_HOURS)
+/**
+ * A link token for previewing a design at a venue (with one of its revenue
+ * streams; menu 'live' | 'draft'), or with visitId for playing that visit
+ * back as the guest saw it.
+ */
+export function previewToken({ tenantId, venueId, designId, streamId = null, menu = 'live', visitId = null }) {
+  return makeLink('kiosk', { t: tenantId, v: venueId, d: designId, s: streamId, ...(menu === 'draft' ? { m: 'draft' } : {}), ...(visitId ? { x: visitId } : {}) }, PREVIEW_HOURS)
 }
 
-/** { tenantId, venueId, designId, streamId, menuVersion } for a valid, unexpired token, else null. */
+/** { tenantId, venueId, designId, streamId, menuVersion, visitId } for a valid, unexpired token, else null. */
 export async function readPreviewToken(token) {
   const p = await readLink('kiosk', token)
-  return p ? { tenantId: p.t, venueId: p.v, designId: p.d, streamId: p.s || null, menuVersion: p.m === 'draft' ? 'draft' : 'live' } : null
+  return p ? { tenantId: p.t, venueId: p.v, designId: p.d, streamId: p.s || null, menuVersion: p.m === 'draft' ? 'draft' : 'live', visitId: p.x || null } : null
+}
+
+/**
+ * The config a recorded visit is played back with: its design's copy and the
+ * menu releases the kiosk was showing (migration 401), or null when the visit
+ * was recorded without them or its recording has been cleared. What has no
+ * copies is as it is now: offers, taxes, order types, the words in other
+ * languages and the option group library (pictures, choices in a choice).
+ */
+export async function visitConfig(tx, tenantId, visitId) {
+  const [v] = await tx`
+    SELECT s.venue_id, s.revenue_stream_id, s.release_ids, c.id AS copy_id, c.design_id, c.name, c.settings
+      FROM kiosk_sessions s
+      LEFT JOIN kiosk_design_versions c ON c.id = s.design_version_id AND c.tenant_id = s.tenant_id
+     WHERE s.tenant_id = ${tenantId} AND s.id = ${visitId} AND s.release_ids IS NOT NULL AND s.events IS NOT NULL`
+  if (!v) return null
+  const design = v.copy_id ? { id: v.design_id, name: v.name, settings: v.settings } : null
+  const config = await kioskConfig(tx, tenantId, v.venue_id, previewDevice({ designId: v.design_id, streamId: v.revenue_stream_id }), {
+    preview: true, seen: { design, releaseIds: v.release_ids },
+  })
+  // Sold out is the guest's own, from the recording (journey.js `off`), not today's.
+  return { ...config, sold_out: [] }
 }
 
 /**
