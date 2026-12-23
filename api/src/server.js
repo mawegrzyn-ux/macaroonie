@@ -1,7 +1,7 @@
 // src/server.js  (replace existing)
 // Adds: WS server attachment after HTTP listen.
 
-import { buildApp, closeHttp }               from './app.js'
+import { buildApp, closeHttp, drainHttp }               from './app.js'
 import { sql, systemSql, reportSql }         from './config/db.js'
 import { env }                               from './config/env.js'
 import { attachWss, closeWss }               from './config/ws.js'
@@ -34,8 +34,9 @@ let stopAlerts = null
 // ── Graceful shutdown ────────────────────────────────────────
 // PM2 stops a worker with SIGINT and kills it kill_timeout later
 // (ecosystem.config.cjs): the old worker of a reload (every deploy, and a
-// worker over max_memory_restart), and on pm2 stop. Sockets are told 1012
-// first, so devices reconnect at once to the other worker and the server's
+// worker over max_memory_restart), and on pm2 stop. For a second it only
+// answers with Connection: close, so nginx lets go of its connections here
+// (drainHttp() in app.js). Then sockets are told 1012, so devices reconnect at once to the other worker and the server's
 // close isn't held open by them (it was, until the kill, before 18 Dec 2026:
 // outstanding 283). Then the server finishes the requests it has (a kept-alive
 // connection is closed soon after its last answer: closeHttp() in app.js) and
@@ -55,12 +56,9 @@ const shutdown = async (signal) => {
   }, SHUTDOWN_MS).unref()
   stopBeat?.()
   stopAlerts?.()
-  const sockets = closeWss()
-  await Promise.allSettled([
-    sockets,
-    closeHttp(app),
-    ...workers.map(([, w]) => w.close()),
-  ])
+  const jobs = workers.map(([, w]) => w.close())
+  await drainHttp(app)
+  await Promise.allSettled([closeWss(), closeHttp(app), ...jobs])
   await Promise.allSettled([sql.end({ timeout: 2 }), systemSql.end({ timeout: 2 }), reportSql.end({ timeout: 2 })])
   app.log.info({ ms: Date.now() - began }, 'Shut down')
   process.exit(0)

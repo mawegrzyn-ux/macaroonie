@@ -1035,6 +1035,17 @@ export function Section() {
         <Mono>ai_assistant</Mono>): requests, tokens, units, cost, cost / units / tokens a request, average and longest time,
         models; starter <Mono>pepper_cost_by_model</Mono>. Tests: <Mono>api/test/pepper-requests.test.mjs</Mono>.
       </P>
+      <P>
+        Tool search hit rate (migration 397, 23 Dec 2026): <Mono>ai_requests.tool_searches</Mono> and{' '}
+        <Mono>tool_search_hits</Mono>. <Mono>toolSearchCounts(content)</Mono> (<Mono>ai/chat.js</Mono>) counts a
+        reply&apos;s <Mono>server_tool_use</Mono> blocks of <Mono>tool_search_tool_bm25</Mono>, and a hit when that
+        search&apos;s <Mono>tool_search_tool_result</Mono> names a tool a later <Mono>tool_use</Mono> of the same reply
+        calls; <Mono>recordUsage()</Mono> passes both to <Mono>addUsage()</Mono> (<Mono>toolSearches</Mono>,{' '}
+        <Mono>toolSearchHits</Mono>). A tool found by one reply and called only in a later request of the turn is not a
+        hit. <Mono>pepper.requests</Mono> sums them (<Mono>total_tool_searches</Mono>,{' '}
+        <Mono>total_tool_search_hits</Mono>), gives <Mono>tool_search_hit_rate</Mono>, and now a{' '}
+        <Mono>median_time</Mono>. Rows from before the migration hold 0.
+      </P>
       <H3>The evaluation set (api/eval)</H3>
       <P>
         Simple tasks typed to Pepper, each graded by the database afterwards, never by Pepper&apos;s reply, each trial
@@ -1055,6 +1066,20 @@ export function Section() {
         <Mono>api/eval/results/</Mono>. <Mono>api/test/pepper-eval.test.mjs</Mono> proves the harness with the stand-in
         model: every task passes on its reference calls, no change task passes before its message, a wrong value and a
         made-up reading fail. How to add a task and what a run costs: <Mono>api/eval/README.md</Mono>.
+      </P>
+      <P>
+        Since 23 Dec 2026 the set has 50 tasks. The ten added: a report saved and one emailed on a schedule
+        (<Mono>tasks/reports.mjs</Mono>), a new location planned with the planner&apos;s answer in <Mono>readers</Mono>{' '}
+        (<Mono>tasks/locations.mjs</Mono>, <Mono>cards: &apos;none&apos;</Mono>: a draft with no card), an order marked
+        sent by phone (<Mono>tasks/orders.mjs</Mono>), a bonus on this week&apos;s pay and tips added for a week
+        (<Mono>tasks/people.mjs</Mono>, destructive cards with their typed word), a chart drawn from ask_data with{' '}
+        <Mono>from_data</Mono>, a diagram and a picture asked for (<Mono>tasks/cards.mjs</Mono>, graded by the calls), and
+        a booking over two messages (<Mono>tasks/talk.mjs</Mono>). A reference call may carry <Mono>step</Mono> (a later
+        model turn in the same message) and <Mono>message</Mono>; <Mono>replies</Mono> are the stand-in&apos;s closing
+        words per message. Each trial&apos;s result has <Mono>turns</Mono> (each message&apos;s reply, tools and cards),
+        and <Mono>check(ctx, chat)</Mono> gets <Mono>chat.turns</Mono>: <Mono>askedFirst(turn, {'{'} about, not {'}'})</Mono>{' '}
+        in <Mono>harness.mjs</Mono> checks the first message got a question about the right thing and no card. That is
+        the one place a task reads Pepper&apos;s words.
       </P>
       <H3>Voice (migration 261)</H3>
       <P>
@@ -1134,6 +1159,29 @@ export function Section() {
         <Mono>pages/PepperDone.jsx</Mono> at <Mono>/pepper/done</Mono> (lazy, <Mono>routes/pepper.jsx</Mono>; menu record
         in <Mono>shared/nav/pepper.js</Mono>; migration 277 adds the link after Pepper in existing menus). Tests:{' '}
         <Mono>api/test/pepper-actions.test.mjs</Mono>.
+      </P>
+      <P>
+        Before and after on more cards (23 Dec 2026): <Mono>change_prices</Mono> (each dish&apos;s prices and option
+        prices, <Mono>planPrices()</Mono>; the line says the change, <Mono>changeWords()</Mono>),{' '}
+        <Mono>update_supplier_price</Mono> (<Mono>priceChangePlan()</Mono>: each field it changes),{' '}
+        <Mono>set_rota</Mono> (<Mono>rotaPlan()</Mono>: each person and day a change touches, as the week had it and as
+        it will be), <Mono>update_booking_rules</Mono>, <Mono>update_staff_member</Mono> and{' '}
+        <Mono>set_staff_leaving</Mono>. Lines of the form &quot;Label: from &rarr; to&quot; become Now and After through{' '}
+        <Mono>splitArrows()</Mono> (<Mono>ai/tools/util.js</Mono>: the label ends at the first colon, after a leading From
+        week; custom fields&apos; lines stay lines). Both columns are cut to 20 lines, the last saying how many more
+        (<Mono>capSides()</Mono>).
+      </P>
+      <P>
+        Pepper&apos;s cards report: subject <Mono>pepper.cards</Mono> (<Mono>reports/catalogue/pepper.js</Mono>, Manage on{' '}
+        <Mono>ai_assistant</Mono>) reads <Mono>ai_pending_actions</Mono>: what it was for, <Mono>card_class</Mono> (the
+        card&apos;s <Mono>class</Mono>, consequential when it has none), <Mono>answer</Mono> (approved, failed, rejected
+        (a Cancel stores no result), expired (a late Confirm stores the error expired; a pending card past{' '}
+        <Mono>expires_at</Mono>), undone, waiting as <Mono>GET /api/ai/review</Mono> lists them),{' '}
+        <Mono>edited</Mono> (<Mono>card.edited</Mono> not empty), undone and answered times, and measures for the mix,
+        their rates, <Mono>median_wait</Mono> (the median age of the cards still waiting) and{' '}
+        <Mono>median_answer</Mono>. Never the card&apos;s words, input or result. <Mono>pepper.actions</Mono> links to it
+        (<Mono>card</Mono>, by <Mono>action_id</Mono>). Starter <Mono>pepper_cards</Mono> (<Mono>reports/starters/app.js</Mono>).
+        Tests: <Mono>api/test/reports-group.test.mjs</Mono>.
       </P>
       <H3>For review (step 5c, migration 279)</H3>
       <P>

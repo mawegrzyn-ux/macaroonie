@@ -11,7 +11,7 @@ export const objects = [
   },
   {
     key: 'pepper.actions', label: 'Change by Pepper', plural: 'Changes by Pepper', words: ['done by pepper', 'pepper change', 'undo'],
-    table: 'ai_actions', subjects: ['pepper.actions'],
+    table: 'ai_actions', subjects: ['pepper.actions', 'pepper.cards'],
     page: '/pepper/done',
   },
   {

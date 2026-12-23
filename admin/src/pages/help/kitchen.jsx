@@ -23,7 +23,8 @@ export function Section() {
       </P>
       <InfoBox type="info">
         Kitchen screens talk to Macaroonie over the internet, like the tills. If the internet drops, a
-        screen keeps what it has and saves its taps, then catches up when it's back; new orders reach it
+        screen says <strong>Offline</strong> within about half a minute at most (<strong>Checking the
+        connection</strong> while it makes sure), keeps what it has and saves its taps, then catches up when it's back; new orders reach it
         once the till can send them. To keep the tills and the kitchen working together with the
         internet down, link a venue hub and leave <strong>Hub first</strong> on (Store tech → Venue hub).
       </InfoBox>

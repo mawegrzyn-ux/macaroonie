@@ -230,7 +230,7 @@ export function Section() {
           ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, gift vouchers (selling one, paying with one, a dish voucher, and refunding an order that sold one), receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
           ['Switching the kitchen flow', 'Works through the hub with the internet down: a kitchen screen in the app switches at once for the whole kitchen on the venue network, and the hub sends the switch up later (Kitchen screens → Switching the kitchen flow). A switch made in Store tech reaches the hub within a few seconds once it can reach Macaroonie.'],
           ['A change Macaroonie refused', 'Rare: two tills changed the same order at once, one through the hub, one straight to Macaroonie. The hub\'s row in Store tech counts them; the till that made the change lists it under Not saved, as for a till that was offline, and Till reports, Refused changes lists it too (with a kitchen screen\'s switch of the kitchen flow that wasn\'t kept).'],
-          ['Refused for a moment on a busy night', 'A card machine payment, a loyalty reward or a gift voucher goes through the hub to Macaroonie, once the hub has sent that order\'s own changes (other orders never hold it up). If a change to the same order is still on its way, the till says The venue hub is still sending this order: try again in a moment. Nothing is lost: try again a few seconds later. Gift vouchers need the internet (or the card or loyalty words) means the hub couldn\'t reach Macaroonie: take cash or card, or take one of your own vouchers as Other voucher with its number (V and 8 digits) or the last 4 characters of its code and adjust it in Gift vouchers afterwards (Gift vouchers at the till below). Other voucher is also for another company\'s vouchers.'],
+          ['Refused for a moment on a busy night', 'A card machine payment, a loyalty reward or a gift voucher goes through the hub to Macaroonie, once the hub has sent that order\'s own changes (other orders never hold it up). If a change to the same order is still on its way, the till says The venue hub is still sending this order: try again in a moment. Nothing is lost: try again a few seconds later. A kiosk tries again by itself: the kitchen has the order at once, and the till shows it as not paid until the payment is through (Kiosks, What guests see). Gift vouchers need the internet (or the card or loyalty words) means the hub couldn\'t reach Macaroonie: take cash or card, or take one of your own vouchers as Other voucher with its number (V and 8 digits) or the last 4 characters of its code and adjust it in Gift vouchers afterwards (Gift vouchers at the till below). Other voucher is also for another company\'s vouchers.'],
           ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: its row in Store tech says so, and says why. A hub older than version 1.4.0 has hub first off, because it can\'t check gift vouchers with Macaroonie (also with gift vouchers switched off: vouchers already sold still come back to the till). With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
         ]}
       />
@@ -1118,6 +1118,13 @@ export function Section() {
         (e.g. an item added to a check another till had already closed) isn't saved. The till that made
         it says <strong>Not saved</strong>, and it's listed in <strong>Till reports → Refused changes</strong>{' '}
         for a manager to sort out and mark dealt with.
+      </P>
+      <P>
+        A till notices a lost connection by itself, with nobody touching it: within a few seconds when the Wi-Fi
+        goes, within about half a minute when the shop&apos;s router loses the internet but the Wi-Fi stays up. It
+        says <strong>Checking the connection</strong> (amber) while it tries twice more, so a short blip
+        doesn&apos;t count, then <strong>Offline</strong> (red). It keeps trying every few seconds and catches up as
+        soon as it gets through. Kitchen screens and kiosks do the same.
       </P>
 
       <H3>Updates to the till app</H3>

@@ -30,7 +30,11 @@ import { GloriaFoodSettings, GloriaFoodOrdersButton } from '@/components/cashRec
 import { RetrieveButton, RetrieveSettings } from '@/components/cashRecon/Retrieve'
 import { ReadReceiptButton, ReceiptNote, applyReceipt } from '@/components/cashRecon/ReceiptRead'
 import { splitPay } from '@shared/payMethod.js'
-import { reconSetup, cashDay, cashWeek, isSales } from '@shared/cashRecon.js'
+import { reconSetup, cashDay, cashWeek, isSales, weekSubmitPlan, DAY_SUBMITTED } from '@shared/cashRecon.js'
+import {
+  submitWeekQuestion, unsubmitWeekQuestion, submittedWords, unsubmittedWords,
+  DAY_SUBMITTED_ASK, saveFailedWords,
+} from '@/components/cashRecon/submitWords'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { photoCapture } from '../lib/officeApp'
@@ -287,14 +291,16 @@ function TypeBadge({ type }) {
   )
 }
 
+// `error`: DayView's saveErr, "Save failed" and why (saveFailedWords()).
 export function SaveIndicator({ saving, saved, error }) {
   if (saving) return <span className="flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="w-3 h-3 animate-spin" /> Saving…</span>
-  if (error)  return <span className="text-xs text-destructive">Save failed</span>
+  if (error)  return <span className="text-xs text-destructive" role="alert" data-testid="cash-save-failed">{error}</span>
   if (saved)  return <span className="flex items-center gap-1 text-xs text-green-600"><Check className="w-3 h-3" /> Saved</span>
   return null
 }
 
-function AmountInput({ value, onChange, onBlur, placeholder = '0.00', className }) {
+// `notSaved`: the day's last save was refused, so what the box shows isn't saved.
+function AmountInput({ value, onChange, onBlur, placeholder = '0.00', className, notSaved = false }) {
   const readOnly = useContext(CashReadOnly)
   return (
     <input
@@ -304,12 +310,14 @@ function AmountInput({ value, onChange, onBlur, placeholder = '0.00', className 
       placeholder={placeholder}
       value={value}
       readOnly={readOnly}
+      aria-invalid={notSaved || undefined}
       onChange={e => onChange(e.target.value)}
       onBlur={readOnly ? undefined : onBlur}
       className={cn(
         'h-12 w-full rounded-xl border bg-background px-3 text-base touch-manipulation',
         'focus:outline-none focus:ring-2 focus:ring-primary/40',
         readOnly && 'bg-muted/40 focus:ring-0',
+        notSaved && !readOnly && 'border-destructive bg-destructive/5',
         className
       )}
     />
@@ -561,56 +569,103 @@ export function useReconWeek(venueId, weekStart) {
 // ── WEEK SUBMIT ───────────────────────────────────────────────────────────────
 //
 // Submits the week in one go (POST .../week/:monday/submit, migration 259):
-// the days up to today with figures, and with "Allow bulk week submission"
+// the days up to today with a report, and with "Allow bulk week submission"
 // the open days with none. At a venue that submits weekly it is the only
 // submit there is; owners and admins can unsubmit the week there too.
-// `days` is [{ date, status }], `settings` the config's venue_settings,
+//
+// It asks first, under the button, and says which days it will send and
+// which of them have nothing entered: weekSubmitPlan() (shared/cashRecon.js),
+// the server's own rule, over the week route's answer, read again at the tap.
 // `beforeSubmit` saves what the host still holds (the grid's edited cells).
 
-export function WeekSubmitButton({ venueId, weekStart, days, settings, beforeSubmit, compact = false, className }) {
+export function WeekSubmitButton(props) {
+  // The question and what was said are about one week: another starts clean.
+  return <WeekSubmit key={props.venueId + '|' + props.weekStart} {...props} />
+}
+
+function WeekSubmit({ venueId, weekStart, beforeSubmit, compact = false, className }) {
   const api = useApi()
   const qc  = useQueryClient()
   const { canUse, canManage, isOwnerOrAdmin } = usePermission('cash_recon')
-  const [error, setError] = useState(null)
-  const weekly = settings?.submit_mode === 'weekly'
-  const bulk = !!settings?.allow_bulk_submit
-  const today = todayStr()
-  const upToToday = (days || []).filter(d => d.date <= today)
-  const pending = upToToday.filter(d => d.status === 'draft' || (bulk && !d.status)).length
-  const submitted = upToToday.filter(d => d.status === 'submitted').length
-  const m = useMutation({
+  const weekQuery = {
+    queryKey: ['cash-recon-week', venueId, weekStart],
+    queryFn:  () => api.get(`/venues/${venueId}/cash-recon/week/${weekStart}`),
+    staleTime: 0, // what the button would send changes with every save and with the settings
+  }
+  const { data: week } = useQuery({ ...weekQuery, enabled: !!venueId && !!weekStart })
+  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [asking, setAsking] = useState(null) // 'submit' | 'unsubmit' while the question shows
+  const [said, setSaid]     = useState(null) // what the last one did
+  const [error, setError]   = useState(null)
+  const failed = e => { setAsking(null); setError(e?.body?.error || e?.message || 'Something went wrong') }
+
+  const ask = useMutation({
+    mutationFn: async action => {
+      setSaid(null); setError(null)
+      if (action === 'submit') await beforeSubmit?.()
+      await qc.fetchQuery(weekQuery)
+    },
+    onSuccess: (_, action) => setAsking(action),
+    onError: failed,
+  })
+  const send = useMutation({
     mutationFn: async action => {
       if (action === 'submit') await beforeSubmit?.()
       return api.post(`/venues/${venueId}/cash-recon/week/${weekStart}/${action}`, {})
     },
-    onSuccess: () => {
-      setError(null)
-      qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
+    onSuccess: async (res, action) => {
       qc.invalidateQueries({ queryKey: ['cash-recon-week-detail', venueId, weekStart] })
       qc.invalidateQueries({ queryKey: ['cash-recon-daily'] })
       qc.invalidateQueries({ queryKey: ['ops-today'] })
+      await qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
+      setAsking(null)
+      setSaid(action === 'submit' ? submittedWords(res.submitted) : unsubmittedWords(res.unsubmitted))
     },
-    onError: e => setError(e?.body?.error || e?.message || 'Something went wrong'),
+    onError: failed,
   })
+
+  if (!canUse || !week) return null
+  const plan = weekSubmitPlan({ days: week.days, today: week.today, bulk: week.allow_bulk_submit, openDates: week.open_dates })
+  const canSubmit = plan.submit.length > 0
+  const canUnsubmitWeek = week.submit_mode === 'weekly' && canManage && isOwnerOrAdmin && plan.already.length > 0 && !canSubmit
+  if (!canSubmit && !canUnsubmitWeek && !said && !error) return null
+
+  const venueName = venues.find(v => v.id === venueId)?.name ?? 'this venue'
+  const question = asking === 'submit' ? submitWeekQuestion(plan, venueName)
+    : asking === 'unsubmit' ? unsubmitWeekQuestion(week.days.filter(d => d.status === 'submitted').map(d => d.date), venueName)
+    : null
+  const busy = ask.isPending || send.isPending
   const size = compact ? 'h-8 px-3 text-xs rounded-lg' : 'min-h-[48px] px-4 text-sm rounded-xl'
-  const canUnsubmitWeek = weekly && canManage && isOwnerOrAdmin && submitted > 0 && pending === 0
-  if (!canUse || (pending === 0 && !canUnsubmitWeek)) return null
   return (
-    <span className={cn('inline-flex flex-col items-end gap-1', className)}>
-      {pending > 0 ? (
-        <button type="button" onClick={() => m.mutate('submit')} disabled={m.isPending} data-testid="cash-week-submit"
+    <span className={cn('relative inline-flex flex-col items-end gap-1', className)}>
+      {canSubmit && (
+        <button type="button" onClick={() => ask.mutate('submit')} disabled={busy || !!question} data-testid="cash-week-submit"
           className={cn(size, 'bg-primary text-primary-foreground font-semibold touch-manipulation hover:bg-primary/90 disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap')}>
-          {m.isPending
-            ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Submitting…</>
-            : <><Check className="w-3.5 h-3.5" /> Submit week</>}
-        </button>
-      ) : (
-        <button type="button" onClick={() => m.mutate('unsubmit')} disabled={m.isPending} data-testid="cash-week-unsubmit"
-          className={cn(size, 'border font-medium touch-manipulation hover:bg-muted disabled:opacity-50 whitespace-nowrap')}>
-          {m.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Unsubmit week'}
+          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Submit week
         </button>
       )}
-      {error && <span className="text-xs text-destructive max-w-[16rem] text-right" data-testid="cash-week-error">{error}</span>}
+      {canUnsubmitWeek && (
+        <button type="button" onClick={() => ask.mutate('unsubmit')} disabled={busy || !!question} data-testid="cash-week-unsubmit"
+          className={cn(size, 'border font-medium touch-manipulation hover:bg-muted disabled:opacity-50 whitespace-nowrap')}>
+          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Unsubmit week'}
+        </button>
+      )}
+      {said && <span className="text-xs text-green-700 whitespace-nowrap" role="status" data-testid="cash-week-said">{said}</span>}
+      {error && <span className="text-xs text-destructive max-w-[16rem] text-right" role="alert" data-testid="cash-week-error">{error}</span>}
+      {question && (
+        <div role="group" aria-label={question.yes} data-testid="cash-week-ask"
+          className="absolute right-0 top-full z-30 mt-1 w-[22rem] max-w-[calc(100vw-2rem)] flex flex-wrap gap-2 rounded-lg border border-amber-300 bg-amber-50 text-foreground p-3 text-left text-sm shadow-lg">
+          <p className="w-full"><span className="font-medium">{question.ask}</span> {question.detail}</p>
+          <button type="button" onClick={() => send.mutate(asking)} disabled={busy} data-testid="cash-week-ask-yes"
+            className="min-h-[48px] px-4 rounded-lg bg-primary text-primary-foreground font-medium touch-manipulation disabled:opacity-50">
+            {question.yes}
+          </button>
+          <button type="button" onClick={() => setAsking(null)} disabled={busy} data-testid="cash-week-ask-no"
+            className="min-h-[48px] px-4 rounded-lg border bg-background font-medium touch-manipulation disabled:opacity-50">
+            Cancel
+          </button>
+        </div>
+      )}
     </span>
   )
 }
@@ -644,8 +699,9 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
   const [editCell,      setEditCell]      = useState(null)   // { date, cat, id }
   const [editVal,       setEditVal]       = useState('')
   const [saving,        setSaving]        = useState({})      // { date: bool }
+  const [notSaved,      setNotSaved]      = useState({})      // { date: why its last save was refused }
 
-  useEffect(() => { setOverrides({}); setEditCell(null) }, [weekStart])
+  useEffect(() => { setOverrides({}); setEditCell(null); setNotSaved({}) }, [weekStart])
 
   // Get cell value: local override → loaded data → ''
   function getCellVal(date, cat, id) {
@@ -673,7 +729,9 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
     await saveDay(date, next)
   }
 
+  // Null, or why it was refused: what was typed then stays in its cell, in red.
   async function saveDay(date, ovr = overrides) {
+    let why = null
     setSaving(p => ({ ...p, [date]: true }))
     try {
       const day = detail?.days?.[date]
@@ -713,16 +771,22 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
       await api.put(`/venues/${venueId}/cash-recon/daily/${date}`, { income, sc, takings, expenses })
       qc.invalidateQueries({ queryKey: ['cash-recon-week-detail', venueId, weekStart] })
       qc.invalidateQueries({ queryKey: ['cash-recon-daily', venueId, date] })
-    } catch {}
+      // What Submit week would send (WeekSubmitButton reads the week route).
+      qc.invalidateQueries({ queryKey: ['cash-recon-week', venueId, weekStart] })
+    } catch (e) { why = saveFailedWords(e) }
     setSaving(p => ({ ...p, [date]: false }))
+    setNotSaved(p => ({ ...p, [date]: why }))
+    return why
   }
 
   // Before the week is submitted (WeekSubmitButton): save the cells edited
   // here and not saved yet, each day's whole payload as saveDay() builds it.
+  // One that can't be saved stops it, or the week would go without the figure.
   async function flushOverrides() {
     for (const date of Object.keys(overrides)) {
       if (detail?.days?.[date]?.status === 'submitted') continue
-      await saveDay(date, overrides)
+      const why = await saveDay(date, overrides)
+      if (why) throw new Error(format(parseISO(date), 'EEE d MMM') + ': ' + why)
     }
     setOverrides({})
   }
@@ -763,7 +827,8 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
           'px-2 py-1 text-xs text-right border-r border-border/60 w-[86px] min-w-[86px] tabular-nums',
           !locked && 'cursor-pointer hover:bg-muted/60',
           submitted && 'text-muted-foreground',
-          num === 0 && 'text-muted-foreground/40'
+          num === 0 && 'text-muted-foreground/40',
+          notSaved[date] && overrides[date]?.[cat]?.[id] != null && 'bg-destructive/10 text-destructive font-semibold'
         )}
       >
         {num !== 0 ? fmt(num) : '—'}
@@ -824,9 +889,7 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <RetrieveButton compact venueId={venueId} dates={isoWeekDates(weekStart)} onApplied={() => setOverrides({})} />
-            <WeekSubmitButton compact venueId={venueId} weekStart={weekStart} settings={config?.venue_settings}
-              days={visibleDates.map(date => ({ date, status: detail?.days?.[date]?.status ?? null }))}
-              beforeSubmit={flushOverrides} />
+            <WeekSubmitButton compact venueId={venueId} weekStart={weekStart} beforeSubmit={flushOverrides} />
             <button type="button" onClick={onToggleMode} title="Card view"
               className="flex items-center justify-center w-9 h-9 rounded-xl touch-manipulation hover:bg-muted">
               <ChevronDown className="w-4 h-4 rotate-0" />
@@ -842,6 +905,11 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
       {/* Table */}
       <div className="flex-1 overflow-auto bg-background">
         {!canUse && <ReadOnlyNotice what="the reconciliation" className="m-3 w-fit" />}
+        {Object.entries(notSaved).filter(([, why]) => why).map(([date, why]) => (
+          <p key={date} role="alert" data-testid="cash-grid-not-saved" className="m-3 w-fit rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            {format(parseISO(date), 'EEE d MMM')}: {why}
+          </p>
+        ))}
         <table className="w-max border-collapse text-sm">
           {/* Column headers */}
           <thead className="sticky top-0 z-10 bg-background shadow-[0_1px_0_hsl(var(--border))]">
@@ -1043,12 +1111,6 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
 
 function WeekView({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings, onToggleMode }) {
   const api = useApi()
-  const { data: config } = useQuery({
-    queryKey: ['cash-recon-config', venueId],
-    queryFn:  () => api.get(`/venues/${venueId}/cash-recon/config`),
-    enabled:  !!venueId,
-  })
-
   const { data: weekData } = useQuery({
     queryKey: ['cash-recon-week', venueId, weekStart],
     queryFn: () => api.get(`/venues/${venueId}/cash-recon/week/${weekStart}`),
@@ -1096,7 +1158,7 @@ function WeekView({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
             This week
           </button>
         )}
-        <WeekSubmitButton venueId={venueId} weekStart={weekStart} days={weekData?.days} settings={config?.venue_settings} />
+        <WeekSubmitButton venueId={venueId} weekStart={weekStart} />
         <RetrieveButton venueId={venueId} dates={days} />
         <button type="button" onClick={onToggleMode} title="Spreadsheet view"
           className="flex items-center justify-center w-10 h-10 rounded-xl touch-manipulation hover:bg-muted transition-colors">
@@ -1203,7 +1265,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
 
   const [saving, setSaving]   = useState(false)
   const [saved,  setSaved]    = useState(false)
-  const [saveErr, setSaveErr] = useState(false)
+  const [saveErr, setSaveErr] = useState(false) // or why the last save was refused, saveFailedWords()
   const saveTimerRef = useRef(null)
 
   const { data: config, isLoading: configLoading } = useQuery({
@@ -1323,8 +1385,11 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
         qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
         setSaved(true)
         setTimeout(() => setSaved(false), 2000)
-      } catch {
-        setSaveErr(true)
+      } catch (e) {
+        setSaveErr(saveFailedWords(e))
+        // Submitted meanwhile: read the day again, so the form shows the
+        // saved figures and locks. Any other time what was typed stays, marked.
+        if (e?.status === 422) qc.invalidateQueries({ queryKey: ['cash-recon-daily', venueId, date] })
       } finally {
         setSaving(false)
       }
@@ -1386,12 +1451,15 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
       return api.post(`/venues/${venueId}/cash-recon/daily/${date}/${action}`)
     },
     onSuccess: () => {
+      setSaveErr(false)
       qc.invalidateQueries({ queryKey: ['cash-recon-daily', venueId, date] })
       qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
     },
   })
 
   const currentStatus = daily?.status ?? 'none'
+  // The API refuses changes to a submitted day: its boxes are read-only, with
+  // a line saying why and what to do.
   const isSubmitted = currentStatus === 'submitted'
   // A venue that submits once a week (migration 259): the day is saved, and
   // submitted with its week (the week grid, the phone's Cash Up list, Pepper).
@@ -1473,9 +1541,15 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
         </div>
       )}
 
-      <CashReadOnly.Provider value={!canUse}>
+      <CashReadOnly.Provider value={!canUse || isSubmitted}>
       <div className="p-4 space-y-4 pb-32">
         {!canUse && <ReadOnlyNotice what="this day" />}
+        {canUse && isSubmitted && (
+          <p className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2 text-sm" data-testid="cash-day-locked">
+            <Lock className="w-4 h-4 shrink-0" />
+            <span>{canUnsubmit ? DAY_SUBMITTED : DAY_SUBMITTED_ASK}</span>
+          </p>
+        )}
 
         {hideHeader && (
           <div className="flex flex-wrap justify-end gap-2 empty:hidden">
@@ -1558,6 +1632,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                   />
                   <div className="w-28 shrink-0">
                     <AmountInput
+                      notSaved={!!saveErr}
                       value={incomeValues[source.id] ?? ''}
                       onChange={v => setIncomeValues(p => ({ ...p, [source.id]: v }))}
                       onBlur={() => triggerSave(buildPayload())}
@@ -1601,6 +1676,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                 />
                 <div className="w-28 shrink-0">
                   <AmountInput
+                    notSaved={!!saveErr}
                     value={scValues[source.id] ?? ''}
                     onChange={v => setScValues(p => ({ ...p, [source.id]: v }))}
                     onBlur={() => triggerSave(buildPayload())}
@@ -1646,6 +1722,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                 />
                 <div className="w-28 shrink-0">
                   <AmountInput
+                    notSaved={!!saveErr}
                     value={takingsValues[channel.id] ?? ''}
                     onChange={v => setTakingsValues(p => ({ ...p, [channel.id]: v }))}
                     onBlur={() => triggerSave(buildPayload())}
@@ -1665,6 +1742,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
           setExpenses={setExpenses}
           onSaved={() => qc.invalidateQueries({ queryKey: ['cash-recon-week'] })}
           config={config}
+          receiptsOnly={canUse && isSubmitted}
         />
 
         {/* Wages paid from the till today (cash_wage_entries.paid_date).
@@ -1717,7 +1795,9 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
 
 // ── Expenses section (extracted for clarity) ─────────────────────────────────
 
-function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config }) {
+// `receiptsOnly`: read-only because the day is submitted, when the API still
+// takes a receipt.
+function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config, receiptsOnly = false }) {
   const api = useApi()
   const readOnly = useContext(CashReadOnly)
   const [addOpen,   setAddOpen]   = useState(false)
@@ -1955,7 +2035,7 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
                 </a>
               )}
 
-              {!readOnly && (
+              {(!readOnly || receiptsOnly) && (
               <div className="flex items-center gap-2 flex-wrap">
                 {!exp.receipt_url && (
                   <>
@@ -1984,6 +2064,7 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
                     Remove receipt
                   </button>
                 )}
+                {!readOnly && (
                 <div className="ml-auto flex items-center gap-1">
                   <IconBtn onClick={() => {
                     setEditId(exp.id)
@@ -1997,6 +2078,7 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
                     <Trash2 className="w-4 h-4" />
                   </IconBtn>
                 </div>
+                )}
               </div>
               )}
               {asking?.id === exp.id && (

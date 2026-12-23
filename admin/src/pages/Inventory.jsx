@@ -805,6 +805,7 @@ function ImportModal({ onClose }) {
           {result.suppliers_created > 0 && <p>Add {result.suppliers_created} supplier{result.suppliers_created === 1 ? '' : 's'}</p>}
           {result.categories_created > 0 && <p>Add {result.categories_created} categor{result.categories_created === 1 ? 'y' : 'ies'}</p>}
           {result.barcodes_set > 0 && <p data-testid="import-barcodes">Set {result.barcodes_set} barcode{result.barcodes_set === 1 ? '' : 's'}</p>}
+          {result.sizes_set > 0 && <p data-testid="import-sizes">Set the yield or energy of {result.sizes_set} item{result.sizes_set === 1 ? '' : 's'}</p>}
           {result.custom_set > 0 && <p data-testid="import-own-fields">Fill in your own fields ({result.own_fields.join(', ')}) on {result.custom_set} row{result.custom_set === 1 ? '' : 's'}</p>}
           {result.required_missing?.map(m => (
             <p key={m.label} className="text-amber-800" data-testid="import-required-missing">

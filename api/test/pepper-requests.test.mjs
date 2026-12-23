@@ -12,6 +12,7 @@ const { resetAndSeed, A } = await import('./support/seed.mjs')
 const { runner, rowsOf } = await import('./support/reports.mjs')
 const { addUsage, usageUnits, usageCost, USES } = await import('../src/ai/context.js')
 const { cleanUpAi } = await import('../src/ai/erase.js')
+const { toolSearchCounts } = await import('../src/ai/chat.js')
 const { USE_LABELS } = await import('../../shared/pepperActions.js')
 const { CATALOGUE } = await import('../src/reports/catalogue/index.js')
 
@@ -57,6 +58,51 @@ test('a chat turn keeps one row per model call: where, what for, model, tokens, 
   // The month's totals are counted as before.
   const [month] = await sql`SELECT requests, input_tokens FROM ai_usage WHERE tenant_id = ${ids.a} AND channel = 'staff_chat'`
   assert.deepEqual([Number(month.requests), Number(month.input_tokens)], [2, 5400])
+})
+
+// Tool search hit rate (outstanding 51, migration 397).
+const search = (id, query, found) => [
+  { type: 'server_tool_use', id, name: 'tool_search_tool_bm25', input: { query } },
+  { type: 'tool_search_tool_result', tool_use_id: id, content: { type: 'tool_search_tool_search_result', tool_references: found.map(tool_name => ({ type: 'tool_reference', tool_name })) } },
+]
+
+test('a tool search is a hit when the same reply then calls a tool it found', () => {
+  assert.deepEqual(toolSearchCounts([]), { searches: 0, hits: 0 })
+  assert.deepEqual(toolSearchCounts(null), { searches: 0, hits: 0 })
+  assert.deepEqual(toolSearchCounts([
+    ...search('srv_1', 'rota week', ['rota_week', 'set_rota']),
+    { type: 'tool_use', id: 'toolu_1', name: 'set_rota', input: {} },
+  ]), { searches: 1, hits: 1 })
+  assert.deepEqual(toolSearchCounts([
+    { type: 'tool_use', id: 'toolu_0', name: 'set_rota', input: {} },
+    ...search('srv_1', 'rota', ['set_rota']),
+  ]), { searches: 1, hits: 0 }, 'a call before the search isn\'t its hit')
+  assert.deepEqual(toolSearchCounts([
+    ...search('srv_1', 'cash', ['cash_day']),
+    ...search('srv_2', 'variance', ['cash_week']),
+    { type: 'tool_use', id: 'toolu_1', name: 'cash_week', input: {} },
+    { type: 'server_tool_use', id: 'srv_w', name: 'web_search', input: { query: 'x' } },
+  ]), { searches: 2, hits: 1 }, 'a web search isn\'t a tool search')
+})
+
+test('a chat reply records its tool searches and their hits', async () => {
+  const owner = as(A.owner, ids.a)
+  const before = (await rows()).length
+  claude.script.push(
+    () => ({ stop_reason: 'tool_use', content: [
+      ...search('srvtoolu_1', 'venues list', ['list_venues', 'whos_working']),
+      ...search('srvtoolu_2', 'rota change', ['set_rota']),
+      { type: 'tool_use', id: 'toolu_s1', name: 'list_venues', input: {} },
+    ], usage: { input_tokens: 100, output_tokens: 10 } }),
+    () => ({ stop_reason: 'end_turn', content: text('No venues yet.'), usage: { input_tokens: 100, output_tokens: 10 } }),
+  )
+  await ok(owner.post('/api/ai/chat', { message: 'Which venues?' }))
+  const got = (await rows()).slice(before)
+  assert.deepEqual(got.map(r => [r.tool_searches, r.tool_search_hits]), [[2, 1], [0, 0]])
+  const res = await runner(ids.a)({ subject: 'pepper.requests', kind: 'summary', values: ['total_tool_searches', 'total_tool_search_hits', 'tool_search_hit_rate'].map(measure => ({ measure })) })
+  const [all] = rowsOf(res)
+  assert.deepEqual([Number(all.total_tool_searches), Number(all.total_tool_search_hits)], [2, 1])
+  assert.ok(Math.abs(all.tool_search_hit_rate - 0.5) < 1e-9, 'half the searches found the tool used')
 })
 
 test('only model calls are kept: a connector call with no model, or a use not in the list', async () => {

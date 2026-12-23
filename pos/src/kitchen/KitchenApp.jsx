@@ -302,7 +302,7 @@ function Kitchen() {
   const mode = s.hub === true ? { text: s.online ? 'Live · venue hub' : 'Venue hub · internet down', cls: 'bg-[#9be7a1] text-black' }
     : !s.online ? { text: 'Offline', cls: 'bg-red-600 text-white' }
       : live ? { text: 'Live', cls: 'bg-[#9be7a1] text-black' }
-        : { text: 'Checking every few seconds', cls: 'bg-amber-400 text-black' }
+        : { text: s.link === 'checking' ? 'Checking the connection' : 'Checking every few seconds', cls: 'bg-amber-400 text-black' }
 
   return (
     <div className="h-full flex flex-col">

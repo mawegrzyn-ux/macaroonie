@@ -1,8 +1,10 @@
 // node --test shared/test/kioskJourney.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
 import {
   applyPatch, diffView, frameAt, journeySteps, summariseJourney, aggregateJourneys, outcomeOf, journeyLength, STAGES,
+  CANCEL_KEYS, SCREEN_LABELS, screenFacts,
 } from '../kioskJourney.js'
 
 const BURGER = '11111111-1111-4111-8111-111111111111'
@@ -285,7 +287,9 @@ test('aggregate: conversion, funnel, where guests gave up, dishes, hours and kio
   assert.equal(a.bounced, 1)
   assert.deepEqual(a.funnel.map(f => f.sessions), [3, 2, 2, 2, 2, 1, 1, 1])
   assert.deepEqual(a.funnel.map(f => f.stage), STAGES)
-  assert.deepEqual(a.gave_up.map(g => [g.screen, g.count]), [['start', 1], ['basket', 1]].sort((x, y) => y[1] - x[1] || 0))
+  // One each: a tie goes by its key, whatever order the visits came in.
+  assert.deepEqual(a.gave_up.map(g => [g.screen, g.count]), [['basket', 1], ['start', 1]])
+  assert.deepEqual(aggregateJourneys([...rows].reverse()), a)
   assert.equal(a.outcomes.ordered, 1)
   assert.equal(a.outcomes.left, 1)
   assert.equal(a.outcomes.timed_out, 1)
@@ -301,4 +305,72 @@ test('aggregate: conversion, funnel, where guests gave up, dishes, hours and kio
   assert.ok(a.dead_tap_share > 0 && a.dead_tap_share < 1)
   assert.equal(aggregateJourneys([]).sessions, 0)
   assert.equal(aggregateJourneys([]).conversion, 0)
+})
+
+test('the overview adds up only the keys its lists name, and every screen the kiosk has is one of them', () => {
+  const s = summariseJourney(orderedJourney(), { names })
+  assert.deepEqual(Object.keys(s.cancels), CANCEL_KEYS)
+  const row = { summary: s, outcome: s.outcome, duration_ms: s.duration_ms, total_pence: 900, device_id: 'D1', hour: 12 }
+  const o = aggregateJourneys([row, { ...row, summary: { ...s, screens: { ...s.screens, hologram: 900 } } }])
+  assert.equal(o.screens.find(x => x.screen === 'hologram'), undefined, 'the database reads the known screens only')
+  assert.deepEqual(o.screens.map(x => x.screen).sort(), Object.keys(s.screens).sort(), 'no line for a screen nobody saw')
+  assert.deepEqual(o.langs, { en: 2 }, 'nor for a language nobody used')
+  // The kiosk's own code: every go('...') and screen: '...' of its store.
+  const dir = new URL('../../pos/src/kiosk/', import.meta.url)
+  const code = readdirSync(dir).filter(f => /\.jsx?$/.test(f)).map(f => readFileSync(new URL(f, dir), 'utf8')).join('\n')
+  const used = new Set([...code.matchAll(/\bgo\('(\w+)'/g), ...code.matchAll(/\bscreen: '(\w+)'/g)].map(m => m[1]))
+  assert.ok(used.size >= 9, [...used].join())
+  assert.deepEqual([...used].filter(x => !(x in SCREEN_LABELS)), [], 'a new screen goes into SCREEN_LABELS')
+})
+
+test('the visit\'s language is the one the guest ordered in, not the start screen\'s after they left', () => {
+  const visit = steps => summariseJourney(record([{ t: 0, view: START }, ...steps, { t: 9000, ev: { k: 'end', why: 'guest' } }]))
+  const ordering = visit([{ t: 500, view: { lang: 'es' } }, { t: 1000, view: { screen: 'menu' } }, { t: 9000, view: START }])
+  assert.equal(ordering.lang, 'es')
+  assert.deepEqual(ordering.langs, ['en', 'es'])
+  assert.equal(visit([{ t: 500, view: { screen: 'menu', lang: 'es' } }, { t: 900, view: { lang: 'en' } }, { t: 9000, view: START }]).lang, 'en', 'changed back')
+  assert.equal(visit([{ t: 500, view: { lang: 'fr' } }]).lang, 'fr', 'picked on the start screen')
+  assert.equal(visit([{ t: 500, view: { lang: 'fr' } }, { t: 900, view: { lang: 'en' } }]).lang, 'en', 'and changed back there')
+  assert.equal(visit([]).lang, 'en')
+})
+
+test('a quantity that isn\'t a whole number is made one', () => {
+  const s = summariseJourney(record([
+    { t: 0, view: START }, { t: 100, view: { screen: 'menu' } },
+    { t: 200, view: { basket: [{ key: 'A', item_id: BURGER, qty: '2', selection: {} }, { key: 'B', item_id: FRIES, qty: 'lots', selection: {} }] } },
+    { t: 300, view: { basket: [{ key: 'A', item_id: BURGER, qty: 1.2, selection: {} }] } },
+  ]))
+  assert.equal(s.items[BURGER].qty, 2)
+  assert.equal(s.items[BURGER].removed, 1)
+  assert.equal(s.items_added, 2)
+  const total = t => summariseJourney(record([{ t: 0, view: START }, { t: 100, view: { screen: 'done', result: { order_no: 1, total: t } } }])).order.total
+  assert.deepEqual([total(900), total(12.5), total('x'), total(null), total(99999999999)], [900, 13, null, null, 1e9])
+})
+
+test('a moment has the screen\'s own pixels and zoom when they were recorded', () => {
+  const ev = [{ t: 0, k: 'vp', w: 1201, h: 1922, b: [0, 0, 1081, 1922], p: [1200, 1920], z: 0.666 }, { t: 0, k: 'v', p: START }, { t: 500, k: 'vp', w: 1922, h: 1201 }]
+  assert.deepEqual(frameAt(ev, 100).vp, { w: 1201, h: 1922, b: [0, 0, 1081, 1922], p: [1200, 1920], z: 0.666 })
+  assert.deepEqual(frameAt(ev, 600).vp, { w: 1922, h: 1201 })
+})
+
+test('the screen\'s own pixels and the zoom, from what browsers say', () => {
+  const win = (outer, inner, screen, dpr, scale) => ({ outerWidth: outer, innerWidth: inner[0], innerHeight: inner[1], screen: { width: screen[0], height: screen[1] }, devicePixelRatio: dpr, visualViewport: scale ? { scale } : undefined })
+  // Measured in Chromium: a 10" tablet zoomed out by the viewport tag, and turned.
+  assert.deepEqual(screenFacts(win(800, [1201, 1922], [800, 1280], 1.5, 0.6661115884780884)), { p: [1200, 1920], z: 0.666 })
+  assert.deepEqual(screenFacts(win(1280, [1922, 1201], [800, 1280], 1.5, 0.666)), { p: [1920, 1200], z: 0.666 })
+  // A computer's 1080 x 1920 screen, with the browser's own zoom at 100%, 80%, 75% and 125%.
+  assert.deepEqual(screenFacts(win(1079, [1079, 1919], [1080, 1920], 1, 1)), { p: [1080, 1920], z: 1 })
+  assert.deepEqual(screenFacts(win(1079, [1348, 2398], [1080, 1920], 0.8, 1)), { p: [1080, 1920], z: 0.8 })
+  assert.deepEqual(screenFacts(win(1079, [1438, 2558], [1080, 1920], 0.75, 1)), { p: [1080, 1920], z: 0.75 })
+  assert.deepEqual(screenFacts(win(1079, [863, 1535], [1080, 1920], 1.25, 1)), { p: [1080, 1920], z: 1.25 })
+  // The kiosk's own zoom, by the tag (a pinch changes the scale, not the zoom) and by CSS,
+  // which the window's figures don't show, alone and on a browser zoomed to 80%.
+  assert.deepEqual(screenFacts(win(800, [1201, 1922], [800, 1280], 1.5, 1.2), { zoom: 0.666, by: 'tag' }), { p: [1200, 1920], z: 0.666 })
+  assert.deepEqual(screenFacts(win(1080, [1080, 1920], [1080, 1920], 1, 1), { zoom: 0.75, by: 'css' }), { p: [1080, 1920], z: 0.75 })
+  assert.deepEqual(screenFacts(win(1079, [1348, 2398], [1080, 1920], 0.8, 1), { zoom: 0.94, by: 'css' }), { p: [1080, 1920], z: 0.752 })
+  assert.deepEqual(screenFacts(win(1080, [1080, 1920], [1080, 1920], 1, 1), { zoom: 1, by: null }), { p: [1080, 1920], z: 1 })
+  // A window's frame isn't a zoom; an app's web view that gives no outer size or scale has none.
+  assert.deepEqual(screenFacts(win(1296, [1280, 700], [1920, 1080], 1, 1)), { p: [1920, 1080], z: 1 })
+  assert.deepEqual(screenFacts(win(0, [1200, 1920], [1200, 1920], 1, null)), { p: [1200, 1920], z: 1 })
+  assert.deepEqual(screenFacts({ innerWidth: 800, innerHeight: 600 }), { z: 1 })
 })

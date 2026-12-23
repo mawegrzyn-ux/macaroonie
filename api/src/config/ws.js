@@ -128,7 +128,7 @@ export function attachWss(httpServer) {
       const device = await verifyDevice(posDevice, url.searchParams.get('secret')).catch(() => null)
       if (!device) { ws.close(4003, 'Forbidden'); return }
       joinRoom(ws, 'pos:' + device.venue_id)
-      // The device's heartbeat (pos/src/kiosk/store.js): a ping answered with
+      // The device's heartbeat (shared/pos/deviceLink.js): a ping answered with
       // a pong, so a link that hangs is noticed within seconds. heartbeat: true
       // tells the device this server answers.
       ws.on('message', raw => {

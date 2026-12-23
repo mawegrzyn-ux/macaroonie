@@ -42,7 +42,8 @@ export function Section() {
       </P>
       <P>
         The recipe&apos;s details (name, dish or prep, portions or what a batch makes, category, status) and its
-        method and photo each have their own Save. A <strong>draft</strong> is still being worked on;
+        method and photo each have their own Save. A photo can be added by anyone who can change recipes, from the Media
+        library or dropped on it (it goes into the library&apos;s recipes pictures). A <strong>draft</strong> is still being worked on;
         <strong> live</strong> is the one the kitchen follows. Switch a recipe off to keep it out of the list
         without deleting it; a prep recipe used inside other recipes can&apos;t be deleted until it is taken out
         of them. Deleting a recipe that menu dishes or options use also unlinks them (the page says how many
@@ -85,7 +86,8 @@ export function Section() {
         recipe with nothing in it or that doesn&apos;t say what it makes, or, on Last paid and Average paid,
         something never booked in at that venue (or sent to it from another venue).
         Deliveries booked in before an item&apos;s <strong>Counted in</strong> changed (from each to grams, say)
-        don&apos;t count: their pack sizes are in the old unit. The list marks every recipe <strong>Fully costed</strong>,{' '}
+        don&apos;t count: their pack sizes are in the old unit, and the line says so (&quot;the deliveries of cheddar here
+        were booked in each, before it was counted in g&quot;) so you know to cost it at the standard price until the next delivery. The list marks every recipe <strong>Fully costed</strong>,{' '}
         <strong>Partly costed</strong> or <strong>Not costed</strong>; tap a chip at the top to see only those.
       </P>
       <H3>Units and yield on inventory items</H3>
@@ -96,6 +98,14 @@ export function Section() {
         g, 1 each = 150 g for an item kept in grams, 1 tbsp = 15 ml). A unit a recipe uses can&apos;t be deleted
         (the page names the recipes); renaming it renames it in those recipes too. Changing units needs
         Purchasing setup.
+      </P>
+      <P>
+        Above the recipe list, <strong>Units without a size</strong> lists every unit a recipe gives an item in that
+        the item has no size for (&quot;Garlic: clove&quot;, a goods dish&apos;s 1 each of an item kept in grams), with the
+        recipes using it. Fill in how much one is (1 clove = 5 g) and <strong>Save</strong>: it becomes the item&apos;s own
+        unit, and every recipe using it is costed. Many items&apos; yields and energy can also be put in at once with the
+        inventory import&apos;s <strong>Yield %</strong> and <strong>Energy kcal</strong> columns (per 100 g or 100 ml, or each
+        for an item counted in each); a blank cell leaves an item as it is.
       </P>
       <H3>Who can do what</H3>
       <DataTable
@@ -134,7 +144,7 @@ export function Section() {
       </P>
       <H3>The matrix: a recipe by venue, revenue stream and order type</H3>
       <P>
-        A dish&apos;s matrix has a row for every venue, then each venue with its revenue streams (the bar, the
+        A dish&apos;s matrix has a row for every venue that sells its menu (a menu for one venue shows that venue only), then each venue with its revenue streams (the bar, the
         terrace) under it, and a column for any order type, then each one (eat in, take out, delivery...). Each
         cell shows the recipe the dish uses there and, with Costing access, what a portion costs at that
         venue and its cost %. A cell with a solid border is <strong>set here</strong>; a dashed one is{' '}
@@ -229,7 +239,9 @@ export function Section() {
         Integrations page in the 30 days up to yesterday (the same days as a report&apos;s Last 30 days), the
         share whose cost Macaroonie can work out. Pick a venue, or every venue. A dish sold counts as costed
         when the recipe it uses where it was sold (that venue, revenue stream and order type) has no gaps and
-        the options it offers that add something have a rule. Test till sales are left out, and so are services,
+        the options picked with it that add something have a rule: an extra nobody picked doesn&apos;t count
+        against the sales without it. Sales from another till linked on the Integrations page are judged by the
+        options the dish offers, since their picks aren&apos;t known. Test till sales are left out, and so are services,
         dishes no longer on a menu and open items (an item typed in on the till with its own price: it isn&apos;t
         a menu dish, so there is no recipe to give it). Each channel&apos;s share is shown under the figure; with
         every venue picked, tap a venue to see its own.
@@ -252,7 +264,8 @@ export function Section() {
         <strong>Read recipes</strong> (at the top of the Recipes page, for people who can change recipes) lets
         Pepper read the recipes you already have: photos of recipe cards (on a phone or tablet,{' '}
         <strong>Take a photo</strong>), a PDF, a spreadsheet (Excel or CSV) or text pasted in. One file can hold
-        many recipes. Pepper writes out each recipe with its lines and matches each line to your inventory items
+        many recipes, and a workbook is read sheet by sheet. A Word file (.docx) is read too; a photo from an iPhone
+        (HEIC) is turned into a JPEG where your browser can read it, else save it as a JPEG first. Pepper writes out each recipe with its lines and matches each line to your inventory items
         and prep recipes, then you check everything before anything is made.
       </P>
       <P>
@@ -273,6 +286,11 @@ export function Section() {
         recipe&apos;s notes in the words read, so nothing is lost or guessed. A draft you make yourself (a copy, a
         variation) is costed as it is.
       </InfoBox>
+      <P>
+        Open such a draft and its <strong>Read but not matched</strong> card lists those lines, each with what it
+        is most likely (&quot;Add 20 g Garlic&quot;): one tap adds it as a line and takes it out of the notes. A line
+        with no quantity, or nothing in the inventory like it, is added on the lines card by hand.
+      </P>
       <H3>A recipe for a dish</H3>
       <P>
         On the <strong>Dishes</strong> tab a dish with no recipe (and no match to link) has{' '}
@@ -296,7 +314,8 @@ export function Section() {
       <P>
         In an inventory item&apos;s <strong>Units and yield</strong> card, <strong>Suggest a typical yield</strong> asks
         Pepper what is usually usable of it once trimmed (a whole salmon about 55 to 60%). It is only a
-        suggestion: tap <strong>Use</strong> to put it in the yield, then <strong>Save</strong>. Weighing one before
+        suggestion: tap <strong>Use</strong> to put it in the yield, then <strong>Save</strong>. The card then says the
+        yield is Pepper&apos;s suggestion, not weighed here, until someone types their own figure. Weighing one before
         and after trimming gives your own figure.
       </P>
       <InfoBox type="tip">
