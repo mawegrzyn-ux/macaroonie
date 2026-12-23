@@ -981,6 +981,43 @@ export function Section() {
         log&apos;s <Mono>EntryModal</Mono>, <Mono>OrderForm</Mono> (<Mono>matchOrderItems()</Mono>; placing waits
         while a quantity is marked) and <Mono>NewBookingModal</Mono>. Save goes through each page&apos;s own route.
       </P>
+      <P>
+        Since 23 Dec 2026 (<Mono>pepper.forms-take-values</Mono>) the six Today forms take values too, declared in{' '}
+        <Mono>shared/forms.js</Mono> and placed by <Mono>PLACE</Mono> in <Mono>ai/tools/forms.js</Mono>:{' '}
+        <Mono>cooking</Mono> (<Mono>checks</Mono>: a dish by name on <Mono>/api/food-safety/cooking/items</Mono>, else
+        by its own name; <Mono>temp</Mono> measured; a session by name), <Mono>checklist</Mono> (<Mono>ticked</Mono>{' '}
+        tasks by label from <Mono>/api/checklists/instance</Mono>, one already ticked left out; <Mono>notes</Mono>),{' '}
+        <Mono>cash_up</Mono> (<Mono>amounts</Mono>: a line by name among the active income sources, service charges
+        and payment channels, <Mono>amount</Mono> measured), <Mono>wages</Mono> (<Mono>pay</Mono>: active staff by
+        name, <Mono>total</Mono> and <Mono>paid</Mono> measured), <Mono>sold_out</Mono> (<Mono>dishes</Mono> on{' '}
+        <Mono>/api/orders/availability</Mono>, <Mono>until</Mono> today or indefinite, one already sold out left out)
+        and <Mono>rota_day</Mono> (<Mono>changes</Mono> run through set_rota&apos;s <Mono>rotaPlan()</Mono>, now exported
+        with <Mono>named</Mono> (session A<Mono>touched</Mono>apos;s <Mono>touched</Mono> is its Now and After): the card carries the lines, the named people&apos;s entries that day and{' '}
+        <Mono>back_on</Mono>). A name that fits none, or several, is left out with the reason (<Mono>pickOr()</Mono>);
+        a row given twice keeps the first (<Mono>firstOnly()</Mono>). <Mono>saidNumbers()</Mono> moved to{' '}
+        <Mono>tools/util.js</Mono> (with <Mono>isSaid()</Mono>) and reads thousands commas (1,250 is 1250).
+      </P>
+      <P>
+        The panels: <Mono>CookingChecksPanel</Mono> lists Pepper&apos;s checks (<Mono>pepper-cooking</Mono>); each opens{' '}
+        <Mono>CookingEntryModal</Mono> with <Mono>target.proposed</Mono>, which saves nothing until OK or a change
+        (closing untouched saves nothing). <Mono>ChecklistRunPanel</Mono> marks Pepper&apos;s tasks without ticking
+        them; OK or the person&apos;s own tick saves. Notes are sent only when the checklist has none. <Mono>DayView</Mono> (the cash-up) shows Pepper&apos;s amounts in their boxes
+        but keeps them out of the state, the figures and every save until OK or typing (<Mono>amountBox()</Mono>).{' '}
+        <Mono>WeekWagesEditor</Mono> puts the pay into its draft once, by the same{' '}
+        <Mono>totalPatch()</Mono> / <Mono>paidPatch()</Mono> as typing (Save saves); a row with no amount said isn&apos;t
+        sent. <Mono>AvailabilityModal</Mono>{' '}
+        marks the dishes (<Mono>sold-out-row</Mono>, <Mono>data-pepper</Mono>) and reports a line per change through{' '}
+        <Mono>SoldOutWindow</Mono> in <Mono>FormSheet.jsx</Mono>. <Mono>RotaGrid</Mono> clears the named people&apos;s entries on the card&apos;s{' '}
+        <Mono>day</Mono> (so a take-off with no entry left is placed) and puts Pepper&apos;s in, once, not into the
+        week&apos;s draft cache, rings the cells (<Mono>pepper-rota</Mono>, no OK: Save rota is the only save) and reports
+        &ldquo;Rota for (day) saved: ...&rdquo; on Save. Those two forms had no saved line before.
+      </P>
+      <P>
+        <Mono>count_stock</Mono> (stock&apos;s <Mono>tools/stock.js</Mono>, <Mono>unsaidCounts()</Mono>, in{' '}
+        <Mono>describe()</Mono>): in the staff chat every quantity must be one of <Mono>saidNumbers(ctx.said)</Mono>,
+        or a 0 when the person said there is none left (<Mono>NONE_LEFT</Mono>); otherwise the call is refused (422)
+        naming the lines. Not checked at Confirm (no words of its own) or over the staff connector (none carried).
+      </P>
       <H3>The saved line on a form card (step 3c)</H3>
       <P>
         Each panel tells the sheet what it saved (<Mono>fill.saved(line, key)</Mono>; a later line with the same

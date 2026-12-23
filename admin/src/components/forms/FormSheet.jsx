@@ -287,10 +287,25 @@ function BookingChangeWindow({ form, venueId, date, onClose, onSaved }) {
   )
 }
 
+/** Sold out in the Online orders window (the 'sold_out' form), with Pepper's
+ *  dishes marked; what was marked or put back is the card's saved line. */
+function SoldOutWindow({ form, venueId, onClose, onSaved }) {
+  const lines = useRef(new Map())
+  const close = () => {
+    if (lines.current.size) onSaved?.([...lines.current.values()].join('; '))
+    onClose()
+  }
+  return (
+    <FormFillProvider values={form.values || NO_VALUES} onSaved={(line, key = line) => { if (line) lines.current.set(key, line) }}>
+      <AvailabilityModal venueId={venueId} onClose={close} />
+    </FormFillProvider>
+  )
+}
+
 /** A form from FORMS: the sheet, or a window of its own (FORMS[...].window):
  *  sold out (the Online orders window), a new booking, a booking's details. */
 export function FormOpener({ form, venueId, date, onClose, onSaved, linkFor }) {
-  if (form.form === 'sold_out') return <AvailabilityModal venueId={venueId} onClose={onClose} />
+  if (form.form === 'sold_out') return <SoldOutWindow form={form} venueId={venueId} onClose={onClose} onSaved={onSaved} />
   if (form.form === 'booking') return <BookingWindow form={form} venueId={venueId} date={date} onClose={onClose} onSaved={onSaved} />
   if (form.form === 'booking_change') return <BookingChangeWindow form={form} venueId={venueId} date={date} onClose={onClose} onSaved={onSaved} />
   return <FormSheet form={form} venueId={venueId} date={date} onClose={onClose} onSaved={onSaved} linkFor={linkFor} />

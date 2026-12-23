@@ -36,21 +36,27 @@ export function Section() {
       </P>
       <H3>Leaving a page with changes not saved</H3>
       <P>
-        Open another page from the sidebar or the search while the one you are on has changes not saved,
-        and Macaroonie asks <strong>Leave without saving?</strong> first. To stay, tap{' '}
+        On the pages below, open another page from the sidebar or the search while you have changes not
+        saved, and Macaroonie asks <strong>Leave without saving?</strong> first. To stay, tap{' '}
         <strong>Keep editing</strong>: it closes the question and leaves everything as it was, so you can press
         Save. <strong>Leave without saving</strong> drops the changes and opens the page you picked.
         With nothing to save, links open at once.
       </P>
       <P>
-        It asks in the menu editor, the rota, a role&apos;s details and permissions (Access), the report
-        builder and report pages, the kitchen screen designer, gift voucher designs and settings, and the
-        website&apos;s page builder. <strong>All menus</strong>, at the top of the menu editor, asks too.
+        It asks in the menu editor and Menu times, the rota, the wages of a week, a role&apos;s details and
+        permissions (Access), Ordering setup, Floor plan, the report builder and report pages, the designers
+        (menus for print, receipts and tickets, tills, kiosks, kitchen screens, menu screens, emails), gift
+        voucher designs and settings, and the website&apos;s page builder. A figure on Cash recon that
+        couldn&apos;t be saved asks too. <strong>All menus</strong>, at the top of the menu editor, asks too.
         Reloading or closing the browser tab shows your browser&apos;s own question.
       </P>
+      <P>
+        Switching restaurant and signing out ask the same way. They also ask when the rota or the sales
+        forecast holds changes for a week you worked on earlier, as those would be lost.
+      </P>
       <InfoBox type="warn">
-        Your browser&apos;s Back button doesn&apos;t ask, and nor does a link in one of Pepper&apos;s
-        answers. Press Save before you use them.
+        Other pages don&apos;t ask, nor does your browser&apos;s Back button or a link in one of
+        Pepper&apos;s answers. Press Save before you go.
       </InfoBox>
       <H3>What each menu entry is for</H3>
       <P>

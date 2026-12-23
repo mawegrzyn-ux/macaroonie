@@ -62,8 +62,8 @@ export function unsubmitWeekQuestion(dates, venueName) {
 export const submittedWords = dates => 'Submitted ' + daysCount(dates.length) + '.'
 export const unsubmittedWords = dates => 'Unsubmitted ' + daysCount(dates.length) + '.'
 
-/** Above a submitted day's locked boxes, for someone who can't unsubmit it (DAY_SUBMITTED in shared/cashRecon.js for those who can). */
-export const DAY_SUBMITTED_ASK = 'This day is submitted. An owner or admin can unsubmit it to change it.'
+/** Above a submitted day's locked boxes, for someone who can unsubmit it (DAY_SUBMITTED in shared/cashRecon.js for everyone else). */
+export const DAY_SUBMITTED_YOURS = 'This day is submitted. Unsubmit it to change it.'
 
 /** "Save failed" and why: the server's own words (an ApiError's body, lib/api.js), or that it couldn't be reached. */
 export function saveFailedWords(err) {

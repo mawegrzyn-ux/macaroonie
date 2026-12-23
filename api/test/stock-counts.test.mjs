@@ -396,13 +396,16 @@ test('an area with lines in a count being taken can\'t go; a finished count keep
 // ── Pepper ──
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} }
-async function pepper(sub, name, input, { run = true } = {}) {
+// The person's words this turn (ctx.said): count_stock takes only numbers they said
+// (pepper.count-words-check), so by default every quantity of the call is in them.
+const saidFor = input => (input.counts || []).flatMap(c => [c.qty, ...(c.entries || []).map(e => e.qty)]).filter(n => n != null).join(' ')
+async function pepper(sub, name, input, { run = true, said = saidFor(input) } = {}) {
   const { getApp } = await import('./support/app.mjs')
   const { makeContext } = await import('../src/ai/context.js')
   const { audienceTools, parseInput } = await import('../src/ai/tools/index.js')
   const app = await getApp()
   const ctx = makeContext({
-    app, channel: 'staff_chat', tenantId: ids.a, log: quiet,
+    app, channel: 'staff_chat', tenantId: ids.a, log: quiet, said,
     auth: { authorization: 'Bearer test:' + sub }, principal: { sub, email: sub + '@test.local' }, actor: sub + '@test.local',
   })
   const tool = audienceTools('staff').find(t => t.name === name)

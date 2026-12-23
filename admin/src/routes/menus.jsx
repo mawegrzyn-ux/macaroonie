@@ -4,6 +4,7 @@
 // (InstallerShell, /install) or 'bare' (no shell). Paths are relative to the
 // shell's own path, as they were in main.jsx.
 
+import { lazy, Suspense } from 'react'
 import Allergens from '@/pages/Allergens'
 import Menus from '@/pages/Menus'
 import MenuVariantGroups from '@/pages/MenuVariantGroups'
@@ -14,8 +15,11 @@ import MenuTimes from '@/pages/MenuTimes'
 import MenuDeliveroo from '@/pages/MenuDeliveroo'
 import MenuTranslations from '@/pages/MenuTranslations'
 import MenuPrintDesigns from '@/pages/MenuPrintDesigns'
-import MenuDesigner from '@/pages/MenuDesigner'
 import MobileAllergens from '@/pages/mobile/MobileAllergens'
+import { LoadingPage } from './lib/LoadingPage'
+// Its own chunk, loaded when it opens: the main bundle stays under the service
+// worker's precache limit (vite.config.js maximumFileSizeToCacheInBytes).
+const MenuDesigner = lazy(() => import('@/pages/MenuDesigner'))
 
 export const routes = [
   { path: 'allergens', shell: 'office', element: <Allergens /> },
@@ -28,6 +32,6 @@ export const routes = [
   { path: 'menus/deliveroo', shell: 'office', element: <MenuDeliveroo /> },
   { path: 'menus/translations', shell: 'office', element: <MenuTranslations /> },
   { path: 'menus/print-designs', shell: 'office', element: <MenuPrintDesigns /> },
-  { path: 'menus/print-designs/:id', shell: 'office', element: <MenuDesigner /> },
+  { path: 'menus/print-designs/:id', shell: 'office', element: <Suspense fallback={<LoadingPage />}><MenuDesigner /></Suspense> },
   { path: 'allergens', shell: 'mobile', element: <MobileAllergens /> },
 ]

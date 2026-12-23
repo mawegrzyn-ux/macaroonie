@@ -62,9 +62,17 @@ export const FORMS = {
       } },
     },
   },
+  // Since 23 Dec 2026 (Pepper session B) the six Today forms below take values too.
   cooking: {
     title: 'Cooking checks', module: 'food_safety', edit: 'use', path: '/food-safety', by: 'date',
-    fields: {},
+    fields: {
+      checks: { type: 'list', max: 30, label: 'Cooking checks', of: {
+        dish:    { type: 'text', max: 120, label: 'Dish', required: true },
+        temp:    { type: 'number', min: -40, max: 150, measured: true, label: 'Core temperature', required: true },
+        session: { type: 'text', max: 60, label: 'Session' },
+        action:  { type: 'text', max: 500, label: 'Corrective action' },
+      } },
+    },
   },
   delivery: {
     title: 'Delivery checks', module: 'food_safety', edit: 'use', path: '/food-safety', by: 'date',
@@ -79,15 +87,33 @@ export const FORMS = {
   },
   checklist: {
     title: 'Checklist', module: 'checklists', edit: 'use', path: '/checklists', by: 'date',
-    fields: {},
+    fields: {
+      ticked: { type: 'list', max: 60, label: 'Ticked', of: {
+        item: { type: 'text', max: 200, label: 'Task', required: true },
+      } },
+      notes: { type: 'text', max: 1000, label: 'Notes' },
+    },
   },
+  // The cash-up's amounts are counted money: measured, as a temperature is.
   cash_up: {
     title: 'Cash-up', module: 'cash_recon', edit: 'use', path: '/cash-recon', phone: '/mobile/cash-up', by: 'date',
-    fields: {},
+    fields: {
+      amounts: { type: 'list', max: 40, label: 'Amounts', of: {
+        line:   { type: 'text', max: 120, label: 'Line (income, service charge or takings)', required: true },
+        amount: { type: 'number', min: 0, max: 10000000, measured: true, label: 'Amount', required: true },
+        notes:  { type: 'text', max: 500, label: 'Note' },
+      } },
+    },
   },
   wages: {
     title: 'Wages', module: 'cash_recon', edit: 'use', path: '/cash-recon', phone: '/mobile/wages', by: 'week',
-    fields: {},
+    fields: {
+      pay: { type: 'list', max: 60, label: 'Pay', of: {
+        name:  { type: 'text', max: 120, label: 'Staff member', required: true },
+        total: { type: 'number', min: 0, max: 100000, measured: true, label: 'Total' },
+        paid:  { type: 'number', min: 0, max: 100000, measured: true, label: 'Paid in cash' },
+      } },
+    },
   },
   expense: {
     title: 'Expenses', module: 'cash_recon', edit: 'use', path: '/cash-recon', phone: '/mobile/expenses', by: 'date',
@@ -95,11 +121,25 @@ export const FORMS = {
   },
   sold_out: {
     title: 'Sold out', module: 'web_orders', edit: 'manage', path: '/orders', phone: '/mobile/orders', by: null,
-    fields: {}, window: true,
+    fields: {
+      dishes: { type: 'list', max: 60, label: 'Dishes', of: {
+        name:  { type: 'text', max: 120, label: 'Dish', required: true },
+        until: { type: 'enum', values: ['today', 'indefinite'], label: 'Until' },
+      } },
+    },
+    window: true,
   },
   rota_day: {
     title: 'Rota', module: 'rota', edit: 'manage', path: '/rota', by: 'date',
-    fields: {},
+    fields: {
+      changes: { type: 'list', max: 40, label: 'Rota changes', of: {
+        person: { type: 'text', max: 120, label: 'Staff member', required: true },
+        status: { type: 'enum', values: ['on', 'off', 'sick', 'pto', 'uto', 'abs'], label: 'Status' },
+        shift:  { type: 'text', max: 100, label: 'Shift' },
+        start:  { type: 'time', label: 'Start' },
+        end:    { type: 'time', label: 'End' },
+      } },
+    },
   },
   // The four of F1 added in step 3e.
   // Purchasing Use fills in an order and sends it for approval (29 Nov 2026).

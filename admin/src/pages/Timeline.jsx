@@ -292,10 +292,6 @@ function TableRow({ table, bookings, date, onBookingClick, onLongPress, activeId
   // Secondary row: this table is the lower leg of a spanning combo card rendered
   // by the primary row above.  pointer-events:none lets clicks/drags pass through
   // to the primary row's spanning card which visually covers this area.
-  const isSecondaryRow = bookings.some(b => {
-    const si = comboSpanMap?.get(b.id)
-    return si && si.get(table.id) === 0
-  })
 
   return (
     <div className="timeline-grid border-b last:border-b-0">
@@ -330,10 +326,10 @@ function TableRow({ table, bookings, date, onBookingClick, onLongPress, activeId
         style={{
           height: rowHeight,
           width:  totalHours * hourWidth,
-          // Primary rows with spanning cards need a stacking context above row dividers
+          // Primary rows with spanning cards need a stacking context above row dividers, and
+          // above the rows the card reaches into: it takes the taps there, and those rows keep
+          // their own bookings' and empty times'.
           ...(hasSpanningCard ? { zIndex: 3 } : {}),
-          // Secondary rows pass clicks/drags through to the primary row's spanning card
-          ...(isSecondaryRow ? { pointerEvents: 'none' } : {}),
         }}
         onClick={isUnallocated || !onCanvasClick ? undefined : (e) => onCanvasClick(e, table)}
       >

@@ -7,7 +7,7 @@
 // (lib/accessAsks.js); what a role can do is worked out from its real
 // permissions (lib/roleSummary.js), the ones Access shows, never written here.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -222,8 +222,11 @@ function RowAsk({ ask, testId, onYes, onNo }) {
     setError(null)
     onYes().then(onNo, e => { setError(e?.body?.error || e.message); setBusy(false) })
   }
+  // On a row at the foot of the screen it would open under it.
+  const box = useRef(null)
+  useEffect(() => { box.current?.scrollIntoView({ block: 'nearest' }) }, [])
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid={testId + '-ask'}>
+    <div ref={box} className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid={testId + '-ask'}>
       <p className="text-sm w-full"><span className="font-medium">{ask.question}</span> {ask.detail}</p>
       <button type="button" onClick={yes} disabled={busy} data-testid={testId + '-yes'}
         className="px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium min-h-[48px] disabled:opacity-50 touch-manipulation">
@@ -419,7 +422,8 @@ function InviteCard({ roles, modules, onClose, onInvited }) {
           <p className="text-xs text-muted-foreground mt-1" data-testid="team-invite-hint">
             {roleSummary(roles.find(r => r.value === role), modules)}
           </p>
-          <Link to="/access" data-testid="team-invite-access-link"
+          {/* In a tab of its own: what is typed here stays. */}
+          <Link to="/access" target="_blank" rel="noopener noreferrer" data-testid="team-invite-access-link"
             className="inline-flex items-center min-h-[48px] text-xs text-primary underline touch-manipulation">
             The full list is on Access, under Roles
           </Link>

@@ -63,6 +63,7 @@ import { LineInput, Problems } from './FieldPicker'
 import { Segmented } from './BlockInspector'
 import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
 import { wroteWords } from './PepperAssist'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 export const LOOK = 'look'
 
@@ -179,6 +180,7 @@ export default function EmailDesigner({ canManage }) {
   const locked = !editable || !!pepper.writing
   const draftStr = current ? JSON.stringify(draft) : ''
   const dirty = !!current && editable && draftStr !== baseline
+  useUnsavedWork(dirty)
 
   const brand = ctx?.brand
   const tenantId = me?.current_tenant?.id
