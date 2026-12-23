@@ -8,7 +8,8 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 23 Dec 2026 at about 08:15Z, after the first three Inventory and food cost waves
+Last written: 23 Dec 2026 at about 10:45Z, after Inventory waves 3b and 4 were merged (#688 and
+#691; see In flight). Before them, the first three Inventory and food cost waves
 were merged on the owner's "merge when green": #678 (recipe history, migration 379), #682 (what was
 paid follows stock, margins at a paid basis, no migration) and #683 (allergen checks follow menu
 saves and new venues, a rule when one opens, one dish's calories, migration 380). Each had one
@@ -164,21 +165,21 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-- **Inventory and food cost** (session_01N2DW32chTN2oP1ujTexdSh): waves 1 to 3 merged (#678,
-  #682, #683, estimate rows IF1 to IF3; outstanding items 530, 531 and 532). Not started, in this
-  order: the rest of wave 3 (meal deal and goods allergen checks, `inventory.allergen-reports`);
-  wave 4, recipe editing and reading; 5, margins and prices; 6, counts, waste and transfers; 7,
-  usage, variance and food cost; 8, ordering from suppliers; 9, catalogue, invoices and returns;
-  10, Pepper for stock and costing; 11, production and labels; 12, venues per person, central
-  kitchen and franchisor recipes. Its numbers: outstanding 533 to 559; migrations take the next
-  number above main's highest (wave 3b: 399; main has 396, Pepper session A 397, kiosk 398). Wave 3b (meal deal
-  and stock-item allergen checks, allergen reports by venue; estimate row IF4, outstanding 533) is
-  on branch claude/inventory-allergen-deals (session_01N2DW322hosRtqVcm4M2YPp), with
-  `inventory.partial-accept-memory` (PR #688, merged 23 Dec at 10:15Z as d160e61, in the owner's name); wave 4
-  with `matrix-own-venues` and `yield-from-pepper-marked` is PR #691 from claude/inventory-recipe-editing
-  (migration 400, estimate row IF5, outstanding 534), to merge when green; wave 5 adds the alerts' basis setting, wave 6 `count-undo`, wave 9
-  `receipt-split`.
-  Its three wave branches hold only merged work (their worktrees in this container may remain).
+- **Inventory and food cost** (sessions _01N2DW32chTN2oP1ujTexdSh, waves 1 to 3, and
+  _01N2DW322hosRtqVcm4M2YPp, waves 3b and 4): merged waves 1 to 4 on 23 Dec: #678, #682, #683,
+  #688 (wave 3b: meal deal and stock-item allergen checks, allergen reports by venue,
+  `inventory.partial-accept-memory`, migration 399; merged 10:15Z as d160e61) and #691 (wave 4,
+  recipe editing and reading, with `matrix-own-venues` and `yield-from-pepper-marked`, migration
+  400; merged 10:43Z as e8bc8d9), both merged in the owner's name after this session's merge was
+  refused by auto mode. Estimate rows IF1 to IF5; outstanding items 530 to 534. Not started, in
+  this order: 5, margins and prices, with the price alerts' basis setting
+  (`inventory.alerts-basis-decision`, list prices the default); 6, counts, waste and transfers,
+  with `count-undo`; 7, usage, variance and food cost; 8, ordering from suppliers; 9, catalogue,
+  invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
+  labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers: outstanding
+  535 to 559; a migration takes the next number above main's highest when its branch starts
+  (main's highest is 400 after #691; the kiosk session has a 400 of its own not yet pushed, which
+  the rules allow), checked again before pushing. Its wave branches are removed.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged. The estimate rows are complete
