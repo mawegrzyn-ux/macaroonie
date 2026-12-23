@@ -24,7 +24,8 @@ export function Section() {
         layout, domain, SEO, legal and cookies, analytics, the emergency banner, and each
         location&apos;s details (opening hours, find us, contact, gallery, PDF menus, allergens,
         booking, online ordering, delivery). <strong>Page builder</strong> is where the pages are
-        built from blocks: Home, Pages &amp; modals, and each location&apos;s page and its own
+        built from blocks: Home, your pages and your modals (the <strong>Pages</strong> and{' '}
+        <strong>Modals</strong> groups of its menu), and each location&apos;s page and its own
         pages. <strong>Reservations widget</strong> is how the booking widget looks, with its link
         and code to share. The left rail of Website and Page builder links to the other two, and
         Publish sits at the top of both.
@@ -70,7 +71,7 @@ export function Section() {
           ['Delivery',         'Links to Deliveroo, Just Eat, Uber Eats, Gogetters, Foodhub.'],
           ['Reservations widget', 'Embed the live reservations widget inline. Per-block: header, button, fonts (3 tracks), day colours. Every block also has an Anchor ID in its settings for in-page links.'],
           ['Guestplan widget', 'If you take bookings with Guestplan: paste your access key in the block. Guestplan shows its own floating booking button and form on the page (on a computer it may open the form by itself). The heading is optional and shows where the block sits. In the page builder the widget runs in a frame on the block.'],
-          ['Pages',            'Standalone pages or modal overlays. Link picker lists them plus block anchors.'],
+          ['Pages',            'On the Page builder: your pages (a page can sit inside another) and, in a group of their own, your modal overlays. The link selector lists them plus block anchors.'],
           ['SEO',              'Meta title, description and social-preview image (Open Graph).'],
           ['Analytics',        'Google Analytics 4 and Meta (Facebook) Pixel IDs. They run on your live site and custom domain once published, never on staging, so your own checks there are not counted as visits.'],
           ['Emergency banner', 'A strip at the top of every page of your website (every location too): your words, how urgent it is (Info, Warn or Alert) and an optional link. It shows on the live site and staging as soon as you save, with no publish, and goes as soon as you switch it off.'],
@@ -433,9 +434,8 @@ export function Section() {
         (your next Save replaces the other version).
       </P>
       <P>
-        With changes not saved (in the builder, or an extra page&apos;s title, address and other details),
-        going to another section, another location, Website settings or the Reservations widget, or tapping{' '}
-        <strong>Back to list</strong> or <strong>Cancel</strong> on an extra page, asks first:{' '}
+        With changes not saved (in the builder, a page&apos;s details, or the new page form), going to
+        another page or section, another location, Website settings or the Reservations widget asks first:{' '}
         <strong>Keep editing</strong> or <strong>Leave without saving</strong>. Closing or reloading the
         browser tab asks too. The app&apos;s own menu and the browser&apos;s Back button don&apos;t ask, so
         save first. <strong>Publish</strong> puts what is saved live: with changes not saved, it says so.
@@ -472,7 +472,12 @@ export function Section() {
         site (each page, pop-up, location or setting once), not edits: saving a page that is already
         counted again leaves the number as it was. A new page still marked Draft isn&apos;t counted; a live
         page you switch to Draft is (it comes off the live site when you publish). The publish window lists what would change: Home page, Brand &amp; theme (also changes made on the Brand &amp; theme page),
-        each page or pop-up (new, changed, removed or hidden), each location&apos;s page and details. Gallery
+        each page or pop-up (new, changed, removed or hidden), each location&apos;s page and details. A page
+        put inside another page, or taken out of one, reads <em>moved to</em> and its new address (<em>Page
+        &quot;Lunch&quot; moved to /p/menus/lunch</em>). A new order of pages is one line, <em>Page order</em>{' '}
+        (for a location, <em>Soho: page order</em>). A published page whose address changed because the
+        unpublished page it sits inside was moved or got a new slug reads <em>now at</em> and its new address,
+        so that change isn&apos;t missed. Gallery
         photos, PDF menus, allergens, opening hours from your schedule and menus built on the Menus page
         aren&apos;t part of publishing: they show on the live site as soon as you save them.
         Nor is the <strong>emergency banner</strong>: it shows on staging and on the live site the moment you
@@ -526,9 +531,15 @@ export function Section() {
         head={['Kind', 'What it finds']}
         rows={[
           ['Problems to fix (red)', 'Links that go nowhere: to a page, pop-up or location that isn\'t on the published site, or to an anchor (#menu) that no block on that page has. Pages and pop-ups whose title or address look like a test (test, dummy, temp, untitled, lorem ipsum).'],
-          ['Things to look at (amber)', 'Blocks that will show nothing (Opening hours with no hours, Find us with no address or map, a Gallery or Image with no picture, a menu that no longer exists...), pictures with no alt text, pages with no description for search engines, two blocks on a page asking for the same anchor, colours that are hard to read, and a name placeholder typed wrong ({brnad} for {brand}) in the footer\'s copyright line or on a legal page, which guests would see as typed.'],
+          ['Things to look at (amber)', 'Blocks that will show nothing (Opening hours with no hours, Find us with no address or map, a Gallery or Image with no picture, a menu that no longer exists...), pictures with no alt text, pages with no description for search engines, two blocks on a page asking for the same anchor, colours that are hard to read, and a name placeholder typed wrong ({brnad} for {brand}) in the footer\'s copyright line or on a legal page, which guests would see as typed. Links to a page\'s old address (the page moved: the old address forwards, but change the link), in blocks and in the header\'s and footer\'s menus. A published page inside a page that isn\'t published: the page it sits inside shows Page not found while this one is live.'],
         ]}
       />
+      <P>
+        A link to an old address in the header or footer is listed under <strong>Header</strong> or{' '}
+        <strong>Footer</strong>, and Go to opens that part of Website. For a published page inside an
+        unpublished one, publish the page it sits inside too, or move the page out of it (see Pages inside
+        pages below).
+      </P>
       <P>
         While there are problems to fix, <strong>Publish now</strong> and <strong>Schedule</strong> wait
         until you tick <strong>Publish anyway: I know about these problems</strong>. Things to look at
@@ -605,6 +616,17 @@ export function Section() {
         and sharing picture count only while it uses its own look after the roll back. While a publish is
         scheduled the window says it would publish the rolled back staging
         too, with a tick to cancel it.
+      </P>
+      <P>
+        Pages inside pages come back as the version had them: each of the version&apos;s pages goes back
+        inside the page it sat in then, where that page is still there. A page kept as a draft stays inside
+        the page it sits in now where it can. Sometimes the version&apos;s pages and the drafts can&apos;t fit
+        together as they were: the page a draft sits inside is a modal or gone in that version, the draft would
+        end up more than 3 levels deep, or two pages would sit inside each other. Then the draft moves to the
+        top level instead (a page of the version only when there is no draft to move), and before you confirm
+        the window lists each draft that moves, with its new address. A draft whose address changes because the
+        roll back moves or renames the page it sits inside is listed with its new address too. Old addresses
+        forward as after any move (see Old addresses still work below).
       </P>
       <P>
         A roll back is refused while the page builder or a page&apos;s details has changes not saved: save
@@ -1028,41 +1050,173 @@ export function Section() {
         default 5 min) reserves the slot client-side; abandoning the form releases it.
       </InfoBox>
 
-      <H3>Pages & modals</H3>
+      <H3>Pages</H3>
       <P>
-        On the <strong>Page builder</strong> page. For content that doesn't fit elsewhere — <em>Private Dining</em>, <em>Careers</em>,
-        <em>Events</em>, <em>Terms &amp; Conditions</em>. Each page has:
+        Your pages are on the <strong>Page builder</strong> page, for what doesn&apos;t fit on Home:{' '}
+        <em>Private dining</em>, <em>Careers</em>, <em>Events</em>, <em>Terms &amp; Conditions</em>. The
+        builder&apos;s menu, on the left, has two groups: <strong>Pages</strong> and <strong>Modals</strong>{' '}
+        (see Modals (pop-ups) below). Pages has <strong>New page</strong>, <strong>All pages</strong>,{' '}
+        <strong>Home</strong>, then each of your pages by name. A page that sits inside another is listed
+        under it, set in a little. A page with pages inside it has an arrow beside it that shows or hides
+        them; the page you have open always shows. A page that isn&apos;t published says <em>Draft</em> under
+        its name.
+      </P>
+      <P>
+        Tap a page to open it. Its name is at the top, and under it its address, <em>Draft</em> when it
+        isn&apos;t published, and the pages it sits inside (<em>Inside Menus &rsaquo; Lunch</em>). The block
+        builder is below. <strong>Edit details</strong> opens the page&apos;s details:
       </P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
-        <li>A <strong>title</strong>.</li>
-        <li>A <strong>URL slug</strong> — standalone pages live at <Mono>/p/{'{slug}'}</Mono>; modals also open from <Mono>#modal/{'{slug}'}</Mono>.</li>
-        <li><strong>Opens as</strong> — standalone page or modal overlay.</li>
-        <li>The same <strong>block builder</strong> as the home page. Set Anchor ID on a block to deep-link a section.</li>
-        <li>Every nav / button / footer link uses a <strong>link selector</strong>: this page (with or without an anchor), other pages, modals, or a custom URL.</li>
+        <li>The <strong>title</strong>.</li>
+        <li>
+          The <strong>URL slug</strong>, its part of the address. A page at the top level lives at{' '}
+          <Mono>/p/{'{slug}'}</Mono>, a page inside another at <Mono>/p/menus/lunch</Mono>; the line under the
+          box shows where it lives. A slug is used once on your site, modals included, even by pages inside
+          different pages: two pages can&apos;t both be <Mono>lunch</Mono>.
+        </li>
+        <li><strong>Opens as</strong>: standalone page or modal overlay.</li>
+        <li><strong>Inside</strong>: the page it sits inside, or the top level (see Pages inside pages below).</li>
+        <li><strong>Published</strong>: untick it to keep a page as a draft, off your live site.</li>
+        <li><strong>Search and sharing</strong> (see Search and sharing for each page below).</li>
       </ul>
       <P>
-        The list always includes <strong>Order online</strong>, your online ordering page at{' '}
-        <Mono>/order</Mono> (marked <em>Ordering</em>). Design it like any other page: add a hero,
+        <strong>Save details</strong> keeps them and <strong>Cancel</strong> puts them back. Details changed
+        and not saved are kept while you close them, and the page says so. Then build the page:
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>The same <strong>block builder</strong> as the home page. Set Anchor ID on a block to deep-link a section.</li>
+        <li>Every nav / button / footer link uses a <strong>link selector</strong>: this page (with or without an anchor), other pages, modals, or a custom URL. It lists your pages as the menu does, set in by how deep they sit.</li>
+      </ul>
+      <P>
+        To make a page, tap <strong>New page</strong> in the menu or on All pages, give it a title and a URL
+        slug, choose <strong>Inside</strong> if it goes inside another page, and tap{' '}
+        <strong>Create &amp; build</strong>. It opens straight away with its details showing, ready to build.
+        On a page you have open, <strong>New page inside</strong> makes one inside it, while there is room
+        for another level (see below).
+      </P>
+      <P>
+        <strong>Delete</strong> is next to Edit details, and on each row of All pages and All modals, and asks
+        again before it deletes. Links to a deleted page go nowhere: the check before publishing lists
+        them. The built-in pages can&apos;t be deleted, and nor can a page with pages inside it until they are
+        moved out or deleted: a note says so where Delete would be.
+      </P>
+      <P>
+        With <strong>View</strong> on Website you can open every page and modal, from the menu or with{' '}
+        <strong>Open</strong> on All pages, and read its details, but not change, move, reorder or delete
+        anything. If your pages can&apos;t be read (the connection dropped, say), the builder says why, with{' '}
+        <strong>Try again</strong>.
+      </P>
+      <P>
+        Pages always includes <strong>Order online</strong>, your online ordering page at{' '}
+        <Mono>/order</Mono> (marked <em>Built in</em> on All pages). Design it like any other page: add a hero,
         some text or photos around the <strong>Online ordering</strong> block, which shows the menu,
-        basket and checkout. You can rename it, but it always stays at <Mono>/order</Mono>, stays
-        published and can&apos;t be deleted; switch ordering on or off in Online orders, Setup.
+        basket and checkout. You can rename it, but it always stays at <Mono>/order</Mono>, at the top
+        level, stays published and can&apos;t be deleted; switch ordering on or off in Online orders, Setup.
         The Online ordering block can also go on another page (one per page).
       </P>
       <P>
-        The list also always includes <strong>Loyalty</strong>, your loyalty page at{' '}
-        <Mono>/loyalty</Mono> (marked <em>Loyalty</em>), holding the <strong>Loyalty card</strong>{' '}
+        Pages also always includes <strong>Loyalty</strong>, your loyalty page at{' '}
+        <Mono>/loyalty</Mono> (marked <em>Built in</em>), holding the <strong>Loyalty card</strong>{' '}
         block where guests join, sign in and see their card. It works the same way: rename it and
         design around the block, but it stays at <Mono>/loyalty</Mono>, stays published and
         can&apos;t be deleted. See Loyalty, The Loyalty page on your website.
       </P>
       <P>
         And <strong>Gift vouchers</strong>, your gift voucher page at <Mono>/vouchers</Mono> (marked{' '}
-        <em>Gift vouchers</em>), holding the <strong>Gift voucher shop</strong> block where guests buy a
+        <em>Built in</em>), holding the <strong>Gift voucher shop</strong> block where guests buy a
         voucher and pay by card, and under it the <strong>Gift voucher balance</strong> block where they
         check what is left on one and see the vouchers on their guest account. It works the same way, and
         shows only while gift vouchers are switched on. It works before your website is published too, as
         a plain page with your logo and colours. See Gift vouchers, The gift voucher shop on your website,
         and Checking what is left on a gift voucher.
+      </P>
+
+      <H3>Pages inside pages</H3>
+      <P>
+        A page can sit inside another page, and its address says so: <em>Lunch</em> inside <em>Menus</em>{' '}
+        lives at <Mono>/p/menus/lunch</Mono>. Pages go 3 levels deep at most, for example{' '}
+        <Mono>/p/menus/lunch/kids</Mono>.
+      </P>
+      <P>
+        To put a page inside another, open it, tap <strong>Edit details</strong>, pick the page under{' '}
+        <strong>Inside</strong> and tap <strong>Save details</strong>. Each choice shows the address the page
+        would have there; <strong>Top level</strong> takes it back out. The choices leave out the pages it
+        can&apos;t go inside: itself and the pages inside it, modals, the built-in pages, and any page that would
+        put a page more than 3 levels deep. When none is left, a line under Inside says why. A moved page goes
+        last among the pages beside it in its new place.
+      </P>
+      <P>
+        A page takes the pages inside it along. Move <em>Menus</em>, or give it a new slug, and{' '}
+        <em>Lunch</em> and <em>Kids</em> get new addresses too: the details say so before you save.
+      </P>
+      <P>
+        Modals and the built-in pages (Order online, Loyalty and Gift vouchers) never sit inside a page, and
+        no page sits inside them. A page with pages inside it can&apos;t be made a modal or deleted until they
+        are moved out or deleted: <strong>Modal overlay</strong> can&apos;t be picked, with the reason under it,
+        and a note takes the place of Delete.
+      </P>
+
+      <H3>Changing the order of pages</H3>
+      <P>
+        <strong>All pages</strong> lists your pages as the menu does, each with its address and, where they
+        apply, <em>Built in</em>, <em>Draft</em> and <em>Not in search</em>. Drag a page by its handle to change
+        its place among the pages beside it: the pages at the top level, or the pages inside one page. A page
+        moves with the pages inside it. A drag can&apos;t put a page inside another page or take it out of one:
+        for that, open the page and change Inside. <strong>All modals</strong> lists your modals, and you drag
+        them the same way.
+      </P>
+      <P>
+        A new order is saved as soon as you drop the page, and the menu follows it. If someone changed the
+        pages in the meantime, it isn&apos;t saved: the list says why and shows the pages as they are now, to
+        drag again. The new order goes out with your next publish, which lists it once as{' '}
+        <em>Page order</em>.
+      </P>
+
+      <H3>Modals (pop-ups)</H3>
+      <P>
+        A modal is a pop-up: it opens over the page a guest is on, from a link to{' '}
+        <Mono>#modal/{'{slug}'}</Mono> (pick it in any link selector). It also opens as a page of its own at{' '}
+        <Mono>/p/{'{slug}'}</Mono>. Modals have their own group in the builder&apos;s menu:{' '}
+        <strong>New modal</strong>, <strong>All modals</strong>, then each modal by name. Open one to build it
+        as you would a page. A modal sits inside no page, so it has no Inside, and it has no Search and
+        sharing box. The page&apos;s header and footer choices don&apos;t apply to it: it opens over a page
+        that has its own.
+      </P>
+      <P>
+        To turn a page into a modal, open it, tap <strong>Edit details</strong> and choose{' '}
+        <strong>Opens as</strong>, <strong>Modal overlay</strong>: it leaves the page it sat inside. A modal
+        turns back into a page the same way, at the top level unless you choose Inside.
+      </P>
+
+      <H3>Old addresses still work</H3>
+      <P>
+        When a page moves into another page or out of one, or the page it sits inside moves or gets a new
+        slug, its old address keeps working: the site sends guests on to the new one, with anything after a{' '}
+        <Mono>?</Mono> in the address. Links on other sites, in emails and on printed QR codes still find the
+        page, for as long as it keeps its own slug. Give a page a new slug of its own and its old address
+        shows <em>Page not found</em>; the pages inside it still forward from theirs. On a page with pages
+        inside, the details say which before you save.
+      </P>
+      <P>
+        Still, change your own links to the new address. The check before publishing lists each link to an
+        old address, in blocks and in the header&apos;s and footer&apos;s menus, as a thing to look at, and a
+        link to an address that goes nowhere as a problem to fix (see The check before publishing above). In
+        a link selector, a link to an old address shows the page&apos;s name with <em>(old address)</em> and
+        where the page lives now, with <strong>Use the new address</strong> to change the link.
+      </P>
+
+      <H3>A location&apos;s pages</H3>
+      <P>
+        With more than one location, pick one under <strong>This location</strong> at the top of the menu.
+        The menu then lists that location&apos;s own pages and modals, with <strong>Location page</strong> in
+        place of Home, and <strong>Site</strong> takes you back to your site&apos;s own. A location&apos;s
+        pages work as your site&apos;s do: pages sit inside pages, you drag them into order, and old addresses
+        forward. Their addresses start with the location&apos;s, for example{' '}
+        <Mono>/locations/soho/p/menus/lunch</Mono>. A slug is used once in each location, so a location&apos;s
+        page can share a slug with one of your site&apos;s pages or another location&apos;s. A location whose
+        page isn&apos;t set up yet lists no pages: set it up first. A new venue started{' '}
+        <strong>Like a venue you have</strong> (New location) gets that venue&apos;s pages, each inside the
+        same page as there.
       </P>
 
       <H3>Search and sharing for each page</H3>
@@ -1074,7 +1228,7 @@ export function Section() {
         <em>Private dining – One Thai</em>), and your site&apos;s description and
         picture (Website, SEO). Tick <strong>Hide from search engines</strong> for a page you only want
         people to reach from your links, such as a staff page: search engines are asked not to list it, and
-        it is left out of your sitemap and <Mono>llms.txt</Mono>. The list of pages marks it{' '}
+        it is left out of your sitemap and <Mono>llms.txt</Mono>. All pages marks it{' '}
         <em>Not in search</em>. Save details keeps the changes, and Publish puts them live. Pop-ups have no
         box: they open inside another page.
       </P>

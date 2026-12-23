@@ -37,6 +37,7 @@ import { pageView, applyPageAnswer, catalogueText, ANSWER_SCHEMA, PAGE_LIMITS } 
 import { claimWords } from '../../../shared/pepperAssist.js'
 import { siteColours } from '../../../shared/blockStyle.js'
 import { mergeLocationConfig } from '../../../shared/siteConfig.js'
+import { pagePath, locationPagePath } from '../../../shared/sitePages.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 
 const WORDS = {
@@ -100,7 +101,7 @@ export async function pageFacts(tx, tenantId, { venueId = null } = {}) {
         WHERE tenant_id = ${tenantId} AND mimetype NOT LIKE 'video/%' AND url IS NOT NULL
         ORDER BY created_at DESC LIMIT ${PAGE_LIMITS.pictures}`,
     tx`SELECT id, name FROM menus WHERE tenant_id = ${tenantId} ORDER BY name LIMIT ${PAGE_LIMITS.menus}`,
-    tx`SELECT p.slug, p.kind, p.venue_id, v.slug AS venue_slug FROM website_pages p
+    tx`SELECT p.slug, p.path, p.kind, p.system_key, p.venue_id, v.slug AS venue_slug FROM website_pages p
          LEFT JOIN venues v ON v.id = p.venue_id AND v.tenant_id = p.tenant_id
         WHERE p.tenant_id = ${tenantId}`,
     tx`SELECT * FROM tenant_site WHERE tenant_id = ${tenantId}`,
@@ -111,12 +112,15 @@ export async function pageFacts(tx, tenantId, { venueId = null } = {}) {
   const paths = [...BUILT_IN_PATHS]
   for (const v of venues) paths.push('/locations/' + v.slug)
   const modals = []
+  // Each page at its address (shared/sitePages.js): at its path (a page can
+  // sit inside another, migration 378); a built-in page at its own (/order),
+  // already in the list.
   for (const p of pages) {
     if (p.kind === 'modal') {
       // A pop-up opens on the pages of its own place: the group's, or the location's.
       if (!p.venue_id || p.venue_id === venueId) modals.push(p.slug)
-    } else if (!p.venue_id) paths.push('/p/' + p.slug)
-    else if (p.venue_slug) paths.push('/locations/' + p.venue_slug + '/p/' + p.slug)
+    } else if (!p.venue_id) paths.push(pagePath(p))
+    else if (p.venue_slug) paths.push(locationPagePath(p.venue_slug, p))
   }
   const config = venueId ? mergeLocationConfig(site[0] || {}, venueSite[0] || {}) : (site[0] || {})
   return {
@@ -128,7 +132,7 @@ export async function pageFacts(tx, tenantId, { venueId = null } = {}) {
     })),
     pictures: pictures.map(p => ({ url: p.url, filename: p.filename, alt: p.alt_text, width: p.width, height: p.height })),
     menus,
-    paths,
+    paths: [...new Set(paths)],
     modals,
     customFonts: fonts.map(f => f.family),
     colours: siteColours(config),
