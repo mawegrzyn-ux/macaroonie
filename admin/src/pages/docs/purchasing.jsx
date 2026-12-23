@@ -123,7 +123,9 @@ export function Section() {
       <P>
         <Mono>POST /orders</Mono> reuses an open draft for the same venue and list. Lines save through{' '}
         <Mono>PUT /orders/:id/lines</Mono> (autosave, changed lines only; leaving <Mono>quote_id</Mono>{' '}
-        out keeps the stored one). <Mono>POST /orders/:id/submit</Mono> groups the lines with a quantity
+        out keeps the stored one). The form&apos;s <Mono>useAutosave()</Mono> sends one save at a time, keeps the
+        lines of one that failed, and its <Mono>flush()</Mono> says whether all is saved: Review, Suggest, a
+        basket and splitting stop on false, since the server reads the saved lines. <Mono>POST /orders/:id/submit</Mono> groups the lines with a quantity
         by their supplier, rounds each up with <Mono>fitQty()</Mono> (minimum and step), and creates one
         purchase order per supplier via <Mono>createPurchaseOrder()</Mono> (number from{' '}
         <Mono>nextPoNumber()</Mono> under an advisory lock) for the delivery date sent, else{' '}
@@ -627,7 +629,8 @@ export function Section() {
       <H3>Receiving</H3>
       <P>
         <Mono>POST /pos/:id/receive</Mono> (also on a received PO, to correct it): received quantity and
-        status per line (<Mono>receiveStatusFor()</Mono> when not given), packaging / damage / quality,
+        status per line (<Mono>receiveStatusFor()</Mono> when not given; <Mono>missing</Mono>, Not delivered, is received 0 whatever
+        quantity is sent, as the stock ledger adds what was received), packaging / damage / quality,
         a chilled and a frozen probe reading (required when such goods arrived;{' '}
         <Mono>DELIVERY_TEMP_MAX</Mono> 8 / -15°C), accepted, corrective action. It upserts the
         venue's <Mono>fs_delivery_checks</Mono> row by <Mono>purchase_order_id</Mono>: vendor, items

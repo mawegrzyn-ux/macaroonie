@@ -400,3 +400,19 @@ test('Pepper: the venue\'s delivery details, the open-order question, the suppli
   assert.ok(brief.orders_running_late?.late >= 1, JSON.stringify(brief.orders_running_late))
   assert.ok(brief.orders_running_late.purchase_orders.some(p => p.po_id === po1.id))
 })
+
+test('booked in as Not delivered, none of it arrived, whatever quantity came with it', async () => {
+  const { o } = await orderOf([[rice, 4, farm.id]])
+  const [po] = (await ok(place(o, { [farm.id]: { delivery_date: day(6) } }), 'placed')).purchase_orders
+  await ok(owner.post(`/api/purchasing/pos/${po.id}/mark-sent`, { via: 'phone' }), 'sent')
+  const [line] = (await ok(owner.get(`/api/purchasing/pos/${po.id}`))).lines
+  const onHand = async () => (await ok(owner.get('/api/stock/venues/' + V))).items.find(i => i.item_id === rice.id)?.on_hand ?? 0
+  const before = await onHand()
+  // What the page sent until 23 Dec 2026: the word, and the quantity ordered still in the box.
+  const got = await ok(owner.post(`/api/purchasing/pos/${po.id}/receive`, {
+    lines: [{ id: line.id, received_qty: 4, status: 'missing' }],
+    check: { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true },
+  }), 'booked in')
+  assert.deepEqual(got.lines.map(l => [l.receive_status, Number(l.received_qty)]), [['missing', 0]])
+  assert.equal(await onHand(), before, 'nothing went into stock')
+})
