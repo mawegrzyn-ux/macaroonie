@@ -95,6 +95,7 @@
     "api/test/bookings-staff-anywhere.test.mjs",
     "api/test/bookings-staff-limits.test.mjs",
     "api/test/bookings-tidy-ups.test.mjs",
+    "api/test/bookings-timeline-drag.test.mjs",
     "api/test/bookings-times.test.mjs",
     "api/test/bookings-test-data.test.mjs",
     "api/test/customers-delete.test.mjs",
