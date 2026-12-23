@@ -47,11 +47,13 @@ import RolesSection from '@/components/pos/RolesSection'
 import CoursesSection from '@/components/pos/CoursesSection'
 import { ReceiptSettingsSection, ReconSection } from '@/components/pos/SettingsSection'
 import { DeviceUpdatesSection } from '@/components/pos/DeviceUpdatesSection'
+import { TechTab } from '@/components/pos/TechPage'
 
 // The keys are the page addresses (/pos/tills ...): the main menu (ROUTE_CATALOG
 // and DEFAULT_NAV_TREE, from the page records in shared/nav/<area>.js) links to each one.
 export const TABS = [
   // readOnly: a page that only shows (no View-only notice, nothing greyed out).
+  // own: the part draws its whole page itself, in a TechPage (components/pos/TechPage.jsx).
   { key: 'board', label: 'Device status', icon: Activity, readOnly: true, wide: true, render: p => <TechBoardSection {...p} /> },
   { key: 'tills', label: 'Tills', icon: MonitorSmartphone, render: p => <TillsSection {...p} /> },
   { key: 'layouts', label: 'Till layouts', icon: PanelsTopLeft, render: p => <TillLayoutsSection {...p} /> },
@@ -92,6 +94,7 @@ export default function PosSetup() {
     return <Navigate to={'/pos/' + (old || TABS[0]).key} replace />
   }
 
+  if (tab.own && setup) return <TechTab.Provider value={tab}>{tab.render({ venueId, setup, canManage })}</TechTab.Provider>
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={tab.icon} title={tab.label}>
