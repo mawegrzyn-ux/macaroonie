@@ -149,7 +149,7 @@ export function DeliveryDayPicker({ value, onChange, choices, min, exclude, labe
               // kit-ok: moved here from ordering.jsx unchanged: day chips beside the date, none of them the kit's segments
               <button key={d} type="button" aria-pressed={on} onClick={() => onChange(d)}
                 className={cn('h-12 px-3 rounded-lg border text-sm touch-manipulation',
-                  on ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted')}>
+                  on ? 'bg-foreground text-background border-foreground' : 'hover:bg-muted')}>
                 {fmtDate(d)}
               </button>
             )
