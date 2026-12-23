@@ -92,7 +92,7 @@ function Access() {
   )
 }
 
-export default inRole('team', 'Roles and access', Access)
+export default inRole('team', 'Roles and access', Access, { owners: true })
 
 // ── Areas on or off: one switch for each, for everyone ──────────
 // Bookings, its venues, tables, hours and rules go together under one switch
@@ -243,6 +243,8 @@ function RoleEditor({ role, modules, groups, onClose }) {
   const listed = base ? roles?.find(r => r.id === base.id) : null
   const clash = isNew && label.trim() && nameTaken(label, roles ?? []) ? 'There is a role with that name already.' : null
 
+  // Owners always manage Logins (the API holds to it): the one right that puts every other back.
+  const stays = key => key === 'team' && !!base?.is_builtin && base.key === 'owner'
   const setPerm = (modKey, level) => setPermissions(p => ({ ...p, [modKey]: level }))
   // Pepper reads the saved description, so suggesting waits for a Save.
   // Compared as stored (sameDoc): the editor's JSON carries attrs the saved
@@ -441,9 +443,10 @@ function RoleEditor({ role, modules, groups, onClose }) {
                         <p className="text-sm font-semibold">{m.label}</p>
                         <p className="text-sm text-muted-foreground">{m.description}</p>
                         {m.use && <p className="text-sm text-muted-foreground" data-testid="access-use-hint">Use: {m.use}</p>}
+                        {stays(m.key) && <p className="text-sm font-medium" data-testid="access-stays">Owners always manage this, so there is always someone who can change a role.</p>}
                       </div>
                       <div data-testid="access-levels" data-module={m.key}>
-                        <Segmented value={permissions[m.key] ?? 'none'} disabled={!isOwner} label={m.label} onChange={lvl => setPerm(m.key, lvl)}
+                        <Segmented value={permissions[m.key] ?? 'none'} disabled={!isOwner || (stays(m.key) && permissions[m.key] === 'manage')} label={m.label} onChange={lvl => setPerm(m.key, lvl)}
                           options={(m.levels ?? LEVELS).map(lvl => ({ value: lvl, label: LEVEL_WORDS[lvl] || lvl }))} />
                       </div>
                     </div>

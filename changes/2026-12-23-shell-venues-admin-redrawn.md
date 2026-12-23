@@ -12,3 +12,4 @@
 - An area that is switched off says so to everyone who opens its pages, with a button for an owner to switch it on.
 - What a right gives is said in full: Cash-up says it shows wages, Test data says it can add food safety records and bring in old ones.
 - Fixed: saving Online ordering setup no longer ends a pause somebody else just made. A slow save no longer closes the next window you opened. An error on the Logins, Emails and payment pages is said in words. The public page on deleting an account names the buttons as they are.
+- **Roles and access**: the Owner role always keeps Logins, so nobody can lock every owner out of changing roles.

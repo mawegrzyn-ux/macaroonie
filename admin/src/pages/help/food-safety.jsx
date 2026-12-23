@@ -44,7 +44,7 @@ export function Section() {
           ['Logged', 'It is saved.'],
           ['Out of range', 'It is saved, and needs someone to say what was done.'],
           ['Action noted', 'It was out of range and what was done is written under it.'],
-          ['Not saved. Try again', 'It didn\'t reach the server. Tap it to send it again.'],
+          ['Not saved. Try again', 'It didn\'t reach the server. Tap it to send it again. Pick another venue or day first, and the page still says which fridge it was: go back there to try again, or leave it out.'],
         ]}
       />
       <InfoBox type="warn">

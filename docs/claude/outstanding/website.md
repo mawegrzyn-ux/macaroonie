@@ -275,3 +275,9 @@ The grip is rota's `SortableRow` (`admin/src/components/staff/shared.jsx`, `w-11
 
 **610. Website: the Publish and Staging windows weren't checked at phone width** *(noted 23 Dec 2026, publish window tidy-up)*
 The browser check ran at 1280 and 1015 px. Below about 640 px the publish window's five tabs scroll sideways (`overflow-x-auto` on the tab bar) rather than wrap; it works but hides Preview links off the edge on a phone. Check at 390 px if the builder is ever used on a phone.
+
+**763. A picture replaced in Media leaves its old file behind, and nothing says where a picture is used** *(noted 23 Dec 2026)*
+- `POST /media/items/:id/replace` used to delete the old file, and every page, menu, screen and the published website holding its address showed a broken picture. It stays now, so files nobody uses pile up in storage: a clean-up needs a search of everything that holds an address (page blocks, published versions, menus, designs).
+- After Replace original and then Delete, the first file, before it was cropped, is still at its old address for anyone who has it: the clean-up has to take it too.
+- A printed gift voucher finds the logo in Media by its address (`mediaRowsFor()`, `api/src/services/voucherPrint.js`), so after Replace original it prints without the logo, with no warning, until the logo is picked again on Brand. Help says so. Find it by its item, or read a file that is still in storage by its address.
+- Before a delete, Media asks but can't say what uses the picture: that needs the same search, as a route.
