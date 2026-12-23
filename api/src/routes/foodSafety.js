@@ -31,7 +31,7 @@ const DEFAULT_TEMPS = {
 // A temperature taken again is judged again, and carries who took it and when
 // as a new reading does. A note on what was done changes none of the three.
 const takenAgain = (req, temp, { min_temp_c: min, max_temp_c: max }) => (temp === undefined ? {}
-  : { is_within_range: withinRange(temp, min, max), recorded_by: whoDid(req), recorded_at: new Date() })
+  : { is_within_range: withinRange(temp, min, max), recorded_by: whoDid(req), recorded_at: new Date(), mark_corrected_at: null })
 
 const EquipmentBody = z.object({
   venue_id:       z.string().uuid(),
@@ -444,6 +444,7 @@ export default async function foodSafetyRoutes(app) {
       DO UPDATE SET
         temperature_c     = EXCLUDED.temperature_c,
         is_within_range   = EXCLUDED.is_within_range,
+        mark_corrected_at = NULL,
         corrective_action = EXCLUDED.corrective_action,
         notes             = EXCLUDED.notes,
         recorded_by       = EXCLUDED.recorded_by,
@@ -785,6 +786,7 @@ export default async function foodSafetyRoutes(app) {
       DO UPDATE SET
         temperature_c     = EXCLUDED.temperature_c,
         is_within_range   = EXCLUDED.is_within_range,
+        mark_corrected_at = NULL,
         corrective_action = EXCLUDED.corrective_action,
         notes             = EXCLUDED.notes,
         recorded_by       = EXCLUDED.recorded_by,
