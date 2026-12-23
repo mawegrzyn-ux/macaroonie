@@ -1223,6 +1223,7 @@
     "api/test/purchasing-no-order.test.mjs",
     "api/test/purchasing-returns.test.mjs",
     "api/test/purchasing-stock.test.mjs",
+    "api/test/purchasing-suggest-placed.test.mjs",
     "shared/procurement.js",
     "shared/returns.js",
     "shared/test/procurement.test.mjs",

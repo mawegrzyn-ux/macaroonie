@@ -169,6 +169,7 @@ test('everything the Data panel offers runs, for every subject: each grouping, c
 const MAY_BE_EMPTY = {
   'till.card_readers.online': 'not known: the card machine\'s provider didn\'t say when it was last asked',
   'purchasing.orders.sent_late': 'not judged yet: an order is judged when it first goes to its supplier',
+  'stock.suggestions.as_suggested': 'not judged yet: a suggestion is compared with what was placed once the order is',
 }
 
 test('a yes or no on a row is never empty: every subject\'s own yes / no fields read yes or no on each row', async ctx => {

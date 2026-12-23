@@ -208,9 +208,9 @@ test('nothing secret is read, every module asked for exists, and no SQL leaves t
   // The check itself catches a template that reads one.
   const leaky = { subjects: { x: { key: 'x', from: { table: 'cash_staff', sql: null, tables: ['cash_staff'] }, id: { sql: '{t}.id' }, where: null, fields: { pin: { key: 'pin', sql: '{t}.pin_hash' } }, measures: {}, links: {} } } }
   assert.deepEqual(secretsRead(leaky), [{ where: 'x field pin', column: 'pin_hash' }])
-  // Subjects written as their own SELECT name their columns one by one: none of them a secret.
+  // Subjects written as their own SELECT name their columns one by one (no SELECT *, no x.*; a times sign is fine): none of them a secret.
   for (const s of Object.values(CATALOGUE.subjects)) {
-    if (s.from.sql) assert.doesNotMatch(s.from.sql, /\*|pin_hash|secret_hash|manage_token|public_token|poll_key|push_token/, s.key)
+    if (s.from.sql) assert.doesNotMatch(s.from.sql, /\bselect\s+(distinct\s+)?\*|,\s*\*|\w\.\*|pin_hash|secret_hash|manage_token|public_token|poll_key|push_token/, s.key)
   }
 
   for (const m of CATALOGUE_MODULES) assert.ok(MODULE_KEYS.includes(m), m)

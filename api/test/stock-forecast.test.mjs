@@ -124,7 +124,7 @@ test('a supplier\'s suggestion at a venue: the forecast to the delivery after ne
   const todayRow = c.days.find(d => d.day === today)
   assert.deepEqual([todayRow.used, todayRow.rest], [USED_TODAY, Math.max(0, usual(today) - USED_TODAY)])
   assert.ok(c.words.some(w => w.startsWith('Forecast ')), 'the working in words')
-  assert.match(c.summary, /forecast to .+\(\w+days use [\d.]+ kg\)/)
+  assert.match(c.summary, /^Sales should use [\d.]+ kg by /)
   // No sales use in four weeks: up to par, raised to the bag's minimum of 4.
   const r = s.lines.find(l => l.item_id === rice.id)
   assert.equal(r.basis, 'par')
@@ -231,20 +231,24 @@ test('the order form\'s Suggest: one supplier\'s lines, kept on each line beside
   assert.deepEqual([fc.suggestion.qty, fc.suggestion.basis, fc.suggestion.after], [c.qty, 'forecast', r.after])
   assert.match(fc.suggestion.summary, /needed/)
   assert.equal(form.items.find(i => i.item_id === oil.id).suggestion, undefined)
-  const [row] = await sql`SELECT * FROM supply_order_lines WHERE order_id = ${order.id} AND item_id = ${chicken.id}`
-  assert.equal(Number(row.suggested_qty), c.qty)
-  assert.equal(row.suggestion_quote_id, chicken.quote.id)
-  assert.equal(row.quote_id, null, 'a line Suggest made isn\'t pinned to a price: only a quantity is')
+  const [row] = await sql`SELECT * FROM supply_order_suggestions WHERE order_id = ${order.id} AND item_id = ${chicken.id}`
+  assert.equal(Number(row.qty), c.qty)
+  assert.equal(row.quote_id, chicken.quote.id)
+  assert.equal(row.latest, true)
+  const [{ n: made }] = await sql`SELECT count(*)::int AS n FROM supply_order_lines WHERE order_id = ${order.id}`
+  assert.equal(made, 0, 'a suggestion makes no line: only a quantity does')
   assert.equal(row.window_from.toISOString().slice(0, 10), today)
   assert.equal(row.suggested_by, A.owner + '@test.local')
-  // One line only (the row's own Suggest), and Suggest again replaces what was kept.
+  // One line only (the row's own Suggest), and the same answer the same day is one suggestion, not two.
   const one = await ok(owner.post(`/api/purchasing/orders/${order.id}/suggest`, { supplier_id: brakes.id, item_ids: [rice.id] }))
   assert.deepEqual(one.lines.map(l => l.item_id), [rice.id])
   assert.equal((await owner.post(`/api/purchasing/orders/${order.id}/suggest`, { supplier_id: brakes.id, item_ids: [lemons.id] })).status, 422, 'not Brakes\' line')
   // The person orders one case more than suggested and the rice as suggested; then it is placed.
   await ok(owner.put(`/api/purchasing/orders/${order.id}/lines`, { lines: [{ item_id: chicken.id, qty: c.qty + 1, quote_id: chicken.quote.id }, { item_id: rice.id, qty: 4, quote_id: rice.quote.id }] }))
   await ok(owner.post(`/api/purchasing/orders/${order.id}/submit`, { suppliers: { [brakes.id]: { delivery_date: r.next_delivery, existing: 'separate' } } }))
-  const kept = await sql`SELECT item_id, qty::float8 AS qty, suggested_qty::float8 AS suggested FROM supply_order_lines WHERE order_id = ${order.id} AND suggested_at IS NOT NULL ORDER BY item_id`
+  const kept = await sql`SELECT s.item_id, (l.placed_base / 5000)::float8 AS qty, s.qty::float8 AS suggested FROM supply_order_suggestions s
+    JOIN supply_order_lines l ON l.order_id = s.order_id AND l.item_id = s.item_id WHERE s.order_id = ${order.id} ORDER BY s.item_id`
+  assert.equal(kept.length, 2, 'the rice asked twice with one answer is kept once')
   assert.deepEqual(Object.fromEntries(kept.map(k => [k.item_id, [k.suggested, k.qty]])), { [chicken.id]: [c.qty, c.qty + 1], [rice.id]: [4, 4] })
   // A placed order can't be suggested for any more.
   assert.equal((await owner.post(`/api/purchasing/orders/${order.id}/suggest`, { supplier_id: brakes.id })).status, 409)
@@ -260,7 +264,7 @@ test('Suggest on a shared device is kept under the person switched in, as the st
     const asAdmin = on((await ok(owner.post('/api/shared-devices/act', { person: 'user:' + adminRow.id, pin: '5928' }, on()))).token)
     const draft = await ok(owner.post('/api/purchasing/orders', { venue_id: soho, list_id: list.id }))
     await ok(owner.post(`/api/purchasing/orders/${draft.id}/suggest`, { supplier_id: brakes.id }, asAdmin), 'Suggest on the tablet')
-    const [row] = await sql`SELECT suggested_by FROM supply_order_lines WHERE order_id = ${draft.id} AND item_id = ${chicken.id}`
+    const [row] = await sql`SELECT suggested_by FROM supply_order_suggestions WHERE order_id = ${draft.id} AND item_id = ${chicken.id}`
     assert.equal(row.suggested_by, adminRow.email, 'the person who switched in, not the device\'s account')
     assert.notEqual(adminRow.email, A.owner + '@test.local')
     await ok(owner.delete(`/api/purchasing/orders/${draft.id}`))
@@ -308,8 +312,8 @@ test('the report: suggested against ordered, and once its dates have passed, wha
   assert.equal(chickenRow.actual ?? null, null, 'its dates haven\'t passed: nothing to judge the forecast by yet')
   // The chicken's suggestion moved back to two days that have been worked out: what sales took over them is its actual.
   const d1 = addDays(today, -10)
-  await sql`UPDATE supply_order_lines SET window_from = ${d1}::date, window_to = ${addDays(d1, 2)}::date, forecast_base = ${usual(d1)},
-              suggestion = jsonb_set(suggestion, '{days,0,used}', '0'::jsonb)
+  await sql`UPDATE supply_order_suggestions SET window_from = ${d1}::date, window_to = ${addDays(d1, 2)}::date, forecast_base = ${usual(d1)},
+              working = jsonb_set(working, '{days,0,used}', '0'::jsonb)
              WHERE order_id = ${order.id} AND item_id = ${chicken.id}`
   const moved = (await rows()).find(x => x.item_name === 'Chicken thighs' && x.forecast != null && Number(x.forecast) === usual(d1))
   near(Number(moved.actual), usual(d1) + usual(addDays(d1, 1)), 'what sales took over the two days')
@@ -348,7 +352,7 @@ test('another group\'s orders, suppliers, items and venues are refused', async (
   assert.equal((await owner.get(`/api/stock/venues/${soho}/suggested-order?supplier_id=${bSupplier.id}`)).status, 404, 'B\'s supplier')
   const away = await bOwner.get(`/api/stock/venues/${soho}/suggested-order?supplier_id=${bSupplier.id}`)
   assert.ok([403, 404].includes(away.status), 'A\'s venue: ' + away.status)
-  const [kept] = await sql`SELECT count(*)::int AS n FROM supply_order_lines WHERE tenant_id = ${ids.b} AND suggested_at IS NOT NULL`
+  const [kept] = await sql`SELECT count(*)::int AS n FROM supply_order_suggestions WHERE tenant_id = ${ids.b}`
   assert.equal(kept.n, 0, 'nothing kept for B')
 })
 

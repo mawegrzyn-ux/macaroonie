@@ -160,7 +160,7 @@ export const promptLines = [
     'with a reason; Undo on its card for 10 minutes), waste_summary (what was wasted by reason, kind, item or person), send_transfer and ' +
     'receive_transfer (stock moved between venues in two steps), variance_summary (a period\'s food cost actual against ' +
     'theoretical and the items flagged) and explain_variance (why one item\'s stock is out, with the evidence and where to put it right). ' +
-    'suggested_order: what to order from a supplier for a venue, worked out from sales, covers booked, on hand and on order, with the working.',
+    'suggested_order: what to order from a supplier for a venue, worked out from sales, the sales forecast, on hand and what is on its way, with the working.',
 ]
 export const promptNotes = [
   'Stock: on hand is the last approved count plus the deliveries, adjustments, waste and transfers since, less what sales took off ' +
@@ -183,8 +183,9 @@ export const promptNotes = [
     'view, and food cost Till reports view too), never work them out. Closing or reopening a period is done on the Stock ' +
     'page\'s Variance tab by a manager: Pepper doesn\'t close or reopen periods.',
   'Suggested orders: suggested_order gives, for each item a supplier sells the venue, the forecast use until the delivery ' +
-    'after next (the same weekday over the last four weeks of sales, scaled by covers booked against the usual) plus the ' +
-    'group\'s buffer, less what is on hand and on order, in whole packs up to the minimum; an item sales never used is ' +
+    'after this one (what sales used on the same weekdays, at what the sales forecast says each day will sell; bookings, the ' +
+    'weather and bank holidays are in that already) plus waste, transfers out and the ' +
+    'group\'s buffer, less what is on hand and on its way in time, in whole packs up to the minimum; an item sales never used is ' +
     'filled up to its par. Give its figures and its why as it says them, never work a quantity out yourself. It orders ' +
     'nothing: when the person wants it, fill the order with update_order using those quantities, and let them check and place it.',
 ]
@@ -352,8 +353,9 @@ export const tools = [
     description:
       'What to order from one supplier for a venue (the order form\'s Suggest, the same rule): for each item the supplier ' +
       'sells the venue that is on its order lists or that sales used lately, the forecast use until the delivery after next ' +
-      '(what sales took on the same weekday over the last four weeks, scaled by the covers booked against the usual by now), ' +
-      'plus the group\'s buffer, less on hand and on order, in whole packs up to the minimum, each with why. An item sales ' +
+      '(what sales took on the same weekdays over the last four weeks, at what the sales forecast says each day will sell, or by ' +
+      'covers booked where it has no figure), plus waste and transfers out, plus the group\'s buffer, less on hand and what is on ' +
+      'its way in time (orders and transfers in), in whole packs up to the minimum, each with why. An item sales ' +
       'never used in those weeks is filled up to its par: here the highest on the venue\'s order lists, where an order ' +
       'form\'s Suggest takes the par on that order\'s own list, so those two can differ. delivery_date: when the order ' +
       'would arrive (YYYY-MM-DD; the supplier\'s next delivery when left out). It orders nothing. For "what should we ' +
@@ -376,10 +378,12 @@ export const tools = [
       if (input.items?.length) lines = [...new Map(input.items.map(t => { const l = pickByName(s.lines, t, x => x.name, 'item from ' + supplier.name); return [l.item_id, l] })).values()]
       const shown = lines.filter(l => l.basis !== 'none')
       const covers = s.covers.filter(c => c.words).map(c => longDate(c.day) + ': ' + c.words)
+      const outlook = s.outlook.filter(c => c.words).map(c => longDate(c.day) + ': ' + c.words)
       return {
         venue: venue.name, supplier: s.supplier_name,
-        arrives: longDate(s.next_delivery), lasts_until: longDate(s.after) + ' (the delivery after next)',
+        arrives: longDate(s.next_delivery), lasts_until: longDate(s.after) + ' (the delivery after this one)',
         buffer: s.buffer_pct + '%',
+        ...(outlook.length ? { days_ahead: outlook } : {}),
         ...(covers.length ? { covers } : {}),
         lines: shown.slice(0, MAX_SHOWN).map(l => ({
           item: l.name,
@@ -387,6 +391,7 @@ export const tools = [
           basis: SUGGEST_BASES[l.basis]?.label || l.basis,
           ...(l.forecast_base != null ? { forecast: quantityWords(l.forecast_base, l.base_unit) } : {}),
           on_hand: l.on_hand == null ? 'never counted here' : quantityWords(l.on_hand, l.base_unit),
+          ...(l.other_base ? { waste_and_transfers_out: quantityWords(l.other_base, l.base_unit) } : {}),
           ...(l.on_order ? { on_order: quantityWords(l.on_order, l.base_unit) } : {}),
           why: l.summary,
           working: l.words,

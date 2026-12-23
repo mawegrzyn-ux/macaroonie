@@ -1050,6 +1050,16 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   no par it isn't suggested; the suggestion is kept on the restaurant order's line (the latest one), not in a table of its own;
   phase 9 is split in two, returns and credit notes (9b, built the same day). Limits: `docs/claude/outstanding/stock.md` item 82.
 
+### Wave 8 as built: ordering from suppliers (23 Dec 2026)
+
+- **Migration** 407 (first part): suggestions in a table of their own, `supply_order_suggestions`, every one kept (320's
+  columns moved there); suppliers' closed days and bank holidays; who agreed a delivery day.
+- **The forecast** follows the sales forecast (`usageAtSales()`, the forecast area's `salesOutlookFor()`), later weeks count
+  for more, closed days are no history, waste and transfers out are added. Covers scale a day only without a figure.
+- **On its way** (`loadIncoming()`, once `onOrderBefore()`) counts orders and transfers in that arrive in time, for Suggest
+  and up to par alike.
+- Limits: `docs/claude/outstanding/stock.md` item 538, `purchasing.md` item 539.
+
 ### Phase 9b as built (27 Nov 2026)
 
 - **Migration** 321 (`purchase_returns`: the group's running number RT-00012, the venue, the delivery `po_id`, the supplier,

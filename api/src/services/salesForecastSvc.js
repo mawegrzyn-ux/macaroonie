@@ -1102,12 +1102,7 @@ export async function latestNotesOf(tx, tenantId, venueId, weekStarts, kind) {
  */
 export async function proposeWeeks(tx, tenantId, { venue, weekStarts, now = new Date(), byName = null }) {
   const v = typeof venue === 'string' ? await venueRow(tx, tenantId, venue) : venue
-  const input = await proposalInput(tx, tenantId, v, weekStarts, { now })
-  // Pepper's judgement (F5, 5.9): each week takes the adjustments its latest
-  // weekly notes kept, until newer notes replace them.
-  const notes = await latestNotesOf(tx, tenantId, v.id, weekStarts, 'week')
-  input.judgement = weekStarts.flatMap(w => notes[w]?.body?.adjustments || [])
-  const results = proposeNumbers(input, input.weeks)
+  const { input, results, notes } = await workOutWeeks(tx, tenantId, v, weekStarts, now)
   const out = []
   for (const [i, r] of results.entries()) {
     const weekStart = weekStarts[i]
@@ -1120,6 +1115,57 @@ export async function proposeWeeks(tx, tenantId, { venue, weekStarts, now = new 
     out.push({ week_start: weekStart, run, quality: r.quality, reason: null })
   }
   return out
+}
+
+/** The weeks' figures worked out and not kept: { input, results: proposeWeeks()'s (shared), notes }. */
+async function workOutWeeks(tx, tenantId, v, weekStarts, now) {
+  const input = await proposalInput(tx, tenantId, v, weekStarts, { now })
+  // Pepper's judgement (F5, 5.9): each week takes the adjustments its latest
+  // weekly notes kept, until newer notes replace them.
+  const notes = await latestNotesOf(tx, tenantId, v.id, weekStarts, 'week')
+  input.judgement = weekStarts.flatMap(w => notes[w]?.body?.adjustments || [])
+  return { input, results: proposeNumbers(input, input.weeks), notes }
+}
+
+// A kept run this fresh is the day's forecast for whoever plans by it (the nightly run is a day old at most).
+const OUTLOOK_FRESH_MS = 30 * 3600000
+
+/**
+ * Pepper's sales figures for some days ahead and what the venue sold on some
+ * days behind, for planning by them (the suggested order,
+ * services/stockForecastSvc.js): the latest run of each week when it is
+ * fresh, else worked out now and not kept, so reading it never makes a run.
+ * Every channel, for sums inside the service only: a caller shows shares,
+ * never these pounds.
+ * -> { ahead: { [day]: { figure, channels, quality, closed, holiday, steps: [{ key, pence }] } | null },
+ *      sold: { [day]: { [channel]: pence } }, traded: [day, ...] (days with sales that weren't all the till's test sales) }
+ */
+export async function salesOutlookFor(tx, tenantId, { venueId, days, from, to, now = new Date() }) {
+  const v = await venueRow(tx, tenantId, venueId)
+  const weekStarts = [...new Set(days.map(mondayOf))].sort()
+  const found = {}
+  for (const w of weekStarts) {
+    const run = await latestRun(tx, tenantId, venueId, w, now)
+    if (run && new Date(now) - new Date(run.made_at) < OUTLOOK_FRESH_MS) found[w] = run.days
+  }
+  const missing = weekStarts.filter(w => !found[w])
+  if (missing.length) {
+    const { results } = await workOutWeeks(tx, tenantId, v, missing, now)
+    missing.forEach((w, i) => { found[w] = results[i].days })
+  }
+  const ahead = Object.fromEntries(days.map(d => {
+    const x = found[mondayOf(d)]?.[d]
+    return [d, x ? {
+      figure: x.figure ?? null, channels: x.channels || {}, quality: x.quality, closed: !!x.closed,
+      holiday: x.holiday ? { name: x.holiday.name } : null, steps: (x.steps || []).map(s => ({ key: s.key, pence: s.pence })),
+    } : null]
+  }))
+  const read = await salesByChannel(tx, tenantId, { venueIds: [venueId], from, to, by: 'day', test: true, now })
+  const by = groupSales(read.rows)
+  return {
+    ahead, sold: Object.fromEntries(by.map(g => [g.day, g.channels])),
+    traded: by.filter(g => g.sales_pence - (g.test_pence || 0) > 0).map(g => g.day),
+  }
 }
 
 /**

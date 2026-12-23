@@ -224,9 +224,9 @@ export function Section() {
       <P>
         The same card (<strong>Count days and pars</strong>) says how the venue&apos;s order lists read their pars.
         <strong> Order up to par</strong>: Fill to par and each line&apos;s Par button order the par less what is on hand
-        and what is already on order (orders placed and not yet received), in whole packs. <strong>Order the
+        and what is on its way in time (orders and transfers in that arrive before the delivery after this one), in whole packs. What comes later is shown but not taken off. <strong>Order the
         par</strong>: the par is ordered as it is. Left on its own it is up to par once the venue has an approved count,
-        and the par as it is before. On the order form each line shows on hand, on order and what sales used in the
+        and the par as it is before. On the order form each line shows on hand, on its way and what sales used in the
         last 7 days, and the form says which way its pars read. Up to par needs <strong>Stock view</strong>, since it
         uses what is on hand: for someone without it the order form, and Pepper, order the par as it is, and the form
         says so.
@@ -580,18 +580,25 @@ export function Section() {
       <H3>Forecasts and suggested orders</H3>
       <P>
         Macaroonie forecasts what each item will use from what sales took. For a day, it takes what sales used on the
-        same weekday over the last four weeks (Tuesdays use 6.2 kg), and scales it by the covers booked for that day
-        against what was usually booked as far ahead for that weekday (<em>18% more covers booked</em>). Only the weeks
-        the venue was already taking bookings count, so a venue two weeks into bookings is compared with those two weeks.
-        A venue that takes few bookings isn&apos;t scaled, nor one taking bookings for less than a week, and the scaling is
-        held between half and twice the usual. A weekday with no
-        sales worked out yet uses an average day. Today counts only what is left after what sales took so far.
+        same weekday over the last four weeks, later weeks counting for more (Tuesdays use 6.2 kg), and moves it by what
+        the <strong>sales forecast</strong> says that day will sell (<em>sales forecast 18% above recent Tuesdays (Boxing
+        Day, bookings)</em>). The trend, the time of year, bank holidays, bookings, the weather and what is on nearby are
+        all in that forecast (see Forecast). Bookings move only the part sold on the till: online orders and kiosks
+        don&apos;t follow them.
+      </P>
+      <P>
+        Where the sales forecast has too little to go on, the covers booked are used instead, against what was usually
+        booked as far ahead (<em>18% more covers booked</em>). Days the venue was closed are left out of the usual, and a
+        day it will be closed (its opening times) uses nothing. A weekday with no sales worked out yet uses an average
+        day. Today counts only what is left after what sales took so far. What leaves the shelf without a sale (waste,
+        staff food logged as waste, transfers to other venues) is added at what is usual for an open day; one bad week
+        doesn&apos;t change it.
       </P>
       <P>
         <strong>Suggest</strong> on the order form (Purchasing, see Purchasing in this guide) uses it: for each line from
-        a supplier, the forecast until the <em>delivery after next</em> (the order arrives on the supplier&apos;s next
-        delivery and has to last until the one after), plus the <strong>buffer</strong>, less what is on hand and
-        what is already on order to arrive before then, in whole packs up to the supplier&apos;s minimum. An item sales
+        a supplier, the forecast until the <em>delivery after this one</em> (the order arrives on the supplier&apos;s next
+        delivery, or the day you pick, and has to last until the one after), plus the <strong>buffer</strong>, less what is
+        on hand and what is on its way in time, placed orders and transfers in, in whole packs up to the supplier&apos;s minimum. An item sales
         never used in the four weeks (cleaning stock, an item with no recipe) is filled up to its par instead; with no
         par either it isn&apos;t suggested.
       </P>
@@ -599,13 +606,13 @@ export function Section() {
         head={['Where', 'What']}
         rows={[
           ['Stock, Settings, Suggested orders', 'The buffer: a share of the forecast added on top (10% unless you change it). Stock manage.'],
-          ['Reports, Suggested orders', 'Every suggestion beside what was ordered and, once its days have passed, what was really used against the forecast. The starter How good are the suggested orders sums it up by item (add the supplier as a column with Purchasing view). Stock view shows the suggestions and the forecast; what the restaurant order did with them (its supplier, what was ordered, placed or not, who and when) needs Purchasing view as well, as on Restaurant orders.'],
+          ['Reports, Suggested orders', 'Every suggestion beside what was placed with the supplier (as the purchase orders stand, after any change, split or cancellation) and what arrived, and, once its days have passed, what was really used against the forecast. The starter How good are the suggested orders sums it up by item (add the supplier as a column with Purchasing view). Stock view shows the suggestions and the forecast; what the restaurant order did with them (its supplier, what was placed and received, who and when) needs Purchasing view as well, as on Restaurant orders.'],
           ['Pepper', 'Ask "what should we order from Brakes?": suggested_order gives each item\'s packs and why. It orders nothing; ask it to fill the order with those quantities, then check and place it.'],
         ]}
       />
       <InfoBox type="info">
         The forecast reads usage from sales, so it is as good as the recipes: a dish with no recipe uses nothing, and
-        its items look quieter than they are. Weather and local events don&apos;t count yet.
+        its items look quieter than they are.
       </InfoBox>
       <H3>Goods returned to the supplier</H3>
       <P>
