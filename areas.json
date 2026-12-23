@@ -423,6 +423,7 @@
   },
   "hs": {
    "paths": [
+    "api/test/hs-reading-range.test.mjs",
     "api/test/hs-office-pages.test.mjs",
     "api/test/food-safety-range.test.mjs",
     "admin/src/components/checklists/**",
