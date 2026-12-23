@@ -23,6 +23,12 @@
 // (salesCoverage() in shared/costing.js): costed or not, and why, at
 // today's recipes and prices.
 //
+// Recipe costs on past days (recipe history, migration 379): one row per
+// recipe at each venue at the end of each day the report names (each
+// range's first and last day, today when it has none), the recipe as it was
+// then (recipe_versions) at that day's standard prices (the price history),
+// by costsAt() in services/recipeHistorySvc.js.
+//
 // Menu engineering (phase 7a): one row per dish sold in each menu section
 // over the report's period (the last 28 days to yesterday when it has none;
 // a comparison period is left out), the report's venues together, by the
@@ -57,6 +63,40 @@ export const RECIPE_WORKS = {
             coverage: c.coverage, gaps: c.gaps.length, lines: c.lines.length, costed_lines: c.lines.filter(l => l.cost != null).length,
           })
         }
+      }
+      return rows
+    },
+  },
+
+  // Recipe history (migration 379): every recipe at each venue as it was at the end of each day the
+  // report names (each range's first and last day; today when it has none), at that day's prices.
+  recipe_cost_history: {
+    columns: [
+      ['tenant_id', 'uuid'], ['id', 'text'], ['venue_id', 'uuid'], ['recipe_id', 'uuid'], ['date', 'date'],
+      ['name', 'text'], ['kind', 'text'], ['status', 'text'], ['active', 'boolean'],
+      ['cost', 'numeric'], ['per_unit', 'numeric'], ['unit', 'text'], ['makes', 'numeric'],
+      ['coverage', 'text'], ['gaps', 'int'], ['lines', 'int'], ['known', 'boolean'],
+    ],
+    async fill(tx, { tenantId, venueIds, ranges }) {
+      const { costsAt, dayEnd } = await import('../../services/recipeHistorySvc.js')
+      const venues = venueIds || (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} ORDER BY created_at`).map(v => v.id)
+      const today = new Date().toISOString().slice(0, 10)
+      const days = ranges?.length ? [...new Set(ranges.flatMap(r => [r.from, r.to]))].filter(d => d <= today).sort() : [today]
+      const rows = []
+      for (const venueId of venues) {
+        const ats = []
+        for (const d of days) ats.push(await dayEnd(tx, tenantId, venueId, d))
+        const sets = await costsAt(tx, tenantId, venueId, ats, { strict: true })
+        sets.forEach((set, i) => {
+          for (const { recipe: r, cost: c } of set.rows) {
+            rows.push({
+              tenant_id: tenantId, id: [r.id, venueId, days[i]].join('|'), venue_id: venueId, recipe_id: r.id, date: days[i],
+              name: r.name, kind: r.kind, status: r.status, active: r.is_active,
+              cost: c.cost, per_unit: c.per_unit, unit: c.unit, makes: c.makes,
+              coverage: c.coverage, gaps: c.gaps.length, lines: c.lines.length, known: !set.unknown.includes(r.id),
+            })
+          }
+        })
       }
       return rows
     },

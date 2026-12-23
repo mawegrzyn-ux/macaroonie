@@ -301,6 +301,28 @@ export function Section() {
         the route&apos;s <Mono>RecipeNewBody</Mono>). Evaluation: <Mono>api/eval/tasks/recipes.mjs</Mono> (9 tasks;{' '}
         <Mono>--only=recipes</Mono>).
       </P>
+      <P>
+        Recipe history (inventory.recipe-cost-history, migration 379): <Mono>recipe_versions</Mono> (RLS forced) keeps a
+        recipe&apos;s content each time what it costs by changes: kind, <Mono>yield_qty</Mono>, <Mono>yield_unit</Mono>,{' '}
+        <Mono>portions</Mono>, <Mono>loss_pct</Mono>, status, in use, <Mono>variant_of</Mono> and its lines (no line ids),
+        in <Mono>loadRecipes()</Mono>&apos;s shape. The database writes it: deferred constraint triggers on{' '}
+        <Mono>recipes</Mono> and <Mono>recipe_lines</Mono> call <Mono>keep_recipe_version()</Mono> at the end of the
+        transaction (one version per transaction, <Mono>valid_from</Mono> = its start; nothing when the content hash is
+        the latest version&apos;s). The migration seeded one version per recipe at its <Mono>updated_at</Mono>{' '}
+        (<Mono>seeded</Mono>). <Mono>shared/recipeHistory.js</Mono>: <Mono>recipesAt()</Mono> (the recipes at a moment;{' '}
+        <Mono>unknown</Mono>, <Mono>added</Mono>, <Mono>later: &apos;first&apos;</Mono>), <Mono>versionChanges()</Mono>,{' '}
+        <Mono>changeSplit()</Mono>. <Mono>costingSvc.js</Mono>: <Mono>loadVersions()</Mono>, <Mono>loadRecipesAt()</Mono>,{' '}
+        <Mono>lineItemIds()</Mono>. <Mono>services/recipeHistorySvc.js</Mono>: <Mono>recipeHistory()</Mono> (GET{' '}
+        <Mono>/api/recipes/:id/history ?venue_id</Mono>, Recipes view, money with Costing view: newest first, at most 50,
+        each version&apos;s changes, its cost when saved and at today&apos;s prices), <Mono>costsAt()</Mono> and{' '}
+        <Mono>dayEnd()</Mono> (the report work <Mono>recipe_cost_history</Mono>, subject{' '}
+        <Mono>recipes.cost_history</Mono>: rows at the end of each range&apos;s first and last day).{' '}
+        <Mono>whyCostChanged()</Mono> costs then on the recipes then (<Mono>later: &apos;first&apos;</Mono>) and the menu
+        live then (<Mono>loadMenuVersions(..., {'{ at }'})</Mono>): <Mono>from_recipes</Mono>, <Mono>from_prices</Mono>,{' '}
+        <Mono>price_then_pence</Mono>, <Mono>on_menu_then</Mono>, <Mono>recipes_changed[].changes</Mono>,{' '}
+        <Mono>recipes_no_history</Mono>. Admin: <Mono>components/recipes/History.jsx</Mono> (lazy, loaded on a tap; test
+        ids <Mono>recipe-history*</Mono>, <Mono>recipe-version*</Mono>).
+      </P>
       <InfoBox type="info">
         Phase 5 (27 Nov 2026) built usage from sales on the same walk: <Mono>usageOf()</Mono>, <Mono>recipeUsage()</Mono>,
         <Mono>matchOptions()</Mono>, <Mono>typicalPicks()</Mono>, <Mono>pickMix()</Mono> and <Mono>soldMargins()</Mono> in{' '}

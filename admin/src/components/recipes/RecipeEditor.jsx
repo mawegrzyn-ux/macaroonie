@@ -12,7 +12,8 @@
 // that part as changed, the rest as stored, so another part's changes not
 // yet saved stay where they are. A new recipe starts with its details only.
 // Phase 8a: the recipe's suggested allergens at each venue (RecipeSuggestion,
-// Allergens.jsx, lazy), from its saved lines.
+// Allergens.jsx, lazy), from its saved lines. Recipe history (migration 379):
+// its kept versions (RecipeHistory, History.jsx, lazy).
 
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -31,6 +32,7 @@ import {
 import { StateBadge } from './OptionRules'
 
 const RecipeSuggestion = lazy(() => import('./Allergens').then(m => ({ default: m.RecipeSuggestion })))
+const RecipeHistory = lazy(() => import('./History').then(m => ({ default: m.RecipeHistory })))
 
 const NEW_DETAILS = {
   name: '', kind: 'dish', category: '', code: '', status: 'draft', yield_qty: null, yield_unit: '', portions: 1, loss_pct: 0,
@@ -141,6 +143,8 @@ export function RecipeEditor({ id, venueId, basis, onVenue, onBasis, onOpen, onC
           {/* Phase 8a: the recipe's own suggested allergens, as saved, at each venue's supplier products (lazy). */}
           <Suspense fallback={null}><RecipeSuggestion recipeId={server.id} stamp={server.updated_at} /></Suspense>
           {server.kind === 'dish' && <MenusCard recipe={server} edit={edit} onOpenDish={onOpenDish} />}
+          {/* Recipe history (migration 379): its kept versions, loaded on a tap (lazy). */}
+          <Suspense fallback={null}><RecipeHistory recipeId={server.id} venueId={venueId} stamp={server.updated_at} /></Suspense>
           {edit && <EndCard recipe={server} onClose={onClose} />}
         </div>
       </div>
