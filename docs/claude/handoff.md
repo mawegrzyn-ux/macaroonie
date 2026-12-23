@@ -168,7 +168,7 @@ Questions put to the owner with no answer yet, and the work that stops until the
     that would hold its wave up moves to the next wave, said in the pull request;
   - answered on 23 Dec: price creep alerts get a group setting for the basis they follow
     (`inventory.alerts-basis-decision`, `docs/claude/outstanding/stock.md` item 531), list prices
-    the default, built in wave 5 with margins and prices;
+    the default, built in wave 5 with margins and prices (#697, merged);
   - answered on 23 Dec: the waves stay one after another (waves 6 to 9 are not run side by side
     yet);
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
@@ -206,16 +206,18 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   `inventory.partial-accept-memory`, migration 399; merged 10:15Z as d160e61) and #691 (wave 4,
   recipe editing and reading, with `matrix-own-venues` and `yield-from-pepper-marked`, migration
   400; merged 10:43Z as e8bc8d9), both merged in the owner's name after this session's merge was
-  refused by auto mode. Estimate rows IF1 to IF5; outstanding items 530 to 534. Being built since
-  10:47Z in session_01N2DW2zjvV5FMW2yfJvaYty (branch claude/inventory-margins-w5): 5, margins and
-  prices, with the price alerts' basis setting
-  (`inventory.alerts-basis-decision`, list prices the default). Not started, in this order:
+  refused by auto mode. Wave 5, margins and prices (#697, session_01N2DW2zjvV5FMW2yfJvaYty: the
+  price alerts' basis with list prices the default, `inventory.alerts-basis-decision`, and the
+  margins epic's other seven stories; migration 402), merged 13:06Z as ca74170 in the owner's name
+  after this session's merge was refused by auto mode. Estimate rows IF1 to IF6; outstanding items
+  530 to 535 (535: what wave 5 left, among them margins with charges and discounts, and over-target
+  judged with options and streams). Not started, in this order:
   6, counts, waste and transfers,
   with `count-undo`; 7, usage, variance and food cost; 8, ordering from suppliers; 9, catalogue,
   invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
   labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers: outstanding
   535 to 559; a migration takes the next number above main's highest when its branch starts
-  (main's highest is 401 after #689), checked again before pushing. Its wave branches are removed.
+  (main's highest is 402 after #697), checked again before pushing. Its wave branches are removed.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.
