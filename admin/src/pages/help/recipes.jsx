@@ -106,6 +106,7 @@ export function Section() {
         unit, and every recipe using it is costed. Many items&apos; yields and energy can also be put in at once with the
         inventory import&apos;s <strong>Yield %</strong> and <strong>Energy kcal</strong> columns (per 100 g or 100 ml, or each
         for an item counted in each); a blank cell leaves an item as it is.
+      </P>
       <H3>Who can do what</H3>
       <DataTable
         head={['Access', 'View', 'Manage']}
