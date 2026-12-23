@@ -157,6 +157,27 @@ const builderKey = b => (b ? b.key || b.item_id : null)
 // The screen a guest is on, a dish being built counting as its own ('dish').
 const screenOf = view => (view.builder && view.screen && view.screen !== 'start' ? 'dish' : view.screen || null)
 
+/**
+ * The device's screen in its own pixels (p), turned the way the page is, and
+ * the zoom the page really has (z, 1 = none): what the browser says, not what
+ * viewport.js asks for, which a computer's browser ignores. A tablet's zoom is
+ * the page's scale. A computer's browser has a zoom of its own instead (Ctrl
+ * and +): it leaves the scale at 1, and shows as a page wider or narrower than
+ * its window and in devicePixelRatio, so it is taken out of the pixels. w: the
+ * browser's window.
+ */
+export function screenFacts(w) {
+  const scale = Number(w.visualViewport?.scale) || 1
+  const wide = w.outerWidth && w.innerWidth ? w.outerWidth / w.innerWidth : 1
+  // A few pixels of window frame aren't a zoom.
+  const page = scale === 1 && Math.abs(wide - 1) > 0.03 ? Math.round(wide * 100) / 100 : 1
+  const dpr = (Number(w.devicePixelRatio) || 1) / page
+  const side = [w.screen?.width, w.screen?.height].map(n => Math.round((Number(n) || 0) * dpr))
+  // Some tablets give their upright size both ways round.
+  const p = (w.innerWidth > w.innerHeight) === (side[0] > side[1]) ? side : side.reverse()
+  return { ...(p[0] && p[1] ? { p } : {}), z: Math.round(scale * page * 1000) / 1000 }
+}
+
 /** The session's length: its last event's time. */
 export const journeyLength = events => (events?.length ? events[events.length - 1].t || 0 : 0)
 
@@ -340,6 +361,9 @@ function viewSteps(prev, view, changed, names) {
   return out
 }
 
+/** An order's total as the report can add it up: whole pence, or null when it isn't any. */
+const pence = v => (v != null && Number.isFinite(Number(v)) ? Math.max(0, Math.min(1e9, Math.round(Number(v)))) : null)
+
 /**
  * One visit summed up (stored with the session, migration 208): outcome,
  * how far the guest got, where the time went and what they did.
@@ -440,7 +464,7 @@ export function summariseJourney(events, { names = {} } = {}) {
     if (ch['ui:card'] === 'declined' && prev['ui:card'] !== 'declined') cancels.card_declined++
     if (ch['ui:card'] === 'unavailable' && prev['ui:card'] !== 'unavailable') cancels.card_unavailable++
     if (ch.result && !prev.result) {
-      order = { order_no: ch.result.order_no ?? null, provisional: ch.result.provisional ?? null, pending: !!ch.result.pending, total: ch.result.total ?? null, check_id: ch.result.check ?? null }
+      order = { order_no: ch.result.order_no ?? null, provisional: ch.result.provisional ?? null, pending: !!ch.result.pending, total: pence(ch.result.total), check_id: ch.result.check ?? null }
       orderedAt = ev.t
       reached.add('ordered')
     }
@@ -469,9 +493,10 @@ export function summariseJourney(events, { names = {} } = {}) {
     dead_taps: dead,
     swipes,
     scrolls,
-    // The one the guest ordered in, else the last they picked: the start screen
-    // the kiosk goes back to at the end is in the menu's own language again.
-    lang: lang || [...langs].pop() || null,
+    // The one the guest ordered in: the start screen the kiosk goes back to at
+    // the end is in the menu's own language again. A guest who never left the
+    // start screen: the last they picked there.
+    lang: lang || view.lang || null,
     langs: [...langs],
     reach,
     allergens,

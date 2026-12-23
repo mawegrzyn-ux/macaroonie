@@ -73,6 +73,14 @@ function sessionView(r) {
   }
 }
 
+/** How many of the menus on for the guest (the view's `menus`, journey.js) have been deleted since the visit. */
+async function menusGone(tx, tenantId, events) {
+  const had = [...new Set((events || []).flatMap(e => (e.k === 'v' && Array.isArray(e.p?.menus) ? e.p.menus : [])).filter(id => UUID.safeParse(id).success))]
+  if (!had.length) return 0
+  const [{ n }] = await tx`SELECT count(*)::int AS n FROM menus WHERE tenant_id = ${tenantId} AND id = ANY(${had}::uuid[])`
+  return had.length - n
+}
+
 export default async function kioskAnalyticsRoutes(app) {
   app.addHook('preHandler', requireAuth)
 
@@ -127,8 +135,7 @@ export default async function kioskAnalyticsRoutes(app) {
     const r = await withTenant(req.tenantId, async tx => {
       const [row] = await tx`
         SELECT s.*, d.name AS device_name, d.settings AS device_settings, k.name AS design_name, k.updated_at AS design_updated_at,
-               c.name AS copy_name, v.name AS venue_name, v.timezone,
-               (SELECT count(*)::int FROM menu_releases r WHERE r.tenant_id = s.tenant_id AND r.id = ANY(s.release_ids)) AS releases_left
+               c.name AS copy_name, v.name AS venue_name, v.timezone
           FROM kiosk_sessions s
           JOIN venues v ON v.id = s.venue_id AND v.tenant_id = s.tenant_id
           LEFT JOIN pos_devices d ON d.id = s.device_id AND d.tenant_id = s.tenant_id
@@ -136,7 +143,7 @@ export default async function kioskAnalyticsRoutes(app) {
           LEFT JOIN kiosk_design_versions c ON c.id = s.design_version_id AND c.tenant_id = s.tenant_id
          WHERE s.tenant_id = ${req.tenantId} AND s.id = ${id}`
       if (!row) throw httpError(404, 'Visit not found')
-      if (row.release_ids) return { row }
+      if (row.release_ids) return { row, gone: await menusGone(tx, req.tenantId, row.events) }
       // Played back with the visit's design; one deleted since: the kiosk's
       // design now, else none (a playback needs a design to draw).
       let designId = row.design_name ? row.design_id : null
@@ -147,7 +154,7 @@ export default async function kioskAnalyticsRoutes(app) {
       }
       return { row, designId, designName }
     })
-    const { row, designId, designName } = r
+    const { row, designId, designName, gone } = r
     const notes = []
     let replay = null
     const link = token => deviceOrigin('kiosk') + '/?kiosk_preview=' + encodeURIComponent(token) + '&replay=1'
@@ -156,8 +163,7 @@ export default async function kioskAnalyticsRoutes(app) {
       const token = await previewToken({ tenantId: req.tenantId, venueId: row.venue_id, designId: row.design_id, streamId: row.revenue_stream_id || null, visitId: row.id })
       replay = { url: link(token), as_seen: true, design_id: row.design_id, design_name: row.copy_name || 'Standard' }
       if (row.copies_changed) notes.push('The design or the menu changed while this guest was ordering: the visit plays back with what they started with.')
-      const gone = row.release_ids.length - row.releases_left
-      if (gone > 0) notes.push(gone === 1 ? 'A menu this guest saw has been deleted since: its dishes don\'t show.' : gone + ' menus this guest saw have been deleted since: their dishes don\'t show.')
+      if (gone) notes.push(gone === 1 ? 'A menu this guest saw has been deleted since: its dishes don\'t show.' : gone + ' menus this guest saw have been deleted since: their dishes don\'t show.')
     }
     else if (!designId) notes.push('The design this kiosk used has been deleted, so the visit can\'t be played back.')
     else {

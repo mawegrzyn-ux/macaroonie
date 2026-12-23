@@ -30,7 +30,7 @@ export function Section() {
           ['tap', 'x, y, el, id, ref, hit', 'A touch at x, y (CSS px of the kiosk\'s viewport) on el (the element\'s aria-label or words, after the change), id (data-testid), ref (an item, section or option id). hit 1 = something answered, 0 = nothing answers there, 2 = it was disabled.'],
           ['swipe', 'x, y, x2, y2, ms, el, id', 'A drag of 24 px or more.'],
           ['scroll', 's, x, y', 'A scrolling box moved: s is its path of child indexes from .k-root (boxPath() / boxAt()), recorded at most every 150 ms.'],
-          ['vp', 'w, h, b, p, z', 'The kiosk\'s viewport size (at the start and on a resize); p: the screen\'s own size in real pixels [w, h] (screen size times devicePixelRatio, turned the way the page is) and z: the zoom the page really has (visualViewport.scale, not what viewport.js asks for: a computer\'s browser ignores that), both from screenFacts(); and b: the kiosk\'s box in it, [x, y, w, h] (bars on a screen of another shape; kept inside the window by cleanVisit(), left off when broken). A replay places the kiosk by it (useReplayBox()).'],
+          ['vp', 'w, h, b, p, z', 'The kiosk\'s viewport size (at the start and on a resize); p: the screen\'s own size in real pixels [w, h] (screen size times devicePixelRatio, turned the way the page is) and z: the zoom the page really has (a tablet\'s page scale, visualViewport.scale, or a computer browser\'s own zoom, outerWidth over innerWidth, which is taken out of p; not what viewport.js asks for, which a computer\'s browser ignores), both from screenFacts(); and b: the kiosk\'s box in it, [x, y, w, h] (bars on a screen of another shape; kept inside the window by cleanVisit(), left off when broken). A replay places the kiosk by it (useReplayBox()).'],
           ['end', 'why', 'done (the order number screen), guest (Start again), timeout ("Still there?" unanswered), left (45 s untouched on the start screen), interrupted (reloaded mid-visit), preview.'],
         ]}
       />
@@ -74,9 +74,9 @@ export function Section() {
         A visit names what the kiosk was showing, it never copies it. <Mono>kioskConfig()</Mono> gives a paired
         kiosk <Mono>{'copies: { design_version_id, release_ids }'}</Mono>: the design&apos;s newest copy (read in the
         same statement as the design; null for the standard look, a group with no design) and the menu releases its
-        menus were read from (<Mono>tillMenuData()</Mono>&apos;s <Mono>release_ids</Mono>). The recorder keeps them
-        as the visit opens; a config that brings others while the guest is past the start screen sets{' '}
-        <Mono>copies_changed</Mono>. <Mono>saveVisits()</Mono> stores them whole or not at all
+        menus were read from (each menu&apos;s <Mono>release_id</Mono>). The recorder keeps them as the visit opens; a
+        config that brings another design, or another release of a menu on for the guest, while they are past the start
+        screen sets <Mono>copies_changed</Mono>. <Mono>saveVisits()</Mono> stores them whole or not at all
         (<Mono>kiosk_sessions.design_version_id</Mono>, <Mono>release_ids</Mono>, <Mono>copies_changed</Mono>): one
         that isn&apos;t the tenant&apos;s, or a menu deleted before the visit arrived, leaves{' '}
         <Mono>release_ids</Mono> null, as for visits from before, which play back with what is live.
@@ -143,7 +143,7 @@ export function Section() {
         rows={[
           ['GET /venues/:venueId?from&to&device_id&design_id', 'The overview for the days in the venue\'s time (at most 92 days, every visit in them), with the venue\'s kiosks and the designs.'],
           ['GET /venues/:venueId/sessions?...&outcome&limit&offset', 'The visits newest first without events; total from the same statement (count(*) OVER ()).'],
-          ['GET /sessions/:id', 'One visit: session, summary, names, viewport, events, notes, and replay { url, as_seen, design_id, design_name }: a kiosk preview link with &replay=1, or null when the events are cleared or no design is left. as_seen true: the link names the visit (previewToken({ visitId })), and GET /pos-api/kiosk-preview answers with visitConfig(): the design\'s copy and exactly the visit\'s menu releases (loadMenuVersions({ releaseIds })), sold out left to the recording. False (a visit without copies): the visit\'s design at its venue and stream as it is now, or the kiosk\'s design now when it was deleted, menu live. notes say what can\'t be shown: a design or menu that changed mid-visit, menus deleted since, and for a visit without copies that things are as they are now.'],
+          ['GET /sessions/:id', 'One visit: session, summary, names, viewport, events, notes, and replay { url, as_seen, design_id, design_name }: a kiosk preview link with &replay=1, or null when the events are cleared or no design is left. as_seen true: the link names the visit (previewToken({ visitId })), and GET /pos-api/kiosk-preview answers with visitConfig(): the design\'s copy and exactly the visit\'s menu releases (loadMenuVersions({ releaseIds })), sold out left to the recording. False (a visit without copies): the visit\'s design at its venue and stream as it is now, or the kiosk\'s design now when it was deleted, menu live. notes say what can\'t be shown: a design or menu that changed mid-visit, menus on for the guest (the view\'s menus) deleted since, and for a visit without copies that things are as they are now.'],
         ]}
       />
       <H3>Playback</H3>

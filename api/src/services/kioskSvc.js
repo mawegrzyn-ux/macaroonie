@@ -136,7 +136,7 @@ export async function kioskConfig(tx, tenantId, venueId, device, { designOverrid
   // dishes they put on by themselves stay known from a section hidden on
   // the website (a paper bag).
   const flows = await loadOrderFlows(tx, tenantId, venueId, { app: 'kiosk' })
-  const { menus, items, section_items, dietary, release_ids } = await tillMenuData(tx, tenantId, venueId, stream ? [stream] : [], {
+  const { menus, items, section_items, dietary } = await tillMenuData(tx, tenantId, venueId, stream ? [stream] : [], {
     guest: true, allStreams: streams, version, keepIds: new Set(flowDishIds({ list: flows })),
     ...(seen ? { releaseIds: seen.releaseIds } : { channel: 'kiosk' }),
   })
@@ -176,7 +176,7 @@ export async function kioskConfig(tx, tenantId, venueId, device, { designOverrid
     promotions,
     design: finalDesign,
     // What a visit is played back from (journey.js sends it with each one).
-    copies: preview ? null : configCopies(designRow, release_ids),
+    copies: preview ? null : configCopies(designRow, menus.map(m => m.release_id)),
     // The kiosk receipt design (migration 190): null = the built-in layout.
     print_layouts: { receipt: (await printLayouts(tx, tenantId, venueId)).kiosk_receipt },
     translations: await loadTranslations(tx, tenantId, finalDesign.languages.enabled),

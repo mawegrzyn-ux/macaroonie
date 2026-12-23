@@ -237,7 +237,7 @@ export async function tillMenus(tx, tenantId, venueId, streams, version = 'live'
 /**
  * The menus of these revenue streams as a till or kiosk carries them:
  * { menus: [{ id, name, sections: [{ id, title, ..., item_ids }] }], items: { id: item },
- *   section_items, dietary, release_ids }. Sections hidden everywhere stay off. Every
+ *   section_items, dietary }. Sections hidden everywhere stay off. Every
  * dish carries its menu's option display settings (no price on £0 options,
  * unpriced options left out: variant_rules, read by posChoices() as online
  * ordering reads them), so tills and kiosks show the options the menu does.
@@ -254,11 +254,10 @@ export async function tillMenus(tx, tenantId, venueId, streams, version = 'live'
  * order type and revenue stream decide it.
  * releaseIds (a kiosk visit played back): exactly those menu releases; pass
  * no channel with them, or a menu switched off there since is left out.
- * release_ids in the answer: the releases the menus were read from.
+ * With guest each menu says which release it was read from (release_id).
  */
 export async function tillMenuData(tx, tenantId, venueId, streams, { guest = false, allStreams = streams, version = 'live', channel = null, keepIds = null, pictureIds = null, releaseIds = null } = {}) {
   const menus = []
-  const releases = []
   const items = {}
   const hiddenMenus = {}
   let dietary = []
@@ -269,7 +268,6 @@ export async function tillMenuData(tx, tenantId, venueId, streams, { guest = fal
   const times = channel ? await channelMenuTimes(tx, tenantId, venueId, channel) : {}
   for (const full of await tillMenus(tx, tenantId, venueId, streams, version, releaseIds)) {
     if (times[full.id] === false) continue
-    if (full.release_id) releases.push(full.release_id)
     const menuTax = taxForVenue(full.tax, venueId, streamIds)
     const rules = variantRules(full)
     dietary = full.dietary_tags || dietary
@@ -323,7 +321,10 @@ export async function tillMenuData(tx, tenantId, venueId, streams, { guest = fal
         ...(guest ? { subtitle: s.subtitle || null, image_url: s.image_url || null } : {}),
       })
     }
-    menus.push({ id: full.id, name: full.name, sections, ...(channel ? { times: times[full.id] ?? null } : {}) })
+    menus.push({
+      id: full.id, name: full.name, sections, ...(channel ? { times: times[full.id] ?? null } : {}),
+      ...(guest ? { release_id: full.release_id || null } : {}),
+    })
   }
   // Combos (shared/combos.js) find a section option's dishes through this:
   // every dish of the section the till knows.
@@ -335,7 +336,7 @@ export async function tillMenuData(tx, tenantId, venueId, streams, { guest = fal
     }
   }
   for (const [id, menuIds] of Object.entries(hiddenMenus)) if (items[id]) items[id].hidden_menu_ids = menuIds
-  return { menus, items, section_items: sectionItems, dietary, release_ids: releases }
+  return { menus, items, section_items: sectionItems, dietary }
 }
 
 /**

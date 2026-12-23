@@ -16,7 +16,7 @@ import { previewToken, readPreviewToken } from '../src/services/kioskSvc.js'
 import { cleanUpJourneys } from '../src/services/kioskJourneySvc.js'
 import { ulid } from '../../shared/pos/ids.js'
 
-let ids, owner, venue, design, menu, puddings, kiosk, seen
+let ids, owner, venue, design, menu, puddings, kiosk, seen, mainsOnly
 const D = { burger: u(), wings: u(), brownie: u() }
 const S = { mains: u(), puddings: u() }
 
@@ -38,10 +38,10 @@ const configOf = async device => {
   return r.json
 }
 const START = { screen: 'start', lang: 'en', basket: [], builder: null, value: 0, result: null }
-function visit(extra = {}) {
+function visit({ menus = [menu.id, puddings.id], ...extra } = {}) {
   return {
     id: ulid(), started_at: new Date().toISOString(), design_id: design.id, names: { [D.burger]: 'Burger' },
-    events: [{ t: 0, k: 'vp', w: 1201, h: 1922, p: [1200, 1920], z: 0.6664 }, { t: 0, k: 'v', p: START }, { t: 900, k: 'v', p: { screen: 'menu', section: S.mains } }, { t: 5000, k: 'end', why: 'guest' }],
+    events: [{ t: 0, k: 'vp', w: 1201, h: 1922, p: [1200, 1920], z: 0.6664 }, { t: 0, k: 'v', p: { ...START, menus, off: [] } }, { t: 900, k: 'v', p: { screen: 'menu', section: S.mains } }, { t: 5000, k: 'end', why: 'guest' }],
     ...extra,
   }
 }
@@ -124,8 +124,11 @@ test('the kiosk is told which copy and releases it shows, and sends them with a 
   const link = await ok(owner.post(`/api/pos/kiosk-designs/${design.id}/preview`, { venue_id: venue.id }))
   assert.equal((await call('GET', '/pos-api/kiosk-preview?token=' + encodeURIComponent(link.token))).json.copies, null)
 
+  assert.deepEqual(config.menus.map(m => m.release_id), config.copies.release_ids, 'each menu says its own')
   seen = visit({ copies: config.copies })
-  assert.equal((await send(kiosk, seen)).saved, 1)
+  // A guest there while the puddings weren't on (Menu times).
+  mainsOnly = visit({ copies: config.copies, menus: [menu.id] })
+  assert.equal((await send(kiosk, seen, mainsOnly)).saved, 2)
   const row = await stored(seen.id)
   assert.equal(row.design_version_id, config.copies.design_version_id)
   assert.deepEqual(row.release_ids, config.copies.release_ids)
@@ -233,6 +236,7 @@ test('the design deleted, a menu deleted', async () => {
   await ok(owner.delete('/api/menus/' + puddings.id))
   const after = await open(seen.id)
   assert.ok(after.notes.some(n => /^A menu this guest saw has been deleted since/.test(n)), JSON.stringify(after.notes))
+  assert.deepEqual((await open(mainsOnly.id)).notes, [], 'a menu that wasn\'t on for this guest: nothing is missing')
   const cfg = await playback(after)
   assert.deepEqual(cfg.menus.map(m => m.name), ['Mains'])
   assert.equal(cfg.items[D.burger].price_pence, 850)
@@ -245,8 +249,10 @@ test('one broken visit doesn\'t cost the others sent with it', async () => {
   half.names = { [D.burger]: 'Burger \ud83c' }
   const odd = visit({ events: [{ t: 0, k: 'v', p: { ...START, basket: [] } }, { t: 5, k: 'v', p: { screen: 'menu', basket: 7 } }] })
   const good = visit()
-  const r = await send(kiosk, half, odd, good)
-  assert.equal(r.saved, 2)
+  const dear = visit()
+  dear.events.splice(3, 0, { t: 2000, k: 'v', p: { screen: 'done', result: { order_no: 3, total: 99999999999 } } })
+  const r = await send(kiosk, half, odd, good, dear)
+  assert.equal(r.saved, 3)
   assert.deepEqual(r.refused.map(x => x.id), [odd.id])
   assert.ok(r.accepted.includes(odd.id), 'the kiosk forgets it')
   const row = await stored(half.id)
@@ -270,10 +276,10 @@ test('clean-up: a copy stays while it is the newest, or a visit that can be play
   assert.ok((await sql`SELECT 1 FROM kiosk_design_versions WHERE id = ${seenCopy}`).length, 'a deleted design\'s copy a visit still plays back from')
 
   // Their playbacks cleared after 90 days: neither copy is needed any more, and the visits stay.
-  await sql`UPDATE kiosk_sessions SET started_at = now() - interval '91 days' WHERE id IN (${used.id}, ${seen.id})`
+  await sql`UPDATE kiosk_sessions SET started_at = now() - interval '91 days' WHERE id IN (${used.id}, ${seen.id}, ${mainsOnly.id})`
   const link = new URL((await open(seen.id)).replay.url).searchParams.get('kiosk_preview')
   const r = await cleanUpJourneys()
-  assert.deepEqual([r.cleared, r.copies], [2, 2])
+  assert.deepEqual([r.cleared, r.copies], [3, 2])
   assert.deepEqual((await versions(d.id)).map(v => v.id), [three.id, four.id])
   const late = await open(seen.id)
   assert.equal(late.replay, null)

@@ -275,7 +275,7 @@ export function Section() {
       </P>
       <P>
         <strong>The kiosk</strong> (<Mono>pos/src/kiosk/store.js</Mono>): <Mono>state.menuIds</Mono> holds the
-        visit&apos;s menus (null = every menu: previews, share links and replays), set at boot,{' '}
+        visit&apos;s menus (null = every menu: previews, share links and replays of visits recorded without theirs), set at boot,{' '}
         <Mono>startOrder()</Mono> and <Mono>restart()</Mono> from <Mono>menusOnNowFor(config, preview)</Mono>;{' '}
         <Mono>refreshMenus()</Mono> runs every 30 s and after a new config, on the start screen only, so a guest
         mid-order keeps their menus. <Mono>kioskSections(config, menuIds = state.menuIds)</Mono>,{' '}

@@ -340,14 +340,16 @@ function Visits({ venueId, query, onOpen }) {
 
 /**
  * The kiosk's screen at this moment, in words: its own pixels when they were
- * recorded, and the size and zoom the kiosk was laid out at.
+ * recorded, the size the kiosk was laid out at (its box, without the bars
+ * around it) and the zoom.
  */
-export function screenText(vp) {
-  const laid = vp.w + ' x ' + vp.h
-  if (!vp.p) return laid
-  const own = vp.p[0] + ' x ' + vp.p[1] + ' pixels'
-  const zoom = vp.z && vp.z !== 1 ? ', shown at ' + Math.round(vp.z * 100) + '%' : ''
-  return own + (laid === vp.p[0] + ' x ' + vp.p[1] ? '' : ', laid out as ' + laid) + zoom
+export function screenText({ w, h, b = null, p = null, z = 1 }) {
+  const [, , bw, bh] = b || [0, 0, w, h]
+  const bars = [w - bw > 2 && 'at the sides', h - bh > 2 && 'above and below'].filter(Boolean).join(' and ')
+  const laid = 'laid out as ' + bw + ' x ' + bh + (bars ? ' with bars ' + bars : '')
+  if (!p) return laid[0].toUpperCase() + laid.slice(1) + " (its own pixels weren't recorded)"
+  const same = !bars && Math.abs(p[0] - bw) <= 2 && Math.abs(p[1] - bh) <= 2
+  return p[0] + ' x ' + p[1] + ' pixels' + (same ? '' : ', ' + laid) + (Math.abs(z - 1) > 0.005 ? ', shown at ' + Math.round(z * 100) + '%' : '')
 }
 
 const SPEEDS = [1, 2, 4, 8]
@@ -389,7 +391,8 @@ function Player({ data }) {
   const timeRef = useRef(0)
   timeRef.current = time
   const frameData = useMemo(() => frameAt(events, time), [events, time])
-  const vp = frameData.vp || data.viewport || { w: 1080, h: 1920 }
+  const size = frameData.vp || data.viewport
+  const vp = size || { w: 1080, h: 1920 }
 
   // Playing: time moves on with the clock (faster with speed); long pauses
   // shortened when Skip long pauses is on.
@@ -434,7 +437,7 @@ function Player({ data }) {
         )}
         {data.replay?.as_seen && (
           <p className="text-sm text-muted-foreground" data-testid="ka-as-seen">
-            The design, the menu and what was sold out are as the guest saw them. Offers, bags and charges, ways to pay and how option groups are laid out are as they are now, so the order's total can differ from what the guest saw.
+            {data.notes?.length ? 'Apart from that, the' : 'The'} design, the menu and what was sold out are as the guest saw them. Offers, bags and charges, ways to pay and how option groups are laid out are as they are now, so the order's total can differ from what the guest saw.
           </p>
         )}
         {data.replay
@@ -475,7 +478,7 @@ function Player({ data }) {
               ['Dishes added', data.summary.items_added],
               data.summary.first_add_ms != null ? ['First dish added after', dur(data.summary.first_add_ms)] : null,
               ['Touches', data.summary.taps + (data.summary.dead_taps ? ' (' + data.summary.dead_taps + ' on nothing that answers)' : '')],
-              ['Screen', screenText(vp)],
+              size ? ['Screen', screenText(size)] : null,
               ['Language', (data.summary.langs || []).join(', ').toUpperCase() || '-'],
               data.session.truncated ? ['Recording', 'Very long visit: later touches not kept'] : null,
             ].filter(Boolean).map(([k, v]) => (

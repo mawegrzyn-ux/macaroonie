@@ -31,7 +31,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ulid } from '@shared/pos/ids.js'
-import { diffView } from '@shared/kioskJourney.js'
+import { diffView, screenFacts } from '@shared/kioskJourney.js'
 import { basketCheck, KIOSK_LANGUAGES, kioskBox } from '@shared/kiosk.js'
 import { configItem, soldOutMap } from '@shared/pos/offers.js'
 import { APP_VERSION } from '../lib/transport.js'
@@ -168,6 +168,14 @@ let saveTimer = null
 const now = () => Date.now()
 const allowed = s => !!(s.config && s.phase === 'ready' && !s.preview && s.config.design?.behaviour?.record_journeys !== false)
 
+/** What the kiosk is showing, from its config: always taken together, so a visit is filed under the design it plays back with. */
+const configMeta = s => ({
+  design_id: s.config?.design?.id || null,
+  stream_id: s.config?.stream?.id || null,
+  config_version: s.config?.version ? String(s.config.version).slice(0, 80) : null,
+  copies: s.config?.copies || null,
+})
+
 function open(s) {
   const view = viewOf(s)
   rec = {
@@ -178,29 +186,32 @@ function open(s) {
     view,
     names: {},
     full: false,
-    meta: {
-      design_id: s.config?.design?.id || null,
-      stream_id: s.config?.stream?.id || null,
-      config_version: s.config?.version ? String(s.config.version).slice(0, 80) : null,
-      app_version: APP_VERSION,
-      copies: s.config?.copies || null,
-      copies_changed: false,
-    },
+    shown: shownKey(s),
+    meta: { ...configMeta(s), app_version: APP_VERSION, copies_changed: false },
   }
   addNames(rec, view, s)
   saveSoon()
 }
 
+// What the guest has on the screen, as one key: the design's copy and the
+// releases of the menus on for them (a menu that is off changes nothing here).
+const shownKey = s => JSON.stringify([
+  s.config?.copies?.design_version_id ?? null,
+  (s.config?.menus || []).filter(m => !s.menuIds || s.menuIds.includes(m.id)).map(m => [m.id, m.release_id ?? null]),
+])
+
 // The design or a menu changed on the kiosk since the visit opened. Still on
 // the start screen, the guest goes on with the new ones; further in, the visit
 // plays back with those it started with, and says so.
 function noteCopies(s) {
-  const now = s.config?.copies || null
-  const was = rec.meta.copies
-  if (rec.meta.copies_changed || now === was || JSON.stringify(now) === JSON.stringify(was)) return
-  if (rec.view.screen === 'start') rec.meta.copies = now
-  else rec.meta.copies_changed = true
-  saveSoon()
+  const now = shownKey(s)
+  if (rec.view.screen === 'start') {
+    Object.assign(rec.meta, configMeta(s))
+    rec.shown = now
+  } else if (!rec.meta.copies_changed && now !== rec.shown) {
+    rec.meta.copies_changed = true
+    saveSoon()
+  }
 }
 
 function push(ev) {
@@ -387,21 +398,7 @@ function onScroll(e) {
 // the screen really is: its own pixels (p) and the zoom the page has (z).
 function vpEvent(t) {
   const b = kioskBox(window.innerWidth, window.innerHeight, getState().config?.design?.screen)
-  return { t, k: 'vp', w: window.innerWidth, h: window.innerHeight, b: [b.x, b.y, b.w, b.h], ...screenFacts() }
-}
-
-/**
- * The device's screen in its own pixels, turned the way the page is, and the
- * zoom the page really has: what the browser says, not what viewport.js asks
- * for, which a computer's browser ignores. Left off where it can't be told.
- */
-export function screenFacts(w = window) {
-  const dpr = Number(w.devicePixelRatio) || 1
-  const side = [w.screen?.width, w.screen?.height].map(n => Math.round((Number(n) || 0) * dpr))
-  // Some tablets give their upright size both ways round.
-  const p = (w.innerWidth > w.innerHeight) === (side[0] > side[1]) ? side : side.reverse()
-  const z = Number(w.visualViewport?.scale) || 0
-  return { ...(p[0] && p[1] ? { p } : {}), ...(z > 0 ? { z: Math.round(z * 1000) / 1000 } : {}) }
+  return { t, k: 'vp', w: window.innerWidth, h: window.innerHeight, b: [b.x, b.y, b.w, b.h], ...screenFacts(window) }
 }
 
 function onResize() {
