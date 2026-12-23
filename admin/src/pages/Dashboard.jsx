@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays } from 'date-fns'
 import { Check as Tick, Loader2, Pencil, Plus, Store, Users } from 'lucide-react'
+import { lastTried } from '@/hooks/lastTried'
 import { useApi } from '@/lib/api'
 import { inRole } from '@/components/InRole'
 import { cn, formatTime, STATUS_COLOURS, STATUS_LABELS } from '@/lib/utils'
@@ -200,15 +201,16 @@ function HsWeekStatusBody({ api }) {
   const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
   return (
-    <ul className="rounded-lg border bg-background divide-y overflow-hidden">
+    // 24 px a day: the whole week fits the card at the height it comes with.
+    <ul>
       {days.map((day, i) => {
         const style = HS_STATUS[day.status]
         return (
-          <li key={day.date} className="px-4 py-2 flex items-center gap-3 text-sm">
+          <li key={day.date} className="h-6 flex items-center gap-3 text-sm" data-testid="hs-week-day">
             <span className="w-10 font-semibold">{dayLabels[i]}</span>
             <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', style.dot)} />
-            <span className="flex-1">{style.label}</span>
-            {day.expected > 0 && <span className="text-muted-foreground tabular-nums">{day.completed} of {day.expected}</span>}
+            <span className="flex-1 min-w-0 truncate">{style.label}</span>
+            {day.expected > 0 && <span className="text-muted-foreground tabular-nums whitespace-nowrap">{day.completed} of {day.expected}</span>}
           </li>
         )
       })}
@@ -336,8 +338,9 @@ function Dashboard() {
     }
   }
 
-  // Taking a card off that fails says so in its own question.
-  const problem = (editing ? tilesError : null) ?? reorderTiles.error ?? (!visibilityFor ? patchTile.error : null)
+  // The last thing tried, when it failed. Adding a card and taking one off say so in their own window and question.
+  const last = lastTried(reorderTiles, patchTile, addTile, removeTile)
+  const problem = (editing ? tilesError : null) ?? (last === reorderTiles || (last === patchTile && !visibilityFor) ? last.error : null)
   // One filled button: Done, or adding the first card.
   const empty = tilesRead && tiles.length === 0
   const addCard = <Btn kind={empty ? 'main' : 'plain'} onClick={() => { addTile.reset(); setAddTileOpen(true) }}><Plus className="w-4 h-4" /> Add a card</Btn>

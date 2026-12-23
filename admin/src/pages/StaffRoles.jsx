@@ -21,6 +21,7 @@ import {
 import { Btn, Chip, EmptyPage, Check } from '@/components/kit'
 import { pointsWords } from '@/components/staff/rotaWords'
 import { inRole } from '@/components/InRole'
+import { rateKeys } from '@shared/amounts.js'
 
 // The name and Active (offered in the pickers) apply to every week; the
 // multiplier from a week, sent only when it changed. Any edit closes an
@@ -55,7 +56,7 @@ function RoleEditor({ initial, roles, thisWeek, onClose }) {
       </Field>
       <Field label="How many times the usual tip points" hint="1 is the usual share, 1.5 half as much again, 0 none.">
         <input className={inputCls} inputMode="decimal" value={multiplier}
-          onChange={e => { setMultiplier(e.target.value.replace(/[^0-9.]/g, '')); rs.cancel() }} />
+          onChange={e => { setMultiplier(rateKeys(e.target.value)); rs.cancel() }} />
       </Field>
       <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated} names={ruleNames({ roles })}
         label="These tip points count from" />

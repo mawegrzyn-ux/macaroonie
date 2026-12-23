@@ -185,7 +185,8 @@ export function DataLinksWindow({ reportId, reportName, spec, given, onClose }) 
   const start = on => { setMaking(on); setTyped(false) }
   const links = q.data?.links || []
   return (
-    <Modal title={'Data links: ' + reportName} onClose={onClose} dirty={!!shown || (making && typed)}>
+    <Modal title={'Data links: ' + reportName} onClose={onClose} dirty={!!shown || (making && typed)}
+      losing={shown ? 'The key isn\'t shown again. Without it the other app can\'t read this report.' : undefined}>
       <div className="space-y-4" data-testid="data-links">
         <p className="text-sm text-muted-foreground">
           An address other apps (Power BI, Google Sheets, your own systems) read this report's current figures from, as JSON or CSV. It runs with your access each time it is read.

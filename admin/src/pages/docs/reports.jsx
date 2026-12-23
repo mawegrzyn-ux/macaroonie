@@ -1484,7 +1484,7 @@ row.open  = { id: '01J...', venue: '8f0c...' }      // only when every value is 
       <P>
         <Mono>pages/Reports.jsx</Mono> (<Mono>/reports</Mono>, Home menu after Dashboards: a box that finds
         a report by what somebody wants to know, <Mono>findReports()</Mono> in{' '}
-        <Mono>components/reports/reportWords.js</Mono>, also the phone&apos;s; Starred / Your reports / From
+        <Mono>components/reports/reportWords.js</Mono> (the name as it is written first, in any alphabet, then what the words ask for), also the phone&apos;s; Starred / Your reports / From
         your team; the starters as the areas they are about, one area&apos;s at <Mono>?area=</Mono> and the
         words typed at <Mono>?q=</Mono>, so Back comes back to the same list; stars, New report with
         Use) and <Mono>pages/ReportView.jsx</Mono> (<Mono>/reports/:id</Mono>, made afresh for each id: the

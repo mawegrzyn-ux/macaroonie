@@ -13,21 +13,8 @@ export const STATUS_WORDS = {
 }
 
 const money = n => '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-/**
- * An amount as it was typed, as a number: "£1,240.50", "12,50" and "1.240,50"
- * alike. A last comma with one or two digits after it is a decimal comma (a
- * keypad set to a region that writes them so); any other comma parts the
- * thousands. 0 when it isn't an amount.
- */
-export function readAmount(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : 0
-  let t = String(v ?? '').replace(/[^0-9.,-]/g, '')
-  if (/,\d{1,2}$/.test(t)) t = t.slice(0, t.lastIndexOf(',')).replace(/[.,]/g, '') + '.' + t.slice(t.lastIndexOf(',') + 1)
-  const n = parseFloat(t.replace(/,/g, ''))
-  return Number.isNaN(n) ? 0 : n
-}
-/** What an amount's box keeps of what is typed: the comma too, until it is read. */
-export const amountKeys = text => String(text).replace(/[^0-9.,-]/g, '')
+// An amount as it was typed is read by shared/amounts.js, as everywhere.
+export { amountKeys, readAmount } from '../../../../shared/amounts.js'
 
 const pence = n => Math.round((Number(n) || 0) * 100)
 

@@ -173,3 +173,17 @@ test('whose a report is', () => {
   assert.equal(whoseSentence(saved('A', { mine: false, owner_email: 'jo@x.test', can_share: true, shared: 'everyone', is_starter: true })), 'Made by jo@x.test. Offered to the team.')
   assert.equal(whoseSentence(saved('A', { mine: false, owner_email: 'jo@x.test', shared: 'everyone' })), 'Made by jo@x.test.')
 })
+
+test('a report of your own is found by its name as it is written, whatever the words ask for', () => {
+  const own = ['Best sellers', 'Holiday pay', 'No show rate', '\u0e22\u0e2d\u0e14\u0e02\u0e32\u0e22\u0e23\u0e32\u0e22\u0e27\u0e31\u0e19'].map((name, i) => ({ id: 'own' + i, name, area: 'other', kind: 'saved', mine: true, runs: true, tags: [] }))
+  const all = [...LIST, ...own]
+  for (const r of own) {
+    assert.equal(findReports(all, r.name, NAMES).found[0], r, r.name)
+    assert.equal(findReports(all, r.name.toUpperCase() + ' ', NAMES).found[0], r, r.name + ', in capitals')
+    assert.equal(findReports(all, r.name, NAMES).near, false)
+  }
+  assert.equal(findReports(all, 'best sell', NAMES).found.includes(own[0]), true, 'half typed')
+  assert.equal(findReports(all, '\u0e02\u0e32\u0e22', NAMES).found[0], own[3], 'a word inside a Thai name')
+  // The question is still answered, after the report with its name.
+  assert.ok(findReports(all, 'Best sellers', NAMES).found.length > 1)
+})

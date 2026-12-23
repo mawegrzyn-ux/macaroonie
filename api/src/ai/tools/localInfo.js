@@ -20,7 +20,7 @@
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { plural, audited, venueFor, venueToday, VenueText, tenantVenueList, pickByName } from './util.js'
-import { KINDS, KIND_LABELS, SEVERITIES, frequencyText, addDays, weatherText, weatherSummary, hourText } from '../../../../shared/localInfo.js'
+import { KINDS, KIND_LABELS, SEVERITIES, lookUpName, frequencyText, addDays, weatherText, weatherSummary, hourText } from '../../../../shared/localInfo.js'
 
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD')
 
@@ -92,8 +92,7 @@ function captureView(s) {
 }
 
 /** A capture in words (for picking one by name): what Pepper looks up, as the Local info page lists it. */
-const captureName = (s, venueName) => KIND_LABELS[s.kind] + ': ' + s.place
-  + (s.site ? ' on ' + s.site : '') + (s.query ? ' (' + s.query + ')' : '') + (venueName ? ' at ' + venueName : '')
+const captureName = (s, venueName) => lookUpName(s) + (venueName ? ' at ' + venueName : '')
 
 /** The capture named (or pinned by id), among one venue's captures or every venue's. */
 async function captureFor(ctx, venue, input) {
