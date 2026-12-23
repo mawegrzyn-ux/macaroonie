@@ -1009,6 +1009,22 @@ export async function voucherPay() {
 /** What is left to pay by card once the gift voucher held for this order is taken off (shared/kiosk.js cardLeft()). */
 export const leftToPay = (total, s = state) => cardLeft(total, s.voucher?.amount)
 
+// The server between two processes (a deploy): the web server in front of it
+// answers for it. Nothing was decided.
+const GATEWAY = [502, 503, 504]
+
+/** Send an order's events: once more, a moment later, when only a gateway answered. The same events, so never an order twice. */
+async function sendOrder(events) {
+  const post = () => api.post('/pos-api/events', { events }, { timeoutMs: 20000 })
+  try {
+    return await post()
+  } catch (err) {
+    if (!GATEWAY.includes(err?.status)) throw err
+    await new Promise(r => setTimeout(r, 700))
+    return post()
+  }
+}
+
 export async function placeOrder(method, payment = null) {
   const { config, device, basket, details, orderType } = state
   const design = config.design
@@ -1055,7 +1071,7 @@ export async function placeOrder(method, payment = null) {
     return
   }
   try {
-    const res = await api.post('/pos-api/events', { events: r.events }, { timeoutMs: 20000 })
+    const res = await sendOrder(r.events)
     const out = orderOutcome(r.events, res.results)
     if (out.outcome !== 'taken') {
       // Turned away for now by the venue hub (it can't ask the cloud just
