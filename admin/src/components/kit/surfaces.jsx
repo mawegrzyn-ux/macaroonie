@@ -26,6 +26,16 @@ export function PageHeader({ icon: Icon, title, says, children }) {
   )
 }
 
+/** How a page that is all work opens (the Timeline, the cash-up week): its name and its tools in one row. */
+export function WorkBar({ title, children, className }) {
+  return (
+    <div className={cn('flex items-center gap-2 px-4 min-h-[56px] py-1 border-b shrink-0 bg-background office:px-6 office:min-h-[64px]', className)}>
+      <h1 className="shrink-0 mr-1 text-sm font-semibold office:text-[1.375rem] office:font-extrabold office:tracking-tight">{title}</h1>
+      {children}
+    </div>
+  )
+}
+
 /** Things that belong together, under a heading: a tile in the office. */
 export function Section({ title, hint, icon: Icon, actions, children, className, bodyClass, testid }) {
   return (

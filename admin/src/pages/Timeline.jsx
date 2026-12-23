@@ -38,6 +38,7 @@ import { useSettings, hexToRgba } from '@/contexts/SettingsContext'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { usePageVenue } from '@/components/layout/venue'
+import { WorkBar } from '@/components/kit'
 import TimelineViewMenu from '@/components/bookings/TimelineViewMenu'
 
 // ── Constants ────────────────────────────────────────────────
@@ -1108,7 +1109,7 @@ export default function Timeline() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
-      <div className="flex items-center px-4 h-14 border-b shrink-0 gap-2 bg-background">
+      <WorkBar title="Timeline">
         <button onClick={() => setDate(format(subDays(parseISO(date), 1), 'yyyy-MM-dd'))}
           className="p-1.5 rounded hover:bg-accent touch-manipulation"><ChevronLeft className="w-4 h-4" /></button>
         <div className="relative">
@@ -1131,7 +1132,7 @@ export default function Timeline() {
         )}
 
         {/* Per-sitting stats — hidden on mobile */}
-        <div className="hidden sm:flex items-center gap-3 ml-4 text-sm text-muted-foreground">
+        <div className="hidden sm:flex items-center gap-3 ml-2 min-w-0 overflow-hidden whitespace-nowrap text-sm text-muted-foreground">
           <span>
             <span className="font-semibold text-foreground">{sittingStats.totalCount}</span>
             {' '}bk
@@ -1149,7 +1150,7 @@ export default function Timeline() {
         </div>
         <span className="flex-1" />
         <TimelineViewMenu onRefresh={() => refetch()} refreshing={isFetching} />
-      </div>
+      </WorkBar>
 
       {/* Body row — timeline + optional docked panel */}
       <div className="flex-1 flex min-h-0">

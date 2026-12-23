@@ -34,6 +34,7 @@ import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
 import { retryUnlessRefused } from '@/components/reports/shared'
 import { usePageVenue } from '@/components/layout/venue'
+import { WorkBar } from '@/components/kit'
 
 
 const STATUS_DOT = {
@@ -273,7 +274,7 @@ export default function Bookings() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
-      <div className="flex items-center gap-4 px-5 h-14 border-b shrink-0 bg-background">
+      <WorkBar title="Bookings">
         <div className="flex items-center gap-1">
           <button onClick={() => goDay(-1)} className="p-1.5 rounded hover:bg-accent touch-manipulation">
             <ChevronLeft className="w-4 h-4" />
@@ -303,7 +304,7 @@ export default function Bookings() {
           )}
         </div>
 
-        <div className="hidden sm:flex items-center gap-3 text-sm text-muted-foreground ml-2 flex-wrap">
+        <div className="hidden sm:flex items-center gap-3 text-sm text-muted-foreground ml-2 min-w-0 overflow-hidden whitespace-nowrap">
           <span>
             <span className="font-semibold text-foreground">{stats.reservations}</span>
             {' bk · '}
@@ -327,7 +328,7 @@ export default function Bookings() {
             <Download className="w-4 h-4" /> Export
           </button>
         </div>
-      </div>
+      </WorkBar>
 
       {linked.booking && linkQ.error && (
         <div className="flex flex-wrap items-center gap-3 px-5 py-2 border-b border-amber-300 bg-amber-50 text-amber-900 text-sm shrink-0" data-testid="link-not-found">
