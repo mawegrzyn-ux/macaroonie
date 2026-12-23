@@ -1201,6 +1201,7 @@
     "api/test/recipe-history.test.mjs",
     "api/test/recipe-links.test.mjs",
     "api/test/recipe-pepper.test.mjs",
+    "api/test/recipe-editing.test.mjs",
     "api/test/recipe-reader.test.mjs",
     "api/test/recipes.test.mjs",
     "shared/allergenCheck.js",

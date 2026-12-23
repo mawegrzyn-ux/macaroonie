@@ -240,7 +240,7 @@ test('the inventory import takes a barcode column (GTIN, EAN, UPC...); a bad one
   assert.equal(items.find(i => i.name === 'Sea salt').quotes[0].barcode, null)
   assert.equal(items.find(i => i.name === 'Paper towel').barcode, '5012345678900', 'Item barcode: the item\'s')
   const tpl = await owner.get('/api/inventory/import-template')
-  assert.match(tpl.body.split('\n')[0], /,Barcode$/)
+  assert.match(tpl.body.split('\n')[0], /,Barcode,Yield %,Energy kcal$/)
 })
 
 test('the price list update takes a barcode beside the price; Pepper passes it through', async () => {

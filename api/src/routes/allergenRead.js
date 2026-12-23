@@ -21,7 +21,8 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { pepperOn } from '../services/aiJson.js'
 import { readSpec } from '../services/allergenReadAi.js'
-import { photoOrPdf } from './recipeRead.js'
+import { photoOrPdf, sheetText } from './recipeRead.js'
+import { readSheets, docxText, isDocx } from '../services/sheetRead.js'
 
 const MAX_FILES = 4
 const MAX_IMAGE = 5 * 1024 * 1024
@@ -37,19 +38,50 @@ const ReadBody = z.object({
   })).min(1, 'Add the product\'s spec sheet: a PDF or a photo').max(MAX_FILES, 'Up to ' + MAX_FILES + ' files at a time'),
 })
 
-/** The files as the model reads them: photos and PDFs only, checked from their first bytes. */
+const MAX_TEXT = 60000
+const isZipOrXls = buf => (buf[0] === 0x50 && buf[1] === 0x4b) || (buf[0] === 0xd0 && buf[1] === 0xcf)
+
+/**
+ * The files as the model reads them, checked from their first bytes: photos
+ * and PDFs as blocks; since inventory.spec-reader-more a Word file (.docx) as
+ * its text and a spreadsheet (Excel, CSV) as its rows, every sheet.
+ * -> { files, texts }.
+ */
 export function specFiles(list) {
   let total = 0
-  return list.map((f, i) => {
+  const files = []
+  const texts = []
+  list.forEach((f, i) => {
     const buffer = Buffer.from(f.data, 'base64')
     const label = f.name || 'File ' + (i + 1)
     total += buffer.length
     if (total > MAX_TOTAL) throw httpError(413, 'Those files are too big together: up to 20 MB at a time.')
+    if (isZipOrXls(buffer) || /\.(csv|tsv)$/i.test(f.name || '')) {
+      if (buffer.length > MAX_DOC) throw httpError(413, label + ' is too big: up to 10 MB.')
+      if (isDocx(buffer)) {
+        const text = String(docxText(buffer) || '').slice(0, MAX_TEXT)
+        if (!text.trim()) throw httpError(422, label + ' has no text in it.')
+        texts.push({ kind: 'text', name: label, text })
+        return
+      }
+      const sheets = readSheets(f.data).map(s => ({ ...s, text: sheetText(s.rows) })).filter(s => s.text.trim())
+      if (!sheets.length) throw httpError(422, label + ' is empty.')
+      // Every sheet, within what one spec sheet may send.
+      let room = MAX_TEXT
+      for (const s of sheets) {
+        if (room <= 0) break
+        const text = s.text.slice(0, room)
+        room -= text.length
+        texts.push({ kind: 'sheet', name: sheets.length > 1 ? label + ', sheet ' + s.name : label, text })
+      }
+      return
+    }
     const kind = photoOrPdf(buffer)
-    if (!kind) throw httpError(422, label + ' isn\'t a photo or a PDF: use JPEG, PNG, WebP, GIF or PDF.')
+    if (!kind) throw httpError(422, label + ' isn\'t a photo, a PDF, a Word file or a spreadsheet: use JPEG, PNG, WebP, GIF, PDF, Word (.docx), Excel or CSV.')
     if (buffer.length > (kind.kind === 'pdf' ? MAX_DOC : MAX_IMAGE)) throw httpError(413, label + ' is too big: photos up to 5 MB, PDFs up to 10 MB.')
-    return { media_type: kind.media_type, data: f.data }
+    files.push({ media_type: kind.media_type, data: f.data })
   })
+  return { files, texts }
 }
 
 export default async function allergenReadRoutes(app) {
@@ -70,9 +102,9 @@ export default async function allergenReadRoutes(app) {
        WHERE q.id = ${body.quote_id} AND q.tenant_id = ${req.tenantId}`)
     if (!q) throw httpError(404, 'Supplier price not found')
     await pepperOn(req.tenantId)
-    const files = specFiles(body.files)
+    const { files, texts } = specFiles(body.files)
     const spec = await readSpec({
-      tenantId: req.tenantId, person: { sub: req.user?.sub, email: req.user?.email }, files,
+      tenantId: req.tenantId, person: { sub: req.user?.sub, email: req.user?.email }, files, texts,
       product: { item: q.item, supplier: q.supplier, product: q.product_name },
     })
     return { ...spec, quote: { id: q.id, item: q.item, supplier: q.supplier, product: q.product_name || q.item } }
