@@ -32,7 +32,7 @@ export function start(log) {
     const r = await cleanUpAi(log)
     if (r.chats || r.audit || r.uploads) log.info(r, 'AI clean-up')
     // Kiosk visits (migration 208): playbacks after 90 days, visits after 400,
-    // and the copies of designs nothing plays back from any more (migration 397).
+    // and the copies of designs nothing plays back from any more (migration 400).
     const { cleanUpJourneys } = await import('../services/kioskJourneySvc.js')
     const k = await cleanUpJourneys(log)
     if (k.cleared || k.removed || k.copies) log.info(k, 'Kiosk journey clean-up')

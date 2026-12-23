@@ -7,4 +7,4 @@
 - Reports: a kiosk visit's Language is the one the guest ordered in (for new visits). It gave the menu's own language for nearly every guest who had changed it.
 - A dish renamed during the days shows its newest name in Dishes.
 - Fixed: a visit with half an emoji in it could lose the visits sent with it.
-- Migration 397 (`kiosk_design_versions`, `kiosk_designs.updated_by`, `kiosk_sessions.design_version_id`, `release_ids`, `copies_changed`).
+- Migration 400 (`kiosk_design_versions`, `kiosk_designs.updated_by`, `kiosk_sessions.design_version_id`, `release_ids`, `copies_changed`).
