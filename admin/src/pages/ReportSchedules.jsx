@@ -148,7 +148,7 @@ function ScheduleCard({ s, me, everyone, onEdit, onChanged }) {
             {s.report.id && <Link to={reportPath(s.report.id)} data-testid="schedule-report" className={btnCls('quiet')}>Open the report</Link>}
             {s.can_delete && (
               <span className="ml-auto" data-testid="schedule-delete">
-                <ConfirmDelete onConfirm={remove} disabled={!!busy || s.sending} label="Delete this schedule" confirmLabel="Yes, delete it" big />
+                <ConfirmDelete onConfirm={remove} disabled={!!busy || s.sending} label="Delete this schedule" confirmLabel="Yes, delete it" />
               </span>
             )}
           </div>

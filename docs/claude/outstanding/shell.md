@@ -309,3 +309,8 @@ Built: `/evaluate`, the owner's five evaluation steps with every statement check
 - ~~`Modal` (121 uses) closes only by its own button and doesn't keep the keyboard inside.~~ Done 23 Dec 2026, Counter step 2: the kit's `Modal` and `Drawer`. The 97 windows drawn by hand in 59 files keep the old behaviour until they are moved onto it (steps 4 to 11).
 - Help is one page of about 363,000 px with no search of its own.
 - Smaller ones for their pages' steps: the rota's pay table loses its last column between 1280 and 1440 px (rota); "Fill from Loyverse" sits partly under the menu at 1280 px (cash); Home writes "1 dish' allergens" (shell); the reports list offers 132 equal cards and no starting point (reports); 265 of the 2,069 controls measured on first load are under 44 px on 54 pages, and 70% of first-load text is 12 px or smaller.
+
+**764. The phone pages' own buttons are still 44 to 46 px, and two reports words differ on paper** *(noted 23 Dec 2026, Counter step 9)*
+- The kit's buttons are 48 px on the phone again. Drawn by hand there and still 44 to 46 px: Expenses, Cash-up, the H&S dashboard, Timeline and Guest list. They go when the phone pages are redrawn.
+- A printed report and Pepper's report tools still say "Trading day" and "Venue" where the report's own page says Period and Venues, and Pepper's schedule card says "a task on Today" for what the office calls Home (`shared/reports/schedule.js`).
+

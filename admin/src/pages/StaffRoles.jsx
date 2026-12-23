@@ -48,7 +48,7 @@ function RoleEditor({ initial, roles, thisWeek, onClose }) {
       dirty={name !== (initial?.name ?? '') || mult !== Number(initial?.points_multiplier ?? 1) || active !== (initial?.is_active ?? true)}
       footer={<>
         <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!name.trim()} />
-        {editing && <ConfirmDelete big onConfirm={() => remove.mutate()} disabled={remove.isPending} label="Delete role" />}
+        {editing && <ConfirmDelete onConfirm={() => remove.mutate()} disabled={remove.isPending} label="Delete role" />}
       </>}>
       <Field label="Job role" hint={editing ? 'The name applies to every week.' : undefined}>
         <input className={inputCls} value={name} onChange={e => { setName(e.target.value); rs.cancel() }} maxLength={100} placeholder="e.g. Manager" />

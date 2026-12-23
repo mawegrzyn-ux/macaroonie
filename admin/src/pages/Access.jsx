@@ -172,7 +172,7 @@ function Roles({ roles, modules, isOwner, onOpen }) {
               </span>
               <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" aria-hidden="true" />
             </button>
-            {isOwner && !r.is_builtin && <ConfirmDelete big label={'Delete ' + r.label} confirmLabel="Yes, delete it" disabled={remove.isPending} onConfirm={() => remove.mutate(r.id)} />}
+            {isOwner && !r.is_builtin && <ConfirmDelete label={'Delete ' + r.label} confirmLabel="Yes, delete it" disabled={remove.isPending} onConfirm={() => remove.mutate(r.id)} />}
           </div>
         ))}
       </div>

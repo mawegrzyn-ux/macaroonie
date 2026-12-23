@@ -301,7 +301,7 @@ function TagModal({ tag, kind: newKind, tags, onClose }) {
       footer={<>
         <Btn kind="main" busy={save.isPending} disabled={!valid || !dirty} onClick={() => save.mutate()}>{isNew ? 'Add it' : 'Save'}</Btn>
         <Btn onClick={onClose}>Cancel</Btn>
-        {!isNew && <span className="ml-auto"><ConfirmDelete big text="Delete" confirmLabel="Yes, delete it" disabled={del.isPending} onConfirm={() => del.mutate()} message="It comes off every dish." /></span>}
+        {!isNew && <span className="ml-auto"><ConfirmDelete text="Delete" confirmLabel="Yes, delete it" disabled={del.isPending} onConfirm={() => del.mutate()} message="It comes off every dish." /></span>}
       </>}>
       <div className="flex items-end gap-3">
         <span className="h-12 flex items-center"><TagChip tag={form} size="h-12 min-w-12 text-base" /></span>

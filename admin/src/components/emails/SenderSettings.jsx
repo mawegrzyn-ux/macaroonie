@@ -120,7 +120,7 @@ function InboxLogo({ fromEmail }) {
         </span>
         <input ref={fileRef} type="file" accept=".svg,image/svg+xml" hidden onChange={e => { onFile(e.target.files?.[0]); e.target.value = '' }} />
         <Btn busy={save.isPending} onClick={() => fileRef.current?.click()}><ImageIcon className="w-4 h-4" />{site?.bimi_svg ? 'Choose another logo' : 'Choose a logo'}</Btn>
-        {site?.bimi_svg && <ConfirmDelete text="Remove" label="Remove the inbox logo" confirmLabel="Yes, remove it" big disabled={save.isPending} onConfirm={() => save.mutate(null)} />}
+        {site?.bimi_svg && <ConfirmDelete text="Remove" label="Remove the inbox logo" confirmLabel="Yes, remove it" disabled={save.isPending} onConfirm={() => save.mutate(null)} />}
       </div>
       <p className="text-sm text-muted-foreground">A square SVG file on a plain background, with no photos in it.</p>
       <ErrorNote error={save.error || siteError} />

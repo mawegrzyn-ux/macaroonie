@@ -352,7 +352,7 @@ function OptionGroupEditor({ start, groups, canManage, perm, onClose, onDeleted 
                 refused={dirty && problem ? <span className="text-amber-800">{problem}</span> : null} testid="vg-save" />
               {draft.id && (
                 <span className="ml-auto">
-                  <ConfirmDelete big text="Delete this group" confirmLabel="Yes, delete it" disabled={del.isPending} onConfirm={() => del.mutate()} message="Every dish that has it loses it." />
+                  <ConfirmDelete text="Delete this group" confirmLabel="Yes, delete it" disabled={del.isPending} onConfirm={() => del.mutate()} message="Every dish that has it loses it." />
                 </span>
               )}
             </div>

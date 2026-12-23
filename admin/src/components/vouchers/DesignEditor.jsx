@@ -99,7 +99,7 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen })
           <>
             {dirty && <span className="text-sm text-muted-foreground" data-testid="vch-copy-note">Save your changes to copy it</span>}
             <Btn busy={copy.isPending} onClick={() => copy.mutate()} disabled={dirty} data-testid="vch-copy"><Copy className="w-4 h-4" /> Copy</Btn>
-            {design.vouchers === 0 && <ConfirmDelete big onConfirm={() => remove.mutate()} label="Delete design" confirmLabel="Yes, delete it" />}
+            {design.vouchers === 0 && <ConfirmDelete onConfirm={() => remove.mutate()} label="Delete design" confirmLabel="Yes, delete it" />}
           </>
         )}
       </div>
