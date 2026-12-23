@@ -8,3 +8,4 @@
 - Customers: the buttons at the top go onto a second line when there isn't room, instead of squeezing.
 - The phone app, the tills, the kitchen screens and the kiosks look as they did.
 - This is the first step of the office redesign (`docs/OFFICE_UI.md`). The menu, the page headings and the buttons follow.
+- The office starts a little quicker: the kiosk, till layout, menu screen and menu print designers and the Loyalty page load when you open them.
