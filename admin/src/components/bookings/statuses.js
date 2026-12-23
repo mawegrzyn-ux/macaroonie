@@ -25,6 +25,23 @@ export function statusChoices(rules, current) {
   })
 }
 
+const NEXT = { unconfirmed: 'confirmed', confirmed: 'arrived', reconfirmed: 'arrived', arrived: 'seated', seated: 'checked_out' }
+
+/** What a button that sets a status says it does. */
+export const STATUS_ACTIONS = { confirmed: 'Confirm', arrived: 'Arrived', seated: 'Seat', checked_out: 'Finish' }
+
+/**
+ * The status that usually comes next as an evening goes, or null when there is
+ * none: arrived is left out at a venue that doesn't use it, and before the day
+ * itself (`today` false) only confirming comes next. Never one that asks first
+ * or emails the guest.
+ */
+export function nextStatus(rules, current, today = true) {
+  let next = NEXT[current] ?? null
+  if (next && !statusChoices(rules, current).includes(next)) next = NEXT[next] ?? null
+  return today || next === 'confirmed' ? next : null
+}
+
 /** Gone from the day's service: hidden from the lists unless asked for. */
 export const INACTIVE_STATUSES = new Set(['cancelled', 'no_show', 'checked_out'])
 

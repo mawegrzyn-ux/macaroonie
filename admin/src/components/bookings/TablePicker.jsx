@@ -112,8 +112,24 @@ export function togglePicked(prev, id, unallocatedId = null) {
   return next
 }
 
-/** One table as a 56 px chip: its label, and under it who has it then. */
-function TableChip({ label, sub, on, ask, onTap }) {
+const seatsOf = t => (t.min_covers && t.min_covers !== t.max_covers ? `${t.min_covers} to ${t.max_covers}` : String(t.max_covers))
+
+/** One table as a 56 px chip: its label (and, with `seats`, how many it seats and whether it is free), and under it who has it then. */
+function TableChip({ label, sub, on, ask, seats, onTap }) {
+  if (seats) {
+    return (
+      // kit-ok: a table to tap, one of any number
+      <button type="button" onClick={onTap} aria-pressed={on} data-table={label} data-busy={sub ? '1' : undefined}
+        className={cn('min-h-[60px] rounded-xl border px-3 py-1.5 text-left touch-manipulation flex flex-col justify-center min-w-0',
+          on ? 'bg-foreground text-background border-foreground' : ask ? 'border-amber-500 bg-amber-50' : 'bg-background hover:bg-accent')}>
+        <span className="w-full flex items-baseline gap-2">
+          <span className="text-base font-bold truncate flex-1">{label}</span>
+          {seats !== true && <span className={cn('text-xs tabular-nums shrink-0', !on && 'text-muted-foreground')}>{seats}</span>}
+        </span>
+        <span className={cn('w-full text-xs truncate', !on && (sub ? 'text-amber-800 font-medium' : 'text-emerald-700'))}>{sub ?? (seats === true ? 'Seat them later' : 'Free')}</span>
+      </button>
+    )
+  }
   return (
     <button type="button" onClick={onTap} aria-pressed={on} data-table={label} data-busy={sub ? '1' : undefined}
       className={cn('min-h-[56px] rounded-lg border-2 px-2 py-1 text-left touch-manipulation flex flex-col justify-center min-w-0',
@@ -128,9 +144,9 @@ function TableChip({ label, sub, on, ask, onTap }) {
  * The picker. `picked` is a Set of table ids (and unallocatedId); `onTap(t)`
  * gets the table tapped ({ id: unallocatedId } for Unallocated); `busy` is
  * busyTables() for the time in question; `ask` the id of a busy table tapped
- * once.
+ * once. `seats` (the office) says how many each table seats, and which are free.
  */
-export default function TablePicker({ tables, picked, onTap, busy = null, tz, ask = null, unallocatedId = null, freeFirst = false, testid = 'table-picker' }) {
+export default function TablePicker({ tables, picked, onTap, busy = null, tz, ask = null, unallocatedId = null, freeFirst = false, seats = false, testid = 'table-picker' }) {
   const groups = useMemo(() => tableGroups(tables, freeFirst ? busy : null), [tables, freeFirst, busy])
   const joined = [...picked].filter(id => id !== unallocatedId)
   const joinText = joined.length > 1
@@ -145,14 +161,15 @@ export default function TablePicker({ tables, picked, onTap, busy = null, tz, as
           {(section || groups.length > 1) && <p className="text-xs font-semibold text-muted-foreground">{section || 'Other tables'}</p>}
           <div className="grid grid-cols-3 gap-2">
             {list.map(t => (
-              <TableChip key={t.id} label={t.label} sub={busyText(busy, t, tz)} on={picked.has(t.id)} ask={ask === t.id} onTap={() => onTap(t)} />
+              <TableChip key={t.id} label={t.label} sub={busyText(busy, t, tz)} on={picked.has(t.id)} ask={ask === t.id} 
+                seats={seats && seatsOf(t)} onTap={() => onTap(t)} />
             ))}
           </div>
         </div>
       ))}
       {unallocatedId && (
         <div className="grid grid-cols-3 gap-2">
-          <TableChip label="Unallocated" on={picked.has(unallocatedId)} onTap={() => onTap({ id: unallocatedId, label: 'Unallocated', is_unallocated: true })} />
+          <TableChip label="Unallocated" on={picked.has(unallocatedId)} seats={seats} onTap={() => onTap({ id: unallocatedId, label: 'Unallocated', is_unallocated: true })} />
         </div>
       )}
       {joinText && <p className="text-xs text-muted-foreground" data-testid="table-picker-join">Join tables: {joinText}</p>}

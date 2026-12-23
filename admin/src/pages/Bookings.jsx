@@ -1,124 +1,82 @@
-// src/pages/Bookings.jsx
-// Guestplan-style daily booking list.
-// Layout: date nav + stats bar + filter bar + time-grouped rows | BookingDrawer panel
+// src/pages/Bookings.jsx: a day's bookings as a list (/bookings).
 //
-// List row: covers · name · phone · Ends badge · table · section · status pill (clickable)
-// Clicking status pill opens an inline dropdown to change it (Cancelled asks
-// first there, statusAsk() in components/bookings/statuses.js).
-// Clicking a row opens BookingDrawer in panel mode on the right.
-// On viewports < 1024px the panel becomes a sliding overlay so the list stays full-width.
+// The day, one sentence on it, then the bookings under each sitting in the
+// order they start. A tap on a row opens the booking: beside the list on a
+// wide screen, over it on a tablet (BookingDrawer.jsx). The button at a row's
+// end is the step that usually comes next, today only (nextStatus() in
+// statuses.js). What each choice shows and who is late: dayList.js.
 // ?booking=<id> opens that booking on its venue and day (a report's row links
-// here: lib/linked.js).
+// here: lib/linked.js); ?venue=&date= from Pepper's open_page (lib/deepLink.js).
 // Every time and today are the selected venue's clock (venues.timezone,
-// venueTime.js, BK2 R16), whatever the browser's zone is: the Today heading
-// and button, the time column and its groups, the sittings summary and the
-// CSV. A walk-in (source walk_in, R13) has the Walk-in chip by its name.
+// venueTime.js, BK2 R16), whatever the browser's zone is.
 
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format, addDays, subDays, parseISO } from 'date-fns'
-import { ChevronLeft, ChevronRight, Download, Search, ChevronDown, Eye, EyeOff, TriangleAlert, UserSearch, Lock, Plus } from 'lucide-react'
+import { addDays, format, parseISO } from 'date-fns'
+import { ArrowRight, ChevronLeft, ChevronRight, Download, Lock, Plus, Search, StickyNote, TriangleAlert, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { saveFile } from '@/lib/officeApp'
-import { cn, STATUS_LABELS, STATUS_COLOURS, openPicker } from '@/lib/utils'
-import BookingDrawer from '@/components/bookings/BookingDrawer'
-import NewBookingModal from '@/components/bookings/NewBookingModal'
-import { SELECTABLE_STATUSES, statusChoices, statusAsk, INACTIVE_STATUSES } from '@/components/bookings/statuses'
-import AskFirst from '@/components/bookings/AskFirst'
+import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
-import { venueToday, venueTime } from '@/components/bookings/venueTime'
-import { WalkInChip } from '@/components/bookings/walkIn'
-import { DepositChip } from '@/components/bookings/DepositRequestPanel'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
 import { retryUnlessRefused } from '@/components/reports/shared'
 import { usePageVenue } from '@/components/layout/venue'
-import { ViewOnly, WorkBar, Btn } from '@/components/kit'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
+import { Btn, Chip, DateButton, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Segmented, ViewOnly, inputCls } from '@/components/kit'
+import BookingDrawer from '@/components/bookings/BookingDrawer'
+import NewBookingModal from '@/components/bookings/NewBookingModal'
+import { nextStatus, STATUS_ACTIONS } from '@/components/bookings/statuses'
+import { allergyIn, guestsText, placeText, tableText } from '@/components/bookings/bookingText'
+import { SHOWS, bySitting, choices, daySentence, matches, minutesLate } from '@/components/bookings/dayList'
+import { useVenueTables } from '@/components/bookings/editors'
+import { closedDayText } from '@/components/bookings/scheduleWords'
+import { venueDay, venueToday, venueTime } from '@/components/bookings/venueTime'
+import { WalkInChip } from '@/components/bookings/walkIn'
+import { DepositChip } from '@/components/bookings/DepositRequestPanel'
+import { csvCell } from '@shared/reports/format.js'
 
-
-const STATUS_DOT = {
-  unconfirmed:     'bg-amber-500',
-  confirmed:       'bg-blue-500',
-  reconfirmed:     'bg-indigo-500',
-  pending_payment: 'bg-yellow-500',
-  arrived:         'bg-cyan-500',
-  seated:          'bg-green-500',
-  checked_out:     'bg-green-300',
-  cancelled:       'bg-red-500',
-  no_show:         'bg-gray-400',
-}
-
-function useIsDesktop(minWidth = 1024) {
-  const [ok, setOk] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia(`(min-width: ${minWidth}px)`).matches)
+/** True while the screen is at least this wide. */
+function useWide(px) {
+  const [wide, setWide] = useState(() => window.matchMedia(`(min-width: ${px}px)`).matches)
   useEffect(() => {
-    const m = window.matchMedia(`(min-width: ${minWidth}px)`)
-    const fn = () => setOk(m.matches)
+    const m = window.matchMedia(`(min-width: ${px}px)`)
+    const fn = () => setWide(m.matches)
     m.addEventListener('change', fn)
     return () => m.removeEventListener('change', fn)
-  }, [minWidth])
-  return ok
+  }, [px])
+  return wide
 }
 
-export default function Bookings() {
-  const api         = useApi()
-  const qc          = useQueryClient()
-  const tlSettings  = useTimelineSettings()
+/** The time now, again every half minute: who is late changes with nobody touching the page. */
+function useNow() {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
+  return now
+}
 
-  const setDate = tlSettings.setSelectedDate
-  const [selected,         setSelected]     = useState(null)
-  const [search,           setSearch]       = useState('')
-  const [statusFilter,     setStatusFilter] = useState('')
-  const [statusDropdownId, setStatusDropdownId] = useState(null)
-  const [panelWidth,       setPanelWidth]       = useState(420)
-  const [hideInactive,     setHideInactive]     = useState(true)
-  const isDesktop = useIsDesktop()
-  const [showNew,          setShowNew]          = useState(false)
-  // Bookings = View: no new booking button and no status changes from the list.
+const NONE = []
+
+export default function Bookings() {
+  const api = useApi()
+  const qc = useQueryClient()
+  const leave = useLeaveQuestion()
+  const { selectedDate, setSelectedDate: setDate } = useTimelineSettings()
+  const [selected, setSelected] = useState(null)
+  const [typed, setTyped] = useState('')
+  const [show, setShow] = useState('coming')
+  const [adding, setAdding] = useState(false)
+  const wide = useWide(1240)
+  const now = useNow()
+  // Bookings = View: no new booking and no status changes from the list.
   const perm = usePermission('bookings')
   const { canManage } = perm
-  const [showCustSugg,     setShowCustSugg]     = useState(false)
-  const isResizing        = useRef(false)
-  const custDismissTimer  = useRef(null)
 
-  const onResizeStart = useCallback((e) => {
-    e.preventDefault()
-    isResizing.current = true
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-
-    function onMove(ev) {
-      if (!isResizing.current) return
-      const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX
-      const newWidth = window.innerWidth - clientX
-      setPanelWidth(Math.min(700, Math.max(280, newWidth)))
-    }
-    function onUp() {
-      isResizing.current = false
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup',   onUp)
-      window.removeEventListener('touchmove', onMove)
-      window.removeEventListener('touchend',  onUp)
-    }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup',   onUp)
-    window.addEventListener('touchmove', onMove, { passive: false })
-    window.addEventListener('touchend',  onUp)
-  }, [])
-
-  const { data: venues = [], isSuccess: venuesLoaded } = useQuery({
-    queryKey: ['venues'],
-    queryFn:  () => api.get('/venues'),
-  })
-
+  const { data: venues = NONE, isSuccess: venuesLoaded } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const [venueId, setVenueId] = usePageVenue(venues, { onPick: () => setSelected(null) })
-
-  // ?venue=&date= from a link (Pepper's open_page, lib/deepLink.js): set once,
-  // a venue only when it is one of the tenant's.
   useDeepLink('/bookings', {
     ready: venuesLoaded,
     apply: l => {
@@ -130,123 +88,39 @@ export default function Bookings() {
   // The day shown: the one picked (kept with the Timeline), else the venue's
   // today, never the browser's (BK2 R10). The venue is known once the venues load.
   const tz = venues.find(v => v.id === venueId)?.timezone
-  const date = tlSettings.selectedDate ?? venueToday(tz)
+  const today = venueToday(tz)
+  const date = selectedDate ?? today
   usePepperPage({ venueId, date })
 
-  const { data: rules } = useQuery({
-    queryKey: ['rules', venueId],
-    queryFn:  () => api.get(`/venues/${venueId}/rules`),
-    enabled:  !!venueId,
-  })
-
-  const { data: bookings = [], isLoading } = useQuery({
-    queryKey: ['bookings', venueId, date],
-    queryFn:  () => api.get(`/bookings?venue_id=${venueId}&date=${date}`),
-    enabled:  !!venueId,
-  })
-
-  const { data: sittingsForDate } = useQuery({
+  const { data: rules } = useQuery({ queryKey: ['rules', venueId], queryFn: () => api.get(`/venues/${venueId}/rules`), enabled: !!venueId })
+  const { data: tables } = useVenueTables(venueId)
+  const list = useQuery({ queryKey: ['bookings', venueId, date], queryFn: () => api.get(`/bookings?venue_id=${venueId}&date=${date}`), enabled: !!venueId })
+  const { data: hours } = useQuery({
     queryKey: ['sittings-for-date', venueId, date],
-    queryFn:  () => api.get(`/venues/${venueId}/schedule/sittings-for-date?date=${date}`),
-    enabled:  !!venueId,
+    queryFn: () => api.get(`/venues/${venueId}/schedule/sittings-for-date?date=${date}`),
+    enabled: !!venueId,
   })
-
-  const { data: custSuggestions = [] } = useQuery({
-    queryKey: ['customers-search-bookings', search],
-    queryFn:  () => api.get(`/customers?q=${encodeURIComponent(search)}&limit=6`),
-    enabled:  search.length >= 2 && showCustSugg,
-    staleTime: 10_000,
-  })
-
-  const statusMutation = useMutation({
+  const bookings = list.data ?? NONE
+  const setStatus = useMutation({
     mutationFn: ({ id, status }) => api.patch(`/bookings/${id}/status`, { status }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['bookings', venueId, date] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['bookings', venueId] }),
   })
 
-  const filtered = useMemo(() => {
-    let list = [...bookings].sort((a, b) =>
-      new Date(a.starts_at) - new Date(b.starts_at)
-    )
-    if (hideInactive && !statusFilter) list = list.filter(b => !INACTIVE_STATUSES.has(b.status))
-    if (statusFilter) list = list.filter(b => b.status === statusFilter)
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      list = list.filter(b =>
-        (b.guest_name  ?? '').toLowerCase().includes(q) ||
-        (b.guest_email ?? '').toLowerCase().includes(q) ||
-        (b.guest_phone ?? '').toLowerCase().includes(q)
-      )
-    }
-    return list
-  }, [bookings, statusFilter, search, hideInactive])
+  // Typing looks through the whole day, whatever is chosen above the list.
+  const rows = useMemo(() => bookings.filter(b => (typed.trim() ? matches(b, typed) : SHOWS[show](b))), [bookings, show, typed])
+  const groups = useMemo(() => bySitting(rows, hours?.sittings, tz), [rows, hours, tz])
+  const closed = closedDayText(hours?.closed, date)
 
-  const stats = useMemo(() => {
-    const active = bookings.filter(b => !['cancelled', 'no_show'].includes(b.status))
-    const tableSet = new Set(active.map(b => b.table_id).filter(Boolean))
-    const guests   = active.reduce((s, b) => s + (b.covers ?? 0), 0)
-    const sittings = sittingsForDate?.sittings ?? []
-    const bySitting = sittings.map(sitting => {
-      const label = sitting.name ?? `${sitting.opens_at.slice(0,5)}–${sitting.closes_at.slice(0,5)}`
-      const sittingBookings = active.filter(b => {
-        const hhmm = venueTime(b.starts_at, tz)
-        return hhmm >= sitting.opens_at.slice(0,5) && hhmm < sitting.closes_at.slice(0,5)
-      })
-      return {
-        label,
-        count:  sittingBookings.length,
-        covers: sittingBookings.reduce((s, b) => s + (b.covers ?? 0), 0),
-      }
-    })
-    return { reservations: active.length, tables: tableSet.size, guests, bySitting }
-  }, [bookings, sittingsForDate, tz])
-
-  const grouped = useMemo(() => {
-    const map = new Map()
-    for (const b of filtered) {
-      const key = venueTime(b.starts_at, tz)
-      if (!map.has(key)) map.set(key, [])
-      map.get(key).push(b)
-    }
-    return [...map.entries()]
-  }, [filtered, tz])
-
-  function selectableFor(booking) {
-    return statusChoices(rules, booking.status).filter(s => s !== booking.status)
+  // The panel shows the booking as the list has it.
+  const shown = selected ? bookings.find(b => b.id === selected.id) ?? selected : null
+  const pick = b => leave(() => setSelected(b))
+  const goTo = day => leave(() => { setDate(day); setSelected(null) })
+  const step = n => goTo(format(addDays(parseISO(date), n), 'yyyy-MM-dd'))
+  // A change that took the booking to another day takes the page there with it.
+  function updated(row) {
+    const day = row?.starts_at ? venueDay(row.starts_at, tz) : null
+    if (day && day !== date) { setSelected(b => (b ? { ...b, ...row } : b)); setDate(day) }
   }
-
-  function exportCSV() {
-    const headers = ['Guest', 'Phone', 'Email', 'Covers', 'Date', 'Start', 'End', 'Table', 'Section', 'Status']
-    const rows = filtered.map(b => [
-      b.guest_name, b.guest_phone ?? '', b.guest_email ?? '',
-      b.covers, date, venueTime(b.starts_at, tz), b.ends_at ? venueTime(b.ends_at, tz) : '',
-      b.table_label, b.section_name ?? '', b.status,
-    ])
-    const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n')
-    // A browser's download, or the Office app's share sheet (lib/officeApp.jsx).
-    saveFile(new Blob([csv], { type: 'text/csv' }), `bookings-${date}.csv`).catch(() => {})
-  }
-
-  const isToday = date === venueToday(tz)
-  function goDay(delta) {
-    setDate(format(delta > 0 ? addDays(parseISO(date), 1) : subDays(parseISO(date), 1), 'yyyy-MM-dd'))
-    setSelected(null)
-  }
-
-  const listRef = useRef(null)
-  useEffect(() => {
-    if (!statusDropdownId) return
-    function handle(e) {
-      if (listRef.current && !listRef.current.contains(e.target)) setStatusDropdownId(null)
-    }
-    document.addEventListener('mousedown', handle)
-    return () => document.removeEventListener('mousedown', handle)
-  }, [statusDropdownId])
-
-  useEffect(() => {
-    if (!selected) return
-    const fresh = bookings.find(b => b.id === selected.id)
-    if (fresh) setSelected(fresh)
-  }, [bookings])
 
   // A booking a link asks for: its venue and its day (at the venue), with it open.
   const linked = useLinked('booking')
@@ -259,11 +133,8 @@ export default function Bookings() {
     const b = linked.booking ? linkQ.data : null
     if (!b || placed.current === b.id) return
     placed.current = b.id
-    const day = new Intl.DateTimeFormat('en-CA', {
-      timeZone: b.venue_timezone || 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit',
-    }).format(new Date(b.starts_at))
     setVenueId(b.venue_id)
-    setDate(day)
+    setDate(venueDay(b.starts_at, b.venue_timezone))
     setSelected(b)
   }, [linked.booking, linkQ.data]) // eslint-disable-line react-hooks/exhaustive-deps
   // Closed, or another booking picked: the link has done its job.
@@ -271,346 +142,168 @@ export default function Bookings() {
     if (linked.booking && placed.current === linked.booking && selected?.id !== linked.booking) linked.clear()
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  function saveList() {
+    const head = ['Guest', 'Phone', 'Email', 'Guests', 'Date', 'Start', 'End', 'Table', 'Section', 'Status', 'From the guest', 'Staff notes']
+    const lines = groups.flatMap(g => g.rows).map(b => [
+      b.guest_name, b.guest_phone, b.guest_email, b.covers, date, venueTime(b.starts_at, tz), b.ends_at ? venueTime(b.ends_at, tz) : '',
+      tableText(b, tables), b.section_name, STATUS_LABELS[b.status] ?? b.status, b.guest_notes, b.operator_notes,
+    ])
+    const csv = [head, ...lines].map(l => l.map(v => csvCell(v ?? '')).join(',')).join('\r\n')
+    // A browser's download, or the Office app's share sheet (lib/officeApp.jsx).
+    saveFile(new Blob([csv], { type: 'text/csv' }), `bookings-${date}.csv`).catch(() => {})
+  }
+
+  const panel = shown && (
+    <BookingDrawer key={shown.id} booking={shown} inlineMode={wide} onClose={() => setSelected(null)} onUpdated={updated} />
+  )
+
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-background">
-      <WorkBar title="Bookings">
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Bookings" says={list.data ? daySentence(bookings, { today: date === today, past: date < today, now }) : ' '}>
         <ViewOnly perm={perm} />
         <div className="flex items-center gap-1">
-          <button onClick={() => goDay(-1)} className="p-1.5 rounded hover:bg-accent touch-manipulation">
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <div className="relative">
-            <Btn kind="quiet">
-              {isToday ? 'Today' : format(parseISO(date), 'EEEE d MMMM yyyy')}
-            </Btn>
-            <input
-              type="date"
-              value={date}
-              onChange={e => { setDate(e.target.value); setSelected(null) }}
-              onClick={openPicker}
-              className="absolute inset-0 opacity-0 cursor-pointer w-full"
-            />
+          <IconBtn icon={ChevronLeft} label="The day before" onClick={() => step(-1)} />
+          <DateButton value={date} onChange={goTo} label="Day" text={(date === today ? 'Today, ' : '') + format(parseISO(date), date === today ? 'EEE d MMM' : 'EEEE d MMMM')} className="font-semibold" />
+          <IconBtn icon={ChevronRight} label="The day after" onClick={() => step(1)} />
+          {date !== today && <Btn onClick={() => goTo(today)}>Today</Btn>}
+        </div>
+        {canManage && <Btn kind="main" onClick={() => setAdding(true)} disabled={!venueId} data-testid="new-booking"><Plus className="w-4 h-4" /> New booking</Btn>}
+      </PageHeader>
+
+      <div className="flex-1 min-h-0 flex">
+        <div className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 pb-8 pt-1 space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground pointer-events-none" />
+              <input value={typed} onChange={e => setTyped(e.target.value)} aria-label="Find a booking" placeholder="Name, phone or email" className={cn(inputCls, 'pl-10 pr-12')} data-testid="find-booking" />
+              {typed && <IconBtn icon={X} label="Clear" onClick={() => setTyped('')} className="absolute right-0 top-0" />}
+            </div>
+            {!typed.trim() && bookings.length > 0 && <Segmented value={show} onChange={setShow} options={choices(bookings, show)} label="Which bookings" testid="which-bookings" />}
+            {rows.length > 0 && <Btn kind="quiet" className="ml-auto" onClick={saveList}><Download className="w-4 h-4" /> Save as a file</Btn>}
           </div>
-          <button onClick={() => goDay(1)} className="p-1.5 rounded hover:bg-accent touch-manipulation">
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          {!isToday && (
-            <Btn onClick={() => { setDate(venueToday(tz)); setSelected(null) }} className="ml-1">
-              Today
-            </Btn>
+
+          {linked.booking && linkQ.error && (
+            <Note testid="link-not-found" className="flex flex-wrap items-center gap-3">
+              <span className="flex-1 min-w-[12rem]">That booking couldn&apos;t be opened: {linkQ.error.message}</span>
+              <Btn onClick={linked.clear}>OK</Btn>
+            </Note>
           )}
-        </div>
+          {closed && <Note tone="info" testid="closed-day">{closed} {bookings.some(SHOWS.coming) && 'The bookings below were taken before it closed, or by staff.'}</Note>}
+          <ErrorNote error={list.error || setStatus.error} />
 
-        <div className="hidden sm:flex items-center gap-3 text-sm text-muted-foreground ml-2 min-w-0 overflow-hidden whitespace-nowrap">
-          <span>
-            <span className="font-semibold text-foreground">{stats.reservations}</span>
-            {' bk · '}
-            <span className="font-semibold text-foreground">{stats.guests}</span>
-            {' cov'}
-          </span>
-          {stats.bySitting.filter(s => s.count > 0).map((s, i) => (
-            <span key={i} className="text-xs border-l pl-3">
-              <span className="font-medium text-foreground">{s.label}</span>
-              {': '}
-              {s.count} bk · {s.covers} cov
-            </span>
-          ))}
-        </div>
-
-        <div className="ml-auto flex items-center gap-2">
-          <Btn onClick={exportCSV}>
-            <Download className="w-4 h-4" /> Export
-          </Btn>
-        </div>
-      </WorkBar>
-
-      {linked.booking && linkQ.error && (
-        <div className="flex flex-wrap items-center gap-3 px-5 py-2 border-b border-amber-300 bg-amber-50 text-amber-900 text-sm shrink-0" data-testid="link-not-found">
-          <span className="flex-1 min-w-[12rem]">That booking couldn't be opened: {linkQ.error.message}</span>
-          <Btn onClick={linked.clear}>OK</Btn>
-        </div>
-      )}
-
-      <div className="flex items-center gap-3 px-5 py-2.5 border-b bg-muted/20 shrink-0">
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            onFocus={() => {
-              clearTimeout(custDismissTimer.current)
-              setShowCustSugg(true)
-            }}
-            onBlur={() => {
-              custDismissTimer.current = setTimeout(() => setShowCustSugg(false), 200)
-            }}
-            placeholder="Name, email or phone…"
-            className="pl-8 pr-3 py-1.5 text-sm border rounded-lg w-52 bg-background focus:outline-none focus:border-primary"
-          />
-          {showCustSugg && custSuggestions.length > 0 && (
-            <div className="absolute top-full left-0 mt-1 w-72 bg-background rounded-xl shadow-2xl border z-50 overflow-hidden">
-              <p className="text-[10px] text-muted-foreground font-medium px-3 pt-2 pb-1 flex items-center gap-1">
-                <UserSearch className="w-3 h-3" />Customer match
-              </p>
-              {custSuggestions.map(c => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => { setSearch(c.name); setShowCustSugg(false) }}
-                  className="w-full text-left px-3 py-2 hover:bg-accent transition-colors border-t border-border/40 touch-manipulation"
-                >
-                  <p className="text-sm font-medium">{c.name}</p>
-                  <p className="text-xs text-muted-foreground">{[c.email, c.phone].filter(Boolean).join(' · ')}</p>
-                </button>
+          {list.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {list.data && !rows.length && (typed.trim()
+            ? <p className="text-base">Nobody called &quot;{typed.trim()}&quot; on {format(parseISO(date), 'EEEE d MMMM')}.</p>
+            : bookings.length > 0
+              ? <EmptyPage title={show === 'coming' ? 'Everyone has been' : 'None'} text={show === 'coming' ? 'Nobody else is expected on this day.' : null} testid="none-of-these" />
+              : (
+                <EmptyPage title="No bookings on this day" text={closed ? null : 'Bookings made online show here by themselves. Add the ones you take by phone.'} testid="no-bookings">
+                  {canManage && !closed && date >= today && <Btn kind="next" onClick={() => setAdding(true)}><Plus className="w-4 h-4" /> Add a booking</Btn>}
+                </EmptyPage>
               ))}
-            </div>
-          )}
-        </div>
 
-        <select
-          value={statusFilter}
-          onChange={e => setStatusFilter(e.target.value)}
-          className="text-sm border rounded-lg px-2 py-1.5 bg-background"
-        >
-          <option value="">All statuses</option>
-          {SELECTABLE_STATUSES.map(s => (
-            <option key={s} value={s}>{STATUS_LABELS[s]}</option>
-          ))}
-        </select>
-
-        {(search || statusFilter) && (
-          <button
-            onClick={() => { setSearch(''); setStatusFilter('') }}
-            className="text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline"
-          >
-            Clear
-          </button>
-        )}
-
-        <button
-          onClick={() => setHideInactive(v => !v)}
-          title={hideInactive ? 'Show cancelled, no-show & checked-out' : 'Hide cancelled, no-show & checked-out'}
-          className={cn(
-            'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border touch-manipulation transition-colors',
-            hideInactive
-              ? 'text-muted-foreground border-border hover:bg-accent'
-              : 'bg-primary/10 text-primary border-primary/30',
-          )}
-        >
-          {hideInactive ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-          <span className="hidden sm:inline">Inactive</span>
-        </button>
-
-        <span className="ml-auto text-xs text-muted-foreground">
-          {filtered.length} booking{filtered.length !== 1 ? 's' : ''}
-        </span>
-      </div>
-
-      <div className="flex flex-1 overflow-hidden">
-        <div className="flex-1 overflow-hidden relative">
-        <div ref={listRef} className="h-full overflow-y-auto">
-          {isLoading ? (
-            <div className="flex items-center justify-center h-32 text-muted-foreground text-sm">Loading…</div>
-          ) : grouped.length === 0 ? (
-            <div className="flex items-center justify-center h-32 text-muted-foreground text-sm">No bookings for this date</div>
-          ) : (
-            grouped.map(([time, rows]) => (
-              <div key={time}>
-                <div className="px-5 py-2 bg-muted/30 border-b border-t sticky top-0 z-10">
-                  <span className="text-sm font-semibold">{time}</span>
-                </div>
-                {rows.map(b => (
-                  <BookingRow
-                    key={b.id}
-                    booking={b}
-                    tz={tz}
-                    isSelected={selected?.id === b.id}
-                    statusDropdownOpen={statusDropdownId === b.id}
-                    selectableStatuses={selectableFor(b)}
-                    onRowClick={() => setSelected(b)}
-                    onStatusClick={(e) => {
-                      e.stopPropagation()
-                      if (!canManage) return
-                      setStatusDropdownId(v => v === b.id ? null : b.id)
-                    }}
-                    onStatusSelect={(newStatus) => {
-                      statusMutation.mutate({ id: b.id, status: newStatus })
-                      setStatusDropdownId(null)
-                    }}
-                    onDropdownClose={() => setStatusDropdownId(null)}
-                  />
-                ))}
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Not over an open status menu: it would sit on the question's buttons. */}
-        {canManage && !statusDropdownId && (
-          <button
-            onClick={() => setShowNew(true)}
-            className="absolute bottom-6 right-6 z-30 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center hover:bg-primary/90 active:scale-95 touch-manipulation transition-transform"
-            title="New booking"
-          >
-            <Plus className="w-6 h-6" />
-          </button>
-        )}
-        </div>
-
-        {isDesktop && (
-          <>
-            <div
-              onMouseDown={onResizeStart}
-              onTouchStart={onResizeStart}
-              className="relative w-3 shrink-0 cursor-col-resize group touch-manipulation select-none"
-            >
-              <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-border group-hover:bg-primary/30 transition-colors" />
-              <div className="absolute bottom-[20%] left-1/2 -translate-x-1/2 flex flex-col gap-[3px]">
-                {[0,1,2,3,4].map(i => (
-                  <div key={i} className="w-1 h-1 rounded-full bg-muted-foreground/40 group-hover:bg-primary/60 transition-colors" />
-                ))}
-              </div>
-            </div>
-            <div className="shrink-0 flex flex-col overflow-hidden" style={{ width: panelWidth }}>
-              {selected ? (
-                <BookingDrawer
-                  key={selected.id}
-                  booking={selected}
-                  inlineMode
-                  onClose={() => setSelected(null)}
-                  onUpdated={() => qc.invalidateQueries({ queryKey: ['bookings', venueId, date] })}
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-2">
-                  <p className="text-sm">Select a booking to view details</p>
-                </div>
+          {groups.map(g => (
+            <section key={g.key} className="space-y-2" data-testid="sitting">
+              {g.name && (
+                <h2 className="text-lg font-extrabold flex items-baseline gap-2">{g.name}
+                  <span className="text-sm font-normal text-muted-foreground">{g.rows.length} {g.rows.length === 1 ? 'booking' : 'bookings'}, {guestsText(g.guests)}</span>
+                </h2>
               )}
-            </div>
-          </>
-        )}
+              <ul className="rounded-xl border divide-y overflow-hidden">
+                {g.rows.map(b => (
+                  <Row key={b.id} booking={b} tz={tz} tables={tables} late={date === today ? minutesLate(b, now) : null} selected={shown?.id === b.id} narrow={wide && !!shown}
+                    next={canManage ? nextStatus(rules, b.status, date === today) : null} busy={setStatus.isPending && setStatus.variables?.id === b.id}
+                    onOpen={() => pick(b)} onNext={status => setStatus.mutate({ id: b.id, status })} />
+                ))}
+              </ul>
+            </section>
+          ))}
+          {typed.trim().length >= 2 && <InCustomers typed={typed.trim()} />}
+        </div>
+
+        {wide && shown && <div className="w-[25rem] shrink-0 border-l">{panel}</div>}
       </div>
 
-    {!isDesktop && selected && (
-      <BookingDrawer
-        key={selected.id}
-        booking={selected}
-        onClose={() => setSelected(null)}
-        onUpdated={() => qc.invalidateQueries({ queryKey: ['bookings', venueId, date] })}
-      />
-    )}
-
-    {showNew && (
-      <NewBookingModal
-        venueId={venueId}
-        date={date}
-        onClose={() => setShowNew(false)}
-        onCreated={(createdDate) => {
-          setShowNew(false)
-          qc.invalidateQueries({ queryKey: ['bookings', venueId, createdDate] })
-        }}
-      />
-    )}
+      {!wide && panel}
+      {adding && (
+        <NewBookingModal venueId={venueId} date={date} onClose={() => setAdding(false)}
+          onCreated={day => { setAdding(false); qc.invalidateQueries({ queryKey: ['bookings', venueId, day] }) }} />
+      )}
     </div>
   )
 }
 
-function BookingRow({ booking: b, tz, isSelected, statusDropdownOpen, selectableStatuses, onRowClick, onStatusClick, onStatusSelect, onDropdownClose }) {
-  const endTime = b.ends_at ? venueTime(b.ends_at, tz) : null
-  const maxCovers = b.combination_max_covers ?? b.table_max_covers ?? null
-  const overCapacity = maxCovers !== null && b.covers > maxCovers
-
+/** One booking: when, how many, who, where, its status, and the step that comes next. */
+function Row({ booking: b, tz, tables, late, selected, narrow, next, busy, onOpen, onNext }) {
+  const max = b.combination_max_covers ?? b.table_max_covers ?? null
+  const tight = max !== null && b.covers > max
+  const allergy = allergyIn(b)
+  const note = b.guest_notes || b.operator_notes
+  const over = SHOWS.not(b) || SHOWS.left(b)
   return (
-    <div
-      onClick={onRowClick}
-      className={cn(
-        'flex items-center gap-4 px-5 py-3 border-b cursor-pointer transition-colors hover:bg-accent/40 touch-manipulation',
-        isSelected && 'bg-primary/5 border-l-2 border-l-primary',
-      )}
-    >
-      <div className="w-12 shrink-0 text-center relative">
-        <span className={cn('text-base font-semibold', overCapacity && 'text-orange-600')}>{b.covers}</span>
-        <span className="text-xs text-muted-foreground"> p.</span>
-        {overCapacity && (
-          <TriangleAlert className="absolute -top-1 -right-1 w-3.5 h-3.5 text-orange-500" title={`${b.covers} covers exceeds table capacity (${maxCovers})`} />
-        )}
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <p className="font-medium flex items-center gap-2 min-w-0">
-          <span className="truncate">{b.guest_name}</span>
-          <WalkInChip booking={b} />
-          <DepositChip booking={b} />
-        </p>
-        {b.guest_phone && (
-          <p className="text-xs text-muted-foreground truncate">{b.guest_phone}</p>
-        )}
-      </div>
-
-      {endTime && (
-        <span className="shrink-0 text-xs text-muted-foreground border rounded px-1.5 py-0.5 whitespace-nowrap">
-          Ends: {endTime}
+    <li className={cn('flex items-center gap-3 pr-3', selected ? 'bg-accent' : 'hover:bg-muted')} data-testid="booking-row" data-status={b.status}>
+      {/* kit-ok: the whole row is one tap target */}
+      <button type="button" onClick={onOpen} aria-current={selected || undefined}
+        className="flex-1 min-w-0 flex items-center gap-4 pl-4 py-2.5 min-h-[68px] text-left touch-manipulation">
+        <span className={cn('w-14 shrink-0 text-lg font-extrabold tabular-nums', over && 'text-muted-foreground')}>{venueTime(b.starts_at, tz)}</span>
+        <span className="flex-1 min-w-0">
+          <span className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold', over && 'text-muted-foreground')}>
+            <span className="break-words min-w-0">{b.guest_name}</span>
+            {late != null && <Chip tone="late">{late < 60 ? late + ' min late' : 'Over an hour late'}</Chip>}
+            {narrow && <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold', STATUS_COLOURS[b.status])}>{STATUS_LABELS[b.status]}</span>}
+            <WalkInChip booking={b} />
+            <DepositChip booking={b} />
+          </span>
+          <span className="block text-sm text-muted-foreground">
+            {guestsText(b.covers)}, until {venueTime(b.ends_at, tz)}{!narrow && b.guest_phone && ', ' + b.guest_phone}
+          </span>
+          {note && (
+            <span className={cn('flex items-start gap-1.5 text-sm mt-0.5', allergy ? 'text-red-700 font-medium' : 'text-muted-foreground')}>
+              {allergy ? <TriangleAlert className="w-4 h-4 mt-0.5 shrink-0" aria-label="Allergy" /> : <StickyNote className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />}
+              <span className="line-clamp-1 break-words">{[b.guest_notes, b.operator_notes].filter(Boolean).join('. ')}</span>
+            </span>
+          )}
         </span>
-      )}
-
-      <div className="shrink-0 text-right hidden sm:block">
-        <p className="text-sm font-medium flex items-center justify-end gap-1">
-          {b.table_locked && (
-            <Lock className="w-3 h-3 text-amber-500 shrink-0" title="Table locked" />
-          )}
-          {b.combination_name ?? b.table_label}
-        </p>
-        {b.section_name && (
-          <p className="text-xs text-muted-foreground">{b.section_name}</p>
-        )}
-      </div>
-
-      <div className="shrink-0 relative" onClick={e => e.stopPropagation()}>
-        <button
-          onClick={onStatusClick}
-          className={cn(
-            'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold touch-manipulation',
-            STATUS_COLOURS[b.status]
-          )}
-        >
-          {STATUS_LABELS[b.status]}
-          <ChevronDown className="w-3 h-3 opacity-70" />
-        </button>
-
-        {statusDropdownOpen && (
-          <>
-            <div className="fixed inset-0 z-10" onClick={onDropdownClose} />
-            <StatusMenu booking={b} statuses={selectableStatuses} onSelect={onStatusSelect} onClose={onDropdownClose} />
-          </>
-        )}
-      </div>
-    </div>
+        <span className="w-28 shrink-0 text-left">
+          <span className="flex items-center gap-1 text-base font-semibold">
+            {b.table_is_unallocated ? <span className="text-amber-800">No table yet</span> : placeText(b, tables)}
+            {b.table_locked && <Lock className="w-4 h-4 text-muted-foreground shrink-0" aria-label="Kept on this table" />}
+          </span>
+          {tight ? <span className="block text-sm text-amber-800">Seats up to {max}</span>
+            : b.section_name && <span className="block text-sm text-muted-foreground truncate">{b.section_name}</span>}
+        </span>
+        {!narrow && <span className={cn('w-32 shrink-0 text-center rounded-full px-3 py-1 text-sm font-semibold', STATUS_COLOURS[b.status])}>{STATUS_LABELS[b.status]}</span>}
+      </button>
+      {!narrow && <span className="w-24 shrink-0">{next && <Btn className="w-full" busy={busy} onClick={() => onNext(next)} data-testid="row-next">{STATUS_ACTIONS[next]}</Btn>}</span>}
+    </li>
   )
 }
 
-// A row's status menu. A status that asks first (statusAsk()) turns it into the question.
-function StatusMenu({ booking, statuses, onSelect, onClose }) {
-  const [picked, setPicked] = useState(null)
-  const ask = picked ? statusAsk(booking, picked) : null
-  if (ask) {
-    return (
-      <div className="absolute right-0 top-full mt-1 w-80 max-w-[calc(100vw-2rem)] bg-background rounded-lg shadow-lg z-20">
-        <AskFirst ask={ask} onYes={() => onSelect(picked)} onNo={onClose} testid="list-status-ask" />
-      </div>
-    )
-  }
+/** The people the restaurant knows by what was typed, booked on this day or not. */
+function InCustomers({ typed }) {
+  const api = useApi()
+  const { canView } = usePermission('customers')
+  const { data = NONE } = useQuery({
+    queryKey: ['customers-search', typed], queryFn: () => api.get(`/customers?q=${encodeURIComponent(typed)}&limit=4`),
+    enabled: canView, staleTime: 10_000,
+  })
+  if (!data.length) return null
   return (
-    <div className="absolute right-0 top-full mt-1 w-44 bg-background rounded-xl border shadow-lg z-20 overflow-hidden py-1">
-      {statuses.map(s => (
-        <button
-          key={s}
-          onClick={() => (statusAsk(booking, s) ? setPicked(s) : onSelect(s))}
-          className="w-full flex items-center gap-3 px-4 py-3 text-sm font-medium text-left hover:bg-muted transition-colors touch-manipulation"
-        >
-          <span className={cn('w-2 h-2 rounded-full shrink-0', STATUS_DOT[s])} />
-          {STATUS_LABELS[s]}
-        </button>
-      ))}
-    </div>
+    <section className="space-y-2" data-testid="in-customers">
+      <h2 className="text-lg font-extrabold">In Customers</h2>
+      <ul className="rounded-xl bg-muted p-2 space-y-1">
+        {data.map(c => (
+          <li key={c.id}>
+            <Link to={'/customers?customer=' + c.id} className="flex items-center gap-3 rounded-lg px-3 py-2 min-h-[56px] hover:bg-background touch-manipulation">
+              <span className="flex-1 min-w-0">
+                <span className="block text-base font-semibold truncate">{c.name}</span>
+                <span className="block text-sm text-muted-foreground truncate">{[c.phone, c.email].filter(Boolean).join(', ')}</span>
+              </span>
+              <ArrowRight className="w-5 h-5 shrink-0 text-muted-foreground" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
