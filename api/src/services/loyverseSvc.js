@@ -44,7 +44,7 @@ async function lvGet(token, path, query = {}) {
       : 'Couldn\'t reach Loyverse. Try again.')
   }
   if (res.status === 401 || res.status === 403) {
-    throw new LoyverseError('Loyverse rejected the access token. Make a new one in Loyverse (Integrations > Access tokens) and save it in Cash reconciliation settings > Loyverse.', { tokenProblem: true })
+    throw new LoyverseError('Loyverse rejected the access token. Make a new one in Loyverse (Integrations > Access tokens) and save it in Cash-up settings > Loyverse.', { tokenProblem: true })
   }
   if (res.status === 402) {
     throw new LoyverseError('Loyverse says API access isn\'t active on this account. Check the Integrations add-on in Loyverse.', { tokenProblem: true })

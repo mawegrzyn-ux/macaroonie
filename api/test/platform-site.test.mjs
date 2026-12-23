@@ -441,7 +441,7 @@ test('the delete-account page: the app and the company, the two ways to ask, wha
   assert.ok(article.indexOf('<ol class="ask-steps">') < article.indexOf('<h2 id="what-happens">'), 'the steps come first')
   const items = steps[1].split('<li>').slice(1)
   assert.equal(items.length, 2, 'two ways to ask')
-  for (const words of ['Ask your employer', 'Owner role', '<strong>Team</strong>', '<strong>Delete permanently</strong>', '<strong>Delete</strong>', '<strong>Deactivate</strong> is not the same']) {
+  for (const words of ['Ask your employer', 'Owner role', '<strong>Logins</strong>', '<strong>Delete permanently</strong>', '<strong>Delete</strong>', '<strong>Deactivate</strong> is not the same']) {
     assert.ok(items[0].includes(words), 'step 1: ' + words)
   }
   const mailto = 'mailto:' + COMPANY.email + '?subject=Delete%20my%20Macaroonie%20account&body='

@@ -369,7 +369,7 @@ export const venueTools = [
       const order = [1, 2, 3, 4, 5, 6, 0]
       return {
         venue: venue.name,
-        ...(week.length ? {} : { note: 'No weekly schedule is set up: the venue takes no bookings until one is (Schedule page).' }),
+        ...(week.length ? {} : { note: 'No weekly schedule is set up: the venue takes no bookings until one is (Booking hours page).' }),
         week: order.map(d => {
           const t = byDow.get(d)
           if (!t || !t.is_open) return DAYS[d] + ': closed'

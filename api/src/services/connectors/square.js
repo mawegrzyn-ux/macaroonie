@@ -109,7 +109,7 @@ function caller(environment, auth, label = 'Square') {
       let data = null
       try { data = res.status === 204 ? null : await res.json() } catch { data = null }
       if (res.status === 401) {
-        throw new ConnectorError('Square rejected the access token. Make a new one (or sign in with Square again) on the Integrations page.', { tokenProblem: true, status: 401 })
+        throw new ConnectorError('Square rejected the access token. Make a new one (or sign in with Square again) on the Sales imports page.', { tokenProblem: true, status: 401 })
       }
       if (res.status === 403) {
         throw new ConnectorError('Square says this token may not do that (' + (data?.errors?.[0]?.code || 'forbidden') + '). Check its permissions.', { tokenProblem: path.startsWith('/v2/') && !path.startsWith('/v2/webhooks'), status: 403 })

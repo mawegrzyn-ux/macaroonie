@@ -46,7 +46,7 @@ export function Section() {
         <Mono>tenants.hs_follow_opening_days</Mono> (boolean, default false) is one switch for
         all H&amp;S: when on, a venue's closed days expect no daily checklists and no fridge,
         hold or cooking checks. "Closed" comes only from{' '}
-        <Mono>services/openDays.js</Mono> (the same resolver Cash Recon and the Rota use:
+        <Mono>services/openDays.js</Mono> (the same resolver Cash-up and the Rota use:
         exception, then date override, then weekly template). <Mono>openDatesOrNull()</Mono>{' '}
         returns null for a venue with no weekly template (treated as open every day) and{' '}
         <Mono>hsClosedDates()</Mono> returns the closed subset of a date list, empty when the
@@ -79,7 +79,7 @@ export function Section() {
       <H3>Legacy spreadsheet import</H3>
       <P>
         <Mono>services/legacyImportSvc.js</Mono> (used by <Mono>routes/legacyImport.js</Mono>, the
-        Legacy data import page, and <Mono>scripts/import-legacy-checklists.js</Mono>) reads the old
+        Import old records page, and <Mono>scripts/import-legacy-checklists.js</Mono>) reads the old
         CAFE_MANAGER workbook into checklist instances and food-safety logs. It never creates
         checklist templates: each checklist sheet is matched to an existing template of the same
         frequency whose task labels cover at least half of the sheet's columns. Preview and

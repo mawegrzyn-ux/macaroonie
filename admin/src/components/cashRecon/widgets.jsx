@@ -777,7 +777,7 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
       <div className="py-4 text-center text-sm text-muted-foreground space-y-2">
         <p>This venue isn&apos;t linked to Loyverse or GloriaFood yet.</p>
         {canSetup && (
-          <p>Link it in <Link to="/cash-recon" className="text-primary underline underline-offset-2">Cash reconciliation</Link> &gt; Settings.</p>
+          <p>Link it in <Link to="/cash-recon" className="text-primary underline underline-offset-2">Cash-up</Link> &gt; Settings.</p>
         )}
       </div>
     )
@@ -798,7 +798,7 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
     <div className="space-y-3">
       {ready && !canFill && (
         <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="import-view-only">
-          View only: filling needs Manage on Cash reconciliation.
+          View only: filling needs Manage on Cash-up.
         </p>
       )}
 
@@ -813,7 +813,7 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
             </div>
             {!mapped && (
               <p className="text-xs text-amber-800 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5">
-                Nothing is mapped yet. Map fields in Cash Recon settings &gt; {s.name}.
+                Nothing is mapped yet. Map fields in Cash-up settings &gt; {s.name}.
               </p>
             )}
             {canFill && (
@@ -842,7 +842,7 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
         <p className="text-xs text-muted-foreground">
           {day > today
             ? `${dayLabel} hasn't happened yet, so there's nothing to fill.`
-            : `${dayLabel} is submitted. Unsubmit it in Cash Recon to fill it again.`}
+            : `${dayLabel} is submitted. Unsubmit it in Cash-up to fill it again.`}
         </p>
       )}
 

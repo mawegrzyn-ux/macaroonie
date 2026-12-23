@@ -204,7 +204,7 @@ async function readDays(tenantId, venueId, dates) {
   return withTenant(tenantId, async tx => {
     const venue = await ownVenue(tx, tenantId, venueId)
     const link = await loadLink(tx, tenantId, venueId)
-    if (!link) throw httpError(422, 'This venue isn\'t linked to GloriaFood yet. Set it up in Cash reconciliation settings > GloriaFood.')
+    if (!link) throw httpError(422, 'This venue isn\'t linked to GloriaFood yet. Set it up in Cash-up settings > GloriaFood.')
     const fields = mappedFields(await reconFields(tx, tenantId, venueId), link.mappings)
     const { figures, currency } = await venueDays(tx, { tenantId, venueId, timezone: venue.timezone, link, dates })
     return { venue, link, fields, figures, currency }
@@ -382,7 +382,7 @@ export default async function gloriafoodRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const venue = await ownVenue(tx, req.tenantId, venueId)
       const link = await loadLink(tx, req.tenantId, venueId)
-      if (!link) throw httpError(422, 'This venue isn\'t linked to GloriaFood yet. Set it up in Cash reconciliation settings > GloriaFood.')
+      if (!link) throw httpError(422, 'This venue isn\'t linked to GloriaFood yet. Set it up in Cash-up settings > GloriaFood.')
       const day = await dayOrders(tx, { tenantId: req.tenantId, venueId, timezone: venue.timezone, link, date: q.date })
       return {
         date: q.date,
@@ -588,7 +588,7 @@ export async function applyGloriaFoodDays(tenantId, venueId, dates, { by = null,
     }
     wanted = wanted.filter(d => !early.some(e => e.date === d))
   }
-  if (!fields.length) throw httpError(422, 'Nothing is mapped yet. Map fields in Cash reconciliation settings > GloriaFood.')
+  if (!fields.length) throw httpError(422, 'Nothing is mapped yet. Map fields in Cash-up settings > GloriaFood.')
   return withTenant(tenantId, async tx => {
     const filled = [], skipped = [...early], kept = []
     for (const date of wanted) {

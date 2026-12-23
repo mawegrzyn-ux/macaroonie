@@ -33,7 +33,7 @@ export const LINK_SOURCES = [
   {
     key: 'pos',
     label: 'Tills and kiosks',
-    where: { route: '/pos/recon', label: 'Store tech → Cash Recon link' },
+    where: { route: '/pos/recon', label: 'Store tech → Till to cash-up' },
     async load(tx, tenantId, venueId) {
       const [s] = await tx`
         SELECT recon_map, recon_auto_fill, tenders FROM pos_settings

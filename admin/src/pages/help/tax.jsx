@@ -74,7 +74,7 @@ export function Section() {
         off every till, stream and filter (<strong>Put back</strong> brings it back); checks and
         orders already taken keep it. Order types are used by the till&apos;s buttons, tax exceptions,
         kitchen flow links, the kitchen screens&apos; tabs, tickets and receipts, Till reports, online
-        ordering (Ordering setup picks the type collection orders count as) and the Deliveroo file
+        ordering (Online ordering setup picks the type collection orders count as) and the Deliveroo file
         (its settings pick the type, Delivery to start with). The charges a till check gets come from its
         revenue stream and order type together: Store tech → <strong>Charges</strong> (see Till (POS) →
         Charges and discounts).

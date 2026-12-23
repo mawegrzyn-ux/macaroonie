@@ -492,7 +492,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
       <Field label="Name">
         <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} maxLength={200} />
       </Field>
-      <Field label="Role" hint={roles.length ? 'The role sets the tip points multiplier.' : 'Add roles on the Roles page.'}>
+      <Field label="Role" hint={roles.length ? 'The role sets the tip points multiplier.' : 'Add roles on the Job roles page.'}>
         <select className={inputCls} value={form.role_id ?? ''} onChange={e => set({ role_id: e.target.value || null })}>
           <option value="">No role</option>
           {roles.filter(r => r.is_active || r.id === form.role_id).map(r => (

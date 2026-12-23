@@ -369,7 +369,7 @@ export const subjects = [
     one: 'online sale',
     area: 'online',
     module: 'web_orders',
-    about: 'Every online order whatever it came through: your own online ordering and GloriaFood, each with how it was paid. GloriaFood orders sit on the trading day their Cash Recon link puts them on. The same list as Online orders, Transactions.',
+    about: 'Every online order whatever it came through: your own online ordering and GloriaFood, each with how it was paid. GloriaFood orders sit on the trading day their link to the cash-up puts them on. The same list as Online orders, Transactions.',
     from: { sql: ALL_SALES, tables: ['orders', 'order_payments', 'gloriafood_orders', 'gloriafood_venue_links'] },
     name: 'number',
     venue: 'venue_id',

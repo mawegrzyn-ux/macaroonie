@@ -63,7 +63,7 @@ export function Section() {
       />
       <P>
         Opening days come from each venue's booking schedule (<strong>Setup</strong>,{' '}
-        <strong>Schedule</strong>): the weekly template, single-date overrides and named
+        <strong>Booking hours</strong>): the weekly template, single-date overrides and named
         closures such as Christmas. A venue with no schedule set up counts as open every day.
       </P>
     </section>

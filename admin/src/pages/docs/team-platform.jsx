@@ -4,14 +4,14 @@
 import { H2, H3, P, Mono, DataTable } from './parts.jsx'
 
 export const id = 'team-platform'
-export const label = 'Team & Platform Admin'
+export const label = 'Logins & Platform Admin'
 export const order = 80
 
 // ── TEAM & PLATFORM ADMIN ─────────────────────
 export function Section() {
   return (
     <section id="team-platform" data-doc="">
-      <H2>Team & Platform Admin</H2>
+      <H2>Logins & Platform Admin</H2>
       <P>
         Tenant operators manage their team entirely from the admin portal — no Auth0
         dashboard required. Platform admins (Macaroonie staff) sit above all tenants
@@ -62,7 +62,7 @@ export function Section() {
         <Mono>roleSummary(role, modules)</Mono> and <Mono>roleChange(from, to, modules)</Mono> in{' '}
         <Mono>admin/src/lib/roleSummary.js</Mono> (pure) read <Mono>GET /api/access/roles</Mono> (the level that
         applies on every module) and <Mono>GET /api/access/modules</Mono>, rank a level by its place in the
-        module&apos;s own <Mono>levels</Mono>, and leave out modules switched off. The Team page uses them for
+        module&apos;s own <Mono>levels</Mono>, and leave out modules switched off. The Logins page uses them for
         the invite form&apos;s hint, the Role permissions table and the question before a role change.
         Picking another role and Deactivate ask first (<Mono>roleAsk()</Mono>, <Mono>deactivateAsk()</Mono> in{' '}
         <Mono>lib/accessAsks.js</Mono>); the page&apos;s Deactivate and Reactivate are the PATCH with{' '}

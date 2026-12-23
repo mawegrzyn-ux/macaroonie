@@ -120,12 +120,12 @@ export function Section() {
           ['Box or line', 'A coloured panel behind other blocks, or a line (make it thin).'],
           ['Clock', 'The venue\'s time, with the date if you like.'],
           ['Allergen key', 'What the tags on this board\'s dishes mean, from your allergen notice.'],
-          ['Store status', 'The venue\'s tills, kitchen screens, kiosks, printers, card machines, menu screens and venue hub as a honeycomb, the same as Store tech → Tech board: each a hexagon coloured and marked by whether it is working, with what needs attention and a key under it. For staff screens only (see below).'],
+          ['Store status', 'The venue\'s tills, kitchen screens, kiosks, printers, card machines, menu screens and venue hub as a honeycomb, the same as Store tech → Device status: each a hexagon coloured and marked by whether it is working, with what needs attention and a key under it. For staff screens only (see below).'],
         ]}
       />
       <H3>The Store status block: the kit on a back office screen</H3>
       <P>
-        The <strong>Store status</strong> block shows the venue&apos;s kit as the Tech board&apos;s honeycomb, on
+        The <strong>Store status</strong> block shows the venue&apos;s kit as the Device status page&apos;s honeycomb, on
         a menu screen: one hexagon per till, kitchen screen, kiosk, printer, card machine, menu screen and
         the venue hub, grouped by kind, green when working, amber when it needs a look, red when down, grey
         when not linked or not checked yet, each with its mark (a tick, an exclamation mark, a cross, a dash)
@@ -136,9 +136,9 @@ export function Section() {
         until that venue&apos;s answer comes). Something down glows on the screen, not in the designer.
       </P>
       <P>
-        It says what Store tech → Tech board says about the same venue, at the same moment: the same hexagons,
+        It says what Store tech → Device status says about the same venue, at the same moment: the same hexagons,
         the same words. A till that stops calling in turns <strong>Offline</strong> on the screen when it does
-        on the Tech board (five minutes after it was last heard from), even between the screen&apos;s checks,
+        on the Device status page (five minutes after it was last heard from), even between the screen&apos;s checks,
         and a printer on a venue hub that goes down says <strong>Hub down</strong> on both. If the screen
         can&apos;t check (the venue&apos;s internet is down), it keeps judging what it last had by the clock, so
         kit still turns Offline, and after two missed checks it says <strong>Not updated since</strong> and
@@ -175,7 +175,7 @@ export function Section() {
       </InfoBox>
       <P>
         The tills, kitchen screens, kiosks, printers, card machines and venue hub show only when the block was
-        placed (or the board last saved) by someone with Store tech access, who can see them on the Tech board.
+        placed (or the board last saved) by someone with Store tech access, who can see them on the Device status page.
         Placed by someone with Screens access only, the block shows the menu screens alone, and says so on the
         block itself (Tills and other kit hidden: someone with Store tech access must save this board) and in
         its panel; it shows the rest once someone with Store tech access saves the board. Editing a board

@@ -24,7 +24,7 @@ const isOwner = role => !!role?.is_builtin && role.key === 'owner'
 // Owner or Admin itself: a role the group made replaces it (routes/team.js stores
 // 'operator' underneath), so it never passes requireRole(), whatever its levels.
 const isAdminOrOwner = role => !!role?.is_builtin && (role.key === 'owner' || role.key === 'admin')
-const ADMIN_ONLY = 'what only owners and admins can do, such as seeing the Team page, refunding a deposit and setting up card payments.'
+const ADMIN_ONLY = 'what only owners and admins can do, such as seeing the Logins page, refunding a deposit and setting up card payments.'
 const inUse = modules => (modules || []).filter(m => m.is_enabled !== false)
 const rank = (module, role) => Math.max(0, (module.levels || []).indexOf(role.permissions?.[module.key]))
 

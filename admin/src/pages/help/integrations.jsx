@@ -6,18 +6,18 @@
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'integrations'
-export const label = 'Integrations'
+export const label = 'Sales imports'
 export const order = 165
 
 export function Section() {
   return (
     <section id="integrations" data-help="">
-      <H2>Integrations</H2>
+      <H2>Sales imports</H2>
       <P>
         If some of your venues sell through another till (Loyverse or Square; Oracle Simphony
         later), Macaroonie keeps their sales too: every receipt with its items, variants, modifiers,
         discounts, taxes, tips and payments, with the money exactly as that till recorded it. Open{' '}
-        <strong>Money &gt; Integrations</strong>. Anyone with Cash reconciliation can see the page;
+        <strong>Money &gt; Sales imports</strong>. Anyone with Cash-up can see the page;
         Manage can sync and fetch history; owners and admins connect accounts and link venues.
       </P>
       <H3>Connect a Loyverse account</H3>
@@ -42,7 +42,7 @@ export function Section() {
       <DataTable
         head={['Way', 'What to do']}
         rows={[
-          ['Sign in with Square', 'Shown when your Macaroonie server has been set up for it. Tap it, sign in to Square and allow Macaroonie to read your items and orders; Square brings you back to Integrations with the account connected. Macaroonie renews the sign-in by itself.'],
+          ['Sign in with Square', 'Shown when your Macaroonie server has been set up for it. Tap it, sign in to Square and allow Macaroonie to read your items and orders; Square brings you back to Sales imports with the account connected. Macaroonie renews the sign-in by itself.'],
           ['Paste an access token', 'On Square\'s Developer Dashboard open your application, then Credentials, and copy the access token. Choose Production for your live sales, or Sandbox for a Square test account, and paste the token. It is checked with Square, stored encrypted and never shown again.'],
           ['Link a venue', 'On the account tap Link a venue: choose the venue, its Square location and when its trading day starts. Each location can be linked to one venue; its last 13 months come in the background.'],
         ]}
@@ -59,7 +59,7 @@ export function Section() {
         A Square item&apos;s variations (Regular, Large) are what was sold: on Item mapping each variation
         sits under its item, and modifiers under their list, so you can map a variation to a dish (or a
         dish and an option) and the variations together to one of your option groups. Square returns
-        are kept as refunds linked to the order they return. Cash Recon&apos;s Fill from the till is for
+        are kept as refunds linked to the order they return. Cash-up&apos;s Fill from the till is for
         Loyverse only for now: Square&apos;s sales show in the &quot;every till&quot; reports, Today and Pepper.
         Disconnecting a signed-in account also gives Macaroonie&apos;s access back to Square.
       </InfoBox>
@@ -79,14 +79,14 @@ export function Section() {
           ['Sync now', 'Checks for new receipts straight away, in the background.'],
           ['Receipts kept', 'Per venue: how many, how many refunds and cancellations, and the first and last day.'],
           ['Pause / Resume', 'A paused connection is not synced until it is resumed.'],
-          ['Disconnect', 'Removes the account, its venue links and every sale kept from it (asks first). Cash Recon days already filled keep their figures.'],
+          ['Disconnect', 'Removes the account, its venue links and every sale kept from it (asks first). Cash-up days already filled keep their figures.'],
         ]}
       />
       <InfoBox>
         Refunds are kept as their own receipts, linked to the sale they refund; a cancelled receipt
         stays, marked cancelled. Customers are kept only as Loyverse&apos;s customer number: never their
         name, email or phone. Reports that show these sales beside your own till&apos;s come next.
-        Cash Recon&apos;s Fill from Loyverse still reads Loyverse directly for now.
+        Cash-up&apos;s Fill from Loyverse still reads Loyverse directly for now.
       </InfoBox>
       <H3>Item mapping</H3>
       <P>
@@ -169,7 +169,7 @@ export function Section() {
         A rule never changes money. Each receipt keeps the till&apos;s amounts; when one line becomes a
         dish and its options (or a bundle), its amount is shared out by your list prices, the
         remainder on the dish, so the parts add up to what the till charged. Delete asks you to
-        confirm first. Anyone with Cash reconciliation can look, see suggestions and preview a copy;
+        confirm first. Anyone with Cash-up can look, see suggestions and preview a copy;
         Manage saves and deletes rules, accepts suggestions, asks Pepper and copies.
       </InfoBox>
       <H3>Where the imported sales show</H3>
@@ -181,7 +181,7 @@ export function Section() {
         rows={[
           ['Reports', 'Three subjects under Till sales put your own till and the other till together, with a Till column saying which: Sales, every till (checks and receipts), Dishes sold, every till (mapped items as your dishes, the rest by the name they were sold under, a category bucket under its section) and Payments, every till. The Till sales subjects you had before stay your own till only. Six starter reports under Till sales read them, one tap each: Sales by day, every till; Sales by till (ours against Loyverse); Dishes sold, every till; Sales by section, every till; Payments by tender, every till; and Items still to map (another till\'s items the mapping doesn\'t place yet, most sold first). The other Till sales starters (Sales by day, Sales by dish...) are our own till only.'],
           ['Mapping coverage', 'A figure on Dishes sold, every till: the share of the other till\'s item sales that is mapped, kept as sold or counted under a section, over the report\'s days (the Item mapping page shows the same over the last 30 days).'],
-          ['Cash Recon', 'Fill from Loyverse reads the stored receipts (see Cash Recon, Fill from Loyverse).'],
+          ['Cash-up', 'Fill from Loyverse reads the stored receipts (see Cash-up, Fill from Loyverse).'],
           ['Home', 'The day at a glance shows the day\'s sales by till, for people who can see Till reports.'],
           ['Pepper', 'Ask "what did Ware take yesterday?": for a venue on Loyverse Pepper answers from the stored receipts and says so. Questions about sales across tills are answered from the subjects above.'],
         ]}

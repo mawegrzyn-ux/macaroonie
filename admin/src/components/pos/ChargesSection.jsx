@@ -86,7 +86,7 @@ function ChargeModal({ charge, list, catalog, onClose, onSaved }) {
         <input className={inputCls} value={form.name} maxLength={60} onChange={e => set({ name: e.target.value })}
           placeholder="e.g. Service charge, Packaging, Cup deposit" data-testid="charge-name" />
       </Field>
-      {twin && <p className="text-xs text-amber-700" data-testid="charge-twin">Another charge has this name: Cash Recon and the reports count them together.</p>}
+      {twin && <p className="text-xs text-amber-700" data-testid="charge-twin">Another charge has this name: Cash-up and the reports count them together.</p>}
       <Field group label="How much">
         <div className="flex flex-wrap items-center gap-2">
           <Segmented value={form.kind} options={KINDS} onChange={v => v !== form.kind && set({ kind: v, value: null })} />
@@ -302,7 +302,7 @@ export default function ChargesSection({ venueId, setup, canManage = true }) {
         {charges.length >= CHARGES_MAX && <p className="text-xs text-muted-foreground">The list has as many charges as it can take ({CHARGES_MAX}).</p>}
         <p className="text-xs text-muted-foreground">
           A till layout can have a button for one charge (<Link to="/pos/layouts" className="font-medium text-foreground underline">Till layouts</Link>).
-          Cash Recon can take charges by name (<Link to="/pos/recon" className="font-medium text-foreground underline">Cash Recon link</Link>).
+          Cash-up can take charges by name (<Link to="/pos/recon" className="font-medium text-foreground underline">Till to cash-up</Link>).
         </p>
         <ErrorNote error={reorder.error} />
         {editing && <ChargeModal charge={editing === 'new' ? null : editing} list={charges} catalog={catalog} onClose={() => setEditing(null)} onSaved={refresh} />}

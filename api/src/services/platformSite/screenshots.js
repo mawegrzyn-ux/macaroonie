@@ -57,7 +57,7 @@ export const SHOTS = {
   },
   access: {
     name: 'access', w: 1600, h: 1000, title: 'Roles and permissions',
-    alt: 'The Access page\'s roles: the four built-in roles, owner, admin, operator and viewer, and a role the group made itself.',
+    alt: 'The Roles and access page\'s roles: the four built-in roles, owner, admin, operator and viewer, and a role the group made itself.',
     caption: 'Built-in roles and your own, each set to view, use or manage each part.',
   },
 }

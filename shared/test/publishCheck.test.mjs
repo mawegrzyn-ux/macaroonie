@@ -151,7 +151,7 @@ test('warnings: repeated anchors, empty data blocks, alt text, contrast', () => 
 
 test('empty data blocks, by the rule each partial draws with', () => {
   assert.equal(emptyBlock(blk('h', 'opening_hours'), { opening_hours: [{ day: 1 }] }), null)
-  assert.match(emptyBlock(blk('h', 'opening_hours'), { venue_slug: 'soho' }), /set them on the Schedule page/)
+  assert.match(emptyBlock(blk('h', 'opening_hours'), { venue_slug: 'soho' }), /set them on the Booking hours page/)
   assert.equal(emptyBlock(blk('f', 'find_us'), { config: { phone: '123' } }), null)
   assert.match(emptyBlock(blk('f', 'find_us', { hide_phone: true }), { config: { phone: '123' } }), /no address or map/)
   assert.match(emptyBlock(blk('c', 'contact'), { config: {} }), /no phone, email or social/)

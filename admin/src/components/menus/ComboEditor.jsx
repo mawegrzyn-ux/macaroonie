@@ -676,7 +676,7 @@ function DealOptionsModal({ option, title, groups, library, readOnly, onChange, 
         </div>
         <div className="px-5 py-3 border-t flex items-center gap-3 shrink-0">
           <p className="text-[11px] text-muted-foreground flex-1">
-            Change a copy's options and prices on <a href="/menus/variant-groups" target="_blank" rel="noreferrer" className="underline">Variant groups</a> (opens a new tab). Save the menu to keep these.
+            Change a copy's options and prices on <a href="/menus/variant-groups" target="_blank" rel="noreferrer" className="underline">Dish options</a> (opens a new tab). Save the menu to keep these.
           </p>
           <button type="button" onClick={onClose} className="bg-primary text-primary-foreground rounded-md px-5 min-h-[44px] text-sm font-medium">Done</button>
         </div>

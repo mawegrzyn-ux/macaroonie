@@ -1078,7 +1078,7 @@ function PayAdjustModal({ venueId, weekStart, row, canEdit, setPay, onClose }) {
               <span>Owed from last week</span>
               <span className="tabular-nums text-green-700">{signed(row.carried_owed)}</span>
             </div>
-            <div className="text-[11px] text-muted-foreground">Last week's wages weren't paid in full in Cash Recon. Pay it there to remove this.</div>
+            <div className="text-[11px] text-muted-foreground">Last week's wages weren't paid in full in Cash-up. Pay it there to remove this.</div>
           </div>
         )}
         <div className="flex items-center justify-between px-3 py-2 text-sm font-semibold bg-muted/40">
@@ -1308,7 +1308,7 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
           {!confirmFill ? (
             <button type="button" onClick={() => setConfirmFill(true)}
               className="h-11 px-4 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted flex items-center gap-1.5">
-              <Wallet className="w-4 h-4" /> Fill Cash Recon wages
+              <Wallet className="w-4 h-4" /> Fill cash-up wages
             </button>
           ) : (
             <>
@@ -1327,7 +1327,7 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
       <p className="text-[11px] text-muted-foreground">
         Hours are hours worked. Paid time off (PTO) is paid like the shift; SICK, UTO and ABS are unpaid, and none of them earn tip points.
         Tap a rota pay figure to override it for this week. Tap Adjustments to add extra pay, a deduction or a cash advance (paid now, taken off next week's pay).
-        Wages not paid in full last week in Cash Recon are added as Owed from last week.
+        Wages not paid in full last week in Cash-up are added as Owed from last week.
         Filling wages writes each person's total pay into this week's wage rows (a row already paid in full stays paid) and adds anyone missing; tips are not added to wages.
       </p>
       <RulesInForce from={data.rules_changed_from} />
@@ -1515,7 +1515,7 @@ function PotCard({ pot, data, canEdit, base, setPay, onEditManual, onPickPayees 
         )}
         {pot.sources.map(src => (
           <div key={src.id} className="flex items-center gap-2">
-            <span className="flex-1 min-w-0 truncate text-muted-foreground">{src.name} <span className="text-[11px]">(Cash Recon)</span></span>
+            <span className="flex-1 min-w-0 truncate text-muted-foreground">{src.name} <span className="text-[11px]">(Cash-up)</span></span>
             <span className="tabular-nums">{fmt(src.amount)}</span>
           </div>
         ))}

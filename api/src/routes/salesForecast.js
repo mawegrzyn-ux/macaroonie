@@ -448,7 +448,7 @@ export async function mustSeeSales(req) {
   // calendar and the page's day heads (outstanding 219).
   req.seesLocalInfo = permissionAtLeast(levels.local_info, 'view')
   if (!req.salesChannels.length) {
-    throw httpError(403, 'The forecast shows sales: it needs view of Till reports, Online orders or Cash Recon as well as Forecast', { code: 'sales' })
+    throw httpError(403, 'The forecast shows sales: it needs view of Till reports, Online orders or Cash-up as well as Forecast', { code: 'sales' })
   }
 }
 

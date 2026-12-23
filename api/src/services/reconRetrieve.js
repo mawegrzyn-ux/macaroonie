@@ -112,7 +112,7 @@ export async function sweepAutoFill(log, { at = new Date() } = {}) {
       UPDATE cash_venue_settings
          SET auto_fill_ran_at = now(), auto_fill_result = ${result ? tx.json(result) : null}, auto_fill_error = ${error}
        WHERE venue_id = ${r.venue_id} AND tenant_id = ${r.tenant_id}`).catch(e => log?.warn?.({ err: e?.message }, 'Scheduled fill result not kept'))
-    if (error) log?.warn?.({ venueId: r.venue_id, error }, 'Scheduled Cash Recon fill had a problem')
+    if (error) log?.warn?.({ venueId: r.venue_id, error }, 'Scheduled cash-up fill had a problem')
   }
   return ran
 }

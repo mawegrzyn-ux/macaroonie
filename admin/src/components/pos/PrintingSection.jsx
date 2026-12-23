@@ -183,7 +183,7 @@ export function PrintDesignsSection({ venueId, canManage = true }) {
         </Section>
       ))}
       <ErrorNote error={err} />
-      <PageLink to="/pos/printing" icon={ReceiptText} title="Printing" label="Open Printing" testId="printing-link">
+      <PageLink to="/pos/printing" icon={ReceiptText} title="What prints where" label="Choose which design prints" testId="printing-link">
         Pick which design each kind of ticket prints with, for the company and for each venue.
       </PageLink>
     </div>

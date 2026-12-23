@@ -69,7 +69,7 @@ export default function StaffSection({ venueId, setup }) {
   const [editing, setEditing] = useState(null)
   const roleName = id => setup.roles.find(r => r.id === id)?.name
   return (
-    <Section title="Staff and PINs" hint="Each person signs in on the till with their own PIN. Tills check PINs themselves, so signing in works without the internet.">
+    <Section title="Till staff and PINs" hint="Each person signs in on the till with their own PIN. Tills check PINs themselves, so signing in works without the internet.">
       {!setup.staff.length
         ? <p className="text-sm text-muted-foreground">No staff at this venue yet. Add people on the <Link to="/staff" className="underline">Staff page</Link>.</p>
         : (

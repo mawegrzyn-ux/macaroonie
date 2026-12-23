@@ -59,7 +59,7 @@ export async function popOrders(key) {
       : 'Couldn\'t reach GloriaFood. It will be tried again in a minute.')
   }
   if (res.status === 401 || res.status === 403) {
-    throw new GloriaFoodError('GloriaFood rejected the poll key. In GloriaFood open Setup > Integrations, add (or open) the "Poll Accepted Order v2" integration for this restaurant and paste its key in Cash reconciliation settings > GloriaFood.', { keyProblem: true })
+    throw new GloriaFoodError('GloriaFood rejected the poll key. In GloriaFood open Setup > Integrations, add (or open) the "Poll Accepted Order v2" integration for this restaurant and paste its key in Cash-up settings > GloriaFood.', { keyProblem: true })
   }
   if (res.status === 429) throw new GloriaFoodError('GloriaFood is limiting requests. It will be tried again in a minute.')
   if (!res.ok) {

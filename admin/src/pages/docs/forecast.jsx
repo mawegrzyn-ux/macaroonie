@@ -170,9 +170,9 @@ export function Section() {
           ['till', 'Till', 'SOLD_FROM.till, checks not taken at a kiosk; guests once per check, seated_pence for checks with guests', 'pos_days.business_date; opened_at', 'Till reports'],
           ['kiosk', 'Kiosk', 'SOLD_FROM.till, checks whose server is a kiosk device', 'as the till', 'Till reports'],
           ['online', 'Online orders', 'SOLD_FROM.online, line total less discount; ex VAT per VAT rate', 'service_date; requested_for, else promised_at, else placed_at', 'Online orders'],
-          ['gloriafood', 'GloriaFood', "gloriaDayRows(..., { items: false }), the orders' subtotal", "the link's day basis and day start; its at", 'Cash Recon or Till reports'],
-          ['imported', 'the system: Loyverse, Square, Oracle Simphony', 'SOLD_FROM.imported, item lines of sale receipts, ignored lines out', 'ext_checks.business_date; closed_at, else opened_at', 'Cash Recon or Till reports'],
-          ['delivery (F2)', 'Delivery apps', "cash_income_entries of the day's cash_daily_reports, sources of type delivery that are active, not left out of the reconciliation and count as sales (isSales()); gross_amount, ex VAT net_amount; no orders. Only at venues whose forecast settings switch it on", 'report_date; no time (slot null)', 'Cash Recon'],
+          ['gloriafood', 'GloriaFood', "gloriaDayRows(..., { items: false }), the orders' subtotal", "the link's day basis and day start; its at", 'Cash-up or Till reports'],
+          ['imported', 'the system: Loyverse, Square, Oracle Simphony', 'SOLD_FROM.imported, item lines of sale receipts, ignored lines out', 'ext_checks.business_date; closed_at, else opened_at', 'Cash-up or Till reports'],
+          ['delivery (F2)', 'Delivery apps', "cash_income_entries of the day's cash_daily_reports, sources of type delivery that are active, not left out of the reconciliation and count as sales (isSales()); gross_amount, ex VAT net_amount; no orders. Only at venues whose forecast settings switch it on", 'report_date; no time (slot null)', 'Cash-up'],
         ]}
       />
       <P>
@@ -201,7 +201,7 @@ export function Section() {
           ['online', 'The day is over', ''],
           ['gloriafood', "24 hours after the day's end (GLORIA_WAIT_HOURS), for every link; before that, a polling link once a poll that did not fail is past the day's end", "Waiting a day for late GloriaFood orders (a push link); Waiting for GloriaFood's first check; GloriaFood's last check failed; Waiting for GloriaFood's next check"],
           ['imported', "dayCovered() (shared/externalSales.js) on the link's sync and history import", "Loyverse has not synced yet; Loyverse not synced past 14:00; Loyverse's history import hasn't reached this day"],
-          ['delivery', "The day has a counted delivery entry, or its Cash Recon day is submitted, or 7 days have passed (DELIVERY_WAIT_DAYS)", 'Waiting for the delivery apps in Cash Recon'],
+          ['delivery', "The day has a counted delivery entry, or its cash-up day is submitted, or 7 days have passed (DELIVERY_WAIT_DAYS)", 'Waiting for the delivery apps in Cash-up'],
         ]}
       />
       <InfoBox type="info">
@@ -227,7 +227,7 @@ export function Section() {
         <Mono>api/src/routes/salesForecast.js</Mono>, mounted at <Mono>/api/forecast</Mono> by{' '}
         <Mono>api/src/areas/forecast.js</Mono>. No module of its own: the channels are the gate. The levels come
         from <Mono>permissionLevels(req, SALES_MODULES)</Mono> ranked with <Mono>permissionAtLeast()</Mono>, so a
-        group that switches the Till group off still sees GloriaFood and its other till under Cash Recon. Someone
+        group that switches the Till group off still sees GloriaFood and its other till under Cash-up. Someone
         who may see no channel gets <Mono>{'{ sees_sales: false, days: {} }'}</Mono> with 200. Another
         tenant&apos;s <Mono>venue_id</Mono> is refused by <Mono>refuseOtherTenantsVenues</Mono>; an id that is no
         venue of the tenant answers 404. A range that ends before it starts, or is over 62 days, answers 400.
@@ -240,7 +240,7 @@ export function Section() {
       <H3>Admin parts</H3>
       <P>
         <Mono>admin/src/components/forecast/shared.jsx</Mono> (public, for Local info&apos;s calendar):{' '}
-        <Mono>useSeesSales()</Mono> (View on Till reports, Online orders or Cash Recon),{' '}
+        <Mono>useSeesSales()</Mono> (View on Till reports, Online orders or Cash-up),{' '}
         <Mono>useDaySales({'{ venueId, from, to }'})</Mono> (query key{' '}
         <Mono>{"['forecast-sales', venueId || 'all', from, to]"}</Mono>, run only for someone who sees a
         channel), <Mono>CellSales</Mono> (a cell&apos;s line: <Mono>data-testid=&quot;li-cell-sales&quot;</Mono>,
@@ -303,8 +303,8 @@ export function Section() {
         Module <Mono>forecast</Mono> (Sales forecast, its own group in <Mono>api/src/config/modules.js</Mono>):
         View reads the page, Use saves the week, Manage the settings and parts; owner and admin Manage, operator
         Use, viewer none. Migration 351 adds it to every tenant and gives custom roles Manage where they manage
-        Till reports or Cash Recon, View where they see either, else none. Migration 352 puts Forecast after Till
-        reports (else Cash Recon) in existing menus. Every page route also needs a channel the person may see
+        Till reports or Cash-up, View where they see either, else none. Migration 352 puts Forecast after Till
+        reports (else Cash-up) in existing menus. Every page route also needs a channel the person may see
         (<Mono>visibleChannels()</Mono>): without one, 403 with code <Mono>sales</Mono>.
       </P>
       <DataTable
@@ -645,7 +645,7 @@ export function Section() {
       </P>
       <P>
         Pepper&apos;s tools, <Mono>api/src/ai/tools/forecast.js</Mono> (order 105, section forecast), all
-        through the routes with <Mono>callApi()</Mono>: <Mono>sales_by_channel</Mono> (Till reports, Cash Recon
+        through the routes with <Mono>callApi()</Mono>: <Mono>sales_by_channel</Mono> (Till reports, Cash-up
         or Online orders View; at most 62 days), <Mono>sales_forecast</Mono> (Forecast View: the week with
         steps, judgement, notes, review and <Mono>compareForecasts()</Mono>&apos;s <Mono>talk_about</Mono>),{' '}
         <Mono>forecast_accuracy</Mono> (Forecast View; weeks 4, 8 or 12, else 422) and{' '}
@@ -688,7 +688,7 @@ export function Section() {
           ['A stored Loyverse or Square day (dayFiguresFromStored())', 'net_sales: item gross less refunds and receipt discounts, ignored lines in', 'item lines of sale receipts, refunds and ignored lines out (pinned: net_sales plus the refunds less the ignored lines)'],
           ['The Online orders page', "counted orders' totals, tips in, discounts off", 'lines after discounts, no tips or fees'],
           ["Today's sales chip (daySales())", 'till net with refunds apart, plus Loyverse net with refunds netted', 'as above'],
-          ['Cash Recon and the reports', 'their own sums', 'not read'],
+          ['Cash-up and the reports', 'their own sums', 'not read'],
         ]}
       />
       <InfoBox type="warn">

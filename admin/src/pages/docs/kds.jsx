@@ -977,7 +977,7 @@ export function Section() {
         check&apos;s <Mono>revenue_stream_id</Mono>, its name from the kitchen config&apos;s{' '}
         <Mono>revenue_streams</Mono>, <Mono>loadKitchenConfig()</Mono>; <Mono>check.stream_set</Mono> is a
         kitchen check event, so the header follows a change) or from <Mono>kitchen.order_in</Mono>{' '}
-        (<Mono>onlineSnapshot()</Mono> sends the online order&apos;s Ordering setup stream; GloriaFood orders
+        (<Mono>onlineSnapshot()</Mono> sends the online order&apos;s Online ordering setup stream; GloriaFood orders
         have none). <Mono>boardNumbers()</Mono> entries carry it as <Mono>stream</Mono>. The designer lists{' '}
         <Mono>order_types</Mono> (active names) and <Mono>order_streams</Mono> (one per name across the
         locations) from <Mono>designerData()</Mono>; <Mono>OrderFilterSection</Mono> /{' '}

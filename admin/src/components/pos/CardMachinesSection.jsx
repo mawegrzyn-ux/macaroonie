@@ -142,7 +142,7 @@ function AccountModal({ account, onClose }) {
       )}
       {connectMode ? (
         account
-          ? <p className="text-sm text-muted-foreground" data-testid="card-account-connect">Uses your group&apos;s Stripe account (no key of its own): the one in Your Stripe account (Ordering setup, Payment methods).</p>
+          ? <p className="text-sm text-muted-foreground" data-testid="card-account-connect">Uses your group&apos;s Stripe account (no key of its own): the one in Your Stripe account (Online ordering setup, Payment methods).</p>
           : <div className="space-y-2" data-testid="card-account-connect">
               <p className="text-xs text-muted-foreground">
                 {ownStripe

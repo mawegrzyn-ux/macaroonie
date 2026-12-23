@@ -17,8 +17,8 @@ export function Section() {
         screens. Tap <strong>Create dashboard</strong> (or <strong>New dashboard</strong> once
         you have one), give it a name and it starts blank. Then tap <strong>Add widget</strong>{' '}
         and pick from every widget in the app, mixed on one page: for example a manager's
-        screen with today's checklists, the fridge temperatures, the days of the week from Cash
-        Recon and who's on from the rota. Dashboards are per venue, shown as tabs, and are
+        screen with today's checklists, the fridge temperatures, the days of the week from the
+        cash-up and who's on from the rota. Dashboards are per venue, shown as tabs, and are
         arranged the same way as the H&amp;S Dashboard (Edit layout to rename, reorder, resize
         or remove).
       </P>
@@ -32,10 +32,10 @@ export function Section() {
       </P>
       <InfoBox type="info">
         A widget only shows to people who can open its area. Add widget only lists widgets from
-        areas you have access to (for example cash widgets need Cash reconciliation, Tips to
+        areas you have access to (for example cash widgets need Cash-up, Tips to
         pay out needs Rota tips), and says how many it left out. If someone without access opens
         a dashboard that has one, they see "You don't have access to ..." in that widget instead
-        of its figures. Access is set per module in Access, as before.
+        of its figures. What each role sees is set per module in Roles and access, as before.
       </InfoBox>
       <H3>Who sees each dashboard</H3>
       <P>
@@ -68,7 +68,7 @@ export function Section() {
       <P>
         In every case, tap the date in the middle to pick any date from your device's calendar.
         On a closed day, a dashboard with H&amp;S checks on it shows the closed-day note (when
-        H&amp;S follows opening days is on). The Action log and Allergen lookup don't depend on a date.
+        H&amp;S follows opening days is on). The Action log and Allergy check don't depend on a date.
       </P>
       <P>
         These dashboards are on the desktop only. On the phone (ops.macaroonie.com) the{' '}

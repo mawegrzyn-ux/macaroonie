@@ -712,7 +712,7 @@ export const rotaTools = [
       const warnings = [
         ...(!p.row ? [p.person.name + ' isn\'t on this week\'s pay.'] : []),
         ...(p.short > 0 ? [money(p.short, cur) + ' of it can\'t come off: pay doesn\'t go below ' + money(0, cur) + '.'] : []),
-        ...(p.filled ? ['This week\'s Cash Recon wages already list ' + p.person.name + ': fill wages from the rota again to update them.'] : []),
+        ...(p.filled ? ['This week\'s cash-up wages already list ' + p.person.name + ': fill wages from the rota again to update them.'] : []),
       ]
       return {
         title: 'Add this pay adjustment?',
@@ -733,7 +733,7 @@ export const rotaTools = [
         return {
           person: p.person.name, week: weekText(p.monday),
           ...(row ? { pay_now: money(row.pay, p.venue.currency) } : {}),
-          message: 'Added.' + (p.filled ? ' Fill wages from the rota again to update Cash Recon.' : ''),
+          message: 'Added.' + (p.filled ? ' Fill wages from the rota again to update Cash-up.' : ''),
         }
       })
     },
@@ -745,7 +745,7 @@ export const rotaTools = [
     section: 'rota',
     title: 'Fill wages from the rota',
     description:
-      'Writes each rostered person\'s pay for the week into the Cash Recon wages (same as Fill Cash Recon wages on the Rota page). ' +
+      'Writes each rostered person\'s pay for the week into the cash-up wages (same as Fill cash-up wages on the Rota page). ' +
       'People already on the wages keep their row; anyone paid in full stays paid in full at the new amount.',
     input: z.object({ venue: VenueText, week: WeekDate }),
     confirm: true,
@@ -754,7 +754,7 @@ export const rotaTools = [
       const p = await fillPlan(ctx, input)
       const cur = p.venue.currency
       return {
-        title: 'Fill Cash Recon wages?',
+        title: 'Fill cash-up wages?',
         lines: [
           p.venue.name + ', week of ' + weekText(p.monday),
           ...p.rows.map(r => r.name + ': ' + money(r.pay, cur) + (r.bank_pay > 0 ? ' (bank ' + money(r.bank_pay, cur) + ', cash ' + money(r.cash_pay, cur) + ')' : '')),

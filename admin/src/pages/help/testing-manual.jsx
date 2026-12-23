@@ -72,7 +72,7 @@ export function Section() {
         head={['Field', 'What goes in it']}
         rows={[
           ['Result', 'Passed (it did what the check proves), Failed, Partly passed (some of it did), or Could not run. The notes say what went wrong or why'],
-          ['What was tested', 'A commit (the commit the server runs now is filled in), an app version (Office 1.4.0, Player 2.1.0), or a hub version as the Tech board shows it'],
+          ['What was tested', 'A commit (the commit the server runs now is filled in), an app version (Office 1.4.0, Player 2.1.0), or a hub version as the Device status page shows it'],
           ['Where', 'A venue, a device, a printer model: whatever the check\u2019s evidence line asks for'],
           ['Notes', 'What you saw, up to 5,000 characters'],
           ['Evidence', 'Take a photo (the camera on a tablet or phone) or Add files: up to 10 files a run, 10 MB each'],

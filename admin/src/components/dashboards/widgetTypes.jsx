@@ -60,7 +60,7 @@ const HS_TYPES = [
 ].map(t => ({ ...t, group: 'hs' }))
 
 const MENU_TYPES = [
-  { key: 'allergen_lookup', label: 'Allergen lookup', icon: Grid3x3, defaultTitle: 'Allergen lookup', module: 'allergens', nav: null, group: 'menus' },
+  { key: 'allergen_lookup', label: 'Allergy check', icon: Grid3x3, defaultTitle: 'Allergy check', module: 'allergens', nav: null, group: 'menus' },
 ]
 
 // The week from the dashboard's selected day (Look back: the week up to it),
@@ -148,7 +148,7 @@ export function renderWidget(props) {
 // Same wording as MODULE_LABEL in hsDashboards.js (the 403 on adding one).
 export const MODULE_LABEL = {
   checklists: 'Checklists', food_safety: 'Food safety', hs_action_log: 'the H&S Action Log',
-  menus: 'Menus', cash_recon: 'Cash reconciliation', rota: 'the Rota',
+  menus: 'Menus', cash_recon: 'Cash-up', rota: 'the Rota',
   rota_pay: 'Rota pay', rota_tips: 'Rota tips', local_info: 'Local info', reports: 'Reports',
   stock: 'Stock', costing: 'Costing',
 }

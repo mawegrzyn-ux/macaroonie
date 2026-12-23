@@ -126,7 +126,7 @@ const REFUND = "{t}.kind = 'refund' AND NOT {t}.cancelled"
 const DISHES = "{t}.part <> 'option'"
 const OTHER_TILL = "{t}.source <> 'macaroonie' AND {t}.kind = 'sale' AND NOT {t}.cancelled"
 
-const SOURCE = choice('source', SALE_SOURCES, { label: 'Till', about: 'Which till sold it: Macaroonie (our own) or another till linked on the Integrations page.',
+const SOURCE = choice('source', SALE_SOURCES, { label: 'Till', about: 'Which till sold it: Macaroonie (our own) or another till linked on the Sales imports page.',
   synonyms: ['source', 'pos', 'system'] })
 const STATUS = { open: 'Open', closed: 'Closed', void: 'Void', merged: 'Merged into another', cancelled: 'Cancelled' }
 const KINDS = { sale: 'Sale', refund: 'Refund' }

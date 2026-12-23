@@ -516,7 +516,7 @@ export const orderTools = [
     description:
       'A trading day\'s till figures at a venue (default: the latest day; live X figures while it is open, else its Z report): ' +
       'sales, VAT by rate, covers, average check, takings by payment type, tips, refunds, voids, discounts, top dishes, ' +
-      'revenue streams, order types, staff, open checks, cash expected and declared, and whether Cash Recon was filled. ' +
+      'revenue streams, order types, staff, open checks, cash expected and declared, and whether Cash-up was filled. ' +
       'A venue on another till (Loyverse, Square) gets that till\'s stored sales, with its source.',
     input: z.object({ venue: VenueText, date: DateStr.optional().describe('The business date; default the latest trading day') }),
     readOnly: true,

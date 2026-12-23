@@ -562,8 +562,8 @@ export function impactText({ week, impact }, names) {
       const name = venueName.get(id)
       return name ? `${name} (${wageWeeksText(weeks)})` : wageWeeksText(weeks)
     })
-    notes.push(`Wages already filled into Cash Recon keep their old figures for ${listText(parts)}. `
-      + `To bring them up to date, tap Fill Cash Recon wages on the Rota page for ${wages.length === 1 ? 'that week' : 'each of those weeks'}.`)
+    notes.push(`Wages already filled into Cash-up keep their old figures for ${listText(parts)}. `
+      + `To bring them up to date, tap Fill cash-up wages on the Rota page for ${wages.length === 1 ? 'that week' : 'each of those weeks'}.`)
   }
   const shares = changes.filter(c => !PAY_ONLY.has(c.rule) && !PAYOUT.has(c.rule))
   if (shares.length && past.length) notes.push('Tip moves and taps already made in those weeks may now be cut to 0.')

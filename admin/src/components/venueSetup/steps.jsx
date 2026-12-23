@@ -495,7 +495,7 @@ export function HoursStep({ o, readOnly, patch, guard, onNext, onBack }) {
         <ModePick area={area} template={template} value={mode} onChange={setMode} disabled={readOnly} />
         {mode === 'new' && <HoursEditor value={hours} onChange={setHours} readOnly={readOnly} />}
         {mode === 'copy' && <p className="text-sm text-muted-foreground">{template?.name}&apos;s days and sittings are copied, with any dated changes still to come.</p>}
-        {mode === 'skip' && <p className="text-sm text-muted-foreground">Set them on the Schedule page later. Until then nobody can book.</p>}
+        {mode === 'skip' && <p className="text-sm text-muted-foreground">Set them on the Booking hours page later. Until then nobody can book.</p>}
       </div>
     </StepFrame>
   )

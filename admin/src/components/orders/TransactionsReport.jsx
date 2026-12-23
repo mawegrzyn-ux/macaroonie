@@ -182,7 +182,7 @@ export function TransactionsReport({ venueId, venue, today }) {
             Sales are the totals of counted orders (tips included, discounts taken off); net is sales less refunds.
             {r.totals.not_counted > 0 && <> {r.totals.not_counted} {r.totals.not_counted === 1 ? 'order is' : 'orders are'} listed but not counted (rejected or cancelled, or a GloriaFood test order).</>}
             {' '}Online orders still waiting for their online payment aren&apos;t listed.
-            {r.gloriafood && <> GloriaFood orders are on the day of their {r.gloriafood.day_basis === 'accepted' ? 'accepted' : 'fulfil'} time, each day starting at {String(r.gloriafood.day_starts_at || '00:00').slice(0, 5)} (the GloriaFood link in Cash Recon settings), as Cash Recon fills them.</>}
+            {r.gloriafood && <> GloriaFood orders are on the day of their {r.gloriafood.day_basis === 'accepted' ? 'accepted' : 'fulfil'} time, each day starting at {String(r.gloriafood.day_starts_at || '00:00').slice(0, 5)} (the GloriaFood link in Cash-up settings), as cash-up fills them.</>}
           </p>
 
           <div className="grid lg:grid-cols-3 gap-5">

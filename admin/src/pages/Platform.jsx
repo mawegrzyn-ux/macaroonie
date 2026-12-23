@@ -340,7 +340,7 @@ const STRIPE_MODES = [
   },
   {
     key: 'own', label: 'The group\'s own Stripe account',
-    hint: 'Not linked to the platform\'s Stripe. The group\'s owner or admin adds their account\'s keys in Your Stripe account (Ordering setup, Card machines or Gift vouchers > Settings). No platform fee is taken: Stripe allows one only through Connect, so orders and voucher sales record a fee of 0.',
+    hint: 'Not linked to the platform\'s Stripe. The group\'s owner or admin adds their account\'s keys in Your Stripe account (Online ordering setup, Card machines or Gift vouchers > Settings). No platform fee is taken: Stripe allows one only through Connect, so orders and voucher sales record a fee of 0.',
   },
 ]
 

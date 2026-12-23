@@ -42,7 +42,7 @@ export function Section() {
         to Pepper and their share, how many opened something and how many found no menu match) and
         <strong> Home suggestions</strong> (how often each kind of suggestion was shown, opened, pinned or
         dismissed, and the tap-through: opened out of shown).
-        They don't show who did what, or the words typed. They need View on <Mono>Navigation</Mono>
+        They don't show who did what, or the words typed. They need View on <Mono>Side menu</Mono>
         (an owner's by default).
       </P>
       <InfoBox type="info">

@@ -527,10 +527,10 @@ function ImportPastOrders({ venueId, canSetup }) {
         )}
 
         {error && <p className="text-destructive flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {error}</p>}
-        {done && <p className="text-green-700 flex items-start gap-1.5"><Check className="w-4 h-4 shrink-0 mt-0.5" /> {done} Fill Cash Recon days from the day view or the week grid.</p>}
+        {done && <p className="text-green-700 flex items-start gap-1.5"><Check className="w-4 h-4 shrink-0 mt-0.5" /> {done} Fill cash-up days from the day view or the week grid.</p>}
         {imported?.count > 0 && (
           <p className="text-muted-foreground">
-            To see the orders one by one, open a day in Cash Recon and tap GloriaFood orders. With &quot;Show GloriaFood orders on
+            To see the orders one by one, open a day in Cash-up and tap GloriaFood orders. With &quot;Show GloriaFood orders on
             the Online orders board&quot; on, they also show on the board&apos;s past days.
           </p>
         )}
@@ -597,7 +597,7 @@ function ImportPastOrders({ venueId, canSetup }) {
         {canSetup && imported?.count > 0 && !preview && (
           confirmRemove ? (
             <ConfirmRow
-              text={`Remove the ${plural(imported.count, 'imported order', 'imported orders')}? Orders GloriaFood sent directly stay. Cash Recon days already filled keep their figures until you fill them again.`}
+              text={`Remove the ${plural(imported.count, 'imported order', 'imported orders')}? Orders GloriaFood sent directly stay. Cash-up days already filled keep their figures until you fill them again.`}
               yes="Yes, remove" busy={busy === 'remove'} onNo={() => setConfirmRemove(false)} onYes={remove} />
           ) : (
             <button type="button" onClick={() => setConfirmRemove(true)} className={cn(btnOutline, 'text-destructive')}>
@@ -710,7 +710,7 @@ function TermPicker({ fieldName, seen, onPick, onClose }) {
 
 // ── Fill from GloriaFood ─────────────────────────────────────────────────────
 
-const GLORIAFOOD = { name: 'GloriaFood', path: '/gloriafood', valueKey: 'source', settingsHint: 'Cash Recon settings > GloriaFood' }
+const GLORIAFOOD = { name: 'GloriaFood', path: '/gloriafood', valueKey: 'source', settingsHint: 'Cash-up settings > GloriaFood' }
 
 export function GloriaFoodFillButton({ venueId, dates, onApplied, compact, className }) {
   const { canFill } = useReconLinkPerms()
@@ -906,7 +906,7 @@ function GloriaFoodDayOrders({ venueId, date: startDate, onClose }) {
               )}
 
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Only accepted orders count in Cash Recon; cancelled, rejected and GloriaFood test orders are listed but not
+                Only accepted orders count in Cash-up; cancelled, rejected and GloriaFood test orders are listed but not
                 counted. Imported orders come from GloriaFood&apos;s order export, which has no dishes or customer details.
               </p>
             </>
@@ -955,7 +955,7 @@ function DayOrderRow({ o, tz, cur, open, onToggle }) {
         <div className="px-3 pb-3 pl-[4.5rem] text-sm space-y-2">
           {!o.counts && (
             <p className="text-xs text-amber-700">
-              {o.is_test ? 'A GloriaFood test order: not counted in Cash Recon.' : `${o.status_label}: not counted in Cash Recon.`}
+              {o.is_test ? 'A GloriaFood test order: not counted in Cash-up.' : `${o.status_label}: not counted in Cash-up.`}
             </p>
           )}
           <div className="space-y-0.5">

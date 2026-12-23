@@ -684,7 +684,7 @@ function StartPanel({ s, d, set, setup, stream, canManage }) {
           })}
         </div>
       </Field>
-      <Toggle label="Allergens button" hint="Guests pick the allergens they avoid and their diets, see how many dishes suit them, and the menu marks what to check. The message at the top is the allergen notice (Menus > Allergens & dietary)."
+      <Toggle label="Allergens button" hint="Guests pick the allergens they avoid and their diets, see how many dishes suit them, and the menu marks what to check. The message at the top is the allergen notice (Menus > Allergen and diet tags)."
         checked={d.start.show_allergens} onChange={v => set('start', { show_allergens: v })} />
     </>
   )
@@ -1098,7 +1098,7 @@ function GroupLooks({ d, set, setup }) {
   const change = (id, patch) => save(list.map(x => (x.group_id === id ? { ...x, ...patch } : x)))
   return (
     <Field group label="Option groups with their own look"
-      hint="Pick the option groups this design shows another way, and for each what changes. Default keeps what the group asks for (Menus > Variant groups), else the settings above.">
+      hint="Pick the option groups this design shows another way, and for each what changes. Default keeps what the group asks for (Menus > Dish options), else the settings above.">
       <div className="space-y-2" data-testid="kd-group-looks">
         {list.map(x => {
           const g = byId.get(x.group_id) || null
@@ -1134,7 +1134,7 @@ function GroupLooks({ d, set, setup }) {
           )
         })}
         {!groups.length ? (
-          <p className="text-[11px] text-muted-foreground">No option groups yet (Menus &gt; Variant groups).</p>
+          <p className="text-[11px] text-muted-foreground">No option groups yet (Menus &gt; Dish options).</p>
         ) : free.length > 0 && (
           <select className={inputCls} value="" data-testid="kd-group-look-add"
             onChange={e => e.target.value && save([...list, { group_id: e.target.value, display: null, tiles: null, pictures: null, entrance: null }])}>
@@ -1150,7 +1150,7 @@ function GroupLooks({ d, set, setup }) {
 function ChoicesPanel({ d, set, setup }) {
   return (
     <>
-      <Field group label="How choices are shown" hint="For option groups and combo steps that don't pick their own (Menus > Variant groups, and each step of a combo).">
+      <Field group label="How choices are shown" hint="For option groups and combo steps that don't pick their own (Menus > Dish options, and each step of a combo).">
         <div className="grid grid-cols-2 gap-2">
           {KIOSK_DISPLAYS.map(k => {
             const info = DISPLAY_INFO[k]
@@ -1190,7 +1190,7 @@ function ChoicesPanel({ d, set, setup }) {
       </Field>
       <GroupLooks d={d} set={set} setup={setup} />
       <p className="text-[11px] text-muted-foreground" data-testid="kd-pick-photos-note">
-        Picks on the dish's photo (split it, or small in the corner) are set on each option group (Menus &gt; Variant groups) and each combo step, so one dish can split its photo between flavours and show the dip in the corner.
+        Picks on the dish's photo (split it, or small in the corner) are set on each option group (Menus &gt; Dish options) and each combo step, so one dish can split its photo between flavours and show the dip in the corner.
       </p>
       <Field group label="Spin wheel">
         <div className="space-y-1">
@@ -1202,7 +1202,7 @@ function ChoicesPanel({ d, set, setup }) {
           )}
         </div>
       </Field>
-      <Field group label="Level marks" hint="On choices with a level (Menus > Variant groups, e.g. 1 to 5 for heat) and on the slider's scale.">
+      <Field group label="Level marks" hint="On choices with a level (Menus > Dish options, e.g. 1 to 5 for heat) and on the slider's scale.">
         <div className="flex flex-wrap gap-1.5">
           {LEVEL_ICONS.map(o => (
             <button key={o.value} type="button" aria-pressed={d.options.level_icon === o.value} onClick={() => set('options', { level_icon: o.value })}
@@ -1422,7 +1422,7 @@ function DonePanel({ s, d, set, setup, stream, onShow, dirty }) {
             <Segmented value={d.checkout.receipt} onChange={v => set('checkout', { receipt: v })}
               options={[{ value: 'off', label: 'None' }, { value: 'ask', label: 'Guest can print one' }, { value: 'always', label: 'Always' }]} />
           </div>
-          <Toggle label="QR code for the receipt" hint="The guest scans it with their phone to see the receipt, keep it or print it. The page uses the kiosk receipt design (Store tech > Printing) and works for a year; an order paid at the counter shows as a bill until it's paid."
+          <Toggle label="QR code for the receipt" hint="The guest scans it with their phone to see the receipt, keep it or print it. The page uses the kiosk receipt design (Store tech > What prints where) and works for a year; an order paid at the counter shows as a bill until it's paid."
             checked={n.receipt_qr} onChange={v => set('done', { receipt_qr: v })} />
           <Toggle label="Email the receipt" hint="After ordering, the guest can type their email address on the kiosk. It's sent through the location's email settings (Emails > Settings), up to 3 times an order. Paid by card, it goes at once; paid at the counter, it goes once the till takes payment (kept sealed until then, and dropped if the order is cancelled or isn't paid within a day). The address isn't kept after: only its first letter and its domain."
             checked={n.receipt_email} onChange={v => set('done', { receipt_email: v })} />
@@ -1468,7 +1468,7 @@ function TimingPanel({ s, d, set, canManage }) {
           </div>
         </Field>
       )}
-      <Toggle label="Record guests' visits" hint="Each visit is kept for Store tech > Kiosk analytics: the screens, dishes and buttons a guest touched and how long each took, so a visit can be played back. Nothing a guest types is kept (only how long their name or number was)."
+      <Toggle label="Record guests' visits" hint="Each visit is kept for Money > Kiosk reports: the screens, dishes and buttons a guest touched and how long each took, so a visit can be played back. Nothing a guest types is kept (only how long their name or number was)."
         checked={h.record_journeys} onChange={v => set('behaviour', { record_journeys: v })} />
     </>
   )

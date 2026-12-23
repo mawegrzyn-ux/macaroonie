@@ -42,7 +42,7 @@ const TILE_META = {
   venues_status:     { label: 'Venues status',          icon: 'Building2',    default_col_span: 2, default_height_px: 280 },
   hs_today_status:   { label: 'H&S checks today',       icon: 'ShieldCheck',  default_col_span: 2, default_height_px: 240 },
   hs_week_status:    { label: "Week's H&S status",      icon: 'CalendarCheck', default_col_span: 2, default_height_px: 240 },
-  allergen_lookup:   { label: 'Allergen lookup',        icon: 'Grid3x3',      default_col_span: 2, default_height_px: 480 },
+  allergen_lookup:   { label: 'Allergy check',        icon: 'Grid3x3',      default_col_span: 2, default_height_px: 480 },
   stock_status:      { label: 'Stock',                  icon: 'Boxes',        default_col_span: 2, default_height_px: 320 },
 }
 

@@ -39,7 +39,7 @@ export default function WidgetTest() {
 
       {/* ── Config panel ─────────────────────────────────── */}
       <aside className="w-72 shrink-0 border-r flex flex-col overflow-hidden">
-        <WorkBar title="Widget test" />
+        <WorkBar title="Try the booking widget" />
 
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
 

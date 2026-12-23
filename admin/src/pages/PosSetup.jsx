@@ -52,7 +52,7 @@ import { DeviceUpdatesSection } from '@/components/pos/DeviceUpdatesSection'
 // and DEFAULT_NAV_TREE, from the page records in shared/nav/<area>.js) links to each one.
 export const TABS = [
   // readOnly: a page that only shows (no View-only notice, nothing greyed out).
-  { key: 'board', label: 'Tech board', icon: Activity, readOnly: true, wide: true, render: p => <TechBoardSection {...p} /> },
+  { key: 'board', label: 'Device status', icon: Activity, readOnly: true, wide: true, render: p => <TechBoardSection {...p} /> },
   { key: 'tills', label: 'Tills', icon: MonitorSmartphone, render: p => <TillsSection {...p} /> },
   { key: 'layouts', label: 'Till layouts', icon: PanelsTopLeft, render: p => <TillLayoutsSection {...p} /> },
   { key: 'streams', label: 'Revenue streams', icon: Waypoints, render: p => <RevenueStreamsSection {...p} /> },
@@ -62,7 +62,7 @@ export const TABS = [
   { key: 'flows', label: 'Order flows', icon: Workflow, render: p => <OrderFlowsSection {...p} /> },
   { key: 'hub', label: 'Venue hub', icon: Server, render: p => <HubSection {...p} /> },
   { key: 'printers', label: 'Printers', icon: Printer, render: p => <PrintersSection {...p} /> },
-  { key: 'printing', label: 'Printing', icon: ReceiptText, render: p => <PrintingSection {...p} /> },
+  { key: 'printing', label: 'What prints where', icon: ReceiptText, render: p => <PrintingSection {...p} /> },
   { key: 'print-designs', label: 'Receipt & ticket designer', icon: ScrollText, render: p => <PrintDesignsSection {...p} /> },
   { key: 'cards', label: 'Card machines', icon: CreditCard, render: p => <CardMachinesSection {...p} /> },
   { key: 'updates', label: 'Device updates', icon: RefreshCw, render: p => <DeviceUpdatesSection {...p} /> },
@@ -70,11 +70,11 @@ export const TABS = [
   { key: 'kitchen-flow', label: 'Kitchen flow designer', icon: Route, wide: true, render: p => <KitchenFlowSection {...p} /> },
   { key: 'kiosks', label: 'Kiosks', icon: TabletSmartphone, render: p => <KiosksSection {...p} /> },
   { key: 'kiosk-designs', label: 'Kiosk designer', icon: Paintbrush, render: p => <KioskDesignsSection {...p} /> },
-  { key: 'staff', label: 'Staff and PINs', icon: KeyRound, render: p => <StaffSection {...p} /> },
+  { key: 'staff', label: 'Till staff and PINs', icon: KeyRound, render: p => <StaffSection {...p} /> },
   { key: 'roles', label: 'Till roles', icon: ShieldCheck, render: p => <RolesSection {...p} /> },
   { key: 'courses', label: 'Courses', icon: UtensilsCrossed, render: p => <CoursesSection {...p} /> },
   { key: 'receipts', label: 'Receipts and payments', icon: Receipt, render: p => <ReceiptSettingsSection {...p} /> },
-  { key: 'recon', label: 'Cash Recon link', icon: ArrowRightLeft, render: p => <ReconSection {...p} /> },
+  { key: 'recon', label: 'Till to cash-up', icon: ArrowRightLeft, render: p => <ReconSection {...p} /> },
 ]
 
 export default function PosSetup() {

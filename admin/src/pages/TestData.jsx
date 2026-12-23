@@ -670,7 +670,7 @@ function TillSalesSection({ api, venueId }) {
   return (
     <SectionCard
       title="Generate past till sales"
-      description="Fills past trading days with till sales as this venue's tills and kiosks would have taken them: tables and counter orders through the day, with its menus, prices, order types, charges, discounts and promotions, and now and then a void, a comp, a refund or a cancelled order. Days with real till sales are left alone; test days made here before are made again. Till reports and the report builder read them like real sales, marked as test days. Nothing reaches the tills, the kitchen or Cash Recon."
+      description="Fills past trading days with till sales as this venue's tills and kiosks would have taken them: tables and counter orders through the day, with its menus, prices, order types, charges, discounts and promotions, and now and then a void, a comp, a refund or a cancelled order. Days with real till sales are left alone; test days made here before are made again. Till reports and the report builder read them like real sales, marked as test days. Nothing reaches the tills, the kitchen or Cash-up."
     >
       <div className="grid grid-cols-2 gap-3">
         <FormRow label="From">

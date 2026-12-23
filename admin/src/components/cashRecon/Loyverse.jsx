@@ -56,7 +56,7 @@ export function LoyverseSettings({ venueId, config }) {
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground leading-relaxed">
         Fill a day&apos;s income, service charges and takings from this venue&apos;s Loyverse sales instead of
-        typing them in. Map each Cash Recon line to Loyverse figures below (for example Gross sales minus the
+        typing them in. Map each cash-up line to Loyverse figures below (for example Gross sales minus the
         Gratuity item, or a payment type), then use <strong>Fill from Loyverse</strong> on a day or week.
       </p>
       {ready && !canSetup && (
@@ -69,9 +69,9 @@ export function LoyverseSettings({ venueId, config }) {
         <Card title="This venue">
           <p className="text-sm text-muted-foreground">
             This venue isn&apos;t linked to a Loyverse store yet. Add the Loyverse account and link the venue to its
-            store on the Integrations page, then come back here to map the figures.
+            store on the Sales imports page, then come back here to map the figures.
           </p>
-          <Link to="/integrations" className={cn(btnOutline, 'w-fit')}><Plug className="w-4 h-4" /> Open Integrations</Link>
+          <Link to="/integrations" className={cn(btnOutline, 'w-fit')}><Plug className="w-4 h-4" /> Open Sales imports</Link>
         </Card>
       )}
       {link && <MappingCard venueId={venueId} config={config} link={link} canSetup={canSetup} />}
@@ -147,7 +147,7 @@ function MappingCard({ venueId, config, link, canSetup }) {
           Linked to <strong>{link.store_name || link.store_id}</strong> on <strong>{link.connection_name}</strong>;
           the trading day starts at <strong>{link.day_starts_at}</strong>.
         </p>
-        <Link to="/integrations" className={cn(btnOutline, 'w-fit')}><Plug className="w-4 h-4" /> Change on Integrations</Link>
+        <Link to="/integrations" className={cn(btnOutline, 'w-fit')}><Plug className="w-4 h-4" /> Change on Sales imports</Link>
         {catalogError && (
           <p className="text-sm text-destructive flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{catalogError.message}</p>
         )}
@@ -305,7 +305,7 @@ export function LoyverseFillButton({ venueId, dates, onApplied, compact, classNa
   )
 }
 
-const LOYVERSE = { name: 'Loyverse', path: '/loyverse', valueKey: 'loyverse', settingsHint: 'Cash Recon settings > Loyverse' }
+const LOYVERSE = { name: 'Loyverse', path: '/loyverse', valueKey: 'loyverse', settingsHint: 'Cash-up settings > Loyverse' }
 
 /**
  * Days nothing has synced for yet (the fill reads the stored receipts, sales

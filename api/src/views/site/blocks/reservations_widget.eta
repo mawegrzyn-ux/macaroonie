@@ -127,7 +127,7 @@ const _iframeBg = _surface ? '#' + _surface : 'transparent'
               loading="lazy"
               title="Reservations"></iframe>
     <% } else { %>
-      <p style="color:var(--c-muted);">Reservations widget not configured yet.</p>
+      <p style="color:var(--c-muted);">Booking widget not configured yet.</p>
     <% } %>
   </div>
 </section>

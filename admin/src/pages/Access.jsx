@@ -63,7 +63,7 @@ export default function Access() {
       <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
         <div>
           <h1 className="font-semibold flex items-center gap-2">
-            <Shield className="w-4 h-4" /> Access
+            <Shield className="w-4 h-4" /> Roles and access
           </h1>
           <p className="text-xs text-muted-foreground">Modules + roles</p>
         </div>

@@ -349,7 +349,7 @@ export function Section() {
         <Mono>useDaySales()</Mono> in <Mono>components/forecast/shared.jsx</Mono> (public in{' '}
         <Mono>areas.json</Mono>; query key <Mono>[&apos;forecast-sales&apos;, venueId || &apos;all&apos;, from, to]</Mono>).
         It is asked only in the calendar view and only when <Mono>useSeesSales()</Mono> finds View on one of
-        Till reports, Online orders or Cash Recon; the route answers <Mono>sees_sales: false</Mono> with 200
+        Till reports, Online orders or Cash-up; the route answers <Mono>sees_sales: false</Mono> with 200
         otherwise. <Mono>LocalInfo.jsx</Mono> works nothing out: <Mono>MonthCalendar</Mono> places{' '}
         <Mono>&lt;CellSales&gt;</Mono> (<Mono>li-cell-sales</Mono>, <Mono>data-pence</Mono>,{' '}
         <Mono>data-final</Mono>, <Mono>data-so-far</Mono>; the whole figure in the titles mode, compact

@@ -92,7 +92,7 @@ export function Section() {
       </InfoBox>
       <P>
         Each widget's header row has the <Mono>section-head</Mono> class (<Mono>index.css</Mono>),
-        like Cash Reconciliation's <Mono>SectionCard</Mono>. In the office that is a plain bold
+        like Cash-up's <Mono>SectionCard</Mono>. In the office that is a plain bold
         heading on a tile (<Mono>docs/OFFICE_UI.md</Mono>). On the phone it is a band in{' '}
         <Mono>var(--site-accent-soft)</Mono> with a <Mono>var(--site-accent)</Mono> line, set at
         runtime by <Mono>SettingsContext.applySiteTheme()</Mono>, so something in the current route

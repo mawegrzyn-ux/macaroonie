@@ -18,7 +18,7 @@ export function Section() {
       </P>
       <H3>Roles</H3>
       <P>
-        Staff, then <strong>Roles</strong>. Add each job title (Manager, Chef, Waiter, Pot wash)
+        Staff, then <strong>Job roles</strong>. Add each job title (Manager, Chef, Waiter, Pot wash)
         with a <strong>tip points multiplier</strong>: 1.0 is a standard share, 1.1 gets 10% more
         points for the same shift. Drag to reorder. A new multiplier applies from a week you pick
         (<strong>The multiplier applies from</strong>; see Changing a rule from a week below), so
@@ -55,7 +55,7 @@ export function Section() {
         change any of them the editor shows <strong>Role and pay apply from</strong> (This week, Last
         week or Pick a week) and the Save button names the week, for example{' '}
         <strong>Save from 7 Dec</strong>. Weeks before it keep the role and pay they had, on the Rota
-        page, in Fill Cash Recon wages and in reports. Their name and Active apply to every week.
+        page, in Fill cash-up wages and in reports. Their name and Active apply to every week.
         Pay type, fixed pay basis, rate and the per-shift rates (a person&apos;s own shift rates) are
         one pay and go together, because an own rate is read in the unit of the pay type: £11.00 is
         an hour for hourly pay and a shift for fixed pay by the shift. Change any of them and all of
@@ -75,8 +75,8 @@ export function Section() {
         from w/c 21 Sep 2026: pay type, paid per, rate and own rate for Lunch.&quot;). It checks first
         and says what it will do: what each week goes back
         to, with its unit (&quot;w/c 21 Sep to w/c 5 Oct 2026: Pay: £70.00 a shift → £11.00 an
-        hour.&quot;), how many weeks already on the rota change, and wages already filled into Cash
-        Recon that keep their old figures; then <strong>Yes, remove</strong> does it, or{' '}
+        hour.&quot;), how many weeks already on the rota change, and wages already filled into the
+        cash-up that keep their old figures; then <strong>Yes, remove</strong> does it, or{' '}
         <strong>Cancel</strong>. The weeks it covered go back to what they had before it (role or pay
         you were changing but hadn&apos;t saved goes back to how it is now). A later change of the rate
         alone stays, and is read in the pay type the weeks go back to: the box shows it, for example
@@ -84,7 +84,7 @@ export function Section() {
         isn&apos;t right. Opening a person needs Manage on Staff. Pepper&apos;s Change a staff member works the same way: it starts this week unless
         you name an earlier one (a later week is refused), and its card says the week (for example
         &quot;From w/c 12 Oct 2026; earlier weeks keep pay £10.00 an hour.&quot;), how many weeks already
-        on the rota change and for how many of those wages are already filled into Cash Recon, and
+        on the rota change and for how many of those wages are already filled into Cash-up, and
         any change of the same thing from a later week that it replaces, which is removed (pay with
         its unit, as those weeks had it). Asked
         for a role or pay the person already has in every week from that week, the card says so
@@ -216,7 +216,7 @@ export function Section() {
         <strong>Closed days</strong> (also in Rota setup): two separate switches, <strong>Hide closed
         days on the rota</strong> (the Rota page grid) and <strong>Hide closed days on printouts and
         images</strong> (Print / PDF and Save image). Closed days come from each venue's booking
-        schedule (the weekly schedule, date overrides and exceptions), the same days Cash Recon treats
+        schedule (the weekly schedule, date overrides and exceptions), the same days Cash-up treats
         as closed. A closed day with someone rostered on it is always shown, marked "Closed", so nobody
         disappears from the rota. A venue with no weekly schedule set up never hides any days.
       </P>
@@ -224,7 +224,7 @@ export function Section() {
       <P>
         Tip and pay rules change from a week, so weeks already on the rota keep the rules they were
         worked out with: turning tip rounding off this week leaves last month&apos;s tip shares exactly
-        as they were. Each week&apos;s hours and pay, tips, Fill Cash Recon wages, the Rota dashboard,
+        as they were. Each week&apos;s hours and pay, tips, Fill cash-up wages, the Rota dashboard,
         Pepper and reports all use the rules of that week.
       </P>
       <DataTable
@@ -255,7 +255,7 @@ export function Section() {
         them (Role and pay from a week, above).
       </P>
       <P>
-        Saving from an earlier week asks first when it reaches weeks already on the rota, Cash Recon
+        Saving from an earlier week asks first when it reaches weeks already on the rota, Cash-up
         wages already filled, or a later change of the same rule. The amber box opens under the
         week, with a line per change, for example &quot;From w/c 30 Nov 2026: Tip rounding: £0.50 → no
         rounding.&quot; (a person&apos;s pay type, fixed pay basis and rate are one line, &quot;Pay&quot;, with
@@ -282,7 +282,7 @@ export function Section() {
       <DataTable
         head={['Note', 'When']}
         rows={[
-          ['Wages already filled into Cash Recon keep their old figures for those venue weeks (named week by week, for example Ware (w/c 30 Nov 2026), with three or more weeks in a row from when to when and the number of weeks, for example Ware (w/c 19 Oct to w/c 2 Nov, w/c 16 Nov and w/c 23 Nov 2026, 5 weeks): w/c 9 Nov is not one of them); to bring them up to date, tap Fill Cash Recon wages on the Rota page for each week named.', 'A change that can move pay: a person\'s pay type, fixed pay basis, rate, per-shift rates, Paid by or bank transfer amount, or a shift\'s times or On. Only weeks the change moves that are on the rota: wages typed into Cash Recon for a week with nothing on the rota aren\'t named, as Fill Cash Recon wages can\'t redo them. Tips never go into those wages.'],
+          ['Wages already filled into Cash-up keep their old figures for those venue weeks (named week by week, for example Ware (w/c 30 Nov 2026), with three or more weeks in a row from when to when and the number of weeks, for example Ware (w/c 19 Oct to w/c 2 Nov, w/c 16 Nov and w/c 23 Nov 2026, 5 weeks): w/c 9 Nov is not one of them); to bring them up to date, tap Fill cash-up wages on the Rota page for each week named.', 'A change that can move pay: a person\'s pay type, fixed pay basis, rate, per-shift rates, Paid by or bank transfer amount, or a shift\'s times or On. Only weeks the change moves that are on the rota: wages typed into Cash-up for a week with nothing on the rota aren\'t named, as Fill cash-up wages can\'t redo them. Tips never go into those wages.'],
           ['Tip moves and taps already made in those weeks may now be cut to 0.', 'A change to points or shares: tip rounding, shift points, times or On, a role\'s multiplier, a person\'s role, a pot\'s sharing, fees, On or sources. Not Paid in or Paid to.'],
           ['The tips those weeks carry into later weeks can change too.', 'The same, except tip rounding (the carry is worked out from the exact shares).'],
           ['It replaces the change from w/c ... (what it was).', 'A change of the same rule from a later week, which this one removes. A person\'s pay is named with its unit, as those weeks had it: It replaces the switch to fixed pay, £500.00 a week, from w/c 21 Sep 2026 (when the pay type changed that week), or It replaces the change from w/c 12 Oct 2026 (Pay: £13.00 an hour).'],
@@ -306,8 +306,8 @@ export function Section() {
         Tip rounding card says so after saving too; the other editors just close. Being on the rota before a week means anything a week&apos;s figures are
         worked out from: shifts or hours, anything saved for the week on the Rota page (a pay
         override, someone taken off the week, +/− taps, tip moves, pot amounts and shares, who a pot
-        is paid to, pay adjustments), service charge entered in Cash Recon for a source that feeds
-        (or fed) a tip pot, and a wage left part paid in Cash Recon, which carries what is still owed
+        is paid to, pay adjustments), service charge entered in Cash-up for a source that feeds
+        (or fed) a tip pot, and a wage left part paid in Cash-up, which carries what is still owed
         into the next week. For a person&apos;s role and pay only their own count (their shifts, their
         week, tip moves and shares, and their own part-paid wages), so service charge doesn&apos;t.
       </P>
@@ -323,8 +323,8 @@ export function Section() {
         rule if there is one. It checks first and says what it will do, a line for each thing that
         changes from the first week it really changes, for example &quot;From w/c 30 Nov 2026: Tip
         rounding: no rounding → £0.50, until the change from w/c 7 Dec 2026.&quot;, with how many weeks
-        already on the rota change (and this week, when it does), wages already filled into Cash
-        Recon, and any source left feeding no pot and from when; tap <strong>Yes, remove</strong> to
+        already on the rota change (and this week, when it does), wages already filled into the
+        cash-up, and any source left feeding no pot and from when; tap <strong>Yes, remove</strong> to
         go ahead, or <strong>Cancel</strong>. A source never goes back into a tip pot that is off:
         removing a change of the pot a source feeds leaves it feeding no pot from the first week the
         pot it goes back to is off, and the line names that pot, for example &quot;From w/c 14 Sep
@@ -397,7 +397,7 @@ export function Section() {
         a line under the Hours and pay and Tips tables says when a week was worked out with a rule
         changed from a week: a Rota setup rule, or the role or pay of someone on that week. When
         every tip pot is off in a week, its Tips table says so (&quot;Every tip pot is off in w/c 7 Dec
-        2026.&quot;) and, when that week has service charge or tips in Cash Recon, how much of it goes
+        2026.&quot;) and, when that week has service charge or tips in Cash-up, how much of it goes
         to no pot, so nobody shares it. To share it, switch a pot on in Rota setup from that week or
         an earlier one, with its sources ticked (switching a pot off took them out of it): for an
         earlier week the table says so (&quot;To share that week&apos;s tips, switch one on in Rota
@@ -533,13 +533,13 @@ export function Section() {
           ['Extra pay', 'Added to this week\'s pay (a bonus, extra hours, a covered shift). Add a note to say why.'],
           ['Deduction', 'Taken off this week\'s pay. If deductions are more than the pay, pay stops at £0.00 and the table shows how much was short; the rest isn\'t carried over.'],
           ['Cash advance', 'Money handed over now, from the till: added to this week\'s pay (so it goes into this week\'s wages and the till count), and taken off next week\'s pay automatically as Advance repaid. Removing the advance removes the repayment too; change the repayment next week if it\'s paid back differently.'],
-          ['Owed from last week', 'Not added by hand: when last week\'s Cash Recon wages paid someone less than their total in cash, the rest is added here. Paying it in last week\'s wages removes it.'],
+          ['Owed from last week', 'Not added by hand: when last week\'s cash-up wages paid someone less than their total in cash, the rest is added here. Paying it in last week\'s wages removes it.'],
         ]}
       />
       <P>
         Tap any adjustment to change its amount or note, or the bin to remove it (it asks first).{' '}
-        <strong>Total pay</strong> is rota pay plus adjustments. <strong>Fill Cash Recon wages</strong>{' '}
-        writes everyone's total pay into that week's Cash Recon wages, with a note listing any
+        <strong>Total pay</strong> is rota pay plus adjustments. <strong>Fill cash-up wages</strong>{' '}
+        writes everyone's total pay into that week's cash-up wages, with a note listing any
         adjustments: existing rows are updated (someone already paid in full stays paid at the new
         amount), missing people are added, and other rows are left alone. Each row also gets its
         bank transfer part from the person's Paid by setting.
@@ -552,23 +552,23 @@ export function Section() {
       <P>
         Each week is worked out with the role and pay each person had that week and the shifts and
         tip rules of that week (Changing a rule from a week, above). A pay rise from this week leaves
-        last week&apos;s pay as it was, and Fill Cash Recon wages on an earlier week writes that
+        last week&apos;s pay as it was, and Fill cash-up wages on an earlier week writes that
         week&apos;s pay. A change made from an earlier week changes those weeks here straight away, but
-        wages already filled into Cash Recon stay as they are until you fill them again. When a
+        wages already filled into Cash-up stay as they are until you fill them again. When a
         Rota setup rule, or the role or pay of someone on the week, changed from a week, a line under
-        the table says from when (&quot;Worked out with the rules in force that week&quot;). Cash Recon&apos;s
+        the table says from when (&quot;Worked out with the rules in force that week&quot;). Cash-up&apos;s
         own wage list uses each person&apos;s pay as it is set this week: starting a wage week by hand
         fills it in that way, adding a person to a week&apos;s list does too, and typing a Total there
-        refills Bank from how the person is paid this week. So for an earlier week use Fill Cash
-        Recon wages here, and check Bank after typing a Total.
+        refills Bank from how the person is paid this week. So for an earlier week use Fill cash-up
+        wages here, and check Bank after typing a Total.
       </P>
       <H3>Tip pots</H3>
       <P>
         Set up in Rota setup, then <strong>Tip pots</strong>. A pot has a name and collects money
-        from two places: the Cash Recon <strong>service charge and tips sources</strong> you tick
+        from two places: the cash-up <strong>service charge and tips sources</strong> you tick
         for it (a source can only be in one pot in any week; sources are listed by venue), and any{' '}
-        <strong>manual lines</strong> you add (for example a cash tips jar that is not in Cash
-        Recon). Each pot is shared one of three ways:
+        <strong>manual lines</strong> you add (for example a cash tips jar that is not in the
+        cash-up). Each pot is shared one of three ways:
       </P>
       <DataTable
         head={['Sharing', 'What happens']}
@@ -673,7 +673,7 @@ export function Section() {
         <strong>Manual lines</strong> are either a <strong>£ amount</strong> or a{' '}
         <strong>% of pot</strong> (pick when you add the line). Both can be negative, to take
         money out: for example a cash tips jar of £40, a breakage deduction of −£10, or a card
-        fee of −2%. A % line is worked out on the pot's Cash Recon sources plus its £ lines, and
+        fee of −2%. A % line is worked out on the pot's Cash-up sources plus its £ lines, and
         the card shows what it comes to in £. On the Rota page, tap the <strong>+</strong> /{' '}
         <strong>−</strong> button next to a line to switch between adding and deducting (a
         tablet's number keypad has no minus key). A percentage must be between −100% and 100%.
@@ -692,7 +692,7 @@ export function Section() {
         money came from; type this week's amount for each manual line and tap{' '}
         <strong>Save amounts</strong>. Below the cards, a table shows each person's points and
         their share of every pot, with a total per person. The "Distribution" choice that used
-        to sit on each Cash Recon service charge source is gone: tip pots replace it. Sources that
+        to sit on each cash-up service charge source is gone: tip pots replace it. Sources that
         were set to "Distributed to Staff" were moved into a "Staff tips" pot shared by points.
       </P>
       <P>
@@ -713,7 +713,7 @@ export function Section() {
         icon). <strong>Undo all point entries</strong> / <strong>Undo all £ entries</strong> clear a
         week in one go. £ moves and adjustments show in the <strong>Adjusted £</strong> column, and
         the line under the pots shows the total added and taken out. Tips are shown here
-        only; they are not added to Cash Recon wages.
+        only; they are not added to cash-up wages.
       </P>
       <P>
         <strong>Quick +/− nudges.</strong> For small corrections, each person's{' '}
@@ -849,10 +849,10 @@ export function Section() {
         opens. Pay and tips stay in the office.
       </P>
       <InfoBox type="tip">
-        Access is set per module in Access: Staff (staff list, roles and rota setup, which need at
+        What each role sees is set per module in Roles and access: Staff (staff list, roles and rota setup, which need at
         least View; opening a person, shift, role or pot, changing a rule from a week and removing
         such a change need Manage), Rota (view or
-        edit the rota), Rota pay (hours and pay, pay overrides and filling Cash Recon wages),
+        edit the rota), Rota pay (hours and pay, pay overrides and filling cash-up wages),
         Rota tips (tip pots, points, tip shares, moves and adjustments) and Rota dashboard.
         Rota pay and Rota tips are separate, so you can, for example, let operators view tips
         without seeing wages. Both are owners and admins only by default. Someone who can see

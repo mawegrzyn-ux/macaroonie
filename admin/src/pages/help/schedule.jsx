@@ -4,14 +4,14 @@
 import { H2, H3, P, InfoBox } from './parts.jsx'
 
 export const id = 'schedule'
-export const label = 'Setting Your Schedule'
+export const label = 'Booking hours'
 export const order = 80
 
 // ── SCHEDULE ────────────────────────────────────
 export function Section() {
   return (
     <section id="schedule" data-help="">
-      <H2>Setting Your Schedule</H2>
+      <H2>Booking hours</H2>
       <P>
         The schedule controls when guests can book: your usual week, and schedule exceptions that
         override it for the dates they cover. A day with neither is closed.
@@ -19,7 +19,7 @@ export function Section() {
 
       <H3>Weekly template</H3>
       <P>
-        Go to <strong>Schedule</strong> in the menu. The 7-day grid shows Monday through Sunday.
+        Go to <strong>Booking hours</strong> in the menu. The 7-day grid shows Monday through Sunday.
         For each day you open, add one or more <strong>sittings</strong>.
       </P>
 
@@ -75,7 +75,7 @@ export function Section() {
         Give each sitting a name to identify it in reports and the top bar stats. Open the sitting
         editor (pencil icon) and enter a name in the <strong>Session name</strong> field — for
         example "Lunch", "Dinner", or "Brunch". The name appears next to the sitting's time range
-        in the Schedule page and is used to label the per-sitting booking counts in the Timeline
+        in the Booking hours page and is used to label the per-sitting booking counts in the Timeline
         and Bookings top bars.
       </P>
       <InfoBox type="tip">

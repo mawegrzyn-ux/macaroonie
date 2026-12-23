@@ -105,7 +105,7 @@ export default function Forecast() {
   if (perm.loaded && !perm.canView) {
     body = <Note>Your role has no access to the sales forecast.</Note>
   } else if (perm.loaded && !seesSales) {
-    body = <Note>The forecast shows sales: your role needs view of Till reports, Online orders or Cash Recon as well as the forecast.</Note>
+    body = <Note>The forecast shows sales: your role needs view of Till reports, Online orders or Cash-up as well as the forecast.</Note>
   } else if (venuesLoaded && !venues.length) {
     body = <Note>Add a venue first: each venue has its own forecast.</Note>
   } else if (venueId) {

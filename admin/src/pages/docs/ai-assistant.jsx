@@ -297,7 +297,7 @@ export function Section() {
         ]}
       />
       <P>
-        Options: dishes only use the tenant&apos;s variant groups (<Mono>menu_item_variant_groups</Mono>{' '}
+        Options: dishes only use the tenant&apos;s option groups (<Mono>menu_item_variant_groups</Mono>{' '}
         with per-dish <Mono>overrides</Mono>); the tools never write ad-hoc{' '}
         <Mono>variants</Mono> and never change a group or its options. A choice the group
         doesn&apos;t have is refused with the group&apos;s choices; an unknown group name makes a new
@@ -464,7 +464,7 @@ export function Section() {
       <P>
         The page note: pages that show one venue and day or week call{' '}
         <Mono>usePepperPage({'{ venueId, date | week }'})</Mono> (<Mono>lib/pepperPage.js</Mono>:
-        Timeline, Bookings, Rota, Food safety, Online orders, Cash Recon). The drawer&apos;s{' '}
+        Timeline, Bookings, Rota, Food safety, Online orders, Cash-up). The drawer&apos;s{' '}
         <Mono>ChatView pageAware</Mono> sends <Mono>page: {'{ path, venue_id, date, week }'}</Mono>{' '}
         with each message (not from /ai or /mobile) and shows it as a chip the person can turn
         off. <Mono>pageNote()</Mono> in <Mono>ai/chat.js</Mono> names the page from{' '}
@@ -852,7 +852,7 @@ export function Section() {
           ['POST /api/ai/menus/read', 'Photos or a PDF of a menu (multipart, up to 10 files) -> { menu, notes } to review; nothing saved. Menus manage + ai_assistant view; counts like a chat. See Menus -> Reading a menu from files.'],
           ['POST /api/ai/menus/import', 'The reviewed menu -> an unpublished menu through createMenuFromSections() (Pepper\'s create_menu plan, up to 600 dishes). Menus manage.'],
           ['POST /api/ai/invoices/read', 'A supplier invoice while booking a delivery in: { po_id, files } -> { invoice, catalogue }; the files and reading kept in purchase_invoices. A delivery without an order sends { venue_id, supplier_id } instead of po_id (migration 238). Purchasing or Purchasing approval manage + ai_assistant view. See Purchasing -> Invoices on receiving.'],
-          ['POST /api/ai/receipts/read', 'A petty cash receipt: { venue_id, file } -> { merchant, description, date, amount, vat_amount, paid_by_card, category_id, notes }; nothing saved. Cash reconciliation manage + ai_assistant view (services/receiptReadAi.js). See Cash Reconciliation.'],
+          ['POST /api/ai/receipts/read', 'A petty cash receipt: { venue_id, file } -> { merchant, description, date, amount, vat_amount, paid_by_card, category_id, notes }; nothing saved. Cash-up manage + ai_assistant view (services/receiptReadAi.js). See Cash-up.'],
           ['POST /api/ai/store-openings/wizard, /:id/describe', 'The venue setup wizard: a draft without Pepper; Pepper filling the steps from a description. See New locations.'],
           ['GET/DELETE /api/ai/conversations[/:id], POST /api/ai/chat', 'The caller\'s own chats (user_sub); the list and a chat carry closed (erased, read only), a chat also running (a turn or card holds it). chat { conversation_id?, message, attachments?, page? } returns the whole conversation as display items plus stop_reason and notice; with Accept: text/event-stream it streams (see Streaming above). conversation_id null = a new chat\'s only message was refused and the chat removed. 409 while another turn or a card holds the chat, or when it is closed.'],
           ['PATCH /api/ai/conversations/:id, GET /api/ai/conversations/:id/export', 'Name the caller\'s own chat { title } (cleanTitle(): one line, 1 to 80 characters; 400 for a blank one or any other key), or download it as Markdown (chatMarkdown(), text/markdown, no-store, an attachment named by chatExportName()). Both 404 conversation_gone for another person\'s chat or another group\'s. See Chat names and export.'],
@@ -1720,7 +1720,7 @@ export function Section() {
       </P>
       <H3>Staff: a role&apos;s description and pages suggested to a role</H3>
       <P>
-        No migration (15 Dec 2026). <Mono>tools/roles.js</Mono>, area <Mono>roles</Mono> (Navigation),
+        No migration (15 Dec 2026). <Mono>tools/roles.js</Mono>, area <Mono>roles</Mono> (Side menu),
         works on core&apos;s role description (migration 349, <Mono>tenant_roles.role_description</Mono>,
         Docs: Access) and Home&apos;s team suggestions (migration 283, <Mono>routes/suggestions.js</Mono>).
         Every read and change goes through the routes with <Mono>callApi()</Mono> as the person; roles
@@ -1741,7 +1741,7 @@ export function Section() {
         Registry: <Mono>group.roles</Mono> in <Mono>shared/registry/core.js</Mono> lists the two change
         tools as its actions; <Mono>ACTION_LABELS</Mono> in <Mono>shared/pepperActions.js</Mono> names
         them for Done by Pepper, and the Activity tab&apos;s <Mono>changeDetail()</Mono> shows the role
-        (and the pages suggested). The Access page&apos;s two Ask Pepper buttons start the chat. Tests:{' '}
+        (and the pages suggested). The Roles and access page&apos;s two Ask Pepper buttons start the chat. Tests:{' '}
         <Mono>api/test/pepper-role-pages.test.mjs</Mono>.
       </P>
     </section>

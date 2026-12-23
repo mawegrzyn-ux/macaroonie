@@ -13,8 +13,9 @@ export const pages = [
     description: 'Online orders as they come in: accept, prepare, mark ready, refund, pause ordering, mark dishes sold out and see every transaction.',
   },
   {
-    path: '/orders/settings', label: 'Ordering setup', icon: 'Settings2', module: 'web_ordering_setup',
+    path: '/orders/settings', label: 'Online ordering setup', icon: 'Settings2', module: 'web_ordering_setup',
     section: 'Venues', order: 50, catalogOrder: 120,
+    asks: ['ordering setup'],
     keywords: 'ordering setup online ordering settings collection slots hours payment methods stripe tips minimum order',
     description: 'Online ordering for each venue: collection times, lead time, payment methods, tips and the minimum order.',
   },

@@ -26,7 +26,7 @@ export function Section() {
         booking, online ordering, delivery). <strong>Page builder</strong> is where the pages are
         built from blocks: Home, your pages and your modals (the <strong>Pages</strong> and{' '}
         <strong>Modals</strong> groups of its menu), and each location&apos;s page and its own
-        pages. <strong>Reservations widget</strong> is how the booking widget looks, with its link
+        pages. <strong>Booking widget</strong> is how the booking widget looks, with its link
         and code to share. The left rail of Website and Page builder links to the other two, and
         Publish sits at the top of both.
       </P>
@@ -69,7 +69,7 @@ export function Section() {
           ['Contact',          'Phone, email, Instagram, Facebook, X, TikTok, YouTube.'],
           ['Online ordering',  'Links to takeaway/pre-order services (e.g. GloriaFood).'],
           ['Delivery',         'Links to Deliveroo, Just Eat, Uber Eats, Gogetters, Foodhub.'],
-          ['Reservations widget', 'Embed the live reservations widget inline. Per-block: header, button, fonts (3 tracks), day colours. Every block also has an Anchor ID in its settings for in-page links.'],
+          ['Booking widget', 'Embed the live booking widget inline. Per-block: header, button, fonts (3 tracks), day colours. Every block also has an Anchor ID in its settings for in-page links.'],
           ['Guestplan widget', 'If you take bookings with Guestplan: paste your access key in the block. Guestplan shows its own floating booking button and form on the page (on a computer it may open the form by itself). The heading is optional and shows where the block sits. In the page builder the widget runs in a frame on the block.'],
           ['Pages',            'On the Page builder: your pages (a page can sit inside another) and, in a group of their own, your modal overlays. The link selector lists them plus block anchors.'],
           ['SEO',              'Meta title, description and social-preview image (Open Graph).'],
@@ -170,7 +170,7 @@ export function Section() {
         font is drawn in italics where the words were written in italics.
       </P>
       <P>
-        The <strong>Reservations widget</strong> block offers the same three theme fonts for its text, its
+        The <strong>Booking widget</strong> block offers the same three theme fonts for its text, its
         calendar and its time buttons, beside <strong>Widget default</strong> and the fonts on the list.
         Words in italics use the font&apos;s own italic letters, on your live site and in the builder, rather
         than a slanted copy of the upright letters (Caveat, Space Grotesk and Manrope have no italics, so
@@ -282,7 +282,7 @@ export function Section() {
         <strong>Anchor ID</strong>, under <em>Link to this block</em> in its settings&apos;{' '}
         <strong>Advanced</strong> tab). If no block on that
         page has the anchor, the link picker warns you under the link, since the link would go nowhere,
-        and says which block to add when the anchor is one of the built-in ones below. Reservations widget,
+        and says which block to add when the anchor is one of the built-in ones below. Booking widget,
         Opening hours, Find us and Contact have an anchor of their own (<Mono>#reservations</Mono>,{' '}
         <Mono>#hours</Mono>, <Mono>#find-us</Mono>, <Mono>#contact</Mono>) unless you set another.
       </P>
@@ -435,7 +435,7 @@ export function Section() {
       </P>
       <P>
         With changes not saved (in the builder, a page&apos;s details, or the new page form), going to
-        another page or section, another location, Website settings or the Reservations widget asks first:{' '}
+        another page or section, another location, Website settings or the Booking widget asks first:{' '}
         <strong>Keep editing</strong> or <strong>Leave without saving</strong>. Closing or reloading the
         browser tab asks too. In the page builder, so do the app&apos;s own menu and the search. For a
         page&apos;s details and the new page form those two don&apos;t ask, and the browser&apos;s Back
@@ -979,9 +979,9 @@ export function Section() {
         the top of each to make them visible.
       </InfoBox>
 
-      <H3>Reservations widget</H3>
+      <H3>Booking widget</H3>
       <P>
-        Guests book directly via an embeddable widget. <strong>Reservations widget</strong>
+        Guests book directly via an embeddable widget. <strong>Booking widget</strong>
         in the menu (Brand &amp; web, after Page builder) lets you set the tenant-wide defaults
         that apply to every embed of the widget across all your venues.
       </P>
@@ -991,7 +991,7 @@ export function Section() {
         closed days greyed out (hatched) so they can't waste clicks on the venue's
         day off.
       </P>
-      <P>What you can customise on the Reservations widget page:</P>
+      <P>What you can customise on the Booking widget page:</P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
           <strong>Header</strong> — show/hide the brand line at top, override the
@@ -1023,7 +1023,7 @@ export function Section() {
         <li>
           <strong>Confirmation</strong>: the heading, the text under the booking summary and up to four
           buttons. The widget uses the text as you wrote it, on your own site and through the{' '}
-          <em>Share &amp; embed</em> link. A Reservations widget block&apos;s own text travels in the
+          <em>Share &amp; embed</em> link. A Booking widget block&apos;s own text travels in the
           widget&apos;s link, so only plain formatting stays: paragraphs, line breaks, bold, italic,
           underline, lists, headings and links. A button or link whose address your site can&apos;t use is
           left out, and a button&apos;s address the site can&apos;t use can&apos;t be saved.
@@ -1037,7 +1037,7 @@ export function Section() {
       <P>Two ways to use it on a site:</P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
-          <strong>On your Macaroonie site</strong> — add a <em>Reservations widget</em>
+          <strong>On your Macaroonie site</strong> — add a <em>Booking widget</em>
           block from the Page builder. Same controls as the tenant defaults but
           per-block, so a specific page can override fonts/colours without changing
           the tenant default. Set <em>Anchor ID</em> in the block to make it linkable
@@ -1045,7 +1045,7 @@ export function Section() {
         </li>
         <li>
           <strong>On any other site</strong> — the <em>Share &amp; embed</em> card on
-          the Reservations widget page generates both a direct URL (for email links,
+          the Booking widget page generates both a direct URL (for email links,
           QR codes, link-in-bio) and an iframe embed code (for embedding inline on
           third-party sites). Both bake your saved defaults into URL query params.
         </li>

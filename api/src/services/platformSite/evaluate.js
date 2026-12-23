@@ -153,7 +153,7 @@ export const EVALUATE = {
             { id: 's2-7', text: 'Kitchen: kitchen screens run by kitchen flows you draw, with boxes that share dishes between stations, hold dishes back so they finish together, set the status order ready boards show, and print tickets; a packing check at the pass, dish and prep times, order ready boards and kitchen ticket printers.' },
             { id: 's2-8', text: 'Guests: self-order kiosks, online ordering for collection (Stripe or pay at the venue), loyalty with points, stamp cards and wallet cards, gift vouchers sold on the website, and a website per group.' },
             { id: 's2-9', text: 'Managers: rota with pay and tip pots; food safety logs for fridges, hot and cold holds, cooking and deliveries; checklists; the H&S action log; purchasing with approvals, deliveries and invoice reading; stock counts, waste, transfers and variance; recipes and costing; reports; the sales forecast.' },
-            { id: 's2-10', text: 'Finance: Cash Recon covers the daily cash declaration, the weekly grid, variance, petty cash, wages and service charge. It fills from the Macaroonie till, Loyverse or GloriaFood.' },
+            { id: 's2-10', text: 'Finance: Cash-up covers the daily cash declaration, the weekly grid, variance, petty cash, wages and service charge. It fills from the Macaroonie till, Loyverse or GloriaFood.' },
             { id: 's2-11', text: 'Head office: many venues in one portal, with venue pickers, stock transfers between venues and a new-location wizard.' },
             { id: 's2-12', text: 'Phone: staff pages for the timeline, guest list, cash-up, expenses, wages, rota, stock counts and waste, purchasing, H&S, orders, reports and Pepper. The Macaroonie Office Android app adds native sign-in, push notices, voice and a barcode scanner.' },
           ],
@@ -162,7 +162,7 @@ export const EVALUATE = {
           id: 'step-2-spreadsheets', heading: 'Spreadsheets and manual steps it replaces',
           items: [
             { id: 's2-13', text: 'The H&S action log was moved over from the ActionLog tab of a legacy spreadsheet.' },
-            { id: 's2-14', text: 'Cash Recon keeps a spreadsheet-style week grid; one shared rule works out the variance.' },
+            { id: 's2-14', text: 'Cash-up keeps a spreadsheet-style week grid; one shared rule works out the variance.' },
             { id: 's2-15', text: 'Supplier price lists come in from CSV or Excel, with a dry run. Orders go out by email with a PDF or Excel copy.' },
             { id: 's2-17', text: 'Supplier invoices are read from photos or PDFs.' },
           ],

@@ -4,16 +4,16 @@
 import { H2, H3, P, Mono, DataTable, InfoBox } from './parts.jsx'
 
 export const id = 'navigation'
-export const label = 'Navigation'
+export const label = 'Side menu'
 export const order = 230
 
 // ── NAVIGATION & LAUNCHER ───────────────────────
 export function Section() {
   return (
     <section id="navigation" data-doc="">
-      <H2>Navigation</H2>
+      <H2>Side menu</H2>
       <P>
-        The menu is a tree per tenant, arranged in the Navigation designer (migration 091), pruned to the
+        The menu is a tree per tenant, arranged on the Side menu page (migration 091), pruned to the
         person&apos;s role by the server and sent with <Mono>/api/me</Mono>. The office draws it as a rail.
       </P>
       <H3>The office&apos;s shell</H3>
@@ -131,7 +131,7 @@ export function Section() {
       <DataTable
         head={['Piece', 'What it does']}
         rows={[
-          ['useUnsavedWork(dirty, onLeave)', 'For a page: keeps the listener on while dirty. A reload or a closed tab then asks through the browser, the sign-in renewal stays put, and the shell asks. onLeave runs on Leave without saving, for a draft kept outside the page: RotaGrid drops the week\'s copy in draftCache. Used by MenuEditor (Menus.jsx), RotaGrid (staff/rota.jsx, so also the Rota dashboard and Home\'s rota form), RoleEditor (Access.jsx), WeekWagesEditor, OrderingSettings, MenuTimes, PosFloor, the print, kiosk, till layout, menu screen and email designers, and Cash recon\'s day and week grid while a refused save is only on the screen. Pages with a listener of their own (ReportBuilder, ReportPageEditor, Vouchers, VoucherDesigner, KitchenDesigner, PageBuilder) need nothing.'],
+          ['useUnsavedWork(dirty, onLeave)', 'For a page: keeps the listener on while dirty. A reload or a closed tab then asks through the browser, the sign-in renewal stays put, and the shell asks. onLeave runs on Leave without saving, for a draft kept outside the page: RotaGrid drops the week\'s copy in draftCache. Used by MenuEditor (Menus.jsx), RotaGrid (staff/rota.jsx, so also the Rota dashboard and Home\'s rota form), RoleEditor (Access.jsx), WeekWagesEditor, OrderingSettings, MenuTimes, PosFloor, the print, kiosk, till layout, menu screen and email designers, and Cash-up\'s day and week grid while a refused save is only on the screen. Pages with a listener of their own (ReportBuilder, ReportPageEditor, Vouchers, VoucherDesigner, KitchenDesigner, PageBuilder) need nothing.'],
           ['keptWork(what)', 'For a module that keeps unsaved work in memory while people move about (the rota\'s drafts of other weeks, the forecast\'s): what() names it, or null. Only another restaurant and signing out ask about it (ask(go, { everything: true })), as only they lose it.'],
           ['goNow(go), goer(window)', 'For those two: the shell asks before anything changes, then goNow() runs the move with no question from the browser, whose Cancel would leave the page open in the other restaurant.'],
           ['useLeaveQuestion()', 'For a page\'s own link that closes its editor: leave(go) runs go at once, or after the question. The menu editor\'s All menus uses it.'],
@@ -189,13 +189,13 @@ export function Section() {
         rows={[
           ['Kiosk designer', '/pos/kiosk-designs (a design: /pos/kiosk-designs/:id)', 'pos_setup', 'The designs list at the bottom of Store tech → Kiosks', 'KioskDesignsSection (KiosksSection.jsx), TABS key kiosk-designs; pages/KioskDesigner.jsx'],
           ['Kitchen flow designer', '/pos/kitchen-flow', 'pos_setup', 'The flow at the top of Store tech → Kitchen screens', 'KitchenFlowSection (KitchenSection.jsx), TABS key kitchen-flow; KitchenFlow.jsx'],
-          ['Receipt & ticket designer', '/pos/print-designs (a design: /pos/print-designs/:id)', 'pos_setup', 'The designs list on Store tech → Printing', 'PrintDesignsSection (PrintingSection.jsx), TABS key print-designs; pages/PrintDesigner.jsx'],
+          ['Receipt & ticket designer', '/pos/print-designs (a design: /pos/print-designs/:id)', 'pos_setup', 'The designs list on Store tech → What prints where', 'PrintDesignsSection (PrintingSection.jsx), TABS key print-designs; pages/PrintDesigner.jsx'],
           ['Screen board designer', '/screens/boards (a board: /screens/boards/:id)', 'screens', 'The Boards tab of Menu screens', 'pages/Screens.jsx page="boards" (SCREEN_PAGES); pages/ScreenDesigner.jsx'],
           ['Screen playlists', '/screens/playlists', 'screens', 'The Playlists tab of Menu screens', 'pages/Screens.jsx page="playlists"'],
           ['Screen walls', '/screens/walls', 'screens', 'The Walls tab of Menu screens', 'pages/Screens.jsx page="walls"'],
           ['Menu print designer', '/menus/print-designs (a menu: /menus/print-designs/:menuId, ?design=<id>)', 'menus', 'The Design print button in the menu editor (still there)', 'pages/MenuPrintDesigns.jsx (the list); pages/MenuDesigner.jsx'],
           ['Page builder', '/website/builder', 'website', 'The Home and Pages & modals sections of Website (its own menu now has Pages and Modals: Home, All pages and each page, All modals and each modal)', 'pages/Website.jsx with the builder prop (BUILD_TENANT_NAV / BUILD_VENUE_NAV / BUILD_SINGLE_NAV name its sections; isBuilderKey() in components/website-builder/pages/shell.js; its menu is PagesRail)'],
-          ['Reservations widget', '/website/reservations-widget', 'website', 'A page that was only linked from Website', 'pages/ReservationsWidget.jsx'],
+          ['Booking widget', '/website/reservations-widget', 'website', 'A page that was only linked from Website', 'pages/ReservationsWidget.jsx'],
         ]}
       />
       <P>
@@ -207,7 +207,7 @@ export function Section() {
         one component with a <Mono>page</Mono> prop and a row of page buttons
         (<Mono>screens-pages</Mono>). <Mono>Website.jsx</Mono> is mounted twice (settings and
         builder); a <Mono>?section=</Mono> that lives on the other page is sent there, and the rail
-        links between Website, Page builder and Reservations widget.
+        links between Website, Page builder and Booking widget.
       </P>
       <P>
         <strong>Old addresses</strong> redirect inside the app: <Mono>Moved</Mono> in{' '}
@@ -230,7 +230,7 @@ export function Section() {
         paths to the API before the app loads, matched as plain prefixes (<Mono>/api/</Mono>,{' '}
         <Mono>/ws</Mono>, <Mono>/webhooks/</Mono>, <Mono>/manage</Mono>, <Mono>/reservations</Mono>,{' '}
         <Mono>/widget-api</Mono>, <Mono>/order-api</Mono>, <Mono>/uploads/</Mono>,{' '}
-        <Mono>/template-assets/</Mono>). The Reservations widget page&apos;s old address,{' '}
+        <Mono>/template-assets/</Mono>). The Booking widget page&apos;s old address,{' '}
         <Mono>/reservations-widget</Mono>, starts with one of them, so loading or reloading it
         showed the API&apos;s 404 (it only worked when reached by a link inside the app); it is{' '}
         <Mono>/website/reservations-widget</Mono> now. The nav test reads the prefixes from{' '}
@@ -273,7 +273,7 @@ export function Section() {
         <Mono>:root</Mono> — a namespace deliberately separate from <Mono>--primary</Mono>{' '}
         (the operator's own admin colour pick, Settings page) and <Mono>--accent</Mono> (a
         neutral hover-state grey used pervasively via <Mono>hover:bg-accent</Mono>), so
-        borrowing the tenant's brand colour for admin UI (e.g. Cash Recon's{' '}
+        borrowing the tenant's brand colour for admin UI (e.g. Cash-up's{' '}
         <Mono>SectionCard</Mono> header/footer bars) never repaints the app's own hover
         surfaces.
       </P>
@@ -403,7 +403,7 @@ export function Section() {
       </P>
       <P>
         Later migrations add single links the same way (insert beside a known route, copy its{' '}
-        <Mono>hidden_role_ids</Mono>, skip tenants that already have the route): 208 Kiosk analytics, 211 Loyalty,
+        <Mono>hidden_role_ids</Mono>, skip tenants that already have the route): 208 Kiosk reports, 211 Loyalty,
         216 Device updates, and 219 <strong>Venue hub</strong> (<Mono>/pos/hub</Mono>, just before{' '}
         <Mono>/pos/printers</Mono>, 30 Oct 2026: the hub moved off the Printers page onto its own,{' '}
         <Mono>components/pos/HubSection.jsx</Mono>). The nav test applies each of them too.

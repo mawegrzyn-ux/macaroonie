@@ -32,9 +32,9 @@ export function Section() {
         section of the main menu, one page per part. Pick the venue at the top of a page when you have
         more than one; order types, courses, till roles and designs are shared by every venue.
       </P>
-      <H3>The Tech board</H3>
+      <H3>The Device status page</H3>
       <P>
-        Store tech → <strong>Tech board</strong> shows a venue&apos;s kit on one page: the venue hub, tills,
+        Store tech → <strong>Device status</strong> shows a venue&apos;s kit on one page: the venue hub, tills,
         kitchen screens, kiosks, printers, card machines and menu screens. It opens as a
         <strong> honeycomb</strong>: one hexagon for each piece of kit, grouped by kind, each group named with how
         many are up (Tills 2 of 3 up). The hexagon&apos;s fill says how it is (green working, amber needs a
@@ -88,13 +88,13 @@ export function Section() {
         <li><strong>Revenue streams</strong>: groups of tills for reporting sales by place or device, e.g. Restaurant, Bar, Kiosk. Each picks the order types its tills offer (and for each, whether to ask for a customer name and a tent number: No, Ask or Must), which type new checks start as, its menus, whether its tables and tabs ask for <strong>guests (covers)</strong>, whether it numbers <strong>seats</strong> and whether it uses <strong>courses</strong> (see Guests, seats and courses below), whether a <strong>receipt</strong> prints when one of its checks is paid (<strong>Ask each time</strong>, <strong>Always print</strong> or <strong>Don&apos;t print</strong>) and how the till asks for a new order&apos;s order type, name and tent number (<strong>One screen</strong> or <strong>Two steps</strong>, see Asking for the order type, name and tent number below). A till can have its own of each in its window. A stream doesn't decide tax. Drag them into order. See Tax, Order Types &amp; Streams.</li>
         <li><strong>Courses</strong> (shared by every venue): Starters, Mains, Desserts, in the order they go to the kitchen. A course <strong>held by default</strong> waits to be fired when it goes with an earlier course.</li>
         <li><strong>Till roles</strong> (shared by every venue): what Server, Supervisor and Manager may do: void sent items, refund, comp, <strong>type a discount</strong> in (up to a %), open the drawer, reopen checks, take over other people's checks, change prices, move items between checks, see reports, close the day, approve for others.</li>
-        <li><strong>Staff and PINs</strong>: give each person a till role and a 4 to 6 digit PIN. A PIN can start with 0. It can't be an easy one (1111, 1234), someone else&apos;s at the venue, or start the same way as someone else&apos;s (1234 beside 123456): the till signs in as soon as the digits typed match someone, so it couldn&apos;t tell those two apart. People come from the Staff page.</li>
+        <li><strong>Till staff and PINs</strong>: give each person a till role and a 4 to 6 digit PIN. A PIN can start with 0. It can't be an easy one (1111, 1234), someone else&apos;s at the venue, or start the same way as someone else&apos;s (1234 beside 123456): the till signs in as soon as the digits typed match someone, so it couldn&apos;t tell those two apart. People come from the Staff page.</li>
         <li><strong>Venue hub</strong>: the small computer on the venue&apos;s network that prints the network and USB printers and, with <strong>Hub first</strong> on, keeps the tills, kiosks, kitchen screens and order ready boards trading with the internet down. Link it, see its state and updates, the USB printers plugged into it, and how to install one (see Set up the venue hub on a mini PC and Hub first below).</li>
         <li><strong>Printers</strong>: each printer, on the network, USB on the venue hub, or plugged into a till, kitchen screen or kiosk (see Printers and the venue hub below). Kitchen tickets print where the kitchen flow sends dishes: a <strong>Kitchen printer</strong> box in Kitchen screens.</li>
-        <li><strong>Printing</strong>: which design each venue prints for kitchen tickets, receipts and bills. The designs themselves are made on Store tech → <strong>Receipt &amp; ticket designer</strong> (see Ticket and receipt designs below).</li>
+        <li><strong>What prints where</strong>: which design each venue prints for kitchen tickets, receipts and bills. The designs themselves are made on Store tech → <strong>Receipt &amp; ticket designer</strong> (see Ticket and receipt designs below).</li>
         <li><strong>Card machines</strong>: your Dojo, Stripe or SumUp account and the card machines at the venue; each till and kiosk picks its machine (see Card machines below).</li>
         <li><strong>Receipts and payments</strong>: when the trading day starts, the name, address and VAT number on receipts, the ways to pay, tips, when staff are signed out, and what <strong>needs a manager every time</strong> (see Manager approvals below). Tax rates are set on Menus → Tax rates.</li>
-        <li><strong>Cash Recon link</strong>: which till figures go into which Cash Recon fields when the day is closed (see End of day).</li>
+        <li><strong>Till to cash-up</strong>: which till figures go into which cash-up fields when the day is closed (see End of day).</li>
         <li><strong>Floor plan</strong> (Store tech → Floor plan): add an area (e.g. Restaurant), tap tables to put them on it, drag them where they stand, drag the round corner to resize, Turn, Square / Round, and add walls, the bar, plants and labels. Save the area. Tables themselves are added on the Tables page.</li>
         <li><strong>Tills</strong>: open the till address on the tablet: it shows a six-letter code and a QR code. Tap <strong>Add a till</strong>, type the code, give it a name, table service or counter, and <strong>Add the till</strong>: the tablet sets itself up. Or scan the QR code with your phone and do the same in the installer app. <strong>New device</strong> on a till's row puts it on another tablet (type the code that tablet shows; the old one stops), and so does choosing <strong>One already here</strong> in Add a till. Removing a till signs it out; <strong>Bring back</strong> on the Removed line links it again with its settings. A till is <strong>table service</strong> or <strong>counter</strong>, never both, and has settings of its own: guests, seats and courses, no tables (only tabs), what Pay does with items not sent, rows to swipe on a phone, a Send button on a counter till, dish counts on its buttons (see A till&apos;s own settings below). Each till and kiosk gets its own block of counter <strong>order numbers</strong> when it is added (the first 1-99, the next 100-199, and so on), shown on its row; change it in the till's window (<strong>Order numbers</strong>, from and to). Two tills or kiosks at a location can't share numbers: the window says which one already uses them.</li>
         <li><strong>Till layouts</strong>: arrange the till&apos;s order screen yourself (where the order, the categories, the dishes and your own buttons go, and how big they are), pick the layout this venue&apos;s tills use, and give a till its own in its window (see Till layouts: arrange the order screen below).</li>
@@ -244,15 +244,15 @@ export function Section() {
       <P>
         Two pages decide how printed kitchen tickets, receipts and bills look. Store tech →{' '}
         <strong>Receipt &amp; ticket designer</strong> holds the designs (new, copy, delete, and the designer
-        itself); Store tech → <strong>Printing</strong> says which design prints where. Each page has a card
+        itself); Store tech → <strong>What prints where</strong> says which design each kind of ticket uses. Each page has a card
         that opens the other. Designs belong to the whole company; each venue picks which one it prints and can
         change a design&apos;s words or leave parts out. Without a design, tickets print the usual way.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>What prints where</strong> (Store tech → Printing): for <em>Kitchen tickets</em>, <em>Till receipts and bills</em> and <em>Kiosk receipts</em>, pick a design for the whole company (<strong>Company</strong>) and, if this venue needs another, for the venue picked at the top of Store tech. Kiosk receipts print like till receipts until you pick a kiosk design.</li>
+        <li><strong>What prints where</strong> (Store tech → What prints where): for <em>Kitchen tickets</em>, <em>Till receipts and bills</em> and <em>Kiosk receipts</em>, pick a design for the whole company (<strong>Company</strong>) and, if this venue needs another, for the venue picked at the top of Store tech. Kiosk receipts print like till receipts until you pick a kiosk design.</li>
         <li><strong>New design</strong> (Store tech → Receipt &amp; ticket designer) starts from the usual layout. A design is a list of parts from top to bottom: drag the grips to change the order, tap a part to change it, <strong>Add a part</strong> for more, and the bin (in the part&apos;s box) to take one out. The dishes, and a receipt&apos;s total, always stay.</li>
         <li><strong>Kitchen ticket parts</strong>: Station name; <strong>Order title</strong> (what prints big: the table or order number as usual, or the tent number, the table, the order number or the customer&apos;s name; an order without it prints the usual title), its size and white on black; <strong>Details</strong> (order type, tent, table, name, order number, covers, server, check number, time sent; plain or a white-on-black band); <strong>Dishes</strong> (normal or tall, seat numbers on or off); your own <strong>Text</strong>; <strong>Line</strong>; <strong>Space</strong>.</li>
-        <li><strong>How the dishes print</strong> (kitchen ticket designs only, set for all locations): <strong>One ticket per order</strong> (every dish a printer gets for an order on one ticket, by course: the usual way), <strong>A slip for each dish</strong> (each dish line on its own slip, so 2 x Cola is one slip) or <strong>A slip for each one</strong> (each portion on its own slip, so 2 x Cola prints two slips of 1 x Cola). Each slip has the order&apos;s title and details as the design draws them and <em>SLIP 2 OF 5</em> over the dish; held, fired and voided dishes print as slips with their HOLD, FIRE or VOID; an allergy update stays one ticket. With slips chosen the preview shows the example order&apos;s first two slips and says how many it prints. A design prints this way wherever it is used: the venue&apos;s kitchen tickets (Printing), and any kitchen printer box that picks it as its own <strong>Ticket design</strong> (Kitchen screens → the box → Edit station). The designs list says how each kitchen design prints and which printer boxes use it; deleting a design a box uses puts the box back on the venue&apos;s kitchen design.</li>
+        <li><strong>How the dishes print</strong> (kitchen ticket designs only, set for all locations): <strong>One ticket per order</strong> (every dish a printer gets for an order on one ticket, by course: the usual way), <strong>A slip for each dish</strong> (each dish line on its own slip, so 2 x Cola is one slip) or <strong>A slip for each one</strong> (each portion on its own slip, so 2 x Cola prints two slips of 1 x Cola). Each slip has the order&apos;s title and details as the design draws them and <em>SLIP 2 OF 5</em> over the dish; held, fired and voided dishes print as slips with their HOLD, FIRE or VOID; an allergy update stays one ticket. With slips chosen the preview shows the example order&apos;s first two slips and says how many it prints. A design prints this way wherever it is used: the venue&apos;s kitchen tickets (What prints where), and any kitchen printer box that picks it as its own <strong>Ticket design</strong> (Kitchen screens → the box → Edit station). The designs list says how each kitchen design prints and which printer boxes use it; deleting a design a box uses puts the box back on the venue&apos;s kitchen design.</li>
         <li><strong>Receipt parts</strong>: a <strong>Logo</strong> and a <strong>QR code</strong> (see Logos and QR codes on receipts below); your name, address and VAT number (from Receipts and payments); a <strong>heading</strong> with different words on a receipt and on a bill (e.g. VAT RECEIPT / YOUR BILL); <strong>Order title</strong> (a big order number or tent, handy for counter and kiosk orders); <strong>Details</strong> (table, check, served by, covers, order type and name, tent, date and time); <strong>Dishes</strong> (with options and meal parts priced under each, or one line each); <strong>Totals</strong>; <strong>VAT</strong>; <strong>Payments</strong>; a <strong>footer</strong> with its own words on receipts and bills; Text; Line; Space.</li>
         <li><strong>One venue&apos;s own version</strong>: pick <em>Only at</em> a venue at the top of the design. Untick a part to leave it out there, and change the words of text, heading, footer and QR code parts for that venue (<strong>Use the words for all locations</strong> puts them back). Everything else is set for all locations.</li>
         <li>The preview prints a made-up order (a table order, a counter order with a tent, a void; a receipt, a bill, a counter receipt, and a kiosk receipt, the one example with its own receipt page) laid out in the printer&apos;s columns: pick 58 mm or 80 mm paper. Save when you&apos;re done; tills and kiosks get the change straight away.</li>
@@ -297,7 +297,7 @@ export function Section() {
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Add an account</strong> (an owner or admin): the provider, a name, and the key from the provider (Dojo: the secret key from the developer portal; Stripe: a secret key, or a restricted key with Terminal and PaymentIntents; SumUp: an API key). The key is checked with the provider before it is saved and is never shown again: the list shows only its last four characters. Test keys work too (Stripe test mode, Dojo sandbox) and are marked Test.
-          For Stripe there is a simpler way: your group&apos;s Stripe account, the same one online orders are paid to, set up in <strong>Your Stripe account</strong> (here or in Ordering setup). It needs no key of its own, and card machine sales go to that account. Through Macaroonie (Stripe Connect, the usual way) the choice reads <strong>Our connected Stripe account</strong>: connect it first. When the platform has set your group to its own Stripe account it reads <strong>Our own Stripe account</strong>: add your account&apos;s keys in Your Stripe account first (a restricted key needs Terminal write too), and with live keys Stripe must have activated the account. When it isn&apos;t ready, card payments and refunds to the card on those machines say why: the keys aren&apos;t added, Stripe doesn&apos;t accept the saved secret key any more (add the keys again), or Stripe can&apos;t take payments on the account yet (finish activating it, then Check again). After the platform changes how your group takes card payments, add the card machines and the Stripe location again on the account in use, as readers belong to one Stripe account.</li>
+          For Stripe there is a simpler way: your group&apos;s Stripe account, the same one online orders are paid to, set up in <strong>Your Stripe account</strong> (here or in Online ordering setup). It needs no key of its own, and card machine sales go to that account. Through Macaroonie (Stripe Connect, the usual way) the choice reads <strong>Our connected Stripe account</strong>: connect it first. When the platform has set your group to its own Stripe account it reads <strong>Our own Stripe account</strong>: add your account&apos;s keys in Your Stripe account first (a restricted key needs Terminal write too), and with live keys Stripe must have activated the account. When it isn&apos;t ready, card payments and refunds to the card on those machines say why: the keys aren&apos;t added, Stripe doesn&apos;t accept the saved secret key any more (add the keys again), or Stripe can&apos;t take payments on the account yet (finish activating it, then Check again). After the platform changes how your group takes card payments, add the card machines and the Stripe location again on the account in use, as readers belong to one Stripe account.</li>
         <li><strong>Add a card machine</strong>: pick the account, then the machine from the provider&apos;s list, or type the code a new machine shows (a SumUp Solo: Connections, API, Connect; a new Stripe reader: its registration code and the Stripe location; <strong>Make a location from this venue&apos;s address</strong> makes one from the address in the venue&apos;s website details). The <strong>Test card machine</strong> needs no account and takes no money: the till shows Approve and Decline instead of waiting for a card. Use it for training only, as its payments are recorded like real ones.</li>
         <li>Pick each till&apos;s and kiosk&apos;s machine in its own settings (Tills or Kiosks, the pencil): <strong>Card machine</strong>.</li>
       </ol>
@@ -314,7 +314,7 @@ export function Section() {
         <li><strong>Refunds</strong> on a closed check (Closed, Refund) can go back to the card: pick <strong>Card machine</strong> as the way to refund.</li>
         <li>Card machines need the internet. Without it, take the card on the machine by itself and tap <strong>Card</strong> as before.</li>
         <li>The <strong>Card payments</strong> list on the Card machines tab shows every payment and refund with the machine, the till and the card (e.g. Visa •••• 4242). Payments that went through but aren&apos;t on any bill are flagged: add them on the till (Pay offers it) or refund them in the provider&apos;s own app. Till reports staff can see the list too.</li>
-        <li>Cash Recon: venues that counted Card into a takings field now count Card machine there too.</li>
+        <li>Cash-up: venues that counted Card into a takings field now count Card machine there too.</li>
         <li>If the connection to SumUp breaks just as a payment starts, the till never sends the same payment to a SumUp machine twice. It keeps waiting and finds the payment on the machine when the guest pays. If it can&apos;t look (the platform hasn&apos;t set up its SumUp link yet), the payment is stopped on the machine and shows as failed with <strong>look at the card machine before taking the payment again</strong>. Check the machine: if it took the money, don&apos;t take it again. A payment that is only slow to start (SumUp, Stripe or Dojo taking a while to answer) is left to finish for about 50 seconds before the till looks for it.</li>
       </ul>
 
@@ -404,7 +404,7 @@ export function Section() {
         combos apply by themselves (see Menus &rarr; Combos).
       </P>
       <P>
-        On <strong>Menus → Variant groups</strong>, tick <strong>Offer No, Light, Extra and On the side</strong>{' '}
+        On <strong>Menus → Dish options</strong>, tick <strong>Offer No, Light, Extra and On the side</strong>{' '}
         for toppings and sauces (No and Light are free; Extra and On the side charge the option's price),
         and use <strong>Then ask</strong> next to an option to ask another group when it's picked (e.g.
         Steak, then Cooking). Promotions can apply online, on the till, or both (<strong>Where</strong> in
@@ -806,8 +806,8 @@ export function Section() {
       <P>
         When a guest has an allergy, flag the whole order: More → <strong>Allergy</strong>, or the{' '}
         <strong>Allergy</strong> button in a Buttons zone of a till layout (Store tech → Till layouts). Tap
-        the allergens to keep out and the diets to keep to (the menu&apos;s own, from Menus → Allergens &amp;
-        dietary), type a note for the kitchen if needed (Coeliac: no shared fryer) and <strong>Save</strong>.
+        the allergens to keep out and the diets to keep to (the menu&apos;s own, from Menus → Allergen and
+        diet tags), type a note for the kitchen if needed (Coeliac: no shared fryer) and <strong>Save</strong>.
         A dish with its own allergy note keeps it too (tap the dish on the order).
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -871,7 +871,7 @@ export function Section() {
         Checks that had a discount keep it if you change or delete it.
       </P>
       <InfoBox type="tip">
-        Cash Recon: Store tech → Cash Recon link can send a charge by name to a service charge source (say the
+        Cash-up: Store tech → Till to cash-up can send a charge by name to a service charge source (say the
         service charge to the tronc and not the packaging fee), or <strong>All charges</strong> together.
       </InfoBox>
 
@@ -917,7 +917,7 @@ export function Section() {
       </ul>
       <P>On online ordering:</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>The channel online orders count under is the revenue stream picked in Ordering setup, and the order type is the one picked there for collection: <strong>If</strong> can name either.</li>
+        <li>The channel online orders count under is the revenue stream picked in Online ordering setup, and the order type is the one picked there for collection: <strong>If</strong> can name either.</li>
         <li>Prompts, and what flows put on, show in the basket as on a kiosk: <strong>Added for your order</strong> under the dish, a cross on the ones the guest may take off, <strong>Add it back</strong> for the ones taken off, the charges above the total. The order itself is worked out again when it is placed, so what goes on is what the flow says, whatever the page sent; the guest can only take off what may be taken off.</li>
         <li>The order&apos;s page, the order window on Online orders, the printed ticket and the emails show the charges, and the dishes a flow put on. The minimum order counts only the guest&apos;s own dishes.</li>
         <li>A dish a flow puts on can be in a menu section hidden on the website (Where it shows: Hide on website), like a paper bag guests can&apos;t order by itself. Kiosks get it too.</li>
@@ -1004,7 +1004,7 @@ export function Section() {
         To have a manager approve every voucher sold, switch on <strong>Selling gift vouchers</strong> in Store tech →
         Receipts and payments → Needs a manager every time.
       </InfoBox>
-      <H3>Gift vouchers in the X, the Z and Cash Recon</H3>
+      <H3>Gift vouchers in the X, the Z and Cash-up</H3>
       <P>
         A gift voucher is never a sale. The sale is the meal it pays for, on the day it is eaten. So the X and Z
         (and the day in Till reports) keep vouchers out of the sales and show them in a <strong>Gift vouchers</strong>{' '}
@@ -1025,10 +1025,10 @@ export function Section() {
         it would only pull the average down. Its voucher is in Vouchers sold.
       </P>
       <P>
-        For Cash Recon, set up two things once (Store tech → Cash Recon link):
+        For Cash-up, set up two things once (Store tech → Till to cash-up):
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Map <strong>Money vouchers sold</strong> to an income source of its own, say Vouchers sold, with <strong>Counts as sales</strong> off (Cash Recon settings, Income Sources). The money taken for them is then expected in the till, so the day balances, but it is Other money in: the meal a money voucher pays for is the income, on the day it is eaten.</li>
+        <li>Map <strong>Money vouchers sold</strong> to an income source of its own, say Vouchers sold, with <strong>Counts as sales</strong> off (Cash-up settings, Income Sources). The money taken for them is then expected in the till, so the day balances, but it is Other money in: the meal a money voucher pays for is the income, on the day it is eaten.</li>
         <li>Map <strong>Item vouchers sold</strong> (dish vouchers) to a source that counts as sales: your food source, or one of its own, say Dish vouchers sold, with Counts as sales on. The dish a dish voucher covers is sold at nothing when it is eaten, and its VAT is on the Z of the day the voucher is sold, so the day it is sold is when its money is income.</li>
         <li>Map <strong>Gift vouchers taken</strong> to a payment channel that isn&apos;t cash (say Gift vouchers, with Counts as cash off), so the cash expected stays the cash.</li>
       </ul>
@@ -1038,7 +1038,7 @@ export function Section() {
         sold for cash is £20 of income and £20 of cash: balanced; spent on its dish later, it is nothing in either:
         balanced. A voucher sale refunded takes it off what it was sold under (Money or Item vouchers sold), not
         off the food (<strong>minus refunds</strong> leaves it out). Vouchers sold online or in the office never
-        reach a trading day or Cash Recon.
+        reach a trading day or Cash-up.
       </P>
 
       <H3>Guests, seats and courses</H3>
@@ -1161,13 +1161,13 @@ export function Section() {
         <strong>Print Z</strong> for the cash-up. Before closing, the till lists any till or kiosk that still has
         changes it hasn't sent (it was offline, or can't reach the server), and any that hasn't been in touch
         for a while today: the day's figures won't include those changes until they are sent, so check those
-        devices first if you can. It's a warning only: a broken or lost device doesn't stop the day closing. The next sale starts a new trading day. If <strong>Fill Cash Recon when the
-        day is closed</strong> is on (Store tech → Cash Recon link), the day's sales, takings by way of paying,
-        charges and tips are written into that day of Cash Recon; otherwise use{' '}
-        <strong>Fill Cash Recon</strong> on the day in Till reports. A submitted Cash Recon day isn't changed.
+        devices first if you can. It's a warning only: a broken or lost device doesn't stop the day closing. The next sale starts a new trading day. If <strong>Fill the cash-up when the
+        day is closed</strong> is on (Store tech → Till to cash-up), the day's sales, takings by way of paying,
+        charges and tips are written into that day of Cash-up; otherwise use{' '}
+        <strong>Fill the cash-up</strong> on the day in Till reports. A submitted cash-up day isn't changed.
         The fill is done before the till hears the day is closed. If the connection drops at that moment,
         the till sends the Z again and the fill is done then. It fills the day once, and leaves any figure a
-        manager typed in Cash Recon in between as it is.
+        manager typed in Cash-up in between as it is.
       </P>
 
       <H3>Till reports</H3>

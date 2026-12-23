@@ -18,7 +18,7 @@ export const starters = [
   starter({
     key: 'cash_variance_by_day',
     name: 'Cash variance by day',
-    about: 'Each day\'s Cash Recon by the page\'s own rule: income, takings, cash paid out of the till, and the variance (counted less expected; a minus is short).',
+    about: 'Each day\'s cash-up by the page\'s own rule: income, takings, cash paid out of the till, and the variance (counted less expected; a minus is short).',
     period: 'last_week',
     spec: {
       subject: 'cash.days',
@@ -33,7 +33,7 @@ export const starters = [
   starter({
     key: 'cash_variance_by_week',
     name: 'Cash variance by week',
-    about: 'Each week\'s Cash Recon (Monday to Sunday): its days added up, the week\'s cash wages, and the variance, with cash wages paid on no reported day counted once in the week.',
+    about: 'Each week\'s cash-up (Monday to Sunday): its days added up, the week\'s cash wages, and the variance, with cash wages paid on no reported day counted once in the week.',
     period: { relative: 'last_n_days', n: 84 },
     spec: {
       subject: 'cash.weeks',
@@ -107,7 +107,7 @@ export const starters = [
   starter({
     key: 'cash_expenses_by_category',
     name: 'Expenses by category',
-    about: 'Cash Recon expenses by category: how many, what came out of the till and what was paid by card, and the VAT on them.',
+    about: 'Cash-up expenses by category: how many, what came out of the till and what was paid by card, and the VAT on them.',
     period: 'last_month',
     spec: {
       subject: 'cash.expenses',

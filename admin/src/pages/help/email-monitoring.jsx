@@ -4,16 +4,16 @@
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'email-monitoring'
-export const label = 'Email Monitoring'
+export const label = 'Emails sent'
 export const order = 470
 
 // ── EMAIL MONITORING ─────────────────────────────
 export function Section() {
   return (
     <section id="email-monitoring" data-help="">
-      <H2>Email Monitoring</H2>
+      <H2>Emails sent</H2>
       <P>
-        The <strong>Email monitor</strong> page (in the menu, under the Emails section)
+        The <strong>Emails sent</strong> page (in the menu, under the Emails section)
         shows what a venue is sending and what&apos;s being blocked at the SendGrid
         gateway. Pick the venue at the top; the page opens on your first venue. It&apos;s
         split into two sections.
@@ -25,7 +25,7 @@ export function Section() {
         venue&apos;s own emails: those for its bookings and for its online orders. Pick{' '}
         <strong>Every venue</strong> for the whole group. The send log then has a Venue
         column, and it also lists the emails that belong to no venue, such as the test
-        emails sent from the email designer or the Widget test page (shown as{' '}
+        emails sent from the email designer or the Try the booking widget page (shown as{' '}
         <em>No venue</em>). Those are counted and listed only under Every venue, never at
         a venue.
       </P>

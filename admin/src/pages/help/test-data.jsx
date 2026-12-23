@@ -74,7 +74,7 @@ export function Section() {
       </P>
       <P>
         In <strong>Till reports</strong> test days are marked <strong>Test sales</strong>,
-        have no Z number and never go into Cash Recon. Their checks aren't on any till,
+        have no Z number and never go into Cash-up. Their checks aren't on any till,
         kitchen screen or venue hub. The report builder reads them like real sales and
         can't tell them apart, so clear them when you are done.
       </P>

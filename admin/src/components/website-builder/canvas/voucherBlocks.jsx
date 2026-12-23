@@ -142,7 +142,7 @@ export function VoucherShopCanvas({ data }) {
         {intro && <p style={{ color: 'var(--c-muted)', margin: '0 0 12px' }}>{intro}</p>}
         {!shop.payment?.ready && (
           <p style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#78350f', borderRadius: 10, padding: '10px 12px', fontSize: 14 }} data-testid="voucher-shop-canvas-not-online">
-            Guests see this, and can&apos;t buy, until card payments are set up (connect Stripe in Ordering setup).
+            Guests see this, and can&apos;t buy, until card payments are set up (connect Stripe in Online ordering setup).
           </p>
         )}
         {!designs.length ? (

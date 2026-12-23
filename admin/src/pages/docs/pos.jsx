@@ -21,9 +21,9 @@ export function Section() {
         modules <Mono>pos_setup</Mono> and <Mono>pos_reports</Mono>, group <Mono>pos</Mono>). Shared
         server code: <Mono>services/posSvc.js</Mono>. Every query filters <Mono>tenant_id</Mono> itself.
       </P>
-      <H3>Tech board and platform status (22 Nov 2026, migration 263)</H3>
+      <H3>Device status and platform status (22 Nov 2026, migration 263)</H3>
       <P>
-        Store tech → Tech board (<Mono>/pos/board</Mono>, <Mono>TechBoardSection.jsx</Mono>, the first tab, menu
+        Store tech → Device status (<Mono>/pos/board</Mono>, <Mono>TechBoardSection.jsx</Mono>, the first tab, menu
         link added by migration 263 before Tills): <Mono>GET /api/tech-board/venues/:venueId</Mono>{' '}
         (<Mono>routes/techBoard.js</Mono>; <Mono>requireOwnVenue</Mono> and Store tech or Screens view) returns the
         venue&apos;s devices as Store tech shows them (<Mono>deviceView()</Mono>, removed ones left out) with{' '}
@@ -740,7 +740,7 @@ export function Section() {
       <P>
         <strong>Online ordering</strong>: <Mono>onlineFlows(tx, venue, settings)</Mono>{' '}
         (<Mono>services/orderFlowSvc.js</Mono>) gives the flows running online at the venue, <Mono>here</Mono> (its
-        channel: the revenue stream Ordering setup picks), the order type (collection) and their charges as the
+        channel: the revenue stream Online ordering setup picks), the order type (collection) and their charges as the
         list has them (with VAT); <Mono>basketFlows()</Mono> (<Mono>services/orderSvc.js</Mono>) adds the dishes
         they can put on (<Mono>partsById</Mono>: a section hidden on the website too) and{' '}
         <Mono>itemOk</Mono> at the collection time (<Mono>partMenus</Mono>). <Mono>priceBasket(..., &#123; flows
@@ -1593,8 +1593,8 @@ export function Section() {
         ]}
       />
       <P>
-        Every change broadcasts <Mono>pos.config</Mono> (a company change to every venue). Admin: Store tech →
-        Printing (<Mono>components/pos/PrintingSection.jsx</Mono>: what prints where), Store tech → Receipt
+        Every change broadcasts <Mono>pos.config</Mono> (a company change to every venue). Admin: Store tech → What
+        prints where (<Mono>components/pos/PrintingSection.jsx</Mono>: what prints where), Store tech → Receipt
         &amp; ticket designer (<Mono>/pos/print-designs</Mono>, <Mono>PrintDesignsSection</Mono> in the same
         file, since migration 241: the designs) and the designer{' '}
         <Mono>pages/PrintDesigner.jsx</Mono> (<Mono>/pos/print-designs/:id</Mono>): parts in a sortable list,
@@ -1813,7 +1813,7 @@ export function Section() {
         timer waits while the guest pays (<Mono>card_waiting</Mono>). Admin: Store tech → Card machines
         (<Mono>components/pos/CardMachinesSection.jsx</Mono>, <Mono>CardMachinePick</Mono> in the till and kiosk
         windows). Tender <Mono>card_integrated</Mono> (&quot;Card machine&quot;) is on by default; the migration
-        added it wherever Cash Recon&apos;s takings mapping had <Mono>card_external</Mono>, and moved kiosks
+        added it wherever Cash-up&apos;s takings mapping had <Mono>card_external</Mono>, and moved kiosks
         that used the old on-screen test reader to a test card machine. Tests:{' '}
         <Mono>shared/pos/test/cards.test.mjs</Mono>, <Mono>api/test/card-machines.test.mjs</Mono>.
       </P>
@@ -1892,7 +1892,7 @@ export function Section() {
         sold and taken off, and a discounts kind Gift voucher (dish). Tests:{' '}
         <Mono>shared/pos/test/tillVouchers.test.mjs</Mono>, <Mono>api/test/till-vouchers.test.mjs</Mono>.
       </P>
-      <H3>Gift vouchers in the day figures, the X and Z, and Cash Recon (19 Dec 2026, migration 365)</H3>
+      <H3>Gift vouchers in the day figures, the X and Z, and Cash-up (19 Dec 2026, migration 365)</H3>
       <P>
         Gift vouchers step R1 (<Mono>docs/VOUCHERS.md</Mono> 7). A gift voucher is never a sale: a money voucher
         is multi-purpose and carries no VAT; an item voucher is single-purpose and carries its VAT when it is sold,
@@ -1929,19 +1929,19 @@ export function Section() {
         <Mono>&lt; 1</Mono>). Raising the version again means moving the index in the same pull request.
       </P>
       <P>
-        <strong>Cash Recon.</strong> <Mono>reconValues()</Mono> takes two income terms, one for each kind:{' '}
+        <strong>Cash-up.</strong> <Mono>reconValues()</Mono> takes two income terms, one for each kind:{' '}
         <Mono>money_vouchers_sold</Mono> (vouchers.sold.by_kind.money.amount less the refunded money vouchers, for a
         counted source that doesn&apos;t count as sales, C1: the meal it pays for is the income) and{' '}
         <Mono>item_vouchers_sold</Mono> (by_kind.item.gross less the refunded item vouchers, for a source that counts
         as sales: the dish it covers is sold at nothing, and its VAT is on the day it is sold, so without it the
         dish voucher&apos;s money would never be income). <Mono>-refunds</Mono> leaves a voucher sale&apos;s refund
         to them (refunds.amount less vouchers.refunded.amount), so it is never taken off twice. A takings channel can take{' '}
-        <Mono>gift_voucher</Mono> (the settings route takes any of <Mono>TENDER_KEYS</Mono>); Store tech&apos;s Cash
-        Recon link offers it as Gift vouchers taken beside the venue&apos;s tenders, and{' '}
+        <Mono>gift_voucher</Mono> (the settings route takes any of <Mono>TENDER_KEYS</Mono>); Store tech&apos;s Till
+        to cash-up offers it as Gift vouchers taken beside the venue&apos;s tenders, and{' '}
         <Mono>reconLinks()</Mono> names the terms Money vouchers sold, Item vouchers sold and Gift voucher. Website and office sales never
         reach a till day. Tests: <Mono>shared/pos/test/voucherFigures.test.mjs</Mono>, the X and Z lines in{' '}
         <Mono>shared/pos/test/tickets.test.mjs</Mono>, and section 7&apos;s three examples through the till&apos;s
-        events, closed with a Z and filled into Cash Recon, in <Mono>api/test/till-voucher-figures.test.mjs</Mono>.
+        events, closed with a Z and filled into Cash-up, in <Mono>api/test/till-voucher-figures.test.mjs</Mono>.
       </P>
       <H3>Gift vouchers at the till: the screens (19 Dec 2026, no migration)</H3>
       <P>
@@ -2122,7 +2122,7 @@ export function Section() {
         rows={[
           ['The copy', 'shared/pos/mirror.js createMirror(): the cloud\'s state (checks, kitchen orders, the trading day, device numbers, Splitter turns, the kitchen flow in use: base.flow, 29 Nov 2026) as the base plus the hub\'s pending events (a kitchen.flow_switched among them changes the view\'s state.flow and moves revs.flow; kitchenSync() answers flow; each pending event keeps the printJobKey() of the jobs it printed). submit() decides an event with createSequencer() over that view; applyCloud(reply, { setupReady }) takes the cloud\'s new events and states and rebases (pending replayed at their own times; one that no longer applies goes to conflicts; a flow in use its set-up isn\'t ready for waits in flowWaiting and the base keeps the flow it followed, never the hub\'s own switch coming back: ownSwitchTaken()); switchNeedsSetup() says when a screen\'s switch would be refused only for want of a newer set-up; sync() / kitchenSync() serve devices with the hub\'s own rev and source hub:<id>; dayReport(), listChecks(), getCheck(); cloudNeed(event) names the kind of an event only the cloud can decide (card for card machine payments and refunds, loyalty, voucher: voucherNeed() from shared/vouchers.js, so voucher.added, a gift_voucher payment, an item voucher discount with voucher_hold_id and a refund.added with voucher_ids; 19 Dec 2026) and needsCloud() is true for any of them; snapshot() / createMirror({ snapshot }) for the disk.'],
           ['Device rules', 'shared/pos/deviceRules.js deviceEvent(raw, device, venueId, kioskIds): what POST /pos-api/events allows a device (seq / assigned / hub fields stripped, server-only kitchen events refused, a kiosk only its own counter orders as itself). Used by the cloud for devices and for the hub\'s uploads, and by the hub for its devices.'],
-          ['Cloud routes', 'services/hubFirstSvc.js + routes/posApi.js, hub devices only: GET /pos-api/hub/context (sequencer context without PIN hashes, devices and screens with key_hash, hub_first, primary, board_clear_mins, version; ?version= answers unchanged), GET /pos-api/hub/sync?since= (reset with checks open or of the day, kitchen orders and recent event ids; else event ids + seqs and changed checks / kitchen orders since; seq, day, numbers, turns, presence, flow (the kitchen flow in use, flowInUseNow()); a shared advisory lock on the venue so a reply is never half way through a decision), POST /pos-api/hub/events ({ events: [{ ...event, hub_at, hub_printed, hub_jobs? }], rejections }: each event checked with deviceEvent() for its own device, decided by the cloud\'s sequencer at hubTime(hub_at) (the future and older than 3 days clamp to now), pos_events.hub_id set, jobs saved printed by the hub when hub_printed (only those whose printJobKey() is in hub_jobs when it is sent: the rest are queued and pos.print goes out; printed_at = created_at, one clock_timestamp() read in saveJobs()), a device removed before hub_at refused; rejections the hub made are stored with hub_id). The context has every kitchen flow and never the one in use (its version stays the same on a switch); a hub reporting a version older than HUB_VOUCHERS_FROM (1.4.0, past HUB_FLOWS_FROM 1.3.0: an older hub would decide an item voucher discount or a sale refund by itself offline, so this holds whether gift vouchers are on or not, as switching them off stops new sales only) gets hub_first false and update_needed until it updates (by itself with automatic updates on; the cloud never sets update_requested_at, only Update now does), and the setup\'s hub rows say so (hub_first_from 1.4.0, and hub_first_for: flows when older than 1.3.0, else vouchers). hubFirstWait(version) is the one rule both use, and the single-device replies (pair, rename, Update now) and the Tech board say the same.'],
+          ['Cloud routes', 'services/hubFirstSvc.js + routes/posApi.js, hub devices only: GET /pos-api/hub/context (sequencer context without PIN hashes, devices and screens with key_hash, hub_first, primary, board_clear_mins, version; ?version= answers unchanged), GET /pos-api/hub/sync?since= (reset with checks open or of the day, kitchen orders and recent event ids; else event ids + seqs and changed checks / kitchen orders since; seq, day, numbers, turns, presence, flow (the kitchen flow in use, flowInUseNow()); a shared advisory lock on the venue so a reply is never half way through a decision), POST /pos-api/hub/events ({ events: [{ ...event, hub_at, hub_printed, hub_jobs? }], rejections }: each event checked with deviceEvent() for its own device, decided by the cloud\'s sequencer at hubTime(hub_at) (the future and older than 3 days clamp to now), pos_events.hub_id set, jobs saved printed by the hub when hub_printed (only those whose printJobKey() is in hub_jobs when it is sent: the rest are queued and pos.print goes out; printed_at = created_at, one clock_timestamp() read in saveJobs()), a device removed before hub_at refused; rejections the hub made are stored with hub_id). The context has every kitchen flow and never the one in use (its version stays the same on a switch); a hub reporting a version older than HUB_VOUCHERS_FROM (1.4.0, past HUB_FLOWS_FROM 1.3.0: an older hub would decide an item voucher discount or a sale refund by itself offline, so this holds whether gift vouchers are on or not, as switching them off stops new sales only) gets hub_first false and update_needed until it updates (by itself with automatic updates on; the cloud never sets update_requested_at, only Update now does), and the setup\'s hub rows say so (hub_first_from 1.4.0, and hub_first_for: flows when older than 1.3.0, else vouchers). hubFirstWait(version) is the one rule both use, and the single-device replies (pair, rename, Update now) and the Device status page say the same.'],
           ['Which hub', 'primaryHub(): linked, not removed, its last report has info.lan_port, seen in the last 15 minutes; the oldest such. hubFor(tx, tenantId, venueId, device) gives a device { id, urls: http://<IPv4>:<lan_port> per address the hub reported, lan_key }, or null (hub first off, no primary). In every till / kiosk / kitchen screen /pos-api/config reply and every /screen-api/config reply, unchanged ones too (outside the version).'],
           ['LAN keys', 'deriveKey(\'lan:\' + kind + \':\' + id + \':\' + secret_hash) in services/vault.js (HMAC of SECRETS_KEY): nothing stored, a device linked again gets a new key. The hub only gets sha256 of each key in its context; devices send Authorization: Lan <id>.<key>.'],
           ['Cursors', '/pos-api/sync and /pos-api/kitchen/sync take source; anything but cloud starts the cursor again (reset), and replies say source: cloud. The hub\'s replies say hub:<id>. Devices keep seqSource and send it back.'],
@@ -2132,7 +2132,7 @@ export function Section() {
         ]}
       />
 
-      <H3>Trading days, Z and Cash Recon</H3>
+      <H3>Trading days, Z and Cash-up</H3>
       <P>
         The first event after a Z opens a day (<Mono>business_date</Mono> by <Mono>day_starts_at</Mono> in
         the venue time zone); devices start their numbers again for it (below). <Mono>day.closed</Mono> needs no open checks; the
@@ -2143,7 +2143,7 @@ export function Section() {
         charge, <Mono>charge:&lt;name&gt;</Mono> = one charge by name from <Mono>figures.charges</Mono>, never both
         counted, and <Mono>tips</Mono>) and{' '}
         <Mono>fillReconDay()</Mono> (<Mono>services/reconFill.js</Mono>, shared with Loyverse) writes only
-        mapped fields and skips a submitted Cash Recon day.
+        mapped fields and skips a submitted cash-up day.
       </P>
       <P>
         The fill after a Z (<Mono>afterZ()</Mono> in <Mono>routes/posApi.js</Mono>) runs once the Z&apos;s own
@@ -2153,7 +2153,7 @@ export function Section() {
         <Mono>fillReconFromDay()</Mono> locks the <Mono>pos_days</Mono> row (<Mono>FOR UPDATE</Mono>) and skips a
         day the fill already reached (<Mono>recon_filled_at</Mono> or <Mono>recon_error</Mono> set), and keeps the
         fields a manager changed since (<Mono>changedByHand()</Mono>). The Z&apos;s own fill is <Mono>once</Mono> too;
-        Fill Cash Recon in Till reports (<Mono>POST /api/pos/venues/:venueId/days/:dayId/fill-recon</Mono>) always
+        Fill the cash-up in Till reports (<Mono>POST /api/pos/venues/:venueId/days/:dayId/fill-recon</Mono>) always
         fills. The cash-autofill job fills from Loyverse and GloriaFood only, never from a Z.
       </P>
       <H3>Admin pages</H3>
@@ -2163,7 +2163,7 @@ export function Section() {
           ['Store tech /pos/:tab', 'pages/PosSetup.jsx (TABS: one page per part, the key is the address; /pos, /pos?tab=<key> and unknown keys redirect, so store opening follow-ups saved with ?tab= links still work; kiosk, kitchen flow and print designers are TABS of their own since migration 241 (kiosk-designs, kitchen-flow, print-designs), a design opening at /pos/kiosk-designs/:id or /pos/print-designs/:id so its menu link stays lit) + components/pos/*Section.jsx; GET /api/pos/venues/:id/setup is the one read (includes device_urls { terminal, kds, kiosk } from deviceOrigin(), till_url = the till\'s, sections and items for routing, recon_fields). deviceUrl(setup, kind) in TillsSection.jsx; ShownCodeField (the device steps with the kind\'s address + the code box), LinkDeviceModal / LinkDeviceButton (New device / Link a device on a row; Bring back for a removed one) and linkShownCode() there too, used by the Tills, Kitchen screens and Kiosks tabs. Reusing a device: ReusePick (Link it as A new … / One already here, under the code in every Add window: Add a till, Add a screen, Add a kiosk, Link a hub), reusable() (the kind\'s devices: not linked, linked, removed), defaultReuse() (the one not linked when there is exactly one), reuseLabel() (Link as … / Bring back …), RemovedDevices (the Removed line with Bring back). With a device picked, the window sends { code, device_id } and hides name and settings. The Screens page\'s AddScreenModal has the same choice over the location\'s screens (not paired first) and claims with screen_id.'],
           ['Floor plan /pos/floor', 'pages/PosFloor.jsx: snap 0.5 unit, pointer drag / resize, explicit Save per area (PUT /api/pos/floor-areas/:id/layout replaces tables on the area + decor).'],
           ['Till reports /pos/reports', 'pages/PosReports.jsx: days (+ fill-recon, needs cash_recon manage too), checks with events, conflicts (GET /venues/:id/conflicts: till and kiosk refusals, and a kitchen screen\'s kitchen.flow_switched with device_name, flow_name and through_hub; other kitchen taps are left out), print queue.'],
-          ['Menus, Variant groups, Promotions', 'components/menus/TillFields.jsx (section / dish Till box), components/menus/ComboEditor.jsx (Dish / Combo, steps, comboPayload()); VariantGroupsManager pos_prefixes + child_group_id + allow_repeat / on_request; Promotions Where (channels).'],
+          ['Menus, Dish options, Promotions', 'components/menus/TillFields.jsx (section / dish Till box), components/menus/ComboEditor.jsx (Dish / Combo, steps, comboPayload()); VariantGroupsManager pos_prefixes + child_group_id + allow_repeat / on_request; Promotions Where (channels).'],
         ]}
       />
       <H3>Hosting: one build, three addresses</H3>

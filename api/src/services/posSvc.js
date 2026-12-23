@@ -1175,18 +1175,18 @@ export async function fillReconFromDay(tenantId, venueId, dayId, by, { once = fa
     if (!day) throw httpError(404, 'Trading day not found')
     if (once && (day.recon_filled_at || day.recon_error)) return { filled: false, skipped: 'already', date: day.business_date, fields: [] }
     // Test days (the Test data page, migration 245) never reach Cash Recon: Clear couldn't take them back out.
-    if (day.is_generated) throw httpError(422, 'This is a test day made on the Test data page: test days don\'t go into Cash Recon', { code: 'test_day' })
+    if (day.is_generated) throw httpError(422, 'This is a test day made on the Test data page: test days don\'t go into Cash-up', { code: 'test_day' })
     const figures = day.figures || dayFigures(await loadDayChecks(tx, tenantId, venueId, day.id), day.id)
     const settings = await ensureSettings(tx, tenantId, venueId)
     const fields = reconValues(figures, settings.recon_map || {}, await reconFields(tx, tenantId, venueId))
     if (!fields.length) {
-      await tx`UPDATE pos_days SET recon_error = 'Nothing is mapped to Cash Recon yet' WHERE id = ${day.id} AND tenant_id = ${tenantId}`
+      await tx`UPDATE pos_days SET recon_error = 'Nothing is mapped to Cash-up yet' WHERE id = ${day.id} AND tenant_id = ${tenantId}`
       return { filled: false, skipped: 'not_mapped', fields }
     }
     const r = await fillReconDay(tx, { tenantId, venueId, date: day.business_date, fields, source: 'pos', by, keepHandEdits })
     await tx`
       UPDATE pos_days SET recon_filled_at = ${r.filled ? new Date() : null},
-             recon_error = ${r.skipped ? 'The Cash Recon day is already submitted' : null}
+             recon_error = ${r.skipped ? 'The cash-up day is already submitted' : null}
        WHERE id = ${day.id} AND tenant_id = ${tenantId}`
     return { filled: !!r.filled, skipped: r.skipped || null, date: day.business_date, fields }
   })

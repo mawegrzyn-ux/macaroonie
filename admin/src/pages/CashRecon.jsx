@@ -893,7 +893,7 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
       {!hideHeader && (
-        <WorkBar title="Cash recon" className="sticky top-0 z-20">
+        <WorkBar title="Cash-up" className="sticky top-0 z-20">
           <div className="flex items-center gap-1">
             <button type="button" onClick={() => leave(() => setWeekStart(getMonday(subWeeks(parseISO(weekStart), 1))))}
               className="flex items-center justify-center w-8 h-8 rounded-lg touch-manipulation hover:bg-muted"><ChevronLeft className="w-4 h-4" /></button>
@@ -910,7 +910,7 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
               className="flex items-center justify-center w-9 h-9 rounded-xl touch-manipulation hover:bg-muted">
               <ChevronDown className="w-4 h-4 rotate-0" />
             </button>
-            <button type="button" onClick={() => leave(onSettings)} title="Settings" aria-label="Cash Recon settings"
+            <button type="button" onClick={() => leave(onSettings)} title="Settings" aria-label="Cash-up settings"
               className="flex items-center justify-center w-9 h-9 rounded-xl touch-manipulation hover:bg-muted">
               <Settings className="w-4 h-4" />
             </button>
@@ -1150,7 +1150,7 @@ function WeekView({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
   return (
     <div className="flex flex-col h-full overflow-y-auto">
       {/* Header */}
-      <WorkBar title="Cash recon" className="sticky top-0 z-10">
+      <WorkBar title="Cash-up" className="sticky top-0 z-10">
         <div className="flex items-center gap-1 ml-auto">
           <IconBtn onClick={() => setWeekStart(format(subWeeks(parseISO(weekStart), 1), 'yyyy-MM-dd'))} title="Previous week">
             <ChevronLeft className="w-4 h-4" />
@@ -2286,7 +2286,7 @@ function SettingsView({ venueId, onBack }) {
       {/* Header */}
       <div className="sticky top-0 z-10 bg-background border-b px-4 py-3 flex items-center gap-3">
         <IconBtn onClick={onBack} title="Back"><ArrowLeft className="w-5 h-5" /></IconBtn>
-        <span className="text-sm font-semibold">Cash Recon Settings</span>
+        <span className="text-sm font-semibold">Cash-up Settings</span>
       </div>
 
       {/* Tabs */}

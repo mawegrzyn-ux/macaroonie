@@ -4,19 +4,19 @@
 import { H2, H3, P, InfoBox } from './parts.jsx'
 
 export const id = 'kiosk-analytics'
-export const label = 'Kiosk analytics'
+export const label = 'Kiosk reports'
 export const order = 410
 
 // ── KIOSK ANALYTICS ───────────────────────────────
 export function Section() {
   return (
     <section id="kiosk-analytics" data-help="">
-      <H2>Kiosk analytics</H2>
+      <H2>Kiosk reports</H2>
       <P>
         Every kiosk records each guest&apos;s visit as it happens: which screens they saw and for how long, every
         dish they opened, what they picked and changed, what they took out of the order, where they touched
-        (including touches on things that don&apos;t answer), and how the visit ended. <strong>Store tech → Kiosk
-        analytics</strong> sums the visits up and plays any visit back, step by step, on the kiosk itself. It needs
+        (including touches on things that don&apos;t answer), and how the visit ended. <strong>Money → Kiosk
+        reports</strong> sums the visits up and plays any visit back, step by step, on the kiosk itself. It needs
         Till reports (View); operators have it, viewers don&apos;t.
       </P>
       <InfoBox type="info">

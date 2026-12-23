@@ -296,7 +296,7 @@ export default function TenantGate({ children }) {
         <h1 className="text-lg font-semibold mb-1">No restaurant yet</h1>
         <p className="text-sm text-muted-foreground mb-4">
           You’re signed in as {me.email || user?.email || 'this account'}, but you haven’t
-          been invited to a restaurant. Ask your manager to invite you from Team.
+          been invited to a restaurant. Ask your manager to invite you from Logins.
         </p>
         <button onClick={signOut} className="w-full text-sm rounded px-3 py-2 border">
           Sign out

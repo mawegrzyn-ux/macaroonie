@@ -38,7 +38,7 @@ export const AREAS = [
   { key: 'till', label: 'Till sales' },
   { key: 'online', label: 'Online orders' },
   { key: 'bookings', label: 'Bookings' },
-  { key: 'cash', label: 'Cash reconciliation' },
+  { key: 'cash', label: 'Cash-up' },
   { key: 'staff', label: 'Staff and rota' },
   { key: 'kitchen', label: 'Kitchen' },
   { key: 'kiosks', label: 'Self-order kiosks' },
