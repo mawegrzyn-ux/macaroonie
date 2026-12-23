@@ -180,11 +180,15 @@ export default function MenuDeliveroo() {
   // Downloads
   const [downloaded, setDownloaded] = useState(null)
   const [xlsxError, setXlsxError] = useState(null)
-  function downloadCsv() {
+  // The download's errors (the .xlsx made on the server, or a file the Office app refused) show under the buttons.
+  async function downloadCsv() {
+    setXlsxError(null)
     const text = toCsv(file.columns, rows.map(r => r.values), { eol: file.eol || '\r\n', trailing: !!file.trailing })
     const name = baseName(file.file_name) + '-updated.csv'
-    saveFile(new Blob([text], { type: 'text/csv;charset=utf-8' }), name).catch(() => {})
-    setDownloaded(name)
+    try {
+      await saveFile(new Blob([text], { type: 'text/csv;charset=utf-8' }), name)
+      setDownloaded(name)
+    } catch (e) { setXlsxError(e) }
   }
   async function downloadXlsx() {
     setXlsxError(null)
