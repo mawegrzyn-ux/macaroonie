@@ -402,11 +402,16 @@ export default async function bookingsRoutes(app) {
       DELETE FROM booking_holds
        WHERE id = ${req.params.holdId}
          AND tenant_id = ${req.tenantId}
-      RETURNING id, stripe_pi_id, stripe_account
+      RETURNING id, stripe_pi_id, stripe_account, stripe_livemode
     `)
     if (!hold) throw httpError(404, 'Hold not found')
-    // A deposit started on this hold can't be paid any more (best effort).
-    if (hold.stripe_pi_id) cancelDepositIntent(req.tenantId, hold).catch(() => {})
+    // A deposit started on this hold can't be paid any more (best effort; in
+    // the hold's own mode, test or live: after the keys moved, logged in words).
+    if (hold.stripe_pi_id) {
+      cancelDepositIntent(req.tenantId, hold)
+        .then(r => { if (r?.words) req.log.info({ hold: hold.id }, r.words) })
+        .catch(() => {})
+    }
     return { ok: true }
   })
 

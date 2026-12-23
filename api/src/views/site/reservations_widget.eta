@@ -742,10 +742,28 @@ const _accentEffective = _btnBg || it.accent
       // the form never leaves the page (payment methods that redirect are
       // off), 3D Secure opens over it.
       function depositOf(v) { return (v && v.deposit && v.deposit.required) ? v.deposit : null; }
-      function depositPence(v, covers) {
-        var d = depositOf(v);
-        if (!d) return 0;
-        return d.type === 'per_cover' ? d.amount_pence * Math.max(1, covers || 1) : d.amount_pence;
+      // What this party at the time picked is asked for, as the server works
+      // it out (bands by party size and by sitting, shared/deposits.js):
+      // GET /venues/:id/deposit, asked once the time is picked.
+      function quoteKey() {
+        return state.venue && state.slot ? state.venue.id + '|' + state.covers + '|' + state.slot.slot_time : null;
+      }
+      function quoteNow() {
+        var k = quoteKey();
+        return state.quote && state.quote.key === k ? state.quote : null;
+      }
+      function needQuote() {
+        var k = quoteKey();
+        if (!k || quoteNow() || state.quoteLoading === k) return;
+        state.quoteLoading = k;
+        api('/venues/' + state.venue.id + '/deposit?time=' + encodeURIComponent(state.slot.slot_time) + '&covers=' + state.covers)
+          .then(function(q){ q.key = k; return q; }, function(){ return { key: k, failed: true }; })
+          .then(function(q){
+            if (state.quoteLoading !== k) return;
+            state.quoteLoading = null;
+            state.quote = q;
+            if (state.step === 4) render();
+          });
       }
       function money(pence, currency) {
         try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency: currency || 'GBP' }).format(pence / 100); }
@@ -757,12 +775,10 @@ const _accentEffective = _btnBg || it.accent
         if (h === 0) return 'Refunded if you cancel before your booking.';
         return 'Refunded if you cancel at least ' + h + (h === 1 ? ' hour' : ' hours') + ' before.';
       }
-      function depositLine(v, covers) {
-        var d = depositOf(v);
-        if (!d) return '';
-        var total = money(depositPence(v, covers), d.currency);
-        return d.type === 'per_cover'
-          ? total + ' (' + money(d.amount_pence, d.currency) + ' a guest)'
+      function depositLine(q) {
+        var total = money(q.pence, q.currency);
+        return q.type === 'per_cover'
+          ? total + ' (' + money(q.each_pence, q.currency) + ' a guest)'
           : total;
       }
 
@@ -1032,7 +1048,9 @@ const _accentEffective = _btnBg || it.accent
         root.appendChild(row);
         if (dep) {
           root.appendChild(el('p', { class: 'rsub', style: 'margin-top:14px', 'data-testid': 'rw-deposit-note' },
-            'A deposit of ' + money(dep.amount_pence, dep.currency) + (dep.type === 'per_cover' ? ' a guest' : '') + ' is taken when you book.'));
+            dep.amount_pence
+              ? 'A deposit of ' + money(dep.amount_pence, dep.currency) + (dep.type === 'per_cover' ? ' a guest' : '') + ' is taken when you book.'
+              : 'Some bookings need a deposit, depending on the party and the time: we\'ll say before you book.'));
         }
         if (LARGE_PARTY_TEXT) {
           root.appendChild(el('p', { class: 'rsub', style: 'margin-top:14px' }, LARGE_PARTY_TEXT));
@@ -1233,12 +1251,25 @@ const _accentEffective = _btnBg || it.accent
         );
         root.appendChild(form);
 
+        // The deposit this party at this time needs (none = a free booking).
         var dep = depositOf(state.venue);
+        var quote = null;
         if (dep) {
-          root.appendChild(el('div', { class: 'rdeposit', 'data-testid': 'rw-deposit' },
-            el('strong', {}, 'Deposit ' + depositLine(state.venue, state.covers)),
-            el('p', { class: 'rsub' }, 'Paid now to hold your table. ' + depositRuleText(dep)),
-          ));
+          needQuote();
+          quote = quoteNow();
+          if (!quote) {
+            root.appendChild(el('div', { class: 'rdeposit', 'data-testid': 'rw-deposit-wait' },
+              el('p', { class: 'rsub', style: 'margin:0' }, 'Checking whether a deposit is needed\u2026')));
+          } else if (quote.failed) {
+            root.appendChild(el('p', { class: 'rerr', 'data-testid': 'rw-deposit-failed' },
+              'We couldn\'t check the deposit for this booking. Please go back and pick the time again.'));
+          } else if (quote.pence > 0) {
+            root.appendChild(el('div', { class: 'rdeposit', 'data-testid': 'rw-deposit' },
+              el('strong', {}, 'Deposit ' + depositLine(quote)),
+              el('p', { class: 'rsub' }, 'Paid now to hold your table. ' + depositRuleText(quote)),
+            ));
+          }
+          if (quote && !quote.failed && !(quote.pence > 0)) dep = null;
         }
 
         if (state.error) {
@@ -1254,7 +1285,8 @@ const _accentEffective = _btnBg || it.accent
           el('button', { class: 'rbtn secondary', onclick: function(){ goto(3); } }, '← Time'),
           el('button', {
             class: 'rbtn',
-            disabled: state.loading,
+            disabled: state.loading || (dep && (!quote || quote.failed)),
+            'data-testid': 'rw-continue',
             onclick: function(){
               var name = (state.details.name || '').trim();
               if (name.length < 2) {
@@ -1279,7 +1311,7 @@ const _accentEffective = _btnBg || it.accent
               createHoldThenConfirm();
             },
           }, state.loading ? (dep ? 'Holding your table\u2026' : 'Booking…')
-             : dep ? 'Continue to payment \u00b7 ' + money(depositPence(state.venue, state.covers), dep.currency)
+             : dep ? (quote && quote.pence ? 'Continue to payment \u00b7 ' + money(quote.pence, quote.currency) : 'Continue')
              : 'Confirm booking'),
         ));
       }

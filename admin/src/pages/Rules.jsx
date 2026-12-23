@@ -1,7 +1,7 @@
 // src/pages/Rules.jsx
 // Booking rules + deposit rules editor per venue.
 
-import { useState, forwardRef } from 'react'
+import { useState, useEffect, forwardRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -10,6 +10,8 @@ import { Save } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import DepositBands, { bandForm, bandsToSend } from '@/components/bookings/DepositBands'
+import { bandProblems } from '@shared/deposits.js'
 
 const BookingRulesSchema = z.object({
   slot_duration_mins:        z.coerce.number().int().min(15).max(480),
@@ -36,8 +38,6 @@ const DepositSchema = z.object({
   deposit_amount:      z.preprocess(blankToNull, z.coerce.number().positive('Enter the deposit').nullable()).optional(),
   currency:            z.string().length(3).default('GBP'),
   refund_hours_before: z.preprocess(blankToNull, z.coerce.number().int().min(0).nullable()).optional(),
-}).superRefine((d, ctx) => {
-  if (d.requires_deposit && !d.deposit_amount) ctx.addIssue({ code: 'custom', path: ['deposit_amount'], message: 'Enter the deposit' })
 })
 
 function FormField({ label, hint, error, children }) {
@@ -141,10 +141,27 @@ export default function Rules() {
 
   const requiresDeposit = watchDeposit('requires_deposit')
 
+  // The bands (bookings.deposit-bands): held here, sent whole with the rule.
+  const [bands, setBands] = useState([])
+  const [depositError, setDepositError] = useState(null)
+  useEffect(() => {
+    setBands((deposit?.bands || []).map(bandForm))
+    setDepositError(null)
+  }, [deposit])
+
   const depositMutation = useMutation({
     mutationFn: (data) => api.post(`/venues/${venueId}/deposit-rules`, data),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['deposit-rules', venueId] }),
   })
+
+  // The rule's own amount is for parties no band fits: with bands it may be left empty.
+  const saveDeposit = data => {
+    setDepositError(null)
+    const sent = bandsToSend(bands)
+    if (bandProblems(sent).length) return setDepositError('Fix the bands first: each says what is wrong.')
+    if (data.requires_deposit && !data.deposit_amount && !sent.length) return setDepositError('Enter the deposit, or add a band')
+    depositMutation.mutate({ ...data, deposit_amount: data.deposit_amount || null, bands: sent })
+  }
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -354,10 +371,10 @@ export default function Rules() {
           </form>
 
           {/* ── Deposit rules ─────────────────────────────── */}
-          <form onSubmit={submitDeposit(data => depositMutation.mutate(data))}>
+          <form onSubmit={submitDeposit(saveDeposit)}>
             <Section
               title="Deposit"
-              description="Guests booking online pay a deposit by card to hold their table, to your Stripe account. Bookings your staff add take no deposit."
+              description="Guests booking online pay a deposit by card to hold their table, to your Stripe account. It can depend on the party's size and the sitting (bands)."
             >
               <label className="flex items-center gap-2 cursor-pointer min-h-[48px] touch-manipulation">
                 <input type="checkbox" {...regDeposit('requires_deposit')} className="w-5 h-5" data-testid="deposit-on" />
@@ -385,7 +402,7 @@ export default function Rules() {
                     </select>
                   </FormField>
                   <div className="grid grid-cols-2 gap-4">
-                    <FormField label="Amount" error={errDeposit.deposit_amount?.message}>
+                    <FormField label="Amount" hint="With bands: for parties no band fits (empty: nothing)." error={errDeposit.deposit_amount?.message}>
                       <TextInput type="number" step="0.01" inputMode="decimal" {...regDeposit('deposit_amount')} data-testid="deposit-amount" />
                     </FormField>
                     <FormField label="Currency">
@@ -399,8 +416,18 @@ export default function Rules() {
                   >
                     <TextInput type="number" inputMode="numeric" {...regDeposit('refund_hours_before')} className="w-40" data-testid="deposit-refund-hours" />
                   </FormField>
+                  <DepositBands
+                    bands={bands}
+                    onChange={setBands}
+                    rule={{
+                      deposit_type: watchDeposit('deposit_type'),
+                      deposit_amount: watchDeposit('deposit_amount'),
+                      currency: watchDeposit('currency'),
+                    }}
+                  />
                 </div>
               )}
+              {depositError && <p className="text-sm text-destructive" data-testid="deposit-error">{depositError}</p>}
               {depositMutation.isError && (
                 <p className="text-sm text-destructive">{depositMutation.error?.message || 'Couldn\'t save'}</p>
               )}

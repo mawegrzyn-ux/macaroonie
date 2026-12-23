@@ -49,6 +49,7 @@
     "admin/src/pages/Timeline.jsx",
     "admin/src/pages/mobile/MobileGuestList.jsx",
     "admin/src/pages/mobile/MobileTimeline.jsx",
+    "admin/src/pages/docs/booking-deposits.jsx",
     "admin/src/pages/docs/phone-bookings.jsx",
     "admin/src/pages/help/bookings.jsx",
     "admin/src/pages/help/customers.jsx",
@@ -77,6 +78,7 @@
     "api/src/services/depositSvc.js",
     "api/src/services/guestBookingSvc.js",
     "api/src/services/holdBooking.js",
+    "api/test/booking-deposits-bands.test.mjs",
     "api/test/booking-deposits.test.mjs",
     "api/test/bookings-business-names.test.mjs",
     "api/test/bookings-exception-days.test.mjs",
@@ -87,7 +89,9 @@
     "api/test/bookings-test-data.test.mjs",
     "api/test/customers-delete.test.mjs",
     "shared/bookingEmail.js",
-    "shared/test/bookingEmail.test.mjs"
+    "shared/deposits.js",
+    "shared/test/bookingEmail.test.mjs",
+    "shared/test/deposits.test.mjs"
    ],
    "public": [
     "admin/src/components/bookings/BookingDrawer.jsx",
@@ -99,6 +103,7 @@
     "api/src/services/guestBookingSvc.js",
     "api/src/services/holdBooking.js",
     "shared/bookingEmail.js",
+    "shared/deposits.js",
     "shared/nav/bookings.js"
    ]
   },

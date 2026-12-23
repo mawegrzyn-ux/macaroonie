@@ -36,6 +36,27 @@ export function Section() {
         </li>
         <li>Press <strong>Save deposit rules</strong>.</li>
       </ol>
+
+      <H3>A deposit by party size or by sitting (bands)</H3>
+      <P>
+        Under the amount, <strong>Bands by party size and sitting</strong> lets the deposit depend on the booking.
+        Press <strong>Add a band</strong> for each rule, for example:
+      </P>
+      <ul className="space-y-1 text-sm text-muted-foreground list-disc list-inside ml-2 mb-4">
+        <li>Guests from 1 to 5, Asks: Nothing.</li>
+        <li>Guests from 6 to 9, Asks: An amount a guest, 10.</li>
+        <li>Guests from 10, to left empty (any size above), Asks: An amount a guest, 20.</li>
+      </ul>
+      <P>
+        Give a band <strong>Times from</strong> and <strong>until</strong> to make it one sitting: for example
+        dinner from 17:00 until 23:00, An amount a booking, 15. The bands are checked from the top, and the first one
+        that fits the party (and the booking&apos;s time, when the band has times) sets the deposit, so put the most
+        particular bands first. Drag a band by its grip to move it. A party no band fits pays the amount above it; with
+        bands you can leave that amount empty, and they pay nothing. <strong>Try it</strong> under the bands shows
+        what a party of that size at that time would pay. Nothing changes until you press{' '}
+        <strong>Save deposit rules</strong>. In the widget the guest sees the deposit for their party and time once
+        they pick the time; a party that pays nothing books as usual.
+      </P>
       <InfoBox type="warn">
         While deposits are on and Stripe isn&apos;t connected (or not ready yet), the Booking rules page says so in
         amber, and guests can&apos;t book that venue online at all: the widget asks them to phone instead.
