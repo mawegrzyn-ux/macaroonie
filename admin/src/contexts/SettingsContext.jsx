@@ -1,9 +1,12 @@
 // src/contexts/SettingsContext.jsx
-// Manages global app settings persisted in localStorage.
-// On mount, applies saved theme colour and status colours to CSS variables.
+// The office's settings that every page draws with. The theme colour and the
+// rail are the group's (GET /api/me office_look, migration 401): each shell
+// hands them on with useGroupLook(me), and the last ones seen are kept in this
+// browser only so the first paint has them. The status and timeline colours
+// are this browser's own (localStorage).
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import { hexToHsl, officeColours } from '@/lib/officeColours'
+import { hexToHsl, isHex, officeColours, railColours } from '@/lib/officeColours'
 
 export { hexToHsl }
 
@@ -84,7 +87,7 @@ export function deriveBorderFromBg(hex) {
 
 // ── CSS variable application ────────────────────────────────────
 
-export function applyTheme(hex) {
+export function applyTheme(hex, rail = 'colour') {
   const hsl = hexToHsl(hex)
   if (!hsl) return
   document.documentElement.style.setProperty('--primary', hsl)
@@ -95,6 +98,18 @@ export function applyTheme(hex) {
   for (const [name, value] of Object.entries({
     '--office-on-fill': hexToHsl(c.onFill), '--office-ink': hexToHsl(c.ink), '--office-ground': hexToHsl(c.ground),
     '--office-tile': hexToHsl(c.tile), '--office-line': hexToHsl(c.line),
+  })) document.documentElement.style.setProperty(name, value)
+  look = { ...look, theme: hex, rail }
+  applyRail()
+}
+
+// The rail needs both of the group's colours, and they arrive apart: the theme
+// from the settings, the website's accent from GET /api/me.
+let look = { theme: DEFAULT_THEME_HEX, accent: null, rail: 'colour' }
+function applyRail() {
+  const r = railColours(look.theme, look.accent, look.rail)
+  for (const [name, value] of Object.entries({
+    '--rail': r.rail, '--rail-words': r.onRail, '--rail-quiet': r.quiet, '--rail-hover': r.hover, '--rail-on': r.on, '--rail-on-words': r.onOn,
   })) document.documentElement.style.setProperty(name, value)
 }
 
@@ -117,6 +132,8 @@ export function applySiteTheme(siteTheme) {
     root.setProperty(`--site-${role}-fg`, `hsl(${fgForHex(hex)})`)
   }
   if (siteTheme.accent) root.setProperty('--site-accent-soft', hexToRgba(siteTheme.accent, 0.16))
+  look = { ...look, accent: siteTheme.accent }
+  applyRail()
 }
 
 // Write --status-{name}-bg and --status-{name}-bd CSS variables for each status.
@@ -137,20 +154,19 @@ function load() {
     const s = JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {}
     return {
       themeHex:         s.themeHex         ?? DEFAULT_THEME_HEX,
+      rail:             s.rail             ?? 'colour',
       statusColours:    { ...DEFAULT_STATUS_COLOURS, ...(s.statusColours ?? {}) },
       timelineBg:       s.timelineBg       ?? DEFAULT_TIMELINE_BG,
       greyColour:       s.greyColour       ?? DEFAULT_GREY_COLOUR,
       startLineColour:  s.startLineColour  ?? DEFAULT_START_LINE_COLOUR,
       showStartLine:          s.showStartLine          ?? true,
       headerBgStrips:         s.headerBgStrips         ?? false,
-      sidebarExpandedDefault: s.sidebarExpandedDefault ?? true,
     }
   } catch {
     return {
-      themeHex: DEFAULT_THEME_HEX, statusColours: DEFAULT_STATUS_COLOURS,
+      themeHex: DEFAULT_THEME_HEX, rail: 'colour', statusColours: DEFAULT_STATUS_COLOURS,
       timelineBg: DEFAULT_TIMELINE_BG, greyColour: DEFAULT_GREY_COLOUR,
       startLineColour: DEFAULT_START_LINE_COLOUR, showStartLine: true, headerBgStrips: false,
-      sidebarExpandedDefault: true,
     }
   }
 }
@@ -163,7 +179,7 @@ export function SettingsProvider({ children }) {
 
   // Apply all customisations on first render (before any page visit)
   useEffect(() => {
-    applyTheme(settings.themeHex)
+    applyTheme(settings.themeHex, settings.rail)
     applyStatusColours(settings.statusColours)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -176,9 +192,11 @@ export function SettingsProvider({ children }) {
     })
   }
 
-  const setThemeHex = useCallback((hex) => {
-    applyTheme(hex)
-    update({ themeHex: hex })
+  // The group's look, or a colour being tried on the Settings page.
+  const setGroupLook = useCallback(({ colour, rail }) => {
+    const hex = isHex(colour) ? colour : DEFAULT_THEME_HEX
+    applyTheme(hex, rail)
+    update({ themeHex: hex, rail })
   }, [])
 
   const setStatusColour = useCallback((status, hex) => {
@@ -215,10 +233,6 @@ export function SettingsProvider({ children }) {
     update({ headerBgStrips: val })
   }, [])
 
-  const setSidebarExpandedDefault = useCallback((val) => {
-    update({ sidebarExpandedDefault: val })
-  }, [])
-
   return (
     <Ctx.Provider value={{
       themeHex:                settings.themeHex,
@@ -228,8 +242,8 @@ export function SettingsProvider({ children }) {
       startLineColour:         settings.startLineColour,
       showStartLine:           settings.showStartLine,
       headerBgStrips:          settings.headerBgStrips,
-      sidebarExpandedDefault:  settings.sidebarExpandedDefault,
-      setThemeHex,
+      rail:                    settings.rail,
+      setGroupLook,
       setStatusColour,
       resetStatusColours,
       setTimelineBg,
@@ -237,7 +251,6 @@ export function SettingsProvider({ children }) {
       setStartLineColour,
       setShowStartLine,
       setHeaderBgStrips,
-      setSidebarExpandedDefault,
     }}>
       {children}
     </Ctx.Provider>
@@ -246,4 +259,11 @@ export function SettingsProvider({ children }) {
 
 export function useSettings() {
   return useContext(Ctx)
+}
+
+/** For a shell: draws the group's look as soon as GET /api/me says what it is. */
+export function useGroupLook(me) {
+  const { setGroupLook } = useSettings()
+  const { colour, rail } = me?.office_look ?? {}
+  useEffect(() => { if (rail) setGroupLook({ colour, rail }) }, [colour, rail, setGroupLook])
 }

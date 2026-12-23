@@ -1566,6 +1566,8 @@
     "shared/test/navSearch.test.mjs",
     "shared/todayTasks.js",
     "api/src/routes/businessDetails.js",
+    "api/src/routes/officeLook.js",
+    "api/test/shell-office-look.test.mjs",
     "admin/src/components/settings/**",
     "api/test/shell-business-details.test.mjs"
    ],

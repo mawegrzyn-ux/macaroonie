@@ -69,6 +69,30 @@ export function hexToHsl(hex) {
   return `${h} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`
 }
 
+// The dark rail, for a group that picks it (docs/OFFICE_UI.md 5.1).
+const DARK_RAIL = '#20242a'
+// Under this contrast two fills can't be told apart at a glance.
+const APART = 1.9
+
+/**
+ * The rail's colours: the group's own, or the dark one. The key you are on is
+ * the website's accent on the group's colour, and the group's colour on the
+ * dark rail; when the two are too close to tell apart, a tint of the rail.
+ *   rail, onRail, quiet   the rail, its words, its keys at rest
+ *   hover, on, onOn       a key under a finger, the key you are on and its words
+ */
+export function railColours(theme, accent, kind = 'colour') {
+  const { fill } = officeColours(theme)
+  const rail = kind === 'dark' ? DARK_RAIL : fill
+  const onRail = inkOn(rail)
+  const mark = kind === 'dark' ? fill : accent
+  const on = isHex(mark) && contrast(mark, rail) >= APART ? mark : mix(rail, onRail, 0.24)
+  // At rest a key's words still read on the rail: most of the way to full strength.
+  let quiet = mix(rail, onRail, 0.78)
+  for (let t = 0.82; contrast(quiet, rail) < READS_AT && t <= 1; t += 0.06) quiet = mix(rail, onRail, Math.min(1, t))
+  return { rail, onRail, quiet, hover: mix(rail, onRail, 0.14), on, onOn: inkOn(on) }
+}
+
 /**
  * What the office draws from a group's theme colour, as #rrggbb:
  *   fill, onFill   the one filled button and the words on it
