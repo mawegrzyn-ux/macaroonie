@@ -85,7 +85,7 @@ export const starters = [
   starter({
     key: 'menu_engineering_month',
     name: 'Menu engineering this month',
-    about: 'Each dish sold this month in each menu section as a star (sells well and earns at least the section\'s average gross profit per unit), plough-horse (sells well, earns less), puzzle (earns more, sells little) or dog (neither), at each venue, with its units, share of the section, GP per unit, total GP, cost % and what to do with it; a dish on the menu that sold nothing is listed as sold nothing. From usage from sales; a meal deal is one dish of its own section.',
+    about: 'Each dish sold this month in each menu section as a star (sells well and earns at least the section\'s average gross profit per unit), plough-horse (sells well, earns less), puzzle (earns more, sells little) or dog (neither), at each venue, with its units, share of the section, GP per unit, total GP, cost % and what to do with it; a dish on the menu with no sales is listed as such. From usage from sales; a meal deal is one dish of its own section.',
     period: { relative: 'this_month' },
     // inventory.engineering-more: each venue engineered on its own (the subject has a venue since wave 5).
     spec: {

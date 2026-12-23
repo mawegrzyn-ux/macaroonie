@@ -54,7 +54,7 @@ const ALLERGEN_TABLES = [...DISH_MARGIN_TABLES, 'allergen_checks', 'calorie_chec
 export const COVERAGE_TABLES = [...DISH_MARGIN_TABLES, 'pos_check_lines', 'pos_checks', 'pos_days', 'pos_devices', 'order_items', 'orders', 'ext_check_lines', 'ext_checks', 'ext_line_parts']
 // And menu engineering (phase 7a): usage from sales and the menus' sections and dishes it names.
 export const ENGINEERING_TABLES = ['dish_cost_days', 'menu_sections', 'menu_items', 'menus']
-const CLASS_LABELS = { star: 'Star', plough_horse: 'Plough-horse', puzzle: 'Puzzle', dog: 'Dog', not_costed: 'Not costed', unsold: 'Sold nothing' }
+const CLASS_LABELS = { star: 'Star', plough_horse: 'Plough-horse', puzzle: 'Puzzle', dog: 'Dog', not_costed: 'Not costed', unsold: 'No sales' }
 const SALES = [COSTING, 'pos_reports']
 const CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills' }
 const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out (a service, or no longer on a menu)' }
@@ -374,7 +374,7 @@ export const subjects = [
       coverage: choice('coverage', DISH_COVERAGE, { label: 'Costed' }),
       gaps: number('gaps', { label: 'Gaps', decimals: 0 }),
       // inventory.margins-basis-more: what was paid at the venue (its stock ledger), beside the standard prices.
-      cost_last: pounds('cost_last', { label: 'Dish cost at last paid', adds: false, needs: COSTING, synonyms: ['last paid cost'], about: 'One serving at the latest price paid at the venue (or what came in by transfer). Empty where nothing was paid for an ingredient there.' }),
+      cost_last: pounds('cost_last', { label: 'Dish cost at last paid', adds: false, needs: COSTING, synonyms: ['last paid cost'], about: 'One serving at the latest price paid at the venue (or what came in by transfer). Empty where an ingredient has no price paid there.' }),
       gp_last: money('gp_last_pence', { label: 'Gross profit at last paid', adds: false, needs: COSTING }),
       cost_pct_last: percent('cost_pct_last', { label: 'Cost % at last paid', needs: COSTING }),
       cost_average: pounds('cost_average', { label: 'Dish cost at average paid', adds: false, needs: COSTING, synonyms: ['average paid cost'], about: 'One serving at the weighted average paid for what the venue holds, carried through its stock.' }),
@@ -401,7 +401,7 @@ export const subjects = [
     one: 'dish sold in a menu section',
     area: 'recipes',
     module: COSTING,
-    about: 'Each dish sold in each menu section over the period at each venue (each venue engineered on its own sales), by Kasavana and Smith (a dish on the menu that sold nothing counts as one of its section\'s dishes, listed as sold nothing): popular when its share of the section\'s units is at least 70% of an equal share, profitable when its gross profit per unit is at least the section\'s average per unit sold; stars, plough-horses, puzzles and dogs, with what to do with each. From usage from sales: units that couldn\'t be costed count for popularity, never for gross profit (the costed units of a day count). A meal deal rung up as a deal is one dish of its own section; an automatic deal the till found among dishes rung up one by one is a discount over them, which count in their own sections at what they took.',
+    about: 'Each dish sold in each menu section over the period at each venue (each venue engineered on its own sales), by Kasavana and Smith (a dish on the menu with no sales in the period counts as one of its section\'s dishes): popular when its share of the section\'s units is at least 70% of an equal share, profitable when its gross profit per unit is at least the section\'s average per unit sold; stars, plough-horses, puzzles and dogs, with what to do with each. From usage from sales: units that couldn\'t be costed count for popularity, never for gross profit (the costed units of a day count). A meal deal rung up as a deal is one dish of its own section; an automatic deal the till found among dishes rung up one by one is a discount over them, which count in their own sections at what they took.',
     from: { work: 'menu_engineering', tables: ENGINEERING_TABLES },
     idType: 'text',
     venue: 'venue_id',

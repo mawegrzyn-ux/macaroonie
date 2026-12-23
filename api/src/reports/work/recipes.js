@@ -187,7 +187,7 @@ export const RECIPE_WORKS = {
         for (const d of s.dishes) {
           rows.push({
             tenant_id: tenantId, id: venueId + '|' + s.section_id + '|' + d.dish_id, date: span.to, venue_id: venueId, menu_id: s.menu_id, section_id: s.section_id, dish_id: d.dish_id,
-            dish: d.name, section: s.section, menu: s.menu, kind: d.kind || 'dish', class: d.class || 'not_costed', popular: d.popular, profitable: d.profitable,
+            dish: d.name, section: s.section, menu: s.menu, kind: d.kind || 'dish', class: d.class || 'not_costed', popular: !!d.popular, profitable: d.profitable === true,
             units: d.units, share_pct: d.share_pct, popular_pct: s.popular_pct, costed_units: d.costed_units, uncosted_units: d.uncosted_units,
             net_pence: d.net_pence, cost_pence: d.cost_pence, gp_pence: d.gp_pence, gp_per_unit_pence: d.gp_per_unit_pence,
             avg_gp_per_unit_pence: s.avg_gp_per_unit_pence, cost_pct: d.cost_pct, suggestion: classWords(d.class).suggestion,
