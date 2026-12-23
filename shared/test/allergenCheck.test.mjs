@@ -230,7 +230,7 @@ test('the check: the union over every scope against the one declaration; "nothin
   const none = dishCheck(c.dishes.get('d-norecipe'), [scopeSuggestion('d-norecipe', { venue_id: SOHO }, c)], { celery: 'contains' }, names)
   assert.equal(none.checkable, false)
   assert.deepEqual(none.differences, [])
-  assert.ok(!checksDish(c.dishes.get('d-deal')), 'a meal deal\'s allergens are its dishes\'')
+  assert.ok(checksDish(c.dishes.get('d-deal')), 'a meal deal is checked from its dishes (inventory.allergen-checks-wider)')
   assert.ok(!checksDish(c.dishes.get('d-candle')), 'goods have no allergens')
   assert.ok(checksDish(dish))
 })

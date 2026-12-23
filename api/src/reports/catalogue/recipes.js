@@ -18,12 +18,23 @@
 // serving of its recipe (shared/calorieCheck.js), as last worked out.
 // Recipe history (migration 379): what each recipe cost on past days, the
 // recipe as it was then (recipe_versions) at that day's prices.
+// inventory.allergen-reports (23 Dec 2026, migration 397): Allergen checks by
+// venue and Allergens unknown by venue, worked out for each run by the
+// Allergens tab's own rule (work/recipes.js, the check's own gaps); Calorie
+// checks' words are stored by the check (calorieWords()), never written again in SQL.
 
 import { subject, text, number, money, percent, yesno, choice, moment, sum, avg, count, countDistinct, one, many } from './define.js'
 import { CREEP_SOURCES } from '../../../../shared/priceCreep.js'
 import { CHECK_STATUSES } from '../../../../shared/allergenCheck.js'
 import { CALORIE_KINDS } from '../../../../shared/calorieCheck.js'
 
+// inventory.allergen-reports: what the allergen check reads (the work subjects' from.tables), and its words.
+const VENUE_STATES = { open: 'Differs', accepted: 'Accepted', dismissed: 'Dismissed', agree: 'Agrees', incomplete: 'Not all known', not_checkable: 'Can\'t check (no recipe)' }
+const GAP_REASONS = {
+  unknown: 'Product\'s allergens not put in', no_product: 'No supplier product', substitute: 'Delivered instead', no_recipe: 'No recipe here',
+  empty: 'Recipe has no ingredients', draft: 'Draft recipe', option: 'Option with no rule', item_gone: 'Ingredient gone', not_dish: 'Linked to a prep recipe',
+  custom_choice: 'Typed-in meal deal choice', no_picks: 'Meal deal with no dishes',
+}
 const CALORIE_KIND_LABELS = Object.fromEntries(Object.entries(CALORIE_KINDS).map(([k, v]) => [k, v.label]))
 
 const COSTING = 'costing'
@@ -38,6 +49,7 @@ export const RECIPE_COST_TABLES = ['recipes', 'recipe_lines', 'inv_item_units']
 // And a dish's margin (phase 2): the links, the option rules and the targets
 // too. Read by the dish margins work, so they are decided as read.
 export const DISH_MARGIN_TABLES = [...RECIPE_COST_TABLES, 'recipe_links', 'recipe_option_rules', 'costing_settings']
+const ALLERGEN_TABLES = [...DISH_MARGIN_TABLES, 'allergen_checks', 'calorie_checks', 'inv_quotes', 'menu_dietary_tags', 'menus', 'menu_sections', 'menu_items', 'purchase_orders', 'purchase_order_lines']
 // And coverage by sales (phase 3): what was sold on each channel too (pos_devices tells a kiosk's checks from the till's).
 export const COVERAGE_TABLES = [...DISH_MARGIN_TABLES, 'pos_check_lines', 'pos_checks', 'pos_days', 'pos_devices', 'order_items', 'orders', 'ext_check_lines', 'ext_checks', 'ext_line_parts']
 // And menu engineering (phase 7a): usage from sales and the menus' sections and dishes it names.
@@ -568,17 +580,16 @@ export const subjects = [
     from: 'calorie_checks',
     name: 'dish',
     open: { page: '/recipes?tab=allergens&check=:id', module: 'recipes', id: 'dish_id' },
-    // fingerprint: read by the difference's words only (the 'under' figure), not a field of its own.
-    skip: ['menu_id', 'scopes', 'history', 'updated_at', 'venue_ids'],
+    // fingerprint: what a decision holds for, not a field of its own.
+    skip: ['menu_id', 'scopes', 'history', 'updated_at', 'venue_ids', 'fingerprint'],
     fields: {
       dish: text('dish', { label: 'Dish', synonyms: ['menu item'] }),
       menu: text('menu', { label: 'Menu' }),
       section: text('section', { label: 'Section' }),
       status: choice('status', CHECK_STATUSES, { label: 'Status', about: 'Open: nobody has decided. Accepted: the suggested figure was written into the menu\'s draft. Dismissed: kept as declared, with a note.' }),
       kind: choice('kind', CALORIE_KIND_LABELS, { label: 'What differs', about: 'No calories declared; the declared figure differs (beyond 10%); or the dish declares less than what is known already comes to.' }),
-      // calorieWords() (shared/calorieCheck.js) in SQL, word for word: figures with thousands separators, and the
-      // 'under' figure (what is known so far) from the stored fingerprint (calorieFingerprint(): kind:declared:suggested:lower).
-      difference: text({ sql: "(CASE {t}.kind WHEN 'missing' THEN 'The recipe comes to ' || to_char({t}.suggested_kcal, 'FM999,999,999,990') || ' kcal; the dish declares no calories' WHEN 'differs' THEN 'The recipe comes to ' || to_char({t}.suggested_kcal, 'FM999,999,999,990') || ' kcal; the dish declares ' || to_char({t}.declared_kcal, 'FM999,999,999,990') || ' kcal' WHEN 'under' THEN 'What is known already comes to ' || to_char(NULLIF(split_part({t}.fingerprint, ':', 4), '')::numeric, 'FM999,999,999,990') || ' kcal; the dish declares ' || to_char({t}.declared_kcal, 'FM999,999,999,990') || ' kcal' END)" }, {
+      // The words are calorieWords()'s, stored by the check (migration 397): never written again in SQL.
+      difference: text('difference', {
         label: 'Calories difference', synonyms: ['calorie', 'calories', 'kcal', 'energy'],
         about: 'The difference in words: "The recipe comes to 722 kcal; the dish declares 600 kcal".',
       }),
@@ -605,5 +616,81 @@ export const subjects = [
     },
     list: ['dish', 'menu', 'status', 'difference', 'suggested_kcal', 'declared_kcal', 'gaps', 'decided_by'],
     sort: [{ by: 'dish', dir: 'asc' }],
+  }),
+  // inventory.allergen-reports (23 Dec 2026): each dish's allergen check at each venue it is sold
+  // at, worked out for each run by the Allergens tab's own rule (work/recipes.js), never stored.
+  subject({
+    key: 'recipes.allergen_venues',
+    label: 'Allergen checks by venue',
+    one: 'dish at a venue',
+    area: 'recipes',
+    module: 'recipes',
+    about: 'Each food dish and meal deal on the menus (as being edited) at each venue it is sold at: what its declared allergens are against what the recipes suggest there (the supplier products that venue orders), worked out now by the Recipes page\'s Allergens tab\'s own rule. A meal deal\'s come from the dishes it holds. With the dish\'s decision (accepted or dismissed) where someone made one; a venue whose products agree says so on its own row.',
+    from: { work: 'allergen_venues', tables: ALLERGEN_TABLES },
+    idType: 'text',
+    venue: 'venue_id',
+    name: 'dish',
+    open: { page: '/recipes?tab=allergens&check=:id', module: 'recipes', id: 'dish_id' },
+    fields: {
+      dish: text('dish', { label: 'Dish', synonyms: ['menu item', 'meal deal'] }),
+      menu: text('menu', { label: 'Menu' }),
+      section: text('section', { label: 'Section' }),
+      kind: choice('kind', { dish: 'Dish', deal: 'Meal deal' }, { label: 'Kind' }),
+      state: choice('state', VENUE_STATES, { label: 'At this venue', synonyms: ['allergen status', 'check'], about: 'Differs (nobody decided), accepted, dismissed, agrees (every product known), not all known (nothing differs among what is known), or can\'t check (no recipe here).' }),
+      status: choice('status', CHECK_STATUSES, { label: 'Decision', about: 'The dish\'s own decision, over every venue: open, accepted or dismissed. Empty when nothing differs anywhere.' }),
+      differences: number('differences', { label: 'Differences', decimals: 0 }),
+      what_differs: text('what_differs', { label: 'What differs', synonyms: ['allergen', 'may contain', 'sesame', 'gluten', 'nuts'], about: 'Each difference at this venue in words.' }),
+      allergens: text('allergens', { label: 'Allergens that differ' }),
+      suggested: text('suggested', { label: 'Suggested by the recipes' }),
+      declared: text('declared', { label: 'Declared' }),
+      gaps: number('gaps', { label: 'Allergens unknown', decimals: 0, about: 'What isn\'t known at this venue: ingredients whose product has no allergens (or no supplier product), no recipe, a typed-in meal deal choice.' }),
+      unknown: text('unknown', { label: 'What isn\'t known' }),
+      complete: yesno('complete', { label: 'Every product known' }),
+      recipe: text('recipe', { label: 'Recipe used' }),
+      decided_by: text('decided_by', { label: 'Decided by' }),
+      note: text('note', { label: 'Why dismissed' }),
+    },
+    measures: {
+      dishes: count({ label: 'Dishes at venues', synonyms: ['allergen checks'] }),
+      differing: count({ label: 'Differ', where: "{t}.differences > 0", synonyms: ['allergen differences'] }),
+      open: count({ label: 'Open', where: "{t}.state = 'open'", synonyms: ['allergens to check'] }),
+      not_known: count({ label: 'Not all known', where: "{t}.state = 'incomplete'" }),
+      unknown_total: sum('gaps', { label: 'Allergens unknown' }),
+    },
+    list: ['dish', 'venue.name', 'menu', 'state', 'what_differs', 'gaps'],
+    sort: [{ by: 'differences', dir: 'desc' }, { by: 'dish', dir: 'asc' }],
+  }),
+
+  // Each gap in the allergen check at each venue (an unknown ingredient, a dish with no recipe...),
+  // from the check's own gaps (work/recipes.js): what the old Items with unknown allergens couldn't say.
+  subject({
+    key: 'recipes.allergen_gaps',
+    label: 'Allergens unknown by venue',
+    one: 'gap at a venue',
+    area: 'recipes',
+    module: 'recipes',
+    about: 'What the allergen check can\'t know at each venue, dish by dish: an ingredient whose supplier product has no allergens put in, an item with no supplier product, a substitute delivered, a dish with no recipe there, a draft recipe, an option with no rule, a typed-in meal deal choice. Worked out now by the Allergens tab\'s own rule; each says how to fix it.',
+    from: { work: 'allergen_gaps', tables: ALLERGEN_TABLES },
+    idType: 'text',
+    venue: 'venue_id',
+    name: 'what',
+    open: { page: '/recipes?tab=allergens&check=:id', module: 'recipes', id: 'dish_id' },
+    fields: {
+      dish: text('dish', { label: 'Dish' }),
+      menu: text('menu', { label: 'Menu' }),
+      reason: choice('reason', GAP_REASONS, { label: 'Why not known' }),
+      item: text('item', { label: 'Ingredient', synonyms: ['item', 'inventory item'] }),
+      supplier: text('supplier', { label: 'Supplier' }),
+      product: text('product', { label: 'Product' }),
+      what: text('what', { label: 'What isn\'t known' }),
+      fix: text('fix', { label: 'How to fix' }),
+    },
+    measures: {
+      gaps: count({ label: 'Gaps', synonyms: ['allergens unknown'] }),
+      items: countDistinct('item_id', { label: 'Ingredients' }),
+      dishes: countDistinct('dish_id', { label: 'Dishes' }),
+    },
+    list: ['item', 'venue.name', 'supplier', 'product', 'dish', 'reason', 'fix'],
+    sort: [{ by: 'item', dir: 'asc' }],
   }),
 ]

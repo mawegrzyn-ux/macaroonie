@@ -93,6 +93,8 @@ export function checkView(r, venueNames = {}) {
   const c = r.check
   const view = {
     id: r.id ?? null, dish_id: r.dish_id, dish: r.dish, menu_id: r.menu_id, menu: r.menu, section: r.section,
+    // inventory.allergen-checks-wider: 'deal' for a meal deal (its suggestion is its dishes').
+    kind: r.kind || 'dish',
     venues: (r.venue_ids || []).map(v => venueNames[v]).filter(Boolean),
     status: c.checkable && (r.status || hasReview(c)) ? (r.status || 'open') : null,
     checkable: c.checkable, complete: c.complete, suggested: c.suggested, declared: c.declared,

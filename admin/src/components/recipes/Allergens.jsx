@@ -27,6 +27,8 @@
 // the menu's draft, Dismiss keeps it with a note), the Calories filter, and
 // the recipe editor's own figure with the declared figures of its dishes.
 // The rule is shared/calorieCheck.js.
+// inventory.allergen-checks-wider (23 Dec 2026): meal deals are checked from the dishes they hold
+// (DEAL_RULE says how), and a dish with no recipe sold as a stock item by that item's product.
 
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -38,7 +40,7 @@ import { inputCls, ErrorNote, Field } from '@/components/staff/shared'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Card, btn } from '@/components/purchasing/shared'
 import { STANDARD_ALLERGENS } from '@shared/menuTags.js'
-import { evidenceWords, checkState, pickedDifferences, isUnknownSubstitute, CHECK_STATES, DIFFERENCE_KINDS, NOTE_MAX } from '@shared/allergenCheck.js'
+import { evidenceWords, checkState, pickedDifferences, isUnknownSubstitute, CHECK_STATES, DIFFERENCE_KINDS, NOTE_MAX, DEAL_RULE } from '@shared/allergenCheck.js'
 import { CALORIE_KINDS, CALORIE_TOLERANCE } from '@shared/calorieCheck.js'
 
 const LABEL = Object.fromEntries(STANDARD_ALLERGENS.map(a => [a.key, a.label]))
@@ -67,6 +69,8 @@ const kcalText = n => (n == null ? '' : Number(n).toLocaleString('en-GB') + ' kc
 export const CALORIE_LAW = 'Calorie labelling on menus applies in England to businesses with 250 or more employees, and a franchise counts the whole network\'s employees. Confirm the detail for your business before relying on these figures: they are worked out from your recipes and item energy, as good as the figures under them.'
 const stateOf = checkState
 // A scope group's suggestion with no allergens: none only when everything is known.
+// Where a scope group's suggestion comes from: its recipe, a meal deal's dishes, or the stock item a dish is sold as.
+const groupSource = r => (r.deal ? 'from the dishes it holds' : r.stock_item_id ? r.name + ', sold as it is bought' : r.name)
 const groupEmpty = g => (!g.recipe ? 'No recipe linked here' : g.complete ? 'None of the 14' : 'Not known yet')
 const thingsWords = n => (n === 1 ? '1 thing' : n + ' things')
 const linkCls = 'inline-flex items-center min-h-[48px] underline touch-manipulation'
@@ -267,10 +271,11 @@ function CheckDetail({ row, venueId, canManage, canDecide, onClose }) {
           <p className="text-sm text-muted-foreground">{row.gaps[0]?.text || 'No recipe linked'}. {row.gaps[0]?.fix}</p>
         ) : (
           <div className="space-y-3">
+            {row.kind === 'deal' && <p className="text-xs text-muted-foreground" data-testid="allergen-deal-rule">{DEAL_RULE}</p>}
             <ul className="space-y-3" data-testid="allergen-groups">
               {groups.map((g, i) => (
                 <li key={i} className="space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground">{g.where.join(', ')}{g.recipe ? ': ' + g.recipe.name : ''}</p>
+                  <p className="text-xs font-medium text-muted-foreground">{g.where.join(', ')}{g.recipe ? ': ' + groupSource(g.recipe) : ''}</p>
                   <AllergenChips levels={g.levels} empty={groupEmpty(g)} />
                   {g.recipe && !g.complete && Object.keys(g.levels || {}).length > 0 && (
                     <p className="text-xs text-amber-800">So far: {thingsWords(g.gaps.length)} not known yet.</p>

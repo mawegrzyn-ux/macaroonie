@@ -36,8 +36,33 @@
 // dish_cost_days, read by services/menuEngineeringSvc.js): its class, units,
 // share, GP per unit against the section's average, total GP and cost %.
 
+// Allergen checks by venue and Allergens unknown by venue (inventory.allergen-reports, 23 Dec
+// 2026): each food dish and meal deal on the menus' drafts at each venue it is sold at, its check
+// worked out now at that venue's scopes only (checkRows() with perVenue in
+// services/allergenCheckSvc.js, the Allergens tab's own rule, never stored by a report), with the
+// dish's stored decision; and one row for each gap there (an ingredient whose allergens aren't
+// known, a dish with no recipe, a typed-in deal choice...), from the check's own gaps.
+
 import { loadRecipes, loadCosting } from '../../services/costingSvc.js'
 import { recipeCost } from '../../../../shared/costing.js'
+
+// A check at one venue on its own: its differences, its gaps and what the list says of it there.
+const venueState = (status, c) => (!c.checkable ? 'not_checkable' : status && (c.differences.length || status === 'accepted') ? status : c.differences.length ? 'open' : c.complete ? 'agree' : 'incomplete')
+
+/** checkRows() at each venue (perVenue), not stored, the venues of the report only. */
+async function allergenVenueRows(tx, tenantId, venueIds) {
+  const { checkRows } = await import('../../services/allergenCheckSvc.js')
+  const { rows, bundle } = await checkRows(tx, tenantId, { store: false, perVenue: true })
+  const want = venueIds ? new Set(venueIds) : null
+  const out = []
+  for (const r of rows) {
+    for (const v of r.venues || []) {
+      if (want && !want.has(v.venue_id)) continue
+      out.push({ r, venue_id: v.venue_id, c: v.check })
+    }
+  }
+  return { out, bundle }
+}
 
 export const RECIPE_WORKS = {
   recipe_costs: {
@@ -208,6 +233,53 @@ export const RECIPE_WORKS = {
             }
           }
         }
+      }
+      return rows
+    },
+  },
+}
+
+// inventory.allergen-reports (23 Dec 2026): the allergen check by venue, from the check's own rule.
+export const ALLERGEN_WORKS = {
+  allergen_venues: {
+    columns: [
+      ['tenant_id', 'uuid'], ['id', 'text'], ['venue_id', 'uuid'], ['dish_id', 'uuid'], ['menu_id', 'uuid'],
+      ['dish', 'text'], ['menu', 'text'], ['section', 'text'], ['kind', 'text'], ['state', 'text'], ['status', 'text'],
+      ['differences', 'int'], ['what_differs', 'text'], ['allergens', 'text'], ['suggested', 'text'], ['declared', 'text'],
+      ['gaps', 'int'], ['unknown', 'text'], ['complete', 'boolean'], ['recipe', 'text'], ['decided_by', 'text'], ['note', 'text'],
+    ],
+    async fill(tx, { tenantId, venueIds }) {
+      const { ALLERGEN_LABELS, ALLERGEN_KEYS } = await import('../../../../shared/allergenCheck.js')
+      const words = levels => ALLERGEN_KEYS.filter(k => levels?.[k]).map(k => ALLERGEN_LABELS[k] + (levels[k] === 'may_contain' ? ' (may contain)' : levels[k] === 'removable' ? ' (can be removed)' : '')).join(', ') || null
+      const { out } = await allergenVenueRows(tx, tenantId, venueIds)
+      return out.map(({ r, venue_id, c }) => ({
+        tenant_id: tenantId, id: r.dish_id + '|' + venue_id, venue_id, dish_id: r.dish_id, menu_id: r.menu_id,
+        dish: r.dish, menu: r.menu, section: r.section, kind: r.kind, state: venueState(r.status, c), status: r.status,
+        differences: c.checkable ? c.differences.length : 0,
+        what_differs: c.checkable ? c.differences.map(d => d.text).join('; ') || null : null,
+        allergens: c.checkable ? c.differences.map(d => d.label).join(', ') || null : null,
+        suggested: c.checkable ? words(c.suggested) : null, declared: words(c.declared),
+        gaps: c.gaps.length, unknown: c.gaps.slice(0, 10).map(g => g.text).join('; ') || null, complete: c.complete,
+        recipe: [...new Set(c.groups.map(g => g.recipe ? (g.recipe.deal ? 'Its dishes' : g.recipe.name) : null).filter(Boolean))].join(', ') || null,
+        decided_by: r.decided_by ?? null, note: r.note ?? null,
+      }))
+    },
+  },
+
+  allergen_gaps: {
+    columns: [
+      ['tenant_id', 'uuid'], ['id', 'text'], ['venue_id', 'uuid'], ['dish_id', 'uuid'], ['dish', 'text'], ['menu', 'text'],
+      ['reason', 'text'], ['item_id', 'uuid'], ['item', 'text'], ['supplier', 'text'], ['product', 'text'], ['what', 'text'], ['fix', 'text'],
+    ],
+    async fill(tx, { tenantId, venueIds }) {
+      const { out } = await allergenVenueRows(tx, tenantId, venueIds)
+      const rows = []
+      for (const { r, venue_id, c } of out) {
+        c.gaps.forEach((g, i) => rows.push({
+          tenant_id: tenantId, id: [r.dish_id, venue_id, i].join('|'), venue_id, dish_id: r.dish_id, dish: r.dish, menu: r.menu,
+          reason: g.reason, item_id: g.item_id ?? null, item: g.item ?? null, supplier: g.supplier ?? null, product: g.product ?? null,
+          what: g.text, fix: g.fix ?? null,
+        }))
       }
       return rows
     },

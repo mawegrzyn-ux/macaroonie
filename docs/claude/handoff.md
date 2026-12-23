@@ -63,7 +63,9 @@ what order, what is not to be touched.
 - **Sessions in parallel take their own numbers.** On 22 Dec the owner asked for the open
   Inventory and food cost items and the open Table bookings items to be built in sessions of
   their own, beside the current work. Each was given its own migration and outstanding numbers so
-  branches can't collide: inventory migrations 379 to 389 and outstanding 530 to 559; bookings
+  branches can't collide: inventory outstanding 530 to 559 (inventory migrations were 379 and 380; since then each
+  takes the next number above main's highest when its branch starts, checked again before pushing: CI's
+  Rules check refuses a number at or below main's highest, so a reserved range doesn't work); bookings
   migrations from 390 and outstanding from 560. Nested pages used migration 378 and outstanding
   504 to 514. A new session checks main and the open branches before taking a number.
 - **The roadmap** is the owner's artifact "Macaroonie roadmap" (a Data artifact: its stories,
@@ -161,7 +163,10 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   wave 4, recipe editing and reading; 5, margins and prices; 6, counts, waste and transfers; 7,
   usage, variance and food cost; 8, ordering from suppliers; 9, catalogue, invoices and returns;
   10, Pepper for stock and costing; 11, production and labels; 12, venues per person, central
-  kitchen and franchisor recipes. Its numbers: migrations 381 to 389 left, outstanding 533 to 559.
+  kitchen and franchisor recipes. Its numbers: outstanding 533 to 559; migrations take the next
+  number above main's highest (wave 3b: 397, beside the Pepper session's 396). Wave 3b (meal deal
+  and stock-item allergen checks, allergen reports by venue; estimate row IF4, outstanding 533) is
+  on branch claude/inventory-allergen-deals (session_01N2DW322hosRtqVcm4M2YPp), then wave 4.
   Its three wave branches hold only merged work (their worktrees in this container may remain).
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.

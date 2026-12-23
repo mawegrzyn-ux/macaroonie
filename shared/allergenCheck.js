@@ -53,14 +53,24 @@
 //   checkFingerprint(check), dismissalHolds(was, now)   the fingerprint with those in it, and
 //                                  whether a dismissal still holds
 //   changeMarks(kind)              which checks a kind of change marks (allergens, calories)
+//
+// inventory.allergen-checks-wider (23 Dec 2026): meal deals and dishes sold as a stock item.
+//   stockItemOf(dish, ctx)         a dish with no recipe whose barcode is an inventory item's (ctx.goods):
+//                                  its suggestion is that item's product, as a recipe's line would be
+//   dealSuggestion(dealId, scope, ctx, mctx)   a meal deal's suggestion from its steps' dishes: an
+//                                  allergen every choice of a step a guest must pick in has is said at
+//                                  the weakest level they share; one only some choices (or a step a
+//                                  guest may skip) have is may contain (DEAL_RULE)
+//   dealScopes(deal, ctx, venueIds, mctx)   the scopes of every dish the deal can hold
+//   dishResults(dish, ctx, venueIds, mctx)  { scopes, results }: either kind of dish, the check's input
 
 import { STANDARD_ALLERGENS, LEVEL_LABELS } from './menuTags.js'
 import { usageOf, recipeUsage, offeredOptions, scopeText, needsCheck } from './costing.js'
 import { ASSISTANT_NAME } from './assistant.js'
 import { chooseQuote } from './procurement.js'
-import { isCombo } from './combos.js'
+import { isCombo, comboOf, stepChoices, comboItemIds } from './combos.js'
 import { needsAllergens } from './catalogue.js'
-import { dishesUsing } from './priceCreep.js'
+import { dishesUsing, dealsHolding } from './priceCreep.js'
 
 export const ALLERGEN_KEYS = STANDARD_ALLERGENS.map(a => a.key)
 export const ALLERGEN_LABELS = Object.fromEntries(STANDARD_ALLERGENS.map(a => [a.key, a.label]))
@@ -129,14 +139,16 @@ export function productWords(a) {
  * recipe of one of these (the closest link wins), so these hold every
  * recipe the dish can be made from. [{ venue_id, revenue_stream_id, order_type_id }].
  */
-export function dishScopes(dish, ctx, venueIds = []) {
+export function dishScopes(dish, ctx, venueIds = [], { dishIds = null } = {}) {
   const out = []
   const seen = new Set()
   const add = s => {
     const k = [s.venue_id, s.revenue_stream_id || '', s.order_type_id || ''].join('|')
     if (!seen.has(k)) { seen.add(k); out.push(s) }
   }
-  const links = (ctx.links || []).filter(l => l.dish_id === dish?.id)
+  // dishIds (a meal deal's, dealScopes()): the links of every dish it can hold.
+  const ids = new Set(dishIds || [dish?.id])
+  const links = (ctx.links || []).filter(l => ids.has(l.dish_id))
   for (const v of venueIds) {
     add({ venue_id: v, revenue_stream_id: null, order_type_id: null })
     for (const l of links) {
@@ -187,7 +199,16 @@ export function dishItems(dishId, scope = {}, ctx = {}) {
     else if (g.reason === 'not_dish') out.gaps.push({ reason: 'not_dish', text: g.text, fix: g.fix })
   }
   out.recipe = base.recipe ? { id: base.recipe.id, name: base.recipe.name } : null
-  if (!out.recipe) return out
+  if (!out.recipe) {
+    // inventory.allergen-checks-wider: sold as it is bought (a can, a bag of crisps): its stock item's product.
+    const stock = stockItemOf(dish, ctx)
+    if (stock && !out.gaps.some(g => g.reason === 'not_dish')) {
+      out.gaps = out.gaps.filter(g => g.reason !== 'no_recipe')
+      out.recipe = { id: null, name: stock.name, stock_item_id: stock.id }
+      out.entries.push({ item_id: stock.id, via: [dish.name], option: null })
+    }
+    return out
+  }
   // A recipe with nothing in it says nothing about allergens: unknown, never free.
   // (A prep recipe linked as the dish is a not_dish gap already: its lines aren't walked.)
   if (!out.entries.length && !out.gaps.some(g => g.reason === 'not_dish')) out.gaps.push({ reason: 'empty', recipe_id: out.recipe.id, text: out.recipe.name + ' has no ingredients yet', fix: 'Add what goes into ' + out.recipe.name + ' on the Recipes page.' })
@@ -326,6 +347,106 @@ export function scopeSuggestion(dishId, scope = {}, ctx = {}) {
 }
 
 /**
+ * The inventory item a dish is sold as (inventory.allergen-checks-wider): a
+ * dish with no recipe linked whose barcode is an inventory item's (ctx.goods:
+ * Map barcode -> item, the goods offer's index). Its allergens are that
+ * item's product at the venue. null when it has a recipe at any scope (the
+ * recipe wins: a link is the person's choice) or no such item.
+ */
+export function stockItemOf(dish, ctx = {}) {
+  if (!dish?.barcode) return null
+  if ((ctx.links || []).some(l => l.dish_id === dish.id)) return null
+  const item = get(ctx.goods, dish.barcode)
+  return item?.id ? { id: item.id, name: item.name } : null
+}
+
+/** The meal deal rule in words (the Help, the tab and Pepper say it). */
+export const DEAL_RULE = 'A meal deal\'s allergens come from the dishes it can hold: one that every choice of a step a guest must pick in has is said at the weakest level they share; one only some choices have, or one in a step a guest may skip, is may contain.'
+
+/** A deal's combo lookups: the menu's own (menuCtx()), else the ctx's dishes with no sections. */
+const dealCtx = (ctx, mctx) => mctx || ctx.combo || { itemsById: ctx.dishes instanceof Map ? Object.fromEntries(ctx.dishes) : (ctx.dishes || {}), sectionItems: {} }
+
+/** The scopes a meal deal can differ at: dishScopes() over the links of every dish it can hold. */
+export function dealScopes(deal, ctx, venueIds = [], mctx = null) {
+  return dishScopes(deal, ctx, venueIds, { dishIds: comboItemIds(deal, dealCtx(ctx, mctx)) })
+}
+
+const weaker = (a, b) => (rank(a) <= rank(b) ? a : b)
+
+/**
+ * A meal deal's suggested allergens at a scope (inventory.allergen-checks-wider),
+ * scopeSuggestion()'s shape, from each step's choices (each dish's own
+ * scopeSuggestion() there; goods and services hold none). A step a guest
+ * must pick in (a minimum, not shown only after another pick): an allergen
+ * every choice has is said at the weakest level they share; one some have is
+ * may contain. A step a guest may skip: may contain. A typed-in choice (no
+ * dish) is unknown. Evidence lines start with the deal and name the step and
+ * the dish (step, choice). recipe: { id: null, name, deal: true } when a
+ * choice has a recipe. mctx: the deal's menu's combo lookups (menuCtx()).
+ */
+export function dealSuggestion(dealId, scope = {}, ctx = {}, mctx = null) {
+  const deal = get(ctx.dishes, dealId)
+  const levels = {}
+  const evidence = {}
+  const gaps = []
+  let anyRecipe = false
+  let allComplete = true
+  let choicesSeen = 0
+  const combo = comboOf(deal)
+  const m = dealCtx(ctx, mctx)
+  for (const step of combo?.steps || []) {
+    const choices = stepChoices(step, { ...m, soldOut: null, selfId: deal.id })
+    if (!choices.length) continue
+    const must = !step.when && Number(step.min) > 0
+    const per = []
+    for (const c of choices) {
+      choicesSeen++
+      if (!c.item_id) {
+        allComplete = false
+        per.push(null)
+        gaps.push({ reason: 'custom_choice', option: step.name, text: step.name + ': ' + (c.label || 'a typed-in choice') + ' is no dish, so its allergens aren\'t known', fix: 'Make it a dish on the menu, with its recipe, so its allergens can be worked out.' })
+        continue
+      }
+      const d = get(ctx.dishes, c.item_id)
+      if (!d || !needsAllergens(d.item_type || 'food')) { per.push({ levels: {}, evidence: {} }); continue }
+      const s = scopeSuggestion(c.item_id, scope, ctx)
+      if (s.recipe) anyRecipe = true
+      if (!s.complete) allComplete = false
+      for (const g of s.gaps) gaps.push(ITEM_GAPS.has(g.reason) ? { ...g, choice: d.name } : { ...g, choice: d.name, text: d.name + ': ' + g.text })
+      per.push({ name: d.name, levels: s.levels, evidence: s.evidence })
+    }
+    for (const key of ALLERGEN_KEYS) {
+      const having = per.filter(p => p?.levels[key])
+      if (!having.length) continue
+      const every = must && having.length === per.length
+      const lvl = every ? having.map(p => p.levels[key]).reduce(weaker) : 'may_contain'
+      if (rank(lvl) > rank(levels[key])) levels[key] = lvl
+      for (const p of having) {
+        for (const e of p.evidence[key] || []) (evidence[key] ||= []).push({ ...e, via: [deal.name, ...(e.via || [])], step: step.name, choice: p.name, level: every ? e.level : 'may_contain' })
+      }
+    }
+  }
+  if (!choicesSeen) gaps.push({ reason: 'no_picks', text: 'No dishes are known for ' + (deal?.name || 'the meal deal'), fix: 'Give the meal deal\'s steps their dishes on the menu.' })
+  const recipe = anyRecipe ? { id: null, name: deal.name, deal: true } : null
+  return { scope, recipe, levels, evidence, gaps, items: choicesSeen, complete: !!recipe && allComplete && !gaps.length }
+}
+
+/**
+ * A dish's suggestion at every scope it can differ at (the check's input,
+ * one rule for the tab, Today's hook, Pepper and the reports): a meal deal by
+ * dealScopes() and dealSuggestion(), any other dish by dishScopes() and
+ * scopeSuggestion(). -> { scopes, results }.
+ */
+export function dishResults(dish, ctx, venueIds = [], mctx = null) {
+  if (isCombo(dish)) {
+    const scopes = dealScopes(dish, ctx, venueIds, mctx)
+    return { scopes, results: scopes.map(scope => dealSuggestion(dish.id, scope, ctx, mctx)) }
+  }
+  const scopes = dishScopes(dish, ctx, venueIds)
+  return { scopes, results: scopes.map(scope => scopeSuggestion(dish.id, scope, ctx)) }
+}
+
+/**
  * A recipe's own suggested allergens at a venue (the recipe editor): its
  * lines and prep recipes inside, on recipeUsage()'s walk. { levels,
  * evidence, gaps, complete }.
@@ -408,7 +529,10 @@ function groupScopes(results, names) {
 /** One line of evidence in words: "Oyster sauce in Tamarind sauce (Brakes: Lee Kum Kee oyster sauce)". */
 export function evidenceWords(e) {
   const via = (e.via || []).slice(1)
-  const where = e.option ? ' with ' + e.option : via.length ? ' in ' + via.join(' in ') : ''
+  // A meal deal's line (dealSuggestion()): the dish picked, and the step it is picked in.
+  const where = e.choice
+    ? (e.choice !== e.item ? ' in ' + e.choice : '') + (e.option ? ' with ' + e.option : '') + (e.step ? ' (' + e.step + ')' : '')
+    : e.option ? ' with ' + e.option : via.length ? ' in ' + via.join(' in ') : ''
   const product = [e.supplier, e.product && e.product !== e.item ? e.product : null].filter(Boolean).join(': ')
   // Phase 8b: a product a delivery brought instead of the one ordered.
   const sub = e.substitute ? 'a substitute delivered' + (e.substitute.day ? ' ' + dayWords(e.substitute.day) : '') : ''
@@ -625,8 +749,12 @@ export function checkCounts(rows = []) {
   return c
 }
 
-/** Whether a dish is one the check is for: food on a menu, not a meal deal (its allergens are its dishes'). */
-export const checksDish = dish => !!dish && !isCombo(dish) && needsAllergens(dish.item_type || 'food')
+/**
+ * Whether a dish is one the check is for: food on a menu, meal deals too
+ * (inventory.allergen-checks-wider: dealSuggestion()). Goods and services
+ * declare no allergens (shared/catalogue.js TYPE_SWITCHES), so they aren't.
+ */
+export const checksDish = dish => !!dish && needsAllergens(dish.item_type || 'food')
 
 
 // ── Opened again on a change (phase 8b) ───────────────────────
@@ -725,12 +853,14 @@ export function optionsUsing(itemIds = [], recipeIds = [], rules = []) {
  * another walk): the dishes whose recipes use the items or recipes changed
  * (dishesUsing(), up through the prep recipes they sit in), the dishes
  * offering an option whose rule brings one of them in (or whose own rule
- * changed: optionIds), and the dishes named. Meal deals aren't checked
- * (their allergens are their dishes'), so dealsHolding() has nothing to add.
+ * changed: optionIds), and the dishes named; since inventory.allergen-checks-wider
+ * also a dish sold as one of the items (stockItemOf()) and the meal deals of
+ * menus holding any of them (dealsHolding()).
  * change: { itemIds, recipeIds, dishIds, optionIds }; ctx: the check's dish
- * ctx (recipes, links, rules, options, dishes). -> Set of the ctx's dish ids.
+ * ctx (recipes, links, rules, options, dishes, goods); menus: the draft menus.
+ * -> Set of the ctx's dish ids.
  */
-export function dishesToCheck(change = {}, ctx = {}) {
+export function dishesToCheck(change = {}, ctx = {}, menus = []) {
   const used = dishesUsing(change.itemIds || [], ctx.recipes || new Map(), ctx.links || [], { recipeIds: change.recipeIds || [] })
   const out = new Set([...used.dishIds, ...(change.dishIds || []).filter(Boolean)])
   const opts = optionsUsing(change.itemIds || [], [...used.recipeIds], ctx.rules || [])
@@ -740,6 +870,10 @@ export function dishesToCheck(change = {}, ctx = {}) {
   if (optionIds.size) {
     for (const d of dishes.values()) if (offeredOptions(d, ctx).some(o => optionIds.has(o.option_id))) out.add(d.id)
   }
+  // inventory.allergen-checks-wider: a dish sold as its stock item, and the meal deals holding any of these.
+  const items = new Set(change.itemIds || [])
+  if (items.size) for (const d of dishes.values()) if (items.has(stockItemOf(d, ctx)?.id)) out.add(d.id)
+  for (const id of dealsHolding(menus, out)) out.add(id)
   return new Set([...out].filter(id => dishes.has(id)))
 }
 

@@ -10,7 +10,8 @@
 // Phase 7a: menu engineering this month, from Menu engineering. Phase 7b:
 // dishes that crossed the cost limit after a price change, from Cost alerts.
 // Phase 8a: dishes with allergen differences (Allergen checks) and items with
-// unknown allergens (Supplier prices' allergen fields). Phase 8b: dishes whose
+// unknown allergens (since inventory.allergen-reports: the check's own gaps at
+// each venue, Allergens unknown by venue; with Allergen checks by venue). Phase 8b: dishes whose
 // calories differ (Calorie checks) and items with no energy figure (Inventory
 // items' energy fields).
 
@@ -139,19 +140,33 @@ export const starters = [
       sort: [{ by: 'differences', dir: 'desc' }, { by: 'dish', dir: 'asc' }],
     },
   }),
-  // From Supplier prices (Purchasing setup view): the gaps in the allergen check.
+  // inventory.allergen-reports (23 Dec 2026): the gaps in the allergen check, from the check's own
+  // gaps at each venue (Allergens unknown by venue, Recipes view), no longer from Supplier prices.
   starter({
     key: 'items_with_unknown_allergens',
     name: 'Items with unknown allergens',
-    about: 'Supplier products in use, of items in a recipe, whose allergens nobody has put in yet. The Recipes page\'s allergen check reads the product each venue orders, so one of these that a venue orders is a gap there ("allergens unknown for oyster sauce at Soho"); another supplier\'s product nobody orders is listed too, and an item with no supplier product at all is a gap the Allergens tab shows but this list can\'t. Put them in on the Inventory page from the product\'s spec sheet, or have Pepper read the sheet.',
+    about: 'What the allergen check can\'t know at each venue, by ingredient: a supplier product whose allergens nobody has put in, an item with no supplier product, a substitute delivered, and the dishes each holds up. Worked out now by the Recipes page\'s own rule, at the products each venue orders. Put them in on the Inventory page from the product\'s spec sheet, or have Pepper read the sheet.',
     period: false,
-    venues: false,
     spec: {
-      subject: 'purchasing.prices',
+      subject: 'recipes.allergen_gaps',
       kind: 'list',
-      rows: ['product', 'supplier.name', 'product_name', 'supplier_code', 'allergens_known'],
-      filters: [{ field: 'allergens_known', op: 'is', value: false }, { field: 'in_recipes', op: 'is', value: true }, { field: 'active', op: 'is', value: true }],
-      sort: [{ by: 'product', dir: 'asc' }],
+      rows: ['item', 'venue.name', 'supplier', 'product', 'dish', 'reason', 'fix'],
+      filters: [{ field: 'reason', op: 'in', value: ['unknown', 'no_product', 'substitute'] }],
+      sort: [{ by: 'item', dir: 'asc' }],
+    },
+  }),
+  // The allergen check at each venue (Allergen checks by venue, Recipes view).
+  starter({
+    key: 'allergen_checks_by_venue',
+    name: 'Allergen checks by venue',
+    about: 'Each dish and meal deal at each venue whose declared allergens differ from what that venue\'s recipes and supplier products suggest, or that can\'t be confirmed yet because something isn\'t known, worked out now. Open one to see the evidence and accept or dismiss it on the Recipes page. The declaration is what guests are told: a person decides.',
+    period: false,
+    spec: {
+      subject: 'recipes.allergen_venues',
+      kind: 'list',
+      rows: ['dish', 'venue.name', 'menu', 'state', 'what_differs', 'unknown'],
+      filters: [{ field: 'state', op: 'in', value: ['open', 'incomplete'] }],
+      sort: [{ by: 'differences', dir: 'desc' }, { by: 'dish', dir: 'asc' }],
     },
   }),
 
