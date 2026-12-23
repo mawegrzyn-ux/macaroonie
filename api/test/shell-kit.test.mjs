@@ -2,6 +2,9 @@
 // that keeps hand-drawn controls from coming back (scripts/check-kit.mjs).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { losesWork, picksSomething, windowStack, outsideAction, wrapFocus, saveState, answersNow, ANSWER_AFTER_MS } from '../../admin/src/components/kit/rules.js'
 import { handDrawn, countsOf, rises, lowered, isOffice } from '../../scripts/check-kit.mjs'
 
@@ -104,4 +107,23 @@ test('the phone app, the guides and the website canvas are not the office', () =
     'admin/src/components/kit/button.jsx', 'admin/src/components/bookings/phone.jsx', 'admin/src/components/website-builder/canvas/BlockNode.jsx', 'admin/src/lib/x.jsx']) {
     assert.equal(isOffice(f), false, f)
   }
+})
+
+// `export { Field } from '@/components/kit'` hands Field on and does not bring
+// it into the file: a <Field> drawn there too crashes the page as it opens,
+// and the build says nothing.
+test('a file that hands the kit on also imports what it draws itself', () => {
+  const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../admin/src')
+  let read = 0
+  for (const f of fs.readdirSync(src, { recursive: true })) {
+    if (!f.endsWith('.jsx')) continue
+    const text = fs.readFileSync(path.join(src, f), 'utf8')
+    const handed = [...text.matchAll(/^export \{([^}]*)\} from ['"]@\/components\/kit/gm)].flatMap(m => m[1].split(',').map(n => n.trim().split(' as ')[0]))
+    if (!handed.length) continue
+    read++
+    const own = [...text.matchAll(/^import \{([^}]*)\} from/gm)].flatMap(m => m[1].split(',').map(n => n.trim().split(' as ').pop()))
+    const missing = handed.filter(n => /^[A-Z]/.test(n) && new RegExp('<' + n + '\\b').test(text) && !own.includes(n) && !new RegExp('^(export )?function ' + n + '\\b', 'm').test(text))
+    assert.deepEqual(missing, [], f + ' draws these and never imports them')
+  }
+  assert.ok(read >= 3, 'the files that hand the kit on were found')
 })
