@@ -210,6 +210,9 @@ then add a line here.
 
 **The area map, the bundle and the build**
 - [ ] `node scripts/check-areas.mjs`: no new unclaimed files.
+- [ ] `node scripts/check-kit.mjs`: no more hand-drawn controls in an office file than before.
+- [ ] `node scripts/testing/catalogue.mjs check`: a check listed in `scripts/testing/suites.json` is
+  found by words in its file, so a renamed button fails here (23 Dec 2026, Send test).
 - [ ] `node scripts/check-areas.mjs imports`: no crossing that isn't listed in
   `areas-baseline.json`. When one is gone, delete its line by hand and name
   `areas-baseline.json` in the PR title. Never use `--write-baseline`, which would add your new
