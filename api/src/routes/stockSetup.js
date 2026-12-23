@@ -12,14 +12,18 @@
 //   DELETE /areas/:id                     refused (409 area_in_count) while a count being
 //                                         taken has lines in it; lines of finished counts
 //                                         stay, as counted outside an area
-//   GET    /key-lists                     the group's key-item lists with their items
-//   POST   /key-lists                     { name, item_ids }
-//   PUT    /key-lists/:id                 { name, item_ids } (whole)
+//   GET    /key-lists?venue=              the group's key-item lists with their items (wave 6:
+//                                         each the group's, venue_id null, or one venue's own;
+//                                         ?venue= gives the group's and that venue's only)
+//   POST   /key-lists                     { name, item_ids, venue_id }
+//   PUT    /key-lists/:id                 { name, item_ids, venue_id } (whole)
 //   DELETE /key-lists/:id                 its counts keep the list's name
 //   GET    /settings                      the group's settings and each venue's count day
 //   PUT    /settings                      { second_person_approves, blind_count, refunds_return_stock } (whole;
 //                                         refunds changed: every venue's open days of usage worked out again)
-//   PUT    /venues/:venueId/settings      { count_weekday, count_kind, key_list_id, par_mode } (whole)
+//   PUT    /venues/:venueId/settings      { rota: [{ weekday, kind, key_list_id }], par_mode } (whole;
+//                                         wave 6: the count rota, any weekdays, each full or a
+//                                         key-item list's, the group's or the venue's own)
 //   GET    /venues/:venueId/adjustments   the venue's adjustments (last 200); values with Costing view
 //   POST   /venues/:venueId/adjustments   { item_id, qty, unit, reason, note?, adjusted_at? }:
 //                                         qty signed (minus takes stock off), in a unit the
@@ -35,7 +39,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { entriesToBase, entriesText, COUNT_KINDS, COUNT_BACK_DAYS } from '../../../shared/stock.js'
-import { loadCountItems, loadStockSettings, costLookup } from '../services/stockSvc.js'
+import { loadCountItems, loadStockSettings, costLookup, venueRota } from '../services/stockSvc.js'
 import { stockAccess, who } from './stock.js'
 import { markUsageDirty } from '../services/stockUsageSvc.js'
 
@@ -47,12 +51,15 @@ const MAX_ITEMS = 1000
 
 export const AreaBody = z.object({ name: Name }).strict()
 export const ItemsBody = z.object({ item_ids: z.array(Id).max(MAX_ITEMS) }).strict()
-export const KeyListBody = z.object({ name: Name, item_ids: z.array(Id).max(MAX_ITEMS) }).strict()
+export const KeyListBody = z.object({ name: Name, item_ids: z.array(Id).max(MAX_ITEMS), venue_id: Id.nullable() }).strict()
 export const SettingsBody = z.object({ second_person_approves: z.boolean(), blind_count: z.boolean(), refunds_return_stock: z.boolean() }).strict()
 export const VenueSettingsBody = z.object({
-  count_weekday: z.number().int().min(0).max(6).nullable(),
-  count_kind: z.enum(Object.keys(COUNT_KINDS)),
-  key_list_id: Id.nullable(),
+  // Wave 6 (inventory.count-lists-rota): the days the venue counts, each full or a key-item list's.
+  rota: z.array(z.object({
+    weekday: z.number().int().min(0).max(6),
+    kind: z.enum(Object.keys(COUNT_KINDS)),
+    key_list_id: Id.nullable(),
+  }).strict()).max(7),
   // How the venue's order lists read pars (phase 5): up to par, the par as it is, or null (up to par once counted).
   par_mode: z.enum(['up_to', 'order']).nullable(),
 }).strict()
@@ -91,14 +98,26 @@ async function areasOf(tx, tenantId, venueId) {
   return areas.map(a => ({ ...a, items: items.filter(i => i.area_id === a.id).map(({ area_id, ...i }) => i) }))
 }
 
-async function keyLists(tx, tenantId, id = null) {
-  const lists = await tx`SELECT id, name, updated_at FROM stock_key_lists WHERE tenant_id = ${tenantId} ${id ? tx`AND id = ${id}` : tx``} ORDER BY lower(name)`
+async function keyLists(tx, tenantId, id = null, venueId = null) {
+  const lists = await tx`
+    SELECT l.id, l.name, l.venue_id, v.name AS venue_name, l.updated_at
+      FROM stock_key_lists l LEFT JOIN venues v ON v.id = l.venue_id AND v.tenant_id = l.tenant_id
+     WHERE l.tenant_id = ${tenantId} ${id ? tx`AND l.id = ${id}` : tx``}
+       ${venueId ? tx`AND (l.venue_id IS NULL OR l.venue_id = ${venueId})` : tx``}
+     ORDER BY l.venue_id IS NOT NULL, lower(v.name), lower(l.name)`
   const items = lists.length ? await tx`
     SELECT li.list_id, li.item_id, li.sort_order, i.name, i.base_unit, i.is_active
       FROM stock_key_list_items li JOIN inv_items i ON i.id = li.item_id AND i.tenant_id = li.tenant_id
      WHERE li.tenant_id = ${tenantId} AND li.list_id = ANY(${lists.map(l => l.id)}::uuid[])
      ORDER BY li.sort_order, li.id` : []
   return lists.map(l => ({ ...l, items: items.filter(i => i.list_id === l.id).map(({ list_id, ...i }) => i) }))
+}
+
+/** A venue named in a body is the group's (rule 4). */
+async function checkVenue(tx, tenantId, venueId) {
+  if (!venueId) return
+  const [v] = await tx`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
+  if (!v) throw httpError(404, 'Venue not found')
 }
 
 async function writeListItems(tx, tenantId, table, col, ownerId, ids) {
@@ -193,14 +212,18 @@ export default async function stockSetupRoutes(app) {
   }))
 
   // ── Key-item lists ──
-  app.get('/key-lists', { preHandler: canView }, async req => withTenant(req.tenantId, tx => keyLists(tx, req.tenantId)))
+  app.get('/key-lists', { preHandler: canView }, async req => {
+    const q = z.object({ venue: Id.optional() }).parse(req.query || {})
+    return withTenant(req.tenantId, tx => keyLists(tx, req.tenantId, null, q.venue || null))
+  })
 
   app.post('/key-lists', { preHandler: canManage }, async (req, reply) => {
     const b = KeyListBody.parse(req.body || {})
     try {
       const row = await withTenant(req.tenantId, async tx => {
         await checkItems(tx, req.tenantId, b.item_ids)
-        const [l] = await tx`INSERT INTO stock_key_lists (tenant_id, name) VALUES (${req.tenantId}, ${b.name}) RETURNING id`
+        await checkVenue(tx, req.tenantId, b.venue_id)
+        const [l] = await tx`INSERT INTO stock_key_lists (tenant_id, name, venue_id) VALUES (${req.tenantId}, ${b.name}, ${b.venue_id}) RETURNING id`
         await writeListItems(tx, req.tenantId, 'stock_key_list_items', 'list_id', l.id, b.item_ids)
         return (await keyLists(tx, req.tenantId, l.id))[0]
       })
@@ -218,7 +241,10 @@ export default async function stockSetupRoutes(app) {
         const [l] = await tx`SELECT id FROM stock_key_lists WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
         if (!l) throw httpError(404, 'Key-item list not found')
         await checkItems(tx, req.tenantId, b.item_ids)
-        await tx`UPDATE stock_key_lists SET name = ${b.name}, updated_at = now() WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
+        await checkVenue(tx, req.tenantId, b.venue_id)
+        // A list made one venue's own leaves the rota days of other venues that counted it.
+        if (b.venue_id) await tx`DELETE FROM stock_count_rota WHERE tenant_id = ${req.tenantId} AND key_list_id = ${l.id} AND venue_id <> ${b.venue_id}`
+        await tx`UPDATE stock_key_lists SET name = ${b.name}, venue_id = ${b.venue_id}, updated_at = now() WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
         await writeListItems(tx, req.tenantId, 'stock_key_list_items', 'list_id', l.id, b.item_ids)
         return (await keyLists(tx, req.tenantId, l.id))[0]
       })
@@ -238,11 +264,12 @@ export default async function stockSetupRoutes(app) {
   app.get('/settings', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => {
     const settings = await loadStockSettings(tx, req.tenantId)
     const venues = await tx`
-      SELECT v.id AS venue_id, v.name, s.count_weekday, COALESCE(s.count_kind, 'full') AS count_kind, s.key_list_id, s.par_mode,
+      SELECT v.id AS venue_id, v.name, s.par_mode,
              EXISTS (SELECT 1 FROM stock_counts c WHERE c.tenant_id = v.tenant_id AND c.venue_id = v.id AND c.status = 'approved') AS counted
         FROM venues v LEFT JOIN stock_venue_settings s ON s.venue_id = v.id AND s.tenant_id = v.tenant_id
        WHERE v.tenant_id = ${req.tenantId} ORDER BY lower(v.name)`
-    return { ...settings, venues }
+    const rotas = await Promise.all(venues.map(v => venueRota(tx, req.tenantId, v.venue_id)))
+    return { ...settings, venues: venues.map((v, i) => ({ ...v, rota: rotas[i] })) }
   }))
 
   app.put('/settings', { preHandler: canManage }, async req => {
@@ -264,19 +291,32 @@ export default async function stockSetupRoutes(app) {
 
   app.put('/venues/:venueId/settings', { preHandler: canManage }, async req => {
     const b = VenueSettingsBody.parse(req.body || {})
+    const venueId = req.params.venueId
+    if (new Set(b.rota.map(r => r.weekday)).size !== b.rota.length) throw httpError(422, 'A venue counts once a weekday', { code: 'rota' })
+    for (const r of b.rota) {
+      if (r.kind === 'key' && !r.key_list_id) throw httpError(422, 'A key-item count day needs its list', { code: 'key_list' })
+      if (r.kind === 'full' && r.key_list_id) throw httpError(422, 'A full count day has no list', { code: 'key_list' })
+    }
     return withTenant(req.tenantId, async tx => {
-      if (b.key_list_id) {
-        const [l] = await tx`SELECT id FROM stock_key_lists WHERE id = ${b.key_list_id} AND tenant_id = ${req.tenantId}`
-        if (!l) throw httpError(404, 'Key-item list not found')
+      const ids = [...new Set(b.rota.map(r => r.key_list_id).filter(Boolean))]
+      if (ids.length) {
+        // The group's lists, or this venue's own (rule 4).
+        const got = await tx`SELECT id FROM stock_key_lists WHERE tenant_id = ${req.tenantId} AND id = ANY(${ids}::uuid[]) AND (venue_id IS NULL OR venue_id = ${venueId})`
+        if (got.length !== ids.length) throw httpError(404, 'Key-item list not found')
       }
-      if (b.count_kind === 'key' && !b.key_list_id) throw httpError(422, 'A key-item count day needs its list', { code: 'key_list' })
       const [row] = await tx`
-        INSERT INTO stock_venue_settings (tenant_id, venue_id, count_weekday, count_kind, key_list_id, par_mode, updated_at)
-        VALUES (${req.tenantId}, ${req.params.venueId}, ${b.count_weekday}, ${b.count_kind}, ${b.key_list_id}, ${b.par_mode}, now())
-        ON CONFLICT (venue_id) DO UPDATE SET count_weekday = EXCLUDED.count_weekday, count_kind = EXCLUDED.count_kind,
-          key_list_id = EXCLUDED.key_list_id, par_mode = EXCLUDED.par_mode, updated_at = now()
-        RETURNING venue_id, count_weekday, count_kind, key_list_id, par_mode`
-      return row
+        INSERT INTO stock_venue_settings (tenant_id, venue_id, par_mode, updated_at)
+        VALUES (${req.tenantId}, ${venueId}, ${b.par_mode}, now())
+        ON CONFLICT (venue_id) DO UPDATE SET par_mode = EXCLUDED.par_mode, updated_at = now()
+        RETURNING venue_id, par_mode`
+      // A day kept as it was keeps the moment it was set (Today chases a missed count only from then).
+      const had = await tx`SELECT weekday::int AS weekday, kind, key_list_id, created_at FROM stock_count_rota WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
+      const keep = r => had.find(h => h.weekday === r.weekday && h.kind === r.kind && (h.key_list_id ?? null) === (r.key_list_id ?? null))?.created_at || new Date()
+      await tx`DELETE FROM stock_count_rota WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
+      if (b.rota.length) {
+        await tx`INSERT INTO stock_count_rota ${tx(b.rota.map(r => ({ tenant_id: req.tenantId, venue_id: venueId, weekday: r.weekday, kind: r.kind, key_list_id: r.key_list_id, created_at: keep(r) })), 'tenant_id', 'venue_id', 'weekday', 'kind', 'key_list_id', 'created_at')}`
+      }
+      return { ...row, rota: await venueRota(tx, req.tenantId, venueId) }
     })
   })
 

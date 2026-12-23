@@ -29,7 +29,7 @@
 // them against the forecast.
 
 import { subject, text, number, money, percent, yesno, choice, moment, date, sum, count, countDistinct, ratio, one } from './define.js'
-import { STOCK_TABLES, MOVE_TABLES, COUNT_LINE_TABLES, WASTE_TABLES, TRANSFER_TABLES, VARIANCE_TABLES } from '../work/stock.js'
+import { STOCK_TABLES, MOVE_TABLES, COUNT_LINE_TABLES, ADJUSTMENT_TABLES, WASTE_TABLES, TRANSFER_TABLES, VARIANCE_TABLES } from '../work/stock.js'
 import { WASTE_KINDS, WASTE_WHAT, TRANSFER_STATUSES, MOVE_KINDS } from '../../../../shared/stock.js'
 
 const COSTING = 'costing'
@@ -94,6 +94,8 @@ export const decisions = {
   settings: [
     // The items on each area's shelves, the key-item lists, the group's approval and blind settings, each venue's count day.
     'stock_area_items', 'stock_key_lists', 'stock_key_list_items', 'stock_settings', 'stock_venue_settings',
+    // Wave 6 (migration 403): each venue's count rota.
+    'stock_count_rota',
     // (waste_reasons is read by Waste: a till void counts under the group's reason of its name.)
   ],
   out: {
@@ -281,10 +283,10 @@ export const subjects = [
     one: 'adjustment',
     area: 'stock',
     module: 'stock',
-    about: 'Every adjustment of stock at a venue, for what fits no other record, each with its reason: the quantity as typed and in the item\'s own unit (minus takes stock off). An adjustment is put right by reversing it, which is an adjustment too.',
-    from: 'stock_adjustments',
+    about: 'Every adjustment of stock at a venue, for what fits no other record, each with its reason: the quantity as typed and in the item\'s own unit (minus takes stock off), and its value at what the item cost at the venue then. An adjustment is put right by reversing it, which is an adjustment too.',
+    from: { work: 'stock_adjustments', tables: ADJUSTMENT_TABLES },
     venue: 'venue_id',
-    date: { sql: '({t}.adjusted_at AT TIME ZONE {tz})::date', bound: '{t}.adjusted_at', label: 'Day adjusted' },
+    date: { sql: '{t}.date', label: 'Day adjusted' },
     name: 'reason',
     open: { page: '/stock?tab=adjustments&venue=:venue&adjustment=:id', module: 'stock', with: { venue: 'venue_id' } },
     fields: {
@@ -298,17 +300,20 @@ export const subjects = [
       adjusted_at: moment('adjusted_at', { label: 'Adjusted at' }),
       adjusted_by: text('adjusted_by', { label: 'Adjusted by' }),
       reverses: yesno({ sql: '({t}.reverses_id IS NOT NULL)' }, { label: 'Reverses another' }),
+      cost_per_base: pounds('cost_per_base', { label: 'Cost per unit', about: 'What one of the item\'s own unit cost at the venue when it was adjusted (the average paid, else the last price paid).' }),
+      value: pounds('value', { label: 'Value', synonyms: ['value adjusted', 'cost'], about: 'The change at the cost then: below zero is stock written off.' }),
     },
     measures: {
       adjustments: count({ label: 'Adjustments', synonyms: ['adjustment', 'write-off', 'write-offs'] }),
+      value_adjusted: value('value', { label: 'Value adjusted', synonyms: ['value written off', 'adjustments value'] }),
+      value_off: value('value', { label: 'Value taken off', where: '{t}.value < 0' }),
       taken_off: count({ label: 'Taken off', where: '{t}.qty_base < 0' }),
       added: count({ label: 'Added', where: '{t}.qty_base > 0' }),
     },
     links: {
       item: one('purchasing.items', 'item_id', { label: 'Item' }),
-      reversed: one('stock.adjustments', 'reverses_id', { label: 'Adjustment it reverses' }),
     },
-    list: ['date', 'item_name', 'venue.name', 'change', 'base_unit', 'reason', 'adjusted_by'],
+    list: ['date', 'item_name', 'venue.name', 'change', 'base_unit', 'value', 'reason', 'adjusted_by'],
     sort: [{ by: 'adjusted_at', dir: 'desc' }],
     skip: ['created_at'],
   }),

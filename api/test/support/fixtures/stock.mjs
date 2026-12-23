@@ -60,13 +60,13 @@ export async function fill(ctx) {
   await step('stock second area items', () => put(`/api/stock/areas/${dry.id}/items`, { item_ids: [item.id] }))
 
   // A key-item list, the settings, the venue's count day.
-  const list = await step('stock key list', () => post('/api/stock/key-lists', { name: mark + ' Proteins', item_ids: [item.id] }))
+  const list = await step('stock key list', () => post('/api/stock/key-lists', { name: mark + ' Proteins', item_ids: [item.id], venue_id: null }))
   if (list) {
     ids.stockKeyList = list.id
-    await step('stock key list save', () => put('/api/stock/key-lists/' + list.id, { name: mark + ' Proteins', item_ids: [item.id] }))
+    await step('stock key list save', () => put('/api/stock/key-lists/' + list.id, { name: mark + ' Proteins', item_ids: [item.id], venue_id: null }))
   }
   await step('stock settings', () => put('/api/stock/settings', { second_person_approves: false, blind_count: false, refunds_return_stock: false }))
-  await step('stock venue settings', () => put(`/api/stock/venues/${V}/settings`, { count_weekday: 1, count_kind: list ? 'key' : 'full', key_list_id: list?.id ?? null, par_mode: null }))
+  await step('stock venue settings', () => put(`/api/stock/venues/${V}/settings`, { rota: [{ weekday: 1, kind: list ? 'key' : 'full', key_list_id: list?.id ?? null }], par_mode: null }))
 
   // A full count: drafted, a line in two units in an area, the area done, submitted (zeros confirmed), approved.
   const count = await step('stock count start', () => post(`/api/stock/venues/${V}/counts`, { kind: 'full', note: mark + ' Monday count' }))
@@ -126,6 +126,16 @@ export async function fill(ctx) {
     }
     const c = await step('stock transfer to cancel', () => post(`/api/stock/venues/${V}/transfers`, { to_venue_id: ids.venue2, item_id: item.id, qty: 1, unit: 'kg' }))
     if (c) await step('stock transfer cancel', () => post(`/api/stock/transfers/${c.id}/cancel`, {}))
+    // Wave 6: a transfer changed once sent, received in two goes; another cancelled as a mistake.
+    const p = await step('stock transfer in parts', () => post(`/api/stock/venues/${V}/transfers`, { to_venue_id: ids.venue2, item_id: item.id, qty: 2, unit: 'kg' }))
+    if (p) {
+      const e = await step('stock transfer change', () => put('/api/stock/transfers/' + p.id, { to_venue_id: ids.venue2, lines: [{ item_id: item.id, qty: 3, unit: 'kg' }], note: mark + ' three now' }))
+      const line = e?.lines?.[0]?.id || p.lines[0].id
+      await step('stock transfer part', () => post(`/api/stock/transfers/${p.id}/receive`, { lines: [{ line_id: line, qty: 1, unit: 'kg' }], final: false }))
+      await step('stock transfer rest', () => post(`/api/stock/transfers/${p.id}/receive`, { lines: [{ line_id: line, qty: 2, unit: 'kg' }] }))
+    }
+    const m = await step('stock transfer by mistake', () => post(`/api/stock/venues/${V}/transfers`, { to_venue_id: ids.venue2, item_id: item.id, qty: 1, unit: 'kg' }))
+    if (m) await step('stock transfer mistake', () => post(`/api/stock/transfers/${m.id}/cancel`, { mistake: true }))
     await step('stock transfers', () => get(`/api/stock/venues/${V}/transfers`))
   }
 
