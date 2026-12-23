@@ -78,12 +78,13 @@ export const RECIPE_WORKS = {
       ['coverage', 'text'], ['gaps', 'int'], ['lines', 'int'], ['known', 'boolean'],
     ],
     async fill(tx, { tenantId, venueIds, ranges }) {
-      const { costsAt, dayEnd } = await import('../../services/recipeHistorySvc.js')
+      const { costsAt, dayEnd, venueToday } = await import('../../services/recipeHistorySvc.js')
       const venues = venueIds || (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} ORDER BY created_at`).map(v => v.id)
-      const today = new Date().toISOString().slice(0, 10)
-      const days = ranges?.length ? [...new Set(ranges.flatMap(r => [r.from, r.to]))].filter(d => d <= today).sort() : [today]
       const rows = []
       for (const venueId of venues) {
+        // The venue's own today (its time zone), not the server's: a day after it hasn't ended.
+        const today = await venueToday(tx, tenantId, venueId)
+        const days = ranges?.length ? [...new Set(ranges.flatMap(r => [r.from, r.to]))].filter(d => d <= today).sort() : [today]
         const ats = []
         for (const d of days) ats.push(await dayEnd(tx, tenantId, venueId, d))
         const sets = await costsAt(tx, tenantId, venueId, ats, { strict: true })

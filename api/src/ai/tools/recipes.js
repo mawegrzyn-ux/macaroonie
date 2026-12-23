@@ -1057,11 +1057,11 @@ export const creepTools = [
         cost_now: r.cost_now == null ? 'not costed' : pounds(r.cost_now) + ' a serving',
         ...(r.change != null ? { change: signed(r.change) + (r.change_pct != null ? ' (' + (r.change_pct >= 0 ? 'up ' : 'down ') + Math.abs(r.change_pct) + '%)' : '') } : {}),
         ...(r.cost_pct_then != null || r.cost_pct_now != null ? {
-          cost_pct: (pct(r.cost_pct_then) || 'none') + ' then' + (r.price_then_pence != null ? ' at ' + pounds(r.price_then_pence / 100) : '') +
-            ', ' + (pct(r.cost_pct_now) || 'none') + ' now' + (r.price_pence != null ? ' at ' + pounds(r.price_pence / 100) : '') +
+          cost_pct: (r.on_menu_then === false ? '' : (pct(r.cost_pct_then) || 'none') + ' then' + (r.price_then_pence != null ? ' at ' + pounds(r.price_then_pence / 100) : '') + ', ') +
+            (pct(r.cost_pct_now) || 'none') + ' now' + (r.price_pence != null ? ' at ' + pounds(r.price_pence / 100) : '') +
             ' (target ' + pct(r.thresholds?.target_pct) + ', limit ' + pct(r.thresholds?.limit_pct) + ')',
         } : {}),
-        ...(r.on_menu_then === false ? { menu_then: 'Not on the live menu then: its cost % then is left out' } : {}),
+        ...(r.on_menu_then === false ? { menu_then: 'Not on the live menu then: no cost % then' } : {}),
         ...(r.from_recipes != null && r.from_prices != null && r.change != null ? {
           change_from: signed(r.from_recipes) + ' from recipe changes, ' + signed(r.from_prices) + ' from supplier prices',
         } : {}),
@@ -1075,7 +1075,9 @@ export const creepTools = [
         ...(r.recipes_changed?.length ? {
           recipes_changed_since: r.recipes_changed.map(x => x.name + (x.added ? ': made since then' + (x.changes.length ? ', changed since: ' + x.changes.join('; ') : '') : ' (last ' + dayWords(String(x.at).slice(0, 10)) + '): ' + x.changes.join('; '))),
         } : {}),
-        ...(r.recipes_no_history?.length ? { recipes_no_history_then: r.recipes_no_history.join(', ') + ': last changed before recipe history started (22 Dec 2026), so taken as they were then' } : {}),
+        ...(r.recipes_no_history?.length ? {
+          recipes_no_history_then: r.recipes_no_history.map(x => x.name + ': no history kept back then, so taken as it was on ' + (x.as_of ? dayWords(String(x.as_of).slice(0, 10)) + ' ' + String(x.as_of).slice(0, 4) : 'its first kept version') + ' (a change between then and that day is not counted)'),
+        } : {}),
         ...(r.uncosted?.length ? { not_costed: r.uncosted.map(g => g.text) } : {}),
         ...(r.alerts?.length ? {
           price_creep_alerts: r.alerts.map(a => dayWords(a.day) + ': crossed ' + pct(a.threshold_pct) + ' at ' + a.venue + ' (' +

@@ -308,7 +308,10 @@ export async function whyCostChanged(tx, tenantId, { dishId, venueId = null, ord
   }).filter(Boolean).sort((a, b) => new Date(b.at) - new Date(a.at))
   const unknownItems = [...new Set(then.unknown.map(qid => [...quotes.entries()].find(([, qs]) => qs.some(q => q.id === qid))?.[0]).filter(Boolean))]
     .map(id => ctx.items.get(id)?.name).filter(Boolean)
-  const unknownRecipes = history.unknown.filter(id => recipeIds.includes(id)).map(id => history.now.get(id)?.name).filter(Boolean)
+  // Recipes with no version back then: taken at their first kept version (made when history started, at their last change before it).
+  const unknownRecipes = history.unknown.filter(id => recipeIds.includes(id)).map(id => ({
+    name: history.now.get(id)?.name, as_of: history.versions.find(v => v.recipe_id === id)?.valid_from ?? null,
+  })).filter(r => r.name)
   const alerts = await loadCostAlerts(tx, tenantId, { venueId: scope.venue_id, since, dishId })
   const pctOf = (a, b) => (a > 0 && b != null ? Math.round((b - a) / a * 1000) / 10 : null)
   return {
@@ -319,9 +322,11 @@ export async function whyCostChanged(tx, tenantId, { dishId, venueId = null, ord
     // The change split: recipe changes (then's recipes to today's, at then's prices) and supplier prices.
     from_recipes: split.from_recipes, from_prices: split.from_prices,
     // Cost % then at the menu price live then; now at today's.
-    cost_pct_then: bandedPct(rowThen), cost_pct_now: bandedPct(rowNow), band_then: rowThen.band ?? null, band_now: rowNow.band ?? null,
+    // Not on the live menu then: no price then, so no cost % then (the cost then is still the recipes then).
+    cost_pct_then: thenFound ? bandedPct(rowThen) : null, cost_pct_now: bandedPct(rowNow),
+    band_then: thenFound ? rowThen.band ?? null : null, band_now: rowNow.band ?? null,
     // A meal deal: the dishes its cost and cost % are taken at, then and now (its highest cost %).
-    picks_then: rowThen.kind === 'deal' ? rowThen.range?.cost_pct_max_picks ?? null : null,
+    picks_then: thenFound && rowThen.kind === 'deal' ? rowThen.range?.cost_pct_max_picks ?? null : null,
     picks_now: rowNow.kind === 'deal' ? rowNow.range?.cost_pct_max_picks ?? null : null,
     price_pence: rowNow.price_pence ?? null, price_then_pence: thenFound ? rowThen.price_pence ?? null : null,
     on_menu_then: !!thenFound, thresholds: rowNow.thresholds,

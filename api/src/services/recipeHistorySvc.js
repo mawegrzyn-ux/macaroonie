@@ -22,6 +22,7 @@
 //       every recipe of the group as it was then, costed at the prices of
 //       that moment (the report subject Recipe costs on past days); one read.
 //   dayEnd(tx, tenantId, venueId, day)  the moment a day ends at the venue.
+//   venueToday(tx, tenantId, venueId)  today at the venue, in its time zone.
 
 import { loadRecipes, loadVersions, loadCosting, lineItemIds } from './costingSvc.js'
 import { historyFor } from './priceCreepSvc.js'
@@ -92,4 +93,14 @@ export async function dayEnd(tx, tenantId, venueId, day) {
   const [v] = venueId ? await tx`SELECT timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}` : []
   const next = new Date(Date.parse(day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10)
   return zonedToUtc(next, '00:00', v?.timezone || 'Europe/London')
+}
+
+/** Today at a venue (its time zone), YYYY-MM-DD. */
+export async function venueToday(tx, tenantId, venueId, now = new Date()) {
+  const [v] = venueId ? await tx`SELECT timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}` : []
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: v?.timezone || 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  } catch {
+    return now.toISOString().slice(0, 10)
+  }
 }

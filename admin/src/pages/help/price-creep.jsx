@@ -74,8 +74,8 @@ export function Section() {
         price moved and what each did to a serving, says what changed in each recipe since (&quot;Cheddar: 30 g to 40
         g&quot;), gives the cost % then at the menu price then and now at today&apos;s, and lists the cost alerts for
         the dish. For a meal deal it compares the dishes that give it its highest cost %, then and now, and says which
-        they are. Recipe history started on 22 Dec 2026: a recipe last changed before then is taken as it was on that
-        day, and Pepper says so.
+        they are. Changes made before recipe history started weren&apos;t kept: before a recipe&apos;s first kept
+        version (dated at its last change before then) it is taken as that version, and Pepper says so.
       </P>
       <H3>Reports and who sees what</H3>
       <P>

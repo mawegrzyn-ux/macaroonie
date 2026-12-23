@@ -210,7 +210,7 @@ export const subjects = [
     one: 'recipe at a venue on a day',
     area: 'recipes',
     module: COSTING,
-    about: 'What each recipe cost at each venue at the end of a day: the recipe as it was then (its lines, portions and what it makes, kept each time they change) at that day\'s standard supplier prices, before VAT. A report\'s period gives two days, its first and its last (a comparison period two more); with no period, today. Recipe history started on 22 Dec 2026: a recipe last changed before then is taken as it was then, and Known then says so.',
+    about: 'What each recipe cost at each venue at the end of a day: the recipe as it was then (its lines, portions and what it makes, kept each time they change) at that day\'s standard supplier prices, before VAT. A report\'s period gives two days, its first and its last (a comparison period two more); with no period, today. History is kept from when recipe history started: a day before a recipe\'s first kept version takes it as that version (its last change before history started), and Known then says so.',
     from: { work: 'recipe_cost_history', tables: [...RECIPE_COST_TABLES, 'recipe_versions'] },
     idType: 'text',
     venue: 'venue_id',
@@ -229,7 +229,7 @@ export const subjects = [
       coverage: choice('coverage', COVERAGE, { label: 'Costed' }),
       gaps: number('gaps', { label: 'Gaps', decimals: 0 }),
       lines: number('lines', { label: 'Lines', decimals: 0 }),
-      known: yesno('known', { label: 'Known then', about: 'No when the recipe was last changed before recipe history started (22 Dec 2026), so it is taken as it was then.' }),
+      known: yesno('known', { label: 'Known then', about: 'No when the day is before the recipe\'s first kept version (its last change before recipe history started), so it is taken at that version.' }),
     },
     measures: {
       recipes: count({ label: 'Recipes costed' }),

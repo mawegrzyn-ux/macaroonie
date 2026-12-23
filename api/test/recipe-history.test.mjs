@@ -122,6 +122,17 @@ test('history and why_cost_changed: the recipe and the menu price as they were, 
   assert.equal(h.costs_shown, true)
 })
 
+test('a day before the dish was on the live menu: no cost % then, and Pepper says so once', async () => {
+  const w = await ok(owner.get(`/api/cost-alerts/why?dish_id=${dish}&venue_id=${soho}&since=${day(-15)}`))
+  assert.equal(w.on_menu_then, false)
+  assert.equal(w.cost_pct_then, null)
+  assert.equal(w.price_then_pence, null)
+  assert.ok(w.cost_pct_now > 0)
+  const out = await pepper(A.owner, 'why_cost_changed', { dish: 'cheese toast', venue: 'Soho', since: day(-15) })
+  assert.doesNotMatch(out.cost_pct, /then/)
+  assert.equal(out.menu_then, 'Not on the live menu then: no cost % then')
+})
+
 test('the report: Recipe costs on past days, at each end of the period', async () => {
   const rep = await ok(owner.post('/api/reports/preview', {
     spec: {

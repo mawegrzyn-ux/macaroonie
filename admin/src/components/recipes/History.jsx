@@ -69,7 +69,7 @@ export function RecipeHistory({ recipeId, venueId, stamp }) {
           {data.more && <p className="text-xs text-muted-foreground">The 50 newest changes are shown; reports have them all.</p>}
           {data.versions.some(v => v.seeded) && (
             <p className="text-xs text-muted-foreground">
-              Recipe history started on 22 Dec 2026. Changes made before then weren&apos;t kept, so the first entry is the recipe as it was on that day.
+              Changes made before recipe history started weren&apos;t kept: the first entry is the recipe as it was then, dated at its last change.
             </p>
           )}
         </div>

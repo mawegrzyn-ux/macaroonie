@@ -1194,7 +1194,6 @@
     "shared/engineering.js",
     "shared/priceCreep.js",
     "shared/recipeHistory.js",
-    "shared/recipeHistory.js",
     "shared/scenarios.js",
     "shared/test/allergenCheck.test.mjs",
     "shared/test/calorieCheck.test.mjs",
