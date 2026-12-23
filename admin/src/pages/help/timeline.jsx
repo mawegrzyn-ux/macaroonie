@@ -63,7 +63,7 @@ export function Section() {
           ['Pending payment', '#fde68a', '#d97706'],
           ['Arrived', '#a5f3fc', '#0891b2'],
           ['Seated', '#86efac', '#16a34a'],
-          ['Checked out', '#e5e7eb', '#9ca3af'],
+          ['Left', '#e5e7eb', '#9ca3af'],
           ['Cancelled', '#fca5a5', '#ef4444'],
           ['No show', '#d1d5db', '#9ca3af'],
         ].map(([label, bg, border]) => (
@@ -173,7 +173,7 @@ export function Section() {
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
         <li>Bookings there <strong>still exist and are confirmed</strong>: they just have no table yet.</li>
-        <li>You can&apos;t drop a booking into the row. To take one off its table, open it, tap its table and pick <strong>Unallocated</strong>.</li>
+        <li>You can&apos;t drop a booking into the row. To take one off its table, open it, tap its table and pick <strong>No table yet</strong>.</li>
         <li>Drag one to a table to give it one, or open it and pick a table.</li>
         <li>The row goes once every booking in it has a table.</li>
       </ul>

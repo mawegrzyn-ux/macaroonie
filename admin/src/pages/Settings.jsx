@@ -145,7 +145,7 @@ const STATUS_LIST = [
   { key: 'pending_payment', label: 'Pending pay.'  },
   { key: 'arrived',         label: 'Arrived'       },
   { key: 'seated',          label: 'Seated'        },
-  { key: 'checked_out',     label: 'Checked out'   },
+  { key: 'checked_out',     label: 'Left'          },
   { key: 'cancelled',       label: 'Cancelled'     },
   { key: 'no_show',         label: 'No show'       },
 ]

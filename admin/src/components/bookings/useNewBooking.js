@@ -62,7 +62,7 @@ export function useNewBooking({ venues, venueId: startVenue, date: startDate, st
   const [picked, setPicked] = useState(() => new Set(start.tables ?? []))
   const [askTable, setAskTable] = useState(null)    // a busy table tapped once
   const [guest, setGuest] = useState({ ...NO_GUEST, ...start.guest })
-  const [tentative, setTentative] = useState(false) // Not confirmed yet, at a venue that uses it
+  const [asked, setTentative] = useState(null)      // the Not confirmed yet tick, once someone touches it
   const [problem, setProblem] = useState(null)
   const { data: rules } = useQuery({ queryKey: ['rules', venueId], queryFn: () => api.get(`/venues/${venueId}/rules`), enabled: !!venueId })
 
@@ -115,13 +115,20 @@ export function useNewBooking({ venues, venueId: startVenue, date: startDate, st
     ? (chosen?.limits ?? []).map(l => l.text)
     : [...limitsQ.lines, ...pickerLines([...picked], covers, tables, combinations)]
 
+  // One hold at a time, in the order they were asked for: `turn` goes up with
+  // every new pick and every letting go, and a hold answered for an older one
+  // is let go as it comes, before the next is asked for. Two quick taps on two
+  // times would else keep the first, and refuse the second because of it.
+  const turn = useRef(0)
+  const line = useRef(Promise.resolve())
   // Let a hold go: on a new time, a change of day, covers or way, and on leaving.
   function letGo() {
     const h = holdRef.current
+    turn.current++
     holdRef.current = null
     setHold(null)
     setMoved([])
-    if (h) api.delete(`/bookings/holds/${h.id}`).catch(() => {})
+    if (h) line.current = line.current.then(() => api.delete(`/bookings/holds/${h.id}`)).catch(() => {})
   }
   useEffect(() => () => letGo(), []) // eslint-disable-line react-hooks/exhaustive-deps
   function change(fn) { letGo(); setSlot(null); setAsking(null); setProblem(null); fn() }
@@ -137,13 +144,25 @@ export function useNewBooking({ venues, venueId: startVenue, date: startDate, st
     })
   }
 
-  async function holdPlace(s) {
-    const h = await api.post('/bookings/holds', {
-      venue_id: venueId,
-      ...(s.moves ? { combination_id: s.moves.combination_id, move_others: true }
-        : s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id }),
-      starts_at: s.slot_time, covers, guest_name: 'TBC',
+  function holdPlace(s) {
+    const mine = turn.current
+    const stillWanted = () => { if (mine !== turn.current) throw Object.assign(new Error('Another time was picked'), { old: true }) }
+    const run = line.current.then(async () => {
+      stillWanted()
+      const h = await api.post('/bookings/holds', {
+        venue_id: venueId,
+        ...(s.moves ? { combination_id: s.moves.combination_id, move_others: true }
+          : s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id }),
+        starts_at: s.slot_time, covers, guest_name: 'TBC',
+      })
+      if (mine !== turn.current) await api.delete(`/bookings/holds/${h.id}`).catch(() => {})
+      stillWanted()
+      return kept(h)
     })
+    line.current = run.catch(() => {})
+    return run
+  }
+  function kept(h) {
     holdRef.current = h
     setHold(h)
     // The hold names who it moved: no one when the time had come free since
@@ -155,11 +174,16 @@ export function useNewBooking({ venues, venueId: startVenue, date: startDate, st
     return h
   }
   const holdIt = useMutation({ mutationFn: holdPlace, onError: taken })
-  // Taken since it was listed: the times load again.
-  function taken(e) { setProblem(e.status === 409 ? 'That time was just taken. Pick another.' : e.message); if (!holdRef.current) { setSlot(null); slotsQ.refetch() } }
+  // Taken since it was listed, here or by the time Book was pressed: the times load again.
+  function taken(e) {
+    if (e.old) return // for a time that is no longer the one picked
+    setProblem(e.status === 409 ? 'That time was just taken. Pick another.' : e.message)
+    if (e.status === 409) letGo()
+    if (!holdRef.current) { setSlot(null); setWanted(null); slotsQ.refetch() }
+  }
   // A free time holds at once; a time free only if others move asks first.
   function pick(s) {
-    if (slot?.slot_time === s.slot_time && holdRef.current) return
+    if (slot?.slot_time === s.slot_time && (holdRef.current || holdIt.isPending)) return
     if (s.moves && asking !== s.slot_time) { setAsking(s.slot_time); setProblem(null); return }
     setAsking(null); letGo(); setProblem(null); setWanted(null); setSlot(s); holdIt.mutate(s)
   }
@@ -190,7 +214,11 @@ export function useNewBooking({ venues, venueId: startVenue, date: startDate, st
   const phone = guest.phone.trim() || null
   const email = guest.email.trim()
   const emailBad = !!email && !EMAIL_RE.test(email)
-  const status = tentative && rules?.enable_unconfirmed_flow ? 'unconfirmed' : 'confirmed'
+  // At a venue that rings each guest to confirm, a booking starts as Not
+  // confirmed (the API's rule when no status is sent): the tick says so, and is
+  // sent only when someone changed it.
+  const tentative = !!rules?.enable_unconfirmed_flow && (asked ?? true)
+  const status = rules?.enable_unconfirmed_flow && asked != null ? { status: asked ? 'unconfirmed' : 'confirmed' } : {}
   function booked(b, by) {
     holdRef.current = null
     qc.invalidateQueries({ queryKey: ['bookings', b.venue_id] })
@@ -198,12 +226,20 @@ export function useNewBooking({ venues, venueId: startVenue, date: startDate, st
   }
   const book = useMutation({
     mutationFn: async () => {
-      const h = holdRef.current ?? await holdPlace(slot)
-      const b = await api.post('/bookings', {
+      const send = h => api.post('/bookings', {
         hold_id: h.id, guest_name: name, ...(email ? { guest_email: email } : {}), guest_phone: phone,
-        covers, guest_notes: guest.notes.trim() || null, status,
+        covers, guest_notes: guest.notes.trim() || null, ...status,
       })
-      return { b, by: h.moved ?? [] }
+      let h = holdRef.current ?? await holdPlace(slot)
+      try { return { b: await send(h), by: h.moved ?? [] } } catch (e) {
+        // The hold ran out while the details were typed: the same time is held
+        // again and booked, unless someone has it by now.
+        if (e.status !== 404 && !(e.status === 422 && /hold/i.test(e.message))) throw e
+        holdRef.current = null
+        setHold(null)
+        h = await holdPlace(slot)
+        return { b: await send(h), by: h.moved ?? [] }
+      }
     },
     onSuccess: r => booked(r.b, r.by),
     onError: taken,
@@ -224,7 +260,7 @@ export function useNewBooking({ venues, venueId: startVenue, date: startDate, st
     if (mode === 'table') {
       place.mutate({
         venue_id: venueId, date, time: at, covers, table_ids: picked.has(UNALLOCATED) ? [] : [...picked],
-        guest_name: name, guest_email: email || null, guest_phone: phone, guest_notes: guest.notes.trim() || null, status,
+        guest_name: name, guest_email: email || null, guest_phone: phone, guest_notes: guest.notes.trim() || null, ...status,
       })
       return
     }

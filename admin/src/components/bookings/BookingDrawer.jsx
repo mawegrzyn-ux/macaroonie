@@ -15,7 +15,7 @@
 // Times are the venue's clock (booking.venue_timezone, venueTime.js), whatever
 // the browser's zone is. `onUpdated(row)` gets the API's row after a change.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Armchair, CalendarDays, CreditCard, Mail, Pencil, Phone, StickyNote, Trash2, TriangleAlert, User, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -25,7 +25,7 @@ import { Ask, Btn, Check, Drawer, ErrorNote, Field, IconBtn, Note, inputCls } fr
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { statusChoices, statusAsk, nextStatus, STATUS_ACTIONS } from '@/components/bookings/statuses'
 import { safeZone, venueDay, venueTime, venueToday } from '@/components/bookings/venueTime'
-import { allergyIn, guestsText, movedPlace, placeText } from '@/components/bookings/bookingText'
+import { allergyIn, guestsText, movedLine, placeText } from '@/components/bookings/bookingText'
 import {
   useVenueTables, useFreshBooking, useEditing, lengthText, GuestEditor, TimeEditor, TableEditor, NotesEditor,
 } from '@/components/bookings/editors'
@@ -45,9 +45,11 @@ export default function BookingDrawer({ booking: given, onClose, onUpdated, inli
     </span>
   )
   const body = <Details booking={booking} keep={keep} onUpdated={onUpdated} onClose={onClose} />
-  if (!inlineMode) return <Drawer title={booking.guest_name} subtitle={sub} onClose={onClose}>{body}</Drawer>
+  // The editors say what isn't saved (useUnsavedWork), so every way out asks when one holds something, and only then.
+  if (!inlineMode) return <Drawer title={booking.guest_name} subtitle={sub} dirty={false} onClose={() => leave(onClose)}>{body}</Drawer>
   return (
-    <aside className="h-full w-full bg-background flex flex-col overflow-hidden" aria-label={booking.guest_name} data-testid="booking-panel">
+    <aside className="h-full w-full bg-background flex flex-col overflow-hidden" aria-label={booking.guest_name} data-testid="booking-panel"
+      onKeyDown={e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); leave(onClose) } }}>
       <div className="flex items-start gap-2 pl-5 pr-2 pt-3 pb-2 shrink-0">
         <div className="flex-1 min-w-0 pt-1.5">
           <h2 className="text-xl font-extrabold leading-tight break-words" data-testid="drawer-guest-name">{booking.guest_name}</h2>
@@ -68,10 +70,11 @@ function Details({ booking, keep, onUpdated, onClose }) {
   const tz = booking.venue_timezone
   const { data: rules } = useQuery({ queryKey: ['rules', booking.venue_id], queryFn: () => api.get(`/venues/${booking.venue_id}/rules`) })
   const { data: tables = [] } = useVenueTables(booking.venue_id)
-  const { editing, at, open, close, stale, loadLatest } = useEditing(booking)
+  const { editing, at, open, close, mine, stale, loadLatest } = useEditing(booking)
   const [moved, setMoved] = useState([])        // the bookings the last table save moved
   const done = row => {
     keep(row)
+    mine(row)
     qc.invalidateQueries({ queryKey: ['bookings', booking.venue_id] })
     onUpdated?.(row)
   }
@@ -96,7 +99,7 @@ function Details({ booking, keep, onUpdated, onClose }) {
         </Note>
       )}
       {moved.length > 0 && (
-        <Note testid="drawer-moved">{moved.map(d => <p key={d.id}>Moved: {d.guest_name} to {movedPlace(d, tables)}</p>)}</Note>
+        <Note testid="drawer-moved">{moved.map(d => <p key={d.id}>{movedLine(d, tables, qc.getQueryData(['bookings', booking.venue_id, venueDay(booking.starts_at, tz)]))}</p>)}</Note>
       )}
 
       <div className="rounded-xl bg-muted p-2 space-y-1">
@@ -147,7 +150,16 @@ function Details({ booking, keep, onUpdated, onClose }) {
 
 /** One thing about the booking; a tap opens its editor in its place. */
 function Fact({ name, icon: Icon, title, text, note, what, quiet = false, editing, canEdit, onOpen, children }) {
-  if (editing === name) return <div className="rounded-lg bg-background p-3" data-testid={'drawer-edit-' + name}>{children}</div>
+  const isOpen = editing === name
+  const box = useRef(null)
+  const was = useRef(false)
+  // The keyboard goes into the editor when it opens (its box, so a tablet's
+  // own keyboard stays down) and back to the row when it closes.
+  useEffect(() => {
+    if (isOpen !== was.current) box.current?.focus({ preventScroll: true })
+    was.current = isOpen
+  }, [isOpen])
+  if (isOpen) return <div ref={box} tabIndex={-1} className="rounded-lg bg-background p-3 outline-none" data-testid={'drawer-edit-' + name}>{children}</div>
   const inside = (
     <>
       <Icon className="w-5 h-5 mt-0.5 shrink-0 text-muted-foreground" />
@@ -163,7 +175,7 @@ function Fact({ name, icon: Icon, title, text, note, what, quiet = false, editin
   if (!canEdit) return <div className={look} data-testid={'drawer-' + name}>{inside}</div>
   return (
     // kit-ok: the whole row is one tap target
-    <button type="button" disabled={!!editing} onClick={() => onOpen(name)} data-testid={'drawer-' + name}
+    <button ref={box} type="button" disabled={!!editing} onClick={() => onOpen(name)} data-testid={'drawer-' + name}
       className={cn(look, 'touch-manipulation hover:bg-background focus-visible:bg-background')}>
       {inside}
       <span className="sr-only">Change {what}</span>

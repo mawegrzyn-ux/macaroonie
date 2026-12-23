@@ -28,7 +28,7 @@ export function statusChoices(rules, current) {
 const NEXT = { unconfirmed: 'confirmed', confirmed: 'arrived', reconfirmed: 'arrived', arrived: 'seated', seated: 'checked_out' }
 
 /** What a button that sets a status says it does. */
-export const STATUS_ACTIONS = { confirmed: 'Confirm', arrived: 'Arrived', seated: 'Seat', checked_out: 'Finish' }
+export const STATUS_ACTIONS = { confirmed: 'Confirm', arrived: 'Mark arrived', seated: 'Seat them', checked_out: 'They\'ve left' }
 
 /**
  * The status that usually comes next as an evening goes, or null when there is

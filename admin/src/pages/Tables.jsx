@@ -21,6 +21,8 @@ const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 const guests = t => (t.min_covers === t.max_covers ? plural(t.max_covers, 'guest', 'guests') : t.min_covers + ' to ' + t.max_covers + ' guests')
 const byOrder = (a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label)
 // Every query of the page starts with its name and the venue.
+// `names`: every list the change shows in. A table's name is in the joins, the pairs and the bookings too.
+const TABLE_SHOWS_IN = ['tables', 'combinations', 'disallowed-pairs', 'bookings']
 const useSaved = (venueId, ...names) => {
   const qc = useQueryClient()
   return () => names.forEach(n => qc.invalidateQueries({ queryKey: [n, venueId] }))
@@ -43,7 +45,7 @@ const seatsProblem = f => (!f.min_covers || !f.max_covers ? 'Say how many guests
 // ── A table ───────────────────────────────────────────────────────────
 function TableForm({ venueId, table = null, sections, onDone }) {
   const api = useApi()
-  const saved = useSaved(venueId, 'tables')
+  const saved = useSaved(venueId, ...TABLE_SHOWS_IN)
   const [f, setF] = useState(() => ({
     label: table?.label ?? '', section_id: table?.section_id ?? null, min_covers: table?.min_covers ?? 2, max_covers: table?.max_covers ?? 4, is_active: table?.is_active ?? true,
   }))
@@ -306,7 +308,7 @@ export default function Tables() {
   const list = useOf('tables', 'tables')
   const tables = useMemo(() => (list.data ?? NONE).filter(t => !t.is_unallocated).sort(byOrder), [list.data])
 
-  const saved = useSaved(venueId, 'tables')
+  const saved = useSaved(venueId, ...TABLE_SHOWS_IN)
   const reorder = useMutation({ mutationFn: ids => api.patch(`/venues/${venueId}/tables/reorder`, { ids }), onSettled: saved })
   const off = useMutation({ mutationFn: id => api.delete(`/venues/${venueId}/tables/${id}`), onSuccess: saved })
 

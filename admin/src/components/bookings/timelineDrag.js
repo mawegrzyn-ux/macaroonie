@@ -93,14 +93,14 @@ export function dropWords(drop, tables, clock) {
  * (moved to make room) are the rows as they are now.
  */
 export function movedWords({ booking, others = [], back = false }, tables, clock) {
-  const at = b => (b.table_is_unallocated ? 'Unallocated' : labels(tableIdsOf(b), tables))
+  const at = b => (b.table_is_unallocated ? null : labels(tableIdsOf(b), tables))
   const when = `${clock(booking.starts_at)} to ${clock(booking.ends_at)}`
   if (back) {
-    return `Put ${booking.guest_name} back on ${at(booking)}, ${when}.`
-      + (others.length ? ` ${others.map(o => `${o.guest_name} is back on ${at(o)}`).join(', ')}.` : '')
+    return (at(booking) ? `Put ${booking.guest_name} back on ${at(booking)}, ${when}.` : `Put back: ${booking.guest_name} has no table yet, ${when}.`)
+      + (others.length ? ` ${others.map(o => (at(o) ? `${o.guest_name} is back on ${at(o)}` : `${o.guest_name} has no table again`)).join(', ')}.` : '')
   }
-  return `Moved ${booking.guest_name} to ${at(booking)}, ${when}.`
-    + (others.length ? ` To make room: ${others.map(o => `${o.guest_name} moved to ${at(o)}`).join(', ')}.` : '')
+  return (at(booking) ? `Moved ${booking.guest_name} to ${at(booking)}, ${when}.` : `${booking.guest_name} has no table yet, ${when}.`)
+    + (others.length ? ` To make room: ${others.map(o => (at(o) ? `${o.guest_name} moved to ${at(o)}` : `${o.guest_name} has no table now`)).join(', ')}.` : '')
 }
 
 const samePlace = (a, b) => a.table_id === b.table_id && (a.combination_id ?? null) === (b.combination_id ?? null)

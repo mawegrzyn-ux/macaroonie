@@ -49,6 +49,7 @@
     "admin/src/pages/Timeline.jsx",
     "admin/src/pages/mobile/MobileGuestList.jsx",
     "admin/src/pages/mobile/MobileTimeline.jsx",
+    "admin/src/pages/docs/office-bookings.jsx",
     "admin/src/pages/docs/booking-deposits.jsx",
     "admin/src/pages/docs/phone-bookings.jsx",
     "admin/src/pages/docs/test-data.jsx",

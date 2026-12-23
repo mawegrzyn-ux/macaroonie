@@ -35,7 +35,7 @@ import BookedNote from '@/components/bookings/BookedNote'
 import { nextStatus, STATUS_ACTIONS } from '@/components/bookings/statuses'
 import { allergyIn, guestsText, placeText, tableText } from '@/components/bookings/bookingText'
 import { SHOWS, bySitting, choices, daySentence, matches, minutesLate } from '@/components/bookings/dayList'
-import { useVenueTables } from '@/components/bookings/editors'
+import { useSettled, useVenueTables } from '@/components/bookings/editors'
 import { closedDayText } from '@/components/bookings/scheduleWords'
 import { venueDay, venueToday, venueTime } from '@/components/bookings/venueTime'
 import { WalkInChip } from '@/components/bookings/walkIn'
@@ -96,13 +96,36 @@ export default function Bookings() {
   const bookings = list.data ?? NONE
   const setStatus = useMutation({
     mutationFn: ({ id, status }) => api.patch(`/bookings/${id}/status`, { status }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['bookings', venueId] }),
+    onSuccess: (_row, { id, from, status }) => {
+      lastTap.current = { id, at: Date.now() }
+      // One that leaves the list by this tap stays in its place for a while, with the way back.
+      setKept(from && SHOWS[show]({ status: from }) && !SHOWS[show]({ status }) ? { id, from } : null)
+      return qc.invalidateQueries({ queryKey: ['bookings', venueId] })
+    },
   })
+  // The step a tap does changes under the finger (Mark arrived is Seat them the
+  // next moment), and a row that goes brings the next one up under it: the
+  // second tap of a double tap does nothing, on that row or on the one after.
+  const lastTap = useRef({ id: null, at: 0 })
+  const [kept, setKept] = useState(null)         // { id, from }: marked here and gone from this list, still shown
+  useEffect(() => {
+    if (!kept) return undefined
+    const t = setTimeout(() => { lastTap.current = { id: null, at: Date.now() }; setKept(null) }, 8000)
+    return () => clearTimeout(t)
+  }, [kept])
+  useEffect(() => { setKept(null) }, [venueId, date, show])
+  function tapNext(b, status, undo = false) {
+    const last = lastTap.current
+    if (Date.now() - last.at < 700 && (last.id === null || last.id === b.id)) return
+    lastTap.current = { id: b.id, at: Date.now() }
+    setStatus.mutate({ id: b.id, status, from: undo ? null : b.status })
+  }
 
   // Typing looks through the whole day, whatever is chosen above the list.
-  const rows = useMemo(() => bookings.filter(b => (typed.trim() ? matches(b, typed) : SHOWS[show](b))), [bookings, show, typed])
+  const rows = useMemo(() => bookings.filter(b => (typed.trim() ? matches(b, typed) : SHOWS[show](b) || b.id === kept?.id)), [bookings, show, typed, kept])
   const groups = useMemo(() => bySitting(rows, hours?.sittings, tz), [rows, hours, tz])
   const closed = closedDayText(hours?.closed, date)
+  const offered = choices(bookings, show)
 
   // The panel shows the booking as the list has it.
   const shown = selected ? bookings.find(b => b.id === selected.id) ?? selected : null
@@ -145,8 +168,14 @@ export default function Bookings() {
     saveFile(new Blob([csv], { type: 'text/csv' }), `bookings-${date}.csv`).catch(() => {})
   }
 
+  // Closed, the keyboard goes back to the booking in the list.
+  function closePanel() {
+    const id = shown?.id
+    setSelected(null)
+    requestAnimationFrame(() => document.querySelector('[data-booking="' + id + '"]')?.focus({ preventScroll: true }))
+  }
   const panel = shown && (
-    <BookingDrawer key={shown.id} booking={shown} inlineMode={wide} onClose={() => setSelected(null)} onUpdated={updated} />
+    <BookingDrawer key={shown.id} booking={shown} inlineMode={wide} onClose={closePanel} onUpdated={updated} />
   )
 
   return (
@@ -157,6 +186,11 @@ export default function Bookings() {
         {canManage && <Btn kind="main" onClick={() => setAdding(true)} disabled={!venueId} data-testid="new-booking"><Plus className="w-4 h-4" /> New booking</Btn>}
       </PageHeader>
 
+      {/* Above the list, not in it: the list may be scrolled when someone is booked. */}
+      {booked && (
+        <BookedNote booking={booked} tables={tables} tz={tz} className="mx-4 sm:mx-6 mb-3 shrink-0" onClose={() => setBooked(null)}
+          onShow={() => leave(() => { setDate(venueDay(booked.starts_at, tz)); setTyped(''); setShow('coming'); setSelected({ ...booked, venue_timezone: tz }); setBooked(null) })} />
+      )}
       <div className="flex-1 min-h-0 flex">
         <div className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 pb-8 pt-1 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -165,7 +199,7 @@ export default function Bookings() {
               <input value={typed} onChange={e => setTyped(e.target.value)} aria-label="Find a booking" placeholder="Name, phone or email" className={cn(inputCls, 'pl-10 pr-12')} data-testid="find-booking" />
               {typed && <IconBtn icon={X} label="Clear" onClick={() => setTyped('')} className="absolute right-0 top-0" />}
             </div>
-            {!typed.trim() && bookings.length > 0 && <Segmented value={show} onChange={setShow} options={choices(bookings, show)} label="Which bookings" testid="which-bookings" />}
+            {!typed.trim() && offered.length > 1 && <Segmented value={show} onChange={setShow} options={offered} label="Which bookings" testid="which-bookings" />}
             {rows.length > 0 && <Btn kind="quiet" className="ml-auto" onClick={saveList}><Download className="w-4 h-4" /> Save as a file</Btn>}
           </div>
 
@@ -176,15 +210,11 @@ export default function Bookings() {
             </Note>
           )}
           {closed && <Note tone="info" testid="closed-day">{closed} {bookings.some(SHOWS.coming) && 'The bookings below were taken before it closed, or by staff.'}</Note>}
-          {booked && (
-            <BookedNote booking={booked} tables={tables} tz={tz} onClose={() => setBooked(null)}
-              onShow={() => leave(() => { setDate(venueDay(booked.starts_at, tz)); setTyped(''); setShow('coming'); setSelected(booked); setBooked(null) })} />
-          )}
           <ErrorNote error={list.error || setStatus.error} />
 
           {list.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
           {list.data && !rows.length && (typed.trim()
-            ? <p className="text-base">Nobody called &quot;{typed.trim()}&quot; on {format(parseISO(date), 'EEEE d MMMM')}.</p>
+            ? <p className="text-base">No booking on {format(parseISO(date), 'EEEE d MMMM')} matches &quot;{typed.trim()}&quot;.</p>
             : bookings.length > 0
               ? <EmptyPage title={show === 'coming' ? 'Everyone has been' : 'None'} text={show === 'coming' ? 'Nobody else is expected on this day.' : null} testid="none-of-these" />
               : (
@@ -204,7 +234,8 @@ export default function Bookings() {
                 {g.rows.map(b => (
                   <Row key={b.id} booking={b} tz={tz} tables={tables} late={date === today ? minutesLate(b, now) : null} selected={shown?.id === b.id} narrow={wide && !!shown}
                     next={canManage ? nextStatus(rules, b.status, date === today) : null} busy={setStatus.isPending && setStatus.variables?.id === b.id}
-                    onOpen={() => pick(b)} onNext={status => setStatus.mutate({ id: b.id, status })} />
+                    onUndo={canManage && kept?.id === b.id && b.status !== kept.from ? () => tapNext(b, kept.from, true) : null}
+                    onOpen={() => pick(b)} onNext={status => tapNext(b, status)} />
                 ))}
               </ul>
             </section>
@@ -225,7 +256,7 @@ export default function Bookings() {
 }
 
 /** One booking: when, how many, who, where, its status, and the step that comes next. */
-function Row({ booking: b, tz, tables, late, selected, narrow, next, busy, onOpen, onNext }) {
+function Row({ booking: b, tz, tables, late, selected, narrow, next, busy, onOpen, onNext, onUndo }) {
   const max = b.combination_max_covers ?? b.table_max_covers ?? null
   const tight = max !== null && b.covers > max
   const allergy = allergyIn(b)
@@ -234,7 +265,7 @@ function Row({ booking: b, tz, tables, late, selected, narrow, next, busy, onOpe
   return (
     <li className={cn('flex items-center gap-3 pr-3', selected ? 'bg-accent' : 'hover:bg-muted')} data-testid="booking-row" data-status={b.status}>
       {/* kit-ok: the whole row is one tap target */}
-      <button type="button" onClick={onOpen} aria-current={selected || undefined}
+      <button type="button" onClick={onOpen} aria-current={selected || undefined} data-booking={b.id}
         className="flex-1 min-w-0 flex items-center gap-4 pl-4 py-2.5 min-h-[68px] text-left touch-manipulation">
         <span className={cn('w-14 shrink-0 text-lg font-extrabold tabular-nums', over && 'text-muted-foreground')}>{venueTime(b.starts_at, tz)}</span>
         <span className="flex-1 min-w-0">
@@ -265,14 +296,20 @@ function Row({ booking: b, tz, tables, late, selected, narrow, next, busy, onOpe
         </span>
         {!narrow && <span className={cn('w-32 shrink-0 text-center rounded-full px-3 py-1 text-sm font-semibold', STATUS_COLOURS[b.status])}>{STATUS_LABELS[b.status]}</span>}
       </button>
-      {!narrow && <span className="w-24 shrink-0">{next && <Btn className="w-full" busy={busy} onClick={() => onNext(next)} data-testid="row-next">{STATUS_ACTIONS[next]}</Btn>}</span>}
+      {!narrow && (
+        <span className="w-32 shrink-0">
+          {onUndo ? <Btn className="w-full px-2" busy={busy} onClick={onUndo} aria-label={'Undo: ' + b.guest_name + ' is ' + STATUS_LABELS[b.status].toLowerCase()} data-testid="row-undo">Undo</Btn>
+            : next && <Btn className="w-full px-2" busy={busy} onClick={() => onNext(next)} aria-label={STATUS_ACTIONS[next] + ': ' + b.guest_name} data-testid="row-next">{STATUS_ACTIONS[next]}</Btn>}
+        </span>
+      )}
     </li>
   )
 }
 
 /** The people the restaurant knows by what was typed, booked on this day or not. */
-function InCustomers({ typed }) {
+function InCustomers({ typed: words }) {
   const api = useApi()
+  const typed = useSettled(words)
   const { canView } = usePermission('customers')
   const { data = NONE } = useQuery({
     queryKey: ['customers-search', typed], queryFn: () => api.get(`/customers?q=${encodeURIComponent(typed)}&limit=4`),

@@ -38,9 +38,11 @@ export default function CustomerPanel({ customer, inlineMode, onClose, onGone })
   const leave = useLeaveQuestion()
   const says = customer.is_anonymised ? 'Erased' : visitsText(customer)
   const body = <Details customer={customer} onGone={onGone} />
-  if (!inlineMode) return <Drawer title={customer.name} subtitle={says} onClose={onClose}>{body}</Drawer>
+  // What isn't saved says so (useUnsavedWork): every way out asks then, and only then.
+  if (!inlineMode) return <Drawer title={customer.name} subtitle={says} dirty={false} onClose={() => leave(onClose)}>{body}</Drawer>
   return (
-    <aside className="h-full w-full bg-background flex flex-col overflow-hidden" aria-label={customer.name} data-testid="customer-panel">
+    <aside className="h-full w-full bg-background flex flex-col overflow-hidden" aria-label={customer.name} data-testid="customer-panel"
+      onKeyDown={e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); leave(onClose) } }}>
       <div className="flex items-start gap-2 pl-5 pr-2 pt-3 pb-2 shrink-0">
         <div className="flex-1 min-w-0 pt-1.5">
           <h2 className="text-xl font-extrabold leading-tight break-words" data-testid="customer-name">{customer.name}</h2>
@@ -167,14 +169,14 @@ function Newsletter({ customer: c, canManage, onDone }) {
 function Privacy({ customer: c, isOwner, onGone }) {
   const api = useApi()
   const [asking, setAsking] = useState(null)       // 'forget' | 'delete'
-  const forget = useMutation({ mutationFn: () => api.post(`/customers/${c.id}/anonymise`, {}), onSuccess: onGone })
-  const remove = useMutation({ mutationFn: () => api.delete('/customers/' + c.id), onSuccess: onGone })
+  const forget = useMutation({ mutationFn: () => api.post(`/customers/${c.id}/anonymise`, {}), onSuccess: () => onGone(c.name + ' is forgotten: their name and details are wiped.') })
+  const remove = useMutation({ mutationFn: () => api.delete('/customers/' + c.id), onSuccess: () => onGone(c.name + ' is deleted.') })
   const file = 'customer-' + c.name.replace(/[^a-z0-9]/gi, '-').toLowerCase() + '.json'
   return (
     <section className="space-y-2" data-testid="customer-privacy">
       <h3 className="text-lg font-extrabold">If they ask about their data</h3>
       <div className="flex flex-wrap gap-2">
-        <Btn onClick={() => api.download(`/customers/${c.id}/export`, file)}><Download className="w-4 h-4" /> Everything we hold</Btn>
+        <Btn onClick={() => api.download(`/customers/${c.id}/export`, file)}><Download className="w-4 h-4" /> Download what we hold</Btn>
         <Btn className="text-destructive" onClick={() => setAsking('forget')} data-testid="customer-forget"><ShieldAlert className="w-4 h-4" /> Forget them</Btn>
         {isOwner && <Btn kind="quiet" className="text-destructive" onClick={() => setAsking('delete')} data-testid="customer-delete"><Trash2 className="w-4 h-4" /> Delete</Btn>}
       </div>

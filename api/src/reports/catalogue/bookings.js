@@ -132,7 +132,7 @@ export const subjects = [
       reference: text('reference'),
       status: choice({ sql: '{t}.status::text' }, {
         unconfirmed: 'Unconfirmed', confirmed: 'Confirmed', reconfirmed: 'Re-confirmed', arrived: 'Arrived',
-        seated: 'Seated', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', pending_payment: 'Waiting for payment',
+        seated: 'Seated', checked_out: 'Left', cancelled: 'Cancelled', no_show: 'No-show', pending_payment: 'Waiting for payment',
       }),
       covers: number('covers', { label: 'Guests', adds: true, decimals: 0, synonyms: ['covers', 'pax', 'heads'] }),
       party_size: choice({ sql: "(CASE WHEN {t}.covers <= 2 THEN '1_2' WHEN {t}.covers <= 4 THEN '3_4' WHEN {t}.covers <= 6 THEN '5_6' WHEN {t}.covers <= 8 THEN '7_8' ELSE '9_up' END)" },

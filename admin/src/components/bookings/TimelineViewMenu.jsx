@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Maximize2, Minimize2, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { Btn, Chip, Switch } from '@/components/kit'
+import { useWide } from '@/components/bookings/DayNav'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 
 const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement)
@@ -34,6 +35,7 @@ export default function TimelineViewMenu({ onRefresh, refreshing }) {
   const { full, can, toggle } = useFullScreen()
   const [open, setOpen] = useState(false)
   const box = useRef(null)
+  const wide = useWide()
   useEffect(() => {
     if (!open) return undefined
     const beside = e => { if (!box.current?.contains(e.target)) setOpen(false) }
@@ -43,9 +45,10 @@ export default function TimelineViewMenu({ onRefresh, refreshing }) {
     return () => { document.removeEventListener('pointerdown', beside); document.removeEventListener('keydown', onKey) }
   }, [open])
   const rows = [
-    { key: 'inactive', label: 'Hide finished and cancelled', checked: s.hideInactive, set: s.setHideInactive },
+    { key: 'inactive', label: 'Hide guests who left or cancelled', checked: s.hideInactive, set: s.setHideInactive },
     { key: 'sections', label: 'Tables by section', checked: s.groupBySections, set: s.setGroupBySections },
-    { key: 'panel', label: 'Booking beside the grid', checked: s.panelMode, set: s.setPanelMode },
+    // On a narrow screen a booking opens over the grid whatever this says.
+    ...(wide ? [{ key: 'panel', label: 'Booking beside the grid', checked: s.panelMode, set: s.setPanelMode }] : []),
     { key: 'detail', label: 'More on each booking', checked: s.tileMode === 'extensive', set: on => s.setTileMode(on ? 'extensive' : 'compact') },
     { key: 'manual', label: 'Manual: a drag moves no other booking', checked: s.manualMode, set: s.setManualMode },
   ]

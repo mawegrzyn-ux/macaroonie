@@ -31,7 +31,7 @@ export function Section() {
           },
           {
             q: 'How do I block off a specific date (bank holiday, private event)?',
-            a: 'On Booking hours press Close a day, give it a name and its dates, and save. For shorter hours on a date, choose special hours in the same form and add its times. If guests are already booked on it, the card says how many and takes you to them.',
+            a: 'On Booking hours press Close a day, give it a name and its dates, and save. For shorter hours on a date, take the tick off Closed to bookings in the same form and add its times. If guests are already booked on it, the card says how many and takes you to them.',
           },
           {
             q: 'Can the same table be booked twice in one day?',
@@ -43,7 +43,7 @@ export function Section() {
           },
           {
             q: 'How do I change the party size limit for my venue?',
-            a: 'Go to Rules for your venue and update Min Covers and Max Covers. These limits apply to all bookings for that venue. The widget will only show slots for party sizes within this range.',
+            a: 'On Booking rules, change Guests can book online for ... to ... people, and Save. It is the rule for guests booking online. Staff can go past it: New booking says so first.',
           },
           {
             q: 'A combination booking is only showing one tile in the Timeline, not spanning all the tables.',
@@ -62,7 +62,7 @@ export function Section() {
             a: 'Macaroonie uses the table you dropped on. When it is too small for the party it takes one of your Tables that join with it in, and then the tables next to it in the list. So add the joins you use on the Tables page, and drag the tables there into the order they stand in.',
           },
           {
-            q: 'A booking appeared in the Unallocated row after a drag.',
+            q: 'A booking appeared in the No table yet row after a drag.',
             a: 'A booking was moved to make room for the one you dragged, and no other free table or joined tables suited its party for its whole time (plus the gap after a booking set in Booking rules). It is still confirmed, it just has no table. Drag it to a table, or open it and pick one.',
           },
           {
@@ -87,7 +87,7 @@ export function Section() {
           },
           {
             q: 'I closed a day but guests can still book it.',
-            a: 'Check the dates on its card, on the right of Booking hours. If two cover the same date, the one with the higher priority number wins, then the one with fewer days.',
+            a: 'Check the dates on its card, on the right of Booking hours. If two cover the same date, the one with fewer days wins.',
           },
           {
             q: 'The Timeline is grey where I expect the venue to be open.',
@@ -168,14 +168,6 @@ export function Section() {
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
-          <p className="text-sm font-semibold">The stats bar doesn't show Lunch and Dinner separately — it shows a time range instead.</p>
-          <p className="text-sm text-muted-foreground">
-            Session names haven't been set yet. Go to <strong>Booking hours</strong>, click the pencil
-            icon on each sitting, and enter a name (e.g. "Lunch", "Dinner"). The stats bar will
-            use these names automatically.
-          </p>
-        </div>
-        <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">How do I hide the early-morning columns on the Timeline?</p>
           <p className="text-sm text-muted-foreground">
             Go to <strong>Settings → Timeline defaults → Timeline hours</strong> and change the
@@ -184,9 +176,9 @@ export function Section() {
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
-          <p className="text-sm font-semibold">Can I assign a booking to no table (Unallocated)?</p>
+          <p className="text-sm font-semibold">Can I take a booking off its table without giving it another?</p>
           <p className="text-sm text-muted-foreground">
-            Yes. Open the booking, tap the row with its table and pick <strong>Unallocated</strong> under the
+            Yes. Open the booking, tap the row with its table and pick <strong>No table yet</strong> under the
             tables. It goes to the row at the top of the Timeline, <strong>No table yet</strong>, to drag to a
             table later. In New booking it is under <strong>Choose the table</strong>.
           </p>

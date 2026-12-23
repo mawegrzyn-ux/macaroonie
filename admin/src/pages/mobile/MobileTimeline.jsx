@@ -165,7 +165,7 @@ export default function MobileTimeline() {
                 {rows.map(table => (
                   <div key={table.id} className="flex border-b last:border-b-0" style={{ height: ROW_H }} data-testid="mtl-row" data-table={table.label}>
                     <div className="sticky left-0 z-10 shrink-0 bg-background border-r px-2 flex flex-col justify-center" style={{ width: LABEL_W }}>
-                      <span className="text-sm font-semibold truncate">{table.is_unallocated ? 'Unalloc.' : table.label}</span>
+                      <span className="text-sm font-semibold truncate">{table.is_unallocated ? 'No table' : table.label}</span>
                       {!table.is_unallocated && <span className="text-[10px] text-muted-foreground">{table.min_covers}–{table.max_covers}</span>}
                     </div>
                     <div className="relative shrink-0" style={{ width }}>

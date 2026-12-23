@@ -49,12 +49,11 @@ export function hoursSentence(schedule, exceptions, today) {
     : ' Next closed: ' + next.name + ', ' + datesText(next.date_from, next.date_to, today) + '.')
 }
 
-/** The bookings a closure leaves on its dates (GET exceptions' `taken`), or null. */
-export function takenText(taken, today) {
+/** The bookings a closure leaves on its dates (GET exceptions' `taken`), or null. The card has a button for each day with some. */
+export function takenText(taken) {
   if (!taken?.bookings) return null
-  return plural(taken.bookings, 'booking is', 'bookings are') + ' still on these dates (' + plural(taken.guests, 'guest', 'guests') + '), '
-    + (taken.bookings === 1 ? 'on ' : 'the first on ') + dayText(taken.first_day, today)
-    + '. Closing a day doesn\'t cancel them: ring the guests, then cancel each booking.'
+  return plural(taken.bookings, 'booking is', 'bookings are') + ' still on these dates (' + plural(taken.guests, 'guest', 'guests')
+    + '). Closing a day doesn\'t cancel them: ring the guests, then cancel each booking.'
 }
 
 /** What a day with no hours says on the Timeline and the Bookings list (sittings-for-date's `closed`), or null. */

@@ -27,15 +27,15 @@ export function Section() {
       <H3>Adding one</H3>
       <ol className="list-decimal list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1.5">
         <li>Press <strong>Close a day</strong> at the top of Booking hours.</li>
-        <li>Give it a name, its first and its last day, and say whether it is closed or has special hours.</li>
-        <li>Priority only matters when two cover the same date: the higher number wins, then the one with fewer days.</li>
-        <li>Save. It shows on the right, the soonest first. The ones that are over fold away under the list.</li>
+        <li>Give it a name, its first and its last day. For special hours, take the tick off <strong>Closed to bookings</strong>.</li>
+        <li>When two cover the same date, the one with fewer days wins.</li>
+        <li>Save. It shows on the right, the soonest first. Past ones fold away under the list.</li>
       </ol>
 
       <H3>Guests already booked on a closed day</H3>
       <P>
         Closing a day doesn&apos;t cancel the bookings already on it. The card says how many there are and for
-        how many guests, with a button to see them in Bookings: ring the guests, then cancel each booking.
+        how many guests, with a button for each day that has some, which opens it in Bookings: ring the guests, then cancel each booking.
       </P>
 
       <H3>Special hours</H3>

@@ -369,10 +369,10 @@ export default async function schedulesRoutes(app) {
         const [newS] = await tx`
           INSERT INTO venue_sittings
             (template_id, venue_id, tenant_id, opens_at, closes_at, default_max_covers, sort_order,
-             doors_close_time)
+             doors_close_time, name)
           VALUES
             (${tgtTmpl.id}, ${venueId}, ${req.tenantId}, ${s.opens_at}, ${s.closes_at},
-             ${s.default_max_covers}, ${s.sort_order}, ${s.doors_close_time ?? null})
+             ${s.default_max_covers}, ${s.sort_order}, ${s.doors_close_time ?? null}, ${s.name ?? null})
           RETURNING id
         `
         const caps = await tx`SELECT slot_time, max_covers FROM sitting_slot_caps WHERE sitting_id = ${s.id}`
@@ -585,7 +585,7 @@ export default async function schedulesRoutes(app) {
   // ── GET /venues/:venueId/schedule/exceptions ──────────────
   // Returns all exceptions fully nested: day_templates → sittings → caps.
   // `taken`, on a closure that isn't over, for someone who can see bookings:
-  // the bookings still on its dates ({ bookings, guests, first_day }), which a
+  // the bookings still on its dates ({ bookings, guests, first_day, days }), which a
   // closure doesn't touch; null on the others.
   app.get('/:venueId/schedule/exceptions', async (req) => {
     const seesBookings = permissionAtLeast(await permissionLevel(req, 'bookings'), 'view')
@@ -627,7 +627,15 @@ export default async function schedulesRoutes(app) {
                  SELECT CASE WHEN count(*) = 0 THEN NULL ELSE json_build_object(
                           'bookings',  count(*)::int,
                           'guests',    sum(b.covers)::int,
-                          'first_day', min((b.starts_at AT TIME ZONE v.timezone)::date)::text) END
+                          'first_day', min((b.starts_at AT TIME ZONE v.timezone)::date)::text,
+                          'days',      (SELECT json_agg(json_build_object('day', d.day::text, 'bookings', d.n) ORDER BY d.day)
+                                          FROM (SELECT (x.starts_at AT TIME ZONE v2.timezone)::date AS day, count(*)::int AS n
+                                                  FROM bookings x
+                                                  JOIN venues v2 ON v2.id = x.venue_id AND v2.tenant_id = x.tenant_id
+                                                 WHERE x.venue_id = e.venue_id AND x.tenant_id = e.tenant_id
+                                                   AND x.status NOT IN ('cancelled', 'no_show', 'checked_out') AND x.starts_at >= now()
+                                                   AND (x.starts_at AT TIME ZONE v2.timezone)::date BETWEEN e.date_from AND e.date_to
+                                                 GROUP BY 1) d)) END
                    FROM bookings b
                    JOIN venues v ON v.id = b.venue_id AND v.tenant_id = b.tenant_id
                   WHERE b.venue_id  = e.venue_id

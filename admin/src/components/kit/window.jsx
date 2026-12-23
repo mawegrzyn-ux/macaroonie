@@ -1,7 +1,7 @@
 // The kit's window and drawer: something to finish before going on. Escape
 // and a tap beside it close it, unless it holds work: then it asks first, so a
 // slip never loses any. Whether it does is guessed (outsideAction() in
-// rules.js); a window that knows says so with `dirty`, and one whose changes
+// rules.js); a window that knows says so with `dirty`, and its Close asks then too, and one whose changes
 // are saved as they are made gives false, or whether a box still holds
 // something not added. The keyboard stays inside while it is open and goes
 // back where it was after.
@@ -61,6 +61,8 @@ function useWindow(onClose, dirty) {
   }, [id])
   return {
     asking, leave, body,
+    // Its Close and its X: a window that knows it holds work asks there too.
+    shut: () => { if (dirty) setAsking(true); else close.current() },
     keep: () => setAsking(false),
     discard: () => close.current(),
     boxProps: {
@@ -102,7 +104,7 @@ export function Modal({ title, onClose, children, footer, wide = false, dirty, t
       <div {...w.boxProps} className={cn('w-full bg-background rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col max-h-[85vh] outline-none overflow-hidden', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 office:px-5 office:border-b-0 office:pb-1">
           <h2 className="text-sm font-semibold truncate office:text-lg office:font-extrabold office:whitespace-normal">{title}</h2>
-          <button type="button" onClick={onClose}
+          <button type="button" onClick={w.shut}
             className="h-12 min-w-[48px] px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation shrink-0">Close</button>
         </div>
         <div ref={w.body} className="flex-1 overflow-y-auto p-4 space-y-4 office:px-5">{children}</div>
@@ -121,10 +123,10 @@ export function Drawer({ title, subtitle, onClose, children, footer, wide, dirty
       <div {...w.boxProps} className={cn('h-full w-full bg-page shadow-2xl flex flex-col outline-none', wide ? 'sm:w-[720px]' : 'sm:w-[560px]')}>
         <div className="flex items-center gap-2 px-4 min-h-14 py-1 border-b bg-background shrink-0 office:border-b-0 office:pt-3">
           <div className="flex-1 min-w-0">
-            <h2 className="text-sm font-semibold truncate office:text-lg office:font-extrabold">{title}</h2>
+            <h2 className="text-sm font-semibold truncate office:text-lg office:font-extrabold office:whitespace-normal office:break-words">{title}</h2>
             {subtitle && <p className="text-xs text-muted-foreground truncate">{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close"
+          <button type="button" onClick={w.shut} aria-label="Close"
             className="w-12 h-12 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation">
             <X className="w-5 h-5" />
           </button>

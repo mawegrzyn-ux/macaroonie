@@ -15,14 +15,14 @@ export function Section() {
       <P>
         <strong>Booking hours</strong> says when guests can book at a venue: the usual week on the left, and
         the closed days and special hours that take its place on their dates on the right. The line under the
-        page&apos;s name sums it up, for example <strong>No bookings on Mondays. Closed next: Christmas, Fri 25
+        page&apos;s name sums it up, for example <strong>No bookings on Mondays. Next closed: Christmas, Fri 25
         Dec to Sat 26 Dec.</strong>
       </P>
 
       <H3>Closing or changing one date</H3>
       <P>
         Press <strong>Close a day</strong>, give it a name (Christmas, a private party) and its first and last
-        day. For a day that opens at other times, choose special hours in the same form, then add its times.
+        day. For a day that opens at other times, take the tick off <strong>Closed to bookings</strong> in the same form, then add its times.
         See Closed days and special hours.
       </P>
 

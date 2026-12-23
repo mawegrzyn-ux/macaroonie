@@ -343,7 +343,7 @@ export function Section() {
         <strong>Book past the usual limits?</strong> with the limits listed in an amber box;
         press <strong>Book anyway</strong> (or <strong>Move anyway</strong>) to go ahead. It
         puts the booking on the smallest free table that fits. If no table fits (a party bigger
-        than any table, say), it goes on the <strong>Unallocated</strong> row so you can seat it
+        than any table, say), it goes on the <strong>No table yet</strong> row so you can seat it
         on the timeline. A table someone is already sitting at is never taken. Guests and the
         booking widget still can&apos;t book past the limits.
       </P>

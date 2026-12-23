@@ -17,15 +17,21 @@ import DepositBands, { bandForm, bandsToSend } from '@/components/bookings/Depos
 import { bandProblems, cardPolicyText, depositPlan } from '@shared/deposits.js'
 import { usePageVenue } from '@/components/layout/venue'
 
+// A box that takes a whole number, refused in words: an empty one too.
+const whole = (min, max) => {
+  const n = z.coerce.number({ invalid_type_error: 'Put a number in the box' }).int('A whole number').min(min, 'At least ' + min)
+  return max == null ? n : n.max(max, max + ' at most')
+}
+
 const BookingRulesSchema = z.object({
-  slot_duration_mins:        z.coerce.number().int().min(15).max(480),
-  buffer_after_mins:         z.coerce.number().int().min(0).max(120),
-  min_covers:                z.coerce.number().int().min(1),
-  max_covers:                z.coerce.number().int().min(1),
-  book_from_days:            z.coerce.number().int().min(0),
-  book_until_days:           z.coerce.number().int().min(1),
-  cutoff_before_mins:        z.coerce.number().int().min(0),
-  hold_mins:                 z.coerce.number().min(1).max(30),       // stored in seconds (hold_ttl_secs)
+  slot_duration_mins:        whole(15, 480),
+  buffer_after_mins:         whole(0, 120),
+  min_covers:                whole(1),
+  max_covers:                whole(1),
+  book_from_days:            whole(0),
+  book_until_days:           whole(1),
+  cutoff_before_mins:        whole(0),
+  hold_mins:                 z.coerce.number({ invalid_type_error: 'Give a number of minutes' }).min(1, 'At least 1').max(30, '30 at most'),       // stored in seconds (hold_ttl_secs)
   allow_cross_section_combo:                z.boolean().default(false),
   allow_non_adjacent_combo:                 z.boolean().default(false),
   allow_widget_bookings_after_doors_close:  z.boolean().default(false),
@@ -135,10 +141,10 @@ export default function Rules() {
   // The three sections are one form and one save: each says Saved, or Not saved
   // yet, for its own fields, where its button is.
   const [savedIn, setSavedIn] = useState(null)
+  const [refused, setRefused] = useState(null)     // the section whose Save found a box that needs putting right
   const saveRules = section => ({
     mutation: rulesMutation, mine: savedIn === section, dirty: SECTION_FIELDS[section].some(f => dirtyRules[f]),
   })
-  const [refused, setRefused] = useState(null)     // the section whose Save found a box that needs putting right
   const saveFrom = section => submitRules(
     data => { setRefused(null); setSavedIn(section); rulesMutation.mutate(data) },
     () => setRefused(section),
@@ -156,7 +162,7 @@ export default function Rules() {
     formState: { errors: errDeposit, isDirty: depositFormDirty },
   } = useForm({
     resolver: zodResolver(DepositSchema),
-    values: deposit?.venue_id ? { ...deposit, collect: deposit.collect || 'charge' } : { requires_deposit: false, deposit_type: 'fixed', currency: 'GBP', collect: 'charge' },
+    values: deposit?.venue_id ? { ...deposit, collect: deposit.collect || 'charge', deposit_type: deposit.deposit_type || 'fixed' } : { requires_deposit: false, deposit_type: 'fixed', currency: 'GBP', collect: 'charge' },
   })
 
   const requiresDeposit = watchDeposit('requires_deposit')
@@ -209,20 +215,20 @@ export default function Rules() {
                 Then leave <Num {...num('buffer_after_mins', 'Minutes between bookings on a table')} /> minutes before the next booking on that table.
               </Says>
               <Says note="A bigger party is asked to get in touch." errors={[errRules.min_covers, errRules.max_covers]}>
-                Guests can book online for <Num {...num('min_covers', 'Smallest party')} /> to <Num {...num('max_covers', 'Biggest party')} /> people,
+                Guests can book online for <Num {...num('min_covers', 'Smallest party')} /> to <Num {...num('max_covers', 'Biggest party')} /> people.
               </Says>
               <Says note="0 is today." errors={[errRules.book_from_days, errRules.book_until_days]}>
-                from <Num {...num('book_from_days', 'First day ahead guests can book')} /> to <Num {...num('book_until_days', 'Last day ahead guests can book')} /> days ahead,
+                They can book from <Num {...num('book_from_days', 'First day ahead guests can book')} /> to <Num {...num('book_until_days', 'Last day ahead guests can book')} /> days ahead.
               </Says>
               <Says errors={[errRules.cutoff_before_mins]}>
-                until <Num {...num('cutoff_before_mins', 'Minutes before the time that online booking closes')} /> minutes before the time.
+                Online booking closes <Num {...num('cutoff_before_mins', 'Minutes before the time that online booking closes')} /> minutes before.
               </Says>
               <Says note="After that the table is offered to others." errors={[errRules.hold_mins]}>
                 A guest has <Num {...num('hold_mins', 'Minutes a table is held while a guest books')} step="any" inputMode="decimal" /> minutes to finish booking, and to pay a deposit.
               </Says>
               <Check {...tick('allow_widget_bookings_after_doors_close')} label="Guests can book online after doors close"
-                hint="Off: times from Doors close on (Booking hours) aren't offered online. Staff can always book them." />
-              <SaveRow {...saveRules('when')}>{refused === 'when' && <Refused />}</SaveRow>
+                hint="Off: once the doors close (set in Booking hours), guests can't book online. Staff still can." />
+              <SaveRow {...saveRules('when')} refused={refused === 'when' && <Refused />} />
             </Section>
           </form>
 
@@ -232,7 +238,7 @@ export default function Rules() {
                 hint="Off: only tables in the same section are joined." />
               <Check {...tick('allow_non_adjacent_combo')} label="Join tables that aren't next to each other"
                 hint="Off: only tables that follow each other in the Tables page's order are joined." />
-              <SaveRow {...saveRules('tables')}>{refused === 'tables' && <Refused elsewhere />}</SaveRow>
+              <SaveRow {...saveRules('tables')} refused={refused === 'tables' && <Refused elsewhere />} />
             </Section>
           </form>
 
@@ -244,7 +250,7 @@ export default function Rules() {
                 hint="Adds Re-confirmed, for a guest who said again that they are coming." />
               <Check {...tick('enable_arrived_status')} label="Mark guests as Arrived"
                 hint="Adds Arrived, between Confirmed and Seated. Off if you seat guests as they come in." />
-              <SaveRow {...saveRules('flow')}>{refused === 'flow' && <Refused elsewhere />}</SaveRow>
+              <SaveRow {...saveRules('flow')} refused={refused === 'flow' && <Refused elsewhere />} />
             </Section>
           </form>
 

@@ -42,6 +42,7 @@ export default function Customers() {
   const [who, setWho] = useState('all')            // 'all' | 'news'
   const [sort, setSort] = useState(SORTS[0].value)
   const [open, setOpen] = useState(null)           // 'add' | 'import'
+  const [gone, setGone] = useState(null)           // what was just done to someone who left the list, said on the page
   // A customer a link asks for opens straight away; closing it ends the link.
   const linked = useLinked('customer')
   const [selectedId, setSelectedId] = useState(linked.customer)
@@ -71,11 +72,11 @@ export default function Customers() {
 
   const one = useQuery({ queryKey: ['customers', selectedId], queryFn: () => api.get('/customers/' + selectedId), enabled: !!selectedId, retry: retryUnlessRefused })
   const fresh = () => qc.invalidateQueries({ queryKey: ['customers'] })
-  const pick = id => leave(() => setSelectedId(id))
+  const pick = id => leave(() => { setGone(null); setSelectedId(id) })
   const says = total == null ? ' ' : find ? people(total) + (total === 1 ? ' matches' : ' match') + ' "' + find + '".'
     : who === 'news' ? people(total) + (total === 1 ? ' gets' : ' get') + ' the newsletter.' : people(total) + ' have booked, ordered or been added.'
   const panel = selectedId && one.data?.id === selectedId && (
-    <CustomerPanel key={selectedId} customer={one.data} inlineMode={wide} onClose={() => setSelectedId(null)} onGone={() => { setSelectedId(null); fresh() }} />
+    <CustomerPanel key={selectedId} customer={one.data} inlineMode={wide} onClose={() => setSelectedId(null)} onGone={said => { setSelectedId(null); setGone(said); fresh() }} />
   )
 
   return (
@@ -96,6 +97,7 @@ export default function Customers() {
             <Segmented value={who} onChange={setWho} label="Which customers" options={[{ value: 'all', label: 'Everyone' }, { value: 'news', label: 'Newsletter' }]} />
             <Pick value={sort} onChange={setSort} options={SORTS} label="Order" className="ml-auto" />
           </div>
+          {gone && <Note tone="done" testid="customer-gone" className="flex flex-wrap items-center gap-3"><span role="status" className="flex-1 min-w-[12rem]">{gone}</span><Btn onClick={() => setGone(null)}>OK</Btn></Note>}
           {selectedId && one.error && (
             <Note testid="link-not-found" className="flex flex-wrap items-center gap-3">
               <span className="flex-1 min-w-[12rem]">That customer couldn&apos;t be opened: {one.error.message}</span>
@@ -178,7 +180,7 @@ function BringIn({ onClose, onDone }) {
         : <><Btn kind="main" busy={bring.isPending} disabled={!rows.length} onClick={() => bring.mutate()}>{rows.length ? 'Bring in ' + n + (rows.length === 1 ? ' person' : ' people') : 'Bring them in'}</Btn><Btn onClick={onClose}>Cancel</Btn></>}>
       {!r ? (
         <>
-          <p className="text-sm">Save the list from your last system as a CSV file, one person a line: <strong>name, email, phone, notes, visits</strong>. Phone before email works too.</p>
+          <p className="text-sm">Save the list from your last system as a CSV file, one person a line: <strong>name, email, phone, notes, visits</strong>. Phone and email can be either way round.</p>
           <Field label="Choose the file"><input type="file" accept=".csv,text/csv,text/plain" className={cn(inputCls, 'py-2')} onChange={async e => { const file = e.target.files?.[0]; if (file) setText(await file.text()) }} data-testid="customer-file" /></Field>
           <Field label="Or paste it here" hint="More columns named as your own fields fill those in, when the first line has the headings.">
             <textarea value={text} onChange={e => setText(e.target.value)} rows={6} placeholder={'name,email,phone,notes,visits\nJane Doe,jane@example.com,+447700900123,,3'} className={cn(inputCls, 'h-auto py-2 font-mono')} data-testid="customer-paste" />

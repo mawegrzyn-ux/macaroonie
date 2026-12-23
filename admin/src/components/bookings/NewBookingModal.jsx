@@ -81,7 +81,8 @@ function Window({ venues, venueId, date: startDate, prefillTime = null, prefillT
   const back = [day, start && start + ' to ' + venueTime(b.endIso, tz), guestsText(covers), placed].filter(Boolean).join(', ')
   const missing = { time: 'Pick a time.', table: 'Pick a table.', name: 'Add the guest\'s name.' }[b.missing]
   const wanted = mode === 'times' && b.wanted && b.slotsQ.data && !slot ? b.wanted.slice(0, 5) : null
-  const holds = !!(guest.name || guest.phone || guest.email || guest.notes) || !!b.hold
+  // A time picked is one tap to pick again; a guest typed is not.
+  const holds = !!(guest.name || guest.phone || guest.email || guest.notes)
 
   return (
     <Modal title="New booking" wide onClose={onClose} dirty={holds} testid="new-booking-window"

@@ -42,7 +42,7 @@ import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { ViewOnly, PageHeader, Btn, IconBtn, Note } from '@/components/kit'
 import BookedNote from '@/components/bookings/BookedNote'
 import DayNav, { useWide } from '@/components/bookings/DayNav'
-import { daySentence } from '@/components/bookings/dayList'
+import { daySentence, minutesLate } from '@/components/bookings/dayList'
 import { closedDayText } from '@/components/bookings/scheduleWords'
 import TimelineViewMenu from '@/components/bookings/TimelineViewMenu'
 
@@ -95,10 +95,14 @@ function durationToWidth(startIso, endIso, hw = HOUR_WIDTH) {
 const TimelineReadOnly = createContext(false)
 // The venue's time zone, for placing the bookings on its clock.
 const TimelineZone = createContext('UTC')
+// The time now on the day shown, for who is late; null on another day.
+const TimelineNow = createContext(null)
 
 function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewMs, onResizeStart, spanRows = 1, enableUnconfirmedFlow = false, onConfirm, overCapacity = false, isOverlap = false, rowHeight, tileMode = 'compact', compactFontSize = 'sm', tableById, hourWidth = HOUR_WIDTH, startHour = START_HOUR }) {
   const readOnly = useContext(TimelineReadOnly)
   const tz = useContext(TimelineZone)
+  const now = useContext(TimelineNow)
+  const late = now == null ? null : minutesLate(booking, now)
   const { attributes, listeners, setNodeRef, transform } = useDraggable({
     id:   booking.id,
     data: { booking },
@@ -186,6 +190,7 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
         if (longPressActivated.current) { longPressActivated.current = false; return }
         onClick(booking)
       }}
+      onKeyDown={e => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); onClick(booking) } }}
       className={cn('timeline-slot overflow-hidden', booking.status, isDragging && 'dragging', isOverlap && 'ring-2 ring-red-500 ring-inset')}
     >
       {isOverlap && (
@@ -212,6 +217,7 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
             <span className="text-[12px] font-semibold truncate leading-none flex-1">
               {booking.guest_name}
             </span>
+            {late != null && <LateMark mins={late} />}
             <WalkInChip booking={booking} className="px-1 py-px text-[9px]" />
             {hasNotes && (
               <Info className="w-3 h-3 shrink-0 opacity-50" />
@@ -248,6 +254,7 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
           <span className={cn('font-semibold truncate leading-none', compactCfg.name)}>
             {booking.guest_name}
           </span>
+          {late != null && <LateMark mins={late} />}
           <WalkInChip booking={booking} className="px-1 py-px text-[9px]" />
           {showConfirmBtn && (
             <button
@@ -267,6 +274,11 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
       )}
     </div>
   )
+}
+
+/** Who is late, in a word on the tile: nobody has marked them arrived (dayList.js minutesLate()). */
+function LateMark({ mins }) {
+  return <span className="shrink-0 rounded px-1 py-0.5 text-xs font-bold leading-none bg-red-700 text-white" title={mins + ' minutes late'} data-testid="tile-late">Late</span>
 }
 
 // ── Droppable table row ───────────────────────────────────────
@@ -310,7 +322,7 @@ function TableRow({ table, bookings, date, onBookingClick, onLongPress, activeId
       )}>
         {isUnallocated ? (
           <span className="text-[10px] font-semibold text-orange-700 flex items-center gap-0.5 truncate">
-            <TriangleAlert className="w-2.5 h-2.5 shrink-0" /> Unalloc.
+            <TriangleAlert className="w-2.5 h-2.5 shrink-0" /> No table yet
           </span>
         ) : (
           <>
@@ -1102,7 +1114,7 @@ export default function Timeline() {
           {closed && <Note tone="info" testid="closed-day">{closed}</Note>}
           {booked && (
             <BookedNote booking={booked} tables={tables} tz={tz} onClose={() => setBooked(null)}
-              onShow={() => leave(() => { setDate(venueDay(booked.starts_at, tz)); setSelected(booked); setBooked(null) })} />
+              onShow={() => leave(() => { setDate(venueDay(booked.starts_at, tz)); setSelected({ ...booked, venue_timezone: tz }); setBooked(null) })} />
           )}
         </div>
       )}
@@ -1145,6 +1157,7 @@ export default function Timeline() {
         ) : (
           <TimelineReadOnly.Provider value={!canManage}>
           <TimelineZone.Provider value={tz}>
+          <TimelineNow.Provider value={date === today ? nowMs : null}>
           <DndContext
             sensors={sensors}
             autoScroll={DRAG_AUTO_SCROLL}
@@ -1328,6 +1341,7 @@ export default function Timeline() {
               )}
             </DragOverlay>
           </DndContext>
+          </TimelineNow.Provider>
           </TimelineZone.Provider>
           </TimelineReadOnly.Provider>
         )}

@@ -60,7 +60,7 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { statusChoices } from '@/components/bookings/statuses'
 import { tableIdsOf } from '@/components/bookings/tableRuns'
 import { venueDay, venueTime } from '@/components/bookings/venueTime'
-import { allergyIn, movedPlace, tableText } from '@/components/bookings/bookingText'
+import { allergyIn, movedLine, tableText } from '@/components/bookings/bookingText'
 import {
   useVenueTables, useFreshBooking, useEditing, GuestEditor, TimeEditor, EndsEditor, TableEditor, NotesEditor, NoteCard,
 } from '@/components/bookings/editors'
@@ -284,7 +284,7 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
             <>
               {moved.length > 0 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2 text-sm space-y-0.5" data-testid="mbk-moved">
-                  {moved.map(d => <p key={d.id}>Moved: {d.guest_name} to {movedPlace(d, tables, bookings)}</p>)}
+                  {moved.map(d => <p key={d.id}>{movedLine(d, tables, bookings)}</p>)}
                 </div>
               )}
               <div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Status</span><StatusPill status={booking.status} /></div>

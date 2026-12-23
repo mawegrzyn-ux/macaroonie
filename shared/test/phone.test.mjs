@@ -20,3 +20,8 @@ test('a phone search finds the number whichever way either was typed', () => {
 test('a name, an email and a digit or two are not a phone number', () => {
   for (const v of ['Ann', 'ann@x.co', '07', '0', '', null, 'Table 12', '12a4']) assert.equal(phoneSearch(v), null, String(v))
 })
+
+test('a number that is all one digit is nobody\'s', () => {
+  for (const v of ['00000000000', '0000000', '1111111111']) assert.equal(phoneKey(v), '', v)
+  assert.equal(phoneKey('07700 900111'), '7700900111')
+})
