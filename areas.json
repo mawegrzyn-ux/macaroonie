@@ -2099,6 +2099,21 @@
   "website": {
    "paths": [
     "admin/src/components/ColourPicker.jsx",
+    "admin/src/components/media/MediaDetails.jsx",
+    "admin/src/components/media/mediaWords.js",
+    "admin/src/components/media/useLibrary.js",
+    "admin/src/components/website-builder/BlockPicker.jsx",
+    "admin/src/components/website-builder/BuilderMore.jsx",
+    "admin/src/components/website-builder/SharedChrome.jsx",
+    "admin/src/components/website-builder/builderWords.js",
+    "admin/src/components/website-builder/editors/parts.jsx",
+    "api/test/website-brand-words.test.mjs",
+    "api/test/website-builder-words.test.mjs",
+    "api/test/website-media-words.test.mjs",
+    "api/test/website-office-saves.test.mjs",
+    "api/test/website-page-words.test.mjs",
+    "api/test/website-parts-words.test.mjs",
+    "api/test/website-reviews-words.test.mjs",
     "admin/src/components/media/ImageEditor.jsx",
     "admin/src/components/media/MediaLibrary.jsx",
     "admin/src/components/themes/**",
@@ -2320,6 +2335,8 @@
     "admin/src/pages/docs/business-names.jsx"
    ],
    "public": [
+    "admin/src/components/website/brand.jsx",
+    "admin/src/components/website/brandWords.js",
     "admin/src/components/ColourPicker.jsx",
     "admin/src/components/media/ImageEditor.jsx",
     "admin/src/components/media/MediaLibrary.jsx",
