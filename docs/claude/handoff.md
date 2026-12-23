@@ -15,7 +15,10 @@ bookings item 499 and recorded 503. Nested pages had one spec round, one review 
 findings, all fixed in one fix round) and a browser check at 1280 and 1015; all 10 checks were
 green on the first CI round. The owner's roadmap artifact ("Macaroonie roadmap") was brought up
 to 23 Dec in the same session. Two sessions were started on 22 Dec to build beside this one (In
-flight). The next session starts from this file: ask the owner what to work on (SOS step 4);
+flight). The Table bookings session then merged its five waves on 23 Dec: #670 (holds and moves
+checks), #672 (one moves engine), #673 (tidy-ups), #674 (booking emails, migration 395) and #675
+(deposits, migrations 390 and 391; one review round, 4 confirmed money and rule findings and 2
+more, all fixed in one fix round), each green on the checked head. The next session starts from this file: ask the owner what to work on (SOS step 4);
 nothing below is to be started without them.
 
 ## Standing instructions
@@ -116,7 +119,7 @@ Questions put to the owner with no answer yet, and the work that stops until the
   each font, or a check of the whole font file, is wanted.
 - **Found by #663**: bookings item 499 (the exception cards' dates) is fixed by #668, which
   recorded item 503 (date overrides send the same shape). Bookings item 501 (`Schedule.jsx`'s v4
-  `invalidateQueries([...])`) is in the bookings session's brief. Core item 500 (what the Rules
+  `invalidateQueries([...])`) was fixed by #673. Core item 500 (what the Rules
   check doesn't do): say whether to build any of it.
 - **Nested pages left** (`docs/claude/outstanding/website.md` 504 to 513, `shell.md` 514): nesting
   by drag, links not rewritten when a page moves, a renamed page's own old address going nowhere,
@@ -124,12 +127,23 @@ Questions put to the owner with no answer yet, and the work that stops until the
   reload, the full screen title, the 44 px drag grip, `is_legal` on a new page, a group with one
   location reaching its own pages, and AppShell's floating button over the builder's menu at
   1015 px. Say which to build.
-- **The two parallel sessions** each show the owner a wave plan first and ask whether to merge
-  each wave's pull request when green and which "idea" stories to build; the bookings session
-  also asks whether the online order, voucher and loyalty emails on the designer belong to it.
+- **The inventory session** shows the owner a wave plan first and asks whether to merge each
+  wave's pull request when green and which "idea" stories to build. (The bookings session asked and
+  was answered on 22 Dec: merge when green; `bookings.deposit-ai-chat` not now; staff email items
+  179, 182 and 185 built, 181 not now; the widget refuses times off the slot grid. The three
+  "email designer" stories had already shipped on 16 Dec.)
+- **Table bookings, left for the owner** (`docs/claude/outstanding/bookings.md`):
+  - the Stripe test-mode run of the deposits (`bookings.deposit-test-mode`): the 10 steps are in
+    #675's description; first add `setup_intent.succeeded` to the platform's Connect webhook;
+  - a real SMTP send of the booking emails (`bookings.smtp-real-send`);
+  - 580: relocate's chain move is gone (a booking in the way now goes to Unallocated); say if it
+    should come back on the one engine;
+  - 581: a dragged booking is placed over its own times, not its buffer after;
+  - 601: before a group's first Publish the manage page shows no logo (emails use the draft look);
+  - what is left of the deposits in 590 and 591, and items 570, 582 and 600.
 - **Server and settings the owner holds**: rotating the Redis password (`setup.sh`, see
   `docs/claude/outstanding/shell.md`, the server), `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`
-  (`till.md`), and bookings item 438 (the widget's one-shot `/book` and the schedule).
+  (`till.md`).
 
 ## In flight
 
@@ -139,9 +153,8 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 - **Inventory and food cost** (session_01N2DW32chTN2oP1ujTexdSh, started 22 Dec 23:44Z): the
   roadmap's 82 open stories, recipe cost history first. It works on its own branches and merges
   only when the owner says so.
-- **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2, started 22 Dec 23:45Z): the roadmap's 21
-  open stories and the bookings notes' open items, holds checked against the venue's tables and
-  bookings at the venue's time first. Same terms.
+- **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
+  (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged. The estimate rows are complete
   to nested pages (#669) and the exception dates fix (#668); this file's own pull request has no
   row. The session branch `ccr-8a02ce1e-6lipav` holds only merged work, and nested pages' build
