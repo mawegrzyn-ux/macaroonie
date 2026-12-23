@@ -15,8 +15,11 @@
 //          given in pixels too, as width=device-width would leave a page
 //          wider than the screen.
 //   'css'  a computer's browser (Chrome in kiosk mode on Windows) ignores the
-//          tag: a moment after setting it the page still isn't scaled, and
-//          the page takes a CSS zoom instead. Sizes in the kiosk's styles,
+//          tag: a moment after setting it the page is still laid out as wide
+//          as before, and takes a CSS zoom instead. Its scale comes from the
+//          window, which a CSS zoom doesn't change, so a browser that already
+//          scales the page (Chrome's own zoom, Desktop site on a phone) isn't
+//          scaled twice, and a window smaller than the screen fits. Sizes in the kiosk's styles,
 //          its container units, offsetWidth, scroll places and
 //          ResizeObserver are then in the zoomed layout's pixels, but
 //          window.innerWidth, getBoundingClientRect() and a touch's clientX
@@ -85,16 +88,31 @@ export function useKioskViewport(screen) {
     if (!meta) return undefined
     const before = meta.getAttribute('content')
     const timers = []
-    // Whether the browser took the tag: the page is scaled by it.
-    const taken = k => Math.abs((window.visualViewport?.scale ?? 1) / k - 1) < 0.02
+    // Whether the browser took the tag: the page is laid out about the
+    // screen's width over k wide, not the screen's. Never by
+    // visualViewport.scale, which a guest's pinch changes too.
+    const taken = k => {
+      const s = window.screen || {}
+      const wide = window.innerWidth > window.innerHeight
+      const across = (wide ? Math.max(s.width, s.height) : Math.min(s.width, s.height)) || window.innerWidth
+      return Math.abs(Math.log(window.innerWidth * k / across)) < Math.abs(Math.log(window.innerWidth / across))
+    }
+    let css = false     // seen not to take the tag
+    let tagged = null   // the zoom the tag was seen to give: never a CSS zoom on top of it
+    const byTag = k => { tagged = k; use(k, 'tag') }
+    const byCss = () => {
+      const z = kioskZoom(window.innerWidth, window.innerHeight, screen)
+      use(z, z === 1 ? null : 'css')
+      css = true
+    }
     const settle = k => {
       for (const t of timers.splice(0)) clearTimeout(t)
       if (k === 1) return use(1, null)
-      if (taken(k)) return use(k, 'tag')
-      // Zoomed by CSS already: only the size changed, and the tag still isn't taken.
-      if (applied.by === 'css') return use(k, 'css')
-      timers.push(setTimeout(() => { if (taken(k)) use(k, 'tag') }, TAG_FRAMES_MS))
-      timers.push(setTimeout(() => use(k, taken(k) ? 'tag' : 'css'), TAG_WAIT_MS))
+      if (tagged === k || taken(k)) return byTag(k)
+      // Seen not to take it already: only the window changed.
+      if (css) return byCss()
+      timers.push(setTimeout(() => { if (taken(k)) byTag(k) }, TAG_FRAMES_MS))
+      timers.push(setTimeout(() => (taken(k) ? byTag(k) : byCss()), TAG_WAIT_MS))
     }
     const listen = () => setNow(applied)
     zoomListeners.add(listen)
@@ -108,10 +126,8 @@ export function useKioskViewport(screen) {
     // The screen itself changed (turned, a folding phone opened, another
     // display), or the browser took the tag late.
     window.addEventListener('resize', apply)
-    window.visualViewport?.addEventListener('resize', apply)
     return () => {
       window.removeEventListener('resize', apply)
-      window.visualViewport?.removeEventListener('resize', apply)
       for (const t of timers) clearTimeout(t)
       zoomListeners.delete(listen)
       meta.setAttribute('content', before)

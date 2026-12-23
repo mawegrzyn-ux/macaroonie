@@ -69,8 +69,11 @@ export default defineConfig({
           // saves each whole into this cache; a video element asks for parts
           // (Range), sliced out of the saved file. A video not saved plays
           // from the network (a part can't be kept: cacheableResponse 200).
+          // A cloud video only when asked for with crossorigin, as the kiosk
+          // does for one it saved: a plain one must stay with the network, or
+          // the browser stops it for good when the saved copy takes over.
           {
-            urlPattern: ({ request }) => request.destination === 'video',
+            urlPattern: ({ request, url }) => request.destination === 'video' && (url.origin === self.location.origin || request.mode === 'cors'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'kiosk-videos',

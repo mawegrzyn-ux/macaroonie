@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw, Wifi, WifiOff, X, Accessibility } from 'lucide-react'
 import { kioskFontsUrl, kioskFontStack, kioskTextVars, partColours } from '@shared/kiosk.js'
 import { fontFaceCss } from '@shared/brandFonts.js'
-import { useKiosk, bootKiosk, bootPreview, bootShare, bootReplay, bootDemo, textsFor, restart, loadConfig, setReach, getState, disconnect, moveKiosk } from './store.js'
+import { useKiosk, bootKiosk, bootPreview, bootShare, bootReplay, bootDemo, textsFor, restart, checkForChanges, loadConfig, setReach, getState, disconnect, moveKiosk, waitingReason } from './store.js'
 import { whenSafeToReload, idleFor } from '../lib/appUpdate.js'
 import { belongsHere } from '../lib/appHost.js'
 import { MoveNotice } from '../components/MoveNotice.jsx'
@@ -217,11 +217,11 @@ function StaffPanel({ s, box, onClose }) {
           <span className="k-muted">Videos on this kiosk</span><span data-testid="k-staff-videos">{videosText(s.videos)}</span>
           <span className="k-muted">Last checked</span><span data-testid="k-staff-checked">{checkedText(s.checked)}</span>
           <span className="k-muted">Checks for changes</span><span data-testid="k-staff-pull">{pullLine(c?.pull)}</span>
-          <span className="k-muted">Orders waiting to send</span><span>{s.outbox.length}</span>
+          <span className="k-muted">Orders waiting to send</span><span data-testid="k-staff-waiting">{s.outbox.length}{waitingReason(s.outbox) ? ' (' + waitingReason(s.outbox) + ')' : ''}</span>
           <span className="k-muted">Menu version</span><span>{c?.version}</span>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <button className="k-btn" onClick={() => loadConfig()}><RefreshCw /> Check for menu changes</button>
+          <button className="k-btn" onClick={() => checkForChanges()} data-testid="k-staff-check"><RefreshCw /> Check for menu changes</button>
           <button className="k-btn" onClick={() => location.reload()}><RefreshCw /> Reload</button>
         </div>
         {!belongsHere(s.device?.kind || 'kiosk') && <MoveNotice kind="kiosk" onMove={moveKiosk} className="rounded-lg" />}

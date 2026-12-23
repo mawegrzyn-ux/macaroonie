@@ -200,10 +200,10 @@ export async function loadConfig() {
     if (!res.unchanged) {
       await keep.set(CONFIG_KEY, res)
       setState({ config: res })
-      answered()
+      serverAnswered()
       pulls?.check()
     } else {
-      answered()
+      serverAnswered()
       // The venue hub's address travels with every reply (hub first).
       if ('hub' in res && JSON.stringify(res.hub ?? null) !== JSON.stringify(state.config?.hub ?? null)) {
         const next = { ...state.config, hub: res.hub ?? null }
@@ -453,7 +453,7 @@ export async function flush() {
     const outbox = state.outbox.filter(e => !answered.has(e.id))
     setState({ confirmed, outbox })
     // Through the venue hub the cloud may still be out of reach.
-    if (!String(res.source || '').startsWith('hub:')) answered()
+    if (!String(res.source || '').startsWith('hub:')) serverAnswered()
     await keep.set(OUTBOX_KEY, outbox)
     await pull()
   } catch (err) {
@@ -515,7 +515,7 @@ export async function pull() {
       const flow = 'flow' in res ? (res.flow || null) : state.flow
       const from = state.seqSource || 'cloud'
       setState({ confirmed, seq: res.seq, seqSource: source, offset, lastSync: Date.now(), alerts, flow })
-      if (source === 'cloud') answered()
+      if (source === 'cloud') serverAnswered()
       flowNotice(prevFlow, flow?.id ? flow : prevFlow, { from, to: source })
       if (arrivals.length) chime()
       saveSnapshot()
@@ -565,7 +565,7 @@ const link = createDeviceLink({
 })
 
 /** The server answered. */
-function answered() {
+function serverAnswered() {
   if (!bench) link.ok()
   else if (!state.online) setState({ online: true })
 }

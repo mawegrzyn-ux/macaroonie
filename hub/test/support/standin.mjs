@@ -184,11 +184,11 @@ export const until = async (fn, ms = 4000) => {
   }
 }
 
-export async function hubOn(cloud, dir, { printed = [], contextMs = 200 } = {}) {
+export async function hubOn(cloud, dir, { printed = [], contextMs = 200, snapshotMs = 150 } = {}) {
   let venue = null
   venue = startVenue({
     cloud: cloudClient({ api: cloud.api, deviceId: HUB, secret: 'hubsecret' }), hubId: HUB, dir,
-    idleMs: 120, busyMs: 60, contextMs, snapshotMs: 150,
+    idleMs: 120, busyMs: 60, contextMs, snapshotMs,
     onJobs: jobs => {
       for (const j of jobs) {
         const p = venue.printerOf(j.printer_id)

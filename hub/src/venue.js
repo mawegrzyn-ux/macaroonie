@@ -45,7 +45,8 @@
 // of its events is turned away for now, the rest of that order waits with it
 // (takeEvents()): decided on its own, the close would be refused for good
 // ("still to pay"), and that answer kept, so the order could never close.
-// Only sending the dishes to the kitchen goes ahead: the guest has paid.
+// Only sending the dishes of a paid order to the kitchen goes ahead. One to
+// pay at the counter waits whole: the guest is told it wasn't sent.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -341,6 +342,7 @@ export function startVenue({
     const held = new Map()
     const kiosk = device.kind === 'kiosk'
     const cloudBy = Date.now() + KIOSK_CLOUD_MS
+    const paid = new Set(kiosk ? events.filter(e => e?.type === 'payment.added').map(e => e.check_id) : [])
     const checks = {}
     const kitchen = {}
     const kiosks = kioskIds()
@@ -349,7 +351,7 @@ export function startVenue({
       if (!ruled.event) { results.push({ id: raw.id, ok: false, error: ruled.error, code: ruled.code }); continue }
       const e = ruled.event
       const wait = checksTouched(e).map(id => held.get(id)).find(Boolean)
-      if (wait && e.type !== 'lines.sent') { results.push({ id: e.id, ok: false, ...wait }); continue }
+      if (wait && !(e.type === 'lines.sent' && paid.has(e.check_id))) { results.push({ id: e.id, ok: false, ...wait }); continue }
       // One the copy has already (sent again) is answered from it, internet or not.
       const need = mirror.holds(e.id) ? null : mirror.cloudNeed(e)
       if (need) {
@@ -420,6 +422,10 @@ export function startVenue({
       kick()
     }
     changed()
+    // Kept on disk before what comes after it is answered: venue.log has only
+    // what the hub decided, so a restart would decide a close again without
+    // the payment the cloud took, and refuse it.
+    if (r.results?.[0]?.ok) await writeSnapshot().catch(err => log('Couldn\'t save the venue copy: ' + err.message))
     return r.results?.[0] || offline
   }
 

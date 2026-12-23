@@ -1178,7 +1178,7 @@ export function videoRoom(kept = 0, estimate = null) {
 // shape the kiosk keeps the design's shape, as big as fits and centred, with
 // bars at the sides or above and below (kioskBox()), unless the design says
 // to fill the screen. On a screen of another size the page is zoomed (the
-// viewport tag, pos/src/kiosk/viewport.js) so the kiosk is laid out at the
+// viewport tag, or CSS where a browser ignores it: pos/src/kiosk/viewport.js) so the kiosk is laid out at the
 // design's size and shown smaller or bigger (kioskZoom()): kiosk.css sizes
 // follow the kiosk's own box (cqmin) with finger-sized minimums and caps, so
 // without the zoom a phone would look zoomed in and a big screen sparse.
@@ -1444,7 +1444,8 @@ export function kioskLine(config, entry, check, id, ctx = null) {
  *   preview's pretend reader), lines.sent, check.closed; for pay at the
  *   counter: lines.sent only when the design sends counter orders straight
  *   away (send).
- * opts: { device, checkId, newId(), at, order_type_id, name, tent,
+ * opts: { device, checkId, newId(), at, start (the events of an earlier try at
+ * this same order: used as they are), order_type_id, name, tent,
  *         number, order_no (the kiosk's own, shared/pos/numbers.js), payment: { id?, card_payment_id?, ref, label } | null, send, receipt,
  *         voucher: { hold_id, payment_id, amount, label } | null (a gift voucher held for this check: it pays
  *         first; a card payment pays what is left, and an order without one closes only when the voucher covers it),
@@ -1458,23 +1459,27 @@ export function kioskOrder(config, basket, opts) {
   const ev = (type, payload) => ({ ...base, id: newId(), type, payload })
   const streamId = config.stream?.id || null
   const off = opts.flows_off && Object.keys(opts.flows_off).length ? opts.flows_off : null
-  const opened = ev('check.opened', {
+  // The same order tried before and maybe on the till already (opts.start, its
+  // events): the same events again, never the dishes a second time, and what
+  // comes after them.
+  const start = asList(opts.start)
+  const opened = start.length ? null : ev('check.opened', {
     mode: 'counter', revenue_stream_id: streamId, order_type_id: opts.order_type_id || null,
     tab_name: text(opts.name, 80), tent: text(opts.tent, 20),
     number: opts.number ?? null, order_no: opts.order_no ?? null, number_code: device.short_code || null,
     ...(off ? { flows_off: off } : {}),
   })
-  const events = [opened]
+  const events = start.length ? [...start] : [opened]
   const check = { id: checkId, revenue_stream_id: streamId, order_type_id: opts.order_type_id || null }
   const ctx = comboCtx(config)
-  for (const [index, entry] of asList(basket).entries()) {
+  for (const [index, entry] of (start.length ? [] : asList(basket)).entries()) {
     const r = kioskLine(config, entry, check, newId(), ctx)
     if (!r.ok) return { ok: false, error: r.error, index }
     events.push(ev('line.added', { line: r.line }))
   }
   // Order flows: their charges, and the prompts the guest answered.
-  for (const x of opts.charges || []) events.push(ev('charge.added', { charge: x }))
-  for (const [flowId, a] of Object.entries(opts.asked || {})) {
+  for (const x of (start.length ? [] : opts.charges || [])) events.push(ev('charge.added', { charge: x }))
+  for (const [flowId, a] of (start.length ? [] : Object.entries(opts.asked || {}))) {
     events.push(ev('check.flow_asked', { flow_id: flowId, answer: a.answer === 'added' ? 'added' : 'declined', item_ids: (a.item_ids || []).slice(0, 24) }))
   }
   // The venue's settings: its order flows and charges list judge the flows' charges.
@@ -1485,7 +1490,7 @@ export function kioskOrder(config, basket, opts) {
   }
   let state = run()
   if (state.error) return { ok: false, error: state.error }
-  const offers = checkOffers(state.check, config)
+  const offers = start.length ? null : checkOffers(state.check, config)
   if (offers && offers.payload.promotions.length) {
     events.push(ev('promotions.set', offers.payload))
     state = run()
@@ -1496,7 +1501,7 @@ export function kioskOrder(config, basket, opts) {
   // [{ redemption_id, reward }] }). A reward that no longer fits the basket is
   // left off (skipped) and goes back to the guest when the order closes.
   const skipped = []
-  if (opts.loyalty?.member?.id) {
+  if (opts.loyalty?.member?.id && !start.length) {
     events.push(ev('check.member_set', { member: opts.loyalty.member }))
     state = run()
     if (state.error) return { ok: false, error: state.error }
@@ -1509,7 +1514,7 @@ export function kioskOrder(config, basket, opts) {
     }
   }
   const totals = checkTotals(state.check)
-  const sendAll = () => events.push(ev('lines.sent', { send_id: newId(), line_ids: state.check.lines.map(l => l.id), held_course_ids: [] }))
+  const sendAll = () => !start.some(e => e.type === 'lines.sent') && events.push(ev('lines.sent', { send_id: newId(), line_ids: state.check.lines.map(l => l.id), held_course_ids: [] }))
   if (opts.payment || opts.voucher) {
     const v = totals.total > 0 ? opts.voucher : null
     if (v) {

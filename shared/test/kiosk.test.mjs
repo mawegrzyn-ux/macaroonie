@@ -492,6 +492,21 @@ test('kioskOrder: a gift voucher pays first, a card pays the rest, and the order
 const ev = (type, payload, { check_id = null, staff_id = KIOSK.id, device_id = KIOSK.id, approved_by = null } = {}) =>
   ({ id: ulid(), venue_id: VENUE, device_id, staff_id, approved_by, check_id, type, payload, client_at: new Date().toISOString() })
 
+test('kioskOrder: an order tried at the counter, then paid for: the same dishes once, then the payment', () => {
+  const checkId = ulid()
+  const first = order([wings()], { checkId, send: true })
+  assert.ok(first.ok, first.error)
+  const paid = order([wings()], { checkId, start: first.events, payment: { ref: 'Visa' } })
+  assert.ok(paid.ok, paid.error)
+  assert.deepEqual(paid.events.slice(0, first.events.length), first.events, 'the same events, ids and all')
+  assert.deepEqual(paid.events.slice(first.events.length).map(e => e.type), ['payment.added', 'check.closed'], 'sent to the kitchen already')
+  assert.equal(paid.check.lines.length, 1)
+  assert.equal(paid.check.status, 'closed')
+  const unsent = order([wings()], { checkId: ulid() })
+  const later = order([wings()], { checkId: unsent.check.id, start: unsent.events, payment: { ref: 'Visa' } })
+  assert.deepEqual(later.events.slice(unsent.events.length).map(e => e.type), ['payment.added', 'lines.sent', 'check.closed'])
+})
+
 test('kiosk rules: counter orders only, its own orders only, menu dishes, a card or a gift voucher only', () => {
   assert.deepEqual(KIOSK_EVENTS, ['check.opened', 'line.added', 'promotions.set', 'lines.sent', 'payment.added', 'check.closed',
     'check.member_set', 'discount.applied', 'check.flow_asked', 'charge.added'])

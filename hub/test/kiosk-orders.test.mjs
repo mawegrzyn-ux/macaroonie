@@ -363,3 +363,71 @@ test('a till is answered as before: its close is refused as still to pay, and wh
     cloud.server.close()
   }
 })
+
+test('two answers from the cloud crossing: the older one never takes the payment back off the hub\'s copy', async () => {
+  const { cloud, hub } = await rig()
+  try {
+    const o = guestOrder(cloud)
+    const kiosk = kioskOn(cloud, hub.port)
+    // Asked before the payment, answered after it.
+    const pay = o.events.findIndex(e => e.type === 'payment.added')
+    await kiosk.send(o.events.slice(0, pay))
+    await until(() => hub.venue.status().pending === 0)
+    const old = (await call(Number(cloud.api.split(':').pop()), 'GET', '/pos-api/hub/sync?since=1', { headers: { authorization: 'Device ' + HUB + '.hubsecret' } })).json
+    assert.equal(old.reset, false)
+    assert.ok(old.checks.some(c => c.id === o.id && !c.payments.length))
+    const [paid] = await kiosk.send([o.events[pay]])
+    assert.equal(paid.ok, true)
+    await hub.venue.mirror.applyCloud(old)
+    assert.equal(hub.venue.mirror.getCheck(o.id).payments.length, 1, 'still paid')
+    assert.ok((await kiosk.send(o.events)).every(r => r.ok))
+    await onceAndClosed(cloud, hub, o, ['card_integrated'])
+  } finally {
+    await hub.stop()
+    cloud.server.close()
+  }
+})
+
+test('the hub loses power just after the cloud took the payment: the close it had decided stands', async () => {
+  const { cloud, dir, hub: first } = await rig({ snapshotMs: 600_000 })
+  let hub = first
+  try {
+    const o = guestOrder(cloud)
+    // The close reaches the hub, not the cloud.
+    const close = o.events.at(-1)
+    assert.ok((await kioskOn(cloud, hub.port).send(o.events.slice(0, -1))).every(r => r.ok))
+    cloud.s.uploadsFail = true
+    assert.ok((await kioskOn(cloud, hub.port).send([close])).every(r => r.ok), 'the kiosk was told it is in')
+    // Off without its last save, and on again.
+    const disk = Object.fromEntries(['venue.json', 'venue.log'].map(f => [f, fs.readFileSync(path.join(dir, f))]))
+    await hub.stop()
+    for (const [f, body] of Object.entries(disk)) fs.writeFileSync(path.join(dir, f), body)
+    cloud.s.uploadsFail = false
+    hub = await hubOn(cloud, dir)
+    await onceAndClosed(cloud, hub, o, ['card_integrated'])
+  } finally {
+    await hub.stop()
+    cloud.server.close()
+  }
+})
+
+test('to pay at the counter, with a reward the cloud can\'t decide now: nothing goes to the kitchen until all of it can', async () => {
+  const { cloud, hub } = await rig()
+  try {
+    const checkId = ulid()
+    const reward = { redemption_id: uuid(), reward: { kind: 'amount', value: 200, name: '2.00 off' } }
+    const r = kioskOrder(config, [{ item_id: CURRY.id, qty: 1, selection: {} }], { device: KIOSK, checkId, newId: () => ulid(), number: 90, order_no: 990, send: true })
+    assert.ok(r.ok, r.error)
+    const events = [...r.events]
+    events.splice(2, 0, { ...r.events[0], id: ulid(), type: 'discount.applied', payload: { discount: { id: ulid(), scope: 'check', type: 'amount', value: 200, name: reward.reward.name, loyalty_redemption_id: reward.redemption_id } } })
+    cloud.s.down = true
+    const out = await kioskOn(cloud, hub.port).send(events)
+    assert.deepEqual(events.map((e, i) => [e.type, out[i].ok, !!out[i].retry]), [
+      ['check.opened', true, false], ['line.added', true, false], ['discount.applied', false, true], ['lines.sent', false, true],
+    ])
+    assert.equal(orderOutcome(events, out).outcome, 'wait')
+  } finally {
+    await hub.stop()
+    cloud.server.close()
+  }
+})

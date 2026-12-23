@@ -70,6 +70,9 @@ export function createDeviceLink({
       clearTimer(socketTimer)
       socketTimer = null
       socketRetry = SOCKET_RETRY_MS
+      // A live link still opening was started while nothing got through, and
+      // may hang for a minute yet: a new one instead.
+      if (socket && socket.readyState === 0) { const ws = socket; socket = null; letGo(ws) }
       onBack()
     }
     if (!socket && !socketTimer) connect()

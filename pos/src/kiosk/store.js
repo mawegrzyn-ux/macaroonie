@@ -41,7 +41,7 @@ import * as idb from '../lib/idb.js'
 import { createTransport, OfflineError } from '../lib/transport.js'
 import { printTickets } from '../lib/print.js'
 import { moveDevice, tellDisconnect, setMovedTo } from '../lib/appHost.js'
-import { savePhotos, saveVideos } from './photos.js'
+import { savePhotos, saveVideos, loadKeptVideos } from './photos.js'
 import { demoConfig, onDemoConfig } from './demoSource.js'
 import { withLive, pricesChanged, keepStorage, createPullTimers } from '../lib/livePull.js'
 import { takeNumbers, keepServerNumbers } from '../lib/numbers.js'
@@ -179,7 +179,7 @@ export async function bootKiosk(device) {
     onHub: h => setState({ hub: h.ok }),
   })
   keepStorage()
-  const [config, waiting] = await Promise.all([idb.get(CONFIG_KEY), idb.get(OUTBOX_KEY)])
+  const [config, waiting] = await Promise.all([idb.get(CONFIG_KEY), idb.get(OUTBOX_KEY), loadKeptVideos()])
   outbox.load(waiting)
   raw = config || null
   tradingDay = config?.trading_day ?? null
@@ -272,6 +272,12 @@ export async function loadConfig() {
   if (state.preview) return
   if (await fetchConfig()) linkOk()
   else linkTrouble()
+}
+
+/** The staff panel's button: the menu, and any picture or video not on the device yet. */
+export async function checkForChanges() {
+  await loadConfig()
+  savePhotosSoon(0)
 }
 
 // True when the server answered (a 4xx is an answer; 5xx and no reply aren't).
@@ -375,10 +381,18 @@ async function sendWaiting() {
   return !state.outbox.length
 }
 
-const waitingError = () => ({
-  ok: false,
-  error: state.outbox.length + (state.outbox.length === 1 ? ' paid order hasn\'t' : ' paid orders haven\'t') + ' reached the till yet: check the Wi-Fi first',
-})
+/** Why the paid orders still here wait: what the venue hub said last, or null (nobody answered). */
+export const waitingReason = list => list.map(e => e.error).find(Boolean) || null
+
+function waitingError() {
+  const n = state.outbox.length
+  const why = waitingReason(state.outbox)
+  return {
+    ok: false,
+    error: n + (n === 1 ? ' paid order isn\'t' : ' paid orders aren\'t') + ' finished yet: '
+      + (why ? why + '. The kiosk keeps trying: disconnect it once none are waiting' : 'check the Wi-Fi first'),
+  }
+}
 
 async function clearDevice() {
   stopSync()
@@ -1044,14 +1058,18 @@ export async function placeOrder(method, payment = null) {
   if (voucher && method === 'card' && !state.preview) {
     api.post('/pos-api/vouchers/holds/' + voucher.hold_id + '/keep', {}, { timeoutMs: 15000 }).catch(() => {})
   }
-  const key = method === 'counter' ? JSON.stringify([basket, details, orderType, loyalty?.rewards?.map(x => x.redemption_id) || null, state.flowsOff, state.flowsAsked]) : null
-  const again = key && attempt?.key === key ? attempt : null
+  const key = JSON.stringify([basket, details, orderType, loyalty?.rewards?.map(x => x.redemption_id) || null, state.flowsOff, state.flowsAsked])
+  const before = attempt?.key === key ? attempt : null
+  const again = method === 'counter' ? before : null
   // The kiosk numbers its own orders (lib/numbers.js): the guest's number is
   // known at once, even when the order has to wait to reach the till.
-  const nums = again ? again.nums : state.preview ? { number: 7, order_no: 7 } : takeNumbers(device, config, { counter: true, day: tradingDay })
+  const nums = before ? before.nums : state.preview ? { number: 7, order_no: 7 } : takeNumbers(device, config, { counter: true, day: tradingDay })
   // With what its order flows put on, the prompts answered and what the guest took off.
+  // The same order tried at the counter and paid for here instead: the try may
+  // be on the till already, so its own events go again with the payment after
+  // them, never its dishes a second time.
   const r = again ? again.r : kioskOrder(config, orderEntries(state), {
-    device, checkId: orderCheckId(), newId: () => ulid(), order_type_id: orderType, loyalty,
+    device, checkId: orderCheckId(), newId: () => ulid(), order_type_id: orderType, loyalty, start: before?.r.events || null,
     charges: orderCharges(state), asked: state.flowsAsked, flows_off: state.flowsOff,
     name: details.name, tent: details.tent, number: nums.number, order_no: nums.order_no,
     payment: method === 'card' ? payment || { ref: null } : null,
@@ -1063,7 +1081,7 @@ export async function placeOrder(method, payment = null) {
     setState({ screen: 'failed', error: r.error, method })
     return
   }
-  attempt = key ? { key, r, nums } : null
+  attempt = method === 'counter' ? { key, r, nums } : null
   setState({ screen: 'placing', method })
   if (state.preview) {
     await new Promise(res => setTimeout(res, 600))
@@ -1073,13 +1091,18 @@ export async function placeOrder(method, payment = null) {
   try {
     const res = await sendOrder(r.events)
     const out = orderOutcome(r.events, res.results)
-    if (out.outcome !== 'taken') {
+    // At the counter, sent again after a part of it was refused for good: the
+    // order is on the till, that part in its Refused changes. Staff take it
+    // from there; failing every try would only make the guest order twice.
+    const onTill = again && out.outcome === 'refused' && res.results.every(x => x.ok || x.duplicate) && res.results.find(x => x.id === r.events[0].id)?.ok
+    if (out.outcome !== 'taken' && !onTill) {
       // Turned away for now by the venue hub (it can't ask the cloud just
       // then): paid by card or by a gift voucher, whose hold is kept, the
       // order waits in the outbox as when nobody answered. At the counter
       // the guest can Try again: the same events go.
       if (paid || (out.outcome === 'wait' && method !== 'counter')) return paidButNotSent(r, nums.order_no, out.error)
-      setState({ screen: 'failed', error: out.error })
+      // Why, only when it was refused for good: "try again" says enough of the rest.
+      setState({ screen: 'failed', error: out.outcome === 'refused' ? out.error : null })
       return
     }
     attempt = null

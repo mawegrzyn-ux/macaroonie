@@ -20,6 +20,8 @@ function rig(opts = {}) {
       r.sockets.push(this)
       r.after(20, () => {
         if (this.readyState === 3) return
+        // Dropped packets: it stays opening. No network at all: refused at once.
+        if (r.net === 'hangs') return
         if (r.net !== 'up') { this.readyState = 3; this.onclose?.(); return }
         this.readyState = 1
         this.onopen?.()
@@ -73,7 +75,7 @@ test('the internet goes with nothing being sent: offline within half a minute, b
   await r.run(HEARTBEAT_MS + HEARTBEAT_WAIT_MS + QUICK_TRIES_MS[0] + QUICK_TRIES_MS[1] + 100)
   assert.deepEqual(names(r), ['checking', 'down'])
   assert.ok(r.links[1][0] - lost <= 25_000, 'took ' + (r.links[1][0] - lost) + ' ms')
-  assert.equal(r.sock.at(-1), 'closed')
+  assert.equal(r.sock.at(-1), 'connecting', 'a new live link is opening, and hangs too')
   await r.run(30_000)
   assert.deepEqual(names(r), ['checking', 'down'])
   r.net = 'up'
@@ -82,7 +84,8 @@ test('the internet goes with nothing being sent: offline within half a minute, b
   assert.equal(names(r).at(-1), 'up')
   assert.ok(r.links.at(-1)[0] - back <= CHECK_EVERY_MS)
   assert.equal(r.back, 1, 'send what waits')
-  assert.equal(r.opened, 2, 'the live link is open again at once')
+  assert.equal(r.opened, 2, 'the live link is open again at once, not stuck behind the one that was opening')
+  assert.equal(r.sock.at(-1), 'open')
 })
 
 test('one request lost: two quick tries, never offline', async () => {

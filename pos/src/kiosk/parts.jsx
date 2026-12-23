@@ -2,11 +2,12 @@
 // with a stand-in, heat levels, the quantity stepper, sheets, the on-screen
 // keyboard and number pad (kiosk browsers often hide the device's own).
 
-import { Children, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Children, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UtensilsCrossed, ShoppingBag, Bike, Flame, Star, Circle, Minus, Plus, Delete, ArrowLeft } from 'lucide-react'
 import { hexLayout, cornerWidths, bundleLayout, bundleBox, fitLayout } from '@shared/kiosk.js'
 import { useClear } from './clear.js'
 import { layoutRect } from './viewport.js'
+import { videoKept, onVideosKept } from './photos.js'
 
 export const cx = (...p) => p.filter(Boolean).join(' ')
 
@@ -128,8 +129,11 @@ const FIT_BG = { surface: 'var(--k-surface)', primary: 'var(--k-primary)', accen
  * shared/kiosk.js): filling it with the chosen part in view, or whole,
  * sized and placed, on a design colour. Automatic shows a picture with a
  * see-through background whole. Covers its parent, which sets the size.
+ * A cloud video saved on the kiosk is asked for with crossorigin, by an
+ * element of its own (photos.js videoKept()).
  */
 export function FitPicture({ src, fit, video = false, className, ...rest }) {
+  const kept = useSyncExternalStore(onVideosKept, () => video && videoKept(src))
   const clear = useClear(video ? null : src)
   const l = fitLayout(fit, clear)
   const media = { className: cx('block shrink-0', !video && clear && 'k-clear'), style: l.media, ...rest }
@@ -137,7 +141,7 @@ export function FitPicture({ src, fit, video = false, className, ...rest }) {
     <span className={cx('absolute inset-0 flex overflow-hidden', className)} style={{ ...l.box, background: l.bg ? FIT_BG[l.bg] : undefined }}
       data-testid="k-fit" data-whole={l.whole ? '1' : '0'} data-focus={l.media.objectPosition}>
       {video
-        ? <video src={src} {...media} />
+        ? <video key={kept ? 'kept' : 'network'} src={src} crossOrigin={kept ? 'anonymous' : undefined} {...media} />
         : <img src={src} alt="" draggable={false} data-clear={clear ? '1' : undefined} {...media} />}
     </span>
   )

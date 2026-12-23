@@ -10,7 +10,8 @@
 // has to allow (its CORS setting: docs/claude/areas/kiosk.md), and keeps them
 // in a cache of their own, kiosk-cloud-images, where the service worker looks
 // first. One the storage doesn't allow still shows from the network, and is
-// counted (`elsewhere`) for the staff panel.
+// counted (`elsewhere`) for the staff panel; one that only couldn't be reached
+// isn't.
 //
 // The design's videos (start screen, reach band, banners) are kept too, in
 // the kiosk-videos cache: a video element asks for parts of the file (Range),
@@ -18,6 +19,12 @@
 // worker plays the parts out of the saved file. Videos the design no longer
 // plays are deleted (they are big), and one there is no room for (videoRoom()
 // in shared/kiosk.js) isn't downloaded: it plays from the network only.
+//
+// A cloud video plays from its saved copy only in a <video crossorigin>
+// (videoKept(), FitPicture in parts.jsx). A plain one gets closed boxes from
+// the network, and the browser stops a video for good when parts from the
+// network and from the saved copy meet, as they would when the copy arrives
+// while it plays; so the service worker leaves plain cloud videos alone.
 //
 // Used by the kiosk store (store.js) only; previews and the kitchen test
 // bench have no service worker and never call it.
@@ -38,7 +45,7 @@ let next = null
  * Load every picture in config that the device doesn't have yet. report()
  * gets { total, saved, busy, elsewhere }: saved is null where pictures can't
  * be kept (no service worker, e.g. the dev server); elsewhere, once done, is
- * how many of the ones not saved are on another address than the kiosk's. A
+ * how many are in cloud storage that doesn't let the kiosk save them. A
  * call while a pass runs is done after it, with the newest config.
  */
 export function savePhotos(config, report) {
@@ -75,10 +82,13 @@ async function onePass(config, report) {
   report({ total: urls.length, saved: loaded, busy: missing.length > 0 })
   if (!missing.length) return
   let i = 0
+  const blocked = new Set()
   const worker = async () => {
     while (i < missing.length) {
       const url = missing[i++]
-      if (await (sameOrigin(url) ? load(url) : saveCloud(cloud, url))) report({ total: urls.length, saved: ++loaded, busy: true })
+      const r = sameOrigin(url) ? (await load(url)) && 'saved' : await saveCloud(cloud, url)
+      if (r === 'saved') report({ total: urls.length, saved: ++loaded, busy: true })
+      else if (r === 'blocked') blocked.add(url)
     }
   }
   await Promise.all(Array.from({ length: AT_ONCE }, worker))
@@ -87,10 +97,27 @@ async function onePass(config, report) {
   await new Promise(r => setTimeout(r, 500))
   const after = await kept()
   const left = urls.filter(u => !after.has(u))
-  report({ total: urls.length, saved: urls.length - left.length, busy: false, elsewhere: left.filter(u => !sameOrigin(u)).length })
+  report({ total: urls.length, saved: urls.length - left.length, busy: false, elsewhere: left.filter(u => blocked.has(u)).length })
 }
 
-const sameOrigin = url => new URL(url).origin === location.origin
+const sameOrigin = url => { try { return new URL(url, location.href).origin === location.origin } catch { return true } }
+
+// Cloud videos saved on this device: their addresses.
+let keptVideos = new Set()
+const keptListeners = new Set()
+function setKept(urls) {
+  const list = new Set(urls.filter(u => !sameOrigin(u)))
+  if (list.size === keptVideos.size && [...list].every(u => keptVideos.has(u))) return
+  keptVideos = list
+  for (const l of keptListeners) l()
+}
+/** Whether a cloud video plays from its saved copy (then its <video> asks with crossorigin). */
+export const videoKept = src => !!src && keptVideos.has(src)
+export const onVideosKept = fn => { keptListeners.add(fn); return () => keptListeners.delete(fn) }
+/** At start, before the first video is drawn: what earlier runs saved. */
+export async function loadKeptVideos() {
+  try { if (typeof caches !== 'undefined') setKept((await (await caches.open(VIDEO_CACHE)).keys()).map(k => k.url)) } catch { /* none, then */ }
+}
 
 /**
  * Another address's file, asked for openly (CORS) so it can be kept and
@@ -100,16 +127,26 @@ const sameOrigin = url => new URL(url).origin === location.origin
  */
 const openly = (url, signal) => fetch(url, { signal, mode: 'cors', credentials: 'omit', cache: 'reload' })
 
+/** After openly() threw: 'blocked' when the storage answers but doesn't allow it (its CORS setting), 'failed' when it can't be reached. */
+async function whyNot(url) {
+  if (sameOrigin(url)) return 'failed'
+  try {
+    await fetch(url, { method: 'HEAD', mode: 'no-cors', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(LOAD_TIMEOUT_MS) })
+    return 'blocked'
+  } catch { return 'failed' }
+}
+
+/** A cloud picture: 'saved' | 'blocked' | 'failed'. */
 async function saveCloud(cache, url) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), LOAD_TIMEOUT_MS)
   try {
     const res = await openly(url, ctrl.signal)
-    if (res.status !== 200 || !/^image\//i.test(res.headers.get('content-type') || '')) return false
+    if (res.status !== 200 || !/^image\//i.test(res.headers.get('content-type') || '')) return 'failed'
     await cache.put(url, res)
-    return true
-  } catch {
-    return false
+    return 'saved'
+  } catch (err) {
+    return err?.name === 'TypeError' ? whyNot(url) : 'failed'
   } finally {
     clearTimeout(timer)
   }
@@ -150,6 +187,8 @@ async function videoPass(config, report) {
   const keys = await cache.keys()
   for (const k of keys) if (!urls.includes(k.url)) await cache.delete(k)
   const have = new Set(keys.map(k => k.url))
+  const kept = urls.filter(u => have.has(u))
+  setKept(kept)
   let saved = urls.filter(u => have.has(u)).length
   let elsewhere = 0
   let big = 0
@@ -157,9 +196,9 @@ async function videoPass(config, report) {
   for (const url of urls) {
     if (have.has(url)) continue
     const r = await downloadVideo(cache, url)
-    if (r === 'saved') report({ total: urls.length, saved: ++saved, busy: true })
+    if (r === 'saved') { kept.push(url); setKept(kept); report({ total: urls.length, saved: ++saved, busy: true }) }
     else if (r === 'big') big++
-    else if (!sameOrigin(url)) elsewhere++
+    else if (r === 'blocked') elsewhere++
   }
   report({ total: urls.length, saved, busy: false, elsewhere, big })
 }
@@ -173,7 +212,7 @@ async function videoBytes(cache) {
 const storageEstimate = async () => { try { return await navigator.storage?.estimate?.() } catch { return null } }
 
 // The whole file (no Range), stored only when it is a video that came back
-// whole and there is room for it: 'saved' | 'big' | 'failed'.
+// whole and there is room for it: 'saved' | 'big' | 'blocked' | 'failed'.
 async function downloadVideo(cache, url) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), VIDEO_TIMEOUT_MS)
@@ -188,7 +227,7 @@ async function downloadVideo(cache, url) {
     await cache.put(url, res)
     return 'saved'
   } catch (err) {
-    return err?.name === 'QuotaExceededError' ? 'big' : 'failed'
+    return err?.name === 'QuotaExceededError' ? 'big' : err?.name === 'TypeError' ? whyNot(url) : 'failed'
   } finally {
     clearTimeout(timer)
   }
