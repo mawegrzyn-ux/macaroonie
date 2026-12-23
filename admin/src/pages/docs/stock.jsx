@@ -550,7 +550,8 @@ export function Section() {
         Inventory phase 9a (<Mono>docs/INVENTORY.md</Mono> 9 and 10.4, 27 Nov 2026). The rule is{' '}
         <Mono>shared/forecast.js</Mono> (public, plain ESM; it imports <Mono>shared/procurement.js</Mono>, never{' '}
         <Mono>shared/stock.js</Mono> or the cost engine): <Mono>historyDays(today)</Mono> (the 28 trading days before
-        today), <Mono>weekdayUsage(history, weekday)</Mono> (the average over the days of that weekday the usage job
+        today), <Mono>weekdayUsage(history, weekday)</Mono> (the average, later weeks counting for more by{' '}
+        <Mono>WEEK_WEIGHTS</Mono>, over the days of that weekday the usage job
         worked out, a day with no row of the item counting 0; else the average of every day worked out,{' '}
         <Mono>average_day</Mono>), <Mono>hasHistory()</Mono> (any use of the item on a worked-out day),{' '}
         <Mono>bookedCovers(bookings, {'{ days, now, since }'})</Mono> (booked now against the average over the same weekday
@@ -560,8 +561,14 @@ export function Section() {
         sales forecast&apos;s, gives other past days to compare with, each read at <Mono>now</Mono> less the gap between
         the two days, such as last year&apos;s same day for a holiday), <Mono>coversFactor({'{ booked, usual }'})</Mono> (no scaling under <Mono>COVERS_MIN_USUAL</Mono> 4,
         held between <Mono>COVERS_FACTOR_MIN</Mono> 0.5 and <Mono>COVERS_FACTOR_MAX</Mono> 2),{' '}
-        <Mono>forecastDay()</Mono> / <Mono>forecastUsage({'{ history, days, unit, todayDay }'})</Mono> (each day&apos;s
-        usual times the factor; today&apos;s <Mono>rest</Mono> is what is left after <Mono>used</Mono> so far; the words
+        <Mono>usageAtSales(history, day, outlook)</Mono> (23 Dec 2026: for each channel, use for each pound sold on it over
+        the weekday&apos;s days times the sales forecast&apos;s figure for the channel, held between{' '}
+        <Mono>SALES_FACTOR_MIN</Mono> 0.25 and <Mono>SALES_FACTOR_MAX</Mono> 3; null without a figure or with a rough one,
+        when the covers stand), <Mono>salesOutlook()</Mono> (the day against its usual sales, in words, a share and never
+        pounds), <Mono>otherUse(moves, history)</Mono> (waste and transfers out an open day, the middle of the weeks),{' '}
+        <Mono>arrivingBefore(incoming, before)</Mono>,{' '}
+        <Mono>forecastDay()</Mono> / <Mono>forecastUsage({'{ history, days, unit, todayDay, other }'})</Mono> (each
+        day&apos;s use, none on a closed day; today&apos;s <Mono>rest</Mono> is what is left after <Mono>used</Mono> so far; the words
         &quot;Tuesdays use 6.2 kg; 18% more covers booked&quot;), <Mono>deliveryAfter(settings, date)</Mono> (the
         supplier&apos;s delivery day after its next), <Mono>windowDays(today, after)</Mono> and{' '}
         <Mono>suggestedOrder({'{ forecast, par_base, stock, quote, buffer_pct, unit, after }'})</Mono>: target = forecast
@@ -582,9 +589,13 @@ export function Section() {
         trading days, cancelled too, as <Mono>{'{ day, covers, created_at, status, source }'}</Mono>: the till&apos;s day
         start, 04:00 when none; read only; the sales forecast reads it too), <Mono>loadCovers()</Mono> (those rows not
         cancelled; since is the venue&apos;s first booking&apos;s <Mono>created_at</Mono>, cancelled ones too),{' '}
-        <Mono>onOrderBefore()</Mono> (purchase orders to send or sent at the venue arriving before the delivery after
-        next, late ones included, a restaurant order&apos;s own left out when one is given, purchase orders with no
-        restaurant order counted), <Mono>venuePars()</Mono>,{' '}
+        <Mono>loadIncoming()</Mono> (what is on its way with the day it arrives: purchase orders to send or sent at the
+        venue, late ones included, a restaurant order&apos;s own left out when one is given, purchase orders with no
+        restaurant order counted; transfers sent to it and not all received, with no day; the order form&apos;s up to par
+        reads it too), <Mono>loadOtherMoves()</Mono> (waste and transfers out by trading day, a cancelled transfer
+        netted off), the forecast area&apos;s <Mono>salesOutlookFor()</Mono> (<Mono>services/salesForecastSvc.js</Mono>:
+        the latest run of each week when under 30 hours old, else worked out and not kept; and what the venue sold on the
+        days behind; a day that sold nothing was closed), <Mono>venuePars()</Mono>,{' '}
         <Mono>loadBuffer()</Mono>, <Mono>supplierItems()</Mono> (what a supplier sells the venue as its usual price that
         is on the venue&apos;s active lists or that sales used) and{' '}
         <Mono>suggestFor(tx, tenantId, {'{ venue, supplier, items, deliveryDate, orderId, now }'})</Mono>. Nothing reads
@@ -597,11 +608,8 @@ export function Section() {
         <Mono>PUT /forecast-settings</Mono> <Mono>{'{ buffer_pct }'}</Mono> (Stock manage, whole, 0 to 200). The order
         form&apos;s <Mono>POST /api/purchasing/orders/:id/suggest</Mono> is purchasing&apos;s, on the same{' '}
         <Mono>suggestFor()</Mono> (see Purchasing). Migration 319: <Mono>stock_settings.buffer_pct</Mono> (default 10;{' '}
-        <Mono>loadStockSettings()</Mono> gives it). Migration 320: the suggestion kept on{' '}
-        <Mono>supply_order_lines</Mono> (<Mono>suggested_qty</Mono>, <Mono>suggested_base</Mono>,{' '}
-        <Mono>suggestion_quote_id</Mono>, <Mono>suggestion_basis</Mono>, <Mono>forecast_base</Mono>,{' '}
-        <Mono>window_from</Mono>, <Mono>window_to</Mono> (the delivery after next), <Mono>suggestion</Mono> (the working),{' '}
-        <Mono>suggested_at</Mono>, <Mono>suggested_by</Mono>).
+        <Mono>loadStockSettings()</Mono> gives it). Migration 407: every suggestion kept in{' '}
+        <Mono>supply_order_suggestions</Mono> (see Purchasing; migration 320&apos;s columns moved there).
       </P>
       <P>
         Admin: the Stock page&apos;s Settings <Mono>BufferCard</Mono> (<Mono>components/stock/StockSettings.jsx</Mono>);
@@ -609,11 +617,12 @@ export function Section() {
         <Mono>suggested_order</Mono> (read, <Mono>ai/tools/stock.js</Mono>: venue and supplier by name, the route&apos;s
         figures and words, no ids; its par for an item with no history is the highest on the venue&apos;s lists, the order
         form&apos;s the order&apos;s own list&apos;s). Report subject <Mono>stock.suggestions</Mono> (Suggested orders,
-        Stock view: a derived subject over <Mono>supply_order_lines</Mono> and <Mono>supply_orders</Mono>; what the
-        restaurant order did, its supplier, order status, placed at, suggested by, ordered, the differences, as
-        suggested, the placed counts and the link to the order, has <Mono>needs: &apos;purchasing&apos;</Mono>, as the
-        stock route needs ordering view; ordered in the item&apos;s
-        unit at the pack of the line&apos;s price, what was really used over <Mono>window_from</Mono> to{' '}
+        Stock view: a derived subject over <Mono>supply_order_suggestions</Mono> and the purchase orders the order made: its own,
+        those split off it, its part of one it was added to; what the
+        restaurant order did, its supplier, order status, placed at, suggested by, placed, the differences, as
+        suggested, received, the placed counts and the link to the order, has <Mono>needs: &apos;purchasing&apos;</Mono>, as the
+        stock route needs ordering view; the measures count each line&apos;s latest suggestion, received only once none of
+        its purchase orders is still to come, what was really used over <Mono>window_from</Mono> to{' '}
         <Mono>window_to</Mono> less what sales had taken on the first day before it, only once the usage job has worked
         out a day after the window), starter <Mono>stock_suggested_orders_how_good</Mono>. Tests{' '}
         <Mono>api/test/stock-forecast.test.mjs</Mono>; fixtures (late) save the buffer as it is and read a suggestion,
@@ -742,6 +751,59 @@ export function Section() {
         else <Mono>unmakePeriods()</Mono> (<Mono>services/stockVarianceSvc.js</Mono>) deletes its open periods, frees their
         late sales and runs <Mono>periodsForCount()</Mono> for the full count before it, which joins up to the next one
         and takes them.
+      </P>
+      <H3>Wave 7: usage, variance and food cost (migration 405)</H3>
+      <P>
+        <strong>Late sales by themselves.</strong> <Mono>stock_usage_marks.sold</Mono> keeps the lines a day was worked
+        out from (<Mono>soldKey()</Mono>: what was sold, never when). On a closed day <Mono>keepLateUsage()</Mono>{' '}
+        compares them with the lines now (<Mono>changedLines()</Mono>) and works only the difference out
+        (<Mono>workDays()</Mono>&apos;s <Mono>sold</Mono>), lines gone since with their quantity below zero, so a
+        recipe changed since is never in it. Its dishes go into <Mono>dish_cost_days</Mono> with{' '}
+        <Mono>late_id</Mono> (cascading from <Mono>stock_usage_late</Mono>): the Sold tab, Dish sales, margins by menu
+        and the week read them; <Mono>foodSales()</Mono>, <Mono>itemFacts()</Mono> and the Usage tab leave them out.
+        A mark with <Mono>sold</Mono> null (before the migration) starts keeping its lines with nothing late.
+      </P>
+      <P>
+        <strong>Food and drink.</strong> <Mono>shared/drinks.js</Mono> (public): <Mono>isDrinkSection()</Mono>{' '}
+        (<Mono>costing_settings.drink_sections</Mono>, only the ticks that differ from the name, else{' '}
+        <Mono>looksLikeDrinks()</Mono>), <Mono>saleKind(row)</Mono> food | drink | goods | null,{' '}
+        <Mono>kindShares()</Mono>. <Mono>dish_cost_days.drink</Mono>, <Mono>stock_usage_days.kinds</Mono> and{' '}
+        <Mono>stock_usage_late_items.kinds</Mono> hold it as worked out; usage moves carry <Mono>kinds</Mono>,{' '}
+        <Mono>itemVariance()</Mono> sums them, and <Mono>periodVariance({'{ net_food_pence, net_drink_pence }'})</Mono>{' '}
+        gives <Mono>food_cost</Mono> and <Mono>drink_cost</Mono> (null with no drinks) over each item&apos;s share. The
+        band and <Mono>share_pct</Mono> are over both. <Mono>GET</Mono> and <Mono>PUT /api/menu-margins/drinks</Mono>{' '}
+        <Mono>{'{ sections: [{ section_id, drink }] }'}</Mono> (every section; Costing view, manage) marks usage when it changes.
+      </P>
+      <P>
+        <strong>A count in the middle of trading.</strong> <Mono>dish_cost_days.before_net_pence</Mono> and{' '}
+        <Mono>stock_usage_marks.before_at</Mono> let <Mono>foodSales()</Mono> split a day&apos;s net sales at the count as{' '}
+        <Mono>usageMoves()</Mono> splits its usage.
+      </P>
+      <P>
+        <strong>The week&apos;s estimate.</strong> <Mono>weekEstimate()</Mono> in <Mono>shared/foodCost.js</Mono>:
+        theoretical + waste less adjustments + losses, each count interval&apos;s unexplained loss spread over its time,
+        the tail after the last count at its rate. <Mono>basis</Mono> is <Mono>period</Mono>, <Mono>key_counts</Mono> or{' '}
+        <Mono>running</Mono> (<Mono>ESTIMATE_BASES</Mono>). <Mono>weekEstimates()</Mono> in{' '}
+        <Mono>services/stockFoodCostSvc.js</Mono> gathers it (<Mono>keyIntervals()</Mono>, a closed period&apos;s frozen
+        rows). <Mono>GET /food-cost/week</Mono> returns <Mono>estimate</Mono> beside <Mono>actual</Mono>, never in its
+        place, and <Mono>drink</Mono>; <Mono>brief=1</Mono> skips the estimate, as the Overview does.{' '}
+        <Mono>actual.own</Mono>: the period is this very week. <Mono>GET /venues/:venueId/week</Mono> is the
+        venue&apos;s trading week (Stock or Costing view), which the widgets ask for while the dashboard is on today.
+      </P>
+      <P>
+        <strong>The rest.</strong> <Mono>costedPart(row)</Mono> in <Mono>shared/costing.js</Mono> is the one rule for how
+        much of a sold row was costed (<Mono>soldMargins()</Mono>, <Mono>engineer()</Mono>);{' '}
+        <Mono>soldMargins()</Mono> gives <Mono>order_types</Mono>, <Mono>streams</Mono>,{' '}
+        <Mono>costed_net_pence</Mono> and <Mono>costed_share_pct</Mono>. <Mono>marksUsageOnChange(app, {'{ only }'})</Mono>{' '}
+        is on the menu routes, <Mono>markUsageDirty()</Mono> in the inventory routes (yield, unit size, import), for
+        groups with recipes only. <Mono>dish_cost_days.menu_id</Mono> and <Mono>menu</Mono> keep the menu a dish sold on.
+        Rules: <Mono>variance_over_band</Mono> and <Mono>waste_logged</Mono> take <Mono>item</Mono>, the latter{' '}
+        <Mono>source</Mono> (<Mono>WASTE_SOURCES</Mono>); <Mono>eventFor(rule, event)</Mono> fills{' '}
+        <Mono>{'{item}'}</Mono>; <Mono>services/stockWasteEvents.js</Mono> makes the events, and{' '}
+        <Mono>tellVoidWaste()</Mono> tells the till&apos;s voids once (<Mono>stock_void_waste.told_at</Mono>), after the
+        sweep in <Mono>jobs/stock-voids.js</Mono>. Home: <Mono>strandedLinksFor()</Mono> in{' '}
+        <Mono>services/navTree.js</Mono>. Tests: <Mono>api/test/stock-wave7.test.mjs</Mono>,{' '}
+        <Mono>shared/test/drinks.test.mjs</Mono>, <Mono>shared/test/foodCost.test.mjs</Mono>.
       </P>
     </section>
   )

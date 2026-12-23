@@ -54,7 +54,7 @@ function FileBlock({ file, onDownload, onRemove, busy }) {
         {file.mine && !gone && (
           <>
             <Btn onClick={onDownload} disabled={!!busy} busy={busy === 'download'} data-testid="run-file-download">{busy !== 'download' && <Download className="w-4 h-4" />} Download</Btn>
-            <ConfirmDelete big label="Remove this file" confirmLabel="Yes, remove it" disabled={!!busy} onConfirm={onRemove} />
+            <ConfirmDelete label="Remove this file" confirmLabel="Yes, remove it" disabled={!!busy} onConfirm={onRemove} />
           </>
         )}
       </div>

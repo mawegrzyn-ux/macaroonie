@@ -22,6 +22,8 @@
 //   table     the table its rows live in
 //   subjects  the report subjects about it, its own first ([] when none)
 //   page      the admin page that lists it (a path of shared/nav)
+//   tab       the part of that page it is in (optional, one of the page's
+//             tabs): listLink() goes straight to it
 //   open      the address that opens one (optional): { page, with }, `with`
 //             the link values that pick it out (some of the page's `accepts`:
 //             venue, date, week, tab); openLink() builds it with pageLink()
@@ -41,7 +43,7 @@ import { pageAccepts, pageLink } from '../nav/links.js'
 import { FORMS } from '../forms.js'
 import { searchTerms, wordForms } from '../navSearch.js'
 
-export const RECORD_FIELDS = ['key', 'label', 'plural', 'words', 'table', 'subjects', 'page', 'open', 'actions', 'forms']
+export const RECORD_FIELDS = ['key', 'label', 'plural', 'words', 'table', 'subjects', 'page', 'tab', 'open', 'actions', 'forms']
 const KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/
 
 /** Every record, with `area` added: the file it is in. */
@@ -70,9 +72,12 @@ export function objectsOfAction(toolName) {
   return OBJECT_LIST.filter(o => o.actions.includes(toolName))
 }
 
+/** The address of the page that lists it, at its own part when it has one. */
+export const listLink = record => pageLink(record.page, { tab: record.tab })
+
 /** The address that opens one (venue, date, week or tab as the page takes them), or its list page. */
 export function openLink(record, values = {}) {
-  if (!record.open) return record.page
+  if (!record.open) return listLink(record)
   const keep = Object.fromEntries(Object.entries(values || {}).filter(([k]) => record.open.with.includes(k)))
   return pageLink(record.open.page, keep)
 }
@@ -131,6 +136,7 @@ export function registryProblems(known = null) {
     if (!o.table || !/^[a-z_][a-z0-9_]*$/.test(o.table)) out.push(at + ': needs its table')
     for (const k of ['words', 'subjects', 'actions', 'forms']) if (!Array.isArray(o[k])) out.push(at + ': ' + k + ' is a list')
     if (!pages.has(o.page)) out.push(at + ': its page ' + o.page + ' is not a page of the app (shared/nav)')
+    if (o.tab && !pageAccepts(o.page).tabs.includes(o.tab)) out.push(at + ': ' + o.page + ' has no part called ' + o.tab)
     if (o.open) {
       if (!pages.has(o.open.page)) out.push(at + ': open names ' + o.open.page + ', not a page of the app')
       const takes = pageAccepts(o.open.page).keys

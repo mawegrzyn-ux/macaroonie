@@ -60,19 +60,36 @@ export function areasShown(areas, reports) {
 
 // Words people use for what a report calls something else.
 const SAME = {
-  takings: ['sales'], revenue: ['sales'], turnover: ['sales'], sold: ['sales'], earned: ['sales'],
+  takings: ['sales'], revenue: ['sales'], turnover: ['sales'], sold: ['sales'], sell: ['sales'], earned: ['sales'], income: ['sales'],
   best: ['dish', 'dishes'], seller: ['dish', 'dishes'], bestseller: ['dish', 'dishes'], popular: ['dish', 'dishes'], selling: ['dish', 'dishes'],
-  product: ['dish', 'item'], food: ['dish'],
-  busy: ['guests', 'hour'], busiest: ['guests', 'hour'], quiet: ['guests', 'hour'],
-  cover: ['guests'], reservation: ['bookings'], customer: ['guests'], guest: ['customers', 'members'], noshow: ['shows'],
-  waiter: ['server'], waitress: ['server'], staff: ['person', 'server', 'rota'], team: ['person', 'server'], employee: ['person'],
-  wage: ['pay', 'labour'], salary: ['pay'], payroll: ['pay'], holiday: ['off'], sick: ['off'], leave: ['off'],
-  card: ['tender', 'payment'], gratuity: ['tips'], tax: ['vat'], cost: ['pay', 'labour', 'spend'], owed: ['outstanding', 'owes'], increase: ['changes'],
+  product: ['dish', 'item'], food: ['dish'], category: ['section'],
+  busy: ['guests', 'hour'], busiest: ['guests', 'hour'], quiet: ['guests', 'hour'], quietest: ['guests', 'hour'],
+  cover: ['guests'], reservation: ['bookings'], customer: ['guests'], head: ['guest'], guest: ['customers', 'members'], noshow: ['shows'],
+  waiter: ['server'], waitress: ['server'], staff: ['person', 'server', 'rota'], team: ['person', 'server'], employee: ['person'], worked: ['hours'], shift: ['hours', 'rota'],
+  wage: ['pay', 'labour'], salary: ['pay'], payroll: ['pay'], leave: ['off'], overtime: ['hours'],
+  bill: ['check'], cheque: ['check'], tab: ['check'], paid: ['payments', 'payment'], card: ['tender', 'payment'], cash: ['tender'], gratuity: ['tips'], tax: ['vat'],
+  cost: ['pay', 'labour', 'spend'], bought: ['spend'], buy: ['spend'], owed: ['outstanding', 'owes'], increase: ['changes'], discount: ['comps'], reduction: ['discounts'],
   deliveroo: ['channel', 'online'], login: ['sign'], logged: ['sign'],
-  bin: ['waste'], binned: ['waste'], thrown: ['waste'], wastage: ['waste'],
+  bin: ['waste'], binned: ['waste'], thrown: ['waste'], wastage: ['waste'], wasted: ['waste'],
   temperature: ['fridge', 'readings'], hygiene: ['safety'], stocktake: ['count'],
   complaint: ['reviews', 'remakes'], feedback: ['reviews'], comp: ['discounts'], till: ['tills'],
 }
+// Questions whose words are nothing like the report's name, each as the words of the report that answers it.
+const ASKED = [
+  [/no[\s-]?show/gi, 'noshow'],
+  [/how (did|are|is) (we|it|i|things) (do|doing|go|going)\b/gi, 'sales'],
+  [/(take|taken|took|taking|knock|knocked) (money |anything |something )?off( the)?( bills?| checks?)?\b/gi, 'discounts'],
+  [/(throw|threw|thrown|throwing) (it |them |food )?(away|out)\b/gi, 'waste'],
+  [/food (waste|wastage)\b/gi, 'waste'],
+  [/how (did|do|have) (people|they|guests|customers) (pay|paid)\b/gi, 'payments tender'],
+  [/(how much|what) (did|do|have|has) (we|i|they|it) (take|taken|make|made|earn|earned|bring in|brought in)\b/gi, 'sales'],
+  [/days? of the week/gi, 'weekday'],
+  [/who (has )?worked/gi, 'person worked'],
+  [/(\b(dish(es)?|items?|products?|food) )?\b(sold|sells?|selling) (the )?best\b/gi, 'sales dish'],
+  [/\b((best|top)[\s-]?sell(ers?|ing)|(most )?popular)\b( (dish(es)?|items?|products?|food)\b)?/gi, 'sales dish'],
+  [/\b(sick(ness)?|ill(ness)?|holidays?|(on|annual|sick) leave|absen(t|ce|ces))\b/gi, 'time off'],
+  [/cancelled (table )?bookings?|bookings? (were |was |got )?cancelled/gi, 'cancellations bookings'],
+]
 // Words about when: the dates are picked once a report is open.
 const WHEN = new Set(['today', 'tonight', 'yesterday', 'tomorrow', 'last', 'week', 'weekend', 'weekly', 'month', 'monthly', 'year', 'yearly', 'daily', 'far', 'now', 'recent',
   'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])
@@ -80,7 +97,7 @@ const WHEN = new Set(['today', 'tonight', 'yesterday', 'tomorrow', 'last', 'week
 const FILLER = new Set(['report', 'reports', 'did', 'much', 'many', 'most', 'us', 'have', 'has', 'had', 'was', 'were', 'been', 'each', 'per', 'any', 'all', 'when', 'please', 'tell', 'me', 'give', 'list', 'about', 'not', 'no'])
 
 const termsOf = q => {
-  const asked = String(q || '').replace(/no[\s-]?show/gi, 'noshow').replace(/how (did|are|is) (we|it|i|things) (do|doing|go|going)\b/gi, 'sales')
+  const asked = ASKED.reduce((words, [question, answer]) => words.replace(question, answer), String(q || ''))
   const all = searchTerms(asked)
   const kept = all.filter(w => !FILLER.has(w))
   return kept.length ? kept : all
@@ -98,8 +115,10 @@ function meets(term, words) {
  * The reports a few words are about, best first: { found, near, when }.
  * A word in a report's name counts most, then its area and tags, then its
  * description. Every word has to be there; when no report has them all,
- * `near` says these come closest (they have the most of them). `when`: the
- * words spoke of a day or a week, which is picked on the report itself.
+ * `near` says these come closest (they have the most of them). When the words
+ * are only in descriptions, the reports with one in their name go before
+ * those. `when`: the words spoke of a day or a week, which is picked on the
+ * report itself.
  */
 export function findReports(reports, q, areaNames = {}) {
   const terms = termsOf(q)
@@ -121,17 +140,23 @@ export function findReports(reports, q, areaNames = {}) {
       const s = wanted.map(t => score(row, t))
       // Among names that hold the words, the one that says least else, and that starts with them.
       const whole = row.name.filter(w => wanted.some(t => w.startsWith(t))).length / (row.name.length || 1) + (row.name[0]?.startsWith(wanted[0]) ? 0.5 : 0)
-      return { row, hits: s.filter(Boolean).length, sum: s.reduce((x, y) => x + y, 0) + whole + (row.name.join(' ') === named ? 100 : 0) }
+      return { row, named: wanted.some((t, i) => s[i] >= 2), hits: s.filter(Boolean).length, sum: s.reduce((x, y) => x + y, 0) + whole + (row.name.join(' ') === named ? 100 : 0) }
     })
     .filter(x => x.hits >= needed)
     .sort((a, b) => b.hits - a.hits || b.sum - a.sum || (b.row.r.starred ? 1 : 0) - (a.row.r.starred ? 1 : 0) || (b.row.r.runs ? 1 : 0) - (a.row.r.runs ? 1 : 0) || a.row.i - b.row.i)
   const when = terms.some(t => WHEN.has(t))
   const what = terms.filter(t => !WHEN.has(t))
+  // Every word, but only in descriptions: a report named after one of them is likelier the one.
+  const withNamed = (rows, wanted) => {
+    if (rows.some(x => x.named)) return rows
+    const some = ranked(wanted, 1).filter(x => x.named)
+    return [...some.filter(x => x.hits === some[0].hits), ...rows]
+  }
   const full = ranked(terms, terms.length)
-  if (full.length) return { found: full.map(x => x.row.r), near: false, when: false }
+  if (full.length) return { found: withNamed(full, terms).map(x => x.row.r), near: false, when: false }
   if (when && what.length) {
     const less = ranked(what, what.length)
-    if (less.length) return { found: less.map(x => x.row.r), near: false, when: true }
+    if (less.length) return { found: withNamed(less, what).map(x => x.row.r), near: false, when: true }
   }
   const some = ranked(what.length ? what : terms, 1)
   const top = some[0]?.hits
@@ -147,11 +172,12 @@ export function foundSentence({ found, near, when }, q) {
 
 // ── One report ───────────────────────────────────────────────
 
-/** Whose the report is, and what somebody can do about changing it. */
+/** Whose the report is, who can open it (for those who can change that), and what somebody can do about changing it. */
 export function whoseSentence(report, { canCustomise = false } = {}) {
   const by = report.mine ? 'you' : report.owner_email || 'someone in your team'
-  if (report.report_kind === 'page') return 'Several reports on one page, put together by ' + by + '.'
-  return (report.kind === 'starter' ? 'Starter report.' : report.mine ? 'Your own report.' : 'Made by ' + by + '.')
+  const open = report.kind !== 'starter' && report.shared && (report.mine || report.can_share) ? ' ' + capital(sharedWords(report)) + '.' : ''
+  if (report.report_kind === 'page') return 'Several reports on one page, put together by ' + by + '.' + open
+  return (report.kind === 'starter' ? 'Starter report.' : report.mine ? 'Your own report.' : 'Made by ' + by + '.') + open
     + (canCustomise ? ' Customise makes your own from it.' : '')
 }
 

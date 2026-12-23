@@ -1,360 +1,145 @@
 // src/pages/Changelog.jsx
 //
-// Platform changelog — platform admins write, all tenants read.
+// What's new (/changelog, module changelog): what changed in the app, newest
+// first, a month at a time, with the whole text of each entry. Platform
+// admins write the entries here: a draft first, then Publish shows it to every
+// restaurant group. The words, and how an entry's text is read (headings,
+// lists, **bold**), are components/platform/feedbackWords.js.
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, X, Trash2, Eye, EyeOff } from 'lucide-react'
+import { Loader2, Newspaper, Pencil, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { format } from 'date-fns'
+import { inRole } from '@/components/InRole'
+import { blocksOf, CHANGE_KINDS, changesByMonth, changesSentence, dayWords, draftsOf, piecesOf } from '@/components/platform/feedbackWords'
+import { Ask, Btn, Chip, ConfirmDelete, Drawer, EmptyPage, ErrorNote, Field, PageHeader, Pick, SaveRow, Section, inputCls } from '@/components/kit'
 
-// ── Constants ─────────────────────────────────────────────────
+const Line = ({ text }) => piecesOf(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : p.slant ? <em key={i}>{p.text}</em> : <Fragment key={i}>{p.text}</Fragment>))
 
-const TYPE_BADGE = {
-  feature:     'bg-blue-100 text-blue-800',
-  fix:         'bg-green-100 text-green-800',
-  improvement: 'bg-cyan-100 text-cyan-800',
-  security:    'bg-red-100 text-red-800',
-  breaking:    'bg-orange-100 text-orange-800',
-  maintenance: 'bg-slate-100 text-slate-700',
-}
-
-const TYPE_LABELS = {
-  feature:     'Feature',
-  fix:         'Fix',
-  improvement: 'Improvement',
-  security:    'Security',
-  breaking:    'Breaking',
-  maintenance: 'Maintenance',
-}
-
-const TYPES = ['feature', 'fix', 'improvement', 'security', 'breaking', 'maintenance']
-
-function Badge({ children, className }) {
+function Body({ body }) {
   return (
-    <span className={cn('inline-flex items-center px-2 py-0.5 rounded text-xs font-medium', className)}>
-      {children}
-    </span>
+    <div className="space-y-2 text-base leading-relaxed max-w-prose">
+      {blocksOf(body).map((b, i) => (
+        b.kind === 'heading' ? <h4 key={i} className="font-bold pt-1"><Line text={b.text} /></h4>
+          : b.kind === 'list' ? <ul key={i} className="list-disc pl-5 space-y-1">{b.items.map((t, n) => <li key={n}><Line text={t} /></li>)}</ul>
+            : <p key={i} className="whitespace-pre-line"><Line text={b.text} /></p>
+      ))}
+    </div>
   )
 }
 
-// ── Simple markdown renderer ──────────────────────────────────
-
-function renderMarkdown(text) {
-  if (!text) return ''
-  return text
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/^### (.+)$/gm, '<h3 class="font-semibold text-base mt-3 mb-1">$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2 class="font-semibold text-lg mt-4 mb-2">$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1 class="font-bold text-xl mt-4 mb-2">$1</h1>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/^- (.+)$/gm, '<li class="ml-4 list-disc">$1</li>')
-    .replace(/(<li[\s\S]+?<\/li>)/g, '<ul class="my-2">$1</ul>')
-    .replace(/\n/g, '<br>')
+function Entry({ entry, onEdit }) {
+  const kind = CHANGE_KINDS[entry.type]
+  return (
+    <article className="space-y-2" data-testid="change-entry">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <div className="flex-1 min-w-[14rem]">
+          <h3 className="text-lg font-bold break-words">{entry.title}</h3>
+          <p className="text-sm text-muted-foreground flex flex-wrap items-center gap-2 mt-1">
+            <Chip tone={kind?.tone}>{kind?.label ?? entry.type}</Chip>
+            <span>{entry.is_published ? dayWords(entry.published_at || entry.created_at) : 'Written ' + dayWords(entry.created_at)}{entry.version ? ', version ' + entry.version : ''}</span>
+          </p>
+        </div>
+        {onEdit && <Btn onClick={() => onEdit(entry)} aria-label={'Change ' + entry.title}><Pencil className="w-4 h-4" /> Change</Btn>}
+      </div>
+      {entry.body && <Body body={entry.body} />}
+    </article>
+  )
 }
 
-// ── Entry editor panel ────────────────────────────────────────
-
-function EntryEditor({ entry, onSave, onDelete, onPublish, onUnpublish, isSaving, isDeleting }) {
-  const [title,   setTitle]   = useState(entry?.title   ?? '')
-  const [version, setVersion] = useState(entry?.version ?? '')
-  const [type,    setType]    = useState(entry?.type    ?? 'feature')
-  const [body,    setBody]    = useState(entry?.body    ?? '')
-  const [confirmDel, setConfirmDel] = useState(false)
-
-  const isPublished = entry?.is_published ?? false
-
-  function handleSave() {
-    if (!title.trim()) return
-    onSave({
-      title:   title.trim(),
-      version: version.trim() || null,
-      type,
-      body:    body.trim() || null,
-    })
-  }
-
+/** Writing an entry: Save keeps it, Publish shows it to every group. */
+function Editor({ first, onClose }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [entry, setEntry] = useState(first)   // null until a new one is saved
+  const [f, setF] = useState({ title: first?.title ?? '', version: first?.version ?? '', type: first?.type ?? 'feature', body: first?.body ?? '' })
+  const set = (k, v) => setF(x => ({ ...x, [k]: v }))
+  const [asking, setAsking] = useState(false)
+  const payload = { title: f.title.trim(), version: f.version.trim() || null, type: f.type, body: f.body.trim() || null }
+  const dirty = ['title', 'version', 'type', 'body'].some(k => (payload[k] || null) !== (entry?.[k] || (k === 'type' && !entry ? 'feature' : null)))
+  const done = row => { setEntry(row); setAsking(false) }
+  const onSettled = () => qc.invalidateQueries({ queryKey: ['changelog'] })
+  const save = useMutation({ mutationFn: () => (entry ? api.patch('/changelog/' + entry.id, payload) : api.post('/changelog', payload)), onSuccess: done, onSettled })
+  const show = useMutation({
+    mutationFn: () => (entry.is_published ? api.patch('/changelog/' + entry.id, { is_published: false }) : api.patch('/changelog/' + entry.id + '/publish')),
+    onSuccess: done, onSettled,
+  })
+  const remove = useMutation({ mutationFn: () => api.delete('/changelog/' + entry.id), onSuccess: onClose, onSettled })
+  const out = !!entry?.is_published
   return (
-    <div className="space-y-4">
-      <div>
-        <label className="block text-sm font-medium mb-1">Title *</label>
-        <input
-          value={title}
-          onChange={e => setTitle(e.target.value)}
-          className="w-full border rounded px-3 py-2 text-sm bg-background touch-manipulation min-h-[44px]"
-          placeholder="Release title"
-        />
+    <Drawer wide title={entry ? 'Change an entry' : 'New entry'} subtitle={out ? 'Every restaurant group sees it.' : 'Only platform admins see it until you publish it.'} onClose={onClose} dirty={dirty}>
+      <Field label="What changed, in a line"><input value={f.title} onChange={e => set('title', e.target.value)} maxLength={300} className={inputCls} placeholder="e.g. Rotas can be copied to next week" /></Field>
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Kind"><Pick value={f.type} onChange={v => set('type', v)} options={Object.entries(CHANGE_KINDS).map(([value, k]) => ({ value, label: k.label }))} className="w-full" /></Field>
+        <Field label="Version (optional)"><input value={f.version} onChange={e => set('version', e.target.value)} maxLength={50} className={inputCls} placeholder="e.g. 2.4.0" /></Field>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-sm font-medium mb-1">Version</label>
-          <input
-            value={version}
-            onChange={e => setVersion(e.target.value)}
-            className="w-full border rounded px-3 py-2 text-sm bg-background touch-manipulation min-h-[44px]"
-            placeholder="e.g. 2.4.0"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1">Type</label>
-          <select
-            value={type}
-            onChange={e => setType(e.target.value)}
-            className="w-full border rounded px-3 py-2 text-sm bg-background touch-manipulation min-h-[44px]"
-          >
-            {TYPES.map(t => (
-              <option key={t} value={t}>{TYPE_LABELS[t]}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div>
-        <label className="block text-sm font-medium mb-1">Body (Markdown supported)</label>
-        <textarea
-          value={body}
-          onChange={e => setBody(e.target.value)}
-          rows={12}
-          className="w-full border rounded px-3 py-2 text-sm bg-background touch-manipulation resize-none font-mono"
-          placeholder="## What changed&#10;&#10;- Added feature X&#10;- Fixed bug Y&#10;&#10;**Note:** Breaking change for…"
-        />
-      </div>
-      <div className="flex flex-wrap gap-2 pt-2">
-        <button
-          onClick={handleSave}
-          disabled={isSaving || !title.trim()}
-          className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium touch-manipulation min-h-[44px] disabled:opacity-50"
-        >
-          {isSaving ? 'Saving…' : 'Save'}
-        </button>
-        {entry && !isPublished && (
-          <button
-            onClick={onPublish}
-            disabled={isSaving}
-            className="flex items-center gap-1.5 px-4 py-2 border border-green-500 text-green-700 rounded text-sm font-medium touch-manipulation min-h-[44px] hover:bg-green-50 disabled:opacity-50"
-          >
-            <Eye className="w-4 h-4" />
-            Publish
-          </button>
-        )}
-        {entry && isPublished && (
-          <button
-            onClick={onUnpublish}
-            disabled={isSaving}
-            className="flex items-center gap-1.5 px-4 py-2 border text-muted-foreground rounded text-sm touch-manipulation min-h-[44px] hover:bg-accent disabled:opacity-50"
-          >
-            <EyeOff className="w-4 h-4" />
-            Unpublish
-          </button>
-        )}
-        {entry && (
-          confirmDel ? (
-            <button
-              onClick={onDelete}
-              disabled={isDeleting}
-              className="px-4 py-2 bg-red-600 text-white rounded text-sm font-medium touch-manipulation min-h-[44px]"
-            >
-              Confirm delete
-            </button>
+      <Field label="The rest of it" hint="Start a line with ## for a heading or - for a list. Put ** round words to make them bold.">
+        <textarea value={f.body} onChange={e => set('body', e.target.value)} rows={12} className={cn(inputCls, 'h-auto py-2')} />
+      </Field>
+      {f.body.trim() && (
+        <Section title="How it reads"><Body body={f.body} /></Section>
+      )}
+      <SaveRow dirty={dirty} mutation={save} mine={!(save.isSuccess && dirty)} onSave={() => save.mutate()} disabled={!f.title.trim()} label={out ? 'Save changes' : 'Save the draft'} />
+      {entry && (
+        <div className="border-t pt-4 space-y-3">
+          {asking ? (
+            <Ask danger={out} title={out ? 'Take this entry down?' : 'Show this entry to every restaurant group?'}
+              text={out ? 'Nobody but platform admins sees it until you publish it again.' : 'It shows on their What\'s new page at once.'}
+              yes={out ? 'Yes, take it down' : 'Yes, publish it'} busy={show.isPending} error={show.error} onYes={() => show.mutate()} onNo={() => { show.reset(); setAsking(false) }} testid="change-publish" />
           ) : (
-            <button
-              onClick={() => setConfirmDel(true)}
-              className="p-2 text-red-500 hover:bg-red-50 rounded touch-manipulation min-h-[44px]"
-              title="Delete entry"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          )
-        )}
-      </div>
-    </div>
-  )
-}
-
-// ── Entry list item ───────────────────────────────────────────
-
-function EntryItem({ entry, isSelected, onClick, isPlatformAdmin }) {
-  return (
-    <div
-      onClick={onClick}
-      className={cn(
-        'border rounded-xl p-4 space-y-2 cursor-pointer touch-manipulation transition-colors',
-        isSelected ? 'border-primary bg-primary/5' : 'hover:border-primary/40',
-      )}
-    >
-      <div className="flex items-start gap-2 flex-wrap">
-        <Badge className={TYPE_BADGE[entry.type]}>{TYPE_LABELS[entry.type]}</Badge>
-        {isPlatformAdmin && !entry.is_published && (
-          <Badge className="bg-yellow-100 text-yellow-800">Draft</Badge>
-        )}
-        {entry.version && (
-          <span className="text-xs text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
-            v{entry.version}
-          </span>
-        )}
-        <span className="ml-auto text-xs text-muted-foreground">
-          {entry.published_at
-            ? format(new Date(entry.published_at), 'd MMM yyyy')
-            : format(new Date(entry.created_at), 'd MMM yyyy')}
-        </span>
-      </div>
-      <h3 className="font-medium text-sm leading-snug">{entry.title}</h3>
-      {entry.body && (
-        <div
-          className="text-sm text-muted-foreground line-clamp-3 prose prose-sm max-w-none"
-          dangerouslySetInnerHTML={{ __html: renderMarkdown(entry.body) }}
-        />
-      )}
-    </div>
-  )
-}
-
-// ── Main page ─────────────────────────────────────────────────
-
-export default function Changelog() {
-  const api         = useApi()
-  const queryClient = useQueryClient()
-
-  const { data: me } = useQuery({
-    queryKey: ['me'],
-    queryFn:  () => api.get('/me'),
-    staleTime: 120_000,
-  })
-
-  const [selected,    setSelected]    = useState(null)  // entry being edited (null = new)
-  const [showEditor,  setShowEditor]  = useState(false)
-
-  const { data: entries = [], isLoading } = useQuery({
-    queryKey: ['changelog'],
-    queryFn:  () => api.get('/changelog'),
-    enabled:  !!me,
-  })
-
-  const createMut = useMutation({
-    mutationFn: body => api.post('/changelog', body),
-    onSuccess:  (data) => {
-      queryClient.invalidateQueries({ queryKey: ['changelog'] })
-      setSelected(data)
-    },
-  })
-
-  const patchMut = useMutation({
-    mutationFn: ({ id, ...body }) => api.patch(`/changelog/${id}`, body),
-    onSuccess:  (data) => {
-      queryClient.invalidateQueries({ queryKey: ['changelog'] })
-      setSelected(data)
-    },
-  })
-
-  const deleteMut = useMutation({
-    mutationFn: id => api.delete(`/changelog/${id}`),
-    onSuccess:  () => {
-      queryClient.invalidateQueries({ queryKey: ['changelog'] })
-      setSelected(null)
-      setShowEditor(false)
-    },
-  })
-
-  const publishMut = useMutation({
-    mutationFn: id => api.patch(`/changelog/${id}/publish`),
-    onSuccess:  (data) => {
-      queryClient.invalidateQueries({ queryKey: ['changelog'] })
-      setSelected(data)
-    },
-  })
-
-  const unpublishMut = useMutation({
-    mutationFn: id => api.patch(`/changelog/${id}`, { is_published: false }),
-    onSuccess:  (data) => {
-      queryClient.invalidateQueries({ queryKey: ['changelog'] })
-      setSelected(data)
-    },
-  })
-
-  const isPlatformAdmin = me?.is_platform_admin ?? false
-
-  function handleSave(body) {
-    if (selected) {
-      patchMut.mutate({ id: selected.id, ...body })
-    } else {
-      createMut.mutate(body)
-    }
-  }
-
-  const isSaving = createMut.isPending || patchMut.isPending || publishMut.isPending || unpublishMut.isPending
-
-  return (
-    <div className="h-full overflow-y-auto">
-      <div className="p-6 max-w-7xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold">{"What's new"}</h1>
-          {isPlatformAdmin && (
-            <button
-              onClick={() => { setSelected(null); setShowEditor(true) }}
-              className="flex items-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium touch-manipulation min-h-[44px]"
-            >
-              <Plus className="w-4 h-4" />
-              New entry
-            </button>
-          )}
-        </div>
-
-        <div className={cn(
-          'grid gap-6',
-          isPlatformAdmin && showEditor ? 'lg:grid-cols-[1fr_420px]' : 'lg:grid-cols-1 max-w-3xl',
-        )}>
-          {/* Entry list */}
-          <div className="space-y-3">
-            {isLoading ? (
-              <div className="text-center py-20 text-muted-foreground text-sm">Loading…</div>
-            ) : entries.length === 0 ? (
-              <div className="text-center py-20 text-muted-foreground text-sm">
-                No changelog entries yet.
-                {isPlatformAdmin && " Click \"New entry\" to create one."}
-              </div>
-            ) : entries.map(entry => (
-              <EntryItem
-                key={entry.id}
-                entry={entry}
-                isSelected={selected?.id === entry.id}
-                isPlatformAdmin={isPlatformAdmin}
-                onClick={() => {
-                  setSelected(entry)
-                  if (isPlatformAdmin) setShowEditor(true)
-                }}
-              />
-            ))}
-          </div>
-
-          {/* Editor panel (platform admin only) */}
-          {isPlatformAdmin && showEditor && (
-            <div className="lg:sticky lg:top-6 h-fit border rounded-xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-semibold text-sm">
-                  {selected ? 'Edit entry' : 'New entry'}
-                </h2>
-                <button
-                  onClick={() => { setShowEditor(false); setSelected(null) }}
-                  className="p-1.5 rounded hover:bg-accent touch-manipulation"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <EntryEditor
-                key={selected?.id ?? 'new'}
-                entry={selected}
-                onSave={handleSave}
-                onDelete={() => selected && deleteMut.mutate(selected.id)}
-                onPublish={() => selected && publishMut.mutate(selected.id)}
-                onUnpublish={() => selected && unpublishMut.mutate(selected.id)}
-                isSaving={isSaving}
-                isDeleting={deleteMut.isPending}
-              />
+            <div className="flex flex-wrap items-center gap-3">
+              <Btn kind={out ? 'plain' : 'next'} disabled={dirty || save.isPending} onClick={() => setAsking(true)}>{out ? 'Take it down' : 'Publish'}</Btn>
+              <ConfirmDelete label="Delete this entry" text="Delete" confirmLabel="Yes, delete it" disabled={remove.isPending} onConfirm={() => remove.mutate()} />
+              {dirty && <span className="text-sm text-muted-foreground">Save first: only what is saved is published.</span>}
             </div>
           )}
+          <ErrorNote error={remove.error} />
+        </div>
+      )}
+    </Drawer>
+  )
+}
+
+function Changelog() {
+  const api = useApi()
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 120_000 })
+  const isPlatformAdmin = me?.is_platform_admin ?? false
+  const [editing, setEditing] = useState(null)   // an entry, or 'new'
+  const { data: entries, isLoading, error } = useQuery({ queryKey: ['changelog'], queryFn: () => api.get('/changelog'), enabled: !!me })
+  const months = changesByMonth(entries || [])
+  const drafts = draftsOf(entries || [])
+  const edit = isPlatformAdmin ? setEditing : null
+  const add = isPlatformAdmin && <Btn kind="main" onClick={() => setEditing('new')}><Plus className="w-4 h-4" /> New entry</Btn>
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="What's new" says={entries ? changesSentence(entries) : ' '}>
+        {entries?.length > 0 && add}
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-6">
+          <ErrorNote error={error} />
+          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+          {entries && !months.length && !drafts.length && (
+            <EmptyPage icon={Newspaper} title="Nothing here yet" text="When something in the app changes, it says so here.">{add}</EmptyPage>
+          )}
+          {drafts.length > 0 && (
+            <Section title="Not published yet" hint="Only platform admins see these." bodyClass="p-4 space-y-6">
+              {drafts.map(e => <Entry key={e.id} entry={e} onEdit={edit} />)}
+            </Section>
+          )}
+          {months.map(m => (
+            <section key={m.month} className="space-y-4">
+              <h2 className="text-base font-semibold text-muted-foreground border-b pb-2">{m.month}</h2>
+              <div className="space-y-8">{m.entries.map(e => <Entry key={e.id} entry={e} onEdit={edit} />)}</div>
+            </section>
+          ))}
         </div>
       </div>
+      {editing && <Editor first={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   )
 }
+
+export default inRole('changelog', "What's new", Changelog)

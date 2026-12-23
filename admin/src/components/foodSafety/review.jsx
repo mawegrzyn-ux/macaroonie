@@ -15,7 +15,7 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 import { Btn, ErrorNote, Field, Modal, inputCls } from '@/components/kit'
 import { Spinner, useFoodSafetyReadOnly, useVenueZone } from './parts'
-import { degrees, rangeWords } from './safetyWords'
+import { degrees, nextWaiting, rangeWords } from './safetyWords'
 
 const EXAMPLE = 'e.g. Turned the fridge down, moved the stock, called the engineer'
 
@@ -47,7 +47,7 @@ export function useUnresolvedReadings(venueId, date) {
     const waiting = rows => rows.filter(r => r.is_within_range === false && !r.corrective_action)
     const item = (r, kind, path, key, name, temp, range) => ({
       key: kind + ':' + r.id, name, temp: Number(temp), range, at: venueTime(r.recorded_at, tz),
-      endpoint: `/food-safety/${path}/${r.id}`, invalidateKey: [key, venueId, date],
+      endpoint: `/food-safety/${path}/${r.id}`, day: [venueId, date],
     })
     return [
       ...waiting(tempLogs).map(l => item(l, 'temp', 'temp-logs', 'fs-temp-logs', l.equipment_name, l.temperature_c, rangeWords(l.min_temp_c, l.max_temp_c))),
@@ -63,7 +63,11 @@ function useWriteAction(onSaved) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ item, text }) => api.patch(item.endpoint, { corrective_action: text }),
-    onSuccess: (_, sent) => { qc.invalidateQueries({ queryKey: sent.item.invalidateKey }); onSaved?.(sent) },
+    // Every kind of reading is read again before going on: somebody else may have put the next one right.
+    onSuccess: async (_, sent) => {
+      await Promise.all(['fs-temp-logs', 'fs-holds', 'fs-cooking'].map(key => qc.invalidateQueries({ queryKey: [key, ...sent.item.day] })))
+      onSaved?.(sent)
+    },
   })
 }
 
@@ -76,7 +80,8 @@ const Reading = ({ item }) => (
 /**
  * One button for the day's readings still waiting for an action, there only
  * when there is one (the page's sentence says all clear, or what is missing).
- * It goes through them one at a time; what is left waits until next time.
+ * It goes through them one at a time, past any that somebody else has put
+ * right meanwhile; what is left waits until next time.
  */
 export function EndOfDayReview({ venueId, date, kind = 'main' }) {
   const readOnly = useFoodSafetyReadOnly()
@@ -86,11 +91,16 @@ export function EndOfDayReview({ venueId, date, kind = 'main' }) {
   const [index, setIndex] = useState(0)
   const [action, setAction] = useState('')
   const isLast = !queue || index + 1 >= queue.length
-  const save = useWriteAction(() => {
-    setAction('')
-    if (isLast) setQueue(null)
-    else setIndex(i => i + 1)
-  })
+  const [savedAt, setSavedAt] = useState(null)   // the place in the queue just put right
+  const save = useWriteAction(() => { setAction(''); setSavedAt(index) })
+  // On to the next one, once the list drawn is the one read after the save.
+  useEffect(() => {
+    if (savedAt === null) return
+    setSavedAt(null)
+    const next = nextWaiting(queue ?? [], savedAt, new Set(unresolved.map(u => u.key)))
+    if (next < 0) setQueue(null)
+    else setIndex(next)
+  }, [savedAt, queue, unresolved])
 
   const n = unresolved.length
   const item = queue?.[index]

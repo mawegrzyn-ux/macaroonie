@@ -63,11 +63,12 @@ export const starters = [
   starter({
     key: 'stock_theoretical_food_cost_week',
     name: 'Theoretical food cost by week',
-    about: 'Week by week at each venue: net sales, the theoretical cost of what was sold (each dish\'s recipe, at what was paid for its items then) and the theoretical food cost %, with the units that couldn\'t be costed beside it (a dish with no recipe makes the % read low). Usage from sales keeps the last 14 days worked out; older days are there once they were. Actual against theoretical comes with variance (phase 6).',
+    about: 'Week by week at each venue, food only (drinks and retail goods are left out): net sales, the theoretical cost of what was sold (each dish\'s recipe, at what was paid for its items then) and the theoretical food cost %, with the units that couldn\'t be costed beside it (the % is over the sales that could be). Usage from sales keeps the last 14 days worked out; older days are there once they were.',
     period: { relative: 'last_n_days', n: 56 },
     spec: {
       subject: 'stock.dish_sales',
       rows: [{ field: 'date', bucket: 'week' }],
+      filters: [{ field: 'kind', op: 'is', value: 'food' }],
       values: m('net_sales', 'theoretical_cost', 'theoretical_cost_pct', 'uncosted'),
       sort: [{ by: 'date:week', dir: 'asc' }],
       drill: { down: ['venue.name', 'section', 'dish'] },
@@ -109,16 +110,16 @@ export const starters = [
   starter({
     key: 'stock_suggested_orders_how_good',
     name: 'How good are the suggested orders',
-    about: 'The last 30 days of the order form\'s Suggest for each item: how many lines were suggested and placed, the share placed as suggested, and, for suggestions whose days have passed, what sales really took against the forecast (100% is a forecast that was right). Open an item for its venues and days; add the supplier as a column with Purchasing view. A low share placed as suggested with sales close to the forecast means the suggestions were right and people ordered more or less anyway; sales far off the forecast mean the forecast needs a look (a recipe, a par, an unusual week).',
+    about: 'The last 30 days of the order form\'s Suggest for each item: how many lines were suggested and placed, the share placed with the supplier as suggested (as the purchase orders stand), and, for suggestions whose days have passed, what sales really took against the forecast (100% is a forecast that was right). Open an item for its venues and days; add the supplier as a column with Purchasing view. A low share placed as suggested with sales close to the forecast means the suggestions were right and people ordered more or less anyway; sales far off the forecast mean the forecast needs a look (a recipe, a par, an unusual week).',
     period: { relative: 'last_n_days', n: 30 },
     spec: {
       subject: 'stock.suggestions',
       // By item, not by supplier: Supplier needs Purchasing view, and a starter must run for a role
       // with only its subject's module (Stock view), grouping included (reports-areas.test.mjs).
       rows: ['item_name'],
-      values: m('suggestions', 'placed', 'as_suggested_share', 'forecast_ratio'),
-      sort: [{ by: 'suggestions', dir: 'desc' }],
-      drill: { down: ['venue.name', 'date'], rows: ['date', 'venue.name', 'item_name', 'basis', 'suggested', 'ordered', 'order_status', 'forecast', 'actual', 'base_unit'] },
+      values: m('lines_suggested', 'placed', 'as_suggested_share', 'forecast_ratio'),
+      sort: [{ by: 'lines_suggested', dir: 'desc' }],
+      drill: { down: ['venue.name', 'date'], rows: ['date', 'venue.name', 'item_name', 'basis', 'suggested', 'ordered', 'received_qty', 'order_status', 'forecast', 'actual', 'base_unit'] },
     },
   }),
 ]

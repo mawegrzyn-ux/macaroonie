@@ -16,6 +16,9 @@ export function dayWords(v, time = false) {
 
 export const pounds = p => '£' + ((Number(p) || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
+/** No answer came back (the line dropped, or the server took too long), so what was asked may have been done all the same. */
+export const lostAnswer = error => !!error && (!error.status || [502, 504].includes(error.status))
+
 /** The sentence under the page's name. data: GET /loyalty/programme. */
 export function loyaltySentence({ programme, figures }) {
   const n = figures.members || 0

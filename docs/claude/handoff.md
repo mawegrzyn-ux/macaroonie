@@ -8,18 +8,21 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 23 Dec 2026 at about 15:05Z. Merged since the morning's Pepper and kiosk work (#685 to
+Last written: 23 Dec 2026 at about 16:45Z. Merged since the morning's Pepper and kiosk work (#685 to
 #694), each on the owner's "merge when green" with every check green on the merged head:
 - Office, Counter: #696 (seven damaging faults; the deep dive's twenty are items 740 to 759), #699
   (the look: `docs/OFFICE_UI.md`), #701 (the kit and its check), #704 (the shell: the rail, one venue
-  for the whole office, the search), #705 (plainer names in the standard menu) and #708 (the Service
-  pages).
+  for the whole office, the search), #705 (plainer names in the standard menu), #708 (the Service
+  pages) and #710 (Money and People).
 - #698 (core): a role the group made replaces the old one, migration 402.
 - #700: six more downloads in the Office app go through `saveFile()`.
-- Inventory waves 5 and 6: #697 (margins and prices, migration 402), #706 (counts, waste and
-  transfers, migration 403) and #707 (an approved count undone, migration 404).
+- Inventory waves 5 to 7: #697 (margins and prices, migration 402), #706 (counts, waste and
+  transfers, migration 403), #707 (an approved count undone, migration 404) and #711 (usage, variance
+  and food cost, migration 405).
+- #712 (hs): writing an action or a note on a logged fridge, freezer or hold reading no longer changes
+  whether it was in range (it compared text). No migration.
 
-Main's highest migration is 404. Two pieces are being built, each in a session of its own (In flight).
+Main's highest migration is 405. The office look is being built in a session of its own (In flight).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be
 started without them.
 
@@ -63,8 +66,8 @@ what order, what is not to be touched.
   every pull request and every push to main, so commits made outside a session are checked too.
   CI now has 10 checks (`wait-ci.sh` defaults to 10). Run `node scripts/check-rules.mjs origin/main`
   after the last commit, before a push. On main its advice is to leave what the deploy ran.
-- **The admin's main bundle** is about 5,865,000 bytes since #699 moved five heavy pages out of it
-  (the kiosk, till layout, menu screen and menu print designers, and Loyalty), some 425 KB under the
+- **The admin's main bundle** is about 5,771,000 bytes since #699 moved five heavy pages out of it
+  (the kiosk, till layout, menu screen and menu print designers, and Loyalty), some 510 KB under the
   6 MiB precache limit (6,291,456). Load the next big page or panel lazily (rule 24).
 - **The owner works in cloud sessions.** They cannot commit from this container in GitHub
   Desktop: when work is done, ask whether to push a branch or open a pull request.
@@ -79,7 +82,7 @@ what order, what is not to be touched.
   Rules check refuses a number at or below main's highest, so a reserved range doesn't work); bookings
   migrations from 390 and outstanding from 560. Nested pages used migration 378 and outstanding
   504 to 514. Outstanding numbers given out on 23 Dec: Pepper 620 to 699, kiosk 700 to 739, the
-  office look 740 to 759. A new session checks main and the open branches before taking a number.
+  office look 740 to 769, food safety 770. A new session checks main and the open branches before taking a number.
 - **Timing rows in parallel sessions**: nearly every pull request adds a row to
   `docs/claude/estimates.md`, so each merge made the next one clash there and run its checks again.
   A session that runs beside others puts its row on a small branch of its own, and one handoff pull
@@ -123,6 +126,11 @@ Work built or planned but held back, and what releases it.
 
 Questions put to the owner with no answer yet, and the work that stops until they answer.
 
+- **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): the
+  owner said yes on 23 Dec to putting the stored marks right; migration 406 does it. How many it changed
+  and left is in that deploy's log.
+- **What counts as a drink** (#711): the menu section (the Drinks card's tick, else its name), never the
+  dish; a meal deal goes by its own section. The owner has been told it can be changed.
 - **Downloads in the Office app** (`docs/claude/outstanding/shell.md` item 662): the code is on main
   (#685, #700). The owner's own part: a new build of the app, then a download tried on a real phone.
 - **People given a role of the group's own before #698** are no longer an owner or admin underneath.
@@ -201,12 +209,16 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-- **The office look, Counter** (session_01N2DW2yyEtdEk9vJ78ogTr7): steps 1 to 5 are merged, the Service
-  pages last (#708). Being built: Money and People (Cash-up, Sales imports, Till reports, Forecast,
-  Kiosk reports, Staff, Rota). After that one area at a time, controls and pages together: Menus and
-  Health & safety, Venues and Admin, Home and Reports, Brand & web, Store tech, then recipes,
-  purchasing and margins, and stock last. It leaves the stock, Menu margins and Recipes pages alone
-  until inventory wave 7 is merged. The owner has before and after pictures of the look and the shell, and was told that a guest who books
+- **The office look, Counter** (session_01N2DW2yyEtdEk9vJ78ogTr7): steps 1 to 6 are merged, Money and
+  People last (#710). First now, as a small pull request of its own (migration 406): an allergen whose
+  short code is changed, or that is joined to another or deleted, goes from every published menu at
+  once, as a release keeps codes and looks them up in today's tag list. The owner was told on 23 Dec not
+  to change, join or delete allergens until it is live, and to publish the menus again if someone had.
+  Then step 7, in its fix round: Menus and Health & safety, with Loyalty, Vouchers and Online orders
+  (also an order marked Collected with money still due, and the Allergy check of a combo's dishes). Step
+  8 (Venues and Admin) is nearly built and step 9 (Home, dashboards, Reports, Local info) half built;
+  after them Brand & web, Store tech, then recipes, purchasing, margins and stock, which are free since
+  #711. Its outstanding numbers: 740 to 769. The owner has before and after pictures of the look and the shell, and was told that a guest who books
   by phone with no email now becomes a customer matched by number (#708), that the booking status
   Checked out reads Left, and that Submit on the cash-up becomes Send in.
 - **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
@@ -221,15 +233,15 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   ca74170d. Wave 6, counts, waste and transfers (session_01N2DW2zS1TbkQE2SpwTffyr, on the owner's "start
   wave 6"): #706 (migration 403; merged 14:32Z as 991b8d85) and #707, `count-undo` (migration 404;
   merged 14:57Z as 14431de9), both merged for that session, which was refused. Estimate rows IF1 to
-  IF8; outstanding items 530 to 536. Being built since 15:06Z, on the owner's "yes, start
-  wave 7, merge when green", in session_01N2DW342bAjkpuoPFv8C6sn: 7, usage, variance and food cost
-  (`usage-marks-more`, `late-sales-apart`, `drink-cost`, `weekly-actual-cost`, `sold-margins-more`,
-  `rule-triggers-items`, `setup-gap-no-price`, `dashboard-trading-week`); it sends its pull request's
-  number and head to the starting session, which merges. Not started, one after another, each on the
+  IF9; outstanding items 530 to 537. Wave 7, usage, variance and food cost
+  (session_01N2DW342bAjkpuoPFv8C6sn, on the owner's "yes, start wave 7, merge when green"): #711
+  (migration 405; merged 16:37Z as c1d25484) with `usage-marks-more`, `late-sales-apart`, `drink-cost`,
+  `weekly-actual-cost`, `sold-margins-more`, `rule-triggers-items`, `setup-gap-no-price` and
+  `dashboard-trading-week`. No inventory work is running. Not started, one after another, each on the
   owner's word: 8, ordering from suppliers; 9, catalogue,
   invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
   labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers: outstanding
-  537 to 559; a migration takes the next number above main's highest when its branch starts, checked
+  538 to 559; a migration takes the next number above main's highest when its branch starts, checked
   again before pushing. Before a wave starts, agree its files with the office session.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.

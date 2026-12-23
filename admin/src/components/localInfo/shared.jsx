@@ -288,7 +288,8 @@ function SourceLink({ url }) {
   const to = webLink(url)
   if (!to) return null
   return (
-    <a href={to} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary underline underline-offset-2 ml-2 py-1 touch-manipulation">
+    // 48 px to tap in a line of small words: the margins give most of it back, so the lines stay together.
+    <a href={to} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 min-h-[48px] -mt-4 -mb-2 px-2 text-primary underline underline-offset-2 touch-manipulation">
       Source <ExternalLink className="w-3.5 h-3.5" />
     </a>
   )

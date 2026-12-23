@@ -48,6 +48,8 @@ const Engineering = lazy(() => import('@/components/recipes/Engineering'))
 const Scenarios = lazy(() => import('@/components/recipes/Scenarios'))
 // Price creep's banner and list (inventory phase 7b).
 const CostAlerts = lazy(() => import('@/components/recipes/CostAlerts'))
+// Which menu sections are drinks (inventory.drink-cost).
+const DrinksCard = lazy(() => import('@/components/recipes/DrinksCard'))
 const TABS = [
   { value: 'margins', label: 'Margins' }, { value: 'sold', label: 'Sold' },
   { value: 'engineering', label: 'Engineering' }, { value: 'scenarios', label: 'Scenarios' },
@@ -192,6 +194,7 @@ export default function MenuMargins() {
           </>
         )}
         {c && <TargetsCard settings={choices.data.settings} sections={data?.sections || []} dishes={data?.rows || []} canManage={canManage} />}
+        {c && <Suspense fallback={null}><DrinksCard canManage={canManage} /></Suspense>}
         </>)}
       </div>
       {open && <DishExplain row={open} q={{ venue_id: data?.scope?.venue_id, revenue_stream_id: data?.scope?.revenue_stream_id, order_type_id: data?.scope?.order_type_id, version }}

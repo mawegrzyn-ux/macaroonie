@@ -17,9 +17,10 @@ import { useApi } from '@/lib/api'
 import { inRole } from '@/components/InRole'
 import { cn, formatTime, STATUS_COLOURS, STATUS_LABELS } from '@/lib/utils'
 import { MIN_ROWS, MAX_ROWS, rowSpanFor, heightForRows, gridStyle } from '@/lib/dashboardGrid'
-import { LayoutCard } from '@/components/dashboards/LayoutCard'
+import { LayoutCard, growingRows } from '@/components/dashboards/LayoutCard'
 import { seenByWords } from '@/components/dashboards/dashboardWords'
 import { RoleVisibilityModal } from '@/components/dashboards/RoleVisibilityModal'
+import { NoAccess } from '@/components/dashboards/widgetTypes'
 import { AllergenLookup } from '@/components/menus/AllergenMatrix'
 import PinStrip from '@/components/home/Pins'
 import { Btn, Chip, EmptyPage, ErrorNote, Modal, PageHeader } from '@/components/kit'
@@ -61,14 +62,18 @@ function mondayOfWeek(dateStr) {
   return d.toISOString().slice(0, 10)
 }
 
-// The 4 columns only exist at the lg breakpoint: under it the page has 2 (sm)
-// or one, so a card spans no more columns than there are.
+// Four columns from 900 px, a tablet on its side included, so a card's width is
+// what its layout says it is. Under that the page has 2 (sm) or one, and a card
+// spans no more columns than there are.
+const COLUMNS = 'grid-cols-1 sm:grid-cols-2 min-[900px]:grid-cols-4'
 const SPAN_CLASSES = {
   1: 'col-span-1',
   2: 'col-span-1 sm:col-span-2',
-  3: 'col-span-1 sm:col-span-2 lg:col-span-3',
-  4: 'col-span-1 sm:col-span-2 lg:col-span-4',
+  3: 'col-span-1 sm:col-span-2 min-[900px]:col-span-3',
+  4: 'col-span-1 sm:col-span-2 min-[900px]:col-span-4',
 }
+
+const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
 
 // ── Tile bodies ──────────────────────────────────────────────────────────────
 
@@ -123,12 +128,13 @@ function VenuesStatusBody({ venues }) {
 
 function HsTodayStatusBody({ api }) {
   const today = format(new Date(), 'yyyy-MM-dd')
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard-hs-status-today', today],
     queryFn: () => api.get(`/dashboard-tiles/hs-status?from=${today}&to=${today}&today=${today}`),
   })
 
-  if (isLoading) return <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+  if (isLoading) return <Spinner />
+  if (error) return <ErrorNote error={error} />
   const day = data?.days?.[0]
   if (!day) return null
   const style = HS_STATUS[day.status]
@@ -183,12 +189,13 @@ function HsWeekStatusBody({ api }) {
   const weekStart = mondayOfWeek(today)
   const weekEnd = addDays(new Date(weekStart + 'T00:00:00Z'), 6).toISOString().slice(0, 10)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard-hs-status-week', weekStart],
     queryFn: () => api.get(`/dashboard-tiles/hs-status?from=${weekStart}&to=${weekEnd}&today=${today}`),
   })
 
-  if (isLoading) return <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+  if (isLoading) return <Spinner />
+  if (error) return <ErrorNote error={error} />
   const days = data?.days ?? []
   const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -235,18 +242,22 @@ function Dashboard() {
   const [editing, setEditing] = useState(false)
   const [addTileOpen, setAddTileOpen] = useState(false)
   const [visibilityFor, setVisibilityFor] = useState(null) // tile row or null
+  const [newId, setNewId] = useState(null) // the card just added: the page goes to it
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
   const canManage = me?.permissions?.dashboard === 'manage' || me?.is_platform_admin
+  // The two cards about bookings read a route of the Bookings area.
+  const seesBookings = !!me?.is_platform_admin || (me?.permissions?.bookings ?? 'none') !== 'none'
 
-  const { data: venues = [], isSuccess: venuesLoaded } = useQuery({
+  const { data: venues = [], isSuccess: venuesLoaded, error: venuesError } = useQuery({
     queryKey: ['venues'],
     queryFn:  () => api.get('/venues'),
   })
 
-  const { data: todaysBookings = [] } = useQuery({
+  const { data: todaysBookings = [], isSuccess: bookingsRead, error: bookingsError } = useQuery({
     queryKey: ['bookings-today', today],
     queryFn:  () => api.get(`/bookings?date=${today}&status=confirmed&limit=200`),
+    enabled:  !!me && seesBookings,
   })
 
   const { data: catalog = [] } = useQuery({
@@ -254,7 +265,7 @@ function Dashboard() {
     queryFn:  () => api.get('/dashboard-tiles/catalog'),
     enabled:  canManage,
   })
-  const { data: fullTiles = [] } = useQuery({
+  const { data: fullTiles = [], isSuccess: tilesRead, error: tilesError } = useQuery({
     queryKey: ['dashboard-tiles'],
     queryFn:  () => api.get('/dashboard-tiles'),
     enabled:  canManage && editing,
@@ -267,13 +278,15 @@ function Dashboard() {
 
   const tiles = editing && canManage ? fullTiles : (me?.dashboard_tiles ?? [])
 
+  // Handed back, so a change is busy until the page has read it again: a
+  // second tap on "Yes, take it off" would ask for a card that has gone.
   const invalidateTiles = () => {
-    qc.invalidateQueries({ queryKey: ['dashboard-tiles'] })
     qc.invalidateQueries({ queryKey: ['me'] })
+    return qc.invalidateQueries({ queryKey: ['dashboard-tiles'] })
   }
   const addTile = useMutation({
     mutationFn: (tile_type) => api.post('/dashboard-tiles', { tile_type }),
-    onSuccess: () => { invalidateTiles(); setAddTileOpen(false) },
+    onSuccess: row => { setAddTileOpen(false); setNewId(row.id); return invalidateTiles() },
   })
   const removeTile = useMutation({
     mutationFn: (id) => api.delete(`/dashboard-tiles/${id}`),
@@ -281,7 +294,7 @@ function Dashboard() {
   })
   const patchTile = useMutation({
     mutationFn: ({ id, ...body }) => api.patch(`/dashboard-tiles/${id}`, body),
-    onSuccess: () => { invalidateTiles(); setVisibilityFor(null) },
+    onSuccess: () => { setVisibilityFor(null); return invalidateTiles() },
   })
   const reorderTiles = useMutation({
     mutationFn: (ids) => api.patch('/dashboard-tiles/reorder', { ids }),
@@ -305,11 +318,16 @@ function Dashboard() {
     .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)), [todaysBookings])
 
   function renderTileBody(tileType) {
+    if (tileType === 'stats_today' || tileType === 'upcoming_bookings') {
+      if (me && !seesBookings) return <NoAccess meta={{ module: 'bookings' }} />
+      if (bookingsError) return <ErrorNote error={bookingsError} />
+      if (!bookingsRead) return <Spinner />
+    }
     switch (tileType) {
       case 'quick_access':      return <PinStrip />
       case 'stats_today':       return <StatsTodayBody bookings={todaysBookings.length} covers={totalCovers} paid={totalRevenue} upcoming={stillToCome.length} />
       case 'upcoming_bookings': return <UpcomingBookingsBody upcoming={stillToCome.slice(0, 8)} />
-      case 'venues_status':     return <VenuesStatusBody venues={venues} />
+      case 'venues_status':     return venuesError ? <ErrorNote error={venuesError} /> : venuesLoaded ? <VenuesStatusBody venues={venues} /> : <Spinner />
       case 'hs_today_status':   return <HsTodayStatusBody api={api} />
       case 'hs_week_status':    return <HsWeekStatusBody api={api} />
       case 'allergen_lookup':   return <AllergenLookup storeKey="maca_allergen_lookup_overview" />
@@ -318,13 +336,16 @@ function Dashboard() {
     }
   }
 
-  const problem = [removeTile, reorderTiles].find(m => m.error)?.error ?? (!visibilityFor ? patchTile.error : null)
-  const addCard = <Btn kind={tiles.length ? 'plain' : 'main'} onClick={() => { addTile.reset(); setAddTileOpen(true) }}><Plus className="w-4 h-4" /> Add a card</Btn>
+  // Taking a card off that fails says so in its own question.
+  const problem = (editing ? tilesError : null) ?? reorderTiles.error ?? (!visibilityFor ? patchTile.error : null)
+  // One filled button: Done, or adding the first card.
+  const empty = tilesRead && tiles.length === 0
+  const addCard = <Btn kind={empty ? 'main' : 'plain'} onClick={() => { addTile.reset(); setAddTileOpen(true) }}><Plus className="w-4 h-4" /> Add a card</Btn>
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader title="Overview" says={editing ? 'Each change is kept as you make it, for everyone.' : format(new Date(), 'EEEE d MMMM')}>
         {canManage && (editing
-          ? <>{addCard}<Btn kind="main" onClick={() => setEditing(false)}><Tick className="w-4 h-4" /> Done</Btn></>
+          ? <>{addCard}<Btn kind={empty ? 'plain' : 'main'} onClick={() => { setEditing(false); setNewId(null) }}><Tick className="w-4 h-4" /> Done</Btn></>
           : <Btn onClick={() => setEditing(true)}><Pencil className="w-4 h-4" /> Change the layout</Btn>)}
       </PageHeader>
 
@@ -337,7 +358,7 @@ function Dashboard() {
           </EmptyPage>
         )}
         {tiles.length === 0 && !editing && me && <p className="text-sm text-muted-foreground">Nothing here yet.{canManage && ' Tap Change the layout to add cards.'}</p>}
-        <div className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" style={gridStyle()}>
+        <div className={COLUMNS} style={{ ...gridStyle(), ...(editing && growingRows) }}>
           {tiles.map((tile, i) => {
             const meta = TILE_META[tile.tile_type]
             if (!meta) return null
@@ -347,6 +368,8 @@ function Dashboard() {
               <LayoutCard key={tile.id} type={tile.tile_type} className={SPAN_CLASSES[colSpan]} style={{ gridRow: `span ${rows}` }}
                 title={tile.title_override || meta.label} defaultTitle={meta.label} isCustom={!!tile.title_override} maxLength={100}
                 editing={editing} from="the Overview" isFirst={i === 0} isLast={i === tiles.length - 1} colSpan={colSpan} columns={4} rows={rows}
+                isNew={tile.id === newId}
+                isRemoving={removeTile.isPending && removeTile.variables === tile.id} removeError={removeTile.variables === tile.id ? removeTile.error : null} onKeep={removeTile.reset}
                 isRenaming={patchTile.isPending && patchTile.variables?.id === tile.id && 'title_override' in patchTile.variables}
                 onRename={title_override => patch({ title_override })}
                 onMoveUp={() => moveTile(i, -1)} onMoveDown={() => moveTile(i, 1)} onRemove={() => removeTile.mutate(tile.id)}

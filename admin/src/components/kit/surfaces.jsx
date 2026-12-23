@@ -57,9 +57,10 @@ export function Section({ title, hint, icon: Icon, actions, children, className,
 
 /**
  * A pointer to another page. A link, not a button, so it works for View
- * users inside a page's disabled fieldset.
+ * users inside a page's disabled fieldset. On a page with something typed and
+ * not saved, `onClick` is useShellLeave().link(to), which asks first.
  */
-export function PageLink({ to, icon: Icon, title, children, label, testId }) {
+export function PageLink({ to, icon: Icon, title, children, label, onClick, testId }) {
   return (
     <div className="rounded-xl border bg-background px-4 py-3 flex flex-wrap items-center gap-3" data-testid={testId}>
       {Icon && (
@@ -71,7 +72,7 @@ export function PageLink({ to, icon: Icon, title, children, label, testId }) {
         <p className="text-sm font-semibold">{title}</p>
         {children && <p className="text-xs text-muted-foreground mt-0.5">{children}</p>}
       </div>
-      <Link to={to} className={btnCls('plain', 'h-12')}>{label} <ArrowRight className="w-4 h-4" /></Link>
+      <Link to={to} onClick={onClick} className={btnCls('plain', 'h-12')}>{label} <ArrowRight className="w-4 h-4" /></Link>
     </div>
   )
 }

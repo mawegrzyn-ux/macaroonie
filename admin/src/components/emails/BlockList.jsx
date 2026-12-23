@@ -29,6 +29,7 @@ import {
   Stamp, PanelBottom, Plus, AlertCircle, AlertTriangle, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Btn } from '@/components/kit'
 import {
   findBlock, listForParent, parentKey, parseParentKey, reorderWithinParent, moveAcrossParents,
   insertAt, removeBlock, patchBlockData, moveTargets, moveToTarget,
@@ -148,13 +149,13 @@ export function BlockList({ blocks, onChange, types, listName, ctx, selectedId, 
 
   return (
     <div data-testid={testId}>
-      {blocks.length === 0 && <p className="text-sm text-muted-foreground px-3 py-3">No blocks yet.</p>}
+      {blocks.length === 0 && <p className="text-sm text-muted-foreground px-2 py-3">Nothing here yet.{!readOnly && ' Add a block to start.'}</p>}
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}>
         <SortableContext id={'email:top'} items={blocks.map(b => b.id)} strategy={verticalListSortingStrategy}>
-          {blocks.map(b => <Row key={b.id} block={b} depth={0} ctx={rowCtx} />)}
+          <div className="rounded-lg border bg-background divide-y overflow-hidden">{blocks.map(b => <Row key={b.id} block={b} depth={0} ctx={rowCtx} />)}</div>
         </SortableContext>
       </DndContext>
-      {!readOnly && <AddBlock types={topTypes} onAdd={type => add({ kind: 'top' }, type)} label="Add block" testId={testId && testId + '-add'} />}
+      {!readOnly && <AddBlock types={topTypes} onAdd={type => add({ kind: 'top' }, type)} label="Add a block" testId={testId && testId + '-add'} />}
     </div>
   )
 }
@@ -163,8 +164,8 @@ function Marker({ problems }) {
   if (!problems.length) return null
   const error = problems.some(p => p.level === 'error')
   return error
-    ? <AlertCircle className="w-4 h-4 shrink-0 text-destructive" aria-label="Has a problem" data-problem="error" />
-    : <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" aria-label="Has a warning" data-problem="warning" />
+    ? <AlertCircle className="w-4 h-4 shrink-0 text-destructive" aria-label="Stops it being saved" data-problem="error" />
+    : <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" aria-label="Worth a look" data-problem="warning" />
 }
 
 function Row({ block, depth, ctx, inColumn = false }) {
@@ -175,11 +176,13 @@ function Row({ block, depth, ctx, inColumn = false }) {
   const problems = (ctx.problems || []).filter(p => p.block === block.id)
   const cols = block.type === 'columns' ? (block.data?.columns || []) : null
   // A block in one of this section's columns: its settings open under the section.
-  const child = cols && cols.flatMap(c => c.blocks || []).find(b => b.id === ctx.selectedId)
-  const inspector = b => (
+  const at = cols ? cols.findIndex(c => (c.blocks || []).some(b => b.id === ctx.selectedId)) : -1
+  const child = at >= 0 ? cols[at].blocks.find(b => b.id === ctx.selectedId) : null
+  const inspector = (b, where = null) => (
     <BlockInspector key={b.id} block={b} onChange={data => ctx.update(b.id, data)}
       ctx={{
         ...ctx,
+        where,
         problems: (ctx.problems || []).filter(p => p.block === b.id),
         targets: moveTargets(ctx.blocks, b.id),
         onMove: target => ctx.move(b.id, target),
@@ -189,20 +192,22 @@ function Row({ block, depth, ctx, inColumn = false }) {
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }}
       data-testid="email-block" data-block-id={block.id} data-type={block.type}>
-      <div className={cn('flex items-center gap-1 pr-2 min-h-[48px] border-b', selected ? 'bg-primary/10' : 'bg-background')}
+      <div className={cn('flex items-center gap-1 pr-2 min-h-[56px]', selected && 'bg-accent')}
         style={{ paddingLeft: depth * 16 }}>
+        {/* kit-ok: the block's grip */}
         <button type="button" {...attributes} {...listeners} aria-label={'Drag to move the ' + label.toLowerCase()}
           disabled={ctx.readOnly}
           className="w-12 h-12 shrink-0 inline-flex items-center justify-center text-muted-foreground cursor-grab touch-none disabled:cursor-default disabled:opacity-40">
           <GripVertical className="w-4 h-4" />
         </button>
+        {/* kit-ok: the whole row opens the block */}
         <button type="button" onClick={() => ctx.onSelect(selected ? null : block.id)} aria-expanded={selected}
           data-testid="email-block-open"
-          className="flex-1 min-w-0 flex items-center gap-2 text-left min-h-[48px] touch-manipulation">
-          <Icon className={cn('w-4 h-4 shrink-0', selected ? 'text-primary' : 'text-muted-foreground')} />
+          className="flex-1 min-w-0 flex items-center gap-3 text-left min-h-[56px] py-1.5 touch-manipulation">
+          <Icon className={cn('w-5 h-5 shrink-0', !selected && 'text-muted-foreground')} />
           <span className="flex-1 min-w-0">
-            <span className={cn('block text-sm truncate', selected && 'font-semibold text-primary')}>{label}</span>
-            <span className="block text-[11px] text-muted-foreground truncate">{blockSummary(block, ctx.fields)}</span>
+            <span className={cn('block text-sm truncate', selected ? 'font-extrabold' : 'font-semibold')}>{label}</span>
+            <span className="block text-xs text-muted-foreground truncate">{blockSummary(block, ctx.fields)}</span>
           </span>
           <Marker problems={problems} />
         </button>
@@ -211,7 +216,7 @@ function Row({ block, depth, ctx, inColumn = false }) {
       {cols && cols.map((col, i) => (
         <ColumnList key={col.id} section={block} col={col} index={i} count={cols.length} depth={depth + 1} ctx={ctx} />
       ))}
-      {child && inspector(child)}
+      {child && inspector(child, cols.length > 1 ? 'in column ' + (at + 1) : 'in the section')}
     </div>
   )
 }
@@ -223,10 +228,10 @@ function ColumnList({ section, col, index, count, depth, ctx }) {
   return (
     <div data-testid="email-column" data-column={index + 1}>
       <div ref={setNodeRef}
-        className={cn('flex items-center min-h-[40px] text-xs text-muted-foreground pr-2 border-b border-dashed', isOver && 'bg-primary/10 text-primary')}
+        className={cn('flex items-center min-h-[40px] text-xs text-muted-foreground pr-2 border-t border-dashed', isOver && 'bg-accent text-foreground font-semibold')}
         style={{ paddingLeft: 12 + depth * 16 }}>
         {count > 1 ? 'Column ' + (index + 1) : 'Column'}
-        {!list.length && <span className="ml-1 italic">(empty: drag a block here)</span>}
+        {!list.length && !ctx.readOnly && ': drag a block here'}
       </div>
       <SortableContext id={'email:' + parentKey(parent)} items={list.map(b => b.id)} strategy={verticalListSortingStrategy}>
         {list.map(b => <Row key={b.id} block={b} depth={depth + 1} ctx={ctx} inColumn />)}
@@ -241,27 +246,20 @@ function ColumnList({ section, col, index, count, depth, ctx }) {
   )
 }
 
-/** Add block: the types allowed in this list, as 48 px buttons on the page. */
+/** Add a block: the types allowed in this list, as buttons in the page. */
 function AddBlock({ types, onAdd, label, small = false, testId }) {
   const [open, setOpen] = useState(false)
   if (!types.length) return null
   return (
-    <div className={cn('px-2', small ? 'py-1 border-b' : 'py-2')} data-testid={testId}>
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
-        className={cn('min-h-[48px] px-3 rounded-md text-sm inline-flex items-center gap-1.5 touch-manipulation',
-          small ? 'text-muted-foreground hover:text-foreground hover:bg-accent' : 'border border-dashed w-full justify-center hover:bg-accent')}>
+    <div className={small ? 'px-2 py-1' : 'pt-2'} data-testid={testId}>
+      <Btn kind={small ? 'quiet' : 'plain'} onClick={() => setOpen(o => !o)} aria-expanded={open} className={small ? undefined : 'w-full'}>
         {open ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}{open ? 'Close' : label}
-      </button>
+      </Btn>
       {open && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 mt-1" role="group" aria-label={label}>
+        <div className="grid grid-cols-2 gap-2 mt-2" role="group" aria-label={label}>
           {types.map(t => {
             const Icon = BLOCK_ICONS[t] || Type
-            return (
-              <button key={t} type="button" onClick={() => { setOpen(false); onAdd(t) }} data-add={t}
-                className="min-h-[48px] px-2 rounded-md border bg-background text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation">
-                <Icon className="w-4 h-4 text-muted-foreground shrink-0" />{BLOCK_LABELS[t]}
-              </button>
-            )
+            return <Btn key={t} onClick={() => { setOpen(false); onAdd(t) }} data-add={t} className="justify-start"><Icon className="w-4 h-4 text-muted-foreground shrink-0" />{BLOCK_LABELS[t]}</Btn>
           })}
         </div>
       )}

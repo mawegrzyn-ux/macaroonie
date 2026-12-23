@@ -1,16 +1,20 @@
 // Shared primitives for the menu manager (list/edit page + the
 // standalone variant-groups / dietary-tags pages under it).
 
-import { useEffect, useRef, useState } from 'react'
+import { isValidElement, useEffect, useRef, useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PICK_SCALE_MIN, PICK_SCALE_MAX } from '@shared/combos.js'
 import { Btn as KitBtn, Field as KitField, Section, Segmented, inputCls, IconBtn } from '@/components/kit'
+import { parsePrice } from './menuWords'
 
 // The plain parts are the office kit's (components/kit): new code imports them from there.
 export const Card = ({ description, action, ...props }) => <Section hint={description} actions={action} {...props} />
-// Always a group, never a <label>: a rich text editor inside has its own toolbar <select>.
-export const Field = props => <KitField group {...props} />
+// A label round one plain box, so tapping its words goes into it; a group round
+// anything else (a rich text editor has its own toolbar <select>).
+export const Field = ({ children, ...props }) => (
+  <KitField group={!(isValidElement(children) && [Input, TextArea, PriceInput].includes(children.type))} {...props}>{children}</KitField>
+)
 export const Input = ({ className, ...props }) => <input {...props} className={cn(inputCls, className)} />
 export const TextArea = ({ className, ...props }) => <textarea {...props} className={cn(inputCls, 'h-auto py-2', className)} />
 const KIND = { primary: 'main', secondary: 'plain', destructive: 'danger' }
@@ -23,13 +27,7 @@ export function formatPrice(pence) {
   return `£${n.toFixed(2)}`
 }
 
-export function parsePrice(str) {
-  if (str == null || str === '') return null
-  const cleaned = String(str).replace(/[£\s,]/g, '')
-  const f = parseFloat(cleaned)
-  if (Number.isNaN(f)) return null
-  return Math.round(f * 100)
-}
+export { parsePrice } from './menuWords'
 
 // Money input that doesn't fight the caret. Re-deriving a formatted
 // string (e.g. `.toFixed(2)`) as the controlled `value` on every keystroke

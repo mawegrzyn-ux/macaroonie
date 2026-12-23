@@ -20,8 +20,10 @@ export function Section() {
       <H3>Trying it yourself</H3>
       <P>
         <strong>Try the booking widget</strong>, in the menu, takes you through a booking as a guest would, at the
-        venue in the bar at the top. It makes a real booking and sends the real emails, so cancel it afterwards.
-        The same page can send you any of the booking emails with made-up details, without a booking.
+        venue in the bar at the top. It is the real widget: a booking you make there is kept on the Timeline and the
+        guest&apos;s emails are sent, so cancel it when you have seen enough. Pick the day and the number of guests it
+        starts with, and try a light or dark background and a colour (only on that page).{' '}
+        <strong>Send a test email</strong> sends one of the booking emails with made-up details, with no booking made.
       </P>
 
       <H3>Guest booking flow</H3>

@@ -17,6 +17,9 @@ export function when(at) {
   } catch { return String(at) }
 }
 
+/** No answer came back (the line dropped, or the server took too long), so what was asked may have been done all the same. */
+export const lostAnswer = error => !!error && (!error.status || [502, 504].includes(error.status))
+
 /** The kit's tone for a voucher's state and a sale's. */
 export const STATE_TONE = { active: 'done', frozen: 'due', pending: 'info', inactive: 'plain', used: 'plain', expired: 'plain', cancelled: 'plain' }
 export const SALE_TONE = { pending: 'info', paid: 'done', failed: 'plain', expired: 'plain', refunded: 'plain', partially_refunded: 'due', disputed: 'due' }

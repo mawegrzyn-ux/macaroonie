@@ -162,19 +162,20 @@ export function Section() {
         <Mono>admin/src/components/menus/removeAsk.js</Mono> decides it and words it (<Mono>dishAsk()</Mono>,{' '}
         <Mono>sectionAsk()</Mono>, <Mono>noteAsk()</Mono>, <Mono>groupAsk()</Mono>; each gives question, detail, yes
         and no, and ends with <Mono>WHEN</Mono>), and <Mono>RemoveAsk</Mono> in Menus.jsx draws it under the bin.
-        A dish, a section and a footer note always ask. <Mono>groupAsk()</Mono> gives null, no question, when the
-        dish has no prices of its own on the group. A picture's cross and Reset on an option's price don't ask.
+        A dish, a section and a footer note always ask. <Mono>groupAsk()</Mono> (Take off on an option group) gives
+        null, no question, when the dish has no prices of its own on the group. A picture's cross and Put back on an
+        option's price don't ask.
         Test: <Mono>api/test/menus-remove-asks.test.mjs</Mono>.
       </P>
       <P>
-        <strong>Phone layout.</strong> A dish row's name has <Mono>min-w-[7rem]</Mono> and a section heading's title{' '}
-        <Mono>min-w-[8rem]</Mono> in rows that wrap (<Mono>flex-wrap</Mono>), with the badges, price and buttons in one
-        group (<Mono>ml-auto</Mono>): where the row is too narrow for both (a phone, a tablet with a panel open), the
-        group goes onto a second line instead of squeezing the name to nothing (a dish row's group wraps too, when it
-        is wider than the row). The dish and section panels
+        <strong>Phone layout.</strong> A dish row&apos;s name and a section heading&apos;s title have{' '}
+        <Mono>min-w-[8rem]</Mono> in rows that wrap (<Mono>flex-wrap</Mono>): where the row is too narrow (a phone, a
+        tablet with a panel open), the badges and the price go onto a second line instead of squeezing the name to
+        nothing. The dish and section panels
         (<Mono>SIDE_PANEL</Mono>) sit beside the list from md up and are full-screen sheets below
-        (<Mono>max-md:fixed inset-0 z-50</Mono>). The top bar wraps, its buttons are icons only below sm
-        (<Mono>TOP_BTN</Mono>) and the top Save is hidden there (the bottom bar saves). The menus{' '}
+        (<Mono>max-md:fixed inset-0 z-50</Mono>). The top bar wraps, and its buttons keep their words at every width:
+        under 1280 px Print, Print allergens and Design the print are one Print button
+        (<Mono>menu-print-open</Mono>) with a window of the three. The menus{' '}
         <Mono>Card</Mono> (<Mono>components/menus/shared.jsx</Mono>) wraps its header button under the title and has
         less padding on a phone.
       </P>
@@ -259,7 +260,8 @@ export function Section() {
         rows={[
           ['menu_times', 'PK (venue_id, menu_id), tenant_id (forced RLS), times jsonb (the menu\'s own schedule, NULL = any time), web / kiosk / till jsonb cells { use: off | menu | always | own, times }, updated_at, updated_by. Menu or venue deleted: the rows go (foreign keys). No row: the menu is on the tills and kiosks at any time. The website\'s on / off is ordering_settings.menu_ids, so a stored web cell is never off (switched off, it keeps what it said for when it goes back online).'],
           ['Cells', "use menu = the menu's own times, always = any time on that channel, own = the cell's own times, off = not on that channel. channelTimes(row, channel) is the only reader: a schedule, null for any time, false for off."],
-          ['GET /api/menu-times/venues/:venueId', 'Menus view. { venue, menus, rows, ordering, streams, devices, warnings }: menus the venue can use (shared ones and its own, with own, is_published and live: a release already live), a row for each with the usual cells filled in (web.use off when the menu isn\'t online), whether online ordering is set up and on, the active revenue streams with their menu_ids, how many tills and kiosks the venue has ({ till, kiosk }), menuTimesWarnings().'],
+          ['GET /api/menu-times/venues/:venueId', 'Menus view. { venue, menus, rows, ordering, streams, devices, warnings }: menus the venue can use (shared ones and its own, with own, live: a release already live, and shown: that release is shown to guests), a row for each with the usual cells filled in (web.use off when the menu isn\'t online), whether online ordering is set up and on, the active revenue streams with their menu_ids, how many tills and kiosks the venue has ({ till, kiosk }), menuTimesWarnings().'],
+          ['GET /api/menu-times/menus/:menuId', 'Menus view. { venues: [{ id, name, places, row }] }: each venue that can use the menu, the places it has (venuePlaces() in shared/menuTimes.js: web while online ordering is on, kiosk and till while it has any and no revenue stream limits their menus) and the menu\'s row there. The Publish window says from it where the menu is live (liveWords() in menuWords.js).'],
           ['PUT /api/menu-times/venues/:venueId', "Menus manage. { rows: [{ menu_id, times, web, kiosk, till }] }, the rows sent only (others left alone). A menu the venue can't use 422, twice 400; menuTimesProblems() 422 with code menu_times and problems; a row that says nothing beyond the usual is deleted. The web cells rewrite ordering_settings.menu_ids (the menus already online that stay on in their order, then the new ones; at most 20). Broadcasts pos.config to the venue's tills and kiosks."],
           ['shared/menuTimes.js', 'CHANNELS, USES, cleanSchedule() / cleanCell() / cleanRow(), isDefaultRow(), channelTimes(), channelLabel(), timesLabel(), menusOnNow(menus, parts) (menus as { id, times } at venue-local parts), tillMenusShown(menus, parts, pick), nextStart(menus, parts), menuTimesProblems(rows, names) (what stops a save: a bad date range, a time with no days or ending before it starts, a schedule\'s own times overlapping), menuTimesWarnings(rows, names, today) (two menus on at once on a channel, from today on: notes only, both show).'],
           ['services/menuTimesSvc.js', 'loadMenuTimes(tx, tenantId, venueId) (stored rows, tidied), channelMenuTimes(tx, tenantId, venueId, channel) ({ menuId: times | false }, menus with no row left out: read it with ?? null), webSchedules(tx, venueId) (online ordering\'s schedules, see Web Ordering > Menu times online).'],
@@ -303,7 +305,9 @@ export function Section() {
         office&apos;s, <Mono>usePageVenue()</Mono>), a tile per menu at every width (<Mono>mt-row</Mono> in{' '}
         <Mono>mt-table</Mono>), a list per place (<Mono>mt-cell</Mono>, Own times opening the times window,
         which is <Mono>ScheduleEditor</Mono> with <Mono>alwaysOpen</Mono>), problems that disable Save and notes
-        that don&apos;t, and one Save for the page (<Mono>mt-save-bar</Mono>). What is on now, in words, is{' '}
+        that don&apos;t, and one Save for the page (<Mono>mt-save-bar</Mono>). The draft is one venue&apos;s (<Mono>VenueTimes</Mono>
+        is keyed by it), and what is changed while a save is on its way stays (<Mono>useSavedDraft()</Mono> in{' '}
+        <Mono>src/hooks</Mono>, as in the menu editor and the Deliveroo page). What is on now, in words, is{' '}
         <Mono>menuTimesSentence()</Mono> in <Mono>components/menus/menuTimesWords.js</Mono>. Online ordering setup&apos;s Menus card only lists{' '}
         <Mono>online_menus</Mono> with a link to Menu times.
       </P>
@@ -321,6 +325,7 @@ export function Section() {
           ['menu_dietary_tags (admin page)', 'Route /menus/dietary-tags (MenuDietaryTags.jsx, DietaryTagsManager.jsx), titled Allergen and diet tags since migration 145 (which also renames the default nav label from Dietary tags). Two Cards, Allergens and Dietary tags, each a drag-sortable list (SortableRows, PATCH /menus/dietary/reorder { ids }). Add and edit use one modal (TagModal: type, label, glyph, code, colour) calling POST /menus/dietary and PATCH /menus/dietary/:id; merge (POST /menus/dietary/:id/merge { into_id }) and delete are in the modal with inline confirms. An amber bar offers POST /menus/dietary/standard-allergens when any of the 14 is missing.'],
           ['menu_dietary_tags.kind / standard_key', 'Migration 145. kind dietary | allergen (default dietary). standard_key = which of the 14 UK allergens the tag is (celery, gluten, crustaceans, eggs, fish, lupin, milk, molluscs, mustard, nuts, peanuts, sesame, soya, sulphites), unique per tenant, only on allergens. The migration turns existing tags that match one by code or exact label (n / Nuts, Dairy, Soy...) into that allergen, then inserts the ones each tenant is missing. A standard allergen cannot become a dietary tag (PATCH 422).'],
           ['menu_dietary_tags.show_on_menu', 'Migration 146. Boolean, default true. Off = staff-only: left out of every guest surface, kept in the matrix, lookup and menu editor. TagModal On menus Show / Hide; the tags page marks the row Not on menus.'],
+          ['menu_dietary_tags.old_codes', 'Migration 406. text[], the codes a tag had before: its own when PATCH /menus/dietary/:id changes the code, and the joined tag\'s when POST /menus/dietary/:id/merge deletes it. A release holds the codes of the day it was published, so withExtras() in services/menuReleases.js reads every dish through withCodesNow(dish, tagsByAnyCode(tags)) (shared/menuTags.js: a tag\'s own code, then old codes, then standard_key; the stronger level when two codes are one tag now). publishStatus(), menuStatuses() and allergenPlan() compare by today\'s codes too, so a changed code is nothing to publish. POST and PATCH refuse a code that means another tag on menus published before (422). DELETE, and a merge of an allergen into a dietary tag, answer 409 while a live or scheduled release shows it (menusShowingTag()). moveTagCode() takes the tag\'s translations (tag:<code>) and Deliveroo maps to the new code.'],
           ['menu_dietary_tags.in_key', 'Migration 147. Boolean, default true (new tags are in the key). Whether the allergen notice key lists the tag. Written only by PUT /menus/allergen-notice (key_tag_ids sets every tag of the tenant). A tag with show_on_menu off is never listed, whatever in_key says.'],
           ['menu_allergen_notice', 'Migration 147. One row per tenant (tenant_id PK, RLS): title, body, removable_note (explains the asterisk), ordering_text (online ordering only), used_only (key lists only ticked tags the dishes use). No row = DEFAULT_NOTICE in shared/menuTags.js. Seeded from each tenant\'s first allergens footer note.'],
           ['menu_item_dietary.level', 'Migration 145. contains | may_contain | removable (default contains); no row = the dish does not have it. Dietary tags are always contains: tagLevel() in menus.js forces it on every write, and turning an allergen into a dietary tag resets its links to contains.'],
@@ -429,7 +434,7 @@ export function Section() {
       <H3>Allergens and dietary tags (migration 145)</H3>
       <P>
         Every tag is a dietary tag (on a dish or not) or an allergen (on a dish at a level:
-        Contains, May contain, Can be removed). <Mono>shared/menuTags.js</Mono> holds the
+        Contains, May contain, Can be left out: the level <Mono>removable</Mono>). <Mono>shared/menuTags.js</Mono> holds the
         rules: <Mono>STANDARD_ALLERGENS</Mono> (the 14, also used by{' '}
         <Mono>ensureStandardAllergens()</Mono> in <Mono>services/menuSeeds.js</Mono>, called for
         new tenants in <Mono>POST /api/platform/tenants</Mono>, by the menu seed route and by the
@@ -452,8 +457,8 @@ export function Section() {
         API lists allergens first).
       </P>
       <P>
-        On menus May contain looks the same as Contains and Can be removed adds a small
-        asterisk inside the badge, with <Mono>* Can be removed on request</Mono> in the key.
+        On menus May contain looks the same as Contains and Can be left out adds a small
+        asterisk inside the badge, with the note&apos;s words (<Mono>REMOVABLE_NOTE</Mono> until a group types its own) in the key.
         Six places draw the badges and must stay in step: <Mono>menu_print.eta</Mono>,{' '}
         <Mono>menu_print_dietary.eta</Mono>, <Mono>shared/menuLayout.js</Mono> (designed print
         and designer canvas), <Mono>blocks/menu_inline.eta</Mono>, <Mono>MenuInlineCanvas</Mono>{' '}
@@ -464,8 +469,8 @@ export function Section() {
       <P>
         Staff tools show the levels apart with <Mono>LevelChip</Mono> (AllergenMatrix.jsx):
         filled = Contains, outlined on a pale tint = May contain, filled with an asterisk = Can
-        be removed. The dish panel in Menus.jsx (<Mono>AllergenPicker</Mono>) and the matrix
-        cycle an allergen No, Contains, May contain, Can be removed; dietary tags toggle.
+        be left out. The dish panel in Menus.jsx (<Mono>AllergenPicker</Mono>) and the matrix
+        cycle an allergen No, Contains, May contain, Can be left out; dietary tags toggle.
       </P>
       <P>
         Tags with <Mono>show_on_menu</Mono> off (migration 146) are dropped where guest data is
@@ -563,14 +568,17 @@ export function Section() {
       </P>
       <P>
         Every dish row in <Mono>AllergenLookup</Mono> is a button that expands to the description
-        and each tag by name, grouped Contains / May contain / Can be removed / Dietary (one open
-        at a time). Its free-from filter keeps dishes the allergen can be removed from, flagged
-        &quot;Ask for it without ...&quot;; May contain never counts as free from. Admin: <Mono>pages/MenuAllergenMatrix.jsx</Mono> (<Mono>/menus/allergens</Mono>, nav link
+        and each tag by name, grouped Contains / May contain / Can be left out / Dietary (one open
+        at a time). It asks and answers as the Allergy check page does, from{' '}
+        <Mono>components/menus/allergyWords.js</Mono>: <Mono>nextPick(tag, mode)</Mono> is what a tap asks (an
+        allergen: can&apos;t have it, then off; a diet: must be, must not be, then off),{' '}
+        <Mono>pickSays()</Mono> the words on the tile, <Mono>pickChip()</Mono> on the chip (&quot;No milk
+        recorded&quot;), <Mono>dishFit()</Mono> which dishes are left out and what the others say, and{' '}
+        <Mono>allergySentence()</Mono> the line above them. Admin: <Mono>pages/MenuAllergenMatrix.jsx</Mono> (<Mono>/menus/allergens</Mono>, nav link
         under Menus, seeded by the migration for existing tenants and by the standard menu (its record in{' '}
         <Mono>shared/nav/menus.js</Mono>)) renders <Mono>AllergenMatrixEditor</Mono>;{' '}
-        <Mono>AllergenLookup</Mono> is the read-only widget body (search, and a tag filter that
-        cycles any / contains / free from; sections with <Mono>visibility = &apos;hidden&apos;</Mono>{' '}
-        left out). The tags sit in <Mono>TagFilterModal</Mono>, a pop-up grid (allergens, then
+        <Mono>AllergenLookup</Mono> is the read-only widget body (search, and the tags to pick; sections
+        with <Mono>visibility = &apos;hidden&apos;</Mono> left out). The tags sit in <Mono>TagFilterModal</Mono>, a pop-up grid (allergens, then
         dietary) opened by the Allergens &amp; diet button; only the filters in use show in the
         widget, as chips that remove themselves. The pop-up is rendered inline, not in a portal,
         so it stays visible inside a dashboard in full screen. Both live in <Mono>components/menus/AllergenMatrix.jsx</Mono> and share{' '}
@@ -698,7 +706,10 @@ export function Section() {
         <Mono>allergens</Mono> module (see RBAC: Allergy check): tiles for what the guest can&apos;t have, and
         the live menu&apos;s dishes grouped by <Mono>dishFit()</Mono> in{' '}
         <Mono>components/menus/allergyWords.js</Mono> (clear, ask, unknown: no allergen recorded at all, no).
-        The small lookup on the dashboards and the phone stays <Mono>AllergenLookup</Mono>. The live read (<Mono>?version=live</Mono>) takes
+        The small lookup on the dashboards and the phone stays <Mono>AllergenLookup</Mono>. The live read
+        gives a dish <Mono>options: true</Mono> when it has option groups or options of its own, and a combo when a
+        dish it can hold does: no allergen is recorded on an option, so <Mono>recordedWords()</Mono> says they
+        aren&apos;t checked. The live read (<Mono>?version=live</Mono>) takes
         Menus or Allergy check; the draft and every write stay Menus. Search words in{' '}
         <Mono>NAV_KEYWORDS</Mono> include allergy and free from.
       </P>

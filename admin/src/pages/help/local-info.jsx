@@ -23,7 +23,8 @@ export function Section() {
         The line under the page&apos;s name is about the next seven days. Warnings come first (&ldquo;Warning: heavy rain
         on Thursday&rdquo;), then what else is on nearby. A calm week says so. Ordinary weather isn&apos;t mentioned
         there, only weather that stands out. An amber or blue line below it shows when something Pepper looks up
-        didn&apos;t work last time, or when nothing is set up for the venue yet, with a button that takes you there.
+        didn&apos;t work last time, or when nothing is set up for the venue yet or all of it is switched off, with a button that takes you there (<strong>See why</strong>,{' '}
+        <strong>Set it up</strong> or <strong>Switch it on</strong>).
       </P>
       <H3>The calendar and the list</H3>
       <P>
@@ -123,8 +124,8 @@ export function Section() {
       <P>
         <strong>Add an event</strong> records anything you know is coming: a street market, a festival,
         a planned road closure, an inspection. Give it a day (or a first and last day), say how much it matters
-        (info, worth knowing or a warning) and, if you like, a time, a place, details and a link (a web address
-        starting with https://). It is for the venue you are at unless you pick another or every venue. An event
+        (info, worth knowing or a warning) and, if you like, a time, a place, details and a link (a web address,
+        such as www.example.com). It is for the venue you are at unless you pick another or every venue. An event
         you typed in can be changed and deleted. What Pepper found can&apos;t be changed: <strong>Hide</strong> it
         instead, and it stays hidden even when it is found again. Tick <strong>Hidden</strong> to see hidden ones
         too, with <strong>Show</strong> to bring one back.

@@ -8,7 +8,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  daysFoodCost, weekFoodCost, overTarget, targetCrossings, marginsByMenu, overviewWords, varianceEvent, penceWords,
+  daysFoodCost, weekFoodCost, weekEstimate, itemWeek, overTarget, targetCrossings, marginsByMenu, overviewWords, varianceEvent, penceWords,
 } from '../foodCost.js'
 import { periodVariance, itemVariance } from '../variance.js'
 import { costShare, soldMargins } from '../costing.js'
@@ -258,4 +258,122 @@ test('rule triggers: costs and shares of sales are money; never in an H&S action
   assert.deepEqual(ruleLines(notice), ['When waste is logged at any venue', 'If worth over (£) 50', 'Then: send a notice to people\'s phones (To: owner; Title: £{value} of {what} wasted)', 'At most 5 times a day'])
   // The first four triggers need nothing new.
   assert.deepEqual(ruleNeeds({ trigger: 'supplier_order', conditions: { over: 500 }, action_input: { title: '{total}' } }), [])
+})
+
+// ── A week between counts (inventory.weekly-actual-cost) ──
+
+const D = d => new Date(Date.UTC(2026, 11, 7) + d * 86400000).toISOString() // Mon 7 Dec 2026
+const week = daysFoodCost([row({ net_pence: 100000, cost: 280 })])
+const part = (o = {}) => ({ item_id: 'beef', price: 0.01, kinds: { food: 20000 }, theoretical: 20000, explained: 0, intervals: [], ...o })
+
+test('weekEstimate: losses between counts are spread over their days, the week takes its own', () => {
+  // A stock period of 14 days lost 2,800 g: 1,400 g of it (£14) in this week, with £5 of waste logged.
+  const e = weekEstimate({ week, items: [part({ explained: 500, intervals: [{ from: D(-7), to: D(7), unexplained: 2800, period: true }] })], from: D(0), to: D(7) })
+  assert.equal(e.loss_value, 14)
+  assert.equal(e.waste_value, 5)
+  assert.equal(e.value, 299)
+  assert.equal(e.pct, 29.9)
+  assert.equal(e.gap_pts, 1.9)
+  assert.equal(e.basis, 'period')
+  assert.equal(e.counted_pct, 100)
+  assert.match(e.words, /^Rests on the counts of a stock period, Mon 30 Nov to Mon 14 Dec/)
+})
+
+test('weekEstimate: key counts cover part of it, said so; an item counted once adds only its waste', () => {
+  const items = [part({ intervals: [{ from: D(0), to: D(3), unexplained: 300 }, { from: D(3), to: D(7), unexplained: 400 }] }), part({ item_id: 'rice', theoretical: 8000, kinds: { food: 8000 }, explained: 100 })]
+  const e = weekEstimate({ week, items, from: D(0), to: D(7) })
+  assert.equal(e.basis, 'key_counts')
+  assert.equal(e.value, 280 + 7 + 1)
+  assert.equal(e.counted_items, 1)
+  assert.equal(e.counted_pct, 71.4)
+  assert.match(e.words, /71\.4% of what sales used by value\. The rest is taken at the recipes/)
+})
+
+test('weekEstimate: nothing counted since carries the last losses on, and only for so long', () => {
+  const carried = weekEstimate({ week, items: [part({ intervals: [{ from: D(-10), to: D(0), unexplained: 1000, period: true }] })], from: D(0), to: D(7) })
+  assert.equal(carried.basis, 'running')
+  assert.equal(carried.loss_value, 7, '100 g a day for seven days')
+  assert.equal(carried.counted_pct, 0)
+  assert.match(carried.words, /running period.*carried on/)
+  assert.equal(weekEstimate({ week, items: [part({ intervals: [{ from: D(-100), to: D(-90), unexplained: 1000 }] })], from: D(0), to: D(7) }), null, 'too long ago')
+  assert.equal(weekEstimate({ week, items: [part()], from: D(0), to: D(7) }), null, 'nothing counted twice: no estimate')
+  assert.equal(weekEstimate({ week: daysFoodCost([row({ cost: null })]), items: [part()], from: D(0), to: D(7) }), null, 'no recipes: none either')
+})
+
+test('weekEstimate: a week whose first count falls midweek takes each day\'s loss once', () => {
+  const e = weekEstimate({ week, items: [part({ intervals: [{ from: D(2), to: D(3), unexplained: 100 }, { from: D(3), to: D(8), unexplained: 500 }] })], from: D(0), to: D(7) })
+  assert.equal(e.loss_value, 5, 'five days at 100 g')
+})
+
+test('weekEstimate: a drink takes the drinks\' part of an item; goods take none', () => {
+  const drinks = daysFoodCost([row({ drink: true, net_pence: 50000, cost: 100 })], 'drink')
+  const items = [part({ kinds: { food: 15000, drink: 5000 }, intervals: [{ from: D(0), to: D(7), unexplained: 1000 }] }), part({ item_id: 'candle', kinds: { goods: 5 }, intervals: [{ from: D(0), to: D(7), unexplained: 100 }] })]
+  assert.equal(weekEstimate({ week: drinks, items, from: D(0), to: D(7) }).loss_value, 2.5)
+  assert.equal(weekEstimate({ week, items, from: D(0), to: D(7) }).loss_value, 7.5)
+})
+
+test('weekFoodCost: an estimate is called one, apart from the counted actual; a week\'s own counts need none', () => {
+  const guess = weekEstimate({ week, items: [part({ intervals: [{ from: D(-7), to: D(7), unexplained: 2800, period: true }] })], from: D(0), to: D(7) })
+  const line = weekFoodCost({ week, estimate: { food: guess, drink: null } })
+  assert.equal(line.actual, null, 'the estimate is never the actual')
+  assert.equal(line.estimate.pct, guess.pct)
+  assert.match(line.lines.at(-1), /^Estimated actual 29\.4%, an estimate and not a counted figure/)
+  const fc = { complete: true, uncounted_used: 0, actual_pct: 30, theoretical_pct: 28, gap_pts: 2 }
+  const own = weekFoodCost({ week, period: { from_at: D(0), to_at: D(7), status: 'open', food_cost: fc }, covers: true, own: true })
+  assert.match(own.lines[1], /which is this week: counted at both ends/)
+  assert.ok(!own.lines.some(l => /estimate/i.test(l)))
+})
+
+test('itemWeek: the week\'s usage by trading day, waste and adjustments by moment', () => {
+  const moves = [
+    { kind: 'usage', day: '2026-12-06', at: D(0.1), qty_base: -50 }, { kind: 'usage', day: '2026-12-07', at: D(1), qty_base: -200, kinds: { food: 1, drink: 1 } },
+    { kind: 'waste', at: D(1), qty_base: -30 }, { kind: 'adjustment', at: D(2), qty_base: 10 }, { kind: 'waste', at: D(8), qty_base: -99 }, { kind: 'delivery', at: D(2), qty_base: 500 },
+  ]
+  assert.deepEqual(itemWeek(moves, { from: D(0), to: D(7), startDay: '2026-12-07', endDay: '2026-12-13' }), { theoretical: 200, kinds: { food: 100, drink: 100, goods: 0 }, explained: 20 })
+})
+
+test('rules about one item: its own amount, its own flag; an undo only when asked', () => {
+  const r = (trigger, conditions) => ({ trigger, conditions, action_tool: 'send_notice', action_input: { to: 'owner', title: '{item} £{item_unexplained}{item_value}' } })
+  const p = { id: 'p1', venue_id: 'v1', from_at: D(0), to_at: D(7), closed_at: D(7) }
+  const e = varianceEvent(p, { rows: [{ name: 'Beef', flagged: true, unexplained: 1, unexplained_value: 80 }, { name: 'Beef fat', flagged: false, unexplained: 1, unexplained_value: 12 }, { name: 'Rice', flagged: false, unexplained: 1, unexplained_value: 4 }], totals: { unexplained_value: 96 }, band: { over: false }, flagged: 1 })
+  assert.equal(matches(r('variance_over_band', { item: 'beef' }), e), true)
+  assert.equal(matches(r('variance_over_band', { item: 'rice' }), e), false, 'not flagged')
+  assert.equal(matches(r('variance_over_band', { item: 'rice', pounds_over: 3 }), e), true, 'its own £4 is over £3')
+  assert.equal(matches(r('variance_over_band', { item: 'rice', pounds_over: 5 }), e), false, 'the venue\'s £96 is not the rice\'s')
+  assert.equal(fillInput(r('variance_over_band', { item: 'rice', pounds_over: 3 }), e).title, 'Rice £4.00')
+  assert.equal(fillInput(r('variance_over_band', {}), e).title, 'Beef £80.00', 'no item asked for: the biggest')
+  // Inside the band with nothing flagged: only a rule on an item hears it.
+  const quiet = varianceEvent(p, { rows: [{ name: 'Rice', flagged: false, unexplained: 1, unexplained_value: 4 }], totals: { unexplained_value: 4 }, band: { over: false }, flagged: 0 })
+  assert.equal(matches(r('variance_over_band', {}), quiet), false)
+  assert.equal(matches(r('variance_over_band', { item: 'rice', pounds_over: 3 }), quiet), true)
+  const w = { trigger: 'waste_logged', source: 'till_void', what: 'Curry', value_num: 9, items: [{ name: 'Chicken', value: 6, words: '6.00' }, { name: 'Rice', value: 3, words: '3.00' }] }
+  assert.equal(matches(r('waste_logged', {}), w), true, 'a till void is waste')
+  assert.equal(matches(r('waste_logged', { item: 'rice', over: 5 }), w), false, 'the rice was £3')
+  assert.equal(matches(r('waste_logged', { item: 'chicken', over: 5 }), w), true)
+  assert.equal(matches(r('waste_logged', {}), { ...w, source: 'undone' }), false)
+  assert.equal(matches(r('waste_logged', { source: 'undone' }), { ...w, source: 'undone' }), true)
+  assert.equal(matches(r('waste_logged', { source: 'undone' }), w), false)
+  const priced = { ...r('waste_logged', { item: 'rice' }), action_input: { to: 'owner', title: '{item} £{item_value}, {how}' } }
+  assert.equal(fillInput(priced, w).title, 'Rice £3.00, voided on the till')
+  assert.equal(fillInput(priced, w, { prices: false }).title, 'Rice ' + MONEY_HIDDEN + ', voided on the till')
+})
+
+test('soldMargins: GP and cost % over the sales that were costed, by order type and stream too', () => {
+  const s = (o) => ({ dish_id: 'd', name: 'D', section_id: 's', section: 'S', qty: 10, sales_pence: 1200, net_pence: 1000, cost: 3, uncosted_qty: 0, typical_qty: 0, order_type_id: 't', order_type: 'Eat in', revenue_stream_id: null, ...o })
+  const r = soldMargins([s(), s({ dish_id: 'n', name: 'None', net_pence: 9000, cost: null, uncosted_qty: 10, order_type_id: null, order_type: null }), s({ dish_id: 'h', name: 'Half', cost: 4, uncosted_qty: 5 })])
+  assert.equal(r.total.net_pence, 11000)
+  assert.equal(r.total.costed_net_pence, 1500)
+  assert.equal(r.total.cost_pence, 500)
+  assert.equal(r.total.cost_pct, 33.3, 'not 5% of everything sold')
+  assert.equal(r.total.gp_pence, 1000)
+  assert.equal(r.total.costed_share_pct, 13.6)
+  assert.equal(r.dishes.find(d => d.dish_id === 'n').gp_pence, null)
+  assert.deepEqual(r.order_types.map(t => [t.name, t.net_pence]), [[null, 9000], ['Eat in', 2000]])
+  assert.equal(r.streams.length, 1)
+})
+
+test('a rule on one item says it hears of any period closing, and whose amount it checks', () => {
+  const r = { trigger: 'variance_over_band', conditions: { item: 'chicken', pounds_over: 20 }, action_tool: 'add_hs_action', action_input: { task: 'x' } }
+  assert.deepEqual(ruleLines(r).slice(0, 3), ['When a stock period closes at any venue', 'If one item: its name has "chicken"', 'If that item\'s: unexplained loss over (£) 20'])
+  assert.equal(ruleLines({ ...r, conditions: {} })[0], 'When a stock period closes with its variance over the band at any venue')
 })

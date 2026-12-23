@@ -207,7 +207,7 @@ test('a saved translation of a changed box gives a note; Pepper never changes it
     claude.script.push(writes({ H: 'Grab your noodles here' }))
     const out = await ok(owner.post(url(design.id), body({ scope: 'box', box: 'headline' })))
     assert.deepEqual(out.changed[0].translations, ['es', 'fr'])
-    assert.deepEqual(out.notes, ['The start screen headline: the Spanish and French translations still hold the old words. Update them on Menus > Translations.'])
+    assert.deepEqual(out.notes, ['The start screen headline: the Spanish and French translations still hold the old words. Update them on Menus > Menu translations.'])
     const rows = await sql`SELECT lang, text FROM menu_translations WHERE tenant_id = ${ids.a} AND key = ${key} ORDER BY lang`
     assert.deepEqual(rows.map(r => r.text), [own, 'Pide aquí', 'Commandez ici'], 'the translations are as they were')
   } finally {
@@ -327,7 +327,7 @@ test('Pepper off and no AI key: refused with no model call', async () => {
   try {
     const none = await owner.post(url(design.id), sent)
     assert.equal(none.status, 503, 'no AI key')
-    assert.match(none.json.error, /isn't set up on this server/)
+    assert.match(none.json.error, /isn't set up yet\. Ask Macaroonie support/)
   } finally {
     env.ANTHROPIC_API_KEY = key
     await removeKey()

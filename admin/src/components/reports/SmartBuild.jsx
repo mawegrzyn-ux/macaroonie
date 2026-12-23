@@ -27,7 +27,7 @@ import { reportProblems, LIMITS } from '@shared/reports/spec.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useShellLeave, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { FileDropArea } from '@/components/FileDropArea'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { prepareFile, sizeText } from '@/components/ai/attachments'
@@ -289,6 +289,7 @@ export function SmartAnswer({ catalogue, smart }) {
   const elapsed = useElapsed(busy || choosing)
   // An answer on its way is lost by leaving, and so is a change typed and not sent.
   useUnsavedWork(busy || (changing && !!changeText.trim()))
+  const { link: leaveLink } = useShellLeave()
 
   const requests = Array.isArray(smart.requests) ? smart.requests : []
   const spec = smart.spec || null
@@ -359,7 +360,7 @@ export function SmartAnswer({ catalogue, smart }) {
     <div className="flex flex-col h-full overflow-hidden" data-testid="smart-answer">
       <PageHeader title={<span data-testid={spec ? 'smart-name' : undefined}>{spec ? smart.name || subject?.label : 'New report'}</span>}
         says={spec ? 'Built by ' + ASSISTANT_NAME + '. Nothing is kept until you save it.' : ASSISTANT_NAME + ' couldn\'t build it. Say it another way, or build it yourself.'}>
-        <Link to="/reports" className={btnCls()}>Back to Reports</Link>
+        <Link to="/reports" onClick={leaveLink('/reports')} className={btnCls()}>Back to Reports</Link>
         {spec && (
           <Btn kind="main" onClick={() => setSaving(true)} disabled={!canSave} data-testid="smart-save" title={canSave ? 'Save the report' : 'It can be saved once it shows'}>Save it</Btn>
         )}

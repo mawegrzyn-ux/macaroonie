@@ -13,6 +13,7 @@ import { BadgePercent, Plus, Loader2, Copy, ChevronRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { useNow } from '@/hooks/useNow'
 import { inRole } from '@/components/InRole'
 import { PriceInput } from '@/components/menus/shared'
 import { ScheduleEditor } from '@/components/orders/ScheduleEditor'
@@ -61,8 +62,8 @@ const EMPTY = {
   show_in_box: false, box_bg: '', box_text: '', box_image_url: null,
 }
 
-// Now, by this computer's clock: each venue's own clock decides when an order is placed.
-const nowHere = () => venueNow(undefined)
+// By this computer's clock: each venue's own clock decides when an order is placed.
+const hereAt = ms => venueNow(undefined, new Date(ms))
 
 // ── Small parts ─────────────────────────────────────────────
 
@@ -318,7 +319,7 @@ function PromoEditor({ promo, copyOf, catalog, onClose, onSaved }) {
     <Drawer wide title={promo ? 'Change this promotion' : copyOf ? 'Copy of a promotion' : 'New promotion'} onClose={onClose} dirty={JSON.stringify([d, confirmAll]) !== first}
       footer={<>
         <div className="basis-full space-y-2">
-          <p className="text-sm font-semibold" data-testid="promo-words">{promoWords(d, nowHere().date)}{!d.is_active && ' Switched off for now.'}</p>
+          <p className="text-sm font-semibold" data-testid="promo-words">{promoWords(d, hereAt(Date.now()).date)}{!d.is_active && ' Switched off for now.'}</p>
           <ErrorNote error={error} />
         </div>
         <Btn kind="main" busy={save.isPending} onClick={submit}>{promo ? 'Save changes' : 'Add promotion'}</Btn>
@@ -521,7 +522,7 @@ function Promotions() {
   const remove = useMutation({ mutationFn: id => api.delete(`/promotions/${id}`), onSettled: refresh })
 
   const promos = list.data || []
-  const at = nowHere()
+  const at = hereAt(useNow())
   const venueNames = Object.fromEntries(venues.map(v => [v.id, v.name]))
   const row = p => (
     <PromoRow p={p} at={at} venueNames={venueNames} canManage={canManage}

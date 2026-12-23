@@ -5,10 +5,9 @@ import { Check as Tick, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn } from './button'
-import { saveState, answersNow } from './rules'
+import { answersNow, errorText, FRESH_COPY_MS, saveState } from './rules'
 
-/** An error in words: the server's own when it gave some. */
-export const errorText = error => error?.body?.error || error?.message || String(error)
+export { errorText }
 
 export function ErrorNote({ error }) {
   if (!error) return null
@@ -69,6 +68,12 @@ export function SaveRow({ dirty: holds, mutation, mine = true, onSave, label = '
     was.current = dirty
   }, [dirty])
   useEffect(() => { if (isPending) setChangedSince(false) }, [isPending])
+  // Still not the saved copy a while after it came back: something was typed while it was saving.
+  useEffect(() => {
+    if (!isSuccess || !dirty) return
+    const t = setTimeout(() => setChangedSince(true), FRESH_COPY_MS)
+    return () => clearTimeout(t)
+  }, [isSuccess, dirty, isPending])
   const state = saveState({ dirty, isPending: isPending && mine, isSuccess: isSuccess && mine, failed: !!error && mine, changedSince })
   return (
     <div className="flex flex-wrap items-center gap-3" data-testid={testid}>
@@ -112,23 +117,21 @@ export function Ask({ title, text, yes, no = 'Cancel', onYes, onNo, busy, danger
  * beside the two buttons while asking; `text` puts a word on the button in
  * place of the bin (e.g. Remove, Switch off).
  */
-export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes, delete', disabled, big = false, message, text }) {
+export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes, delete', disabled, message, text }) {
   const [asking, setAsking] = useState(false)
   const askedAt = useRef(0)
   // The second tap of a double tap on the bin answers nothing, as in Ask.
   const answer = fn => () => { if (answersNow(askedAt.current, Date.now())) fn() }
-  // `big`: 48 px targets, for a page's own header (rows of a list keep 44 outside the office).
-  const h = big ? 'h-12' : 'h-11 office:h-12'
   if (asking) {
     return (
       <span className={cn('inline-flex items-center gap-1', message && 'flex-wrap justify-end')}>
         {message && <span className="basis-full text-xs text-muted-foreground text-right pb-1">{message}</span>}
         <button type="button" onClick={answer(() => { setAsking(false); onConfirm() })} disabled={disabled}
-          className={cn(h, 'px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50')}>
+          className="h-12 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50">
           {confirmLabel}
         </button>
         <button type="button" onClick={answer(() => setAsking(false))}
-          className={cn(h, 'px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted')}>
+          className="h-12 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">
           Cancel
         </button>
       </span>
@@ -136,8 +139,8 @@ export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes
   }
   return (
     <button type="button" onClick={() => { askedAt.current = Date.now(); setAsking(true) }} disabled={disabled} aria-label={label} title={label}
-      className={cn(h, 'shrink-0 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation disabled:opacity-50',
-        text ? 'px-3 border text-xs font-medium' : cn('flex items-center justify-center', big ? 'w-12' : 'w-11 office:w-12'))}>
+      className={cn('h-12 shrink-0 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation disabled:opacity-50',
+        text ? 'px-3 border text-xs font-medium' : 'flex items-center justify-center w-12')}>
       {text || <Trash2 className="w-4 h-4" />}
     </button>
   )

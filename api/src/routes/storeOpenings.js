@@ -42,7 +42,7 @@ import { venueZone } from '../services/guestBookingSvc.js'
 import {
   OPENING_AREAS, AREA_KEYS, MODES, MAX_ROUNDS, SETTING_KEYS, normalisePlan, planProblems, previewPlan, buildFollowups, newNeeds, planName,
 } from '../../../shared/storeOpening.js'
-import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { ASSISTANT_NAME, NOT_SET_UP } from '../../../shared/assistant.js'
 
 const UUID = z.string().uuid()
 const LEASE_SECS = 300
@@ -211,7 +211,7 @@ async function runStep(req, o, step, extra = {}) {
 
 /** Pepper must be set up on the server and switched on for the group. */
 async function pepperReady(tenantId) {
-  if (!(await chatConfigured())) throw httpError(503, ASSISTANT_NAME + ' isn\'t set up on this server: a platform admin adds the AI key on the Platform page.')
+  if (!(await chatConfigured())) throw httpError(503, NOT_SET_UP)
   if (!(await getAiSettings(tenantId)).staff_enabled) throw httpError(403, ASSISTANT_NAME + ' is switched off for your group (' + ASSISTANT_NAME + ' > Settings).')
 }
 

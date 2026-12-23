@@ -2,177 +2,126 @@
 //
 // Platform page, AI usage tab, under a group's row (migration 336): the
 // group's own key for each image maker Pepper may use to make pictures
-// (ChatGPT, Gemini, Grok: shared/imageMakers.js). The group pays the maker
-// for its pictures. A key is checked with the maker before it is saved and
-// is never sent back: only its last four characters. Each maker has its own
-// Save; Remove asks first.
+// (ChatGPT, Gemini, Grok: shared/imageMakers.js), a row each, opened in a
+// window to change. The group pays the maker for its pictures. A key is
+// checked with the maker before it is saved and is never sent back: only its
+// last four characters.
 // GET/PUT/DELETE /api/ai/images/platform/:tenantId[/:provider], POST .../test.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format, parseISO } from 'date-fns'
-import { Loader2, CircleAlert, CircleCheck } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { IMAGE_MAKERS } from '@shared/imageMakers.js'
 import { cn } from '@/lib/utils'
+import { Ask, Btn, Check, Chip, ErrorNote, Field, Modal, inputCls } from '@/components/kit'
+import { IMAGE_MAKERS } from '@shared/imageMakers.js'
+import { checkNotice, failed, Notice, Spinner } from './parts'
+import { makerLine } from './platformWords'
 
 export default function ImageKeysCard({ tenantId }) {
   const api = useApi()
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['ai-image-keys', tenantId],
-    queryFn: () => api.get('/ai/images/platform/' + tenantId),
-  })
-  if (isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-  if (error) return <p className="text-sm text-destructive">{error.message}</p>
+  const [open, setOpen] = useState(null)   // the maker being changed
+  const { data, isLoading, error } = useQuery({ queryKey: ['ai-image-keys', tenantId], queryFn: () => api.get('/ai/images/platform/' + tenantId) })
+  if (isLoading) return <Spinner />
+  if (error) return <ErrorNote error={error} />
+  const maker = data.makers.find(m => m.provider === open)
   return (
     <div className="space-y-3" data-testid="image-keys">
-      <p className="text-xs text-muted-foreground">
-        Pepper makes pictures for {data.tenant.name} with these, into its Media library. The group pays the
-        maker for each picture, on its own account. {data.month.made} {data.month.made === 1 ? 'picture' : 'pictures'} made this month
-        {data.month.failed ? ', ' + data.month.failed + ' failed' : ''}.
+      <p className="text-sm text-muted-foreground">
+        Pepper makes pictures for {data.tenant.name} with these and puts them in its Media library. The group pays the maker for each one, on its own account.
+        {' '}{data.month.made} {data.month.made === 1 ? 'picture' : 'pictures'} made this month{data.month.failed ? ', ' + data.month.failed + ' failed' : ''}.
       </p>
-      <div className="grid gap-3 lg:grid-cols-3">
-        {data.makers.map(m => <MakerForm key={m.provider} tenantId={tenantId} maker={m} />)}
+      <div className="rounded-xl border bg-background divide-y">
+        {data.makers.map(m => (
+          <div key={m.provider} className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid={'image-key-' + m.provider}>
+            <div className="flex-1 min-w-[14rem]">
+              <p className="text-base font-semibold flex flex-wrap items-center gap-2">{m.label} {m.has_key && <Chip tone={m.enabled ? 'done' : 'plain'}>{m.enabled ? 'On' : 'Off'}</Chip>}</p>
+              <p className="text-sm text-muted-foreground break-words" data-testid="image-key-state">{makerLine(m)}</p>
+            </div>
+            <Btn onClick={() => setOpen(m.provider)} aria-label={(m.has_key ? 'Change ' : 'Add a key for ') + m.label}>{m.has_key ? 'Change' : 'Add a key'}</Btn>
+          </div>
+        ))}
       </div>
+      {maker && <MakerWindow key={maker.provider} tenantId={tenantId} maker={maker} group={data.tenant.name} onClose={() => setOpen(null)} />}
     </div>
   )
 }
 
-function MakerForm({ tenantId, maker }) {
+function MakerWindow({ tenantId, maker, group, onClose }) {
   const api = useApi()
-  const qc  = useQueryClient()
-  const [key, setKey]           = useState('')
-  const [model, setModel]       = useState(maker.model || '')
-  const [enabled, setEnabled]   = useState(maker.has_key ? maker.enabled : true)
+  const qc = useQueryClient()
+  const [key, setKey] = useState('')
+  const [model, setModel] = useState(maker.model || '')
+  const [enabled, setEnabled] = useState(maker.has_key ? maker.enabled : true)
   const [isDefault, setDefault] = useState(maker.is_default)
-  const [notice, setNotice]     = useState(null)   // { tone: 'ok' | 'warn' | 'error', text }
-  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [notice, setNotice] = useState(null)
+  const [asking, setAsking] = useState(false)
   const base = '/ai/images/platform/' + tenantId + '/' + maker.provider
-  // Another maker made first choice clears this one on the server: follow it,
-  // or this form would count as changed and send it back on its next Save.
-  useEffect(() => { setDefault(maker.is_default) }, [maker.is_default])
-
+  const onError = err => setNotice(failed(err))
   const fresh = view => {
     qc.setQueryData(['ai-image-keys', tenantId], view)
     qc.invalidateQueries({ queryKey: ['ai-platform'] })
-    const now = view.makers.find(x => x.provider === maker.provider)
-    setModel(now?.model || '')
-    setEnabled(now?.has_key ? now.enabled : true)
-    setDefault(!!now?.is_default)
   }
-
-  const dirty = !!key.trim() || (maker.has_key && (
-    (model.trim() || null) !== (maker.model || null) || enabled !== maker.enabled || isDefault !== maker.is_default))
+  const modelChanged = (model.trim() || null) !== (maker.model || null)
+  const dirty = !!key.trim() || (maker.has_key && (modelChanged || enabled !== maker.enabled || isDefault !== maker.is_default))
+  const touched = fn => v => { fn(v); setNotice(null) }
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: ({ typed }) => {
       const body = {}
-      if (key.trim()) body.api_key = key.trim()
-      if ((model.trim() || null) !== (maker.model || null)) body.model = model.trim() || null
+      if (typed) body.api_key = typed
+      if (modelChanged) body.model = model.trim() || null
       if (!maker.has_key || enabled !== maker.enabled) body.enabled = enabled
       // A new key leaves first choice to the server (the group's first key
       // becomes it) unless the box is ticked.
       if (maker.has_key ? isDefault !== maker.is_default : isDefault) body.is_default = isDefault
       return api.put(base, body)
     },
-    onSuccess: res => {
-      setKey('')
+    onSuccess: (res, { typed, model: sent }) => {
+      const now = res.makers.find(x => x.provider === maker.provider)
+      setKey(k => (k.trim() === typed ? '' : k))
+      setModel(m => (m === sent ? now?.model || '' : m))
       fresh(res)
-      setNotice(res.warning ? { tone: 'warn', text: res.warning }
-        : { tone: 'ok', text: key.trim() ? 'Key checked with ' + maker.short + ' and saved.' : 'Saved.' })
+      // The first key of a group becomes its first choice on the server: follow it, or the box counts as changed.
+      setDefault(!!now?.is_default)
+      setNotice(res.warning ? { tone: 'due', text: res.warning } : { tone: 'done', text: typed ? 'Key checked with ' + maker.short + ' and saved.' : 'Saved.' })
     },
-    onError: err => setNotice({ tone: 'error', text: err.message }),
+    onError,
   })
-  const test = useMutation({
-    mutationFn: () => api.post(base + '/test', {}),
-    onSuccess: res => setNotice(!res.ok ? { tone: 'error', text: res.message }
-      : res.warning ? { tone: 'warn', text: res.warning } : { tone: 'ok', text: 'The key works.' }),
-    onError: err => setNotice({ tone: 'error', text: err.message }),
-  })
+  const check = useMutation({ mutationFn: () => api.post(base + '/test', {}), onSuccess: res => setNotice(checkNotice(res)), onError })
   const remove = useMutation({
     mutationFn: () => api.delete(base),
-    onSuccess: res => { setConfirmRemove(false); fresh(res); setNotice({ tone: 'ok', text: 'Key removed.' }) },
-    onError: err => setNotice({ tone: 'error', text: err.message }),
+    onSuccess: res => { fresh(res); onClose() },
   })
-
   const id = 'ik-' + tenantId + '-' + maker.provider
+  const ready = dirty && (maker.has_key || !!key.trim())
   return (
-    <form className="rounded-md border p-3 space-y-3" autoComplete="off" data-testid={'image-key-' + maker.provider}
-      onSubmit={e => { e.preventDefault(); if (dirty && (maker.has_key || key.trim())) { setNotice(null); save.mutate() } }}>
-      <div>
-        <div className="text-sm font-semibold">{maker.label}</div>
-        <div className="text-xs text-muted-foreground" data-testid="image-key-state">
-          {maker.has_key
-            ? <>Key ending <span className="font-mono">{maker.key_hint}</span>{' · '}{maker.enabled ? 'on' : 'off'}{maker.is_default ? ' · Pepper\'s first choice' : ''}
-                {maker.updated_at && <> · saved{maker.updated_by ? ' by ' + maker.updated_by : ''} {format(parseISO(maker.updated_at), 'd MMM yyyy')}</>}</>
-            : 'No key'}
-        </div>
-      </div>
-      <label className="block text-sm" htmlFor={id + '-key'}>
-        <span className="font-medium">{maker.has_key ? 'Replace the key' : 'The group\'s key'}</span>
-        <input id={id + '-key'} type="password" autoComplete="new-password" spellCheck={false}
-          value={key} onChange={e => setKey(e.target.value)} placeholder={maker.has_key ? 'Leave empty to keep it' : 'Paste the key'}
-          className="mt-1 w-full rounded-md border bg-background px-3 min-h-[48px] text-sm font-mono" />
-        {IMAGE_MAKERS[maker.provider]?.keyFrom && <span className="text-xs text-muted-foreground">{IMAGE_MAKERS[maker.provider].keyFrom}</span>}
-      </label>
-      <label className="block text-sm" htmlFor={id + '-model'}>
-        <span className="font-medium">Model</span>
-        <input id={id + '-model'} type="text" list={id + '-models'} value={model} onChange={e => setModel(e.target.value)}
-          placeholder={maker.default_model} spellCheck={false}
-          className="mt-1 w-full rounded-md border bg-background px-3 min-h-[48px] text-sm font-mono" />
+    <Modal title={maker.label} onClose={onClose} dirty={dirty}
+      footer={<>
+        <Btn kind="main" type="submit" form={id} busy={save.isPending} disabled={!ready}>{key.trim() ? 'Check and save' : 'Save'}</Btn>
+        <Btn onClick={onClose}>{notice?.tone === 'done' && !dirty ? 'Done' : 'Cancel'}</Btn>
+      </>}>
+      <form id={id} className="space-y-4" autoComplete="off" onSubmit={e => { e.preventDefault(); if (ready && !save.isPending) { setNotice(null); save.mutate({ typed: key.trim(), model }) } }}>
+        <p className="text-sm" data-testid="image-key-window-state">{maker.has_key ? makerLine(maker) : 'No key yet, so Pepper can\'t use ' + maker.short + ' for ' + group + '.'}</p>
+        <Field label={maker.has_key ? 'Replace the key' : 'The group\'s key'} hint={(IMAGE_MAKERS[maker.provider]?.keyFrom || '') + ' It is checked before it is saved, and never shown again.'}>
+          <input type="password" autoComplete="new-password" spellCheck={false} value={key} onChange={e => touched(setKey)(e.target.value)}
+            placeholder={maker.has_key ? 'Leave empty to keep it' : 'Paste the key'} className={cn(inputCls, 'font-mono')} />
+        </Field>
+        <Field label="Model" hint={'Empty uses ' + maker.default_model + '.'}>
+          <input list={id + '-models'} value={model} onChange={e => touched(setModel)(e.target.value)} placeholder={maker.default_model} spellCheck={false} className={cn(inputCls, 'font-mono')} />
+        </Field>
         <datalist id={id + '-models'}>{maker.models.map(m => <option key={m} value={m} />)}</datalist>
-        <span className="text-xs text-muted-foreground">Empty uses {maker.default_model}.</span>
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <label className="flex items-center gap-2 min-h-[48px] px-3 rounded-md border text-sm touch-manipulation cursor-pointer">
-          <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} className="w-5 h-5" />
-          Switched on
-        </label>
-        <label className="flex items-center gap-2 min-h-[48px] px-3 rounded-md border text-sm touch-manipulation cursor-pointer">
-          <input type="checkbox" checked={isDefault} onChange={e => setDefault(e.target.checked)} className="w-5 h-5" />
-          Pepper's first choice
-        </label>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={!dirty || (!maker.has_key && !key.trim()) || save.isPending}
-          className="min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium disabled:opacity-40 touch-manipulation">
-          {save.isPending ? <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> {key.trim() ? 'Checking' : 'Saving'}</span>
-            : key.trim() ? 'Check and save' : 'Save'}
-        </button>
-        {maker.has_key && (
-          <button type="button" onClick={() => { setNotice(null); test.mutate() }} disabled={test.isPending}
-            className="min-h-[48px] px-4 rounded-md border text-sm font-medium hover:bg-accent disabled:opacity-40 touch-manipulation">
-            {test.isPending ? <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Checking</span> : 'Check the key'}
-          </button>
-        )}
-        {maker.has_key && !confirmRemove && (
-          <button type="button" onClick={() => setConfirmRemove(true)}
-            className="min-h-[48px] px-4 rounded-md border text-sm font-medium text-destructive hover:bg-destructive/10 touch-manipulation">
-            Remove
-          </button>
-        )}
-      </div>
-      {confirmRemove && (
-        <div className="rounded-md border border-red-300 bg-red-50 px-3 py-2 space-y-2" data-testid="image-key-remove-confirm">
-          <p className="text-sm text-red-800">Remove the {maker.short} key? Pepper stops using {maker.short} for this group. Pictures already made stay in its Media library.</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending}
-              className="min-h-[48px] px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation">
-              {remove.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Yes, remove'}
-            </button>
-            <button type="button" onClick={() => setConfirmRemove(false)}
-              className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation">Keep it</button>
-          </div>
+        <Check checked={enabled} onChange={touched(setEnabled)} label="Switched on" hint="Off keeps the key, and Pepper doesn't use it." />
+        <Check checked={isDefault} onChange={touched(setDefault)} label="Pepper's first choice" hint="Used when nobody asks for another maker." />
+        <Notice notice={notice} />
+      </form>
+      {maker.has_key && (asking ? (
+        <Ask title={'Remove the ' + maker.short + ' key?'} text={'Pepper stops using ' + maker.short + ' for ' + group + '. Pictures already made stay in its Media library.'} yes="Yes, remove it" no="Keep it"
+          busy={remove.isPending} error={remove.error} onYes={() => remove.mutate()} onNo={() => { remove.reset(); setAsking(false) }} testid="image-key-remove-confirm" />
+      ) : (
+        <div className="flex flex-wrap gap-2 border-t pt-4">
+          <Btn busy={check.isPending} onClick={() => { setNotice(null); check.mutate() }}>Check the key now</Btn>
+          <Btn onClick={() => setAsking(true)}>Remove the key</Btn>
         </div>
-      )}
-      {notice && (
-        <div role="status" className={cn('rounded-md border px-3 py-2 text-sm flex items-start gap-2',
-          notice.tone === 'ok'    && 'border-green-300 bg-green-50 text-green-800',
-          notice.tone === 'warn'  && 'border-amber-300 bg-amber-50 text-amber-800',
-          notice.tone === 'error' && 'border-red-300 bg-red-50 text-red-800')}>
-          {notice.tone === 'ok' ? <CircleCheck className="w-4 h-4 shrink-0 mt-0.5" /> : <CircleAlert className="w-4 h-4 shrink-0 mt-0.5" />}
-          <span>{notice.text}</span>
-        </div>
-      )}
-    </form>
+      ))}
+    </Modal>
   )
 }

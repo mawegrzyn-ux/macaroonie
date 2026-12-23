@@ -17,9 +17,9 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { venueTime, venueToday } from '@/components/bookings/venueTime'
 import { useFormFill, PepperMark, FILLED_CLASS } from '@/components/forms/fill'
-import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, Field, IconBtn, Modal, Segmented, Tabs, inputCls } from '@/components/kit'
+import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, Field, IconBtn, Modal, Segmented, Tabs, errorText, inputCls } from '@/components/kit'
 import { Spinner, StateWord, TempBox, useFoodSafetyReadOnly, useVenueZone } from './parts'
-import { boxValue, degrees, readingState, sessionForNow } from './safetyWords'
+import { boxValue, changesSince, degrees, readingState, sessionForNow } from './safetyWords'
 
 const AUTOSAVE_DEBOUNCE_MS = 600
 
@@ -31,62 +31,85 @@ const AUTOSAVE_DEBOUNCE_MS = 600
  *   target   { itemId, itemName, kind } a dish | { custom } one not on the list
  *            | { itemName, existingCheck } one logged already | with `proposed`,
  *            Pepper's reading: marked, saved only on OK or a change
- *   row      the check as the server has it now, once there is one
+ *   onSave(id, body, back)   makes the check (no id) or corrects it; back(row,
+ *            error) when it is done, also once the window has gone
+ *   onLost(what, error)      a save that failed after the window was closed
  */
-function CookingEntryModal({ target, row, venueId, date, sessions, defaultSessionId, onSessionPicked, onClose, onCreate, onUpdate, onDelete, isDeleting, isSaving, unsaved, error }) {
+function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, onSessionPicked, onClose, onSave, onLost, onDelete, isDeleting, deleteError }) {
   const proposed = target.proposed ?? null
+  const was = target.existingCheck ?? null
   const [pepperPending, setPepperPending] = useState(!!proposed)
   const pendingRef = useRef(!!proposed)
   // Whether somebody gave this temperature: the 75 a new check starts at isn't one.
-  const given = useRef(!!target.existingCheck)
-  const touch = () => { given.current = true; pendingRef.current = false; setPepperPending(false) }
-  const [temp, setTemp] = useState(() =>
-    target.existingCheck ? boxValue(target.existingCheck.core_temp_c) : proposed ? String(proposed.temp) : '75')
-  const [note, setNote] = useState(() => target.existingCheck?.corrective_action ?? proposed?.action ?? '')
+  const [given, setGiven] = useState(!!was)
+  const givenRef = useRef(!!was)
+  const touch = () => { givenRef.current = true; setGiven(true); pendingRef.current = false; setPepperPending(false) }
+  const [temp, setTemp] = useState(() => (was ? boxValue(was.core_temp_c) : proposed ? String(proposed.temp) : '75'))
+  const [note, setNote] = useState(() => was?.corrective_action ?? proposed?.action ?? '')
   const [customName, setCustomName] = useState(() => (target.custom && proposed ? proposed.name : ''))
-  const [checkId, setCheckId] = useState(() => target.existingCheck?.id ?? null)
-  const [made, setMade] = useState(null)   // the check just created, until the list has it
-  const [sessionId, setSessionId] = useState(() =>
-    target.existingCheck ? (target.existingCheck.session_id ?? '') : (proposed?.session_id || defaultSessionId || ''))
-  // The debounced save reads the session from here, so a session picked
-  // while a save is pending is the one it uses.
-  const sessionRef = useRef(sessionId)
-  const timerRef = useRef(null)
-  useEffect(() => () => clearTimeout(timerRef.current), [])
+  const [sessionId, setSessionId] = useState(() => (was ? (was.session_id ?? '') : (proposed?.session_id || defaultSessionId || '')))
+  const [row, setRow] = useState(was)      // the check as kept, once there is one
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+  const checkId = row?.id ?? null
 
-  // A new reading being created: a second persist() before it comes back
-  // (OK, then the close button) would create it twice. Nothing is saved once
-  // the person chose not to log it, whatever box they were in.
-  const creatingRef = useRef(false)
+  // The check as it was last kept.
+  const kept = useRef(was && { core_temp_c: Number(was.core_temp_c), corrective_action: was.corrective_action || null, session_id: was.session_id ?? null })
+  // What the window holds now, for a save made by the timer or after it closed.
+  const now = useRef({})
+  now.current = { temp, note, customName, sessionId }
+  const asBody = () => {
+    const { temp: t, note: n, sessionId: s } = now.current
+    const core = t === '' ? kept.current?.core_temp_c : Number(t)
+    return core == null || Number.isNaN(core) ? null : { core_temp_c: core, corrective_action: n.trim() || null, session_id: s || null }
+  }
+  const idRef = useRef(checkId)
+  const sending = useRef(false)
   const leaving = useRef(false)
-  function persist(rawTemp, rawNote) {
-    if (!given.current || pendingRef.current || creatingRef.current || leaving.current) return
-    if (rawTemp === '') return
-    const coreTemp = Number(rawTemp)
-    if (Number.isNaN(coreTemp)) return
-    if (checkId) {
-      onUpdate(checkId, { core_temp_c: coreTemp, corrective_action: rawNote.trim() || null })
-      return
-    }
-    if (target.custom && !customName.trim()) return
-    creatingRef.current = true
-    onCreate({
+  const gone = useRef(false)
+  const timerRef = useRef(null)
+  useEffect(() => { gone.current = false; return () => { gone.current = true; clearTimeout(timerRef.current) } }, [])
+
+  // One save at a time, with only what changed since the last: the first makes
+  // the check, the rest correct it. What changes while one is on its way goes
+  // when it comes back, also after the window has closed. Nothing is saved
+  // once the person chose not to log it, whatever box they were in.
+  function save() {
+    if (!givenRef.current || pendingRef.current || leaving.current || sending.current) return
+    const body = asBody()
+    const name = now.current.customName.trim()
+    const send = body && (kept.current ? changesSince(kept.current, body) : body)
+    if (!send || (!kept.current && target.custom && !name)) return
+    sending.current = true
+    setSaving(true)
+    setError(null)
+    onSave(idRef.current, kept.current ? send : {
       venue_id: venueId,
       check_date: date,
-      session_id: sessionRef.current || null,
       menu_item_id: !target.custom && target.kind !== 'own' ? target.itemId : null,
       cooking_item_id: !target.custom && target.kind === 'own' ? target.itemId : null,
-      dish_name: target.custom ? customName.trim() : null,
-      core_temp_c: coreTemp,
-      corrective_action: rawNote.trim() || null,
-    }, row => { creatingRef.current = false; if (row) { setMade(row); setCheckId(row.id) } })
+      dish_name: target.custom ? name : null,
+      ...send,
+    }, (saved, failed) => {
+      sending.current = false
+      setSaving(false)
+      if (!saved) {
+        setError(failed)
+        if (gone.current) onLost((target.custom ? name : target.itemName) + ' at ' + degrees(body.core_temp_c), failed)
+        return
+      }
+      idRef.current = saved.id
+      kept.current = body
+      setRow(saved)
+      save()
+    })
   }
   function stopTimer() { clearTimeout(timerRef.current); timerRef.current = null }
-  function scheduleSave(rawTemp, rawNote) {
+  function scheduleSave() {
     stopTimer()
-    timerRef.current = setTimeout(() => persist(rawTemp, rawNote), AUTOSAVE_DEBOUNCE_MS)
+    timerRef.current = setTimeout(save, AUTOSAVE_DEBOUNCE_MS)
   }
-  function flushSave() { stopTimer(); persist(temp, note) }
+  function flushSave() { stopTimer(); save() }
   function close() { flushSave(); onClose() }
   // Log it, or Done: Pepper's reading too, as its own OK does.
   function finish() { touch(); close() }
@@ -96,40 +119,38 @@ function CookingEntryModal({ target, row, venueId, date, sessions, defaultSessio
   // otherwise it is used when the reading is first saved.
   function pickSession(id) {
     setSessionId(id)
-    sessionRef.current = id
+    now.current.sessionId = id
     onSessionPicked?.(id)
-    if (checkId) onUpdate(checkId, { session_id: id || null })
+    if (idRef.current) save()
   }
+  const give = v => { touch(); setTemp(v); now.current.temp = v }
   function bump(delta) {
-    touch()
-    const next = String(Math.round(((temp === '' ? 75 : Number(temp)) + delta) * 10) / 10)
-    setTemp(next)
-    scheduleSave(next, note)
+    give(String(Math.round(((temp === '' ? 75 : Number(temp)) + delta) * 10) / 10))
+    scheduleSave()
   }
 
-  const kept = row ?? made ?? target.existingCheck
-  const state = readingState({
-    log: checkId && kept ? { ...kept, temperature_c: kept.core_temp_c } : null, value: temp, saving: isSaving, failed: unsaved,
-  })
+  const state = readingState({ log: row && { ...row, temperature_c: row.core_temp_c }, value: temp, saving, failed: !!error })
   const unnamed = !!target.custom && !checkId && !customName.trim()
+  // Words Close would lose: it only saves a temperature somebody gave, of a dish with a name.
+  const holds = !checkId && !saving && (given ? unnamed : note.trim() !== (proposed?.action ?? '').trim() || customName.trim() !== (proposed?.name ?? '').trim())
   return (
-    <Modal title={target.custom ? 'A dish not on the list' : target.itemName} onClose={close} dirty={false} testid="cooking-entry"
+    <Modal title={target.custom ? 'A dish not on the list' : target.itemName} onClose={close} dirty={holds} testid="cooking-entry"
       footer={<>
-        <Btn kind="main" disabled={isSaving || unnamed} onClick={finish}>{isSaving ? 'Saving' : checkId ? 'Done' : 'Log it'}</Btn>
-        {!checkId && !isSaving && <Btn onMouseDown={e => e.preventDefault()} onClick={leave}>Don&apos;t log it</Btn>}
-        {checkId && onDelete && <span className="ml-auto"><ConfirmDelete big label="Delete this reading" text="Delete this reading" onConfirm={() => onDelete(checkId)} disabled={isDeleting} /></span>}
+        <Btn kind="main" disabled={saving || unnamed} onClick={finish}>{saving ? 'Saving' : checkId ? 'Done' : 'Log it'}</Btn>
+        {!checkId && !saving && <Btn onMouseDown={e => e.preventDefault()} onClick={leave}>Don&apos;t log it</Btn>}
+        {checkId && onDelete && <span className="ml-auto"><ConfirmDelete label="Delete this reading" text="Delete this reading" onConfirm={() => onDelete(checkId)} disabled={isDeleting} /></span>}
       </>}>
       {sessions.length > 0 && (
         <Field group label="Session">
           <div className="overflow-x-auto">
             <Segmented label="Session" value={sessionId} onChange={pickSession} options={sessions.map(s => ({ value: s.id, label: s.label }))} />
           </div>
-          {target.existingCheck && !target.existingCheck.session_id && !sessionId && <span className="block text-[13px] text-muted-foreground mt-1">No session yet</span>}
+          {was && !was.session_id && !sessionId && <span className="block text-[13px] text-muted-foreground mt-1">No session yet</span>}
         </Field>
       )}
       {target.custom && (
         <Field label="Dish">
-          <input value={customName} onChange={e => setCustomName(e.target.value)} onBlur={() => { if (!checkId) persist(temp, note) }}
+          <input value={customName} onChange={e => setCustomName(e.target.value)} onBlur={() => { if (!checkId) save() }}
             autoFocus maxLength={200} placeholder="e.g. Fish of the day" className={inputCls} />
         </Field>
       )}
@@ -138,19 +159,19 @@ function CookingEntryModal({ target, row, venueId, date, sessions, defaultSessio
           <div className="flex items-center gap-2">
             <IconBtn icon={Minus} label="Decrease temperature" className="border text-foreground h-14 w-14" onClick={() => bump(-1)} />
             <TempBox value={temp} state={state} label="Temperature" testid="cooking-temp" className={cn('w-28 h-14 text-lg', pepperPending && FILLED_CLASS)}
-              onType={v => { touch(); setTemp(v); scheduleSave(v, note) }} onBlur={flushSave}
-              onSet={v => { touch(); setTemp(v); stopTimer(); persist(v, note) }} />
+              onType={v => { give(v); scheduleSave() }} onBlur={flushSave}
+              onSet={v => { give(v); flushSave() }} />
             <IconBtn icon={Plus} label="Increase temperature" className="border text-foreground h-14 w-14" onClick={() => bump(1)} />
           </div>
-          {pepperPending ? <PepperMark k="checks" onAccept={() => { touch(); persist(temp, note) }} /> : <StateWord state={state}>{state.key === 'out' ? 'Too cold' : undefined}</StateWord>}
+          {pepperPending ? <PepperMark k="checks" onAccept={() => { touch(); save() }} /> : <StateWord state={state}>{state.key === 'out' ? 'Too cold' : undefined}</StateWord>}
         </div>
       </Field>
       <Field label="What did you do about it?" hint="Only if it was too cold.">
         <textarea value={note} rows={2} maxLength={2000} placeholder="e.g. Back on the heat for 5 minutes, then 78°C"
-          onChange={e => { setNote(e.target.value); if (checkId) touch(); scheduleSave(temp, e.target.value) }} onBlur={flushSave}
+          onChange={e => { setNote(e.target.value); if (checkId) touch(); scheduleSave() }} onBlur={flushSave}
           className={cn(inputCls, 'h-auto py-2 resize-y')} />
       </Field>
-      <ErrorNote error={error} />
+      <ErrorNote error={error || deleteError} />
     </Modal>
   )
 }
@@ -188,7 +209,7 @@ export function CookingChecksPanel({ venueId, date }) {
   const [lastSessionId, setLastSessionId] = useState('')
   const [section, setSection] = useState('')
   const [target, setTarget] = useState(null)
-  const [openId, setOpenId] = useState(null)   // the check the window is on, once there is one
+  const [lost, setLost] = useState(null)       // { what, error }: a reading that failed after its window closed
 
   const enabled = !!venueId
   const { data: sessions = [] } = useQuery({
@@ -211,28 +232,22 @@ export function CookingChecksPanel({ venueId, date }) {
   // In a form sheet: what was saved, for the chat's summary (components/forms/fill.jsx).
   const fill = useFormFill()
   const cookedLine = body => (body.dish_name || 'Dish') + (body.core_temp_c != null ? ' ' + body.core_temp_c + '°C' : '')
-  const changed = () => qc.invalidateQueries({ queryKey: ['fs-cooking', venueId, date] })
-  // `done` tells the window that asked, with the check, or null so that it can try again.
-  const createCheck = useMutation({
-    mutationFn: ({ body }) => api.post('/food-safety/cooking', body),
-    onSuccess: (row, { body, done }) => { changed(); fill?.saved(cookedLine({ ...body, ...(row || {}) })); done(row) },
-    onError: (_, { done }) => done(null),
-  })
-  const updateCheck = useMutation({
-    mutationFn: ({ id, ...body }) => api.patch(`/food-safety/cooking/${id}`, body),
-    onSuccess: (row, body) => { changed(); fill?.saved(cookedLine({ ...body, ...(row || {}) }), 'cooking:' + body.id) },
+  const changed = () => qc.invalidateQueries({ queryKey: ['fs-cooking', venueId] })
+  const saveCheck = useMutation({
+    mutationFn: ({ id, body }) => (id ? api.patch(`/food-safety/cooking/${id}`, body) : api.post('/food-safety/cooking', body)),
+    onSuccess: (row, { back }) => { changed(); fill?.saved(cookedLine(row), 'cooking:' + row.id); back(row) },
+    onError: (error, { back }) => back(null, error),
   })
   const deleteCheck = useMutation({
     mutationFn: id => api.delete(`/food-safety/cooking/${id}`),
     onSuccess: () => { changed(); setTarget(null) },
   })
-  const failed = createCheck.error || updateCheck.error || deleteCheck.error
 
   if (!enabled) return null
 
   function open(t) {
-    for (const m of [createCheck, updateCheck, deleteCheck]) if (!m.isPending) m.reset()
-    setOpenId(t.existingCheck?.id ?? null)
+    deleteCheck.reset()
+    setLost(null)
     setTarget(t)
   }
   const active = sections.find(s => s.id === section) ?? sections[0] ?? null
@@ -300,7 +315,7 @@ export function CookingChecksPanel({ venueId, date }) {
             </>
           )}
           <Btn onClick={() => open({ custom: true })}><Plus className="w-4 h-4" /> A dish not on the list</Btn>
-          {failed && !target && <ErrorNote error={"The last reading wasn't saved. " + (failed.body?.error || failed.message)} />}
+          {lost && <ErrorNote error={lost.what + " wasn't saved. " + errorText(lost.error)} />}
         </div>
       )}
 
@@ -326,27 +341,23 @@ export function CookingChecksPanel({ venueId, date }) {
 
       {target && !readOnly && (
         <CookingEntryModal
-          target={target} row={checks.find(c => c.id === openId)} venueId={venueId} date={date} sessions={sessions}
+          target={target} venueId={venueId} date={date} sessions={sessions}
           defaultSessionId={lastSessionId && known.has(lastSessionId) ? lastSessionId
             : sessionForNow(sessions, { date, today: venueToday(tz), now: venueTime(new Date(), tz) })}
           onSessionPicked={setLastSessionId}
           onClose={() => setTarget(null)}
-          onCreate={(body, cb) => createCheck.mutate({
-            body,
-            done: row => {
-              cb(row)
-              if (!row) return
-              setOpenId(row.id)
+          onSave={(id, body, back) => saveCheck.mutate({
+            id, body,
+            back: (row, error) => {
               // Pepper's reading is saved: its line in the list goes.
-              if (target.proposed) fill?.clear('checks:' + target.proposed.key)
+              if (row && target.proposed) fill?.clear('checks:' + target.proposed.key)
+              back(row, error)
             },
           })}
-          onUpdate={(id, body) => updateCheck.mutate({ id, ...body })}
+          onLost={(what, error) => setLost({ what, error })}
           onDelete={canDelete ? id => deleteCheck.mutate(id) : null}
           isDeleting={deleteCheck.isPending}
-          isSaving={createCheck.isPending || updateCheck.isPending}
-          unsaved={!!(createCheck.error || updateCheck.error)}
-          error={failed}
+          deleteError={deleteCheck.error}
         />
       )}
     </div>

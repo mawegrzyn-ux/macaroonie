@@ -37,8 +37,11 @@ export function Section() {
         no complete action: <Mono>PUT /instance</Mono> sets status{' '}
         <Mono>completed</Mono> when every active template item is ticked (keeping the first{' '}
         <Mono>completed_by</Mono>/<Mono>completed_at</Mono> while it stays complete) and{' '}
-        <Mono>in_progress</Mono> with both cleared otherwise. Tick all is the client sending
-        every item checked. Template
+        <Mono>in_progress</Mono> with both cleared otherwise. The save sets the tasks in <Mono>items</Mono> and
+        leaves the rest as they are (<Mono>notes</Mono> too, when left out), after taking hold of the instance row, so two
+        people ticking one list at the same moment both keep their ticks; a task no longer on the list is a 404. It
+        still keeps a row for every active task, ticked or not, which the reports count. Tick all is the client sending
+        every task not ticked yet. Template
         CRUD and item CRUD/reorder live under <Mono>/templates</Mono> and
         <Mono> /templates/:id/items</Mono>.
       </P>
@@ -69,7 +72,8 @@ export function Section() {
           ['api/src/routes/checklists.js', 'All checklist routes.'],
           ['admin/src/pages/Checklists.jsx', 'Two tabs: To do (the day\'s checklists, each opened in a window to tick) and Set up (Manage: the checklists and their tasks, in a drawer; a pasted list adds many tasks at once).'],
           ['admin/src/components/checklists/checklistWords.js', 'The page in words, no React (api/test/hs-office-pages.test.mjs): runState() (Done, 3 left, Not started, No tasks yet), dueSentence(), whenWords().'],
-          ['admin/src/components/checklists/shared.jsx', 'ChecklistRunPanel — the tick-list UI, reused as-is by both Checklists.jsx and the H&S Dashboard\'s checklist widget, with a Tick all button. Accepts a hideHeader + onStateChange mode ({ isCompleted, isPending, hasItems, tickAll, untickAll }) so the host renders ChecklistHeaderAction (Tick all, then an All done badge that offers a confirmed Untick all) in its own header.'],
+          ['admin/src/components/hs/venueDay.jsx, dayRules.js', 'useVenueDay(venue): the venue\'s today held from when the person came to it, so a closing round goes on past midnight; NewDayNote is the line that offers the new day. Checklists and Food safety use it.'],
+          ['admin/src/components/checklists/shared.jsx', 'ChecklistRunPanel — the tick-list UI, reused as-is by both Checklists.jsx and the H&S Dashboard\'s checklist widget, with a Tick all button. What is on screen is the list as the server has it with this person\'s own unsaved ticks on top (shownTicks()); saves go one at a time (a mutation scope), and one that fails puts the tick back and says which. Accepts a hideHeader + onStateChange mode ({ isCompleted, isPending, hasItems, tickAll, untickAll }) so the host renders ChecklistHeaderAction (Tick all, then an All done badge that offers a confirmed Untick all) in its own header.'],
         ]}
       />
       <InfoBox type="info">
@@ -85,7 +89,10 @@ export function Section() {
         CAFE_MANAGER workbook into checklist instances and food-safety logs. It never creates
         checklist templates: each checklist sheet is matched to an existing template of the same
         frequency whose task labels cover at least half of the sheet's columns. Preview and
-        commit run the same code; only the transaction outcome differs. Reruns only fill gaps.
+        commit run the same code; only the transaction outcome differs. Reruns only fill gaps. The page
+        (<Mono>pages/LegacyImport.jsx</Mono>, words in <Mono>components/foodSafety/oldRecordsWords.js</Mono>) checks
+        first and adds after a question that names the venue; an answer counts only for the venue and the file it
+        was asked with.
       </P>
       <DataTable
         head={['Sheet', 'Goes to']}

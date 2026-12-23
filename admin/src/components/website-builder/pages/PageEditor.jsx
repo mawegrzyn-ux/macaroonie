@@ -210,7 +210,7 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
           <Btn onClick={() => shell?.startNew({ tenant, kind: 'page', parentId: page.id })} data-testid="new-page-inside"><Plus className="w-4 h-4" /> New page inside</Btn>
         )}
         {canManage && !system && !gone && !inside.length && (
-          <ConfirmDelete big label={'Delete this ' + what} confirmLabel={'Yes, delete the ' + what}
+          <ConfirmDelete label={'Delete this ' + what} confirmLabel={'Yes, delete the ' + what}
             disabled={del.isPending}
             message="Links to it will go nowhere. The check lists them before you publish."
             onConfirm={() => del.mutate()} />

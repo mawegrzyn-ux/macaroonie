@@ -190,8 +190,8 @@ async function soldOutIds(tx, venueId) {
 export async function loadOrderingMenu(tx, venue, settings, { fulfilment = 'collection', dates = null, now = null } = {}) {
   const ids = settings.menu_ids || []
   // The live version of each chosen menu (migration 165): what has been
-  // published, for this venue or all venues.
-  const live = ids.length ? await loadMenuVersions(tx, venue.tenant_id, { menuIds: ids, venueId: venue.id }) : []
+  // published and is shown to guests, for this venue or all venues.
+  const live = ids.length ? await loadMenuVersions(tx, venue.tenant_id, { menuIds: ids, venueId: venue.id, publishedOnly: true }) : []
   const liveById = new Map(live.map(m => [m.id, m]))
   const soldOut = await soldOutIds(tx, venue.id)
   // Tax per dish for this order type (migration 170): dish, section, menu.

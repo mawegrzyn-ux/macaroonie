@@ -9,7 +9,7 @@
 // /api/vouchers/summary, put away while someone is looking for one), the
 // filters behind one button, and the list (GET /api/vouchers, the code's last
 // 4 only). A row opens the voucher's drawer (VoucherDrawer.jsx,
-// ?voucher=<id>). Issue vouchers is the page's own button (pages/Vouchers.jsx).
+// ?voucher=<id>). Sell a voucher is the page's own button (pages/Vouchers.jsx).
 
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -123,7 +123,7 @@ export default function VouchersTab({ designs, settings, totals, canIssue, issue
           </p>
         ) : settings?.enabled ? (
           <EmptyPage icon={Ticket} title="No vouchers yet" text="Every voucher sold on your website, at the till or from the office is here, with what is left on it." testid="vch-list-empty">
-            {canIssue && <Btn kind="main" onClick={onIssue}>Issue vouchers</Btn>}
+            {canIssue && <Btn kind="main" onClick={onIssue}>Sell a voucher</Btn>}
           </EmptyPage>
         ) : (
           <EmptyPage icon={Ticket} title="No vouchers yet" text="Gift vouchers are switched off. Say what you sell in Designs, then switch them on in Settings." testid="vch-list-empty">

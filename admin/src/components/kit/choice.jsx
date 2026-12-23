@@ -6,12 +6,15 @@ import { cn } from '@/lib/utils'
 
 const TRAY = 'inline-flex rounded-lg border overflow-hidden office:flex-wrap office:gap-1 office:p-1 office:border-0 office:bg-accent'
 const cell = on => cn(
-  'h-11 px-3 text-sm font-medium touch-manipulation transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2 whitespace-nowrap office:h-10 office:min-w-[48px] office:px-4 office:rounded-md',
+  'h-12 min-w-[48px] px-3 text-sm font-medium touch-manipulation transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2 whitespace-nowrap office:h-10 office:px-4 office:rounded-md',
   // The tray's own edge answers too: 48 px to tap, 40 to see.
   "office:relative office:before:absolute office:before:inset-x-0 office:before:-inset-y-1 office:before:content-['']",
   on ? 'bg-primary text-primary-foreground office:bg-foreground office:text-background'
     : 'bg-background hover:bg-muted office:bg-transparent office:hover:bg-background',
 )
+
+/** Added to a Btn that is an answer picked, for answers too long to sit side by side in Segmented. */
+export const pickedCls = 'bg-primary text-primary-foreground border-primary hover:bg-primary office:bg-foreground office:text-background office:border-foreground office:hover:bg-foreground'
 
 /** One of a few choices. options: [{ value, label, icon, disabled, testid }]. */
 export function Segmented({ value, options, onChange, disabled, className, testid, label }) {
@@ -72,7 +75,7 @@ export function Switch({ checked, onChange, label, words = false, disabled, test
 /** A tick box with its words, the whole row to tap. */
 export function Check({ checked, onChange, label, hint, disabled, testid, className }) {
   return (
-    <label className={cn('flex items-start gap-3 min-h-[44px] py-1 cursor-pointer touch-manipulation office:min-h-[48px] office:py-2', disabled && 'opacity-50', className)}>
+    <label className={cn('flex items-start gap-3 min-h-[48px] py-2 cursor-pointer touch-manipulation', disabled && 'opacity-50', className)}>
       <input type="checkbox" checked={!!checked} disabled={disabled} onChange={e => onChange(e.target.checked)}
         className="w-5 h-5 mt-0.5 shrink-0 accent-[hsl(var(--primary-ink,var(--primary)))]" data-testid={testid} />
       <span className="text-sm">

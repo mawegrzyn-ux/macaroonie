@@ -9,7 +9,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Check, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, inputCls } from '@/components/kit'
 import { balanceLine, memberState, membersCount, visitLine, whoLine } from './loyaltyWords'
-import { Spinner } from './parts'
+import { ReadToThem, Spinner } from './parts'
 
 const SORTS = [
   { value: 'recent', label: 'Last seen first' }, { value: 'joined', label: 'Newest first' }, { value: 'points', label: 'Most points first' },
@@ -114,7 +114,8 @@ export function MembersTab({ perm, onOpen, label, programme, onProgramme, onAdd 
   )
 }
 
-export function AddMember({ venues, onClose, onAdded }) {
+/** words: the joining words with the group's names in (shared/loyalty.js signupWords()). */
+export function AddMember({ venues, words, onClose, onAdded }) {
   const api = useApi()
   const qc = useQueryClient()
   const [f, setF] = useState({ name: '', email: '', phone: '', marketing: false, agreed: false, venue_id: venues.length === 1 ? venues[0].id : '' })
@@ -141,7 +142,8 @@ export function AddMember({ venues, onClose, onAdded }) {
           <Pick label="Joined at" value={f.venue_id} onChange={v => set({ venue_id: v })} className="w-full" options={[{ value: '', label: 'No venue' }, ...venues.map(v => ({ value: v.id, label: v.name }))]} />
         </Field>
       )}
-      <Check checked={f.agreed} onChange={v => set({ agreed: v })} testid="loy-member-add-agreed" label="The guest agreed to join" hint="Read them the words in Settings, Joining first." />
+      <ReadToThem words={words} />
+      <Check checked={f.agreed} onChange={v => set({ agreed: v })} testid="loy-member-add-agreed" label="The guest agreed to join" />
       <Check checked={f.marketing} onChange={v => set({ marketing: v })} label="They want the newsletter" hint="Only if they asked for it themselves." />
     </Modal>
   )

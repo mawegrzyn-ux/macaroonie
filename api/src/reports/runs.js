@@ -28,7 +28,7 @@ import { STARTER_PREFIX, starterByKey } from './starters/index.js'
 import { rightsOn } from './access.js'
 import { fileView } from './files.js'
 import { normaliseReport } from '../../../shared/reports/spec.js'
-import { paramInputs, paramWords } from '../../../shared/reports/build.js'
+import { inputLabel, paramInputs, paramWords } from '../../../shared/reports/build.js'
 import { normalisePeriod, periodText, todayIn } from '../../../shared/reports/period.js'
 
 export const RUNS_PAGE = 50
@@ -113,7 +113,7 @@ function choicesOf(run, { inputs, catalogue, venues }) {
     if (value == null) continue
     const input = byKey.get(key)
     let text = ''
-    let label = input?.label || null
+    let label = input ? inputLabel(inputs, input) : null
     if (value && typeof value === 'object' && !Array.isArray(value) && value.set === true) {
       text = 'a value typed in'
     } else if (value === 'all' || isVenueList(value) || input?.type === 'venues') {

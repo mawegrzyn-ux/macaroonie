@@ -217,7 +217,7 @@ export const subjects = [
       dish_tags: count({ label: 'Dish tags' }),
       contains: count({ label: 'Contains', where: "{t}.level = 'contains'" }),
       may_contain: count({ label: 'May contain', where: "{t}.level = 'may_contain'" }),
-      removable: count({ label: 'Can be removed', where: "{t}.level = 'removable'" }),
+      removable: count({ label: 'Can be left out', where: "{t}.level = 'removable'" }),
       dishes: countDistinct('item_id', { label: 'Dishes', about: 'How many different dishes carry them.' }),
     },
     links: {

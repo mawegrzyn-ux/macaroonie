@@ -1,131 +1,136 @@
-// src/pages/NewLocation.jsx — /new-location and /new-location/:id
+// src/pages/NewLocation.jsx: /new-location and /new-location/:id
 //
-// The venue setup wizard (routes/storeOpenings.js, shared/storeOpening.js).
-// Start from scratch or like another venue, then step by step: the venue,
-// the brand and theme (the group's, and optionally this venue's own web
-// look), the menu (read from photos or a PDF, or the group's menus), opening
-// hours, tables and booking rules, everything else (copy, set up here or
-// later; devices), then check and create it in one go. Pepper is optional: a
-// description fills in what the person hasn't set, and its questions show on
-// top. After creating, the page shows what was done and a tickable list of
-// what is left. The steps live in components/venueSetup/steps.jsx.
+// New venue (routes/storeOpenings.js, shared/storeOpening.js): set up from
+// scratch or like another venue, step by step: the venue, the brand and theme
+// (the group's, and optionally this venue's own web look), the menu (read from
+// photos or a PDF, or the group's menus), opening hours, tables and booking
+// rules, everything else (copy, set up here or later; devices), then check and
+// create it in one go. The first address lists the setups going on and starts
+// one; the second is one setup, which opens at the first step with nothing
+// yet (?step= names another). Pepper is optional: a description fills in what
+// the person hasn't set, and its questions show on top. After creating, the
+// page shows what is left to do, to tick off, and what was set up. The steps
+// live in components/venueSetup/steps.jsx, the words in setupWords.js.
 
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  Store, Plus, ArrowLeft, Loader2, Check, Trash2, ChevronDown, ChevronRight, Printer, Palette, ChefHat, Clock, Table2,
-  LayoutGrid, ClipboardCheck, MessageSquareText, Copy,
-} from 'lucide-react'
+import { ArrowLeft, Check as Tick, ChevronDown, ChevronRight, Clock, Loader2, Plus, Printer, Store } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
+import { inRole } from '@/components/InRole'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { useAiStatus } from '@/components/ai/ChatView'
+import { useBrandKit } from '@/components/themes/ThemeMaker'
 import { printHtml } from '@/components/purchasing/shared'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, PageHeader, Pick, Section, Segmented, ViewOnly } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { areaLabel } from '@shared/storeOpening.js'
-import { Card, ErrorLine, Working, primary, outline, btn } from '@/components/venueSetup/ui'
+import { Spinner, Working } from '@/components/venueSetup/ui'
 import {
-  VenueStep, BrandStep, MenuStep, HoursStep, TablesStep, RestStep, CheckStep, CreatedCard, AreaGrid,
+  VenueStep, BrandStep, MenuStep, HoursStep, TablesStep, RestStep, CheckStep, CreatedCard, CreatedAreas,
 } from '@/components/venueSetup/steps'
 import { QuestionsCard } from '@/components/venueSetup/questions'
+import {
+  STEP_KEYS, carryOnAt, dayWords, listState, plural, setupName, setupSentence, startSentence, stepStates,
+} from '@/components/venueSetup/setupWords'
 
 const BASE = '/ai/store-openings'
-const STEPS = [
-  { key: 'venue', label: 'The venue', icon: Store },
-  { key: 'brand', label: 'Brand & theme', icon: Palette },
-  { key: 'menu', label: 'Menu', icon: ChefHat },
-  { key: 'hours', label: 'Opening hours', icon: Clock },
-  { key: 'tables', label: 'Tables and bookings', icon: Table2 },
-  { key: 'rest', label: 'Everything else', icon: LayoutGrid },
-  { key: 'check', label: 'Check and create', icon: ClipboardCheck },
-]
-const STATUS = {
-  draft:     { label: 'Being set up', cls: 'bg-muted text-muted-foreground' },
-  questions: { label: 'Questions',    cls: 'bg-amber-100 text-amber-900' },
-  ready:     { label: 'Ready',        cls: 'bg-sky-100 text-sky-900' },
-  created:   { label: 'Created',      cls: 'bg-emerald-100 text-emerald-900' },
-}
+const Page = ({ children }) => <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">{children}</div>
 
-// ── The list ────────────────────────────────────────────────────
+// ── Starting, and the ones going on ─────────────────────────────
 
-function OpeningList({ openings, current, onNew, canManage }) {
+function OpeningRows({ title, openings }) {
   return (
-    <aside className="lg:w-64 shrink-0 space-y-2" data-testid="nl-list">
-      {canManage && (
-        <button className={cn(primary, 'w-full')} onClick={onNew} data-testid="nl-new">
-          <Plus className="w-4 h-4" />New venue
-        </button>
-      )}
-      {openings.length === 0 && <p className="text-sm text-muted-foreground px-1">Nothing set up yet.</p>}
-      {openings.map(o => (
-        <Link key={o.id} to={'/new-location/' + o.id} data-testid="nl-list-item"
-          className={cn('block rounded-lg border bg-background px-3 py-2.5 touch-manipulation', current === o.id && 'ring-2 ring-primary')}>
-          <div className="flex items-center gap-2">
-            <Store className="w-4 h-4 text-muted-foreground shrink-0" />
-            <span className="font-medium text-sm truncate flex-1">{o.venue_name || o.name || o.title}</span>
-            {o.busy && <Loader2 className="w-4 h-4 animate-spin text-primary" />}
-          </div>
-          <div className="flex items-center gap-2 mt-1">
-            <span className={cn('text-[11px] px-1.5 py-0.5 rounded', STATUS[o.status]?.cls)}>{STATUS[o.status]?.label}</span>
-            <span className="text-[11px] text-muted-foreground truncate">{new Date(o.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
-          </div>
-        </Link>
-      ))}
-    </aside>
+    <Section title={title} bodyClass="p-0">
+      <div className="divide-y">
+        {openings.map(o => {
+          const s = listState(o)
+          return (
+            <Link key={o.id} to={'/new-location/' + o.id} data-testid="nl-list-item" className="flex items-center gap-3 px-4 py-3 min-h-[64px] hover:bg-muted touch-manipulation">
+              <Store className="w-5 h-5 text-muted-foreground shrink-0" />
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-semibold truncate">{o.venue_name || o.name || 'New venue, no name yet'}</span>
+                <span className="block text-sm text-muted-foreground">{o.status === 'created' ? 'Created on ' + dayWords(o.opened_at || o.updated_at) : 'Last changed on ' + dayWords(o.updated_at)}</span>
+              </span>
+              {o.busy && <Loader2 className="w-4 h-4 animate-spin" aria-label={ASSISTANT_NAME + ' is working on it'} />}
+              <Chip tone={s.tone}>{s.label}</Chip>
+              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+            </Link>
+          )
+        })}
+      </div>
+    </Section>
   )
 }
 
-// ── Starting ────────────────────────────────────────────────────
-
-function StartCard({ venues, readOnly }) {
+function StartCard({ venues, onCancel }) {
   const api = useApi()
   const qc = useQueryClient()
   const nav = useNavigate()
+  const first = venues.length === 0
+  const [how, setHow] = useState('scratch')
   const [template, setTemplate] = useState('')
   const start = useMutation({
-    mutationFn: () => api.post(BASE + '/wizard', { template_venue_id: template || null }),
+    mutationFn: () => api.post(BASE + '/wizard', { template_venue_id: (how === 'like' && template) || null }),
     onSuccess: o => {
       qc.setQueryData(['store-opening', o.id], o)
       qc.invalidateQueries({ queryKey: ['store-openings'] })
       nav('/new-location/' + o.id)
     },
   })
-  const first = venues.length === 0
   return (
-    <div className="space-y-4">
-      <Card title={first ? 'Set up your first venue' : 'Set up a new venue'} icon={Store}>
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Step by step: the venue, {first ? 'your brand and theme' : 'its look'}, the menu (from photos or a PDF), opening hours,
-            tables, and the rest. Nothing is made until you check it and press Create, and you can stop and come back.
-          </p>
-          {!first && (
-            <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Start from">
-              <button type="button" role="radio" aria-checked={template === ''} disabled={readOnly} onClick={() => setTemplate('')} data-testid="nl-scratch"
-                className={cn('rounded-xl border p-4 text-left touch-manipulation min-h-[88px]', template === '' ? 'border-primary ring-2 ring-primary/30 bg-primary/5' : 'bg-background')}>
-                <p className="font-medium text-sm flex items-center gap-1.5"><Plus className="w-4 h-4" />From scratch</p>
-                <p className="text-xs text-muted-foreground mt-1">Set each area up here, with sensible defaults.</p>
-              </button>
-              <div className={cn('rounded-xl border p-4 min-h-[88px]', template ? 'border-primary ring-2 ring-primary/30 bg-primary/5' : 'bg-background')}>
-                <p className="font-medium text-sm flex items-center gap-1.5"><Copy className="w-4 h-4" />Like a venue you have</p>
-                <p className="text-xs text-muted-foreground mt-1 mb-2">Copy its setup, then change what&apos;s different.</p>
-                <select value={template} onChange={e => setTemplate(e.target.value)} disabled={readOnly} data-testid="nl-template"
-                  className="w-full min-h-[44px] border rounded-lg px-3 text-sm bg-background">
-                  <option value="">Pick a venue</option>
-                  {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-              </div>
-            </div>
+    <Section title={first ? 'Your first venue' : 'A new venue'} testid="nl-start-card"
+      hint={'Seven short steps: the venue, ' + (first ? 'your brand' : 'its look') + ', the menu, opening hours, tables, everything else, then a check. You can stop and come back.'}>
+      {!first && (
+        <>
+          <Field label="How do you want to start?" group>
+            <Segmented label="How do you want to start?" value={how} onChange={setHow}
+              options={[{ value: 'scratch', label: 'From scratch', testid: 'nl-scratch' }, { value: 'like', label: 'Like a venue you have', testid: 'nl-like' }]} />
+          </Field>
+          {how === 'scratch'
+            ? <p className="text-sm text-muted-foreground">You fill in each step. What you leave starts with the usual settings.</p>
+            : (
+              <Field label="Which venue is it like?" hint="Its hours, tables, rules and settings are copied. Then you change what is different.">
+                <Pick label="Which venue is it like?" value={template} onChange={setTemplate} data-testid="nl-template"
+                  options={[{ value: '', label: 'Pick a venue' }, ...venues.map(v => ({ value: v.id, label: v.name }))]} />
+              </Field>
+            )}
+        </>
+      )}
+      <ErrorNote error={start.error} />
+      <div className="flex flex-wrap gap-2">
+        <Btn kind="main" busy={start.isPending} disabled={how === 'like' && !template} onClick={() => start.mutate()} data-testid="nl-start">Start</Btn>
+        {onCancel && <Btn onClick={onCancel} disabled={start.isPending}>Cancel</Btn>}
+      </div>
+    </Section>
+  )
+}
+
+function StartPage({ openings, error, loading, venues, perm }) {
+  const [starting, setStarting] = useState(false)
+  const going = openings.filter(o => o.status !== 'created')
+  const created = openings.filter(o => o.status === 'created')
+  const form = perm.canManage && (starting || !going.length)
+  return (
+    <>
+      <PageHeader title="New venue" says={loading ? null : startSentence(openings)}><ViewOnly perm={perm} /></PageHeader>
+      <Page>
+        <div className="max-w-3xl space-y-4" data-testid="nl-list">
+          {loading ? <Spinner /> : (
+            <>
+              <ErrorNote error={error} />
+              {going.length > 0 && <OpeningRows title="Carry on" openings={going} />}
+              {form ? <StartCard venues={venues} onCancel={going.length ? () => setStarting(false) : null} />
+                : perm.canManage && <Btn onClick={() => setStarting(true)} data-testid="nl-new"><Plus className="w-4 h-4" /> Start another venue</Btn>}
+              {!perm.canManage && !openings.length && !error && <EmptyPage icon={Store} title="No venue is being set up" text="Someone with Manage on Venues can start one here." />}
+              {created.length > 0 && <OpeningRows title="Created" openings={created} />}
+            </>
           )}
-          <ErrorLine error={start.error} />
-          <button className={primary} disabled={readOnly || start.isPending} onClick={() => start.mutate()} data-testid="nl-start">
-            {start.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <ChevronRight className="w-4 h-4" />}Start
-          </button>
         </div>
-      </Card>
-    </div>
+      </Page>
+    </>
   )
 }
 
@@ -139,13 +144,13 @@ function summaryHtml(o) {
   const rows = o.areas.map(a => '<tr><th>' + esc(a.label) + '</th><td>' + esc(created && a.result
     ? (a.result.lines?.length ? a.result.lines.join('. ') + '.' : 'Left for later.')
     : a.preview) + '</td></tr>').join('')
-  return '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(p.venue.name) + '</title><style>'
+  return '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(setupName(o)) + '</title><style>'
     + 'body{font:13px/1.5 system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#111;margin:18mm}h1{font-size:22px;margin:0 0 4px}'
-    + 'h2{font-size:14px;margin:18px 0 6px;text-transform:uppercase;letter-spacing:.04em;color:#555}.meta{color:#555;margin:0 0 12px}'
+    + 'h2{font-size:15px;margin:18px 0 6px}.meta{color:#555;margin:0 0 12px}'
     + 'table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid #ddd}th{width:30%;font-weight:600}'
     + 'ul{margin:0;padding-left:18px}li{margin:2px 0}.done{color:#555}@page{margin:12mm}</style></head><body>'
-    + '<h1>' + esc(p.venue.name) + '</h1>'
-    + '<p class="meta">' + esc([addr, p.opening_date ? 'Opens ' + p.opening_date : '', o.template ? 'Like ' + o.template.name : ''].filter(Boolean).join(' · ')) + '</p>'
+    + '<h1>' + esc(setupName(o)) + '</h1>'
+    + '<p class="meta">' + esc([addr, p.opening_date ? 'Opens on ' + dayWords(p.opening_date) : '', o.template ? 'Like ' + o.template.name : ''].filter(Boolean).join('. ')) + '</p>'
     + (o.brief?.summary ? '<p>' + esc(o.brief.summary) + '</p>' : '')
     + '<h2>' + (created ? 'What was set up' : 'What will be set up') + '</h2><table>' + rows + '</table>'
     + (created && o.followups?.length
@@ -154,22 +159,26 @@ function summaryHtml(o) {
     + '</body></html>'
 }
 
-// ── The wizard ──────────────────────────────────────────────────
+// ── One setup ───────────────────────────────────────────────────
 
-function StepList({ step, onGo, created }) {
+function StepList({ steps, step, onGo }) {
   return (
-    <ol className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0" aria-label="Steps" data-testid="wz-steps">
-      {STEPS.map((s, i) => {
+    <ol className="flex md:flex-col gap-1 overflow-x-auto md:overflow-visible" aria-label="Steps" data-testid="wz-steps">
+      {steps.map((s, i) => {
         const on = s.key === step
-        const Icon = s.icon
         return (
           <li key={s.key} className="shrink-0">
-            <button type="button" onClick={() => onGo(s.key)} disabled={created} aria-current={on ? 'step' : undefined} data-step={s.key}
-              className={cn('w-full flex items-center gap-2 min-h-[44px] px-3 rounded-lg text-sm text-left touch-manipulation whitespace-nowrap',
-                on ? 'bg-primary text-primary-foreground' : 'bg-background border hover:bg-muted')}>
-              <span className={cn('inline-flex w-5 h-5 items-center justify-center rounded-full text-[11px] font-semibold shrink-0', on ? 'bg-primary-foreground text-primary' : 'bg-muted')}>{i + 1}</span>
-              <Icon className="w-4 h-4 shrink-0 hidden sm:block" />
-              {s.label}
+            {/* kit-ok: a whole row that goes to its step */}
+            <button type="button" onClick={() => onGo(s.key)} aria-current={on ? 'step' : undefined} data-step={s.key} data-state={s.state}
+              className={cn('w-full flex items-center gap-3 min-h-[60px] px-3 py-2 rounded-lg text-left touch-manipulation', on ? 'bg-foreground text-background' : 'hover:bg-muted')}>
+              <span className={cn('inline-flex w-8 h-8 items-center justify-center rounded-full text-sm font-semibold shrink-0',
+                s.state === 'done' ? 'bg-emerald-100 text-emerald-800' : on ? 'bg-background text-foreground' : 'bg-muted')}>
+                {s.state === 'done' ? <Tick className="w-4 h-4" /> : s.state === 'later' ? <Clock className="w-4 h-4" /> : i + 1}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{s.name}</span>
+                <span className={cn('block text-xs', !on && 'text-muted-foreground')}>{s.says}</span>
+              </span>
             </button>
           </li>
         )
@@ -178,17 +187,23 @@ function StepList({ step, onGo, created }) {
   )
 }
 
-function WizardView({ id, venues, readOnly }) {
+function WizardView({ id, venues, perm }) {
   const api = useApi()
   const qc = useQueryClient()
   const nav = useNavigate()
+  const leave = useLeaveQuestion()
   const [params, setParams] = useSearchParams()
-  const step = STEPS.some(s => s.key === params.get('step')) ? params.get('step') : 'venue'
   const guard = useRef(null)
+  const scroller = useRef(null)
+  const start = useRef(null)
   const [pending, setPending] = useState(null)
   const [savingAway, setSavingAway] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [asksDelete, setAsksDelete] = useState(false)
+  // What is typed for Pepper and not sent (null: nothing). Kept here, so moving to another step keeps it.
+  const [told, setTold] = useState(null)
   const { data: ai } = useAiStatus()
+  const brandKit = useBrandKit()
+  const readOnly = !perm.canManage
 
   const { data: o, error, isLoading } = useQuery({
     queryKey: ['store-opening', id],
@@ -201,10 +216,11 @@ function WizardView({ id, venues, readOnly }) {
     return data
   }
   const patch = body => api.patch(`${BASE}/${id}`, body).then(done)
-  const aiStep = useMutation({ mutationFn: ({ path, body }) => api.post(`${BASE}/${id}/${path}`, body), onSuccess: done })
+  const toTop = () => requestAnimationFrame(() => { if (scroller.current) scroller.current.scrollTop = 0 })
+  const aiStep = useMutation({ mutationFn: ({ path, body }) => api.post(`${BASE}/${id}/${path}`, body), onMutate: toTop, onSuccess: done })
   const create = useMutation({
     mutationFn: () => api.post(`${BASE}/${id}/create`, {}),
-    onSuccess: d => { done(d); qc.invalidateQueries({ queryKey: ['venues'] }); qc.invalidateQueries({ queryKey: ['me'] }) },
+    onSuccess: d => { done(d); toTop(); qc.invalidateQueries({ queryKey: ['venues'] }); qc.invalidateQueries({ queryKey: ['me'] }) },
   })
   const tick = useMutation({ mutationFn: ({ key, value }) => api.patch(`${BASE}/${id}/followups/${encodeURIComponent(key)}`, { done: value }), onSuccess: done })
   const remove = useMutation({
@@ -212,154 +228,154 @@ function WizardView({ id, venues, readOnly }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['store-openings'] }); nav('/new-location') },
   })
 
+  useUnsavedWork(!readOnly && told !== null && told.trim() !== (o?.input || '').trim())
+
+  const steps = o ? stepStates(o, { first: venues.length === 0, brand: !!brandKit }) : []
+  // Someone who comes back carries on at the first step with nothing yet. Worked out once, so a save never moves the page.
+  if (o && !start.current) start.current = carryOnAt(steps)
+  const step = STEP_KEYS.includes(params.get('step')) ? params.get('step') : start.current
+  const index = STEP_KEYS.indexOf(step)
   const setStep = key => {
     setPending(null)
     setParams(p => { const n = new URLSearchParams(p); n.set('step', key); return n }, { replace: false })
-    requestAnimationFrame(() => document.querySelector('[data-testid="wz-main"]')?.scrollIntoView({ block: 'start' }))
+    toTop()
   }
   const go = key => {
     if (key === step) return
-    if (guard.current?.dirty && !readOnly) setPending(key)
+    if (guard.current?.apart) leave(() => setStep(key))
+    else if (guard.current?.dirty) setPending(key)
     else setStep(key)
   }
-  const index = STEPS.findIndex(s => s.key === step)
-  const next = () => setStep(STEPS[Math.min(STEPS.length - 1, index + 1)].key)
-  const back = index > 0 ? () => go(STEPS[index - 1].key) : null
+  const next = () => setStep(STEP_KEYS[Math.min(STEP_KEYS.length - 1, index + 1)])
+  const back = index > 0 ? () => go(STEP_KEYS[index - 1]) : null
 
-  if (isLoading) return <div className="p-6 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading…</div>
-  if (error) return <ErrorLine error={error} />
-  if (!o) return null
+  const all = <Btn onClick={() => leave(() => nav('/new-location'))} data-testid="nl-all"><ArrowLeft className="w-4 h-4" /> All new venues</Btn>
+  if (!o) {
+    return (
+      <>
+        <PageHeader title="New venue">{all}</PageHeader>
+        <Page>{isLoading ? <Spinner /> : <div className="max-w-3xl"><ErrorNote error={error} /></div>}</Page>
+      </>
+    )
+  }
   const created = o.status === 'created'
   const working = aiStep.isPending || o.busy
+  const asks = o.status === 'questions'
   const props = { o, venues, readOnly: readOnly || working, patch, guard, onNext: next, onBack: back }
 
   return (
-    <div className="space-y-4 min-w-0" data-testid="nl-opening" data-status={o.status}>
-      <div className="rounded-xl border bg-background p-4 flex items-start gap-3 flex-wrap">
-        <div className="flex-1 min-w-0">
-          <h2 className="text-lg font-semibold" data-testid="nl-title">{created ? o.venue?.name || o.plan.venue.name : o.plan.venue.name === 'New location' ? 'New venue' : o.plan.venue.name}</h2>
-          <p className="text-xs text-muted-foreground">
-            {o.template ? 'Like ' + o.template.name : 'From scratch'}{o.created_by_email ? ' · started by ' + o.created_by_email : ''}
-          </p>
-        </div>
-        <span className={cn('text-xs px-2 py-1 rounded', STATUS[o.status]?.cls)}>{STATUS[o.status]?.label}</span>
-        <button type="button" className={cn(outline, 'min-h-[36px] px-3')} onClick={() => printHtml(summaryHtml(o))} data-testid="nl-print"><Printer className="w-4 h-4" />Print</button>
-      </div>
-
-      {created ? (
-        <>
-          <CreatedCard opening={o} readOnly={readOnly} onTick={(key, value) => tick.mutate({ key, value })} />
-          <Card title="What was set up" icon={LayoutGrid}>
-            <AreaGrid o={o} areas={o.areas} created readOnly />
-          </Card>
-        </>
-      ) : (
-        <div className="flex flex-col lg:flex-row gap-4 lg:items-start">
-          <div className="lg:w-56 shrink-0 lg:sticky lg:top-0"><StepList step={step} onGo={go} /></div>
-          <div className="flex-1 min-w-0 space-y-4" data-testid="wz-main">
-            {pending && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm flex flex-wrap items-center gap-2" data-testid="wz-pending">
-                <span className="flex-1 min-w-[200px]">This step has changes that aren&apos;t saved.</span>
-                <button type="button" className={primary} disabled={savingAway} data-testid="wz-pending-save"
-                  onClick={async () => { setSavingAway(true); const ok = await guard.current?.save(); setSavingAway(false); if (ok !== false) setStep(pending) }}>
-                  {savingAway && <Loader2 className="w-4 h-4 animate-spin" />}Save and go
-                </button>
-                <button type="button" className={outline} onClick={() => setStep(pending)} data-testid="wz-pending-discard">Don&apos;t save</button>
-                <button type="button" className={outline} onClick={() => setPending(null)}>Stay here</button>
-              </div>
-            )}
-            <ErrorLine error={aiStep.error} />
-            {working && <Working what={aiStep.variables?.path === 'deep-dive' ? ASSISTANT_NAME + ' is taking a closer look' : ASSISTANT_NAME + ' is filling in the steps'} />}
-            {!working && o.status === 'questions' && (
-              <QuestionsCard opening={o} readOnly={readOnly} onAnswer={answers => aiStep.mutate({ path: 'answers', body: { answers } })} />
-            )}
-            {step === 'venue' && <VenueStep key={'v' + o.updated_at} {...props} onBack={null} ai={ai}
-              describing={working} onDescribe={input => aiStep.mutate({ path: 'describe', body: { input } })} />}
-            {step === 'brand' && <BrandStep {...props} />}
-            {step === 'menu' && <MenuStep {...props} />}
-            {step === 'hours' && <HoursStep key={'h' + o.updated_at} {...props} />}
-            {step === 'tables' && <TablesStep key={'t' + o.updated_at} {...props} />}
-            {step === 'rest' && <RestStep key={'r' + o.updated_at} {...props} onDeepDive={area => aiStep.mutate({ path: 'deep-dive', body: { area } })} />}
-            {step === 'check' && <CheckStep o={o} readOnly={readOnly} onBack={back} onGo={setStep}
-              creating={create.isPending} error={create.error} onCreate={() => create.mutate()} />}
+    <div className="flex-1 min-h-0 flex flex-col" data-testid="nl-opening" data-status={o.status}>
+      <PageHeader title={<span data-testid="nl-title">{setupName(o)}</span>} says={setupSentence(o, steps)}>
+        <ViewOnly perm={perm} />
+        {all}
+        <Btn onClick={() => printHtml(summaryHtml(o))} data-testid="nl-print"><Printer className="w-4 h-4" /> Print</Btn>
+      </PageHeader>
+      <div ref={scroller} className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        {created ? (
+          <div className="max-w-4xl space-y-4">
+            <CreatedCard opening={o} readOnly={readOnly} busyKey={tick.isPending ? tick.variables.key : null} error={tick.error} onTick={(key, value) => tick.mutate({ key, value })} />
+            <CreatedAreas areas={o.areas} />
+            {o.history?.length > 0 && <HistoryCard opening={o} />}
           </div>
-        </div>
-      )}
-
-      {o.history?.length > 0 && <HistoryCard opening={o} />}
-
-      {!created && !readOnly && (
-        <div className="flex justify-end">
-          {!confirmDelete ? (
-            <button className={cn(outline, 'text-red-700')} onClick={() => setConfirmDelete(true)} data-testid="nl-delete"><Trash2 className="w-4 h-4" />Delete this draft</button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm">
-              <span>Delete this draft? Nothing has been created yet.</span>
-              <button className={cn(btn, 'bg-red-600 text-white')} onClick={() => remove.mutate()} data-testid="nl-delete-yes">Delete</button>
-              <button className={outline} onClick={() => setConfirmDelete(false)}>Keep it</button>
+        ) : (
+          <div className="max-w-5xl flex flex-col md:flex-row gap-5 md:items-start">
+            <div className="md:w-60 shrink-0 md:sticky md:top-0"><StepList steps={steps} step={step} onGo={go} /></div>
+            <div className="flex-1 min-w-0 space-y-4" data-testid="wz-main">
+              <ErrorNote error={aiStep.error} />
+              {working && <Working what={aiStep.variables?.path === 'deep-dive' ? ASSISTANT_NAME + ' is taking a closer look' : ASSISTANT_NAME + ' is filling in the steps'} />}
+              {/* Hidden, not taken away, while Pepper reads: the answers are still there when a send fails. */}
+              {asks && (
+                <div className={cn(working && 'hidden')}>
+                  <QuestionsCard opening={o} readOnly={readOnly} busy={working} onAnswer={answers => aiStep.mutate({ path: 'answers', body: { answers } })} />
+                </div>
+              )}
+              {step === 'venue' && <VenueStep {...props} onBack={null} ai={ai} told={told} setTold={setTold} describing={working} onDescribe={input => aiStep.mutate({ path: 'describe', body: { input } }, { onSuccess: () => setTold(null) })} />}
+              {step === 'brand' && <BrandStep {...props} />}
+              {step === 'menu' && <MenuStep {...props} />}
+              {step === 'hours' && <HoursStep {...props} />}
+              {step === 'tables' && <TablesStep {...props} />}
+              {step === 'rest' && <RestStep {...props} onDeepDive={area => aiStep.mutate({ path: 'deep-dive', body: { area } })} />}
+              {step === 'check' && <CheckStep o={o} readOnly={readOnly} onBack={back} onGo={setStep} creating={create.isPending} error={create.error} onCreate={() => create.mutate()} />}
+              {o.history?.length > 0 && <HistoryCard opening={o} />}
+              {!readOnly && (asksDelete
+                ? <Ask testid="nl-delete" title="Delete this setup?" text="Nothing has been created yet, so only what you filled in here goes." yes="Yes, delete it" no="Keep it"
+                    busy={remove.isPending} error={remove.error} onYes={() => remove.mutate()} onNo={() => setAsksDelete(false)} />
+                : <Btn kind="quiet" className="-ml-3" onClick={() => setAsksDelete(true)} data-testid="nl-delete">Delete this setup</Btn>)}
             </div>
-          )}
-        </div>
+          </div>
+        )}
+      </div>
+      {pending && (
+        <Modal title="Save this step first?" onClose={() => setPending(null)} dirty={false} testid="wz-pending"
+          footer={<>
+            <Btn kind="main" busy={savingAway} data-testid="wz-pending-save"
+              onClick={async () => {
+                setSavingAway(true)
+                const ok = await guard.current?.save()
+                setSavingAway(false)
+                // Refused: back to the step, where the reason is beside its button.
+                if (ok === false) setPending(null)
+                else setStep(pending)
+              }}>Save and go</Btn>
+            <Btn disabled={savingAway} onClick={() => setStep(pending)} data-testid="wz-pending-discard">Don&apos;t save</Btn>
+            <Btn kind="quiet" disabled={savingAway} onClick={() => setPending(null)}>Stay here</Btn>
+          </>}>
+          <p className="text-sm">What you changed on {steps[index]?.name} isn&apos;t saved yet.</p>
+        </Modal>
       )}
     </div>
   )
 }
 
+const KIND = { scope: 'First look', answers: 'Your answers', deep_dive: 'A closer look', change: 'A change you asked for' }
+
+/** What was asked of Pepper and what it said, folded away. */
 function HistoryCard({ opening }) {
   const [open, setOpen] = useState(false)
   const qText = new Map(opening.history.flatMap(h => h.questions.map(q => [q.id, q.text])))
-  const KIND = { scope: 'First look', answers: 'Answers', deep_dive: 'Closer look', change: 'Change asked for' }
   return (
-    <section className="rounded-xl border bg-background">
-      <button type="button" onClick={() => setOpen(v => !v)} className="w-full flex items-center gap-2 px-4 min-h-[48px] text-sm font-medium touch-manipulation" aria-expanded={open}>
-        {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}<MessageSquareText className="w-4 h-4" />{ASSISTANT_NAME}&apos;s help
-        <span className="text-xs text-muted-foreground font-normal">({opening.history.length} {opening.history.length === 1 ? 'step' : 'steps'})</span>
-      </button>
+    <div className="space-y-3">
+      <Btn kind="quiet" className="-ml-3" onClick={() => setOpen(v => !v)} aria-expanded={open}>
+        {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />} What {ASSISTANT_NAME} did here ({plural(opening.history.length, 'step')})
+      </Btn>
       {open && (
-        <div className="px-4 pb-4 space-y-3 text-sm">
-          {opening.input && <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground mb-1">The description</p><p className="whitespace-pre-wrap">{opening.input}</p></div>}
+        <Section>
+          {opening.input && <div className="text-sm"><p className="font-semibold">What you told it</p><p className="whitespace-pre-wrap">{opening.input}</p></div>}
           {opening.history.map((h, i) => (
-            <div key={i} className="border-l-2 pl-3">
-              <p className="text-xs text-muted-foreground">{KIND[h.kind] || h.kind}{h.area ? ': ' + areaLabel(h.area) : ''} · {new Date(h.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{h.by ? ' · ' + h.by : ''}</p>
+            <div key={i} className="text-sm space-y-1">
+              <p className="font-semibold">{KIND[h.kind] || h.kind}{h.area ? ': ' + areaLabel(h.area) : ''}</p>
+              <p className="text-muted-foreground">{new Date(h.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{h.by ? ', ' + h.by : ''}</p>
               {h.request && <p>&quot;{h.request}&quot;</p>}
-              {h.answers && Object.entries(h.answers).map(([qid, v]) => <p key={qid}><span className="text-muted-foreground">{qText.get(qid) || qid}</span> {v || <em>left to {ASSISTANT_NAME}</em>}</p>)}
-              {h.summary && <p className="text-muted-foreground italic">{h.summary}</p>}
+              {h.answers && Object.entries(h.answers).map(([qid, v]) => <p key={qid}><span className="text-muted-foreground">{qText.get(qid) || qid}</span> {v || 'Left to ' + ASSISTANT_NAME}</p>)}
+              {h.summary && <p>{h.summary}</p>}
             </div>
           ))}
-        </div>
+        </Section>
       )}
-    </section>
+    </div>
   )
 }
 
 // ── The page ────────────────────────────────────────────────────
 
-export default function NewLocation() {
+function NewLocation() {
   const api = useApi()
-  const nav = useNavigate()
   const { id } = useParams()
-  const { canManage, loaded } = usePermission('venues')
-  const { data: openings = [] } = useQuery({ queryKey: ['store-openings'], queryFn: () => api.get(BASE) })
-  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-  const readOnly = loaded && !canManage
+  const perm = usePermission('venues')
+  const openings = useQuery({ queryKey: ['store-openings'], queryFn: () => api.get(BASE) })
+  const venues = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   return (
-    <div className="flex flex-col h-full overflow-hidden" data-testid="new-location">
-      <div className="flex items-center gap-3 px-4 lg:px-6 h-14 border-b shrink-0 bg-background">
-        {id && <button type="button" onClick={() => nav('/new-location')} className="p-2 -ml-2 rounded-lg touch-manipulation lg:hidden" aria-label="All venue setups"><ArrowLeft className="w-5 h-5" /></button>}
-        <Store className="w-5 h-5 text-primary" />
-        <h1 className="font-semibold truncate">New venue</h1>
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-4 lg:p-6 flex flex-col lg:flex-row gap-4 lg:gap-6 max-w-[1400px]">
-          <div className={cn(id && 'hidden xl:block')}>
-            <OpeningList openings={openings} current={id} canManage={canManage} onNew={() => nav('/new-location')} />
-          </div>
-          <main className="flex-1 min-w-0 space-y-4">
-            {readOnly && <ReadOnlyNotice what="new venues" />}
-            {id ? <WizardView key={id} id={id} venues={venues} readOnly={readOnly} /> : <StartCard venues={venues} readOnly={readOnly} />}
-          </main>
-        </div>
-      </div>
+    <div className="h-full flex flex-col overflow-hidden" data-testid="new-location">
+      {/* What a first venue is asked differs, so nothing is asked before the venues are here. */}
+      {!venues.data ? (
+        <>
+          <PageHeader title="New venue" />
+          <Page>{venues.error ? <div className="max-w-3xl"><ErrorNote error={venues.error} /></div> : <Spinner />}</Page>
+        </>
+      ) : id ? <WizardView key={id} id={id} venues={venues.data} perm={perm} />
+        : <StartPage openings={openings.data || []} loading={openings.isLoading} error={openings.error} venues={venues.data} perm={perm} />}
     </div>
   )
 }
+
+export default inRole('venues', 'New venue', NewLocation)

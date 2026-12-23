@@ -19,9 +19,13 @@ export function Section() {
       </P>
       <H3>Setting it up</H3>
       <P>
-        Open <strong>Online ordering setup</strong> (in the menu, or at the foot of Online orders) and pick
-        the venue. Nothing changes on your website until you tick{' '}
-        <strong>Take online orders for collection</strong> and press Save.
+        Open <strong>Online ordering setup</strong> (in the menu, or at the foot of Online orders), at
+        the venue in the bar at the top. It says whether guests can order there and lists what still stops them,
+        each with a button to where it is put right: no menu online, no hours, no way to pay, or your website
+        switched off. The settings are in four parts, <strong>Taking orders</strong>,{' '}
+        <strong>Menus and times</strong>, <strong>Payment</strong> and <strong>Messages</strong>, with one{' '}
+        <strong>Save changes</strong> for all of them. Nothing changes on your website until you switch on{' '}
+        <strong>Take online orders for collection</strong> and save.
       </P>
       <P>
         This is not the <strong>Online ordering</strong> section of the Website builder. That
@@ -78,18 +82,24 @@ export function Section() {
       <DataTable
         head={['Setting', 'What it does']}
         rows={[
-          ['Menus', "The menus guests can order from at this location, with their times. Which menus are online, and when each is on, are set on Menus > Menu times (the Website column), together with the kiosks and tills: Choose menus and their times on Menu times opens it. Dishes you switch off for ordering, or dishes without a price, are left out."],
-          ['Ordering hours', "When guests can collect, per day. Filled in from your opening hours the first time. A day can have several windows, such as lunch and dinner. No window = closed."],
-          ['Preparation time', "The earliest a new order can be ready. ASAP orders are promised this many minutes from now."],
-          ['Time slots / orders per slot', "Guests pick a collection time from these slots. Set a maximum per slot and full slots are greyed out."],
-          ['Order ahead', "How many days ahead guests can order. 0 = today only."],
-          ['Minimum order, tips', "A minimum basket value, and optional tip choices at checkout."],
+          ['Menus', "The menus guests can order from at this location, with their times. Which menus are online, and when each is on, are set on Menus > Menu times (the Website column), together with the kiosks and tills: Change on Menu times opens it. Dishes you switch off for ordering, or dishes without a price, are left out."],
+          ['When guests can collect', "For each day. Filled in from your opening hours the first time. Add times gives a day more than one, such as lunch and dinner. A day with none takes no orders. For a night that runs past midnight, end it at 23:59 and start the next day at 00:00."],
+          ['An order is ready ... minutes after it comes in', "The earliest a new order can be ready. An order for as soon as possible is promised this many minutes from now."],
+          ['Guests choose a time every ... minutes, at most ... orders for each', "Guests pick a collection time from these. A time that is full can't be picked; leave the number empty for no limit."],
+          ['Guests can order ... days ahead', "0 is today only."],
+          ['Guests can ask for it as soon as possible', "On: they needn't pick a time."],
+          ['Pause for now', "Guests still see the menu but can't order. It stays paused until someone resumes it, here or with Resume orders on Online orders. You can write what guests read meanwhile."],
+          ['Smallest order and tips', "The least a basket can come to, and the tips offered at checkout: up to five whole numbers from 1 to 50, with a comma between them. One that can't be offered, such as 12.5, is named beside the box and nothing is saved until you change it."],
           ['Collection orders are / Count online sales under', "The order type online collection orders count as (Collection to start with): it decides each dish's tax (Menus, Tax rates) and how the order shows in the kitchen. Optionally, the revenue stream online sales count under (Store tech), for reports and tax exceptions that name it."],
-          ['Accept automatically', "Off: each new order waits on the board until someone taps Accept. On: it goes straight to Being made."],
-          ['Payment methods', "Pay at the counter, Card (Stripe) once your Stripe account is connected (see Card payments with Stripe below), and Test payment for trying the flow before going live: no money moves, so turn it off before real orders."],
-          ['Messages', "Collection instructions (on the ordering page, and in the order confirmed and order ready emails) and a note for the order confirmed email. Each is left out of an email while it is empty. The links under them open each order email on the Emails page."],
+          ['Accept new orders without asking', "Off: each new order waits on the board until someone taps Accept. On: it goes straight to Being made."],
+          ['How guests pay', "Pay at the counter, Card (Stripe) once your Stripe account is connected (see Card payments with Stripe below), and Test payment for trying the flow before going live: no money moves, so turn it off before real orders. With more than one, drag them into the order guests see."],
+          ['Messages', "Collection instructions (on the ordering page, and in the order confirmed and order ready emails) and a note for the order confirmed email. Each is left out of an email while it is empty. The buttons under them open each order email on the Emails page."],
         ]}
       />
+      <P>
+        Staff can pause orders, or take them later today, from Online orders while you have the setup open:
+        your save keeps what they did, and changes only what you changed.
+      </P>
       <P>
         On your website, the ordering page is <Mono>/order</Mono> (with several venues, guests
         pick a location first). Link to it from any button: the link picker lists{' '}
@@ -103,13 +113,13 @@ export function Section() {
         fee for online orders, if it has one, is taken from each payment by Stripe.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Online orders → <strong>Online ordering setup</strong> → Payment methods → <strong>Your Stripe account</strong> →{' '}
+        <li>Online orders → <strong>Online ordering setup</strong> → Payment → <strong>Your Stripe account</strong> →{' '}
           <strong>Connect Stripe</strong> (an owner or admin). Stripe&apos;s own page asks for your business details and
           bank account, then sends you back here.</li>
         <li>Back here the card says how it went: <strong>Your Stripe sign-up isn&apos;t finished</strong> (tap{' '}
-          <strong>Continue on Stripe</strong>), <strong>Stripe is checking your details</strong> (Stripe emails you if it
+          <strong>Carry on at Stripe</strong>), <strong>Stripe is checking your details</strong> (Stripe emails you if it
           needs anything; tap <strong>Check again</strong> later), or <strong>Stripe is connected and can take payments</strong>.</li>
-        <li>Switch on <strong>Card (Stripe)</strong> in the payment methods and Save. Until Stripe says your account can
+        <li>Tick <strong>Card (Stripe)</strong> under How guests pay and save. Until Stripe says your account can
           take payments, guests don&apos;t see it.</li>
       </ol>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -121,9 +131,9 @@ export function Section() {
           through Stripe, with the platform&apos;s fee on that amount. Rejecting or cancelling a paid order refunds it.</li>
         <li>Apple Pay and Google Pay are set up for your website&apos;s address when the account is ready (the card lists
           each address). A custom domain added later is added the next time you tap <strong>Check again</strong>.</li>
-        <li><strong>Unlink</strong> (asks first) takes Card (Stripe) off checkout and stops Stripe card machines on the
+        <li><strong>Disconnect</strong> (asks first) takes Card (Stripe) off checkout and stops Stripe card machines on the
           account. The account and its payments stay at Stripe, still linked to the platform there, so orders, deposits
-          and voucher sales paid on it are still refunded from here onto it, after Unlink and after you connect another
+          and voucher sales paid on it are still refunded from here onto it, after you disconnect it and after you connect another
           account. Only Stripe itself can refuse that (if the account was closed or cut off from the platform), in its
           own words.</li>
         <li>The same account can run your Stripe card machines on tills and kiosks (Card machines, below).</li>
@@ -164,7 +174,7 @@ export function Section() {
           says which.</li>
         <li>No platform fee is taken on payments to your own account: Stripe allows one only through Connect, so
           orders and gift voucher sales record a fee of 0.</li>
-        <li><strong>Change keys</strong> after rolling a key in Stripe: the new keys are checked and the notices set up
+        <li><strong>Change the keys</strong> after rolling a key in Stripe: the new keys are checked and the notices set up
           again, and the old notices endpoint is taken off your account (with the new key when the old one was rolled
           and Stripe no longer takes it). Until you add the new key, refunds and payments say{' '}
           <strong>Stripe doesn&apos;t accept your group&apos;s saved secret key any more</strong>: add your keys again
@@ -172,7 +182,7 @@ export function Section() {
           the card says <strong>Stripe doesn&apos;t accept your saved secret key</strong>, and card payments online,
           deposits, gift voucher sales and Stripe card machines stay off until the keys are added again (test keys
           too). That is about the key, not the account: it never says to finish activating.{' '}
-          <strong>Remove keys</strong> (asks first) stops card payments until keys are added again.</li>
+          <strong>Remove the keys</strong> (asks first) stops card payments until keys are added again.</li>
         <li>Each payment is refunded on the account it was paid to, in the mode it was paid in. If the platform later
           moves your group back to Connect (or you add keys of another account), payments taken before can&apos;t be
           refunded here any more: the order or sale says so, and you refund them in that account&apos;s Stripe
@@ -184,36 +194,35 @@ export function Section() {
       </ul>
       <H3>Dishes and options</H3>
       <P>
-        On the <strong>Menus</strong> page each dish has an <strong>Online ordering</strong>{' '}
-        box: <strong>Can be ordered online</strong>. Its VAT comes from the <strong>Tax</strong> box
-        on the dish, its section or its menu, with exceptions for order types such as Collection,
+        On the <strong>Menus</strong> page, open a dish and then <strong>Ordering</strong>: tick{' '}
+        <strong>Guests can order it online</strong>. Its VAT comes from <strong>Tax</strong> on the
+        dish (under More details), its section or its menu, with exceptions for order types such as Collection,
         so you can set a whole section of cold dishes to 0% for takeaway once instead of dish by
         dish (see Tax, Order Types &amp; Streams). In the UK hot takeaway food is 20% and most cold
         takeaway food is 0%.
       </P>
       <P>
-        <strong>Minimum order quantity</strong> (same box, − and + buttons, None = no minimum) makes
-        guests order at least that many of a dish, for example spring rolls, minimum 2. It counts every
+        <strong>The fewest they can order</strong>, in the same place (&minus; and + buttons; None is no
+        minimum), makes guests order at least that many of a dish, for example 2 spring rolls. It counts every
         portion of the dish in the basket whatever the options. The dish card on your ordering page
         shows <em>Min 2</em>, the dish window starts at the minimum and won't go below it, and taking
-        the basket below the minimum removes the dish. The dish row on the Menus page shows the same
-        badge.
+        the basket below the minimum removes the dish. The dish&apos;s row on the Menus page says{' '}
+        <em>at least 2 online</em>.
       </P>
       <P>
-        Choices come from <strong>Menus → Dish options</strong>. Each group now says how it
-        is priced and how many options a guest picks: a protein or size group is{' '}
-        <strong>the dish price, pick 1</strong>; an extras group is{' '}
-        <strong>added on top, pick 0 to 3</strong> (for example). In a dish-price group, an option
+        Choices come from <strong>Menus → Dish options</strong>. Each group says how many a guest
+        picks and what the price does: a protein or size group says{' '}
+        <strong>Pick 1. The option sets the price.</strong> An extras group says, for example,{' '}
+        <strong>Pick up to 3. Prices are added to the dish.</strong> Where the option sets the price, one
         left empty or at £0 keeps the dish&apos;s own price: a flavour group with every flavour at £0 on
         a £12.99 dish sells at £12.99 (not £0), and the menu doesn&apos;t say &quot;from&quot; unless the
         options really change the price.
       </P>
       <P>
-        The menu&apos;s own option settings (in the menu&apos;s details) apply to online ordering,
-        the self-order kiosks and the tills too, the same as on your website and printed menu.{' '}
-        <strong>Don&apos;t show the variant
-        option at all if it isn&apos;t priced</strong> leaves options with no price (or £0) out, so
-        guests and staff can&apos;t pick them. <strong>Don&apos;t show a price on zero-priced variants</strong>{' '}
+        Two choices in the menu&apos;s <strong>Settings</strong>, under <strong>Prices and tax</strong>, apply
+        to online ordering, the self-order kiosks and the tills too, the same as on your website and printed
+        menu. <strong>Leave out options with no price</strong> leaves options with no price (or £0) out, so
+        guests and staff can&apos;t pick them. <strong>Don&apos;t show £0.00 beside an option</strong>{' '}
         keeps a £0 option but shows no price next to it.
         An option with no price of its own leaves the dish at its own price.
       </P>
@@ -223,8 +232,8 @@ export function Section() {
         Back and Next at the bottom (Next says what&apos;s missing until the step is done), each
         picked dish&apos;s options under it (as the deal asks them, see Menus &rarr; Options in a
         meal deal), and a last page that lists the whole combo with the
-        quantity, a note and Add. Optional groups set to show a button wait behind &ldquo;+ Extras&rdquo;,
-        and groups that allow more than once have &minus; and + counters. The basket lists each
+        quantity, a note and Add. Groups set to <strong>Wait behind a button, don&apos;t open by
+        itself</strong> wait behind &ldquo;+ Extras&rdquo;, and groups that allow more than once have &minus; and + counters. The basket lists each
         combo&apos;s picks under it, and an automatic combo found among separate dishes shows its saving
         as a line in the basket. Orders, the confirmation email, the orders board and the kitchen screens
         show the picks too.
@@ -270,10 +279,10 @@ export function Section() {
           ['See new orders', "A new order is an amber card under New. The board updates by itself when an order comes in or changes, when orders are paused or resumed and when a dish is sold out, on every tablet and phone showing it, for everyone whose role has Online orders at View or above. It also checks every 30 seconds. If it can't be reached, the orders it has stay on screen and a red line says new ones may be missing."],
           ['Hear new orders', "Tap Turn the sound on once when you open the board (browsers only play sound after a tap). It then says Sound is on. On the phone it is the speaker button."],
           ['Accept', "Tap Accept on the card. Need longer? Open it and tap Accept, 10 min, up to 45 min: the ready time moves only if that is later than the guest's."],
-          ['Move it along', "Each card has one filled button, the next step: Ready (the guest gets an email), then Collected. To mark one as Preparing first, open it."],
+          ['Move it along', "Each card has one filled button, the next step: Ready (the guest gets an email), then Collected. When a card moves, the next one takes its place, so taps do nothing for a moment: a double tap never moves two orders. To mark one as Preparing first, open it."],
           ['See what is late', "Each card says how far off its time is: in 12 minutes, or 4 minutes late in red. A ready order past its time says 4 minutes ago: the guest is late, not the kitchen."],
           ['Push the time back', "Open the order and tap +10 min, +15 min or +30 min. The guest sees the new time on their order page."],
-          ['Record payment at the counter', "Paid cash or Paid card on an unpaid order."],
+          ['Record payment at the counter', "Open an unpaid order and tap Paid cash or Paid card. Or just tap Collected: with money still to take it asks first (Take £29.61 first?), and Paid cash or Paid card records it and marks the order collected. Collected without paying leaves it Not paid: find it under Done, open it, and the two buttons are still there."],
           ['Refund', "Open the order, tap Refund, say how much to give back (at most what was paid), then Yes, refund. Online payments go back to the card; cash or card-terminal payments are only recorded, so hand the money back."],
           ['Reject or cancel', "Open the order and tap Reject this order (a new one) or Cancel this order. Say why if you like (the guest is told), then Yes. Anything paid online is refunded automatically. If that refund doesn't go through, the order says so in red beside Refund: tap Refund to try again."],
           ['Print a ticket', "Open the order and tap Print ticket: an 80mm ticket, through the browser."],
@@ -337,9 +346,9 @@ export function Section() {
       <P>
         The three order emails, <strong>Order confirmed</strong>, <strong>Order ready</strong>{' '}
         and <strong>Order cancelled</strong>, are designed on the <strong>Emails</strong> page (Guest
-        emails explains the designer), like the booking emails: open one from the links under Messages for guests in Online ordering setup, or
-        pick it on the Emails page under Online orders. Each location can have its own design, or
-        use the group's; until you save one, the built-in design is sent. Change the subject and
+        emails explains the designer), like the booking emails: open one from the buttons under Messages in Online ordering setup, or
+        tap it on the Emails page under Online orders. Each venue can have words of its own, or
+        send the group's; until you save any, guests get the standard ones. Change the subject and
         the words, add pictures and buttons, and move the order's details block (its dishes, options,
         meal deal parts, notes and totals; untick Show the VAT included in the block to leave the VAT
         lines out).
@@ -356,7 +365,7 @@ export function Section() {
         (the card part refunded to the guest&apos;s account and the gift voucher part put back on the
         voucher, each said on its own).
         A line whose field is empty for an order, such as no allergy note or no refund, is left out.
-        Each email sent is listed under Sent emails on the Emails page.
+        Each email sent is listed on Emails sent.
       </P>
       <H3>Transactions: every online sale and how it was paid</H3>
       <P>

@@ -13,7 +13,9 @@
 //   POST /:id/open         Open in Pepper: the photo copied as the opener's own
 //                          unsent chat file, and the words for the first message
 //                          ({ text, files }); the chat sends them (that is the
-//                          model call). The capture is then opened.
+//                          model call). The capture is then opened. While no
+//                          chat can start (chatCanStart()) it is refused and
+//                          stays on the list.
 //   POST /:id/dismiss      off the list, with who and when
 //
 // Who sees a capture: the account that made it, and anyone who manages Pepper
@@ -26,7 +28,8 @@ import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import { saveUpload, MAX_BYTES } from '../ai/attachments.js'
 import { ToolError } from '../ai/context.js'
-import { ASSISTANT_NAME, CAPTURE_WORDS, captureText } from '../../../shared/assistant.js'
+import { chatConfigured, chatUnitsLeft, getAiSettings, personUnitsLeft } from '../ai/settings.js'
+import { ASSISTANT_NAME, CAPTURE_WORDS, NOT_SET_UP, captureText } from '../../../shared/assistant.js'
 
 export const NOTE_MAX = 2000
 const MAX_UPLOAD = MAX_BYTES.image
@@ -71,6 +74,15 @@ async function visibleCapture(req, id) {
      WHERE c.id = ${ok.data} AND c.tenant_id = ${req.tenantId}`)
   if (!c || (c.user_sub !== req.user.sub && level !== 'manage')) throw httpError(404, 'Capture not found')
   return c
+}
+
+/** What the chat itself refuses before it asks the model (POST /api/ai/chat), said before the capture leaves the list: opened first, it was lost with the refusal. */
+async function chatCanStart(req) {
+  if (!(await chatConfigured())) throw httpError(503, NOT_SET_UP)
+  if (!(await getAiSettings(req.tenantId)).staff_enabled) throw httpError(403, ASSISTANT_NAME + ' is switched off for your group (' + ASSISTANT_NAME + ', Settings).')
+  if (await chatUnitsLeft(req.tenantId) <= 0) throw httpError(429, 'This month\'s allowance for ' + ASSISTANT_NAME + ' is used up. It waits here until next month.')
+  const mine = await personUnitsLeft(req.tenantId, req.user.sub)
+  if (mine !== null && mine <= 0) throw httpError(429, 'You\'ve used your share of ' + ASSISTANT_NAME + ' for today. It waits here until tomorrow.')
 }
 
 /** The waiting captures this person may see, as For review items (GET /api/ai/review). */
@@ -163,6 +175,7 @@ export default async function captureRoutes(app) {
   app.post('/:id/open', async req => {
     const c = await visibleCapture(req, req.params.id)
     if (c.status === 'dismissed') throw httpError(409, 'This capture was dismissed.')
+    await chatCanStart(req)
     return withTenant(req.tenantId, async tx => {
       let files = []
       if (c.attachment_id) {

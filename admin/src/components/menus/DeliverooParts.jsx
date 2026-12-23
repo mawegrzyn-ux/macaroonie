@@ -203,13 +203,14 @@ export function CodesModal({ tags, settings, onChange, onClose, usedCodes, canEd
 export function PriceModal({ rows, settings, onApply, onUndo, onClose }) {
   const [mode, setMode] = useState('pct')
   const [pct, setPct] = useState(10)
+  const [down, setDown] = useState(false)
   const [amount, setAmount] = useState('')
   const [round, setRound] = useState(settings.price_round_pence || 1)
   const [roundMode, setRoundMode] = useState(settings.price_round_mode || 'up')
   const priced = rows.filter(r => pricePence(r.values.delivery_price) != null)
   const sample = priced[0]
-  const preview = p => mode === 'pct' ? priceRule(p, pct, round, roundMode) : pricePence(amount)
-  const ok = mode === 'pct' ? pct != null && pct !== 0 : (pricePence(amount) ?? 0) > 0
+  const preview = p => mode === 'pct' ? priceRule(p, down ? -pct : pct, round, roundMode) : pricePence(amount)
+  const ok = mode === 'pct' ? pct > 0 : (pricePence(amount) ?? 0) > 0
   const many = mode === 'pct' ? priced.length : rows.length
   return (
     <Modal title={'Change ' + rows.length + (rows.length === 1 ? ' price' : ' prices')} onClose={onClose} dirty={false}
@@ -225,10 +226,8 @@ export function PriceModal({ rows, settings, onApply, onUndo, onClose }) {
         <>
           <Field group label="From the price each has now">
             <div className="flex items-center gap-2 text-sm">
-              <Segmented value={pct < 0 ? 'down' : 'up'} label="Up or down" onChange={v => setPct(p => Math.abs(p || 0) * (v === 'down' ? -1 : 1))}
-                options={[{ value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }]} />
-              <NumberBox value={Math.abs(pct ?? 0)} decimals={2} max={200} ariaLabel="Percent" className="w-20"
-                onChange={v => setPct(p => (v == null ? null : (p < 0 ? -v : v)))} />%
+              <Segmented value={down} label="Up or down" onChange={setDown} options={[{ value: false, label: 'Up' }, { value: true, label: 'Down' }]} />
+              <NumberBox value={pct} decimals={2} max={200} ariaLabel="Percent" className="w-20" onChange={setPct} />%
             </div>
           </Field>
           <Field group label="Rounded">

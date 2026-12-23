@@ -23,12 +23,12 @@ export function Section() {
         head={['Card', 'Shows']}
         rows={[
           ['Your pins', 'Your own pins, the same as on Home.'],
-          ['Bookings today', 'Today\'s confirmed bookings: how many, how many guests, how many are still to come and what was paid in deposits.'],
-          ['Next to arrive', 'The next eight bookings today, soonest first.'],
+          ['Bookings today', 'Today\'s confirmed bookings: how many, how many guests, how many are still to come and what was paid in deposits. For people who can open Bookings.'],
+          ['Next to arrive', 'The next eight bookings today, soonest first. For people who can open Bookings.'],
           ['Venues', 'Your venues, how many tables each has, and which are hidden from guests.'],
           ['H&S checks today', 'How today\'s checklists and temperature, holding, cooking and delivery checks stand, venue by venue. A delivery that failed a check with nothing written about it counts as late.'],
           ['H&S checks this week', 'The same for each day of this week, Monday to Sunday, with how many checks were done.'],
-          ['Allergy check', 'Pick a menu, search a dish, or press Allergens & diet and tap tags in the grid to list dishes that have them or are free from them. Contains, May contain and Can be removed look different, and Nothing recorded means nobody has filled that dish in: check first. For a guest who is waiting, the Allergy check page is quicker (see Menus).'],
+          ['Allergy check', 'Pick a menu and search a dish, or tap Allergens & diet and then what the guest can\'t have: dishes with it, or that may contain it, are left out. Contains, May contain and Can be left out look different, and Nothing recorded means nobody has filled that dish in: check first. For a guest who is waiting, the Allergy check page is quicker (see Menus).'],
           ['Stock', 'Each venue in a line: counts to approve, transfers to receive, flagged items to review, the last full count and, with Costing view and Till reports view, this week\'s theoretical food cost and the latest actual. Needs Stock view; tap a venue for its Stock page.'],
         ]}
       />

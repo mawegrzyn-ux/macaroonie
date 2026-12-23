@@ -39,7 +39,13 @@
 //   itemFlag(row, settings)                               flagged by the item rule
 //   periodVariance({ items, net_food_pence, settings })   every item, the totals, food cost (actual
 //                                                         only once every item sales used is counted), the band
-//   isFoodSale(row)                                       a dish_cost_days row counted in net food sales
+//   isFoodSale(row)                                       a dish_cost_days row counted in net food and drink sales
+//
+// Food cost % and drink cost % are apart, and retail goods are in neither
+// (inventory.drink-cost, 23 Dec 2026): net sales by what each dish is
+// (shared/drinks.js saleKind()), an item's actual and theoretical usage shared
+// by what the dishes that used it were (kindShares()). The band and an item's
+// share stay over food and drink sales together.
 //   explainVariance(facts)                                the evidence for an item, each with its fix
 //   EVIDENCE_KINDS, PERIOD_STATUSES, periodWords(period)
 //
@@ -48,6 +54,7 @@
 
 import { stockOnHand, runningBalance, MOVE_KINDS } from './stock.js'
 import { costShare } from './costing.js'
+import { saleKind, kindShares, addKinds, SALE_KINDS } from './drinks.js'
 
 export const VARIANCE_DEFAULTS = { band_pct: 1, item_pct: 3, item_pounds: 50 }
 export const PERIOD_STATUSES = { open: 'Open', closed: 'Closed' }
@@ -71,7 +78,7 @@ export function varianceSettings(row = null) {
 /** Why a band can't be saved, or null: { band_pct 0..100, item_pct 0..1000, item_pounds >= 0 }. */
 export function settingsProblem(b) {
   const bad = (v, max) => v == null || !Number.isFinite(Number(v)) || Number(v) < 0 || (max != null && Number(v) > max)
-  if (bad(b?.band_pct, 100)) return 'The venue band is points of food sales, from 0 to 100'
+  if (bad(b?.band_pct, 100)) return 'The venue band is points of food and drink sales, from 0 to 100'
   if (bad(b?.item_pct, 1000)) return 'The item rule\'s percentage is from 0 to 1000'
   if (bad(b?.item_pounds, null)) return 'The item rule\'s pounds can\'t be below 0'
   return null
@@ -87,9 +94,12 @@ export function settingsProblem(b) {
  * are null and the other figures run to `to`. Moves at the very moment of a
  * count are inside it (on hand's rule): the window is (from, closing].
  * price: pounds per base unit (null: no pounds). late: late sales of a
- * closed period that landed here (base units), added to theoretical.
+ * closed period that landed here (base units), added to theoretical;
+ * lateKinds: how they split between food, drinks and retail goods. `kinds` is
+ * that split of the theoretical usage (each usage move's own; one with none is
+ * food).
  */
-export function itemVariance({ moves = [], from, to = null, price = null, late = 0 } = {}) {
+export function itemVariance({ moves = [], from, to = null, price = null, late = 0, lateKinds = null } = {}) {
   const fromT = time(from)
   const toT = to == null ? Infinity : time(to)
   const list = (moves || []).filter(m => time(m.at) <= toT)
@@ -116,6 +126,10 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   const adjusted = sum(['adjustment'])
   const lateQty = round4(num(late))
   const theoretical = round4(-sum(['usage']) + lateQty)
+  const kinds = { food: 0, drink: 0, goods: 0 }
+  for (const m of inside) if (m.kind === 'usage' && !m.late) addKinds(kinds, -num(m.qty_base), m.kinds)
+  addKinds(kinds, lateQty, lateKinds)
+  for (const k of Object.keys(kinds)) kinds[k] = round4(kinds[k])
   // Phase 9b: what went back to the supplier (the 'return' moves, below zero on the ledger).
   const returns = round4(-sum(['return'])) || 0
   const closing = closingMove ? round4(num(closingMove.qty_base)) : null
@@ -127,7 +141,7 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   return {
     opening, received, transfers_in, transfers_out, lost_in_transit, returns, closing,
     closing_at: closingMove?.at ?? null, counted: !!closingMove, opening_known: opening != null,
-    actual, theoretical, late: lateQty, waste, adjusted, explained, variance, unexplained,
+    actual, theoretical, kinds, late: lateQty, waste, adjusted, explained, variance, unexplained,
     price: p,
     actual_value: priced(actual, p), theoretical_value: priced(theoretical, p), waste_value: priced(waste, p),
     adjusted_value: priced(adjusted, p), explained_value: priced(explained, p), returns_value: priced(returns, p),
@@ -187,18 +201,22 @@ export function itemFlag(row, settings = VARIANCE_DEFAULTS) {
 
 /**
  * Every item of a period, the totals, the food cost and the band.
- * items: [{ item_id, name, base_unit, ...itemVariance() }]; net_food_pence:
- * the period's net food sales (pence, VAT out; null when not known or not to
- * be shown); settings: the group's band. Items with nothing in the period
+ * items: [{ item_id, name, base_unit, ...itemVariance(), usual_kinds? (what
+ * usually uses it, for one sales didn't use in the period) }]; net_food_pence
+ * and net_drink_pence: the period's net food sales and net drink sales (pence,
+ * VAT out; null when not known or not to be shown); settings: the group's band. Items with nothing in the period
  * (no stock either end, no moves) are left out. Rows are ranked by pounds of
  * unexplained loss (the biggest loss first, gains last), then by quantity.
  * -> { rows: [{ ...row, flagged, flag_why, share_pct }], totals,
  *      food_cost: { net_food_pence, complete, uncounted_used, actual_value, theoretical_value, actual_pct, theoretical_pct, gap_pts },
+ *      drink_cost: the same for drinks with net_drink_pence (null when no drink was sold or used),
  *      band, flagged }
  */
-export function periodVariance({ items = [], net_food_pence = null, settings = VARIANCE_DEFAULTS } = {}) {
+export function periodVariance({ items = [], net_food_pence = null, net_drink_pence = null, settings = VARIANCE_DEFAULTS } = {}) {
   const s = varianceSettings(settings)
-  const net = net_food_pence == null ? null : num(net_food_pence)
+  const netOf = { food: net_food_pence == null ? null : num(net_food_pence), drink: net_food_pence == null ? null : num(net_drink_pence) }
+  // The band and an item's share are over food and drink sales together: an item is in both.
+  const net = netOf.food == null ? null : netOf.food + netOf.drink
   const quiet = r => !num(r.opening) && !num(r.closing) && !num(r.received) && !num(r.transfers_in) && !num(r.transfers_out)
     && !num(r.theoretical) && !num(r.waste) && !num(r.adjusted) && !num(r.returns)
   const rows = (items || []).filter(r => !quiet(r)).map(r => {
@@ -227,35 +245,50 @@ export function periodVariance({ items = [], net_food_pence = null, settings = V
   // food cost and the gap aren't known and aren't given (complete false,
   // uncounted_used says how many). An item sales didn't use and nobody
   // counted is in neither side.
-  const uncountedUsed = rows.filter(r => r.actual == null && num(r.theoretical) !== 0).length
-  const complete = uncountedUsed === 0
-  const actualCost = complete ? round2(counted.reduce((t, r) => t + num(r.actual_value), 0)) : null
-  const food_cost = {
-    net_food_pence: net,
-    complete, uncounted_used: uncountedUsed,
-    actual_value: actualCost,
-    theoretical_value: totals.theoretical_value,
-    actual_pct: net == null || actualCost == null ? null : costShare(actualCost, net),
-    theoretical_pct: net == null ? null : costShare(totals.theoretical_value, net),
+  // Food and drinks each have their own, over the part of each item their
+  // dishes used (kindShares()); what retail goods used is in neither.
+  const shares = new Map(rows.map(r => [r, kindShares(r.kinds, r.usual_kinds)]))
+  const costOf = kind => {
+    const part = r => shares.get(r)[kind]
+    // What sales took of each item for this kind is known as it was (drinks taken back are below zero);
+    // what the counts found beyond it is shared as the usage was.
+    const theoryOf = r => (num(r.theoretical) && r.kinds ? num(r.theoretical_value) * num(r.kinds[kind]) / num(r.theoretical) : r.kinds && r.price != null ? num(r.kinds[kind]) * r.price : num(r.theoretical_value) * part(r))
+    const uncountedUsed = rows.filter(r => r.actual == null && num(r.theoretical) !== 0 && part(r) > 0).length
+    const complete = uncountedUsed === 0
+    const actualCost = complete ? round2(counted.reduce((t, r) => t + theoryOf(r) + (num(r.actual_value) - num(r.theoretical_value)) * part(r), 0)) : null
+    const theory = round2(rows.reduce((t, r) => t + theoryOf(r), 0))
+    const over = netOf[kind]
+    const c = {
+      ['net_' + kind + '_pence']: over,
+      complete, uncounted_used: uncountedUsed,
+      actual_value: actualCost,
+      theoretical_value: theory,
+      actual_pct: over == null || actualCost == null ? null : costShare(actualCost, over),
+      theoretical_pct: over == null ? null : costShare(theory, over),
+    }
+    c.gap_pts = c.actual_pct == null || c.theoretical_pct == null ? null : round2(c.actual_pct - c.theoretical_pct)
+    return c
   }
-  food_cost.gap_pts = food_cost.actual_pct == null || food_cost.theoretical_pct == null ? null : round2(food_cost.actual_pct - food_cost.theoretical_pct)
+  const food_cost = costOf('food')
+  const drink_cost = netOf.drink || rows.some(r => shares.get(r).drink > 0) ? costOf('drink') : null
   const bandPct = net == null ? null : costShare(totals.unexplained_value, net)
   const band = { band_pct: s.band_pct, unexplained_pct: bandPct, over: bandPct != null && Math.abs(bandPct) > s.band_pct }
-  return { rows, totals, food_cost, band, flagged: rows.filter(r => r.flagged).length, settings: s }
+  return { rows, totals, food_cost, drink_cost, band, flagged: rows.filter(r => r.flagged).length, settings: s }
 }
 
 /**
- * Whether a sold dish's row (dish_cost_days) counts in net food sales: food
- * and drink (itemType() 'food'), and a line with no menu dish (an open item,
- * GloriaFood's by name), never retail goods or a service. The catalogue's
- * type can't tell food from drink, so "food cost" here is food and drink,
- * as the counts and usage cover both.
+ * Whether a sold dish's row (dish_cost_days) counts in net food and drink
+ * sales, the band's: food, a drink, and a line with no menu dish (an open
+ * item, GloriaFood's by name), never retail goods or a service (saleKind() in
+ * shared/drinks.js, which tells food from drink for the cost percentages).
  */
 export function isFoodSale(row) {
-  if (!row) return false
-  if (row.left_out === 'service') return false
-  return row.item_type !== 'goods' && row.item_type !== 'service'
+  const kind = saleKind(row)
+  return kind === 'food' || kind === 'drink'
 }
+
+/** A cost %'s name by its kind: Food cost, Drink cost. */
+export const COST_WORDS = { food: SALE_KINDS.food + ' cost', drink: SALE_KINDS.drink + ' cost' }
 
 // ── Explaining an item's variance ───────────────────────────────────────
 

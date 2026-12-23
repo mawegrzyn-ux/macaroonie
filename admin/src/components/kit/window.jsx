@@ -29,6 +29,9 @@ function useWindow(onClose, dirty) {
   const close = useRef(onClose)
   close.current = onClose
   const [asking, setAsking] = useState(false)
+  // What had the keyboard as this was first drawn: by the time an effect runs a box with autoFocus has taken it.
+  const [before] = useState(() => document.activeElement)
+  const first = useRef(null)   // that box: React's development double run gives the keyboard back once in between
   function leave() {
     const form = !!box.current?.querySelector(MAIN)
     if (outsideAction({ dirty, typed: typed.current, picked: picked.current, form }) === 'ask') setAsking(true)
@@ -37,10 +40,10 @@ function useWindow(onClose, dirty) {
   const leaveNow = useRef(leave)
   leaveNow.current = leave
   useEffect(() => {
-    const before = document.activeElement
     open.add(id)
     // The box itself, not its first field: a tablet's keyboard stays down until someone taps one.
-    if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true })
+    if (box.current?.contains(document.activeElement)) first.current = document.activeElement
+    else (first.current ?? box.current)?.focus({ preventScroll: true })
     function onKey(e) {
       if (!open.isTop(id) || e.defaultPrevented) return
       if (e.key === 'Escape') { e.preventDefault(); leaveNow.current(); return }
@@ -58,7 +61,7 @@ function useWindow(onClose, dirty) {
       document.removeEventListener('keydown', onKey)
       if (before?.isConnected && typeof before.focus === 'function') before.focus({ preventScroll: true })
     }
-  }, [id])
+  }, [id, before])
   return {
     asking, leave, body,
     // Its Close and its X: a window that knows it holds work asks there too.

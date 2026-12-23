@@ -245,7 +245,7 @@ export function RuleForm({ target, rule, canManage, invalidate = [], onSaved, te
           <button type="button" className={cn(btn.primary, 'h-12')} disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="rule-save">
             {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save rule
           </button>
-          {rule && <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">Take the rule off <ConfirmDelete label="Delete rule" onConfirm={() => del.mutate()} disabled={del.isPending} big /></span>}
+          {rule && <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">Take the rule off <ConfirmDelete label="Delete rule" onConfirm={() => del.mutate()} disabled={del.isPending} /></span>}
         </div>
       )}
     </div>

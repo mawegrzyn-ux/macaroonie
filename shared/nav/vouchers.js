@@ -11,6 +11,6 @@ export const pages = [
     section: 'Service', order: 45, catalogOrder: 95,
     accepts: ['tab'], tabs: ['vouchers', 'sales', 'designs', 'batches', 'settings'],
     keywords: 'vouchers gift vouchers gift cards voucher designs money vouchers item vouchers experience gift balance expiry outstanding issue voucher extend adjust cancel freeze sell vouchers online voucher shop website sales printed cards',
-    description: 'Gift vouchers: every voucher sold, what is outstanding, issuing them from the office and putting one right (extend, adjust, hold, cancel, a new code); what you sell as money or item vouchers, and the vouchers settings.',
+    description: 'Gift vouchers: every voucher sold, what is still to be spent, selling them from the office and putting one right (extend, adjust, hold, cancel, a new code); what you sell as money or item vouchers, and the vouchers settings.',
   },
 ]

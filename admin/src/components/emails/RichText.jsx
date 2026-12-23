@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils'
 import { typedLink } from '@shared/links.js'
 import { LINK_FIELD, TYPED_FIELD, fieldOf } from '@shared/emailRichText.js'
 import { fieldMap } from '@shared/emailDesign.js'
+import { Btn, IconBtn, inputCls } from '@/components/kit'
 import { FieldPicker, WORD_TYPES } from './FieldPicker'
 
 /** Whether an address is one of the email's link fields, written {key}. */
@@ -183,22 +184,22 @@ export function RichText({ doc, onChange, fields, readOnly = false, busy = false
   }
 
   return (
-    <div className="border rounded-md bg-background" data-testid={testId}>
+    <div className="border rounded-lg bg-background overflow-hidden" data-testid={testId}>
       {!readOnly && (
         <fieldset disabled={busy} className={cn('min-w-0 m-0 p-0 border-0', busy && 'opacity-50')} data-testid={testId && testId + '-tools'}>
-        <div className="flex flex-wrap items-center gap-0.5 border-b px-1 py-1 bg-muted/30" role="toolbar" aria-label={label + ': styles'}>
-          <ToolBtn active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Bold"><Bold className="w-4 h-4" /></ToolBtn>
-          <ToolBtn active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic"><Italic className="w-4 h-4" /></ToolBtn>
-          <ToolBtn active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline"><UnderlineIcon className="w-4 h-4" /></ToolBtn>
+        <div className="flex flex-wrap items-center border-b p-1" role="toolbar" aria-label={label + ': styles'}>
+          <ToolBtn icon={Bold} label="Bold" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} />
+          <ToolBtn icon={Italic} label="Italic" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} />
+          <ToolBtn icon={UnderlineIcon} label="Underline" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} />
           <Sep />
-          <ToolBtn active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} title="Large heading"><Heading2 className="w-4 h-4" /></ToolBtn>
-          <ToolBtn active={editor.isActive('heading', { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} title="Small heading"><Heading3 className="w-4 h-4" /></ToolBtn>
+          <ToolBtn icon={Heading2} label="Large heading" active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} />
+          <ToolBtn icon={Heading3} label="Small heading" active={editor.isActive('heading', { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()} />
           <Sep />
-          <ToolBtn active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} title="Bullet list"><List className="w-4 h-4" /></ToolBtn>
-          <ToolBtn active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} title="Numbered list"><ListOrdered className="w-4 h-4" /></ToolBtn>
+          <ToolBtn icon={List} label="Bullet list" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} />
+          <ToolBtn icon={ListOrdered} label="Numbered list" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} />
           <Sep />
-          <ToolBtn active={editor.isActive('link') || row === 'link'} onClick={openLink} title="Link"><Link2 className="w-4 h-4" /></ToolBtn>
-          <ToolBtn active={row === 'field'} onClick={() => setRow(r => (r === 'field' ? null : 'field'))} title="Insert field"><Braces className="w-4 h-4" /></ToolBtn>
+          <ToolBtn icon={Link2} label="Link" active={editor.isActive('link') || row === 'link'} onClick={openLink} />
+          <ToolBtn icon={Braces} label="Insert field" active={row === 'field'} onClick={() => setRow(r => (r === 'field' ? null : 'field'))} />
         </div>
         </fieldset>
       )}
@@ -206,38 +207,24 @@ export function RichText({ doc, onChange, fields, readOnly = false, busy = false
       {row === 'link' && (
         <div className="border-b p-2 space-y-2" data-testid="rich-link-row">
           <div className="flex items-center gap-2">
-            <p className="text-xs font-semibold flex-1">Link the words to</p>
-            <button type="button" onClick={() => setRow(null)} aria-label="Close the link choice"
-              className="w-12 h-12 inline-flex items-center justify-center rounded text-muted-foreground hover:bg-accent touch-manipulation">
-              <X className="w-4 h-4" />
-            </button>
+            <p className="text-sm font-semibold flex-1">Link the words to</p>
+            <IconBtn icon={X} label="Close the link choice" onClick={() => setRow(null)} />
           </div>
           {linkFields.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {linkFields.map(f => (
-                <button key={f.key} type="button" data-field={f.key} onClick={() => applyLink('{' + f.key + '}', f.label)}
-                  className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation">
-                  <Link2 className="w-3.5 h-3.5" />{f.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap gap-2">
+              {linkFields.map(f => <Btn key={f.key} data-field={f.key} onClick={() => applyLink('{' + f.key + '}', f.label)}><Link2 className="w-4 h-4" />{f.label}</Btn>)}
             </div>
           )}
-          <div className="flex gap-1">
+          <div className="flex gap-2">
             <input value={address} onChange={e => { setAddress(e.target.value); setRefused(false) }}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyTyped() } }}
               placeholder="or type an address: https://..., mailto: or tel:" aria-label="Or type an address"
-              className="flex-1 min-w-0 h-12 border rounded-md px-3 text-sm bg-background touch-manipulation" />
-            <button type="button" onClick={applyTyped} disabled={!address.trim()}
-              className="h-12 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 touch-manipulation">
-              Link
-            </button>
+              className={inputCls + ' flex-1 min-w-0'} />
+            <Btn kind="next" onClick={applyTyped} disabled={!address.trim()}>Link</Btn>
           </div>
-          {refused && <p className="text-xs text-destructive">That isn't a link we can send: type a web address (https://...), mailto: or tel:.</p>}
+          {refused && <p className="text-sm text-red-700" role="alert">That can't be sent as a link. Type a web address (https://...), mailto: or tel:.</p>}
           {editor.isActive('link') && (
-            <button type="button" onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setRow(null) }}
-              className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent touch-manipulation">
-              Remove the link
-            </button>
+            <Btn onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setRow(null) }}>Remove the link</Btn>
           )}
         </div>
       )}
@@ -261,14 +248,9 @@ export function RichText({ doc, onChange, fields, readOnly = false, busy = false
   )
 }
 
-function ToolBtn({ active, onClick, title, children }) {
-  return (
-    <button type="button" onMouseDown={e => e.preventDefault()} onClick={onClick} title={title} aria-label={title} aria-pressed={!!active}
-      className={cn('w-12 h-12 inline-flex items-center justify-center rounded text-foreground/70 hover:text-foreground hover:bg-accent touch-manipulation',
-        active && 'bg-primary/15 text-foreground')}>
-      {children}
-    </button>
-  )
+// The words keep their selection while a style is tapped.
+function ToolBtn({ icon, label, active, onClick }) {
+  return <IconBtn icon={icon} label={label} onMouseDown={e => e.preventDefault()} onClick={onClick} aria-pressed={!!active} className={active ? 'bg-foreground text-background office:hover:bg-foreground' : undefined} />
 }
 
 function Sep() { return <span className="w-px self-stretch bg-border mx-0.5 my-2" /> }

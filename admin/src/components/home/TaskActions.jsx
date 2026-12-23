@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal, UserRound, AlarmClock, SkipForward, CheckCircle2, X, Loader2, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Btn, ErrorNote, Field, IconBtn, Pick, Section, Segmented, inputCls } from '@/components/kit'
+import { Btn, ErrorNote, Field, IconBtn, Pick, Section, inputCls, pickedCls } from '@/components/kit'
 import { SNOOZE_PRESETS, SKIP_REASONS, MANUAL_DONE_KINDS, REASON_MAX } from '@shared/todayTasks.js'
 
 /** Sends one change to a task and refreshes the feed. */
@@ -77,7 +77,7 @@ export function TaskActions({ t, d, onClose }) {
   return (
     <div className="w-full rounded-lg border bg-background p-3 space-y-3" data-testid="today-task-actions">
       <div className="flex items-start gap-2">
-        <Segmented value={mode} options={tabs} onChange={k => setMode(mode === k ? null : k)} label="What to do with it" className="flex-wrap" />
+        <Choices value={mode} options={tabs} onChange={setMode} label="What to do with it" />
         <IconBtn icon={X} label="Close" onClick={onClose} className="ml-auto" />
       </div>
       {mode === 'assign' && <AssignForm t={t} d={d} change={change} onDone={finish} />}
@@ -85,6 +85,20 @@ export function TaskActions({ t, d, onClose }) {
       {mode === 'skip' && <SkipForm t={t} change={change} onDone={finish} />}
       {mode === 'done' && <DoneForm t={t} change={change} onDone={finish} />}
       {change.error && <div data-testid="today-task-error"><ErrorNote error={change.error} /></div>}
+    </div>
+  )
+}
+
+/** A few choices, each a button of its own that wraps on a phone: a reason is too long for Segmented. Tapping the picked one puts it back. */
+function Choices({ value, options, onChange, label, testid }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {options.map(({ value: v, label: words, icon: Icon, testid: id }) => (
+        <Btn key={v} aria-pressed={value === v} onClick={() => onChange(value === v ? null : v)} data-testid={id || testid}
+          className={cn('h-auto min-h-[48px] max-w-full shrink py-1.5 text-left', value === v && pickedCls)}>
+          {Icon && <Icon className="w-4 h-4 shrink-0" />}{words}
+        </Btn>
+      ))}
     </div>
   )
 }
@@ -123,7 +137,7 @@ function SnoozeForm({ t, change, onDone }) {
     <div className="space-y-2" data-testid="today-snooze">
       <Field group label="Take it off the list for">
         <span className="flex flex-wrap items-center gap-2 text-sm">
-          <Segmented value={preset} label="How long" className="flex-wrap" onChange={k => { setPreset(preset === k ? null : k); setUntil('') }}
+          <Choices value={preset} label="How long" onChange={k => { setPreset(k); setUntil('') }}
             options={SNOOZE_PRESETS.map(p => ({ value: p.key, label: p.label, testid: 'today-snooze-' + p.key }))} />
           or until
           <input type="time" value={until} onChange={e => { setUntil(e.target.value); setPreset(null) }} aria-label="Until" data-testid="today-snooze-until" className={cn(inputCls, 'w-auto')} />
@@ -145,8 +159,8 @@ function SkipForm({ t, change, onDone }) {
   return (
     <div className="space-y-2" data-testid="today-skip">
       <Field group label="Why is it skipped today?" hint={t.compliance ? 'Kept with the day\'s records.' : null}>
-        <Segmented value={choice} label="Why" className="flex-wrap" onChange={k => setChoice(choice === k ? null : k)}
-          options={[...SKIP_REASONS, 'own'].map(x => ({ value: x, label: x === 'own' ? 'Something else' : x, testid: 'today-skip-reason' }))} />
+        <Choices value={choice} label="Why" onChange={setChoice} testid="today-skip-reason"
+          options={[...SKIP_REASONS, 'own'].map(x => ({ value: x, label: x === 'own' ? 'Something else' : x }))} />
       </Field>
       {choice === 'own' && (
         <textarea value={own} onChange={e => setOwn(e.target.value)} maxLength={REASON_MAX} rows={2} data-testid="today-skip-own"
@@ -168,7 +182,7 @@ function DoneForm({ t, change, onDone }) {
   )
 }
 
-const ASIDE_WORDS = { skipped: 'Skipped', snoozed: 'Back later', done: 'Done' }
+const ASIDE_WORDS = { skipped: 'Skipped', snoozed: 'Off the list', done: 'Done' }
 const UNDO = { skipped: 'unskip', snoozed: 'unsnooze', done: 'undone' }
 
 /** What is off today's list: skipped (with why), snoozed (until when), done by hand; each can be brought back. */

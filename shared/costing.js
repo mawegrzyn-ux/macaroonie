@@ -2005,6 +2005,22 @@ export function salesCoverage(rows, ctxFor, { judged = null } = {}) {
 // ── Margins from what sold (phase 5) ─────────────────────────────
 
 /**
+ * How much of a sold row (dish_cost_days, or a sum of like ones) was costed:
+ * { share (0 to 1, by units), uncosted_qty }. Its net and its cost both count
+ * at that share: the cost of a row with units not costed also holds what those
+ * units' recipes could be costed for. The one rule for GP and cost % as sold
+ * (soldMargins(), menu engineering). A late batch taken back has its quantity
+ * below zero; a row with no quantity left counts whole when it has a cost.
+ */
+export function costedPart(r) {
+  const qty = num(r?.qty)
+  if (r?.cost == null) return { share: 0, uncosted_qty: qty }
+  if (!qty) return { share: 1, uncosted_qty: 0 }
+  const out = Math.min(1, Math.max(0, num(r.uncosted_qty) / qty))
+  return { share: 1 - out, uncosted_qty: qty * out }
+}
+
+/**
  * Dish margins from what sold (inventory phase 5, dish_cost_days: Menu
  * margins' Sold tab, the report subject, Pepper): rows [{ dish_id, name,
  * section_id, section, qty, sales_pence, net_pence (VAT out), cost (the
@@ -2014,35 +2030,48 @@ export function salesCoverage(rows, ctxFor, { judged = null } = {}) {
  * [{ dish_id, name, section_id, section, qty, sales_pence, net_pence,
  * cost_pence, gp_pence, cost_pct, gp_pct, band, uncosted_qty, typical_qty }]
  * (most sold by net first), sections: [the same per section], total }. A
- * dish whose sold units were partly uncosted has its cost from the units
- * that were; band (against settings' targets, the section's own) only when
- * every unit was costed. Left out rows (open items, services) are not dishes.
+ * The cost, GP and cost % are the costed units' alone, over their own net
+ * (costed_net_pence; costedPart()), so a total stays honest while some dishes
+ * have no recipe: costed_share_pct says how much of the net it covers. band
+ * (against settings' targets, the section's own) only when every unit was
+ * costed. Left out rows (open items, services) are not dishes. With order_type
+ * and revenue_stream on the rows, order_types and streams are the same sums by
+ * them ([{ id, name, ... }], most net first; id null: none known).
  */
 export function soldMargins(rows = [], settings = null) {
-  const sums = () => ({ qty: 0, sales_pence: 0, net_pence: 0, cost: 0, costed: false, uncosted_qty: 0, typical_qty: 0 })
+  const sums = () => ({ qty: 0, sales_pence: 0, net_pence: 0, costed_net: 0, cost: 0, costed: false, uncosted_qty: 0, typical_qty: 0 })
   const into = (s, r) => {
     s.qty += num(r.qty)
     s.sales_pence += Math.round(num(r.sales_pence))
     s.net_pence += Math.round(num(r.net_pence))
-    if (r.cost != null) { s.cost += num(r.cost); s.costed = true }
-    s.uncosted_qty += num(r.uncosted_qty)
+    const part = costedPart(r)
+    if (part.share > 0) { s.costed_net += num(r.net_pence) * part.share; s.cost += num(r.cost) * part.share; s.costed = true }
+    s.uncosted_qty += part.uncosted_qty
     s.typical_qty += num(r.typical_qty)
   }
   const done = (s, sectionId = null, dishId = null) => {
-    const m = margin({ gross_pence: s.net_pence, vat_rate: 0, cost: s.costed ? round6(s.cost) : null })
+    const costedNet = Math.round(s.costed_net)
+    const m = margin({ gross_pence: costedNet, vat_rate: 0, cost: s.costed ? round6(s.cost) : null })
     const full = s.costed && !(s.uncosted_qty > 0)
     return {
       qty: round6(s.qty), sales_pence: s.sales_pence, net_pence: s.net_pence,
       cost_pence: m.cost_pence, gp_pence: m.gp_pence, cost_pct: m.cost_pct, gp_pct: m.gp_pct,
       band: full ? costBand(m.cost_pct, thresholdsFor(settings, sectionId, dishId)) : null,
+      costed_net_pence: s.costed ? costedNet : 0,
+      costed_share_pct: s.net_pence > 0 ? Math.round(Math.min(1, Math.max(0, s.costed ? costedNet / s.net_pence : 0)) * 1000) / 10 : null,
       uncosted_qty: round6(s.uncosted_qty), typical_qty: round6(s.typical_qty),
     }
   }
   const dishes = new Map()
   const sections = new Map()
+  const types = new Map()
+  const streams = new Map()
   const total = sums()
+  const by = (map, id, name, r) => into((map.get(id ?? null) || map.set(id ?? null, { id: id ?? null, name: name ?? null, s: sums() }).get(id ?? null)).s, r)
   for (const r of rows || []) {
     if (r.left_out) continue
+    by(types, r.order_type_id, r.order_type, r)
+    by(streams, r.revenue_stream_id, r.revenue_stream, r)
     const key = r.dish_id || 'name:' + lower(r.name)
     const d = dishes.get(key) || dishes.set(key, { dish_id: r.dish_id ?? null, name: r.name, section_id: r.section_id ?? null, section: r.section ?? null, s: sums() }).get(key)
     into(d.s, r)
@@ -2051,11 +2080,15 @@ export function soldMargins(rows = [], settings = null) {
     into(sec.s, r)
     into(total, r)
   }
+  const listed = map => [...map.values()].map(x => ({ id: x.id, name: x.name, ...done(x.s) }))
+    .sort((a, b) => b.net_pence - a.net_pence || String(a.name || '').localeCompare(String(b.name || '')))
   return {
     dishes: [...dishes.values()].map(d => ({ dish_id: d.dish_id, name: d.name, section_id: d.section_id, section: d.section, ...done(d.s, d.section_id, d.dish_id) }))
       .sort((a, b) => b.net_pence - a.net_pence || a.name.localeCompare(b.name)),
     sections: [...sections.values()].map(x => ({ section_id: x.section_id, section: x.section, ...done(x.s, x.section_id) }))
       .sort((a, b) => b.net_pence - a.net_pence),
+    order_types: listed(types),
+    streams: listed(streams),
     total: done(total),
   }
 }

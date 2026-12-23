@@ -61,6 +61,11 @@ async function getTenantAuth0OrgId(tenantId) {
   return row?.auth0_org_id ?? null
 }
 
+// Refusals an owner reads beside the button (Logins, Invite someone).
+const NO_SIGN_IN = 'Your group\'s sign-in isn\'t set up yet, so nobody can be added. Ask Macaroonie support.'
+const HAS_LOGIN = 'There is a login with that email here already.'
+const WAS_STOPPED = 'That person\'s login was stopped. Let them back in under Can\'t sign in, in place of inviting them again.'
+
 export default async function teamRoutes(app) {
 
   app.addHook('preHandler', requireAuth)
@@ -70,7 +75,7 @@ export default async function teamRoutes(app) {
     const builtins = ROLES.map(r => ({
       value: r,
       label: r.charAt(0).toUpperCase() + r.slice(1),
-      is_builtin: true,
+      is_builtin: true, is_active: true,
       description: {
         owner:    'Full access. Can manage team, billing, and all settings.',
         admin:    'Can manage venues, rules, website, emails. Cannot manage team.',
@@ -80,22 +85,24 @@ export default async function teamRoutes(app) {
     }))
     if (!req.tenantId) return builtins
     const customs = await withTenant(req.tenantId, tx => tx`
-      SELECT id, label FROM tenant_roles
+      SELECT id, label, is_active FROM tenant_roles
        WHERE tenant_id = ${req.tenantId} AND NOT is_builtin
        ORDER BY label
     `)
     return [
       ...builtins,
-      ...customs.map(r => ({ value: r.id, label: r.label, is_builtin: false, description: null })),
+      ...customs.map(r => ({ value: r.id, label: r.label, is_builtin: false, is_active: r.is_active, description: null })),
     ]
   })
 
   // ── GET /team/auth0-status ──────────────────────────────
   // Lets the UI decide whether to show "send invite via email" vs
   // "create local row, invite manually in Auth0".
-  app.get('/auth0-status', async () => ({
+  // group_ready: the group has its own sign-in; without one nobody can be added.
+  app.get('/auth0-status', async (req) => ({
     mgmt_configured:   auth0IsConfigured(),
     invitations_ready: auth0CanInvite(),
+    group_ready:       !!(req.tenantId && await getTenantAuth0OrgId(req.tenantId)),
   }))
 
   // ── GET /team ───────────────────────────────────────────
@@ -133,7 +140,7 @@ export default async function teamRoutes(app) {
   }, async (req, reply) => {
     if (!req.tenantId) throw httpError(400, 'No tenant context')
     const tenantAuth0OrgId = await getTenantAuth0OrgId(req.tenantId)
-    if (!tenantAuth0OrgId) throw httpError(400, 'Tenant has no Auth0 org configured')
+    if (!tenantAuth0OrgId) throw httpError(400, NO_SIGN_IN)
     const body = InviteBody.parse(req.body)
     const email = body.email.trim().toLowerCase()
 
@@ -142,7 +149,7 @@ export default async function teamRoutes(app) {
       SELECT id, is_active FROM users
        WHERE tenant_id = ${req.tenantId} AND email = ${email}
     `)
-    if (existing) throw httpError(409, 'User already exists in this tenant')
+    if (existing) throw httpError(409, existing.is_active ? HAS_LOGIN : WAS_STOPPED)
 
     // Only owners can invite other owners: on a shared device the person
     // switched in too, never the account alone (hasRole()).
@@ -372,7 +379,7 @@ export default async function teamRoutes(app) {
     if (!req.tenantId) throw httpError(400, 'No tenant context')
     if (!auth0CanInvite()) throw httpError(503, 'Auth0 invitations not configured')
     const tenantAuth0OrgId = await getTenantAuth0OrgId(req.tenantId)
-    if (!tenantAuth0OrgId) throw httpError(400, 'Tenant has no Auth0 org configured')
+    if (!tenantAuth0OrgId) throw httpError(400, NO_SIGN_IN)
 
     const [target] = await withTenant(req.tenantId, tx => tx`
       SELECT email, full_name, role FROM users

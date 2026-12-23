@@ -68,7 +68,7 @@ export function Section() {
           ['GET', '/items', 'Flat list of active nav_items for the tenant.'],
           ['POST', '/items', 'Create a section or link. New items land at the end of their sibling list.'],
           ['PATCH', '/items/reorder', 'Body { parent_id, ids } — re-sequences sort_order for one sibling list (move up/down).'],
-          ['PATCH', '/items/:id/reparent', 'Body { parent_id, index } — moves an item to a new parent at a position. Used for both "indent" (new parent = previous sibling) and "outdent" (new parent = grandparent) from the frontend.'],
+          ['PATCH', '/items/:id/reparent', 'Body { parent_id, index } — moves an item to a new parent at a position: a page dropped on another section goes at its end, one dropped on a page\'s row takes its place. The page never offers a place inside the item itself; the route only refuses the item as its own parent.'],
           ['PATCH', '/items/:id', 'Generic field update (label, icon, route, module, description, hidden_role_ids, is_active, …). description (also on POST) is trimmed, an empty one becomes null (= the standard words), and one over 260 characters is a 400. route (also on POST) must be a page of the app: it starts with a slash and sameOriginPath() (shared/links.js) keeps it as a path of the office, so //host, /\\host, a whole address, javascript: or a word without a slash is a 400 (since 18 Dec 2026; the menu draws routes with React Router\'s Link, which leaves the site for an address of another host). It is not held to the catalogue: a deep link such as /rota?tab=week is fine.'],
           ['DELETE', '/items/:id', 'Hard delete — children cascade via the FK.'],
           ['POST', '/reset', 'Deletes every nav_items row for the tenant and re-seeds via seedDefaultNav().'],
@@ -142,7 +142,7 @@ export function Section() {
       />
       <P>
         Not asked: the browser&apos;s Back and Forward, other links inside a page (Pepper&apos;s answers, Back
-        to the report, the Modules tab on Access) and the Mobile view button. The website&apos;s names
+        to the report, Areas on or off on Roles and access) and the Mobile view button. The website&apos;s names
         for this guard (<Mono>components/website-builder/leaveGuard.jsx</Mono>: <Mono>useReportUnsaved()</Mono>,{' '}
         <Mono>useGuard()</Mono>) are the same hooks.
       </P>
@@ -168,7 +168,7 @@ export function Section() {
           ['Search (matchLink())', 'A term counts once, at the best place it hits: the link\'s own name 4, its page\'s search words or route 3, its description 2, a section above it 1 (SEARCH_WEIGHTS), each 0.5 less when the hit is another form of the word (a plural). Every term must hit somewhere. Results sort by score, then by how many terms are in the link\'s own name (labelHits), then by name. A section\'s description is shown, never searched through its links.'],
           ['Results (AskBar.jsx)', 'Name (ask-result-label, wraps), the description under it (two lines at most, the whole of it in its tooltip), then where the link sits (ask-result-place, from placeText(): a name said once when a section and the link under it share it).'],
           ['The rail (Rail.jsx)', 'Under each page\'s name in a section\'s panel, under a section\'s name in More, and at the top of its panel.'],
-          ['Navigation designer', 'Each row shows the description (nav-row-description, data-own when it is the entry\'s own words). The add / edit form has a Description box (nav-description) with the page\'s standard words as its placeholder, a counter to 260 (nav-description-count), a hint (nav-description-hint) and Use the standard words (nav-description-standard). Save waits while it is too long.'],
+          ['Side menu', 'Each page\'s row, and the open section\'s heading, show the description (nav-row-description, data-own when it is the entry\'s own words). The window that adds or changes one (components/side-menu/EntryWindow.jsx) has a What it is for box (nav-description) with the page\'s standard words as its placeholder, a counter to 260 (nav-description-count), a hint (nav-description-hint) and Use the standard words (nav-description-standard). Save waits while it is too long.'],
           ['Pepper', 'open_page returns the page\'s standard description as about (ai/tools/general.js).'],
         ]}
       />
@@ -237,12 +237,17 @@ export function Section() {
         <Mono>scripts/nginx-office-ops.sh</Mono> and <Mono>admin/vite.config.js</Mono> and fails on
         a catalogue route under one.
       </P>
-      <H3>The outline editor, not drag-and-drop reparenting</H3>
+      <H3>Arranging it: two lists and one drop rule</H3>
       <P>
-        Free-form drag-and-drop tree reparenting (dropping a node onto an arbitrary other
-        node at an arbitrary position) is fragile to build correctly. Instead the designer
-        is an outline editor — move up/down, indent, outdent — which still supports
-        arbitrary depth. <Mono>reparent()</Mono> computes the old-siblings list (excluding
+        The page (<Mono>admin/src/pages/NavDesigner.jsx</Mono>, redrawn 23 Dec 2026) has the first level on the left, as
+        the rail has it (<Mono>keysThatFit()</Mono>, then Under More), and the section picked on the right, as its panel
+        shows it, pages under pages indented. Both lists are in one <Mono>DndContext</Mono>: a section moves among the
+        sections; a page goes in the section the pointer is over (<Mono>pointerWithin</Mono>), else beside the nearest
+        page. <Mono>moveTo()</Mono> (<Mono>components/side-menu/sideMenuWords.js</Mono>, pure;{' '}
+        <Mono>api/test/shell-side-menu-words.test.mjs</Mono>) turns a drop into the one request that makes it, never inside the item itself, and{' '}
+        <Mono>moved()</Mono> shows it at once in <Mono>[&apos;nav-items&apos;]</Mono>. The changes share one mutation scope, so
+        they are sent one at a time, and the server&apos;s copy is read again after the last. The menu can be of
+        any depth. The API&apos;s <Mono>reparent</Mono> computes the old-siblings list (excluding
         the moved item), computes the new-siblings list under the target parent (reusing
         the same list if the parent didn't change), splices the item in at the requested
         index, persists the new <Mono>parent_id</Mono>, then re-sequences

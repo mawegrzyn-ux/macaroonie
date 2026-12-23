@@ -27,6 +27,8 @@ import {
 } from 'lucide-react'
 import { useApi, onSignedInAgain } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
+import { useNow } from '@/hooks/useNow'
+import { useStepGuard } from '@/hooks/useStepGuard'
 import { cn } from '@/lib/utils'
 import { useFormFill, PepperMark, FILLED_CLASS } from '@/components/forms/fill'
 import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, Segmented, errorText, inputCls } from '@/components/kit'
@@ -166,16 +168,27 @@ export function useOrderActions(venueId) {
   const api = useApi()
   const qc = useQueryClient()
   const done = data => {
+    const order = data?.order ?? data
+    if (order?.id) {
+      qc.setQueryData(['order', order.id], order)
+      // The card moves with the answer, not with the refetch: until then its button would do the same step again.
+      qc.setQueriesData({ queryKey: ['orders', venueId] }, d => d && { ...d, orders: d.orders.map(o => (o.id === order.id ? { ...o, ...order } : o)) })
+    }
     qc.invalidateQueries({ queryKey: ['orders', venueId] })
-    const id = data?.order?.id ?? data?.id
-    if (id) qc.setQueryData(['order', id], data.order ?? data)
   }
   return {
-    status: useMutation({ mutationFn: ({ id, ...body }) => api.post(`/orders/${id}/status`, body), onSuccess: done }),
+    // take: what was still due is paid at the counter first ('cash' or 'card_terminal').
+    status: useMutation({
+      mutationFn: async ({ id, take, ...body }) => {
+        if (take) done(await api.post(`/orders/${id}/mark-paid`, { method: take }))
+        return api.post(`/orders/${id}/status`, body)
+      },
+      onSuccess: done,
+    }),
     promised: useMutation({ mutationFn: ({ id, promised_at }) => api.post(`/orders/${id}/promised`, { promised_at }), onSuccess: done }),
     markPaid: useMutation({ mutationFn: ({ id, method }) => api.post(`/orders/${id}/mark-paid`, { method }), onSuccess: done }),
     refund: useMutation({ mutationFn: ({ id, ...body }) => api.post(`/orders/${id}/refund`, body), onSuccess: done }),
-    gfStatus: useMutation({ mutationFn: ({ id, to }) => api.post(`/orders/gloriafood/${id}/status`, { to }), onSuccess: () => qc.invalidateQueries({ queryKey: ['orders', venueId] }) }),
+    gfStatus: useMutation({ mutationFn: ({ id, to }) => api.post(`/orders/gloriafood/${id}/status`, { to }), onSuccess: done }),
   }
 }
 
@@ -226,13 +239,6 @@ export function printTicket(order, venue) {
 }
 
 // ── Board ────────────────────────────────────────────────────
-
-// The clock the board counts by ("in 12 minutes"): twice a minute is enough.
-function useNow() {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
-  return now
-}
 
 const dishes = items => items.map(i => i.qty + ' x ' + i.name).join(', ')
 
@@ -287,6 +293,31 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
   )
 }
 
+/**
+ * Collected, with money still due: take it now, or say it wasn't paid. In place
+ * of the Collected button. m: actions.status; onCollect: what the order is moved with.
+ */
+function TakeFirst({ due, m: { isPending, variables }, guard, onCollect, onCancel }) {
+  const collect = take => guard(() => onCollect({ take }))
+  const busy = take => isPending && variables.take === take
+  return (
+    <div role="group" aria-label={'Take ' + due + ' first?'} data-testid="order-take-first" className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 p-3 space-y-2">
+      <p className="text-sm font-semibold">Take {due} first?</p>
+      <div className="flex flex-wrap gap-2">
+        <Btn kind="main" className={cn(TALL, 'flex-1 whitespace-nowrap')} disabled={isPending} busy={busy('cash')} onClick={collect('cash')}><Banknote className="w-4 h-4" /> Paid cash</Btn>
+        <Btn kind="main" className={cn(TALL, 'flex-1 whitespace-nowrap')} disabled={isPending} busy={busy('card_terminal')} onClick={collect('card_terminal')}><CreditCard className="w-4 h-4" /> Paid card</Btn>
+      </div>
+      <div className="flex flex-wrap gap-2 text-foreground">
+        <Btn className={cn(TALL, 'px-3')} disabled={isPending} onClick={guard(onCancel)}>Cancel</Btn>
+        <Btn className={cn(TALL, 'px-3')} disabled={isPending} busy={busy(null)} onClick={collect(null)}>Collected without paying</Btn>
+      </div>
+    </div>
+  )
+}
+
+// After the board moves, its cards answer nothing for this long (OrderBoard).
+const BOARD_MOVED_MS = 600
+
 // compact (the phone): `tools` (sold out, pause, hours) share one row with
 // the sound button, icons only; `banner` (paused, longer hours) goes under it.
 export function OrderBoard({ venueId, date, compact = false, showUnpaid = false, tools = null, banner = null }) {
@@ -298,6 +329,7 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
   const chime = useChime()
   const nowMs = useNow()
   const [openId, setOpenId] = useState(null)
+  const [taking, setTaking] = useState(null)   // the order Collected was tapped on with money still due
   const [tab, setTab] = useState('new')
   const [showDone, setShowDone] = useState(false)
   const seen = useRef(null)
@@ -323,6 +355,9 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
 
   const byCol = useMemo(() => Object.fromEntries(COLUMNS.map(c => [c.key, orders.filter(o => c.statuses.includes(o.status))])), [orders])
   const open = orders.find(o => o.id === openId)
+  // A step takes its card off the column and the next one slides up under the finger: the second
+  // tap of a double tap would move or open that order too, and Ready emails its guest. One guard for them all.
+  const guard = useStepGuard(COLUMNS.map(c => byCol[c.key].map(o => o.id).join()).join('|') + '|' + taking, BOARD_MOVED_MS)
 
   if (q.isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
   if (q.isError && !q.data) return <ErrorNote error={q.error} />
@@ -332,9 +367,11 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
     if (!next || !canManage || o.imported) return null
     const label = { accepted: 'Accept', ready: 'Ready', completed: isGloriaFood(o) && o.order_type === 'delivery' ? 'Sent' : 'Collected' }[next]
     const m = isGloriaFood(o) ? actions.gfStatus : actions.status
+    const due = next === 'completed' && !isGloriaFood(o) ? stillDue(o) : 0
+    if (due && taking === o.id) return <TakeFirst due={money(due, o.currency)} m={m} guard={guard} onCollect={paid => m.mutate({ id: o.id, to: next, ...paid })} onCancel={() => setTaking(null)} />
     return (
       <Btn kind="main" className={cn(TALL, 'w-full', o.status === 'placed' && 'h-14 text-base')} disabled={m.isPending}
-        busy={m.isPending && m.variables?.id === o.id} onClick={() => m.mutate({ id: o.id, to: next })}>
+        busy={m.isPending && m.variables?.id === o.id} onClick={guard(() => (due ? setTaking(o.id) : m.mutate({ id: o.id, to: next })))}>
         {label}
       </Btn>
     )
@@ -342,7 +379,7 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
   const failed = o => { const m = isGloriaFood(o) ? actions.gfStatus : actions.status; return m.variables?.id === o.id ? m.error : null }
 
   const card = o => (
-    <OrderCard key={o.id} o={o} tz={tz} nowMs={nowMs} today={!date || date === today} onOpen={() => setOpenId(o.id)} step={quick(o)} error={failed(o)} />
+    <OrderCard key={o.id} o={o} tz={tz} nowMs={nowMs} today={!date || date === today} onOpen={guard(() => setOpenId(o.id))} step={quick(o)} error={failed(o)} />
   )
 
   const soundBtn = compact ? (
@@ -480,7 +517,7 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
   const actions = useOrderActions(venueId)
   const { canManage } = usePermission('web_orders')
   const tz = venue?.timezone || 'Europe/London'
-  const [confirm, setConfirm] = useState(null)   // 'reject' | 'cancel' | 'refund'
+  const [confirm, setConfirm] = useState(null)   // 'collect' | 'reject' | 'cancel' | 'refund'
   const [reason, setReason] = useState('')
   const [refundText, setRefundText] = useState('')
   const [notRefunded, setNotRefunded] = useState(null)   // why the money didn't go back with a rejected or cancelled order
@@ -511,6 +548,10 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
     : o.status === 'ready' ? { to: 'completed', words: 'Collected', icon: CheckCircle2 }
     : null
   const NextIcon = next?.icon
+  // Accept, Ready and Collected stand in the same place: a double tap on one doesn't do the next.
+  // Collected with money still due asks for it first, in the button's place.
+  const taking = confirm === 'collect' && next?.to === 'completed' && take > 0
+  const guard = useStepGuard(taking ? 'take' : next?.to)
 
   const row = 'flex justify-between gap-3 text-sm'
   return (
@@ -518,8 +559,9 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
       title={<span className="inline-flex flex-wrap items-center gap-2"><span data-testid="order-detail-number">#{o.order_number}</span> <Chip tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label}</Chip></span>}
       footer={<>
         {!stopping && actions.status.error && <div className="basis-full"><ErrorNote error={actions.status.error} /></div>}
-        {next && (
-          <Btn kind="main" className={TALL} disabled={busy} busy={actions.status.isPending} onClick={() => setStatus(next.to)}><NextIcon className="w-4 h-4" /> {next.words}</Btn>
+        {taking && <div className="basis-full"><TakeFirst due={money(take, o.currency)} m={actions.status} guard={guard} onCollect={paid => setStatus('completed', paid)} onCancel={() => setConfirm(null)} /></div>}
+        {next && !taking && (
+          <Btn kind="main" className={TALL} disabled={busy} busy={actions.status.isPending} onClick={guard(() => (next.to === 'completed' && take > 0 ? ask('collect') : setStatus(next.to)))}><NextIcon className="w-4 h-4" /> {next.words}</Btn>
         )}
         <Btn className={TALL} onClick={() => printTicket(o, venue)}><Printer className="w-4 h-4" /> Print ticket</Btn>
         <Btn className={TALL} onClick={onClose} data-testid="order-detail-close">Close</Btn>
@@ -595,9 +637,9 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
             {money(o.paid_pence, o.currency)} paid{o.voucher_pence > 0 ? ', ' + money(o.voucher_pence, o.currency) + ' of it by gift voucher' : ''}{o.refunded_pence ? ', ' + money(o.refunded_pence, o.currency) + ' refunded' : ''}.
           </p>
         )}
-        {/* Still due on an open order, whatever the method: all of it at the counter, or what the card and gift vouchers didn't pay. */}
-        {take > 0 && <p className="text-sm font-semibold" data-testid="order-still-due">Take {money(take, o.currency)} when the guest collects</p>}
-        {take > 0 && canManage && (
+        {/* Still due, whatever the method: all of it at the counter, or what the card and gift vouchers didn't pay. */}
+        {take > 0 && <p className="text-sm font-semibold" data-testid="order-still-due">{open ? 'Take ' + money(take, o.currency) + ' when the guest collects' : 'Collected without paying ' + money(take, o.currency)}</p>}
+        {take > 0 && canManage && !taking && (
           <div className="grid grid-cols-2 gap-2">
             <Btn className={TALL} disabled={busy} onClick={() => actions.markPaid.mutate({ id: o.id, method: 'cash' })}><Banknote className="w-4 h-4" /> Paid cash</Btn>
             <Btn className={TALL} disabled={busy} onClick={() => actions.markPaid.mutate({ id: o.id, method: 'card_terminal' })}><CreditCard className="w-4 h-4" /> Paid card</Btn>
@@ -694,7 +736,9 @@ export function GloriaFoodOrderModal({ order: o, venue, venueId, onClose }) {
     { to: 'completed', words: delivery ? 'Sent' : 'Collected', icon: CheckCircle2 },
   ]
   const nextTo = o.status === 'ready' ? 'completed' : o.status === 'completed' ? null : 'ready'
-  const step = (s, kind) => { const Icon = s.icon; return <Btn key={s.to} kind={kind} className={TALL} disabled={busy} onClick={() => setStatus(s.to)}><Icon className="w-4 h-4" /> {s.words}</Btn> }
+  // A step's button gives its place to the next one: a double tap doesn't do both.
+  const guard = useStepGuard(o.status)
+  const step = (s, kind) => { const Icon = s.icon; return <Btn key={s.to} kind={kind} className={TALL} disabled={busy} onClick={guard(() => setStatus(s.to))}><Icon className="w-4 h-4" /> {s.words}</Btn> }
   const Line = ({ label, pence, minus }) => pence ? (
     <div className={cn('flex justify-between text-sm', minus && 'text-emerald-700')}>
       <span>{label}</span><span>{minus ? '-' : ''}{money(pence, o.currency)}</span>

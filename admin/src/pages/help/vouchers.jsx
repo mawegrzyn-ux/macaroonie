@@ -16,11 +16,11 @@ export function Section() {
         £50) that is spent over one or more visits, with what is left kept for next time. An <strong>item</strong>{' '}
         voucher buys a set dish or experience (for example Afternoon tea for two) and is used once. Open{' '}
         <strong>Gift vouchers</strong> in the menu, under Service. The line under the title says how many vouchers
-        are still to be spent and what they are worth. It has five tabs: Vouchers (find one, and see every voucher), Sales (what was bought on your website and issued from the office), Designs (what
+        are still to be spent and what they are worth. It has five tabs: Vouchers (find one, and see every voucher), Sales (what was bought on your website and sold from the office), Designs (what
         you sell), Printed cards (cards to print, made in batches) and Settings.
       </P>
       <InfoBox type="info">
-        You can set vouchers up, issue them from the office, print them and make printed cards, email them to their
+        You can set vouchers up, sell them from the office, print them and make printed cards, email them to their
         recipients and look after each one; each voucher has its own page for the guest. Guests buy them on your
         website, on its Gift vouchers page or wherever you put the Gift voucher shop block, paid by card to your own
         Stripe account, and check what is left on one, on its own or signed in to their guest account (see Checking
@@ -37,7 +37,7 @@ export function Section() {
         is <strong>still to be spent</strong> on every voucher, which your group owes (on item vouchers the VAT was
         already paid when they were sold), what was <strong>sold this month</strong> and{' '}
         <strong>spent this month</strong>, and what <strong>runs out in the next 30 days</strong> (tap{' '}
-        <strong>See them</strong> for those vouchers). Below is the list, newest first (vouchers issued together in
+        <strong>See them</strong> for those vouchers). Below is the list, newest first (vouchers sold together in
         their number order). Each voucher shows what is left (for example £30 left of £50) and its status, who it is
         for and who bought it, its design and where it was sold, its number (V and 8 digits) and the last 4
         characters of its code, and the last day it can be spent: it can be
@@ -96,7 +96,7 @@ export function Section() {
 
       <H3>Voucher emails</H3>
       <P>
-        A voucher issued with its recipient&apos;s email is emailed to them: the value or what it buys, who it is
+        A voucher sold with its recipient&apos;s email is emailed to them: the value or what it buys, who it is
         from, the message, the code, a QR code, a <strong>View your voucher</strong> button, the last day it can be
         spent, where it can be spent and the terms. A gift with a send date goes at 09:00 (the hour in Settings) on
         that day, in Head office&apos;s time; without one it goes straight away. The buyer can be sent a copy: when
@@ -164,7 +164,7 @@ export function Section() {
       <H3>Gift vouchers at the till and the kiosk</H3>
       <P>
         Guests can pay with a money voucher on a kiosk, for all of an order or part of it with a card for the rest,
-        where a design&apos;s Sold and spent lets its vouchers be spent on kiosks and the kiosk&apos;s design offers it
+        where a design&apos;s <strong>Where it is sold and spent</strong> lets its vouchers be spent on kiosks and the kiosk&apos;s design offers it
         (Self-order kiosks, Paying with a gift voucher). Printed cards and item vouchers are taken at the counter.
       </P>
       <P>
@@ -220,15 +220,15 @@ export function Section() {
         payments from the last 60 days that haven&apos;t been settled.
       </P>
 
-      <H3>Issuing vouchers from the office</H3>
+      <H3>Selling a voucher from the office</H3>
       <P>
         For vouchers paid for outside Macaroonie (a bank transfer, an invoice, a card terminal Macaroonie doesn&apos;t
-        run, or cash at the office), tap <strong>Issue vouchers</strong> at the top of the Vouchers tab. Owners and admins with
+        run, or cash at the office), tap <strong>Sell a voucher</strong> at the top of the Vouchers tab. Owners and admins with
         Gift vouchers Manage can do this. Pick a design that is on sale and sold from the office, an amount it sells for,
         how many (1 to 50), how it was paid and, for one voucher, who it is for. <strong>Who paid, a reference and a
         message</strong> opens the rest: who paid and their email, a reference, the name it is from and a message (on
-        every voucher you issue). The button says what you are about to do, such as Issue 2 vouchers, £50: tap it, then
-        confirm. If they can&apos;t be issued, the reason shows above the button.
+        every voucher you sell). The button says what you are about to do, such as Sell 2 vouchers, £50: tap it, then
+        confirm. If they can&apos;t be sold, the reason shows above the button.
       </P>
       <P>
         For one voucher with the recipient&apos;s email, it is emailed to them with its code, and you don&apos;t see
@@ -238,11 +238,11 @@ export function Section() {
         <strong>Email the buyer a copy</strong>.
       </P>
       <InfoBox type="warn">
-        Vouchers without a recipient email show their codes once, straight after you issue them. Copy or print them
+        Vouchers without a recipient email show their codes once, straight after you sell them. Copy or print them
         then: afterwards the vouchers show the last 4 characters only, and closing asks before it takes them away. Whoever
         has a code can spend the voucher, like cash. Office sales
         count as sold by Head office and don&apos;t appear in a till day or Cash-up. Item vouchers carry their
-        VAT when sold; if a dish&apos;s VAT has changed since the design was saved, issuing asks you to open the design
+        VAT when sold; if a dish&apos;s VAT has changed since the design was saved, selling one asks you to open the design
         and save it again.
       </InfoBox>
 
@@ -444,12 +444,12 @@ export function Section() {
         rows={[
           ['Name', 'For you and on the website, for example Gift card.'],
           ['Kind', 'Money or Item. Changing it changes the card too: a card you never changed in the designer becomes the other kind\'s standard card (an item card made before What it buys grew a row counts too), and on a card you designed the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
-          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. A design on sale is sold where you tick under where it is sold: on your website, at the till and from the office (Issue vouchers).'],
+          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. A design on sale is sold where you tick under where it is sold: on your website, at the till and from the office (Sell a voucher).'],
           ['Amounts', 'A money voucher: up to 8 fixed amounts (drag them into order), and if you like an amount the buyer types between a lowest and a highest. From £1 to £100,000.'],
           ['Price', 'An item voucher has one price.'],
           ['How long it lasts', 'From 1 to 60 months (12 unless you change it). It runs from when the voucher is sold, or from the day a gift is sent if that is later, so a gift never arrives near the end of its life. Months are counted on the selling venue\'s calendar: bought at 00:30 on 1 May, a 3-month voucher lasts to 1 August.'],
           ['Where it can be spent', 'Every venue (including ones you open later) or the venues you pick.'],
-          ['Sold and spent', 'Where it is sold: your website, the till, the office. Where it is spent: the till, the kiosk, online ordering. Printed cards and item vouchers are spent at the till only.'],
+          ['Where it is sold and spent', 'Where it is sold: your website, the till, the office. Where it is spent: the till, the kiosk, online ordering. Printed cards and item vouchers are spent at the till only.'],
           ['Words', 'A description for the website, and terms (empty: the terms in Settings).'],
         ]}
       />
@@ -725,7 +725,7 @@ export function Section() {
         Reports has a Gift vouchers part with five things to report on: Gift vouchers (every voucher sold, with its
         status, face value, what is left, where it was sold and when it expires), Gift voucher movements (everything
         sold, redeemed, given back, expired, put back, adjusted, cancelled and lost, on the day it happened, at the venue
-        where it happened), Gift voucher purchases (bought on your website or issued from the office), Gift voucher
+        where it happened), Gift voucher purchases (bought on your website or sold from the office), Gift voucher
         designs, and Gift voucher liability (what you owe on vouchers as at the end of a period: today for Today).
         Vouchers sold on your website or from the office are Head office: they belong to no venue, so they show only with
         every venue picked. Nothing in a report shows a code, an email or a message.
@@ -762,7 +762,7 @@ export function Section() {
         never takes a voucher&apos;s code: if you type one in, it asks for the number instead. That includes a code in
         the reason you give for extending or cancelling, also one with a character wrong, missing or extra; a reason
         with numbers and dates in it, like &ldquo;Extended by 30 days&rdquo; or &ldquo;Lost in post 2026&rdquo;, is
-        fine. Issuing vouchers stays on the Gift vouchers page, where the codes are shown once.
+        fine. Selling vouchers stays on the Gift vouchers page, where the codes are shown once.
       </P>
 
       <H3>Who can do what with gift vouchers</H3>
@@ -772,7 +772,7 @@ export function Section() {
         card. Use also sends a voucher&apos;s email again to
         the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library
         for them, prints a voucher, makes batches of printed cards, and extends a voucher, changes its recipient or
-        gives it a new code. Issuing from the office, adjusting, putting on hold, cancelling, forgetting a person,
+        gives it a new code. Selling from the office, adjusting, putting on hold, cancelling, forgetting a person,
         downloading a batch&apos;s print files, cancelling a batch and refunding a website sale also need the owner or
         admin role. Owners and
         admins manage by default, operators use, viewers have none. A role your group made itself starts with what it

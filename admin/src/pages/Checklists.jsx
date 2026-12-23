@@ -8,7 +8,7 @@
 // A tick saves by itself (components/checklists/shared.jsx). What the page
 // says about the day is components/checklists/checklistWords.js.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, ChevronRight, ClipboardList, Loader2, Pencil } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -18,7 +18,7 @@ import { HsSettingsButton, ClosedDayNotice } from '@/components/hs/HsSettings'
 import { inRole } from '@/components/InRole'
 import { usePermission } from '@/hooks/usePermission'
 import { usePageVenue } from '@/components/layout/venue'
-import { venueToday } from '@/components/bookings/venueTime'
+import { useVenueDay, NewDayNote } from '@/components/hs/venueDay'
 import {
   Btn, Chip, ConfirmDelete, DateButton, Drawer, EmptyPage, ErrorNote, Field, IconBtn, Modal, PageHeader, Pick, SaveRow,
   SortableRows, Tabs, ViewOnly, inputCls,
@@ -80,7 +80,7 @@ function ToDo({ venueId, date, q, onSetUp }) {
       ))}
       {running && (
         <Modal title={running.name} onClose={() => setRunning(null)} dirty={false} testid="checklist-run"
-          footer={<Btn kind="main" onClick={() => setRunning(null)}>Done</Btn>}>
+          footer={<Btn onClick={() => setRunning(null)}>Close</Btn>}>
           <ChecklistRunPanel template={running} date={date} />
         </Modal>
       )}
@@ -143,14 +143,16 @@ function NewChecklist({ venueId, departments, onClose, onMade }) {
   )
 }
 
-/** The tasks on a checklist. Each change here saves at once; the details above have their own Save. */
-function Tasks({ template, onChanged }) {
+/** The tasks on a checklist. Each change here saves at once; the details below have their own Save. onHolds(true) while a task is typed and not added or saved. */
+function Tasks({ template, onChanged, onHolds }) {
   const api = useApi()
   const qc = useQueryClient()
   const base = `/checklists/templates/${template.id}/items`
   const [label, setLabel] = useState('')
   const [paste, setPaste] = useState(null)      // null | the text
   const [editing, setEditing] = useState(null)  // { id, label }
+  const holds = !!(label.trim() || paste?.trim() || editing)
+  useEffect(() => onHolds(holds), [holds, onHolds])
   const q = useQuery({ queryKey: ['checklist-items', template.id], queryFn: () => api.get(base) })
   const items = q.data ?? []
   const done = () => { qc.invalidateQueries({ queryKey: ['checklist-items', template.id] }); onChanged() }
@@ -215,23 +217,25 @@ function ChecklistDrawer({ template, departments, onChanged, onClose }) {
   const api = useApi()
   const [form, setForm] = useState(() => shape(template))
   const [saved, setSaved] = useState(() => shape(template))
+  const [taskHeld, setTaskHeld] = useState(false)
   const dirty = JSON.stringify(toSend(form)) !== JSON.stringify(toSend(saved))
   const save = useMutation({
-    mutationFn: () => api.patch(`/checklists/templates/${template.id}`, toSend(form)),
-    onSuccess: () => { setSaved(form); onChanged() },
+    mutationFn: f => api.patch(`/checklists/templates/${template.id}`, toSend(f)),
+    // What was sent, not what is in the boxes now: they may have changed while it was on its way.
+    onSuccess: (_, sent) => { setSaved(sent); onChanged() },
   })
   const remove = useMutation({ mutationFn: () => api.delete(`/checklists/templates/${template.id}`), onSuccess: () => { onChanged(); onClose() } })
   return (
-    <Drawer title={saved.name} subtitle={whenWords({ ...toSend(saved) })} onClose={onClose} dirty={dirty}>
+    <Drawer title={saved.name} subtitle={whenWords({ ...toSend(saved) })} onClose={onClose} dirty={dirty || taskHeld}>
       <div className="space-y-6">
-        <Tasks template={template} onChanged={onChanged} />
+        <Tasks template={template} onChanged={onChanged} onHolds={setTaskHeld} />
         <section className="space-y-4 border-t pt-5">
           <h3 className="text-base font-extrabold">About this checklist</h3>
           <Details form={form} set={p => setForm(f => ({ ...f, ...p }))} departments={departments} />
-          <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate()} disabled={!form.name.trim()} />
+          <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(form)} disabled={!form.name.trim()} />
         </section>
         <section className="border-t pt-5 space-y-2">
-          <ConfirmDelete big text="Delete this checklist" onConfirm={() => remove.mutate()} disabled={remove.isPending} message="It goes from every day's list." />
+          <ConfirmDelete text="Delete this checklist" onConfirm={() => remove.mutate()} disabled={remove.isPending} message="It goes from every day's list." />
           <ErrorNote error={remove.error} />
         </section>
       </div>
@@ -284,9 +288,8 @@ function Checklists() {
   const perm = usePermission('checklists')
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const [venueId] = usePageVenue(venues)
-  const today = venueToday(venues.find(v => v.id === venueId)?.timezone)
-  const [picked, setPicked] = useState(null)
-  const date = picked ?? today
+  const day = useVenueDay(venues.find(v => v.id === venueId))
+  const { date } = day
   const [tab, setTab] = useState('todo')
   const [making, setMaking] = useState(false)
   const shown = perm.canManage ? tab : 'todo'
@@ -300,7 +303,7 @@ function Checklists() {
     <div className="h-full flex flex-col overflow-hidden">
       <PageHeader title="Checklists" says={says}>
         <ViewOnly perm={perm} level="canUse" />
-        {shown === 'todo' && <DateButton value={date} onChange={v => setPicked(v && v !== today ? v : null)} label="Day" text={date === today ? 'Today' : undefined} />}
+        {shown === 'todo' && <DateButton value={date} onChange={day.pick} label="Day" text={date === day.today ? 'Today' : undefined} />}
         <HsSettingsButton venueId={venueId || null} />
         {shown === 'setup' && <Btn kind="main" onClick={() => setMaking(true)}><Plus className="w-4 h-4" /> New checklist</Btn>}
       </PageHeader>
@@ -308,7 +311,12 @@ function Checklists() {
         <div className="max-w-3xl space-y-4">
           {perm.canManage && <Tabs value={shown} onChange={setTab} label="Checklists" tabs={[{ key: 'todo', label: 'To do' }, { key: 'setup', label: 'Set up' }]} />}
           {!venueId ? (venues.length ? null : <EmptyPage icon={ClipboardList} title="Add a venue first" text="Each venue has its own checklists." />)
-            : shown === 'todo' ? <ToDo venueId={venueId} date={date} q={due} onSetUp={perm.canManage ? () => { setTab('setup'); setMaking(true) } : null} />
+            : shown === 'todo' ? (
+              <>
+                <NewDayNote day={day} />
+                <ToDo venueId={venueId} date={date} q={due} onSetUp={perm.canManage ? () => { setTab('setup'); setMaking(true) } : null} />
+              </>
+            )
             : <SetUp key={venueId} venueId={venueId} making={making} onMaking={setMaking} />}
         </div>
       </div>

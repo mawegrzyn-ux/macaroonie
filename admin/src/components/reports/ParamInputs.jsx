@@ -14,7 +14,7 @@
 
 import { useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
-import { paramWords, filterValueOk, blankValue as blank } from '@shared/reports/build.js'
+import { inputLabel, paramWords, filterValueOk, blankValue as blank } from '@shared/reports/build.js'
 import { Btn, Modal } from '@/components/kit'
 import PeriodPicker from '@/components/reports/PeriodPicker'
 import VenuesPicker from '@/components/reports/VenuesPicker'
@@ -55,18 +55,14 @@ function ValueChoice({ catalogue, input, value, onChange, currency }) {
 }
 
 export default function ParamInputs({ catalogue, inputs, values, onChange, venues = [], today, currency }) {
-  // A report's one period is "Period" and its venues "Venues"; a name of its
-  // own, or the field's when there are two, says which is which.
-  const count = type => inputs.filter(i => i.type === type).length
-  const labelOf = (i, usual) => (i.named || count(i.type) > 1 ? i.label : usual)
   return (
     <>
       {inputs.map(i => {
         const value = values[i.key]
-        if (i.type === 'period') return <PeriodPicker key={i.key} label={labelOf(i, 'Period')} value={value} today={today} onChange={v => onChange(i.key, v)} />
+        if (i.type === 'period') return <PeriodPicker key={i.key} label={inputLabel(inputs, i)} value={value} today={today} onChange={v => onChange(i.key, v)} />
         if (i.type === 'venues') {
           if (venues.length < 2) return null
-          return <VenuesPicker key={i.key} label={labelOf(i, 'Venues')} venues={venues} value={value} onChange={v => onChange(i.key, v)} />
+          return <VenuesPicker key={i.key} label={inputLabel(inputs, i)} venues={venues} value={value} onChange={v => onChange(i.key, v)} />
         }
         if (!catalogue || !i.subject) return null
         return <ValueChoice key={i.key} catalogue={catalogue} input={i} value={value} onChange={v => onChange(i.key, v)} currency={currency} />

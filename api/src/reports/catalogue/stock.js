@@ -23,14 +23,15 @@
 // variance per item (actual usage against theoretical, waste, the
 // unexplained part: shared/variance.js) and food cost actual and
 // theoretical, a closed period's figures as they were frozen. Phase 9a
-// (migrations 319 and 320): the order form's suggestions (Suggest, kept on
-// each restaurant order line, shared/forecast.js) beside what was ordered,
+// (migrations 319 and 320): the order form's suggestions (Suggest, every one kept,
+// shared/forecast.js; migration 407) beside what was placed and received,
 // and once the days a suggestion was for have passed, what sales took over
 // them against the forecast.
 
 import { subject, text, number, money, percent, yesno, choice, moment, date, sum, count, countDistinct, ratio, one } from './define.js'
 import { STOCK_TABLES, MOVE_TABLES, COUNT_LINE_TABLES, ADJUSTMENT_TABLES, WASTE_TABLES, TRANSFER_TABLES, VARIANCE_TABLES } from '../work/stock.js'
 import { WASTE_KINDS, WASTE_WHAT, TRANSFER_STATUSES, MOVE_KINDS } from '../../../../shared/stock.js'
+import { SALE_KINDS } from '../../../../shared/drinks.js'
 
 const COSTING = 'costing'
 const PRICES = 'purchasing_setup'
@@ -52,30 +53,64 @@ const TYPE_NAME = '(SELECT o.name FROM order_types o WHERE o.id = {t}.order_type
 const STREAM_NAME = '(SELECT r.name FROM pos_revenue_streams r WHERE r.id = {t}.revenue_stream_id AND r.tenant_id = {t}.tenant_id)'
 const DISH_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills', gloriafood: 'GloriaFood' }
 
-// Phase 9a: each restaurant order line Suggest worked out (the latest suggestion on it), with its order's
-// venue and status; what was ordered in the item's base unit (the line's packs at the size of the price it
-// is ordered on, else the one it was suggested on); and what sales took over the days the suggestion was
-// for (from the day it was made, less what sales had taken that day before it, up to the delivery after
-// next), only once the usage job has worked out a day after them.
+// Phase 9a, since 23 Dec 2026 judged against what was placed and received (inventory.suggest-report-placed,
+// migration 407): each suggestion Suggest made for a restaurant order's line (every one; `latest` the last on
+// its line), with its order's venue and status. What was placed is read from the purchase orders the order
+// made (its own, those split off it, and those of every request split from it, once none waits for approval), as they stand: a quantity
+// changed there, a split or a cancelled order is followed. What another restaurant order added to one of its lines
+// (added_qty) isn't its own; what this one added to an order already open is its placed_base there, never more
+// than was added to the line and is still on it. Received: the same share of what was booked in, once none of those orders is still to
+// come. And what sales took over the days the suggestion was for (from the day it was made, less what sales had
+// taken that day before it, up to the delivery after next), only once the usage job has worked out a day after them.
 const SUGGESTIONS = `(
-  SELECT l.order_id::text || ':' || l.item_id::text AS id, l.tenant_id, o.venue_id, l.order_id, l.item_id,
-         i.name AS item_name, i.base_unit,
-         l.qty, l.suggested_qty, l.suggested_base, l.suggestion_basis, l.forecast_base, l.window_from, l.window_to,
-         l.suggested_at, l.suggested_by, o.status AS order_status, o.submitted_at,
-         (SELECT s.name FROM inv_quotes q JOIN suppliers s ON s.id = q.supplier_id AND s.tenant_id = q.tenant_id
-           WHERE q.id = l.suggestion_quote_id AND q.tenant_id = l.tenant_id) AS supplier_name,
-         (SELECT q.pack_base_qty FROM inv_quotes q WHERE q.id = COALESCE(l.quote_id, l.suggestion_quote_id) AND q.tenant_id = l.tenant_id) AS pack_base,
-         CASE WHEN EXISTS (SELECT 1 FROM stock_usage_marks m WHERE m.tenant_id = l.tenant_id AND m.venue_id = o.venue_id AND m.day >= l.window_to)
-              THEN COALESCE((SELECT sum(u.qty_base) FROM stock_usage_days u
-                              WHERE u.tenant_id = l.tenant_id AND u.venue_id = o.venue_id AND u.item_id = l.item_id
-                                AND u.day >= l.window_from AND u.day < l.window_to), 0)
-                   - COALESCE((l.suggestion->'days'->0->>'used')::numeric, 0)
-         END AS actual_base
-    FROM supply_order_lines l
-    JOIN supply_orders o ON o.id = l.order_id AND o.tenant_id = l.tenant_id
-    JOIN inv_items i ON i.id = l.item_id AND i.tenant_id = l.tenant_id
-   WHERE l.suggested_at IS NOT NULL
+  SELECT g.id, g.tenant_id, g.venue_id, g.order_id, g.item_id, g.item_name, g.base_unit, g.latest, g.suggested_qty, g.suggested_base,
+         g.suggestion_basis, g.forecast_base, g.window_from, g.window_to, g.delivery_date, g.suggested_at, g.suggested_by, g.order_status,
+         g.submitted_at, g.supplier_name, g.pack_base, g.actual_base,
+         CASE WHEN pl.unplaced = 0 THEN pl.placed_base END AS placed_base,
+         CASE WHEN pl.unplaced = 0 AND pl.waiting = 0 THEN pl.received_base END AS received_base
+    FROM (
+      SELECT x.id::text AS id, x.tenant_id, o.venue_id, x.order_id, x.item_id, i.name AS item_name, i.base_unit, x.latest,
+             x.qty AS suggested_qty, x.qty_base AS suggested_base, x.basis AS suggestion_basis, x.forecast_base, x.window_from, x.window_to,
+             x.delivery_date, x.suggested_at, x.suggested_by, o.status AS order_status, o.submitted_at,
+             (SELECT s.name FROM suppliers s WHERE s.id = x.supplier_id AND s.tenant_id = x.tenant_id) AS supplier_name,
+             CASE WHEN x.qty > 0 THEN x.qty_base / x.qty ELSE (x.working->>'pack_base_qty')::numeric END AS pack_base,
+             CASE WHEN EXISTS (SELECT 1 FROM stock_usage_marks m WHERE m.tenant_id = x.tenant_id AND m.venue_id = o.venue_id AND m.day >= x.window_to)
+                  THEN COALESCE((SELECT sum(u.qty_base) FROM stock_usage_days u
+                                  WHERE u.tenant_id = x.tenant_id AND u.venue_id = o.venue_id AND u.item_id = x.item_id
+                                    AND u.day >= x.window_from AND u.day < x.window_to), 0)
+                       - COALESCE((x.working->'days'->0->>'used')::numeric, 0)
+             END AS actual_base
+        FROM supply_order_suggestions x
+        JOIN supply_orders o ON o.id = x.order_id AND o.tenant_id = x.tenant_id
+        JOIN inv_items i ON i.id = x.item_id AND i.tenant_id = x.tenant_id
+    ) g
+    CROSS JOIN LATERAL (
+      WITH RECURSIVE fam AS (
+        SELECT g.order_id AS id
+        UNION
+        SELECT so.id FROM supply_orders so JOIN fam f ON so.split_from = f.id WHERE so.tenant_id = g.tenant_id
+      )
+      SELECT (SELECT count(so.id) FROM supply_orders so JOIN fam f ON f.id = so.id WHERE so.tenant_id = g.tenant_id AND so.status <> 'submitted') AS unplaced,
+             COALESCE(sum(p.part * p.pack_base_qty), 0) AS placed_base,
+             COALESCE(sum(CASE WHEN p.qty > 0 THEN COALESCE(p.received_qty, 0) * p.pack_base_qty * p.part / p.qty END), 0) AS received_base,
+             count(*) FILTER (WHERE p.status <> 'received') AS waiting
+        FROM (
+          SELECT l.qty, l.received_qty, l.pack_base_qty, po.status, GREATEST(l.qty - l.added_qty, 0) AS part
+            FROM purchase_order_lines l JOIN purchase_orders po ON po.id = l.po_id AND po.tenant_id = l.tenant_id
+           WHERE l.tenant_id = g.tenant_id AND l.item_id = g.item_id AND po.status <> 'cancelled'
+             AND po.supply_order_id IN (SELECT f.id FROM fam f)
+          UNION ALL
+          SELECT l.qty, l.received_qty, l.pack_base_qty, po.status, LEAST(l.added_qty, sl.placed_base / l.pack_base_qty) AS part
+            FROM fam f
+            JOIN supply_orders so ON so.id = f.id
+            JOIN supply_order_lines sl ON sl.order_id = so.id AND sl.item_id = g.item_id AND sl.tenant_id = so.tenant_id AND sl.placed_base > 0
+            JOIN purchase_orders po ON po.id = ANY(so.added_to_po_ids) AND po.tenant_id = so.tenant_id AND po.status <> 'cancelled'
+            JOIN purchase_order_lines l ON l.po_id = po.id AND l.tenant_id = po.tenant_id AND l.item_id = g.item_id AND l.added_qty > 0
+           WHERE so.tenant_id = g.tenant_id
+        ) p
+    ) pl
 )`
+const PLACED_AS_SUGGESTED = 'abs({t}.placed_base - {t}.suggested_base) < 0.001'
 const SUGGEST_BASIS = { forecast: 'From sales', par: 'Up to par (no sales use)' }
 // What the restaurant order did with a suggestion (its supplier, what was ordered, its status, who and when) is
 // purchasing's, as on Restaurant orders: Stock view alone sees the suggestion and the forecast, not the order.
@@ -105,13 +140,18 @@ export const decisions = {
     'what the cost targets sweep last found, so a rule fires once a crossing: Dish margins has the figures': ['cost_target_states'],
   },
   // Phase 9a (migration 319): stock_settings.buffer_pct is a setting (stock_settings is listed above);
-  // migration 320's columns on supply_order_lines are read by Suggested orders.
+  // supply_order_suggestions and supply_order_lines.placed_base (migration 407) are read by Suggested orders.
 }
 
 const itemFields = () => ({
   item_name: text('item_name', { label: 'Item' }),
   base_unit: choice('base_unit', UNITS, { label: 'Measured in' }),
 })
+
+// How much of a sold row was costed, by units, as costedPart() in shared/costing.js has it, and what the
+// row counts as (saleKind() in shared/drinks.js), in SQL: api/test/stock-wave7.test.mjs holds each to its rule.
+export const COSTED_SHARE = '(CASE WHEN {t}.cost IS NULL THEN 0 WHEN {t}.qty = 0 THEN 1 ELSE 1 - LEAST(1, GREATEST(0, {t}.uncosted_qty / {t}.qty)) END)'
+export const SALE_KIND = "(CASE WHEN {t}.item_type = 'service' OR {t}.left_out = 'service' THEN NULL WHEN {t}.item_type = 'goods' THEN 'goods' WHEN {t}.drink THEN 'drink' ELSE 'food' END)"
 
 export const subjects = [
   // Moved from purchasing (purchasing.stock) in phase 4a.
@@ -468,6 +508,9 @@ export const subjects = [
     fields: {
       dish: text('name', { label: 'Dish', synonyms: ['menu item', 'dish sold'] }),
       section: text('section', { label: 'Section' }),
+      menu: text('menu', { label: 'Menu', about: 'The menu the dish was on when it sold.' }),
+      kind: choice({ sql: SALE_KIND }, SALE_KINDS, { label: 'Food or drink', about: 'A dish is a drink by its menu section: Menu margins, Drinks.' }),
+      late: yesno({ sql: '({t}.late_id IS NOT NULL)' }, { label: 'Late sale', about: 'It reached the day after its stock period was closed: in the day\'s sales here, and in the next period\'s food cost.' }),
       channel: choice('channel', DISH_CHANNELS, { label: 'Sold through' }),
       order_type: text({ sql: TYPE_NAME }, { label: 'Order type' }),
       revenue_stream: text({ sql: STREAM_NAME }, { label: 'Revenue stream' }),
@@ -476,7 +519,7 @@ export const subjects = [
       sales: money('sales_pence', { label: 'Sales', needs: 'pos_reports', about: 'What it sold for after discounts, VAT included.' }),
       net: money('net_pence', { label: 'Net sales', needs: 'pos_reports', synonyms: ['net sales', 'sales ex vat'], about: 'After discounts, VAT out.' }),
       cost: pounds('cost', { label: 'Theoretical cost', synonyms: ['theoretical cost', 'food cost', 'cost of sales', 'plate cost'], about: 'What its recipes took off stock, at what was paid for the items then (the average paid, else the last paid, else the standard price).' }),
-      gp: money({ sql: '({t}.net_pence - round({t}.cost * 100))' }, { label: 'Gross profit', needs: 'pos_reports', synonyms: ['gp', 'gross profit', 'margin'], about: 'Net sales less the theoretical cost.' }),
+      gp: money({ sql: '(CASE WHEN {t}.cost IS NOT NULL THEN round(({t}.net_pence - {t}.cost * 100) * ' + COSTED_SHARE + ') END)' }, { label: 'Gross profit', needs: 'pos_reports', synonyms: ['gp', 'gross profit', 'margin'], about: 'Net sales less the theoretical cost, of the units that could be costed.' }),
       cost_pct: percent({ sql: "(CASE WHEN {t}.net_pence > 0 AND {t}.cost IS NOT NULL THEN {t}.cost * 10000 / {t}.net_pence END)" }, { label: 'Cost %', needs: 'pos_reports', synonyms: ['food cost percent', 'cost percentage'] }),
       uncosted_units: number('uncosted_qty', { label: 'Units not costed', adds: true, decimals: 0 }),
       typical_units: number('typical_qty', { label: 'Units at typical meal deal picks', adds: true, decimals: 0, about: 'Meal deals from other tills, whose picks aren\'t known: costed at the dishes guests pick most.' }),
@@ -490,13 +533,16 @@ export const subjects = [
       units_sold: sum('qty', { label: 'Units sold' }),
       net_sales: sum('net_pence', { type: 'money', label: 'Net sales', needs: 'pos_reports' }),
       theoretical_cost: sum('cost', { type: 'money', unit: 'pounds', label: 'Theoretical cost', needs: COSTING, synonyms: ['theoretical food cost', 'food cost', 'cost of sales'] }),
-      gross_profit: sum({ sql: '({t}.net_pence - round(COALESCE({t}.cost, 0) * 100))' }, { type: 'money', label: 'Gross profit', needs: 'pos_reports' }),
-      theoretical_cost_pct: ratio('theoretical_cost', 'net_sales', { type: 'percent', label: 'Theoretical food cost %', needs: 'pos_reports', synonyms: ['theoretical food cost', 'food cost percent'], about: 'The theoretical cost as a share of net sales.' }),
+      gross_profit: sum({ sql: '(COALESCE({t}.net_pence - {t}.cost * 100, 0) * ' + COSTED_SHARE + ')' }, { type: 'money', label: 'Gross profit', needs: 'pos_reports' }),
+      // GP and cost % over what was costed, as the Sold tab has them: a dish with no recipe is in neither.
+      costed_net_sales: sum({ sql: '({t}.net_pence * ' + COSTED_SHARE + ')' }, { type: 'money', label: 'Net sales that were costed', needs: 'pos_reports' }),
+      costed_cost: sum({ sql: '(COALESCE({t}.cost, 0) * ' + COSTED_SHARE + ')' }, { type: 'money', unit: 'pounds', label: 'Theoretical cost of the units costed', needs: COSTING }),
+      theoretical_cost_pct: ratio('costed_cost', 'costed_net_sales', { type: 'percent', label: 'Theoretical food cost %', needs: 'pos_reports', synonyms: ['theoretical food cost', 'food cost percent'], about: 'The theoretical cost as a share of net sales, over what could be costed (as Menu margins\' Sold tab).' }),
       uncosted: sum('uncosted_qty', { label: 'Units not costed', synonyms: ['uncosted', 'sold without a recipe'] }),
       dishes: countDistinct({ sql: "COALESCE({t}.dish_id::text, {t}.name)" }, { label: 'Dishes' }),
     },
     // The section and recipe are kept by name (plain ids: a menu save re-inserts sections, a recipe may go).
-    skip: ['section_id', 'recipe_id'],
+    skip: ['section_id', 'recipe_id', 'menu_id', 'before_net_pence'],
     list: ['date', 'venue.name', 'dish', 'channel', 'units', 'net', 'cost', 'gp', 'cost_pct', 'uncosted_units'],
     sort: [{ by: 'date', dir: 'desc' }],
   }),
@@ -541,7 +587,7 @@ export const subjects = [
       theoretical_value: pounds('theoretical_value', { label: 'Theoretical usage value' }),
       waste_value: pounds('waste_value', { label: 'Waste value' }),
       // From pounds and sales: Costing view and till reports view, as the Variance tab gives it (stockAccess().sees_sales).
-      share_pct: percent('share_pct', { label: 'Unexplained, points of food sales', needs: [COSTING, 'pos_reports'], about: 'The unexplained value as a share of the venue\'s net food sales in the period.' }),
+      share_pct: percent('share_pct', { label: 'Unexplained, points of food and drink sales', needs: [COSTING, 'pos_reports'], about: 'The unexplained value as a share of the venue\'s net food and drink sales in the period.' }),
       flagged: yesno('flagged', { label: 'Flagged', about: 'Over the group\'s band: by default over 3% of what sales took and over £50.' }),
       reviewed: yesno('reviewed', { label: 'Reviewed' }),
     },
@@ -568,7 +614,7 @@ export const subjects = [
     one: 'stock period',
     area: 'stock',
     module: COSTING,
-    about: 'Each stock period at a venue (between two approved full counts, on the day it ends): net food sales (food and drink, not retail goods or services), the actual food cost (what the counts say was used, at the average paid) and the theoretical (what sales took by their recipes), each as a percentage of net food sales. By week, the periods that ended in it. A closed period\'s figures are the ones frozen when it was closed. A period whose counts left out an item sales used has no actual food cost (both sides cover the same items), and the actual food cost % over several periods counts only the sales of the ones that have it.',
+    about: 'Each stock period at a venue (between two approved full counts, on the day it ends): net food sales (not drinks, retail goods or services), the actual food cost (what the counts say was used, at the average paid) and the theoretical (what sales took by their recipes), each as a percentage of net food sales, and the same for drinks beside them. By week, the periods that ended in it. A closed period\'s figures are the ones frozen when it was closed. A period whose counts left out an item sales used has no actual food cost (both sides cover the same items), and the actual food cost % over several periods counts only the sales of the ones that have it.',
     from: { work: 'stock_food_cost', tables: VARIANCE_TABLES },
     idType: 'text',
     venue: 'venue_id',
@@ -577,13 +623,18 @@ export const subjects = [
     fields: {
       status: choice('status', { open: 'Open', closed: 'Closed' }, { label: 'Period' }),
       from_at: moment('from_at', { label: 'Period starts' }),
-      net_food: money('net_food_pence', { label: 'Net food sales', needs: 'pos_reports', about: 'Food and drink sold in the period, VAT out, late sales that landed in it included.' }),
+      net_food: money('net_food_pence', { label: 'Net food sales', needs: 'pos_reports', about: 'Food sold in the period, VAT out, late sales that landed in it included. Drinks are apart.' }),
+      net_drink: money('net_drink_pence', { label: 'Net drink sales', needs: 'pos_reports', about: 'Drinks sold in the period, VAT out: the dishes of the menu sections ticked as drinks on Menu margins.' }),
+      drink_actual_cost: pounds('drink_actual_cost', { label: 'Actual drink cost', synonyms: ['drink cost', 'beverage cost'] }),
+      drink_theoretical_cost: pounds('drink_theoretical_cost', { label: 'Theoretical drink cost' }),
+      drink_actual_pct: percent('drink_actual_pct', { label: 'Actual drink cost %', needs: 'pos_reports', synonyms: ['drink cost percent', 'beverage cost percent'] }),
+      drink_theoretical_pct: percent('drink_theoretical_pct', { label: 'Theoretical drink cost %', needs: 'pos_reports' }),
       actual_cost: pounds('actual_cost', { label: 'Actual food cost', synonyms: ['actual food cost'] }),
       theoretical_cost: pounds('theoretical_cost', { label: 'Theoretical food cost (periods)' }),
       actual_pct: percent('actual_pct', { label: 'Actual food cost %', needs: 'pos_reports', synonyms: ['food cost percent', 'actual food cost'] }),
       theoretical_pct: percent('theoretical_pct', { label: 'Theoretical food cost % (periods)', needs: 'pos_reports' }),
       gap_pts: number('gap_pts', { label: 'Gap (points)', needs: 'pos_reports', about: 'Actual less theoretical food cost %, in points.' }),
-      over_band: yesno('over_band', { label: 'Over the band', needs: 'pos_reports', about: 'The unexplained value is more points of net food sales than the group\'s venue band.' }),
+      over_band: yesno('over_band', { label: 'Over the band', needs: 'pos_reports', about: 'The unexplained value is more points of net food and drink sales than the group\'s venue band.' }),
     },
     measures: {
       periods: count({ label: 'Periods' }),
@@ -591,6 +642,10 @@ export const subjects = [
       actual_food_cost: sum('actual_cost', { type: 'money', unit: 'pounds', label: 'Actual food cost', needs: COSTING, synonyms: ['actual food cost'] }),
       // The sales the actual food cost is over: a period with no actual (an item sales used not counted) is left out of both.
       net_food_sales_counted: sum({ sql: '(CASE WHEN {t}.actual_cost IS NOT NULL THEN {t}.net_food_pence END)' }, { type: 'money', label: 'Net food sales (periods with an actual food cost)', needs: 'pos_reports' }),
+      net_drink_sales: sum('net_drink_pence', { type: 'money', label: 'Net drink sales', needs: 'pos_reports' }),
+      net_drink_sales_counted: sum({ sql: '(CASE WHEN {t}.drink_actual_cost IS NOT NULL THEN {t}.net_drink_pence END)' }, { type: 'money', label: 'Net drink sales (periods with an actual drink cost)', needs: 'pos_reports' }),
+      actual_drink_cost: sum('drink_actual_cost', { type: 'money', unit: 'pounds', label: 'Actual drink cost', needs: COSTING }),
+      actual_drink_cost_pct: ratio('actual_drink_cost', 'net_drink_sales_counted', { type: 'percent', label: 'Actual drink cost %', needs: 'pos_reports', about: 'The actual drink cost as a share of net drink sales, over the periods that have one.' }),
       theoretical_food_cost: sum('theoretical_cost', { type: 'money', unit: 'pounds', label: 'Theoretical food cost (periods)', needs: COSTING }),
       actual_food_cost_pct: ratio('actual_food_cost', 'net_food_sales_counted', { type: 'percent', label: 'Actual food cost %', needs: 'pos_reports', synonyms: ['food cost percent', 'actual food cost'], about: 'The actual food cost as a share of net food sales, over the periods that have an actual food cost.' }),
       theoretical_food_cost_pct: ratio('theoretical_food_cost', 'net_food_sales', { type: 'percent', label: 'Theoretical food cost % (periods)', needs: 'pos_reports', about: 'What sales took by their recipes as a share of net food sales.' }),
@@ -639,8 +694,8 @@ export const subjects = [
     one: 'suggested order line',
     area: 'stock',
     module: 'stock',
-    about: 'Each restaurant order line the order form\'s Suggest filled (the latest suggestion on it): what was suggested from the forecast until the delivery after next, plus the buffer, less on hand and on order (up to the par for an item with no history), against what the line then ordered and, once those dates have passed, what was really used against the forecast. Quantities are in each item\'s own unit, packs in the price\'s own packs.',
-    from: { sql: SUGGESTIONS, tables: ['supply_order_lines', 'supply_orders'] },
+    about: 'Each suggestion the order form\'s Suggest made for a line (every one: Latest says which is the last on its line): what was suggested from the forecast until the delivery after next, plus the buffer, less on hand and what was on its way (up to the par for an item with no history), against what was then placed with the supplier (as the purchase orders stand: a quantity changed there, a split or a cancelled order counts) and what arrived, and, once those dates have passed, what was really used against the forecast. Quantities are in each item\'s own unit, packs in the packs suggested.',
+    from: { sql: SUGGESTIONS, tables: ['supply_order_suggestions', 'supply_order_lines', 'supply_orders', 'purchase_orders', 'purchase_order_lines'] },
     idType: 'text',
     venue: 'venue_id',
     date: { sql: '{t}.window_from', label: 'Suggested on' },
@@ -654,24 +709,29 @@ export const subjects = [
       suggested_at: moment('suggested_at', { label: 'Suggested at' }),
       suggested_by: text('suggested_by', { label: 'Suggested by', needs: ORDERING }),
       placed_at: moment('submitted_at', { label: 'Placed at', needs: ORDERING }),
-      until: date('window_to', { label: 'To last until', about: 'The delivery after next: the suggestion is for the dates up to it.' }),
+      latest: yesno('latest', { label: 'Latest suggestion', about: 'The last suggestion made for the line; an earlier one was asked again on another day, or came out differently.' }),
+      arrives: date('delivery_date', { label: 'For delivery on', about: 'The delivery day the suggestion was for.' }),
+      until: date('window_to', { label: 'To last until', about: 'The delivery after the one it was for: the suggestion is for the dates up to it.' }),
       suggested: number('suggested_qty', { label: 'Packs suggested', adds: true, synonyms: ['suggested order', 'suggestion', 'suggested quantity'] }),
-      ordered: number('qty', { label: 'Packs ordered', adds: true, needs: ORDERING }),
+      ordered: number({ sql: '({t}.placed_base / NULLIF({t}.pack_base, 0))' }, { label: 'Packs placed', adds: true, needs: ORDERING, synonyms: ['packs ordered'], about: 'What went on the purchase orders, in the packs suggested; empty until the order is placed.' }),
       suggested_qty: number('suggested_base', { label: 'Suggested', adds: true, about: 'In the item\'s own unit.' }),
-      ordered_qty: number({ sql: '({t}.qty * {t}.pack_base)' }, { label: 'Ordered', adds: true, needs: ORDERING, about: 'In the item\'s own unit, at the size of the pack it is ordered in.' }),
-      difference: number({ sql: '(({t}.qty * {t}.pack_base) - {t}.suggested_base)' }, { label: 'Ordered over suggested', adds: true, needs: ORDERING, about: 'In the item\'s own unit: above zero when more was ordered than suggested.' }),
-      as_suggested: yesno({ sql: '(abs(COALESCE(({t}.qty * {t}.pack_base), 0) - COALESCE({t}.suggested_base, 0)) < 0.001)' }, { label: 'Ordered as suggested', needs: ORDERING }),
+      ordered_qty: number('placed_base', { label: 'Placed', adds: true, needs: ORDERING, synonyms: ['ordered'], about: 'In the item\'s own unit: what went on the purchase orders for this order, as they stand now.' }),
+      received_qty: number('received_base', { label: 'Received', adds: true, needs: ORDERING, about: 'In the item\'s own unit: what was booked in of it, once none of its purchase orders is still to come.' }),
+      difference: number({ sql: '({t}.placed_base - {t}.suggested_base)' }, { label: 'Placed over suggested', adds: true, needs: ORDERING, about: 'In the item\'s own unit: above zero when more was placed than suggested.' }),
+      as_suggested: yesno({ sql: '(' + PLACED_AS_SUGGESTED + ')' }, { label: 'Placed as suggested', needs: ORDERING, about: 'Empty until the order is placed.' }),
       forecast: number('forecast_base', { label: 'Forecast use', adds: true, synonyms: ['forecast', 'expected use'], about: 'The forecast until the delivery after next, before the buffer; empty for an item filled up to its par.' }),
       actual: number('actual_base', { label: 'Really used', adds: true, about: 'What was taken off by what sold over the same dates, once they have passed (empty until then).' }),
       forecast_error: percent({ sql: "(CASE WHEN {t}.forecast_base > 0 AND {t}.actual_base IS NOT NULL THEN ({t}.actual_base - {t}.forecast_base) / {t}.forecast_base END)" }, { unit: 'fraction', label: 'Used over the forecast', about: 'How far what was really used was over (above zero) or under the forecast.' }),
     },
     measures: {
-      suggestions: count({ label: 'Lines suggested', synonyms: ['suggested orders', 'suggestions'] }),
-      placed: count({ label: 'Lines placed', where: "{t}.order_status = 'submitted'", needs: ORDERING }),
-      placed_as_suggested: count({ label: 'Placed as suggested', where: "{t}.order_status = 'submitted' AND abs(COALESCE(({t}.qty * {t}.pack_base), 0) - COALESCE({t}.suggested_base, 0)) < 0.001", needs: ORDERING }),
+      suggestions: count({ label: 'Suggestions', synonyms: ['suggested orders', 'suggestions'] }),
+      lines_suggested: count({ label: 'Lines suggested', where: '{t}.latest' }),
+      placed: count({ label: 'Lines placed', where: "{t}.latest AND {t}.order_status = 'submitted'", needs: ORDERING, about: 'Each line once, by its latest suggestion.' }),
+      placed_as_suggested: count({ label: 'Placed as suggested', where: "{t}.latest AND {t}.order_status = 'submitted' AND " + PLACED_AS_SUGGESTED, needs: ORDERING }),
       as_suggested_share: ratio('placed_as_suggested', 'placed', { type: 'percent', label: 'Share placed as suggested', needs: ORDERING, synonyms: ['suggestion accuracy', 'taken as suggested'] }),
-      suggested_total: sum('suggested_base', { label: 'Suggested', about: 'Added up in each item\'s own unit: only add up items kept in the same unit.' }),
-      ordered_total: sum({ sql: '({t}.qty * {t}.pack_base)' }, { label: 'Ordered', needs: ORDERING, about: 'Added up in each item\'s own unit.' }),
+      suggested_total: sum('suggested_base', { label: 'Suggested', where: '{t}.latest', about: 'Each line\'s latest suggestion, added up in each item\'s own unit: only add up items kept in the same unit.' }),
+      ordered_total: sum('placed_base', { label: 'Placed', where: '{t}.latest', needs: ORDERING, about: 'Added up in each item\'s own unit.' }),
+      received_total: sum('received_base', { label: 'Received', where: '{t}.latest', needs: ORDERING, about: 'Of the orders that have all come, added up in each item\'s own unit.' }),
       forecast_total: sum('forecast_base', { label: 'Forecast use', where: '{t}.actual_base IS NOT NULL', about: 'Of the suggestions whose dates have passed, in each item\'s own unit.' }),
       actual_total: sum('actual_base', { label: 'Really used', where: '{t}.forecast_base IS NOT NULL', about: 'Over the same dates, for the same suggestions.' }),
       forecast_ratio: ratio('actual_total', 'forecast_total', { type: 'percent', label: 'Used against the forecast', synonyms: ['forecast accuracy'], about: 'What was really used as a share of the forecast: 100% is a forecast that was right; over it, more was used.' }),
@@ -680,7 +740,7 @@ export const subjects = [
       item: one('purchasing.items', 'item_id', { label: 'Item' }),
       order: one('purchasing.restaurant_orders', 'order_id', { label: 'Restaurant order', needs: ORDERING }),
     },
-    list: ['date', 'venue.name', 'supplier', 'item_name', 'basis', 'suggested', 'ordered', 'order_status', 'forecast', 'actual'],
+    list: ['date', 'venue.name', 'supplier', 'item_name', 'basis', 'suggested', 'ordered', 'latest', 'order_status', 'forecast', 'actual'],
     sort: [{ by: 'suggested_at', dir: 'desc' }],
   }),
 ]

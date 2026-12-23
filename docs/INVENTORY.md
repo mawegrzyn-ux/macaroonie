@@ -900,6 +900,19 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   not when its closing count is approved (the figures are final then); till voids marked wasted don't fire the waste
   trigger. Limits: `docs/claude/outstanding/stock.md` item 77.
 
+### Wave 7 as built: usage, variance and food cost (23 Dec 2026)
+
+- **Migration** 405: a day's sold lines on its mark, late dishes, the menu and food or drink on `dish_cost_days`, usage by
+  kind, `costing_settings.drink_sections`, voids told to the rules.
+- **8.1's food cost %** is food alone; drinks have a cost % of their own and retail goods are in neither. A dish is a drink
+  by its menu section (`shared/drinks.js`; the group ticks sections on Menu margins); an item's cost is shared by the
+  dishes that used it.
+- **A week between counts** has an estimate, never called counted: theoretical, plus waste, plus the losses the counts
+  found spread over the days between them, with what it rests on (a stock period, key-item counts, the running period).
+- **Late sales** are the late lines alone, in the day's dish figures and in the next period's food cost. A count taken in the
+  middle of trading splits the day's net sales as it splits its usage.
+- Limits: `docs/claude/outstanding/stock.md` item 537.
+
 ### Phase 7a as built (27 Nov 2026)
 
 - **Migration** 314: `cost_scenarios` (a menu at a venue, revenue stream and order type, the days of its mix, changes in order
@@ -1036,6 +1049,16 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   placed order (up to par is unchanged); an item sales never used (no recipe, cleaning stock) falls back to its par, and with
   no par it isn't suggested; the suggestion is kept on the restaurant order's line (the latest one), not in a table of its own;
   phase 9 is split in two, returns and credit notes (9b, built the same day). Limits: `docs/claude/outstanding/stock.md` item 82.
+
+### Wave 8 as built: ordering from suppliers (23 Dec 2026)
+
+- **Migration** 407 (first part): suggestions in a table of their own, `supply_order_suggestions`, every one kept (320's
+  columns moved there); suppliers' closed days and bank holidays; who agreed a delivery day.
+- **The forecast** follows the sales forecast (`usageAtSales()`, the forecast area's `salesOutlookFor()`), later weeks count
+  for more, closed days are no history, waste and transfers out are added. Covers scale a day only without a figure.
+- **On its way** (`loadIncoming()`, once `onOrderBefore()`) counts orders and transfers in that arrive in time, for Suggest
+  and up to par alike.
+- Limits: `docs/claude/outstanding/stock.md` item 538, `purchasing.md` item 539.
 
 ### Phase 9b as built (27 Nov 2026)
 

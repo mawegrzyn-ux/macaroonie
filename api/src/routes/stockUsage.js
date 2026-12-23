@@ -69,7 +69,8 @@ export default async function stockUsageRoutes(app) {
         tx`SELECT d.day::text AS day, d.channel, d.dish_id, d.name, d.qty::float8 AS qty, d.uncosted_qty::float8 AS uncosted_qty,
                   d.left_out, d.gaps, d.recipe_name, d.cost::float8 AS cost
              FROM dish_cost_days d
-            WHERE d.tenant_id = ${req.tenantId} AND d.venue_id = ${venueId} AND d.day BETWEEN ${from}::date AND ${to}::date`,
+            WHERE d.tenant_id = ${req.tenantId} AND d.venue_id = ${venueId} AND d.day BETWEEN ${from}::date AND ${to}::date
+              AND d.late_id IS NULL`, // a closed day's late sales aren't in its items either (they landed in a later period)
         salesTakenOff(tx, req.tenantId, [venueId]),
       ])
       const items = new Map()

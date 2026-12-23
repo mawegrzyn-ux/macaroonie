@@ -50,6 +50,7 @@ import {
 import { variantOptionId } from '@shared/orderPricing.js'
 import { DISPLAY_LABELS } from '@shared/kiosk.js'
 import { Fold } from './Fold'
+import { noName } from './optionWords'
 import { OptionPicture } from './VariantGroupsManager'
 import { Field, Input, PriceInput, formatPrice, PickScale } from './shared'
 
@@ -119,6 +120,16 @@ function optionLabel(o, index) {
   return o.label || 'New choice'
 }
 
+/** A dish or a combo: right under the name, so a new combo starts where a new dish does. */
+export const DishKind = ({ item, onChange }) => (
+  <Field label="What it is">
+    <Segmented value={item.kind === 'combo' ? 'combo' : 'dish'} label="What it is"
+      onChange={k => onChange(k === 'combo' ? { kind: 'combo', combo: item.combo || { mode: 'manual', steps: [] } } : { kind: 'dish' })}
+      options={[{ value: 'dish', label: 'A dish' }, { value: 'combo', label: 'A combo' }]} />
+  </Field>
+)
+
+/** A combo's steps and when it is used; nothing for a dish. */
 export function ComboBox({ item, section, sections, variantGroups = [], readOnly, onChange }) {
   const [open, setOpen] = useState(false)
   const index = useMenuIndex(sections, item.id)
@@ -132,11 +143,9 @@ export function ComboBox({ item, section, sections, variantGroups = [], readOnly
   }) : []
   const setCombo = patch => onChange({ combo: { mode: combo.mode || 'manual', steps, ...patch } })
 
+  if (!isCombo) return null
   return (
     <div className="space-y-3" data-testid="combo-box">
-      <Segmented value={isCombo ? 'combo' : 'dish'} label="What it is"
-        onChange={k => onChange(k === 'combo' ? { kind: 'combo', combo: item.combo || { mode: 'manual', steps: [] } } : { kind: 'dish' })}
-        options={[{ value: 'dish', label: 'A dish' }, { value: 'combo', label: 'A combo' }]} />
       {isCombo && (
         <>
           <p className="text-sm text-muted-foreground">
@@ -327,6 +336,7 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
                                   </div>
                                   <Input value={o.description || ''} maxLength={300} onChange={e => setOption(j, { description: e.target.value })}
                                     placeholder="Words on the kiosk (optional)" aria-label="Words for this choice on the kiosk" />
+                                  {noName(o) && <p className="text-sm text-red-700" role="alert">Name it or take it off.</p>}
                                 </div>
                               </div>
                             ) : (

@@ -81,7 +81,7 @@ export function Section() {
       <H3>Header figures</H3>
       <P>
         A widget type can set <Mono>HeaderValue</Mono> (a component) in its type list;{' '}
-        <Mono>WidgetCard</Mono> renders it in the title bar outside Edit layout with{' '}
+        <Mono>WidgetCard</Mono> renders it in the title bar while the layout isn&apos;t being changed, with{' '}
         <Mono>{'{ widget, venueId, ctx }'}</Mono>. The cash widgets use a shared{' '}
         <Mono>HeaderFigure</Mono> (label + amount): Week summary grid shows{' '}
         <Mono>calc.weekVariance()</Mono> (coloured like the grid), Week expenses shows{' '}
@@ -95,7 +95,7 @@ export function Section() {
         <Mono>hs_dashboard_widgets.settings</Mono> (jsonb, default <Mono>{'{}'}</Mono>, migration
         105) holds a widget's display options. A widget type declares them in its type list
         (<Mono>{"options: [{ key, label, hint }]"}</Mono> on <Mono>CASH_WIDGET_TYPES</Mono> /
-        the H&amp;S list); <Mono>WidgetCard</Mono> renders one toggle per option in Edit layout
+        the H&amp;S list); <Mono>WidgetCard</Mono> lists one switch per option in the card&apos;s What it shows window (Change the layout)
         and saves the whole object through <Mono>PATCH /dashboards/:id/widgets/:widgetId</Mono>{' '}
         (<Mono>{'{ settings }'}</Mono>). The API accepts a flat map of booleans, numbers and short
         strings (at most 20 keys) and writes it with <Mono>tx.json()</Mono>; it does not know what

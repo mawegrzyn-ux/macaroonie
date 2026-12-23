@@ -186,9 +186,9 @@ export const SEED_BY_SLUG = {
 // matched by standard_key. Added after the tenant's other allergens; a
 // code already taken by another tag gets a number on the end.
 export async function ensureStandardAllergens(tx, tenantId) {
-  const tags = await tx`SELECT code, standard_key, kind, sort_order FROM menu_dietary_tags WHERE tenant_id = ${tenantId}`
+  const tags = await tx`SELECT code, old_codes, standard_key, kind, sort_order FROM menu_dietary_tags WHERE tenant_id = ${tenantId}`
   const haveKeys = new Set(tags.map(t => t.standard_key).filter(Boolean))
-  const codes = new Set(tags.map(t => t.code))
+  const codes = new Set(tags.flatMap(t => [t.code, ...t.old_codes]))
   let order = Math.max(-1, ...tags.filter(t => t.kind === 'allergen').map(t => t.sort_order))
   const added = []
   for (const a of STANDARD_ALLERGENS) {

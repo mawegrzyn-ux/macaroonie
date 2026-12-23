@@ -91,7 +91,7 @@ function captureView(s) {
     + (s.merge_error ? ' · couldn\'t put the same events together after its last run: ' + s.merge_error : '')
 }
 
-/** A capture in words, as the Captures list shows it (for picking one by name). */
+/** A capture in words (for picking one by name): what Pepper looks up, as the Local info page lists it. */
 const captureName = (s, venueName) => KIND_LABELS[s.kind] + ': ' + s.place
   + (s.site ? ' on ' + s.site : '') + (s.query ? ' (' + s.query + ')' : '') + (venueName ? ' at ' + venueName : '')
 
@@ -176,7 +176,7 @@ export const localInfoTools = [
       'What’s happening around a venue (or the whole group) on the days asked: the captured weather (a forecast, ' +
       'recorded once the day is over with what was forecast beside it; hour by hour when up to three days are asked), ' +
       'road closures and traffic, local events and incidents, plus events staff typed in — from the Local info page ' +
-      '(/local-info), where captures are set up. Days default to today up to two weeks ahead; ask for past days for a ' +
+      '(/local-info), where the button What Pepper looks up sets the captures up. Days default to today up to two weeks ahead; ask for past days for a ' +
       'retrospective. Use it with the bookings and rota tools to weigh a day up (a big event + a thin rota, rain on a ' +
       'busy Saturday).',
     input: z.object({
@@ -349,7 +349,7 @@ export const localInfoTools = [
       venue: VenueText.optional().describe('One venue’s own entries; leave out for every venue'),
       group_wide: z.boolean().optional().describe('true: only entries for the whole group, not one venue'),
       capture: z.string().trim().max(200).optional()
-        .describe('What one capture found: its kind, place, site or words as on the Captures list'),
+        .describe('What one capture found: its kind, place, site or words, as listed under What Pepper looks up'),
       origin: z.enum(['any', 'typed', 'captured']).default('any')
         .describe('typed: events staff typed in; captured: what captures found'),
       kinds: z.array(z.enum(KINDS)).max(KINDS.length).optional(),

@@ -20,6 +20,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import { CalendarClock, ChevronDown, ChevronRight, Loader2, Printer, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { useStepGuard } from '@/hooks/useStepGuard'
+import { liveWords } from './menuWords'
 import { Ask, Btn, Chip, DateButton, ErrorNote, Field, Modal, Note, Pick, inputCls } from '@/components/kit'
 
 const when = iso => (iso ? format(typeof iso === 'string' ? parseISO(iso) : iso, 'EEE d MMM yyyy, HH:mm') : '')
@@ -67,9 +69,10 @@ function statusLine(st) {
  * The editor's Publish button, beside Save, and its window. It is the filled
  * button once everything is saved and something waits to go live. dirty = the
  * editor holds changes that aren't saved: publishing uses the saved menu, so
- * the window saves first (onSave).
+ * the window saves first (onSave). hidden = the saved menu isn't shown to
+ * guests.
  */
-export function PublishButton({ menuId, dirty, canManage, onSave = null, canSave = true }) {
+export function PublishButton({ menuId, dirty, canManage, onSave = null, canSave = true, hidden = false, empty = false }) {
   const { data: st } = usePublishStatus(menuId)
   const [open, setOpen] = useState(false)
   const changes = (st?.changes || []).length
@@ -78,24 +81,26 @@ export function PublishButton({ menuId, dirty, canManage, onSave = null, canSave
   const title = !st ? 'Publish' : [statusLine(st), scheduled && 'goes live ' + when(scheduled.goes_live_at)].filter(Boolean).join(', ')
   return (
     <>
-      <Btn kind={canManage && waiting && !dirty ? 'main' : 'plain'} onClick={() => setOpen(true)} title={title} aria-label={(canManage ? 'Publish' : 'Publishing') + ': ' + title} data-testid="publish-button">
+      <Btn kind={canManage && waiting && !dirty && !empty ? 'main' : 'plain'} onClick={() => setOpen(true)} title={title} aria-label={(canManage ? 'Publish' : 'Publishing') + ': ' + title} data-testid="publish-button">
         {canManage ? 'Publish' : 'Publishing'}
         {scheduled && <CalendarClock className="w-4 h-4" aria-hidden="true" />}
         {waiting && (st.live ? changes > 0 : true) && (
           <span data-testid="publish-indicator" className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold leading-[22px] text-center">{st.live ? (changes > 99 ? '99+' : changes) : 'New'}</span>
         )}
       </Btn>
-      {open && <PublishWindow menuId={menuId} dirty={dirty} canManage={canManage} onSave={onSave} canSave={canSave} onClose={() => setOpen(false)} />}
+      {open && <PublishWindow menuId={menuId} dirty={dirty} canManage={canManage} onSave={onSave} canSave={canSave} hidden={hidden} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 /** The window: what is live, what waits, Publish now or at a time, what is planned, and earlier versions. */
-function PublishWindow({ menuId, dirty, canManage, onSave, canSave, onClose }) {
+function PublishWindow({ menuId, dirty, canManage, onSave, canSave, hidden, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const openPreview = useOpenPreview()
-  const { data: st, isLoading, error } = usePublishStatus(menuId)
+  const { data: st, isLoading, isFetching, error } = usePublishStatus(menuId)
+  // Read each time the window opens: Menu times may have just been changed.
+  const { data: where } = useQuery({ queryKey: ['menu-times', 'menu', menuId], queryFn: () => api.get(`/menu-times/menus/${menuId}`), staleTime: 0 })
   const [mode, setMode] = useState(null)      // null | 'schedule' | 'discard' | { cancel: id } | { restore: id }
   const [note, setNote] = useState('')
   const [date, setDate] = useState('')
@@ -113,7 +118,7 @@ function PublishWindow({ menuId, dirty, canManage, onSave, canSave, onClose }) {
   const save = useMutation({ mutationFn: () => onSave() })
   const publish = useMutation({
     mutationFn: body => api.post(`/menus/${menuId}/publish`, body),
-    onSuccess: (_, body) => { setMode(null); setNote(''); refresh(); setDone(body.at ? 'It goes live ' + when(body.at) + '.' : 'It is live now: on the website, online ordering, the till and Deliveroo.') },
+    onSuccess: (_, body) => { setMode(null); setNote(''); refresh(); setDone(body.at ? 'It goes live ' + when(body.at) + '.' : liveWords(where?.venues ?? [], { hidden })) },
   })
   const cancel = useMutation({
     mutationFn: releaseId => api.delete(`/menus/${menuId}/releases/${releaseId}`),
@@ -136,15 +141,19 @@ function PublishWindow({ menuId, dirty, canManage, onSave, canSave, onClose }) {
   const scheduleAt = date && time ? new Date(`${date}T${time}:00`) : null
   const past = scheduleAt && scheduleAt <= new Date()
   const ready = canManage && waiting && !dirty
+  // Nothing goes live from a list of changes that is being read again.
+  const reading = isFetching || !!error
+  // Save, Publish now and Go live take each other's place: a double tap on one doesn't do the next.
+  const guard = useStepGuard(dirty ? 'save' : mode === 'schedule' ? 'later' : 'now')
 
   const footer = !canManage || !st || typeof mode === 'object' && mode || mode === 'discard' ? <Btn onClick={onClose}>Close</Btn>
-    : dirty ? <><Btn kind="main" busy={save.isPending} disabled={!onSave || !canSave} onClick={() => save.mutate()} data-testid="publish-save-first">Save changes first</Btn><Btn onClick={onClose}>Cancel</Btn></>
+    : dirty ? <><Btn kind="main" busy={save.isPending} disabled={!onSave || !canSave} onClick={guard(() => save.mutate())} data-testid="publish-save-first">Save changes first</Btn><Btn onClick={onClose}>Cancel</Btn></>
     : mode === 'schedule' ? <>
-        <Btn kind="main" busy={publish.isPending} disabled={busy || !scheduleAt || past} onClick={() => publish.mutate({ at: scheduleAt.toISOString(), note: note.trim() || null })}>{scheduleAt && !past ? 'Go live ' + when(scheduleAt) : 'Pick a time'}</Btn>
+        <Btn kind="main" busy={publish.isPending} disabled={busy || reading || !scheduleAt || past} onClick={guard(() => publish.mutate({ at: scheduleAt.toISOString(), note: note.trim() || null }))}>{scheduleAt && !past ? 'Go live ' + when(scheduleAt) : 'Pick a time'}</Btn>
         <Btn onClick={() => setMode(null)} disabled={busy}>Back</Btn>
       </>
     : waiting ? <>
-        <Btn kind="main" busy={publish.isPending} disabled={busy} onClick={() => publish.mutate({ note: note.trim() || null })} data-testid="publish-now">Publish now</Btn>
+        <Btn kind="main" busy={publish.isPending} disabled={busy || reading} onClick={guard(() => publish.mutate({ note: note.trim() || null }))} data-testid="publish-now">Publish now</Btn>
         <Btn onClick={() => { setMode('schedule'); setDone(null); if (!date) setDate(format(new Date(Date.now() + 86_400_000), 'yyyy-MM-dd')) }}><CalendarClock className="w-4 h-4" /> Publish later</Btn>
         <Btn kind="quiet" onClick={() => openPreview(menuId)}><Printer className="w-4 h-4" /> See it printed</Btn>
       </>
@@ -157,10 +166,11 @@ function PublishWindow({ menuId, dirty, canManage, onSave, canSave, onClose }) {
       {done && !failed && <Note tone="done" testid="publish-done">{done}</Note>}
       {st && <>
         <p className="text-sm">
-          {live ? <>Guests see the version from {when(live.goes_live_at)}.{!live.is_published && ' It is hidden from guests.'}</>
-            : 'Guests can\'t see this menu yet. Publish it to put it on the website, online ordering, the till and Deliveroo.'}
+          {!live ? 'Guests can\'t see this menu yet. ' + liveWords(where?.venues ?? [], { hidden, published: false })
+            : live.is_published ? 'Guests see the version from ' + when(live.goes_live_at) + '.'
+            : 'The version from ' + when(live.goes_live_at) + ' is live, but guests don\'t see it: it is hidden.'}
         </p>
-        {canManage && dirty && <Note>You have changes you haven&apos;t saved. Save them first, then publish: only saved changes go live.</Note>}
+        {canManage && dirty && <Note>{canSave ? 'You have changes you haven\'t saved. Save them first, then publish: only saved changes go live.' : 'Something on this menu has to be put right before it can be saved. Close this window: it says what above the dishes.'}</Note>}
 
         {waiting && changes.length > 0 && (
           <section className="space-y-2">
@@ -198,7 +208,7 @@ function PublishWindow({ menuId, dirty, canManage, onSave, canSave, onClose }) {
           <>
             {(priceChanges > 0 || scheduled[0]) && mode !== 'schedule' && (
               <Note>
-                {priceChanges > 0 && count(priceChanges, 'price') + (priceChanges === 1 ? ' changes' : ' change') + ' on the till straight away. '}
+                {priceChanges > 0 && count(priceChanges, 'price change') + ' on the till, straight away. '}
                 {scheduled[0] && 'Another version is set to go live ' + when(scheduled[0].goes_live_at) + ' and will take this one\'s place then.'}
               </Note>
             )}

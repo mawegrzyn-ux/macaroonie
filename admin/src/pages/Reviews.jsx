@@ -82,7 +82,7 @@ function Review({ review: r, withVenue, onPatch, onDelete, canManage, error, bus
           <Btn disabled={busy} onClick={() => onPatch({ is_featured: !r.is_featured })}>{r.is_featured ? 'Back in its place' : 'Put it before the others'}</Btn>
         )}
         {open && page && <a href={page} target="_blank" rel="noopener noreferrer" data-testid="review-page-link" className={btnCls('quiet')}>See it on the site</a>}
-        {open && canManage && <ConfirmDelete big label="Delete this review" confirmLabel="Yes, delete it" disabled={busy} onConfirm={onDelete} />}
+        {open && canManage && <ConfirmDelete label="Delete this review" confirmLabel="Yes, delete it" disabled={busy} onConfirm={onDelete} />}
         {more && (
           <Btn kind="quiet" aria-expanded={open} onClick={() => setOpen(o => !o)} data-testid="rv-expand">{open ? 'Less' : long ? 'Read it all' : 'More'}</Btn>
         )}

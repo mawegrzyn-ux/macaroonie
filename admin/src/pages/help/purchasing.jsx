@@ -50,6 +50,13 @@ export function Section() {
         S043172591): nobody can mark an order sent without typing it in.
       </P>
       <P>
+        <strong>Closed days</strong> on the supplier&apos;s page says when they don&apos;t deliver at all: add the first and
+        last day (a stocktake, Christmas week) and switch on <strong>Doesn&apos;t deliver on bank holidays</strong> if they
+        stop for them. Their next delivery then skips those days, and an order for one asks for the supplier&apos;s
+        agreement first. With the switch off, an order for a bank holiday only reminds you to check. Bank holidays are
+        those of England and Wales.
+      </P>
+      <P>
         Under <strong>Per venue</strong>, each venue can have its own account number, delivery days, cutoff
         and <strong>days from order to delivery</strong> (Same = the supplier's), and its own delivery
         details:
@@ -145,7 +152,7 @@ export function Section() {
         head={['The date picked', 'What happens']}
         rows={[
           ['A delivery day, in time', 'Says when to order by for it. Place as normal.'],
-          ['A day they don\'t deliver, or too late for it', 'Says why (e.g. "Too late for Tue 3 Nov: Fresh Direct\'s cutoff for it was 18:00 today"). Pick another day, or switch on Agreed with the supplier if you have arranged it with them, then place.'],
+          ['A day they don\'t deliver or are closed, a bank holiday they stop for, or too late for it', 'Says why (e.g. "Too late for Tue 3 Nov: Fresh Direct\'s cutoff for it was 18:00 today"). Pick another day, or switch on Agreed with the supplier if you have arranged it with them, say who agreed it there if you know, then place. The order keeps who said it was agreed, when and with whom, under its delivery day.'],
           ['A day in the past', 'Can\'t be placed: pick another day.'],
         ]}
       />
@@ -526,19 +533,20 @@ export function Section() {
       <H3>18. Suggested quantities from sales</H3>
       <P>
         <strong>Suggest</strong> on the order form works out how much of each line to order from one supplier: what
-        sales are forecast to use until the supplier&apos;s <em>delivery after next</em> (the same weekday over the last
-        four weeks, scaled by the covers booked), plus the buffer, less what is on hand and what is already on order to
-        arrive before then, in whole packs up to the supplier&apos;s minimum. An item sales never used is filled up to its
+        sales are forecast to use until the supplier&apos;s <em>delivery after the one you pick</em> (the same weekday over the last
+        four weeks, at what the sales forecast says each day will sell), plus waste and transfers out, plus the buffer,
+        less what is on hand and what is on its way in time (placed orders and transfers in), in whole packs up to the supplier&apos;s minimum. An item sales never used is filled up to its
         par. It needs Stock view, as it reads what is on hand (see Stock, Forecasts and suggested orders).
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Tap <strong>Suggest</strong>, then <strong>Suggest</strong> beside the supplier (each says when its order would arrive and what it has to last until: the delivery day the order already asks for, else the supplier&apos;s next delivery). Grouped by supplier, each supplier&apos;s heading has its own Suggest.</li>
-        <li>The lines that change are marked in blue with <strong>Suggested from sales</strong> (or <strong>up to par</strong>) and why in a sentence; <strong>How</strong> shows each day&apos;s forecast, the buffer, on hand and on order.</li>
+        <li>Tap <strong>Suggest</strong>, then <strong>Suggest</strong> beside the supplier for the delivery day you want: their next delivery days are one tap, or pick any day. It says what the order has to last until. Placing the order then starts on the day you suggested for. Grouped by supplier, each supplier&apos;s heading has its own Suggest.</li>
+        <li>The lines that change are marked in blue with <strong>Suggested from sales</strong> (or <strong>up to par</strong>) and why in a sentence; <strong>How</strong> shows each day&apos;s forecast and why it is above or below the usual, waste and transfers out, the buffer, what is on hand and what is on its way.</li>
         <li>Check each and tap <strong>OK</strong>, or <strong>OK all</strong>, or type another quantity. Nothing is saved until you do, and the order can&apos;t be placed while a suggestion waits. Picking another price or pack for a line keeps its amount and saves it, so its mark comes off too. <strong>Put back</strong> returns the lines still waiting to what they were.</li>
       </ol>
       <P>
-        Every suggestion is kept beside the line, with what you then order, so the report <strong>Suggested orders</strong>{' '}
-        can show how often they were taken and how close the forecast came to what was really used. After a reload a line
+        Every suggestion is kept, also when you suggest again, so the report <strong>Suggested orders</strong>{' '}
+        can show how often they were taken (against what was placed with the supplier and what arrived, not what was
+        typed) and how close the forecast came to what was really used. After a reload a line
         still says what was suggested, with <strong>Use</strong> to take it. A suggestion is in packs of the price it was
         worked out on: if the line has moved to another pack or supplier since, it says which pack it was in, and Use
         orders the same amount in the line&apos;s own packs (4 x 5 kg becomes 2 x 10 kg).

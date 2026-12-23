@@ -812,12 +812,12 @@ export function Section() {
         too (see Dashboards).
       </P>
       <DataTable
-        head={['Widget', 'Shows']}
+        head={['Card', 'Shows']}
         rows={[
           ['Rota grid', 'The week\'s rota, editable the same way as the Rota page. Tap a day heading to select that day.'],
           ['Who\'s on', 'Everyone working the selected day, grouped by shift, plus anyone entered by hours. Day buttons along the top pick the day.'],
-          ['Hours and pay', 'The pay table from the Rota page; the title bar shows the week\'s total pay. In Edit layout, Show bank transfer and cash splits each total into Bank and Cash columns by each person\'s Paid by setting.'],
-          ['Tips', 'The tip pots and each person\'s share from the Rota page; the title bar shows the total shared with staff this week, or, with Hide staff shares on and the pot cards shown, what they have to share after fees (the Tips in figure), so it matches the figures at the top of the cards. Under the cards it also has the line saying what stays in the cash or the bank. In Edit layout, Hide pots / Hide staff shares / Hide moves pick which of its three parts show (Hide pots also hides that line), so you can add the widget more than once and lay the parts out separately.'],
+          ['Hours and pay', 'The pay table from the Rota page; the title bar shows the week\'s total pay. With Change the layout, What it shows, Show bank transfer and cash splits each total into Bank and Cash columns by each person\'s Paid by setting.'],
+          ['Tips', 'The tip pots and each person\'s share from the Rota page; the title bar shows the total shared with staff this week, or, with Hide staff shares on and the pot cards shown, what they have to share after fees (the Tips in figure), so it matches the figures at the top of the cards. Under the cards it also has the line saying what stays in the cash or the bank. With Change the layout, What it shows, Hide pots / Hide staff shares / Hide moves pick which of its three parts show (Hide pots also hides that line), so you can add the card more than once and lay the parts out separately.'],
         ]}
       />
       <H3>The rota on the phone</H3>

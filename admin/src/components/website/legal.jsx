@@ -66,7 +66,7 @@ function LegalPages() {
           {!names.details?.privacy_email && (
             <Note className="flex flex-wrap items-center gap-3" testid="legal-no-email">
               <span className="flex-1 basis-64">Your Privacy page has no address to write to. Add a privacy contact email in Settings, under Your business, then make fresh copies.</span>
-              <OfficeLink to="/settings">Settings</OfficeLink>
+              <OfficeLink to="/settings?tab=business">Settings, Your business</OfficeLink>
             </Note>
           )}
         </div>

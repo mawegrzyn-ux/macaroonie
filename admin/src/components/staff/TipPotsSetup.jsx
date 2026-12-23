@@ -150,11 +150,11 @@ function PotLines({ pot }) {
                 <Btn onClick={() => switchOn.mutate(l.id)} disabled={switchOn.isPending}>Switch on</Btn>
               </>
             ) : l.has_amounts ? (
-              <ConfirmDelete big text="Switch off" onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending}
+              <ConfirmDelete text="Switch off" onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending}
                 label={`Switch off ${l.name}`} confirmLabel="Yes, switch off"
                 message="Weeks that have amounts on it keep them; new weeks don't show it." />
             ) : (
-              <ConfirmDelete big onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending} label={`Delete ${l.name}`} />
+              <ConfirmDelete onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending} label={`Delete ${l.name}`} />
             )}
           </div>
         )} />

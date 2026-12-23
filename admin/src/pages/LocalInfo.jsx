@@ -218,7 +218,7 @@ function LocalInfo() {
           {setUp && (
             <Note tone={setUp.tone} testid="li-set-up" className="flex flex-wrap items-center gap-3">
               <span className="flex-1 min-w-[14rem]">{setUp.text}</span>
-              <Btn onClick={openLookUps} className="text-foreground">{setUp.tone === 'due' ? 'See why' : 'Set it up'}</Btn>
+              <Btn onClick={openLookUps} className="text-foreground">{setUp.action}</Btn>
             </Note>
           )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

@@ -4,7 +4,8 @@
 // how purchase orders reach them (email with a PDF or Excel copy, or print /
 // Excel / PDF for staff to send), order cutoff, days from order to delivery,
 // delivery days, minimum order and delivery charge, whether marking an order
-// sent needs their order reference, and per venue: account number, delivery
+// sent needs their order reference, the days they are closed (components/
+// purchasing/closures.jsx, migration 407), and per venue: account number, delivery
 // days, cutoff, days' notice, and the delivery phone, driver instructions
 // and delivery slot (migration 233). API: routes/suppliers.js.
 
@@ -22,6 +23,7 @@ import {
 } from '@/components/purchasing/shared'
 import { SEND_METHODS, packLabel } from '@shared/procurement.js'
 import { PlainForm } from '@/components/forms/PlainForm'
+import { ClosuresCard } from '@/components/purchasing/closures'
 import { CustomFieldsCard } from '@/components/forms/CustomFields'
 
 const METHOD_ICON = { email: Mail, print: Printer, excel: FileSpreadsheet, pdf: FileText }
@@ -146,6 +148,7 @@ function SupplierDrawer({ id, canEdit, onCreated, onClose }) {
       {s && (
         <>
           <OrderingCard s={s} canEdit={canEdit} onSaved={refresh} />
+          <ClosuresCard key={`closed-${s.id}`} s={s} canEdit={canEdit} onSaved={refresh} />
           <CustomFieldsCard objectKey="purchasing.suppliers" values={s.custom} canEdit={canEdit}
             onSave={async custom => refresh(await api.patch(`/suppliers/${s.id}`, { custom }))} />
           {venues.length > 0 && <VenuesCard s={s} venues={venues} canEdit={canEdit} onSaved={refresh} />}

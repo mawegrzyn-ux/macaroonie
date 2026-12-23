@@ -657,7 +657,7 @@ export default async function schedulesRoutes(app) {
   // ── POST /venues/:venueId/schedule/exceptions ─────────────
   app.post('/:venueId/schedule/exceptions', { preHandler: PERM.manage}, async (req, reply) => {
     const body = ExceptionBody.parse(req.body)
-    if (body.date_to < body.date_from) throw httpError(422, 'date_to must be on or after date_from')
+    if (body.date_to < body.date_from) throw httpError(422, 'The last day must be on or after the first')
 
     const [exc] = await withTenant(req.tenantId, tx => tx`
       INSERT INTO schedule_exceptions

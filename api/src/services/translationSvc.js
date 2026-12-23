@@ -19,6 +19,7 @@ import { httpError } from '../middleware/error.js'
 import { activeKey } from '../ai/apiKey.js'
 import { addUsage } from '../ai/context.js'
 import { chatUnitsLeft, personUnitsLeft } from '../ai/settings.js'
+import { NOT_SET_UP } from '../../../shared/assistant.js'
 import { translationSources as buildSources, KIOSK_LANGUAGES, KEY_PATTERN } from '../../../shared/kiosk.js'
 import { noticeOf, menuTags } from '../../../shared/menuTags.js'
 import { flowOfRow } from './orderFlowSvc.js'
@@ -113,7 +114,7 @@ const SCHEMA = {
 let client = null, clientKey = null
 async function anthropic() {
   const { key } = await activeKey()
-  if (!key) throw httpError(503, 'AI isn\'t set up on this server: a platform admin adds the key on the Platform page.')
+  if (!key) throw httpError(503, NOT_SET_UP)
   if (key !== clientKey) {
     client = new Anthropic({ apiKey: key, maxRetries: 2, timeout: 120_000 })
     clientKey = key

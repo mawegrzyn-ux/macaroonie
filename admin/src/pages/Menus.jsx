@@ -37,17 +37,18 @@ import { useApi } from '@/lib/api'
 import { useLinked } from '@/lib/linked'
 import { useUnsavedWork, useLeaveQuestion, useShellLeave } from '@/components/layout/leaveGuard'
 import { usePermission } from '@/hooks/usePermission'
+import { useSavedDraft } from '@/hooks/useSavedDraft'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
 import { PicturePick } from '@/components/media/PicturePick'
-import { uploadMedia } from '@/lib/fileDrop'
 import { RichTextEditor } from '@/components/RichTextEditor'
 import { Card, Field, Input, TextArea, formatPrice, PriceInput } from '@/components/menus/shared'
 import { dishAsk, sectionAsk, noteAsk, groupAsk, WHEN } from '@/components/menus/removeAsk'
 import { levelOf, LEVEL_LABELS } from '@shared/menuTags.js'
 import { LevelChip } from '@/components/menus/AllergenMatrix'
 import { SectionTillFields, ItemTillFields, useTillCourses } from '@/components/menus/TillFields'
-import { ComboBox, comboPayload } from '@/components/menus/ComboEditor'
+import { ComboBox, DishKind, comboPayload } from '@/components/menus/ComboEditor'
+import { unnamedChoices } from '@/components/menus/optionWords'
 import { PublishButton, useOpenPreview } from '@/components/menus/MenuPublish'
 import { TaxBox, useTaxLookups, taxSettingProblems } from '@/components/menus/TaxBox'
 import { ItemTypePicker, ItemTypeBadge } from '@/components/menus/ItemTypePicker'
@@ -196,7 +197,7 @@ function withOwnOptionsAsGroup(sections, sectionId, itemId, groupId, overrides, 
 
 // The dish and section panels: beside the list from md up, a full-screen
 // sheet below (no room beside the list on a phone).
-const SIDE_PANEL = 'border rounded-lg bg-background flex flex-col w-[380px] shrink-0 max-h-[calc(100vh-140px)] sticky top-[76px] '
+const SIDE_PANEL = 'border rounded-lg bg-background flex flex-col w-[380px] shrink-0 max-h-[calc(100vh-140px)] sticky top-1 '
   + 'max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-auto max-md:max-h-none max-md:rounded-none max-md:border-0'
 
 function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDone }) {
@@ -219,8 +220,10 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
     queryFn:  () => api.get('/menus/variant-groups'),
   })
 
-  const [draft, setDraft] = useState(null)
+  // Changed while a save is on the way: it stays (hooks/useSavedDraft.js).
+  const [draft, setDraft, savedAs] = useSavedDraft(menu, m => ensureIds(structuredClone(m)))
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [printing, setPrinting] = useState(false)
   // One side panel at a time: a dish or a section.
   const [selectedItemId, setSelectedItemIdRaw] = useState(openDish || null)
   const [selectedSectionId, setSelectedSectionIdRaw] = useState(openDish ? null : (openSection || null))
@@ -231,10 +234,6 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
     if (openDish ? selectedItemId !== openDish : openSection && selectedSectionId !== openSection) onLinkDone?.()
   }, [selectedItemId, selectedSectionId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (menu) setDraft(ensureIds(structuredClone(menu)))
-  }, [menu])
-
   const dirty = useMemo(() => menu && draft &&
     JSON.stringify(ensureIds(structuredClone(menu))) !== JSON.stringify(draft),
     [menu, draft])
@@ -243,7 +242,7 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
   const leave = useLeaveQuestion()
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: draft => {
       const payload = {
         name: draft.name, slug: draft.slug,
         venue_id: draft.venue_id || null,
@@ -315,7 +314,8 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
       }
       return api.patch(`/menus/${id}`, payload)
     },
-    onSuccess: (m) => {
+    onSuccess: (m, sent) => {
+      savedAs(sent)
       qc.setQueryData(['menu', id], m)
       qc.invalidateQueries({ queryKey: ['menus'] })
       qc.invalidateQueries({ queryKey: ['allergen-matrix', id] })
@@ -338,6 +338,9 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
   }, [draft, taxLk])
   // Product codes and barcodes (migration 268): good barcodes, each code once (the API refuses the same).
   const codeIssues = useMemo(() => (draft ? codeProblems(draft) : []), [draft])
+  // A combo's typed choice with a price and no name would be left out of the save.
+  const choiceIssues = useMemo(() => unnamedChoices(draft), [draft])
+  const canSave = !taxIssues.length && !codeIssues.length && !choiceIssues.length
 
   if (isLoading || !draft) {
     return (
@@ -409,8 +412,24 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
     set('sections', withOwnOptionsAsGroup(draft.sections, sec.id, sec.items[itemIndex].id, group.id, overrides, optionIds))
   }
 
+  // What the bar prints. Under 1280 px they share one Print button: no room for all three with their words.
+  const prints = [
+    { label: 'Print', icon: Printer, tip: 'Print this menu as saved', go: () => openPreview(id) },
+    { label: 'Print allergens', icon: Leaf, tip: 'Print the dishes with their allergens and diets', go: () => openPreview(id, { view: 'dietary' }) },
+    canManage && { label: 'Design the print', icon: LayoutTemplate, tip: 'Design the printed menu', go: () => navigate(`/menus/print-designs/${id}`, { state: { from: 'menu' } }) },
+  ].filter(Boolean)
+  const printBtn = ({ label, icon: Icon, tip, go }) => (
+    <Btn key={label} kind={printing ? 'plain' : 'quiet'} className={cn(printing && 'w-full')} disabled={!!dirty} title={dirty ? 'Save first: it prints what is saved' : tip} onClick={() => { setPrinting(false); go() }}><Icon className="w-4 h-4" /> {label}</Btn>
+  )
+
   return (
     <div className="h-full flex flex-col overflow-hidden">
+      {printing && (
+        <Modal title="Print" onClose={() => setPrinting(false)}>
+          <p className="text-sm text-muted-foreground">It prints what is saved, also before guests see it.</p>
+          <div className="space-y-2">{prints.map(printBtn)}</div>
+        </Modal>
+      )}
       <div data-testid="menu-top-bar" className="shrink-0">
         <WorkBar className="flex-wrap" title={<span className="inline-flex items-center gap-1">
           <IconBtn icon={ArrowLeft} label="All menus" onClick={() => leave(onBack)} data-testid="menu-all-menus" className="-ml-3" />
@@ -420,21 +439,21 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
           <ViewOnly perm={perm} />
           <span className="flex-1" />
           {/* Printing shows what is saved, so it waits for Save. */}
-          <Btn kind="quiet" disabled={!!dirty} onClick={() => openPreview(id)} title={dirty ? 'Save first: it prints what is saved' : 'Print this menu as saved'} aria-label="Print"><Printer className="w-4 h-4" /> <span className="hidden xl:inline">Print</span></Btn>
-          <Btn kind="quiet" disabled={!!dirty} onClick={() => openPreview(id, { view: 'dietary' })} title={dirty ? 'Save first: it prints what is saved' : 'Print the dishes with their allergens and diets'} aria-label="Print allergens"><Leaf className="w-4 h-4" /> <span className="hidden xl:inline">Allergens</span></Btn>
+          <span className="hidden xl:contents">{prints.map(printBtn)}</span>
+          <Btn kind="quiet" className="xl:hidden" disabled={!!dirty} title={dirty ? 'Save first: it prints what is saved' : undefined} onClick={() => setPrinting(true)} aria-haspopup="dialog" data-testid="menu-print-open"><Printer className="w-4 h-4" /> Print</Btn>
           {canManage && <>
-            <Btn kind="quiet" disabled={!!dirty} onClick={() => navigate(`/menus/print-designs/${id}`, { state: { from: 'menu' } })} title={dirty ? 'Save first: the designer shows what is saved' : 'Design the printed menu'} aria-label="Design the print"><LayoutTemplate className="w-4 h-4" /> <span className="hidden xl:inline">Design the print</span></Btn>
-            <Btn kind="quiet" onClick={() => setDetailsOpen(true)} aria-label="Settings" title={menuWord(draft.item_type) + ' settings'}><SettingsIcon className="w-4 h-4" /> <span className="hidden xl:inline">Settings</span></Btn>
-            <Btn kind={dirty ? 'main' : 'plain'} busy={save.isPending} disabled={!dirty || taxIssues.length > 0 || codeIssues.length > 0} onClick={() => save.mutate()} data-testid="menu-save">{dirty ? 'Save changes' : 'Saved'}</Btn>
+            <Btn kind="quiet" onClick={() => setDetailsOpen(true)} title={menuWord(draft.item_type) + ' settings'}><SettingsIcon className="w-4 h-4" /> Settings</Btn>
+            <Btn kind={dirty ? 'main' : 'plain'} busy={save.isPending} disabled={!dirty || !canSave} onClick={() => save.mutate(draft)} data-testid="menu-save">{dirty ? 'Save changes' : 'Saved'}</Btn>
           </>}
           {/* Save, then publish: the saved draft goes live from here (MenuPublish.jsx). */}
-          <PublishButton menuId={id} dirty={!!dirty} canManage={canManage} onSave={() => save.mutateAsync()} canSave={!taxIssues.length && !codeIssues.length} />
+          <PublishButton menuId={id} dirty={!!dirty} canManage={canManage} empty={!(draft.sections || []).some(s => (s.items || []).length)} onSave={() => save.mutateAsync(draft)} canSave={canSave} hidden={!draft.is_published} />
         </WorkBar>
       </div>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10"><div className="max-w-6xl space-y-5">
 
       {canManage && codeIssues.length > 0 && <Note tone="late" testid="code-issues"><strong>Put the codes right before you save.</strong> {codeIssues[0]}</Note>}
       {canManage && taxIssues.length > 0 && <Note tone="late" testid="tax-issues"><strong>Put the tax right before you save.</strong> {taxIssues[0]}</Note>}
+      {canManage && choiceIssues.length > 0 && <Note tone="late" testid="choice-issues"><strong>Put the combo right before you save.</strong> {choiceIssues[0]}</Note>}
       {save.isError && <Note tone="late" testid="menu-save-error"><strong>Not saved.</strong> {errorText(save.error)}</Note>}
 
       {linkGone && (
@@ -929,7 +948,7 @@ function AttachedGroupCard({ group: g, open, onToggle, onDetach, onOverride }) {
   const summary = [
     `${g.options.length} option${g.options.length === 1 ? '' : 's'}`,
     changed ? `${changed} price${changed === 1 ? '' : 's'} changed` : null,
-  ].filter(Boolean).join(' · ')
+  ].filter(Boolean).join(', ')
   const bodyId = 'dish-group-' + g.group_id
   // The name opens and closes the card. Not a <button>: the panel is a
   // disabled fieldset for View users, who must still be able to open it.
@@ -940,35 +959,32 @@ function AttachedGroupCard({ group: g, open, onToggle, onDetach, onOverride }) {
     <div ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       data-testid="dish-group" data-group={g.group_id} data-open={open ? '1' : '0'}
-      className={cn('relative rounded-md border border-violet-200 bg-violet-50/70',
+      className={cn('relative rounded-lg border bg-background',
         isDragging && 'z-10 shadow-lg opacity-90')}>
       <div className="flex items-center gap-1 pr-1">
         {readOnly ? <span className="w-2 shrink-0" /> : (
           <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
             aria-label={`Drag to move ${g.name}`}
-            className="w-9 min-h-[44px] flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none text-violet-700/70 hover:text-violet-900">
+            className="w-10 min-h-[48px] flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none text-muted-foreground hover:text-foreground">
             <GripVertical className="w-4 h-4" />
           </button>
         )}
         <div role="button" tabIndex={0} aria-expanded={open} aria-controls={bodyId}
           data-testid="dish-group-toggle" onClick={onToggle} onKeyDown={toggleKey}
-          className="flex-1 min-w-0 flex items-center gap-1.5 min-h-[44px] py-1 cursor-pointer select-none touch-manipulation rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400">
+          className="flex-1 min-w-0 flex items-center gap-2 min-h-[48px] py-1 cursor-pointer select-none touch-manipulation rounded">
           {open
-            ? <ChevronDown className="w-4 h-4 text-violet-700 shrink-0" />
-            : <ChevronRight className="w-4 h-4 text-violet-700 shrink-0" />}
-          <Layers className="w-3 h-3 text-violet-900 shrink-0" />
+            ? <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+            : <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
           <span className="min-w-0 leading-tight">
-            <span className="block text-xs font-semibold text-violet-900 truncate">
+            <span className="block text-sm font-semibold truncate">
               {g.name}
               {g.missing && <span className="font-normal text-destructive"> (deleted)</span>}
             </span>
-            {!open && <span className="block text-[10px] text-violet-800/80 truncate" data-testid="dish-group-summary">{summary}</span>}
+            {!open && <span className="block text-sm text-muted-foreground truncate" data-testid="dish-group-summary">{summary}</span>}
           </span>
         </div>
         {!readOnly && (
-          <Btn kind="quiet" onClick={ask ? () => setAsking(true) : onDetach}>
-            Detach
-          </Btn>
+          <Btn kind="quiet" onClick={ask ? () => setAsking(true) : onDetach} title={'Take ' + g.name + ' off this dish'}>Take off</Btn>
         )}
       </div>
       {asking && ask && (
@@ -976,25 +992,23 @@ function AttachedGroupCard({ group: g, open, onToggle, onDetach, onOverride }) {
           onYes={onDetach} onNo={() => setAsking(false)} />
       )}
       {open && (
-        <div id={bodyId} className="px-2 pb-2 space-y-1">
+        <div id={bodyId} className="px-3 pb-3 space-y-2">
           {g.options.map(o => (
             <div key={o.option_id} className="flex items-center gap-2">
-              <span className="text-xs flex-1">{o.label}</span>
-              <span className="text-[10px] text-muted-foreground font-mono">
-                default {formatPrice(o.default_pence)}
-              </span>
+              <span className="text-sm flex-1 min-w-0">{o.label}{o.overridden && <span className="block text-muted-foreground tabular-nums">usually {formatPrice(o.default_pence)}</span>}</span>
               <PriceInput
                 pence={o.price_pence ?? 0}
                 onChange={(pence) => onOverride(g.group_id, o.option_id, pence ?? 0, o.default_pence)}
-                className={cn('w-24 font-mono text-xs', o.overridden && 'border-violet-400')}
+                aria-label={'Price of ' + o.label + ' on this dish'}
+                className={cn('w-24 tabular-nums', o.overridden && 'border-foreground')}
               />
-              {o.overridden && (
-                <Btn kind="quiet" onClick={() => onOverride(g.group_id, o.option_id, o.default_pence, o.default_pence)}>Reset</Btn>
+              {o.overridden && !readOnly && (
+                <Btn kind="quiet" onClick={() => onOverride(g.group_id, o.option_id, o.default_pence, o.default_pence)} aria-label={'Put the usual price of ' + o.label + ' back'}>Put back</Btn>
               )}
             </div>
           ))}
           {g.options.length === 0 && (
-            <p className="text-[11px] text-muted-foreground">This group has no options yet: add them on Menus &gt; Dish options.</p>
+            <p className="text-sm text-muted-foreground">This group has no options yet: add them on Menus, Dish options.</p>
           )}
         </div>
       )}
@@ -1079,22 +1093,22 @@ function OwnOptionsCard({ item, variantGroups, attachedIds, onToGroup, onRemove 
 
   const noOwnPrice = item.price_pence == null
   return (
-    <div className="rounded-md border border-amber-300 bg-amber-50/70 p-2.5 space-y-2" data-testid="own-options">
-      <div className="flex items-start gap-1.5">
-        <List className="w-3.5 h-3.5 text-amber-800 mt-0.5 shrink-0" />
+    <div className="rounded-lg border bg-background p-3 space-y-3" data-testid="own-options">
+      <div className="flex items-start gap-2">
+        <List className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0" />
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-amber-900">Options on this dish only</p>
-          <p className="text-[11px] text-amber-900/80 leading-snug">
+          <p className="text-sm font-semibold">Options on this dish only</p>
+          <p className="text-sm text-muted-foreground">
             Added to this dish directly, not from an option group. Guests pick one, at its price, before any group.
             They are kept when you save; to change them, turn them into an option group.
           </p>
         </div>
       </div>
-      <div className="rounded border border-amber-200 bg-white/70 divide-y divide-amber-100">
+      <div className="rounded-lg border divide-y">
         {own.map((v, i) => (
-          <div key={i} className="flex items-center gap-2 px-2 min-h-[32px] text-xs" data-testid="own-option">
+          <div key={i} className="flex items-center gap-2 px-3 min-h-[40px] text-sm" data-testid="own-option">
             <span className="flex-1 min-w-0 truncate">{v.label}</span>
-            <span className="font-mono text-muted-foreground shrink-0">{formatPrice(v.price_pence)}</span>
+            <span className="tabular-nums text-muted-foreground shrink-0">{formatPrice(v.price_pence)}</span>
           </div>
         ))}
       </div>
@@ -1109,16 +1123,16 @@ function OwnOptionsCard({ item, variantGroups, attachedIds, onToGroup, onRemove 
               Remove
             </Btn>
           </div>
-          <p className="text-[11px] text-amber-900/80" data-testid="own-options-hint">
+          <p className="text-sm text-muted-foreground" data-testid="own-options-hint">
             {match
               ? <>The group <strong>{match.name}</strong> has the same options: the dish uses it, with these prices.</>
-              : 'Makes a group with these options and prices (on Menus > Dish options, where you can rename it and use it on other dishes); guests still see "Choose".'}
+              : 'Makes a group with these options and prices (on Menus, Dish options, where you can rename it and use it on other dishes); guests still see "Choose".'}
           </p>
         </div>
       )}
       {!readOnly && confirmRemove && (
-        <div className="rounded border border-destructive/30 bg-destructive/5 p-2 space-y-2" data-testid="own-options-confirm">
-          <p className="text-xs">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2" data-testid="own-options-confirm">
+          <p className="text-sm">
             Remove {own.length === 1 ? 'this option' : `these ${own.length} options`} from the dish?
             {noOwnPrice
               ? ' It has no price of its own yet, so give it one or it can\'t be ordered.'
@@ -1133,7 +1147,7 @@ function OwnOptionsCard({ item, variantGroups, attachedIds, onToGroup, onRemove 
           </div>
         </div>
       )}
-      {error && <p className="text-[11px] text-destructive">{error}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
   )
 }
@@ -1156,7 +1170,7 @@ function AllergenPicker({ tags, item, onSet }) {
     <div>
       <div className="flex items-baseline justify-between gap-2 mb-1.5">
         <p className="text-sm font-semibold">Allergens</p>
-        <p className="text-sm text-muted-foreground">{set.length ? 'Tap again for may contain, or can be made without' : 'None set. Tap the ones it has'}</p>
+        <p className="text-sm text-muted-foreground">{set.length ? 'Tap again for may contain, or can be left out' : 'None set. Tap the ones it has'}</p>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         {tags.map(t => {
@@ -1185,7 +1199,7 @@ function AllergenPicker({ tags, item, onSet }) {
         })}
       </div>
       <p className="text-[11px] text-muted-foreground mt-1">
-        Tap to change: No, Contains, May contain, Can be removed. Menus show the badge for all three; Can be removed adds an asterisk.
+        Tap to change: No, Contains, May contain, Can be left out. Menus show the badge for all three; Can be left out adds an asterisk.
       </p>
     </div>
   )
@@ -1198,15 +1212,17 @@ function AllergenPicker({ tags, item, onSet }) {
 // matrix (which recipe at each venue, stream and order type). A dish added since the last save isn't on a menu
 // yet, so the Recipes page can't find it until the menu is saved.
 function DishRecipeLinks({ item }) {
+  const leave = useShellLeave()
   const recipes = usePermission('recipes')
   if (!recipes.canView || !item?.id) return null
+  const its = '/recipes?tab=dishes&dish=' + item.id, make = '/recipes?recipe=new&for_dish=' + item.id
   return (
     <div className="rounded-lg border p-3 space-y-2" data-testid="menu-dish-recipe">
       <p className="text-sm font-medium">Recipe and cost</p>
       <div className="flex flex-wrap gap-2">
-        <Link to={'/recipes?tab=dishes&dish=' + item.id} className="inline-flex items-center h-12 px-4 rounded-lg border text-sm hover:bg-muted touch-manipulation" data-testid="menu-dish-recipe-open">Its recipe</Link>
+        <Link to={its} onClick={leave.link(its)} className="inline-flex items-center h-12 px-4 rounded-lg border text-sm hover:bg-muted touch-manipulation" data-testid="menu-dish-recipe-open">Its recipe</Link>
         {recipes.canManage && (
-          <Link to={'/recipes?recipe=new&for_dish=' + item.id} className="inline-flex items-center h-12 px-4 rounded-lg border text-sm hover:bg-muted touch-manipulation" data-testid="menu-dish-recipe-make">Make a recipe for this dish</Link>
+          <Link to={make} onClick={leave.link(make)} className="inline-flex items-center h-12 px-4 rounded-lg border text-sm hover:bg-muted touch-manipulation" data-testid="menu-dish-recipe-make">Make a recipe for this dish</Link>
         )}
       </div>
       <p className="text-xs text-muted-foreground">Save the menu first if you have just added this dish.</p>
@@ -1223,7 +1239,7 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
     onChange({ dietary: Array.from(set) })
   }
   // An allergen's level (shared/menuTags.js): null = the dish doesn't have
-  // it. Tapping a tile cycles No -> Contains -> May contain -> Can be removed.
+  // it. Tapping a tile cycles No -> Contains -> May contain -> Can be left out.
   const setAllergen = (code, level) => {
     const set = new Set(item.dietary || [])
     const levels = { ...(item.allergen_levels || {}) }
@@ -1304,6 +1320,7 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
           <span className="mr-3"><PicturePick url={item.image_url || null} onChange={image_url => onChange({ image_url })} disabled={readOnly} scope="menu:item" label="photo of the dish" /></span>
           <div className="flex-1 min-w-0 space-y-3">
             <Field label="Name"><Input value={item.name} onChange={e => onChange({ name: e.target.value })} placeholder="e.g. Pad Thai" /></Field>
+            <DishKind item={item} onChange={onChange} />
             <div className="grid grid-cols-2 gap-3">
               <Field label="Price"><PriceInput pence={item.price_pence} onChange={pence => onChange({ price_pence: pence })} placeholder="£0.00" /></Field>
               {isFood && <Field label="Calories">
@@ -1312,6 +1329,7 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
             </div>
           </div>
         </div>
+        <ComboBox item={item} section={section} sections={sections} variantGroups={variantGroups} readOnly={readOnly} onChange={onChange} />
         <Field label="Description"><TextArea value={item.description || ''} onChange={e => onChange({ description: e.target.value })} rows={3} /></Field>
 
         {isFood ? <>
@@ -1381,7 +1399,6 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
           )}
         </div>
 
-        <ComboBox item={item} section={section} sections={sections} variantGroups={variantGroups} readOnly={readOnly} onChange={onChange} />
         {isFood && item.kind !== 'combo' && <DishRecipeLinks item={item} />}
 
         <Fold title="Ordering" says={[item.is_orderable === false ? 'Not sold online' : 'Sold online', item.min_order_qty > 1 && 'at least ' + item.min_order_qty, item.is_featured && 'house favourite'].filter(Boolean).join(', ')} testid="fold-ordering">

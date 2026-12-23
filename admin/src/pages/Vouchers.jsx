@@ -104,7 +104,7 @@ function Vouchers() {
         {/* Use sends a voucher again from the Vouchers tab (V5), so only the other tabs are View only for it. */}
         <ViewOnly perm={perm} level={tab === 'vouchers' ? 'canUse' : 'canManage'} />
         {settings.data && <Chip tone={on ? 'done' : 'plain'} testid="vch-status">{on ? 'Switched on' : 'Switched off'}</Chip>}
-        {canIssue && tab === 'vouchers' && designs.data && <Btn onClick={() => setIssuing(true)} data-testid="vch-issue-open"><Plus className="w-4 h-4" /> Issue vouchers</Btn>}
+        {canIssue && tab === 'vouchers' && designs.data && <Btn onClick={() => setIssuing(true)} data-testid="vch-issue-open"><Plus className="w-4 h-4" /> Sell a voucher</Btn>}
       </PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-4xl space-y-4">

@@ -446,8 +446,8 @@ test('Who can report on Pepper and the group: each starter says what it needs', 
   const starter = key => reports.starters.find(s => s.id === 'starter:' + key)
   const expect = {
     pepper_use_by_month: [true, null],
-    pepper_use_by_person: [false, 'Manage on Pepper (AI assistant)'],
-    pepper_changes: [false, 'Manage on Pepper (AI assistant)'],
+    pepper_use_by_person: [false, 'Manage on Pepper'],
+    pepper_changes: [false, 'Manage on Pepper'],
     group_team_sign_ins: [false, 'Logins'],
     group_issues: [true, null],
     app_emails: [false, 'Guest emails'],
@@ -464,9 +464,9 @@ test('Who can report on Pepper and the group: each starter says what it needs', 
   assert.equal((await op.post('/api/reports/starter:pepper_changes/run', {})).status, 403)
   assert.equal((await op.post('/api/reports/starter:group_team_sign_ins/run', {})).status, 403)
   // The rule itself: a level above View says so.
-  assert.deepEqual(runsFor('pepper.people', { ai_assistant: 'view' }), { runs: false, needs: 'Manage on Pepper (AI assistant)' })
+  assert.deepEqual(runsFor('pepper.people', { ai_assistant: 'view' }), { runs: false, needs: 'Manage on Pepper' })
   assert.equal(runsFor('pepper.people', { ai_assistant: 'manage' }).runs, true)
-  assert.deepEqual(runsFor('pepper.usage', { ai_assistant: 'none' }), { runs: false, needs: 'Pepper (AI assistant)' })
+  assert.deepEqual(runsFor('pepper.usage', { ai_assistant: 'none' }), { runs: false, needs: 'Pepper' })
 })
 
 test('Every change Pepper can make has words for the Activity tab and reports', async () => {
