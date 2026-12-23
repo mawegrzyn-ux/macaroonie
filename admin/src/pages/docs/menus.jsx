@@ -298,8 +298,8 @@ export function Section() {
         shows the menus the visit recorded (its view&apos;s <Mono>menus</Mono>), or every menu for one without them.
       </P>
       <P>
-        <strong>Admin</strong>: <Mono>MenuTimes.jsx</Mono> keeps the whole venue as a draft (venue in{' '}
-        <Mono>maca_menu_times_venue</Mono>), a table from md (<Mono>mt-table</Mono>) and cards below
+        <strong>Admin</strong>: <Mono>MenuTimes.jsx</Mono> keeps the whole venue as a draft (the venue is the
+        office&apos;s, <Mono>usePageVenue()</Mono>), a table from md (<Mono>mt-table</Mono>) and cards below
         (<Mono>mt-cards</Mono>), a select per cell (<Mono>mt-cell</Mono>, Own times opening the times window,
         which is <Mono>ScheduleEditor</Mono> with <Mono>alwaysOpen</Mono>), problems that disable Save and notes
         that don&apos;t, and one Save for the table. Ordering setup&apos;s Menus card only lists{' '}

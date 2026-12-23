@@ -15,8 +15,11 @@ export function keysThatFit(height, sections) {
 
 const linksOf = node => {
   const own = node.route ? [node] : []
-  return own.concat((node.children || []).filter(c => c.kind !== 'section').flatMap(linksOf))
+  return own.concat((node.children || []).flatMap(linksOf))
 }
+
+/** A section's rows in its panel: its pages, a section inside it opened out into its own. A page's sub-pages stay under it. */
+export const rowsOf = node => (node.route ? [node] : (node.children || []).flatMap(rowsOf))
 
 /** A menu's top level for the rail: sections with a page in them, and links that stand alone. */
 export function railSections(tree) {
