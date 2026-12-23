@@ -81,7 +81,7 @@ The areas:
 | `docs/claude/areas/reports.md` | The report definition, catalogue, engine, builder, drill-downs, charts, print, files, schedules, data links, the smart builder and Pepper report tools |
 | `docs/claude/areas/forecast.md` | The sales forecast: sales by channel (the one reader `salesByChannel()`, `shared/channelSales.js`, `GET /api/forecast/sales`, the calendar's parts); from wave 2 the Forecast page, Pepper's proposal and accuracy (`docs/FORECAST.md`) |
 | `docs/claude/areas/local-info.md` | Weather, traffic, events and incidents around each venue: captures, flags and learning, merging, bulk delete |
-| `docs/claude/areas/shell.md` | AppShell and the sidebar, the navigation designer and menu search, the launcher, Settings, the phone app (/mobile, ops.), Today, platform hosts, shared UI parts, the in-app Help and Docs pages |
+| `docs/claude/areas/shell.md` | AppShell (the rail, the bar, the office's one venue), the navigation designer and menu search, the launcher, Settings, the phone app (/mobile, ops.), Today, platform hosts, shared UI parts, the in-app Help and Docs pages |
 | `docs/claude/areas/infra.md` | Deployment and CI, nginx and certificates, WebSockets and Redis, uploads and storage, the API tests and browser checks |
 | `docs/claude/areas/sim.md` | The restaurant simulator in `sim/`: a black box that runs a venue against a local API through the doors real guests, devices and staff use, then reconciles what Macaroonie reports with its own record (`docs/SIMULATOR.md`) |
 | `docs/claude/areas/testing.md` | The test platform: the Testing page for platform admins, every test run and deploy recorded from GitHub, results, trends and the weekly email, and the Tests list of every test and check with its registry and lister (`docs/TESTING.md`) |
@@ -160,7 +160,7 @@ App-wide defaults — assume these on every new screen unless documented otherwi
 5. **Every save is explicit.** Each section has its own Save button — no auto-save, no global form state. Changes are only persisted when the user clicks Save.
 6. **Destructive operations require double confirmation.** Delete, anonymise, and data-clearing actions show an inline "Are you sure?" before executing.
 7. **No emojis in committed code or files** unless explicitly requested by the user.
-8. **Mobile-responsive from 1015 px wide.** Sidebar + main content must remain usable at that width without horizontal scroll.
+8. **Mobile-responsive from 1015 px wide.** The menu rail and the page must remain usable at that width without horizontal scroll.
 9. **All modals scrollable.** Use `max-h-[85vh] overflow-y-auto` on modal content areas so content does not clip on smaller tablet screens.
 10. **Date as a styled button with invisible `<input type="date">` overlay.** Tapping opens the OS date picker on mobile. No custom calendar components.
 11. **`type="tel"` / `inputMode="tel"` on phone inputs.** Triggers numeric keypad on tablets without custom code.

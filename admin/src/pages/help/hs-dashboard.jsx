@@ -13,7 +13,7 @@ export function Section() {
     <section id="hs-dashboard" data-help="">
       <H2>H&amp;S Dashboard</H2>
       <P>
-        The <strong>H&amp;S Dashboard</strong> page (sidebar nav) lets you build your own
+        The <strong>H&amp;S Dashboard</strong> page (in the menu) lets you build your own
         screen combining any mix of checklists and food-safety check widgets behind a single
         date navigator — useful for a kitchen-pass tablet showing "everything due right
         now" without switching between the Food safety and Checklists pages. It can also hold
@@ -62,7 +62,7 @@ export function Section() {
         place to see and log them.
       </P>
       <InfoBox type="tip">
-        Use <strong>Full screen</strong> (top right) to hide the sidebar entirely — good
+        Use <strong>Full screen</strong> (top right) to hide the menu entirely — good
         for a wall-mounted or kitchen-pass tablet running one dashboard all day. On an iPad
         added to the home screen, Full screen fills the whole app window (iPads don't allow
         true full screen there); tap <strong>Exit</strong> to go back.

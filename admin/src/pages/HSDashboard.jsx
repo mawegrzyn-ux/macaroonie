@@ -38,6 +38,7 @@ import {
 } from '@/components/dashboards/widgetTypes'
 import { useDashboardNav, navModeFor, DashboardNav } from '@/components/dashboards/nav'
 import { useMe } from '@/components/staff/rota'
+import { usePageVenue } from '@/components/layout/venue'
 
 // ── Add / rename dashboard modal ───────────────────────────────
 
@@ -362,7 +363,6 @@ export const HS_DASHBOARD_CONFIG = {
   // Optional per-config extra in the page header.
   HeaderExtra: HsSettingsButton,
   // Venue picker only when there's a choice to make (matches Food safety / Checklists).
-  alwaysShowVenuePicker: false,
   emptyText:   'No dashboards yet. Create one to start adding checklist and temperature-check widgets.',
   emptyWidgetsText: 'No widgets on this dashboard yet. Add a checklist, the temperature-check grid, or any other widget.',
 }
@@ -382,7 +382,6 @@ export function DashboardPage({ config }) {
   const nav = useDashboardNav()
   const { data: me } = useMe()
 
-  const [venueId, setVenueId] = useState('')
   const [activeDashboardId, setActiveDashboardId] = useState('')
   const [editingOn, setEditing] = useState(false)
   // Changing the layout (tabs, widgets, sizes, options) needs Manage on the
@@ -397,7 +396,7 @@ export function DashboardPage({ config }) {
   const [addWidgetOpen, setAddWidgetOpen] = useState(false)
   // Full screen: the real Fullscreen API where the browser offers it
   // (webkit-prefixed on iPad Safari), otherwise a "pseudo" full screen that
-  // pins the dashboard over the whole app (fixed, above the sidebar rail).
+  // pins the dashboard over the whole app (fixed, above the rail).
   // An iPad home-screen app has no Fullscreen API at all, and there the
   // pseudo mode is effectively full screen anyway since there's no browser
   // chrome to hide.
@@ -440,9 +439,8 @@ export function DashboardPage({ config }) {
     queryFn: () => api.get('/venues'),
   })
 
-  useEffect(() => {
-    if (!venueId && venues.length) setVenueId(venues[0].id)
-  }, [venues, venueId])
+  // The dashboard open is the venue's own: another venue opens its first.
+  const [venueId] = usePageVenue(venues, { onPick: () => setActiveDashboardId('') })
 
   // Editing the layout lists every dashboard (all=1), also those hidden from
   // the editor's own role; otherwise the ones their role sees.
@@ -553,16 +551,10 @@ export function DashboardPage({ config }) {
           : 'h-full w-full',
       )}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <h1 className="text-2xl font-bold flex items-center gap-2 max-lg:notouch:pl-10">
+        <h1 className="text-2xl font-bold flex items-center gap-2">
           <TitleIcon className="w-6 h-6 text-primary" /> {config.title}
         </h1>
         <div className="flex flex-wrap items-center gap-2">
-          {venues.length > (config.alwaysShowVenuePicker ? 0 : 1) && (
-            <select value={venueId} onChange={e => { setVenueId(e.target.value); setActiveDashboardId('') }}
-              className="border rounded px-3 py-2 text-sm bg-background min-h-[44px]">
-              {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
-          )}
           {canEditLayout && dashboards.length > 0 && (
             <button type="button" onClick={() => setEditing(e => !e)}
               className={cn(

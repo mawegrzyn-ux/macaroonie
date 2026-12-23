@@ -18,7 +18,6 @@ export const ROTA_DASHBOARD_CONFIG = {
   icon:         CalendarDays,
   primaryGroup: 'rota',
   defaultNav:   'week',
-  alwaysShowVenuePicker: true,
   emptyText:    "No rota dashboards yet. Create one to lay out the rota, who's on, pay and tips.",
   emptyWidgetsText: "No widgets on this dashboard yet. Add the rota grid, who's on, pay, tips, or any other widget.",
 }

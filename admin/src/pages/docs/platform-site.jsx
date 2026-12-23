@@ -76,7 +76,7 @@ export function Section() {
       </P>
       <P>
         The office links the Privacy policy (<Mono>/privacy#customers</Mono>, in a new tab) and Delete your account
-        (<Mono>/delete-account</Mono>) under the person at the foot of the sidebar, and the phone app from its three-dot
+        (<Mono>/delete-account</Mono>) under the person at the foot of the menu, and the phone app from its three-dot
         menu (<Mono>shell-privacy-link</Mono>, <Mono>shell-delete-account-link</Mono>, <Mono>mobile-menu-privacy</Mono>,{' '}
         <Mono>mobile-menu-delete-account</Mono>). The addresses come from <Mono>privacyHref()</Mono> and{' '}
         <Mono>deleteAccountHref()</Mono> in <Mono>admin/src/lib/hosts.js</Mono>: <Mono>siteHref(path)</Mono> is the apex

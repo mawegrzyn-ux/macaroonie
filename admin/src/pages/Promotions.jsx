@@ -608,7 +608,7 @@ export default function Promotions() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-5 max-lg:notouch:pl-14">
+      <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <Link to="/orders" className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back to online orders">

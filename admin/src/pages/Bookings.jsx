@@ -34,6 +34,8 @@ import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
 import { retryUnlessRefused } from '@/components/reports/shared'
+import { usePageVenue } from '@/components/layout/venue'
+import { ViewOnly, WorkBar } from '@/components/kit'
 
 
 const STATUS_DOT = {
@@ -66,7 +68,6 @@ export default function Bookings() {
   const tlSettings  = useTimelineSettings()
 
   const setDate = tlSettings.setSelectedDate
-  const [selectedVenueId,  setVenueId]      = useState(null)
   const [selected,         setSelected]     = useState(null)
   const [search,           setSearch]       = useState('')
   const [statusFilter,     setStatusFilter] = useState('')
@@ -76,7 +77,8 @@ export default function Bookings() {
   const isDesktop = useIsDesktop()
   const [showNew,          setShowNew]          = useState(false)
   // Bookings = View: no new booking button and no status changes from the list.
-  const { canManage } = usePermission('bookings')
+  const perm = usePermission('bookings')
+  const { canManage } = perm
   const [showCustSugg,     setShowCustSugg]     = useState(false)
   const isResizing        = useRef(false)
   const custDismissTimer  = useRef(null)
@@ -113,6 +115,8 @@ export default function Bookings() {
     queryFn:  () => api.get('/venues'),
   })
 
+  const [venueId, setVenueId] = usePageVenue(venues, { onPick: () => setSelected(null) })
+
   // ?venue=&date= from a link (Pepper's open_page, lib/deepLink.js): set once,
   // a venue only when it is one of the tenant's.
   useDeepLink('/bookings', {
@@ -123,7 +127,6 @@ export default function Bookings() {
     },
   })
 
-  const venueId = selectedVenueId ?? venues[0]?.id ?? null
   // The day shown: the one picked (kept with the Timeline), else the venue's
   // today, never the browser's (BK2 R10). The venue is known once the venues load.
   const tz = venues.find(v => v.id === venueId)?.timezone
@@ -270,17 +273,8 @@ export default function Bookings() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
-      <div className="flex items-center gap-4 px-5 max-lg:notouch:pl-14 h-14 border-b shrink-0 bg-background">
-        {venues.length > 1 && (
-          <select
-            value={venueId ?? ''}
-            onChange={e => { setVenueId(e.target.value); setSelected(null) }}
-            className="text-sm border rounded-lg px-2 py-1.5 bg-background"
-          >
-            {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
-        )}
-
+      <WorkBar title="Bookings">
+        <ViewOnly perm={perm} />
         <div className="flex items-center gap-1">
           <button onClick={() => goDay(-1)} className="p-1.5 rounded hover:bg-accent touch-manipulation">
             <ChevronLeft className="w-4 h-4" />
@@ -310,7 +304,7 @@ export default function Bookings() {
           )}
         </div>
 
-        <div className="hidden sm:flex items-center gap-3 text-sm text-muted-foreground ml-2 flex-wrap">
+        <div className="hidden sm:flex items-center gap-3 text-sm text-muted-foreground ml-2 min-w-0 overflow-hidden whitespace-nowrap">
           <span>
             <span className="font-semibold text-foreground">{stats.reservations}</span>
             {' bk · '}
@@ -334,7 +328,7 @@ export default function Bookings() {
             <Download className="w-4 h-4" /> Export
           </button>
         </div>
-      </div>
+      </WorkBar>
 
       {linked.booking && linkQ.error && (
         <div className="flex flex-wrap items-center gap-3 px-5 py-2 border-b border-amber-300 bg-amber-50 text-amber-900 text-sm shrink-0" data-testid="link-not-found">

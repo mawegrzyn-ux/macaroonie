@@ -2,7 +2,7 @@
 //
 // Navigation designer: one shared nav tree per tenant, arbitrary depth,
 // per-role visibility toggles. (The tenant-wide Sidebar / Launcher switch went
-// with Pepper-first step 2d: the sidebar is the only menu, and each person's
+// with Pepper-first step 2d: the menu is the only menu, and each person's
 // pins on Home took the launcher tiles' place.) Outline-editor UI (indent/outdent/move up/down) rather
 // than free-form drag-and-drop reparenting — see nav.js for why.
 //
@@ -117,7 +117,7 @@ export default function NavDesigner() {
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto p-6 space-y-4">
           <p className="text-sm text-muted-foreground">
-            This tree is the left sidebar for everyone in the group. Each person adds their own shortcuts
+            This is the menu down the left for everyone in the group: the first sections have a key each, the rest are under More. Each person adds their own shortcuts
             as pins on Home.
           </p>
 

@@ -13,7 +13,7 @@ export function Section() {
     <section id="menus" data-help="">
       <H2>Menus</H2>
       <P>
-        The <strong>Menus</strong> page (sidebar nav) is a structured menu builder —
+        The <strong>Menus</strong> page (in the menu) is a structured menu builder —
         sections (Starters, Curries, …) containing dishes, each with a price, optional
         description and photo. Menus display on your website via the Booking widget's
         menu block and can be opened as a printable PDF at any time.

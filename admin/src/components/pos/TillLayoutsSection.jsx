@@ -17,7 +17,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Copy, Pencil, Plus, PanelsTopLeft, AlertTriangle, Loader2, Smartphone } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { LAYOUT_TEMPLATES } from '@shared/pos/tillLayout.js'
-import { Section, Field, Btn, ErrorNote, ConfirmDelete, Modal, inputCls, usePosVenue } from './shared'
+import { Section, Field, Btn, ErrorNote, ConfirmDelete, Modal, inputCls, usePosVenues } from './shared'
 import { layoutName } from './TillsSection'
 
 export function useTillLayouts() {
@@ -38,7 +38,7 @@ export default function TillLayoutsSection({ venueId, setup, canManage = true })
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { venues } = usePosVenue()
+  const { venues } = usePosVenues()
   const venueName = venues.find(v => v.id === venueId)?.name || 'This venue'
   const { data, error } = useTillLayouts()
   const [err, setErr] = useState(null)

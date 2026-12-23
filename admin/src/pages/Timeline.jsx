@@ -37,6 +37,9 @@ import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { useSettings, hexToRgba } from '@/contexts/SettingsContext'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
+import { usePageVenue } from '@/components/layout/venue'
+import { ViewOnly, WorkBar } from '@/components/kit'
+import TimelineViewMenu from '@/components/bookings/TimelineViewMenu'
 
 // ── Constants ────────────────────────────────────────────────
 const HOUR_WIDTH   = 80     // px per hour
@@ -440,11 +443,12 @@ function TimelineHeader({ nowX, nowLabel, hourWidth = HOUR_WIDTH, headerBgStrips
 export default function Timeline() {
   const api         = useApi()
   const queryClient = useQueryClient()
-  const { canManage } = usePermission('bookings')
+  const perm = usePermission('bookings')
+  const { canManage } = perm
 
-  // View settings shared with AppShell sidebar (panelMode now lives in context)
+  // How it is drawn: its View menu's choices
   const tlSettings = useTimelineSettings()
-  const { hideInactive, groupBySections, panelMode, refetchTrigger } = tlSettings
+  const { hideInactive, groupBySections, panelMode } = tlSettings
   const { timelineBg, greyColour, startLineColour, showStartLine, headerBgStrips } = useSettings()
 
   // date / setDate — kept in the shared context so the day picked survives
@@ -541,16 +545,15 @@ export default function Timeline() {
 
   // ?venue=&date= from a link (Pepper's open_page, lib/deepLink.js): set once,
   // a venue only when it is one of the tenant's.
+  const [venueId, setVenueId] = usePageVenue(venues, { onPick: () => setSelected(null) })
   useDeepLink('/timeline', {
     ready: venuesLoaded,
     apply: l => {
-      if (l.venue && venues.some(v => v.id === l.venue)) tlSettings.setVenueId(l.venue)
+      if (l.venue && venues.some(v => v.id === l.venue)) setVenueId(l.venue)
       if (l.date) setDate(l.date)
     },
   })
 
-  // Computed venueId — AppShell venue selector writes to context; fall back to first venue
-  const venueId = tlSettings.venueId ?? venues[0]?.id ?? null
   // The venue's clock (venueTime.js): today, now and every booking time.
   const tz = venues.find(v => v.id === venueId)?.timezone
 
@@ -589,7 +592,7 @@ export default function Timeline() {
     return m
   }, [tables])
 
-  const { data: bookingsRes = [], isLoading, refetch } = useQuery({
+  const { data: bookingsRes = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ['bookings', venueId, date],
     queryFn:  () => api.get(`/bookings?venue_id=${venueId}&date=${date}`),
     enabled:  !!venueId && venuesLoaded,
@@ -614,11 +617,6 @@ export default function Timeline() {
     enabled:  !!venueId && venuesLoaded,
     staleTime: 0,
   })
-
-  // Refresh triggered from the AppShell sidebar button
-  useEffect(() => {
-    if (refetchTrigger > 0) refetch()
-  }, [refetchTrigger])
 
   // B2: Booking rules — check enable_unconfirmed_flow
   const { data: rulesData } = useQuery({
@@ -1108,10 +1106,8 @@ export default function Timeline() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
-      {/* Toolbar — date navigation only; view controls are in AppShell sidebar.
-          max-lg:notouch:pl-14 offsets content past AppShell's floating burger button,
-          which only exists on non-touch screens below lg (touch devices get a burger rail). */}
-      <div className="flex items-center px-4 max-lg:notouch:pl-14 h-14 border-b shrink-0 gap-2 bg-background">
+      <WorkBar title="Timeline">
+        <ViewOnly perm={perm} />
         <button onClick={() => setDate(format(subDays(parseISO(date), 1), 'yyyy-MM-dd'))}
           className="p-1.5 rounded hover:bg-accent touch-manipulation"><ChevronLeft className="w-4 h-4" /></button>
         <div className="relative">
@@ -1134,7 +1130,7 @@ export default function Timeline() {
         )}
 
         {/* Per-sitting stats — hidden on mobile */}
-        <div className="hidden sm:flex items-center gap-3 ml-4 text-sm text-muted-foreground">
+        <div className="hidden sm:flex items-center gap-3 ml-2 min-w-0 overflow-hidden whitespace-nowrap text-sm text-muted-foreground">
           <span>
             <span className="font-semibold text-foreground">{sittingStats.totalCount}</span>
             {' '}bk
@@ -1150,7 +1146,9 @@ export default function Timeline() {
             </span>
           ))}
         </div>
-      </div>
+        <span className="flex-1" />
+        <TimelineViewMenu onRefresh={() => refetch()} refreshing={isFetching} />
+      </WorkBar>
 
       {/* Body row — timeline + optional docked panel */}
       <div className="flex-1 flex min-h-0">

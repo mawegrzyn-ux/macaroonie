@@ -21,7 +21,10 @@
 //     ancestor's label (so "health" lists everything under Health & safety);
 //   - matches rank by where the terms hit (SEARCH_WEIGHTS): the link's own
 //     name first, then its keywords, then its description, then its
-//     ancestors.
+//     ancestors;
+//   - a page that is what people mean by the whole query ("new booking",
+//     "close a day": its record's `asks`) comes before all of them, from the
+//     words typed so far (askHit()).
 //
 // Descriptions (12 Nov 2026): every menu entry has a very brief description
 // (DESCRIPTION_MAX characters at most). A group can write its own in the
@@ -37,8 +40,8 @@ export const DESCRIPTION_MAX = 260
 // page in a sentence, the standard menu's sections' descriptions, and the
 // platform-admin pages that have search words but are not in ROUTE_CATALOG:
 // all from the pages' records (shared/nav/index.js).
-import { NAV_KEYWORDS, NAV_DESCRIPTIONS, NAV_SECTION_DESCRIPTIONS, EXTRA_SEARCH_ROUTES } from './nav/index.js'
-export { NAV_KEYWORDS, NAV_DESCRIPTIONS, NAV_SECTION_DESCRIPTIONS, EXTRA_SEARCH_ROUTES }
+import { NAV_KEYWORDS, NAV_ASKS, NAV_DESCRIPTIONS, NAV_SECTION_DESCRIPTIONS, EXTRA_SEARCH_ROUTES } from './nav/index.js'
+export { NAV_KEYWORDS, NAV_ASKS, NAV_DESCRIPTIONS, NAV_SECTION_DESCRIPTIONS, EXTRA_SEARCH_ROUTES }
 
 /**
  * A menu entry's description: the one written for it (nav_items.description),
@@ -166,6 +169,32 @@ export function matchLink(terms, { labelWords, keywordWords, descriptionWords, p
   return { score, labelHits }
 }
 
+/** What a page's own ask is worth: more than any query's words can score. */
+export const ASK_SCORE = 1000
+
+/** Whether the terms are these words, each as typed, in any order. */
+const asTyped = (terms, words) => terms.length === words.length && terms.every(t => words.includes(t)) && words.every(w => terms.includes(w))
+
+/**
+ * Whether the query is one of a page's asks (its record's `asks`): 3 = the
+ * whole of one as typed, in any order, 2 = the whole of one in another form
+ * ("orders" for "order"), 1 = the start of one while it is being typed
+ * ("new boo", "close a"), 0 = none. Filler words count for none.
+ */
+export function askHit(terms, asks) {
+  let best = 0
+  for (const ask of asks || []) {
+    const words = searchTerms(ask)
+    if (terms.length > words.length) continue
+    if (asTyped(terms, words)) return 3
+    const same = (t, w) => t === w || wordForms(w).some(f => wordForms(t).includes(f))
+    if (terms.length === words.length && terms.every(t => words.some(w => same(t, w))) && words.every(w => terms.some(t => same(t, w)))) { best = 2; continue }
+    const started = terms.every((t, i) => (i === terms.length - 1 ? words[i].startsWith(t) : same(t, words[i])))
+    if (started && (terms.length > 1 || terms[0].length > 2)) best = Math.max(best, 1)
+  }
+  return best
+}
+
 /** matchLink()'s score, 0 = no match. */
 export function scoreLink(terms, parts) {
   return matchLink(terms, parts)?.score || 0
@@ -199,7 +228,13 @@ export function searchNavTree(nodes, query) {
       if (n.kind !== 'section' && n.route) {
         const description = navDescription(n)
         const keywordWords = searchWords(NAV_KEYWORDS[n.route] || '').concat(searchWords(n.route))
-        const hit = matchLink(terms, { labelWords, keywordWords, descriptionWords: searchWords(description), pathWords })
+        const asked = askHit(terms, NAV_ASKS[n.route])
+        const words = matchLink(terms, { labelWords, keywordWords, descriptionWords: searchWords(description), pathWords })
+        // A page's whole name goes first, then an ask as typed, then one in another form. The start of
+        // an ask is worth a little less than its words as search words.
+        const whole = asTyped(terms, searchTerms(label)) ? ASK_SCORE + 1 : asked >= 2 ? ASK_SCORE - (asked === 2 ? 1 : 0) : 0
+        const hit = whole ? { score: whole, labelHits: words?.labelHits || 0 }
+          : words ?? (asked ? { score: terms.length * SEARCH_WEIGHTS.keywords - FORM_PENALTY / 2, labelHits: 0 } : null)
         if (hit) {
           out.push({
             key: (n.id || n.route) + '@' + path.join('/'),

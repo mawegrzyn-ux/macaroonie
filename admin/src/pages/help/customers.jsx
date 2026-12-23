@@ -15,7 +15,7 @@ export function Section() {
       <P>
         Macaroonie automatically builds a customer database as bookings are confirmed. Every time a
         booking is made with an email address, a customer profile is created or updated. You can search,
-        view, and manage customer records from the <strong>Customers</strong> page in the sidebar.
+        view, and manage customer records from the <strong>Customers</strong> page in the menu.
       </P>
 
       <H3>Searching for a customer</H3>

@@ -33,7 +33,7 @@ export function Section() {
 
       <H3>Getting started</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Go to <strong>Website</strong> in the sidebar (globe icon).</li>
+        <li>Go to <strong>Website</strong> in the menu (globe icon).</li>
         <li>
           On first visit you'll see an onboarding card. Pick a <strong>subdomain</strong>
           &nbsp;(lowercase letters, numbers, hyphens — e.g. <Mono>wingstop-covent-garden</Mono>)
@@ -982,7 +982,7 @@ export function Section() {
       <H3>Reservations widget</H3>
       <P>
         Guests book directly via an embeddable widget. <strong>Reservations widget</strong>
-        in the sidebar (Brand &amp; web, after Page builder) lets you set the tenant-wide defaults
+        in the menu (Brand &amp; web, after Page builder) lets you set the tenant-wide defaults
         that apply to every embed of the widget across all your venues.
       </P>
       <P>

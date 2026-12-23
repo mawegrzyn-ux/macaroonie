@@ -388,7 +388,7 @@ export function Section() {
 
       <H3>Viewing all bookings</H3>
       <P>
-        The <strong>Bookings</strong> page in the sidebar shows a searchable, filterable list of
+        The <strong>Bookings</strong> page in the menu shows a searchable, filterable list of
         all bookings across all dates — useful for looking up a specific guest or reference number.
         Its times, its Today and the sittings summary are the selected restaurant&apos;s own clock,
         whatever time zone this computer is set to, and so is the CSV download.

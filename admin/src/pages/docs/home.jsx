@@ -46,7 +46,7 @@ export function Section() {
       </P>
       <H3>The ask bar (step 2c)</H3>
       <P>
-        <Mono>admin/src/components/layout/AskBar.jsx</Mono> (it replaced the sidebar&apos;s <Mono>NavSearch.jsx</Mono>).
+        <Mono>admin/src/components/layout/AskBar.jsx</Mono> (it replaced <Mono>NavSearch.jsx</Mono>), in a window over the page.
         The results come from the browser, never the model: pages from <Mono>searchNavTree()</Mono> over the
         person&apos;s own <Mono>nav_tree</Mono> plus the platform pages for platform admins (<Mono>searchTreeOf()</Mono>),
         at most <Mono>PAGES_SHOWN</Mono> 8, then saved reports (<Mono>useReportMatches()</Mono>: GET /api/reports from two
@@ -58,31 +58,29 @@ export function Section() {
         Escape clears, and on an empty box closes the window.
       </P>
       <P>
-        <Mono>AppShell.jsx</Mono> lends the bar <Mono>AskContext</Mono>: <Mono>openBar()</Mono> focuses the bar on Home when
-        one is registered (<Mono>registerInline()</Mono>, the <Mono>inline</Mono> bar) and otherwise opens{' '}
+        <Mono>AppShell.jsx</Mono> lends the bar <Mono>AskContext</Mono>: <Mono>openBar()</Mono> opens{' '}
         <Mono>AskOverlay</Mono> (<Mono>ask-overlay</Mono>, closed by a pick, Escape, a tap outside or a page change);{' '}
         <Mono>askPepper(words)</Mono> sets <Mono>pepperAsk</Mono> <Mono>{'{ text, id }'}</Mono> and opens the drawer, whose{' '}
         <Mono>ask</Mono> goes into the remembered chat (a new one when none is remembered), as on the phone&apos;s Pepper page;{' '}
         <Mono>ChatView</Mono>&apos;s <Mono>ask</Mono> sends each ask once (it remembers the last ask object, so a second ask
         into the same open chat still sends) and waits while a turn is running.
-        Opened by the sidebar&apos;s Search or ask (<Mono>ask-open</Mono>, with a Ctrl K hint off touch screens), the
-        collapsed rail&apos;s and the touch rail&apos;s search buttons (<Mono>ask-open-rail</Mono>,{' '}
-        <Mono>ask-open-touch</Mono>), and <Mono>isAskShortcut()</Mono>: Ctrl or Cmd+K, or / outside a box, never inside a
-        rich text editor or an open window (<Mono>role=&quot;dialog&quot;</Mono>). On Home the bar has asks to tap for the
-        day (<Mono>dayAsks()</Mono> in <Mono>Home.jsx</Mono> from the feed&apos;s areas: <Mono>ask-suggestions</Mono>,{' '}
-        <Mono>ask-suggestion</Mono>).
+        Opened by Find a page in the bar above every page (<Mono>WhereBar.jsx</Mono>, <Mono>ask-open</Mono>, with a
+        Ctrl K hint off touch screens) and <Mono>isAskShortcut()</Mono>: Ctrl or Cmd+K, or / outside a box, never inside a
+        rich text editor or an open window (<Mono>role=&quot;dialog&quot;</Mono>). Home has asks to tap for the
+        day under the tasks (<Mono>dayAsks()</Mono> in <Mono>Home.jsx</Mono> from the feed&apos;s areas,{' '}
+        <Mono>home-ask</Mono>).
       </P>
       <P>
         The usage record: the bar calls <Mono>useSearchUse()</Mono> (typed, askedPepper, picked menu or report), as the
-        sidebar box did. Pepper&apos;s own menu search (<Mono>POST /api/ai/nav-search</Mono>, <Mono>routes/navAi.js</Mono>,
+        search box before it did. Pepper&apos;s own menu search (<Mono>POST /api/ai/nav-search</Mono>, <Mono>routes/navAi.js</Mono>,
         the <Mono>nav_search</Mono> use) was removed: the chat&apos;s <Mono>open_page</Mono> finds pages with the same
         matcher.
       </P>
       <H3>Recent pages in the search window (12 Dec 2026, no migration)</H3>
       <P>
-        The window&apos;s empty state (<Mono>AskOverlay</Mono>, never the <Mono>inline</Mono> bar on Home, never on a shared
-        device): <Mono>useRecentPages(tree, enabled)</Mono> in <Mono>AskBar.jsx</Mono>, enabled only while the box is empty,
-        the bar is not inline and <Mono>useSharedDevice().device</Mono> is not set, so a shared device makes no request.
+        The window&apos;s empty state (never on a shared
+        device): <Mono>useRecentPages(tree, enabled)</Mono> in <Mono>AskBar.jsx</Mono>, enabled only while the box is empty
+        and <Mono>useSharedDevice().device</Mono> is not set, so a shared device makes no request.
         It reads <Mono>GET /api/usage/recent</Mono> (query <Mono>[&apos;usage-recent&apos;]</Mono>, staleTime 30 s, no
         retry; see Usage record) and <Mono>pagesThisTab()</Mono> (<Mono>lib/usage.js</Mono>: the last{' '}
         <Mono>TAB_PAGES</Mono> 20 paths opened in this tab, newest first, each once, kept in memory, so the page just

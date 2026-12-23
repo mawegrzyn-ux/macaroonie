@@ -37,7 +37,7 @@ import { cn } from '@/lib/utils'
 import { PAY_TYPES, staffRateLabel } from '@/pages/CashRecon'
 import { PAY_METHODS, payMethodLabel } from '@shared/payMethod.js'
 import {
-  useVenues, useVenueChoice, useRotaSetup, PageHeader, VenuePicker, Segmented,
+  useVenues, useVenueChoice, useRotaSetup, PageHeader, Segmented,
   SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote, PAY_BASES, hhmm,
   DateButton, fmtDay, addDay, staffStanding,
   wcText, RuleWeekField, useRuleSave, RuleSaveButtons, RuleChangeList, ruleNames, DeleteButton, useIntoView,
@@ -593,7 +593,7 @@ export default function Staff() {
   const api = useApi()
   const qc = useQueryClient()
   const { data: venues = [] } = useVenues()
-  const [venueId, setVenueId] = useVenueChoice(venues)
+  const [venueId] = useVenueChoice(venues)
   const { data: setup } = useRotaSetup()
   const [editing, setEditing] = useState(null) // null | 'new' | staff row
   const [showLeft, setShowLeft] = useState(false)
@@ -647,7 +647,6 @@ export default function Staff() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={UsersRound} title="Staff">
-        <VenuePicker venues={venues} venueId={venueId} onChange={setVenueId} />
         {canManage && (
           <button type="button" onClick={() => setEditing('new')} disabled={!venueId}
             className="h-10 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">

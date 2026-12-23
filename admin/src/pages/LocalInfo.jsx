@@ -25,7 +25,7 @@
 // cell on the calendar shows the day's weather as its condition with the high
 // and low, then the other entries as their icons in their severity colours:
 // with their titles when the cells are wide enough, else as icons with how
-// many (the cell width is measured, so it follows the sidebar too).
+// many (the cell width is measured, so it follows the menu too).
 //
 // Sales (16 Dec 2026, docs/FORECAST.md section 2): for someone who may see a
 // sales channel (View on Till reports, Online orders or Cash Recon), each day
@@ -227,7 +227,7 @@ export default function LocalInfo() {
 
   return (
     <div className="h-full overflow-y-auto" ref={pane} onScroll={keepPlace} data-testid="li-pane">
-      <div className="p-4 sm:p-6 max-lg:notouch:pl-14 max-w-6xl mx-auto space-y-4" data-testid="local-info-page">
+      <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-4" data-testid="local-info-page">
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1 basis-[14rem]">
             <h1 className="text-lg font-semibold flex items-center gap-2"><CloudSun className="w-5 h-5 text-primary" /> Local info</h1>

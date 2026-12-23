@@ -32,9 +32,9 @@ export function Section() {
         <Mono>/mobile</Mono>), gathered by <Mono>main.jsx</Mono>, which keeps the tree and its
         catch-all to the hub.
         <Mono> admin/src/components/mobile/MobileShell.jsx</Mono> replaces
-        <Mono> AppShell</Mono>'s sidebar entirely with a minimal header (back arrow / title (Office on the hub)
+        <Mono> AppShell</Mono>'s rail and bar with a minimal header (back arrow / title (Office on the hub)
         and the group&apos;s name / the three-dot menu, safe-area aware) — there is no shared chrome between the two shells by
-        design; the desktop sidebar assumes a ≥1015px tablet per the Standard Design Rules,
+        design; the office&apos;s shell assumes a ≥1015px tablet per the Standard Design Rules,
         which is the wrong shape for a phone.
       </P>
       <H3>Module registry</H3>
@@ -85,7 +85,7 @@ export function Section() {
         both <Mono>AppShell</Mono> and <Mono>MobileShell</Mono>, keyed by the path. A page that throws while it renders
         shows &quot;This page stopped working&quot; with the error text and a Reload button, and logs the error with its
         component stack (<Mono>Page crashed:</Mono>), instead of unmounting the whole admin to a blank screen. The
-        sidebar and header stay usable, and moving to another page clears it. It doesn&apos;t catch errors in event
+        menu and header stay usable, and moving to another page clears it. It doesn&apos;t catch errors in event
         handlers or promises; those still need their own try/catch and a visible message.
       </P>
       <H3>Hidden inputs (sr-only)</H3>

@@ -4,12 +4,13 @@
 // Till reports (docs/POS.md). The generic pieces (Modal, Field, sortable
 // rows, delete confirm) come from the staff pages' shared file.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn as KitBtn, Check, inputCls } from '@/components/kit'
 import { agoText } from '@shared/techBoard.js'
+import { useOfficeVenue, usePageVenue } from '@/components/layout/venue'
 
 // The plain parts are the office kit's (components/kit): new code imports them from there.
 export { PageHeader, Modal, Field, inputCls, ErrorNote, ConfirmDelete, SortableRows, Segmented, Section, PageLink, NumberBox } from '@/components/kit'
@@ -22,20 +23,22 @@ export const money = p => (Number(p) < 0 ? '−' : '') + '£' + (Math.abs(Number
 export const pct = n => (Number(n) || 0).toLocaleString('en-GB', { maximumFractionDigits: 2 }) + '%'
 
 /** The venue the till pages work on, remembered per browser. */
-export function usePosVenue() {
+export function usePosVenues() {
   const api = useApi()
   const { data: venues = [], isLoading } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-  const [chosen, setChosen] = useState(() => { try { return localStorage.getItem('maca_pos_venue') || '' } catch { return '' } })
-  const venueId = venues.some(v => v.id === chosen) ? chosen : (venues[0]?.id ?? '')
-  function setVenueId(id) {
-    setChosen(id)
-    try { localStorage.setItem('maca_pos_venue', id) } catch { /* private mode */ }
-  }
+  return { venues, isLoading }
+}
+
+/** The venue the page works at (components/layout/venue.jsx, with its options). */
+export function usePosVenue(opts) {
+  const { venues, isLoading } = usePosVenues()
+  const [venueId, setVenueId] = usePageVenue(venues, { ...opts, storageKey: 'maca_pos_venue' })
   return { venues, venueId, setVenueId, venue: venues.find(v => v.id === venueId), isLoading }
 }
 
+// Outside the office only: there the bar above the page has the venue (layout/WhereBar.jsx).
 export function VenueSelect({ venues, venueId, onChange }) {
-  if (venues.length < 2) return null
+  if (useOfficeVenue() || venues.length < 2) return null
   return (
     <select value={venueId} onChange={e => onChange(e.target.value)} aria-label="Venue"
       className={cn(inputCls, 'w-auto')}>

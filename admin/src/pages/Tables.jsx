@@ -22,6 +22,7 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
+import { usePageVenue } from '@/components/layout/venue'
 
 // ── Schemas ──────────────────────────────────────────────────
 
@@ -429,13 +430,14 @@ function SortableRow({ table, sections, venueId, editingTable, setEditingTable, 
 
 // ── Main page ─────────────────────────────────────────────────
 
+const NO_TABLES = []
+
 export default function Tables() {
   const api = useApi()
   const qc  = useQueryClient()
   // Tables = View: the layout can be read, nothing changed.
   const { canManage } = usePermission('tables')
 
-  const [selectedVenueId, setSelectedVenueId] = useState(null)
   const [editingTable,    setEditingTable]     = useState(null)
   const [addingSection,   setAddingSection]    = useState(false)
   const [addingCombo,     setAddingCombo]      = useState(false)
@@ -452,7 +454,10 @@ export default function Tables() {
     queryFn:  () => api.get('/venues'),
   })
 
-  const venueId = selectedVenueId ?? venues[0]?.id ?? null
+  // What is open belongs to the venue it was opened at.
+  const [venueId] = usePageVenue(venues, {
+    onPick: () => { setEditingTable(null); setAddingSection(false); setAddingCombo(false); setEditingCombo(null); setAddingPair(false) },
+  })
 
   const { data: sections = [] } = useQuery({
     queryKey: ['sections', venueId],
@@ -460,7 +465,8 @@ export default function Tables() {
     enabled:  !!venueId,
   })
 
-  const { data: tables = [], isLoading } = useQuery({
+  // One empty list while it loads: a new one each time would set orderedTables for ever.
+  const { data: tables = NO_TABLES, isLoading } = useQuery({
     queryKey: ['tables', venueId],
     queryFn:  () => api.get(`/venues/${venueId}/tables`),
     enabled:  !!venueId,
@@ -563,13 +569,6 @@ export default function Tables() {
           )}
         </div>
         <div className="flex items-center gap-2">
-          <select
-            value={venueId ?? ''}
-            onChange={e => setSelectedVenueId(e.target.value)}
-            className="text-sm border rounded px-2 py-1.5"
-          >
-            {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
           {canManage && (
             <button onClick={() => setEditingTable('new')}
               className="flex items-center gap-1.5 text-sm px-3 py-1.5 bg-primary text-primary-foreground rounded-lg">

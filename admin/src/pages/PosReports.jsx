@@ -23,7 +23,7 @@ import { numberText } from '@shared/pos/numbers.js'
 import { chargeLabel } from '@shared/pos/charges.js'
 import { allergyText } from '@shared/pos/allergy.js'
 import { voucherDayLines } from '@shared/pos/tickets.js'
-import { PageHeader, VenueSelect, usePosVenue, ErrorNote, Btn, Segmented, money, inputCls } from '@/components/pos/shared'
+import { PageHeader, usePosVenue, ErrorNote, Btn, Segmented, money, inputCls } from '@/components/pos/shared'
 import { useLinked } from '@/lib/linked'
 
 const TABS = [
@@ -727,7 +727,7 @@ function KitchenTab({ venueId }) {
 }
 
 export default function PosReports() {
-  const { venues, venueId, setVenueId, isLoading } = usePosVenue()
+  const { venues, venueId, setVenueId, isLoading } = usePosVenue({ onPick: () => linked.clear() })
   // A check or a trading day a link asks for (a report's row): its venue first.
   const linked = useLinked('check', 'day', 'venue')
   const [tab, setTab] = useState(linked.check ? 'checks' : 'days')
@@ -739,12 +739,10 @@ export default function PosReports() {
   const ready = !!venueId && (!linkVenue || here)
   const openCheck = here ? linked.check : null
   const openDay = here && !linked.check ? linked.day : null
-  const pickVenue = id => { linked.clear(); setVenueId(id) }
   const pickTab = t => { linked.clear(); setTab(t) }
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={BarChart3} title="Till reports">
-        <VenueSelect venues={venues} venueId={venueId} onChange={pickVenue} />
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-5xl mx-auto p-4 space-y-4">

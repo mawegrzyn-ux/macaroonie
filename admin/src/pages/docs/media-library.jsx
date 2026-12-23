@@ -18,8 +18,8 @@ export function Section() {
         <Mono>(url, item)</Mono> through <Mono>onPick</Mono>. As a modal manager (
         <Mono>mode="manager"</Mono>) it has no insert action. With <Mono>inline</Mono> it
         fills its container as a page: no backdrop, no close or fullscreen buttons, no footer,
-        no Escape handler, and the header gets the <Mono>max-lg:notouch:pl-14</Mono> spacer.
-        The sidebar Media link (<Mono>pages/Media.jsx</Mono>, <Mono>/media</Mono>) renders{' '}
+        and no Escape handler.
+        The menu&apos;s Media link (<Mono>pages/Media.jsx</Mono>, <Mono>/media</Mono>) renders{' '}
         <Mono>{'<MediaLibraryModal open inline mode="manager" />'}</Mono>.
       </P>
       <P>

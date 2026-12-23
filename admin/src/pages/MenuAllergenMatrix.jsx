@@ -18,7 +18,7 @@ export default function MenuAllergenMatrix() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="px-4 sm:px-6 max-lg:notouch:pl-14 pt-4 pb-3 shrink-0">
+      <div className="px-4 sm:px-6 pt-4 pb-3 shrink-0">
         <Link to="/menus" className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
           <ChevronLeft className="w-3.5 h-3.5" /> All menus
         </Link>

@@ -36,7 +36,7 @@ export function Section() {
 
       <H3>Inviting a team member</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Go to <strong>Team</strong> in the sidebar.</li>
+        <li>Go to <strong>Team</strong> in the menu.</li>
         <li>Click <strong>Invite</strong> (top right). Only owners see this button.</li>
         <li>
           Enter the team member's email, optional full name, and choose a role. The line under the
@@ -94,15 +94,14 @@ export function Section() {
 
       <H3>Switching between tenants</H3>
       <P>
-        If you have access to multiple restaurant brands (tenants), a <strong>tenant
-        switcher</strong> dropdown appears at the top of the sidebar. Selecting a different
-        tenant logs you out and back in under that tenant's context.
+        If you have access to more than one restaurant group, <strong>Switch restaurant</strong> is under
+        your own key at the foot of the menu (your initials). Pick a group and the office opens in it.
       </P>
 
       <H3>Platform admins</H3>
       <P>
         Platform admins are Macaroonie staff who can manage all tenants. They see a
-        <strong> Platform</strong> link at the bottom of the sidebar (shield icon) and
+        <strong> Platform</strong> section in the menu (under More, shield icon) and
         can create, edit, and deactivate tenants from the platform dashboard. Platform
         admins bypass all role restrictions within any tenant.
       </P>
@@ -144,7 +143,7 @@ export function Section() {
 
       <H3>Creating a new tenant (master franchisee)</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Open <strong>Platform</strong> from the sidebar (platform admins only) and stay on its <strong>Tenants</strong> tab.</li>
+        <li>Open <strong>Platform</strong> from the menu (platform admins only) and stay on its <strong>Tenants</strong> tab.</li>
         <li>Click <strong>+ New tenant</strong>.</li>
         <li>
           Enter the <strong>Account name</strong> (e.g. "Wingstop UK"), a slug
@@ -159,8 +158,8 @@ export function Section() {
         </li>
         <li>Click <strong>Create tenant</strong>. The tenant appears in the list immediately.</li>
         <li>
-          Use the <strong>tenant switcher</strong> button in the top-left of the
-          sidebar (opens a "Switch restaurant" picker) to enter the new tenant. Then go
+          Tap your own key at the foot of the menu, then <strong>Switch restaurant</strong>, to enter
+          the new tenant. Then go
           to <strong>Team</strong> and invite the franchise owner.
         </li>
       </ol>

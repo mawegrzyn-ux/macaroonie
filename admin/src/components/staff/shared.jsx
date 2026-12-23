@@ -22,6 +22,7 @@ import { DateButton, ErrorNote, Field, IconBtn, inputCls } from '@/components/ki
 import { addDays as addYmd, mondayOf } from '@shared/reports/period.js'
 import { PAY_METHODS } from '@shared/payMethod.js'
 import { potSwitchSteps } from '@shared/tipPots.js'
+import { useOfficeVenue, usePageVenue } from '@/components/layout/venue'
 
 // The plain parts are the office kit's (components/kit): new code imports them from there.
 export { PageHeader, Segmented, ConfirmDelete, SortableRows, Modal, Field, DateButton, inputCls, ErrorNote } from '@/components/kit'
@@ -34,17 +35,8 @@ export function useVenues() {
 }
 
 /** Venue choice shared by the staff pages, remembered per browser. */
-export function useVenueChoice(venues) {
-  const [venueId, setVenueIdRaw] = useState(() => {
-    try { return localStorage.getItem('maca_staff_venue') || '' } catch { return '' }
-  })
-  const valid = venues.some(v => v.id === venueId)
-  const effective = valid ? venueId : (venues[0]?.id ?? '')
-  function setVenueId(id) {
-    setVenueIdRaw(id)
-    try { localStorage.setItem('maca_staff_venue', id) } catch { /* private mode */ }
-  }
-  return [effective, setVenueId]
+export function useVenueChoice(venues, opts) {
+  return usePageVenue(venues, { ...opts, storageKey: 'maca_staff_venue' })
 }
 
 /** Tenant-wide rota settings, shifts, roles, pots and the group's rule changes by week. */
@@ -148,8 +140,9 @@ export const PAY_BASES = [
 
 // ── UI ────────────────────────────────────────────────────────
 
+// On the phone: in the office the bar above the page has the venue (layout/WhereBar.jsx).
 export function VenuePicker({ venues, venueId, onChange }) {
-  if (!venues.length) return null
+  if (useOfficeVenue() || !venues.length) return null
   return (
     <select value={venueId} onChange={e => onChange(e.target.value)}
       aria-label="Venue"

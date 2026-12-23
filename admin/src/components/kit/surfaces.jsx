@@ -12,7 +12,7 @@ import { btnCls } from './button'
  */
 export function PageHeader({ icon: Icon, title, says, children }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 px-4 py-3 max-lg:notouch:pl-14 border-b shrink-0 min-h-[56px] bg-background office:border-b-0 office:min-h-[76px] office:px-6 office:pt-5">
+    <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b shrink-0 min-h-[56px] bg-background office:border-b-0 office:min-h-[76px] office:px-6 office:pt-5">
       {Icon && <Icon className="w-4 h-4 text-muted-foreground shrink-0 office:hidden" />}
       {/* A minimum width so a row of buttons wraps before the title shrinks to a letter or two.
           A long name beside a venue picker on a phone takes a second line rather than being cut. */}
@@ -21,6 +21,16 @@ export function PageHeader({ icon: Icon, title, says, children }) {
           title={typeof title === 'string' ? title : undefined}>{title}</h1>
         {says && <p className="text-xs text-muted-foreground mt-1 office:text-sm">{says}</p>}
       </div>
+      {children}
+    </div>
+  )
+}
+
+/** How a page that is all work opens (the Timeline, the cash-up week): its name and its tools in one row. */
+export function WorkBar({ title, children, className }) {
+  return (
+    <div className={cn('flex items-center gap-2 px-4 min-h-[56px] py-1 border-b shrink-0 bg-background office:px-6 office:min-h-[64px]', className)}>
+      <h1 className="shrink-0 mr-1 text-sm font-semibold office:text-[1.375rem] office:font-extrabold office:tracking-tight">{title}</h1>
       {children}
     </div>
   )

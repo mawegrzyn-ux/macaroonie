@@ -9,6 +9,7 @@ export const pages = [
   {
     path: '/pos/kiosks', label: 'Kiosks', icon: 'TabletSmartphone', module: 'pos_setup',
     section: 'Store tech', order: 50, catalogOrder: 220,
+    asks: ['kiosk', 'kiosks'],
     keywords: 'kiosks self order self service devices link pair code',
     description: 'Self-order kiosks at a venue: link a kiosk by its code and choose its design, revenue stream and card machine.',
   },

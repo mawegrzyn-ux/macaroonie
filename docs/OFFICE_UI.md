@@ -91,13 +91,14 @@ Rule 12 (grey page, white cards, accent card headers) is replaced by section 6.
 - A key is 82 by 62 px or more: a 24 px icon and a 13 px bold label of one or two short words. The
   key you are in is filled with the website's accent (or a tint of the rail when the two colours are
   too close to tell apart).
+- Built 23 Dec 2026 (step 3): `admin/src/components/layout/Rail.jsx`, `railRule.js`.
 - Tapping a key opens its panel beside the rail: the section's pages as rows of 56 px, each a name
-  and one line saying what it is for (the nav records' `description`, shown at last, not only on
-  hover). Tapping a page goes there and closes the panel. Tapping outside or Escape closes it.
+  and one line saying what it is for (the nav records' `description`). Tapping a page goes there and closes the panel. Tapping outside or Escape closes it.
 - More lists the sections that have no key, the same way.
-- Which sections have keys, their icons and short names: the group's own menu (the Navigation
-  designer) decides, as today; the standard menu's eight are Home, Service, Money, People, Menus,
-  Stock, Reports and Brand & web. A section gains an `icon` and a `short` name in its nav record.
+- Which sections have keys: the first of the group's own menu (the Navigation designer), as many as
+  fit the height. The standard menu's eight are Home, Service, Money, Health & safety, Stock, People,
+  Menus and Brand & web. A section's icon is the group's pick, else the standard one
+  (`shared/nav/sections.js`).
 - The rail never hides. At 1015 px it is still 96 px; the page gets the rest. There is no floating
   menu button any more (roadmap stories platform.menu-button-headers and
   platform.shell-button-builder, shell item 514).
@@ -105,9 +106,9 @@ Rule 12 (grey page, white cards, accent card headers) is replaced by section 6.
 ### 5.2 The where bar
 
 - 74 px, on the ground colour, above the tray.
-- Left: the venue. One choice for the whole office, kept for each person and carried in links. A
-  group with one venue sees its name with no arrow. Pages that are about the whole group (Team,
-  Access, Settings, Menus) show "All venues" there, dimmed, so the bar never lies.
+- Left: the venue. One choice for the whole office, kept in the browser for each group and carried in
+  links (`venue.jsx`). A group with one venue sees its name with no arrow. Pages that are about the
+  whole group (Team, Access, Settings, Menus) show "Every venue" there, dimmed, so the bar never lies.
 - Then the box "Find a page or ask Pepper" (Ctrl K). Matches are best first, and it knows the job's
   words ("new booking", "close a day", "add a user") as well as page names.
 - Right: what needs you now, when there is something (late tasks), and nothing else.
@@ -241,9 +242,9 @@ Pepper's words for each page. A name a group typed itself stays.
 
 ## 9. A group's colours
 
-Two colours: the theme colour (Settings, default `#630812`, kept on each person's own browser until
-step 3 lets the group choose it) and the group's website accent. Everything Counter draws in colour
-is worked out from those two, so any pair works:
+Two colours: the group's theme colour (Settings, default `#630812`, one for the whole group since
+step 3) and its website's accent. Everything Counter draws in colour is worked out from those two,
+so any pair works:
 
 - text on a fill is white or ink, whichever reads better on it, and black on the few mid tones where
   neither reaches 4.5 to 1;

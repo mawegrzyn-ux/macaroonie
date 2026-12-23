@@ -27,7 +27,7 @@ import {
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { PageHeader, VenueSelect, usePosVenue, usePosSetup, ErrorNote } from '@/components/pos/shared'
+import { PageHeader, usePosVenue, usePosSetup, ErrorNote } from '@/components/pos/shared'
 import TillsSection from '@/components/pos/TillsSection'
 import TillLayoutsSection from '@/components/pos/TillLayoutsSection'
 import RevenueStreamsSection from '@/components/pos/RevenueStreamsSection'
@@ -81,7 +81,7 @@ export default function PosSetup() {
   const { tab: key } = useParams()
   const [params] = useSearchParams()
   const tab = TABS.find(t => t.key === key)
-  const { venues, venueId, setVenueId, isLoading: venuesLoading } = usePosVenue()
+  const { venues, venueId, isLoading: venuesLoading } = usePosVenue()
   const { data: setup, isLoading, error } = usePosSetup(tab ? venueId : null)
   const { canManage } = usePermission('pos_setup')
 
@@ -95,7 +95,6 @@ export default function PosSetup() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={tab.icon} title={tab.label}>
-        <VenueSelect venues={venues} venueId={venueId} onChange={setVenueId} />
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
         <div className={cn('mx-auto p-4 space-y-4', tab.wide ? 'max-w-6xl' : 'max-w-3xl')}>

@@ -27,7 +27,7 @@ import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 // the stored pick (the last restaurant used in this browser) would
 // otherwise send another restaurant on every request. The key is the login
 // session and its organisation, so a refreshed token doesn't count as a new
-// login and switching in the sidebar afterwards sticks.
+// login and switching in the menu afterwards sticks.
 const LOGIN_ORG_KEY = 'maca_login_org'
 const appliedLogin = () => { try { return localStorage.getItem(LOGIN_ORG_KEY) } catch { return null } }
 const markLogin = key => { try { localStorage.setItem(LOGIN_ORG_KEY, key) } catch {} }
@@ -317,7 +317,7 @@ export default function TenantGate({ children }) {
         currentTenantId={selected}
         onPick={pick}
         title="Choose a restaurant"
-        subtitle={`Signed in as ${me.email || user?.email}. Pick where you want to work — you can switch later from the sidebar.`}
+        subtitle={`Signed in as ${me.email || user?.email}. Pick where you want to work — you can switch later: tap your own key at the foot of the menu.`}
         footer={
           <button
             onClick={signOut}

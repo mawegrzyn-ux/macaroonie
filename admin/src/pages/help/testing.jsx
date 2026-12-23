@@ -17,7 +17,7 @@ export function Section() {
         The <strong>Testing</strong> page&apos;s <strong>Tests</strong> tab lists every test and
         check Macaroonie has: the automated tests, the other checks the pipeline runs, the tools
         people run by hand, the test tools in the office and the manual checks done by hand.
-        Only platform admins see it. Open <strong>Testing</strong> from the sidebar&apos;s platform
+        Only platform admins see it. Open <strong>Testing</strong> from the menu&apos;s Platform
         list, or search for it, and tap <strong>Tests</strong>; the page opens on its
         <strong> Tools</strong> tab (see Testing: tools and runs).
       </P>

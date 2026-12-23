@@ -12,21 +12,48 @@ export function Section() {
   return (
     <section id="navigation" data-help="">
       <H2>Navigation</H2>
+      <H3>The menu down the left</H3>
       <P>
-        An owner can customise the left sidebar for everyone in the restaurant from the
-        <strong> Navigation</strong> page (sidebar nav, under Admin). Each person&apos;s own shortcuts
-        are their pins on Home (see Home, Your pins). The Launcher (a tile screen that could replace
-        the sidebar for a whole group) has gone: groups that used it found its tiles as pins on Home.
+        The rail on the left of every page has a key for each part of the work: <strong>Home</strong>,{' '}
+        <strong>Service</strong>, <strong>Money</strong> and so on. Tap a key and its pages open beside it, each
+        with a line saying what it is for; tap one to go there. Tap beside the panel, or press Escape, to close
+        it. The key you are in is filled. <strong>More</strong> has the parts that don&apos;t fit on your screen.
+        The letters at the top are your group: tap them to go to Home.
+      </P>
+      <P>
+        Your own key is at the foot, with your initials: Help, <strong>Switch restaurant</strong> if you work at
+        more than one, the privacy policy, deleting your account and <strong>Sign out</strong>.
+      </P>
+      <P>
+        An owner can arrange this menu for everyone in the restaurant from the <strong>Navigation</strong> page
+        (More, then Admin). Each person&apos;s own shortcuts are their pins on Home (see Home, Your pins). Its
+        colour is set in Settings, <strong>Your group&apos;s look</strong>.
+      </P>
+      <H3>The venue you are working at</H3>
+      <P>
+        The bar at the top of every page names the venue the page is about. Pick another there and every page
+        follows: go from the Rota to Stock and you are still at the same venue, also tomorrow and after signing
+        in again on this device. Pages no longer have a venue list of their own.
+      </P>
+      <P>
+        A page about the whole group, such as Team or Menus, shows <strong>Every venue</strong> there instead.
+        Some lists that cover every venue keep a filter of their own, such as Reviews and Local info. If you
+        have changes not saved, picking another venue asks first.
+      </P>
+      <P>
+        Beside the search, a red <strong>2 late</strong> says how many tasks are late at your venue. Tap it for
+        the list on Home.
       </P>
       <H3>Searching the menu</H3>
       <P>
-        The ask bar (on Home, or over any page: <strong>Search or ask</strong> at the top of the sidebar,
-        Ctrl+K, or <strong>/</strong>) searches the menu as you type. Type a page&apos;s name or what you want
+        <strong>Find a page</strong>, in the bar at the top (or Ctrl+K, or <strong>/</strong>), searches the menu as you type. Type a page&apos;s name or what you want
         to do — <strong>&ldquo;change staff pay&rdquo;</strong>,{' '}
         <strong>&ldquo;fridge temperatures&rdquo;</strong>, <strong>&ldquo;allergy&rdquo;</strong> — and the
         pages that fit show under the box, best match first, each saying what the page is for and which
         section it sits in. The search looks in those words too, so a page is found by what it does as well
-        as by what it is called. A match in a page&apos;s own name comes first, then its everyday words, then
+        as by what it is called. It knows what people say for a job: <strong>&ldquo;new booking&rdquo;</strong>,{' '}
+        <strong>&ldquo;close a day&rdquo;</strong> and <strong>&ldquo;add a user&rdquo;</strong> put the right page first.
+        After that a match in a page&apos;s own name comes first, then its everyday words, then
         its description. A plural finds the singular and the other way round, so{' '}
         <strong>&ldquo;designers&rdquo;</strong> lists every designer and{' '}
         <strong>&ldquo;tickets&rdquo;</strong> finds the Receipt &amp; ticket designer. Filler words (how, do,
@@ -36,7 +63,7 @@ export function Section() {
       </P>
       <H3>Leaving a page with changes not saved</H3>
       <P>
-        On the pages below, open another page from the sidebar or the search while you have changes not
+        On the pages below, open another page from the menu or the search while you have changes not
         saved, and Macaroonie asks <strong>Leave without saving?</strong> first. To stay, tap{' '}
         <strong>Keep editing</strong>: it closes the question and leaves everything as it was, so you can press
         Save. <strong>Leave without saving</strong> drops the changes and opens the page you picked.
@@ -61,9 +88,8 @@ export function Section() {
       <H3>What each menu entry is for</H3>
       <P>
         Every entry in the menu has a short description: a sentence or two, 260 characters at
-        most, saying what the page is for. It shows under the entry&apos;s name in the search
-        results, as the tooltip when you hold the pointer over a link or a section heading in
-        the sidebar, and on each row of the Navigation page.
+        most, saying what the page is for. It shows under the entry&apos;s name in the menu and in the
+        search results, and on each row of the Navigation page.
       </P>
       <P>
         Each page comes with standard words. To write your own (your group&apos;s name for a
@@ -71,7 +97,7 @@ export function Section() {
         row and type in <strong>Description</strong>. The counter shows how much room is left,
         and Save waits while the text is over 260 characters. Leave the box empty, or tap{' '}
         <strong>Use the standard words</strong>, to go back to the standard description.
-        A section can have a description as well; it shows as the section&apos;s tooltip, and
+        A section can have a description as well; it shows at the top of the section&apos;s panel and under it in More, and
         the search doesn&apos;t look in it (it would match every page in the section).
       </P>
       <H3>Designers in the menu</H3>
@@ -90,7 +116,7 @@ export function Section() {
           ['Screen playlists', 'Store tech, after the board designer', 'Boards taking turns, by time of day.'],
           ['Screen walls', 'Store tech, after the playlists', 'Several screens side by side as one picture.'],
           ['Receipt & ticket designer', 'Store tech, after Printing', 'The designs for printed kitchen tickets, bills and receipts. Printing keeps what prints where.'],
-          ['Menu print designer', 'Menus, under Menus (after Menu times)', 'Every menu with its printed designs. Open Menus in the sidebar to see it, or search for it.'],
+          ['Menu print designer', 'Menus, under Menus (after Menu times)', 'Every menu with its printed designs. Under Menus in the menu, or search for it.'],
           ['Page builder', 'Brand & web, after Website', 'The website\'s Home page and its other pages, built from blocks. Website keeps the site\'s settings.'],
           ['Reservations widget', 'Brand & web, after the Page builder', 'How the booking widget looks, and its link and code to share.'],
         ]}
@@ -111,8 +137,8 @@ export function Section() {
         day and tab: Today, Deliveries, Holds or Cooking), Online orders (venue, day and tab:
         Orders, Report or Transactions) and Cash recon (venue, and a day, a week or the
         week&apos;s wages). Pepper gives such links when you ask for a page with a venue or a
-        day in mind. The page opens where the link says once; after that its own venue picker,
-        day and week buttons and tabs work as usual, and reloading the page doesn&apos;t take you
+        day in mind. The page opens where the link says once; after that the venue in the bar,
+        the page&apos;s day and week buttons and tabs work as usual, and reloading the page doesn&apos;t take you
         back to the link&apos;s day. A link naming a venue you can&apos;t see, or a day that
         doesn&apos;t exist, opens the page as usual instead.
       </P>
@@ -137,24 +163,26 @@ export function Section() {
       </P>
       <P>
         The standard menu replaced every group&apos;s menu once, in October 2026 (changes made on this page
-        before then went, and the menu went back to the sidebar). In October 2026 the Store tech section
+        before then went, and the menu went back to the side). In October 2026 the Store tech section
         replaced the Till setup link (whose tabs are now its pages) and took Menu screens from Menus; other
         changes made here were kept. <strong>Reset to defaults</strong> on this page brings the standard menu
         back at any time.
       </P>
-      <H3>Editing the sidebar tree</H3>
+      <H3>Arranging the menu</H3>
       <P>
-        The Navigation page shows the current sidebar as an outline: sections and links,
+        The Navigation page shows the current menu as an outline: sections and links,
         nested as deep as you like. Use the arrow buttons on each row to move an item up or
         down, indent it under the item above, or outdent it back out. <strong>Add section</strong>
-        and <strong>Add link</strong> create new items; picking a link's page from the list
+        and <strong>Add link</strong> create new items. The first sections have the keys on the rail, up to eight
+        on a tall screen; the rest are under More, so put the ones used every day first. When you add a link, picking its page from the list
         also fills in a sensible icon and permission automatically.
       </P>
       <H3>Per-item controls</H3>
       <DataTable
         head={['Control', 'Effect']}
         rows={[
-          ['Description', 'What the entry is for, 260 characters at most. Shown under its name in the menu search and as its tooltip, and searched. Empty uses the page\'s standard words.'],
+          ['Icon', 'On the key of a section, and beside a page. A section left without one has the standard icon for its name.'],
+          ['Description', 'What the entry is for, 260 characters at most. Shown under its name in the menu and the search, and searched. Empty uses the page\'s standard words.'],
           ['Module gate', 'Ties the item to an existing module permission — hidden automatically for any role without access, same as today.'],
           ['Hide for specific roles', 'An extra hide on top of the module gate — hide an otherwise-permitted item from just one or two roles without touching their permissions.'],
         ]}

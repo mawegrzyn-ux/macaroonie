@@ -18,7 +18,6 @@ export const CUSTOM_DASHBOARD_CONFIG = {
   icon:         LayoutTemplate,
   primaryGroup: null,
   defaultNav:   'day',
-  alwaysShowVenuePicker: false,
   emptyText:   'No dashboards yet. Create a blank one, then add any widgets you like: checklists, temperature checks, cash, rota, allergens.',
   emptyWidgetsText: 'This dashboard is blank. Add widgets from any area: H&S, menus, cash or rota.',
 }

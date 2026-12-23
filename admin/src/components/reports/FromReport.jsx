@@ -30,9 +30,9 @@ export default function FromReport() {
   }
 
   return (
-    <div className="shrink-0 border-b bg-background px-4 max-lg:notouch:pl-14 flex items-center gap-2 min-h-[48px]" data-testid="from-report">
+    <div className="shrink-0 border-b bg-background px-4 flex items-center gap-2 min-h-[48px]" data-testid="from-report">
       <button type="button" onClick={back} data-testid="from-report-back"
-        className="inline-flex items-center gap-2 min-h-[48px] min-w-[48px] px-3 -ml-3 max-lg:notouch:ml-0 rounded-lg text-sm font-medium touch-manipulation hover:bg-muted max-w-full">
+        className="inline-flex items-center gap-2 min-h-[48px] min-w-[48px] px-3 -ml-3 rounded-lg text-sm font-medium touch-manipulation hover:bg-muted max-w-full">
         <ChevronLeft className="w-4 h-4 shrink-0" />
         <BarChart3 className="w-4 h-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">Back to the report{from.name ? ': ' + from.name : ''}</span>

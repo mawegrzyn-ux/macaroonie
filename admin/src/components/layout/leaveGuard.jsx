@@ -5,7 +5,7 @@
 // leaveGuarded(window) (shared/signIn.js). The designers that add such a
 // listener themselves are read the same way.
 //
-// AppShell holds the question (useLeaveGuardRoot()). The sidebar's links and a
+// AppShell holds the question (useLeaveGuardRoot()). The menu's links and a
 // page picked in the search go through useShellLeave(); a page asks for a
 // link of its own with useLeaveQuestion().
 //
@@ -120,7 +120,7 @@ export function LeaveGuardProvider({ value, children }) {
   return <LeaveContext.Provider value={value}>{children}</LeaveContext.Provider>
 }
 
-// Over the sidebar's drawer (z-30), windows and Pepper's drawer (z-50); under a
+// Over the menu's panel (z-30), windows and Pepper's drawer (z-50); under a
 // shared device's Who is this? (z-70) and the sign-in renewal box (z-200).
 function LeaveQuestion({ text, onStay, onLeave }) {
   const boxRef = useRef(null)

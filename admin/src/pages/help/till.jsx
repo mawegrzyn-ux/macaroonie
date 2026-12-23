@@ -979,7 +979,7 @@ export function Section() {
 
       <H3>Gift vouchers at the till</H3>
       <P>
-        Your own gift vouchers (Gift vouchers in the sidebar) work with the till&apos;s orders, through the
+        Your own gift vouchers (Gift vouchers in the menu) work with the till&apos;s orders, through the
         internet only: a till without it, or one working through the venue hub without it, says{' '}
         <strong>Gift vouchers need the internet</strong> and takes cash or card instead. Through the hub a voucher
         can also be refused for a few seconds while the hub is still sending that order&apos;s own changes

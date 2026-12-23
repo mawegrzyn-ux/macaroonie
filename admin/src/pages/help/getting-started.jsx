@@ -31,7 +31,7 @@ export function Section() {
           ['Configure your weekly schedule', 'Define which days you open and add sittings (Lunch, Dinner). Each sitting has its own slot duration, interval, and cover cap.'],
           ['Set booking rules', 'Configure minimum and maximum covers per booking, the hold time limit, and the cutoff before a slot starts.'],
           ['(Optional) Enable deposits', 'Connect your Stripe account in Ordering setup, then turn deposits on in Booking rules: guests booking online pay by card.'],
-          ['Test the booking widget', 'Go to Widget Test in the sidebar and run a test booking end-to-end before going live.'],
+          ['Test the booking widget', 'Go to Widget test in the menu and run a test booking end-to-end before going live.'],
         ].map(([title, desc], i) => (
           <div key={i} className="flex gap-3">
             <span className="shrink-0 w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold mt-0.5">
@@ -61,15 +61,14 @@ export function Section() {
 
       <H3>Switching restaurants</H3>
       <P>
-        If your account is connected to more than one restaurant, the sidebar header shows
-        your current restaurant's name with a small arrow next to it. Tap the name (or the
-        arrow) to open the restaurant picker. If your account only has one restaurant, the
-        name is shown without an arrow — there's nothing to switch to.
+        If your account is connected to more than one restaurant, tap your own key at the foot of the
+        menu (your initials) and then <strong>Switch restaurant</strong>. If your account only has one
+        restaurant, it isn&apos;t there: there&apos;s nothing to switch to.
       </P>
       <P>
         When you sign in to a restaurant (by picking it on the login screen, or from an
         invitation link), that's the restaurant you work in, even if this browser was last used
-        for another one. Switching in the sidebar afterwards sticks until you next sign in.
+        for another one. Switching afterwards sticks until you next sign in.
         Otherwise Macaroonie opens the restaurant you used last on that browser. On the phone
         (ops.macaroonie.com) the restaurant&apos;s name is in the top bar next to the page&apos;s
         title, with a switch button (two arrows) next to sign out to change it.

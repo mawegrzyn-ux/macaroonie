@@ -1,7 +1,7 @@
 // shared/nav/testing.js: the Testing area's pages in the admin's search
 // (docs/PARALLEL_WORK.md 3.6). The Testing page is for platform admins, so
 // its record is search-only: never offered to the Navigation designer, and
-// linked from the sidebar's platform list (AppShell's PLATFORM_NAV) and the
+// linked from the menu's platform list (platformPages.js) and the
 // search bar's Platform section (AskBar's PLATFORM_SECTION).
 
 export const pages = [

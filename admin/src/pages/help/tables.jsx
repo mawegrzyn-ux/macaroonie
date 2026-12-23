@@ -15,7 +15,7 @@ export function Section() {
 
       <H3>Adding tables</H3>
       <P>
-        Go to <strong>Tables</strong> in the sidebar. Select your venue, then click{' '}
+        Go to <strong>Tables</strong> in the menu. Pick your venue in the bar at the top, then click{' '}
         <strong>Add table</strong>. Each table needs:
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
@@ -77,7 +77,7 @@ export function Section() {
         important for smart allocation to work the way your floor plan is physically laid out.
       </P>
       <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
-        <li>Go to <strong>Tables</strong> in the sidebar and select your venue.</li>
+        <li>Go to <strong>Tables</strong> in the menu and pick your venue in the bar at the top.</li>
         <li>Click the <strong>Reorder</strong> button in the top-right header.</li>
         <li>The page switches to a flat sorted list showing all tables with position numbers on the left.</li>
         <li>Grab the <strong>grip handle</strong> (⠿) on any row and drag it up or down to the desired position.</li>

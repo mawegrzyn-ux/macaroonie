@@ -7,12 +7,14 @@ export const pages = [
   {
     path: '/allergens', label: 'Allergens', icon: 'Wheat', module: 'allergens',
     section: 'Service', order: 60, catalogOrder: 110,
+    asks: ['allergy', 'allergies'],
     keywords: 'allergen allergy allergies lookup free from gluten dairy nuts peanuts vegan vegetarian dietary guest question dish contains',
     description: "Answer a guest's allergy question: find a dish's allergens, or the dishes free from one, on the menus guests are served.",
   },
   {
     path: '/menus', label: 'Menus', icon: 'ChefHat', module: 'menus',
     section: 'Menus', order: 10, catalogOrder: 590,
+    asks: ['price', 'prices', 'change a price', 'menu', 'menus', 'dish', 'dishes', 'add a dish', 'new dish', 'specials', 'publish menu'],
     keywords: 'menus dishes prices sections categories options photos edit publish meal deals',
     description: 'Menus, sections and dishes: prices, photos, options, allergens and meal deals, saved as a draft and published when ready.',
   },
@@ -49,6 +51,7 @@ export const pages = [
   {
     path: '/menus/tax', label: 'Tax rates', icon: 'Percent', module: 'menus',
     section: 'Menus', parent: '/menus', order: 60, catalogOrder: 650,
+    asks: ['vat', 'tax'],
     keywords: 'tax rates vat exceptions order types percentages',
     description: 'Tax (VAT) rates and which one applies by menu, section, dish, order type and location.',
   },

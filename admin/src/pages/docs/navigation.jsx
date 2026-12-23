@@ -13,10 +13,40 @@ export function Section() {
     <section id="navigation" data-doc="">
       <H2>Navigation</H2>
       <P>
-        Migration 091 replaces the previously-hardcoded <Mono>NAV_SECTIONS</Mono> array in
-        <Mono> AppShell.jsx</Mono> with an admin-configurable, arbitrary-depth tree per
-        tenant, plus a tenant-wide toggle to swap the sidebar for a quick-access tile
-        launcher instead.
+        The menu is a tree per tenant, arranged in the Navigation designer (migration 091), pruned to the
+        person&apos;s role by the server and sent with <Mono>/api/me</Mono>. The office draws it as a rail.
+      </P>
+      <H3>The office&apos;s shell</H3>
+      <P>
+        <Mono>AppShell.jsx</Mono> (<Mono>admin/src/components/layout</Mono>) holds the rail, the bar above every page,
+        the page on its white sheet, Pepper&apos;s drawer, the search window, the leave question and the shared
+        device&apos;s person. The design is <Mono>docs/OFFICE_UI.md</Mono> section 5 (Counter step 3, 23 Dec 2026).
+      </P>
+      <DataTable
+        head={['File', 'What it does']}
+        rows={[
+          ['Rail.jsx, railRule.js', 'The keys: the tree\'s top level (railSections()), as many as fit the height, two to eight (keysThatFit()), the rest under More. A section with one page is a link; others open a panel of their pages with navDescription(). The key lit is the section of the longest menu address the path is under (linkAt()). An icon is the section\'s own (nav_items.icon), else the standard one by its name (shared/nav/sections.js), else its first page\'s (sectionIcon()). The person\'s panel has Help, Switch restaurant, privacy, delete account and Sign out. Platform admins get the Platform section (platformPages.js), which the search reads too.'],
+          ['WhereBar.jsx', 'The venue, what is late there (Home\'s ops-today feed, read every five minutes away from Home), Find a page and Ask Pepper.'],
+          ['venue.jsx, venueRule.js', 'One venue for every page, kept in this browser per group (localStorage maca_venue:<tenant id>). OfficeVenueProvider is in AppShell. A page that works at one venue calls usePageVenue(venues, { onPick, keepsWork, storageKey }) for [venueId, setVenueId]: that also tells the bar to offer the choice; a page that doesn\'t gets "Every venue". Another venue goes through the leave guard unless keepsWork. onPick clears what was open at the old venue, or returns true to make the change itself (Forecast asks its own question). Outside the office (the phone app shares the rota and stock parts) the page keeps a choice of its own under storageKey. useVenueChoice() (staff) and usePosVenue() (till) are thin wrappers.'],
+          ['icons.js', 'resolveIcon(name): any lucide icon by name, a ring for one that isn\'t.'],
+          ['pages/NotFound.jsx', 'The office\'s route * (routes/shell.jsx): an address with no page.'],
+          ['components/bookings/TimelineViewMenu.jsx', 'The Timeline\'s Refresh, Full screen and View switches, which were in the sidebar. The choices are in contexts/TimelineSettingsContext.jsx (localStorage).'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>api/test/shell-rail.test.mjs</Mono> (the rail&apos;s and the venue&apos;s rules),{' '}
+        <Mono>api/test/shell-office-look.test.mjs</Mono>, <Mono>shared/test/navSearch.test.mjs</Mono>.
+      </P>
+      <H3>The group&apos;s look</H3>
+      <P>
+        <Mono>tenants.office_colour</Mono> (null = the standard <Mono>#630812</Mono>) and{' '}
+        <Mono>tenants.office_rail</Mono> (<Mono>colour</Mono> or <Mono>dark</Mono>), migration 402.{' '}
+        <Mono>GET /api/me</Mono> sends them as <Mono>office_look</Mono>; <Mono>PUT /api/office-look</Mono>{' '}
+        (<Mono>routes/officeLook.js</Mono>, Settings Manage) saves them. Each shell hands them on with{' '}
+        <Mono>useGroupLook(me)</Mono> (<Mono>SettingsContext.jsx</Mono>), which works out every shade
+        (<Mono>lib/officeColours.js</Mono>: <Mono>officeColours()</Mono>, <Mono>railColours()</Mono>) and keeps
+        the last look seen in this browser for the first paint only. Settings&apos;s card is{' '}
+        <Mono>components/settings/OfficeLook.jsx</Mono>.
       </P>
       <H3>Schema</H3>
       <DataTable
@@ -39,7 +69,7 @@ export function Section() {
           ['POST', '/items', 'Create a section or link. New items land at the end of their sibling list.'],
           ['PATCH', '/items/reorder', 'Body { parent_id, ids } — re-sequences sort_order for one sibling list (move up/down).'],
           ['PATCH', '/items/:id/reparent', 'Body { parent_id, index } — moves an item to a new parent at a position. Used for both "indent" (new parent = previous sibling) and "outdent" (new parent = grandparent) from the frontend.'],
-          ['PATCH', '/items/:id', 'Generic field update (label, icon, route, module, description, hidden_role_ids, is_active, …). description (also on POST) is trimmed, an empty one becomes null (= the standard words), and one over 260 characters is a 400. route (also on POST) must be a page of the app: it starts with a slash and sameOriginPath() (shared/links.js) keeps it as a path of the office, so //host, /\\host, a whole address, javascript: or a word without a slash is a 400 (since 18 Dec 2026; the sidebar draws routes with React Router\'s Link, which leaves the site for an address of another host). It is not held to the catalogue: a deep link such as /rota?tab=week is fine.'],
+          ['PATCH', '/items/:id', 'Generic field update (label, icon, route, module, description, hidden_role_ids, is_active, …). description (also on POST) is trimmed, an empty one becomes null (= the standard words), and one over 260 characters is a 400. route (also on POST) must be a page of the app: it starts with a slash and sameOriginPath() (shared/links.js) keeps it as a path of the office, so //host, /\\host, a whole address, javascript: or a word without a slash is a 400 (since 18 Dec 2026; the menu draws routes with React Router\'s Link, which leaves the site for an address of another host). It is not held to the catalogue: a deep link such as /rota?tab=week is fine.'],
           ['DELETE', '/items/:id', 'Hard delete — children cascade via the FK.'],
           ['POST', '/reset', 'Deletes every nav_items row for the tenant and re-seeds via seedDefaultNav().'],
         ]}
@@ -56,7 +86,9 @@ export function Section() {
         <Mono>nav_tree</Mono> shape and keeps a link when <em>every</em> term prefix-matches a
         word in its label, its route&apos;s own words, its page&apos;s{' '}
         <Mono>NAV_KEYWORDS</Mono> entry, its description (since migration 241), or an
-        ancestor&apos;s label — ranked by where the terms hit (<Mono>SEARCH_WEIGHTS</Mono>: own
+        ancestor&apos;s label. A page whose record names the whole query among its <Mono>asks</Mono>{' '}
+        (&ldquo;new booking&rdquo;, &ldquo;close a day&rdquo;; <Mono>askHit()</Mono>, <Mono>ASK_SCORE</Mono>) comes
+        first; the rest are ranked by where the terms hit (<Mono>SEARCH_WEIGHTS</Mono>: own
         label 4, keywords/route 3, description 2, ancestors 1; see Descriptions below). A term
         also hits a word that is the same word in another form (12 Nov 2026):{' '}
         <Mono>wordForms()</Mono> gives a word and itself without a plural ending
@@ -83,7 +115,7 @@ export function Section() {
       </P>
       <P>
         Pepper&apos;s own menu search (9 Nov 2026: <Mono>POST /api/ai/nav-search</Mono>,{' '}
-        <Mono>routes/navAi.js</Mono>, picks from refs L1..Ln on the everyday model, shown in the sidebar as
+        <Mono>routes/navAi.js</Mono>, picks from refs L1..Ln on the everyday model, shown in the menu as
         Pepper&apos;s picks) was retired with step 2c: one of the three page matchers the strategy made into one.
         Enter in the ask bar now hands the words to Pepper&apos;s chat, whose <Mono>open_page</Mono> finds pages with
         the same <Mono>searchNavTree()</Mono> and answers with a nav card.
@@ -103,8 +135,8 @@ export function Section() {
           ['keptWork(what)', 'For a module that keeps unsaved work in memory while people move about (the rota\'s drafts of other weeks, the forecast\'s): what() names it, or null. Only another restaurant and signing out ask about it (ask(go, { everything: true })), as only they lose it.'],
           ['goNow(go), goer(window)', 'For those two: the shell asks before anything changes, then goNow() runs the move with no question from the browser, whose Cancel would leave the page open in the other restaurant.'],
           ['useLeaveQuestion()', 'For a page\'s own link that closes its editor: leave(go) runs go at once, or after the question. The menu editor\'s All menus uses it.'],
-          ['useShellLeave()', 'For the shell\'s own moves: link(to) is a sidebar link\'s onClick (NavItem in AppShell.jsx), held(to, go) a pick in the search (openRow() in AskBar.jsx), whose window closes under the question and which is recorded as picked only when it opens.'],
-          ['useLeaveGuardRoot(), LeaveGuardProvider', 'AppShell holds the question and lends it down. It is portalled to the body at z-55: over the sidebar\'s drawer and windows, under Who is this? and the sign-in renewal box. The phone shell lends nothing, so moves there go at once.'],
+          ['useShellLeave()', 'For the shell\'s own moves: link(to) is a menu link\'s onClick (Rail.jsx, the late count in WhereBar.jsx), held(to, go) a pick in the search (openRow() in AskBar.jsx), whose window closes under the question and which is recorded as picked only when it opens.'],
+          ['useLeaveGuardRoot(), LeaveGuardProvider', 'AppShell holds the question and lends it down. It is portalled to the body at z-55: over the menu\'s panel and windows, under Who is this? and the sign-in renewal box. The phone shell lends nothing, so moves there go at once.'],
           ['leaveRule.js', 'The rules with no React: leavesPage(from, to) (another path, or the same path with another query, as /menus?edit=<id> to /menus closes the editor; not the same address or another #part), plainClick(e), holdLeave(e) and the words. Tests: api/test/shell-leave-guard.test.mjs.'],
         ]}
       />
@@ -135,7 +167,7 @@ export function Section() {
         rows={[
           ['Search (matchLink())', 'A term counts once, at the best place it hits: the link\'s own name 4, its page\'s search words or route 3, its description 2, a section above it 1 (SEARCH_WEIGHTS), each 0.5 less when the hit is another form of the word (a plural). Every term must hit somewhere. Results sort by score, then by how many terms are in the link\'s own name (labelHits), then by name. A section\'s description is shown, never searched through its links.'],
           ['Results (AskBar.jsx)', 'Name (ask-result-label, wraps), the description under it (two lines at most, the whole of it in its tooltip), then where the link sits (ask-result-place, from placeText(): a name said once when a section and the link under it share it).'],
-          ['Sidebar (AppShell.jsx)', 'A link\'s or section\'s tooltip is its description (toNavItem()).'],
+          ['The rail (Rail.jsx)', 'Under each page\'s name in a section\'s panel, under a section\'s name in More, and at the top of its panel.'],
           ['Navigation designer', 'Each row shows the description (nav-row-description, data-own when it is the entry\'s own words). The add / edit form has a Description box (nav-description) with the page\'s standard words as its placeholder, a counter to 260 (nav-description-count), a hint (nav-description-hint) and Use the standard words (nav-description-standard). Save waits while it is too long.'],
           ['Pepper', 'open_page returns the page\'s standard description as about (ai/tools/general.js).'],
         ]}
@@ -185,7 +217,7 @@ export function Section() {
         <Mono>/website?section=</Mono> in <Mono>Website.jsx</Mono> and <Mono>/reservations-widget</Mono>.
       </P>
       <P>
-        <strong>Which link is lit.</strong> The sidebar lights a link at any address that starts
+        <strong>Which link is lit.</strong> The menu lights a link at any address that starts
         with its own, so <Mono>/website</Mono> would light beside <Mono>/website/builder</Mono> and{' '}
         <Mono>/screens</Mono> beside <Mono>/screens/boards</Mono>. <Mono>exactRoutes(tree)</Mono>{' '}
         (<Mono>shared/navSearch.js</Mono>) returns the links whose address another link&apos;s
@@ -389,11 +421,11 @@ export function Section() {
       </P>
       <H3>Launcher mode retired (migration 274)</H3>
       <P>
-        Until Pepper-first step 2d a group could replace the sidebar with a tile screen at{' '}
+        Until Pepper-first step 2d a group could replace the menu with a tile screen at{' '}
         <Mono>/launcher</Mono> (<Mono>tenants.nav_style</Mono> <Mono>launcher</Mono>, tiles from{' '}
         <Mono>nav_items.show_in_launcher</Mono> in <Mono>launcher_sort_order</Mono>, each viewer&apos;s order and
         hidden tiles in local storage, the designer&apos;s Sidebar / Launcher switch, <Mono>PATCH /api/nav/style</Mono>,{' '}
-        <Mono>/api/me</Mono>&apos;s <Mono>launcher_tiles</Mono>). All of it is gone: the sidebar is the only menu and
+        <Mono>/api/me</Mono>&apos;s <Mono>launcher_tiles</Mono>). All of it is gone: the menu is the only one and
         each person&apos;s pins on Home are their shortcuts. Migration 274 gave each active member of a group that was
         in launcher mode, with no pins yet, the group&apos;s tiles as pins (in the tiles&apos; order, each page once, at
         most 12; <Mono>GET /api/pins</Mono> leaves out any the person&apos;s menu doesn&apos;t hold), then dropped the

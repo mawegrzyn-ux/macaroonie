@@ -155,6 +155,7 @@
   --radius-box: 0.5rem;
   --radius-xl:  1.25rem;
   --radius-2xl: 1.5rem;
+  --tray:       1.75rem; /* the page's sheet, at its top left corner */
 
   /* Late, due and done: fixed, because a group's own colour may be red or green. */
   --late-50: 253 240 238;  --late-100: 251 233 231; --late-200: 243 200 195; --late-300: 230 155 148; --late-400: 212 100 92;
@@ -226,6 +227,8 @@
 
 /* The keyboard's place, on everything that takes it. */
 :root[data-office] :focus-visible { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
+/* On the rail it is the rail's own words' colour, inside the key. */
+:root[data-office] .rail-key:focus-visible { outline-color: var(--rail-words); outline-offset: -3px; }
 :root[data-office] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):focus-visible {
   outline-offset: -1px;
   box-shadow: none;
@@ -233,6 +236,6 @@
 /* A control drawn by the box round an input nobody sees (a switch, a date
    button) shows the ring on that box; a control in a box that cuts what
    sticks out of it (a row of tabs) shows it inside its own edge. */
-:root[data-office] :has(> input:is(.sr-only, .opacity-0):focus-visible) { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
+:root[data-office] :has(> :is(input, select):is(.sr-only, .opacity-0):focus-visible) { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
 :root[data-office] .overflow-hidden > :is(button, a, label):focus-visible { outline-offset: -4px; }
 :root[data-office] .overflow-hidden > :is(.bg-primary, .bg-foreground, .office\:bg-foreground):focus-visible { outline-color: currentColor; }

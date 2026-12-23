@@ -1,15 +1,14 @@
 // src/contexts/TimelineSettingsContext.jsx
 //
-// Shared state for Timeline view settings that live in the AppShell sidebar.
-// venueId, hideInactive, groupBySections, panelMode are managed here so
-// AppShell can render the controls and Timeline can read/react without prop drilling.
+// How the Timeline is drawn (its View menu, components/bookings/TimelineViewMenu.jsx,
+// and Settings). The venue is the office's (components/layout/venue.jsx).
 // Boolean view preferences are persisted to localStorage so they survive page reloads.
 // selectedDate is kept while moving between the Timeline and Bookings pages, but
 // never saved: it starts null on each load, and the pages read
 // `selectedDate ?? venueToday(tz)` once the venues have loaded, so the app opens
 // on the venue's today (never the browser's UTC date, never a stale day; BK2 R10).
 
-import { createContext, useContext, useState, useCallback, useEffect } from 'react'
+import { createContext, useContext, useState, useEffect } from 'react'
 
 const TimelineSettingsCtx = createContext(null)
 
@@ -40,7 +39,6 @@ function savePrefs(prefs) {
 
 export function TimelineSettingsProvider({ children }) {
   const prefs = loadPrefs()
-  const [venueId,          setVenueId]          = useState(null)
   const [hideInactive,     setHideInactive]     = useState(prefs.hideInactive)
   const [groupBySections,  setGroupBySections]  = useState(prefs.groupBySections)
   const [panelMode,        setPanelMode]        = useState(prefs.panelMode)
@@ -51,10 +49,6 @@ export function TimelineSettingsProvider({ children }) {
   const [timelineStart,    setTimelineStart]    = useState(prefs.timelineStart)
   const [timelineEnd,      setTimelineEnd]      = useState(prefs.timelineEnd)
   const [manualMode,       setManualMode]       = useState(prefs.manualMode)
-  // Counter that Timeline watches to trigger a manual refetch
-  const [refetchTrigger,   setRefetchTrigger]   = useState(0)
-
-  const triggerRefetch = useCallback(() => setRefetchTrigger(n => n + 1), [])
 
   // Persist view prefs whenever they change
   useEffect(() => {
@@ -63,7 +57,6 @@ export function TimelineSettingsProvider({ children }) {
 
   return (
     <TimelineSettingsCtx.Provider value={{
-      venueId,          setVenueId,
       hideInactive,     setHideInactive,
       groupBySections,  setGroupBySections,
       panelMode,        setPanelMode,
@@ -74,7 +67,6 @@ export function TimelineSettingsProvider({ children }) {
       timelineStart,    setTimelineStart,
       timelineEnd,      setTimelineEnd,
       manualMode,       setManualMode,
-      refetchTrigger,   triggerRefetch,
     }}>
       {children}
     </TimelineSettingsCtx.Provider>

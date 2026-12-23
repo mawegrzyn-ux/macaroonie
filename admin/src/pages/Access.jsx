@@ -428,7 +428,7 @@ function RoleEditor({ role, modules, onClose }) {
   const permKeys = [...new Set([...Object.keys(permissions), ...Object.keys(base?.permissions || {})])]
   const permsChanged = permKeys.some(k => (permissions[k] ?? null) !== (base?.permissions?.[k] ?? null))
   const unsaved = detailsChanged || permsChanged
-  // The sidebar and the search ask before they leave these; Back asks below, in its own words.
+  // The menu and the search ask before they leave these; Back asks below, in its own words.
   useUnsavedWork(unsaved && !!isOwner)
 
   // A newer saved copy becomes the baseline. `sent` holds what a save from

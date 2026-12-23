@@ -119,39 +119,7 @@ export function Section() {
         lookup on <Mono>TileCard</Mono> (<Mono>{"{1: 'col-span-1', 2: 'col-span-1 sm:col-span-2', 3: '... lg:col-span-3', 4: '... lg:col-span-4'}"}</Mono>)
         instead of a raw <Mono>{"style={{ gridColumn: `span ${colSpan}` }}"}</Mono>, so a
         tile configured 4-wide degrades to full-width on a 1- or 2-column grid rather than
-        overflowing it. The page header also reserves{' '}
-        <Mono>max-lg:notouch:pl-14</Mono> so its title doesn't sit under{' '}
-        <Mono>AppShell</Mono>'s floating hamburger button. See "Hamburger placement" in the
-        Admin portal layout notes for the general pattern every new page header under{' '}
-        <Mono>AppShell</Mono> should follow.
-      </P>
-      <H3>Hamburger placement (AppShell)</H3>
-      <P>
-        The collapsed-sidebar menu button behaves differently on touch and non-touch
-        devices, matching <Mono>AppShell</Mono>'s <Mono>IS_TOUCH</Mono> check{' '}
-        (<Mono>navigator.maxTouchPoints &gt; 0</Mono>):
-      </P>
-      <ul className="list-disc pl-5 space-y-1 text-sm text-muted-foreground mb-3">
-        <li><strong>Touch devices (any width):</strong> the button sits in a{' '}
-        <Mono>w-14</Mono> in-flow rail at the left edge of the shell, centred in an{' '}
-        <Mono>h-14</Mono> cell so it lines up with the standard <Mono>h-14</Mono> page
-        headers. Page content starts to the right of the rail, so no page needs to reserve
-        space for the button. The sidebar itself still opens as a <Mono>fixed</Mono>{' '}
-        overlay with a backdrop.</li>
-        <li><strong>Non-touch devices below <Mono>lg</Mono>:</strong> a floating{' '}
-        <Mono>fixed top-2.5 left-3.5 z-40</Mono> button. Page headers reserve room for it
-        with <Mono>max-lg:notouch:pl-14</Mono>.</li>
-        <li><strong>Non-touch devices at <Mono>lg</Mono> and up:</strong> the{' '}
-        <Mono>w-14</Mono> icon-rail sidebar. There's no floating button.</li>
-      </ul>
-      <P>
-        <Mono>notouch:</Mono> is a custom Tailwind variant (<Mono>tailwind.config.js</Mono>,{' '}
-        <Mono>{":root:not([data-touch]) &"}</Mono>). <Mono>main.jsx</Mono> sets{' '}
-        <Mono>{'<html data-touch>'}</Mono> before first render using the same{' '}
-        <Mono>maxTouchPoints</Mono> test. Its selector specificity also beats a header's own
-        responsive padding such as <Mono>sm:px-6</Mono>. The old <Mono>pl-14 lg:pl-6</Mono>{' '}
-        on the Overview lost to <Mono>sm:px-6</Mono>, which is why "Overview" sat under the
-        button.
+        overflowing it.
       </P>
     </section>
   )

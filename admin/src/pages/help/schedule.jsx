@@ -19,7 +19,7 @@ export function Section() {
 
       <H3>Weekly template</H3>
       <P>
-        Go to <strong>Schedule</strong> in the sidebar. The 7-day grid shows Monday through Sunday.
+        Go to <strong>Schedule</strong> in the menu. The 7-day grid shows Monday through Sunday.
         For each day you open, add one or more <strong>sittings</strong>.
       </P>
 

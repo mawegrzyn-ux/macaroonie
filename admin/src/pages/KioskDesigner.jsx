@@ -55,7 +55,7 @@ import { PicturePick } from '@/components/media/PicturePick'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import { ColourPicker, useThemeColours, inkOn } from '@/components/ColourPicker'
 import {
-  usePosVenue, usePosSetup, VenueSelect, Field, inputCls, ErrorNote, Segmented, SortableRows, Toggle, NumberBox, Btn,
+  usePosVenue, usePosSetup, Field, inputCls, ErrorNote, Segmented, SortableRows, Toggle, NumberBox, Btn,
 } from '@/components/pos/shared'
 import { kioskDesign } from '@/components/pos/KiosksSection'
 import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
@@ -1941,7 +1941,7 @@ export default function KioskDesigner() {
   const api = useApi()
   const qc = useQueryClient()
   const { canManage } = usePermission('pos_setup')
-  const { venues, venueId, setVenueId, venue } = usePosVenue()
+  const { venues, venueId, venue } = usePosVenue({ keepsWork: true })
   const { data: setup } = usePosSetup(venueId)
   const { data: designs, isLoading, error } = useQuery({ queryKey: ['kiosk-designs'], queryFn: () => api.get('/pos/kiosk-designs') })
   // Whether Pepper can write here (the chat's own status query; the kiosk demo says no).
@@ -2086,7 +2086,7 @@ export default function KioskDesigner() {
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-ground" data-testid="kiosk-designer">
-      <div className="shrink-0 min-h-[56px] border-b bg-background flex flex-wrap items-center gap-2 px-4 py-2 max-lg:notouch:pl-14">
+      <div className="shrink-0 min-h-[56px] border-b bg-background flex flex-wrap items-center gap-2 px-4 py-2">
         {leaving ? (
           <span className="inline-flex items-center gap-1.5">
             <span className="text-xs">Leave without saving?</span>
@@ -2105,7 +2105,6 @@ export default function KioskDesigner() {
             Kiosk design · {kiosks.length ? 'used by ' + kiosks.map(k => k.name).join(', ') : 'no kiosk at ' + (venue?.name || 'this venue') + ' uses it'}
           </p>
         </div>
-        <VenueSelect venues={venues} venueId={venueId} onChange={setVenueId} />
         <Btn onClick={() => setSharing(true)} data-testid="kd-share">
           <Share2 className="w-4 h-4" /> <span className="hidden sm:inline">{row.share ? 'Shared' : 'Share'}</span>
         </Btn>

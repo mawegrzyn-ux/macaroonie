@@ -27,16 +27,14 @@ import {
 import {
   FILL_FIELDS, matchRow, buildRow, dishValues, toCsv, priceRule, pricePence,
 } from '@shared/deliveroo.js'
+import { usePageVenue } from '@/components/layout/venue'
 
-const VENUE_KEY = 'maca_deliveroo_venue'
 const fileKey = venueId => 'maca_deliveroo_file_' + venueId
 const MAX_FILE = 8 * 1024 * 1024
 const store = {
   get(k) { try { return JSON.parse(sessionStorage.getItem(k)) } catch { return null } },
   set(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, JSON.stringify(v)) } catch { /* full or private */ } },
 }
-const lsGet = k => { try { return localStorage.getItem(k) || '' } catch { return '' } }
-const lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private */ } }
 
 const SETTINGS_KEYS = ['menu_ids', 'price_uplift_pct', 'price_round_pence', 'price_round_mode', 'fill', 'allergen_map', 'dietary_map', 'include_may_contain', 'include_removable', 'order_type_id', 'revenue_stream_id']
 const pickSettings = s => Object.fromEntries(SETTINGS_KEYS.map(k => [k, s?.[k]]))
@@ -59,8 +57,7 @@ export default function MenuDeliveroo() {
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
   const canEdit = !!me?.is_platform_admin || me?.permissions?.menus === 'manage'
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-  const [chosenVenue, setChosenVenue] = useState(() => lsGet(VENUE_KEY))
-  const venueId = venues.some(v => v.id === chosenVenue) ? chosenVenue : (venues[0]?.id ?? '')
+  const [venueId] = usePageVenue(venues)
 
   const setupQ = useQuery({
     queryKey: ['deliveroo', venueId], queryFn: () => api.get(`/deliveroo/venues/${venueId}`), enabled: !!venueId,
@@ -207,12 +204,6 @@ export default function MenuDeliveroo() {
         <Link to="/menus" className="hidden sm:inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground h-10 px-2">
           <ChevronLeft className="w-3.5 h-3.5" /> Menus
         </Link>
-        {venues.length > 1 && (
-          <select value={venueId} onChange={e => { setChosenVenue(e.target.value); lsSet(VENUE_KEY, e.target.value) }} aria-label="Venue"
-            className="h-10 rounded-xl border bg-background px-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40">
-            {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
-        )}
       </PageHeader>
 
       <div className="flex-1 overflow-y-auto">

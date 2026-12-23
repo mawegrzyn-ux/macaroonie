@@ -13,12 +13,14 @@ export const pages = [
   {
     path: '/team', label: 'Team', icon: 'Users', module: 'team',
     section: 'Admin', order: 10, catalogOrder: 810,
+    asks: ['add user', 'new user', 'add a user', 'user', 'users', 'login', 'reset a password'],
     keywords: 'team users invite deactivate passwords logins people access',
     description: 'People with a login: invite someone, set their role, reset a password or switch them off.',
   },
   {
     path: '/access', label: 'Access', icon: 'Shield', module: 'team',
     section: 'Admin', order: 20, catalogOrder: 820,
+    asks: ['who can see what', 'role', 'roles and permissions', 'what can they see'],
     keywords: 'access permissions roles modules levels view use manage switch off',
     description: 'What each role can see and change, area by area, and which parts of the app are switched on.',
   },
