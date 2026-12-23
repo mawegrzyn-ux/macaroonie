@@ -1192,6 +1192,7 @@
     "api/src/services/recipeHistorySvc.js",
     "api/src/services/recipeReadAi.js",
     "api/test/allergen-checks.test.mjs",
+    "api/test/allergen-deals.test.mjs",
     "api/test/allergen-reopen.test.mjs",
     "api/test/calorie-checks.test.mjs",
     "api/test/menu-engineering.test.mjs",

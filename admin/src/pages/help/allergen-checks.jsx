@@ -46,7 +46,7 @@ export function Section() {
       </P>
       <H3>The Allergens tab</H3>
       <P>
-        <strong>Recipes</strong>, tab <strong>Allergens</strong>, lists every food dish on your menus, the ones with open
+        <strong>Recipes</strong>, tab <strong>Allergens</strong>, lists every food dish and meal deal on your menus, the ones with open
         differences first. Pick a venue to see only the dishes sold there. A dish&apos;s suggestion is worked out at each
         venue with the supplier product that venue orders (its own choice, else the group&apos;s, else the cheapest), with
         the recipe the dish uses there, so a venue on another supplier, or a takeaway version, can suggest something else;
@@ -86,14 +86,32 @@ export function Section() {
         adds something with no rule, a venue with no recipe. While anything is unknown, an allergen the dish declares
         that nothing known has is not called out: the unknown product may hold it.
       </P>
+      <H3>Meal deals and dishes sold as they are bought</H3>
+      <P>
+        A <strong>meal deal</strong> is checked from the dishes its steps offer, each at its own recipe. An allergen that
+        every choice of a step guests must pick in has is suggested at the weakest level they share (all contain it:
+        contains; some only may contain it: may contain). An allergen only some choices have, or one in a step guests can
+        skip, is suggested as may contain. The evidence names the dish and the step (&quot;peanuts in pad thai
+        (Main)&quot;). A choice typed in on the deal rather than picked from the menu has no recipe, so its allergens
+        aren&apos;t known: make it a dish to check it. A change to one of the deal&apos;s dishes works the deal out again too.
+      </P>
+      <P>
+        A <strong>Food and drink</strong> dish with no recipe whose <strong>barcode</strong> is an inventory item&apos;s (a
+        can of drink or a bag of prawn crackers sold as it is bought) is checked by that item&apos;s supplier product, as if
+        it were the recipe&apos;s one line. Link a recipe and the recipe is used instead. Dishes typed as Retail goods or
+        Services declare no allergens, so they aren&apos;t checked: to check a packaged food, keep it typed as Food and drink.
+        A meal deal&apos;s calories aren&apos;t checked, since they depend on what is picked. A deal that declares
+        &quot;contains&quot; for an allergen one of its dishes contains is right, and isn&apos;t asked to weaken it.
+      </P>
       <H3>Accept or dismiss</H3>
       <P>
         With Recipes manage and Menus manage, tick the differences you agree with and tap <strong>Accept</strong>, then{' '}
         <strong>Yes, change the draft</strong>. The dish&apos;s allergens change in the menu&apos;s <strong>draft</strong>,
         exactly as the Allergen matrix would save them; guests still see the old declaration until you publish the
         menu&apos;s allergens (Menus, Allergen matrix, Publish). The check shows &quot;draft not live yet&quot; until then.
-        Differences you didn&apos;t tick stay open: the check shows them again on their own, and accepting them is a new
-        Accept with its own Yes. Only what you ticked, of what differs when you tap Yes, is accepted. Without Menus manage
+        Differences you didn&apos;t tick stay open: the check shows them again on their own, unticked, saying who left them
+        unticked and when, so the next person sees they were looked at. Accepting them is a new Accept with its own Yes;
+        to keep the declaration as it is for good, Dismiss them with a note. Only what you ticked, of what differs when you tap Yes, is accepted. Without Menus manage
         the check says so in place of Accept and Dismiss.
       </P>
       <P>
@@ -204,9 +222,12 @@ export function Section() {
       </P>
       <P>
         In Reports, the starters <strong>Dishes with allergen differences</strong> (open checks, as last worked out on the
-        tab) and <strong>Items with unknown allergens</strong> (supplier products in use, of items in recipes, nobody has
-        put allergens in for; an item with no supplier price at all shows on the Allergens tab, not here), and the subject{' '}
-        <strong>Allergen checks</strong> (with what changed). Supplier prices also carry each product&apos;s
+        tab), <strong>Allergen checks by venue</strong> (each dish at each venue it is sold at, worked out when the report
+        runs: what differs there, or what isn&apos;t known yet) and <strong>Items with unknown allergens</strong> (what the
+        check can&apos;t know at each venue: a product with no allergens put in, an item with no supplier price, a
+        substitute delivered, with the dishes it holds up and how to fix each), and the subjects{' '}
+        <strong>Allergen checks</strong> (with what changed), <strong>Allergen checks by venue</strong> and{' '}
+        <strong>Allergens unknown by venue</strong>. Supplier prices also carry each product&apos;s
         allergens. For calories: the starters <strong>Dishes with calorie differences</strong> and <strong>Items with no
         energy figure</strong>, the subject <strong>Calorie checks</strong>, and the energy fields on Inventory items.
       </P>
