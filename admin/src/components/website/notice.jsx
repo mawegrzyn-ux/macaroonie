@@ -37,7 +37,7 @@ export function BrandBannerSection() {
       const body = { ...v, banner_text: v.banner_text || null, banner_link_url: v.banner_link_url || null, banner_link_text: v.banner_link_text || null }
       return brand.id ? api.patch('/website/brand-defaults', body) : api.post('/website/brand-defaults', body)
     },
-    done: () => qc.invalidateQueries({ queryKey: ['brand-defaults'] }),
+    done: () => { for (const key of ['tenant-site', 'brand-defaults']) qc.invalidateQueries({ queryKey: [key] }) },
   })
   const { value: v, set } = part
   if (isLoading) return <Loading />

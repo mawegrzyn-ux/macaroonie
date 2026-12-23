@@ -8,7 +8,8 @@
 //
 // Back asks first when something isn't saved (leaveGuard.jsx): the designer
 // says so with useUnsavedWork(). Discard is a step like any other, so Undo
-// brings back what it threw away. Under it, why a Save didn't work, and with
+// brings back what it threw away (not when it shows what someone else saved:
+// that starts a new history). Under it, why a Save didn't work, and with
 // `others` ('this design') that someone else saved it under changes made here
 // (freshCopy() in undoRule.js: Discard then shows theirs).
 
@@ -16,7 +17,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Redo2, Undo2 } from 'lucide-react'
 import { Btn, Chip, IconBtn, Note, ViewOnly, WorkBar, errorText } from '@/components/kit'
 import { useLeaveQuestion } from './leaveGuard'
-import { emptyHistory, noted, othersSaved, stepBack, stepForward, undoKey } from './undoRule.js'
+import { emptyHistory, historyAfter, noted, othersSaved, stepBack, stepForward, undoKey } from './undoRule.js'
 
 export { freshCopy, othersSaved } from './undoRule.js'
 
@@ -27,6 +28,9 @@ export { freshCopy, othersSaved } from './undoRule.js'
  * not change (Pepper is writing).
  * quietly(fn): fn changes the draft with no step of its own (the server's
  * tidied copy after a save, something worked out from the change before it).
+ * takeIn({ draft, fresh }, fn): fn puts the server's copy on screen
+ * (freshCopy() said 'take'): someone else's starts a new history.
+ * startOver(fn): fn changes the draft, and there is no way back past it.
  */
 export function useUndo(draft, setDraft, { key, off = false } = {}) {
   const at = useRef({ key, last: draft, history: emptyHistory(), mute: false })
@@ -70,23 +74,32 @@ export function useUndo(draft, setDraft, { key, off = false } = {}) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  const quietly = fn => {
+    const s = at.current
+    s.mute = true
+    fn()
+    // Nothing changed after all: the next change is a step again.
+    setTimeout(() => { s.mute = false }, 200)
+  }
+  const becomes = (history, fn) => {
+    if (history !== at.current.history) { at.current.history = history; redraw(n => n + 1) }
+    quietly(fn)
+  }
   return {
-    undo, redo,
+    undo, redo, quietly,
     canUndo: !off && at.current.history.past.length > 0,
     canRedo: !off && at.current.history.future.length > 0,
-    quietly: fn => {
-      const s = at.current
-      s.mute = true
-      fn()
-      // Nothing changed after all: the next change is a step again.
-      setTimeout(() => { s.mute = false }, 200)
-    },
+    takeIn: (is, fn) => becomes(historyAfter(at.current.history, is), fn),
+    startOver: fn => becomes(emptyHistory(), fn),
   }
 }
 
 export function DesignerBar({ name, back, onBack, backTestid, dirty, history, save, onSave, saveOff = false, saveTestid, onDiscard, discardTestid, others, perm, children }) {
   const leave = useLeaveQuestion()
   const { canManage } = perm
+  // Discard is a step like any other, unless it is how someone else's version comes on screen: a step back
+  // from there would put the old draft over theirs. The page's own onDiscard then drops `others`.
+  const discard = () => (others && history?.startOver ? history.startOver(onDiscard) : onDiscard())
   return (
     <div className="shrink-0">
       <WorkBar className="flex-wrap gap-1.5 office:border-b-0" title={<span className="flex items-center gap-1 min-w-0">
@@ -103,7 +116,7 @@ export function DesignerBar({ name, back, onBack, backTestid, dirty, history, sa
         )}
         <span className="flex-1" />
         {children}
-        {canManage && dirty && onDiscard && <Btn kind="quiet" disabled={save.isPending || saveOff} onClick={onDiscard} data-testid={discardTestid} className="hidden sm:inline-flex">Discard changes</Btn>}
+        {canManage && dirty && onDiscard && <Btn kind="quiet" disabled={save.isPending || saveOff} onClick={discard} data-testid={discardTestid} className="hidden sm:inline-flex">Discard changes</Btn>}
         {canManage && (
           <Btn kind={dirty ? 'main' : 'plain'} busy={save.isPending} disabled={!dirty || saveOff} onClick={onSave} data-testid={saveTestid}>
             {dirty ? 'Save changes' : 'Saved'}

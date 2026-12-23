@@ -1838,7 +1838,7 @@ function KioskDesigner() {
     if (how === 'same') return
     has()
     setOthers(how === 'theirs')
-    if (how === 'take') { history.quietly(() => setDraft(x)); pepper.close() }
+    if (how === 'take') { history.takeIn({ draft: partsOf(draft), fresh: partsOf(x) }, () => setDraft(x)); pepper.close() }
   }, [row, pepperBusy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const design = useMemo(() => (draft ? normaliseDesign(draft.settings) : null), [draft?.settings]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1875,6 +1875,7 @@ function KioskDesigner() {
   })
   function discard() {
     setDraft(JSON.parse(JSON.stringify(saved.current)))
+    setOthers(false)
     save.reset()
     pepper.close()
     setPepperNote(null)

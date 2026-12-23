@@ -6,7 +6,7 @@
 // being dragged) is one step.
 //
 // And what a designer does with the server's copy when it comes back changed
-// while it is open: freshCopy() and othersSaved().
+// while it is open: freshCopy(), historyAfter() and othersSaved().
 
 import { sameValue } from '../../../../shared/editHistory.js'
 
@@ -49,6 +49,14 @@ export function freshCopy({ base, draft, fresh }) {
   if (sameValue(base, fresh)) return 'same'
   return sameValue(draft, base) || sameValue(draft, fresh) ? 'take' : 'theirs'
 }
+
+/**
+ * The history once `fresh` goes on screen ('take'). Someone else's version starts a new one: the steps
+ * before it are whole drafts of the version it replaced, so one step back would put all of an old draft
+ * over it, with no word (nothing here was unsaved), and the next Save would send that. The page's own save
+ * coming back, which is on screen already, keeps its steps.
+ */
+export const historyAfter = (h, { draft, fresh }) => (sameValue(draft, fresh) ? h : emptyHistory())
 
 /** What the page says then: othersSaved('this design'). */
 export const othersSaved = what => 'Someone else saved ' + what + ' while you were changing it. Save changes puts yours in place of theirs. Discard changes shows you theirs.'
