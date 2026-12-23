@@ -242,9 +242,9 @@ Pepper's words for each page. A name a group typed itself stays.
 
 ## 9. A group's colours
 
-Two colours: the theme colour (Settings, default `#630812`, kept on each person's own browser until
-step 3 lets the group choose it) and the group's website accent. Everything Counter draws in colour
-is worked out from those two, so any pair works:
+Two colours: the group's theme colour (Settings, default `#630812`, one for the whole group since
+step 3) and its website's accent. Everything Counter draws in colour is worked out from those two,
+so any pair works:
 
 - text on a fill is white or ink, whichever reads better on it, and black on the few mid tones where
   neither reaches 4.5 to 1;
