@@ -8,17 +8,19 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 23 Dec 2026 at about 10:45Z, after Inventory waves 3b and 4 were merged (#688 and
-#691; see In flight). Before them, the first three Inventory and food cost waves
-were merged on the owner's "merge when green": #678 (recipe history, migration 379), #682 (what was
-paid follows stock, margins at a paid basis, no migration) and #683 (allergen checks follow menu
-saves and new venues, a rule when one opens, one dish's calories, migration 380). Each had one
-review round (one reviewer with skeptics) and one fix round; all 10 checks were green on each
-checked head (#678 needed main merged in once more, as main moved while its CI ran). Before them
-the Table bookings session merged its five waves (#670, #672 to #675, migrations 390, 391 and
-395), and nested pages (#669, migration 378) and the exception dates fix (#668) were merged. The
-next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is
-to be started without them.
+Last written: 23 Dec 2026 at about 11:35Z, after the Pepper and kiosk work the owner asked for that
+morning was merged, each piece on their "merge when green" with every check green on the merged head:
+- Pepper, four sessions side by side: #685 (search in Earlier chats, picture limits, Office app
+  downloads; migration 396), #687 (Now and After on more cards, the cards report; migration 397),
+  #686 and #692 (a chart or table saved as a report or a dashboard tile; ten more evaluation tasks)
+  and #694 (forms filled from the chat).
+- Kiosk, two sessions: #690 (any screen, online or off) and #689 (analytics summed in the database,
+  a visit played back as the guest saw it; migration 401).
+- Inventory waves 3b and 4 (#688, #691) before them.
+
+Two pieces are still being built, each in a session of its own (In flight). The next session starts
+from this file: ask the owner what to work on (SOS step 4); nothing below is to be started without
+them.
 
 ## Standing instructions
 
@@ -29,6 +31,11 @@ what order, what is not to be touched.
   request from the session's branch, waits on CI without polling, and merges on the checked head
   (`macaroonie-pr-merge`). One pull request at a time. Without that go-ahead, hand off as the EOS
   protocol says: the owner commits in GitHub Desktop.
+- **Merging for a session that is refused** (23 Dec): a session started by another one is often
+  refused the push, the pull request or the merge by its permission check, as the owner's go-ahead
+  reached it second hand. The owner cleared the starting session (session_01N2DW333qJQDiQd2vhFU15s)
+  to merge the Pepper, kiosk and inventory pull requests itself in that case, once every check is
+  green on the current head. Send it the number and the head; don't look for another way round.
 - **Keep testing consolidated**: a group of related steps is built back to back and tested once as
   a group (`macaroonie-feature-step`).
 - **No fix spirals, no scope growth.** CLAUDE.md rule 32: one fix round the aim, two the limit,
@@ -54,8 +61,8 @@ what order, what is not to be touched.
   every pull request and every push to main, so commits made outside a session are checked too.
   CI now has 10 checks (`wait-ci.sh` defaults to 10). Run `node scripts/check-rules.mjs origin/main`
   after the last commit, before a push. On main its advice is to leave what the deploy ran.
-- **The admin's main bundle** is 6,191,699 bytes after #669 (the page builder's new parts load
-  lazily), about 100 KB under the 6 MiB precache limit. Load the next big page lazily (rule 24).
+- **The admin's main bundle** is about 6,234,500 bytes after #694 (its session's build), some 57 KB
+  under the 6 MiB precache limit (6,291,456). Load the next big page or panel lazily (rule 24).
 - **The owner works in cloud sessions.** They cannot commit from this container in GitHub
   Desktop: when work is done, ask whether to push a branch or open a pull request.
 - **One piece of work may span areas when the owner asks for it whole** (#664: the fonts in every
@@ -68,7 +75,15 @@ what order, what is not to be touched.
   takes the next number above main's highest when its branch starts, checked again before pushing: CI's
   Rules check refuses a number at or below main's highest, so a reserved range doesn't work); bookings
   migrations from 390 and outstanding from 560. Nested pages used migration 378 and outstanding
-  504 to 514. A new session checks main and the open branches before taking a number.
+  504 to 514. Outstanding numbers given out on 23 Dec: Pepper 620 to 699, kiosk 700 to 739, the
+  office look 740 to 759. A new session checks main and the open branches before taking a number.
+- **Timing rows in parallel sessions**: nearly every pull request adds a row to
+  `docs/claude/estimates.md`, so each merge made the next one clash there and run its checks again.
+  A session that runs beside others puts its row on a small branch of its own, and one handoff pull
+  request takes them all in.
+- **The office's new look is Counter** (the owner's choice, 23 Dec, from the deep dive page "Office UX
+  deep dive"): a rail of labelled keys, one venue bar at the top left, 48 px keys and the Figtree
+  typeface. The damaging faults go first, then the steps, each merged when green.
 - **The roadmap** is the owner's artifact "Macaroonie roadmap" (a Data artifact: its stories,
   waves and status live in its database). Its stories have ids such as `inventory.<slug>` and
   `bookings.<slug>`; a pull request that builds one names the id in its body, so the roadmap can
@@ -98,6 +113,18 @@ Work built or planned but held back, and what releases it.
 
 Questions put to the owner with no answer yet, and the work that stops until they answer.
 
+- **Plainer names in the standard menu** ("Cash-up" for "Cash recon" and so on), asked on 23 Dec for
+  Counter's page steps. Until the owner answers, the names stay as they are.
+- **Downloads in the Office app** (`docs/claude/outstanding/shell.md` item 662): about a dozen pages
+  make their own files and still don't download in the app. Offered as a small fix. The owner's own
+  part: a new build of the app, then a download tried on a real phone.
+- **Pepper, for the owner to try on a real tablet or phone** (`docs/claude/outstanding/pepper.md` item
+  642): seven touches of the forms filled from the chat. Item 641: their evaluation tasks need a run
+  with the live model.
+- **Kiosk, for the owner** (`docs/claude/outstanding/kiosk.md`): a real kiosk for a full day and the
+  playback with a screen reader (723), kiosk looks on real devices, which screen a tablet uses, the
+  storage bucket's CORS if cloud pictures and videos are to be kept offline (Docs, Kiosks), and
+  whether the device API gets a process group of its own (703; not needed for deploys).
 - **Connectors in coding sessions**: Atomic, Render, Microsoft 365, Gmail, Calendar and the staff
   connector had no calls in 9 days, and each sends about 260 tool names to every session and agent.
   Turn them off for coding sessions? The owner's call.
@@ -165,24 +192,31 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
+- **The office look, Counter** (session_01N2DW2yyEtdEk9vJ78ogTr7, branch
+  claude/office-damaging-faults): building the damaging faults first, with all twenty faults written
+  to `docs/claude/outstanding/` as items 740 to 759. Then, one pull request each: the look and
+  `docs/OFFICE_UI.md`; one kit of controls, with a check that counts hand-drawn ones (tell the other
+  sessions before it merges); the shell; the controls by folder; the pages by area. Pictures of
+  before and after go to the owner after the look and the shell.
+- **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
+  `docs/claude/estimates.md`.
 - **Inventory and food cost** (sessions _01N2DW32chTN2oP1ujTexdSh, waves 1 to 3, and
   _01N2DW322hosRtqVcm4M2YPp, waves 3b and 4): merged waves 1 to 4 on 23 Dec: #678, #682, #683,
   #688 (wave 3b: meal deal and stock-item allergen checks, allergen reports by venue,
   `inventory.partial-accept-memory`, migration 399; merged 10:15Z as d160e61) and #691 (wave 4,
   recipe editing and reading, with `matrix-own-venues` and `yield-from-pepper-marked`, migration
   400; merged 10:43Z as e8bc8d9), both merged in the owner's name after this session's merge was
-  refused by auto mode. Estimate rows IF1 to IF5; outstanding items 530 to 534. Not started, in
-  this order: 5, margins and prices, with the price alerts' basis setting
-  (`inventory.alerts-basis-decision`, list prices the default); 6, counts, waste and transfers,
+  refused by auto mode. Estimate rows IF1 to IF5; outstanding items 530 to 534. Being built since
+  10:47Z in session_01N2DW2zjvV5FMW2yfJvaYty (branch claude/inventory-margins-w5): 5, margins and
+  prices, with the price alerts' basis setting
+  (`inventory.alerts-basis-decision`, list prices the default). Not started, in this order:
+  6, counts, waste and transfers,
   with `count-undo`; 7, usage, variance and food cost; 8, ordering from suppliers; 9, catalogue,
   invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
   labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers: outstanding
   535 to 559; a migration takes the next number above main's highest when its branch starts
-  (main's highest is 400 after #691; the kiosk session has a 400 of its own not yet pushed, which
-  the rules allow), checked again before pushing. Its wave branches are removed.
+  (main's highest is 401 after #689), checked again before pushing. Its wave branches are removed.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
-- Nothing else in flight once this file's pull request is merged. The estimate rows are complete
-  to nested pages (#669) and the exception dates fix (#668); this file's own pull request has no
-  row. The session branch `ccr-8a02ce1e-6lipav` holds only merged work, and nested pages' build
-  worktrees and branches are removed.
+- Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.
+  The session branch `ccr-8a02ce1e-6lipav` holds only merged work.
