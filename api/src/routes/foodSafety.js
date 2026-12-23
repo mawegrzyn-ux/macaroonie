@@ -27,10 +27,12 @@ const DEFAULT_TEMPS = {
   other:     { target: null, min: null, max: null },
 }
 
+// The stored temperature and limits arrive as strings (Postgres numeric), and
+// "12.0" < "8.0" as text: count them as numbers.
 function withinRange(temp, min, max) {
   if (temp == null) return null
-  if (min != null && temp < min) return false
-  if (max != null && temp > max) return false
+  if (min != null && Number(temp) < Number(min)) return false
+  if (max != null && Number(temp) > Number(max)) return false
   return true
 }
 
