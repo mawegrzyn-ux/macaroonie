@@ -76,7 +76,6 @@
     "admin/src/routes/hub.jsx -> admin/src/pages/PrintDesigner.jsx",
     "admin/src/routes/menus.jsx -> admin/src/pages/MenuTax.jsx",
     "admin/src/routes/menus.jsx -> admin/src/pages/MenuTranslations.jsx",
-    "admin/src/routes/shell.jsx -> admin/src/routes/lib/LoadingPage.jsx",
     "admin/src/routes/till.jsx -> admin/src/pages/PosReports.jsx",
     "admin/src/routes/website.jsx -> admin/src/pages/ReservationsWidget.jsx",
     "api/scripts/report-smart-check.js -> api/src/ai/settings.js",
