@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MAX,
-  isImageMaker, imageMakerLabel, cleanModel, pickMaker, pictureFileName, keyHint, takesReferences, noReferencesWords, REFERENCES_MAX,
+  isImageMaker, imageMakerLabel, cleanModel, pickMaker, pictureFileName, keyHint, takesReferences, noReferencesWords, REFERENCES_MAX, pictureCost,
 } from '../imageMakers.js'
 
 test('the makers, in the order Pepper tries them, each with its words for every shape', () => {
@@ -60,4 +60,18 @@ test('a picture to work from: only ChatGPT and Gemini take one, so Grok is passe
   assert.deepEqual(pickMaker([{ provider: 'grok' }], 'openai', { references: true }), { missing: 'openai' })
   assert.match(noReferencesWords('grok'), /^Grok draws from words only, so it can't work from a picture\. Use ChatGPT or Gemini, or leave the picture out\.$/)
   assert.match(noReferencesWords(null, [{ provider: 'grok' }]), /^Your group's image maker \(Grok\) draws from words only.*add ChatGPT or Gemini/)
+})
+
+test('a picture\'s cost at the maker\'s list prices: by model, more for a wide or tall one, the default model for one not listed', () => {
+  assert.equal(pictureCost('gemini', 'gemini-2.5-flash-image'), 0.039)
+  assert.equal(pictureCost('gemini', 'gemini-2.5-flash-image', 'landscape'), 0.039, 'Gemini charges the same for every shape')
+  assert.equal(pictureCost('openai', 'gpt-image-1'), 0.042)
+  assert.ok(Math.abs(pictureCost('openai', 'gpt-image-1', 'portrait') - 0.063) < 1e-9)
+  assert.equal(pictureCost('openai', 'gpt-image-1-mini'), 0.011)
+  assert.equal(pictureCost('openai', 'gpt-image-2-typed-in'), 0.042, 'a model typed on the Platform page: the default model\'s price')
+  assert.equal(pictureCost('grok', 'grok-2-image', 'landscape'), 0.07)
+  assert.equal(pictureCost('dalle', 'x'), 0)
+  for (const [key, m] of Object.entries(IMAGE_MAKERS)) {
+    for (const model of m.models) assert.ok(m.prices[model] > 0, key + ' ' + model + ' has a price')
+  }
 })
