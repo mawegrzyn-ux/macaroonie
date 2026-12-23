@@ -7,6 +7,8 @@
 // still apply to it. Off with the design's layout.fly_to_order, or when the
 // screen asks for less motion.
 
+import { layoutRect } from './viewport.js'
+
 export const FLY_MS = 700
 
 const lessMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -50,8 +52,8 @@ export function flyToBasket(from) {
   if (!root || root.dataset.flyToOrder === '0') return false
   const to = basketButton(root)
   if (!to) return false
-  const a = from.getBoundingClientRect()
-  const b = to.getBoundingClientRect()
+  const a = layoutRect(from)
+  const b = layoutRect(to)
   if (!a.width || !a.height) return false
   // A picture scrolled out of sight comes in from the edge it went out of.
   const top = Math.max(a.top, -a.height * 0.5)

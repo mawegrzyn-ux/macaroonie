@@ -47,6 +47,24 @@ for (const file of fs.readdirSync(AREAS_DIR).filter(f => f.endsWith('.js')).sort
 // answer, so the stop isn't held for Fastify's 72 s keep-alive by an nginx
 // connection that was busy when the stop began.
 export const STOPPING_IDLE_MS = 250
+// How long a stopping server goes on answering with Connection: close before
+// anything is closed (drainHttp()).
+export const STOPPING_DRAIN_MS = 1000
+
+/**
+ * The first step of a stop (server.js's shutdown()), before anything closes:
+ * for STOPPING_DRAIN_MS every answer says Connection: close. nginx keeps up to
+ * 32 idle connections to the API and sends the next request on the one used
+ * last, so by the end the ones it still holds to this process are ones it
+ * wasn't using. Without it, an idle connection could be picked for a request
+ * in the instant it was closed, and a POST that met that came back as a 502 (a
+ * kiosk's or till's order among them): 11 of 11,130 in 6 reloads of 2 workers
+ * behind nginx, none of 16,046 with it (outstanding 416, 23 Dec 2026).
+ */
+export async function drainHttp(app, ms = STOPPING_DRAIN_MS) {
+  app.stopping.now = true
+  await new Promise(r => setTimeout(r, ms))
+}
 
 /**
  * Stop taking requests and finish the running ones (server.js's shutdown()).
@@ -78,6 +96,14 @@ export async function buildApp() {
     // default answers it 503, which nginx passes on and never retries,
     // whatever the method (review of outstanding 283, 19 Dec 2026).
     return503OnClosing: false,
+  })
+
+  // Set by drainHttp(): from then on every answer ends its connection.
+  const stopping = { now: false }
+  app.decorate('stopping', stopping)
+  app.addHook('onSend', async (_req, reply, payload) => {
+    if (stopping.now) reply.header('connection', 'close')
+    return payload
   })
 
   // Every route as it is added: the cross-tenant sweep in api/test calls

@@ -29,6 +29,7 @@ import { diffView } from '@shared/kioskJourney.js'
 import { basketCheck, KIOSK_LANGUAGES, kioskBox } from '@shared/kiosk.js'
 import { configItem } from '@shared/pos/offers.js'
 import { APP_VERSION } from '../lib/transport.js'
+import { layoutWindow, layoutPoint, layoutRect } from './viewport.js'
 import { getState, subscribeKiosk, kioskApi, kioskSections, replayView, orderEntries, orderCharges } from './store.js'
 
 const QUEUE_KEY = 'kiosk_journeys'        // finished visits waiting to be sent
@@ -266,7 +267,7 @@ export function describeTouch(target) {
   // The keyboard and number pad: where on it would say what was typed.
   const priv = target.closest('[data-jprivate]')
   if (priv) {
-    const r = priv.getBoundingClientRect()
+    const r = layoutRect(priv)
     return { el: 'keyboard', id: 'keyboard', ref: null, hit: 1, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }
   }
   const el = target.closest(INTERACTIVE)
@@ -302,7 +303,7 @@ function onDown(e) {
     if (!allowed(s)) return
     open(s)
   }
-  down = { x: e.clientX, y: e.clientY, at: now(), target: e.target, id: e.pointerId }
+  down = { ...layoutPoint(e.clientX, e.clientY), at: now(), target: e.target, id: e.pointerId }
 }
 
 function onUp(e) {
@@ -315,8 +316,9 @@ function onUp(e) {
   const y = Math.round(info.y ?? d.y)
   delete info.x
   delete info.y
-  if (info.el !== 'keyboard' && Math.hypot(e.clientX - d.x, e.clientY - d.y) > SWIPE_PX) {
-    push({ t, k: 'swipe', x, y, x2: Math.round(e.clientX), y2: Math.round(e.clientY), ms: now() - d.at, el: info.el, id: info.id })
+  const at = layoutPoint(e.clientX, e.clientY)
+  if (info.el !== 'keyboard' && Math.hypot(at.x - d.x, at.y - d.y) > SWIPE_PX) {
+    push({ t, k: 'swipe', x, y, x2: Math.round(at.x), y2: Math.round(at.y), ms: now() - d.at, el: info.el, id: info.id })
   } else {
     push({ t, k: 'tap', x, y, ...info })
   }
@@ -361,8 +363,11 @@ function onScroll(e) {
 // The window and the kiosk's box in it (viewport.js: bars when the screen
 // isn't the design's shape), so a replay draws both as they were.
 function vpEvent(t) {
-  const b = kioskBox(window.innerWidth, window.innerHeight, getState().config?.design?.screen)
-  return { t, k: 'vp', w: window.innerWidth, h: window.innerHeight, b: [b.x, b.y, b.w, b.h] }
+  const win = layoutWindow()
+  const w = Math.round(win.w)
+  const h = Math.round(win.h)
+  const b = kioskBox(w, h, getState().config?.design?.screen)
+  return { t, k: 'vp', w, h, b: [b.x, b.y, b.w, b.h] }
 }
 
 function onResize() {
