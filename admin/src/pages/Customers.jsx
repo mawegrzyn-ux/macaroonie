@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { ViewOnly } from '@/components/kit'
+import { ViewOnly, Btn, IconBtn } from '@/components/kit'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { useLinked } from '@/lib/linked'
@@ -248,28 +248,22 @@ export default function Customers() {
 
           {canManage && <div className="flex items-center gap-2 ml-auto">
             {/* Import CSV */}
-            <button
-              onClick={() => setShowImport(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm border rounded-lg hover:bg-accent touch-manipulation"
-            >
-              <Upload className="w-3.5 h-3.5" />
+            <Btn onClick={() => setShowImport(true)}>
+              <Upload className="w-4 h-4" />
               Import CSV
-            </button>
+            </Btn>
             {/* Add customer */}
-            <button
-              onClick={() => setShowAdd(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded-lg touch-manipulation"
-            >
-              <Plus className="w-3.5 h-3.5" />
+            <Btn kind="main" onClick={() => setShowAdd(true)}>
+              <Plus className="w-4 h-4" />
               Add customer
-            </button>
+            </Btn>
           </div>}
         </div>
 
         {selectedId && detailError && (
           <div className="flex flex-wrap items-center gap-3 px-4 py-2 border-b border-amber-300 bg-amber-50 text-amber-900 text-sm shrink-0" data-testid="link-not-found">
             <span className="flex-1 min-w-[12rem]">That customer couldn't be opened: {detailError.message}</span>
-            <button onClick={() => setSelectedId(null)} className="min-h-[48px] min-w-[48px] px-3 rounded-md border bg-background text-sm touch-manipulation">OK</button>
+            <Btn onClick={() => setSelectedId(null)}>OK</Btn>
           </div>
         )}
 
@@ -516,14 +510,7 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
           </p>
         </div>
         {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg hover:bg-accent touch-manipulation shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <IconBtn icon={X} label="Close" onClick={onClose} />
         )}
         {/* Analytics stat pill */}
         {!customer.is_anonymised && !editing && (
@@ -535,28 +522,18 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
         )}
         {editing ? (
           <div className="flex items-center gap-1.5 shrink-0 ml-2">
-            <button
-              onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending || !form.name.trim()}
-              className="flex items-center gap-1 px-2.5 py-1.5 bg-primary text-primary-foreground text-xs rounded-lg disabled:opacity-50 touch-manipulation"
-            >
-              <Check className="w-3.5 h-3.5" />
+            <Btn kind="main" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim()}>
+              <Check className="w-4 h-4" />
               {saveMutation.isPending ? 'Saving…' : 'Save'}
-            </button>
-            <button
-              onClick={() => setEditing(false)}
-              className="px-2.5 py-1.5 text-xs border rounded-lg hover:bg-accent touch-manipulation"
-            >
+            </Btn>
+            <Btn onClick={() => setEditing(false)}>
               Cancel
-            </button>
+            </Btn>
           </div>
         ) : canManage && !customer.is_anonymised && (
-          <button
-            onClick={() => setEditing(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 text-xs border rounded-lg hover:bg-accent touch-manipulation shrink-0 ml-2"
-          >
-            <Pencil className="w-3.5 h-3.5" /> Edit
-          </button>
+          <Btn onClick={() => setEditing(true)} className="ml-2">
+            <Pencil className="w-4 h-4" /> Edit
+          </Btn>
         )}
       </div>
 
@@ -672,30 +649,17 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
                   )}
                 </p>
                 {!canManage ? null : !confirmUnsub ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmUnsub(true)}
-                    className="w-full py-2 text-sm border rounded-lg hover:bg-accent touch-manipulation min-h-[44px]"
-                  >
+                  <Btn onClick={() => setConfirmUnsub(true)} className="w-full">
                     Unsubscribe
-                  </button>
+                  </Btn>
                 ) : (
                   <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => unsubscribe.mutate()}
-                      disabled={unsubscribe.isPending}
-                      className="flex-1 py-2 text-sm bg-primary text-primary-foreground rounded-lg disabled:opacity-50 touch-manipulation min-h-[44px]"
-                    >
+                    <Btn kind="main" onClick={() => unsubscribe.mutate()} disabled={unsubscribe.isPending} className="flex-1">
                       {unsubscribe.isPending ? 'Working…' : 'Yes, unsubscribe'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmUnsub(false)}
-                      className="flex-1 py-2 text-sm border rounded-lg hover:bg-accent touch-manipulation min-h-[44px]"
-                    >
+                    </Btn>
+                    <Btn onClick={() => setConfirmUnsub(false)} className="flex-1">
                       Cancel
-                    </button>
+                    </Btn>
                   </div>
                 )}
                 {unsubscribe.error && <p className="text-xs text-destructive">{unsubscribe.error.message}</p>}
@@ -714,12 +678,9 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
         {canManage && !customer.is_anonymised && (
           <Section title="Privacy">
             <div className="space-y-2">
-              <button
-                onClick={handleExport}
-                className="w-full flex items-center justify-center gap-1.5 py-2 text-sm border rounded-lg hover:bg-accent touch-manipulation"
-              >
-                <Download className="w-3.5 h-3.5" /> Export data
-              </button>
+              <Btn onClick={handleExport} className="w-full">
+                <Download className="w-4 h-4" /> Export data
+              </Btn>
               {!confirmAnonymise ? (
                 <button
                   onClick={() => setConfirmAnonymise(true)}
@@ -734,19 +695,12 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
                     This permanently replaces name, email and phone with placeholders, on the customer and on their bookings and online orders, and removes them from the newsletter. Bookings and orders stay linked for your records.
                   </p>
                   <div className="flex gap-2">
-                    <button
-                      onClick={() => anonymiseMutation.mutate()}
-                      disabled={anonymiseMutation.isPending}
-                      className="flex-1 py-1.5 text-sm bg-destructive text-destructive-foreground rounded-lg disabled:opacity-50 touch-manipulation"
-                    >
+                    <Btn kind="danger" onClick={() => anonymiseMutation.mutate()} disabled={anonymiseMutation.isPending} className="flex-1">
                       {anonymiseMutation.isPending ? 'Working…' : 'Confirm anonymise'}
-                    </button>
-                    <button
-                      onClick={() => setConfirmAnonymise(false)}
-                      className="flex-1 py-1.5 text-sm border rounded-lg hover:bg-accent touch-manipulation"
-                    >
+                    </Btn>
+                    <Btn onClick={() => setConfirmAnonymise(false)} className="flex-1">
                       Cancel
-                    </button>
+                    </Btn>
                   </div>
                 </div>
               )}
@@ -770,12 +724,10 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
                 </p>
                 {deleteMutation.isError && <p className="text-xs text-destructive">{deleteMutation.error?.message}</p>}
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => deleteMutation.mutate()} disabled={deleteMutation.isPending}
-                    className="flex-1 min-h-[48px] text-sm bg-destructive text-destructive-foreground rounded-lg disabled:opacity-50 touch-manipulation">
+                  <Btn kind="danger" onClick={() => deleteMutation.mutate()} disabled={deleteMutation.isPending} className="flex-1">
                     {deleteMutation.isPending ? 'Deleting…' : 'Yes, delete for good'}
-                  </button>
-                  <button type="button" onClick={() => setConfirmDelete(false)}
-                    className="flex-1 min-h-[48px] text-sm border rounded-lg hover:bg-accent touch-manipulation">Cancel</button>
+                  </Btn>
+                  <Btn onClick={() => setConfirmDelete(false)} className="flex-1">Cancel</Btn>
                 </div>
               </div>
             )}
@@ -833,16 +785,12 @@ function AddCustomerModal({ api, onClose, onCreated }) {
             </EditField>
             {error && <p className="text-xs text-destructive">{error}</p>}
             <div className="flex gap-2 pt-1">
-              <button type="button" onClick={onClose} className="flex-1 py-2 border rounded-lg text-sm touch-manipulation">
+              <Btn onClick={onClose} className="flex-1">
                 Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={mutation.isPending}
-                className="flex-1 py-2 bg-primary text-primary-foreground rounded-lg text-sm disabled:opacity-50 touch-manipulation"
-              >
+              </Btn>
+              <Btn kind="main" type="submit" disabled={mutation.isPending} className="flex-1">
                 {mutation.isPending ? 'Saving…' : 'Add customer'}
-              </button>
+              </Btn>
             </div>
           </form>
         </div>
@@ -914,21 +862,12 @@ function ImportModal({ api, onClose, onImported }) {
                 <p className="text-xs text-muted-foreground">{preview.length} row{preview.length !== 1 ? 's' : ''} ready to import</p>
               )}
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleParse}
-                  className="flex-1 py-2 border rounded-lg text-sm touch-manipulation"
-                >
+                <Btn onClick={handleParse} className="flex-1">
                   Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={handleImport}
-                  disabled={!preview?.length || mutation.isPending}
-                  className="flex-1 py-2 bg-primary text-primary-foreground rounded-lg text-sm disabled:opacity-50 touch-manipulation"
-                >
+                </Btn>
+                <Btn kind="main" onClick={handleImport} disabled={!preview?.length || mutation.isPending} className="flex-1">
                   {mutation.isPending ? 'Importing…' : 'Import'}
-                </button>
+                </Btn>
               </div>
             </div>
           ) : (
@@ -961,9 +900,9 @@ function ImportModal({ api, onClose, onImported }) {
                   </div>
                 </div>
               )}
-              <button onClick={onImported} className="w-full py-2 bg-primary text-primary-foreground rounded-lg text-sm touch-manipulation">
+              <Btn kind="main" onClick={onImported} className="w-full">
                 Done
-              </button>
+              </Btn>
             </div>
           )}
         </div>

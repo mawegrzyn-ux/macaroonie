@@ -50,6 +50,7 @@ import { staffTimes, hasPlace, movesText, movedText } from '@/components/booking
 import { walkInAsk } from '@/components/bookings/walkInAsk'
 import AskFirst from '@/components/bookings/AskFirst'
 import { zonedInstant } from '@shared/localInfo.js'
+import { IconBtn, Btn } from '@/components/kit'
 
 // Statuses an operator can assign when creating a booking
 const NEW_BOOKING_STATUSES = ['unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated']
@@ -708,15 +709,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                     <div className="flex items-center gap-2 px-3 py-2 border-b">
                       <UserSearch className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                       <span className="text-xs font-medium text-muted-foreground flex-1">Matching customers</span>
-                      <button
-                        type="button"
-                        onMouseDown={e => e.preventDefault()}
-                        onClick={() => { setCustomerQ(''); setActiveSearchField(null) }}
-                        className="p-0.5 rounded hover:bg-accent touch-manipulation"
-                        title="Dismiss"
-                      >
-                        <X className="w-3.5 h-3.5 text-muted-foreground" />
-                      </button>
+                      <IconBtn icon={X} label="Dismiss" onMouseDown={e => e.preventDefault()} onClick={() => { setCustomerQ(''); setActiveSearchField(null) }} />
                     </div>
                     <div className="max-h-48 overflow-y-auto">
                       {customerSuggestions.map(c => (
@@ -776,41 +769,26 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
           ) : (
           <div className="flex items-center justify-end gap-3 flex-wrap">
             {step === 'done' ? (
-              <button
-                type="button"
-                onClick={handleClose}
-                data-testid="nbm-done-button"
-                className="text-sm px-6 min-h-[48px] bg-primary text-primary-foreground rounded-lg touch-manipulation"
-              >
+              <Btn kind="main" onClick={handleClose} data-testid="nbm-done-button">
                 Done
-              </button>
+              </Btn>
             ) : step === 'guest' ? (
               // Guest step: Back + Confirm
               <>
-                <button
-                  type="button"
-                  onClick={backToSlots}
-                  className="text-sm px-4 min-h-[48px] border rounded-lg hover:bg-accent touch-manipulation"
-                >
+                <Btn onClick={backToSlots}>
                   Back
-                </button>
-                <button
-                  type="submit"
-                  form="guest-form"
-                  data-testid="nbm-confirm"
-                  disabled={confirming || footLoading}
-                  className="text-sm px-4 min-h-[48px] bg-primary text-primary-foreground rounded-lg disabled:opacity-40 touch-manipulation"
-                >
+                </Btn>
+                <Btn kind="main" type="submit" form="guest-form" data-testid="nbm-confirm" disabled={confirming || footLoading}>
                   {confirming ? 'Confirming…'
                     : footLines.length ? 'Book past the limits' : 'Confirm booking'}
-                </button>
+                </Btn>
               </>
             ) : (
               // Slot step: Cancel + Manual allocation + Walk In + Continue
               <>
-                <button type="button" onClick={handleClose} className="text-sm px-4 min-h-[48px] border rounded-lg hover:bg-accent touch-manipulation">
+                <Btn onClick={handleClose}>
                   Cancel
-                </button>
+                </Btn>
                 <button
                   type="button"
                   onClick={() => setShowManualAlloc(true)}
@@ -828,15 +806,9 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                   {(holdMutation.isPending && walkInModeRef.current) || confirming ? 'Confirming…'
                     : footLines.length ? 'Walk In past the limits' : 'Walk In'}
                 </button>
-                <button
-                  type="button"
-                  onClick={handleSlotConfirm}
-                  data-testid="nbm-continue"
-                  disabled={!selectedSlot || holdMutation.isPending || confirming || (!hasPlace(selectedSlot) && !selectedSlot?.moves)}
-                  className="text-sm px-4 min-h-[48px] bg-primary text-primary-foreground rounded-lg disabled:opacity-40 touch-manipulation"
-                >
+                <Btn kind="main" onClick={handleSlotConfirm} data-testid="nbm-continue" disabled={!selectedSlot || holdMutation.isPending || confirming || (!hasPlace(selectedSlot) && !selectedSlot?.moves)}>
                   {holdMutation.isPending && !walkInModeRef.current ? 'Holding…' : 'Continue'}
-                </button>
+                </Btn>
               </>
             )}
           </div>
@@ -929,14 +901,9 @@ function CoversInput({ value, onChange, keypadBelow = false, testid }) {
 
         {/* Value — tap to open keypad on touch devices; plain input on desktop */}
         {IS_TOUCH ? (
-          <button
-            type="button"
-            onClick={() => setShowKeypad(true)}
-            className="w-16 h-12 rounded-lg border text-xl font-semibold flex items-center justify-center
-              bg-background hover:bg-accent touch-manipulation transition-colors"
-          >
+          <Btn onClick={() => setShowKeypad(true)}>
             {value}
-          </button>
+          </Btn>
         ) : (
           <input
             type="number"
@@ -1267,12 +1234,9 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
           <AskFirst ask={walkAsk} onYes={seatWalkIn} onNo={() => setWalkAsk(null)} testid="manual-walk-in-ask" />
         ) : (
         <div className="flex items-center justify-end gap-2 flex-wrap">
-          <button
-            onClick={onClose}
-            className="text-sm px-4 py-2 border rounded-lg hover:bg-accent touch-manipulation"
-          >
+          <Btn onClick={onClose}>
             Cancel
-          </button>
+          </Btn>
           <button
             onClick={handleWalkIn}
             disabled={!canConfirm}
@@ -1281,13 +1245,9 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
           >
             {lines.length ? 'Walk In past the limits' : 'Walk In'}
           </button>
-          <button
-            onClick={() => canConfirm && onConfirm({ date, time, tableIds: [...selTableIds], unallocated })}
-            disabled={!canConfirm}
-            className="text-sm px-4 py-2 bg-primary text-primary-foreground rounded-lg disabled:opacity-40 touch-manipulation"
-          >
+          <Btn kind="main" onClick={() => canConfirm && onConfirm({ date, time, tableIds: [...selTableIds], unallocated })} disabled={!canConfirm}>
             Continue to guest details
-          </button>
+          </Btn>
         </div>
         )}
         </div>

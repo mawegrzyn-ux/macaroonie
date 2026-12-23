@@ -1,21 +1,30 @@
-// src/pages/Schedule.jsx
-// Weekly schedule editor + date overrides.
-// Each day shows its sittings. Click a sitting to edit slot caps.
-// Switching a day off asks first, in its card (components/bookings/scheduleAsk.js).
+// src/pages/Schedule.jsx: the Booking hours page (/schedule).
+// The usual week (each day's sittings, and the guests each time takes) beside
+// the closed days and special hours. What it says is worked out in
+// components/bookings/scheduleWords.js; switching a day off asks first
+// (components/bookings/scheduleAsk.js).
 
 import { useState } from 'react'
-import { PlainForm } from '@/components/forms/PlainForm'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, ChevronDown, ChevronUp, Trash2, Save, Copy, Pencil } from 'lucide-react'
+import { CalendarX, ChevronDown, ChevronUp, Copy, Pencil, Plus } from 'lucide-react'
+import { PlainForm } from '@/components/forms/PlainForm'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { ConfirmDelete } from '@/components/staff/shared'
+import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import AskFirst from '@/components/bookings/AskFirst'
 import { dayOffAsk, exceptionDayAsk } from '@/components/bookings/scheduleAsk'
+import {
+  WEEK, byDate, datesText, hhmm, hoursSentence, sittingBody, sittingForm, sittingProblem, sittingText, takenText,
+} from '@/components/bookings/scheduleWords'
 import { venueToday } from '@/components/bookings/venueTime'
 import { cn, DAYS, INTERVALS } from '@/lib/utils'
 import { usePageVenue } from '@/components/layout/venue'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import {
+  Btn, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, Section, Switch, btnCls, inputCls,
+} from '@/components/kit'
+import { pageLink } from '@shared/nav/links.js'
 
 // A schedule or exception save changes the sittings the Timeline, the Bookings list and the
 // phone have cached for a day, so their queries are refreshed with the page's own.
@@ -25,944 +34,404 @@ function refreshSchedule(qc, key, venueId) {
   qc.invalidateQueries({ queryKey: ['slots-overlay', venueId] })
 }
 
-// ── Slot caps editor ──────────────────────────────────────────
-// Shows all generated slots for a sitting with editable cover caps.
-function SlotCapsEditor({ sitting, venueId, onSaved }) {
-  const api = useApi()
-  const qc  = useQueryClient()
+// The times guests can pick in a sitting: from its first to its last, both included.
+function sittingTimes(opensAt, closesAt, every) {
+  const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m }
+  const out = []
+  for (let m = mins(opensAt); m <= mins(closesAt); m += every) {
+    out.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'))
+  }
+  return out
+}
 
-  // Generate slot times from sitting opens_at → closes_at using interval
-  const [caps, setCaps] = useState(() => {
-    const existing = {}
-    // PostgreSQL TIME columns come back as "HH:MM:SS" in JSON — normalise to "HH:MM"
-    ;(sitting.caps ?? []).forEach(c => {
-      const key = String(c.slot_time).slice(0, 5)
-      existing[key] = c.max_covers
-    })
-    return existing
-  })
+// The limits with one time's changed: none is no entry at all, in the times' order, so "changed" can be read by comparing.
+function withLimit(caps, time, value) {
+  const rows = Object.entries(caps).filter(([t]) => t !== time)
+  if (value != null) rows.push([time, value])
+  return Object.fromEntries(rows.sort(([x], [y]) => x.localeCompare(y)))
+}
 
-  // Generate slot times between opens_at and closes_at
-  const slots = generateSlotTimes(sitting.opens_at, sitting.closes_at, 15) // interval comes from template
-
-  const saveMutation = useMutation({
-    mutationFn: () => {
-      const payload = Object.entries(caps)
-        .filter(([, v]) => v !== '' && v !== null)
-        .map(([slot_time, max_covers]) => ({ slot_time, max_covers: Number(max_covers) }))
-      return api.put(`/venues/${venueId}/schedule/sittings/${sitting.id}/caps`, payload)
-    },
-    onSuccess: () => { refreshSchedule(qc, 'schedule', venueId); onSaved?.() },
-  })
-
+// ── A sitting's form: a new one, or one being changed ─────────────────
+function SittingForm({ sitting = null, mutation, onSave, onCancel }) {
+  const [f, setF] = useState(() => sittingForm(sitting))
+  const [start] = useState(f)
+  const set = (key, value) => setF(p => ({ ...p, [key]: value }))
+  const dirty = JSON.stringify(f) !== JSON.stringify(start)
+  useUnsavedWork(dirty)
+  const problem = sittingProblem(f)
   return (
-    <div className="mt-3 space-y-2">
-      <div className="text-xs font-medium text-muted-foreground mb-2">
-        Slot cover caps — blank = use sitting default ({sitting.default_max_covers ?? 'unlimited'})
+    <div className="rounded-xl bg-background p-4 space-y-4" data-testid="sitting-form">
+      <div className="flex flex-wrap gap-3">
+        <Field label="First booking" className="w-32">
+          <input type="time" step="900" value={f.opens_at} onChange={e => set('opens_at', e.target.value)} className={inputCls} />
+        </Field>
+        <Field label="Last booking" className="w-32">
+          <input type="time" step="900" value={f.closes_at} onChange={e => set('closes_at', e.target.value)} className={inputCls} />
+        </Field>
+        <Field label="Guests at each time" className="w-40" hint="Empty: no limit">
+          <NumberBox value={f.default_max_covers === '' ? null : f.default_max_covers} onChange={v => set('default_max_covers', v ?? '')}
+            ariaLabel="Guests at each time" placeholder="No limit" className="w-full" />
+        </Field>
+        <Field label="Doors close" className="w-32" hint="If earlier">
+          <input type="time" step="900" value={f.doors_close_time} onChange={e => set('doors_close_time', e.target.value)} className={inputCls} />
+        </Field>
+        <Field label="Name" className="flex-1 min-w-[10rem]" hint="Shown to staff, and in the counts on the Timeline">
+          <input type="text" value={f.name} maxLength={100} placeholder="Lunch, Dinner, Brunch" onChange={e => set('name', e.target.value)} className={inputCls} />
+        </Field>
       </div>
-      <div className="grid grid-cols-4 gap-1.5">
-        {slots.map(time => (
-          <div key={time} className="flex items-center gap-1.5">
-            <span className="text-xs text-muted-foreground w-10 shrink-0">{time}</span>
-            <input
-              type="number"
-              min={0}
-              value={caps[time] ?? ''}
-              onChange={e => setCaps(prev => ({ ...prev, [time]: e.target.value === '' ? undefined : e.target.value }))}
-              placeholder="—"
-              className={cn(
-                'w-14 text-xs border rounded px-1.5 py-1 text-center',
-                caps[time] === '0' || caps[time] === 0 ? 'border-destructive/50 bg-destructive/5 text-destructive' : ''
-              )}
-            />
-          </div>
-        ))}
+      {problem && <p className="text-sm text-amber-800">{problem}</p>}
+      <ErrorNote error={mutation.error} />
+      <div className="flex flex-wrap gap-2">
+        <Btn kind="main" busy={mutation.isPending} disabled={!!problem || (!!sitting && !dirty)} onClick={() => onSave(sittingBody(f))}>
+          {sitting ? 'Save' : 'Add these times'}
+        </Btn>
+        <Btn onClick={onCancel}>Cancel</Btn>
       </div>
-      <button
-        onClick={() => saveMutation.mutate()}
-        disabled={saveMutation.isPending}
-        className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded disabled:opacity-50 mt-2"
-      >
-        <Save className="w-3 h-3" />
-        {saveMutation.isPending ? 'Saving…' : 'Save caps'}
-      </button>
     </div>
   )
 }
 
-function generateSlotTimes(opensAt, closesAt, intervalMins) {
-  const slots = []
-  const [oh, om] = opensAt.split(':').map(Number)
-  const [ch, cm] = closesAt.split(':').map(Number)
-  let mins = oh * 60 + om
-  const end  = ch * 60 + cm
-  while (mins < end) {
-    const h = String(Math.floor(mins / 60)).padStart(2, '0')
-    const m = String(mins % 60).padStart(2, '0')
-    slots.push(`${h}:${m}`)
-    mins += intervalMins
-  }
-  return slots
+// ── The guests each time takes, when it isn't the sitting's own figure ──
+function TimeLimits({ sitting, every, venueId, onDone }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  // TIME columns come back as HH:MM:SS.
+  const [start] = useState(() => Object.fromEntries((sitting.caps ?? []).map(c => [hhmm(c.slot_time), c.max_covers])))
+  const [caps, setCaps] = useState(start)
+  const dirty = JSON.stringify(caps) !== JSON.stringify(start)
+  useUnsavedWork(dirty)
+  const save = useMutation({
+    mutationFn: () => api.put(`/venues/${venueId}/schedule/sittings/${sitting.id}/caps`,
+      Object.entries(caps).filter(([, v]) => v != null).map(([slot_time, max_covers]) => ({ slot_time, max_covers }))),
+    onSuccess: () => { refreshSchedule(qc, 'schedule', venueId); onDone() },
+  })
+  const usual = sitting.default_max_covers == null ? 'no limit' : sitting.default_max_covers
+  return (
+    <div className="rounded-xl bg-background p-4 space-y-4" data-testid="time-limits">
+      <p className="text-sm text-muted-foreground">
+        Guests who can book each time. Empty means the sitting&apos;s own ({usual}); 0 takes a time off.
+      </p>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
+        {sittingTimes(hhmm(sitting.opens_at), hhmm(sitting.closes_at), every).map(time => (
+          <label key={time} className="flex items-center gap-2 text-sm tabular-nums">
+            <span className="w-12 shrink-0">{time}</span>
+            <NumberBox value={caps[time] ?? null} ariaLabel={'Guests at ' + time} placeholder={String(usual)}
+              onChange={v => setCaps(p => withLimit(p, time, v))}
+              className={cn('w-full min-w-0', caps[time] === 0 && 'border-red-400 text-red-800')} />
+          </label>
+        ))}
+      </div>
+      <ErrorNote error={save.error} />
+      <div className="flex flex-wrap gap-2">
+        <Btn kind="main" busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()}>Save</Btn>
+        <Btn onClick={onDone}>{dirty ? 'Cancel' : 'Close'}</Btn>
+      </div>
+    </div>
+  )
 }
 
-// ── Day card ──────────────────────────────────────────────────
-function DayCard({ dow, template, venueId, allDows, exceptions, today }) {
+/**
+ * A day's sittings: each with its times and what it takes, a form to change
+ * one, and Add. `routes` are the paths they save to (a weekday's, or a day of
+ * an exception's); `limits(sitting, close)` draws the guests for each time.
+ */
+function Sittings({ sittings, routes, queryKey, venueId, canManage, when, limits, startAdding = false }) {
   const api = useApi()
-  const qc  = useQueryClient()
-  const [expandedSitting,  setExpandedSitting]  = useState(null)
-  const [editingSittingId, setEditingSittingId] = useState(null)
-  const [editData,         setEditData]         = useState({})
-  const [addingSitting,    setAddingSitting]     = useState(false)
-  const [newSitting, setNewSitting] = useState({ opens_at: '12:00', closes_at: '15:00', default_max_covers: '', doors_close_time: '', name: '' })
-  const [showCopyDay, setShowCopyDay] = useState(false)
-  const [copySourceDow, setCopySourceDow] = useState('')
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(null)          // { id, what: 'edit' | 'limits' } or { what: 'new' }
+  const [adding, setAdding] = useState(startAdding)
+  const done = () => { refreshSchedule(qc, queryKey, venueId); setOpen(null); setAdding(false) }
+  const add = useMutation({ mutationFn: body => api.post(routes.add, body), onSuccess: done })
+  const change = useMutation({ mutationFn: ({ id, body }) => api.patch(routes.one(id), body), onSuccess: done })
+  const remove = useMutation({ mutationFn: id => api.delete(routes.one(id)), onSuccess: done })
+  return (
+    <div className="space-y-2">
+      {sittings.map(s => {
+        const times = hhmm(s.opens_at) + ' to ' + hhmm(s.closes_at)
+        const mine = open?.id === s.id ? open.what : null
+        if (mine === 'edit') {
+          return <SittingForm key={s.id} sitting={s} mutation={change} onSave={body => change.mutate({ id: s.id, body })} onCancel={() => setOpen(null)} />
+        }
+        return (
+          <div key={s.id} className="space-y-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-background pl-4 pr-1 py-1 min-h-[56px]" data-testid="sitting">
+              <div className="flex-1 min-w-[9rem]">
+                <p className="text-base font-semibold tabular-nums">{times}{s.name && <span className="font-normal text-muted-foreground"> {s.name}</span>}</p>
+                <p className="text-xs text-muted-foreground first-letter:uppercase">
+                  {sittingText(s)}{(s.caps ?? []).length > 0 && ', ' + s.caps.length + (s.caps.length === 1 ? ' time has its own' : ' times have their own')}
+                </p>
+              </div>
+              {limits && (
+                <Btn kind="quiet" onClick={() => setOpen(mine === 'limits' ? null : { id: s.id, what: 'limits' })} aria-expanded={mine === 'limits'}>
+                  Guests by time {mine === 'limits' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </Btn>
+              )}
+              {canManage && (
+                <>
+                  <IconBtn icon={Pencil} label={'Change ' + times} onClick={() => { change.reset(); setOpen({ id: s.id, what: 'edit' }) }} />
+                  <ConfirmDelete label={'Delete ' + times} disabled={remove.isPending} onConfirm={() => remove.mutate(s.id)}
+                    message={'Guests can\'t book ' + times + ' on ' + when + ' any more. Bookings already made stay.'} />
+                </>
+              )}
+            </div>
+            {mine === 'limits' && limits(s, () => setOpen(null))}
+          </div>
+        )
+      })}
+      <ErrorNote error={remove.error} />
+      {canManage && (adding
+        ? <SittingForm mutation={add} onSave={body => add.mutate(body)} onCancel={() => setAdding(false)} />
+        : <Btn kind="quiet" onClick={() => { add.reset(); setAdding(true) }}><Plus className="w-4 h-4" /> {sittings.length ? 'Add more times' : 'Add times'}</Btn>)}
+    </div>
+  )
+}
 
-  const copyDayMutation = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/schedule/copy-day`, {
-      source_dow: Number(copySourceDow),
-      target_dow: dow,
-    }),
-    onSuccess: () => { refreshSchedule(qc, 'schedule', venueId); setShowCopyDay(false); setCopySourceDow('') },
-  })
-
+// ── A day of the usual week ───────────────────────────────────────────
+function DayCard({ dow, template, venueId, exceptions, today, canManage }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const day = DAYS[dow]
   const isOpen = template?.is_open ?? false
-
-  const toggleMutation = useMutation({
-    mutationFn: () => api.put(`/venues/${venueId}/schedule/template/${dow}`, {
-      is_open:            !isOpen,
-      slot_interval_mins: template?.slot_interval_mins ?? 15,
-    }),
-    onSuccess: () => refreshSchedule(qc, 'schedule', venueId),
+  const [asking, setAsking] = useState(false)     // switching the day off asks first; on saves at the tap
+  const [copying, setCopying] = useState(false)
+  const base = `/venues/${venueId}/schedule`
+  const done = () => { refreshSchedule(qc, 'schedule', venueId); setCopying(false) }
+  const save = useMutation({
+    mutationFn: next => api.put(`${base}/template/${dow}`, { is_open: isOpen, slot_interval_mins: template?.slot_interval_mins ?? 15, ...next }),
+    onSuccess: done,
   })
-  // Switching the day off asks first; switching it on saves at the tap.
-  const [asking, setAsking] = useState(false)
-  const offAsk = dayOffAsk({ day: DAYS[dow], dow, isOpen, exceptions, today })
+  const copy = useMutation({ mutationFn: from => api.post(`${base}/copy-day`, { source_dow: Number(from), target_dow: dow }), onSuccess: done })
+  const offAsk = dayOffAsk({ day, dow, isOpen, exceptions, today })
+  const every = template?.slot_interval_mins ?? 15
   function tapSwitch() {
     setAsking(!!offAsk)
-    if (!offAsk) toggleMutation.mutate()
+    if (!offAsk) save.mutate({ is_open: !isOpen })
   }
-
-  const addSittingMutation = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/schedule/template/${dow}/sittings`, {
-      ...newSitting,
-      default_max_covers: newSitting.default_max_covers === '' ? null : Number(newSitting.default_max_covers),
-      doors_close_time:   newSitting.doors_close_time || null,
-    }),
-    onSuccess: () => {
-      refreshSchedule(qc, 'schedule', venueId)
-      setAddingSitting(false)
-      setNewSitting({ opens_at: '12:00', closes_at: '15:00', default_max_covers: '', doors_close_time: '', name: '' })
-    },
-  })
-
-  const deleteSittingMutation = useMutation({
-    mutationFn: (sittingId) => api.delete(`/venues/${venueId}/schedule/sittings/${sittingId}`),
-    onSuccess: () => refreshSchedule(qc, 'schedule', venueId),
-  })
-
-  const editSittingMutation = useMutation({
-    mutationFn: ({ id, data }) => api.patch(`/venues/${venueId}/schedule/sittings/${id}`, data),
-    onSuccess:  () => { refreshSchedule(qc, 'schedule', venueId); setEditingSittingId(null) },
-  })
-
-  function startEditSitting(sitting) {
-    // Normalise HH:MM:SS → HH:MM for time inputs
-    setEditData({
-      opens_at:           String(sitting.opens_at).slice(0, 5),
-      closes_at:          String(sitting.closes_at).slice(0, 5),
-      default_max_covers: sitting.default_max_covers ?? '',
-      doors_close_time:   sitting.doors_close_time ? String(sitting.doors_close_time).slice(0, 5) : '',
-      name:               sitting.name ?? '',
-    })
-    setEditingSittingId(sitting.id)
-    setExpandedSitting(null)  // close caps editor if open
-  }
-
-  function saveEditSitting(sitting) {
-    editSittingMutation.mutate({
-      id:   sitting.id,
-      data: {
-        opens_at:           editData.opens_at,
-        closes_at:          editData.closes_at,
-        default_max_covers: editData.default_max_covers === '' ? null : Number(editData.default_max_covers),
-        doors_close_time:   editData.doors_close_time || null,
-        name:               editData.name || null,
-      },
-    })
-  }
-
-  const intervalMutation = useMutation({
-    mutationFn: (interval) => api.put(`/venues/${venueId}/schedule/template/${dow}`, {
-      is_open:            isOpen,
-      slot_interval_mins: interval,
-    }),
-    onSuccess: () => refreshSchedule(qc, 'schedule', venueId),
-  })
-
   return (
-    <div className={cn('border rounded-lg overflow-hidden', !isOpen && 'opacity-60')}>
-      {/* Day header */}
-      <div className="flex items-center justify-between px-4 py-3 bg-muted/40">
-        <div className="flex items-center gap-3">
-          {/* 48 px to tap, drawn 40 by 24 */}
-          <button
-            type="button" role="switch" aria-checked={isOpen} aria-label={DAYS[dow] + ' open'}
-            onClick={tapSwitch}
-            className="w-12 h-12 -my-3 -mx-1 flex items-center justify-center shrink-0 touch-manipulation"
-          >
-            <span className={cn('relative w-10 h-6 rounded-full transition-colors overflow-hidden', isOpen ? 'bg-primary' : 'bg-gray-300')}>
-              <span className={cn(
-                'absolute top-1 left-1 w-4 h-4 rounded-full bg-white shadow transition-transform',
-                isOpen ? 'translate-x-4' : 'translate-x-0'
-              )} />
-            </span>
-          </button>
-          <span className="font-medium text-sm">{DAYS[dow]}</span>
-        </div>
-
-        {isOpen && (
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Interval</span>
-              <select
-                value={template?.slot_interval_mins ?? 15}
-                onChange={e => intervalMutation.mutate(Number(e.target.value))}
-                className="text-xs border rounded px-1.5 py-1"
-              >
-                {INTERVALS.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}
-              </select>
-            </div>
-          </div>
-        )}
-        {showCopyDay ? (
-          <div className="flex items-center gap-1.5">
-            <select
-              value={copySourceDow}
-              onChange={e => setCopySourceDow(e.target.value)}
-              className="text-xs border rounded px-1.5 py-1"
-            >
-              <option value="">Copy from…</option>
-              {allDows.filter(d => d !== dow).map(d => (
-                <option key={d} value={d}>{DAYS[d]}</option>
-              ))}
-            </select>
-            <button
-              onClick={() => copyDayMutation.mutate()}
-              disabled={!copySourceDow || copyDayMutation.isPending}
-              className="text-xs px-2 py-1 bg-primary text-primary-foreground rounded disabled:opacity-50"
-            >
-              {copyDayMutation.isPending ? '…' : 'Apply'}
-            </button>
-            <button onClick={() => setShowCopyDay(false)} className="text-xs text-muted-foreground hover:text-foreground">✕</button>
-          </div>
-        ) : (
-          <button
-            onClick={() => setShowCopyDay(true)}
-            className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-            title="Copy from another day"
-          >
-            <Copy className="w-3.5 h-3.5" />
-          </button>
-        )}
+    <div className="rounded-xl bg-muted p-3 space-y-2" data-testid={'day-' + dow} data-open={isOpen ? '1' : '0'}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-h-[48px]">
+        {canManage
+          ? <Switch checked={isOpen} onChange={tapSwitch} disabled={save.isPending} label={day + ' open'} testid={'day-switch-' + dow} />
+          : null}
+        <p className={cn('text-lg font-bold flex-1 min-w-[8rem]', !canManage && 'pl-1')}>
+          {day}{!isOpen && <span className="font-normal text-muted-foreground text-sm"> No bookings</span>}
+        </p>
+        {isOpen && (canManage ? (
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            A time every
+            <Pick value={every} label={'Minutes between times on ' + day + 's'} disabled={save.isPending}
+              onChange={v => save.mutate({ slot_interval_mins: Number(v) })} options={INTERVALS} />
+          </label>
+        ) : <span className="text-sm text-muted-foreground">A time every {every} minutes</span>)}
+        {canManage && (copying ? (
+          <Pick value="" label={'Copy to ' + day + ' from'} disabled={copy.isPending} onChange={v => v && copy.mutate(v)}>
+            <option value="">Copy from which day?</option>
+            {WEEK.filter(d => d !== dow).map(d => <option key={d} value={d}>{DAYS[d]}</option>)}
+          </Pick>
+        ) : <IconBtn icon={Copy} label={'Copy another day to ' + day} onClick={() => { copy.reset(); setCopying(true) }} />)}
       </div>
-
+      <ErrorNote error={save.error || copy.error} />
       {asking && offAsk && (
-        <AskFirst ask={offAsk} testid={'day-off-ask-' + dow} className="m-3"
-          onYes={() => { setAsking(false); toggleMutation.mutate() }} onNo={() => setAsking(false)} />
+        <AskFirst ask={offAsk} testid={'day-off-ask-' + dow}
+          onYes={() => { setAsking(false); save.mutate({ is_open: false }) }} onNo={() => setAsking(false)} />
       )}
-
-      {/* Sittings */}
       {isOpen && (
-        <div className="p-3 space-y-2">
-          {(template?.sittings ?? []).map(sitting => (
-            <div key={sitting.id} className="border rounded-md overflow-hidden">
-
-              {editingSittingId === sitting.id ? (
-                /* ── Inline edit form ───────────────────── */
-                <div className="px-3 py-2 bg-background space-y-2">
-                  <p className="text-xs font-medium text-muted-foreground">Edit sitting</p>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground">Session name (optional)</label>
-                    <input
-                      type="text"
-                      value={editData.name ?? ''}
-                      onChange={e => setEditData(prev => ({ ...prev, name: e.target.value || null }))}
-                      placeholder="e.g. Lunch, Dinner, Brunch"
-                      className="w-full text-sm border rounded-lg px-3 py-2 mt-1 outline-none focus:border-primary touch-manipulation"
-                      maxLength={100}
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-2 items-center">
-                    <div>
-                      <label className="text-xs text-muted-foreground block mb-0.5">Opens</label>
-                      <input
-                        type="time" step="900"
-                        value={editData.opens_at}
-                        onChange={e => setEditData(p => ({ ...p, opens_at: e.target.value }))}
-                        className="text-sm border rounded px-2 py-1"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-muted-foreground block mb-0.5">Last order</label>
-                      <input
-                        type="time" step="900"
-                        value={editData.closes_at}
-                        onChange={e => setEditData(p => ({ ...p, closes_at: e.target.value }))}
-                        className="text-sm border rounded px-2 py-1"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-muted-foreground block mb-0.5">Default covers cap</label>
-                      <input
-                        type="number" placeholder="Unlimited"
-                        value={editData.default_max_covers}
-                        onChange={e => setEditData(p => ({ ...p, default_max_covers: e.target.value }))}
-                        className="text-sm border rounded px-2 py-1 w-28"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-muted-foreground block mb-0.5">Doors close</label>
-                      <input
-                        type="time" step="900"
-                        value={editData.doors_close_time}
-                        onChange={e => setEditData(p => ({ ...p, doors_close_time: e.target.value }))}
-                        className="text-sm border rounded px-2 py-1"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => saveEditSitting(sitting)}
-                      disabled={editSittingMutation.isPending}
-                      className="text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded disabled:opacity-50"
-                    >
-                      {editSittingMutation.isPending ? 'Saving…' : 'Save'}
-                    </button>
-                    <button
-                      onClick={() => setEditingSittingId(null)}
-                      className="text-xs px-3 py-1.5 border rounded"
-                    >
-                      Cancel
-                    </button>
-                    {editSittingMutation.isError && (
-                      <span className="text-xs text-destructive self-center">
-                        {editSittingMutation.error?.message ?? 'Save failed'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                /* ── Normal sitting row ─────────────────── */
-                <div className="flex items-center justify-between px-3 py-2 bg-background">
-                  <button
-                    onClick={() => setExpandedSitting(expandedSitting === sitting.id ? null : sitting.id)}
-                    className="flex items-center gap-2 text-sm font-medium flex-1 text-left min-w-0"
-                  >
-                    <span className="shrink-0">
-                      {sitting.name && <span className="font-medium text-foreground mr-1">{sitting.name}</span>}
-                      {String(sitting.opens_at).slice(0, 5)} – {String(sitting.closes_at).slice(0, 5)}
-                    </span>
-                    <span className="text-xs text-muted-foreground font-normal truncate">
-                      {sitting.default_max_covers != null
-                        ? `default ${sitting.default_max_covers} covers`
-                        : 'no default cap'}
-                      {sitting.doors_close_time && (
-                        <span className="ml-2 text-orange-600">
-                          doors {String(sitting.doors_close_time).slice(0, 5)}
-                        </span>
-                      )}
-                    </span>
-                    {expandedSitting === sitting.id
-                      ? <ChevronUp   className="w-3.5 h-3.5 ml-auto shrink-0 text-muted-foreground" />
-                      : <ChevronDown className="w-3.5 h-3.5 ml-auto shrink-0 text-muted-foreground" />}
-                  </button>
-                  {/* Edit sitting times/covers */}
-                  <button
-                    onClick={() => startEditSitting(sitting)}
-                    className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground ml-2 shrink-0"
-                    title="Edit sitting times and default covers"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  {/* Delete sitting */}
-                  <button
-                    onClick={() => deleteSittingMutation.mutate(sitting.id)}
-                    className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive ml-1 shrink-0"
-                    title="Delete sitting"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {expandedSitting === sitting.id && editingSittingId !== sitting.id && (
-                <div className="px-3 pb-3 border-t bg-muted/20">
-                  <SlotCapsEditor
-                    sitting={sitting}
-                    venueId={venueId}
-                    onSaved={() => setExpandedSitting(null)}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
-
-          {/* Add sitting form */}
-          {addingSitting ? (
-            <div className="border rounded-md p-3 space-y-2 bg-muted/20">
-              <p className="text-xs font-medium">New sitting</p>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Session name (optional)</label>
-                <input
-                  type="text"
-                  value={newSitting.name ?? ''}
-                  onChange={e => setNewSitting(p => ({ ...p, name: e.target.value || null }))}
-                  placeholder="e.g. Lunch, Dinner, Brunch"
-                  className="w-full text-sm border rounded-lg px-3 py-2 mt-1 outline-none focus:border-primary touch-manipulation"
-                  maxLength={100}
-                />
-              </div>
-              <div className="flex flex-wrap gap-2 items-end">
-                <div>
-                  <label className="text-xs text-muted-foreground block mb-0.5">Opens</label>
-                  <input type="time" value={newSitting.opens_at}
-                    onChange={e => setNewSitting(p => ({ ...p, opens_at: e.target.value }))}
-                    className="text-sm border rounded px-2 py-1" />
-                </div>
-                <div>
-                  <label className="text-xs text-muted-foreground block mb-0.5">Last order</label>
-                  <input type="time" value={newSitting.closes_at}
-                    onChange={e => setNewSitting(p => ({ ...p, closes_at: e.target.value }))}
-                    className="text-sm border rounded px-2 py-1" />
-                </div>
-                <div>
-                  <label className="text-xs text-muted-foreground block mb-0.5">Doors close</label>
-                  <input type="time" value={newSitting.doors_close_time}
-                    onChange={e => setNewSitting(p => ({ ...p, doors_close_time: e.target.value }))}
-                    className="text-sm border rounded px-2 py-1" />
-                </div>
-                <div>
-                  <label className="text-xs text-muted-foreground block mb-0.5">Max covers</label>
-                  <input
-                    type="number" placeholder="Unlimited"
-                    value={newSitting.default_max_covers}
-                    onChange={e => setNewSitting(p => ({ ...p, default_max_covers: e.target.value }))}
-                    className="text-sm border rounded px-2 py-1 w-28"
-                  />
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => addSittingMutation.mutate()}
-                  disabled={addSittingMutation.isPending}
-                  className="text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded disabled:opacity-50"
-                >
-                  {addSittingMutation.isPending ? 'Adding…' : 'Add'}
-                </button>
-                <button onClick={() => setAddingSitting(false)} className="text-xs px-3 py-1.5 border rounded">
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              onClick={() => setAddingSitting(true)}
-              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add sitting
-            </button>
-          )}
-        </div>
+        <Sittings sittings={template?.sittings ?? []} queryKey="schedule" venueId={venueId} canManage={canManage} when={day + 's'}
+          routes={{ add: `${base}/template/${dow}/sittings`, one: id => `${base}/sittings/${id}` }}
+          limits={canManage ? (s, close) => <TimeLimits sitting={s} every={every} venueId={venueId} onDone={close} /> : null} />
       )}
     </div>
   )
 }
 
-// ── Main Schedule page ─────────────────────────────────────────
-export default function Schedule() {
-  const api = useApi()
-  const qc  = useQueryClient()
-  // Schedule = View: the schedule can be read, nothing changed.
-  const { canManage } = usePermission('schedule')
-  const [copyFromId, setCopyFromId]           = useState('')
-  const [showCopyFrom, setShowCopyFrom]       = useState(false)
-
-  const { data: venues = [] } = useQuery({
-    queryKey: ['venues'],
-    queryFn:  () => api.get('/venues'),
-  })
-
-  const [venueId] = usePageVenue(venues, { onPick: () => setShowCopyFrom(false) })
-
-  const { data: schedule = [], isLoading } = useQuery({
-    queryKey: ['schedule', venueId],
-    queryFn:  () => api.get(`/venues/${venueId}/schedule`),
-    enabled:  !!venueId,
-  })
-
-  // The exceptions section's list (the same query): which exceptions keep a day open.
-  const { data: exceptions = [] } = useQuery({
-    queryKey: ['exceptions', venueId],
-    queryFn:  () => api.get(`/venues/${venueId}/schedule/exceptions`),
-    enabled:  !!venueId,
-  })
-  const today = venueToday(venues.find(v => v.id === venueId)?.timezone)
-
-  const copyMutation = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/schedule/copy-from`, { source_venue_id: copyFromId }),
-    onSuccess: () => {
-      refreshSchedule(qc, 'schedule', venueId)
-      setShowCopyFrom(false)
-      setCopyFromId('')
-    },
-  })
-
-  // Build map of dow → template
-  const templateByDow = Object.fromEntries((schedule ?? []).map(t => [t.day_of_week, t]))
-
-  const otherVenues = venues.filter(v => v.id !== venueId)
-
+// ── Closed days and special hours ─────────────────────────────────────
+function SpecialDays({ exceptions, today, venueId, canManage, adding, setAdding }) {
+  const [past, setPast] = useState(false)
+  const { ahead, over } = byDate(exceptions, today)
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
-        <h1 className="font-semibold">Booking hours</h1>
-        <div className="flex items-center gap-2">
-          {canManage && otherVenues.length > 0 && (
-            showCopyFrom ? (
-              <div className="flex items-center gap-2">
-                <select
-                  value={copyFromId}
-                  onChange={e => setCopyFromId(e.target.value)}
-                  className="text-sm border rounded px-2 py-1"
-                >
-                  <option value="">Select venue…</option>
-                  {otherVenues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-                <button
-                  onClick={() => copyMutation.mutate()}
-                  disabled={!copyFromId || copyMutation.isPending}
-                  className="text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded disabled:opacity-50"
-                >
-                  {copyMutation.isPending ? 'Copying…' : 'Copy'}
-                </button>
-                <button onClick={() => setShowCopyFrom(false)} className="text-xs px-2 py-1.5 border rounded">
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => setShowCopyFrom(true)}
-                className="flex items-center gap-1.5 text-xs px-3 py-1.5 border rounded hover:bg-muted"
-              >
-                <Copy className="w-3.5 h-3.5" /> Copy from
-              </button>
-            )
-          )}
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-6">
-        {isLoading ? (
-          <p className="text-muted-foreground text-sm">Loading…</p>
-        ) : (
-          <ReadOnlyFieldset disabled={!canManage} className="space-y-3 max-w-2xl">
-            {!canManage && <ReadOnlyNotice what="the schedule" />}
-            <p className="text-sm text-muted-foreground mb-4">
-              Your usual week. A day&apos;s switch opens or closes that day every week: to close one
-              date, add an exception under Schedule exceptions, below the week. Tap a sitting to set
-              the covers for each time.
-            </p>
-            {[1,2,3,4,5,6,0].map(dow => (  // Mon–Sun order
-              // Keyed by venue: an open question never moves to another venue's day.
-              <DayCard
-                key={venueId + dow}
-                dow={dow}
-                template={templateByDow[dow]}
-                venueId={venueId}
-                allDows={[1,2,3,4,5,6,0]}
-                exceptions={exceptions}
-                today={today}
-              />
-            ))}
-          </ReadOnlyFieldset>
-        )}
-
-        {venueId && (
-          <>
-            <hr className="my-6" />
-            <ReadOnlyFieldset disabled={!canManage}><ExceptionsSection venueId={venueId} /></ReadOnlyFieldset>
-          </>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// ── ExceptionsSection ─────────────────────────────────────────
-// Shows all schedule exceptions for the venue with CRUD.
-function ExceptionsSection({ venueId }) {
-  const api = useApi()
-  const qc  = useQueryClient()
-
-  const { data: exceptions = [], isLoading } = useQuery({
-    queryKey: ['exceptions', venueId],
-    queryFn:  () => api.get(`/venues/${venueId}/schedule/exceptions`),
-    enabled:  !!venueId,
-  })
-
-  const [showCreate, setShowCreate]     = useState(false)
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">Schedule exceptions</h2>
-        {!showCreate && (
-          <button
-            onClick={() => setShowCreate(true)}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary text-primary-foreground rounded-md"
-          >
-            <Plus className="w-3.5 h-3.5" /> New exception
-          </button>
-        )}
-      </div>
-
-      <p className="text-xs text-muted-foreground">
-        Exceptions override the weekly schedule for a date range — either close the venue or run alternative hours.
-      </p>
-
-      {/* A new exception (a closure, or dates with other hours): the plain form
-          drawn from the route's schema, the same one Pepper's open_form opens
-          (Pepper-first 8A3). */}
-      {showCreate && (
-        <div className="border rounded-lg p-4 bg-muted/20" data-testid="exception-new">
-          <p className="text-xs font-semibold mb-3">New exception</p>
-          <PlainForm formKey="closure" venueId={venueId} onSaved={() => setShowCreate(false)} onCancel={() => setShowCreate(false)} />
+    <Section title="Closed days and special hours" testid="special-days" bodyClass="space-y-3"
+      hint="They take the place of the usual week on their dates.">
+      {/* The plain form drawn from the route's schema, the same one Pepper's
+          open_form opens (Pepper-first 8A3). */}
+      {adding && (
+        <div className="rounded-xl bg-background p-4" data-testid="exception-new">
+          <PlainForm formKey="closure" venueId={venueId} onSaved={() => setAdding(false)} onCancel={() => setAdding(false)} />
         </div>
       )}
-
-      {isLoading && <p className="text-xs text-muted-foreground">Loading…</p>}
-
-      <div className="space-y-2">
-        {exceptions.map(exc => (
-          <ExceptionCard key={exc.id} exc={exc} venueId={venueId} />
-        ))}
-        {!isLoading && exceptions.length === 0 && !showCreate && (
-          <p className="text-xs text-muted-foreground italic">No exceptions configured.</p>
-        )}
-      </div>
-    </div>
+      {ahead.map(e => <SpecialDay key={e.id} exc={e} venueId={venueId} today={today} canManage={canManage} />)}
+      {!ahead.length && !adding && <p className="text-sm text-muted-foreground">None coming up. The usual week applies every day.</p>}
+      {over.length > 0 && (
+        <Btn kind="quiet" onClick={() => setPast(v => !v)} aria-expanded={past}>
+          {past ? 'Hide the ones that are over' : over.length + (over.length === 1 ? ' is over' : ' are over')}
+          {past ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </Btn>
+      )}
+      {past && over.map(e => <SpecialDay key={e.id} exc={e} venueId={venueId} today={today} canManage={canManage} />)}
+    </Section>
   )
 }
 
-function ExceptionCard({ exc, venueId }) {
+function SpecialDay({ exc, venueId, today, canManage }) {
   const api = useApi()
-  const qc  = useQueryClient()
-  const [expanded, setExpanded] = useState(false)
-
-  const deleteMutation = useMutation({
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const remove = useMutation({
     mutationFn: () => api.delete(`/venues/${venueId}/schedule/exceptions/${exc.id}`),
-    onSuccess:  () => refreshSchedule(qc, 'exceptions', venueId),
+    onSuccess: () => refreshSchedule(qc, 'exceptions', venueId),
   })
-
-  const fmtDate = (d) => {
-    if (!d) return ''
-    const [y, m, day] = d.split('-')
-    return `${day}/${m}/${y}`
-  }
-
-  const isSingleDay = exc.date_from === exc.date_to
-  const dateLabel = isSingleDay ? fmtDate(exc.date_from) : `${fmtDate(exc.date_from)} – ${fmtDate(exc.date_to)}`
-
+  const taken = takenText(exc.taken, today)
+  const own = (exc.day_templates ?? []).length
   return (
-    <div className="border rounded-lg overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-y-2 px-3 py-2.5 bg-background">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className={cn(
-            'shrink-0 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded',
-            exc.is_closed
-              ? 'bg-red-100 text-red-700'
-              : 'bg-blue-100 text-blue-700',
-          )}>
-            {exc.is_closed ? 'Closed' : 'Alt schedule'}
-          </span>
-          <span className="text-sm font-medium truncate">{exc.name}</span>
-          <span className="text-xs text-muted-foreground shrink-0">{dateLabel}</span>
+    <div className="rounded-xl bg-background p-3 pl-4 space-y-2" data-testid="special-day" data-closed={exc.is_closed ? '1' : '0'}>
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+        <div className="flex-1 min-w-[7rem]">
+          <p className="text-base font-semibold break-words">{exc.name}</p>
+          <p className="text-sm text-muted-foreground">{datesText(exc.date_from, exc.date_to, today)}</p>
         </div>
-        {/* Wraps under the name while the delete asks, so its message never pushes the name out. */}
-        <div className="flex items-center gap-1.5 min-w-0 max-w-full ml-auto">
-          {!exc.is_closed && (
-            <button
-              onClick={() => setExpanded(v => !v)}
-              className="text-xs px-2.5 py-1 border rounded hover:bg-muted"
-            >
-              {expanded ? 'Done' : 'Configure'}
-            </button>
-          )}
-          <ConfirmDelete
-            onConfirm={() => deleteMutation.mutate()}
-            disabled={deleteMutation.isPending}
-            label={`Delete ${exc.name}`}
-            message={`Delete "${exc.name}"? Its dates go back to any other exception that covers them, or else the usual schedule.`}
-          />
-        </div>
+        <Chip tone={exc.is_closed ? 'late' : 'info'}>{exc.is_closed ? 'Closed' : 'Special hours'}</Chip>
+        {canManage && (
+          <ConfirmDelete onConfirm={() => remove.mutate()} disabled={remove.isPending} label={'Delete ' + exc.name}
+            message={'Delete "' + exc.name + '"? Its dates go back to the usual week, or to another special day that covers them.'} />
+        )}
       </div>
-
-      {expanded && !exc.is_closed && (
-        <div className="border-t bg-muted/10 p-3 space-y-2">
-          <p className="text-xs text-muted-foreground mb-2">
-            Configure hours per day of week for this exception period. Days with no configuration use the base weekly schedule.
-          </p>
-          {[1,2,3,4,5,6,0].map(dow => (
-            <ExceptionDayCard
-              key={dow}
-              exc={exc}
-              dow={dow}
-              template={exc.day_templates?.find(t => t.day_of_week === dow) ?? null}
-              venueId={venueId}
-            />
-          ))}
-        </div>
+      <ErrorNote error={remove.error} />
+      {taken && (
+        <Note tone="late" testid="closure-taken">
+          <p>{taken}</p>
+          <Link to={pageLink('/bookings', { venue: venueId, date: exc.taken.first_day })} className={btnCls('plain', 'mt-2 text-foreground')}>
+            See {exc.taken.bookings === 1 ? 'it' : 'them'} in Bookings
+          </Link>
+        </Note>
+      )}
+      {!exc.is_closed && (
+        <>
+          <Btn kind="quiet" onClick={() => setOpen(v => !v)} aria-expanded={open}>
+            {own ? 'Its hours' : canManage ? 'Set its hours' : 'Its hours'} {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </Btn>
+          {!own && !open && <p className="text-sm text-amber-800">No hours of its own yet: the usual week still applies.</p>}
+          {open && (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">A day switched on here has its own times on these dates. The others keep the usual week&apos;s.</p>
+              {WEEK.map(dow => (
+                <SpecialDayHours key={dow} exc={exc} dow={dow} venueId={venueId} canManage={canManage}
+                  template={exc.day_templates?.find(t => t.day_of_week === dow) ?? null} />
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   )
 }
 
-function ExceptionDayCard({ exc, dow, template, venueId }) {
+function SpecialDayHours({ exc, dow, template, venueId, canManage }) {
   const api = useApi()
-  const qc  = useQueryClient()
-  const [addingSitting,    setAddingSitting]    = useState(false)
-  const [editingSittingId, setEditingSittingId] = useState(null)
-  const [editData,         setEditData]         = useState({})
-  const [newSitting, setNewSitting] = useState({ opens_at: '12:00', closes_at: '15:00', default_max_covers: '', doors_close_time: '', name: '' })
-
+  const qc = useQueryClient()
   const isOpen = template?.is_open ?? false
-  const eid = exc.id
-
-  const toggleMutation = useMutation({
-    mutationFn: () => api.put(`/venues/${venueId}/schedule/exceptions/${eid}/template/${dow}`, {
-      is_open:            !isOpen,
-      slot_interval_mins: template?.slot_interval_mins ?? 15,
-    }),
-    onSuccess: () => {
-      refreshSchedule(qc, 'exceptions', venueId)
-      // Its own times from now on: the first one is what to fill in next.
-      if (!isOpen && !template?.sittings?.length) setAddingSitting(true)
-    },
+  const base = `/venues/${venueId}/schedule/exceptions/${exc.id}`
+  const [asking, setAsking] = useState(false)
+  const [fresh, setFresh] = useState(false)       // just given its own times: the first one is what to fill in next
+  const save = useMutation({
+    mutationFn: () => api.put(`${base}/template/${dow}`, { is_open: !isOpen, slot_interval_mins: template?.slot_interval_mins ?? 15 }),
+    onSuccess: () => { setFresh(!isOpen && !template?.sittings?.length); refreshSchedule(qc, 'exceptions', venueId) },
   })
   // Asked first when the tap closes the day to guests, either way it goes.
-  const [asking, setAsking] = useState(false)
   const ask = exceptionDayAsk({ day: DAYS[dow], template, name: exc.name })
   function tapSwitch() {
     setAsking(!!ask)
-    if (!ask) toggleMutation.mutate()
+    if (!ask) save.mutate()
   }
+  return (
+    <div className="rounded-xl bg-muted p-2 space-y-2" data-testid={'special-hours-' + dow}>
+      <div className="flex items-center gap-2">
+        {canManage && <Switch checked={isOpen} onChange={tapSwitch} disabled={save.isPending} label={DAYS[dow] + ' open in ' + exc.name} />}
+        <span className={cn('text-base font-semibold', !canManage && 'px-2 py-2')}>{DAYS[dow]}</span>
+        <span className="text-sm text-muted-foreground">{!template ? 'The usual week' : isOpen ? '' : 'Closed'}</span>
+      </div>
+      <ErrorNote error={save.error} />
+      {asking && ask && (
+        <AskFirst ask={ask} testid={'exception-day-ask-' + dow}
+          onYes={() => { setAsking(false); save.mutate() }} onNo={() => setAsking(false)} />
+      )}
+      {isOpen && (
+        <Sittings key={fresh ? 'fresh' : 'own'} sittings={template?.sittings ?? []} queryKey="exceptions" venueId={venueId} canManage={canManage}
+          when={DAYS[dow] + 's in "' + exc.name + '"'} startAdding={fresh}
+          routes={{ add: `${base}/template/${dow}/sittings`, one: id => `${base}/sittings/${id}` }} />
+      )}
+    </div>
+  )
+}
 
-  const addSittingMutation = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/schedule/exceptions/${eid}/template/${dow}/sittings`, {
-      ...newSitting,
-      default_max_covers: newSitting.default_max_covers === '' ? null : Number(newSitting.default_max_covers),
-      doors_close_time:   newSitting.doors_close_time || null,
-    }),
-    onSuccess: () => {
-      refreshSchedule(qc, 'exceptions', venueId)
-      setAddingSitting(false)
-      setNewSitting({ opens_at: '12:00', closes_at: '15:00', default_max_covers: '', doors_close_time: '', name: '' })
-    },
+// ── The page ──────────────────────────────────────────────────────────
+export default function Schedule() {
+  const api = useApi()
+  const qc = useQueryClient()
+  const { canManage } = usePermission('schedule')
+  const [copying, setCopying] = useState(false)
+  const [from, setFrom] = useState('')
+  const [adding, setAdding] = useState(false)
+
+  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [venueId] = usePageVenue(venues, { onPick: () => { setCopying(false); setAdding(false) } })
+  const schedule = useQuery({
+    queryKey: ['schedule', venueId], queryFn: () => api.get(`/venues/${venueId}/schedule`), enabled: !!venueId,
+  })
+  const special = useQuery({
+    queryKey: ['exceptions', venueId], queryFn: () => api.get(`/venues/${venueId}/schedule/exceptions`), enabled: !!venueId,
+  })
+  const today = venueToday(venues.find(v => v.id === venueId)?.timezone)
+  const copy = useMutation({
+    mutationFn: () => api.post(`/venues/${venueId}/schedule/copy-from`, { source_venue_id: from }),
+    onSuccess: () => { refreshSchedule(qc, 'schedule', venueId); setCopying(false); setFrom('') },
   })
 
-  const editSittingMutation = useMutation({
-    mutationFn: ({ id, data }) => api.patch(`/venues/${venueId}/schedule/exceptions/${eid}/sittings/${id}`, data),
-    onSuccess: () => { refreshSchedule(qc, 'exceptions', venueId); setEditingSittingId(null) },
-  })
-
-  const deleteSittingMutation = useMutation({
-    mutationFn: (sid) => api.delete(`/venues/${venueId}/schedule/exceptions/${eid}/sittings/${sid}`),
-    onSuccess:  () => refreshSchedule(qc, 'exceptions', venueId),
-  })
-
-  function startEdit(sitting) {
-    setEditData({
-      opens_at:           String(sitting.opens_at).slice(0, 5),
-      closes_at:          String(sitting.closes_at).slice(0, 5),
-      default_max_covers: sitting.default_max_covers ?? '',
-      doors_close_time:   sitting.doors_close_time ? String(sitting.doors_close_time).slice(0, 5) : '',
-      name:               sitting.name ?? '',
-    })
-    setEditingSittingId(sitting.id)
-  }
-
-  function saveEdit(sitting) {
-    editSittingMutation.mutate({
-      id:   sitting.id,
-      data: {
-        opens_at:           editData.opens_at,
-        closes_at:          editData.closes_at,
-        default_max_covers: editData.default_max_covers === '' ? null : Number(editData.default_max_covers),
-        doors_close_time:   editData.doors_close_time || null,
-        name:               editData.name || null,
-      },
-    })
-  }
+  const byDow = Object.fromEntries((schedule.data ?? []).map(t => [t.day_of_week, t]))
+  const others = venues.filter(v => v.id !== venueId)
+  const ready = schedule.data && special.data
 
   return (
-    <div className={cn('border rounded-md overflow-hidden', !template && 'opacity-60')}>
-      <div className="flex items-center justify-between px-3 bg-background min-h-[48px]">
-        <div className="flex items-center gap-2.5">
-          {/* 48 px to tap, drawn 36 by 20 */}
-          <button
-            type="button" role="switch" aria-checked={isOpen} aria-label={DAYS[dow] + ' open in ' + exc.name}
-            onClick={tapSwitch}
-            className="w-12 h-12 -mx-1.5 flex items-center justify-center shrink-0 touch-manipulation"
-          >
-            <span className={cn('relative w-9 h-5 rounded-full transition-colors overflow-hidden', isOpen ? 'bg-primary' : 'bg-gray-300')}>
-              <span className={cn(
-                'absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform',
-                isOpen ? 'translate-x-4' : 'translate-x-0'
-              )} />
-            </span>
-          </button>
-          <span className="text-sm font-medium">{DAYS[dow]}</span>
-          {!template && <span className="text-xs text-muted-foreground italic">uses base schedule</span>}
-        </div>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Booking hours" says={ready ? hoursSentence(schedule.data, special.data, today) : null}>
+        {canManage && others.length > 0 && (
+          <Btn onClick={() => { copy.reset(); setCopying(v => !v) }} aria-expanded={copying}><Copy className="w-4 h-4" /> Copy a venue</Btn>
+        )}
+        {canManage && (
+          <Btn kind="main" disabled={!venueId} onClick={() => setAdding(true)} data-testid="close-a-day"><CalendarX className="w-4 h-4" /> Close a day</Btn>
+        )}
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pb-8 pt-2 space-y-4">
+        {!canManage && <ReadOnlyNotice what="when guests can book" />}
+        {copying && (
+          <Note tone="due" testid="copy-venue">
+            <p className="mb-2">Copies another venue&apos;s usual week here. The hours below are replaced; closed days and special hours stay.</p>
+            <div className="flex flex-wrap items-center gap-2 text-foreground">
+              <Pick value={from} label="Copy from which venue" onChange={setFrom}>
+                <option value="">Which venue?</option>
+                {others.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </Pick>
+              <Btn kind="main" busy={copy.isPending} disabled={!from} onClick={() => copy.mutate()}>Replace the week</Btn>
+              <Btn onClick={() => setCopying(false)}>Cancel</Btn>
+            </div>
+            <ErrorNote error={copy.error} />
+          </Note>
+        )}
+        <ErrorNote error={schedule.error || special.error} />
+        {!ready && !schedule.error && !special.error && <p className="text-muted-foreground text-sm">Loading…</p>}
+        {ready && (
+          // Keyed by venue: an open form or question never moves to another venue's day.
+          <div key={venueId} className="grid gap-5 items-start min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+            <section aria-label="The usual week" className="space-y-2 min-w-0">
+              <h2 className="text-lg font-bold px-1">The usual week</h2>
+              {WEEK.map(dow => (
+                <DayCard key={dow} dow={dow} template={byDow[dow]} venueId={venueId} exceptions={special.data} today={today} canManage={canManage} />
+              ))}
+            </section>
+            <div className={cn('min-w-0', adding && 'max-[999px]:order-first')}>
+              <SpecialDays exceptions={special.data} today={today} venueId={venueId} canManage={canManage} adding={adding} setAdding={setAdding} />
+            </div>
+          </div>
+        )}
       </div>
-
-      {asking && ask && (
-        <AskFirst ask={ask} testid={'exception-day-ask-' + dow} className="m-2"
-          onYes={() => { setAsking(false); toggleMutation.mutate() }} onNo={() => setAsking(false)} />
-      )}
-
-      {isOpen && (
-        <div className="p-2 space-y-1.5 border-t bg-muted/10">
-          {(template?.sittings ?? []).map(sitting => (
-            <div key={sitting.id} className="border rounded bg-background overflow-hidden">
-              {editingSittingId === sitting.id ? (
-                <div className="px-2 py-2 space-y-2">
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground">Session name (optional)</label>
-                    <input
-                      type="text"
-                      value={editData.name ?? ''}
-                      onChange={e => setEditData(prev => ({ ...prev, name: e.target.value || null }))}
-                      placeholder="e.g. Lunch, Dinner, Brunch"
-                      className="w-full text-sm border rounded-lg px-3 py-2 mt-1 outline-none focus:border-primary touch-manipulation"
-                      maxLength={100}
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-2 items-end">
-                    <div>
-                      <label className="text-xs text-muted-foreground block mb-0.5">Opens</label>
-                      <input type="time" step="900" value={editData.opens_at}
-                        onChange={e => setEditData(p => ({ ...p, opens_at: e.target.value }))}
-                        className="text-sm border rounded px-2 py-1" />
-                    </div>
-                    <div>
-                      <label className="text-xs text-muted-foreground block mb-0.5">Last order</label>
-                      <input type="time" step="900" value={editData.closes_at}
-                        onChange={e => setEditData(p => ({ ...p, closes_at: e.target.value }))}
-                        className="text-sm border rounded px-2 py-1" />
-                    </div>
-                    <div>
-                      <label className="text-xs text-muted-foreground block mb-0.5">Doors close</label>
-                      <input type="time" step="900" value={editData.doors_close_time}
-                        onChange={e => setEditData(p => ({ ...p, doors_close_time: e.target.value }))}
-                        className="text-sm border rounded px-2 py-1" />
-                    </div>
-                    <div>
-                      <label className="text-xs text-muted-foreground block mb-0.5">Max covers</label>
-                      <input type="number" placeholder="Unlimited" value={editData.default_max_covers}
-                        onChange={e => setEditData(p => ({ ...p, default_max_covers: e.target.value }))}
-                        className="text-sm border rounded px-2 py-1 w-24" />
-                    </div>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <button onClick={() => saveEdit(sitting)} disabled={editSittingMutation.isPending}
-                      className="text-xs px-2.5 py-1 bg-primary text-primary-foreground rounded disabled:opacity-50">
-                      {editSittingMutation.isPending ? 'Saving…' : 'Save'}
-                    </button>
-                    <button onClick={() => setEditingSittingId(null)} className="text-xs px-2.5 py-1 border rounded">Cancel</button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between px-2 py-1.5">
-                  <div className="text-sm">
-                    <span className="font-medium">
-                      {sitting.name && <span className="mr-1">{sitting.name}</span>}
-                      {String(sitting.opens_at).slice(0, 5)} – {String(sitting.closes_at).slice(0, 5)}
-                    </span>
-                    <span className="text-xs text-muted-foreground ml-2">
-                      {sitting.default_max_covers != null ? `${sitting.default_max_covers} covers` : 'no cap'}
-                      {sitting.doors_close_time && <span className="ml-1.5 text-orange-600">doors {String(sitting.doors_close_time).slice(0, 5)}</span>}
-                    </span>
-                  </div>
-                  <div className="flex gap-0.5">
-                    <button onClick={() => startEdit(sitting)} className="p-1 rounded hover:bg-muted text-muted-foreground">
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    <button onClick={() => deleteSittingMutation.mutate(sitting.id)} className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive">
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-
-          {addingSitting ? (
-            <div className="border rounded bg-background p-2 space-y-2">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Session name (optional)</label>
-                <input
-                  type="text"
-                  value={newSitting.name ?? ''}
-                  onChange={e => setNewSitting(p => ({ ...p, name: e.target.value || null }))}
-                  placeholder="e.g. Lunch, Dinner, Brunch"
-                  className="w-full text-sm border rounded-lg px-3 py-2 mt-1 outline-none focus:border-primary touch-manipulation"
-                  maxLength={100}
-                />
-              </div>
-              <div className="flex flex-wrap gap-2 items-end">
-                <div>
-                  <label className="text-xs text-muted-foreground block mb-0.5">Opens</label>
-                  <input type="time" value={newSitting.opens_at}
-                    onChange={e => setNewSitting(p => ({ ...p, opens_at: e.target.value }))}
-                    className="text-sm border rounded px-2 py-1" />
-                </div>
-                <div>
-                  <label className="text-xs text-muted-foreground block mb-0.5">Last order</label>
-                  <input type="time" value={newSitting.closes_at}
-                    onChange={e => setNewSitting(p => ({ ...p, closes_at: e.target.value }))}
-                    className="text-sm border rounded px-2 py-1" />
-                </div>
-                <div>
-                  <label className="text-xs text-muted-foreground block mb-0.5">Doors close</label>
-                  <input type="time" value={newSitting.doors_close_time}
-                    onChange={e => setNewSitting(p => ({ ...p, doors_close_time: e.target.value }))}
-                    className="text-sm border rounded px-2 py-1" />
-                </div>
-                <div>
-                  <label className="text-xs text-muted-foreground block mb-0.5">Max covers</label>
-                  <input type="number" placeholder="Unlimited" value={newSitting.default_max_covers}
-                    onChange={e => setNewSitting(p => ({ ...p, default_max_covers: e.target.value }))}
-                    className="text-sm border rounded px-2 py-1 w-24" />
-                </div>
-              </div>
-              <div className="flex gap-1.5">
-                <button onClick={() => addSittingMutation.mutate()} disabled={addSittingMutation.isPending}
-                  className="text-xs px-2.5 py-1 bg-primary text-primary-foreground rounded disabled:opacity-50">
-                  {addSittingMutation.isPending ? 'Adding…' : 'Add'}
-                </button>
-                <button onClick={() => setAddingSitting(false)} className="text-xs px-2.5 py-1 border rounded">Cancel</button>
-              </div>
-            </div>
-          ) : (
-            <button onClick={() => setAddingSitting(true)}
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mt-0.5">
-              <Plus className="w-3 h-3" /> Add sitting
-            </button>
-          )}
-        </div>
-      )}
     </div>
   )
 }

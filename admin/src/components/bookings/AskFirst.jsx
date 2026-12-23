@@ -8,6 +8,7 @@
 
 import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
+import { Btn } from '@/components/kit'
 
 const DOUBLE_TAP_MS = 400
 
@@ -22,14 +23,12 @@ export default function AskFirst({ ask, onYes, onNo, testid, className }) {
       className={cn('rounded-lg border border-amber-300 bg-amber-50 text-amber-950 p-3 space-y-3', className)}>
       <p className="text-sm break-words"><span className="font-semibold">{ask.title}</span> {ask.text}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={answer(onYes)} data-testid={testid + '-yes'}
-          className="px-4 min-h-[48px] rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation">
+        <Btn kind="danger" onClick={answer(onYes)} data-testid={testid + '-yes'}>
           {ask.yes}
-        </button>
-        <button type="button" onClick={answer(onNo)} data-testid={testid + '-no'}
-          className="px-4 min-h-[48px] min-w-[48px] rounded-lg border bg-background text-foreground text-sm font-medium touch-manipulation">
+        </Btn>
+        <Btn onClick={answer(onNo)} data-testid={testid + '-no'}>
           {ask.no}
-        </button>
+        </Btn>
       </div>
     </div>
   )

@@ -23,6 +23,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
 import { usePageVenue } from '@/components/layout/venue'
+import { Btn, IconBtn } from '@/components/kit'
 
 // ── Schemas ──────────────────────────────────────────────────
 
@@ -89,15 +90,13 @@ function TableForm({ venueId, table, sections, onSave, onCancel }) {
         Active
       </label>
       <div className="flex gap-2">
-        <button type="submit" disabled={mutation.isPending}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50">
-          <Check className="w-3.5 h-3.5" />
+        <Btn kind="main" type="submit" disabled={mutation.isPending}>
+          <Check className="w-4 h-4" />
           {mutation.isPending ? 'Saving…' : table ? 'Save changes' : 'Add table'}
-        </button>
-        <button type="button" onClick={onCancel}
-          className="flex items-center gap-1.5 px-3 py-1.5 border rounded-md text-sm hover:bg-accent">
-          <X className="w-3.5 h-3.5" /> Cancel
-        </button>
+        </Btn>
+        <Btn onClick={onCancel}>
+          <X className="w-4 h-4" /> Cancel
+        </Btn>
       </div>
     </form>
   )
@@ -121,10 +120,9 @@ function SectionForm({ venueId, onSave, onCancel }) {
       className="flex items-center gap-2 p-2 bg-muted/20 rounded-lg">
       <input {...register('name')} className={cn(inp, 'flex-1')} placeholder="Section name (Main Floor, Terrace…)" />
       <input {...register('sort_order')} type="number" className="border rounded px-2 py-1.5 text-sm w-20" placeholder="Order" />
-      <button type="submit" disabled={mutation.isPending}
-        className="px-3 py-1.5 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50 shrink-0">
+      <Btn kind="main" type="submit" disabled={mutation.isPending}>
         {mutation.isPending ? '…' : 'Add'}
-      </button>
+      </Btn>
       <button type="button" onClick={onCancel} className="px-3 py-1.5 border rounded-md text-sm hover:bg-accent shrink-0">
         <X className="w-4 h-4" />
       </button>
@@ -269,15 +267,13 @@ function CombinationForm({ venueId, tables, combo, rules, disallowedPairs = [], 
       )}
 
       <div className="flex gap-2">
-        <button type="submit" disabled={mutation.isPending || (!isEdit && selectedTableIds.length < 2)}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50">
-          <Check className="w-3.5 h-3.5" />
+        <Btn kind="main" type="submit" disabled={mutation.isPending || (!isEdit && selectedTableIds.length < 2)}>
+          <Check className="w-4 h-4" />
           {mutation.isPending ? 'Saving…' : isEdit ? 'Save' : 'Add combination'}
-        </button>
-        <button type="button" onClick={onCancel}
-          className="flex items-center gap-1.5 px-3 py-1.5 border rounded-md text-sm hover:bg-accent">
-          <X className="w-3.5 h-3.5" /> Cancel
-        </button>
+        </Btn>
+        <Btn onClick={onCancel}>
+          <X className="w-4 h-4" /> Cancel
+        </Btn>
       </div>
     </form>
   )
@@ -322,14 +318,9 @@ function AddPairForm({ venueId, tables, onSave, onCancel }) {
           <option key={t.id} value={t.id}>{t.label}</option>
         ))}
       </select>
-      <button
-        type="button"
-        disabled={!tableAId || !tableBId || mutation.isPending}
-        onClick={() => mutation.mutate()}
-        className="px-3 py-1.5 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50 shrink-0"
-      >
+      <Btn kind="main" disabled={!tableAId || !tableBId || mutation.isPending} onClick={() => mutation.mutate()}>
         {mutation.isPending ? '…' : 'Add'}
-      </button>
+      </Btn>
       <button type="button" onClick={onCancel}
         className="px-2 py-1.5 border rounded-md text-sm hover:bg-accent shrink-0">
         <X className="w-4 h-4" />
@@ -384,15 +375,7 @@ function SortableRow({ table, sections, venueId, editingTable, setEditingTable, 
       )}
     >
       {/* Drag handle — always visible */}
-      <button
-        {...listeners}
-        {...attributes}
-        className="cursor-grab active:cursor-grabbing touch-none shrink-0 p-1 -ml-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent"
-        title="Drag to reorder"
-        onClick={e => e.preventDefault()}
-      >
-        <GripVertical className="w-4 h-4" />
-      </button>
+      <IconBtn icon={GripVertical} label="Drag to reorder" {...listeners} {...attributes} onClick={e => e.preventDefault()} className="-ml-1" />
 
       {/* Table avatar */}
       <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
@@ -570,10 +553,9 @@ export default function Tables() {
         </div>
         <div className="flex items-center gap-2">
           {canManage && (
-            <button onClick={() => setEditingTable('new')}
-              className="flex items-center gap-1.5 text-sm px-3 py-1.5 bg-primary text-primary-foreground rounded-lg">
+            <Btn kind="main" onClick={() => setEditingTable('new')}>
               <Plus className="w-4 h-4" /> Add table
-            </button>
+            </Btn>
           )}
         </div>
       </div>

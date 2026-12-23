@@ -21,6 +21,7 @@ import { restrictToVerticalAxis, restrictToParentElement } from '@dnd-kit/modifi
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Plus, Trash2 } from 'lucide-react'
 import { depositPlan, bandProblems, bandText, money, MAX_BANDS } from '@shared/deposits.js'
+import { IconBtn, Btn, inputCls } from '@/components/kit'
 
 let seq = 0
 /** A band as the form holds it: text in the boxes, a key for the list. */
@@ -48,7 +49,7 @@ export function bandsToSend(bands) {
   }))
 }
 
-const box = 'w-full border rounded-md px-2 py-2 text-sm min-h-[48px] touch-manipulation bg-background'
+const box = inputCls + ' mt-1 px-2 text-foreground'
 
 function Band({ band, index, problems, onChange, onRemove, currency }) {
   const s = useSortable({ id: band.key })
@@ -59,20 +60,11 @@ function Band({ band, index, problems, onChange, onRemove, currency }) {
     <div
       ref={s.setNodeRef}
       style={{ transform: CSS.Transform.toString(s.transform), transition: s.transition }}
-      className={'border rounded-lg bg-background p-2 ' + (s.isDragging ? 'relative z-10 shadow-lg opacity-90' : '')}
+      className={'rounded-xl bg-background p-2 ' + (s.isDragging ? 'relative z-10 shadow-lg opacity-90' : '')}
       data-testid="deposit-band"
     >
       <div className="flex items-start gap-1">
-        <button
-          type="button"
-          ref={s.setActivatorNodeRef}
-          {...s.attributes}
-          {...s.listeners}
-          aria-label={'Move band ' + (index + 1)}
-          className="w-10 min-h-[48px] flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none text-muted-foreground"
-        >
-          <GripVertical className="w-4 h-4" />
-        </button>
+        <IconBtn icon={GripVertical} label={'Move band ' + (index + 1)} ref={s.setActivatorNodeRef} className="cursor-grab touch-none" {...s.attributes} {...s.listeners} />
         <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-2">
           <label className="text-xs text-muted-foreground">Guests from
             <input type="number" inputMode="numeric" min="1" value={band.min_covers} onChange={set('min_covers')} className={box} data-testid="band-min" />
@@ -100,14 +92,11 @@ function Band({ band, index, problems, onChange, onRemove, currency }) {
         </div>
         {sure ? (
           <div className="flex flex-col gap-1 shrink-0">
-            <button type="button" onClick={onRemove} className="min-h-[48px] px-3 rounded-md bg-destructive text-destructive-foreground text-xs touch-manipulation" data-testid="band-remove-yes">Remove</button>
-            <button type="button" onClick={() => setSure(false)} className="min-h-[48px] px-3 rounded-md border text-xs touch-manipulation">Keep</button>
+            <Btn kind="danger" onClick={onRemove} data-testid="band-remove-yes">Remove</Btn>
+            <Btn onClick={() => setSure(false)}>Keep</Btn>
           </div>
         ) : (
-          <button type="button" onClick={() => setSure(true)} aria-label={'Remove band ' + (index + 1)}
-            className="w-12 min-h-[48px] flex items-center justify-center shrink-0 text-muted-foreground touch-manipulation" data-testid="band-remove">
-            <Trash2 className="w-4 h-4" />
-          </button>
+          <IconBtn icon={Trash2} label={'Remove band ' + (index + 1)} onClick={() => setSure(true)} data-testid="band-remove" />
         )}
       </div>
       {problems.length > 0 && (
@@ -176,14 +165,9 @@ export default function DepositBands({ bands, onChange, rule }) {
         </SortableContext>
       </DndContext>
       {bands.length < MAX_BANDS && (
-        <button
-          type="button"
-          onClick={() => onChange([...bands, bandForm({ min_covers: nextMin(bands) })])}
-          className="flex items-center gap-2 px-3 min-h-[48px] border rounded-md text-sm touch-manipulation"
-          data-testid="band-add"
-        >
+        <Btn onClick={() => onChange([...bands, bandForm({ min_covers: nextMin(bands) })])} data-testid="band-add">
           <Plus className="w-4 h-4" /> Add a band
-        </button>
+        </Btn>
       )}
 
       <div className="flex flex-wrap items-end gap-2 pt-2" data-testid="deposit-try">

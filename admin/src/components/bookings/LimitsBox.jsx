@@ -22,6 +22,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { TriangleAlert, RotateCw } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { Btn } from '@/components/kit'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^\d{2}:\d{2}/
@@ -69,10 +70,9 @@ export function LimitsBox({ lines, testid = 'limits-box', onRetry }) {
         {lines.map((l, i) => <li key={i}>{l}</li>)}
       </ul>
       {onRetry && (
-        <button type="button" onClick={onRetry} data-testid={testid + '-retry'}
-          className="mt-2 inline-flex items-center gap-1.5 min-h-[48px] px-3 rounded-lg border border-amber-400 bg-background text-sm font-medium text-amber-900 touch-manipulation">
+        <Btn onClick={onRetry} data-testid={testid + '-retry'} className="mt-2">
           <RotateCw className="w-4 h-4" /> Check again
-        </button>
+        </Btn>
       )}
     </div>
   )

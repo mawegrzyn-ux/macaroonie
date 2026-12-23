@@ -38,7 +38,7 @@ import { useSettings, hexToRgba } from '@/contexts/SettingsContext'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { usePageVenue } from '@/components/layout/venue'
-import { ViewOnly, WorkBar } from '@/components/kit'
+import { ViewOnly, WorkBar, Btn, IconBtn } from '@/components/kit'
 import TimelineViewMenu from '@/components/bookings/TimelineViewMenu'
 
 // ── Constants ────────────────────────────────────────────────
@@ -1111,9 +1111,9 @@ export default function Timeline() {
         <button onClick={() => setDate(format(subDays(parseISO(date), 1), 'yyyy-MM-dd'))}
           className="p-1.5 rounded hover:bg-accent touch-manipulation"><ChevronLeft className="w-4 h-4" /></button>
         <div className="relative">
-          <button className="px-3 py-1.5 text-sm font-medium rounded-lg hover:bg-accent touch-manipulation min-w-[220px] text-center">
+          <Btn kind="quiet">
             {date === today ? 'Today' : format(parseISO(date), 'EEEE d MMMM yyyy')}
-          </button>
+          </Btn>
           <input
             type="date"
             value={date}
@@ -1125,8 +1125,7 @@ export default function Timeline() {
         <button onClick={() => setDate(format(addDays(parseISO(date), 1), 'yyyy-MM-dd'))}
           className="p-1.5 rounded hover:bg-accent touch-manipulation"><ChevronRight className="w-4 h-4" /></button>
         {date !== today && (
-          <button onClick={() => setDate(today)}
-            className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-accent touch-manipulation">Today</button>
+          <Btn onClick={() => setDate(today)}>Today</Btn>
         )}
 
         {/* Per-sitting stats — hidden on mobile */}
@@ -1176,15 +1175,11 @@ export default function Timeline() {
           className={cn('absolute bottom-6 left-4 z-30 flex items-center gap-1 rounded-lg border bg-background pl-4 pr-1 py-1 text-sm shadow-xl', panelMode ? 'right-4' : 'right-24')}>
           <p className="flex-1 min-w-0">{moved.text}</p>
           {moved.undo && (
-            <button type="button" disabled={undoMutation.isPending} onClick={() => undoMutation.mutate(moved.undo)}
-              className="min-w-[48px] min-h-[48px] px-4 rounded-lg font-semibold text-primary hover:bg-accent disabled:opacity-50 touch-manipulation">
+            <Btn kind="quiet" disabled={undoMutation.isPending} onClick={() => undoMutation.mutate(moved.undo)}>
               Undo
-            </button>
+            </Btn>
           )}
-          <button type="button" aria-label="Close" onClick={() => setMoved(null)}
-            className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-lg text-muted-foreground hover:bg-accent touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
+          <IconBtn icon={X} label="Close" onClick={() => setMoved(null)} />
         </div>
       )}
 

@@ -53,6 +53,7 @@ import { WalkInChip } from '@/components/bookings/walkIn'
 import DepositRequestPanel, { DepositChip } from '@/components/bookings/DepositRequestPanel'
 import { addDays } from '@shared/localInfo.js'
 import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
+import { Btn, IconBtn } from '@/components/kit'
 
 
 const STATUS_DOT = {
@@ -436,27 +437,17 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
           </p>
           {editMode && (
             <>
-              <button
-                onClick={cancelEdit}
-                className="text-sm px-3 min-h-[48px] rounded-lg border text-muted-foreground touch-manipulation"
-              >
+              <Btn onClick={cancelEdit}>
                 Cancel
-              </button>
+              </Btn>
               {headerAction && (
-                <button
-                  onClick={headerAction.onClick}
-                  disabled={headerAction.disabled}
-                  data-testid="drawer-save"
-                  className="text-sm px-3 min-h-[48px] bg-primary text-primary-foreground rounded-lg disabled:opacity-40 whitespace-nowrap touch-manipulation"
-                >
+                <Btn kind="main" onClick={headerAction.onClick} disabled={headerAction.disabled} data-testid="drawer-save" className="whitespace-nowrap">
                   {headerAction.label}
-                </button>
+                </Btn>
               )}
             </>
           )}
-          <button onClick={onClose} aria-label="Close" data-testid="drawer-close" className="p-2 rounded-lg hover:bg-accent touch-manipulation">
-            <X className="w-5 h-5" />
-          </button>
+          <IconBtn icon={X} label="Close" onClick={onClose} data-testid="drawer-close" />
         </div>
 
         {/* Body */}
@@ -604,14 +595,10 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
             <div className="flex items-center gap-3 flex-wrap">
               {/* Covers stepper */}
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
+                <Btn onClick={() => {
                     setGuestFields(p => ({ ...p, covers: Math.max(1, Number(p.covers) - 1) }))
                     setEditMode('guest')
-                  }}
-                  className="w-10 h-10 rounded-lg border text-lg font-bold flex items-center justify-center hover:bg-accent active:bg-accent/80 touch-manipulation select-none"
-                >−</button>
+                  }}>−</Btn>
                 <div className="flex items-center gap-1.5 text-sm min-w-0">
                   <Users className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                   <input
@@ -634,14 +621,10 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                     className="w-10 text-center text-sm font-semibold tabular-nums border-b border-transparent focus:border-primary outline-none bg-transparent touch-manipulation"
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
+                <Btn onClick={() => {
                     setGuestFields(p => ({ ...p, covers: Math.min(99, Number(p.covers) + 1) }))
                     setEditMode('guest')
-                  }}
-                  className="w-10 h-10 rounded-lg border text-lg font-bold flex items-center justify-center hover:bg-accent active:bg-accent/80 touch-manipulation select-none"
-                >+</button>
+                  }}>+</Btn>
               </div>
 
               {/* Table pill */}
@@ -839,20 +822,12 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                         Refund {refund.amount === '' ? fmt(left / 100) : typedOk ? fmt(typed / 100) : '…'} to the guest&apos;s card?
                       </p>
                       <div className="flex gap-2">
-                        <button
-                          onClick={() => refundMutation.mutate(refund.amount === '' ? null : typed)}
-                          disabled={!typedOk || refundMutation.isPending}
-                          className="min-h-[44px] px-3 rounded-md bg-destructive text-white text-sm disabled:opacity-50 touch-manipulation"
-                          data-testid="drawer-refund-yes"
-                        >
+                        <Btn kind="danger" onClick={() => refundMutation.mutate(refund.amount === '' ? null : typed)} disabled={!typedOk || refundMutation.isPending} data-testid="drawer-refund-yes">
                           {refundMutation.isPending ? 'Refunding…' : 'Yes, refund'}
-                        </button>
-                        <button
-                          onClick={() => { setRefund(null); refundMutation.reset() }}
-                          className="min-h-[44px] px-3 rounded-md border text-sm touch-manipulation"
-                        >
+                        </Btn>
+                        <Btn onClick={() => { setRefund(null); refundMutation.reset() }}>
                           Cancel
-                        </button>
+                        </Btn>
                       </div>
                       {refundMutation.isError && <p className="text-xs text-destructive">{refundMutation.error?.message}</p>}
                     </div>
@@ -885,20 +860,12 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                     This cannot be undone. The booking record will be removed completely.
                   </p>
                   <div className="flex gap-2">
-                    <button
-                      onClick={() => deleteMutation.mutate()}
-                      disabled={deleteMutation.isPending}
-                      className="flex-1 py-2 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
-                    >
+                    <Btn kind="danger" onClick={() => deleteMutation.mutate()} disabled={deleteMutation.isPending} className="flex-1">
                       {deleteMutation.isPending ? 'Deleting…' : 'Yes, delete'}
-                    </button>
-                    <button
-                      onClick={() => setConfirmDelete(false)}
-                      disabled={deleteMutation.isPending}
-                      className="flex-1 py-2 rounded-lg border text-sm touch-manipulation"
-                    >
+                    </Btn>
+                    <Btn onClick={() => setConfirmDelete(false)} disabled={deleteMutation.isPending} className="flex-1">
                       Cancel
-                    </button>
+                    </Btn>
                   </div>
                   {deleteMutation.isError && (
                     <p className="text-xs text-destructive">

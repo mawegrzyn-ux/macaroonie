@@ -34,7 +34,7 @@ import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
 import { retryUnlessRefused } from '@/components/reports/shared'
 import { usePageVenue } from '@/components/layout/venue'
-import { ViewOnly, WorkBar } from '@/components/kit'
+import { ViewOnly, WorkBar, Btn } from '@/components/kit'
 
 
 const STATUS_DOT = {
@@ -282,9 +282,9 @@ export default function Bookings() {
             <ChevronLeft className="w-4 h-4" />
           </button>
           <div className="relative">
-            <button className="px-3 py-1.5 text-sm font-medium rounded-lg hover:bg-accent touch-manipulation min-w-[140px] text-center">
+            <Btn kind="quiet">
               {isToday ? 'Today' : format(parseISO(date), 'EEEE d MMMM yyyy')}
-            </button>
+            </Btn>
             <input
               type="date"
               value={date}
@@ -297,12 +297,9 @@ export default function Bookings() {
             <ChevronRight className="w-4 h-4" />
           </button>
           {!isToday && (
-            <button
-              onClick={() => { setDate(venueToday(tz)); setSelected(null) }}
-              className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-accent touch-manipulation ml-1"
-            >
+            <Btn onClick={() => { setDate(venueToday(tz)); setSelected(null) }} className="ml-1">
               Today
-            </button>
+            </Btn>
           )}
         </div>
 
@@ -323,19 +320,16 @@ export default function Bookings() {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          <button
-            onClick={exportCSV}
-            className="flex items-center gap-1.5 text-sm px-3 py-1.5 border rounded-lg hover:bg-accent touch-manipulation"
-          >
+          <Btn onClick={exportCSV}>
             <Download className="w-4 h-4" /> Export
-          </button>
+          </Btn>
         </div>
       </WorkBar>
 
       {linked.booking && linkQ.error && (
         <div className="flex flex-wrap items-center gap-3 px-5 py-2 border-b border-amber-300 bg-amber-50 text-amber-900 text-sm shrink-0" data-testid="link-not-found">
           <span className="flex-1 min-w-[12rem]">That booking couldn't be opened: {linkQ.error.message}</span>
-          <button onClick={linked.clear} className="min-h-[48px] min-w-[48px] px-3 rounded-md border bg-background text-sm touch-manipulation">OK</button>
+          <Btn onClick={linked.clear}>OK</Btn>
         </div>
       )}
 
