@@ -25,7 +25,7 @@ import { cn, openPicker } from '@/lib/utils'
 import {
   frameAt, journeySteps, journeyLength, OUTCOME_LABELS, SCREEN_LABELS, OUTCOMES,
 } from '@shared/kioskJourney.js'
-import { PageHeader, VenueSelect, usePosVenue, ErrorNote, Btn, Segmented, money } from '@/components/pos/shared'
+import { PageHeader, usePosVenue, ErrorNote, Btn, Segmented, money } from '@/components/pos/shared'
 
 const isoDate = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -615,7 +615,7 @@ function KioskFrame({ url, vp, frame, asSeen = false }) {
 
 export default function KioskAnalytics() {
   const api = useApi()
-  const { venues, venueId, setVenueId, isLoading } = usePosVenue()
+  const { venues, venueId, isLoading } = usePosVenue()
   const [params, setParams] = useSearchParams()
   const visit = params.get('visit')
   const tab = params.get('tab') === 'visits' ? 'visits' : 'overview'
@@ -643,7 +643,6 @@ export default function KioskAnalytics() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={Activity} title="Kiosk analytics">
-        <VenueSelect venues={venues} venueId={venueId} onChange={setVenueId} />
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-6xl mx-auto p-4 space-y-4">

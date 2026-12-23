@@ -538,7 +538,7 @@ export default function EmailTemplatesPage() {
     <LeaveGuardProvider value={guardValue}>
       <div className="flex flex-col h-full overflow-hidden bg-page">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 max-lg:notouch:pl-14 py-2 border-b shrink-0 bg-background">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-2 border-b shrink-0 bg-background">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
             <h1 className="font-semibold">Emails</h1>
             <div className="flex flex-wrap gap-1 bg-muted rounded-lg p-0.5" role="tablist" aria-label="Emails">

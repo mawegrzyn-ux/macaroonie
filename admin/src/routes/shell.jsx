@@ -9,6 +9,7 @@ import { Navigate } from 'react-router-dom'
 import Home from '@/pages/Home'
 import Settings from '@/pages/Settings'
 import NavDesigner from '@/pages/NavDesigner'
+import NotFound from '@/pages/NotFound'
 import MobileHub from '@/pages/mobile/MobileHub'
 import MobileToday from '@/pages/mobile/MobileToday'
 import MobileNotices from '@/pages/mobile/MobileNotices'
@@ -29,6 +30,7 @@ export const routes = [
   { path: 'help', shell: 'office', element: <React.Suspense fallback={<LoadingPage />}><Help /></React.Suspense> },
   { path: 'settings', shell: 'office', element: <Settings /> },
   { path: 'nav-designer', shell: 'office', element: <NavDesigner /> },
+  { path: '*', shell: 'office', element: <NotFound /> },
   { index: true, shell: 'mobile', element: <MobileHub /> },
   { path: 'today', shell: 'mobile', element: <MobileToday /> },
   { path: 'notices', shell: 'mobile', element: <MobileNotices /> },

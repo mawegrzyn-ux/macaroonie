@@ -222,6 +222,11 @@ export default async function platformRoutes(app) {
       if (ts) siteTheme = themeColours(ts.theme, ts.primary_colour, ts.secondary_colour)
     }
 
+    // The office's own look for the group (migration 402, routes/officeLook.js).
+    const [officeLook] = req.tenantId
+      ? await sql`SELECT office_colour AS colour, office_rail AS rail FROM tenants WHERE id = ${req.tenantId}`
+      : []
+
     return {
       auth0_sub:        sub,
       email,
@@ -240,6 +245,7 @@ export default async function platformRoutes(app) {
       nav_tree:          navTree,
       dashboard_tiles:   dashboardTiles,
       site_theme:        siteTheme,
+      office_look:       officeLook ?? { colour: null, rail: 'colour' },
     }
   })
 
@@ -343,7 +349,7 @@ export default async function platformRoutes(app) {
     `
 
     // New tenants start from the same default nav tree existing tenants
-    // were seeded with — otherwise they'd open to an empty sidebar.
+    // were seeded with — otherwise they'd open to an empty menu.
     await withTenant(tenant.id, tx => seedBuiltinRoles(tx, tenant.id))
       .catch(err => req.log.warn({ err: err.message, tenantId: tenant.id }, 'Failed to add built-in roles for new tenant'))
     await withTenant(tenant.id, tx => seedDefaultNav(tx, tenant.id))

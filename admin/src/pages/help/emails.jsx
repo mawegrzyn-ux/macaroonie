@@ -20,7 +20,7 @@ export function Section() {
       <H2>Guest emails</H2>
       <P>
         The emails guests get from you are designed on one page, <strong>Emails</strong> in the
-        sidebar. You build each email from blocks (headings, text, pictures, buttons, the
+        menu. You build each email from blocks (headings, text, pictures, buttons, the
         email&apos;s details), put one look round all of them (your logo at the top, your details at
         the foot), and see the email exactly as it will be sent before you save. Every email is made
         to work in Gmail, Outlook, Apple Mail and phone mail apps, in light and dark mode, and goes
@@ -34,7 +34,7 @@ export function Section() {
 
       <H3>Getting started</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Go to <strong>Emails</strong> in the sidebar (mail icon). The <strong>Designs</strong> tab opens.</li>
+        <li>Go to <strong>Emails</strong> in the menu (mail icon). The <strong>Designs</strong> tab opens.</li>
         <li>
           Every email works <strong>out of the box</strong>: until you save a design of your own it
           uses its built-in design, and it is sent with the platform&apos;s SendGrid key until you set

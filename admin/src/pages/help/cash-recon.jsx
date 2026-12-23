@@ -13,7 +13,7 @@ export function Section() {
     <section id="cash-recon" data-help="">
       <H2>Cash Reconciliation</H2>
       <P>
-        The <strong>Cash recon</strong> page (sidebar nav) is your daily till declaration
+        The <strong>Cash recon</strong> page (in the menu) is your daily till declaration
         and weekly reconciliation — income, service charges &amp; tips, takings, petty
         cash expenses, and staff wages, all per venue.
       </P>
@@ -176,7 +176,7 @@ export function Section() {
         The gear icon manages your income sources, payment channels, service charge
         sources and expense categories, all drag-reorderable, and the venue's Loyverse link
         (see Fill from Loyverse below). The staff list has moved to its
-        own <strong>Staff</strong> page in the sidebar (see Staff &amp; Rota).
+        own <strong>Staff</strong> page in the menu (see Staff &amp; Rota).
       </P>
       <H3>Fields filled by other systems</H3>
       <P>

@@ -1,23 +1,21 @@
 // src/pages/Home.jsx
 //
 // Home (/): where the day starts, for every group and role (Pepper-first
-// step 2b, reports/AI first back office strategy.md "Home: the day comes to
-// the person", decision 2). From the top: the ask bar (step 2c,
-// components/layout/AskBar.jsx: pages and saved reports found as you type with
-// no model call, Enter hands the words to Pepper; asks to tap for the day
-// under it), the person's pins (components/home/Pins.jsx) and suggestions
-// after them (components/home/Suggestions.jsx, step 7a), the day at a glance, what needs doing at the
-// venue grouped Late / Now / Next / Later (GET /api/ops/today, worked out from
-// data and rules, so it all works with Pepper switched off), each task with
-// one action: a form opened right here (the same shared panels the Food
-// safety and Checklists pages use, saving through the same routes) or the page
-// it belongs to; then the week ahead from Local info (WeekAhead): the forecast
-// for each day and the local news, for people who can see Local info.
+// step 2b; the office's look, docs/OFFICE_UI.md 5.4). From the top: hello and
+// what is waiting in one sentence, the day at a glance, then what needs doing
+// at the venue grouped Late / Now / Next / Later (GET /api/ops/today, worked
+// out from data and rules, so it all works with Pepper switched off), each
+// task with one action: a form opened right here (the same shared panels the
+// Food safety and Checklists pages use, saving through the same routes) or
+// the page it belongs to. Under them asks to tap for the day (they go to
+// Pepper; the bar above the page finds pages), the person's pins
+// (components/home/Pins.jsx) and suggestions (components/home/Suggestions.jsx),
+// the managers' Skipped today (components/home/TaskActions.jsx), the week
+// ahead from Local info (WeekAhead) and the For review slot
+// (components/ai/ReviewSlot.jsx). The venue is the office's (layout/venue.jsx).
 // It replaced the Today page (/today, which now sends here) and the
 // Overview's place at / (the tiles are at /overview). A full-screen chat is
-// never the landing page. Under the tasks: the managers' Skipped today
-// (components/home/TaskActions.jsx) and, under the week, the For review slot
-// (components/ai/ReviewSlot.jsx: what waits, with a link to /review).
+// never the landing page.
 //
 // Someone with Manage on Venues in a group of several venues sees Your sites
 // first (components/home/Sites.jsx, step 7c): the venues ranked by what
@@ -25,11 +23,11 @@
 //
 // The parts are exported for the phone's Today (pages/mobile/MobileToday.jsx).
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Home as HomeIcon, Sun, Sunrise, Moon, RefreshCw, Thermometer, Flame, ListChecks, AlertTriangle, Truck, Send,
+  Sun, Sunrise, Moon, RefreshCw, Thermometer, Flame, ListChecks, AlertTriangle, Truck, Send,
   Wallet, ShoppingBag, ClipboardList, CheckCircle2, ExternalLink, ChevronRight, CalendarDays,
   Users, Loader2, Info, CloudSun, BarChart3, Pin, Sparkles, MailWarning, MessageSquare, Monitor, MonitorSmartphone,
   Ban, CalendarRange, Boxes, BadgePercent, ShieldAlert, ReceiptText, Gift,
@@ -44,7 +42,9 @@ import Suggestions from '@/components/home/Suggestions'
 import Sites from '@/components/home/Sites'
 import { TaskActions, TaskMoreButton, TaskOwner, SetAside, SkippedToday } from '@/components/home/TaskActions'
 import ReviewSlot from '@/components/ai/ReviewSlot'
-import AskBar, { useAsk } from '@/components/layout/AskBar'
+import { useAsk } from '@/components/layout/AskBar'
+import { usePageVenue } from '@/components/layout/venue'
+import { Btn, IconBtn, PageHeader, Section } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 export { FormSheet }
@@ -105,27 +105,25 @@ export function firstName(me) {
 export default function Home() {
   const api = useApi()
   const qc = useQueryClient()
-  const [venueId, setVenueId] = useState(readVenue)
   const [form, setForm] = useState(null)
+  const venuesQ = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [venueId, setVenueId] = usePageVenue(venuesQ.data ?? [])
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
   const feed = useQuery({
     queryKey: ['ops-today', venueId],
     queryFn: () => api.get('/ops/today' + (venueId ? '?venue_id=' + venueId : '')),
+    enabled: !!venueId || venuesQ.isSuccess,
     refetchInterval: 60_000,
     retry: (n, err) => err?.status !== 404 && n < 2,
   })
-  // A remembered venue that has gone (or another group's): start again from the first one.
-  const gone = feed.error?.status === 404 && !!venueId
-  useEffect(() => { if (gone) { keepVenue(''); setVenueId('') } }, [gone])
   const d = feed.data
   usePepperPage({ venueId: d?.venue?.id, date: d?.date })
 
-  function pickVenue(id) { keepVenue(id); setVenueId(id) }
   // Your sites (step 7c): a tap shows that venue's day, from the top.
   const scroller = useRef(null)
   function pickSite(id) {
-    if (id !== d?.venue?.id) pickVenue(id)
+    setVenueId(id)
     scroller.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const canSites = me?.permissions?.venues === 'manage' || !!me?.is_platform_admin
@@ -138,65 +136,23 @@ export default function Home() {
     qc.invalidateQueries({ queryKey: ['ops-today'] })
   }
 
-  const { text: hello, Icon: HelloIcon } = greeting(d?.now)
+  const { text: hello } = greeting(d?.now)
   const name = firstName(me)
   const suggestions = useMemo(() => dayAsks(d?.tasks || []), [d?.tasks])
-  const canAskAi = !!useAsk()?.canAskAi
+  const ask = useAsk()
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-page">
-      <div className="bg-background border-b h-14 shrink-0 flex items-center gap-3 px-4 sm:px-6 max-lg:notouch:pl-14">
-        <HomeIcon className="w-5 h-5 text-primary shrink-0" />
-        <h1 className="font-semibold text-lg truncate">Home</h1>
-        <div className="ml-auto flex items-center gap-2 min-w-0">
-          {d?.venues?.length > 1 && (
-            <select value={d.venue.id} onChange={e => pickVenue(e.target.value)} data-testid="today-venue" aria-label="Venue"
-              className="h-12 min-w-0 max-w-[14rem] rounded-md border bg-background px-2 text-sm touch-manipulation">
-              {d.venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
-          )}
-          <button type="button" onClick={() => feed.refetch()} aria-label="Refresh" data-testid="today-refresh"
-            className="w-12 h-12 shrink-0 rounded-md border flex items-center justify-center hover:bg-accent touch-manipulation">
-            <RefreshCw className={cn('w-4 h-4', feed.isFetching && 'animate-spin')} />
-          </button>
-        </div>
-      </div>
+      <PageHeader title={hello + (name ? ', ' + name : '')} says={d ? homeSays(d) : 'Working out your day...'}>
+        <IconBtn icon={RefreshCw} label="Refresh" onClick={() => feed.refetch()} disabled={feed.isFetching} data-testid="today-refresh" />
+      </PageHeader>
 
       <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto" data-testid="home">
-        <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-4">
-          {/* Above the store (step 7c): for Manage on Venues with more than one venue, first. */}
+        <div className="max-w-4xl px-4 sm:px-6 pb-8 space-y-4">
+          <div data-testid="today-greeting">{d && <Glance d={d} />}</div>
+
+          {/* Above the store (step 7c): for Manage on Venues with more than one venue. */}
           <Sites current={d?.venue?.id} onPick={pickSite} enabled={canSites && (d?.venues?.length || 0) > 1} />
-
-          <div className="rounded-lg border bg-background p-4 sm:p-5" data-testid="today-greeting">
-            <div className="flex items-start gap-3">
-              <HelloIcon className="w-7 h-7 text-primary shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="text-xl sm:text-2xl font-semibold leading-tight">{hello}{name ? ', ' + name : ''}</p>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {d ? <>{d.day.replace(/,/g, '').replace(/ \d{4}$/, '')} · {d.now} · {d.venue.name}</> : 'Working out your day...'}
-                </p>
-              </div>
-            </div>
-            {d && <Glance d={d} />}
-          </div>
-
-          {/* The ask bar stands out (the owner, 23 Nov 2026): its own tinted card under the greeting. */}
-          <section className="rounded-xl border-2 border-primary/30 bg-primary/5 p-3 sm:p-4 shadow-sm space-y-2" data-testid="home-ask">
-            <p className="flex items-center gap-2 text-sm font-semibold text-primary px-1">
-              <Sparkles className="w-4 h-4 shrink-0" /> {canAskAi ? 'What do you need? Search or ask ' + ASSISTANT_NAME : 'Find a page'}
-            </p>
-            <AskBar inline suggestions={suggestions} />
-          </section>
-
-          <section className="rounded-lg border bg-background overflow-hidden" data-testid="home-pins">
-            <div className="section-head px-4 py-2.5 flex items-center gap-2">
-              <Pin className="w-4 h-4 shrink-0" />
-              <h2 className="font-semibold">Your pins</h2>
-            </div>
-            <PinStrip className="p-3" />
-            {/* Suggestions after the pins (step 7a): rules on the server, a reason each. */}
-            <Suggestions list={d?.suggestions} onGone={dropSuggestion} />
-          </section>
 
           {feed.isLoading && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center">
@@ -210,9 +166,28 @@ export default function Home() {
             <Note tone="amber">{feed.error.message}. Add a venue first: <Link className="underline" to="/new-location">New venue</Link>.</Note>
           )}
 
+          {/* What needs doing, before anything else to read (docs/OFFICE_UI.md 5.4). */}
           {d && <TaskBoard d={d} onForm={t => setForm({ ...t.action, task: t })} />}
 
           <SkippedToday />
+
+          {ask?.canAskAi && suggestions.length > 0 && (
+            <Section title={'Ask ' + ASSISTANT_NAME} testid="home-ask">
+              <div className="flex flex-wrap gap-2">
+                {suggestions.map(words => <Btn key={words} onClick={() => ask.askPepper(words)}><Sparkles className="w-4 h-4 text-primary" />{words}</Btn>)}
+              </div>
+            </Section>
+          )}
+
+          <section className="rounded-lg border bg-background overflow-hidden" data-testid="home-pins">
+            <div className="section-head px-4 py-2.5 flex items-center gap-2">
+              <Pin className="w-4 h-4 shrink-0" />
+              <h2 className="font-semibold">Your pins</h2>
+            </div>
+            <PinStrip className="p-3" />
+            {/* Suggestions after the pins (step 7a): rules on the server, a reason each. */}
+            <Suggestions list={d?.suggestions} onGone={dropSuggestion} />
+          </section>
 
           {d && <WeekAhead d={d} canSetUp={me?.permissions?.local_info === 'manage'} />}
 
@@ -226,7 +201,17 @@ export default function Home() {
   )
 }
 
-/** Asks to tap under the bar on Home, for what is on today (H6 of docs/CHAT_FIRST.md). */
+/** Home's sentence: the day, and what is waiting for the person. */
+export function homeSays(d) {
+  const day = d.day.replace(/,/g, '').replace(/ \d{4}$/, '')
+  const n = when => (d.tasks || []).filter(t => t.group === when).length
+  const late = n('late'), now = n('now')
+  const waits = late && now ? late + ' late and ' + now + ' due now.' : late ? late + (late === 1 ? ' task is late.' : ' tasks are late.')
+    : now ? now + (now === 1 ? ' task is due now.' : ' tasks are due now.') : 'Nothing is waiting for you.'
+  return day + ', ' + d.now + '. ' + waits
+}
+
+/** Asks to tap on Home, for what is on today (H6 of docs/CHAT_FIRST.md). */
 export function dayAsks(tasks) {
   const areas = new Set(tasks.map(t => t.area))
   return [

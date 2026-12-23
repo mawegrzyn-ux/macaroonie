@@ -344,7 +344,7 @@ export default function NewLocation() {
   const readOnly = loaded && !canManage
   return (
     <div className="flex flex-col h-full overflow-hidden" data-testid="new-location">
-      <div className="flex items-center gap-3 px-4 lg:px-6 h-14 border-b shrink-0 bg-background max-lg:notouch:pl-14">
+      <div className="flex items-center gap-3 px-4 lg:px-6 h-14 border-b shrink-0 bg-background">
         {id && <button type="button" onClick={() => nav('/new-location')} className="p-2 -ml-2 rounded-lg touch-manipulation lg:hidden" aria-label="All venue setups"><ArrowLeft className="w-5 h-5" /></button>}
         <Store className="w-5 h-5 text-primary" />
         <h1 className="font-semibold truncate">New venue</h1>

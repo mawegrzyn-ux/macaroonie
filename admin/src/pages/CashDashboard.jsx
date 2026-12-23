@@ -23,7 +23,6 @@ export const CASH_DASHBOARD_CONFIG = {
   primaryGroup: 'cash',
   defaultNav:   'week',
   // Same rule as the Cash Recon page: always show the venue picker.
-  alwaysShowVenuePicker: true,
   emptyText:   'No cash dashboards yet. Create one to lay out the week grid, balances, wages and petty cash.',
   emptyWidgetsText: 'No widgets on this dashboard yet. Add the reconciliation grid, a balance, the days of the week, or any other widget.',
 }

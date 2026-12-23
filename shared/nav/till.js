@@ -15,6 +15,7 @@ export const pages = [
   {
     path: '/pos/tills', label: 'Tills', icon: 'MonitorSmartphone', module: 'pos_setup',
     section: 'Store tech', order: 20, catalogOrder: 190,
+    asks: ['till', 'tills'],
     keywords: 'tills till epos devices link pair code order numbers receipt choice',
     description: 'The tills at a venue: link a till by its code, name it, and choose its revenue stream, layout and printers.',
   },

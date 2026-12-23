@@ -13,7 +13,7 @@ export function Section() {
     <section id="hs-action-log" data-help="">
       <H2>H&amp;S Action Log</H2>
       <P>
-        The <strong>Action log</strong> page (sidebar nav) is a general facilities and
+        The <strong>Action log</strong> page (in the menu) is a general facilities and
         compliance to-do list per venue — repairs, records, training, cleaning, or anything
         else that needs tracking with a due date and an owner. Unlike Food safety and
         Checklists, it isn't tied to a specific day; items stay open until someone marks

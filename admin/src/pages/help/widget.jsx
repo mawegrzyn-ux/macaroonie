@@ -20,7 +20,7 @@ export function Section() {
       <H3>Testing the widget</H3>
       <P>
         Before embedding on your website, use the built-in test page at{' '}
-        <strong>Widget Test</strong> in the sidebar. This runs the full booking flow in your
+        <strong>Widget Test</strong> in the menu. This runs the full booking flow in your
         browser so you can confirm slots appear correctly and bookings land in the Timeline.
       </P>
 

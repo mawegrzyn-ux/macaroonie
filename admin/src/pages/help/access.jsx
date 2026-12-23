@@ -13,7 +13,7 @@ export function Section() {
     <section id="access" data-help="">
       <H2>Modules &amp; Roles</H2>
       <P>
-        The <strong>Access</strong> page (sidebar, owner-only) controls two layers of
+        The <strong>Access</strong> page (in the menu, owner-only) controls two layers of
         access for your tenant: which features are turned on at all, and who can do
         what within them.
       </P>

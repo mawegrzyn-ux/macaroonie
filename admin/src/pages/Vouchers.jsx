@@ -25,7 +25,7 @@
 // before it closes them, as the editor's own Back button does. One question
 // at a time: a tab's question closes the editor's (tabAsking), and the
 // editor's Back closes the tab's (onAsk). A reload or closing the browser tab
-// asks too (beforeunload), and so do the sidebar and the search, which read
+// asks too (beforeunload), and so do the menu and the search, which read
 // the same listener (components/layout/leaveGuard.jsx). The browser's Back
 // leaves without asking (no router blocker in the app).
 

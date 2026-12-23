@@ -91,13 +91,13 @@ export default function CountReview({ count: c, onClose, onChanged }) {
           )}
           {c.can_approve && (asking === 'approve' ? (
             <span className="inline-flex gap-1">
-              <button type="button" className={btn.primary + ' h-12'} onClick={() => act.mutate('approve')} disabled={act.isPending} data-testid="stock-count-approve-yes">
+              <button type="button" className={cn(btn.primary, 'h-12')} onClick={() => act.mutate('approve')} disabled={act.isPending} data-testid="stock-count-approve-yes">
                 {act.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Yes, approve: on hand becomes these counts
               </button>
-              <button type="button" className={btn.outline + ' h-12'} onClick={() => setAsking(null)}>Not yet</button>
+              <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setAsking(null)}>Not yet</button>
             </span>
           ) : (
-            <button type="button" className={btn.primary + ' h-12'} onClick={() => setAsking('approve')} data-testid="stock-count-approve">
+            <button type="button" className={cn(btn.primary, 'h-12')} onClick={() => setAsking('approve')} data-testid="stock-count-approve">
               <CheckCircle2 className="w-4 h-4" />Approve
             </button>
           ))}
@@ -114,16 +114,16 @@ function ManageActions({ c, asking, setAsking, act }) {
   if (!c.can_manage) return null
   return (
     <>
-      <button type="button" className={btn.outline + ' h-12'} onClick={() => act.mutate('reopen')} disabled={act.isPending} data-testid="stock-count-reopen">
+      <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => act.mutate('reopen')} disabled={act.isPending} data-testid="stock-count-reopen">
         <Undo2 className="w-4 h-4" />Back to counting
       </button>
       {asking === 'cancel' ? (
         <span className="inline-flex gap-1">
           <button type="button" className="h-12 px-3 rounded-lg bg-destructive text-destructive-foreground text-sm" onClick={() => act.mutate('cancel')} data-testid="stock-count-cancel-yes">Yes, cancel it</button>
-          <button type="button" className={btn.outline + ' h-12'} onClick={() => setAsking(null)}>Keep it</button>
+          <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setAsking(null)}>Keep it</button>
         </span>
       ) : (
-        <button type="button" className={btn.ghost + ' h-12'} onClick={() => setAsking('cancel')} data-testid="stock-count-cancel">Cancel count</button>
+        <button type="button" className={cn(btn.ghost, 'h-12')} onClick={() => setAsking('cancel')} data-testid="stock-count-cancel">Cancel count</button>
       )}
     </>
   )

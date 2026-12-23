@@ -12,7 +12,7 @@ export function Section() {
     <section id="changelog" data-help="">
       <H2>What is new</H2>
       <P>
-        The <strong>What is new</strong> page (<strong>sidebar nav</strong>) shows a timeline of
+        The <strong>What is new</strong> page (in the menu) shows a timeline of
         platform updates, new features, and bug fixes published by the platform team. Each entry
         has a title, date, category (feature / fix / improvement / deprecation), and description.
       </P>

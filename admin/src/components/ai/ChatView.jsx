@@ -1,7 +1,7 @@
 // src/components/ai/ChatView.jsx
 //
 // Pepper, the staff AI assistant chat (migration 148), shared by the
-// assistant drawer (AssistantDrawer.jsx, opened from the sidebar's Ask
+// assistant drawer (AssistantDrawer.jsx, opened from the menu's Ask
 // Pepper), the Pepper page (/ai) and the phone app (/mobile/assistant).
 // Talks to /api/ai:
 // POST /chat runs a turn, streamed (api.stream): the reply's text shows as it

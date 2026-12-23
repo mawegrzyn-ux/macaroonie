@@ -127,7 +127,7 @@ export function Section() {
           },
           {
             q: 'I want to change the brand colour / make the portal look different.',
-            a: 'Go to Settings in the sidebar. In the Appearance section, pick a colour using the colour picker, type a hex value directly, or select one of the preset swatches. The change applies instantly across the whole portal. Settings are saved in your browser and persist across sessions.',
+            a: 'Go to Settings, Your group\'s look. Pick a colour, or type its code, choose whether the menu down the left takes it or is dark, and tap Save the look. Everyone in your group\'s office sees it. You need Manage on Settings.',
           },
           {
             q: 'The + New booking button has disappeared from the toolbar.',
@@ -135,11 +135,11 @@ export function Section() {
           },
           {
             q: 'The venue selector / refresh / fullscreen controls are gone from the Timeline toolbar.',
-            a: 'These controls moved to the sidebar (left menu). They appear above the logout button when you are on the Timeline page. If the sidebar is collapsed to icon-only mode, you will see small icon buttons; expand the sidebar to see the full labels.',
+            a: 'The venue is in the bar at the top of every page. Refresh, Full screen and View (how the Timeline is drawn) are at the top right of the Timeline.',
           },
           {
             q: 'How do I hide cancelled and no-show bookings from the Timeline?',
-            a: 'In the sidebar, while on the Timeline page, tap the Inactive toggle. This hides cancelled, no-show, and checked-out bookings from the canvas. Tap it again to show them. The setting persists across sessions — it is also configurable as a default in Settings → Timeline defaults.',
+            a: 'On the Timeline, tap View at the top right and switch on Hide finished and cancelled. Cancelled, no-show and checked-out bookings go from the grid; switch it off to show them. It stays as you left it on this device.',
           },
           {
             q: 'How do I edit the start time and end time of a booking from the drawer?',
@@ -159,11 +159,11 @@ export function Section() {
           },
           {
             q: 'How do I make the Timeline tiles show the phone number and table allocation?',
-            a: 'Tap the Detail toggle in the sidebar (on the Timeline page) to switch to Detailed tile mode. Each tile will expand to show three lines: name + covers, phone number, and table allocation. You can set Detailed as the default in Settings → Timeline defaults → Default tile mode.',
+            a: 'On the Timeline, tap View at the top right and switch on More on each booking (Detailed tile mode). Each tile will expand to show three lines: name + covers, phone number, and table allocation. You can set Detailed as the default in Settings → Timeline defaults → Default tile mode.',
           },
           {
             q: 'The booking tiles are too small to read on my large monitor.',
-            a: 'Two options: (1) In Settings → Timeline defaults, increase the Compact tile size from S to M or L for larger text and row height while staying in compact mode. (2) Switch to Detailed mode using the Detail toggle in the sidebar for the fullest information display. You can also enable Wide time columns in Settings to spread the Timeline out horizontally.',
+            a: 'Two options: (1) In Settings → Timeline defaults, increase the Compact tile size from S to M or L for larger text and row height while staying in compact mode. (2) Switch on More on each booking under View on the Timeline for the fullest information display. You can also enable Wide time columns in Settings to spread the Timeline out horizontally.',
           },
           {
             q: 'Can I make the hour columns wider so I can see booking times more clearly?',

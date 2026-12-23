@@ -24,7 +24,6 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
-import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { WeekWagesEditor } from '@/components/cashRecon/WagesTable'
 import { LoyverseSettings } from '@/components/cashRecon/Loyverse'
 import { GloriaFoodSettings, GloriaFoodOrdersButton } from '@/components/cashRecon/GloriaFood'
@@ -39,6 +38,8 @@ import {
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { photoCapture } from '../lib/officeApp'
+import { usePageVenue } from '@/components/layout/venue'
+import { WorkBar } from '@/components/kit'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 
@@ -467,22 +468,6 @@ function NoteButton({ label, value, onSave }) {
   )
 }
 
-// ── Venue selector ───────────────────────────────────────────────────────────
-
-function VenueSelector({ venues, venueId, setVenueId }) {
-  return (
-    <select
-      value={venueId ?? ''}
-      onChange={e => setVenueId(e.target.value)}
-      className="h-10 rounded-xl border bg-background px-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40"
-    >
-      {venues.map(v => (
-        <option key={v.id} value={v.id}>{v.name}</option>
-      ))}
-    </select>
-  )
-}
-
 // ── WEEK RECON MATHS (shared) ─────────────────────────────────────────────────
 //
 // The one implementation of the week grid's figures: day/week totals and
@@ -694,7 +679,7 @@ function WeekSubmit({ venueId, weekStart, beforeSubmit, compact = false, classNa
 // embedded (Cash Recon Dashboard's grid widget), where the host supplies
 // the venue and week instead.
 
-export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings, onToggleMode, hideHeader }) {
+export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings, onToggleMode, hideHeader }) {
   const api = useApi()
   const qc  = useQueryClient()
   const { canUse } = usePermission('cash_recon')
@@ -908,8 +893,7 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
       {!hideHeader && (
-        <div className="sticky top-0 z-20 bg-background border-b px-4 max-lg:notouch:pl-14 py-2 flex items-center gap-2 shrink-0">
-          <VenueSelector venues={venues} venueId={venueId} setVenueId={setVenueId} />
+        <WorkBar title="Cash recon" className="sticky top-0 z-20">
           <div className="flex items-center gap-1">
             <button type="button" onClick={() => leave(() => setWeekStart(getMonday(subWeeks(parseISO(weekStart), 1))))}
               className="flex items-center justify-center w-8 h-8 rounded-lg touch-manipulation hover:bg-muted"><ChevronLeft className="w-4 h-4" /></button>
@@ -931,7 +915,7 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
               <Settings className="w-4 h-4" />
             </button>
           </div>
-        </div>
+        </WorkBar>
       )}
 
       {/* Table */}
@@ -1141,7 +1125,7 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
 
 // ── WEEK VIEW ────────────────────────────────────────────────────────────────
 
-function WeekView({ venueId, venues, setVenueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings, onToggleMode }) {
+function WeekView({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings, onToggleMode }) {
   const api = useApi()
   const { data: weekData } = useQuery({
     queryKey: ['cash-recon-week', venueId, weekStart],
@@ -1166,8 +1150,7 @@ function WeekView({ venueId, venues, setVenueId, weekStart, setWeekStart, onSele
   return (
     <div className="flex flex-col h-full overflow-y-auto">
       {/* Header */}
-      <div className="sticky top-0 z-10 bg-background border-b px-4 max-lg:notouch:pl-14 py-3 flex items-center gap-2">
-        <VenueSelector venues={venues} venueId={venueId} setVenueId={setVenueId} />
+      <WorkBar title="Cash recon" className="sticky top-0 z-10">
         <div className="flex items-center gap-1 ml-auto">
           <IconBtn onClick={() => setWeekStart(format(subWeeks(parseISO(weekStart), 1), 'yyyy-MM-dd'))} title="Previous week">
             <ChevronLeft className="w-4 h-4" />
@@ -1200,7 +1183,7 @@ function WeekView({ venueId, venues, setVenueId, weekStart, setWeekStart, onSele
         <IconBtn onClick={onSettings} title="Settings">
           <Settings className="w-4 h-4" />
         </IconBtn>
-      </div>
+      </WorkBar>
 
       <div className="p-4 space-y-3">
         {/* Week label */}
@@ -1582,7 +1565,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
     <div className="flex flex-col h-full overflow-y-auto">
       {/* Header */}
       {!hideHeader && (
-        <div className="sticky top-0 z-10 bg-background border-b px-4 max-lg:notouch:pl-14 py-3 flex items-center gap-3">
+        <div className="sticky top-0 z-10 bg-background border-b px-4 py-3 flex items-center gap-3">
           <IconBtn onClick={() => leave(onBack)} title="Back to week"><ArrowLeft className="w-5 h-5" /></IconBtn>
           <div>
             <div className="text-sm font-semibold">{format(parseISO(date), 'EEEE d MMMM yyyy')}</div>
@@ -2221,7 +2204,7 @@ function WagesView({ venueId, weekStart, onBack }) {
   const { canUse, canManage } = usePermission('cash_recon')
   return (
     <div className="flex flex-col h-full overflow-y-auto">
-      <div className="sticky top-0 z-10 bg-background border-b px-4 max-lg:notouch:pl-14 py-3 flex items-center gap-3">
+      <div className="sticky top-0 z-10 bg-background border-b px-4 py-3 flex items-center gap-3">
         <IconBtn onClick={onBack} title="Back"><ArrowLeft className="w-5 h-5" /></IconBtn>
         <div className="text-sm font-semibold">Wages — Week of {format(parseISO(weekStart), 'd MMMM yyyy')}</div>
       </div>
@@ -2301,7 +2284,7 @@ function SettingsView({ venueId, onBack }) {
   return (
     <div className="flex flex-col h-full overflow-y-auto">
       {/* Header */}
-      <div className="sticky top-0 z-10 bg-background border-b px-4 max-lg:notouch:pl-14 py-3 flex items-center gap-3">
+      <div className="sticky top-0 z-10 bg-background border-b px-4 py-3 flex items-center gap-3">
         <IconBtn onClick={onBack} title="Back"><ArrowLeft className="w-5 h-5" /></IconBtn>
         <span className="text-sm font-semibold">Cash Recon Settings</span>
       </div>
@@ -2944,36 +2927,22 @@ function ExpenseCategoriesTab({ venueId, items, onRefetch, api }) {
 
 export default function CashRecon() {
   const api = useApi()
-  const { venueId: tlVenueId, setVenueId: setTlVenueId } = useTimelineSettings()
 
   const [view,       setView]      = useState('week')
   const [weekStart,  setWeekStart] = useState(getMonday(new Date()))
   const [dayDate,    setDayDate]   = useState(null)
-  const [venueId,    setVenueIdL]  = useState(tlVenueId ?? null)
   const [spreadMode, setSpreadMode] = useState(true)
-  usePepperPage(view === 'day' ? { venueId, date: dayDate } : { venueId, week: weekStart })
-
-  // Keep local venueId in sync with TimelineSettings context
-  function setVenueId(id) {
-    setVenueIdL(id)
-    setTlVenueId(id)
-  }
 
   const { data: venues = [], isSuccess: venuesLoaded } = useQuery({
     queryKey: ['venues'],
     queryFn:  () => api.get('/venues'),
   })
 
-  // Auto-select first venue when list loads
-  useEffect(() => {
-    if (!venueId && venues.length > 0) {
-      setVenueId(venues[0].id)
-    }
-  }, [venues, venueId])
+  const [venueId, setVenueId] = usePageVenue(venues)
+  usePepperPage(view === 'day' ? { venueId, date: dayDate } : { venueId, week: weekStart })
 
   // ?venue=&date=&week=&tab= from a link (Pepper's open_page, lib/deepLink.js):
-  // set once, a venue only when it is one of the tenant's (after the default
-  // above, so the link's venue wins). A date opens that day; tab=wages the
+  // set once, a venue only when it is one of the tenant's . A date opens that day; tab=wages the
   // week's wages, tab=week the week (of the date when there is one).
   useDeepLink('/cash-recon', {
     ready: venuesLoaded,
@@ -3013,14 +2982,13 @@ export default function CashRecon() {
   }
 
   return (
+    // Each view is keyed by the venue: what was typed at one never saves at another.
     <div className="h-full flex flex-col">
       {view === 'week' && (
         spreadMode
           ? <SpreadsheetView
-              key={venueId} // the cells typed at one venue never go to another
+              key={venueId}
               venueId={venueId}
-              venues={venues}
-              setVenueId={setVenueId}
               weekStart={weekStart}
               setWeekStart={setWeekStart}
               onSelectDay={goDay}
@@ -3029,9 +2997,8 @@ export default function CashRecon() {
               onToggleMode={() => setSpreadMode(false)}
             />
           : <WeekView
+              key={venueId}
               venueId={venueId}
-              venues={venues}
-              setVenueId={setVenueId}
               weekStart={weekStart}
               setWeekStart={setWeekStart}
               onSelectDay={goDay}
@@ -3042,6 +3009,7 @@ export default function CashRecon() {
       )}
       {view === 'day' && dayDate && (
         <DayView
+          key={venueId}
           venueId={venueId}
           date={dayDate}
           onBack={goBack}
@@ -3049,6 +3017,7 @@ export default function CashRecon() {
       )}
       {view === 'wages' && (
         <WagesView
+          key={venueId}
           venueId={venueId}
           weekStart={weekStart}
           onBack={goBack}
@@ -3056,6 +3025,7 @@ export default function CashRecon() {
       )}
       {view === 'settings' && (
         <SettingsView
+          key={venueId}
           venueId={venueId}
           onBack={goBack}
         />

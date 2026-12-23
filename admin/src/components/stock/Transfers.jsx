@@ -108,10 +108,10 @@ function SendTransfer({ venueId, editing = null, onDone }) {
       <Field label="Note (optional)">
         <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} className={cn(inputCls, 'h-12')} placeholder="For the weekend" />
       </Field>
-      <button type="button" className={btn.primary + ' h-12'} disabled={!ready || send.isPending} onClick={() => send.mutate()} data-testid="transfer-send-save">
+      <button type="button" className={cn(btn.primary, 'h-12')} disabled={!ready || send.isPending} onClick={() => send.mutate()} data-testid="transfer-send-save">
         {send.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />}{editing ? 'Save the changes' : 'Send ' + (lines.length ? lines.length + ' item' + (lines.length === 1 ? '' : 's') : '')}
       </button>
-      {editing && <button type="button" className={btn.outline + ' h-12 ml-2'} onClick={() => onDone?.()} data-testid="transfer-edit-close">Keep it as it was</button>}
+      {editing && <button type="button" className={cn(btn.outline, 'h-12 ml-2')} onClick={() => onDone?.()} data-testid="transfer-edit-close">Keep it as it was</button>}
       <ErrorNote error={send.error} />
     </div>
   )
@@ -173,10 +173,10 @@ function Receive({ transfer, onDone }) {
       })}
       <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} placeholder="A note (optional): one tray short" className={cn(inputCls, 'h-12')} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={btn.primary + ' h-12'} disabled={receive.isPending || t.lines.some(l => got[l.id]?.qty == null)} onClick={() => receive.mutate(true)} data-testid="transfer-receive-save">
+        <button type="button" className={cn(btn.primary, 'h-12')} disabled={receive.isPending || t.lines.some(l => got[l.id]?.qty == null)} onClick={() => receive.mutate(true)} data-testid="transfer-receive-save">
           {receive.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Receive it: nothing more is coming
         </button>
-        <button type="button" className={btn.outline + ' h-12'} disabled={receive.isPending || !t.lines.some(l => Number(got[l.id]?.qty) > 0)} onClick={() => receive.mutate(false)} data-testid="transfer-receive-part">
+        <button type="button" className={cn(btn.outline, 'h-12')} disabled={receive.isPending || !t.lines.some(l => Number(got[l.id]?.qty) > 0)} onClick={() => receive.mutate(false)} data-testid="transfer-receive-part">
           Part arrived: the rest is still coming
         </button>
       </div>
@@ -226,7 +226,7 @@ function TransferCard({ t, values, open, onOpen, venueId }) {
       ))}
       {editing && full && <SendTransfer venueId={venueId} editing={full} onDone={() => setEditing(false)} />}
       {t.can_edit && !incoming && !editing && (
-        <button type="button" className={btn.outline + ' mr-2'} onClick={() => setEditing(true)} data-testid="transfer-edit">Change it</button>
+        <button type="button" className={cn(btn.outline, 'mr-2')} onClick={() => setEditing(true)} data-testid="transfer-edit">Change it</button>
       )}
       {t.can_cancel && !incoming && !editing && (asking ? (
         <span className="inline-flex flex-wrap gap-1">

@@ -656,7 +656,7 @@ function Builder({ catalogue, id, from, initial }) {
 
   return (
     <div className="relative flex flex-col h-full overflow-hidden" data-testid="report-builder" data-layout={wide ? 'wide' : 'tabs'} data-dirty={dirty ? '1' : '0'}>
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2 max-lg:notouch:pl-14 border-b shrink-0 min-h-[56px] bg-background">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b shrink-0 min-h-[56px] bg-background">
         <button type="button" onClick={() => go(backTo)} aria-label="Back" title="Back"
           className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation shrink-0">
           <ChevronLeft className="w-5 h-5" />

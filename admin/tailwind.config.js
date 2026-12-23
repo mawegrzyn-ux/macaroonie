@@ -83,12 +83,9 @@ export default {
     },
   },
   plugins: [
-    // `notouch:` applies only on non-touch devices. main.jsx sets
-    // <html data-touch> when navigator.maxTouchPoints > 0 (the same IS_TOUCH
-    // test AppShell uses), so this matches AppShell's sidebar behaviour
-    // exactly. Main use: `max-lg:notouch:pl-14` reserves room for the
-    // floating hamburger, which only exists on non-touch screens below lg
-    // (touch devices get a dedicated burger rail instead).
+    // `notouch:` applies only on non-touch devices: main.jsx sets
+    // <html data-touch> when navigator.maxTouchPoints > 0. Main use: words
+    // about the keyboard (Ctrl K).
     // `touch:` is the other half: only on touch devices. Main use:
     // `touch:max-[700px]:bottom-[4.5rem]` lifts something pinned to the foot
     // of a page above the floating Mobile view button, which shows on touch
@@ -96,6 +93,10 @@ export default {
     plugin(({ addVariant }) => {
       addVariant('notouch', ':root:not([data-touch]) &')
       addVariant('touch', ':root[data-touch] &')
+      // `office:` applies only in the office (AppShell puts data-office on
+      // <html>, index.css): how the kit's parts (components/kit) look there
+      // while the phone app, which shares them, keeps its look.
+      addVariant('office', ':root[data-office] &')
     }),
   ],
 }

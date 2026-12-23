@@ -36,7 +36,7 @@ export default function AiAssistant() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 h-14 border-b shrink-0 bg-background max-lg:notouch:pl-14">
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 h-14 border-b shrink-0 bg-background">
         <div className="min-w-0">
           <h1 className="font-semibold flex items-center gap-2"><Sparkles className="w-4 h-4" /> {ASSISTANT_NAME}</h1>
           <p className="text-xs text-muted-foreground truncate">Your assistant for every part of the app, here, on your phone and in AI apps</p>

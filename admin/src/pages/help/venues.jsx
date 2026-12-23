@@ -19,7 +19,7 @@ export function Section() {
 
       <H3>Creating a venue</H3>
       <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
-        <li>Go to <strong>Venues</strong> in the sidebar and tap <strong>New venue</strong> (or Venues &gt; New venue in the menu).</li>
+        <li>Go to <strong>Venues</strong> in the menu and tap <strong>New venue</strong> (or Venues &gt; New venue in the menu).</li>
         <li>Pick <strong>From scratch</strong>, or <strong>Like a venue you have</strong> to copy one of your venues.</li>
         <li>Go through the steps: the name, address and — most importantly — the correct timezone come first.</li>
         <li>Check it on the last step and tap <strong>Create</strong>. The venue appears in the Venues list. See Setting up a new venue below.</li>

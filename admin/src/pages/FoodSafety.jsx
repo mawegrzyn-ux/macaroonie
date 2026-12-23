@@ -3,7 +3,7 @@
 // fridges, hold stations, check times and cooking sessions are set up in
 // H&S settings (components/hs/HsSetup.jsx).
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Thermometer, Truck, Flame, ChefHat } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -15,6 +15,7 @@ import { useDeepLink } from '@/lib/deepLink'
 import {
   TempChecksTable, DeliveryChecksBoard, HoldChecksTable, CookingChecksPanel, EndOfDayReview,
 } from '@/components/foodSafety/shared'
+import { usePageVenue } from '@/components/layout/venue'
 
 const TABS = [
   { key: 'today',     label: 'Today',     icon: Thermometer },
@@ -44,22 +45,18 @@ export default function FoodSafety() {
   const api = useApi()
 
   const [tab, setTab] = useState('today')
-  const [venueId, setVenueId] = useState('')
   const [date, setDate] = useState(todayStr())
-  usePepperPage({ venueId, date })
 
   const { data: venues = [], isSuccess: venuesLoaded } = useQuery({
     queryKey: ['venues'],
     queryFn: () => api.get('/venues'),
   })
 
-  useEffect(() => {
-    if (!venueId && venues.length) setVenueId(venues[0].id)
-  }, [venues, venueId])
+  const [venueId, setVenueId] = usePageVenue(venues)
+  usePepperPage({ venueId, date })
 
   // ?venue=&date=&tab= from a link (Pepper's open_page, lib/deepLink.js): set
-  // once, a venue only when it is one of the tenant's. After the first-venue
-  // default above, so the link's venue wins.
+  // once, a venue only when it is one of the tenant's.
   useDeepLink('/food-safety', {
     ready: venuesLoaded,
     apply: l => {
@@ -95,12 +92,6 @@ export default function FoodSafety() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
           <h1 className="text-2xl font-bold">Food safety</h1>
           <div className="flex flex-wrap items-center gap-2">
-            {venues.length > 1 && (
-              <select value={venueId} onChange={e => setVenueId(e.target.value)}
-                className="border rounded px-3 py-2 text-sm bg-background min-h-[44px]">
-                {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-              </select>
-            )}
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
               className="border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
             <HsSettingsButton venueId={venueId || null} />

@@ -61,7 +61,7 @@ export default function Review() {
 
   return (
     <div className="h-full overflow-y-auto bg-page" data-testid="review">
-      <div className="flex items-center gap-3 px-4 sm:px-6 min-h-14 py-2 border-b bg-background max-lg:notouch:pl-14">
+      <div className="flex items-center gap-3 px-4 sm:px-6 min-h-14 py-2 border-b bg-background">
         <Inbox className="w-5 h-5 text-primary shrink-0" />
         <div className="min-w-0">
           <h1 className="font-semibold">For review</h1>

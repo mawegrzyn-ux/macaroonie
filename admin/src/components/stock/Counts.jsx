@@ -53,7 +53,7 @@ export function StartCount({ venueId, onStarted }) {
             </Field>
           )
         )}
-        <button type="button" className={btn.primary + ' h-12'} disabled={start.isPending || noLists} onClick={() => start.mutate()} data-testid="stock-start-go">
+        <button type="button" className={cn(btn.primary, 'h-12')} disabled={start.isPending || noLists} onClick={() => start.mutate()} data-testid="stock-start-go">
           {start.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}Start counting
         </button>
         {start.error?.body?.code !== 'open_count' && <ErrorNote error={start.error} />}
@@ -68,7 +68,7 @@ export default function Counts({ venueId, countId, onOpenCount }) {
   if (countId) {
     return (
       <div className="space-y-3">
-        <button type="button" className={btn.ghost + ' h-12'} onClick={() => onOpenCount(null)} data-testid="stock-count-back">
+        <button type="button" className={cn(btn.ghost, 'h-12')} onClick={() => onOpenCount(null)} data-testid="stock-count-back">
           <ChevronLeft className="w-4 h-4" />All counts
         </button>
         <Suspense fallback={<Loader2 className="w-5 h-5 animate-spin" />}>

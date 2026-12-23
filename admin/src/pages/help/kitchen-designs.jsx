@@ -68,7 +68,7 @@ export function Section() {
         <li><strong>Save</strong> stores the whole design, and every screen that shows it changes at once. The top of the designer says how many screens show it (<strong>Show</strong> lists them and their locations).</li>
         <li><strong>Discard</strong> puts back what was last saved. <strong>Save as</strong> keeps your changes as a new design (the one you opened stays as it was) and opens it.</li>
         <li>If someone else saved the design after you opened it, Save says who and when: <strong>Discard</strong> to see theirs, or <strong>Save as</strong> to keep yours.</li>
-        <li>Leaving with changes not saved asks first when you press <strong>Kitchen screens</strong> at the top, open another page from the sidebar or the search (Ctrl K), or reload or close the tab. The browser&apos;s Back button leaves without asking, so save first.</li>
+        <li>Leaving with changes not saved asks first when you press <strong>Kitchen screens</strong> at the top, open another page from the menu or the search (Ctrl K), or reload or close the tab. The browser&apos;s Back button leaves without asking, so save first.</li>
       </ul>
 
       <H3>The default and a screen&apos;s own design</H3>

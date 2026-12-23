@@ -185,10 +185,11 @@
     },
     {
       "id": "areas", "name": "Areas", "group": "pipeline", "kind": "steps",
-      "command": "node scripts/check-areas.mjs; node scripts/check-areas.mjs imports; node scripts/testing/catalogue.mjs check",
+      "command": "node scripts/check-areas.mjs; node scripts/check-areas.mjs imports; node scripts/check-kit.mjs; node scripts/testing/catalogue.mjs check",
       "needs": [], "wipes": null,
       "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "areas", "trigger": "Every pull request and every push to main" },
       "checks": [
+        { "name": "No new hand-drawn controls in the office", "match": "name: The office kit" },
         { "name": "The map: no file claimed by two areas", "match": "name: The map" },
         { "name": "No new import into another area's private files", "match": "name: Imports across areas" },
         { "name": "Every test file is in a suite of the Tests list", "match": "name: Every test file in a suite" }

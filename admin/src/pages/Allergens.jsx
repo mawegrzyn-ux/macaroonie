@@ -18,7 +18,7 @@ export default function Allergens() {
 
   return (
     <div className="h-full overflow-y-auto bg-page">
-      <div className="px-4 sm:px-6 max-lg:notouch:pl-14 py-3 border-b bg-background flex flex-wrap items-center gap-3">
+      <div className="px-4 sm:px-6 py-3 border-b bg-background flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-lg font-semibold flex items-center gap-2">
             <Wheat className="w-5 h-5 text-primary" /> Allergens

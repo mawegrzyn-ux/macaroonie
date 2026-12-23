@@ -153,17 +153,13 @@ export function Section() {
         <li><strong>A user with exactly one tenant</strong> (and not a platform admin) is auto-signed into it — no picker is ever shown, not even for a single frame (the loading state is held until the auto-select effect has run).</li>
         <li><strong>A returning multi-tenant user</strong> whose stored pick is still valid for their account (<Mono>{'GET /me'}</Mono>'s <Mono>current_tenant.id</Mono> matches the stored id) is signed straight back into that tenant — this is the "last one" behaviour, and it's just localStorage persistence plus the existing membership check, no separate "last used" column.</li>
         <li><strong>A login with an organisation</strong> (the person picked a restaurant on Auth0's organisation screen, or came through an invitation): the ID token's <Mono>org_id</Mono> wins over the stored pick once per login. <Mono>getIdTokenClaims()</Mono> gives <Mono>org_id</Mono> and the session <Mono>sid</Mono>; when <Mono>{"'<org_id>|<sid>'"}</Mono> differs from <Mono>localStorage.maca_login_org</Mono>, the tenant with that <Mono>auth0_org_id</Mono> becomes the stored pick and the key is saved, so a refreshed token doesn't count as a new login and switching in the sidebar afterwards sticks. Before this, a person with two restaurants who picked one at login kept working in the one this browser used last.</li>
-        <li><strong>The phone app (<Mono>/mobile</Mono>)</strong> has no sidebar: <Mono>MobileShell</Mono>&apos;s header shows <Mono>me.current_tenant.name</Mono> next to the page&apos;s title on every page, and, with more than one tenant, a switch button next to sign out that opens <Mono>TenantSwitcherModal</Mono>. A pick stores the tenant (<Mono>setSelectedTenant()</Mono>) and opens the module&apos;s own path with <Mono>window.location.assign()</Mono>, dropping the query (an order or PO id there would be the other tenant&apos;s).</li>
+        <li><strong>The phone app (<Mono>/mobile</Mono>)</strong> has no rail: <Mono>MobileShell</Mono>&apos;s header shows <Mono>me.current_tenant.name</Mono> next to the page&apos;s title on every page, and, with more than one tenant, a switch button next to sign out that opens <Mono>TenantSwitcherModal</Mono>. A pick stores the tenant (<Mono>setSelectedTenant()</Mono>) and opens the module&apos;s own path with <Mono>window.location.assign()</Mono>, dropping the query (an order or PO id there would be the other tenant&apos;s).</li>
         <li><strong>A multi-tenant user with no valid stored pick</strong> (first login on this browser, or their stored tenant was revoked) sees a mandatory <Mono>TenantSwitcherModal</Mono> — no close button, no backdrop dismiss, just the tenant list plus a Sign out link.</li>
-        <li>Once inside the app, <Mono>AppShell</Mono>'s expanded-sidebar header shows the
-        current tenant's name in place of a static "Macaroonie" wordmark, with a small
-        chevron next to it whenever <Mono>{'GET /me'}</Mono>'s <Mono>available_tenants</Mono>{' '}
-        has more than one entry; tapping the name or the chevron opens the same{' '}
-        <Mono>TenantSwitcherModal</Mono> (dismissible this time) — picking a tenant calls{' '}
-        <Mono>setSelectedTenant()</Mono> then reloads the page so every query re-fetches under
-        the new <Mono>X-Tenant-Id</Mono>. A single-tenant user sees their tenant's name as
-        plain (non-interactive) text; the collapsed icon-rail sidebar keeps its own separate
-        chevron button below the logo for the same modal.</li>
+        <li>Once inside the app, the person&apos;s key at the foot of the rail (<Mono>Rail.jsx</Mono>) names the tenant and,
+        with more than one in <Mono>{'GET /me'}</Mono>&apos;s <Mono>available_tenants</Mono>, has Switch restaurant: the
+        same <Mono>TenantSwitcherModal</Mono> (dismissible this time). Picking a tenant asks first about work not saved
+        (<Mono>goNow()</Mono>), calls <Mono>setSelectedTenant()</Mono> and reloads the page, so every query fetches again
+        under the new <Mono>X-Tenant-Id</Mono>.</li>
       </ul>
       <InfoBox type="info">
         An Auth0 org switch (re-authenticating with a different Auth0 organisation) is a
@@ -239,7 +235,7 @@ export function Section() {
         <Mono>beforeunload</Mono> and reports whether a listener cancelled it (the designers&apos; leave guards:{' '}
         <Mono>ReportBuilder</Mono>, <Mono>ReportPageEditor</Mono>, <Mono>PageBuilder</Mono>, <Mono>VoucherDesigner</Mono>,{' '}
         <Mono>Vouchers</Mono>, <Mono>KitchenDesigner</Mono>; and <Mono>useUnsavedWork()</Mono> in the menu editor, the
-        rota and the role editor. The sidebar and the search read the same signal: Navigation, The leave guard), and then the error carries <Mono>held: true</Mono> and nothing goes, since the trip
+        rota and the role editor. The menu and the search read the same signal: Navigation, The leave guard), and then the error carries <Mono>held: true</Mono> and nothing goes, since the trip
         would leave the page. The browser never shows its own question for an event the page dispatched, so a{' '}
         <Mono>beforeunload</Mono> listener in the admin only cancels, with no other work. <Mono>onSignInNeeded(fn)</Mono>{' '}
         tells <Mono>TenantGate</Mono>, which shows Your sign-in needs renewing as a box over whatever it renders

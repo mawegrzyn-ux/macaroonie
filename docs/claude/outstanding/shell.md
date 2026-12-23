@@ -270,8 +270,8 @@ Built: `/evaluate`, the owner's five evaluation steps with every statement check
 - The For CTOs page lists the four still open above (5.1(b), 9.2 with Privacy 11, 6.1(a) with Privacy 10, and 6.1(c) below) as one Not in place yet line (s5-46): take each out when it is fixed.
 - Found in Pepper's code, for the pepper area: `audit()` in `api/src/ai/context.js` swallows a failed insert into `ai_actions` with no log, so a lost record of an action is silent, while the page and the legal text describe Pepper's actions as recorded.
 
-**514. At 1015 px the AppShell's floating menu button covers the top of the Page builder's menu** *(noted 22 Dec 2026, older than the website's nested pages)*
-Below `lg` on a screen without touch, `AppShell.jsx`'s floating menu button (`fixed top-2.5 left-3.5 z-40`) sits over the top left of the Website page's own side panel: it covers part of the Publish button and, once the panel scrolls, whichever item is under it (since nested pages, a page in the Page builder's menu; seen at 1015 px in the browser check of 22 Dec 2026). The same overlap as item 13's sticky headers and website item 121's Publish corner, in a side panel rather than a header: give the panel top padding below `lg` where the button shows (`max-lg:notouch:pt-14`, as item 13's spacer), or move the button clear of it. Website's panel is the website area's file; the button and its spacer rule are the shell's.
+**514. At 1015 px the AppShell's floating menu button covered the top of the Page builder's menu** *(done 23 Dec 2026, Counter step 3; noted 22 Dec 2026)*
+- ~~The floating button sat over page headers and side panels below `lg` (items 13 and 121 too).~~ There is no floating button: the rail is always there, beside the page.
 
 **662. Downloads in the Office app, follow-ups** *(noted 23 Dec 2026, Pepper session C, no migration)*
 - Needs a new EAS build of the app (`expo-file-system` and `expo-sharing` are native): phones on an older build keep the old behaviour (nothing happens on a download; the deck card says to use the browser). Not yet tried on a real Android phone or an iPhone: the share sheet's targets ("Save to Files", Drive, Gmail) differ by phone.
@@ -283,24 +283,21 @@ Below `lg` on a screen without touch, `AppShell.jsx`'s floating menu button (`fi
 - Print from the app (decks, item 398) isn't built.
 
 
-**748. The venue isn't shared between pages or remembered** *(noted 23 Dec 2026, the office UX deep dive; the worst of the faults not fixed at once: it goes in the redesign's shell step, `docs/OFFICE_UI.md`)*
-- 67 of the office's 102 pages have a venue list of their own, in 20 positions and 7 heights, and 57 of them open on the first venue A to Z whatever was chosen on the last page. The choice isn't kept across a reload either (the Timeline's `venueId` in `admin/src/contexts/TimelineSettingsContext.jsx` isn't stored; `useVenueChoice()` in `admin/src/components/staff/shared.jsx` keeps its own).
-- Home's bookings chip for one venue ("3 bookings, 10 covers") opens the Timeline on the other. Home's "Do the cash-up" opens its window with no venue name.
-- On a tablet the Timeline names no venue once the menu is closed.
-- The fix is one venue choice held by the shell, read by every page, kept per person and carried by links.
+**748. The venue isn't shared between pages or remembered** *(done 23 Dec 2026, Counter step 3; noted the same day, the office UX deep dive)*
+- ~~67 of the office's 102 pages had a venue list of their own, and 57 opened on the first venue A to Z whatever was chosen last.~~ One choice in the bar, kept in the browser for each group (`components/layout/venue.jsx`), on every page that works at one venue.
+- Left: it is kept per browser, not per person. Lists that cover every venue keep a filter of their own (Reviews, Local info, Emails, Email monitoring, Menu margins, Recipes, Menu screens, Done by Pepper); of these, opening on the office's venue would suit Menu margins and Local info. Home's "Do the cash-up" window still has no venue name of its own. The phone app keeps its own choices.
 
-**749. The menu stays open after a choice on touch and narrow windows** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
-- Below `lg`, tapping a link in the menu changes the page underneath and leaves the menu covering its left 223 px, with the rest dimmed, until a second tap outside: one extra tap on every move. It closes only by its X or the grey sheet (`admin/src/components/layout/AppShell.jsx`).
-- The floating menu button covers page titles and controls at 1015 px (item 514, and items 13 and 121).
+**749. The menu stayed open after a choice on touch and narrow windows** *(done 23 Dec 2026, Counter step 3; noted the same day, the office UX deep dive)*
+- ~~It covered the left of the page until a second tap.~~ A panel opens beside the rail and closes on a choice, a tap beside it or Escape.
 
-**750. Find a page misses everyday words, and the menu is seven screens long** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
-- A probe of 109 everyday phrases through `searchNavTree()` (`shared/navSearch.js`): the right page first for 63, in the top three for 7, lower or not listed for 20, nothing at all for 19 ("new booking", "phone booking", "closed", "add user", "new starter", "who can see what"). Matches are listed A to Z, not best first.
-- The standard menu is 102 links in 12 sections, about 3,700 px in a 539 px window, with 36 px rows and no folding; the Admin section is under Store tech's 29 links. Page descriptions show on hover only. After a search, or on a page low in the list, the menu doesn't scroll to the current page.
-- Look-alike names: Staff, Staff and PINs and Team; Roles and Till roles; Stock (a section), Stock and Inventory; Reports and Till reports; Cash recon, Cash dashboard and Cash Recon link.
+**750. Find a page missed everyday words, and the menu was seven screens long** *(done 23 Dec 2026, Counter step 3; noted the same day, the office UX deep dive)*
+- ~~Of 109 everyday phrases the right page came first for 63, and 19 found nothing.~~ A page's record can hold `asks`, the whole things people type for it (`shared/nav/*.js`, `askHit()`): all 109 come first now. The phrases were written with the asks in mind, so real searches will miss some: the usage record keeps what people typed (add an ask where the wrong page was opened, or none).
+- ~~102 links in one column.~~ Up to eight keys and More; each page's description shows under its name.
+- Left: look-alike names (Staff, Staff and PINs and Team; Roles and Till roles; Stock and Inventory; Reports and Till reports; Cash recon, Cash dashboard and Cash Recon link). New names wait for the owner's answer.
 
-**751. An unknown address shows a blank page, and View only isn't signalled on several pages** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
-- A mistyped address (`/purchasing/inventory`) gives a blank page with no menu and no message.
-- Bookings, the Timeline, Customers and the Rota show a View-only sign-in live-looking controls that do nothing, with no notice (Schedule and Booking rules do it properly with `ReadOnlyNotice`). Team opened by address by a role without it says "0 active members" and "No team members yet." instead of saying the role can't see the team.
+**751. An unknown address showed a blank page, and View only wasn't signalled on several pages** *(done 23 Dec 2026, Counter step 3; noted the same day, the office UX deep dive)*
+- ~~A mistyped address gave a blank page.~~ `pages/NotFound.jsx`, with the menu still there. ~~Bookings, the Timeline, Customers and the Rota said nothing to someone who can only look.~~ They show View only by their name.
+- Left: the controls themselves still look live there (their pages' steps), and Team opened by address by a role without it says "0 active members" in place of saying the role can't see it.
 
 **753. Leaving a role, the menu editor or the rota by a menu link dropped work not saved** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
 - ~~A link in the menu, or a page picked in the search, left at once and the work was gone.~~ The shell asks "Leave without saving?" (`admin/src/components/layout/leaveGuard.jsx`) whenever the page holds a `beforeunload` listener that cancels: the menu editor, the rota and the role editor through `useUnsavedWork()`, and the report, voucher, kitchen screen and website designers through the listeners they had. Switching restaurant and signing out ask before anything changes, also about a rota draft kept from another week.
@@ -308,6 +305,6 @@ Below `lg` on a screen without touch, `AppShell.jsx`'s floating menu button (`fi
 - Left: the browser's own Back leaves without asking (the router has no blocker), and so do links in Pepper's replies (`ChatView.jsx`, the pepper area's), Back to a report from a record it opened, the Mobile view button, and Access's Modules tab with a role open. A website page's details and its new page form ask only for moves inside the Website page.
 
 **759. The shared window doesn't close on Escape or a tap outside, and Help is one very long page** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
-- `Modal` in `admin/src/components/staff/shared.jsx` (121 uses) closes only by its own button: not on Escape, not on a tap outside, and it doesn't keep the keyboard inside. It belongs to the redesign's kit step.
+- ~~`Modal` (121 uses) closes only by its own button and doesn't keep the keyboard inside.~~ Done 23 Dec 2026, Counter step 2: the kit's `Modal` and `Drawer`. The 97 windows drawn by hand in 59 files keep the old behaviour until they are moved onto it (steps 4 to 11).
 - Help is one page of about 363,000 px with no search of its own.
 - Smaller ones for their pages' steps: the rota's pay table loses its last column between 1280 and 1440 px (rota); "Fill from Loyverse" sits partly under the menu at 1280 px (cash); Home writes "1 dish' allergens" (shell); the reports list offers 132 equal cards and no starting point (reports); 265 of the 2,069 controls measured on first load are under 44 px on 54 pages, and 70% of first-load text is 12 px or smaller.

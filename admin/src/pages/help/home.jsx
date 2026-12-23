@@ -13,11 +13,11 @@ export function Section() {
       <H2>Home</H2>
       <P>
         <strong>Home</strong> is the first page you see after signing in, and the first link in the main menu.
-        It is the place to start a shift: a hello with the day at a glance (bookings and covers, parties of 8 or
-        more, how many people are on the rota, the day&apos;s sales by till if you can see Till reports (your own
-        till and a Loyverse till side by side), and whether the venue is closed today), the ask bar, your pins, then
-        everything that needs doing at the venue, and the week ahead. Pick the venue at the top right if you
-        work at more than one; the page remembers it.
+        It is the place to start a shift: a hello that says how much is late and due now, the day at a glance
+        (bookings and covers, parties of 8 or more, how many people are on the rota, the day&apos;s sales by till if
+        you can see Till reports (your own till and a Loyverse till side by side), and whether the venue is closed
+        today), then everything that needs doing at the venue, a few questions for Pepper, your pins and the week
+        ahead. It is about the venue in the bar at the top.
       </P>
       <P>
         Everyone who signs in has Home, whatever their role: each person sees the tasks of the areas their
@@ -27,7 +27,9 @@ export function Section() {
       </P>
       <H3>The ask bar</H3>
       <P>
-        The box under the hello on Home (in its own tinted panel) finds a page or asks Pepper. Type a few letters or what you want to do
+        <strong>Find a page or ask Pepper</strong>, in the bar at the top of every page, finds a page or asks Pepper. Tap
+        it, press <strong>Ctrl+K</strong> (Cmd+K on a Mac), or press <strong>/</strong> when you aren&apos;t typing in a
+        box. Type a few letters or what you want to do
         (<strong>&ldquo;rota&rdquo;</strong>, <strong>&ldquo;fridge temperatures&rdquo;</strong>,{' '}
         <strong>&ldquo;change staff pay&rdquo;</strong>) and the pages that fit show straight away, with what
         each is for and where it sits in the menu, then any saved reports whose name fits. Tap one to open
@@ -41,23 +43,17 @@ export function Section() {
         sits in your menu (or Not in your menu, for a page you can open that your menu leaves out), the venue, day or tab
         it opens at, and{' '}
         <strong>Open</strong>. With a keyboard, the arrow keys move through the rows, Enter opens the one lit,
-        and Escape clears the box. Under the bar, a few questions for the day (Brief me on today, What is
-        booked for tonight?) ask Pepper in one tap.
+        and Escape clears the box. On Home, under the tasks, a few questions for the day (Brief me on today, What
+        is booked for tonight?) ask Pepper in one tap.
       </P>
       <P>
-        The same bar opens over any other page: tap <strong>Search or ask</strong> at the top of the menu (or
-        the magnifying glass on the narrow menu), press <strong>Ctrl+K</strong> (Cmd+K on a Mac), or press{' '}
-        <strong>/</strong> when you aren&apos;t typing in a box. On Home those keys go to the bar under the hello.
-      </P>
-      <P>
-        <strong>Recent.</strong> When the bar opens over a page and the box is still empty, it shows up to five{' '}
+        <strong>Recent.</strong> While the box is still empty it shows up to five{' '}
         <strong>Recent</strong> pages: the pages you opened lately, newest first, with the names your menu gives them.
         Tap one to go back to it. With a keyboard, <strong>Ctrl+K</strong>, the <strong>Down</strong> arrow and{' '}
         <strong>Enter</strong> take you back to the page you were on before; Enter with no page lit does nothing.
         The first letter you type swaps them for the search results. The page you are on, Home, the phone pages,
         pages that open one record (a saved report, a design) and pages no longer in your menu are left out, and each
-        opens as it does from the menu, without a venue or tab. Recent shows over any page but Home: on Home the bar
-        under the hello keeps its asks for Pepper instead. It comes from your own record of pages opened (see Usage
+        opens as it does from the menu, without a venue or tab. It comes from your own record of pages opened (see Usage
         record), which nobody else sees, and nothing is kept in the browser. On a device marked as shared (Settings,
         Shared devices) Recent doesn&apos;t show at all, because everyone there uses the same sign-in.
       </P>
@@ -120,12 +116,12 @@ export function Section() {
       <H3>Your sites</H3>
       <P>
         If you look after more than one venue and have Manage on <strong>Venues</strong> (owners and admins by
-        default), Home starts with <strong>Your sites</strong>: every venue, the one that needs someone most
+        default), Home has <strong>Your sites</strong> above the tasks: every venue, the one that needs someone most
         first. The chips say why: tasks late, checks out of range, a cash-up missing, devices offline, tasks
         skipped today. Beside each venue, <strong>today</strong> and <strong>week</strong> are the share of its
         tasks done in time (finished before they went late, out of those that were due); a dash means nothing was
-        due yet. The figure at the top is the same for all your sites together. Tap a venue to switch Home to its
-        day.
+        due yet. The figure at the top is the same for all your sites together. Tap a venue to work there: Home and
+        every other page go to it.
       </P>
       <P>
         The figures come from the record Macaroonie keeps of each venue&apos;s tasks every five minutes, so they can

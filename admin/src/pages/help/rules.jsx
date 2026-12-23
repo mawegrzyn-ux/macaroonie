@@ -14,7 +14,7 @@ export function Section() {
       <H2>Booking Rules</H2>
       <P>
         Booking rules control the constraints applied to all bookings at a venue.
-        Go to <strong>Rules</strong> in the sidebar, or access them via your venue's settings page.
+        Go to <strong>Rules</strong> in the menu, or access them via your venue's settings page.
       </P>
 
       <div className="space-y-3 mb-6">

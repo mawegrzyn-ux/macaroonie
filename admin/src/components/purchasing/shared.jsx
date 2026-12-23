@@ -7,9 +7,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
-import { CalendarDays, Minus, Plus, Snowflake, Thermometer, X } from 'lucide-react'
+import { Minus, Plus, Snowflake, Thermometer } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn, openPicker } from '@/lib/utils'
+import { cn } from '@/lib/utils'
+import { DateButton as KitDate, Section, Switch, btnCls, inputCls } from '@/components/kit'
 import { DAY_LABELS, PO_STATUSES, perUnitLabel, unitPrice } from '@shared/procurement.js'
 
 export const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
@@ -70,7 +71,7 @@ export function NumInput({ value, onChange, className, allowNegative = false, ..
         const n = parseFloat(t)
         onChange(t === '' || t === '-' || Number.isNaN(n) ? null : n)
       }}
-      className={cn('h-11 w-full rounded-lg border bg-background px-3 text-sm tabular-nums touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40', className)}
+      className={cn(inputCls, 'tabular-nums', className)}
     />
   )
 }
@@ -129,19 +130,6 @@ export const daysLabel = days => (days?.length
   ? [1, 2, 3, 4, 5, 6, 0].filter(d => days.includes(d)).map(d => DAY_LABELS[d]).join(', ')
   : 'Any day')
 
-/** A styled date button with the OS date picker under it (design rule 10). */
-export function DateButton({ value, onChange, min, max, className, label = 'Date' }) {
-  return (
-    <span className={cn('relative inline-flex items-center gap-2 h-11 px-3 rounded-lg border bg-background text-sm touch-manipulation', className)}>
-      <CalendarDays className="w-4 h-4 text-muted-foreground" />
-      <span className="tabular-nums">{value ? fmtDate(value) : 'Pick a date'}</span>
-      <input type="date" value={value || ''} min={min} max={max} aria-label={label} onClick={openPicker}
-        onChange={e => e.target.value && onChange(e.target.value)}
-        className="absolute inset-0 opacity-0 cursor-pointer" />
-    </span>
-  )
-}
-
 // ── Badges ────────────────────────────────────────────────────
 
 export function StorageBadge({ storage }) {
@@ -185,68 +173,16 @@ export function PoStatusBadge({ status, big = false }) {
   )
 }
 
-// ── Layout ────────────────────────────────────────────────────
+// ── The plain parts: the office kit's (components/kit); new code imports them from there ──
 
-/** Right-hand panel over the page (full width on a phone), scrollable. */
-export function Drawer({ title, subtitle, onClose, children, footer, wide }) {
-  useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-  return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/30" role="dialog" aria-modal="true" aria-label={title}>
-      <button type="button" aria-label="Close" className="flex-1 cursor-default" onClick={onClose} />
-      <div className={cn('h-full w-full bg-page shadow-2xl flex flex-col', wide ? 'sm:w-[720px]' : 'sm:w-[560px]')}>
-        <div className="flex items-center gap-2 px-4 h-14 border-b bg-background shrink-0">
-          <div className="flex-1 min-w-0">
-            <h2 className="text-sm font-semibold truncate">{title}</h2>
-            {subtitle && <p className="text-xs text-muted-foreground truncate">{subtitle}</p>}
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close"
-            className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">{children}</div>
-        {footer && <div className="px-4 py-3 border-t bg-background flex flex-wrap gap-2 shrink-0">{footer}</div>}
-      </div>
-    </div>
-  )
-}
-
-/** White card with an accent header (design rule 12). */
-export function Card({ title, actions, children, className, bodyClass }) {
-  return (
-    <section className={cn('rounded-xl border bg-background overflow-hidden', className)}>
-      {(title || actions) && (
-        <div className="section-head flex items-center gap-2 px-4 py-2.5 min-h-[48px]">
-          <h3 className="text-sm font-semibold flex-1 min-w-0 truncate">{title}</h3>
-          {actions}
-        </div>
-      )}
-      <div className={cn('p-4', bodyClass)}>{children}</div>
-    </section>
-  )
-}
-
-export function Toggle({ checked, onChange, label, disabled }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
-      className="inline-flex items-center gap-2 min-h-[44px] touch-manipulation disabled:opacity-50">
-      <span className={cn('relative w-10 h-6 rounded-full transition-colors', checked ? 'bg-primary' : 'bg-muted-foreground/30')}>
-        <span className={cn('absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all', checked ? 'left-[18px]' : 'left-0.5')} />
-      </span>
-      {label && <span className="text-sm">{label}</span>}
-    </button>
-  )
-}
-
-export const btn = {
-  primary: 'h-11 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 inline-flex items-center justify-center gap-2',
-  outline: 'h-11 px-4 rounded-lg border bg-background text-sm font-medium hover:bg-muted touch-manipulation disabled:opacity-50 inline-flex items-center justify-center gap-2',
-  ghost: 'h-11 px-3 rounded-lg text-sm hover:bg-muted touch-manipulation disabled:opacity-50 inline-flex items-center justify-center gap-2',
-}
+export { Drawer } from '@/components/kit'
+export const DateButton = props => <KitDate dateFormat="EEE d MMM" {...props} />
+export const Card = ({ bodyClass, ...props }) => <Section bodyClass={cn('space-y-0', bodyClass)} {...props} />
+export const Toggle = ({ label, ...props }) => (label
+  // A label: its words work the switch too.
+  ? <label className={cn('inline-flex items-center gap-1 touch-manipulation', !props.disabled && 'cursor-pointer')}><Switch label={label} {...props} /><span className="text-sm" aria-hidden="true">{label}</span></label>
+  : <Switch {...props} />)
+export const btn = { primary: btnCls('main'), outline: btnCls('plain'), ghost: btnCls('quiet') }
 
 // ── Printing ──────────────────────────────────────────────────
 

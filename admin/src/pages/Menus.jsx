@@ -487,7 +487,7 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
   const dirty = useMemo(() => menu && draft &&
     JSON.stringify(ensureIds(structuredClone(menu))) !== JSON.stringify(draft),
     [menu, draft])
-  // The sidebar, the search and All menus ask before they drop these (components/layout/leaveGuard.jsx).
+  // The menu, the search and All menus ask before they drop these (components/layout/leaveGuard.jsx).
   useUnsavedWork(canManage && !!dirty)
   const leave = useLeaveQuestion()
 
@@ -663,7 +663,7 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
     <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5 pb-24">
       {/* Top bar — sticks to the scroll container, not the viewport. On a
           phone the buttons wrap under the name and show only their icons. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sticky top-0 z-10 bg-background/95 backdrop-blur py-2 sm:py-3 -mx-4 sm:-mx-6 px-4 sm:px-6 max-lg:notouch:pl-14 border-b" data-testid="menu-top-bar">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sticky top-0 z-10 bg-background/95 backdrop-blur py-2 sm:py-3 -mx-4 sm:-mx-6 px-4 sm:px-6 border-b" data-testid="menu-top-bar">
         <div className="flex items-center gap-3 min-w-0 flex-1 basis-[13rem]">
           <button onClick={() => leave(onBack)} data-testid="menu-all-menus" className="text-sm text-muted-foreground hover:text-foreground shrink-0 min-h-[44px] touch-manipulation">
             ← All menus

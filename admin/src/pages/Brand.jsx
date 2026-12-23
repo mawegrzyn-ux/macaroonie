@@ -22,7 +22,7 @@ export default function Brand() {
   const { canManage } = usePermission('website')
   return (
     <div className="h-full overflow-y-auto">
-      <div className="p-4 sm:p-6 max-lg:notouch:pl-14 max-w-4xl mx-auto space-y-5" data-testid="brand-page">
+      <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-5" data-testid="brand-page">
         <div>
           <h1 className="text-xl font-semibold flex items-center gap-2"><Palette className="w-5 h-5 text-primary" /> Brand &amp; theme</h1>
           <p className="text-sm text-muted-foreground mt-1">

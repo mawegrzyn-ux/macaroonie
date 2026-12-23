@@ -41,7 +41,7 @@ export function Section() {
           ['Tables', '/tables', 'Add tables, define sections, create combinations, set sort order, manage disallowed pairs.'],
           ['Schedule', '/schedule', 'Weekly template sittings, slot caps, date overrides, schedule exceptions.'],
           ['Rules', '/rules', 'Booking window, covers limits, hold TTL, smart allocation flags, deposit config, unconfirmed/reconfirmed flow toggles, opening hours enforcement.'],
-          ['Settings', '/settings', 'Appearance: theme colour, per-status booking colours (9 statuses, CSS custom properties), timeline background colour, closed-area shading colour, opening hour line (toggle + colour), shade header row toggle, sidebar expanded by default (sidebarExpandedDefault). Timeline defaults: tile mode, compact font size, wide columns toggle, panel mode, section dividers, hide inactive, timeline start/end hour range. All persisted to localStorage.'],
+          ['Settings', '/settings', 'Your group\'s look (the colour and the rail, kept on the server: Navigation, The group\'s look). On this device: per-status booking colours (9 statuses, CSS custom properties), timeline background colour, closed-area shading colour, opening hour line (toggle + colour), shade header row toggle. Timeline defaults: tile mode, compact font size, wide columns toggle, panel mode, section dividers, hide inactive, timeline start/end hour range. All persisted to localStorage.'],
           ['Team', '/team', 'Invite staff via Auth0 Management API (in development).'],
           ['Widget test', '/widget-test', 'Runs the full guest booking flow in the portal for testing.'],
           ['Documentation', '/docs', 'This page.'],
@@ -151,20 +151,22 @@ export function Section() {
         The indicator is hidden when viewing any date other than today.
       </P>
 
-      <H3>Timeline sidebar controls</H3>
+      <H3>The Timeline&apos;s controls</H3>
       <P>
-        All Timeline view controls live in the <strong>AppShell sidebar</strong> above the logout button,
-        only visible when the current route is <Mono>/timeline</Mono>. Controls:
+        <Mono>components/bookings/TimelineViewMenu.jsx</Mono>, in the Timeline&apos;s own bar. The venue is the
+        office&apos;s (<Mono>components/layout/venue.jsx</Mono>). The choices are in{' '}
+        <Mono>TimelineSettingsContext</Mono> and kept in localStorage.
       </P>
       <DataTable
         head={['Control', 'Description']}
         rows={[
-          ['Venue selector', 'Shown only when the tenant has more than one venue. Stored in TimelineSettingsContext (venueId).'],
-          ['Inactive toggle', 'Hides cancelled/no-show/checked-out bookings from the canvas. Persisted to localStorage.'],
-          ['Sections toggle', 'Shows/hides section divider rows between table groups. Persisted to localStorage.'],
-          ['Panel toggle', 'Switches BookingDrawer between docked right-panel mode and overlay mode. Persisted to localStorage.'],
-          ['Refresh button', 'Triggers an immediate refetch of bookings for the current date.'],
-          ['Fullscreen button', 'Calls document.documentElement.requestFullscreen() / exitFullscreen(). Icon updates on fullscreenchange event.'],
+          ['Refresh', 'Reads the day\'s bookings again (the query\'s refetch).'],
+          ['Full screen', 'document.documentElement.requestFullscreen() / exitFullscreen(). Not offered where the browser has neither (an iPad\'s home screen app).'],
+          ['View: Hide finished and cancelled', 'hideInactive: leaves out cancelled, no-show and checked-out bookings.'],
+          ['View: Tables by section', 'groupBySections: section rows between groups of tables.'],
+          ['View: Booking beside the grid', 'panelMode: BookingDrawer docked on the right, or over the grid.'],
+          ['View: More on each booking', 'tileMode compact or extensive.'],
+          ['View: Manual', 'manualMode: a drag sends manual_mode, so nobody is moved to make room. An amber Manual chip shows while it is on.'],
         ]}
       />
 
@@ -175,7 +177,7 @@ export function Section() {
       <DataTable
         head={['Setting group', 'Storage', 'Details']}
         rows={[
-          ['Theme colour', 'maca_settings (SettingsContext)', 'Hex → HSL conversion writes --primary / --primary-foreground CSS vars on :root. Foreground auto-chosen by relative luminance.'],
+          ['Theme colour and rail', 'tenants.office_colour, office_rail (GET /api/me office_look)', 'The group\'s, set in Settings, Your group\'s look; maca_settings keeps the last one seen for the first paint. Hex → HSL conversion writes --primary / --primary-foreground CSS vars on :root. Foreground auto-chosen by relative luminance.'],
           ['Booking status colours', 'maca_settings (SettingsContext)', '9 statuses. Each stores a bg hex. Border auto-derived via deriveBorderFromBg() (HSL lightness −30pp). Written as --status-{name}-bg/bd CSS custom properties. applyStatusColours() called on mount + on every change.'],
           ['Timeline background colour', 'maca_settings (SettingsContext)', 'Applied as backgroundColor on the Timeline rows wrapper div. Default #ffffff.'],
           ['Closed/unavailable area colour', 'maca_settings (SettingsContext)', 'Applied at 38% opacity via hexToRgba() inside the greyBackground CSS linear-gradient. Default #8c8c8c.'],
@@ -188,7 +190,6 @@ export function Section() {
           ['Opening hour line (showStartLine)', 'maca_settings (SettingsContext)', 'Boolean toggle. When true, a 3px vertical line is rendered at firstOpenX + LABEL_WIDTH as a position:absolute full-height overlay on the Timeline wrapper div (z=2, pointer-events:none). Colour configurable via startLineColour. Default: enabled, colour #630812.'],
           ['Opening hour line colour (startLineColour)', 'maca_settings (SettingsContext)', 'Hex colour for the opening hour line. Applied as backgroundColor on the overlay div. Default #630812 (matches theme default).'],
           ['Shade header row (headerBgStrips)', 'maca_settings (SettingsContext)', 'Boolean toggle. When true, backgroundStyle (closed-area grey + diagonal stripe CSS backgrounds) is also applied to the TimelineHeader outer div via inline style, replacing bg-background. Sticky label cell keeps its own bg-background. Default: false.'],
-          ['Sidebar expanded by default (sidebarExpandedDefault)', 'maca_settings (SettingsContext)', 'Boolean (default true). Controls the initial open state of the AppShell sidebar on desktop. Mobile always starts collapsed regardless. Applied as the initial value of the useState in AppShell — subsequent manual toggles work normally per-session.'],
           ['Timeline start hour (timelineStart)', 'maca_timeline_prefs (TimelineSettingsContext)', 'Integer hour (0–23, default 9). Combined with timelineEnd to derive startHour, endHour, totalHours in Timeline component. All pixel calculations (timeToX, sittingTimeToX, nowX, grey strips, drag/resize) use startHour instead of the module constant START_HOUR. Settings → Timeline defaults shows hour dropdowns.'],
           ['Timeline end hour (timelineEnd)', 'maca_timeline_prefs (TimelineSettingsContext)', 'Integer hour (1–24, default 24). Combined with timelineStart to determine totalHours = endHour − startHour. Drives canvas totalWidth = totalHours * hourWidth. TimelineHeader renders totalHours column labels starting at startHour.'],
         ]}

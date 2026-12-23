@@ -15,7 +15,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Copy, Pencil, Plus, Receipt, ChefHat, ScrollText, ReceiptText } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { PRINT_USES, PRINT_AS, kindOfUse, printAsOf } from '@shared/pos/ticketLayout.js'
-import { Section, Field, Btn, ErrorNote, ConfirmDelete, PageLink, usePosVenue } from './shared'
+import { Section, Field, Btn, ErrorNote, ConfirmDelete, PageLink, usePosVenues } from './shared'
 
 const KIND_NAMES = { kitchen: 'Kitchen ticket', receipt: 'Receipt' }
 const selectCls = 'h-11 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40'
@@ -32,7 +32,7 @@ export function usePrintDesigns(venueId) {
 export default function PrintingSection({ venueId, canManage = true }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { venues } = usePosVenue()
+  const { venues } = usePosVenues()
   const venueName = venues.find(v => v.id === venueId)?.name || 'This venue'
   const { data, error } = usePrintDesigns(venueId)
   const [err, setErr] = useState(null)
@@ -104,7 +104,7 @@ export function PrintDesignsSection({ venueId, canManage = true }) {
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { venues } = usePosVenue()
+  const { venues } = usePosVenues()
   const { data, error } = usePrintDesigns(venueId)
   const [err, setErr] = useState(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['print-designs'] })

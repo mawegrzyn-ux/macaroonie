@@ -218,7 +218,7 @@ export default function MenuTax() {
   const { data, isLoading } = useQuery({ queryKey: ['tax-rates'], queryFn: () => api.get('/tax-rates') })
   return (
     <div className="h-full overflow-y-auto">
-      <div className="p-4 sm:p-6 max-lg:notouch:pl-14 max-w-5xl mx-auto space-y-4">
+      <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-4">
         <div>
           <Link to="/menus" className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
             <ChevronLeft className="w-3.5 h-3.5" /> All menus

@@ -166,7 +166,7 @@ export default function ReportLayouts() {
   useEffect(() => { if (open && open !== 'new' && q.data && !editing) setOpen(null) }, [open, q.data, editing])
   return (
     <div className="flex flex-col h-full overflow-hidden" data-testid="report-layouts-page">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2 max-lg:notouch:pl-14 border-b shrink-0 min-h-[56px] bg-background">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b shrink-0 min-h-[56px] bg-background">
         <Link to="/reports" aria-label="Back to Reports" title="Back to Reports"
           className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation shrink-0">
           <ChevronLeft className="w-5 h-5" />

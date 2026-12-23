@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
+import { ViewOnly } from '@/components/kit'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { useLinked } from '@/lib/linked'
@@ -98,7 +99,8 @@ export default function Customers() {
   const qc  = useQueryClient()
   // Customers = View: profiles can be searched and read; adding, importing,
   // editing, unsubscribing, export and anonymise are hidden.
-  const { canManage } = usePermission('customers')
+  const perm = usePermission('customers')
+  const { canManage } = perm
 
   const [search,     setSearch]     = useState('')
   const [debouncedQ, setDebouncedQ] = useState('')
@@ -218,6 +220,7 @@ export default function Customers() {
               {totalCount.toLocaleString()}
             </span>
           )}
+          <ViewOnly perm={perm} />
 
           {/* Search */}
           <div className="relative flex-1 basis-44 max-w-xs">
