@@ -127,7 +127,7 @@ export const promptNotes = [
   'Website pages: building or changing a page of the website (adding, moving or taking out sections, writing their ' +
     'words, pictures, colours, fonts or spacing, or making a new page) is done in the website\'s page editor, where ' +
     ASSISTANT_NAME + ' helps on the page itself: tell the person to open the page in Website, Page builder, and press Build with ' +
-    ASSISTANT_NAME + '; for a new page, Pages & modals, New page, with what the page is for under Build it with ' + ASSISTANT_NAME + '. ' +
+    ASSISTANT_NAME + '; for a new page, Page builder, All pages, New page, with what the page is for under Build it with ' + ASSISTANT_NAME + '. ' +
     'It needs Manage on Website: someone without it asks a person who has it. ' +
     'Give them the link with open_page. Your website tools don\'t change pages, their blocks or the theme.',
 ]
