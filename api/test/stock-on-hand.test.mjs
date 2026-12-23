@@ -139,13 +139,16 @@ test('counts are checked: units that fit, the group\'s own items and venue, no i
 // ── Step 9b: Pepper's stock tools and barcodes on supplier prices ─────────
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} }
-async function pepper(sub, name, input, { run = true } = {}) {
+// The person's words this turn (ctx.said): count_stock takes only numbers they said
+// (pepper.count-words-check), so by default every quantity of the call is in them.
+const saidFor = input => (input.counts || []).flatMap(c => [c.qty, ...(c.entries || []).map(e => e.qty)]).filter(n => n != null).join(' ')
+async function pepper(sub, name, input, { run = true, said = saidFor(input) } = {}) {
   const { getApp } = await import('./support/app.mjs')
   const { makeContext } = await import('../src/ai/context.js')
   const { audienceTools, parseInput } = await import('../src/ai/tools/index.js')
   const app = await getApp()
   const ctx = makeContext({
-    app, channel: 'staff_chat', tenantId: ids.a, log: quiet,
+    app, channel: 'staff_chat', tenantId: ids.a, log: quiet, said,
     auth: { authorization: 'Bearer test:' + sub }, principal: { sub, email: sub + '@test.local' }, actor: sub + '@test.local',
   })
   const tool = audienceTools('staff').find(t => t.name === name)
@@ -195,6 +198,37 @@ test('count_stock: a card in the item\'s units, then the Stock tab\'s count rout
   await assert.rejects(pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 2, unit: 'l' }] }), /counted by weight/)
   await assert.rejects(pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 2 }, { item: 'RICE-1', qty: 1 }] }), /twice/)
   await assert.rejects(pepper(A.viewer, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 2 }] }), /permission to count/)
+})
+
+test('count_stock takes only the numbers the person said this message, in digits (pepper.count-words-check)', async () => {
+  const counts = [{ item: 'basmati', qty: 3, unit: 'kg' }, { item: 'plain flour', qty: 750 }]
+  // A number worked out, or said in words, is refused with what was missing; nothing is made.
+  await assert.rejects(pepper(A.owner, 'count_stock', { venue: 'Stockton', counts }, { run: false, said: 'we have 3 kg of basmati and about three quarters of a bag of flour' }),
+    err => /Not in the person's own words/.test(err.message) && /plain flour 750/.test(err.message) && !/basmati/.test(err.message))
+  await assert.rejects(pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 3 }] }, { run: false, said: 'three of basmati' }), /basmati 3/)
+  // Said in digits, with thousands and decimal commas, is fine.
+  const { card } = await pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 1.5, unit: 'kg' }, { item: 'plain flour', qty: 1250 }] },
+    { run: false, said: 'basmati 1,5 kg and 1,250 g of flour' })
+  assert.equal(card.lines.length, 2)
+  // A count of none said in words is a 0.
+  const none = await pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 0 }] }, { run: false, said: 'we have run out of basmati' })
+  assert.ok(none.card.lines.some(l => /^Basmati rice: 0/.test(l)), none.card.lines.join(' | '))
+  await assert.rejects(pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 0 }] }, { run: false, said: 'count the basmati' }), /basmati 0/)
+  await assert.rejects(pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 0 }] }, { run: false, said: 'basmati, 3 out of 4 shelves checked' }), /basmati 0/,
+    '"3 out of 4" is not "out of" stock')
+  const { saidNumbers } = await import('../src/ai/tools/util.js')
+  assert.deepEqual(saidNumbers('10,000 cups and 1,5 kg'), [10000, 1.5], 'thousands commas are one number; a lone comma is a decimal')
+  // The staff connector carries no words of the person's: not checked there.
+  const { getApp } = await import('./support/app.mjs')
+  const { makeContext } = await import('../src/ai/context.js')
+  const { audienceTools, parseInput } = await import('../src/ai/tools/index.js')
+  const ctx = makeContext({
+    app: await getApp(), channel: 'staff_mcp', tenantId: ids.a, log: quiet,
+    auth: { authorization: 'Bearer test:' + A.owner }, principal: { sub: A.owner, email: A.owner + '@test.local' }, actor: A.owner + '@test.local',
+  })
+  const tool = audienceTools('staff').find(t => t.name === 'count_stock')
+  const mcp = await tool.describe(ctx, parseInput(tool, { venue: 'Stockton', counts }))
+  assert.equal(mcp.lines.length, 2)
 })
 
 test('a barcode on a supplier price through Pepper: added, changed and cleared, checked with barcodeProblem()', async () => {

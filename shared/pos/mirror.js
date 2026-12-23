@@ -289,6 +289,11 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
   function applyCloud(reply, { setupReady = true } = {}) {
     return serial(async () => {
       await ready
+      // An answer asked for before one already followed, and overtaken by it
+      // (two follows at once: a round's and throughCloud()'s): everything in
+      // it is in the newer one. Laid over the copy, it would take back what
+      // the cloud did since: a payment, and the close after it refused.
+      if (!reply.reset && (Number(reply.seq) || 0) < (Number(base.seq) || 0)) return []
       const followed = base.flow || null
       const next = reply.reset ? { ...emptyBase(), presence: base.presence } : { ...base, checks: { ...base.checks }, kitchen: { ...base.kitchen }, kitchen_at: { ...base.kitchen_at } }
       for (const c of reply.checks || []) next.checks[c.id] = c

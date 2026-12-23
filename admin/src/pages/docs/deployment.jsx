@@ -301,8 +301,11 @@ git push origin main
         ]}
       />
       <P>
-        A worker stops (<Mono>shutdown()</Mono> in <Mono>api/src/server.js</Mono>) in this order: every
-        WebSocket is closed with code 1012 (Service restart; <Mono>closeWss()</Mono> in{' '}
+        A worker stops (<Mono>shutdown()</Mono> in <Mono>api/src/server.js</Mono>) in this order: for one second
+        (<Mono>drainHttp()</Mono> in <Mono>app.js</Mono>, 23 Dec 2026) it only answers, every answer with{' '}
+        <Mono>Connection: close</Mono>, so nginx lets go of the connections it keeps to it; closed at once, one could
+        be picked for a request in the same instant, and a POST that met that came back as a 502 (11 of 11,130 in 6
+        reloads behind nginx, none of 16,046 with it). Then every WebSocket is closed with code 1012 (Service restart; <Mono>closeWss()</Mono> in{' '}
         <Mono>src/config/ws.js</Mono>, which cuts one that doesn&apos;t answer after 1 s and refuses
         new ones), then the HTTP server finishes the requests it has, the background jobs finish theirs,
         and the database pools end. While it stops, the HTTP server still answers a request that comes

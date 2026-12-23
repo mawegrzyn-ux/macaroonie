@@ -11,7 +11,7 @@
 //       current: the tag list, the allergen notice, the print design choice.
 //   loadMenuVersions(tx, tenantId, { menuIds, venueId, publishedOnly, version })
 //       several menus at once, in menu order, filtered on the version's own
-//       venue and "shown to guests" settings.
+//       venue and "shown to guests" settings; with releaseIds, those releases.
 //   publishMenu / cancelRelease / releaseHistory / publishStatus / menuStatuses
 //   publishAllergens / allergenStatus   allergens and dietary tags only, for
 //                              every menu (the allergen matrix's Save option)
@@ -145,8 +145,10 @@ export async function loadMenuVersion(tx, menuId, tenantId, { version = 'live', 
  * venues, publishedOnly keeps those shown to guests, menuIds keeps those.
  * at (live only): the versions live at that moment, not now (the release
  * whose goes_live_at had passed then; a menu not yet published then has none).
+ * releaseIds: exactly these releases, whatever is live (a kiosk visit played
+ * back with the menus it was shown); a deleted menu's are gone.
  */
-export async function loadMenuVersions(tx, tenantId, { menuIds = null, venueId = null, publishedOnly = false, version = 'live', at = null } = {}) {
+export async function loadMenuVersions(tx, tenantId, { menuIds = null, venueId = null, publishedOnly = false, version = 'live', at = null, releaseIds = null } = {}) {
   let menus
   if (version === 'draft') {
     const rows = await tx`
@@ -159,7 +161,9 @@ export async function loadMenuVersions(tx, tenantId, { menuIds = null, venueId =
     }
   } else {
     // at: what was live at that moment (recipe history's menu prices then); default now.
-    const rows = await liveRows(tx, tenantId, menuIds, at)
+    const rows = releaseIds
+      ? await tx`SELECT id, menu_id, goes_live_at FROM menu_releases WHERE tenant_id = ${tenantId} AND id = ANY(${releaseIds}::uuid[])`
+      : await liveRows(tx, tenantId, menuIds, at)
     if (!rows.length) return []
     const contents = await contentsFor(tx, tenantId, rows)
     const extras = await tenantExtras(tx, tenantId, rows.map(r => r.menu_id))
