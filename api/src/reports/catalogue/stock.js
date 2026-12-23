@@ -114,6 +114,11 @@ const itemFields = () => ({
   base_unit: choice('base_unit', UNITS, { label: 'Measured in' }),
 })
 
+// How much of a sold row was costed, by units, as costedPart() in shared/costing.js has it, and what the
+// row counts as (saleKind() in shared/drinks.js), in SQL: api/test/stock-wave7.test.mjs holds each to its rule.
+export const COSTED_SHARE = '(CASE WHEN {t}.cost IS NULL THEN 0 WHEN {t}.qty = 0 THEN 1 ELSE 1 - LEAST(1, GREATEST(0, {t}.uncosted_qty / {t}.qty)) END)'
+export const SALE_KIND = "(CASE WHEN {t}.item_type = 'service' OR {t}.left_out = 'service' THEN NULL WHEN {t}.item_type = 'goods' THEN 'goods' WHEN {t}.drink THEN 'drink' ELSE 'food' END)"
+
 export const subjects = [
   // Moved from purchasing (purchasing.stock) in phase 4a.
   subject({
@@ -470,7 +475,7 @@ export const subjects = [
       dish: text('name', { label: 'Dish', synonyms: ['menu item', 'dish sold'] }),
       section: text('section', { label: 'Section' }),
       menu: text('menu', { label: 'Menu', about: 'The menu the dish was on when it sold.' }),
-      kind: choice({ sql: "(CASE WHEN {t}.item_type = 'goods' THEN 'goods' WHEN {t}.item_type = 'service' OR {t}.left_out = 'service' THEN NULL WHEN {t}.drink THEN 'drink' ELSE 'food' END)" }, SALE_KINDS, { label: 'Food or drink', about: 'A dish is a drink by its menu section: Menu margins, Drinks.' }),
+      kind: choice({ sql: SALE_KIND }, SALE_KINDS, { label: 'Food or drink', about: 'A dish is a drink by its menu section: Menu margins, Drinks.' }),
       late: yesno({ sql: '({t}.late_id IS NOT NULL)' }, { label: 'Late sale', about: 'It reached the day after its stock period was closed: in the day\'s sales here, and in the next period\'s food cost.' }),
       channel: choice('channel', DISH_CHANNELS, { label: 'Sold through' }),
       order_type: text({ sql: TYPE_NAME }, { label: 'Order type' }),
@@ -480,7 +485,7 @@ export const subjects = [
       sales: money('sales_pence', { label: 'Sales', needs: 'pos_reports', about: 'What it sold for after discounts, VAT included.' }),
       net: money('net_pence', { label: 'Net sales', needs: 'pos_reports', synonyms: ['net sales', 'sales ex vat'], about: 'After discounts, VAT out.' }),
       cost: pounds('cost', { label: 'Theoretical cost', synonyms: ['theoretical cost', 'food cost', 'cost of sales', 'plate cost'], about: 'What its recipes took off stock, at what was paid for the items then (the average paid, else the last paid, else the standard price).' }),
-      gp: money({ sql: '({t}.net_pence - round({t}.cost * 100))' }, { label: 'Gross profit', needs: 'pos_reports', synonyms: ['gp', 'gross profit', 'margin'], about: 'Net sales less the theoretical cost.' }),
+      gp: money({ sql: '(CASE WHEN {t}.cost IS NOT NULL THEN round(({t}.net_pence - {t}.cost * 100) * ' + COSTED_SHARE + ') END)' }, { label: 'Gross profit', needs: 'pos_reports', synonyms: ['gp', 'gross profit', 'margin'], about: 'Net sales less the theoretical cost, of the units that could be costed.' }),
       cost_pct: percent({ sql: "(CASE WHEN {t}.net_pence > 0 AND {t}.cost IS NOT NULL THEN {t}.cost * 10000 / {t}.net_pence END)" }, { label: 'Cost %', needs: 'pos_reports', synonyms: ['food cost percent', 'cost percentage'] }),
       uncosted_units: number('uncosted_qty', { label: 'Units not costed', adds: true, decimals: 0 }),
       typical_units: number('typical_qty', { label: 'Units at typical meal deal picks', adds: true, decimals: 0, about: 'Meal deals from other tills, whose picks aren\'t known: costed at the dishes guests pick most.' }),
@@ -494,8 +499,11 @@ export const subjects = [
       units_sold: sum('qty', { label: 'Units sold' }),
       net_sales: sum('net_pence', { type: 'money', label: 'Net sales', needs: 'pos_reports' }),
       theoretical_cost: sum('cost', { type: 'money', unit: 'pounds', label: 'Theoretical cost', needs: COSTING, synonyms: ['theoretical food cost', 'food cost', 'cost of sales'] }),
-      gross_profit: sum({ sql: '({t}.net_pence - round(COALESCE({t}.cost, 0) * 100))' }, { type: 'money', label: 'Gross profit', needs: 'pos_reports' }),
-      theoretical_cost_pct: ratio('theoretical_cost', 'net_sales', { type: 'percent', label: 'Theoretical food cost %', needs: 'pos_reports', synonyms: ['theoretical food cost', 'food cost percent'], about: 'The theoretical cost as a share of net sales.' }),
+      gross_profit: sum({ sql: '(COALESCE({t}.net_pence - {t}.cost * 100, 0) * ' + COSTED_SHARE + ')' }, { type: 'money', label: 'Gross profit', needs: 'pos_reports' }),
+      // GP and cost % over what was costed, as the Sold tab has them: a dish with no recipe is in neither.
+      costed_net_sales: sum({ sql: '({t}.net_pence * ' + COSTED_SHARE + ')' }, { type: 'money', label: 'Net sales that were costed', needs: 'pos_reports' }),
+      costed_cost: sum({ sql: '(COALESCE({t}.cost, 0) * ' + COSTED_SHARE + ')' }, { type: 'money', unit: 'pounds', label: 'Theoretical cost of the units costed', needs: COSTING }),
+      theoretical_cost_pct: ratio('costed_cost', 'costed_net_sales', { type: 'percent', label: 'Theoretical food cost %', needs: 'pos_reports', synonyms: ['theoretical food cost', 'food cost percent'], about: 'The theoretical cost as a share of net sales, over what could be costed (as Menu margins\' Sold tab).' }),
       uncosted: sum('uncosted_qty', { label: 'Units not costed', synonyms: ['uncosted', 'sold without a recipe'] }),
       dishes: countDistinct({ sql: "COALESCE({t}.dish_id::text, {t}.name)" }, { label: 'Dishes' }),
     },

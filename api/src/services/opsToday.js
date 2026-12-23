@@ -819,7 +819,7 @@ async function summary(ctx, v, s) {
     const c = cost.value
     out.food_cost = {
       week_start: c.week_start, theoretical_pct: c.theoretical.theoretical_pct, drink_pct: c.drink?.theoretical?.theoretical_pct ?? null,
-      reads_low: c.theoretical.uncosted_units > 0 || c.theoretical.left_out_units > 0,
+      reads_low: [c.theoretical, c.drink?.theoretical].some(t => t?.uncosted_units > 0 || t?.left_out_units > 0),
     }
   }
   if (sales.status === 'fulfilled' && sales.value) out.sales = sales.value

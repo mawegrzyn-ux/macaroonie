@@ -55,9 +55,9 @@ export const RuleSchema = z.object({
 // ── Reading a sentence ───────────────────────────────────────────
 
 const CONDITION_KEYS = [...new Set(Object.values(TRIGGERS).flatMap(t => Object.keys(t.conditions)))]
-// The yes / no conditions (a fridge out of its range, a dish over the limit, over the venue's band).
 // The conditions with a list of answers (a late task's area, how waste came).
 const CHOICES = Object.fromEntries(Object.values(TRIGGERS).flatMap(t => Object.entries(t.conditions).filter(([, d]) => d.type === 'choice').map(([k, d]) => [k, Object.keys(d.choices)])))
+// The yes / no conditions (a fridge out of its range, a dish over the limit, over the venue's band).
 const YESNO_KEYS = new Set(Object.values(TRIGGERS).flatMap(t => Object.entries(t.conditions).filter(([, d]) => d.type === 'yesno').map(([k]) => k)))
 const INPUT_KEYS = [...new Set(Object.values(RULE_ACTIONS).flatMap(a => Object.keys(a.fields)))]
 

@@ -353,12 +353,50 @@ test('rules on one item: waste with it in, a till void once, an undo only when a
   assert.equal(r.status, 422)
 })
 
+test('the report\'s own SQL for what a row counts as and how much was costed follows the shared rules', async () => {
+  const { SALE_KIND, COSTED_SHARE } = await import('../src/reports/catalogue/stock.js')
+  const { saleKind } = await import('../../shared/drinks.js')
+  const { costedPart } = await import('../../shared/costing.js')
+  const rows = []
+  for (const item_type of ['food', 'goods', 'service', null]) for (const left_out of [null, 'open', 'service', 'gone']) for (const drink of [true, false]) rows.push({ item_type, left_out, drink, qty: 1, cost: 1, uncosted_qty: 0 })
+  for (const [qty, cost, uncosted_qty] of [[10, null, 10], [10, 3, 0], [10, 3, 5], [10, 3, 10], [-2, -1, 0], [-2, -1, -1], [0, 1, 0]]) rows.push({ item_type: 'food', left_out: null, drink: false, qty, cost, uncosted_qty })
+  const got = await sql`SELECT ${sql.unsafe(SALE_KIND.replaceAll('{t}', 't'))} AS kind, (${sql.unsafe(COSTED_SHARE.replaceAll('{t}', 't'))})::float8 AS share
+    FROM jsonb_to_recordset(${sql.json(rows)}) AS t(item_type text, left_out text, drink boolean, qty numeric, cost numeric, uncosted_qty numeric)`
+  assert.deepEqual(got.map(g => [g.kind, g.share]), rows.map(r => [saleKind(r), costedPart(r).share]))
+})
+
+test('a day closed before its lines were kept starts keeping them; a copied menu keeps its drink ticks', async () => {
+  const { sections } = await ok(owner.get('/api/menu-margins/drinks'))
+  await sql`UPDATE stock_usage_marks SET sold = NULL WHERE tenant_id = ${ids.a} AND venue_id = ${soho} AND day = ${today}::date`
+  await recompute()
+  assert.equal((await sql`SELECT sold IS NULL AS none FROM stock_usage_marks WHERE tenant_id = ${ids.a} AND venue_id = ${soho} AND day = ${today}::date`)[0].none, false)
+  await ok(owner.put('/api/menu-margins/drinks', { sections: sections.map(s => ({ section_id: s.section_id, drink: true })) }))
+  const copy = await ok(owner.post(`/api/menus/${menu.id}/duplicate`, {}))
+  const now = (await ok(owner.get('/api/menu-margins/drinks'))).sections
+  assert.equal(now.find(s => s.menu_id === copy.id && s.title === 'Bowls').drink, true)
+  await ok(owner.delete('/api/menus/' + copy.id))
+  await ok(owner.put('/api/menu-margins/drinks', { sections: sections.map(s => ({ section_id: s.section_id, drink: s.by_name })) }))
+  await recompute()
+})
+
+test('a late sale isn\'t in the week\'s estimate twice: the period\'s losses held that stock already', async () => {
+  const start = await venueWeek(sql, ids.a, soho)
+  const before = (await weekFigures(sql, ids.a, soho, start)).estimate
+  await tillCheck([{ item_id: fizz, name: 'Gin fizz', qty: 2, net: 1600 }, { item_id: bowl, name: 'Chicken bowl', qty: 2, net: 2000 }], { at: hoursAgo(0.1) })
+  await recompute()
+  const after = (await weekFigures(sql, ids.a, soho, start)).estimate
+  const more = after.theoretical_value - before.theoretical_value
+  assert.ok(more > 2, 'two bowls more by the recipes')
+  assert.ok(after.loss_value < before.loss_value || Date.now() - Date.parse(start + 'T04:00:00Z') < 3600000, 'and their stock less lost')
+})
+
 test('a dish taken off its menu stays under it in margin by menu', async () => {
   await patchMenu(s => s.filter(x => x.title !== 'Cocktails'))
   await ok(owner.post(`/api/menus/${menu.id}/publish`, {}))
   const m = await ok(owner.get(`/api/stock/venues/${soho}/margins-by-menu`))
   assert.deepEqual(m.menus.map(x => x.menu), ['All day'])
-  assert.equal(m.menus[0].net_pence, 25500, 'the gin fizz with the rest')
+  const [all] = await sql`SELECT sum(net_pence)::int AS n FROM dish_cost_days WHERE tenant_id = ${ids.a} AND venue_id = ${soho}`
+  assert.equal(m.menus[0].net_pence, all.n, 'the gin fizz with the rest')
   await ok(owner.get(`/api/stock/venues/${soho}/waste/summary`))
 
 })

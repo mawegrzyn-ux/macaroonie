@@ -3,7 +3,7 @@
 // an item's usage is shared between them.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { looksLikeDrinks, drinkSections, isDrinkSection, saleKind, kindShares } from '../drinks.js'
+import { looksLikeDrinks, drinkSections, isDrinkSection, saleKind, kindShares, addKinds } from '../drinks.js'
 import { itemVariance, periodVariance, isFoodSale } from '../variance.js'
 
 test('a section\'s name says it holds drinks, else its menu\'s; a name with food in it is food', () => {
@@ -36,7 +36,10 @@ test('an item\'s usage is shared by what used it, else by what usually does, els
   assert.deepEqual(kindShares({ food: 300, drink: 100 }), { food: 0.75, drink: 0.25, goods: 0 })
   assert.deepEqual(kindShares({ food: 0, drink: 0 }, { goods: 5 }), { food: 0, drink: 0, goods: 1 })
   assert.deepEqual(kindShares(null, null), { food: 1, drink: 0, goods: 0 })
-  assert.deepEqual(kindShares({ food: 10, drink: -4 }), { food: 1, drink: 0, goods: 0 }, 'refunds past nothing')
+  assert.deepEqual(kindShares({ drink: -4 }), { food: 0, drink: 1, goods: 0 }, 'drinks taken back are drinks')
+  assert.deepEqual(addKinds({ food: 0, drink: 0, goods: 0 }, 50, { food: 75, drink: 25 }), { food: 37.5, drink: 12.5, goods: 0 }, 'part of a day')
+  assert.deepEqual(addKinds({ food: 0, drink: 0, goods: 0 }, -40, { food: 40, drink: -80 }), { food: 40, drink: -80, goods: 0 }, 'each with its sign')
+  assert.deepEqual(addKinds({}, 5, null), { food: 5, drink: 0, goods: 0 })
 })
 
 test('a period: food and drink costs over their own sales, a shared item split, goods in neither', () => {
@@ -56,4 +59,12 @@ test('a period: food and drink costs over their own sales, a shared item split, 
   assert.equal(w.food_cost.complete, true)
   assert.equal(w.drink_cost.complete, false)
   assert.equal(periodVariance({ items: [rows[0]], net_food_pence: 2000 }).drink_cost, null, 'no drinks at all')
+})
+
+test('drinks taken back late come off drinks, never off food', () => {
+  const T = h => new Date(Date.UTC(2026, 11, 1) + h * 3600000).toISOString()
+  const item = (name, price, late, lateKinds) => ({ item_id: name, name, base_unit: 'g', ...itemVariance({ moves: [{ kind: 'count', at: T(0), qty_base: 1000 }], from: T(0), price, late, lateKinds }) })
+  const v = periodVariance({ items: [item('Gin', 0.02, -200, { drink: -200 }), item('Lemon', 0.002, -40, { food: 40, drink: -80 })], net_food_pence: 2000, net_drink_pence: -4000 })
+  assert.equal(v.food_cost.theoretical_value, 0.08)
+  assert.equal(v.drink_cost.theoretical_value, -4.16)
 })

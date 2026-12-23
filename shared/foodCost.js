@@ -33,7 +33,7 @@
 // Money: costs in pounds, sales in integer pence; they meet in costShare().
 
 import { periodWords, COST_WORDS } from './variance.js'
-import { saleKind, kindShares } from './drinks.js'
+import { saleKind, kindShares, addKinds } from './drinks.js'
 import { costShare, soldMargins, bandedPct } from './costing.js'
 
 const num = v => (v == null || v === '' ? 0 : Number(v))
@@ -105,9 +105,8 @@ export function itemWeek(moves = [], { from, to, startDay, endDay } = {}) {
     if (m.kind === 'usage') {
       if (!m.day || m.day < startDay || m.day > endDay) continue
       const q = -num(m.qty_base)
-      const s = kindShares(m.kinds)
       theoretical += q
-      for (const k of Object.keys(kinds)) kinds[k] += q * s[k]
+      addKinds(kinds, q, m.kinds)
     } else if ((m.kind === 'waste' || m.kind === 'adjustment') && ms(m.at) > ms(from) && ms(m.at) <= ms(to)) explained -= num(m.qty_base)
   }
   return { theoretical: round4(theoretical), kinds, explained: round4(explained) }
@@ -182,7 +181,8 @@ export function weekEstimate({ week, items = [], from, to } = {}) {
       rest(x)
     }
     const whole = covered / (b - a) >= COVERED
-    const latest = list.filter(x => ms(x.to) <= b).at(-1)
+    // Carried on only from its very last count: a later one that ends after the week covers those days already.
+    const latest = ms(list.at(-1)?.to ?? to) < b ? list.at(-1) : null
     const tail = latest ? b - Math.max(a, ms(latest.to)) : 0
     if (!whole && tail > 0 && b - ms(latest.to) <= ESTIMATE_BACK_DAYS * 86400000) {
       loss += num(latest.unexplained) * tail / (ms(latest.to) - ms(latest.from)) * price
@@ -205,9 +205,10 @@ export function weekEstimate({ week, items = [], from, to } = {}) {
   const between = dayMonth(counts.from) + ' to ' + dayMonth(counts.to)
   const words = basis === 'period'
     ? 'Rests on the counts of a stock period, ' + between + ': the losses they found are spread evenly over the days between them.' +
-      (countedPct < COVERED * 100 ? ' They cover ' + pct(countedPct) + ' of what sales used by value; the rest is taken at the recipes and the waste logged.' : '')
+      (countedPct < COVERED * 100 ? ' They cover ' + pct(countedPct) + ' of what sales used by value; the rest is taken at the recipes, with its waste and adjustments.' : '') +
+      (carriedItems ? ' For ' + plural(carriedItems, 'item') + ' the losses of earlier counts are carried on.' : '')
     : basis === 'key_counts'
-      ? 'Rests on the counts of ' + plural(countedItems, 'item') + ' around the week (' + between + '), ' + pct(countedPct) + ' of what sales used by value. The rest is taken at the recipes and the waste logged' +
+      ? 'Rests on the counts of ' + plural(countedItems, 'item') + ' around the week (' + between + '), ' + pct(countedPct) + ' of what sales used by value. The rest is taken at the recipes, with its waste and adjustments' +
         (carriedItems ? ', and at the losses of earlier counts for ' + plural(carriedItems, 'item') : '') + '.'
       : 'Rests on the running period: nothing sales used has been counted at the end of this week yet, so the losses found between the counts of ' + between + ' are carried on. A key-item count makes it firmer.'
   return {
@@ -272,7 +273,7 @@ export function weekFoodCost({ week = null, drink = null, period = null, covers 
   // The week's own full counts at both ends need no estimate beside them.
   const guess = estimate?.food || null
   if (guess) {
-    lines.push('Estimated actual ' + pct(guess.pct) + ', an estimate and not a counted figure: theoretical ' + money(guess.theoretical_value, currency) + ', waste logged ' + money(guess.waste_value, currency) +
+    lines.push('Estimated actual ' + pct(guess.pct) + ', an estimate and not a counted figure: theoretical ' + money(guess.theoretical_value, currency) + ', waste and stock adjustments ' + money(guess.waste_value, currency) +
       ', losses found by counts ' + money(guess.loss_value, currency) + '. ' + guess.words)
   } else if (w.theoretical_pct != null && !own) {
     lines.push('No estimate of the actual yet: it needs items counted twice at this venue (two counts of the same key items are enough).')
@@ -286,7 +287,7 @@ export function weekFoodCost({ week = null, drink = null, period = null, covers 
       actual: dc ? { pct: complete ? dc.actual_pct : null, theoretical_pct: dc.theoretical_pct ?? null, gap_pts: complete ? dc.gap_pts ?? null : null, complete, uncounted_used: num(dc.uncounted_used), covers: !!covers, own: !!own } : null,
     }
     lines.push(COST_WORDS.drink + ' is apart: theoretical ' + (drink.theoretical_pct == null ? 'not known (no recipes)' : pct(drink.theoretical_pct)) + ' of ' + penceWords(drink.net_drink_pence, currency) + ' net drink sales' + readsLow(drink) +
-      (drinks.estimate ? ', estimated actual ' + pct(drinks.estimate.pct) : '') + '.')
+      '.' + (drinks.estimate ? ' Estimated actual ' + pct(drinks.estimate.pct) + ', an estimate and not a counted figure. ' + drinks.estimate.words : ''))
   }
   return { theoretical: w, estimate: guess, actual, drink: drinks, lines }
 }

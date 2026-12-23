@@ -595,10 +595,11 @@ export async function runVenueUsage(tx, tenantId, venueId, { days = null, force 
   const from = window[0], to = window[window.length - 1]
   const [fps, marks, state] = await Promise.all([
     dayFingerprints(tx, tenantId, venueId, from, to, { refunds: settings.refunds }),
-    tx`SELECT day::text AS day, fingerprint FROM stock_usage_marks WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day BETWEEN ${from}::date AND ${to}::date`,
+    tx`SELECT day::text AS day, fingerprint, sold IS NULL AS unkept FROM stock_usage_marks WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day BETWEEN ${from}::date AND ${to}::date`,
     dirtyFrom !== undefined ? [{ dirty_from: dirtyFrom }] : tx`SELECT dirty_from::text AS dirty_from FROM stock_usage_venues WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
   ])
   const markOf = new Map(marks.map(m => [m.day, m.fingerprint]))
+  const unkept = new Set(marks.filter(m => m.unkept).map(m => m.day))
   const dirty = state[0]?.dirty_from || null
   const todo = force ? open : open.filter(d => !markOf.has(d) || markOf.get(d) !== fps.get(d) || (dirty && d >= dirty))
   const r = await computeDays(tx, tenantId, venueId, todo, { fingerprints: fps, settings, now })
@@ -612,7 +613,8 @@ export async function runVenueUsage(tx, tenantId, venueId, { days = null, force 
     if (!group.length) continue
     const fpsAs = refunds === !!settings.refunds ? fps : await dayFingerprints(tx, tenantId, venueId, group[0], group[group.length - 1], { refunds })
     const none = JSON.stringify({ refunds })
-    const due = group.filter(d => (markOf.has(d) ? markOf.get(d) !== fpsAs.get(d) : fpsAs.get(d) !== none))
+    // One kept before its lines were is looked at once, so its lines are there for the next late sale.
+    const due = group.filter(d => unkept.has(d) || (markOf.has(d) ? markOf.get(d) !== fpsAs.get(d) : fpsAs.get(d) !== none))
     if (!due.length) continue
     const k = await keepLateUsage(tx, tenantId, venueId, due, { fingerprints: fpsAs, settings: { ...settings, refunds }, now })
     late.days += k.days

@@ -22,6 +22,7 @@
 //   isDrinkSection({ id, title, menu }, ticks)   the rule above
 //   saleKind(row)                            a dish_cost_days row's kind; null for a service
 //   kindShares(kinds, usual)                 { food, drink, goods } adding up to 1
+//   addKinds(into, qty, kinds)               a usage's quantity added to each kind as it was used, below zero too
 
 export const SALE_KINDS = { food: 'Food', drink: 'Drink', goods: 'Retail goods' }
 
@@ -63,12 +64,29 @@ export function saleKind(row) {
  * How an item's usage is shared between food, drinks and retail goods, adding
  * up to 1: by what sales took of it ({ food, drink, goods }), else by what they
  * usually take (`usual`, an item nothing sold used lately), else all food.
+ * Sales taken back (below zero) weigh by their size: drinks taken back are
+ * still drinks.
  */
 export function kindShares(kinds, usual = null) {
   for (const k of [kinds, usual]) {
-    const parts = Object.keys(SALE_KINDS).map(key => [key, Math.max(0, Number(k?.[key]) || 0)])
+    const parts = Object.keys(SALE_KINDS).map(key => [key, Math.abs(Number(k?.[key]) || 0)])
     const all = parts.reduce((t, [, v]) => t + v, 0)
     if (all > 0) return Object.fromEntries(parts.map(([key, v]) => [key, v / all]))
   }
   return { food: 1, drink: 0, goods: 0 }
+}
+
+/**
+ * Add a usage's quantity to `into` ({ food, drink, goods }) by its own split:
+ * kinds hold the quantity already, each with its sign, so part of a day (a day
+ * split at a count) takes the same part of each. With no split kept: by
+ * kindShares(), food.
+ */
+export function addKinds(into, qty, kinds) {
+  const keys = Object.keys(SALE_KINDS)
+  const own = keys.map(k => Number(kinds?.[k]) || 0)
+  const all = own.reduce((t, v) => t + v, 0)
+  const shares = kindShares(kinds)
+  keys.forEach((k, i) => { into[k] = (into[k] || 0) + (Math.abs(all) > 1e-9 ? qty * own[i] / all : own.some(Boolean) ? own[i] : qty * shares[k]) })
+  return into
 }

@@ -244,7 +244,7 @@ export function Glance({ d, linkFor }) {
   const cost = d.summary?.food_cost
   if (cost) {
     const pc = n => (Math.round(n * 10) / 10).toFixed(1) + '%'
-    chips.push({ key: 'food_cost', Icon: BadgePercent, to: '/menu-margins?tab=sold',
+    chips.push({ key: 'food_cost', Icon: BadgePercent, to: '/menu-margins?tab=sold&venue=' + d.venue.id,
       text: 'Food cost ' + pc(cost.theoretical_pct) + (cost.drink_pct != null ? ', drinks ' + pc(cost.drink_pct) : '') + ' by the recipes this week' + (cost.reads_low ? ' (reads low: some sales have no recipe)' : '') })
   }
   if (!chips.length) return null

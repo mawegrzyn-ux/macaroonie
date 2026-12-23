@@ -24,13 +24,13 @@ import { engineer, withoutSales } from '../../../shared/engineering.js'
  */
 export async function engineeringFor(tx, tenantId, { venueIds = null, from, to, menuId = null, sales = true } = {}) {
   const rows = await tx`
-    SELECT d.dish_id, d.name, d.section_id, d.section, d.left_out, (d.cost IS NOT NULL) AS costed,
+    SELECT d.dish_id, d.name, d.section_id, d.section, d.left_out, (d.cost IS NOT NULL) AS costed, (d.uncosted_qty = 0) AS whole,
            sum(d.qty)::float8 AS qty, sum(d.net_pence)::bigint AS net_pence, sum(d.cost)::float8 AS cost,
            sum(d.uncosted_qty)::float8 AS uncosted_qty, sum(d.typical_qty)::float8 AS typical_qty
       FROM dish_cost_days d
      WHERE d.tenant_id = ${tenantId} AND d.day BETWEEN ${from}::date AND ${to}::date
        ${venueIds ? tx`AND d.venue_id = ANY(${venueIds}::uuid[])` : tx``}
-     GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out, 6`
+     GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out, 6, 7`
   const sectionIds = [...new Set(rows.map(r => r.section_id).filter(Boolean))]
   const dishIds = [...new Set(rows.map(r => r.dish_id).filter(Boolean))]
   const [sections, dishes, [run]] = await Promise.all([

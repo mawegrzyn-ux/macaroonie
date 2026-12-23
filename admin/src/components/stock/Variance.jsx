@@ -120,7 +120,7 @@ function FoodCost({ data }) {
         {tile('Actual food cost', pct(fc.actual_pct), partial ? 'not known yet' : fc.actual_value != null ? pounds(fc.actual_value) + ' used' : null, 'variance-actual-pct')}
         {tile('Theoretical', pct(fc.theoretical_pct), fc.theoretical_value != null ? pounds(fc.theoretical_value) + ' by recipes' : null, 'variance-theoretical-pct')}
         {tile('Gap', pts(fc.gap_pts), null, 'variance-gap')}
-        {tile('Net food sales', fc.net_food_pence == null ? '–' : pounds(fc.net_food_pence / 100), data.late_food_pence ? pounds(data.late_food_pence / 100) + ' of sales reached here late' : null, 'variance-net')}
+        {tile('Net food sales', fc.net_food_pence == null ? '–' : pounds(fc.net_food_pence / 100), data.late_food_pence ? pounds(data.late_food_pence / 100) + ' of food and drink sales came in late' : null, 'variance-net')}
       </div>
       {dc && (
         <div className="flex flex-wrap gap-2" data-testid="variance-drink-cost">
@@ -131,8 +131,13 @@ function FoodCost({ data }) {
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {data.band?.unexplained_pct != null && tile('Unexplained', pts(data.band.unexplained_pct), data.band.over ? 'over the ' + data.band.band_pct + ' point band' : 'inside the ' + data.band.band_pct + ' point band', 'variance-band')}
+        {data.band?.unexplained_pct != null && tile('Unexplained, of food and drink sales', pts(data.band.unexplained_pct), data.band.over ? 'over the ' + data.band.band_pct + ' point band' : 'inside the ' + data.band.band_pct + ' point band', 'variance-band')}
       </div>
+      {dc?.complete === false && (
+        <p className="text-xs text-muted-foreground" data-testid="variance-drink-cost-partial">
+          Actual drink cost and the gap need every item drinks used counted at both ends: {dc.uncounted_used === 1 ? '1 item isn\'t' : dc.uncounted_used + ' items aren\'t'} yet.
+        </p>
+      )}
       {partial && (
         <p className="text-xs text-muted-foreground" data-testid="variance-food-cost-partial">
           Actual food cost and the gap need every item sales used counted at both ends: {fc.uncounted_used === 1 ? '1 item isn\'t' : fc.uncounted_used + ' items aren\'t'} yet.

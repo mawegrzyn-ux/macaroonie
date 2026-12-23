@@ -194,20 +194,20 @@ function MarginsWidget({ venueId, ctx }) {
         ? <Note>Nothing sold this week has been worked out yet.</Note>
         : (
           <div className="border rounded-xl overflow-hidden">
-            <div className={cn('section-head px-3 py-2 text-xs font-semibold grid gap-3', sales ? 'grid-cols-[1fr_auto_auto_auto]' : 'grid-cols-[1fr_auto_auto]')}>
-              <span>Menu</span>
-              {sales && <span className="w-20 text-right">Net</span>}
-              <span className="w-20 text-right">{sales ? 'GP' : 'Cost'}</span>
-              <span className="w-14 text-right">{sales ? 'Cost %' : 'Units'}</span>
+            <div className={cn('section-head px-3 py-2 text-xs font-semibold grid gap-3', sales ? 'grid-cols-3' : 'grid-cols-2')}>
+              <span className="col-span-full">Menu</span>
+              {sales && <span className="text-right">Net</span>}
+              <span className="text-right">{sales ? 'GP' : 'Cost'}</span>
+              <span className="text-right">{sales ? 'Cost %' : 'Units'}</span>
             </div>
             <div className="divide-y">
               {data.menus.map(m => (
-                <div key={m.menu_id || 'none'} className={cn('px-3 py-2 text-sm grid gap-3 items-center', sales ? 'grid-cols-[1fr_auto_auto_auto]' : 'grid-cols-[1fr_auto_auto]')}
+                <div key={m.menu_id || 'none'} className={cn('px-3 py-2 text-sm grid gap-3 items-center', sales ? 'grid-cols-3' : 'grid-cols-2')}
                   data-testid="widget-margins-menu" data-menu={m.menu || 'none'}>
-                  <span className="min-w-0 truncate">{m.menu || 'Not on a menu now'}{m.uncosted_qty > 0 && <span className="block text-xs text-muted-foreground">{Math.round(m.uncosted_qty)} sold without a full recipe{sales ? ', left out of GP and cost %' : ''}</span>}</span>
-                  {sales && <span className="w-20 text-right tabular-nums">{penceMoney(m.net_pence)}</span>}
-                  <span className="w-20 text-right tabular-nums">{sales ? penceMoney(m.gp_pence) : penceMoney(m.cost_pence)}</span>
-                  <span className="w-14 text-right tabular-nums">{sales ? pct(m.cost_pct) : Math.round(m.qty)}</span>
+                  <span className="col-span-full min-w-0">{m.menu || 'Not on a menu now'}{m.uncosted_qty > 0 && <span className="block text-xs text-muted-foreground">{Math.round(m.uncosted_qty)} sold without a full recipe{sales ? ', left out of GP and cost %' : ''}</span>}</span>
+                  {sales && <span className="text-right tabular-nums">{penceMoney(m.net_pence)}</span>}
+                  <span className="text-right tabular-nums">{sales ? penceMoney(m.gp_pence) : penceMoney(m.cost_pence)}</span>
+                  <span className="text-right tabular-nums">{sales ? pct(m.cost_pct) : Math.round(m.qty)}</span>
                 </div>
               ))}
             </div>

@@ -108,14 +108,25 @@ async function weekEstimates(tx, tenantId, venueId, { start, end, from, to, now,
   if (!(until > new Date(from))) return { food: null, drink: null }
   const [moves, closed, [full]] = await Promise.all([
     loadStockMoves(tx, tenantId, { venueIds: [venueId], to: now }),
-    tx`SELECT from_at, to_at, figures->'rows' AS rows FROM stock_periods
+    tx`SELECT id, from_at, to_at, figures->'rows' AS rows FROM stock_periods
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'closed'
           AND to_at > ${from}::timestamptz - interval '62 days' AND from_at < ${to} ORDER BY from_at`,
     tx`SELECT max(counted_at) AS at FROM stock_counts WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'approved' AND kind = 'full'`,
   ])
   const byItem = new Map()
   for (const m of moves) (byItem.get(m.item_id) || byItem.set(m.item_id, []).get(m.item_id)).push(m)
-  const frozen = closed.map(p => ({ from: new Date(p.from_at), to: new Date(p.to_at), rows: new Map((p.rows || []).map(r => [r.item_id, r])) }))
+  const frozen = closed.map(p => ({ id: p.id, from: new Date(p.from_at), to: new Date(p.to_at), rows: new Map((p.rows || []).map(r => [r.item_id, r])) }))
+  // Sales that reached a closed period late are in the week's theoretical cost now, and the period's frozen
+  // losses held that stock as gone: they come off its losses. What landed in it from an earlier one was in
+  // its theoretical usage and isn't in its days' sales: it goes back on.
+  const ids_ = closed.map(p => p.id)
+  const lateRows = ids_.length ? await tx`
+    SELECT l.closed_period_id, l.period_id, li.item_id, sum(li.qty_base)::float8 AS qty FROM stock_usage_late l
+      JOIN stock_usage_late_items li ON li.late_id = l.id AND li.tenant_id = l.tenant_id
+     WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId} AND (l.closed_period_id = ANY(${ids_}::uuid[]) OR l.period_id = ANY(${ids_}::uuid[]))
+     GROUP BY 1, 2, 3` : []
+  const lateIn = (periodId, itemId) => lateRows.filter(r => r.item_id === itemId)
+    .reduce((t, r) => t + (r.closed_period_id === periodId ? r.qty : 0) - (r.period_id === periodId ? r.qty : 0), 0)
   const items = []
   for (const [itemId, list] of byItem) {
     const w = itemWeek(list, { from, to: until, startDay: start, endDay: end })
@@ -131,7 +142,7 @@ async function weekEstimates(tx, tenantId, venueId, { start, end, from, to, now,
     }
     for (const p of frozen) {
       const r = p.rows.get(itemId)
-      if (r?.unexplained != null) intervals.push({ from: p.from, to: p.to, unexplained: r.unexplained, period: true })
+      if (r?.unexplained != null) intervals.push({ from: p.from, to: p.to, unexplained: r.unexplained - lateIn(p.id, itemId), period: true })
     }
     intervals.sort((x, y) => new Date(x.from) - new Date(y.from))
     if (intervals.length || w.theoretical || w.explained) items.push({ item_id: itemId, ...w, intervals })

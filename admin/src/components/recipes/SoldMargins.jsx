@@ -15,7 +15,7 @@
 //   SoldMargins({ venues })   API GET /api/menu-margins/sold?venue_id=&from=&to=
 
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -28,7 +28,8 @@ const qtyText = n => (Number.isInteger(n) ? String(n) : Number(n).toFixed(1))
 
 export default function SoldMargins({ venues = [] }) {
   const api = useApi()
-  const [venueId, setVenueId] = useState('')
+  const [params] = useSearchParams()
+  const [venueId, setVenueId] = useState(params.get('venue') || '')
   const [range, setRange] = useState(null)
   const [by, setBy] = useState('dish')
   const q = new URLSearchParams({ ...(venueId ? { venue_id: venueId } : {}), ...(range ? range : {}) }).toString()
@@ -118,7 +119,7 @@ export default function SoldMargins({ venues = [] }) {
 const BY = [{ value: 'dish', label: 'By dish' }, { value: 'section', label: 'By section' }, { value: 'order_type', label: 'By order type' }, { value: 'stream', label: 'By revenue stream' }]
 
 function Chip({ label, value, cls, testid }) {
-  return <span data-testid={testid} className={cn('inline-flex items-center gap-1 h-10 px-3 rounded-full border text-sm bg-background', cls)}>{label} <strong className="tabular-nums">{value}</strong></span>
+  return <span data-testid={testid} className={cn('inline-flex items-center gap-1 min-h-10 py-1 px-3 rounded-full border text-sm bg-background', cls)}>{label} <strong className="tabular-nums">{value}</strong></span>
 }
 
 function SoldTable({ rows, title, first, sales = true }) {

@@ -54,7 +54,7 @@
 
 import { stockOnHand, runningBalance, MOVE_KINDS } from './stock.js'
 import { costShare } from './costing.js'
-import { saleKind, kindShares, SALE_KINDS } from './drinks.js'
+import { saleKind, kindShares, addKinds, SALE_KINDS } from './drinks.js'
 
 export const VARIANCE_DEFAULTS = { band_pct: 1, item_pct: 3, item_pounds: 50 }
 export const PERIOD_STATUSES = { open: 'Open', closed: 'Closed' }
@@ -127,9 +127,8 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   const lateQty = round4(num(late))
   const theoretical = round4(-sum(['usage']) + lateQty)
   const kinds = { food: 0, drink: 0, goods: 0 }
-  const split = (qty, by) => { const s = kindShares(by); for (const k of Object.keys(kinds)) kinds[k] += qty * s[k] }
-  for (const m of inside) if (m.kind === 'usage' && !m.late) split(-num(m.qty_base), m.kinds)
-  if (lateQty) split(lateQty, lateKinds)
+  for (const m of inside) if (m.kind === 'usage' && !m.late) addKinds(kinds, -num(m.qty_base), m.kinds)
+  addKinds(kinds, lateQty, lateKinds)
   for (const k of Object.keys(kinds)) kinds[k] = round4(kinds[k])
   // Phase 9b: what went back to the supplier (the 'return' moves, below zero on the ledger).
   const returns = round4(-sum(['return'])) || 0
@@ -251,10 +250,13 @@ export function periodVariance({ items = [], net_food_pence = null, net_drink_pe
   const shares = new Map(rows.map(r => [r, kindShares(r.kinds, r.usual_kinds)]))
   const costOf = kind => {
     const part = r => shares.get(r)[kind]
+    // What sales took of each item for this kind is known as it was (drinks taken back are below zero);
+    // what the counts found beyond it is shared as the usage was.
+    const theoryOf = r => (num(r.theoretical) && r.kinds ? num(r.theoretical_value) * num(r.kinds[kind]) / num(r.theoretical) : r.kinds && r.price != null ? num(r.kinds[kind]) * r.price : num(r.theoretical_value) * part(r))
     const uncountedUsed = rows.filter(r => r.actual == null && num(r.theoretical) !== 0 && part(r) > 0).length
     const complete = uncountedUsed === 0
-    const actualCost = complete ? round2(counted.reduce((t, r) => t + num(r.actual_value) * part(r), 0)) : null
-    const theory = round2(rows.reduce((t, r) => t + num(r.theoretical_value) * part(r), 0))
+    const actualCost = complete ? round2(counted.reduce((t, r) => t + theoryOf(r) + (num(r.actual_value) - num(r.theoretical_value)) * part(r), 0)) : null
+    const theory = round2(rows.reduce((t, r) => t + theoryOf(r), 0))
     const over = netOf[kind]
     const c = {
       ['net_' + kind + '_pence']: over,

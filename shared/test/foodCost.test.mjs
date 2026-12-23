@@ -300,6 +300,11 @@ test('weekEstimate: nothing counted since carries the last losses on, and only f
   assert.equal(weekEstimate({ week: daysFoodCost([row({ cost: null })]), items: [part()], from: D(0), to: D(7) }), null, 'no recipes: none either')
 })
 
+test('weekEstimate: a week whose first count falls midweek takes each day\'s loss once', () => {
+  const e = weekEstimate({ week, items: [part({ intervals: [{ from: D(2), to: D(3), unexplained: 100 }, { from: D(3), to: D(8), unexplained: 500 }] })], from: D(0), to: D(7) })
+  assert.equal(e.loss_value, 5, 'five days at 100 g')
+})
+
 test('weekEstimate: a drink takes the drinks\' part of an item; goods take none', () => {
   const drinks = daysFoodCost([row({ drink: true, net_pence: 50000, cost: 100 })], 'drink')
   const items = [part({ kinds: { food: 15000, drink: 5000 }, intervals: [{ from: D(0), to: D(7), unexplained: 1000 }] }), part({ item_id: 'candle', kinds: { goods: 5 }, intervals: [{ from: D(0), to: D(7), unexplained: 100 }] })]
@@ -365,4 +370,10 @@ test('soldMargins: GP and cost % over the sales that were costed, by order type 
   assert.equal(r.dishes.find(d => d.dish_id === 'n').gp_pence, null)
   assert.deepEqual(r.order_types.map(t => [t.name, t.net_pence]), [[null, 9000], ['Eat in', 2000]])
   assert.equal(r.streams.length, 1)
+})
+
+test('a rule on one item says it hears of any period closing, and whose amount it checks', () => {
+  const r = { trigger: 'variance_over_band', conditions: { item: 'chicken', pounds_over: 20 }, action_tool: 'add_hs_action', action_input: { task: 'x' } }
+  assert.deepEqual(ruleLines(r).slice(0, 3), ['When a stock period closes at any venue', 'If one item: its name has "chicken"', 'If that item\'s: unexplained loss over (£) 20'])
+  assert.equal(ruleLines({ ...r, conditions: {} })[0], 'When a stock period closes with its variance over the band at any venue')
 })

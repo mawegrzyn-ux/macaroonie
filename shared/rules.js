@@ -373,6 +373,19 @@ export function editableRule(rule) {
 
 const num = v => (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100))
 
+/** A condition's label as this rule reads it: with an item named, an amount is that item's own. */
+export function conditionLabel(rule, key) {
+  const d = TRIGGERS[rule?.trigger]?.conditions[key]
+  return d ? (d.money && rule.conditions?.item ? 'That item\'s: ' + d.label.replace(/^./, c => c.toLowerCase()) : d.label) : key
+}
+
+/** When a rule runs, in words after "When": a rule on one item hears of any period closing, over the band or not. */
+export function triggerWords(rule) {
+  if (rule?.trigger === 'variance_over_band' && rule.conditions?.item) return 'a stock period closes'
+  const t = TRIGGERS[rule?.trigger]
+  return t ? t.label.replace(/^./, c => c.toLowerCase()) : String(rule?.trigger ?? '')
+}
+
 /** The rule in words: [when, if..., then, at most]. */
 export function ruleLines(rule, { venueName = null } = {}) {
   const t = TRIGGERS[rule.trigger]
@@ -383,11 +396,11 @@ export function ruleLines(rule, { venueName = null } = {}) {
     if (!d) return k
     if (d.type === 'yesno') return d.label.replace(/^./, c => c.toLowerCase()) + ': ' + (v ? 'yes' : 'no')
     if (d.type === 'choice') return d.label.replace(/^./, c => c.toLowerCase()) + ': ' + (d.choices[v] || v)
-    return d.label.replace(/^./, c => c.toLowerCase()) + ' ' + (d.type === 'number' ? num(v) : '"' + v + '"')
+    return conditionLabel(rule, k).replace(/^./, c => c.toLowerCase()) + ' ' + (d.type === 'number' ? num(v) : '"' + v + '"')
   })
   const what = Object.entries(rule.action_input || {}).map(([k, v]) => (a?.fields[k]?.label || k) + ': ' + v)
   return [
-    'When ' + (t ? t.label.replace(/^./, c => c.toLowerCase()) : rule.trigger) + (venueName ? ' at ' + venueName : rule.venue_id ? '' : ' at any venue'),
+    'When ' + triggerWords(rule) + (venueName ? ' at ' + venueName : rule.venue_id ? '' : ' at any venue'),
     ...ifs.map(x => 'If ' + x),
     'Then: ' + (a ? a.label.replace(/^./, c => c.toLowerCase()) : rule.action_tool) + (what.length ? ' (' + what.join('; ') + ')' : ''),
     'At most ' + (rule.per_day ?? DEFAULT_PER_DAY) + ' times a day',
