@@ -1,9 +1,12 @@
 // The website: the tenant's site and a venue's, pages (the built-in Loyalty
-// page too), reviews, a media category, one publish (History's first row,
+// page too, a page inside the about page and the top level's order
+// reversed: pages inside pages, migration 378), reviews, a media category,
+// one publish (History's first row,
 // website S3 part 2: made.publishId) and a preview link to it (part 3:
 // made.previewLinkId), and a brand font (migration 377).
 import { getApp } from '../app.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../../../src/middleware/auth.js'
+import { siblingGroup } from '../../../../shared/pageTree.js'
 
 export const order = 90
 // Named id parameters and the tables their ids come from (the cross-tenant sweep).
@@ -18,9 +21,18 @@ export async function fill(ctx) {
   await step('gallery image', () => post('/api/website/gallery' + WV, { image_url: '/uploads/test/' + slug + '.jpg', caption: mark + ' room' }))
   await step('allergen info', () => post('/api/website/allergens' + WV, { info_type: 'structured', structured_data: [{ dish: mark + ' Pad Thai', allergens: ['peanuts'] }] }))
   await step('staging password', () => put('/api/website/tenant-site/staging-access', { password: slug + '-secret-1' }))
-  await step('website page', () => post('/api/website/pages', { venue_id: null, slug: slug + '-about', title: mark + ' About', kind: 'page', blocks: [] }))
+  const about = await step('website page', () => post('/api/website/pages', { venue_id: null, slug: slug + '-about', title: mark + ' About', kind: 'page', blocks: [] }))
+  // A page inside it (/p/<about>/<team>), and the top level in a new order:
+  // the sweep sends both again as the other tenant, with these ids.
+  if (about?.id) {
+    await step('page inside a page', () => post('/api/website/pages', { slug: slug + '-team', title: mark + ' Team', kind: 'page', parent_id: about.id, blocks: [] }))
+  }
   // The built-in Loyalty page (migration 214): its blocks change like any page's.
   const sitePages = await step('website pages', () => get('/api/website/pages?venue_id=tenant'))
+  const topLevel = siblingGroup(sitePages || [], { kind: 'page', parent_id: null })
+  if (topLevel.length > 1) {
+    await step('page order', () => patch('/api/website/pages/reorder?venue_id=tenant', { kind: 'page', parent_id: null, ids: topLevel.map(p => p.id).reverse() }))
+  }
   const loyaltyPage = (sitePages || []).find(p => p.system_key === 'loyalty')
   if (loyaltyPage) {
     await step('loyalty page', () => patch('/api/website/pages/' + loyaltyPage.id, {

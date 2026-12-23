@@ -23,13 +23,15 @@ export function Section() {
         Fills a date range with practice bookings named <strong>Test Guest 1</strong>,
         <strong> Test Guest 2</strong> and so on, at about the <strong>Occupancy target</strong>
         (the share of tables booked in each sitting) and with the <strong>Booking status</strong>
-        you pick. Days the venue is closed are skipped. Each one is marked as a test booking,
+        you pick. Days the venue is closed are skipped. The times are the venue&apos;s own clock,
+        as the Timeline shows them. Each one is marked as a test booking,
         so Clear test bookings can find it later. No deposit is taken.
       </P>
       <H3>Clear test bookings</H3>
       <P>
         Deletes the test bookings the generator made, for the dates you choose or every test
-        booking of the venue. Press <strong>Clear test bookings</strong>: it first says how
+        booking of the venue. The dates are the venue&apos;s days, as the Timeline shows them:
+        a test booking at 00:30 is on that day. Press <strong>Clear test bookings</strong>: it first says how
         many it will delete and what it keeps, then asks you to type DELETE. If test bookings
         were made or removed after it counted, it deletes nothing, counts again and asks you
         to type DELETE again.

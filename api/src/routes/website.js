@@ -34,7 +34,8 @@ import {
 import { publishCheck } from '../services/publishCheckSvc.js'
 import { lockedChanges, lockedChangesText, canLockBlocks as canLockRole } from '../../../shared/blockLocks.js'
 import { ensureSystemPages } from '../services/systemPages.js'
-import { SYSTEM_PAGES, LEGAL_SLUGS } from '../../../shared/sitePages.js'
+import { SYSTEM_PAGES, LEGAL_SLUGS, pagePath, locationPagePath } from '../../../shared/sitePages.js'
+import { nestingProblem, siblingGroup } from '../../../shared/pageTree.js'
 import { wordingProblems, FOOTER_KEYS } from '../../../shared/businessNames.js'
 import { loadBusinessNames, publicNames } from '../services/businessNamesSvc.js'
 import { webLink, siteLink, typedLink } from '../../../shared/links.js'
@@ -474,7 +475,11 @@ const PageBody = z.object({
   kind:         z.enum(['page', 'modal']).default('page'),
   is_published: z.boolean().default(true),
   is_legal:     z.boolean().optional(),
-  sort_order:   z.number().int().default(0),
+  // The page it sits inside (migration 378, shared/pageTree.js); null: the
+  // top level. Its place among its siblings (sort_order) isn't sent: a new
+  // or moved page goes last, and PATCH /pages/reorder orders a list (an old
+  // client's sort_order is stripped as an unknown key, never refused).
+  parent_id:    z.string().uuid().transform(id => id.toLowerCase()).nullable().optional(),
   // Ignored for kind:'modal' (modals render as an overlay inside the
   // current page, not a standalone page with its own chrome).
   show_header:  z.boolean().optional(),
@@ -632,6 +637,67 @@ const UNPUBLISH_WORDS = {
   order: 'The ordering page is always published. Pause or switch off online ordering in Ordering setup instead.',
   loyalty: 'The loyalty page is always published. It shows only while loyalty and its web app are switched on (Loyalty, Programme).',
   vouchers: 'The gift vouchers page is always published. It shows only while gift vouchers are switched on (Gift vouchers, Settings).',
+}
+
+// ── Pages inside pages (migration 378, shared/pageTree.js) ──────
+// A route that changes a scope's tree (the group's pages, or one
+// location's: a new page, a move, a rename, a kind change, a delete, a
+// reorder) locks the scope's rows first, then reads them, checks the change
+// with the tree's rules (nestingProblem()) and only then writes: two people
+// moving pages at once wait for each other, and a refusal comes in words.
+// The table's trigger is the backstop: a check_violation it still raises
+// ('website_pages_tree: ...') is answered 409, never the generic 500.
+
+const TREE_RACE = 'The pages changed while you saved: reload the list and try again'
+
+/** Locks the scope's pages (in id order, so two locks never cross), then reads them afresh. */
+async function lockPageScope(tx, tenantId, venueId) {
+  await tx`
+    SELECT id FROM website_pages
+     WHERE tenant_id = ${tenantId} AND venue_id IS NOT DISTINCT FROM ${venueId}::uuid
+     ORDER BY id FOR UPDATE`
+  return tx`
+    SELECT * FROM website_pages
+     WHERE tenant_id = ${tenantId} AND venue_id IS NOT DISTINCT FROM ${venueId}::uuid`
+}
+
+/** Runs a write to the page tree, answering the trigger's refusal as 409. */
+async function treeWrite(work) {
+  try {
+    return await work()
+  } catch (err) {
+    if (err?.code === '23514' && String(err.message || '').startsWith('website_pages_tree:')) {
+      throw httpError(409, TREE_RACE, { code: 'pages_changed' })
+    }
+    throw err
+  }
+}
+
+/** The sort_order that puts a page last among the siblings of its group. */
+function lastAmong(pages, { kind, parent_id }) {
+  const group = siblingGroup(pages, { kind, parent_id })
+  return group.length ? Math.max(...group.map(p => p.sort_order ?? 0)) + 1 : 0
+}
+
+/** A page's address as the site serves it (shared/sitePages.js), for the operator's words. */
+async function pageAddressOf(tx, tenantId, page) {
+  if (page.kind === 'modal') return '#modal/' + page.slug
+  if (!page.venue_id) return pagePath(page)
+  const [v] = await tx`SELECT slug FROM venues WHERE id = ${page.venue_id} AND tenant_id = ${tenantId}`
+  return v ? locationPagePath(v.slug, page) : pagePath(page)
+}
+
+/** 409 in words when another page of the scope has the slug (a slug is used once per scope). */
+async function refuseSlugTaken(tx, tenantId, pages, slug, selfId = null) {
+  const other = pages.find(p => p.slug === slug && p.id !== selfId)
+  if (!other) return
+  throw httpError(409, slug + ' is already the address of ' + (other.title || other.slug) + ' ('
+    + await pageAddressOf(tx, tenantId, other) + '): each page needs its own, even inside different pages', { code: 'slug_taken' })
+}
+
+function refuseNesting(page, parentId, pages) {
+  const problem = nestingProblem(page, parentId, pages)
+  if (problem) throw httpError(422, problem, { code: 'nesting' })
 }
 
 async function ensureTenantSite(tx, tenantId) {
@@ -1416,7 +1482,11 @@ export default async function websiteRoutes(app) {
   // ── Custom pages ────────────────────────────────────────
   // Pages can be tenant-level (venue_id IS NULL) or venue-level
   // (venue_id = X). Pass `venue_id=tenant` for tenant-level, otherwise
-  // a UUID for a specific venue.
+  // a UUID for a specific venue. A page can sit inside another page of its
+  // scope (parent_id, migration 378); its path (menus/lunch) is the table
+  // trigger's, and comes back with the row. The tree's rules are
+  // shared/pageTree.js's; a write that changes the tree locks the scope
+  // first (lockPageScope(), above).
 
   function pageVenueFilter(req) {
     const v = req.query.venue_id
@@ -1440,25 +1510,70 @@ export default async function websiteRoutes(app) {
     `
   }))
 
+  // A new page goes last among its siblings (the pages inside its parent,
+  // or the top level; a modal among the modals).
   app.post('/pages', { preHandler: PERM.manage}, async (req, reply) => {
     const body = PageBody.parse(req.body)
     const venueId = pageVenueFilter(req)
     refuseLockedChanges(req, [], body.blocks)
     refuseFooterNameTypos(body.blocks)
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      INSERT INTO website_pages
-        (tenant_id, venue_id, slug, title, content, blocks, kind, is_published, sort_order,
-         meta_title, meta_description, og_image_url, noindex)
-      VALUES
-        (${req.tenantId}, ${venueId}, ${body.slug}, ${body.title},
-         ${body.content ?? null},
-         ${body.blocks ? tx.json(body.blocks) : null},
-         ${body.kind || 'page'},
-         ${body.is_published}, ${body.sort_order},
-         ${body.meta_title ?? null}, ${body.meta_description ?? null}, ${body.og_image_url ?? null}, ${!!body.noindex})
-      RETURNING *
-    `)
+    const kind = body.kind || 'page'
+    const parentId = body.parent_id ?? null
+    const row = await treeWrite(() => withTenant(req.tenantId, async tx => {
+      const pages = await lockPageScope(tx, req.tenantId, venueId)
+      refuseNesting({ kind, slug: body.slug }, parentId, pages)
+      await refuseSlugTaken(tx, req.tenantId, pages, body.slug)
+      const [made] = await tx`
+        INSERT INTO website_pages
+          (tenant_id, venue_id, parent_id, slug, title, content, blocks, kind, is_published, sort_order,
+           meta_title, meta_description, og_image_url, noindex)
+        VALUES
+          (${req.tenantId}, ${venueId}, ${parentId}, ${body.slug}, ${body.title},
+           ${body.content ?? null},
+           ${body.blocks ? tx.json(body.blocks) : null},
+           ${kind},
+           ${body.is_published}, ${lastAmong(pages, { kind, parent_id: parentId })},
+           ${body.meta_title ?? null}, ${body.meta_description ?? null}, ${body.og_image_url ?? null}, ${!!body.noindex})
+        RETURNING *
+      `
+      return made
+    }))
     return reply.code(201).send(row)
+  })
+
+  // ── PATCH /website/pages/reorder?venue_id=tenant|<uuid> ──
+  // One list of siblings in a new order: { kind, parent_id, ids }, the ids
+  // of every page directly inside parent_id (null: the top level, built-in
+  // pages included), or of every modal. A whole-list save (rule 13): ids
+  // must be exactly that list's, else 409 with the list as it is now (ids),
+  // so the admin reads it again. Only the places that change are written.
+  // Registered before /pages/:id (a static path wins either way).
+  const ReorderBody = z.object({
+    kind:      z.enum(['page', 'modal']),
+    parent_id: z.string().uuid().transform(id => id.toLowerCase()).nullable().optional(),
+    ids:       z.array(z.string().uuid().transform(id => id.toLowerCase())).min(1).max(1000),
+  })
+  app.patch('/pages/reorder', { preHandler: PERM.manage }, async (req) => {
+    const body = ReorderBody.parse(req.body)
+    const venueId = pageVenueFilter(req)
+    const ids = body.ids
+    return treeWrite(() => withTenant(req.tenantId, async tx => {
+      const pages = await lockPageScope(tx, req.tenantId, venueId)
+      const group = siblingGroup(pages, { kind: body.kind, parent_id: body.kind === 'modal' ? null : (body.parent_id ?? null) })
+      const now = group.map(p => p.id)
+      const same = ids.length === now.length && new Set(ids).size === ids.length && ids.every(id => now.includes(id))
+      if (!same) throw httpError(409, 'The list changed: here it is as it is now', { code: 'list_changed', ids: now })
+      const place = new Map(group.map(p => [p.id, p.sort_order ?? 0]))
+      const moves = ids.map((id, i) => [id, i]).filter(([id, i]) => place.get(id) !== i)
+      if (moves.length) {
+        await tx`
+          UPDATE website_pages AS w SET sort_order = x.place::int
+            FROM (VALUES ${tx(moves)}) AS x(id, place)
+           WHERE w.id = x.id::uuid AND w.tenant_id = ${req.tenantId}
+        `
+      }
+      return { ok: true, changed: moves.length }
+    }))
   })
 
   app.patch('/pages/:id', { preHandler: PERM.manage}, async (req) => {
@@ -1469,52 +1584,74 @@ export default async function websiteRoutes(app) {
     if (!fields.length) throw httpError(400, 'No fields to update')
     const body = {}
     for (const k of fields) body[k] = parsed[k]
-    return withTenant(req.tenantId, async tx => {
-      // A built-in page (migrations 126, 214, 331) always lives at its own
-      // address as a published standalone page: only its title and blocks
-      // change (shared/sitePages.js).
-      const [cur] = await tx`SELECT system_key, blocks FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
-      if (cur && 'blocks' in body) refuseLockedChanges(req, cur.blocks, body.blocks)
+    const drop = k => { if (k in body) { delete body[k]; fields.splice(fields.indexOf(k), 1) } }
+    return treeWrite(() => withTenant(req.tenantId, async tx => {
+      const [cur] = await tx`SELECT * FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      if (!cur) throw httpError(404, 'Page not found')
+      if ('blocks' in body) refuseLockedChanges(req, cur.blocks, body.blocks)
       refuseFooterNameTypos(body.blocks)
-      if (cur?.system_key) {
+      // A built-in page (migrations 126, 214, 331) always lives at its own
+      // address as a published standalone page at the top level: only its
+      // title and blocks change (shared/sitePages.js).
+      if (cur.system_key) {
         const sys = SYSTEM_PAGES[cur.system_key]
         const What = sys.what.charAt(0).toUpperCase() + sys.what.slice(1)
         if ('kind' in body && body.kind !== 'page') throw httpError(422, What + ' can\'t be a modal')
         if ('is_published' in body && !body.is_published) {
           throw httpError(422, UNPUBLISH_WORDS[cur.system_key] || What + ' is always published.')
         }
-        for (const k of ['slug', 'kind', 'is_published']) {
-          if (k in body) { delete body[k]; fields.splice(fields.indexOf(k), 1) }
-        }
-        if (!fields.length) {
-          const [row] = await tx`SELECT * FROM website_pages WHERE id = ${req.params.id}`
-          return row
+        if (body.parent_id) refuseNesting(cur, body.parent_id, [])
+        for (const k of ['slug', 'kind', 'is_published', 'parent_id']) drop(k)
+        if (!fields.length) return cur
+      }
+      // A move, a rename or a kind change: the scope locked, then the
+      // tree's rules and the slug against the pages as they are now. A page
+      // that changes group (another parent, or a page becoming a modal)
+      // goes last among its new siblings.
+      if (['parent_id', 'kind', 'slug'].some(k => k in body)) {
+        const pages = await lockPageScope(tx, req.tenantId, cur.venue_id)
+        const now = pages.find(p => p.id === cur.id)
+        if (!now) throw httpError(404, 'Page not found')
+        const next = { ...now, kind: body.kind ?? now.kind, slug: body.slug ?? now.slug }
+        const parentId = 'parent_id' in body ? (body.parent_id ?? null) : (now.parent_id ?? null)
+        refuseNesting(next, parentId, pages)
+        if ('slug' in body && body.slug !== now.slug) await refuseSlugTaken(tx, req.tenantId, pages, body.slug, now.id)
+        if (parentId !== (now.parent_id ?? null) || next.kind !== now.kind) {
+          body.sort_order = lastAmong(pages.filter(p => p.id !== now.id), { kind: next.kind, parent_id: parentId })
+          fields.push('sort_order')
         }
       }
       if ('blocks' in body) body.blocks = body.blocks == null ? null : tx.json(body.blocks)
       const [row] = await tx`
         UPDATE website_pages
            SET ${tx(body, ...fields)}, updated_at = now()
-         WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
+         WHERE id = ${cur.id} AND tenant_id = ${req.tenantId}
         RETURNING *
       `
       if (!row) throw httpError(404, 'Page not found')
       return row
-    })
+    }))
   })
 
+  // A page with pages inside it stays until they are moved out or deleted
+  // (the table would send them to the top level: never through here).
   app.delete('/pages/:id', { preHandler: PERM.manage}, async (req) => {
-    const [row] = await withTenant(req.tenantId, async tx => {
-      const [cur] = await tx`SELECT system_key, blocks FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
-      if (cur?.system_key) throw httpError(422, SYSTEM_PAGES[cur.system_key].what.replace(/^t/, 'T') + ' can\'t be deleted')
-      if (cur) refuseLockedChanges(req, cur.blocks, [])
-      return tx`
+    await treeWrite(() => withTenant(req.tenantId, async tx => {
+      const [cur] = await tx`SELECT id, venue_id, system_key, blocks FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      if (!cur) throw httpError(404, 'Page not found')
+      if (cur.system_key) throw httpError(422, SYSTEM_PAGES[cur.system_key].what.replace(/^t/, 'T') + ' can\'t be deleted')
+      refuseLockedChanges(req, cur.blocks, [])
+      const pages = await lockPageScope(tx, req.tenantId, cur.venue_id)
+      if (pages.some(p => p.parent_id === cur.id)) {
+        throw httpError(409, 'It has pages inside it: move them out or delete them first', { code: 'has_pages_inside' })
+      }
+      const [gone] = await tx`
         DELETE FROM website_pages
-         WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
+         WHERE id = ${cur.id} AND tenant_id = ${req.tenantId}
         RETURNING id
       `
-    })
-    if (!row) throw httpError(404, 'Page not found')
+      if (!gone) throw httpError(404, 'Page not found')
+    }))
     return { ok: true }
   })
 

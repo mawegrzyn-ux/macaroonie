@@ -8,14 +8,18 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 23 Dec 2026 at about 00:30Z, after the schedule exception dates fix (#668,
-dc01923, no migration; outstanding 499), asked for by the owner in a fresh session ("fix the exception card dates").
-The exception routes now return `date_from` and `date_to` as `YYYY-MM-DD` text, so the cards
-show DD/MM/YYYY. One CI fix round (the new test file was in no area: the local area map check ran
-before the file was staged) and one re-run: API tests part 4 failed by the clock, the sold-out
-test in `reports-extras` across midnight (outstanding 504). All 10 checks were then green. Before
-that: #663 (CI rules check, exception delete) and #666 (voucher code check). The next session starts
-from this file: ask the owner what to work on (SOS step 4); nothing below is to be started without them.
+Last written: 23 Dec 2026 at about 01:10Z, after nested pages in the website builder (#669,
+d53830f, migration 378) was merged. That followed the schedule exception dates fix (#668,
+dc01923, no migration), built in a session of its own and merged by the owner, which fixed
+bookings item 499 and recorded 503. Nested pages had one spec round, one review round (9
+findings, all fixed in one fix round) and a browser check at 1280 and 1015; all 10 checks were
+green on the first CI round. The owner's roadmap artifact ("Macaroonie roadmap") was brought up
+to 23 Dec in the same session. Two sessions were started on 22 Dec to build beside this one (In
+flight). The Table bookings session then merged its five waves on 23 Dec: #670 (holds and moves
+checks), #672 (one moves engine), #673 (tidy-ups), #674 (booking emails, migration 395) and #675
+(deposits, migrations 390 and 391; one review round, 4 confirmed money and rule findings and 2
+more, all fixed in one fix round), each green on the checked head. The next session starts from this file: ask the owner what to work on (SOS step 4);
+nothing below is to be started without them.
 
 ## Standing instructions
 
@@ -51,13 +55,23 @@ what order, what is not to be touched.
   every pull request and every push to main, so commits made outside a session are checked too.
   CI now has 10 checks (`wait-ci.sh` defaults to 10). Run `node scripts/check-rules.mjs origin/main`
   after the last commit, before a push. On main its advice is to leave what the deploy ran.
-- **The admin's main bundle** is 6,190,964 bytes after #663 (most of the growth came from #664),
-  about 100 KB under the 6 MiB precache limit. Load the next big page lazily (rule 24).
+- **The admin's main bundle** is 6,191,699 bytes after #669 (the page builder's new parts load
+  lazily), about 100 KB under the 6 MiB precache limit. Load the next big page lazily (rule 24).
 - **The owner works in cloud sessions.** They cannot commit from this container in GitHub
   Desktop: when work is done, ask whether to push a branch or open a pull request.
 - **One piece of work may span areas when the owner asks for it whole** (#664: the fonts in every
   designer, 11 areas by the area map). The pull request's title names the areas and the shared
   files (rule 30); otherwise a change another area needs still goes first on its own.
+- **Sessions in parallel take their own numbers.** On 22 Dec the owner asked for the open
+  Inventory and food cost items and the open Table bookings items to be built in sessions of
+  their own, beside the current work. Each was given its own migration and outstanding numbers so
+  branches can't collide: inventory migrations 379 to 389 and outstanding 530 to 559; bookings
+  migrations from 390 and outstanding from 560. Nested pages used migration 378 and outstanding
+  504 to 514. A new session checks main and the open branches before taking a number.
+- **The roadmap** is the owner's artifact "Macaroonie roadmap" (a Data artifact: its stories,
+  waves and status live in its database). Its stories have ids such as `inventory.<slug>` and
+  `bookings.<slug>`; a pull request that builds one names the id in its body, so the roadmap can
+  be brought up to date from the merged pull requests. Update it only when the owner asks.
 
 ## Held and why
 
@@ -75,6 +89,9 @@ Work built or planned but held back, and what releases it.
   the area files over 120 KB, and browser checks on production-like origins (uploads
   cross-origin). Done so far: the guard hook, the CLAUDE.md trim and the stop rule (#659); the CI
   rules job and the schedule's `confirm()` (#663).
+- **Splitting `docs/claude/areas/website.md`**: it is about 177 KB after nested pages, past the
+  120 KB point where CLAUDE.md says to split an area file. Held with the other area-file splits
+  above until the owner says start.
 
 ## Questions waiting
 
@@ -100,25 +117,47 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **Brand fonts** (`docs/claude/outstanding/website.md` item 498): fonts on S3 storage would need
   the bucket's CORS (local storage today serves them on every host); say if a "used by" list beside
   each font, or a check of the whole font file, is wanted.
-- **Found by #663, not built** (say whether to fix):
-  - bookings item 501: `Schedule.jsx` uses TanStack v4's `invalidateQueries([...])`, which
-    refreshes every query after a save;
-  - core item 500: what the Rules check doesn't do.
-- **Found by #668, not built** (say whether to fix):
-  - bookings item 503: date overrides' answers still send `override_date` as a timestamp (no
-    screen reads it wrongly today);
-  - reports item 504: the sold-out test in `reports-extras` fails when a CI run crosses the
-    venue's midnight (it did on #668; the re-run passed).
+- **Found by #663**: bookings item 499 (the exception cards' dates) is fixed by #668, which
+  recorded item 503 (date overrides send the same shape). Bookings item 501 (`Schedule.jsx`'s v4
+  `invalidateQueries([...])`) was fixed by #673. Core item 500 (what the Rules
+  check doesn't do): say whether to build any of it.
+- **Found on #668's CI**: reports item 602, the sold-out test in `reports-extras` fails when a CI
+  run crosses the venue's midnight (it did on #668; the re-run passed). Say whether to fix.
+- **Nested pages left** (`docs/claude/outstanding/website.md` 504 to 513, `shell.md` 514): nesting
+  by drag, links not rewritten when a page moves, a renamed page's own old address going nowhere,
+  a published page under an unpublished one, the link picker's filter, the open page kept on
+  reload, the full screen title, the 44 px drag grip, `is_legal` on a new page, a group with one
+  location reaching its own pages, and AppShell's floating button over the builder's menu at
+  1015 px. Say which to build.
+- **The inventory session** shows the owner a wave plan first and asks whether to merge each
+  wave's pull request when green and which "idea" stories to build. (The bookings session asked and
+  was answered on 22 Dec: merge when green; `bookings.deposit-ai-chat` not now; staff email items
+  179, 182 and 185 built, 181 not now; the widget refuses times off the slot grid. The three
+  "email designer" stories had already shipped on 16 Dec.)
+- **Table bookings, left for the owner** (`docs/claude/outstanding/bookings.md`):
+  - the Stripe test-mode run of the deposits (`bookings.deposit-test-mode`): the 10 steps are in
+    #675's description; first add `setup_intent.succeeded` to the platform's Connect webhook;
+  - a real SMTP send of the booking emails (`bookings.smtp-real-send`);
+  - 580: relocate's chain move is gone (a booking in the way now goes to Unallocated); say if it
+    should come back on the one engine;
+  - 581: a dragged booking is placed over its own times, not its buffer after;
+  - 601: before a group's first Publish the manage page shows no logo (emails use the draft look);
+  - what is left of the deposits in 590 and 591, and items 570, 582 and 600.
 - **Server and settings the owner holds**: rotating the Redis password (`setup.sh`, see
   `docs/claude/outstanding/shell.md`, the server), `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`
-  (`till.md`), and bookings item 438 (the widget's one-shot `/book` and the schedule).
+  (`till.md`).
 
 ## In flight
 
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-Nothing in flight once this file's pull request is merged: no other pull request or background
-run. The estimate rows are complete to the schedule exception dates fix (#668); this file's own
-pull request has no row. The session branch `claude/schedule-exception-dates` holds only merged
-work.
+- **Inventory and food cost** (session_01N2DW32chTN2oP1ujTexdSh, started 22 Dec 23:44Z): the
+  roadmap's 82 open stories, recipe cost history first. It works on its own branches and merges
+  only when the owner says so.
+- **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
+  (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
+- Nothing else in flight once this file's pull request is merged. The estimate rows are complete
+  to nested pages (#669) and the exception dates fix (#668); this file's own pull request has no
+  row. The session branch `ccr-8a02ce1e-6lipav` holds only merged work, and nested pages' build
+  worktrees and branches are removed.

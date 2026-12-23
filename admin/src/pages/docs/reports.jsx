@@ -190,7 +190,7 @@ export function Section() {
         and Store tech&apos;s own lists. <Mono>api/test/reports-content.test.mjs</Mono> does the same for the
         menus, screens, website and local info subjects: each menu&apos;s Publishing window, Variant groups,
         Allergens & dietary and the allergen matrix, a dish&apos;s options in the menu editor, Tax rates, the
-        Menu screens pages, the Reviews page and its figures, Pages & modals, the Media page, the Local info
+        Menu screens pages, the Reviews page and its figures, the Page builder&apos;s All pages and All modals, the Media page, the Local info
         calendar and each venue&apos;s Captures window (rows only a device, a review site, an upload or a
         capture&apos;s run makes are written by SQL there). <Mono>api/test/reports-group.test.mjs</Mono> (9)
         holds Pepper&apos;s and the group&apos;s subjects to theirs: the Settings tab&apos;s month figures

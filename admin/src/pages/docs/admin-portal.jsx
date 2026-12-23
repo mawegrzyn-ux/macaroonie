@@ -97,7 +97,7 @@ export function Section() {
         rows={[
           ['Automatic allocation', 'Select a slot → Continue', 'Slot resolver assigns the best available table/combination. Obeys all schedule, capacity, and booking-window rules.'],
           ['Manual allocation', 'Click "Manual allocation" button', 'Opens ManualAllocModal. Admin freely picks date, time, and any table(s) — or Unallocated. No schedule or capacity checks. POST /bookings/admin-override.'],
-          ['Walk In', 'Click "Walk In" button in guest step', 'Skips all guest details. Books immediately as "Walk In". No email sent. Useful for same-day walk-up guests.'],
+          ['Walk In', 'Click "Walk In" on the slot step or the guest step', 'Books with walk_in: true, so the booking is stored with source walk_in (the Walk-in chip on the timeline, the list and the drawer; reports read it as Walked in). A walk-in with no name is named Walk In; a walk-in is told apart by its source, never by that name. Seated at once, with no guest details and no email.'],
         ]}
       />
       <InfoBox type="warn">

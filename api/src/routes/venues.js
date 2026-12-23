@@ -6,6 +6,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
 import { depositsOnline } from '../services/depositSvc.js'
+import { bandProblems, cleanBand, MAX_BANDS } from '../../../shared/deposits.js'
 import { venueZone } from '../services/guestBookingSvc.js'
 
 // Changes need manage on the module they belong to. Reads stay open to every
@@ -378,7 +379,30 @@ export default async function venuesRoutes(app) {
     deposit_amount:      z.number().positive().nullable().optional(),
     currency:            z.string().length(3).optional(),
     refund_hours_before: z.number().int().min(0).nullable().optional(),
+    // Charge a deposit, or hold a card for a no-show fee (wave 4, migration 391).
+    collect:             z.enum(['charge', 'card_hold']).optional(),
+    cancel_charge_hours: z.number().int().min(1).max(720).nullable().optional(),
+    // Bands by party size and sitting (shared/deposits.js), checked in order.
+    bands:               z.array(z.object({
+      min_covers: z.number().int(),
+      max_covers: z.number().int().nullable().optional(),
+      from_time:  z.string().nullable().optional(),
+      until_time: z.string().nullable().optional(),
+      type:       z.string(),
+      amount:     z.number().nullable().optional(),
+    })).max(MAX_BANDS + 1).optional(),
   })
+
+  // The bands as stored, or a 422 naming the first problem (Band 2: ...).
+  const depositBands = bands => {
+    if (bands === undefined) return undefined
+    const problems = bandProblems(bands)
+    if (problems.length) {
+      const p = problems[0]
+      throw httpError(422, (p.index == null ? '' : 'Band ' + (p.index + 1) + ': ') + p.message, { problems })
+    }
+    return bands.map(cleanBand)
+  }
 
   // GET /venues/:id/rules
   app.get('/:id/rules', async (req) => {
@@ -471,26 +495,34 @@ export default async function venuesRoutes(app) {
   // POST /venues/:id/deposit-rules
   app.post('/:id/deposit-rules', { preHandler: PERM.rules}, async (req, reply) => {
     const body = DepositRulesBody.parse(req.body)
-    if (body.requires_deposit && (!body.deposit_type || !body.deposit_amount)) {
-      throw httpError(422, 'Enter the deposit amount and how it is worked out')
+    // The whole rule, bands included (a save replaces them: rule 13).
+    const bands = depositBands(body.bands ?? [])
+    if (body.requires_deposit && !(body.deposit_type && body.deposit_amount) && !bands.length) {
+      throw httpError(422, 'Enter the deposit amount and how it is worked out, or add a band')
     }
     const [rules] = await withTenant(req.tenantId, tx => tx`
       INSERT INTO deposit_rules
         (venue_id, tenant_id, requires_deposit, deposit_type,
-         deposit_amount, currency, refund_hours_before)
+         deposit_amount, currency, refund_hours_before, bands, collect, cancel_charge_hours)
       VALUES
         (${req.params.id}, ${req.tenantId},
          ${body.requires_deposit    ?? false},
          ${body.deposit_type        ?? null},
          ${body.deposit_amount      ?? null},
          ${body.currency            ?? 'GBP'},
-         ${body.refund_hours_before ?? null})
+         ${body.refund_hours_before ?? null},
+         ${tx.json(bands)},
+         ${body.collect ?? 'charge'},
+         ${body.cancel_charge_hours ?? null})
       ON CONFLICT (venue_id) DO UPDATE
          SET requires_deposit    = EXCLUDED.requires_deposit,
              deposit_type        = EXCLUDED.deposit_type,
              deposit_amount      = EXCLUDED.deposit_amount,
              currency            = EXCLUDED.currency,
              refund_hours_before = EXCLUDED.refund_hours_before,
+             bands               = EXCLUDED.bands,
+             collect             = EXCLUDED.collect,
+             cancel_charge_hours = EXCLUDED.cancel_charge_hours,
              updated_at          = now()
       RETURNING *
     `)
@@ -499,29 +531,40 @@ export default async function venuesRoutes(app) {
 
   // PATCH /venues/:id/deposit-rules
   app.patch('/:id/deposit-rules', { preHandler: PERM.rules}, async (req) => {
-    const body   = DepositRulesBody.parse(req.body)
+    const { bands: sent, ...body } = DepositRulesBody.parse(req.body)
+    const bands  = depositBands(sent)
     const fields = Object.keys(body)
-    if (!fields.length) throw httpError(400, 'No fields to update')
+    if (!fields.length && bands === undefined) throw httpError(400, 'No fields to update')
 
     if (body.requires_deposit === true) {
       const [existing] = await withTenant(req.tenantId, tx => tx`
-        SELECT deposit_type, deposit_amount FROM deposit_rules
+        SELECT deposit_type, deposit_amount, bands FROM deposit_rules
          WHERE venue_id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `)
       const type   = body.deposit_type   ?? existing?.deposit_type
       const amount = body.deposit_amount ?? existing?.deposit_amount
-      if (!type || !amount) {
-        throw httpError(422, 'Enter the deposit amount and how it is worked out first')
+      const banded = (bands ?? existing?.bands ?? []).length > 0
+      if (!(type && amount) && !banded) {
+        throw httpError(422, 'Enter the deposit amount and how it is worked out first, or add a band')
       }
     }
 
-    const [rules] = await withTenant(req.tenantId, tx => tx`
-      UPDATE deposit_rules
-         SET ${tx(body, ...fields)}, updated_at = now()
-       WHERE venue_id  = ${req.params.id}
-         AND tenant_id = ${req.tenantId}
-      RETURNING *
-    `)
+    // postgres.js reads the set helper only right after SET, so the bands
+    // (jsonb) are written by a statement of their own.
+    const [rules] = await withTenant(req.tenantId, async tx => {
+      if (fields.length) {
+        await tx`
+          UPDATE deposit_rules SET ${tx(body, ...fields)}, updated_at = now()
+           WHERE venue_id = ${req.params.id} AND tenant_id = ${req.tenantId}
+        `
+      }
+      return tx`
+        UPDATE deposit_rules
+           SET bands = ${bands === undefined ? tx`bands` : tx`${tx.json(bands)}`}, updated_at = now()
+         WHERE venue_id = ${req.params.id} AND tenant_id = ${req.tenantId}
+        RETURNING *
+      `
+    })
     if (!rules) throw httpError(404, 'Deposit rules not found — POST to create them first')
     return rules
   })

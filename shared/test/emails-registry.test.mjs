@@ -40,7 +40,7 @@ test('kind ids: as the database CHECK has them, each once, in its own area', () 
   }
   assert.equal(kindOf('constructor'), null)
   assert.equal(kindOf('booking.nope'), null)
-  assert.deepEqual(KIND_LIST.filter(k => k.area === 'bookings').map(k => k.id), ['booking.confirmation', 'booking.reminder', 'booking.modification', 'booking.cancellation'])
+  assert.deepEqual(KIND_LIST.filter(k => k.area === 'bookings').map(k => k.id), ['booking.confirmation', 'booking.reminder', 'booking.modification', 'booking.deposit_request', 'booking.cancellation'])
   // The migration that makes the kinds column, once it is written.
   const mig = fs.readdirSync(new URL('../../migrations/', import.meta.url)).find(f => /_emails_designs\.sql$/.test(f))
   if (mig) {

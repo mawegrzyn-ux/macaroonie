@@ -227,8 +227,8 @@ export function Section() {
 
       <H3>The Loyalty page on your website</H3>
       <P>
-        Page builder, <strong>Pages &amp; modals</strong> always lists <strong>Loyalty</strong>, your
-        loyalty page at <Mono>/loyalty</Mono> (marked <em>Loyalty</em>), the address on receipts,
+        Page builder, <strong>Pages</strong> (in the builder&apos;s menu) always lists <strong>Loyalty</strong>, your
+        loyalty page at <Mono>/loyalty</Mono> (marked <em>Built in</em> on All pages), the address on receipts,
         kiosks and wallet cards. Design it like any other page: it holds the{' '}
         <strong>Loyalty card</strong> block, and you can add a heading, text or photos around it.
         You can rename it, but it always stays at <Mono>/loyalty</Mono>, stays published and
