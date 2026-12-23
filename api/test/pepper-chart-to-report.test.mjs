@@ -195,6 +195,15 @@ test('keeping is the person\'s own, held to their permissions, and to their own 
   const cross = await keep(owner, r.conversation_id, 'toolu_p2', { action: 'dashboard', dashboard_id: boardB.id })
   assert.equal(cross.status, 404, cross.body)
   assert.equal((await sql`SELECT count(*)::int AS n FROM hs_dashboard_widgets WHERE dashboard_id = ${boardB.id}`)[0].n, 0)
+  // The report saved before the refusal is kept in the chat: a second try
+  // puts that one on, never a copy; the same dashboard twice adds nothing.
+  assert.equal((await reportsNamed('Zkp chart')).length, 1, 'saved once')
+  const mine = await ok(owner.post('/api/custom-dashboards/dashboards', { venue_id: venue, name: 'Zkp mine' }))
+  assert.equal((await keep(owner, r.conversation_id, 'toolu_p2', { action: 'dashboard', dashboard_id: mine.id })).status, 200)
+  assert.equal((await reportsNamed('Zkp chart')).length, 1, 'no second copy')
+  const twice = await keep(owner, r.conversation_id, 'toolu_p2', { action: 'dashboard', dashboard_id: mine.id })
+  assert.equal(twice.json.already, true)
+  assert.equal((await sql`SELECT count(*)::int AS n FROM hs_dashboard_widgets WHERE dashboard_id = ${mine.id}`)[0].n, 1, 'one widget')
   assert.equal((await keep(owner, r.conversation_id, 'toolu_p2', { action: 'dashboard', dashboard_id: 'nope' })).status, 400)
 
   // An operator whose role only views Dashboards can't add to one: the

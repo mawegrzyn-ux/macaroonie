@@ -404,14 +404,16 @@ function KeepBar({ item, onKeep, linkFor }) {
   useEffect(() => { setBoard('') }, [venue])
 
   const canSave = reports.canUse
-  const canBoard = boards.canManage && reports.canView
+  // A plan card is saved as a report first, which needs Use on Reports.
+  const canBoard = boards.canManage && (report ? reports.canView : reports.canUse)
   if (!canSave && !canBoard) return null
 
   const go = async body => {
     setBusy(true); setError(null)
     try {
-      await onKeep(item.tool_use_id, body)
-      setOpen(null)
+      const res = await onKeep(item.tool_use_id, body)
+      if (res?.already && body.action === 'dashboard') setError('That report is already on that dashboard.')
+      else setOpen(null)
     } catch (err) {
       setError(keepProblem(err))
     } finally { setBusy(false) }

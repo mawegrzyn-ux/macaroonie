@@ -1185,11 +1185,15 @@ export async function keepCard(ctx, conv, toolUseId, body) {
     let call = null
     let card = null
     let kept = {}
+    const boards = new Set()      // dashboards this card's report is already on
     for (const r of rows) {
       for (const b of Array.isArray(r.content) ? r.content : []) {
         if (r.role === 'assistant' && b?.type === 'tool_use' && b.id === toolUseId && KEEP_TOOLS.has(b.name)) call = b
         if (r.role === 'user' && b?.type === 'tool_result' && b.tool_use_id === toolUseId && !b.is_error) card = b._card || null
-        if (b?._kept?.id === toolUseId) kept = { ...kept, ...b._kept }
+        if (b?._kept?.id === toolUseId) {
+          kept = { ...kept, ...b._kept }
+          if (b._kept.dashboard?.id) boards.add(b._kept.dashboard.id)
+        }
       }
     }
     if (!call || !card) throw new ToolError('That card isn\'t in this chat.', 404)
@@ -1216,8 +1220,23 @@ export async function keepCard(ctx, conv, toolUseId, body) {
     } else if (body.action === 'report') {
       return { kept, already: true }
     }
+    if (body.action === 'dashboard' && boards.has(body.dashboard_id)) return { kept, already: true }
     let dashboard = null
-    if (body.action === 'dashboard') dashboard = await keepOnDashboard(ctx, report, body.dashboard_id)
+    if (body.action === 'dashboard') {
+      try {
+        dashboard = await keepOnDashboard(ctx, report, body.dashboard_id)
+      } catch (err) {
+        // The report was saved before the dashboard refused: keep it in the
+        // chat, so a second try puts that report on, never a copy.
+        if (made) {
+          await appendMessage(conv, 'user', [{
+            type: 'text', _kept: { id: toolUseId, report },
+            text: `[${who} saved the ${what} as the report "${oneLine(report.name)}" from the card; it couldn't go on the dashboard.]`,
+          }])
+        }
+        throw err
+      }
+    }
     const lines = []
     if (made) lines.push(`saved the ${what} as the report "${oneLine(report.name)}"`)
     if (dashboard) lines.push(`put the report "${oneLine(report.name)}" on the dashboard "${oneLine(dashboard.name)}"` + (dashboard.venue ? ` at ${oneLine(dashboard.venue)}` : ''))
