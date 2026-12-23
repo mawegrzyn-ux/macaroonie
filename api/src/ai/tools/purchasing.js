@@ -1106,6 +1106,7 @@ async function lateOrders(ctx, q) {
 
 const EMAIL_WORDS = {
   waiting: 'being emailed now: don\'t send it again', sending: 'being emailed now: don\'t send it again',
+  late: 'its email hasn\'t gone yet and is still being tried: phone it in and mark it sent if it can\'t wait',
   failed: 'the last email didn\'t go', unsure: 'nobody can tell whether the email went: ask the supplier before sending it again',
 }
 
@@ -1120,7 +1121,7 @@ function poRow(p, cur) {
     ...(p.line_count != null ? { lines: p.line_count } : {}),
     ...(p.total !== undefined ? { total: money(p.total, cur) } : {}),
     ...(p.status === 'to_send' ? { to_send: p.send_method === 'email' ? (p.has_email === false ? 'by email, but the supplier has no email address' : 'by email') : p.send_method } : {}),
-    ...(EMAIL_WORDS[p.email_status ?? p.email?.status] && (p.send_error || ['waiting', 'sending'].includes(p.email_status ?? p.email?.status)) ? { email: EMAIL_WORDS[p.email_status ?? p.email?.status] } : {}),
+    ...(EMAIL_WORDS[p.email_status ?? p.email?.status] && (p.send_error || ['waiting', 'sending', 'late'].includes(p.email_status ?? p.email?.status)) ? { email: EMAIL_WORDS[p.email_status ?? p.email?.status] } : {}),
     ...(p.send_error ? { send_error: p.send_error } : {}),
     ...(p.sent_at ? { sent: (p.sent_via || 'sent') + (p.sent_to ? ' to ' + p.sent_to : '') } : {}),
     ...(p.supplier_ref ? { supplier_ref: p.supplier_ref } : {}),

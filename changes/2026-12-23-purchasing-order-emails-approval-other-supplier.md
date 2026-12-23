@@ -6,5 +6,5 @@
 - Order part elsewhere moves part of a placed order to another supplier in their packs. You choose whether to email the first supplier, and their changed copy says what is different.
 - Print, PDF and Excel have no prices for people who don't see prices. The supplier's copy keeps them.
 - A sent order keeps the phone, slot and account number it was sent with. A supplier reference used twice, and an order much like another one, are pointed out.
-- Bigger buttons on the purchasing pages. On a shared device, order windows close when the next person can't use them, Take it back shows only where the request was sent from, and the name pill no longer covers the order form's button.
+- Bigger buttons on the purchasing pages. On a shared device, windows for placing and changing an order close when the next person can't use them, Take it back shows only where the request was sent from, and the name pill no longer covers the order form's button.
 - Migration 408.

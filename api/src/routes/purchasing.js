@@ -58,7 +58,7 @@ import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
   fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, deliveryTempOk, poNumberLabel, fmtNum,
-  DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty,
+  DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty, leftProblem,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
   PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
 } from '../../../shared/procurement.js'
@@ -73,7 +73,7 @@ import { tellPeople } from '../services/notices.js'
 import { returnedOnPo } from '../services/purchaseReturnsSvc.js'
 import {
   resolveQuotes, loadItemQuotes, loadQuotesById, quoteView, loadVenue, venueNow, loadSuppliersForVenue, createPurchaseOrder,
-  loadPo, loadPoLines, poFile, loadSentDetails, nextPoNumber, judgeFirstSend,
+  loadPo, loadPoLines, poFile, loadSentDetails, emailStatus, nextPoNumber, judgeFirstSend,
   invoiceView, codeTaken, codeTakenError,
   RECEIVE_WITHOUT_ORDER, loadPurchasingSettings, mayReceiveWithoutOrder, withoutOrderRefusal,
 } from '../services/purchasingSvc.js'
@@ -677,7 +677,7 @@ async function poList(tx, tenantId, f) {
            COALESCE(sv.delivery_days, s.delivery_days) AS delivery_days,
            (SELECT p2.number FROM purchase_orders p2 WHERE p2.id = po.split_from AND p2.tenant_id = ${tenantId}) AS split_from_number,
            (SELECT count(*)::int FROM purchase_order_lines l WHERE l.po_id = po.id AND l.tenant_id = ${tenantId}) AS line_count,
-           (SELECT e.status FROM purchase_order_emails e WHERE e.po_id = po.id AND e.tenant_id = ${tenantId} ORDER BY e.asked_at DESC, e.id LIMIT 1) AS email_status,
+           (SELECT ${emailStatus(tx)} FROM purchase_order_emails e WHERE e.po_id = po.id AND e.tenant_id = ${tenantId} ORDER BY e.asked_at DESC, e.id LIMIT 1) AS email_status,
            dc.id AS delivery_check_id, dc.accepted AS delivery_accepted
       FROM purchase_orders po
       JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = ${tenantId}
@@ -2039,9 +2039,9 @@ export default async function purchasingRoutes(app) {
       }
       const [n] = await tx`
         INSERT INTO supply_orders (tenant_id, venue_id, list_id, status, notes, created_by, requested_by, requested_at,
-                                   requested_lines, supplier_options, split_from)
+                                   requested_lines, supplier_options, split_from, requested_device_id)
         VALUES (${req.tenantId}, ${o.venue_id}, ${o.list_id}, 'requested', ${o.notes}, ${o.created_by}, ${o.requested_by},
-                ${o.requested_at}, ${tx.json(newAsked)}, ${tx.json(options)}, ${o.id})
+                ${o.requested_at}, ${tx.json(newAsked)}, ${tx.json(options)}, ${o.id}, ${o.requested_device_id})
         RETURNING id
       `
       for (const [itemId, qty] of moves) {
@@ -2169,20 +2169,22 @@ export default async function purchasingRoutes(app) {
       title: 'Your order was placed', body: `${created.venue.name}: ${created.pos.map(p => p.supplier.name).join(', ')}`.slice(0, 300),
     })
     const pos = await withTenant(req.tenantId, tx => poList(tx, req.tenantId, { supplyOrderId: created.orderId }))
-    // The group's rules on placed orders (step 8B2): each new purchase order, never waited for.
     const fresh = new Set(created.pos.map(p => p.id))
-    for (const p of pos.filter(x => fresh.has(x.id))) {
-      fireRulesLater(app, req.tenantId, {
-        trigger: 'supplier_order', key: p.id, day: nowAt(p.venue_timezone).date,
-        venue_id: p.venue_id, venue: p.venue_name, supplier: p.supplier_name, number: poNumberLabel(p.number),
-        total: Number(p.total) || 0, delivery_date: p.delivery_date,
-      }, req.log)
-    }
+    for (const p of pos.filter(x => fresh.has(x.id))) firePlaced(req, p, p.venue_timezone)
     return {
       order_id: created.orderId, results, added_to: created.added,
       purchase_orders: pos.map(p => hideMoney(p, prices)),
     }
   })
+
+  /** The group's rules on placed orders (step 8B2), for one new purchase order: never waited for. */
+  function firePlaced(req, p, timezone) {
+    fireRulesLater(app, req.tenantId, {
+      trigger: 'supplier_order', key: p.id, day: nowAt(timezone).date,
+      venue_id: p.venue_id, venue: p.venue_name, supplier: p.supplier_name, number: poNumberLabel(p.number),
+      total: Number(p.total) || 0, delivery_date: p.delivery_date,
+    }, req.log)
+  }
 
   // ── Purchase orders ──
   app.get('/pos', { preHandler: canRead }, async req => {
@@ -2546,7 +2548,8 @@ export default async function purchasingRoutes(app) {
         const l = lineBy.get(id)
         const quote = offer.lines.get(id)
         if (!quote) throw httpError(422, `${supplier.name} doesn't sell ${l.item_name}`)
-        checkSplitQty(l.item_name, l.qty, qty, l)
+        const left = leftProblem(l.qty, qty, l)
+        if (left) throw httpError(422, `${l.item_name}: ${left}. Move all of it, none of it, or another amount.`, { code: 'split_qty' })
         fresh.push({ id, moved: qty, item: items.get(l.item_id), quote, qty: convertQty(qty, l, quote) })
       }
       // What another restaurant order had added goes along, in the new packs, so the reports still tell each order's part.
@@ -2575,15 +2578,16 @@ export default async function purchasingRoutes(app) {
         ...(wasSent && b.tell_first ? [{ id: po.id, supplier: first, subtotal }] : []),
         { id: n.id, supplier, subtotal: Number(n.subtotal) },
       ], prices, me)
-      return { poId: po.id, newId: n.id, wasSent, ...asked }
+      return { poId: po.id, newId: n.id, wasSent, timezone: venue.timezone, ...asked }
     })
     kickPoEmails(req.tenantId, made.emails, req.log)
-    return withTenant(req.tenantId, async tx => ({
+    const out = await withTenant(req.tenantId, async tx => ({
       po: await poDetail(tx, req.tenantId, made.poId, prices),
       new_po: await poDetail(tx, req.tenantId, made.newId, prices),
-      was_sent: made.wasSent,
-      results: made.results,
+      total: (await loadPo(tx, req.tenantId, made.newId)).total,
     }))
+    firePlaced(req, { ...out.new_po, total: out.total }, made.timezone)
+    return { po: out.po, new_po: out.new_po, was_sent: made.wasSent, results: made.results }
   })
 
   // Book a delivery in: what arrived per line, the checks and probe
@@ -2795,7 +2799,12 @@ export default async function purchasingRoutes(app) {
 
   app.put('/settings', { preHandler: canSetup }, async req => {
     const b = SettingsBody.parse(req.body)
+    const approve = await permissionLevel(req, 'purchasing_approve')
     return withTenant(req.tenantId, async tx => {
+      // Setting how much goes without approval is approving: not for someone who would then stop asking.
+      if (b.place_up_to !== undefined && approve !== 'manage' && b.place_up_to !== (await loadPurchasingSettings(tx, req.tenantId)).place_up_to) {
+        throw httpError(403, 'Only someone with Purchasing approval can change the amount placed without approval')
+      }
       await tx`
         INSERT INTO purchasing_settings (tenant_id, receive_without_order, place_up_to, updated_by, updated_at)
         VALUES (${req.tenantId}, ${b.receive_without_order}, ${b.place_up_to ?? null}, ${by(req)}, now())

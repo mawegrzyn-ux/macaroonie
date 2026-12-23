@@ -35,6 +35,12 @@ export function start(log) {
     log.error({ jobId: job?.id, err }, 'Supplier order emails sweep failed')
   })
 
+  // The repeat lives in Redis too, so with Redis down nothing would send at all: each process also sweeps by
+  // itself. Two at once are safe, an email's row is claimed once.
+  setInterval(() => {
+    import('../services/poEmailSvc.js').then(m => m.sweepPoEmails(log)).catch(err => log.warn({ err: err?.message }, 'Supplier order emails sweep failed'))
+  }, every).unref()
+
   queue.add('sweep', {}, {
     repeat: { every },
     removeOnComplete: true,

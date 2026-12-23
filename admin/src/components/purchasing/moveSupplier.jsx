@@ -15,7 +15,7 @@ import { useApi } from '@/lib/api'
 import { Btn, Check as Tick, ErrorNote, Modal, Note, Pick, Field } from '@/components/kit'
 import { CodeTag, DeliveryDayPicker, QtyStepper, fmtDate, money } from '@/components/purchasing/shared'
 import { StockNote } from '@/components/purchasing/stock'
-import { convertQty, deliveryDayProblem, fmtNum, nowAt, orderTotals, poNumberLabel, splitProblem } from '@shared/procurement.js'
+import { convertQty, deliveryDayProblem, fmtNum, nowAt, orderTotals, poNumberLabel, leftProblem } from '@shared/procurement.js'
 
 export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, agreedBody }) {
   const api = useApi()
@@ -35,8 +35,8 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
   const moved = l => (s?.lines[l.id] ? Number(move[l.id]) || 0 : 0)
   const any = lines.some(l => moved(l) > 0)
   const everything = po.lines.every(l => moved(l) >= l.qty)
-  // Both parts of a line must stay orderable, as when splitting for another day.
-  const issue = l => (moved(l) > 0 ? splitProblem(l.qty, moved(l), l) : null)
+  // What stays must be an amount this supplier takes; the part that goes is fitted to the other's.
+  const issue = l => (moved(l) > 0 ? leftProblem(l.qty, moved(l), l) : null)
   // The money, for people who see prices: what each supplier is left with, before VAT.
   const priced = !!s && po.subtotal != null && lines.every(l => s.lines[l.id].price != null)
   const theirs = priced ? orderTotals(lines.filter(l => moved(l) > 0).map(l => ({ price: s.lines[l.id].price, vat_rate: s.lines[l.id].vat_rate, qty: convertQty(moved(l), l, s.lines[l.id]) }))).subtotal : null

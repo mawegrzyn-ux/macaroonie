@@ -84,5 +84,8 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **Order due on Today** needs delivery days on the supplier and two of the last four deliveries on that weekday; a supplier that delivers any day is never due.
 - **A return's email** still goes in the request (`emailReturn()`), and a return's PDF still carries prices for anyone who may open it.
 - **Order part elsewhere** is on placed purchase orders; on a request or a draft the approver changes the line's supplier instead. Pepper can't do it yet.
+- **The value limit is judged at placing**: moving a placed order's delivery day onto another order's isn't checked again.
+- **Order part elsewhere** takes the other supplier's usual pack for the item: another of their packs can't be picked in the window.
+- **Orders whose email failed before migration 408** have no email row, so their old message no longer shows (they stay under To send).
 - **An unsure email** can't be checked with the provider: a person asks the supplier.
 - **The similar order hint** compares with the orders coming when the form was read, not with other drafts or requests.

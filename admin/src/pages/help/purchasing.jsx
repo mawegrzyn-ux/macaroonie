@@ -202,6 +202,7 @@ export function Section() {
         head={['The email', 'What it means, and what to do']}
         rows={[
           ['Waiting, or being sent', 'It goes within a minute or so. You can leave the page. The order\'s lines can\'t change while it is being sent.'],
+          ['Hasn\'t gone yet', 'Still waiting after a few minutes. It is tried for two hours, then stopped. If it can\'t wait, order another way and tap Mark as sent: the email then won\'t go.'],
           ['Sent', 'The order is Sent, with the time and the address.'],
           ['Didn\'t go', 'The order stays To send and says why. Put it right and tap Email it, or phone them and tap Mark as sent.'],
           ['Can\'t tell whether it went', 'It was cut off while it was being sent. Ask the supplier whether they have it: then tap Mark as sent, or Email it again. Macaroonie never sends an order a second time by itself.'],
@@ -303,8 +304,9 @@ export function Section() {
       <P>
         <strong>Orders placed without approval, up to</strong> (Purchasing, Settings) lets people with Purchasing
         Manage but no approval place smaller orders themselves: type an amount, before VAT and delivery charges.
-        An order over it still goes for approval. If that supplier already has an order for the same day, both count
-        together. Leave it empty and they always ask, as before; people with Purchasing Use always ask.
+        An order over it still goes for approval. If that supplier already has an order for the same day when you place, both count
+        together (moving a placed order to another day later isn&apos;t checked again). Only someone with Purchasing
+        approval can change the amount. Leave it empty and they always ask, as before; people with Purchasing Use always ask.
       </P>
       <P>
         <strong>Who is told.</strong> When a request comes in, people who can approve it at that venue get a
@@ -353,7 +355,7 @@ export function Section() {
       <P>
         <strong>Order part elsewhere</strong>, on a purchase order that hasn&apos;t arrived, moves part of it to
         another supplier who sells the same things (it needs Purchasing approval). Pick the supplier, how much
-        to move and their delivery day: the amount becomes their packs at their prices, and the new order goes to them
+        to move and their delivery day: the amount becomes their packs at their prices, up to their own minimum, and the new order goes to them
         as usual. If the first supplier already has the order, choose whether to email them the changed one now.
         If you don&apos;t, it waits under To send as Changed until you send it or phone them. The changed copy
         says what is different from the one they have. To move everything, cancel the order and order again.

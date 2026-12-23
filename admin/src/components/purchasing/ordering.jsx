@@ -49,7 +49,7 @@ import { useSharedDevice } from '@/lib/sharedDevice'
 import { canScan, scanBarcode, saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { Modal, Field, inputCls, ErrorNote, Segmented, ConfirmDelete } from '@/components/staff/shared'
-import { Ask } from '@/components/kit'
+import { Ask, Btn } from '@/components/kit'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
 import {
   usePurchasingMeta, QtyStepper, NumInput, DateButton, DeliveryDayPicker, StorageBadge, PoStatusBadge, Toggle, btn, money, fmtDate,
@@ -1592,8 +1592,10 @@ function sendHint(s) {
 // An order's email on its way (services/poEmailSvc.js): waiting for its turn, or being sent.
 const EMAIL_MOVING = ['waiting', 'sending']
 const emailMoving = po => EMAIL_MOVING.includes(po?.email?.status)
+// Still waiting after a few minutes: it is tried again by itself, but nobody should count on it.
+const emailLate = po => po?.email?.status === 'late'
 /** Reads an order again every two seconds while its email is on its way. */
-const whileEmailing = q => (emailMoving(q.state.data) ? 2000 : false)
+const whileEmailing = q => (emailMoving(q.state.data) ? 2000 : emailLate(q.state.data) ? 15000 : false)
 
 /** An order just placed: its card and how its email is going, kept up to date together. */
 function PlacedPo({ po, prices, queued, onOpen }) {
@@ -1611,6 +1613,13 @@ function EmailState({ po }) {
   const s = po.email?.status
   if (EMAIL_MOVING.includes(s)) {
     return <p role="status" className="text-sm text-muted-foreground flex items-center gap-2" data-testid="po-email" data-state={s}><Loader2 className="w-4 h-4 animate-spin" />Emailing it to {po.supplier_email || po.supplier_name}. You can leave this page.</p>
+  }
+  if (s === 'late') {
+    return (
+      <p role="status" className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="po-email" data-state={s}>
+        The email to {po.supplier_name} hasn&apos;t gone yet. We are still trying{po.status === 'to_send' ? '. If it can\'t wait, order another way and tap Mark as sent: the email then won\'t go.' : '.'}
+      </p>
+    )
   }
   // Marked sent another way, booked in or cancelled since: there is nothing left to put right.
   if ((s === 'failed' || s === 'unsure') && po.send_error) {
@@ -1692,6 +1701,7 @@ function PoCard({ po, prices, onOpen }) {
           {po.split_from && <span className="text-[13px] px-1.5 py-0.5 rounded bg-muted">Split</span>}
           {po.no_order && <NoOrderBadge />}
           {EMAIL_MOVING.includes(po.email_status) && <span className="text-[13px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-900" data-testid="po-card-emailing">Emailing</span>}
+          {po.email_status === 'late' && <span className="text-[13px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">Email not gone yet</span>}
           {['failed', 'unsure'].includes(po.email_status) && po.send_error && (
             <span className="text-[13px] px-1.5 py-0.5 rounded bg-red-100 text-red-900 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />{po.email_status === 'failed' ? 'Not emailed' : 'Check the email went'}</span>
           )}
@@ -1726,7 +1736,7 @@ function Deliveries({ venueId, meta, onOpen }) {
     queryKey: ['purchase-orders', venueId, showDone],
     queryFn: () => api.get(`/purchasing/pos?venue_id=${venueId}&status=${showDone ? 'received,cancelled' : 'to_send,sent'}&limit=200`),
     enabled: !q,
-    refetchInterval: query => ((query.state.data || []).some(p => EMAIL_MOVING.includes(p.email_status)) ? 3000 : false),
+    refetchInterval: query => ((query.state.data || []).some(p => EMAIL_MOVING.includes(p.email_status)) ? 3000 : (query.state.data || []).some(p => p.email_status === 'late') ? 15000 : false),
   })
   const found = useQuery({
     queryKey: ['purchase-orders', venueId, 'search', q],
@@ -2010,12 +2020,12 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
       {canOrder && open && !editing && (
         <div className="flex flex-wrap gap-2">
           {po.status === 'sent' && <button type="button" className={btn.primary} onClick={() => setReceiving(true)}><PackageCheck className="w-4 h-4" />Book in delivery</button>}
-          {po.status === 'to_send' && po.supplier_email && !emailMoving(po) && (
+          {po.status === 'to_send' && po.supplier_email && !emailMoving(po) && !emailLate(po) && (
             <button type="button" className={maySent ? btn.outline : btn.primary} disabled={send.isPending} onClick={() => (maySent ? setAgain(true) : send.mutate())}>
               {send.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}Email to {po.supplier_email}
             </button>
           )}
-          {po.status === 'to_send' && <button type="button" className={po.supplier_email && !maySent ? btn.outline : btn.primary} onClick={() => setMarkSent(true)}><Send className="w-4 h-4" />Mark as sent</button>}
+          {po.status === 'to_send' && <button type="button" className={po.supplier_email && !maySent && !emailLate(po) ? btn.outline : btn.primary} onClick={() => setMarkSent(true)}><Send className="w-4 h-4" />Mark as sent</button>}
           {po.status === 'to_send' && canApprove && (
             <>
               <button type="button" className={btn.outline} onClick={() => startEdit(false)}>Change quantities</button>
@@ -2028,10 +2038,10 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
             <button type="button" className={btn.outline} onClick={() => setSplitting(true)}><Scissors className="w-4 h-4" />Split for another day</button>
           )}
           {canApprove && (
-            <button type="button" className={btn.outline} onClick={() => setMoving(true)} data-testid="po-move-supplier"><Truck className="w-4 h-4" />Order part elsewhere</button>
+            <Btn onClick={() => setMoving(true)} data-testid="po-move-supplier"><Truck className="w-4 h-4" />Order part elsewhere</Btn>
           )}
           {po.status === 'sent' && po.supplier_email && (
-            <button type="button" className={btn.outline} disabled={send.isPending || emailMoving(po)} onClick={() => setAgain(true)}><Repeat className="w-4 h-4" />Email again</button>
+            <button type="button" className={btn.outline} disabled={send.isPending || emailMoving(po) || emailLate(po)} onClick={() => setAgain(true)}><Repeat className="w-4 h-4" />Email again</button>
           )}
         </div>
       )}
@@ -2180,7 +2190,8 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
           }]}
           onCsv={() => api.download(`/purchasing/pos/${poId}/file?format=csv`, `${poNumberLabel(po.number)}-${po.supplier_name.replace(/[^\w-]+/g, '-')}.csv`)} />
       )}
-      {canOrder && receiving && <ReceiveForm po={po} meta={meta} onClose={() => setReceiving(false)} onSaved={saved => {
+      {/* Kept whoever is on a shared device now: a delivery typed in stays, and Save says who may book it in. */}
+      {receiving && <ReceiveForm po={po} meta={meta} onClose={() => setReceiving(false)} onSaved={saved => {
         done(saved); setReceiving(false); qc.invalidateQueries({ queryKey: ['fs-deliveries'] })
         if (meta?.can_setup && saved.price_list?.length) setPriceList(true)
       }} />}

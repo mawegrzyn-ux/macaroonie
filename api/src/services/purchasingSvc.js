@@ -567,6 +567,11 @@ export async function loadPoLines(tx, tenantId, poId) {
   `
 }
 
+/** Minutes an email may wait before the screens say it hasn't gone yet, instead of that it is on its way. */
+export const LATE_MINUTES = 3
+/** An order email's status as the screens read it (e = purchase_order_emails): `late` for one still waiting after LATE_MINUTES. */
+export const emailStatus = tx => tx`CASE WHEN e.status = 'waiting' AND e.asked_at < now() - make_interval(mins => ${LATE_MINUTES}) THEN 'late' ELSE e.status END`
+
 /** asSent false: today's settings, for the next copy to go. */
 export async function loadPo(tx, tenantId, poId, { asSent = true } = {}) {
   const [po] = await tx`
@@ -581,7 +586,7 @@ export async function loadPo(tx, tenantId, poId, { asSent = true } = {}) {
            v.name AS venue_name,
            (SELECT p2.number FROM purchase_orders p2 WHERE p2.id = po.split_from AND p2.tenant_id = ${tenantId}) AS split_from_number,
            (SELECT p2.supplier_id FROM purchase_orders p2 WHERE p2.id = po.split_from AND p2.tenant_id = ${tenantId}) AS split_from_supplier,
-           (SELECT jsonb_build_object('status', e.status, 'asked_at', e.asked_at, 'asked_by', e.asked_by) FROM purchase_order_emails e
+           (SELECT jsonb_build_object('status', ${emailStatus(tx)}, 'asked_at', e.asked_at, 'asked_by', e.asked_by) FROM purchase_order_emails e
              WHERE e.po_id = po.id AND e.tenant_id = ${tenantId} ORDER BY e.asked_at DESC, e.id LIMIT 1) AS email,
            dc.id AS delivery_check_id, dc.accepted AS delivery_accepted
       FROM purchase_orders po

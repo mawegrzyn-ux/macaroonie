@@ -244,6 +244,20 @@ export function splitProblem(total, moved, quote) {
 }
 
 /**
+ * Why taking `moved` of a line of `total` packs away to another supplier
+ * leaves an amount this one won't take, or null. Only what stays is theirs:
+ * the part that goes is judged by the other supplier's own minimum and steps
+ * (convertQty()).
+ */
+export function leftProblem(total, moved, quote) {
+  const t = num(total), m = num(moved)
+  if (m <= 0 || m >= t - 1e-9) return null
+  const keep = round4(t - m)
+  const i = qtyIssue(keep, quote)
+  return i ? `${fmtNum(keep)} left ${issueWords(i)}` : null
+}
+
+/**
  * The packs of `to` holding at least what `qty` packs of `from` held
  * (3 x 5 kg is 15 kg: 2 x 10 kg), then up to to's minimum and steps:
  * changing supplier or pack never changes the amount by surprise. Without

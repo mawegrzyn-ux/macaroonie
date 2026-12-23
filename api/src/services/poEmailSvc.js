@@ -69,13 +69,23 @@ export function kickPoEmails(tenantId, ids, log) {
   }
 }
 
-// Never reached the provider: nothing can have gone.
-const NEVER_LEFT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT', 'EDNS', 'EAUTH', 'ECONNECTION'])
-export function outcomeOf(err) {
+// Raised only before a message can be handed over: nothing can have gone.
+const NEVER_LEFT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT', 'EDNS', 'EAUTH', 'ETLS'])
+/**
+ * Whether it failed while still connecting. nodemailer gives the command CONN
+ * to a close, a reset and an idle timeout at any stage, also after the whole
+ * message went, so its code and command prove nothing: only the failed connect
+ * itself, or its own connection and greeting timeouts, do.
+ */
+const neverLeft = err => {
   const code = err?.code || err?.cause?.code
-  if (typeof code === 'string' && NEVER_LEFT.has(code)) return 'failed'
-  // nodemailer: a connection refused or timed out never got as far as the message.
-  if (err?.command === 'CONN') return 'failed'
+  return NEVER_LEFT.has(code) || (err?.syscall || err?.cause?.syscall) === 'connect'
+    || ['CONNECTION_TIMEOUT', 'GREETING_TIMEOUT'].includes(err?.timeoutType)
+}
+export function outcomeOf(err) {
+  if (neverLeft(err)) return 'failed'
+  if (err?.command === 'CONN') return 'unsure'
+  const code = err?.code || err?.cause?.code
   // The provider answered that something broke on its side: it may have taken the message first.
   if (/^(SendGrid|Postmark|Mailgun) 5\d\d/.test(err?.message || '') || err?.$metadata?.httpStatusCode >= 500) return 'unsure'
   const cut = ['ECONNRESET', 'ETIMEDOUT', 'ESOCKET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code)
@@ -87,7 +97,7 @@ export function reasonOf(err) {
   const code = err?.code || err?.cause?.code
   const m = String(err?.message || err || '')
   if (code === 'EAUTH' || /\b(401|403)\b/.test(m)) return 'Your email provider refused the sign-in. Check the venue\'s email settings.'
-  if (NEVER_LEFT.has(code) || err?.command === 'CONN') return 'We couldn\'t reach your email provider. Try again in a few minutes.'
+  if (neverLeft(err)) return 'We couldn\'t reach your email provider. Try again in a few minutes.'
   return 'Your email provider refused it. Check the supplier\'s email address and the venue\'s email settings.'
 }
 

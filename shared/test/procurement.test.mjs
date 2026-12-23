@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import {
   qtyProblem, fitQty, splitProblem, convertQty, nextDeliveryDate, orderDeadline, deadlineText, deliveryDayProblem, bankHolidayNote, orderDay, deliveryDateChoices,
   dayText, nowAt, addDays, supplierForVenue, slotText, checkoutText, deadlinePassed, quickOrder, quickOrderCsv,
-  basketFromText, basketFromSheet, mergeBasket, basketDiff, outOfStock, outOfStockText, packsToPar, parModeOf, parStock, orderDue, similarOrders,
+  basketFromText, basketFromSheet, mergeBasket, basketDiff, outOfStock, outOfStockText, packsToPar, parModeOf, parStock, orderDue, similarOrders, leftProblem,
 } from '../procurement.js'
 
 test('qtyProblem keeps its words', () => {
@@ -488,4 +488,12 @@ test('similarOrders: much the same things for the day beside it or from another 
   assert.equal(similarOrders(lines, [at('s1', '2026-12-26')], mine).length, 0, 'two days on')
   assert.equal(similarOrders(lines, [at('s1', '2026-12-25', [same[0], { item_id: 'b', base: 20000 }])], mine).length, 0, 'half of it')
   assert.equal(similarOrders([], [at('s1', '2026-12-25')], mine).length, 0)
+})
+
+test('leftProblem: only what stays with the first supplier is judged by its minimum and steps', () => {
+  assert.equal(leftProblem(12, 2, { min_qty: 10 }), null, '10 stay')
+  assert.equal(leftProblem(12, 3, { min_qty: 10 }), '9 left would be below the minimum of 10')
+  assert.equal(leftProblem(12, 3, { order_multiple: 2 }), "9 left wouldn't be in steps of 2")
+  assert.equal(leftProblem(12, 12, { min_qty: 10 }), null, 'the whole line')
+  assert.equal(leftProblem(12, 0, { min_qty: 20 }), null)
 })

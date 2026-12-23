@@ -173,7 +173,7 @@ export function Section() {
         draft whose value (<Mono>orderValue()</Mono>, after minimums and steps) is not over it.{' '}
         <Mono>POST /orders/:id/submit</Mono> works it out again and counts an open purchase order it would add to
         (403 <Mono>needs_approval</Mono>, no amounts in the words). <Mono>PUT /settings</Mono> leaves it alone when
-        the field is missing. A notice (<Mono>tellPeople()</Mono> in <Mono>services/notices.js</Mono>, after the
+        the field is missing, and refuses a change to it (403) without Purchasing approval. A notice (<Mono>tellPeople()</Mono> in <Mono>services/notices.js</Mono>, after the
         reply, never awaited) goes to the venue&apos;s approvers when a request comes in, and to the person who
         asked when it is placed or sent back; quiet hours are theirs.{' '}
         <Mono>GET /venues/:venueId/orders-due</Mono> lists the suppliers to order from today for Today&apos;s tasks.
@@ -206,7 +206,7 @@ export function Section() {
         <Mono>GET /pos/:id/other-suppliers</Mono> (who else sells its lines at the venue, with their price, pack and
         delivery days) and <Mono>POST /pos/:id/move</Mono>{' '}
         <Mono>{'{ supplier_id, lines: [{ id, qty }], delivery_date, notes?, agreed?, agreed_with?, separate?, tell_first? }'}</Mono>,
-        both Purchasing approval. The packs are converted (<Mono>convertQty()</Mono>), the new order takes the
+        both Purchasing approval. The packs are converted (<Mono>convertQty()</Mono>, up to the new supplier&apos;s minimum; <Mono>leftProblem()</Mono> judges what stays), the new order takes the
         supplier&apos;s own prices and notes, <Mono>split_from</Mono> joins the two, and the first goes back to{' '}
         <Mono>to_send</Mono> as amended when its supplier had it. It is emailed only with <Mono>tell_first</Mono>.
         409 <Mono>po_exists</Mono> as in placing, 422 for the whole order. The amended copy lists what changed since
@@ -225,13 +225,14 @@ export function Section() {
         head={['Status', 'When']}
         rows={[
           ['sent', 'The provider took it; the order is marked sent in the same transaction.'],
-          ['failed', 'It surely didn\'t go (no connection, the provider refused), or it waited over two hours. send_error says why.'],
+          ['late', 'Not stored: what the API answers for one still waiting after LATE_MINUTES (3), emailStatus(). Shown as not gone yet, and Today lists the order.'],
+          ['failed', 'It surely didn\'t go (it never connected, the sign-in or the message was refused; nodemailer\'s command CONN alone proves nothing: neverLeft()), or it waited over two hours. send_error says why.'],
           ['unsure', 'Cut off after the message may have left, or its process died (claimed over 10 minutes ago). Never sent again by itself.'],
           ['dropped', 'Marked sent by hand or cancelled before it went.'],
         ]}
       />
       <P>
-        <Mono>jobs/supplier-emails.js</Mono> sweeps every minute: rows Redis never got, and stuck ones. Lines, day,
+        <Mono>jobs/supplier-emails.js</Mono> sweeps every minute, from its queue and from a plain timer in each process (the queue&apos;s repeat needs Redis): rows Redis never got, and stuck ones. Lines, day,
         split, cancel and mark sent answer 409 <Mono>email_sending</Mono> while a row is <Mono>sending</Mono>.{' '}
         <Mono>GET /pos/:id</Mono> has <Mono>email</Mono>, the list <Mono>email_status</Mono>. Tests:{' '}
         <Mono>purchasing-wave8.test.mjs</Mono> (<Mono>sendPoEmails()</Mono> in <Mono>test/support/poEmails.mjs</Mono>{' '}

@@ -305,6 +305,7 @@ const SOURCES = {
       callApi(ctx, 'GET', `/api/purchasing/orders?venue_id=${v.id}`),
     ])
     // One being emailed right now is nobody's task.
+    // One still waiting after a few minutes ('late') is listed again: it may never go by itself in time.
     const toSend = waitingToSend.filter(p => !['waiting', 'sending'].includes(p.email_status))
     const now = { date: s.date, time: s.now }
     const lateToSend = p => !!p.delivery_date && deadlinePassed(p, dayOnly(p.delivery_date), now)
@@ -335,9 +336,9 @@ const SOURCES = {
           title: (unsure ? 'Check the order reached ' : 'Send the order to ') + p.supplier_name,
           detail: poNumberLabel(p.number) + (day ? ' · delivery ' + shortDate(day) : '') +
             (late ? (day < s.date ? ' · the delivery day has passed' : ' · past the order deadline') : '') +
-            (unsure ? ' · the email may or may not have gone' : p.send_error ? ' · last try failed' : ''),
+            (unsure ? ' · the email may or may not have gone' : p.email_status === 'late' ? ' · its email hasn\'t gone yet' : p.send_error ? ' · last try failed' : ''),
           due: null, group: late ? 'late' : 'now',
-          action: { path: '/purchasing?po=' + p.id, label: unsure ? 'Open it' : 'Send it' },
+          action: { path: '/purchasing?po=' + p.id, label: unsure || p.email_status === 'late' ? 'Open it' : 'Send it' },
         }
       }),
       ...sent.filter(p => dayOnly(p.delivery_date) === s.date).slice(0, 10).map(p => ({

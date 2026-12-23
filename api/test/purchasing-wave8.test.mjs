@@ -140,8 +140,59 @@ test('it didn\'t go: failed, said why, sent again by a person only; it may have 
   await sendPoEmails(ids.a)
   assert.equal((await po(q.id)).email.status, 'failed')
   assert.equal(mails.length, 1)
-  assert.deepEqual([outcomeOf({ code: 'ESOCKET', command: 'CONN' }), outcomeOf(new Error('SendGrid 504: x'))], ['failed', 'unsure'])
-  assert.deepEqual([outcomeOf({ code: 'ETIMEDOUT', command: 'CONN' }), outcomeOf({ code: 'ETIMEDOUT', command: 'DATA' }), outcomeOf(new Error('SendGrid 400: x')), outcomeOf({ name: 'TimeoutError' })], ['failed', 'unsure', 'failed', 'unsure'])
+  // Only what can only happen before the message is handed over is a plain failure. nodemailer's CONN is any stage.
+  const never = [{ code: 'ESOCKET', command: 'CONN', syscall: 'connect' }, { code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'CONNECTION_TIMEOUT' },
+    { code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'GREETING_TIMEOUT' }, { code: 'EDNS', command: 'CONN' }, { code: 'EAUTH', command: 'AUTH PLAIN' },
+    { message: 'fetch failed', cause: { code: 'ECONNREFUSED', syscall: 'connect' } }, new Error('SendGrid 400: x')]
+  const maybe = [{ code: 'ECONNECTION', command: 'CONN' }, { code: 'ESOCKET', command: 'CONN', syscall: 'read' }, { code: 'ETIMEDOUT', command: 'CONN', timeoutType: 'SOCKET_TIMEOUT' },
+    { code: 'ETIMEDOUT', command: 'DATA' }, new Error('SendGrid 504: x'), { name: 'TimeoutError' }]
+  assert.deepEqual(never.map(outcomeOf), never.map(() => 'failed'))
+  assert.deepEqual(maybe.map(outcomeOf), maybe.map(() => 'unsure'))
+})
+
+test('a mail server that takes the message and hangs up: nobody can tell, over a real connection', async () => {
+  const { createServer } = await import('node:net')
+  const { sendEmail } = await import('../src/services/emailSvc.js')
+  let took = 0
+  const server = createServer(s => {
+    let data = false
+    s.on('error', () => {})
+    s.write('220 test\r\n')
+    s.on('data', d => {
+      const text = d.toString()
+      if (data) { if (text.includes('\r\n.\r\n')) { took++; s.destroy() } return }
+      for (const line of text.split('\r\n').filter(Boolean)) {
+        if (/^DATA/i.test(line)) { data = true; s.write('354 go\r\n') } else s.write('250 ok\r\n')
+      }
+    })
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  const send = port => sendEmail({
+    provider: 'smtp', credentials: { host: '127.0.0.1', port, secure: false }, from: { name: 'W', email: 'w@ware.example' },
+    to: 'orders@brakes.example', subject: 'x', html: '<p>x</p>', attachments: [],
+  }).then(() => null, e => e)
+  const { port } = server.address()
+  const cut = await send(port)
+  assert.equal(took, 1, 'it had the whole message: ' + cut?.message)
+  assert.equal(outcomeOf(cut), 'unsure')
+  await new Promise(r => server.close(r))
+  assert.equal(outcomeOf(await send(port)), 'failed', 'nobody listening')
+})
+
+test('one that hasn\'t gone after a few minutes says so, on the order, the list and Today', async () => {
+  const p = await placed([[chicken, brakes, 1]], day(60))
+  const listed = async () => (await ok(owner.get(`/api/purchasing/pos?venue_id=${V}&status=to_send`))).find(x => x.id === p.id).email_status
+  const today = async () => (await ok(owner.get(`/api/ops/today?venue_id=${V}`))).tasks.find(t => t.key === 'po_send:' + p.id)
+  assert.deepEqual([(await po(p.id)).email.status, await listed()], ['waiting', 'waiting'])
+  await sql`UPDATE purchase_order_emails SET asked_at = now() - interval '4 minutes' WHERE po_id = ${p.id}`
+  assert.deepEqual([(await po(p.id)).email.status, await listed()], ['late', 'late'])
+  // Today lists the ten soonest: this one is made the soonest.
+  await sql`UPDATE purchase_orders SET delivery_date = ${day(0)}::date WHERE id = ${p.id}`
+  assert.match((await today())?.detail || '', /its email hasn't gone yet/)
+  await ok(owner.post(`/api/purchasing/pos/${p.id}/mark-sent`, { via: 'phone' }))
+  mails = []
+  await sendPoEmails(ids.a)
+  assert.equal(mails.length, 0)
 })
 
 test('marked sent by hand or cancelled before it went: no email; its lines hold still while it is being sent', async () => {
@@ -223,6 +274,18 @@ test('part of an order to another supplier: its packs and prices; the first supp
   assert.equal((await buyer.post(`/api/purchasing/pos/${p.id}/move`, { supplier_id: fresh.id, delivery_date: day(3), lines: [{ id: d.lines[0].id, qty: 1 }] })).status, 403, 'approval')
 })
 
+test('what leaves is judged by the new supplier, what stays by the first', async () => {
+  const beef = await item('Beef', [{ supplier_id: brakes.id, pack_qty: 5, price: 20, min_qty: 10 }, { supplier_id: fresh.id, pack_qty: 5, price: 21, min_qty: 3 }])
+  const p = await placed([[beef, brakes, 12]], day(50))
+  const [line] = (await po(p.id)).lines
+  const move = qty => owner.post(`/api/purchasing/pos/${p.id}/move`, { supplier_id: fresh.id, delivery_date: day(50), lines: [{ id: line.id, qty }] })
+  const no = await move(3)
+  assert.deepEqual([no.status, no.json.code], [422, 'split_qty'])
+  assert.match(no.json.error, /9 left would be below the minimum of 10/)
+  const r = await ok(move(2))
+  assert.deepEqual([r.po.lines[0].qty, r.new_po.lines[0].qty], [10, 3], 'their own minimum')
+})
+
 test('what a second order added goes along with the part moved, so each order keeps its own', async () => {
   const p = await placed([[chicken, brakes, 2], [rice, brakes, 1]], day(40))
   const second = await order(owner, [[chicken, brakes, 6]], day(40), { existing: 'add' })
@@ -255,6 +318,13 @@ test('an order value without approval: off nobody places, on up to it, and never
   await set(100)
   assert.equal((await buyer.put('/api/purchasing/settings', { receive_without_order: 'off', place_up_to: 9999 })).status, 403)
   assert.equal((await ok(owner.put('/api/purchasing/settings', { receive_without_order: 'off' }))).place_up_to, 100, 'left out, it stays')
+  // Someone who sets purchasing up but doesn't approve can't lift the amount they ask over.
+  const role = await ok(owner.post('/api/access/roles', { key: 'w8setup', label: 'w8setup', permissions: { purchasing: 'manage', purchasing_approve: 'none', purchasing_setup: 'manage' } }))
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, 'w8setup@test.local', 'viewer', 'a-w8setup', ${role.id})`
+  const setup = as('a-w8setup', ids.a)
+  const put = b => setup.put('/api/purchasing/settings', { receive_without_order: 'off', ...b })
+  assert.deepEqual([(await put({ place_up_to: 9999 })).status, (await put({ place_up_to: null })).status], [403, 403])
+  assert.deepEqual([(await put({ place_up_to: 100 })).status, (await ok(put({}))).place_up_to], [200, 100], 'the rest of the settings are theirs')
   o = await ok(buyer.get('/api/purchasing/orders/' + mine.id))
   assert.deepEqual([o.can_place, o.place_up_to, o.show_prices], [true, 100, false], '5 x £20 is exactly £100')
   await ok(buyer.put(`/api/purchasing/orders/${mine.id}/lines`, { lines: [{ item_id: chicken.id, qty: 6 }] }))
