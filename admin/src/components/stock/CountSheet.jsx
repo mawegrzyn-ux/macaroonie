@@ -39,9 +39,9 @@ const keyOf = (itemId, areaId) => itemId + '|' + (areaId || '')
 /**
  * Saves each line on its own a moment after it is typed (lineSaves() in
  * shared/stock.js); flushes what is waiting when the sheet closes. flush()
- * sends what is waiting now and resolves once every line sent (and any
- * already saving) has its answer: true when all saved, so a submit waits
- * for it.
+ * sends what is waiting now, and every line that didn't save, and resolves
+ * once each has its answer: true when none is left unsaved, so a submit waits
+ * for it and stops on false.
  */
 function useLineSaver(countId) {
   // useApi() is a new object on every render: kept in a ref, so the saves
@@ -163,6 +163,13 @@ function Counting({ c, venueId, phone, onClose }) {
     if (!(await linesSaved())) { setMissing(null); return }
     submit.mutate({ all_zero: true })
   }
+  // The lines that didn't save, by name and area: the one in the way may be on another part of the sheet.
+  const notSaved = Object.entries(saver.state).filter(([, st]) => st?.error).map(([k]) => {
+    const [itemId, inArea] = k.split('|')
+    const name = c.items[itemId]?.name || stockList.data?.items?.find(i => i.item_id === itemId)?.name || 'an item'
+    const at = c.areas.find(a => a.id === inArea)?.name
+    return at ? name + ' in ' + at : name
+  })
   const progress = a => {
     const n = a.item_ids.filter(id => counted.has(id)).length
     return n + ' of ' + a.item_ids.length
@@ -277,7 +284,11 @@ function Counting({ c, venueId, phone, onClose }) {
           {(submit.isPending || flushing) && <Loader2 className="w-4 h-4 animate-spin" />}Submit the count
         </button>
       </div>}
-      {unsaved && <p className="text-sm text-red-700" data-testid="stock-count-unsaved">A line didn&apos;t save (its error is under it): put it right, then submit again.</p>}
+      {unsaved && notSaved.length > 0 && (
+        <p className="text-sm text-red-700" role="alert" data-testid="stock-count-unsaved">
+          Not submitted: {notSaved.join(', ')} didn&apos;t save. Check the connection, or put the line right, then submit again.
+        </p>
+      )}
       {submit.error && submit.error.body?.code !== 'not_counted' && <ErrorNote error={submit.error} />}
       <ErrorNote error={cancel.error || areaDone.error} />
 

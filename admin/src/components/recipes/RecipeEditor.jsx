@@ -67,15 +67,28 @@ export function RecipeEditor({ id, venueId, basis, onVenue, onBasis, onOpen, onC
   const linesDirty = !!(server && lines && !sameLines(lines, linesOf(server)))
   const methodDirty = !!(server && method && !sameObj(method, methodOf(server)))
 
+  /**
+   * The recipe as a save gave it back is the one copy left: the ones kept for other venues and ways of
+   * pricing (30 seconds, main.jsx) hold its old lines, and a save sends the whole recipe from the copy
+   * on screen, so it would have put them back. An answer still on its way is dropped for the same reason.
+   */
+  const took = async (saved, savedAt) => {
+    await qc.cancelQueries({ queryKey: ['recipe', id] })
+    qc.removeQueries({ queryKey: ['recipe', id], type: 'inactive' })
+    qc.setQueryData(key, saved)
+    // The venue was changed while the save was on its way: these costs are the other one's.
+    if (savedAt !== query) qc.invalidateQueries({ queryKey: key })
+    qc.invalidateQueries({ queryKey: ['recipes'] })
+  }
   const save = useMutation({
     mutationFn: ({ parts }) => api.put('/recipes/' + id + (query ? '?' + query : ''), saveBody(server, parts)),
-    onSuccess: (saved, { part }) => {
+    onMutate: () => ({ savedAt: query }),
+    onSuccess: async (saved, { part }, { savedAt }) => {
       // The saved part starts again from what is stored; the others keep their drafts.
       if (part === 'details') setDetails(detailsOf(saved))
       if (part === 'lines') setLines(linesOf(saved))
       if (part === 'method') setMethod(methodOf(saved))
-      qc.setQueryData(key, saved)
-      qc.invalidateQueries({ queryKey: ['recipes'] })
+      await took(saved, savedAt)
       qc.invalidateQueries({ queryKey: ['recipe-pickers'] })
     },
   })
@@ -136,7 +149,7 @@ export function RecipeEditor({ id, venueId, basis, onVenue, onBasis, onOpen, onC
           {/* inventory.recipe-notes-lines: lines a draft's notes hold as read but not matched, added in one tap each. */}
           {edit && String(server.notes || '').includes('Read but not matched') && (
             <LeftOutCard recipe={server} query={query} blocked={linesDirty || detailsDirty}
-              onSaved={saved => { qc.setQueryData(key, saved); qc.invalidateQueries({ queryKey: ['recipes'] }) }} />
+              onSaved={saved => took(saved, query)} />
           )}
           <MethodCard value={method} onChange={setMethod} edit={edit} dirty={methodDirty} saving={saving('method')}
             onSave={() => save.mutate({ part: 'method', parts: { method } })}

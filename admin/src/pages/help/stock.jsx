@@ -112,8 +112,9 @@ export function Section() {
       </P>
       <P>
         When everything is counted tap <strong>Submit the count</strong>. It first waits for every line still
-        saving (on a slow connection in the walk-in that can take a moment); if a line didn&apos;t save, it says so
-        under the line and the count isn&apos;t sent until you put it right. In a full count, any item nobody
+        saving (on a slow connection in the walk-in that can take a moment); if a line didn&apos;t save, it is
+        tried again, and if it still doesn&apos;t save the count isn&apos;t sent: the page names the line and its
+        area. Check the connection, or type the line again, then submit. In a full count, any item nobody
         counted is listed: confirm them all as zero, or go back and count them. A count that was started by mistake
         can be cancelled (asked twice). Someone with Stock view can open a count being taken to look, read only.
       </P>
