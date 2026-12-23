@@ -4,14 +4,14 @@
 import { H2, H3, P, Mono, DataTable } from './parts.jsx'
 
 export const id = 'purchasing'
-export const label = 'Purchasing'
+export const label = 'Supplier orders'
 export const order = 250
 
 // ── PURCHASING ────────────────────────────────
 export function Section() {
   return (
     <section id="purchasing" data-doc="">
-      <H2>Purchasing</H2>
+      <H2>Supplier orders</H2>
       <P>
         Ordering from suppliers (migration 153), replacing order sheets (their tables and data were
         dropped: pre-prod, start fresh). Modelled on the COGS tool's inventory: an item never stores a
@@ -149,7 +149,7 @@ export function Section() {
         compares <Mono>requested_by</Mono> with its <Mono>ids</Mono>), else the account&apos;s email.
         A request changes only through an approver: <Mono>assertEditable()</Mono> on{' '}
         <Mono>PUT /orders/:id/lines</Mono>, <Mono>PATCH</Mono>, line and order <Mono>DELETE</Mono>,{' '}
-        <Mono>/suggest</Mono> and <Mono>/reconcile</Mono> (draft: Supplier orders Use or more; requested: Purchasing
+        <Mono>/suggest</Mono> and <Mono>/reconcile</Mono> (draft: Supplier orders Use or more; requested: Order
         approval; the routes&apos; guard is <Mono>canDraftOrApprove</Mono>, and <Mono>POST /orders</Mono> is{' '}
         <Mono>canDraft</Mono>). <Mono>POST /orders/:id/return</Mono>{' '}
         (approval, a reason is required) makes it a draft with <Mono>return_note</Mono>;{' '}
@@ -167,7 +167,7 @@ export function Section() {
         <Mono>ReviewModal</Mono> follows the order as read now both ways (Order from, or Send for approval).{' '}
         <Mono>GET /orders?status=requested</Mono> lists them oldest first; <Mono>/meta</Mono> has{' '}
         <Mono>can_draft</Mono> (Supplier orders Use or more: the Order tab&apos;s Start, Carry on and Order other items),{' '}
-        <Mono>can_order</Mono> (Purchasing Manage: the purchase-order side) and <Mono>can_approve</Mono>. On POs: <Mono>PUT /pos/:id/lines</Mono>, <Mono>/cancel</Mono> and{' '}
+        <Mono>can_order</Mono> (Supplier orders Manage: the purchase-order side) and <Mono>can_approve</Mono>. On POs: <Mono>PUT /pos/:id/lines</Mono>, <Mono>/cancel</Mono> and{' '}
         <Mono>/split</Mono> need approval; <Mono>PATCH /pos/:id</Mono> (date, notes),{' '}
         <Mono>/send</Mono>, <Mono>/mark-sent</Mono> and <Mono>/receive</Mono> take Supplier orders or
         Order approval (manage).
@@ -175,7 +175,7 @@ export function Section() {
       <H3>Placing without approval, up to a value (migration 408)</H3>
       <P>
         <Mono>purchasing_settings.place_up_to</Mono> (ex VAT, delivery charges apart; null, the default: nobody).{' '}
-        <Mono>mayPlace()</Mono> in <Mono>routes/purchasing.js</Mono>: Purchasing Manage without approval places a
+        <Mono>mayPlace()</Mono> in <Mono>routes/purchasing.js</Mono>: Supplier orders Manage without approval places a
         draft whose value (<Mono>orderValue()</Mono>, after minimums and steps) is not over it.{' '}
         <Mono>POST /orders/:id/submit</Mono> works it out again and counts an open purchase order it would add to
         (403 <Mono>needs_approval</Mono>, no amounts in the words). <Mono>PUT /settings</Mono> leaves it alone when
@@ -248,7 +248,7 @@ export function Section() {
       <P>
         <Mono>sent_details</Mono> keeps the account, phone, slot and lines the supplier was sent;{' '}
         <Mono>loadPo()</Mono> shows them over today&apos;s settings once an order is sent. The files take{' '}
-        <Mono>{'{ prices }'}</Mono>: <Mono>GET /pos/:id/file</Mono> leaves money out for someone without Purchasing
+        <Mono>{'{ prices }'}</Mono>: <Mono>GET /pos/:id/file</Mono> leaves money out for someone without Supplier orders
         setup view, the emailed copy always has it. <Mono>ref_also_on</Mono> lists the supplier&apos;s other orders
         with the same reference; <Mono>similarOrders()</Mono> (shared) compares an order with those coming.
       </P>
@@ -743,7 +743,7 @@ export function Section() {
         Average paid (<Mono>loadReceipts()</Mono>). The rules are <Mono>toBase()</Mono>,{' '}
         <Mono>unitChoices()</Mono> and <Mono>unitNameProblem()</Mono> in <Mono>shared/costing.js</Mono> (see
         Recipes and costing). Admin: <Mono>components/purchasing/units.jsx</Mono> (<Mono>UnitsCard</Mono>, an open
-        item&apos;s Units and yield). The report subject Inventory items offers the yield.
+        item&apos;s Units and yield). The report subject Stock items offers the yield.
       </P>
       <H3>Barcodes and stock on hand (migration 287, Pepper-first 8B3)</H3>
       <P>

@@ -375,7 +375,7 @@ export function slotText({ slot_from: from, slot_to: to } = {}) {
 
 /**
  * The delivery details for a supplier's checkout (their website or app),
- * one per line, for "Copy for checkout": account, where and when, the
+ * one per line, for "Delivery details to copy": account, where and when, the
  * phone, the instructions (the order's note, else the venue's driver
  * instructions) and our order number as a reference.
  * po: { number, delivery_date, notes, account_ref, delivery_phone,

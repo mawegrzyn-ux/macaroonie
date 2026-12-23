@@ -92,8 +92,8 @@ export const OTHER_USE_MIN_DAYS = 3
 
 export const SUGGEST_BASES = {
   forecast: { label: 'From sales', hint: 'What sales used on the same weekdays over the last four weeks (later weeks count for more), at what the sales forecast says each day will sell, plus waste and transfers out.' },
-  par: { label: 'Up to par', hint: 'Sales used none of it in the last four weeks, so the par is the target.' },
-  none: { label: 'Not suggested', hint: 'No sales use in the last four weeks and no par on the venue\'s order lists.' },
+  par: { label: 'Up to the usual amount', hint: 'Sales used none of it in the last four weeks, so its usual amount is the target.' },
+  none: { label: 'Not suggested', hint: 'No sales use in the last four weeks and no usual amount on the venue\'s order lists.' },
 }
 
 const PLURALS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays']
@@ -487,8 +487,8 @@ export function suggestedOrder({ forecast, par_base = null, stock = {}, quote, b
     return {
       ...base, basis: 'none', qty: null, suggested_base: null, buffer_base: null, target_base: null, need_base: null,
       pack_base_qty: quote ? num(quote.pack_base_qty) : null, raised: null,
-      summary: `${forecast?.summary || 'No sales history'} and no par: nothing suggested`,
-      words: [`${forecast?.summary || 'No sales history'}, and the item has no par on this venue's order lists: nothing is suggested.`],
+      summary: `${forecast?.summary || 'No sales history'} and no usual amount: nothing suggested`,
+      words: [`${forecast?.summary || 'No sales history'}, and the item has no usual amount on this venue's order lists: nothing is suggested.`],
     }
   }
   const need = round4(target - Math.max(0, onHand ?? 0) - Math.max(0, onOrder))
@@ -504,7 +504,7 @@ export function suggestedOrder({ forecast, par_base = null, stock = {}, quote, b
     for (const w of forecast.words) words.push(w)
     words.push(`Plus a ${fmtNum(pct, 1)}% buffer: ${q(buffer)}, ${q(target)} in all.`)
   } else {
-    words.push(`${forecast?.summary || 'No sales history'}, so the par is the target: ${q(target)}.`)
+    words.push(`${forecast?.summary || 'No sales history'}, so its usual amount is the target: ${q(target)}.`)
   }
   words.push(onHand == null ? 'Never counted here: nothing on hand is taken off.' : `On hand ${q(onHand)}.`)
   if (onOrder > 0) words.push(`On its way ${q(onOrder)} (orders and transfers in), arriving before then.`)
@@ -514,7 +514,7 @@ export function suggestedOrder({ forecast, par_base = null, stock = {}, quote, b
   else if (qty != null) {
     words.push(`Needed ${q(need)}: ${packs}${raised ? (raised.kind === 'min' ? `, the minimum of ${fmtNum(raised.value)}` : `, in steps of ${fmtNum(raised.value)}`) : ''}.`)
   }
-  const lead = basis === 'forecast' ? `Sales should use ${q(forecast.total)}${after ? ` by ${dayText(after)}` : ''}` : `Up to par ${q(target)} (no sales use in ${FORECAST_WEEKS} weeks)`
+  const lead = basis === 'forecast' ? `Sales should use ${q(forecast.total)}${after ? ` by ${dayText(after)}` : ''}` : `Up to the usual ${q(target)} (no sales use in ${FORECAST_WEEKS} weeks)`
   const summary = need <= 0 ? `${lead}: what is here and on its way covers it` : `${lead}: ${q(need)} needed${packs ? `, ${packs}` : ''}`
   return {
     ...base, basis, qty, suggested_base: qty == null ? null : round4(qty * packBase),

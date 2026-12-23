@@ -241,7 +241,7 @@ export function Section() {
         ordered by the visit&apos;s outcome, sales the totals of visits that ordered, left in baskets the order
         value of the ones that didn&apos;t, bounced when a visit ended without opening a dish. Loyalty: a
         member&apos;s points are what their ledger adds up to, as the member page shows them (an erased
-        member&apos;s points are zeroed without a ledger row). Purchasing: a purchase order is on its delivery
+        member&apos;s points are zeroed without a ledger row). Supplier orders: a purchase order is on its delivery
         day; cancelled orders count for nothing in spend. Food safety: a reading is unresolved when it is out of
         range with no corrective action written (any words, as <Mono>computeHsStatus()</Mono> reads it); a
         checklist sits on the first day of its period (<Mono>periodStartFor()</Mono>).

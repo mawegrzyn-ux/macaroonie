@@ -4,7 +4,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **16. Purchasing — follow-ups** *(Purchasing shipped with migration 153)*
 - ~~Approval by role only, approvers not told.~~ Built 23 Dec 2026 (migration 408, item 540).
-- ~~Part of an order to another supplier.~~ Built 23 Dec 2026 (Order part elsewhere, item 540). A changed order the supplier already had still relies on them reading the Amended copy (nothing is phoned or confirmed), which now lists what changed.
+- ~~Part of an order to another supplier.~~ Built 23 Dec 2026 (Order part from another supplier, item 540). A changed order the supplier already had still relies on them reading the Amended copy (nothing is phoned or confirmed), which now lists what changed.
 - Stock counts: pars are a usual quantity; stock on hand exists since migration 287 (item 63) but "order to par" doesn't subtract what's on the shelf yet.
 - Invoices and credit notes: no invoice matching against received quantities. ~~No credit tracking for shortages beyond the line note.~~ Returns and their credit notes since inventory phase 9b (migration 321, item 83); a short or missing line is still only the line note (nothing arrived, so nothing goes back: no credit is tracked for it).
 - Costs: nothing feeds Cash Recon or a COGS / recipe costing view yet; `purchase_order_lines` hold the prices paid.
@@ -83,9 +83,9 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **Notices** follow each person's switches and quiet hours; a request made in quiet hours isn't told again after them (the count on the Order tab and Today stay). There is no email to approvers.
 - **Order due on Today** needs delivery days on the supplier and two of the last four deliveries on that weekday; a supplier that delivers any day is never due.
 - **A return's email** still goes in the request (`emailReturn()`), and a return's PDF still carries prices for anyone who may open it.
-- **Order part elsewhere** is on placed purchase orders; on a request or a draft the approver changes the line's supplier instead. Pepper can't do it yet.
+- **Order part from another supplier** is on placed purchase orders; on a request or a draft the approver changes the line's supplier instead. Pepper can't do it yet.
 - **The value limit is judged at placing**: moving a placed order's delivery day onto another order's isn't checked again.
-- **Order part elsewhere** takes the other supplier's usual pack for the item: another of their packs can't be picked in the window.
+- **Order part from another supplier** takes the other supplier's usual pack for the item: another of their packs can't be picked in the window.
 - **Orders whose email failed before migration 408** have no email row, so their old message no longer shows (they stay under To send).
 - **An unsure email** can't be checked with the provider: a person asks the supplier.
 - **The similar order hint** compares with the orders coming when the form was read, not with other drafts or requests.

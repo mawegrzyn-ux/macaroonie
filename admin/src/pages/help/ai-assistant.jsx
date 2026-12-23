@@ -852,7 +852,7 @@ export function Section() {
         app makes: a value read off a picture can still reach a card, and a delivery check left out shows as
         OK. So read the card before you tap Confirm: what it shows is what is recorded. An invoice can&apos;t be
         booked from the chat, so Pepper says what it read and links <strong>Supplier orders</strong>, where{' '}
-        <strong>Book in delivery</strong> on the supplier order reads the invoice. An expense or H&amp;S action
+        <strong>Book it in</strong> on the supplier order reads the invoice. An expense or H&amp;S action
         Pepper adds doesn&apos;t keep the photo; Pepper says so and offers the page where you can add it.
       </P>
       <P>
@@ -962,7 +962,7 @@ export function Section() {
           ['The New supplier and Add staff forms', 'Drawn after the usual fields; Pepper can fill them in for you to check.'],
           ['Reports', 'A field of the thing the report is about, by the name you gave it (Suppliers, Stock items, Customers, Staff).'],
           ['Pepper', '"Set Fresh Co\'s payment terms to 30 days": the change tools take them by name. Pepper knows your fields\' names from the start of a chat.'],
-          ['The Items and prices page\'s New item', 'Drawn under the item\'s details; a field marked needed must be filled before Create.'],
+          ['The Items and prices page\'s New item', 'Drawn under the item\'s details; a field marked needed must be filled before Add the item.'],
           ['The inventory import and the customer CSV import', 'A column headed with the field\'s name (any capitals) fills it. A wrong value is left out and listed with its row; a needed field isn\'t needed on an import (the result counts the new rows without it).'],
         ]}
       />

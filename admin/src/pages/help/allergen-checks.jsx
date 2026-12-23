@@ -32,7 +32,7 @@ export function Section() {
       <H3>Put in each product&apos;s allergens</H3>
       <P>
         Two suppliers&apos; soy sauces can differ, so allergens are kept on each <strong>supplier price</strong>, not on the
-        item. On the <strong>Items and prices</strong> page, open an item and tap <strong>Allergens</strong> on a supplier price:
+        item. On the <strong>Items and prices</strong> page, open an item, then <strong>More</strong> on a supplier price and <strong>Allergens</strong>:
         set each of the 14 allergens to Contains, May contain or No, say where it came from (the spec sheet and its date)
         and tap <strong>Save</strong>. Until someone saves them, a product&apos;s allergens are <em>not known yet</em>, never
         &quot;free from&quot;: the row says so in amber.
@@ -187,8 +187,8 @@ export function Section() {
         energy: they are only as good as those.
       </InfoBox>
       <P>
-        Give each item its <strong>energy</strong> on the Items and prices page (open the item, <strong>Units, yield and
-        energy</strong>): kcal per 100 g for an item kept in grams, per 100 ml for one kept in millilitres, or for one item
+        Give each item its <strong>energy</strong> on the Items and prices page (open the item, <strong>Units and
+        yield</strong>): kcal per 100 g for an item kept in grams, per 100 ml for one kept in millilitres, or for one item
         kept in each, of the part that goes into a recipe (after trimming), with where it came from (the label, the spec
         sheet, a food table). Tap <strong>Save</strong>. Empty means not known.
       </P>

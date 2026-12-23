@@ -1355,7 +1355,7 @@ export function Section() {
         tool (<Mono>receive_delivery</Mono> against its order, <Mono>log_delivery</Mono> without one,{' '}
         <Mono>add_expense</Mono>, <Mono>import_price_list</Mono>, <Mono>add_hs_action</Mono>,{' '}
         <Mono>log_waste</Mono>), that an invoice can&apos;t be booked from the chat (it offers Supplier orders,
-        whose Book in delivery reads it), that a delivery&apos;s checks and every temperature come only from the
+        whose Book it in reads it), that a delivery&apos;s checks and every temperature come only from the
         person&apos;s words, never from a picture or a file, and to say when a card&apos;s record won&apos;t keep the
         photo. The measured-value rule is the prompt&apos;s only: <Mono>checkValues()</Mono> guards{' '}
         <Mono>open_form</Mono> alone, the logging tools and <Mono>receive_delivery</Mono> take a temperature

@@ -686,7 +686,7 @@ export function Section() {
         suppliers' codes too ("order 20 MEA161", "add 2 POR106 to PO-00012"), gives the quick order codes
         for an order, checks the catalogue, switches several items off or on, updates a supplier's prices
         by their codes, brings a supplier's basket into an order and marks a price out of stock. See
-        Pepper → Purchasing by chat.
+        Pepper → Supplier orders by chat.
       </InfoBox>
     </section>
   )

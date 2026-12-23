@@ -111,7 +111,7 @@ const SUGGESTIONS = `(
     ) pl
 )`
 const PLACED_AS_SUGGESTED = 'abs({t}.placed_base - {t}.suggested_base) < 0.001'
-const SUGGEST_BASIS = { forecast: 'From sales', par: 'Up to par (no sales use)' }
+const SUGGEST_BASIS = { forecast: 'From sales', par: 'Up to the usual amount (no sales use)' }
 // What the restaurant order did with a suggestion (its supplier, what was ordered, its status, who and when) is
 // purchasing's, as on Restaurant orders: Stock view alone sees the suggestion and the forecast, not the order.
 const ORDERING = 'purchasing'

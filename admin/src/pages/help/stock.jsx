@@ -231,14 +231,14 @@ export function Section() {
       </P>
       <H3>Ordering up to par</H3>
       <P>
-        Settings, <strong>Limits and orders</strong>, <strong>Pars on order lists</strong> says what the venue&apos;s order lists
-        order when you fill them to par. <strong>Up to the par</strong>: Fill to par and each line&apos;s Par button order the par
-        less what is on hand and what is on its way in time (orders and transfers in that arrive before the delivery after this
-        one), in whole packs. What comes later is shown but not taken off. <strong>The whole par</strong>: the par is ordered as
-        it is, whatever is on the shelf. Until someone picks one it is the whole par until stock is counted at the venue, and up
-        to the par from then on; the setting says which it is now. On the order form each line shows on hand, on its way and what sales used in the
-        last 7 days, and the form says which way its pars read. Up to par needs <strong>Stock view</strong>, since it
-        uses what is on hand: for someone without it the order form, and Pepper, order the par as it is, and the form
+        Settings, <strong>Limits and orders</strong>, <strong>Usual amounts on orders</strong> says what an order
+        asks for when you tap <strong>Fill in the usual amounts</strong>. <strong>Up to the usual amount</strong>: that button, and each
+        item&apos;s own Needs button, order its usual amount (its par) less what is on hand and what is on its way in time (orders and transfers in that arrive before the delivery after this
+        one), in whole packs. What comes later is shown but not taken off. <strong>The whole usual amount</strong>: it is ordered as
+        it is, whatever is on the shelf. Until someone picks one it is the whole amount until stock is counted at the venue, and up
+        to it from then on; the setting says which it is now. On the order form each line shows on hand, on its way and what sales used in the
+        last 7 days, and the form says which way it goes. Up to the usual amount needs <strong>Stock view</strong>, since it
+        uses what is on hand: for someone without it the order form, and Pepper, order the whole of it, and the form
         says so.
       </P>
       <H3>Adjustments</H3>
@@ -566,7 +566,7 @@ export function Section() {
         type where each is worst): the dearest first, and how many are over the limit. It opens Menu margins at the
         venue. Home suggests the set-up still missing to whoever manages it: no storage areas at a venue (Stock, opening
         Stock&apos;s Settings), best sellers with no recipe (Recipes, opening What to fix on the Recipes page),
-        and inventory items used in recipes with no supplier price (Supplier orders setup, opening Inventory). An item counts
+        and inventory items used in recipes with no supplier price (Supplier orders setup, opening Items and prices). An item counts
         as having no price when it has no supplier price that is switched on from a supplier that is switched on, and
         no delivery booked in: the same test Menu margins costs by. Someone who manages Supplier orders setup is offered it
         even when they can&apos;t open Supplier orders, the page Items and prices sits under in the menu.

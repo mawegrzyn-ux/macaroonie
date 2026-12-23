@@ -25,8 +25,8 @@ export function Section() {
         rows={[
           ['Add or edit a supplier price (its price or its pack size)', 'Items and prices, an item\'s supplier prices'],
           ['Give a venue its own price, or take it away', 'Items and prices, an item\'s venue prices'],
-          ['Import a supplier\'s price list by product code', 'Items and prices, Update prices'],
-          ['Import items with their prices', 'Items and prices, Import'],
+          ['Import a supplier\'s price list by product code', 'Items and prices, More, Update a supplier\'s prices'],
+          ['Import items with their prices', 'Items and prices, More, Import'],
           ['Apply an invoice\'s prices after a delivery (for every venue or this venue)', 'Supplier orders, a delivery\'s Update the price list from the invoice'],
         ]}
       />

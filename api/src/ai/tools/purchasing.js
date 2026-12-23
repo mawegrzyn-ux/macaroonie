@@ -92,7 +92,7 @@ const Qty = z.number().min(0).max(100000)
 
 const BASE_FOR = { g: 'g', kg: 'g', ml: 'ml', cl: 'ml', l: 'ml', each: 'each' }
 const COUNTED = { g: 'by weight (g / kg)', ml: 'by volume (ml / l)', each: 'by count (each)' }
-const HOW = { venue: 'the venue\'s choice', default: 'the company choice', cheapest: 'cheapest per unit' }
+const HOW = { venue: 'the venue\'s choice', default: 'the one every venue orders', cheapest: 'cheapest per unit' }
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
 const hhmm = t => (t ? String(t).slice(0, 5) : null)
@@ -1689,8 +1689,8 @@ export const purchasingTools = [
     class: 'consequential',
     title: 'Choose the supplier an item is ordered from',
     description:
-      'Sets which supplier price an item is ordered on: for every venue (company choice) or one venue (venue_id). ' +
-      'clear: true removes the choice, so it falls back to the company choice, then the cheapest per unit.',
+      'Sets which supplier price an item is ordered on: for every venue or for one venue (venue_id). ' +
+      'clear: true removes the choice, so it falls back to the one every venue orders, then the cheapest per unit.',
     input: z.object({
       item:     z.string().min(1).max(200),
       supplier: z.string().max(200).optional(),
@@ -1911,7 +1911,7 @@ export const purchasingTools = [
       return {
         title: 'Set pars on ' + p.list.name + ' at ' + p.venue.name + '?',
         lines: p.rows.map(r => r.item.name + ': ' + parText(r.before, r.item.quote, r.item.base_unit) + ' to ' + parText(r.par_base, r.item.quote, r.item.base_unit)),
-        confirmLabel: 'Save pars',
+        confirmLabel: 'Save the amounts',
       }
     },
     async run(ctx, input) {
