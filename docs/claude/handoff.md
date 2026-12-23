@@ -206,8 +206,8 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   them for the shell.
 - **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
   `docs/claude/estimates.md`.
-- **Inventory and food cost** (sessions _01N2DW32chTN2oP1ujTexdSh, waves 1 to 3, and
-  _01N2DW322hosRtqVcm4M2YPp, waves 3b and 4): merged waves 1 to 4 on 23 Dec: #678, #682, #683,
+- **Inventory and food cost** (sessions _01N2DW32chTN2oP1ujTexdSh, waves 1 to 3;
+  _01N2DW322hosRtqVcm4M2YPp, waves 3b and 4; _01N2DW2zjvV5FMW2yfJvaYty, wave 5): merged waves 1 to 4 on 23 Dec: #678, #682, #683,
   #688 (wave 3b: meal deal and stock-item allergen checks, allergen reports by venue,
   `inventory.partial-accept-memory`, migration 399; merged 10:15Z as d160e61) and #691 (wave 4,
   recipe editing and reading, with `matrix-own-venues` and `yield-from-pepper-marked`, migration
@@ -215,7 +215,10 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   refused by auto mode. Wave 5, margins and prices (#697, migration 402) merged at 13:06Z as
   ca74170d. Estimate rows IF1 to IF6; outstanding items 530 to 535. Being built since 13:33Z, on the
   owner's "start wave 6", in session_01N2DW2zS1TbkQE2SpwTffyr (branch claude/inventory-w6):
-  6, counts, waste and transfers, with `count-undo`. Not started, in this order: 7, usage, variance
+  6, counts, waste and transfers (`count-moment`, `count-lists-rota`, `stock-person`,
+  `stock-report-values`, `new-venue-stock-setup`, `waste-options`, `transfers-more`,
+  `transfer-notices`), with `count-undo`: the owner's "Yes" at 09:19Z was to five of the eight ideas,
+  each with its wave, and "Keep the ideas" later was about the three already built. Not started, in this order: 7, usage, variance
   and food cost; 8, ordering from suppliers; 9, catalogue, invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
   labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers: outstanding
   536 to 559; a migration takes the next number above main's highest when its branch starts
