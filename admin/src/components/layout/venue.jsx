@@ -21,9 +21,17 @@ export function OfficeVenueProvider({ tenantId, children }) {
   const api = useApi()
   const { data: venues = [], isLoading } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues'), enabled: !!tenantId })
   const [picked, setPicked] = useState({ tenantId: null, id: '' })
+  // What this browser kept is read once for each group, as the page opens:
+  // another tab's pick is that tab's. Read again later it changed the venue
+  // under a form being filled in, and its save went to the other one.
+  const first = useMemo(() => (tenantId ? kept(keyOf(tenantId)) : ''), [tenantId])
   // The venue of one group never carries into another. '' until both are known.
-  const mine = !tenantId ? '' : picked.tenantId === tenantId ? picked.id : kept(keyOf(tenantId))
+  const mine = !tenantId ? '' : picked.tenantId === tenantId ? picked.id : first
   const venueId = tenantId ? chosenVenue(venues, mine) : ''
+  // The one it opens at stays, picked or not: a venue added that sorts first doesn't take its place.
+  useEffect(() => {
+    if (venueId) setPicked(p => (p.tenantId === tenantId ? p : { tenantId, id: venueId }))
+  }, [tenantId, venueId])
   // The parts on screen that work at one venue: a ref each to its usePageVenue() options.
   const readers = useRef(new Set())
   const [inUse, setInUse] = useState(false)

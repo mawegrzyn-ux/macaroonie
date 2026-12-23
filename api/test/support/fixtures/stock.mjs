@@ -225,7 +225,7 @@ async function fillFoodCost(ctx) {
   if (dash) await step('stock widget', () => post(`/api/custom-dashboards/dashboards/${dash.id}/widgets`, { widget_type: 'stock_food_cost' }))
   const was = await step('costing targets read', () => get('/api/menu-margins/settings'))
   if (!was) return
-  await step('costing targets low', () => put('/api/menu-margins/settings', { target_pct: 1, limit_pct: 2, sections: [] }))
+  await step('costing targets low', () => put('/api/menu-margins/settings', { target_pct: 1, limit_pct: 2, sections: [], dishes: [], alerts_basis: 'standard' }))
   await step('stock cost targets sweep', async () => {
     const { sweepCostTargets } = await import('../../../src/services/stockFoodCostSvc.js')
     return sweepCostTargets(await getApp(), null, { tenantIds: [ctx.tenantId] })
@@ -233,5 +233,6 @@ async function fillFoodCost(ctx) {
   await step('costing targets back', () => put('/api/menu-margins/settings', {
     target_pct: was.target_pct, limit_pct: was.limit_pct,
     sections: (was.sections || []).map(x => ({ section_id: x.section_id, target_pct: x.target_pct, limit_pct: x.limit_pct })),
+    dishes: (was.dishes || []).map(x => ({ dish_id: x.dish_id, target_pct: x.target_pct, limit_pct: x.limit_pct })), alerts_basis: was.alerts_basis || 'standard',
   }))
 }

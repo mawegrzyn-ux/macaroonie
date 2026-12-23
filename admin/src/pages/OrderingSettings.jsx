@@ -72,7 +72,8 @@ export default function OrderingSettings() {
   const { data: site } = useQuery({ queryKey: ['tenant-site'], queryFn: () => api.get('/website/tenant-site').catch(() => null) })
 
   const [f, setF] = useState(null)
-  useEffect(() => { if (q.data) setF(structuredClone(q.data.settings)) }, [q.data])
+  // Empty until this venue's own are in: one venue's settings never sit under another's name.
+  useEffect(() => { setF(q.data ? structuredClone(q.data.settings) : null) }, [q.data])
   const set = (k, v) => setF(s => ({ ...s, [k]: v }))
 
   const save = useMutation({
@@ -112,7 +113,7 @@ export default function OrderingSettings() {
         {(q.isLoading || !f) && <Loader2 className="w-5 h-5 animate-spin" />}
         {q.error && <p className="text-sm text-destructive">{q.error.message}</p>}
 
-        {f && (
+        {f && q.data && (
           <div className="space-y-4">
             {!canManage && <ReadOnlyNotice what="ordering setup" />}
             <ReadOnlyFieldset disabled={!canManage} className="space-y-4">

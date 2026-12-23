@@ -14,7 +14,7 @@ import { Chip } from '@/components/kit'
 import { SECTIONS } from '@shared/nav/index.js'
 import { navDescription, exactRoutes } from '@shared/navSearch.js'
 import { resolveIcon } from './icons'
-import { initials, keysThatFit, linkAt, railSections, sectionIcon } from './railRule.js'
+import { initials, keysThatFit, linkAt, railSections, rowsOf, sectionIcon } from './railRule.js'
 
 const KEY = 'w-[84px] min-h-[62px] shrink-0 rounded-2xl flex flex-col items-center justify-center gap-1 px-0.5 py-1.5 text-[13px] leading-[1.1] font-bold text-center touch-manipulation rail-key'
 
@@ -60,7 +60,9 @@ function Panel({ title, about, onBack, onClose, children }) {
   useEffect(() => { box.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }) }, [title])
   return (
     <div className="fixed inset-0 z-30 left-[96px] max-[700px]:left-[76px] bg-black/30" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }} data-testid="rail-scrim">
+      {/* The keyboard going on past its last page closes it: what is behind is dimmed. */}
       <div ref={box} tabIndex={-1} role="dialog" aria-label={title} data-testid="rail-panel"
+        onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && !e.relatedTarget.closest('[data-testid="rail"]')) onClose(false) }}
         className="h-full w-[400px] max-w-full bg-background shadow-2xl flex flex-col outline-none">
         <div className="shrink-0 flex items-center gap-2 px-5 pt-5 pb-3">
           {onBack && (
@@ -113,7 +115,7 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
   const [open, setOpen] = useState(null)
   const opener = useRef(null)
   const show = (what, from = null) => e => { if (!from) opener.current = e.currentTarget; setOpen(o => (o?.what === what && !from ? null : { what, from })) }
-  const close = () => { setOpen(null); opener.current?.focus?.({ preventScroll: true }) }
+  const close = (back = true) => { setOpen(null); if (back) opener.current?.focus?.({ preventScroll: true }) }
   // Going somewhere closes it.
   useEffect(() => { setOpen(null) }, [pathname, search])
   useEffect(() => {
@@ -138,6 +140,7 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
       </NavLink>
     ) : (
       <Key key={s.id} icon={resolveIcon(sectionIcon(s, SECTIONS))} label={s.label} on={here?.section.id === s.id} held={open?.what === s.id}
+        aria-current={here?.section.id === s.id ? 'true' : undefined}
         onClick={show(s.id)} aria-expanded={open?.what === s.id} aria-haspopup="dialog" data-testid="rail-key" data-section={s.label} />
     ))
 
@@ -151,7 +154,7 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
         </Link>
         {keys.map(goKey)}
         {rest.length > 0 && (
-          <Key icon={LayoutGrid} label="More" on={inRest} held={open?.what === 'more' || open?.from === 'more'} onClick={show('more')}
+          <Key icon={LayoutGrid} label="More" on={inRest} aria-current={inRest ? 'true' : undefined} held={open?.what === 'more' || open?.from === 'more'} onClick={show('more')}
             aria-expanded={open?.what === 'more'} aria-haspopup="dialog" data-testid="rail-more" />
         )}
         <span className="flex-1" />
@@ -164,7 +167,7 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
 
       {open && section && (
         <Panel title={section.label} about={navDescription(section.node)} onClose={close} onBack={open.from ? () => setOpen({ what: 'more', from: null }) : null}>
-          {(section.node.route ? [section.node] : section.node.children || []).filter(n => n.route).map(n => <PageRow key={n.id || n.route} node={n} exact={exact} />)}
+          {rowsOf(section.node).map(n => <PageRow key={n.id || n.route} node={n} exact={exact} />)}
         </Panel>
       )}
       {open?.what === 'more' && (

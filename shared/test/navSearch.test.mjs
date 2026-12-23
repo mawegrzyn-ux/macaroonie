@@ -423,8 +423,9 @@ test('a page named by the words still comes before the start of another page\'s 
 
 test('an ask is the whole query or its start, never a word of it', () => {
   const asks = ['new booking', 'close a day']
-  assert.equal(askHit(searchTerms('new booking'), asks), 2)
-  assert.equal(askHit(searchTerms('close day'), asks), 2)
+  assert.equal(askHit(searchTerms('new booking'), asks), 3)
+  assert.equal(askHit(searchTerms('close day'), asks), 3)
+  assert.equal(askHit(searchTerms('new bookings'), asks), 2, 'another form of a word')
   assert.equal(askHit(searchTerms('new bookin'), asks), 1)
   assert.equal(askHit(searchTerms('clo'), asks), 1)
   assert.equal(askHit(searchTerms('ne'), asks), 0)
@@ -432,4 +433,16 @@ test('an ask is the whole query or its start, never a word of it', () => {
   assert.equal(askHit(searchTerms('new booking email'), asks), 0)
   assert.equal(askHit(searchTerms('new booking'), undefined), 0)
   assert.ok(ASK_SCORE > 50 * SEARCH_WEIGHTS.label)
+})
+
+test('a page\'s whole name goes before another page\'s ask, and an ask as typed before one in another form', () => {
+  const first = q => searchNavTree(DEFAULT_NAV_TREE, q)[0].route
+  // No page is called only Roles any more: the people who sign in first, the job roles next.
+  assert.deepEqual(searchNavTree(DEFAULT_NAV_TREE, 'roles').slice(0, 2).map(x => x.route), ['/access', '/staff/roles'])
+  assert.equal(first('role'), '/access')
+  assert.equal(first('orders'), '/orders')
+  assert.equal(first('order'), '/purchasing')
+  // Being typed: the page whose own search words start so, before one that is only asked so.
+  for (const q of ['clo', 'clos']) assert.notEqual(first(q), '/cash-recon', q)
+  assert.equal(first('close'), '/schedule')
 })

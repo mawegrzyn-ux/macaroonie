@@ -24,7 +24,7 @@ export function Section() {
         rows={[
           ['tenant_modules', 'Per-tenant on/off switch per module. Disabled modules are hidden from nav AND rejected at the API.', 'tenant_id, module_key, is_enabled, config jsonb. UNIQUE(tenant_id, module_key).'],
           ['tenant_roles',   'Custom roles per tenant. permissions JSONB maps module_key → "manage" | "use" | "view" | "none" ("use" only on modules that offer it, migration 229).', 'tenant_id, key, label, description, role_description (jsonb, migration 349), is_builtin, is_active, permissions, sort_order. UNIQUE(tenant_id, key).'],
-          ['users.custom_role_id (added)', 'Optional FK to tenant_roles. When NULL, the legacy users.role enum is used + mapped to a built-in role with the same key.', 'nullable uuid, ON DELETE SET NULL'],
+          ['users.custom_role_id (added)', 'Optional FK to tenant_roles. When NULL, the legacy users.role enum is used + mapped to a built-in role with the same key. A custom role is stored with users.role = operator (migration 402).', 'nullable uuid, ON DELETE SET NULL'],
         ]}
       />
 

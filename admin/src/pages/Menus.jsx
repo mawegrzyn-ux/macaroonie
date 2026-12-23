@@ -1856,6 +1856,27 @@ function AllergenPicker({ tags, item, onSet }) {
 
 // ── Item drawer — full dish editor, opened from a row in the middle list ──
 
+// The recipes area's inventory.recipe-from-menu-editor: a dish's recipe from its editor. Make a recipe opens the
+// Recipes page's new recipe for this dish (linked to it for every venue on save); Its recipe opens the dish's
+// matrix (which recipe at each venue, stream and order type). A dish added since the last save isn't on a menu
+// yet, so the Recipes page can't find it until the menu is saved.
+function DishRecipeLinks({ item }) {
+  const recipes = usePermission('recipes')
+  if (!recipes.canView || !item?.id) return null
+  return (
+    <div className="rounded-lg border p-3 space-y-2" data-testid="menu-dish-recipe">
+      <p className="text-sm font-medium">Recipe and cost</p>
+      <div className="flex flex-wrap gap-2">
+        <Link to={'/recipes?tab=dishes&dish=' + item.id} className="inline-flex items-center h-12 px-4 rounded-lg border text-sm hover:bg-muted touch-manipulation" data-testid="menu-dish-recipe-open">Its recipe</Link>
+        {recipes.canManage && (
+          <Link to={'/recipes?recipe=new&for_dish=' + item.id} className="inline-flex items-center h-12 px-4 rounded-lg border text-sm hover:bg-muted touch-manipulation" data-testid="menu-dish-recipe-make">Make a recipe for this dish</Link>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">Save the menu first if you have just added this dish.</p>
+    </div>
+  )
+}
+
 function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], courses, dietaryTags, variantGroups = [], onChange, onOwnOptionsToGroup, onCopy, onRemove, onClose }) {
   const readOnly = useContext(MenuReadOnly)
   const [asking, setAsking] = useState(false)
@@ -1984,6 +2005,8 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
         </Field>
 
         <ComboBox item={item} section={section} sections={sections} variantGroups={variantGroups} readOnly={readOnly} onChange={onChange} />
+
+        {isFood && item.kind !== 'combo' && <DishRecipeLinks item={item} />}
 
         <Field label="Notes" hint="e.g. 'pp'. For an online ordering minimum, use Minimum order quantity below.">
           <Input value={item.notes || ''} onChange={e => onChange({ notes: e.target.value })} />

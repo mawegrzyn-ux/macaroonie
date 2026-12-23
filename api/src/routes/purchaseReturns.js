@@ -41,10 +41,11 @@ import {
 } from '../../../shared/returns.js'
 import { loadPoLines } from '../services/purchasingSvc.js'
 import {
-  loadReturns, loadReturn, returnViews, returnedOnPo, returnableFor, nextReturnNumber, returnFile, emailReturn,
+  loadReturns, loadReturn, loadReturnLines, returnViews, returnedOnPo, returnableFor, nextReturnNumber, returnFile, emailReturn,
   historyEntry,
 } from '../services/purchaseReturnsSvc.js'
 import { stockPerson } from '../services/stockSvc.js'
+import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
 
 const Id = z.string().uuid()
 const Note = z.string().trim().max(RETURN_NOTE_MAX).nullable().optional()
@@ -118,8 +119,20 @@ function mustAllow(ret, access, flag, words) {
   }
 }
 
+// A credit note (or a refusal) changes what the venue's stock was paid for (the ledger's returns): price
+// creep when the group's alerts follow what was paid (the recipes area's inventory.alerts-basis-decision).
+async function creditSnapshot(tx, tenantId, ret) {
+  const lines = (await loadReturnLines(tx, tenantId, [ret.id])).get(ret.id) || []
+  const itemIds = [...new Set(lines.map(l => l.item_id).filter(Boolean))]
+  return { itemIds, snap: await creepBefore(tx, tenantId, { source: 'credit_note', itemIds, venueIds: [ret.venue_id] }) }
+}
+function creditChanged(tx, req, ret, { itemIds, snap }) {
+  return priceChanged(tx, req, { before: snap, itemIds, venueIds: [ret.venue_id], source: 'credit_note', poId: ret.po_id ?? null })
+}
+
 export default async function purchaseReturnRoutes(app) {
   app.addHook('preHandler', requireAuth)
+  firesCostAlerts(app)
 
   app.get('/pos/:id/returns', { preHandler: canRead }, async req => {
     const access = await returnAccess(req)
@@ -263,6 +276,7 @@ export default async function purchaseReturnRoutes(app) {
       const [{ today }] = await tx`SELECT (now() AT TIME ZONE COALESCE((SELECT timezone FROM venues WHERE id = ${ret.venue_id} AND tenant_id = ${req.tenantId}), 'Europe/London'))::date::text AS today`
       if (b.credit_note_date && b.credit_note_date > today) throw httpError(422, 'The credit note can\'t be dated after today', { code: 'credit_note_date' })
       const again = ret.status === 'credited'
+      const snap = await creditSnapshot(tx, req.tenantId, ret)
       await tx`
         UPDATE purchase_returns
            SET status = 'credited', credit_note_number = ${b.credit_note_number},
@@ -272,6 +286,7 @@ export default async function purchaseReturnRoutes(app) {
                history = history || ${tx.json([historyEntry(again ? 'credit_changed' : 'credited', by, 'credit note ' + b.credit_note_number)])}::jsonb,
                updated_at = now()
          WHERE id = ${ret.id} AND tenant_id = ${req.tenantId}`
+      await creditChanged(tx, req, ret, snap)
       return oneView(tx, req, ret.id, access)
     })
   })
@@ -283,11 +298,13 @@ export default async function purchaseReturnRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const ret = await loadReturn(tx, req.tenantId, req.params.id, { lock: true })
       mustAllow(ret, access, 'can_refuse', 'refused')
+      const snap = await creditSnapshot(tx, req.tenantId, ret)
       await tx`
         UPDATE purchase_returns
            SET status = 'refused', refused_at = now(), refused_by = ${by}, refuse_note = ${b.note},
                history = history || ${tx.json([historyEntry('refused', by, b.note)])}::jsonb, updated_at = now()
          WHERE id = ${ret.id} AND tenant_id = ${req.tenantId}`
+      await creditChanged(tx, req, ret, snap)
       return oneView(tx, req, ret.id, access)
     })
   })

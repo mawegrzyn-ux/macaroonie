@@ -154,7 +154,7 @@ export default async function teamRoutes(app) {
     const isCustomRole = UUID_RE.test(body.role)
     if (isCustomRole) {
       const [cr] = await withTenant(req.tenantId, tx => tx`
-        SELECT id FROM tenant_roles WHERE id = ${body.role} AND tenant_id = ${req.tenantId}
+        SELECT id FROM tenant_roles WHERE id = ${body.role} AND tenant_id = ${req.tenantId} AND NOT is_builtin
       `)
       if (!cr) throw httpError(404, 'Custom role not found')
     }
@@ -222,9 +222,12 @@ export default async function teamRoutes(app) {
   })
 
   // ── PATCH /team/:userId ─────────────────────────────────
-  // Updates role / active / name. If role changes AND the user has
-  // an Auth0 account linked, syncs app_metadata.role to Auth0 so the
-  // next JWT issued reflects the new role.
+  // Updates role / active / name. A role the group made replaces the
+  // built-in one: 'operator' is stored underneath, as an invite does, so an
+  // owner or admin given one can no longer pass requireRole() (outstanding
+  // core 752). If the built-in role changes AND the user has an Auth0
+  // account linked, syncs app_metadata.role to Auth0 so the next JWT issued
+  // reflects the new role.
   app.patch('/:userId', {
     preHandler: requireRole('owner'),
   }, async (req) => {
@@ -254,45 +257,31 @@ export default async function teamRoutes(app) {
       throw httpError(403, 'Only owners can promote to owner')
     }
 
-    let updated
     if (isCustomRole) {
       const [customRole] = await withTenant(req.tenantId, tx => tx`
-        SELECT id FROM tenant_roles WHERE id = ${body.role} AND tenant_id = ${req.tenantId}
+        SELECT id FROM tenant_roles WHERE id = ${body.role} AND tenant_id = ${req.tenantId} AND NOT is_builtin
       `)
       if (!customRole) throw httpError(404, 'Custom role not found')
-
-      const nonRoleFields = fields.filter(f => f !== 'role')
-      ;[updated] = await withTenant(req.tenantId, tx => {
-        const extraUpdate = nonRoleFields.length
-          ? tx`${tx(Object.fromEntries(nonRoleFields.map(f => [f, body[f]])), ...nonRoleFields)}, `
-          : tx``
-        return tx`
-          UPDATE users
-             SET ${extraUpdate} custom_role_id = ${body.role}, updated_at = now()
-           WHERE id = ${req.params.userId} AND tenant_id = ${req.tenantId}
-          RETURNING *
-        `
-      })
-    } else {
-      const dbBody = { ...body }
-      if (body.role) dbBody.custom_role_id = null  // clear custom role when reverting to built-in
-      const dbFields = Object.keys(dbBody)
-      ;[updated] = await withTenant(req.tenantId, tx => tx`
-        UPDATE users
-           SET ${tx(dbBody, ...dbFields)}, updated_at = now()
-         WHERE id = ${req.params.userId} AND tenant_id = ${req.tenantId}
-        RETURNING *
-      `)
     }
+
+    // What users.role holds: the role itself, or 'operator' under one the group made.
+    const baseRole = isCustomRole ? 'operator' : body.role
+    const dbBody   = body.role ? { ...body, role: baseRole, custom_role_id: isCustomRole ? body.role : null } : body
+    const [updated] = await withTenant(req.tenantId, tx => tx`
+      UPDATE users
+         SET ${tx(dbBody, ...Object.keys(dbBody))}, updated_at = now()
+       WHERE id = ${req.params.userId} AND tenant_id = ${req.tenantId}
+      RETURNING *
+    `)
     if (!updated) throw httpError(404, 'User not found')
 
-    // Sync built-in role to Auth0 app_metadata (skip for custom roles —
-    // the auth middleware resolves permissions from DB on every request).
-    if (!isCustomRole && body.role && body.role !== target.role && updated.auth0_user_id && auth0IsConfigured()) {
+    // Sync the built-in role to Auth0 app_metadata (the auth middleware
+    // resolves permissions from the database on every request).
+    if (baseRole && baseRole !== target.role && updated.auth0_user_id && auth0IsConfigured()) {
       try {
         await updateUserAppMetadata({
           auth0UserId: updated.auth0_user_id,
-          appMetadata: { role: body.role },
+          appMetadata: { role: baseRole },
         })
       } catch (err) {
         req.log.warn({ err: err.message, userId: updated.id }, 'Auth0 role sync failed')

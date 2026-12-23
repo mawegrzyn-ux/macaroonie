@@ -17,6 +17,8 @@ import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bike, ChevronLeft, Upload, Download, FileSpreadsheet, Search, Percent, AlertTriangle, Tags } from 'lucide-react'
 import { useApi } from '@/lib/api'
+// A browser's download, or the Office app's share sheet.
+import { saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { PageHeader, Section, Btn, Toggle, NumberBox, Segmented, ErrorNote, inputCls } from '@/components/pos/shared'
 import {
@@ -38,13 +40,6 @@ const SETTINGS_KEYS = ['menu_ids', 'price_uplift_pct', 'price_round_pence', 'pri
 const pickSettings = s => Object.fromEntries(SETTINGS_KEYS.map(k => [k, s?.[k]]))
 const linkKey = l => JSON.stringify([l?.menu_item_id || null, !!l?.skip, [...(l?.keep || [])].sort(), Object.entries(l?.overrides || {}).sort()])
 
-function saveFile(blob, name) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = name
-  document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 const baseName = n => (n || 'deliveroo-menu').replace(/\.(csv|xlsx?)$/i, '')
 
 function readBase64(file) {
@@ -182,17 +177,21 @@ export default function MenuDeliveroo() {
   // Downloads
   const [downloaded, setDownloaded] = useState(null)
   const [xlsxError, setXlsxError] = useState(null)
-  function downloadCsv() {
+  // The download's errors (the .xlsx made on the server, or a file the Office app refused) show under the buttons.
+  async function downloadCsv() {
+    setXlsxError(null)
     const text = toCsv(file.columns, rows.map(r => r.values), { eol: file.eol || '\r\n', trailing: !!file.trailing })
     const name = baseName(file.file_name) + '-updated.csv'
-    saveFile(new Blob([text], { type: 'text/csv;charset=utf-8' }), name)
-    setDownloaded(name)
+    try {
+      await saveFile(new Blob([text], { type: 'text/csv;charset=utf-8' }), name)
+      setDownloaded(name)
+    } catch (e) { setXlsxError(e) }
   }
   async function downloadXlsx() {
     setXlsxError(null)
     try {
       const blob = await api.postBlob('/deliveroo/xlsx', { columns: file.columns, rows: rows.map(r => r.values), file_name: file.file_name })
-      saveFile(blob, baseName(file.file_name) + '-updated.xlsx')
+      await saveFile(blob, baseName(file.file_name) + '-updated.xlsx')
     } catch (e) { setXlsxError(e) }
   }
 

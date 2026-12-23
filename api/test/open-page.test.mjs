@@ -155,21 +155,24 @@ test('open_page uses the menu search\'s matcher: every word open_page used to ke
   const tree = pagesTree(DEFAULT_NAV_TREE, () => true)
   const offered = q => pickPages(searchNavTree(tree, q), q).map(p => p.route)
   // The synonyms open_page kept beside its own scorer until 22 Nov 2026, now
-  // in the pages' search words (shared/nav/<area>.js).
+  // in the pages' search words (shared/nav/<area>.js). Three of them are one
+  // page's own since 23 Dec 2026 (its record's asks), so they open that page
+  // alone: reservations (the Timeline's), deliveries (Food safety's) and
+  // allergy (the Allergen matrix's).
   const FORMER = {
-    '/timeline': ['bookings today', 'floor', 'reservations'],
+    '/timeline': ['bookings today', 'floor'],
+    '/bookings': ['reservations'],
+    '/allergens': ['allergy'],
     '/cash-recon': ['cash up', 'cashing up', 'takings', 'wages', 'expenses', 'petty cash', 'variance'],
     '/rota': ['shifts', 'who is working', 'schedule staff'],
     '/staff': ['people', 'employees', 'leaving', 'holiday'],
-    '/food-safety': ['temperatures', 'fridges', 'hot holding', 'cooking checks', 'deliveries'],
+    '/food-safety': ['temperatures', 'fridges', 'hot holding', 'cooking checks'],
     '/orders': ['takeaway', 'collection', 'sold out'],
     '/pos/reports': ['z report', 'x report', 'till takings', 'kitchen report'],
     '/schedule': ['opening times', 'opening hours', 'sittings', 'closures', 'christmas'],
     '/rules': ['booking rules', 'party size', 'cut off'],
     '/website': ['site', 'banner', 'publish'],
     '/menus': ['dishes', 'prices', 'menu'],
-    // "allergens" is the whole name of the Allergens page (/allergens) now.
-    '/menus/allergens': ['allergy'],
     '/purchasing': ['ordering stock', 'supplier orders', 'deliveries'],
     '/screens': ['menu boards', 'tv'],
     '/screens/boards': ['board designer', 'screen designer', 'menu board designer'],

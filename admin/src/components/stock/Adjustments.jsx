@@ -90,7 +90,7 @@ function NewAdjustment({ venueId }) {
             <Field label="Note (optional)">
               <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} className={cn(inputCls, 'h-12')} />
             </Field>
-            <button type="button" className={btn.primary + ' h-12'} disabled={!ready || save.isPending} onClick={() => save.mutate()} data-testid="stock-adjust-save">
+            <button type="button" className={cn(btn.primary, 'h-12')} disabled={!ready || save.isPending} onClick={() => save.mutate()} data-testid="stock-adjust-save">
               {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save adjustment
             </button>
           </>

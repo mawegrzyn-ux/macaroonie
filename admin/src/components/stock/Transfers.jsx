@@ -99,7 +99,7 @@ function SendTransfer({ venueId }) {
       <Field label="Note (optional)">
         <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} className={cn(inputCls, 'h-12')} placeholder="For the weekend" />
       </Field>
-      <button type="button" className={btn.primary + ' h-12'} disabled={!ready || send.isPending} onClick={() => send.mutate()} data-testid="transfer-send-save">
+      <button type="button" className={cn(btn.primary, 'h-12')} disabled={!ready || send.isPending} onClick={() => send.mutate()} data-testid="transfer-send-save">
         {send.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />}Send {lines.length ? lines.length + ' item' + (lines.length === 1 ? '' : 's') : ''}
       </button>
       <ErrorNote error={send.error} />
@@ -151,7 +151,7 @@ function Receive({ transfer, onDone }) {
         )
       })}
       <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} placeholder="A note (optional): one tray short" className={cn(inputCls, 'h-12')} />
-      <button type="button" className={btn.primary + ' h-12'} disabled={receive.isPending || t.lines.some(l => got[l.id]?.qty == null)} onClick={() => receive.mutate()} data-testid="transfer-receive-save">
+      <button type="button" className={cn(btn.primary, 'h-12')} disabled={receive.isPending || t.lines.some(l => got[l.id]?.qty == null)} onClick={() => receive.mutate()} data-testid="transfer-receive-save">
         {receive.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Receive it
       </button>
       <ErrorNote error={receive.error} />

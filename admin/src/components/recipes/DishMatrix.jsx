@@ -20,9 +20,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Loader2, Layers, AlertTriangle, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Field, inputCls, ErrorNote, ConfirmDelete, Modal } from '@/components/staff/shared'
+import { Field, inputCls, ErrorNote, ConfirmDelete, Modal, Segmented } from '@/components/staff/shared'
 import { Card, NumInput, btn } from '@/components/purchasing/shared'
-import { pounds, penceText, BandBadge, CoverageBadge, cellWords, usePickers } from './shared'
+import { pounds, penceText, BandBadge, CoverageBadge, cellWords, usePickers, BASES } from './shared'
 import { RuleModal, StateBadge } from './OptionRules'
 import { fmtNum } from '@shared/procurement.js'
 
@@ -30,7 +30,11 @@ const KIND_WORDS = { dish: 'Dish', deal: 'Meal deal', goods: 'Goods', service: '
 
 export function DishMatrix({ dishId, onClose, onOpenRecipe, onMake, canManage }) {
   const api = useApi()
-  const { data, isLoading, error } = useQuery({ queryKey: ['recipe-dish', dishId], queryFn: () => api.get('/recipe-links/dishes/' + dishId) })
+  // inventory.margins-basis-more: the matrix's costs on standard, last paid or average paid (a view, not saved).
+  const [basis, setBasis] = useState('standard')
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['recipe-dish', dishId, basis], queryFn: () => api.get('/recipe-links/dishes/' + dishId + (basis !== 'standard' ? '?basis=' + basis : '')),
+  })
   const [picking, setPicking] = useState(null)
   const [ruleFor, setRuleFor] = useState(null)
   if (isLoading) return <div className="py-16 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>
@@ -68,6 +72,12 @@ export function DishMatrix({ dishId, onClose, onOpenRecipe, onMake, canManage })
         <>
           <Card title="Which recipe, where" bodyClass="p-0">
             <Legend />
+            {costs && (
+              <div className="px-4 pb-2 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">Costs at</span>
+                <Segmented value={basis} onChange={setBasis} options={BASES.map(b => ({ value: b.key, label: b.label }))} className="[&>button]:h-12" testid="matrix-basis" />
+              </div>
+            )}
             {d.menu_venue_id && (
               <p className="px-4 pb-2 text-xs text-muted-foreground" data-testid="matrix-own-venue">
                 {d.menu} is sold at {data.rows.find(r => r.venue_id === d.menu_venue_id)?.name || 'one venue'} only, so only that venue is shown.

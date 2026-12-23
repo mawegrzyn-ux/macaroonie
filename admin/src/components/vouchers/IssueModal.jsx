@@ -164,7 +164,8 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
     // voucher's screen speaks of one code.
     const one = shown.length === 1
     return portal(
-      <Modal title={title} onClose={() => setLeaving(true)} footer={leaving ? (
+      // Another window than the form's (key), and its own question goes before the kit's.
+      <Modal key="codes" dirty={false} title={title} onClose={() => setLeaving(true)} footer={leaving ? (
         <>
           <span className="text-sm flex-1 min-w-0 self-center text-amber-900" data-testid="vch-codes-leave-ask">
             {one ? 'Close without keeping it? The code isn\'t shown again.' : 'Close without keeping them? The codes aren\'t shown again.'}

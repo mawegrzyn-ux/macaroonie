@@ -55,9 +55,27 @@ function tagAt(src, at) {
   return src.slice(at, at + 400)
 }
 
+/** The source with its comments blanked out, in place: a tag named in one isn't drawn. */
+export function noComments(src) {
+  const blank = m => m.replace(/[^\n]/g, ' ')
+  return src.replace(/(?<![\w*])\/\*[\s\S]*?\*\//g, blank)          // not the /* of accept="image/*"
+    .replace(/(^|[\s;{(,])\/\/[^\n]*/gm, (m, before) => before + blank(m.slice(before.length)))
+}
+
+// A part made again: a component of its own under one of the kit's names, that
+// draws and doesn't draw it with the kit. A list called Tabs isn't one.
+function madeAgain(src, at) {
+  const rest = src.slice(at)
+  const end = rest.slice(1).search(/^(?:export |function |const |\/\/)/m)
+  const body = end < 0 ? rest : rest.slice(0, end + 1)
+  const fn = /^(?:export )?(?:default )?(?:function\b|const \w+ = (?:forwardRef\(|memo\()?(?:function\b|\(|\w+ =>))/.test(body)
+  return fn && /<[a-z]/.test(body) && !new RegExp('<(?:Kit\\w*|Chip|' + PARTS + ')\\b').test(body)
+}
+
 /** The hand-drawn controls in a file's source: [{ kind, line }]. */
-export function handDrawn(src) {
-  const lines = src.split('\n')
+export function handDrawn(source) {
+  const lines = source.split('\n')
+  const src = noComments(source)
   const lineOf = at => src.slice(0, at).split('\n').length
   const excused = line => /kit-ok:/.test(lines[line - 1] || '') || /kit-ok:/.test(lines[line - 2] || '')
   const out = []
@@ -69,8 +87,9 @@ export function handDrawn(src) {
     else if (m[1] === 'h1') add('title', m.index)
     else if (!(m[1] === 'input' && PLAIN_INPUT.test(tag))) add('field', m.index)
   }
-  for (const m of src.matchAll(/(?<![\w:-])fixed inset-0\b/g)) add('window', m.index)
-  for (const m of src.matchAll(new RegExp('^(?:export )?(?:default )?(?:function|const) (?:' + PARTS + ')\\b(?! = [\\w.]+$)(?!.*<(?:Kit\\w*|Section|Switch|Chip)\\b)', 'gm'))) add('part', m.index)
+  // Over the whole page, in either order: a class text with both words, no prefix on either.
+  for (const m of src.matchAll(/(?<![\w:-])(?:fixed(?: [^'"`\n]*?)? inset-0|inset-0(?: [^'"`\n]*?)? fixed)(?![\w-])/g)) add('window', m.index)
+  for (const m of src.matchAll(new RegExp('^(?:export )?(?:default )?(?:function|const) (?:' + PARTS + ')\\b', 'gm'))) if (madeAgain(src, m.index)) add('part', m.index)
   return out.sort((a, b) => a.line - b.line)
 }
 
@@ -130,7 +149,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const r of up) {
       console.error('\n  ' + r.file + ': ' + r.was + ' before, ' + r.now + ' now (lines ' + r.lines.join(', ') + ')\n    ' + KINDS[r.kind])
     }
-    console.error('\nIf the kit has nothing for it, add the part to the kit, or say why on the line above: {/* kit-ok: a row that is one tap target */}\nA file that was only moved: move its line in ' + BASELINE + '.')
+    const gone = Object.keys(baseline).filter(f => !files[f])
+    if (gone.length) console.error('\nThese are gone, so if one was only moved or renamed, move its line in ' + BASELINE + ' to the new name first:\n  ' + gone.join('\n  '))
+    console.error('\nIf the kit has nothing for it, add the part to the kit, or say why on the line above: {/* kit-ok: a row that is one tap target */}')
     process.exit(1)
   }
+  if (total(now) < total(baseline) && !process.argv.includes('--lower')) console.log('Fewer than before: node scripts/check-kit.mjs --lower keeps it that way.')
 }
