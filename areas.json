@@ -873,6 +873,7 @@
     "api/test/menu-print-designs.test.mjs",
     "api/test/menu-times.test.mjs",
     "api/test/menus-remove-asks.test.mjs",
+    "api/test/menus-tag-codes.test.mjs",
     "api/test/variant-group-copy.test.mjs",
     "pos/src/components/MenusModal.jsx",
     "pos/src/lib/tillMenus.js",
@@ -890,6 +891,7 @@
     "shared/test/dealOptions.test.mjs",
     "shared/test/menuAssist.test.mjs",
     "shared/test/menuDiff.test.mjs",
+    "shared/test/menuTags.test.mjs",
     "shared/test/menuLayout.test.mjs",
     "shared/test/menuTimes.test.mjs",
     "shared/test/printGrid.test.mjs"

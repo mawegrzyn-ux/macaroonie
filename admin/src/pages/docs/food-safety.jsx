@@ -86,6 +86,13 @@ export function Section() {
         the mark as it was, also when the unit's limits have changed since. A cooking check is in
         range from 75°C.
       </P>
+      <P>
+        Until 23 Dec 2026 an action or a note judged the reading again by comparing text.
+        Migration 406 put right the marks that could be shown to come from it, and set{' '}
+        <Mono>mark_corrected_at</Mono> on those rows of <Mono>fs_temp_logs</Mono> and{' '}
+        <Mono>fs_hold_checks</Mono>; logging the reading again, or changing
+        its temperature, clears it.
+      </P>
       <H3>Reading pre-fill + touch keypad</H3>
       <P>
         <Mono>TempCell</Mono> / <Mono>HoldCell</Mono> initialise their local <Mono>value</Mono>{' '}
