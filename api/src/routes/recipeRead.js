@@ -31,7 +31,7 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission, requireAnyPermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { pepperOn } from '../services/aiJson.js'
-import { readSheet, fileText } from '../services/sheetRead.js'
+import { readSheets, fileText, docxText, isDocx } from '../services/sheetRead.js'
 import { loadCostItems } from '../services/costingSvc.js'
 import { readRecipes, suggestYield, MAX_ITEMS, MAX_PREPS } from '../services/recipeReadAi.js'
 
@@ -87,18 +87,32 @@ export function sortFiles(list) {
     const buffer = Buffer.from(f.data, 'base64')
     const label = f.name || 'File ' + (i + 1)
     total += buffer.length
+    // inventory.recipe-reader-more: a Word document (.docx) is read as its text.
+    if (isSheet(buffer) && isDocx(buffer)) {
+      if (buffer.length > MAX_DOC) throw httpError(413, label + ' is too big: Word files up to 10 MB.')
+      const text = String(docxText(buffer) || '').slice(0, MAX_TEXT)
+      if (!text.trim()) throw httpError(422, label + ' has no text in it.')
+      texts.push({ kind: 'text', name: label, text })
+      return
+    }
     if (isSheet(buffer) || TEXT_NAMES.test(f.name || '')) {
       if (buffer.length > MAX_DOC) throw httpError(413, label + ' is too big: spreadsheets up to 10 MB.')
-      // A .txt file is read as text; Excel and CSV as rows.
+      // A .txt file is read as text; Excel and CSV as rows, every sheet of a workbook (inventory.recipe-reader-more).
       const asText = !isSheet(buffer) && /\.txt$/i.test(f.name || '')
-      const text = asText ? String(fileText(f.data) || '').slice(0, MAX_TEXT) : sheetText(readSheet(f.data))
-      if (!text.trim()) throw httpError(422, label + ' is empty.')
-      texts.push({ kind: asText ? 'text' : 'sheet', name: label, text })
+      if (asText) {
+        const text = String(fileText(f.data) || '').slice(0, MAX_TEXT)
+        if (!text.trim()) throw httpError(422, label + ' is empty.')
+        texts.push({ kind: 'text', name: label, text })
+        return
+      }
+      const sheets = readSheets(f.data).map(s => ({ ...s, text: sheetText(s.rows) })).filter(s => s.text.trim())
+      if (!sheets.length) throw httpError(422, label + ' is empty.')
+      for (const s of sheets) texts.push({ kind: 'sheet', name: sheets.length > 1 ? label + ', sheet ' + s.name : label, text: s.text })
       return
     }
     const kind = photoOrPdf(buffer)
     if (!kind) {
-      throw httpError(422, label + ' isn\'t a photo, a PDF or a spreadsheet: use JPEG, PNG, WebP, GIF, PDF, Excel or CSV.')
+      throw httpError(422, label + ' isn\'t a photo, a PDF, a Word file or a spreadsheet: use JPEG, PNG, WebP, GIF, PDF, Word (.docx), Excel or CSV. A photo from an iPhone (HEIC): save it as JPEG.')
     }
     if (buffer.length > (kind.kind === 'pdf' ? MAX_DOC : MAX_IMAGE)) throw httpError(413, label + ' is too big: photos up to 5 MB, PDFs up to 10 MB.')
     files.push({ media_type: kind.media_type, data: f.data })

@@ -61,6 +61,21 @@ import { countsInRecon } from '../../../shared/gloriafood.js'
 
 const COUNTED = [...OWN_COUNTED]
 
+// inventory.coverage-by-picks: the options picked with a sold dish, from its lines (each a list or null).
+const flat = mods => (Array.isArray(mods) ? mods : []).flatMap(m => (Array.isArray(m) ? m : []))
+/** A till's: the option ids of its lines' modifiers, each once and sorted. */
+const pickedIds = mods => [...new Set(flat(mods).map(m => m?.option_id).filter(Boolean).map(String))].sort()
+/** An online order's: the options by their words ([{ group, label }]), each once. */
+function pickedLabels(mods) {
+  const seen = new Map()
+  for (const m of flat(mods)) {
+    if (!m?.label) continue
+    const k = String(m.group || '') + '|' + String(m.label)
+    if (!seen.has(k)) seen.set(k, { group: m.group ?? null, label: m.label })
+  }
+  return [...seen.values()]
+}
+
 /**
  * Days as YYYY-MM-DD: the last `days` trading days up to yesterday (the
  * database's date), the same days as a report's "Last 30 days"
@@ -131,14 +146,16 @@ export async function loadSold(tx, tenantId, { venueIds = null, from, to, byDay 
     tx`
       SELECT (CASE WHEN k.id IS NOT NULL THEN 'kiosk' ELSE 'till' END) AS channel, l.item_id AS dish_id, min(l.name) AS name,
              c.venue_id, COALESCE(l.revenue_stream_id, c.revenue_stream_id) AS revenue_stream_id, c.order_type_id,
-             NULL::text AS mapping, sum(l.qty)::float8 AS qty, sum(l.net)::bigint AS sales_pence, ${day(tx`d.business_date`)} AS day
+             NULL::text AS mapping, sum(l.qty)::float8 AS qty, sum(l.net)::bigint AS sales_pence, ${day(tx`d.business_date`)} AS day,
+             -- inventory.coverage-by-picks: what was picked with it (each line's modifiers, from the check's own record).
+             jsonb_agg((SELECT j->'modifiers' FROM jsonb_array_elements(c.state->'lines') j WHERE j->>'id' = l.id LIMIT 1)) AS mods
       ${SOLD_FROM.till(tx, tenantId, venues, from, to)}
        GROUP BY 1, 2, 4, 5, 6, 10`,
     tx`
       SELECT 'online'::text AS channel, i.menu_item_id AS dish_id, min(i.name) AS name,
              o.venue_id, o.revenue_stream_id, o.order_type_id,
              NULL::text AS mapping, sum(i.qty)::float8 AS qty, sum(i.line_total_pence - i.discount_pence)::bigint AS sales_pence,
-             ${day(tx`o.service_date`)} AS day
+             ${day(tx`o.service_date`)} AS day, jsonb_agg(i.options) AS mods
       ${SOLD_FROM.online(tx, tenantId, venues, from, to)}
        GROUP BY 2, 4, 5, 6, 10`,
     tx`
@@ -155,7 +172,11 @@ export async function loadSold(tx, tenantId, { venueIds = null, from, to, byDay 
       ${SOLD_FROM.imported(tx, tenantId, venues, from, to, { main: 'none' })}
        GROUP BY 3, 4, 7, 10`,
   ])
-  return [...till, ...online, ...mapped, ...unmapped].map(r => ({ ...r, sales_pence: Number(r.sales_pence) || 0, qty: Number(r.qty) || 0 }))
+  return [
+    ...till.map(({ mods, ...r }) => ({ ...r, picked: pickedIds(mods) })),
+    ...online.map(({ mods, ...r }) => ({ ...r, picked_labels: pickedLabels(mods) })),
+    ...mapped, ...unmapped,
+  ].map(r => ({ ...r, sales_pence: Number(r.sales_pence) || 0, qty: Number(r.qty) || 0 }))
 }
 
 /**

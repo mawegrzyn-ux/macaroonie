@@ -247,7 +247,9 @@ test('an item whose base unit changed after deliveries: the old deliveries are n
   const omelette = await ok(owner.post('/api/recipes', { name: 'Omelette', lines: [{ item_id: eggs.id, qty: 100, unit: 'g' }] }))
   // The tray was 24 each, not 24 g: on last paid it is a gap, never £0.30 a gram.
   const last = await ok(owner.get(`/api/recipes/${omelette.id}?venue_id=${V1}&basis=last`))
-  assert.equal(last.lines[0].problem, 'no_receipts')
+  // inventory.recipe-page-tidy: it says the deliveries were in the old unit.
+  assert.equal(last.lines[0].problem, 'old_unit')
+  assert.match(last.gaps[0].fix, /booked in each, before it was counted in g/)
   assert.equal(last.cost, null)
   assert.equal(last.coverage, 'none')
   assert.equal((await ok(owner.get(`/api/recipes/${omelette.id}?venue_id=${V1}&basis=average`))).coverage, 'none')
@@ -362,7 +364,7 @@ test('Pepper\'s recipe tools read through the page\'s routes: costs only with Co
   assert.equal(one.costed, 'Fully costed')
   assert.deepEqual(one.lines.map(l => l.what), ['Cheddar', 'Cheese sauce', 'Brioche bun'])
   // The model is given names, never ids (rule 19): the link searches the page by name.
-  assert.equal(one.page, '/recipes?q=Cheeseburger')
+  assert.equal(one.page, '/recipes?name=Cheeseburger')
   assert.doesNotMatch(JSON.stringify(one) + JSON.stringify(found), /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/, 'no uuid in what the model reads')
   // A cook reads the recipe, not its money; the gaps still say what to fix.
   const cooks = await call(COOK, 'recipe', { recipe: 'Paella' })

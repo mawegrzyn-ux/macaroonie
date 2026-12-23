@@ -227,7 +227,7 @@ export const recipeTools = [
         ...(r.variant_of_name ? { variation_of: r.variant_of_name } : {}),
         ...(r.variations?.length ? { variations: r.variations.map(x => x.name) } : {}),
         ...(r.shelf_life_hours ? { keeps_for: plural(r.shelf_life_hours, 'hour') } : {}),
-        page: '/recipes?q=' + encodeURIComponent(r.name),
+        page: '/recipes?name=' + encodeURIComponent(r.name),
       }
     },
   },
@@ -646,7 +646,7 @@ export const changeTools = [
         return {
           made: r.made[0].name, lines: p.recipe.lines.length, ...(p.recipe.left_out.length ? { kept_in_notes: p.recipe.left_out } : {}),
           message: 'Made ' + r.made[0].name + ' as a draft. It shows as partly costed until someone checks it on the Recipes page and makes it live.',
-          page: '/recipes?q=' + encodeURIComponent(r.made[0].name),
+          page: '/recipes?name=' + encodeURIComponent(r.made[0].name),
         }
       })
     },

@@ -23,8 +23,12 @@
 // Phase 8a: the Allergens tab (?tab=allergens; &check=<dish id> opens one
 // dish's check), each dish's declared allergens against what its recipes
 // suggest (components/recipes/Allergens.jsx, lazy). API: routes/allergenChecks.js.
+//
+// inventory.recipe-page-tidy (23 Dec 2026): ?name= opens the recipe of that
+// name (Pepper's links, never an id: rule 19), or the list searched for it
+// when no one recipe has exactly that name (OpenByName).
 
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChefHat, Plus, Search, Loader2, Layers, Sparkles } from 'lucide-react'
@@ -38,6 +42,7 @@ import { CoverageBadge, KindBadge, CostAt, pounds, perLabel, makesText, COVERAGE
 import { RecipeEditor } from '@/components/recipes/RecipeEditor'
 import { DishList } from '@/components/recipes/DishList'
 import { DishMatrix } from '@/components/recipes/DishMatrix'
+import { MissingSizes } from '@/components/recipes/MissingSizes'
 import { OptionList, OptionEditor } from '@/components/recipes/OptionRules'
 import { CoverageCard } from '@/components/recipes/Coverage'
 
@@ -67,9 +72,11 @@ export default function Recipes() {
   }
   const toRecipe = id => set({ tab: '', dish: '', option: '', read: '', recipe: id })
   const toDish = id => set({ tab: 'dishes', recipe: '', option: '', for_dish: '', dish: id })
+  const byName = params.get('name')
   if (loaded && !canView) {
     return <div className="h-full overflow-y-auto bg-page p-6 text-sm text-muted-foreground">Your role can't see recipes.</div>
   }
+  if (byName && canView) return <OpenByName name={byName} onFound={id => set({ name: '', recipe: id })} onSearch={() => set({ name: '', q: byName })} />
   return (
     <div className="h-full overflow-y-auto bg-page" data-testid="recipes-page">
       <PageHeader icon={ChefHat} title="Recipes">
@@ -121,6 +128,7 @@ export default function Recipes() {
                     : (
                     <>
                       <CoverageCard onOpenDish={toDish} onOpenRecipe={toRecipe} onOpenOption={id => set({ tab: 'options', option: id })} />
+                      <MissingSizes />
                       <RecipeList venueId={venueId} basis={basis} startQ={params.get('q') || ''} onVenue={v => set({ venue: v })}
                         onBasis={b => set({ basis: b === 'standard' ? '' : b })} onOpen={id => set({ recipe: id })} />
                     </>
@@ -226,4 +234,25 @@ function RecipeList({ venueId, basis, startQ, onVenue, onBasis, onOpen }) {
       </Card>
     </>
   )
+}
+
+/**
+ * ?name=: the recipe whose name is exactly this (any case, spaces trimmed),
+ * opened; when none or several are, the list searched for it instead.
+ */
+function OpenByName({ name, onFound, onSearch }) {
+  const api = useApi()
+  const want = name.trim().toLowerCase()
+  const { data, error } = useQuery({
+    queryKey: ['recipes-by-name', want],
+    queryFn: () => api.get('/recipes?active=all&q=' + encodeURIComponent(name.trim())),
+  })
+  useEffect(() => {
+    if (error) { onSearch(); return }
+    if (!data) return
+    const hits = (data.recipes || data.rows || []).filter(r => String(r.name || '').trim().toLowerCase() === want)
+    if (hits.length === 1) onFound(hits[0].id)
+    else onSearch()
+  }, [data, error]) // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="h-full overflow-y-auto bg-page py-16 flex justify-center" data-testid="recipe-by-name"><Loader2 className="w-5 h-5 animate-spin" /></div>
 }

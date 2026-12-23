@@ -305,7 +305,9 @@ export default async function recipeLinkRoutes(app) {
       const kind = kindOf(item, dish.item_type)
       const mine = ctx.links.filter(l => l.dish_id === item.id)
       const rows = [{ key: 'all', kind: 'every', venue_id: null, revenue_stream_id: null, name: 'Every venue' }]
-      for (const v of venues.filter(x => x.is_active || mine.some(l => l.venue_id === x.id))) {
+      // inventory.matrix-own-venues: a menu for one venue shows that venue only (and any other a link names).
+      const sells = v => !menu.venue_id || v.id === menu.venue_id
+      for (const v of venues.filter(x => (x.is_active && sells(x)) || mine.some(l => l.venue_id === x.id))) {
         rows.push({ key: 'v:' + v.id, kind: 'venue', venue_id: v.id, revenue_stream_id: null, name: v.name })
         for (const s of streams.filter(x => x.venue_id === v.id && (x.is_active || mine.some(l => l.revenue_stream_id === x.id)))) {
           rows.push({ key: 's:' + s.id, kind: 'stream', venue_id: v.id, revenue_stream_id: s.id, name: s.name, venue_name: v.name })

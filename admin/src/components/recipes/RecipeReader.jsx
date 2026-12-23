@@ -34,14 +34,14 @@ import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { photoCapture } from '../../lib/officeApp'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
-const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,application/pdf,.pdf,.xlsx,.xls,.csv,.tsv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel'
+const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,application/pdf,.pdf,.xlsx,.xls,.csv,.tsv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const MAX_FILES = 10
 const MAX_TEXT = 60000
 const errText = e => e?.body?.error || e?.message || 'Something went wrong'
 let seq = 1
 const key = () => 'r' + seq++
 
-const okFile = f => /^image\//.test(f.type) || f.type === 'application/pdf' || /\.(pdf|xlsx|xls|csv|tsv|txt)$/i.test(f.name)
+const okFile = f => /^image\//.test(f.type) || f.type === 'application/pdf' || /\.(pdf|xlsx|xls|csv|tsv|txt|docx)$/i.test(f.name)
 
 function readBase64(file) {
   return new Promise((resolve, reject) => {
@@ -133,7 +133,7 @@ export default function RecipeReader({ onClose, onOpen }) {
     if (room <= 0) { setError('Up to ' + MAX_FILES + ' files at a time.'); return }
     const next = []
     for (const f of [...list].slice(0, room)) {
-      if (!okFile(f)) { setError(f.name + ' isn\'t a photo, a PDF or a spreadsheet.'); continue }
+      if (!okFile(f)) { setError(f.name + ' isn\'t a photo, a PDF, a Word file or a spreadsheet.'); continue }
       const ready = /^image\//.test(f.type) ? await prepareFile(f) : f
       next.push({ key: key(), file: ready, preview: /^image\//.test(ready.type) ? URL.createObjectURL(ready) : null })
     }

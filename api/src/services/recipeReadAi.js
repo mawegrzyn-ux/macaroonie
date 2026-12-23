@@ -34,8 +34,9 @@ import { toBase, inRecipeUnit, unitChoices, recipeUnitChoices, YIELD_UNITS } fro
 import { matchIndex, matchThing, normName } from '../../../shared/itemMatch.js'
 import { httpError } from '../middleware/error.js'
 
-export const MAX_ITEMS = 800
-export const MAX_PREPS = 300
+// inventory.recipe-reader-more: a bigger catalogue is sent as refs (each ref is a few tokens).
+export const MAX_ITEMS = 1500
+export const MAX_PREPS = 500
 export const MAX_RECIPES = 50
 export const MAX_LINES = 120
 // A name match this good is taken; from SUGGEST it is offered; below, not found.
@@ -119,6 +120,13 @@ export function qtyOf(v) {
   return n != null && n > 0 ? n : null
 }
 
+/** A prep recipe of the same answer (not this one) whose name is the line's, by keyOf(): its index, or -1. */
+function sameFilePrep(list, kinds, self, what) {
+  const k = keyOf(what)
+  if (!k) return -1
+  return list.findIndex((r, j) => j !== self && kinds[j] === 'prep' && keyOf(clip(r?.name, 200)) === k)
+}
+
 /** The lists the model is given: items as i1..., prep recipes as r1... (refs, never ids). */
 export function refLists(items = [], preps = []) {
   return {
@@ -174,11 +182,14 @@ export function toRecipes(raw, { items = [], preps = [], existing = [] } = {}) {
       const item = itemRef.get(ref)
       const prep = prepRef.get(ref)
       const own = /^N(\d+)$/.exec(ref)
-      const ownIdx = own ? Number(own[1]) - 1 : -1
+      let ownIdx = own ? Number(own[1]) - 1 : -1
       if (item) match = { state: 'matched', kind: 'item', item_id: item.id, name: item.name, how: 'pepper' }
       else if (prep) match = { state: 'matched', kind: 'recipe', sub_recipe_id: prep.id, name: prep.name, how: 'pepper' }
       else if (ownIdx >= 0 && ownIdx < list.length && ownIdx !== ri && kinds[ownIdx] === 'prep' && clip(list[ownIdx]?.name, 200)) {
         match = { state: 'matched', kind: 'new', new_idx: ownIdx, name: clip(list[ownIdx].name, 200), how: 'pepper' }
+      } else if ((ownIdx = sameFilePrep(list, kinds, ri, what)) >= 0) {
+        // inventory.recipe-reader-more: a prep recipe of this same file, by its name, when the model gave no ref.
+        match = { state: 'matched', kind: 'new', new_idx: ownIdx, name: clip(list[ownIdx].name, 200), how: 'name' }
       } else {
         const found = matchThing({ kind: 'item', name: what, sku: code || null }, idx)
         for (const c of found.candidates) {
@@ -304,4 +315,63 @@ export async function suggestYield({ tenantId, person, name, baseUnit = null }) 
     yield_pct: yieldPct, low: low != null && low <= yieldPct ? low : null, high: high != null && high >= yieldPct ? high : null,
     words: clip(raw.words, 300) || null, sure: raw.sure !== false,
   }
+}
+
+// ── Lines left in a draft's notes (inventory.recipe-notes-lines) ─────
+
+/** The words a draft's notes start the lines read but not matched with (draftNotes() in routes/recipes.js). */
+export const LEFT_OUT_START = 'Read but not matched (add them): '
+
+/** The lines a draft's notes hold as read but not matched: [words], whole lines only (the "and N more" words are left off). */
+export function leftOutLines(notes) {
+  const t = String(notes || '')
+  const at = t.indexOf(LEFT_OUT_START)
+  if (at < 0) return []
+  const rest = t.slice(at + LEFT_OUT_START.length).replace(/;?\s*(and \d+ more(?: lines?)?|\d+ lines?) that didn't fit here:.*$/s, '')
+  return rest.split('; ').map(w => w.trim()).filter(Boolean)
+}
+
+/** The notes with these lines taken out of the read-but-not-matched list (the list's words gone with its last line). */
+export function notesWithout(notes, words = []) {
+  const t = String(notes || '')
+  const at = t.indexOf(LEFT_OUT_START)
+  if (at < 0) return t || null
+  const gone = new Set(words.map(w => String(w).trim()))
+  const tail = t.slice(at + LEFT_OUT_START.length)
+  const more = /(;?\s*(and \d+ more(?: lines?)?|\d+ lines?) that didn't fit here:.*)$/s.exec(tail)
+  const kept = leftOutLines(t).filter(w => !gone.has(w))
+  const head = t.slice(0, at).replace(/\s+$/, '')
+  const list = kept.length ? LEFT_OUT_START + kept.join('; ') + (more ? more[1] : '') : (more ? LEFT_OUT_START.trim() + ' ' + more[1].replace(/^;?\s*and /, '').trim() : '')
+  const out = [head, list].filter(Boolean).join('\n\n').trim()
+  return out || null
+}
+
+/**
+ * A line's words as the reader would have read them: { qty, unit, what }.
+ * "200 g tamarind paste", "2 tbsp fish sauce", "Tamarind paste 200g",
+ * "3 eggs". A line with no quantity has qty null and all its words as what.
+ */
+export function wordsLine(words) {
+  const t = String(words || '').replace(/\s+\((maybe|no quantity)[^)]*\)\s*$/i, '').trim()
+  const NUM = '(\\d+(?:[.,]\\d+)?(?:\\s+\\d+\\/\\d+)?|\\d+\\/\\d+|[½¼¾⅓])'
+  const lead = new RegExp('^' + NUM + '\\s*([a-zA-Z]+\\.?)?\\s+(?:of\\s+)?(.+)$').exec(t)
+  const tail = new RegExp('^(.+?)\\s+' + NUM + '\\s*([a-zA-Z]+\\.?)?$').exec(t)
+  const known = u => !u || UNITS[unitWord(u)] || UNIT_WORDS[String(u).toLowerCase().replace(/\.$/, '')] || ['tbsp', 'tsp', 'portion', 'slice', 'clove', 'bunch', 'sprig', 'leaf', 'pinch'].includes(unitWord(u))
+  if (lead && known(lead[2])) return { qty: qtyOf(lead[1]), unit: unitWord(lead[2] || ''), what: lead[3].trim() }
+  if (lead) return { qty: qtyOf(lead[1]), unit: 'each', what: (lead[2] + ' ' + lead[3]).trim() }
+  if (tail && known(tail[3])) return { qty: qtyOf(tail[2]), unit: unitWord(tail[3] || ''), what: tail[1].trim() }
+  return { qty: null, unit: 'each', what: t }
+}
+
+/**
+ * Each line left in the notes, matched as the reader matches a line with no
+ * ref (code, then name; toRecipes()): [{ words, qty, unit, what, match,
+ * candidates, unit_problem }]. Nothing is saved.
+ */
+export function matchLeftOut(wordsList = [], { items = [], preps = [] } = {}) {
+  const raw = { recipes: [{ name: 'Left out', kind: 'dish', lines: wordsList.map(w => ({ words: w, ...wordsLine(w), ref: '' })) }] }
+  const read = toRecipes(raw, { items, preps })
+  return (read.recipes[0]?.lines || []).map((l, i) => ({
+    words: wordsList[i], qty: l.qty, unit: l.unit, what: l.what, match: l.match, candidates: l.candidates, unit_problem: l.unit_problem,
+  }))
 }

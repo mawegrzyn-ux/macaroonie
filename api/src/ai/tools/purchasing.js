@@ -1529,9 +1529,15 @@ export const purchasingTools = [
     description:
       'Changes an inventory item: name, category (null = none; a new name makes the category), storage, code, notes, ' +
       'or switches it off (active: false; it then isn\'t offered on orders) or back on. counted_in can only change ' +
-      'while the item has no supplier prices or pars. Prices: update_supplier_price.',
+      'while the item has no supplier prices or pars. Prices: update_supplier_price. kcal: its energy from the label or a ' +
+      'food table, per 100 g (kept in g), per 100 ml (kept in ml) or each (kept in each); null clears it. yield_pct: the ' +
+      'usable share after trimming, 1 to 100.',
     input: z.object({
       item:       z.string().min(1).max(200).describe('Name, code or item_id'),
+      // inventory.item-sizes-in-bulk: an item's energy and yield, as the Units and yield card saves them.
+      kcal:       z.number().min(0).max(100000).nullable().optional().describe('kcal per 100 g or 100 ml, or each when it is counted in each'),
+      kcal_source: z.string().max(200).optional().describe('Where the figure came from (the label, a food table)'),
+      yield_pct:  z.number().min(1).max(100).optional(),
       name:       z.string().trim().min(1).max(200).optional(),
       counted_in: BaseUnitIn.optional(),
       storage:    Storage.optional(),
@@ -2992,6 +2998,21 @@ async function itemChangePlan(ctx, input) {
         if (owner) throw codeClash(owner, q.supplier_code)
       }
     }
+  }
+  // inventory.item-sizes-in-bulk: energy per 100 g / 100 ml, or each, as the item is kept; yield as typed (a person's own).
+  if (input.kcal !== undefined) {
+    const each = item.base_unit === 'each'
+    const now = each ? item.kcal_each : item.kcal_per_100g
+    if ((now == null ? null : Number(now)) !== input.kcal) {
+      body[each ? 'kcal_each' : 'kcal_per_100g'] = input.kcal
+      if (input.kcal_source !== undefined) body.kcal_source = input.kcal_source.trim() || null
+      const per = each ? ' each' : item.base_unit === 'ml' ? ' per 100 ml' : ' per 100 g'
+      lines.push('Energy: ' + (now == null ? 'not known' : now + ' kcal' + per) + ' to ' + (input.kcal == null ? 'not known' : input.kcal + ' kcal' + per))
+    }
+  }
+  if (input.yield_pct !== undefined && Number(item.yield_pct ?? 100) !== input.yield_pct) {
+    body.yield_pct = input.yield_pct
+    lines.push('Yield: ' + (item.yield_pct ?? 100) + '% to ' + input.yield_pct + '%')
   }
   const custom = await customPlan(ctx, 'purchasing.items', input.custom, { current: item.custom })
   if (custom.lines.length) { body.custom = custom.values; lines.push(...custom.lines) }
