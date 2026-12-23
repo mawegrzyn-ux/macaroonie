@@ -12,6 +12,7 @@ import {
   Shield, ChevronDown, Hand, KanbanSquare, Sparkles, FlaskConical,
 } from 'lucide-react'
 import { AskContext, AskOverlay, isAskShortcut } from '@/components/layout/AskBar'
+import { useLeaveGuardRoot, LeaveGuardProvider, useShellLeave } from '@/components/layout/leaveGuard'
 
 // nav_items.icon is a plain lucide-react component name (string), set by
 // the nav designer's icon picker — resolve it dynamically instead of
@@ -103,6 +104,8 @@ const PLATFORM_NAV = [
 
 function NavItem({ item, open }) {
   const location = useLocation()
+  // Asks before the link leaves work not saved (leaveGuard.jsx).
+  const leave = useShellLeave()
   const Icon = item.icon
   const children = item.children || []
   const childActive = children.some(c =>
@@ -120,6 +123,7 @@ function NavItem({ item, open }) {
         <NavLink
           to={item.to}
           end={item.end ?? item.to === '/'}
+          onClick={leave.link(item.to)}
           title={!open ? item.label : (item.description || undefined)}
           className={({ isActive }) => cn(
             'flex items-center gap-3 py-2 rounded-md text-sm font-medium transition-colors flex-1 min-w-0',
@@ -261,6 +265,9 @@ export default function AppShell() {
   }, [openBar])
   useEffect(() => { setBarOpen(false) }, [location.pathname])
 
+  // Leave without saving? for the sidebar's links and the search (leaveGuard.jsx).
+  const leave = useLeaveGuardRoot()
+
   const navExact = useMemo(() => exactRoutes(me?.nav_tree ?? []), [me?.nav_tree])
   const hasMenu = (me?.nav_tree?.length ?? 0) > 0 || !!isPlatformAdmin
   // The usage record (lib/usage.js): pages opened; the bar records its searches.
@@ -274,6 +281,7 @@ export default function AppShell() {
 
   return (
     <AskContext.Provider value={ask}>
+    <LeaveGuardProvider value={leave.ask}>
     <div className="flex h-screen overflow-hidden bg-page">
       {open && (
         <div
@@ -737,7 +745,9 @@ export default function AppShell() {
       <SharedDeviceLayer />
       <AssistantDrawer open={aiOpen} onClose={() => setAiOpen(false)} ask={pepperAsk} onAsked={() => setPepperAsk(null)} />
       {barOpen && <AskOverlay onClose={() => setBarOpen(false)} />}
+      {leave.question}
     </div>
+    </LeaveGuardProvider>
     </AskContext.Provider>
   )
 }

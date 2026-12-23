@@ -21,6 +21,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { RichTextJsonEditor } from '@/components/RichTextEditor'
 import { useAsk } from '@/components/layout/AskBar'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { cleanRichText, richTextPlain } from '@shared/emailRichText.js'
 
@@ -389,6 +390,8 @@ function RoleEditor({ role, modules, onClose }) {
   const permKeys = [...new Set([...Object.keys(permissions), ...Object.keys(base?.permissions || {})])]
   const permsChanged = permKeys.some(k => (permissions[k] ?? null) !== (base?.permissions?.[k] ?? null))
   const unsaved = detailsChanged || permsChanged
+  // The sidebar and the search ask before they leave these; Back asks below, in its own words.
+  useUnsavedWork(unsaved && !!isOwner)
 
   // A newer saved copy becomes the baseline. `sent` holds what a save from
   // here just sent: those fields take the reply's copy (the API cleans the

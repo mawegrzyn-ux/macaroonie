@@ -30,6 +30,7 @@ import { format, parseISO, subWeeks } from 'date-fns'
 import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, RotateCcw, Wallet, Printer, ImageDown, ChevronDown, Eraser, UserMinus, UserPlus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { fmt, getMonday } from '@/pages/CashRecon'
 import { tipsLeftText } from '@shared/tipPots.js'
 import {
@@ -301,6 +302,14 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   const removedSet = useMemo(() => new Set(removedIds), [removedIds])
   const dirty = (draft != null && signature(draft) !== signature(serverEntries))
     || idsSig(removedIds) !== idsSig(serverRemoved)
+  // The shell asks before it leaves these (components/layout/leaveGuard.jsx).
+  // Only with the week loaded: until then `dirty` compares the week before with
+  // nothing. Leaving without saving drops this week's kept draft, as Discard
+  // changes does, or it would come back with the week.
+  useUnsavedWork(canEdit && dirty && !!week, () => {
+    draftCache.delete(`${cacheKey}|${mode}`)
+    draftCache.delete(`${cacheKey}|removed`)
+  })
 
   // staff id -> { date: off } for days they're off the rota (Staff page).
   const offById = useMemo(() => new Map((week?.staff ?? []).map(s => [s.id, s.off_days ?? {}])), [week])

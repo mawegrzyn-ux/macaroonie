@@ -1559,7 +1559,8 @@
     "shared/todayTasks.js",
     "api/src/routes/businessDetails.js",
     "admin/src/components/settings/**",
-    "api/test/shell-business-details.test.mjs"
+    "api/test/shell-business-details.test.mjs",
+    "api/test/shell-leave-guard.test.mjs"
    ],
    "public": [
     "admin/src/components/FileDropArea.jsx",
@@ -1569,6 +1570,7 @@
     "admin/src/components/TenantSwitcherModal.jsx",
     "admin/src/components/home/Pins.jsx",
     "admin/src/components/layout/AskBar.jsx",
+    "admin/src/components/layout/leaveGuard.jsx",
     "admin/src/lib/deepLink.js",
     "admin/src/lib/fileDrop.js",
     "admin/src/lib/hosts.js",
