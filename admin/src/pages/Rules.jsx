@@ -79,6 +79,11 @@ const Num = forwardRef(({ label, error, className, ...props }, ref) => (
     className={cn(inputCls, 'w-20 px-2 text-center tabular-nums', error && 'border-red-500', className)} />
 ))
 
+// The sections are one form, so a box that is wrong in the first stops each one's Save.
+const Refused = ({ elsewhere = false }) => (
+  <span className="text-sm text-red-700" role="alert">Not saved: a box {elsewhere ? 'under When guests can book' : 'above'} needs putting right.</span>
+)
+
 const plural = (n, one, many) => n + ' ' + (Number(n) === 1 ? one : many)
 // What the saved rules come to, under the page's name.
 const inWords = r => 'Guests can book online for ' + (r.min_covers === r.max_covers ? r.max_covers : r.min_covers + ' to ' + r.max_covers)
@@ -133,10 +138,14 @@ export default function Rules() {
   const saveRules = section => ({
     mutation: rulesMutation, mine: savedIn === section, dirty: SECTION_FIELDS[section].some(f => dirtyRules[f]),
   })
-  const saveFrom = section => submitRules(data => { setSavedIn(section); rulesMutation.mutate(data) })
+  const [refused, setRefused] = useState(null)     // the section whose Save found a box that needs putting right
+  const saveFrom = section => submitRules(
+    data => { setRefused(null); setSavedIn(section); rulesMutation.mutate(data) },
+    () => setRefused(section),
+  )
   // A tick of the rules form, with the kit's box.
   const tick = name => ({ checked: !!watchRules(name), onChange: v => setRule(name, v, { shouldDirty: true }) })
-  const num = (name, label) => ({ ...regRules(name), label, error: errRules[name] })
+  const num = (name, label) => ({ ...regRules(name, { valueAsNumber: true }), label, error: errRules[name] })
 
   // ── Deposit rules form ──────────────────────────────────
   const {
@@ -213,7 +222,7 @@ export default function Rules() {
               </Says>
               <Check {...tick('allow_widget_bookings_after_doors_close')} label="Guests can book online after doors close"
                 hint="Off: times from Doors close on (Booking hours) aren't offered online. Staff can always book them." />
-              <SaveRow {...saveRules('when')} />
+              <SaveRow {...saveRules('when')}>{refused === 'when' && <Refused />}</SaveRow>
             </Section>
           </form>
 
@@ -223,7 +232,7 @@ export default function Rules() {
                 hint="Off: only tables in the same section are joined." />
               <Check {...tick('allow_non_adjacent_combo')} label="Join tables that aren't next to each other"
                 hint="Off: only tables that follow each other in the Tables page's order are joined." />
-              <SaveRow {...saveRules('tables')} />
+              <SaveRow {...saveRules('tables')}>{refused === 'tables' && <Refused elsewhere />}</SaveRow>
             </Section>
           </form>
 
@@ -235,7 +244,7 @@ export default function Rules() {
                 hint="Adds Re-confirmed, for a guest who said again that they are coming." />
               <Check {...tick('enable_arrived_status')} label="Mark guests as Arrived"
                 hint="Adds Arrived, between Confirmed and Seated. Off if you seat guests as they come in." />
-              <SaveRow {...saveRules('flow')} />
+              <SaveRow {...saveRules('flow')}>{refused === 'flow' && <Refused elsewhere />}</SaveRow>
             </Section>
           </form>
 
