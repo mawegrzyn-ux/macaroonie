@@ -13,8 +13,9 @@ export function Section() {
     <section id="team" data-help="">
       <H2>Logins</H2>
       <P>
-        Manage who has access to your restaurant's admin portal. Invite team members,
-        assign roles, and control what each person can see and do.
+        The people who can sign in to the office, and what each may do. Tap a person to change their role, email them a new
+        password or stop them signing in. Only owners and admins see this page&apos;s list, whatever a role of your own
+        is set to, and only an owner can change anything here.
       </P>
 
       <H3>Roles</H3>
@@ -28,71 +29,58 @@ export function Section() {
         ]}
       />
       <P>
-        That is how the four roles start; an owner can change what each one can do on{' '}
-        <strong>Roles and access</strong>, under Roles, and make roles of your own. The Logins page always says what a
-        role can do today, in <strong>Role permissions</strong> at the foot of the page and under the role
-        list when you invite someone: how many areas it can change, use and see, and the first few by name.
+        That is how the four roles start. An owner changes what each one can do on <strong>Roles and access</strong>, and can
+        add roles of your own. <strong>What each role can do</strong>, at the foot of this page, always says how it is today,
+        and so does the line under the role when you invite someone.
       </P>
 
-      <H3>Inviting a team member</H3>
+      <H3>Inviting someone</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Go to <strong>Logins</strong> in the menu.</li>
-        <li>Click <strong>Invite</strong> (top right). Only owners see this button.</li>
-        <li>
-          Enter the team member's email, optional full name, and choose a role. The line under the
-          role says what it can do; <strong>The full list is on Roles and access, under Roles</strong> opens it.
-        </li>
-        <li>Click <strong>Send invite</strong>.</li>
-        <li>
-          The team member receives an email with a link to set their password and
-          join your restaurant. Once they accept, they can log in straight away with the
-          role you chose. Their row shows an "Invite pending" badge until they first log in.
-        </li>
+        <li>Go to <strong>Logins</strong> and tap <strong>Invite someone</strong>.</li>
+        <li>Type their email and name, and pick a role.</li>
+        <li>Tap <strong>Send the invitation</strong>. They get an email with a link to choose a password.</li>
+        <li>Until they first sign in, their row says <strong>Invited, hasn&apos;t signed in yet</strong>. Tap it to send the
+          invitation again.</li>
       </ol>
       <InfoBox type="info">
-        You no longer need to touch the Auth0 dashboard — invitations, role changes,
-        deactivation, and password resets are all handled here. (If you see an amber
-        banner saying "Auth0 invitations not configured", ask your platform admin to
-        fill in the Auth0 management credentials on the API.)
+        If the button says <strong>Add them</strong>, invitations can&apos;t be emailed yet: the person is added to the list,
+        and their row says <strong>Added, with no invitation sent</strong>. Ask Macaroonie support, or let the person
+        know yourself. When Invite someone is greyed out, your group&apos;s sign-in isn&apos;t set up yet: the page says so.
       </InfoBox>
 
       <H3>Changing a role</H3>
       <P>
-        Owners can change any team member's role using the list next to their name. Picking
-        another role asks first, under the person: it names both roles and says in how many areas they
-        will be able to do more or less. <strong>Yes, change the role</strong> does it; keeping the old
-        role leaves everything as it was. The change takes effect immediately for in-app permissions. A Timeline or Online orders
-        board they already have open keeps its live updates for up to an hour, then follows the new
-        role. The next time the user signs in, their session also reflects the new role at the Auth0
-        level. You cannot change your own role.
+        Tap the person, then pick another role. It asks first, and says in how many areas they will be able to do more or
+        less. It applies straight away. You can&apos;t change your own role. A Timeline or Online orders page they already
+        have open may keep its live updates for up to an hour.
       </P>
       <P>
         A role your group made replaces the one the person had. An owner who is given one can no
         longer invite people, change roles or switch areas on or off, and an admin loses what only
         owners and admins can do, such as seeing this page, refunding a deposit and setting up card
         payments. The question says so before you change it. To give it back, pick{' '}
-        <strong>Owner</strong> or <strong>Admin</strong> in the list again.
+        <strong>Owner</strong> or <strong>Admin</strong> again.
       </P>
 
       <H3>Resetting a password</H3>
       <P>
-        Click the <strong>key icon</strong> next to a member to send them a password reset
-        email. They get a one-time link to set a new password — you never see or handle
-        the password yourself. The icon turns green for a moment to confirm the email was
-        sent.
+        Tap the person, then <strong>Email them a new password link</strong>. The link works once, and you never see the
+        password.
       </P>
 
-      <H3>Deactivating a member</H3>
+      <H3>Stopping someone signing in</H3>
       <P>
-        Tap the <strong>X</strong> next to a member to deactivate them. It asks first:{' '}
-        <strong>Yes, deactivate</strong>, or <strong>Keep them active</strong>. They can&apos;t get into
-        your restaurant any more, even if they are signed in now. The one thing that can last a little
-        longer: live updates on a Timeline or Online orders board they already have open stop within
-        the hour. Nothing they did is deleted. To let them back in, tap <strong>Reactivate</strong> in
-        the "Deactivated" section at the bottom: they have the role they had before, with no new invite.
+        Tap the person, then <strong>Stop them signing in</strong>. It asks first. They are shut out at once, even if they are
+        signed in now, and nothing they did is deleted. They move to <strong>Can&apos;t sign in</strong>, under the others:{' '}
+        <strong>Let them back in</strong> gives them the role they had, with no new invitation.
+      </P>
+      <H3>Deleting a login</H3>
+      <P>
+        <strong>Delete this login</strong>, in the same window, takes the person off the list for good. What they did is kept.
+        To have them back you invite them again, so stop them signing in instead if they may return.
       </P>
 
-      <H3>Switching between tenants</H3>
+      <H3>Switching between restaurant groups</H3>
       <P>
         If you have access to more than one restaurant group, <strong>Switch restaurant</strong> is under
         your own key at the foot of the menu (your initials). Pick a group and the office opens in it.
@@ -100,10 +88,10 @@ export function Section() {
 
       <H3>Platform admins</H3>
       <P>
-        Platform admins are Macaroonie staff who can manage all tenants. They see a
+        Platform admins are Macaroonie staff who look after every restaurant group. They see a
         <strong> Platform</strong> section in the menu (under More, shield icon) and
-        can create, edit, and deactivate tenants from the platform dashboard. Platform
-        admins bypass all role restrictions within any tenant.
+        can add a group, change it and switch it off there. No role holds
+        a platform admin back in any group.
       </P>
       <P>
         The platform dashboard's <strong>Registered interest</strong> tab lists everyone who filled in
@@ -113,16 +101,16 @@ export function Section() {
         <strong>Open</strong> hides closed ones; <strong>All</strong> shows everything.
       </P>
       <P>
-        The <strong>Services</strong> tab&apos;s Platform status shows whether Macaroonie is up, running slow or
+        <strong>How the platform is running</strong>, on the <strong>Services</strong> tab, shows whether Macaroonie is up, running slow or
         down, and why. Platform admins are emailed when it has been <strong>down</strong> for two minutes or
         <strong> slow</strong> for half an hour, and again when it is <strong>back up</strong>; each once a spell.
         The card says when the last one was sent. The emails go from the platform&apos;s own email account, so
         they need its email key set on the server.
       </P>
 
-      <H3>A tenant&apos;s card payments: Stripe Connect or its own Stripe account</H3>
+      <H3>A group&apos;s card payments: Stripe Connect or its own Stripe account</H3>
       <P>
-        Tap a tenant on the <strong>Tenants</strong> tab: its edit card has a <strong>Card payments (Stripe)</strong>{' '}
+        Tap a group on the <strong>Groups</strong> tab: it opens with a <strong>Card payments</strong>{' '}
         part with its own <strong>Save card payments</strong> button. Only platform admins can change it; the group sees
         which it is on its Your Stripe account card.
       </P>
@@ -130,44 +118,42 @@ export function Section() {
         <li><strong>Through Macaroonie (Stripe Connect)</strong>, the default: the group connects a Stripe account to the
           platform, payments use the platform&apos;s keys (Payments tab) and the online ordering fee is taken from each
           card payment.</li>
-        <li><strong>The group&apos;s own Stripe account</strong>: not linked to the platform&apos;s Stripe. The group&apos;s
+        <li><strong>On the group&apos;s own Stripe account</strong>: not linked to the platform&apos;s Stripe. The group&apos;s
           owner or admin then adds their account&apos;s keys in Your Stripe account (Online ordering setup, Card machines or Gift
           vouchers, Settings); online orders, deposits, gift voucher sales and Stripe card machines use them. No platform
           fee is taken: Stripe allows one only through Connect, so orders and voucher sales record a fee of 0. The
-          tenants list marks such a tenant <strong>Own Stripe</strong>.</li>
+          list marks such a group <strong>Own Stripe</strong>.</li>
         <li>Moving a group back to Connect asks first: its own keys are removed and the payment notices taken off its
           Stripe account. Payments already taken stay where they were paid; one taken on an account the group no longer
           uses can only be refunded in that account&apos;s Stripe dashboard. Switch when nobody is paying (out of hours):
           a guest paying at that moment may need refunding by hand.</li>
       </ul>
 
-      <H3>Creating a new tenant (master franchisee)</H3>
+      <H3>Adding a new restaurant group</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Open <strong>Platform</strong> from the menu (platform admins only) and stay on its <strong>Tenants</strong> tab.</li>
-        <li>Click <strong>+ New tenant</strong>.</li>
+        <li>Open <strong>Platform</strong> from the menu (platform admins only) and stay on its <strong>Groups</strong> tab.</li>
+        <li>Press <strong>New group</strong>.</li>
         <li>
-          Enter the <strong>Account name</strong> (e.g. "Wingstop UK"), a slug
-          (lowercase, hyphenated — e.g. <code>wingstop-uk</code>), and pick a plan. The account name is used
+          Type the <strong>Account name</strong> (e.g. "Wingstop UK") and a <strong>Short name</strong>
+          (small letters, digits and hyphens, e.g. <code>wingstop-uk</code>), and pick a plan. The account name is used
           wherever the group has no Brand name of its own (Brand &amp; theme).
         </li>
         <li>
-          Leave <strong>Auto-provision Auth0 organisation</strong> ticked (recommended).
-          The API will create the Auth0 org, enable Username/Password + Google login,
-          and turn on auto-membership — all the Auth0 dashboard work happens
-          automatically.
+          Leave <strong>Set up its sign-in for me</strong> ticked. It makes the group&apos;s Auth0
+          organisation, with passwords and Google sign-in, so there is nothing to do in Auth0 itself.
         </li>
-        <li>Click <strong>Create tenant</strong>. The tenant appears in the list immediately.</li>
+        <li>Press <strong>Add the group</strong>. It is in the list at once.</li>
         <li>
           Tap your own key at the foot of the menu, then <strong>Switch restaurant</strong>, to enter
-          the new tenant. Then go
+          the new group. Then go
           to <strong>Logins</strong> and invite the franchise owner.
         </li>
       </ol>
       <InfoBox type="info">
-        If auto-provisioning isn't available (the platform's Auth0 management
-        credentials don't include the org-creation scopes) the form shows a warning
-        and the Auth0 Org ID field becomes required — paste an org id you've
-        created manually in the Auth0 dashboard.
+        If the Auth0 organisation couldn&apos;t be made, the group is still added and the window says why.
+        Nobody can sign in to it until it has one: make the organisation in Auth0, then open the group
+        and paste its id. To shut a group out, open it, set Switched on to Off and save: it asks first, and
+        nothing is deleted.
       </InfoBox>
     </section>
   )

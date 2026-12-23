@@ -73,8 +73,8 @@ const NavItemBody = z.object({
   sort_order:         z.number().int().optional(),
 }).refine(b => b.kind === 'section' || !!b.route, { message: 'route is required for a link item' })
 
+// Where it sits is PATCH /items/:id/reparent's alone, which checks it.
 const NavItemPatch = z.object({
-  parent_id:          z.string().uuid().nullable().optional(),
   label:              z.string().min(1).max(100).optional(),
   description:        Description,
   icon:               z.string().max(60).nullable().optional(),
@@ -161,6 +161,14 @@ export default async function navRoutes(app) {
         if (parent_id === item.id) throw httpError(400, 'An item cannot be its own parent')
         const [parent] = await tx`SELECT id, kind FROM nav_items WHERE id = ${parent_id} AND tenant_id = ${req.tenantId}`
         if (!parent) throw httpError(404, 'Parent nav item not found')
+        // Under one of its own: the whole branch would hang from itself and leave the menu.
+        const [loop] = await tx`
+          WITH RECURSIVE up AS (
+            SELECT id, parent_id FROM nav_items WHERE id = ${parent_id} AND tenant_id = ${req.tenantId}
+            UNION
+            SELECT n.id, n.parent_id FROM nav_items n JOIN up ON n.id = up.parent_id WHERE n.tenant_id = ${req.tenantId}
+          ) SELECT 1 AS yes FROM up WHERE id = ${item.id}`
+        if (loop) throw httpError(400, 'A section can\'t go inside one of its own')
       }
 
       const oldParentId = item.parent_id
@@ -200,13 +208,6 @@ export default async function navRoutes(app) {
     if (!fields.length) throw httpError(400, 'No fields to update')
 
     return withTenant(req.tenantId, async tx => {
-      if (body.parent_id !== undefined && body.parent_id === req.params.id) {
-        throw httpError(400, 'An item cannot be its own parent')
-      }
-      if (body.parent_id) {
-        const [parent] = await tx`SELECT id FROM nav_items WHERE id = ${body.parent_id} AND tenant_id = ${req.tenantId}`
-        if (!parent) throw httpError(404, 'Parent nav item not found')
-      }
       if (body.hidden_role_ids) body.hidden_role_ids = await ownRoleIds(tx, req.tenantId, body.hidden_role_ids)
       const [row] = await tx`
         UPDATE nav_items

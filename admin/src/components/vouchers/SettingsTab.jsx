@@ -170,7 +170,7 @@ export default function SettingsTab({ data, canManage }) {
             Your group&apos;s newsletter sentence, the one online orders show too. Change it in{' '}
             {dirty
               ? <span>Settings, Your business (save your changes here first)</span>
-              : <Link to="/settings" className="underline font-medium" data-testid="vch-consent-newsletter-link">Settings, Your business</Link>}.
+              : <Link to="/settings?tab=business" className="underline font-medium" data-testid="vch-consent-newsletter-link">Settings, Your business</Link>}.
           </p>
         </div>
         <p className="text-sm text-muted-foreground" data-testid="vch-consent-privacy">

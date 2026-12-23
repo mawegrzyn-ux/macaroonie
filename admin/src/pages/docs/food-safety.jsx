@@ -98,6 +98,13 @@ export function Section() {
         range from 75°C. A temperature sent again also sets who took it and when, and a fridge&apos;s fires
         its rules as <Mono>POST</Mono> does.
       </P>
+      <P>
+        Until 23 Dec 2026 an action or a note judged the reading again by comparing text.
+        Migration 406 put right the marks that could be shown to come from it, and set{' '}
+        <Mono>mark_corrected_at</Mono> on those rows of <Mono>fs_temp_logs</Mono> and{' '}
+        <Mono>fs_hold_checks</Mono>; logging the reading again, or changing
+        its temperature, clears it.
+      </P>
       <H3>How a reading saves</H3>
       <P>
         A box starts at <Mono>min_temp_c</Mono>, the low end of the safe range, when there is no reading, so the steppers

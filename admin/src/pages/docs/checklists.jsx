@@ -89,7 +89,10 @@ export function Section() {
         CAFE_MANAGER workbook into checklist instances and food-safety logs. It never creates
         checklist templates: each checklist sheet is matched to an existing template of the same
         frequency whose task labels cover at least half of the sheet's columns. Preview and
-        commit run the same code; only the transaction outcome differs. Reruns only fill gaps.
+        commit run the same code; only the transaction outcome differs. Reruns only fill gaps. The page
+        (<Mono>pages/LegacyImport.jsx</Mono>, words in <Mono>components/foodSafety/oldRecordsWords.js</Mono>) checks
+        first and adds after a question that names the venue; an answer counts only for the venue and the file it
+        was asked with.
       </P>
       <DataTable
         head={['Sheet', 'Goes to']}

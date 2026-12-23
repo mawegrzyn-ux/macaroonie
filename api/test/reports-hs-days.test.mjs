@@ -293,7 +293,7 @@ test('checklist parts need Checklists; a role without them can\'t group or filte
     { subject: 'safety.days', values: measures(['days']), filters: [{ field: 'status', op: 'in', value: ['red'] }] },
     { subject: 'safety.days', kind: 'list', rows: ['date', 'fs_status'], sort: [{ by: 'missed', dir: 'desc' }] },
   ]) assert.equal((await refused(run(spec, undefined, { levels: FS }))).status, 403, JSON.stringify(spec))
-  // Without Food safety logs the days can't be reported on at all.
+  // Without Food safety the days can't be reported on at all.
   assert.equal((await refused(run({ subject: 'safety.days', values: measures(['days']) }, undefined, { levels: { checklists: 'view' } }))).status, 403)
   // With both, every part.
   const all = await run({ subject: 'safety.days', rows: ['status'], values: measures(['days', 'due_total']), filters: [inPeriod(HS.from, HS.to)] }, undefined, { levels: { ...FS, checklists: 'view' } })

@@ -463,7 +463,7 @@ result. Each suite opens to its files, and each file to its tests. Each test sho
 | Browser checks | `macaroonie_test_<HARNESS_DB>` | No |
 | Pepper evaluation | A test-env database, emptied before each trial | No |
 | Kiosk demo data, Play Store pictures | Their own test-env databases | No |
-| Office: Test data, Clear test bookings | The group's own bookings, only those the generator marked, never one with a payment (wave 0) | Marked test bookings only |
+| Office: Test data, Delete test bookings | The group's own bookings, only those the generator marked, never one with a payment (wave 0) | Marked test bookings only |
 | Smart report check, forecast notes check | Whatever `api/.env` names. Neither wipes. The forecast notes check writes a notes row and can remake Pepper's figures for the week | Only if run on the server |
 
 ### 2.2 Gaps the page shows

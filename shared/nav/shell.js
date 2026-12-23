@@ -15,8 +15,9 @@ export const pages = [
   {
     path: '/settings', label: 'Settings', icon: 'SlidersHorizontal', module: 'settings',
     section: 'Admin', order: 30, catalogOrder: 830,
-    keywords: 'settings theme colour timeline appearance preferences status colours',
-    description: 'Your own settings: colours, the timeline view and booking status colours.',
+    accepts: ['tab'], tabs: ['business', 'look', 'fields', 'rules', 'devices', 'notices', 'device'],
+    keywords: 'settings business company legal name privacy newsletter theme colour look appearance own custom fields rules automation shared device tablet pin notices notifications timeline status colours preferences',
+    description: 'Your business details, the office\'s look, your own fields, rules, shared devices, your notices and how this device shows the Timeline.',
   },
   {
     path: '/nav-designer', label: 'Side menu', icon: 'Compass', module: 'nav_designer',

@@ -249,8 +249,8 @@ export function Section() {
       <P>
         A configurable thick vertical line marks the start time of the first sitting for the day.
         It spans the full height of the Timeline — through the header row and all table rows — so you
-        can see at a glance when service begins. Colour and visibility are controlled in{' '}
-        <strong>Settings → Appearance → Opening hour line</strong>.
+        can see at a glance when service begins. Change its colour or turn it off in{' '}
+        <strong>Settings, This device</strong>.
       </P>
 
       <H3>Overlapping bookings</H3>

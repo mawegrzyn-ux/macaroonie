@@ -441,7 +441,7 @@ test('the delete-account page: the app and the company, the two ways to ask, wha
   assert.ok(article.indexOf('<ol class="ask-steps">') < article.indexOf('<h2 id="what-happens">'), 'the steps come first')
   const items = steps[1].split('<li>').slice(1)
   assert.equal(items.length, 2, 'two ways to ask')
-  for (const words of ['Ask your employer', 'Owner role', '<strong>Logins</strong>', '<strong>Delete permanently</strong>', '<strong>Delete</strong>', '<strong>Deactivate</strong> is not the same']) {
+  for (const words of ['Ask your employer', 'Owner role', '<strong>Logins</strong>', '<strong>Delete this login</strong>', '<strong>Yes, delete it</strong>', '<strong>Stop them signing in</strong> is not the same']) {
     assert.ok(items[0].includes(words), 'step 1: ' + words)
   }
   const mailto = 'mailto:' + COMPANY.email + '?subject=Delete%20my%20Macaroonie%20account&body='
@@ -466,7 +466,7 @@ test('the delete-account page: the app and the company, the two ways to ask, wha
   for (const [, data, outcome] of rows) {
     assert.match(outcome, /\d+ days|\buntil\b|\bwhen\b|\bdecides\b|as long as/, 'the row for "' + data.slice(0, 50) + '" says what happens and for how long')
   }
-  // What Delete permanently leaves (rows kept by the person's sub) is said
+  // What Delete this login leaves (rows kept by the person's sub) is said
   // as kept until the person emails us, not left out.
   const row = start => {
     const r = rows.find(x => x[1].startsWith(start))
@@ -510,13 +510,13 @@ test('the delete-account page quotes what the screens say', async () => {
   const repo = new URL('../../', import.meta.url)
   const read = rel => fs.readFileSync(new URL(rel, repo), 'utf8')
   const team = read('admin/src/pages/Team.jsx')
-  for (const words of ['title="Delete permanently"', 'title="Deactivate"', 'Reactivate', 'This cannot be undone.']) assert.ok(team.includes(words), 'the Team page has ' + words)
-  assert.match(team, />\s*Delete\s*<\/button>/, 'the confirm button is Delete')
-  assert.ok(read('api/src/routes/team.js').includes('app.delete(\'/:userId/permanent\''), 'Delete permanently deletes the account')
+  for (const words of ['Delete this login', 'Stop them signing in', 'Let them back in']) assert.ok(team.includes(words), 'the Logins page has ' + words)
+  assert.ok(read('admin/src/lib/accessAsks.js').includes("yes: 'Yes, delete it'"), 'its question answers Yes, delete it')
+  assert.ok(read('api/src/routes/team.js').includes('app.delete(\'/:userId/permanent\''), 'Delete this login deletes the account')
   const notices = read('admin/src/components/notices/NoticeSettings.jsx')
   for (const words of ['Turn off here', 'Your devices']) assert.ok(notices.includes(words), 'Notices has ' + words)
-  // Remove this device is the bin's label (no words on screen), then Yes, remove.
-  assert.ok(notices.includes('<ConfirmDelete label="Remove this device" confirmLabel="Yes, remove"'), 'Notices has the bin Remove this device, then Yes, remove')
+  // Remove this device is the bin's label (no words on screen), then Yes, remove it.
+  assert.ok(notices.includes('<ConfirmDelete label="Remove this device" confirmLabel="Yes, remove it"'), 'Notices has the bin Remove this device, then Yes, remove it')
   const card = read('api/src/assets/loyaltyApp.js')
   for (const words of ['Your card and your data', 'Leave and delete my account', 'Type DELETE', '>Delete my account<', '[\'me\', \'Settings\']']) assert.ok(card.includes(words), 'the loyalty card has ' + words)
   // Your card and your data is on the Settings tab only (settingsHtml()).
@@ -540,7 +540,7 @@ test('the delete-account page quotes what the screens say', async () => {
 })
 
 test('the delete-account page and the emailed-request steps cover every table that keeps a person\'s sub', async () => {
-  // Delete permanently (routes/team.js) deletes only the users row, so every
+  // Delete this login (routes/team.js) deletes only the users row, so every
   // table that keeps a person's Auth0 sub outlives it. Each one is on the
   // page (what happens to it), and the steps for an emailed request
   // (docs/claude/outstanding/shell.md item 86) delete or clear it, or hand

@@ -90,12 +90,12 @@ export const COMMON_FIELDS = Object.freeze([
   { key: 'privacy_link', label: 'Privacy policy link', type: 'link', example: 'https://thaigarden.macaroonie.com/p/privacy', group: 'Business', maybe_empty: true },
 ].map(Object.freeze))
 
-/** A venue kind's location fields: its sender fills them. */
+/** A venue kind's fields: its sender fills them. */
 export const VENUE_FIELDS = Object.freeze([
-  { key: 'venue_name', label: 'Location name', type: 'text', example: 'Covent Garden', group: 'Location' },
-  { key: 'venue_address', label: 'Location address', type: 'multiline', example: '42 Long Acre, London WC2E 9LG', group: 'Location', maybe_empty: true },
-  { key: 'venue_phone', label: 'Location phone', type: 'text', example: '+44 20 7946 0958', group: 'Location', maybe_empty: true },
-  { key: 'venue_email', label: 'Location email', type: 'text', example: 'hello@example.com', group: 'Location', maybe_empty: true },
+  { key: 'venue_name', label: 'Venue name', type: 'text', example: 'Covent Garden', group: 'Venue' },
+  { key: 'venue_address', label: 'Venue address', type: 'multiline', example: '42 Long Acre, London WC2E 9LG', group: 'Venue', maybe_empty: true },
+  { key: 'venue_phone', label: 'Venue phone', type: 'text', example: '+44 20 7946 0958', group: 'Venue', maybe_empty: true },
+  { key: 'venue_email', label: 'Venue email', type: 'text', example: 'hello@example.com', group: 'Venue', maybe_empty: true },
 ].map(Object.freeze))
 
 /**

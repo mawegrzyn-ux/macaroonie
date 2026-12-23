@@ -185,9 +185,9 @@ test('menu links and Overview tiles only take the tenant\'s own roles', async ()
   assert.equal((await owner.post('/api/nav/items', { label: 'X', route: '/rota', hidden_role_ids: [otherRoles[0].id] })).status, 400)
   const okLink = await ok(owner.patch(`/api/nav/items/${link.id}`, { hidden_role_ids: [role('viewer').id, role('viewer').id] }))
   assert.deepEqual(okLink.hidden_role_ids, [role('viewer').id], 'duplicates dropped')
-  // A parent from another tenant is refused too.
+  // A parent from another tenant is refused too (moves are reparent's alone).
   const otherLink = await ok(as(B.owner, ids.b).post('/api/nav/items', { label: 'Theirs', route: '/rota', parent_id: null }))
-  assert.equal((await owner.patch(`/api/nav/items/${link.id}`, { parent_id: otherLink.id })).status, 404)
+  assert.equal((await owner.patch(`/api/nav/items/${link.id}/reparent`, { parent_id: otherLink.id, index: 0 })).status, 404)
 
   const tiles = await ok(owner.get('/api/dashboard-tiles'))
   assert.ok(tiles.length)

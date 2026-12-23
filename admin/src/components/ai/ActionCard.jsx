@@ -30,14 +30,14 @@ const STATUS_TEXT = {
 
 const sameWord = (a, b) => String(a ?? '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** The card's before and after lines: "Now" beside "After" (stacked when narrow). */
-export function BeforeAfter({ before, after, className }) {
+/** The card's before and after lines side by side (stacked when narrow): "Now" while it waits, "Before" once it is done. */
+export function BeforeAfter({ before, after, done, className }) {
   if (!before?.length && !after?.length) return null
   return (
     <div className={cn('grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm', className)} data-testid="card-before-after">
       {before?.length > 0 && (
         <div className="rounded-md border bg-muted/30 px-2.5 py-1.5" data-testid="card-before">
-          <div className="text-xs font-medium text-muted-foreground">Now</div>
+          <div className="text-xs font-medium text-muted-foreground">{done ? 'Before' : 'Now'}</div>
           {before.map((l, i) => <div key={i} className="break-words">{l}</div>)}
         </div>
       )}
@@ -112,7 +112,7 @@ export default function ActionCard({ card, decide, busy: turnBusy = false }) {
       <div className="px-3 py-2 text-sm space-y-0.5">
         {(card.lines || []).map((l, i) => <div key={i} className={i === 0 ? 'font-medium' : ''}>{l}</div>)}
       </div>
-      <BeforeAfter before={card.before} after={card.after} className="px-3 pb-2" />
+      <BeforeAfter before={card.before} after={card.after} done={card.status !== 'pending'} className="px-3 pb-2" />
       {card.warnings?.length > 0 && (
         <div className="mx-3 mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 flex items-start gap-2">
           <CircleAlert className="w-4 h-4 shrink-0 mt-0.5" />

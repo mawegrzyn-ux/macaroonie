@@ -20,8 +20,11 @@ export function Section() {
       <H3>Testing the widget</H3>
       <P>
         Before embedding on your website, use the built-in test page at{' '}
-        <strong>Try the booking widget</strong> in the menu. This runs the full booking flow in your
-        browser so you can confirm slots appear correctly and bookings land in the Timeline.
+        <strong>Try the booking widget</strong> in the menu, at the venue in the bar at the top. It is the
+        real widget: a booking you make there is kept on the Timeline and the guest&apos;s emails are sent, so
+        cancel it when you have seen enough. Pick the day and the number of guests it starts with, and try a
+        light or dark background and a colour (only on that page). <strong>Send a test email</strong> sends one of
+        the booking emails with made-up details, with no booking made.
       </P>
 
       <H3>Guest booking flow</H3>
@@ -65,32 +68,13 @@ export function Section() {
         from "parking" on a popular slot indefinitely.
       </P>
 
-      <H3>Embedding on your website</H3>
+      <H3>Putting it on another website</H3>
       <P>
-        Add the following script tag to your website, replacing <code className="bg-muted px-1 rounded text-xs">YOUR_VENUE_ID</code> with
-        your venue's UUID (found on the Venues page):
+        Your Macaroonie website has the widget already. For another website, open{' '}
+        <strong>Booking widget</strong> in the menu: <strong>Share &amp; embed</strong>, near the foot of the
+        page, has a link and a piece of code for each venue. Paste the code where the widget should be. Its
+        colours and fonts are set on the same page.
       </P>
-      <pre className="bg-gray-900 text-green-300 text-xs rounded-lg p-4 overflow-x-auto mb-4 leading-relaxed">
-{`<script
-  src="https://your-domain.com/widget/loader.js"
-  data-venue-id="YOUR_VENUE_ID"
-  defer
-></script>
-<div id="macaroonie-widget"></div>`}
-      </pre>
-
-      <H3>Customising the widget appearance</H3>
-      <P>
-        The widget reads CSS custom properties from your website for theming. Add these to
-        your website's CSS to match your brand:
-      </P>
-      <pre className="bg-gray-900 text-green-300 text-xs rounded-lg p-4 overflow-x-auto mb-4 leading-relaxed">
-{`:root {
-  --booking-accent: #d97706;     /* Button and highlight colour */
-  --booking-radius: 8px;         /* Border radius */
-  --booking-font: 'Your Font';   /* Font family */
-}`}
-      </pre>
 
       <H3>Your name on other websites and apps</H3>
       <P>

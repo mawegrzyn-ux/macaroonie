@@ -17,13 +17,13 @@ export const objects = [
   {
     key: 'pepper.rules', label: 'Rule', plural: 'Rules', words: ['automation', 'when then', 'trigger'],
     table: 'pepper_rules',
-    page: '/settings',
+    page: '/settings', tab: 'rules',
     actions: ['make_rule', 'change_rule', 'switch_rule', 'delete_rule'],
   },
   {
     key: 'pepper.notices', label: 'Notice', plural: 'Notices', words: ['push notice', 'phone alert', 'notification'],
     table: 'push_devices',
-    page: '/settings',
+    page: '/settings', tab: 'notices',
     actions: ['send_notice'],
   },
   {

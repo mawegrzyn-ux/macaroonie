@@ -1,406 +1,214 @@
 // src/pages/FeatureRequests.jsx
 //
-// Cross-tenant feature request board with upvoting.
+// Feature requests (/feature-requests, module feature_requests): one list for
+// every restaurant group. Anyone with Manage asks for something and votes
+// (one vote a person, taken back with the same button); a platform admin says
+// where each one stands and puts it on the Backlog. The words are
+// components/platform/feedbackWords.js.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { X, Plus, ThumbsUp, ExternalLink } from 'lucide-react'
+import { Check, ChevronRight, Lightbulb, Loader2, Plus, ThumbsUp } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { format } from 'date-fns'
+import { inRole } from '@/components/InRole'
+import { dayWords, REQUEST_STATUS, requestsIn, requestsSentence, voteWords } from '@/components/platform/feedbackWords'
+import {
+  Btn, Chip, Drawer, EmptyPage, ErrorNote, Field, Modal, Note, PageHeader, Pick, SaveRow, Segmented, Tabs, ViewOnly, inputCls,
+} from '@/components/kit'
 
-// ── Constants ─────────────────────────────────────────────────
+const change = (qc, row) => qc.setQueriesData({ queryKey: ['feature-requests'] },
+  list => (Array.isArray(list) ? list.map(r => (r.id === row.id ? { ...r, ...row } : r)) : list))
 
-const STATUS_BADGE = {
-  submitted:    'bg-slate-100 text-slate-700',
-  under_review: 'bg-blue-100 text-blue-800',
-  planned:      'bg-purple-100 text-purple-800',
-  in_progress:  'bg-amber-100 text-amber-800',
-  shipped:      'bg-green-100 text-green-800',
-  declined:     'bg-red-100 text-red-800',
-}
-
-const STATUS_LABELS = {
-  submitted:    'Submitted',
-  under_review: 'Under Review',
-  planned:      'Planned',
-  in_progress:  'In Progress',
-  shipped:      'Shipped',
-  declined:     'Declined',
-}
-
-const STATUS_TABS = ['all', 'submitted', 'under_review', 'planned', 'in_progress', 'shipped', 'declined']
-const STATUSES = ['submitted', 'under_review', 'planned', 'in_progress', 'shipped', 'declined']
-
-function Badge({ children, className }) {
-  return (
-    <span className={cn('inline-flex items-center px-2 py-0.5 rounded text-xs font-medium', className)}>
-      {children}
-    </span>
-  )
-}
-
-// ── New request form ──────────────────────────────────────────
-
-function NewRequestModal({ onClose, onSave, isSaving }) {
+function AskFor({ onClose, onSent }) {
+  const api = useApi()
+  const qc = useQueryClient()
   const [title, setTitle] = useState('')
-  const [desc,  setDesc]  = useState('')
-
-  function handleSubmit(e) {
-    e.preventDefault()
-    if (!title.trim()) return
-    onSave({ title: title.trim(), description: desc.trim() || null })
-  }
-
+  const [desc, setDesc] = useState('')
+  const send = useMutation({
+    mutationFn: () => api.post('/feature-requests', { title: title.trim(), description: desc.trim() || null }),
+    onSuccess: row => { qc.invalidateQueries({ queryKey: ['feature-requests'] }); onSent(row) },
+  })
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">New feature request</h2>
-          <button onClick={onClose} className="p-1.5 rounded hover:bg-accent touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium mb-1">Title *</label>
-            <input
-              value={title}
-              onChange={e => setTitle(e.target.value)}
-              required
-              className="w-full border rounded px-3 py-2 text-sm bg-background touch-manipulation min-h-[44px]"
-              placeholder="What would you like to see?"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Description</label>
-            <textarea
-              value={desc}
-              onChange={e => setDesc(e.target.value)}
-              rows={4}
-              className="w-full border rounded px-3 py-2 text-sm bg-background touch-manipulation resize-none"
-              placeholder="Describe the feature and why it would be valuable…"
-            />
-          </div>
-          <div className="flex gap-2 pt-2">
-            <button
-              type="submit"
-              disabled={isSaving || !title.trim()}
-              className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium touch-manipulation min-h-[44px] disabled:opacity-50"
-            >
-              {isSaving ? 'Submitting…' : 'Submit request'}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 border rounded text-sm touch-manipulation min-h-[44px]"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+    <Modal title="Ask for something new" onClose={onClose} dirty={!!(title.trim() || desc.trim())}
+      footer={<>
+        <Btn kind="main" type="submit" form="ask-for" busy={send.isPending} disabled={!title.trim()}>Send the request</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>}>
+      <form id="ask-for" className="space-y-4" onSubmit={e => { e.preventDefault(); if (title.trim() && !send.isPending) send.mutate() }}>
+        <Field label="What would you like?">
+          <input value={title} onChange={e => setTitle(e.target.value)} maxLength={300} className={inputCls} placeholder="e.g. Print the prep list for tomorrow" />
+        </Field>
+        <Field label="What would it help you do? (optional)">
+          <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={4} className={cn(inputCls, 'h-auto py-2')} />
+        </Field>
+        <Note tone="info">Every restaurant group on Macaroonie sees this with your group&apos;s name, so they can vote for it. Leave out anything private.</Note>
+        <ErrorNote error={send.error} />
+      </form>
+    </Modal>
+  )
+}
+
+/** What a platform admin answers, with its own Save. */
+function Answer({ request, onDirty }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [status, setStatus] = useState(request.status)
+  const [notes, setNotes] = useState(request.admin_notes ?? '')
+  const dirty = status !== request.status || (notes || null) !== (request.admin_notes || null)
+  useEffect(() => { onDirty(dirty) }, [dirty, onDirty])
+  const refresh = () => qc.invalidateQueries({ queryKey: ['feature-requests'] })
+  const save = useMutation({
+    mutationFn: () => api.patch('/feature-requests/' + request.id, { status, admin_notes: notes || null }),
+    onSuccess: row => change(qc, row),
+    onSettled: refresh,
+  })
+  const promote = useMutation({
+    mutationFn: () => api.post('/feature-requests/' + request.id + '/promote'),
+    onSuccess: r => { change(qc, r.request); qc.invalidateQueries({ queryKey: ['backlog'] }) },
+    onSettled: refresh,
+  })
+  return (
+    <div className="rounded-xl bg-accent p-4 space-y-4">
+      <h3 className="text-base font-bold">Your answer</h3>
+      <Field label="Where it stands">
+        <Pick value={status} onChange={setStatus} options={Object.entries(REQUEST_STATUS).map(([value, s]) => ({ value, label: s.label }))} className="w-full" />
+      </Field>
+      <Field label="What we say about it" hint="Every restaurant group reads this.">
+        <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={4} className={cn(inputCls, 'h-auto py-2')} />
+      </Field>
+      <SaveRow dirty={dirty} mutation={save} mine={!(save.isSuccess && dirty)} onSave={() => save.mutate()} label="Save changes" />
+      <div className="border-t pt-4 space-y-2">
+        {request.promoted_to_backlog_id
+          ? <p className="text-sm">It is on the Backlog.</p>
+          : <Btn busy={promote.isPending} onClick={() => promote.mutate()}>Put it on the Backlog</Btn>}
+        <ErrorNote error={promote.error} />
       </div>
     </div>
   )
 }
 
-// ── Detail modal ──────────────────────────────────────────────
-
-function DetailModal({ request, onClose, isPlatformAdmin, onUpdate, isUpdating, onPromote, isPromoting }) {
-  const [status,     setStatus]     = useState(request.status)
-  const [adminNotes, setAdminNotes] = useState(request.admin_notes ?? '')
-
-  function handleSave() {
-    onUpdate({ status, admin_notes: adminNotes || null })
-  }
-
-  const isPromoted = request.promoted_to_backlog_id
-
+function Request({ request, onClose, isPlatformAdmin, vote }) {
+  const [dirty, setDirty] = useState(false)
+  const status = REQUEST_STATUS[request.status]
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6">
-        <div className="flex items-start justify-between mb-4 gap-3">
-          <h2 className="text-lg font-semibold leading-snug">{request.title}</h2>
-          <button onClick={onClose} className="p-1.5 rounded hover:bg-accent touch-manipulation shrink-0">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2 items-center">
-            <Badge className={STATUS_BADGE[request.status]}>{STATUS_LABELS[request.status]}</Badge>
-            {request.tenant_name && (
-              <span className="text-xs text-muted-foreground">{request.tenant_name}</span>
-            )}
-            <span className="ml-auto text-sm text-muted-foreground flex items-center gap-1">
-              <ThumbsUp className="w-3.5 h-3.5" />
-              {request.upvotes} vote{request.upvotes !== 1 ? 's' : ''}
-            </span>
-          </div>
-
-          {request.description && (
-            <div>
-              <p className="text-xs font-medium text-muted-foreground mb-1">Description</p>
-              <p className="text-sm whitespace-pre-wrap">{request.description}</p>
-            </div>
-          )}
-
-          {request.admin_notes && !isPlatformAdmin && (
-            <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
-              <p className="text-xs font-medium text-blue-700 mb-1">Admin notes</p>
-              <p className="text-sm text-blue-900">{request.admin_notes}</p>
-            </div>
-          )}
-
-          <p className="text-xs text-muted-foreground">
-            Submitted {format(new Date(request.created_at), 'd MMM yyyy')}
-          </p>
-
-          {isPromoted && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-blue-50 border border-blue-200">
-              <ExternalLink className="w-4 h-4 text-blue-600 shrink-0" />
-              <span className="text-sm text-blue-800">Promoted to backlog</span>
-            </div>
-          )}
-
-          {/* Platform admin controls */}
-          {isPlatformAdmin && (
-            <div className="space-y-3 border-t pt-4">
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Admin controls</p>
-              <div>
-                <label className="block text-sm font-medium mb-1">Status</label>
-                <select
-                  value={status}
-                  onChange={e => setStatus(e.target.value)}
-                  className="w-full border rounded px-3 py-2 text-sm bg-background touch-manipulation min-h-[44px]"
-                >
-                  {STATUSES.map(s => (
-                    <option key={s} value={s}>{STATUS_LABELS[s]}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Admin notes</label>
-                <textarea
-                  value={adminNotes}
-                  onChange={e => setAdminNotes(e.target.value)}
-                  rows={3}
-                  className="w-full border rounded px-3 py-2 text-sm bg-background touch-manipulation resize-none"
-                  placeholder="Visible to all tenants…"
-                />
-              </div>
-              <button
-                onClick={handleSave}
-                disabled={isUpdating}
-                className="w-full bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium touch-manipulation min-h-[44px] disabled:opacity-50"
-              >
-                {isUpdating ? 'Saving…' : 'Save changes'}
-              </button>
-              {!isPromoted && (
-                <button
-                  onClick={onPromote}
-                  disabled={isPromoting}
-                  className="w-full border rounded px-4 py-2 text-sm font-medium touch-manipulation min-h-[44px] hover:bg-accent disabled:opacity-50"
-                >
-                  {isPromoting ? 'Promoting…' : 'Promote to backlog'}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+    <Drawer title={request.title} onClose={onClose} dirty={dirty}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Chip tone={status?.tone}>{status?.label ?? request.status}</Chip>
+        <span className="flex-1 text-sm text-muted-foreground">
+          Asked {dayWords(request.created_at)}{request.tenant_name ? ' by ' + request.tenant_name : ''}
+        </span>
+        {vote}
       </div>
-    </div>
+      {request.description && <p className="text-base whitespace-pre-wrap break-words">{request.description}</p>}
+      {request.admin_notes && !isPlatformAdmin && (
+        <div className="rounded-xl bg-accent p-4 space-y-1">
+          <h3 className="text-base font-bold">What we say about it</h3>
+          <p className="text-sm whitespace-pre-wrap break-words">{request.admin_notes}</p>
+        </div>
+      )}
+      {request.promoted_to_backlog_id && !isPlatformAdmin && <p className="text-sm text-muted-foreground">It is on our list of work.</p>}
+      {isPlatformAdmin && <Answer request={request} onDirty={setDirty} />}
+    </Drawer>
   )
 }
 
-// ── Main page ─────────────────────────────────────────────────
-
-export default function FeatureRequests() {
-  const api         = useApi()
-  const queryClient = useQueryClient()
-
-  const { data: me } = useQuery({
-    queryKey: ['me'],
-    queryFn:  () => api.get('/me'),
-    staleTime: 120_000,
-  })
-
-  const [statusTab,  setStatusTab]  = useState('all')
-  const [sortMode,   setSortMode]   = useState('votes')
-  const [showCreate, setShowCreate] = useState(false)
-  const [selected,   setSelected]   = useState(null)
-
-  const { data: requests = [], isLoading } = useQuery({
-    queryKey: ['feature-requests', statusTab, sortMode],
-    queryFn:  () => {
-      const params = new URLSearchParams()
-      if (statusTab !== 'all') params.set('status', statusTab)
-      params.set('sort', sortMode)
-      return api.get(`/feature-requests?${params}`)
-    },
-    enabled: !!me,
-  })
-
-  const createMut = useMutation({
-    mutationFn: body => api.post('/feature-requests', body),
-    onSuccess:  () => {
-      queryClient.invalidateQueries({ queryKey: ['feature-requests'] })
-      setShowCreate(false)
-    },
-  })
-
-  const patchMut = useMutation({
-    mutationFn: ({ id, ...body }) => api.patch(`/feature-requests/${id}`, body),
-    onSuccess:  (data) => {
-      queryClient.invalidateQueries({ queryKey: ['feature-requests'] })
-      setSelected(data)
-    },
-  })
-
-  const upvoteMut = useMutation({
-    mutationFn: id => api.post(`/feature-requests/${id}/upvote`),
-    onSuccess:  () => queryClient.invalidateQueries({ queryKey: ['feature-requests'] }),
-  })
-
-  const promoteMut = useMutation({
-    mutationFn: id => api.post(`/feature-requests/${id}/promote`),
-    onSuccess:  () => {
-      queryClient.invalidateQueries({ queryKey: ['feature-requests'] })
-      queryClient.invalidateQueries({ queryKey: ['backlog'] })
-    },
-  })
-
+function FeatureRequests() {
+  const api = useApi()
+  const qc = useQueryClient()
+  const perm = usePermission('feature_requests')
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 120_000 })
   const isPlatformAdmin = me?.is_platform_admin ?? false
-  const { canManage } = usePermission('feature_requests')
+  const [view, setView] = useState('open')
+  const [sort, setSort] = useState('votes')
+  const [adding, setAdding] = useState(false)
+  const [sent, setSent] = useState(null)
+  const [openId, setOpenId] = useState(null)
+
+  const { data: requests, isLoading, error } = useQuery({
+    queryKey: ['feature-requests', 'all', sort],
+    queryFn: () => api.get('/feature-requests?sort=' + sort),
+    enabled: !!me,
+    placeholderData: old => old,
+  })
+  const votedAt = useRef({})
+  const upvote = useMutation({
+    mutationFn: id => api.post('/feature-requests/' + id + '/upvote'),
+    onSuccess: (r, id) => change(qc, { id, has_upvoted: r.upvoted, upvotes: r.upvotes }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['feature-requests'] }),
+  })
+  // The second tap of a double tap would take the vote straight back.
+  const voteFor = id => {
+    if (Date.now() - (votedAt.current[id] || 0) < 700) return
+    votedAt.current[id] = Date.now()
+    upvote.mutate(id)
+  }
+  const voteButton = r => (
+    <Btn onClick={() => voteFor(r.id)} disabled={!perm.canManage || upvote.isPending} aria-pressed={!!r.has_upvoted} data-testid="request-vote"
+      aria-label={(r.has_upvoted ? 'Take back your vote for ' : 'Vote for ') + r.title + ', ' + voteWords(r.upvotes)}
+      className={cn('min-w-[7.5rem] tabular-nums', r.has_upvoted && 'bg-foreground text-background hover:bg-foreground/90 office:hover:bg-foreground/90')}>
+      {r.has_upvoted ? <Check className="w-4 h-4" /> : <ThumbsUp className="w-4 h-4" />} {r.has_upvoted ? 'Voted' : 'Vote'} {r.upvotes}
+    </Btn>
+  )
+
+  const shown = requestsIn(requests || [], view)
+  const open = requests?.find(r => r.id === openId)
+  const add = <Btn kind="main" onClick={() => { setSent(null); setAdding(true) }}><Plus className="w-4 h-4" /> Ask for something new</Btn>
+  const none = { open: 'No open ideas.', shipped: 'Nothing built from a request yet.', declined: 'Nothing has been turned down.' }
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="p-6 max-w-7xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold">Feature requests</h1>
-          {canManage && (
-            <button
-              onClick={() => setShowCreate(true)}
-              className="flex items-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium touch-manipulation min-h-[44px]"
-            >
-              <Plus className="w-4 h-4" />
-              New request
-            </button>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Feature requests" says={requests ? requestsSentence(requests) : ' '}>
+        <ViewOnly perm={perm} />
+        {perm.canManage && requests?.length > 0 && add}
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          {sent && <Note tone="done" testid="request-sent">Sent. &quot;{sent.title}&quot; is in the list below, and this page says what becomes of it.</Note>}
+          <ErrorNote error={error} />
+          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+          {requests && !requests.length && (
+            <EmptyPage icon={Lightbulb} title="No requests yet" text="Is there something Macaroonie should do and doesn't? Ask for it here. The ideas with the most votes stand at the top.">
+              {perm.canManage && add}
+            </EmptyPage>
+          )}
+          {requests?.length > 0 && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <Tabs value={view} onChange={v => { setSent(null); setView(v) }} label="Requests" testid="request-tabs"
+                  tabs={[{ key: 'open', label: 'Open', count: requestsIn(requests, 'open').length }, { key: 'shipped', label: 'Built' }, { key: 'declined', label: 'Not going ahead' }, { key: 'all', label: 'All' }]} />
+                <Segmented value={sort} onChange={setSort} label="In which order" options={[{ value: 'votes', label: 'Most votes' }, { value: 'newest', label: 'Newest' }]} />
+              </div>
+              <ErrorNote error={upvote.error} />
+              {!shown.length && <p className="text-sm text-muted-foreground">{none[view]}</p>}
+              {shown.length > 0 && (
+                <div className="rounded-xl border divide-y overflow-hidden" data-testid="request-list">
+                  {shown.map(r => (
+                    <div key={r.id} className="flex items-center gap-3 pl-4 bg-background" data-testid="request-row">
+                      {voteButton(r)}
+                      {/* kit-ok: the rest of the row opens the request */}
+                      <button type="button" onClick={() => setOpenId(r.id)}
+                        className="flex-1 min-w-0 min-h-[72px] py-3 pr-4 flex items-center gap-3 text-left hover:bg-accent touch-manipulation">
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-base font-semibold break-words">{r.title}</span>
+                          <span className="block text-sm text-muted-foreground line-clamp-2">{r.description || 'Asked ' + dayWords(r.created_at) + (r.tenant_name ? ' by ' + r.tenant_name : '')}</span>
+                        </span>
+                        <Chip tone={REQUEST_STATUS[r.status]?.tone}>{REQUEST_STATUS[r.status]?.label ?? r.status}</Chip>
+                        <ChevronRight className="w-5 h-5 shrink-0 text-muted-foreground" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
-        {!canManage && <ReadOnlyNotice what="feature requests" className="mb-4" />}
-
-        {/* Controls */}
-        <div className="flex flex-wrap items-center gap-3 mb-4">
-          <div className="flex gap-1 overflow-x-auto">
-            {STATUS_TABS.map(tab => (
-              <button
-                key={tab}
-                onClick={() => setStatusTab(tab)}
-                className={cn(
-                  'px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap touch-manipulation transition-colors',
-                  statusTab === tab
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-accent',
-                )}
-              >
-                {STATUS_LABELS[tab] ?? 'All'}
-              </button>
-            ))}
-          </div>
-          <div className="ml-auto flex gap-1">
-            <button
-              onClick={() => setSortMode('votes')}
-              className={cn(
-                'px-3 py-1.5 rounded-md text-sm touch-manipulation transition-colors',
-                sortMode === 'votes' ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-accent',
-              )}
-            >
-              Top votes
-            </button>
-            <button
-              onClick={() => setSortMode('newest')}
-              className={cn(
-                'px-3 py-1.5 rounded-md text-sm touch-manipulation transition-colors',
-                sortMode === 'newest' ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-accent',
-              )}
-            >
-              Newest
-            </button>
-          </div>
-        </div>
-
-        {/* Card grid */}
-        {isLoading ? (
-          <div className="text-center py-20 text-muted-foreground text-sm">Loading…</div>
-        ) : requests.length === 0 ? (
-          <div className="text-center py-20 text-muted-foreground text-sm">No feature requests found.</div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {requests.map(req => (
-              <div
-                key={req.id}
-                className="border rounded-xl p-4 space-y-3 hover:border-primary/40 cursor-pointer touch-manipulation transition-colors"
-                onClick={() => setSelected(req)}
-              >
-                <div className="flex items-start gap-3">
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-medium text-sm leading-snug line-clamp-2">{req.title}</h3>
-                    {req.tenant_name && (
-                      <p className="text-xs text-muted-foreground mt-0.5">{req.tenant_name}</p>
-                    )}
-                  </div>
-                  <Badge className={cn('shrink-0', STATUS_BADGE[req.status])}>{STATUS_LABELS[req.status]}</Badge>
-                </div>
-                {req.description && (
-                  <p className="text-sm text-muted-foreground line-clamp-3">{req.description}</p>
-                )}
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={e => { e.stopPropagation(); upvoteMut.mutate(req.id) }}
-                    disabled={!canManage || upvoteMut.isPending}
-                    className={cn(
-                      'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border touch-manipulation transition-colors min-h-[44px]',
-                      req.has_upvoted
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'text-muted-foreground border-border hover:bg-accent',
-                    )}
-                  >
-                    <ThumbsUp className="w-3.5 h-3.5" />
-                    {req.upvotes}
-                  </button>
-                  <span className="text-xs text-muted-foreground ml-auto">
-                    {format(new Date(req.created_at), 'd MMM yyyy')}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Modals */}
-        {showCreate && (
-          <NewRequestModal
-            onClose={() => setShowCreate(false)}
-            onSave={body => createMut.mutate(body)}
-            isSaving={createMut.isPending}
-          />
-        )}
-
-        {selected && (
-          <DetailModal
-            request={selected}
-            onClose={() => setSelected(null)}
-            isPlatformAdmin={isPlatformAdmin}
-            onUpdate={body => patchMut.mutate({ id: selected.id, ...body })}
-            isUpdating={patchMut.isPending}
-            onPromote={() => promoteMut.mutate(selected.id)}
-            isPromoting={promoteMut.isPending}
-          />
-        )}
       </div>
+      {adding && <AskFor onClose={() => setAdding(false)} onSent={row => { setAdding(false); setView('open'); setSent(row) }} />}
+      {open && <Request key={open.id} request={open} onClose={() => setOpenId(null)} isPlatformAdmin={isPlatformAdmin} vote={voteButton(open)} />}
     </div>
   )
 }
+
+export default inRole('feature_requests', 'Feature requests', FeatureRequests)

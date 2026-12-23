@@ -37,6 +37,7 @@
  "areas": {
   "bookings": {
    "paths": [
+    "api/test/bookings-test-data-words.test.mjs",
     "admin/src/components/bookings/**",
     "admin/src/components/orders/ScheduleEditor.jsx",
     "admin/src/components/widget/**",
@@ -108,6 +109,7 @@
     "shared/test/deposits.test.mjs"
    ],
    "public": [
+    "admin/src/components/bookings/testDataWords.js",
     "admin/src/components/bookings/venueTime.js",
     "admin/src/components/bookings/BookingDrawer.jsx",
     "admin/src/components/bookings/NewBookingModal.jsx",
@@ -220,6 +222,14 @@
   },
   "core": {
    "paths": [
+    "admin/src/components/platform/feedbackWords.js",
+    "admin/src/components/platform/parts.jsx",
+    "admin/src/components/platform/platformWords.js",
+    "admin/src/components/team/**",
+    "admin/src/components/venues/**",
+    "api/test/core-feedback-words.test.mjs",
+    "api/test/core-office-pages.test.mjs",
+    "api/test/core-platform-words.test.mjs",
     "admin/.dtest/**",
     "admin/.env.example",
     "admin/index.html",
@@ -318,6 +328,8 @@
     "scripts/ensure-secrets-key.sh"
    ],
    "public": [
+    "admin/src/components/platform/parts.jsx",
+    "admin/src/components/platform/platformWords.js",
     "admin/src/components/SharedDevice.jsx"
    ]
   },
@@ -360,6 +372,7 @@
   },
   "emails": {
    "paths": [
+    "api/test/emails-page-words.test.mjs",
     "admin/src/components/emails/**",
     "admin/src/pages/EmailMonitoring.jsx",
     "admin/src/pages/EmailTemplates.jsx",
@@ -381,6 +394,7 @@
     "shared/test/email*.test.mjs"
    ],
    "public": [
+    "admin/src/components/emails/sentWords.js",
     "api/src/services/emailSvc.js",
     "api/src/services/guestEmails.js",
     "shared/emailDesign.js",
@@ -426,6 +440,7 @@
   },
   "hs": {
    "paths": [
+    "api/test/hs-old-records-words.test.mjs",
     "api/test/hs-reading-range.test.mjs",
     "api/test/hs-office-pages.test.mjs",
     "api/test/food-safety-range.test.mjs",
@@ -460,6 +475,7 @@
     "api/src/utils/checklistPeriod.js"
    ],
    "public": [
+    "admin/src/components/foodSafety/oldRecordsWords.js",
     "admin/src/components/checklists/shared.jsx",
     "admin/src/components/foodSafety/shared.jsx",
     "admin/src/components/hsActionLog/shared.jsx",
@@ -934,6 +950,8 @@
   },
   "ordering": {
    "paths": [
+    "admin/src/components/orders/setupWords.js",
+    "api/test/ordering-setup-words.test.mjs",
     "admin/src/components/orders/orderWords.js",
     "admin/src/components/orders/promotionWords.js",
     "api/test/ordering-office-pages.test.mjs",
@@ -997,6 +1015,8 @@
   },
   "pepper": {
    "paths": [
+    "api/test/pepper-new-venue-words.test.mjs",
+    "api/test/pepper-pages-words.test.mjs",
     "admin/src/components/ai/**",
     "admin/src/components/brand/**",
     "admin/src/components/forms/**",
@@ -1527,6 +1547,9 @@
   },
   "shell": {
    "paths": [
+    "admin/src/components/side-menu/**",
+    "api/test/shell-nav-loop.test.mjs",
+    "api/test/shell-side-menu-words.test.mjs",
     "admin/public/mobile-apple-touch-icon.png",
     "admin/public/mobile-icon.svg",
     "admin/public/mobile-pwa-192.png",

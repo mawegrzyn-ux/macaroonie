@@ -19,6 +19,7 @@ const { fillTenant } = await import('./support/fixtures.mjs')
 const { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } = await import('../src/middleware/auth.js')
 const { DEVICE_HEADER, ACT_HEADER } = await import('../src/middleware/sharedDevice.js')
 const { staffInstructions } = await import('../src/ai/prompts.js')
+const { getAiSettings, saveAiSettings } = await import('../src/ai/settings.js')
 const { searchNavTree } = await import('../../shared/navSearch.js')
 const { DEFAULT_NAV_TREE } = await import('../../shared/nav/index.js')
 // A namespace, so a missing export fails its own test rather than the file.
@@ -117,6 +118,26 @@ test('Open in Pepper hands over the words and the photo; Dismiss takes it off th
   assert.equal(row.status, 'dismissed')
   assert.ok(row.handled_by)
   assert.equal((await owner.post('/api/ai/captures/' + line.id + '/open', {})).status, 409)
+})
+
+test('Open in Pepper is refused while no chat can start, and the capture stays on the list', async () => {
+  const line = await ok(owner.post('/api/ai/captures', { venue_id: V, kind: 'text', note: 'Bread short by 14' }))
+  const had = await getAiSettings(ids.a)
+  const refused = async (settings, status, words) => {
+    await saveAiSettings(ids.a, settings)
+    try {
+      const res = await owner.post('/api/ai/captures/' + line.id + '/open', {})
+      assert.equal(res.status, status, JSON.stringify(res.json))
+      assert.match(res.json.error, words)
+      assert.ok((await waiting(owner)).some(i => i.id === line.id), 'still on the list')
+    } finally {
+      await saveAiSettings(ids.a, had)
+    }
+  }
+  await refused({ staff_enabled: false }, 403, /switched off/)
+  await refused({ monthly_token_limit: 0 }, 429, /allowance.*waits here/)
+  await ok(owner.post('/api/ai/captures/' + line.id + '/open', {}))
+  assert.ok(!(await waiting(owner)).some(i => i.id === line.id), 'opened once it can')
 })
 
 test('another group\'s captures are not found', async () => {

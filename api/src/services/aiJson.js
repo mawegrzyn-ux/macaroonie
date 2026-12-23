@@ -31,7 +31,7 @@ import { httpError } from '../middleware/error.js'
 import { activeKey, chatConfigured } from '../ai/apiKey.js'
 import { addUsage, searchesIn } from '../ai/context.js'
 import { chatUnitsLeft, personUnitsLeft, getAiSettings } from '../ai/settings.js'
-import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { ASSISTANT_NAME, NOT_SET_UP } from '../../../shared/assistant.js'
 
 // Helpers for the answer shapes: every property required, nothing nullable
 // ('' = not set), as structured outputs want.
@@ -44,7 +44,7 @@ export const oneOf = values => ({ type: 'string', enum: values })
 let client = null, clientKey = null
 async function anthropic() {
   const { key } = await activeKey()
-  if (!key) throw httpError(503, 'AI isn\'t set up on this server: a platform admin adds the key on the Platform page.')
+  if (!key) throw httpError(503, NOT_SET_UP)
   if (key !== clientKey) {
     client = new Anthropic({ apiKey: key, maxRetries: 2, timeout: 280_000 })
     clientKey = key
@@ -85,7 +85,7 @@ export function readAmount(v, { negative = false, max = 10_000_000 } = {}) {
 }
 
 export async function pepperOn(tenantId) {
-  if (!(await chatConfigured())) throw httpError(503, ASSISTANT_NAME + ' isn\'t set up on this server: a platform admin adds the AI key on the Platform page.')
+  if (!(await chatConfigured())) throw httpError(503, NOT_SET_UP)
   if (!(await getAiSettings(tenantId)).staff_enabled) throw httpError(403, ASSISTANT_NAME + ' is switched off for your group (' + ASSISTANT_NAME + ' > Settings).')
 }
 
