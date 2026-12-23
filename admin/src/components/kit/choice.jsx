@@ -72,7 +72,7 @@ export function Check({ checked, onChange, label, hint, disabled, testid, classN
   return (
     <label className={cn('flex items-start gap-3 min-h-[44px] py-1 cursor-pointer touch-manipulation office:min-h-[48px] office:py-2', disabled && 'opacity-50', className)}>
       <input type="checkbox" checked={!!checked} disabled={disabled} onChange={e => onChange(e.target.checked)}
-        className="w-5 h-5 mt-0.5 shrink-0 accent-[hsl(var(--primary))]" data-testid={testid} />
+        className="w-5 h-5 mt-0.5 shrink-0 accent-[hsl(var(--primary-ink,var(--primary)))]" data-testid={testid} />
       <span className="text-sm">
         <span className="font-medium">{label}</span>
         {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
