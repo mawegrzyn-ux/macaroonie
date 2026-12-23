@@ -23,7 +23,7 @@ const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 // Full-page daily declaration — hides MobileShell's own header and renders
 // one unified header instead (back to the day list, short date + status,
-// Submit/Unsubmit, sign out), rather than stacking DayView's own header
+// Send in / Open again, sign out), rather than stacking DayView's own header
 // underneath the shell's.
 function MobileDayDeclaration({ venueId, date, onBack }) {
   useHideMobileHeader()
@@ -45,17 +45,17 @@ function MobileDayDeclaration({ venueId, date, onBack }) {
           <SaveIndicator saving={dayState.saving} saved={dayState.saved} error={dayState.saveErr} />
         </div>
         {!dayState.isSubmitted && dayState.weekly && (
-          <span className="text-xs text-muted-foreground shrink-0 max-w-[7rem] leading-tight text-right">Submitted with the week</span>
+          <span className="text-xs text-muted-foreground shrink-0 max-w-[7rem] leading-tight text-right">Sent in with the week</span>
         )}
         {!dayState.isSubmitted ? (dayState.canSubmit && (
           <button type="button" disabled={dayState.submitPending} onClick={dayState.submit}
             className="h-12 px-3 rounded-lg bg-green-600 text-white text-sm font-medium touch-manipulation hover:bg-green-700 disabled:opacity-50 shrink-0">
-            {dayState.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Submit'}
+            {dayState.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Send in'}
           </button>
         )) : (dayState.canUnsubmit && (
           <button type="button" disabled={dayState.submitPending} onClick={dayState.unsubmit}
             className="h-12 px-3 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50 shrink-0">
-            {dayState.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Unsubmit'}
+            {dayState.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Open again'}
           </button>
         ))}
         <MobileMenu />
@@ -132,7 +132,7 @@ export default function MobileCashUp() {
 
       {weekData?.submit_mode === 'weekly' && (
         <div className="flex items-center justify-between gap-2 rounded-lg border bg-background p-2.5" data-testid="mobile-cash-weekly">
-          <p className="text-xs text-muted-foreground">This venue submits the whole week in one go.</p>
+          <p className="text-xs text-muted-foreground">This venue sends in the whole week at once.</p>
           <WeekSubmitButton venueId={venueId} weekStart={weekStart} />
         </div>
       )}

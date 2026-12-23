@@ -250,7 +250,7 @@ export function ReconSection({ venueId, setup }) {
           </div>
         </div>
       )}
-      <Toggle label="Fill the cash-up when the day is closed" hint="Off: fill it from Till reports when you're ready. A submitted cash-up day is never changed." checked={auto} onChange={setAuto} />
+      <Toggle label="Fill the cash-up when the day is closed" hint="Off: fill it from Till reports when you're ready. A day already sent in is never changed." checked={auto} onChange={setAuto} />
       <div className="flex flex-wrap items-center gap-3 pt-2 border-t">
         <Btn variant="primary" disabled={!dirty || save.isPending}
           onClick={() => save.mutate({ recon_map: { income: clean(map.income), takings: clean(map.takings), sc: clean(map.sc) }, recon_auto_fill: auto })}>

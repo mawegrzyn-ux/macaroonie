@@ -27,16 +27,18 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, subWeeks, parseISO } from 'date-fns'
-import { Check, Loader2, Plus, Trash2, Copy, Star, X, AlertTriangle } from 'lucide-react'
+import { Check, Loader2, Plus, Trash2, Copy, Star, AlertTriangle } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { Ask, Btn, Field, IconBtn, Pick, errorText, inputCls } from '@/components/kit'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 import { splitPay } from '@shared/payMethod.js'
 import {
   fmt, parseNum, getMonday, isoWeekDates, staffRateLabel, wageEntryForStaff, defaultWageEntries, leftBeforeWeek, PaidDaySelect,
-} from '@/pages/CashRecon'
+} from './parts'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { amountKeys } from '@/components/cashRecon/cashWords'
 
 const WIDE_MIN = 640
 
@@ -97,10 +99,7 @@ export function unpaidOf(r) {
 
 function MoneyField({ value, onChange, label, placeholder = '0.00', className }) {
   return (
-    <label className={cn(
-      'h-11 flex items-center gap-1 rounded-lg border bg-background px-2 text-sm focus-within:ring-2 focus-within:ring-primary/40',
-      className,
-    )}>
+    <label className={cn(inputCls, 'flex items-center gap-1 px-2 focus-within:ring-2 focus-within:ring-primary/40', className)}>
       <span className="text-muted-foreground">£</span>
       <input
         type="text"
@@ -108,8 +107,8 @@ function MoneyField({ value, onChange, label, placeholder = '0.00', className })
         aria-label={label}
         value={value ?? ''}
         placeholder={placeholder}
-        onChange={e => onChange(e.target.value.replace(/[^0-9.]/g, ''))}
-        className="w-full min-w-0 bg-transparent text-right tabular-nums outline-none touch-manipulation"
+        onChange={e => onChange(amountKeys(e.target.value).replace(/-/g, ''))}
+        className="w-full min-w-0 bg-transparent text-right tabular-nums outline-none touch-manipulation" // kit-ok: inside the money box above
       />
     </label>
   )
@@ -177,6 +176,7 @@ export function WeekWagesEditor({
   // an array = unsaved edits. Reset whenever the venue or week changes.
   const [draft, setDraft] = useState(null)
   const [notesDraft, setNotesDraft] = useState(null)
+  const [throwing, setThrowing] = useState(false)
   const [panel, setPanel] = useState(null)       // null | 'add' | 'copy'
   const [notice, setNotice] = useState(null)
   const [addStaffId, setAddStaffId] = useState('')
@@ -208,7 +208,7 @@ export function WeekWagesEditor({
 
   const copyOptions = useMemo(() => Array.from({ length: 8 }, (_, i) => {
     const wk = getMonday(subWeeks(parseISO(weekStart), i + 1))
-    return { value: wk, label: `w/c ${format(parseISO(wk), 'd MMM yyyy')}${i === 0 ? ' (last week)' : ''}` }
+    return { value: wk, label: `Week of ${format(parseISO(wk), 'd MMM yyyy')}${i === 0 ? ' (last week)' : ''}` }
   }), [weekStart])
 
   // Typing a total makes the row a fixed amount (hours x rate no longer apply)
@@ -289,7 +289,7 @@ export function WeekWagesEditor({
       entries: rows.map(toPayload),
     }),
     onSuccess: () => { setDraft(null); setNotesDraft(null); setNotice({ tone: 'ok', text: 'Saved' }); invalidateWeek() },
-    onError: err => setNotice({ tone: 'error', text: err?.message || 'Save failed' }),
+    onError: err => setNotice({ tone: 'error', text: 'Not saved. ' + errorText(err) }),
   })
 
   const saveNow = save.mutateAsync
@@ -309,9 +309,9 @@ export function WeekWagesEditor({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['cash-recon-config', venueId] })
       const adhoc = rows.some(r => !r.staff_id)
-      setNotice({ tone: 'ok', text: adhoc ? 'Set as default (one-off names are not included)' : 'Set as the default list for new weeks' })
+      setNotice({ tone: 'ok', text: adhoc ? 'New weeks start with this list, without the one-off names.' : 'New weeks start with this list.' })
     },
-    onError: err => setNotice({ tone: 'error', text: err?.message || 'Could not set default' }),
+    onError: err => setNotice({ tone: 'error', text: errorText(err) }),
   })
 
   function addEntry() {
@@ -333,7 +333,7 @@ export function WeekWagesEditor({
         queryFn:  () => api.get(`/venues/${venueId}/cash-recon/wages/${wk}`),
       })
       const list = src?.entries ?? []
-      const label = `w/c ${format(parseISO(wk), 'd MMM')}`
+      const label = `the week of ${format(parseISO(wk), 'd MMM')}`
       if (list.length === 0) {
         setNotice({ tone: 'error', text: `No wages saved for ${label}` })
       } else {
@@ -343,7 +343,7 @@ export function WeekWagesEditor({
         setPanel(null)
       }
     } catch (err) {
-      setNotice({ tone: 'error', text: err?.message || 'Could not load that week' })
+      setNotice({ tone: 'error', text: errorText(err) })
     } finally {
       setCopying(false)
     }
@@ -365,8 +365,8 @@ export function WeekWagesEditor({
   const paid = round2(rows.reduce((s, r) => s + parseNum(r.cash_amount), 0))
   const left = round2(rows.reduce((s, r) => s + unpaidOf(r), 0))
   const GRID = showBank
-    ? 'grid grid-cols-[minmax(7rem,1.2fr)_6.5rem_6.5rem_10rem_7rem_minmax(7rem,1fr)_2.75rem] gap-2 items-center'
-    : 'grid grid-cols-[minmax(7rem,1.2fr)_6.5rem_10rem_7rem_minmax(7rem,1fr)_2.75rem] gap-2 items-center'
+    ? 'grid grid-cols-[minmax(7rem,1.2fr)_6.5rem_6.5rem_10rem_7rem_minmax(7rem,1fr)_3rem] gap-2 items-center'
+    : 'grid grid-cols-[minmax(7rem,1.2fr)_6.5rem_10rem_7rem_minmax(7rem,1fr)_3rem] gap-2 items-center'
 
   function bankField(r, idx) {
     return <MoneyField label={`${r.name} bank transfer`} value={r.bank_amount} onChange={v => update(idx, { bank_amount: v })} />
@@ -376,14 +376,14 @@ export function WeekWagesEditor({
     const cash = parseNum(r.cash_amount), tot = cashDueOf(r)
     if (parseNum(r.bank_amount) > parseNum(r.total) + 0.004) {
       return (
-        <p className="flex items-center gap-1.5 text-xs text-amber-700">
+        <p className="flex items-center gap-1.5 text-sm text-amber-800">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Bank transfer is more than the total.
         </p>
       )
     }
     if (cash > 0 && cash < tot - 0.004) {
       return (
-        <p className="flex items-center gap-1.5 text-xs text-amber-700">
+        <p className="flex items-center gap-1.5 text-sm text-amber-800">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
           {fmt(unpaidOf(r))} not paid. {r.staff_id ? "Carries to next week's rota pay." : 'One-off names don\'t carry over.'}
         </p>
@@ -391,7 +391,7 @@ export function WeekWagesEditor({
     }
     if (cash > tot + 0.004) {
       return (
-        <p className="flex items-center gap-1.5 text-xs text-amber-700">
+        <p className="flex items-center gap-1.5 text-sm text-amber-800">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Paid {fmt(round2(cash - tot))} more than the {parseNum(r.bank_amount) > 0 ? 'cash part' : 'total'}.
         </p>
       )
@@ -405,14 +405,10 @@ export function WeekWagesEditor({
     return (
       <div className="flex items-center gap-1 min-w-0">
         <MoneyField label={`${r.name} paid`} value={r.cash_amount} onChange={v => setPaid(idx, v)} className="flex-1 min-w-0" />
-        <button type="button" onClick={() => payInFull(idx)} disabled={due <= 0 || full}
-          aria-label={`Pay ${r.name} in full`}
-          className={cn(
-            'h-11 px-2 shrink-0 rounded-lg border text-xs font-medium touch-manipulation transition-colors disabled:cursor-default',
-            full ? 'bg-green-600 border-green-600 text-white disabled:opacity-100' : 'hover:bg-muted disabled:opacity-40',
-          )}>
+        <Btn onClick={() => payInFull(idx)} disabled={due <= 0 || full} aria-label={full ? `${r.name} is paid in full` : `Pay ${r.name} in full`}
+          className={cn('px-3', full && 'border-transparent bg-emerald-100 text-emerald-800 disabled:opacity-100')}>
           {full ? <Check className="w-4 h-4" /> : 'Full'}
-        </button>
+        </Btn>
       </div>
     )
   }
@@ -420,11 +416,7 @@ export function WeekWagesEditor({
   function removeButton(r, idx) {
     if (hideManage) return null
     return (
-      <button type="button" aria-label={`Remove ${r.name}`}
-        onClick={() => edit(rows.filter((_, i) => i !== idx))}
-        className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg text-destructive hover:bg-destructive/10 touch-manipulation">
-        <Trash2 className="w-4 h-4" />
-      </button>
+      <IconBtn icon={Trash2} danger label={`Take ${r.name} off this week`} onClick={() => edit(rows.filter((_, i) => i !== idx))} />
     )
   }
 
@@ -434,11 +426,11 @@ export function WeekWagesEditor({
     return (
       <span className={cn('min-w-0 block rounded', filledClass(fill, payKey(r), mine))} data-pepper={mine ? 'yes' : undefined}>
         <span className={cn('block truncate', big ? 'text-base font-semibold' : 'text-sm font-medium')} title={r.name}>{r.name}</span>
-        {!r.staff_id && <span className="block text-[10px] text-muted-foreground">one-off</span>}
+        {!r.staff_id && <span className="block text-xs text-muted-foreground">One-off</span>}
         {!showBank && parseNum(r.bank_amount) > 0 && (
-          <span className="block text-[10px] text-muted-foreground">{fmt(parseNum(r.bank_amount))} by bank</span>
+          <span className="block text-xs text-muted-foreground">{fmt(parseNum(r.bank_amount))} by bank</span>
         )}
-        {staff && staff.is_active === false && <span className="block text-[10px] text-muted-foreground">inactive</span>}
+        {staff && staff.is_active === false && <span className="block text-xs text-muted-foreground">No longer active</span>}
         <FilledMark fill={fill} k={payKey(r)} has={mine} />
       </span>
     )
@@ -448,23 +440,20 @@ export function WeekWagesEditor({
     <ReadOnlyFieldset disabled={readOnly}>
     <div ref={rootRef} className="space-y-2">
       {isNew && draft === null && rows.length > 0 && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {readOnly
             ? 'Nothing saved for this week yet.'
-            : `Nothing saved for this week yet. Filled from your ${config.wage_defaults?.length ? 'default list' : 'active staff'}; Save to keep it.`}
+            : `Nothing is saved for this week yet. This is ${config.wage_defaults?.length ? 'the list new weeks start with' : 'everyone on your staff'}: Save to keep it.`}
         </p>
       )}
 
       {rows.length > 0 && !hideBulk && (
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={payAllInFull}
-            className="h-11 px-4 rounded-lg bg-green-600 text-white text-sm font-semibold shadow-sm touch-manipulation hover:bg-green-700 active:bg-green-800 flex items-center gap-1.5">
-            <Check className="w-4 h-4" /> Pay everyone in full
-          </button>
+          <Btn onClick={payAllInFull}><Check className="w-4 h-4" /> Pay everyone in full</Btn>
           {!hidePaidOnForAll && (
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              Paid on for all
-              <PaidDaySelect weekStart={weekStart} value="" emptyLabel="Choose…" className="h-11"
+              Everyone paid on
+              <PaidDaySelect weekStart={weekStart} value="" emptyLabel="Pick a day"
                 onChange={day => { if (day) setAllPaidDays(day) }} />
             </label>
           )}
@@ -476,8 +465,8 @@ export function WeekWagesEditor({
       )}
 
       {rows.length > 0 && paidOnly && (
-        <div className="rounded-xl border">
-          <div className="flex items-center gap-2 px-2 py-1.5 border-b text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="rounded-xl border bg-background">
+          <div className="flex items-center gap-2 px-2 py-1.5 border-b text-sm font-medium text-muted-foreground">
             <span className="flex-1">Name</span>
             {showBank && <span className="w-28 shrink-0">Bank</span>}
             <span className="w-44 shrink-0">Paid</span>
@@ -500,8 +489,8 @@ export function WeekWagesEditor({
       )}
 
       {rows.length > 0 && !paidOnly && wide && (
-        <div className="rounded-xl border">
-          <div className={cn(GRID, 'px-2 py-1.5 border-b text-[11px] font-medium uppercase tracking-wide text-muted-foreground')}>
+        <div className="rounded-xl border bg-background">
+          <div className={cn(GRID, 'px-2 py-1.5 border-b text-sm font-medium text-muted-foreground')}>
             <span>Name</span><span>Total</span>{showBank && <span>Bank</span>}<span>Paid (cash)</span><span>Paid on</span><span>Notes</span><span />
           </div>
           <div className="divide-y">
@@ -512,12 +501,12 @@ export function WeekWagesEditor({
                   <MoneyField label={`${r.name} total`} value={r.total} onChange={v => setTotal(idx, v)} />
                   {showBank && bankField(r, idx)}
                   {paidCell(r, idx)}
-                  <PaidDaySelect weekStart={weekStart} value={r.paid_date} className="h-11 w-full min-w-0"
+                  <PaidDaySelect weekStart={weekStart} value={r.paid_date} className="w-full min-w-0"
                     disabled={parseNum(r.cash_amount) <= 0}
                     onChange={day => update(idx, { paid_date: day })} />
                   <input type="text" value={r.notes} placeholder="Notes" aria-label={`${r.name} notes`}
                     onChange={ev => update(idx, { notes: ev.target.value })}
-                    className="h-11 w-full min-w-0 rounded-lg border bg-background px-2 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40" />
+                    className={cn(inputCls, 'min-w-0 px-2')} />
                   {removeButton(r, idx)}
                 </div>
                 {unpaidNote(r)}
@@ -538,30 +527,30 @@ export function WeekWagesEditor({
               <div className="p-2 space-y-1.5">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[11px] text-muted-foreground mb-0.5">Total</span>
+                    <span className="block text-sm text-muted-foreground mb-0.5">Total</span>
                     <MoneyField label={`${r.name} total`} value={r.total} onChange={v => setTotal(idx, v)} />
                   </div>
                   {showBank && (
                     <div>
-                      <span className="block text-[11px] text-muted-foreground mb-0.5">Bank transfer</span>
+                      <span className="block text-sm text-muted-foreground mb-0.5">Bank transfer</span>
                       {bankField(r, idx)}
                     </div>
                   )}
                   <div>
-                    <span className="block text-[11px] text-muted-foreground mb-0.5">Paid (cash)</span>
+                    <span className="block text-sm text-muted-foreground mb-0.5">Paid (cash)</span>
                     {paidCell(r, idx)}
                   </div>
                   <div>
-                    <span className="block text-[11px] text-muted-foreground mb-0.5">Paid on</span>
-                    <PaidDaySelect weekStart={weekStart} value={r.paid_date} className="h-11 w-full"
+                    <span className="block text-sm text-muted-foreground mb-0.5">Paid on</span>
+                    <PaidDaySelect weekStart={weekStart} value={r.paid_date} className="w-full"
                       disabled={parseNum(r.cash_amount) <= 0}
                       onChange={day => update(idx, { paid_date: day })} />
                   </div>
                   <div>
-                    <span className="block text-[11px] text-muted-foreground mb-0.5">Notes</span>
+                    <span className="block text-sm text-muted-foreground mb-0.5">Notes</span>
                     <input type="text" value={r.notes} placeholder="Notes" aria-label={`${r.name} notes`}
                       onChange={ev => update(idx, { notes: ev.target.value })}
-                      className="h-11 w-full min-w-0 rounded-lg border bg-background px-2 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40" />
+                      className={cn(inputCls, 'min-w-0 px-2')} />
                   </div>
                 </div>
                 {unpaidNote(r)}
@@ -572,7 +561,7 @@ export function WeekWagesEditor({
       )}
 
       {rows.length > 0 && (
-        <div className="rounded-xl bg-muted/30 px-3 py-2 space-y-0.5 text-sm">
+        <div className="rounded-xl bg-muted px-4 py-3 space-y-1 text-base">
           {!paidOnly && <div className="flex justify-between"><span>Total</span><span className="tabular-nums">{fmt(total)}</span></div>}
           {showBank && <div className="flex justify-between"><span>Bank transfer</span><span className="tabular-nums">{fmt(bank)}</span></div>}
           <div className={cn('flex justify-between', paidOnly && 'font-semibold')}><span>Paid (cash)</span><span className="tabular-nums">{fmt(paid)}</span></div>
@@ -581,102 +570,68 @@ export function WeekWagesEditor({
       )}
 
       {panel === 'add' && (
-        <div className="rounded-xl border p-3 bg-muted/20 space-y-2">
+        <div className="rounded-xl border-2 border-foreground bg-background p-4 space-y-3">
           {addable.length > 0 && (
-            <select value={addStaffId} onChange={ev => { setAddStaffId(ev.target.value); setAddName('') }}
-              className="h-11 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation">
-              <option value="">Pick from staff list…</option>
-              {addable.map(s => (
-                <option key={s.id} value={s.id}>{s.name}{staffRateLabel(s) ? ` (${staffRateLabel(s)})` : ''}</option>
-              ))}
-            </select>
+            <Field label="From your staff">
+              <Pick value={addStaffId} onChange={v => { setAddStaffId(v); setAddName('') }} className="w-full">
+                <option value="">Pick a person</option>
+                {addable.map(s => <option key={s.id} value={s.id}>{s.name}{staffRateLabel(s) ? ` (${staffRateLabel(s)})` : ''}</option>)}
+              </Pick>
+            </Field>
           )}
-          <input type="text" value={addName} placeholder={addable.length > 0 ? 'or type a one-off name' : 'Name'}
-            onChange={ev => { setAddName(ev.target.value); setAddStaffId('') }}
-            className="h-11 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation" />
-          <div className="flex gap-2">
-            <button type="button" onClick={addEntry} disabled={!addStaffId && !addName.trim()}
-              className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">Add</button>
-            <button type="button" onClick={() => setPanel(null)}
-              className="flex-1 h-11 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+          <Field label={addable.length > 0 ? 'Or a one-off name' : 'Name'} hint="Someone paid this week who isn't on your staff list.">
+            <input type="text" value={addName} onChange={ev => { setAddName(ev.target.value); setAddStaffId('') }} className={inputCls} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Btn kind="main" onClick={addEntry} disabled={!addStaffId && !addName.trim()}>Add them</Btn>
+            <Btn onClick={() => setPanel(null)}>Cancel</Btn>
           </div>
         </div>
       )}
 
       {panel === 'copy' && (
-        <div className="rounded-xl border p-3 bg-muted/20 space-y-2">
-          <p className="text-xs text-muted-foreground">Replaces this week's list with the names and totals from:</p>
-          <select value={copyWeek || copyOptions[0].value} onChange={ev => setCopyWeek(ev.target.value)}
-            className="h-11 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation">
-            {copyOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          <div className="flex gap-2">
-            <button type="button" onClick={copyFrom} disabled={copying}
-              className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5">
-              {copying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />} Copy
-            </button>
-            <button type="button" onClick={() => setPanel(null)}
-              className="flex-1 h-11 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+        <div className="rounded-xl border-2 border-foreground bg-background p-4 space-y-3">
+          <Field label="Copy who and how much from" hint="It takes the place of the list above. Nobody is marked as paid.">
+            <Pick value={copyWeek || copyOptions[0].value} onChange={setCopyWeek} options={copyOptions} className="w-full" />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Btn kind="main" onClick={copyFrom} busy={copying}>Copy it</Btn>
+            <Btn onClick={() => setPanel(null)}>Cancel</Btn>
           </div>
         </div>
       )}
 
       {showWeekNotes && (
-        <label className="block">
-          <span className="block text-xs text-muted-foreground mb-1">Notes for the week</span>
-          <textarea value={weekNotes} rows={2} placeholder="Any notes for this week's wages…"
-            onChange={ev => { setNotesDraft(ev.target.value); setNotice(null) }}
-            className="w-full rounded-xl border bg-background px-3 py-2.5 text-base touch-manipulation resize-none focus:outline-none focus:ring-2 focus:ring-primary/40" />
-        </label>
-      )}
-
-      {notice && (
-        <div className={cn(
-          'flex items-start gap-2 rounded-lg px-3 py-2 text-xs',
-          notice.tone === 'error' ? 'bg-red-50 text-red-700' : notice.tone === 'ok' ? 'bg-green-50 text-green-700' : 'bg-muted text-foreground',
-        )}>
-          <span className="flex-1">{notice.text}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)} className="shrink-0 touch-manipulation">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        <Field label="Notes for the week">
+          <textarea value={weekNotes} rows={2} onChange={ev => { setNotesDraft(ev.target.value); setNotice(null) }} className={cn(inputCls, 'h-auto py-2.5 resize-none')} />
+        </Field>
       )}
 
       {!hideManage && <div className="flex flex-wrap gap-2 pt-1">
         {panel === null && (
           <>
-            <button type="button" onClick={() => setPanel('add')}
-              className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
-              <Plus className="w-4 h-4" /> Add staff
-            </button>
-            <button type="button" onClick={() => setPanel('copy')}
-              className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
-              <Copy className="w-4 h-4" /> Copy from…
-            </button>
+            <Btn onClick={() => setPanel('add')}><Plus className="w-4 h-4" /> Add someone</Btn>
+            <Btn onClick={() => setPanel('copy')}><Copy className="w-4 h-4" /> Copy another week</Btn>
           </>
         )}
         {canSetDefault && (
-          <button type="button" onClick={() => setDefault.mutate()}
-          disabled={setDefault.isPending || !rows.some(r => r.staff_id)}
-          title="Use this list (who is on it) for new weeks"
-          className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50 flex items-center gap-1.5">
-          {setDefault.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Star className="w-4 h-4" />} Set as default
-          </button>
+          <Btn onClick={() => setDefault.mutate()} busy={setDefault.isPending} disabled={!rows.some(r => r.staff_id)}>
+            {!setDefault.isPending && <Star className="w-4 h-4" />} Start new weeks with this list
+          </Btn>
         )}
       </div>}
 
-      {canSave && !readOnly && (
-        <div className="flex gap-2 pt-1">
-          <button type="button" onClick={() => save.mutate()} disabled={save.isPending}
-            className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5">
-            {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save
-          </button>
-          {dirty && (
-            <button type="button" onClick={() => { setDraft(null); setNotesDraft(null); setNotice(null) }} disabled={save.isPending}
-              className="flex-1 h-11 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
-              Discard changes
-            </button>
+      {(canSave || notice) && !readOnly && (
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          {canSave && <Btn kind="main" onClick={() => save.mutate()} busy={save.isPending}>Save</Btn>}
+          {dirty && !throwing && <Btn onClick={() => setThrowing(true)} disabled={save.isPending}>Throw away all changes</Btn>}
+          {dirty && throwing && (
+            <Ask className="w-full" title="Throw away everything changed on this list?" text="It goes back to what was last saved." yes="Yes, throw them away" no="Keep them" testid="wages-throw"
+              onYes={() => { setThrowing(false); setDraft(null); setNotesDraft(null); setNotice(null) }} onNo={() => setThrowing(false)} />
           )}
+          <span role="status" className={cn('text-sm', notice?.tone === 'error' ? 'text-red-700' : notice?.tone === 'ok' ? 'font-medium text-emerald-700' : 'text-foreground')}>
+            {notice?.text || (dirty && <span className="text-amber-800">Not saved yet</span>)}
+          </span>
         </div>
       )}
     </div>

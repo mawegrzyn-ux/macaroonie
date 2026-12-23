@@ -316,9 +316,9 @@ export function Section() {
       <H3>What can I do with this?</H3>
       <P>
         Ask Pepper what can be done with something (<em>&ldquo;what can I do with suppliers?&rdquo;</em>,{' '}
-        <em>&ldquo;can I delete a booking?&rdquo;</em>, <em>&ldquo;why can&apos;t I submit the cash-up?&rdquo;</em>)
+        <em>&ldquo;can I delete a booking?&rdquo;</em>, <em>&ldquo;why can&apos;t I send in the cash-up?&rdquo;</em>)
         and it answers from the app&apos;s own list of what exists: the changes it can make for you, the kind of
-        card each one shows, the checks each makes before it runs (a submitted day can&apos;t be changed, for
+        card each one shows, the checks each makes before it runs (a day already sent in can&apos;t be changed, for
         example), whether it can be undone, the form that edits it and the page that lists it. A change your
         role can&apos;t make says which permission it needs, so you know whom to ask.
       </P>
@@ -504,7 +504,7 @@ export function Section() {
         ]}
       />
       <InfoBox type="info">
-        Paid holiday goes on the rota as paid time off (PTO). A period off the rota (on the
+        Paid holiday goes on the rota as paid holiday. A period off the rota (on the
         Staff page) isn&apos;t paid.
       </InfoBox>
       <H3>Cash up and wages by chat</H3>
@@ -520,9 +520,9 @@ export function Section() {
           ['See a day or a week', 'Cash-up view', 'Income, takings, service charge, expenses, wages paid from the till and the variance (negative means short), plus what isn\'t entered yet. The variance is the same figure as on the Cash-up page.'],
           ['Enter figures', 'Cash-up manage', 'Income sources, payment channels and service charge sources by name. Only what you say changes; income is split into net and VAT as on the page.'],
           ['Add an expense', 'Cash-up manage', 'Gross amount, VAT, category, and whether it was paid by card (then it isn\'t counted as cash out of the till).'],
-          ['Submit a day', 'Cash-up manage', 'The card shows the totals and the variance first. A submitted day can only be unsubmitted on the Cash-up page, by an owner or admin.'],
+          ['Send in a day', 'Cash-up manage', 'The card shows the totals and the variance first. A day sent in can only be opened again on the Cash-up page, by an owner or admin.'],
           ['See and pay wages', 'Cash-up view, manage to pay', 'Each person\'s cash due and paid. Marking wages paid records the cash handed out and the day it came out of the till.'],
-          ['Fill from Loyverse or GloriaFood', 'Cash-up manage', 'Up to 14 days, through the venue\'s field mapping (Cash-up settings). Submitted days are left alone; the card shows each day\'s figures first.'],
+          ['Fill from Loyverse or GloriaFood', 'Cash-up manage', 'Up to 14 days, through the venue\'s field mapping (Cash-up settings). Days already sent in are left alone; the card shows each day\'s figures first.'],
         ]}
       />
       <H3>Online orders, sold out, till and kitchen by chat</H3>

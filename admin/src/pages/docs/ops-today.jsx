@@ -171,7 +171,7 @@ export function Section() {
         <Mono>HoldChecksTable</Mono>, <Mono>CookingChecksPanel</Mono>, <Mono>ChecklistRunPanel</Mono>), so they save
         through the same routes and keep their own read-only rules (F1, F3, F5); Done refetches the feed. A cash-up
         is <Mono>DayView</Mono> (<Mono>CashRecon.jsx</Mono>) with <Mono>hideHeader</Mono> and{' '}
-        <Mono>onStateChange</Mono>: the sheet's foot shows its status and save state and its Submit / Unsubmit,
+        <Mono>onStateChange</Mono>: the sheet's foot shows its status and save state and its Send in / Open it again,
         only once DayView says <Mono>ready</Mono> (the day and Cash-up setup loaded; DayView's{' '}
         <Mono>canSubmit</Mono> includes it, since Submit saves the form first and a Submit before the load would save
         an empty day over the real one: <Mono>MobileCashUp.jsx</Mono> had that gap). Submitting refetches the feed at

@@ -29,10 +29,8 @@ import {
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { TOTAL_KINDS, REF_KINDS, termLabel } from '@shared/loyverse.js'
-import {
-  money, useReconLinkPerms, Card, inputCls, btn, btnPrimary, btnOutline,
-  MappingGroups, SummaryRow, ReconFillModal,
-} from './reconShared'
+import { money, useReconLinkPerms, Card, inputCls, btn, btnOutline, MappingGroups, SummaryRow, ReconFillModal } from './reconShared'
+import { Btn, IconBtn } from '@/components/kit'
 
 const useLoyversePerms = useReconLinkPerms
 
@@ -57,7 +55,7 @@ export function LoyverseSettings({ venueId, config }) {
       <p className="text-sm text-muted-foreground leading-relaxed">
         Fill a day&apos;s income, service charges and takings from this venue&apos;s Loyverse sales instead of
         typing them in. Map each cash-up line to Loyverse figures below (for example Gross sales minus the
-        Gratuity item, or a payment type), then use <strong>Fill from Loyverse</strong> on a day or week.
+        Gratuity item, or a payment type), then tap <strong>Fill in</strong> on a day or a week.
       </p>
       {ready && !canSetup && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
@@ -170,9 +168,9 @@ function MappingCard({ venueId, config, link, canSetup }) {
           groupAction={group => group === 'takings' && (
             <div className="flex flex-col items-end gap-1">
               {canSetup && catalog && (
-                <button type="button" onClick={matchPaymentTypes} className={btnOutline}>
+                <Btn onClick={matchPaymentTypes}>
                   <Wand2 className="w-4 h-4" /> Match payment types by name
-                </button>
+                </Btn>
               )}
               {matchNote && <p className="text-sm text-muted-foreground">{matchNote}</p>}
             </div>
@@ -185,10 +183,10 @@ function MappingCard({ venueId, config, link, canSetup }) {
           <div className="ml-auto flex items-center gap-3">
             {error && <span className="text-sm text-destructive">{error}</span>}
             {saved && <span className="text-sm text-green-700 flex items-center gap-1"><Check className="w-4 h-4" /> Saved</span>}
-            {dirty && <button type="button" onClick={() => setDraft(base)} className={btnOutline}>Discard</button>}
-            <button type="button" onClick={save} disabled={!dirty || saving} className={btnPrimary}>
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />} Save
-            </button>
+            {dirty && <Btn onClick={() => setDraft(base)}>Discard</Btn>}
+            <Btn kind="main" busy={saving} onClick={save} disabled={!dirty || saving}>
+               Save
+            </Btn>
           </div>
         </div>
       )}
@@ -235,7 +233,7 @@ function TermPicker({ fieldName, catalog, catalogLoading, onPick, onClose }) {
         <div className="p-4 border-b space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold">Add to {fieldName}</span>
-            <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-muted touch-manipulation"><X className="w-5 h-5" /></button>
+            <IconBtn icon={X} label="Close" onClick={onClose} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             {[[1, 'Add (+)'], [-1, 'Subtract (−)']].map(([v, label]) => (
@@ -330,10 +328,10 @@ function NotSyncedNotice({ venueId, days, refetch }) {
         {state && !['busy', 'asked'].includes(state) && <span className="text-destructive"> {state}</span>}
       </div>
       {state === 'asked'
-        ? <button type="button" onClick={() => refetch()} className={btnOutline}>Read again</button>
-        : <button type="button" onClick={syncNow} disabled={state === 'busy'} className={btnOutline}>
-            {state === 'busy' && <Loader2 className="w-4 h-4 animate-spin" />} Sync now
-          </button>}
+        ? <Btn onClick={() => refetch()}>Read again</Btn>
+        : <Btn busy={state === 'busy'} onClick={syncNow} disabled={state === 'busy'}>
+             Sync now
+          </Btn>}
     </div>
   )
 }

@@ -319,7 +319,7 @@ export async function submitWeek(tx, tenantId, venueId, monday, { by, lastDay })
     today: lastDay, bulk: settings.allow_bulk_submit, openDates: open,
   })
   if (!plan.submit.length) {
-    throw httpError(422, plan.already.length ? 'Every day of this week with figures is already submitted.' : 'No day of this week has figures to submit yet.')
+    throw httpError(422, plan.already.length ? 'Every day of this week with figures is already sent in.' : 'No day of this week has figures to send in yet.')
   }
   for (const date of plan.submit) {
     let id = byDate[date]?.id
@@ -361,7 +361,7 @@ async function assertExpenseOpen(tx, tenantId, venueId, expenseId, verb) {
        AND r.venue_id  = ${venueId}
   `
   if (!expense) throw httpError(404, 'Expense not found')
-  if (expense.status === 'submitted') throw httpError(422, 'Cannot ' + verb + ' an expense on a submitted report — unsubmit first')
+  if (expense.status === 'submitted') throw httpError(422, 'Cannot ' + verb + ' an expense on a day that is sent in. An owner or admin can open the day again.')
   return expense
 }
 
@@ -1451,7 +1451,7 @@ export default async function cashReconRoutes(app) {
       if (!report) throw httpError(404, 'Daily report not found')
       if (report.status === 'submitted') throw httpError(422, 'Report is already submitted')
       if ((await venueSettings(tx, req.tenantId, venueId)).submit_mode === 'weekly') {
-        throw httpError(422, 'This venue submits Cash-up once a week: submit the week instead.')
+        throw httpError(422, 'This venue sends in its cash-up once a week: send in the week instead.')
       }
 
       await tx`
@@ -1604,7 +1604,7 @@ export default async function cashReconRoutes(app) {
         RETURNING *
       `
       if (report.status === 'submitted') {
-        throw httpError(422, 'Cannot add an expense to a submitted report — unsubmit first')
+        throw httpError(422, 'This day is sent in, so it takes no more expenses. An owner or admin can open it again.')
       }
 
       return tx`

@@ -25,16 +25,16 @@ const toMin = t => { const [h, m] = hhmm(t).split(':').map(Number); return h * 6
 
 /**
  * What a rota entry records (rota_entries.status, migration 129). Order is
- * the order of the grid's per-person mode menu. `solid` is the tile colour
+ * the order of the grid's What a tap puts in. `solid` is the tile colour
  * (the grid's STATUS_CLS in rota.jsx, keep them the same) and `soft` the
  * tinted box of an hourly cell (STATUS_SOFT there).
  */
 export const ENTRY_STATUSES = [
-  { key: 'on',   label: 'ON',   name: 'Working',         solid: '#16a34a', soft: { bg: '#e8f6ed', fg: '#14532d' } },
-  { key: 'sick', label: 'SICK', name: 'Sick',            solid: '#dc2626', soft: { bg: '#fce9e9', fg: '#7f1d1d' } },
-  { key: 'pto',  label: 'PTO',  name: 'Paid time off',   solid: '#0284c7', soft: { bg: '#e6f3f9', fg: '#0c4a6e' } },
-  { key: 'uto',  label: 'UTO',  name: 'Unpaid time off', solid: '#7c3aed', soft: { bg: '#f2ebfd', fg: '#4c1d95' } },
-  { key: 'abs',  label: 'ABS',  name: 'Absent',          solid: '#f59e0b', soft: { bg: '#fef1da', fg: '#78350f' } },
+  { key: 'on',   label: 'On',     name: 'Working',         solid: '#16a34a', soft: { bg: '#e8f6ed', fg: '#14532d' } },
+  { key: 'sick', label: 'Sick',   name: 'Sick',            solid: '#dc2626', soft: { bg: '#fce9e9', fg: '#7f1d1d' } },
+  { key: 'pto',  label: 'Hol',    name: 'Paid holiday',    solid: '#0284c7', soft: { bg: '#e6f3f9', fg: '#0c4a6e' } },
+  { key: 'uto',  label: 'Unpaid', name: 'Unpaid time off', solid: '#7c3aed', soft: { bg: '#f2ebfd', fg: '#4c1d95' } },
+  { key: 'abs',  label: 'Absent', name: 'Absent',          solid: '#f59e0b', soft: { bg: '#fef1da', fg: '#78350f' } },
 ]
 export const STATUS_BY_KEY = Object.fromEntries(ENTRY_STATUSES.map(s => [s.key, s]))
 export const statusOf = e => (e.status && STATUS_BY_KEY[e.status] ? e.status : 'on')
@@ -135,7 +135,7 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
-const tileText = key => (key ? STATUS_BY_KEY[key].label : 'OFF')
+const tileText = key => (key ? STATUS_BY_KEY[key].label : '')
 
 // ── Print / PDF ───────────────────────────────────────────────
 

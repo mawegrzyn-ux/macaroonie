@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { ErrorNote } from '@/components/staff/shared'
+import { inputCls, Btn } from '@/components/kit'
 
 /** The words of a mark: "Marked unusual by Sam, 3 Dec: a private hire". */
 export function markWords(mark) {
@@ -68,28 +69,23 @@ export function DayMark({ venueId, day, mark, screened, canManage, compact = fal
               <label className="block">
                 <span className="block text-xs font-medium text-muted-foreground mb-1">Why was it unusual? (optional)</span>
                 <input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} data-testid="fc-mark-reason"
-                  className="h-12 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation" placeholder="A private hire, a power cut" />
+                  className={inputCls} placeholder="A private hire, a power cut" />
               </label>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy} onClick={() => setMark('unusual')} data-testid="fc-mark-save"
-                  className="h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">Save</button>
-                <button type="button" onClick={() => setReasonOpen(false)}
-                  className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+                <Btn kind="main" disabled={busy} onClick={() => setMark('unusual')} data-testid="fc-mark-save">Save</Btn>
+                <Btn onClick={() => setReasonOpen(false)}>Cancel</Btn>
               </div>
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
               {mark?.kind !== 'unusual' && (
-                <button type="button" disabled={busy} onClick={() => setReasonOpen(true)} data-testid="fc-mark-unusual"
-                  className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">Mark unusual</button>
+                <Btn disabled={busy} onClick={() => setReasonOpen(true)} data-testid="fc-mark-unusual">Mark unusual</Btn>
               )}
               {screened && mark?.kind !== 'ordinary' && (
-                <button type="button" disabled={busy} onClick={() => setMark('ordinary')} data-testid="fc-mark-ordinary"
-                  className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">Confirm ordinary</button>
+                <Btn disabled={busy} onClick={() => setMark('ordinary')} data-testid="fc-mark-ordinary">Confirm ordinary</Btn>
               )}
               {mark && (
-                <button type="button" disabled={busy} onClick={clearMark} data-testid="fc-mark-clear"
-                  className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">Clear the mark</button>
+                <Btn disabled={busy} onClick={clearMark} data-testid="fc-mark-clear">Clear the mark</Btn>
               )}
             </div>
           )}

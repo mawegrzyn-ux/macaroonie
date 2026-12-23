@@ -233,7 +233,12 @@ controls onto the kit, `node scripts/check-kit.mjs --lower` writes the lower cou
 | Something else, Other items, Other | Order other items |
 | Place order, Review & place, Place 1 order | Review the order, then Send 1 order |
 | Modules | What is switched on |
-| Submit Declaration, Submit week, Submit | Send in the cash-up |
+| Submit Declaration, Submit week, Submit | Send in, Send in the week |
+| Unsubmit | Open it again |
+| Draft, Submitted (a cash-up day) | Not sent in, Sent in |
+| ON / OFF, PTO, UTO, ABS (the rota) | Working, Paid holiday, Unpaid time off, Absent; blank when not on |
+| Refused changes (Till reports) | Not saved |
+| Webhook, Sync now, Fetch history | How fast sales arrive, Fetch sales now, Fetch past sales |
 | Auth0 invitations not configured... | Invites can't be emailed yet. Ask Macaroonie support. |
 
 **Names in the standard menu** (the owner's yes, 23 Dec 2026; migration 403). A name says what the
@@ -303,7 +308,8 @@ hand-drawn controls from coming back while other sessions keep building.
 | 3 | The shell: the rail, the where bar with one venue for the whole office, find or ask, Home. The floating menu button goes | Built 23 Dec 2026 |
 | 4 | Controls onto the kit. Done with each area's pages below, not as a sweep before them: a page drawn by hand once is read once | With each area |
 | 5 | Service: Timeline, Bookings, Customers, Booking hours, Tables, Booking rules | Built 23 Dec 2026 |
-| 6 to 11 | The other pages by hand, in order of use: Money and People; Menus, Stock and Health & safety; Venues and Admin; Home and Reports; Brand & web; Store tech | |
+| 6 | Money and People: Cash-up, Sales imports, Item mapping, Till reports, Forecast, Kiosk reports, Staff, Job roles, Rota, Rota setup | Built 23 Dec 2026 |
+| 7 to 11 | The other pages by hand, in order of use: Menus and Health & safety, with Loyalty, Gift vouchers, Online orders and the Allergy check; Venues and Admin; Home, the dashboards and Reports, with the plain forms (`FormSheet`); Brand & web; Store tech; then Recipes, Purchasing, Stock and Margins | |
 
 **Budgets every step keeps:** the admin's main bundle under 6,291,456 bytes (the typeface is served as
 files, not bundled; heavy parts load lazily); no side scroll at 1015 px; every page still opens for

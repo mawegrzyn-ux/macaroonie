@@ -13,9 +13,9 @@
 
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, Loader2, ChevronLeft, AlertTriangle, CheckCircle2, Download, CalendarDays } from 'lucide-react'
+import { BarChart3, Loader2, ChevronLeft, ChevronRight, AlertTriangle, CheckCircle2, Download, Printer } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn, openPicker } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { checkTotals, modifierText, groupModifiers } from '@shared/pos/pricing.js'
 import { TENDERS } from '@shared/pos/checks.js'
@@ -23,32 +23,39 @@ import { numberText } from '@shared/pos/numbers.js'
 import { chargeLabel } from '@shared/pos/charges.js'
 import { allergyText } from '@shared/pos/allergy.js'
 import { voucherDayLines } from '@shared/pos/tickets.js'
-import { PageHeader, usePosVenue, ErrorNote, Btn, Segmented, money, inputCls } from '@/components/pos/shared'
+import { usePosVenue, money } from '@/components/pos/shared'
+import { CHECK_STATUS, PRINT_STATUS, dayWords, tillSentence } from '@/components/pos/reportWords'
+import { Btn, Chip, DateButton, EmptyPage, ErrorNote, Note, PageHeader, Pick, Section, Segmented, Tabs, ViewOnly, inputCls } from '@/components/kit'
 import { useLinked } from '@/lib/linked'
+import { inRole } from '@/components/InRole'
 
 const TABS = [
-  { value: 'days', label: 'Days' },
-  { value: 'checks', label: 'Checks' },
-  { value: 'conflicts', label: 'Refused changes' },
-  { value: 'print', label: 'Print queue' },
-  { value: 'kitchen', label: 'Kitchen' },
+  { key: 'days', label: 'Days' },
+  { key: 'checks', label: 'Checks' },
+  { key: 'conflicts', label: 'Not saved' },
+  { key: 'print', label: 'Printing' },
+  { key: 'kitchen', label: 'Kitchen' },
 ]
 const tenderLabel = k => TENDERS.find(t => t.key === k)?.label || k
 const when = iso => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 const time = iso => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')
 const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 
-function Card({ title, children, actions }) {
+const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-10" aria-label="Loading" />
+
+/** A list's row that opens something: the whole row is the button. */
+function OpenRow({ onClick, children }) {
   return (
-    <section className="rounded-xl border bg-background overflow-hidden">
-      <div className="px-4 py-3 section-head flex items-center gap-3">
-        <h2 className="text-sm font-semibold flex-1">{title}</h2>
-        {actions}
-      </div>
-      <div className="p-4">{children}</div>
-    </section>
+    // kit-ok: a whole row that opens a day or a check
+    <button type="button" onClick={onClick}
+      className="w-full text-left flex flex-wrap items-center gap-3 px-4 py-3 min-h-[60px] hover:bg-muted touch-manipulation">
+      {children}
+      <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+    </button>
   )
 }
+
+const listCls = 'max-w-3xl rounded-xl border bg-background divide-y overflow-hidden'
 
 function Rows({ rows }) {
   return (
@@ -75,7 +82,7 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
     mutationFn: () => api.post(`/pos/venues/${venueId}/days/${dayId}/fill-recon`, {}),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['pos-day', venueId, dayId] }); qc.invalidateQueries({ queryKey: ['pos-days', venueId] }) },
   })
-  if (isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />
+  if (isLoading) return <Spinner />
   if (error) return <ErrorNote error={error} />
   const f = day.figures
   const staffName = id => day.names.staff[id] || 'Unknown'
@@ -85,20 +92,19 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Btn onClick={onBack} data-testid="day-back"><ChevronLeft className="w-4 h-4" /> Days</Btn>
-        <h2 className="text-base font-semibold flex-1">
-          {dayLabel(day.business_date)} · {day.live ? 'open now (X)' : day.is_generated ? 'test day' : 'Z ' + day.z_number}
-        </h2>
-        <Btn onClick={onShowChecks} data-testid="day-checks">Checks</Btn>
+        <Btn onClick={onBack} data-testid="day-back"><ChevronLeft className="w-4 h-4" /> All days</Btn>
+        <h2 className="text-lg font-extrabold px-1">{dayLabel(day.business_date)}</h2>
+        <span className="text-sm text-muted-foreground flex-1">{day.live ? 'Open now (X report)' : day.is_generated ? 'Test day' : 'Closed, Z report ' + day.z_number}</span>
+        <Btn onClick={onShowChecks} data-testid="day-checks">See its checks</Btn>
       </div>
-      {day.live && <p className="text-sm text-muted-foreground">The day is still open: these figures are as of now. They're fixed when the day is closed on a till.</p>}
+      {day.live && <Note tone="info">The day is still open, so these are the figures so far. They are fixed when it is closed on a till.</Note>}
       {day.is_generated && (
-        <p className="text-sm text-amber-800 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" data-testid="day-test-note">
+        <Note testid="day-test-note">
           Test sales made on the Test data page. Its checks aren't on any till, it has no Z number and it doesn't go into Cash-up.
-        </p>
+        </Note>
       )}
       <div className="grid md:grid-cols-2 gap-4">
-        <Card title="Sales">
+        <Section title="Sales">
           <Rows rows={[
             ['Before discounts', money(f.sales.gross)],
             f.sales.discounts ? ['Discounts', '−' + money(f.sales.discounts)] : null,
@@ -111,8 +117,8 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
             ['Average check', money(f.sales.average_check)],
             f.covers ? ['Per cover', money(f.sales.per_cover)] : null,
           ]} />
-        </Card>
-        <Card title="Payments">
+        </Section>
+        <Section title="Payments">
           <Rows rows={[
             ...f.tenders.map(t => [t.label + ' (' + t.count + ')', money(t.amount) + (t.refunds ? ' − ' + money(t.refunds) : '')]),
             f.tips ? ['Tips', money(f.tips)] : null,
@@ -122,30 +128,30 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
             day.declared_cash != null ? ['Cash counted', money(day.declared_cash)] : null,
             diff != null ? ['Difference', (diff > 0 ? '+' : '') + money(diff), true] : null,
           ]} />
-        </Card>
+        </Section>
         {voucherDayLines(f.vouchers).length > 0 && (
-          <Card title="Gift vouchers">
+          <Section title="Gift vouchers">
             {/* A line the ticket indents (two spaces) belongs to the one above it. */}
             <Rows rows={voucherDayLines(f.vouchers).map(([label, p]) => [label.startsWith('  ') ? <span className="pl-4">{label.trim()}</span> : label, money(p)])} />
-          </Card>
+          </Section>
         )}
-        <Card title="Revenue streams">
+        <Section title="Revenue streams">
           <Rows rows={f.revenue_streams.length ? f.revenue_streams.map(r => [streamName(r.id), money(r.net)]) : [['None yet', '']]} />
-        </Card>
-        <Card title="Order types">
+        </Section>
+        <Section title="Order types">
           <Rows rows={f.order_types.length ? f.order_types.map(r => [typeName(r.id) + ' (' + r.checks + ')', money(r.net)]) : [['None yet', '']]} />
-        </Card>
-        <Card title="VAT">
+        </Section>
+        <Section title="VAT">
           <Rows rows={f.vat.length ? f.vat.map(v => [(v.item_vouchers ? 'Item vouchers sold ' : '') + v.rate + '% on ' + money(v.net), money(v.vat)]) : [['None yet', '']]} />
-        </Card>
-        <Card title="Staff">
+        </Section>
+        <Section title="Staff">
           <Rows rows={f.staff.length ? f.staff.map(s => [staffName(s.id), money(s.total) + (s.tips ? ' + ' + money(s.tips) + ' tips' : '')]) : [['None yet', '']]} />
-        </Card>
-        <Card title="Discounts and comps">
+        </Section>
+        <Section title="Discounts and comps">
           <Rows rows={f.discounts.length ? f.discounts.map(d => [d.name + (d.comp && !/^comp/i.test(d.name) ? ' (comp)' : '') + ' × ' + d.count, money(d.amount)]) : [['None', '']]} />
-        </Card>
+        </Section>
         {(f.charges || []).length > 0 && (
-          <Card title="Charges">
+          <Section title="Charges">
             <ul className="divide-y text-sm" data-testid="report-charges">
               {f.charges.map(x => (
                 <li key={x.name} className="py-1.5">
@@ -154,9 +160,9 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
                 </li>
               ))}
             </ul>
-          </Card>
+          </Section>
         )}
-        <Card title={'Voids (' + f.voids.count + ')'}>
+        <Section title={'Voids (' + f.voids.count + ')'}>
           {f.voids.lines.length ? (
             <ul className="divide-y text-sm">
               {f.voids.lines.map((v, i) => (
@@ -167,9 +173,9 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
               ))}
             </ul>
           ) : <p className="text-sm text-muted-foreground">None</p>}
-        </Card>
+        </Section>
         {f.cancelled?.count > 0 && (
-          <Card title={'Cancelled orders (' + f.cancelled.count + ')'}>
+          <Section title={'Cancelled orders (' + f.cancelled.count + ')'}>
             <ul className="divide-y text-sm" data-testid="report-cancelled">
               {f.cancelled.lines.map((c, i) => (
                 <li key={i} className="py-1.5">
@@ -178,9 +184,9 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
                 </li>
               ))}
             </ul>
-          </Card>
+          </Section>
         )}
-        <Card title={'Refunds (' + f.refunds.count + ')'}>
+        <Section title={'Refunds (' + f.refunds.count + ')'}>
           {f.refunds.lines.length ? (
             <ul className="divide-y text-sm">
               {f.refunds.lines.map((r, i) => (
@@ -191,36 +197,34 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
               ))}
             </ul>
           ) : <p className="text-sm text-muted-foreground">None</p>}
-        </Card>
-        <Card title="Best sellers">
+        </Section>
+        <Section title="Best sellers">
           <Rows rows={f.items.length ? f.items.slice(0, 15).map(i => [i.qty + ' × ' + i.name, money(i.net)]) : [['None yet', '']]} />
-        </Card>
+        </Section>
         {!!f.open_checks.length && (
-          <Card title={'Open checks (' + f.open_checks.length + ')'}>
+          <Section title={'Open checks (' + f.open_checks.length + ')'}>
             <Rows rows={f.open_checks.map(c => ['Check ' + (c.order_no != null ? '#' + c.order_no : c.number) + (c.tab_name ? ' · ' + c.tab_name : ''), money(c.balance) + ' to pay'])} />
-          </Card>
+          </Section>
         )}
       </div>
       {!day.live && !day.is_generated && (
-        <Card title="Cash-up">
+        <Section title="Cash-up">
           <div className="space-y-3 text-sm">
             {day.recon_filled_at
-              ? <p className="flex items-center gap-2 text-green-700"><CheckCircle2 className="w-4 h-4" /> Filled {when(day.recon_filled_at)}.</p>
+              ? <Note tone="done">Put in the cash-up {when(day.recon_filled_at)}.</Note>
               : day.recon_error
-                ? <p className="flex items-center gap-2 text-amber-700"><AlertTriangle className="w-4 h-4" /> Not filled: {day.recon_error}.</p>
-                : <p className="text-muted-foreground">Not filled yet.</p>}
-            <p className="text-xs text-muted-foreground">Writes the mapped figures (Store tech, Till to cash-up) into the cash-up day for {dayLabel(day.business_date)}. Fields that aren't mapped are left alone; a submitted cash-up day isn't changed.</p>
+                ? <Note>Not in the cash-up: {day.recon_error}.</Note>
+                : <p>Not in the cash-up yet.</p>}
+            <p className="text-muted-foreground">Puts this day's figures in the cash-up for {dayLabel(day.business_date)}, as set on Store tech, Till to cash-up. Everything else there stays. A day already sent in isn't changed.</p>
             {canManage && (
-              <Btn variant="primary" disabled={fill.isPending} onClick={() => fill.mutate()}>
-                {fill.isPending && <Loader2 className="w-4 h-4 animate-spin" />} {day.recon_filled_at ? 'Fill the cash-up again' : 'Fill the cash-up'}
-              </Btn>
+              <Btn kind="main" busy={fill.isPending} onClick={() => fill.mutate()}>{day.recon_filled_at ? 'Fill the cash-up again' : 'Fill the cash-up'}</Btn>
             )}
             {fill.data && !fill.data.filled && (
-              <p className="text-amber-700">{fill.data.skipped === 'not_mapped' ? 'Nothing is mapped to Cash-up yet.' : 'The cash-up day is already submitted: unsubmit it first.'}</p>
+              <Note>{fill.data.skipped === 'not_mapped' ? 'Nothing is set to go into the cash-up yet: choose it on Store tech, Till to cash-up.' : 'That day is already sent in. Open it again on Cash-up first.'}</Note>
             )}
             <ErrorNote error={fill.error} />
           </div>
-        </Card>
+        </Section>
       )}
     </div>
   )
@@ -231,32 +235,25 @@ function DaysTab({ venueId, onShowChecks, openDay = null, onLinkDone }) {
   const [dayId, setDayId] = useState(openDay)
   const { data: days = [], isLoading, error } = useQuery({ queryKey: ['pos-days', venueId], queryFn: () => api.get(`/pos/venues/${venueId}/days`) })
   if (dayId) return <DayDetail venueId={venueId} dayId={dayId} onBack={() => { setDayId(null); onLinkDone?.() }} onShowChecks={() => { onLinkDone?.(); onShowChecks(dayId) }} />
-  if (isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />
+  if (isLoading) return <Spinner />
   return (
     <div className="space-y-3">
       <ErrorNote error={error} />
-      {!days.length && <p className="text-sm text-muted-foreground">No trading days yet. A day starts with the first sale on a till.</p>}
+      {!days.length && !error && <EmptyPage icon={BarChart3} title="No sales on a till yet" text="A day appears here with its first sale. Its figures are fixed when the day is closed on a till." />}
       {!!days.length && (
-        <div className="rounded-xl border bg-background divide-y">
+        <div className={listCls}>
           {days.map(d => (
-            <button key={d.id} type="button" onClick={() => setDayId(d.id)}
-              className="w-full text-left flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted touch-manipulation">
-              <div className="flex-1 min-w-[160px]">
-                <p className="text-sm font-medium">{dayLabel(d.business_date)}</p>
-                <p className="text-xs text-muted-foreground">
-                  {d.closed_at ? (d.is_generated ? 'Test day' : 'Z ' + d.z_number) + ' · closed ' + time(d.closed_at) : 'Open now'} · {d.checks} checks
-                </p>
-              </div>
-              {d.is_generated && (
-                <span className="text-xs rounded-full px-2 py-0.5 border text-amber-800 border-amber-300 bg-amber-50" data-testid="day-test">Test sales</span>
-              )}
+            <OpenRow key={d.id} onClick={() => setDayId(d.id)}>
+              <span className="flex-1 min-w-[160px]">
+                <span className="block text-sm font-semibold">{dayLabel(d.business_date)}</span>
+                <span className="block text-sm text-muted-foreground">{dayWords(d, time)}</span>
+              </span>
+              {d.is_generated && <Chip tone="due" testid="day-test">Test sales</Chip>}
               {d.closed_at && !d.is_generated && (
-                <span className={cn('text-xs rounded-full px-2 py-0.5 border', d.recon_filled_at ? 'text-green-700 border-green-300 bg-green-50' : d.recon_error ? 'text-amber-700 border-amber-300 bg-amber-50' : 'text-muted-foreground')}>
-                  {d.recon_filled_at ? 'In Cash-up' : d.recon_error ? 'Cash-up not filled' : 'Cash-up not filled'}
-                </span>
+                <Chip tone={d.recon_filled_at ? 'done' : d.recon_error ? 'due' : 'plain'}>{d.recon_filled_at ? 'In the cash-up' : 'Not in the cash-up'}</Chip>
               )}
               <span className="text-sm font-semibold tabular-nums w-24 text-right">{d.closed_at ? money(d.total) : ''}</span>
-            </button>
+            </OpenRow>
           ))}
         </div>
       )}
@@ -312,10 +309,10 @@ function CheckDetail({ checkId, onBack, staffNames, onDay = null }) {
   // Opened by a link: the list behind it is the check's own day.
   const dayOf = data?.day_id
   useEffect(() => { if (dayOf && onDay) onDay(dayOf) }, [dayOf]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />
+  if (isLoading) return <Spinner />
   if (error) return (
     <div className="space-y-3">
-      <Btn onClick={onBack} data-testid="check-back"><ChevronLeft className="w-4 h-4" /> Checks</Btn>
+      <Btn onClick={onBack} data-testid="check-back"><ChevronLeft className="w-4 h-4" /> All checks</Btn>
       <ErrorNote error={error} />
     </div>
   )
@@ -331,8 +328,9 @@ function CheckDetail({ checkId, onBack, staffNames, onDay = null }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Btn onClick={onBack} data-testid="check-back"><ChevronLeft className="w-4 h-4" /> Checks</Btn>
-        <h2 className="text-base font-semibold flex-1">Check {numberText(c)}{c.order_no != null ? ' · order #' + c.order_no : ''} · {c.status}</h2>
+        <Btn onClick={onBack} data-testid="check-back"><ChevronLeft className="w-4 h-4" /> All checks</Btn>
+        <h2 className="text-lg font-extrabold px-1">Check {numberText(c)}{c.order_no != null ? ', order #' + c.order_no : ''}</h2>
+        <Chip tone={CHECK_STATUS[c.status]?.tone || 'plain'}>{CHECK_STATUS[c.status]?.label || c.status}</Chip>
       </div>
       <p className="text-sm text-muted-foreground" data-testid="check-details">
         {[
@@ -340,10 +338,10 @@ function CheckDetail({ checkId, onBack, staffNames, onDay = null }) {
           c.tab_name && 'name ' + c.tab_name,
           c.tent && 'tent ' + c.tent,
           data.names.revenue_streams[c.revenue_stream_id] || 'no revenue stream',
-        ].filter(Boolean).join(' · ')}
+        ].filter(Boolean).join(', ')}
       </p>
       <div className="grid md:grid-cols-2 gap-4 items-start">
-        <Card title="Items">
+        <Section title="Items">
           <ul className="divide-y text-sm">
             {c.lines.map(l => (
               <li key={l.id} className={cn('py-1.5', l.status === 'voided' && 'text-muted-foreground line-through')}>
@@ -370,8 +368,8 @@ function CheckDetail({ checkId, onBack, staffNames, onDay = null }) {
               t.balance ? ['To pay', money(t.balance), true] : null,
             ]} />
           </div>
-        </Card>
-        <Card title="History">
+        </Section>
+        <Section title="History">
           <ol className="space-y-2 text-sm">
             {data.events.map(e => (
               <li key={e.id} className="flex gap-3">
@@ -383,7 +381,7 @@ function CheckDetail({ checkId, onBack, staffNames, onDay = null }) {
               </li>
             ))}
           </ol>
-        </Card>
+        </Section>
       </div>
     </div>
   )
@@ -407,25 +405,18 @@ function ChecksTab({ venueId, dayId, setDayId, openCheck = null, onLinkDone }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <select className={cn(inputCls, 'w-auto')} value={effectiveDay} onChange={e => setDayId(e.target.value)} aria-label="Day">
-          {days.map(d => <option key={d.id} value={d.id}>{dayLabel(d.business_date)}{d.closed_at ? '' : ' (open)'}</option>)}
-        </select>
-        <select className={cn(inputCls, 'w-auto')} value={status} onChange={e => setStatus(e.target.value)} aria-label="Status">
-          <option value="">Every check</option>
-          <option value="open">Open</option>
-          <option value="closed">Closed</option>
-          <option value="void">Void</option>
-          <option value="merged">Merged</option>
-        </select>
+        <Pick label="Day" value={effectiveDay} onChange={setDayId}
+          options={days.map(d => ({ value: d.id, label: dayLabel(d.business_date) + (d.closed_at ? '' : ' (open now)') }))} />
+        <Pick label="Which checks" value={status} onChange={setStatus}
+          options={[{ value: '', label: 'Every check' }, ...Object.entries(CHECK_STATUS).map(([value, x]) => ({ value, label: x.label }))]} />
       </div>
       <ErrorNote error={error} />
-      {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" /> : !checks.length
-        ? <p className="text-sm text-muted-foreground">No checks.</p>
+      {isLoading ? <Spinner /> : !checks.length
+        ? <EmptyPage icon={BarChart3} title={days.length ? 'No checks like that on this day' : 'No checks yet'} text={days.length ? 'Pick another day, or Every check.' : 'They appear here with the first sale on a till.'} />
         : (
-          <div className="rounded-xl border bg-background divide-y">
+          <div className={listCls}>
             {checks.map(c => (
-              <button key={c.id} type="button" onClick={() => setCheckId(c.id)}
-                className="w-full text-left flex items-center gap-3 px-4 py-2.5 hover:bg-muted touch-manipulation min-h-[52px]">
+              <OpenRow key={c.id} onClick={() => setCheckId(c.id)}>
                 <span className="w-16 tabular-nums" data-testid="report-check-no">
                   <span className="block text-sm font-semibold">{c.order_no != null ? '#' + c.order_no : numberText(c)}</span>
                   {c.order_no != null && c.number_code && <span className="block text-[11px] text-muted-foreground">{numberText(c)}</span>}
@@ -433,13 +424,14 @@ function ChecksTab({ venueId, dayId, setDayId, openCheck = null, onLinkDone }) {
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm truncate">{c.table_label ? (c.table_label.includes(' + ') ? 'Tables ' : 'Table ') + c.table_label : c.tab_name || (c.mode === 'counter' ? 'Counter' : 'Tab')}</span>
                   <span className="block text-xs text-muted-foreground truncate">
-                    {[c.order_type_name, c.tent && 'tent ' + c.tent, c.server_name].filter(Boolean).join(' · ')} · {time(c.opened_at)}{c.closed_at ? '–' + time(c.closed_at) : ''}
+                    {[c.order_type_name, c.tent && 'tent ' + c.tent, c.server_name].filter(Boolean).join(', ')}{c.order_type_name || c.tent || c.server_name ? ', ' : ''}{time(c.opened_at)}{c.closed_at ? ' to ' + time(c.closed_at) : ''}
                   </span>
                 </span>
-                <span className={cn('text-xs rounded-full px-2 py-0.5 border', c.status === 'open' ? 'text-blue-700 border-blue-300 bg-blue-50' : c.status === 'closed' ? 'text-muted-foreground' : c.cancel_reason ? 'text-red-700 border-red-300 bg-red-50' : 'text-amber-700 border-amber-300 bg-amber-50')}
-                  title={c.cancel_reason || undefined}>{c.cancel_reason ? 'cancelled' : c.status}</span>
-                <span className="w-20 text-right text-sm tabular-nums">{money(c.total)}</span>
-              </button>
+                <span title={c.cancel_reason || undefined}>
+                  <Chip tone={c.cancel_reason ? 'late' : CHECK_STATUS[c.status]?.tone || 'plain'}>{c.cancel_reason ? 'Cancelled' : CHECK_STATUS[c.status]?.label || c.status}</Chip>
+                </span>
+                <span className="w-20 text-right text-sm font-semibold tabular-nums">{money(c.total)}</span>
+              </OpenRow>
             ))}
           </div>
         )}
@@ -469,7 +461,7 @@ function ConflictRow({ c, onResolved }) {
           <p className="text-xs text-muted-foreground">
             {c.check_number ? 'Check ' + (c.check_order_no != null ? '#' + c.check_order_no : numberText({ number: c.check_number, number_code: c.check_number_code })) + ' (' + c.check_status + ') · ' : ''}{(isSwitch ? c.device_name : c.staff_name) || 'Unknown'} · {when(c.client_at || c.created_at)}
           </p>
-          <p className="text-xs text-amber-800 mt-0.5">Refused: {c.error}</p>
+          <p className="text-sm text-amber-800 mt-0.5">Not saved: {c.error}</p>
         </div>
       </div>
       {c.resolved_at ? (
@@ -479,7 +471,7 @@ function ConflictRow({ c, onResolved }) {
       ) : (
         <div className="flex flex-wrap gap-2">
           <input className={cn(inputCls, 'flex-1 min-w-[200px]')} value={note} maxLength={300} onChange={e => setNote(e.target.value)} placeholder="What was done, e.g. added to the next check" aria-label="What was done" />
-          <Btn disabled={!note.trim() || resolve.isPending} onClick={() => resolve.mutate()}>Mark dealt with</Btn>
+          <Btn busy={resolve.isPending} disabled={!note.trim()} onClick={() => resolve.mutate()}>Mark as dealt with</Btn>
           <ErrorNote error={resolve.error} />
         </div>
       )}
@@ -496,14 +488,16 @@ function ConflictsTab({ venueId }) {
   })
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
-        Changes a till made while it couldn't reach the others, and that couldn't be applied when it caught up: e.g. an item added to a check another till had already closed. The till showed "Not saved"; here you can see what to sort out. A kitchen screen's switch of the kitchen flow that was refused is here too: one the venue hub took with the internet down counted at the venue until the cloud refused it.
+      <p className="text-sm text-muted-foreground max-w-3xl">
+        Something was tapped on a till while it was cut off from the others, and couldn't be saved when it caught up. The
+        till said "Not saved". An item added to a check another till had already closed, for example. Put it right on the
+        till, then say here what you did. A kitchen screen's change of kitchen flow can be here too.
       </p>
       <Segmented value={all ? 'all' : 'open'} options={[{ value: 'open', label: 'To deal with' }, { value: 'all', label: 'All' }]} onChange={v => setAll(v === 'all')} />
       <ErrorNote error={error} />
-      {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" /> : !data.length
-        ? <p className="text-sm text-muted-foreground">Nothing to deal with.</p>
-        : <div className="rounded-xl border bg-background divide-y">{data.map(c => <ConflictRow key={c.id} c={c} onResolved={() => qc.invalidateQueries({ queryKey: ['pos-conflicts', venueId] })} />)}</div>}
+      {isLoading ? <Spinner /> : !data.length
+        ? <EmptyPage icon={CheckCircle2} title="Nothing to put right" text="Every change made on the tills was saved." />
+        : <div className={listCls}>{data.map(c => <ConflictRow key={c.id} c={c} onResolved={() => qc.invalidateQueries({ queryKey: ['pos-conflicts', venueId] })} />)}</div>}
     </div>
   )
 }
@@ -515,22 +509,23 @@ function PrintTab({ venueId }) {
   const { data = [], isLoading, error } = useQuery({ queryKey: ['pos-print-jobs', venueId], queryFn: () => api.get(`/pos/venues/${venueId}/print-jobs`) })
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
-        Kitchen tickets and other jobs for the venue's network printers. They print through the venue hub, which isn't set up yet, so they wait here as "queued". Tills print bills and receipts in their own browser meanwhile.
+      <p className="text-sm text-muted-foreground max-w-3xl">
+        What the tills sent to the venue's printers: kitchen tickets, bills and receipts. The venue hub prints them, and
+        tries again when a printer is off or out of paper.
       </p>
       <ErrorNote error={error} />
-      {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" /> : !data.length
-        ? <p className="text-sm text-muted-foreground">Nothing in the queue.</p>
+      {isLoading ? <Spinner /> : !data.length
+        ? <EmptyPage icon={Printer} title="Nothing sent to a printer yet" text="Tickets and receipts show here as they are sent." />
         : (
-          <div className="rounded-xl border bg-background divide-y">
+          <div className={listCls}>
             {data.map(j => (
               <div key={j.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                 <span className="w-14 text-xs text-muted-foreground tabular-nums">{time(j.created_at)}</span>
                 <span className="flex-1 min-w-0">
                   <span className="block truncate">{j.title || j.kind}</span>
-                  <span className="block text-xs text-muted-foreground">{j.printer_name || 'Printer removed'}{j.attempts ? ' · ' + j.attempts + ' tries' : ''}{j.error ? ' · ' + j.error : ''}</span>
+                  <span className="block text-xs text-muted-foreground">{j.printer_name || 'Printer removed'}{j.attempts > 1 ? ', tried ' + j.attempts + ' times' : ''}{j.error ? ': ' + j.error : ''}</span>
                 </span>
-                <span className={cn('text-xs rounded-full px-2 py-0.5 border', j.status === 'printed' ? 'text-green-700 border-green-300 bg-green-50' : j.status === 'failed' ? 'text-red-700 border-red-300 bg-red-50' : 'text-muted-foreground')}>{j.status}</span>
+                <Chip tone={PRINT_STATUS[j.status]?.tone || 'plain'}>{PRINT_STATUS[j.status]?.label || j.status}</Chip>
               </div>
             ))}
           </div>
@@ -544,24 +539,12 @@ function PrintTab({ venueId }) {
 const isoDate = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 const mmss = secs => (secs == null ? '-' : Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0'))
 
-function DateBox({ label, value, onChange }) {
-  return (
-    <label className="relative inline-flex items-center gap-2 h-11 px-3 rounded-lg border bg-background text-sm touch-manipulation cursor-pointer">
-      <CalendarDays className="w-4 h-4 text-muted-foreground" />
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium">{dayLabel(value)}</span>
-      <input type="date" value={value} onChange={e => e.target.value && onChange(e.target.value)} onClick={openPicker}
-        className="absolute inset-0 opacity-0 cursor-pointer" aria-label={label} />
-    </label>
-  )
-}
-
 // Kitchen flow timers (migration 265, OUTSTANDING 44.9): drawn on the flow
 // as dotted arrows; worked out from the period's kitchen orders.
 function TimersCard({ timers, capped }) {
   const flows = [...new Set(timers.map(t => t.flow_id))]
   return (
-    <Card title="Flow timers">
+    <Section title="Flow timers">
       <div className="space-y-4" data-testid="kitchen-timers">
         {flows.map(id => {
           const list = timers.filter(t => t.flow_id === id)
@@ -612,7 +595,7 @@ function TimersCard({ timers, capped }) {
         Timers are set in Store tech, Kitchen screens, on the flow (Add a timer). A dish counts once it is tapped done at the timer's end, whichever flow sent it, if it passed both points; per ticket, once every dish of the order going that way is.
         {capped ? ' Only the first 20,000 kitchen orders of these days are counted: pick fewer days.' : ''}
       </p>
-    </Card>
+    </Section>
   )
 }
 
@@ -633,22 +616,22 @@ function KitchenTab({ venueId }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <DateBox label="From" value={from} onChange={v => { setFrom(v); if (v > to) setTo(v) }} />
-        <DateBox label="To" value={to} onChange={v => { setTo(v); if (v < from) setFrom(v) }} />
-        <Btn disabled={downloading} onClick={async () => {
+        <DateButton label="From" text={'From ' + dayLabel(from)} value={from} onChange={v => { if (!v) return; setFrom(v); if (v > to) setTo(v) }} />
+        <DateButton label="To" text={'To ' + dayLabel(to)} value={to} onChange={v => { if (!v) return; setTo(v); if (v < from) setFrom(v) }} />
+        <Btn busy={downloading} onClick={async () => {
           setDownloading(true)
           try { await api.download(`/pos/venues/${venueId}/kitchen-report.csv?from=${from}&to=${to}`, `kitchen-${from}-to-${to}.csv`) } finally { setDownloading(false) }
         }}>
-          {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Download CSV
+          {!downloading && <Download className="w-4 h-4" />} Download (CSV)
         </Btn>
       </div>
       <ErrorNote error={error} />
-      {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />}
+      {isLoading && <Spinner />}
       {data && (
         <>
-          <Card title="Speed of service by station">
+          <Section title="How long tickets took">
             {!stations.length
-              ? <p className="text-sm text-muted-foreground">No tickets bumped on the kitchen screens in these days.</p>
+              ? <p className="text-sm text-muted-foreground">No tickets were tapped done on the kitchen screens on these days.</p>
               : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm" data-testid="kitchen-report-table">
@@ -677,11 +660,11 @@ function KitchenTab({ venueId }) {
                   </table>
                 </div>
               )}
-            <p className="text-xs text-muted-foreground mt-3">A ticket's time runs from its dishes reaching the screen (or their course being fired) to the bump. Tickets brought back don't count. At the pass it is the whole order.</p>
-          </Card>
+            <p className="text-xs text-muted-foreground mt-3">A ticket is timed from its dishes reaching the screen (or their course being called) until it is tapped done. Tickets brought back don't count. At the pass it is the whole order.</p>
+          </Section>
           {(data.timers || []).length > 0 && <TimersCard timers={data.timers} capped={data.timers_capped} />}
           {hourList.length > 0 && (
-            <Card title="Average time by hour">
+            <Section title="Average time by hour">
               <div className="space-y-3">
                 {stations.map(st => (
                   <div key={st.station_id || st.name}>
@@ -702,9 +685,9 @@ function KitchenTab({ venueId }) {
                   </div>
                 ))}
               </div>
-            </Card>
+            </Section>
           )}
-          <Card title={'Remakes (' + data.remakes.length + ')'}>
+          <Section title={'Remakes (' + data.remakes.length + ')'}>
             {!data.remakes.length
               ? <p className="text-sm text-muted-foreground">No remakes.</p>
               : (
@@ -719,14 +702,14 @@ function KitchenTab({ venueId }) {
                   ))}
                 </div>
               )}
-          </Card>
+          </Section>
         </>
       )}
     </div>
   )
 }
 
-export default function PosReports() {
+function PosReports() {
   const { venues, venueId, setVenueId, isLoading } = usePosVenue({ onPick: () => linked.clear() })
   // A check or a trading day a link asks for (a report's row): its venue first.
   const linked = useLinked('check', 'day', 'venue')
@@ -739,16 +722,18 @@ export default function PosReports() {
   const ready = !!venueId && (!linkVenue || here)
   const openCheck = here ? linked.check : null
   const openDay = here && !linked.check ? linked.day : null
+  const perm = usePermission('pos_reports')
+  const api = useApi()
+  const days = useQuery({ queryKey: ['pos-days', venueId], queryFn: () => api.get(`/pos/venues/${venueId}/days`), enabled: ready })
   const pickTab = t => { linked.clear(); setTab(t) }
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={BarChart3} title="Till reports">
-      </PageHeader>
+      <PageHeader title="Till reports" says={ready && days.data ? tillSentence(days.data, { money, dayLabel }) : 'What each day took, and every check.'}><ViewOnly perm={perm} /></PageHeader>
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-5xl mx-auto p-4 space-y-4">
-          <div className="overflow-x-auto"><Segmented value={tab} options={TABS} onChange={pickTab} /></div>
-          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />}
-          {!isLoading && !venues.length && <p className="text-sm text-muted-foreground">Add a venue first.</p>}
+        <div className="max-w-6xl px-4 sm:px-6 pt-1 pb-10 space-y-4">
+          <Tabs value={tab} tabs={TABS} onChange={pickTab} label="Till reports" />
+          {isLoading && <Spinner />}
+          {!isLoading && !venues.length && <EmptyPage icon={BarChart3} title="Add a venue first" text="Till reports are for one venue at a time." />}
           {linked.venue && !isLoading && venues.length > 0 && !linkVenue && (
             <p className="text-sm text-muted-foreground" data-testid="link-not-found">That venue isn't one of yours any more, so its check or day can't be shown.</p>
           )}
@@ -767,3 +752,5 @@ export default function PosReports() {
     </div>
   )
 }
+
+export default inRole('pos_reports', 'Till reports', PosReports)

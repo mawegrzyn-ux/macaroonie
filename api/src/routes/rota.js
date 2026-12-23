@@ -852,7 +852,7 @@ export default async function rotaRoutes(app) {
             OR EXISTS (SELECT 1 FROM rota_rule_changes
                         WHERE tenant_id = ${req.tenantId} AND rule = 'staff.role_id' AND value #>> '{}' = ${role.id}) AS held
       `
-      if (held) throw httpError(422, "Someone has this role, or had it in an earlier week, so it can't be deleted: untick Active to hide it")
+      if (held) throw httpError(422, "Someone has this job role, or had it in an earlier week, so it can't be deleted. Take its In use tick off instead.")
       await tx`DELETE FROM staff_roles WHERE id = ${role.id} AND tenant_id = ${req.tenantId}`
     })
     return reply.code(204).send()
@@ -1438,7 +1438,7 @@ export default async function rotaRoutes(app) {
       const removed = new Set(await loadRemoved(tx, req.tenantId, req.params.venueId, monday))
       const offDays = await loadOffDays(tx, req.tenantId, req.params.venueId, weekDates(monday))
       const worked = (await loadEntries(tx, req.tenantId, req.params.venueId, source)).filter(e => e.status === 'on')
-      if (!worked.length) throw httpError(422, `Nobody working on the rota for the week of ${source}`)
+      if (!worked.length) throw httpError(422, 'Nobody was on the rota in the week of ' + dayLabel(source) + '. Pick another week.')
       const onRota = worked.filter(e => !removed.has(e.staff_id) && !offDays.get(e.staff_id)?.[addDays(e.work_date, offsetDays)])
       if (!onRota.length) throw httpError(422, 'Everyone working that week is off this week\'s rota')
       // Nor on a shift that isn't on the rota this week (Rota setup).

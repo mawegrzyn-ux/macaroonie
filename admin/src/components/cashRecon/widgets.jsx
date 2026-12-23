@@ -7,7 +7,7 @@
 // Every figure comes from the same place as Cash Recon itself:
 //   - reconCalc()/useReconWeek() in CashRecon.jsx for the week grid maths
 //     (totals and the variance)
-//   - SpreadsheetView (hideHeader) for the editable grid
+//   - SpreadsheetView for the editable grid
 //   - PettyCashPanel from MobileExpenses.jsx for petty cash
 //   - WeekWagesEditor (WagesTable.jsx) for the wage widgets
 //   - the rota pay payload (useRotaPay, computeRotaWeek() on the server) for
@@ -24,11 +24,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { format, addDays, addWeeks, subWeeks, parseISO } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import {
-  ChevronLeft, ChevronRight, Loader2,
-  Users, Receipt, Table2, Scale, CalendarDays, LayoutGrid, ListChecks, Sigma,
-  AlertTriangle, UserCog, Coins, Download, Check, Lock,
+  Loader2, Users, Receipt, Table2, Scale, CalendarDays, LayoutGrid, ListChecks, Sigma, AlertTriangle, UserCog, Coins,
+  Download, Check, Lock,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -36,6 +35,8 @@ import {
   fmt, parseNum, getMonday, isoWeekDates, StatusBadge, CardBadge, ScEffectBadge, SourceTag,
   SpreadsheetView, DayView, useReconWeek,
 } from '@/pages/CashRecon'
+import { STATUS_WORDS } from '@/components/cashRecon/cashWords'
+import WeekNav from '@/components/cashRecon/WeekNav'
 import { PettyCashPanel } from '@/pages/mobile/MobileExpenses'
 import { WeekWagesEditor } from './WagesTable'
 import { usePermission } from '@/hooks/usePermission'
@@ -43,6 +44,7 @@ import { useRotaPay, useRotaPerms, tipRows, TipMoneyCell, TipsLeftNote } from '@
 import { useLoyverseLink, LoyverseFillModal } from './Loyverse'
 import { useGloriaFoodLink, GloriaFoodFillModal } from './GloriaFood'
 import { useReconLinkPerms } from './reconShared'
+import { Btn } from '@/components/kit'
 
 // Display options for the two wage widgets (widget.settings), passed to
 // WeekWagesEditor. Saving still writes the whole week (hidden fields are
@@ -114,30 +116,7 @@ export function useWeekNav() {
     setSelectedDay(isoWeekDates(next).includes(today) ? today : next)
   }
 
-  const isThisWeek = weekStart === getMonday(new Date())
-  const element = (
-    <div className="flex items-center gap-1.5 shrink-0">
-      <button type="button" onClick={() => setWeekStart(getMonday(subWeeks(parseISO(weekStart), 1)))}
-        className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg border hover:bg-accent touch-manipulation"
-        aria-label="Previous week">
-        <ChevronLeft className="w-5 h-5" />
-      </button>
-      <span className="w-48 shrink-0 text-center text-sm font-medium whitespace-nowrap">
-        {format(parseISO(weekStart), 'd MMM')} – {format(addDays(parseISO(weekStart), 6), 'd MMM yyyy')}
-      </span>
-      <button type="button" onClick={() => setWeekStart(getMonday(addWeeks(parseISO(weekStart), 1)))}
-        className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg border hover:bg-accent touch-manipulation"
-        aria-label="Next week">
-        <ChevronRight className="w-5 h-5" />
-      </button>
-      {!isThisWeek && (
-        <button type="button" onClick={() => setWeekStart(getMonday(new Date()))}
-          className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-accent touch-manipulation ml-1">
-          This week
-        </button>
-      )}
-    </div>
-  )
+  const element = <WeekNav weekStart={weekStart} onChange={setWeekStart} />
 
   return { ctx: { weekStart, selectedDay, setSelectedDay }, element, setWeekStart }
 }
@@ -406,7 +385,7 @@ function DayTilesWidget({ venueId, ctx, settings }) {
                       <span className="text-sm font-semibold">{format(parseISO(date), 'EEE d')}</span>
                       {isOpen && (
                         <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', STATUS_DOT[day?.status] ?? 'bg-muted-foreground/30')}
-                          title={day?.status === 'submitted' ? 'Submitted' : day?.status === 'draft' ? 'Draft' : 'Not started'} />
+                          title={(STATUS_WORDS[day?.status] ?? STATUS_WORDS.none).words} />
                       )}
                     </div>
                     <div className={cn('mt-1 text-xs tabular-nums', isOpen ? vTone : 'text-muted-foreground')}>
@@ -495,7 +474,7 @@ function WeekBalanceWidget({ venueId, ctx }) {
   return (
     <div>
       <div className="text-xs text-muted-foreground mb-2">
-        {submitted}/{calc.visibleDates.length} open days submitted
+        {submitted}/{calc.visibleDates.length} open days sent in
       </div>
       <Row label="Total income" value={calc.weekDayTotal('income')} />
       {calc.otherSources.length > 0 && <Row label="Other money in" value={calc.weekDayTotal('other')} />}
@@ -520,9 +499,7 @@ function ReconGridWidget({ venueId, ctx }) {
     <SpreadsheetView
       venueId={venueId}
       weekStart={ctx.weekStart}
-      hideHeader
       onSelectDay={ctx.setSelectedDay}
-      onSelectWages={() => {}}
     />
   )
 }
@@ -578,7 +555,7 @@ function WeekSummaryGridWidget({ venueId, ctx }) {
       <thead className="sticky top-0 z-10 bg-background shadow-[0_1px_0_hsl(var(--border))]">
         <tr>
           <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-            {calc.visibleDates.filter(d => detail?.days?.[d]?.status === 'submitted').length}/{calc.visibleDates.length} days submitted
+            {calc.visibleDates.filter(d => detail?.days?.[d]?.status === 'submitted').length}/{calc.visibleDates.length} days sent in
           </th>
           <th className="px-3 py-2 text-right text-xs font-bold text-muted-foreground bg-muted/30 w-[110px]">WEEK</th>
         </tr>
@@ -818,19 +795,13 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
             )}
             {canFill && (
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => setOpen({ source: s, dates: [day] })}
-                  disabled={!mapped || day > today || daySubmitted}
-                  data-testid={'import-fill-day-' + s.key}
-                  className="min-h-[48px] grow basis-32 min-w-0 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation hover:bg-primary/90 disabled:opacity-50 inline-flex items-center justify-center gap-2">
+                <Btn kind="main" onClick={() => setOpen({ source: s, dates: [day] })} disabled={!mapped || day > today || daySubmitted} data-testid={'import-fill-day-' + s.key} className="grow basis-32 min-w-0">
                   <Download className="w-4 h-4 shrink-0" /> Fill {dayLabel}
-                </button>
+                </Btn>
                 {!settings.hide_week && (
-                  <button type="button" onClick={() => setOpen({ source: s, dates: weekDates })}
-                    disabled={!mapped || !weekDates.length}
-                    data-testid={'import-fill-week-' + s.key}
-                    className="min-h-[48px] grow basis-32 min-w-0 px-3 rounded-xl border text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50 inline-flex items-center justify-center gap-2">
+                  <Btn onClick={() => setOpen({ source: s, dates: weekDates })} disabled={!mapped || !weekDates.length} data-testid={'import-fill-week-' + s.key} className="grow basis-32 min-w-0">
                     Fill this week
-                  </button>
+                  </Btn>
                 )}
               </div>
             )}
@@ -842,7 +813,7 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
         <p className="text-xs text-muted-foreground">
           {day > today
             ? `${dayLabel} hasn't happened yet, so there's nothing to fill.`
-            : `${dayLabel} is submitted. Unsubmit it in Cash-up to fill it again.`}
+            : `${dayLabel} is sent in. Open it again in Cash-up to fill it in again.`}
         </p>
       )}
 
@@ -862,7 +833,7 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
                 )}>
                 <span className={cn('w-20 shrink-0 text-sm', selected ? 'font-semibold text-primary' : 'font-medium')}>
                   {format(parseISO(date), 'EEE d')}
-                  {d?.status === 'submitted' && <Lock className="inline w-3 h-3 ml-1 text-green-700" aria-label="Submitted" />}
+                  {d?.status === 'submitted' && <Lock className="inline w-3 h-3 ml-1 text-green-700" aria-label="Sent in" />}
                 </span>
                 <span className="flex-1 min-w-[7rem] flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
                   {!isOpen ? <span className="text-muted-foreground">Closed</span>

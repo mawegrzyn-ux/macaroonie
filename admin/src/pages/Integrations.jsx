@@ -25,16 +25,17 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatDistanceToNow, format } from 'date-fns'
-import {
-  Loader2, Plus, Check, AlertTriangle, RefreshCw, Pencil, Trash2, Plug, Copy, History, Pause, Play, Link2, Webhook, Shuffle,
-} from 'lucide-react'
+import { Loader2, Plus, Check, RefreshCw, Pencil, Trash2, Plug, Copy, History, Pause, Play, Link2, Shuffle, Settings2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { useVenues } from '@/components/staff/shared'
-import { Card, DAY_STARTS, inputCls, btnPrimary, btnOutline, btnDanger } from '@/components/cashRecon/reconShared'
+import { DAY_STARTS } from '@/components/cashRecon/reconShared'
+import { count, goneWords, importsSentence, keptWords, matchWords, speedWords } from '@/components/cashRecon/importWords'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Note, PageHeader, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
+import { inRole } from '@/components/InRole'
 
+const intoView = el => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 const ago = at => at ? formatDistanceToNow(new Date(at), { addSuffix: true }) : 'never'
 const day = d => d ? format(new Date(d + 'T12:00:00'), 'd MMM yyyy') : ''
 
@@ -52,7 +53,7 @@ function useIntegrations() {
   })
 }
 
-export default function Integrations() {
+function Integrations() {
   const perm = usePermission('cash_recon')
   const canSetup = perm.canManage && perm.isOwnerOrAdmin
   const { data, isLoading, error } = useIntegrations()
@@ -61,72 +62,55 @@ export default function Integrations() {
   const signIn = useSquareReturn()
 
   return (
-    <div className="h-full overflow-y-auto bg-page">
-      <div className="bg-background border-b px-4 py-4">
-        <div className="max-w-5xl mx-auto flex flex-wrap items-center gap-3">
-          <Plug className="w-5 h-5 text-muted-foreground" />
-          <h1 className="text-xl font-bold flex-1">Sales imports</h1>
-          {canSetup && !adding && (
-            <button type="button" onClick={() => setAdding(true)} className={btnPrimary}>
-              <Plus className="w-4 h-4" /> Connect a till
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Sales imports" says={data && perm.canView ? importsSentence(connections, ago) : 'Sales from your other tills, kept here.'}>
+        <ViewOnly perm={perm} />
+        {canSetup && !adding && <Btn kind="main" onClick={() => setAdding(true)}><Plus className="w-4 h-4" /> Connect a till</Btn>}
+      </PageHeader>
 
-      <div className="max-w-5xl mx-auto p-4 space-y-4">
-        {perm.loaded && !perm.canView && (
-          <p className="text-sm text-muted-foreground">Your role doesn&apos;t have access to Cash-up, which these connections belong to.</p>
-        )}
-        {perm.loaded && perm.canView && !perm.canManage && <ReadOnlyNotice what="the integrations" />}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
         {perm.canManage && !perm.isOwnerOrAdmin && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
-            You can sync and fetch history. Adding accounts and linking venues is for owners and admins.
-          </div>
+          <Note tone="info">You can fetch sales and past sales. Connecting a till and linking a venue is for owners and admins.</Note>
         )}
-        <p className="text-sm text-muted-foreground leading-relaxed">
-          Sales from other tills, kept in Macaroonie: every receipt with its lines, modifiers, discounts, taxes and
-          payments, in pence exactly as the till recorded it. Receipts arrive within a minute or two through the
-          webhook, and every 15 minutes anyway; linking a venue fetches its last 13 months. Customers are kept as the
-          till&apos;s customer number only, never their name or contact details.
-        </p>
 
         {signIn.state !== 'idle' && (
-          <Card title="Sign in with Square">
+          <Section bodyClass="p-4 space-y-3" title="Sign in with Square">
             {signIn.state === 'busy' && <p className="text-sm flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Connecting your Square account…</p>}
-            {signIn.state === 'error' && <p className="text-sm text-destructive">{signIn.error}</p>}
+            {signIn.state === 'error' && <ErrorNote error={signIn.error} />}
             {signIn.state === 'done' && (
               <>
-                <p className="text-sm text-green-700 flex items-center gap-1"><Check className="w-4 h-4" /> Square account connected. Link a venue to one of its locations below.</p>
+                <Note tone="done">Square is connected. Now link a venue to one of its locations below.</Note>
                 <WebhookShown result={signIn.result?.webhook} system="square" />
               </>
             )}
-            {signIn.state !== 'busy' && <button type="button" onClick={signIn.clear} className={cn(btnOutline, 'w-fit')}>Close</button>}
-          </Card>
+            {signIn.state !== 'busy' && <Btn onClick={signIn.clear} className="w-fit">Close</Btn>}
+          </Section>
         )}
-        {adding && <ConnectForm onDone={() => setAdding(false)} />}
+        {adding && <div ref={intoView}><ConnectForm onDone={() => setAdding(false)} /></div>}
         {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
-        {error && <p className="text-sm text-destructive">{error.message}</p>}
+        <ErrorNote error={error} />
         {!isLoading && !error && perm.canView && connections.length === 0 && !adding && (
-          <Card title="No tills connected">
-            <p className="text-sm text-muted-foreground">
-              Connect a Loyverse or Square account to keep its sales here (and, for Loyverse, fill the cash-up from it).
-              {canSetup ? ' Tap Connect a till.' : ' An owner or admin can connect one.'}
-            </p>
-          </Card>
+          <EmptyPage icon={Plug} title="No other till is connected"
+            text={'Do you also take sales on Loyverse or Square? Connect it and every sale is kept here, to the penny. Loyverse can fill the cash-up too.' + (canSetup ? '' : ' An owner or admin can connect one.')}>
+            {canSetup && <Btn kind="main" onClick={() => setAdding(true)}><Plus className="w-4 h-4" /> Connect a till</Btn>}
+          </EmptyPage>
         )}
         {connections.map(c => (
           <ConnectionCard key={c.id} conn={c} canManage={perm.canManage} canSetup={canSetup} />
         ))}
+        </div>
       </div>
     </div>
   )
 }
 
+export default inRole('cash_recon', 'Sales imports', Integrations)
+
 // ── Connect ──────────────────────────────────────────────────────────────────
 
 const LABEL = { loyverse: 'Loyverse', square: 'Square' }
-const ENVIRONMENTS = [['production', 'Production (live sales)'], ['sandbox', 'Sandbox (Square test account)']]
+const ENVIRONMENTS = [['production', 'The real one, with your sales'], ['sandbox', 'A Square test account (sandbox)']]
 
 /**
  * After Sign in with Square, Square sends the person to the API's
@@ -201,55 +185,46 @@ function ConnectForm({ onDone }) {
 
   if (made) {
     return (
-      <Card title="Connected">
+      <Section bodyClass="p-4 space-y-3" title="Connected">
         <WebhookShown result={made.webhook} system={system} />
-        <button type="button" onClick={onDone} className={cn(btnPrimary, 'w-fit')}>Done</button>
-      </Card>
+        <Btn kind="main" onClick={onDone} className="w-fit">Done</Btn>
+      </Section>
     )
   }
 
   const label = LABEL[system]
   return (
-    <Card title="Connect a till">
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Till">
-        {Object.entries(LABEL).map(([k, l]) => (
-          <button key={k} type="button" role="radio" aria-checked={system === k} onClick={() => { setSystem(k); setError(null) }}
-            className={cn(btnOutline, system === k && 'border-primary bg-primary/10 font-semibold')}>
-            {system === k && <Check className="w-4 h-4" />} {l}
-          </button>
-        ))}
-      </div>
-      <label className="block space-y-1">
-        <span className="text-sm font-medium">Name</span>
-        <input value={name} onChange={e => setName(e.target.value)} placeholder={'e.g. Main ' + label + ' account'} className={inputCls} />
-      </label>
+    <Section bodyClass="p-4 space-y-3" title="Connect a till">
+      <Segmented value={system} label="Which till" testid="till-kind" onChange={k => { setSystem(k); setError(null) }}
+        options={Object.entries(LABEL).map(([value, label]) => ({ value, label }))} />
+      <Field label="Name">
+          <input value={name} onChange={e => setName(e.target.value)} placeholder={'e.g. Main ' + label + ' account'} className={inputCls} />
+        </Field>
       {system === 'square' && oauth?.available && (
         <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
           <p className="text-sm">Sign in to Square and allow Macaroonie to read your items and orders. You come back here when it&apos;s done.</p>
-          <button type="button" onClick={signIn} disabled={busy} className={cn(btnPrimary, 'w-fit')}>
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />} Sign in with Square
-          </button>
+          <Btn kind="main" busy={busy} onClick={signIn} disabled={busy} className="w-fit">
+             Sign in with Square
+          </Btn>
           <p className="text-xs text-muted-foreground">Or paste an access token below.</p>
         </div>
       )}
       {system === 'square' && oauth && !oauth.available && (
         <p className="text-xs text-muted-foreground leading-relaxed" data-testid="square-oauth-off">
-          Sign in with Square isn&apos;t set up on this server yet, so paste an access token instead.
+          Signing in with Square isn&apos;t set up yet, so paste an access token instead.
         </p>
       )}
       {system === 'square' && (
-        <label className="block space-y-1">
-          <span className="text-sm font-medium">Square environment</span>
+        <Field label="Which Square account">
           <select value={environment} onChange={e => setEnvironment(e.target.value)} className={inputCls}>
             {ENVIRONMENTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
-        </label>
+        </Field>
       )}
-      <label className="block space-y-1">
-        <span className="text-sm font-medium">Access token</span>
-        <input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)}
+      <Field label="Access token">
+          <input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)}
           placeholder={'Paste the token from ' + label} className={inputCls} />
-      </label>
+        </Field>
       {system === 'loyverse' ? (
         <p className="text-xs text-muted-foreground leading-relaxed">
           In the Loyverse Back Office open <strong>Integrations &gt; Access tokens</strong>, add a token and paste it
@@ -258,17 +233,15 @@ function ConnectForm({ onDone }) {
       ) : (
         <p className="text-xs text-muted-foreground leading-relaxed">
           On Square&apos;s Developer Dashboard open your application, then <strong>Credentials</strong>, and copy the
-          access token for the environment chosen above. It is checked with Square before it is saved and is never shown again.
+          access token for the account chosen above. It is checked with Square before it is saved and is never shown again.
         </p>
       )}
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className={btnOutline}>Cancel</button>
-        <button type="button" onClick={save} disabled={!name.trim() || token.trim().length < 8 || busy} className={btnPrimary}>
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Check and connect
-        </button>
+      <ErrorNote error={error} />
+      <div className="flex gap-2">
+        <Btn kind="main" busy={busy} onClick={save} disabled={!name.trim() || token.trim().length < 8 || busy}>Check and connect</Btn>
+        <Btn onClick={onDone}>Cancel</Btn>
       </div>
-    </Card>
+    </Section>
   )
 }
 
@@ -280,22 +253,21 @@ function WebhookShown({ result, system = 'loyverse' }) {
     ? 'add a webhook subscription in Square\'s Developer Dashboard with this address and the events order.created, order.updated and catalog.version.updated, then paste its signature key on this connection'
     : 'add this address as a webhook for receipts in Loyverse'
   return (
-    <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
+    <div className="rounded-xl bg-muted p-3 space-y-2">
       {result.registered
-        ? <p className="text-sm text-green-700 flex items-center gap-1"><Check className="w-4 h-4" /> Registered with {label}{result.signed ? ' (its calls are signed)' : ''}: new sales reach Macaroonie within a minute or two.</p>
+        ? <Note tone="done">{label} now sends each sale as it happens. New ones show here within a minute or two.</Note>
         : (
           <p className="text-sm">
-            {label} didn&apos;t take the webhook{result.error ? ' (' + result.error + ')' : ''}. Sales still arrive every
-            15 minutes. To have them sooner, {where}. The address is shown only now.
+            {label} didn&apos;t take the address{result.error ? ' (' + result.error + ')' : ''}, so sales arrive every
+            15 minutes. To have them sooner, {where}. The address is shown only now, so copy it first.
           </p>
         )}
       {result.url && (
         <div className="flex flex-wrap items-center gap-2">
           <code className="text-xs break-all flex-1 min-w-[200px] rounded-lg border bg-background px-2 py-2">{result.url}</code>
-          <button type="button" className={btnOutline}
-            onClick={() => { navigator.clipboard?.writeText(result.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }).catch(() => {}) }}>
+          <Btn onClick={() => { navigator.clipboard?.writeText(result.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }).catch(() => {}) }}>
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied ? 'Copied' : 'Copy'}
-          </button>
+          </Btn>
         </div>
       )}
     </div>
@@ -304,19 +276,21 @@ function WebhookShown({ result, system = 'loyverse' }) {
 
 // ── A connection ─────────────────────────────────────────────────────────────
 
-function StatusPill({ conn }) {
-  const [label, cls] = conn.status === 'paused' ? ['Paused', 'bg-muted text-muted-foreground']
-    : conn.status === 'error' ? ['Needs attention', 'bg-red-100 text-red-800']
-    : conn.syncing ? ['Syncing', 'bg-sky-100 text-sky-800']
-    : conn.late ? ['Late', 'bg-amber-100 text-amber-800']
-    : ['Active', 'bg-green-100 text-green-800']
-  return <span className={cn('text-xs font-semibold rounded-full px-2.5 py-1', cls)}>{label}</span>
+function Status({ conn }) {
+  const [tone, label] = conn.status === 'paused' ? ['plain', 'Paused']
+    : conn.status === 'error' || conn.last_sync_error ? ['late', 'Needs a look']
+    : conn.syncing ? ['info', 'Fetching sales']
+    : conn.late ? ['due', 'Late']
+    : ['done', 'Working']
+  return <Chip tone={tone} testid="connection-status">{label}</Chip>
 }
 
 function ConnectionCard({ conn: c, canManage, canSetup }) {
   const api = useApi()
   const qc = useQueryClient()
   const [mode, setMode] = useState(null)        // null | 'rename' | 'token' | 'remove' | 'link' | 'signature'
+  const [settings, setSettings] = useState(false)
+  const open = m => { setMode(m); setNote(null) }
   const [name, setName] = useState(c.name)
   const [token, setToken] = useState('')
   const [sigKey, setSigKey] = useState('')
@@ -337,181 +311,147 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
     setBusy(null)
   }
 
-  const counts = c.last_sync_counts || {}
-  const catalogCount = Object.values(c.catalog || {}).reduce((a, b) => a + b, 0)
+  const lastWorked = c.last_sync_ok_at ? 'Last fetched ' + ago(c.last_sync_ok_at) : 'Nothing fetched yet'
+  const account = [c.business_name, c.currency, square && c.environment === 'sandbox' && 'test account'].filter(Boolean).join(', ')
+  const signedIn = c.auth_kind === 'oauth'
+    ? 'Signed in with Square' + (c.token_expires_at ? ', renewed before ' + format(new Date(c.token_expires_at), 'd MMM yyyy') : '')
+    : 'Access token' + (c.token_hint ? ' ending ' + c.token_hint : '')
 
   return (
-    <Card
-      title={<span className="flex items-center gap-2 flex-wrap">{c.system_label}: {c.name} <StatusPill conn={c} /></span>}
-      action={canManage && c.status !== 'paused' && (
-        <button type="button" disabled={!!busy} className={cn(btnOutline, 'bg-background')}
-          onClick={() => run('sync', async () => { await api.post(`/integrations/connections/${c.id}/sync`, {}); setNote({ text: 'Sync queued: it runs in the background.' }); refresh() })}>
-          {busy === 'sync' ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Sync now
-        </button>
+    <Section testid="connection" bodyClass="p-4 space-y-4"
+      title={<span className="flex items-center gap-2 flex-wrap">{c.name} <Status conn={c} /></span>}
+      hint={[label + (account ? ': ' + account : ''), lastWorked + (c.sync_requested && !c.syncing ? ', another is queued' : '')].join('. ')}
+      actions={canManage && c.status !== 'paused' && (
+        <Btn busy={busy === 'sync'} disabled={!!busy} onClick={() => run('sync', async () => { await api.post(`/integrations/connections/${c.id}/sync`, {}); setNote({ text: 'Fetching sales now. It carries on if you leave this page.' }); refresh() })}>
+          {!(busy === 'sync') && <RefreshCw className="w-4 h-4" />} Fetch sales now
+        </Btn>
       )}
     >
-      <div className="grid gap-2 sm:grid-cols-2 text-sm">
-        <div>
-          <div className="text-muted-foreground text-xs">Account</div>
-          <div>{[c.business_name, c.currency, c.token_hint && 'Token ending ' + c.token_hint].filter(Boolean).join(' · ') || 'Not checked yet'}</div>
-          {square && (
-            <div className="text-xs text-muted-foreground" data-testid="square-account">
-              {c.environment === 'sandbox' ? 'Sandbox' : 'Production'}
-              {' · '}{c.auth_kind === 'oauth' ? 'Signed in with Square' + (c.token_expires_at ? ', renewed before ' + format(new Date(c.token_expires_at), 'd MMM yyyy') : '') : 'Access token'}
-            </div>
-          )}
-        </div>
-        <div>
-          <div className="text-muted-foreground text-xs">Last sync</div>
-          <div>
-            {c.last_sync_ok_at ? 'Worked ' + ago(c.last_sync_ok_at) : 'Not yet'}
-            {c.sync_requested && !c.syncing && ' · one is queued'}
-          </div>
-          {c.last_sync_ok_at && (
-            <div className="text-xs text-muted-foreground">
-              {counts.sales ?? 0} receipts read, {counts.checks ?? 0} saved, {catalogCount} catalogue entries kept
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Link to={'/integrations/mapping?connection=' + c.id} className={cn(btnOutline, 'w-fit')}>
-          <Shuffle className="w-4 h-4" /> Item mapping
-        </Link>
-        <span className="text-sm text-muted-foreground" data-testid="mapping-summary">
-          {c.mapping?.percent == null
-            ? 'No item sales in the last ' + (c.mapping?.days || 30) + ' days yet'
-            : c.mapping.percent + '% of the last ' + c.mapping.days + ' days\' item sales mapped or kept'}
-          {' · '}{c.mapping?.rules || 0} {c.mapping?.rules === 1 ? 'rule' : 'rules'}
-        </span>
-      </div>
-      {c.last_sync_error && (
-        <p className="text-sm text-destructive flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{c.last_sync_error}</p>
-      )}
+      {c.last_sync_error && <Note tone="late">{c.last_sync_error}</Note>}
       {c.late && !c.last_sync_error && (
-        <p className="text-sm text-amber-800 flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />No good sync for over 50 minutes. It keeps trying every 15 minutes.</p>
+        <Note>Nothing fetched for over 50 minutes. It keeps trying every 15 minutes.</Note>
       )}
-
-      <div className="rounded-xl border p-3 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Webhook className="w-4 h-4 text-muted-foreground" />
-          <span className="text-sm flex-1">
-            {c.webhook.registered ? 'Webhook registered with ' + label : c.webhook.set ? 'Webhook address made (not registered with ' + label + ')' : 'No webhook: sales arrive every 15 minutes'}
-            {square && c.webhook.set && (c.webhook.signed
-              ? <span className="text-muted-foreground"> · signature key ending {c.webhook.signature_hint}</span>
-              : <span className="text-amber-800"> · no signature key: only the address is checked</span>)}
-            {c.webhook.last_at && <span className="text-muted-foreground"> · last call {ago(c.webhook.last_at)}</span>}
-          </span>
-          {canSetup && square && c.webhook.set && (
-            <button type="button" disabled={!!busy} className={btnOutline} onClick={() => { setSigKey(''); setMode('signature') }}>
-              Signature key
-            </button>
-          )}
-          {canSetup && (
-            <button type="button" disabled={!!busy} className={btnOutline}
-              onClick={() => run('webhook', async () => { setWebhook(await api.post(`/integrations/connections/${c.id}/webhook`, {})); refresh() })}>
-              {busy === 'webhook' && <Loader2 className="w-4 h-4 animate-spin" />} New webhook address
-            </button>
-          )}
-        </div>
-        {webhook && <WebhookShown result={webhook} system={c.system} />}
-        {mode === 'signature' && (
-          <div className="space-y-2">
-            <label className="block space-y-1">
-              <span className="text-sm font-medium">Square&apos;s signature key for this webhook</span>
-              <input type="password" autoComplete="off" value={sigKey} onChange={e => setSigKey(e.target.value)}
-                placeholder="Paste it from the webhook subscription in Square" className={inputCls} />
-            </label>
-            <p className="text-xs text-muted-foreground">With it, a call to the address must carry Square&apos;s signature. Kept sealed, never shown again.</p>
-            <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-              {c.webhook.signed && (
-                <button type="button" className={btnOutline} disabled={!!busy}
-                  onClick={() => run('sig', async () => { await api.patch(`/square/connections/${c.id}`, { signature_key: null }); setMode(null); refresh() })}>
-                  Remove key
-                </button>
-              )}
-              <button type="button" className={btnPrimary} disabled={sigKey.trim().length < 8 || !!busy}
-                onClick={() => run('sig', async () => { await api.patch(`/square/connections/${c.id}`, { signature_key: sigKey.trim() }); setMode(null); setNote({ text: 'Signature key saved.' }); refresh() })}>
-                Save key
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      {note && (note.error ? <ErrorNote error={note.text} /> : <Note tone="done">{note.text}</Note>)}
 
       <VenueList conn={c} canManage={canManage} canSetup={canSetup} onChanged={refresh} />
 
-      {note && <p className={cn('text-sm', note.error ? 'text-destructive' : 'text-green-700')}>{note.text}</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <Link to={'/integrations/mapping?connection=' + c.id} className={btnCls('plain')}>
+          <Shuffle className="w-4 h-4" /> Item mapping
+        </Link>
+        <span className="text-sm text-muted-foreground" data-testid="mapping-summary">{matchWords(c.mapping)}</span>
+      </div>
 
-      {canSetup && !mode && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          <button type="button" className={btnOutline} onClick={() => setMode('link')}><Link2 className="w-4 h-4" /> Link a venue</button>
-          <button type="button" disabled={!!busy} className={btnOutline}
-            onClick={() => run('check', async () => {
-              const r = await api.post(`/${c.system}/connections/${c.id}/test`)
-              setNote(r.ok ? { text: 'The token works.' } : { error: true, text: r.error })
-              refresh()
-            })}>
-            {busy === 'check' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Check token
-          </button>
-          <button type="button" className={btnOutline} onClick={() => { setName(c.name); setMode('rename') }}><Pencil className="w-4 h-4" /> Rename</button>
-          <button type="button" className={btnOutline} onClick={() => { setToken(''); setMode('token') }}>Replace token</button>
-          <button type="button" disabled={!!busy} className={btnOutline}
-            onClick={() => run('pause', async () => { await api.patch(`/integrations/connections/${c.id}`, { status: c.status === 'paused' ? 'active' : 'paused' }); refresh() })}>
-            {c.status === 'paused' ? <><Play className="w-4 h-4" /> Resume</> : <><Pause className="w-4 h-4" /> Pause</>}
-          </button>
-          <button type="button" className={cn(btnOutline, 'text-destructive')} onClick={() => setMode('remove')}><Trash2 className="w-4 h-4" /> Disconnect</button>
+      {canSetup && mode !== 'link' && (
+        <div className="flex flex-wrap gap-2 border-t pt-3">
+          <Btn onClick={() => open('link')}><Link2 className="w-4 h-4" /> Link a venue</Btn>
+          <Btn kind="quiet" aria-expanded={settings} onClick={() => { setSettings(x => !x); setMode(null) }}>
+            <Settings2 className="w-4 h-4" /> Connection settings
+          </Btn>
         </div>
       )}
-
       {mode === 'link' && <LinkForm conn={c} onDone={() => { setMode(null); refresh() }} />}
-      {mode === 'rename' && (
-        <div className="flex flex-wrap gap-2">
-          <input value={name} onChange={e => setName(e.target.value)} className={cn(inputCls, 'flex-1 min-w-[200px]')} />
-          <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-          <button type="button" className={btnPrimary} disabled={!name.trim() || !!busy}
-            onClick={() => run('rename', async () => { await api.patch(`/integrations/connections/${c.id}`, { name: name.trim() }); setMode(null); refresh() })}>
-            Save
-          </button>
-        </div>
-      )}
-      {mode === 'token' && (
-        <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
-          <label className="block space-y-1">
-            <span className="text-sm font-medium">New access token</span>
-            <input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder={'Paste the token from ' + label} className={inputCls} />
-          </label>
-          {square && c.auth_kind === 'oauth' && (
-            <p className="text-xs text-muted-foreground">A pasted token takes the place of the Square sign-in for this account.</p>
+
+      {canSetup && settings && (
+        <div className="rounded-xl bg-muted p-4 space-y-4" data-testid="connection-settings">
+          <SettingRow title="Name" says={c.name} action={mode !== 'rename' && <Btn onClick={() => { setName(c.name); open('rename') }}><Pencil className="w-4 h-4" /> Rename</Btn>}>
+            {mode === 'rename' && (
+              <div className="flex flex-wrap gap-2">
+                <input value={name} onChange={e => setName(e.target.value)} aria-label="Name" className={cn(inputCls, 'flex-1 min-w-[200px]')} />
+                <Btn kind="main" busy={busy === 'rename'} disabled={!name.trim() || !!busy} onClick={() => run('rename', async () => { await api.patch(`/integrations/connections/${c.id}`, { name: name.trim() }); setMode(null); refresh() })}>
+                  Save
+                </Btn>
+                <Btn onClick={() => setMode(null)}>Cancel</Btn>
+              </div>
+            )}
+          </SettingRow>
+
+          <SettingRow title={'Access to ' + label} says={signedIn} testid="connection-access"
+            action={mode !== 'token' && <>
+              <Btn busy={busy === 'check'} disabled={!!busy} onClick={() => run('check', async () => {
+                const r = await api.post(`/${c.system}/connections/${c.id}/test`)
+                setNote(r.ok ? { text: label + ' still lets Macaroonie in.' } : { error: true, text: r.error })
+                refresh()
+              })}>Check it works</Btn>
+              <Btn onClick={() => { setToken(''); open('token') }}>Replace token</Btn>
+            </>}>
+            {mode === 'token' && (
+              <div className="space-y-2">
+                <Field label="New access token"
+                  hint={square && c.auth_kind === 'oauth' ? 'A pasted token takes the place of the Square sign-in for this account.' : 'Checked before it is saved, and never shown again.'}>
+                  <input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder={'Paste the token from ' + label} className={inputCls} />
+                </Field>
+                <div className="flex gap-2">
+                  <Btn kind="main" busy={busy === 'token'} disabled={token.trim().length < 8 || !!busy} onClick={() => run('token', async () => { await api.patch(`/${c.system}/connections/${c.id}`, { access_token: token.trim() }); setMode(null); refresh() })}>
+                    Check and replace
+                  </Btn>
+                  <Btn onClick={() => setMode(null)}>Cancel</Btn>
+                </div>
+              </div>
+            )}
+          </SettingRow>
+
+          <SettingRow title="How fast sales arrive" says={speedWords(c, label, ago)}
+            action={<>
+              {square && c.webhook.set && mode !== 'signature' && <Btn disabled={!!busy} onClick={() => { setSigKey(''); open('signature') }}>Signature key</Btn>}
+              <Btn busy={busy === 'webhook'} disabled={!!busy} onClick={() => run('webhook', async () => { setWebhook(await api.post(`/integrations/connections/${c.id}/webhook`, {})); refresh() })}>
+                New address
+              </Btn>
+            </>}>
+            {webhook && <WebhookShown result={webhook} system={c.system} />}
+            {mode === 'signature' && (
+              <div className="space-y-2">
+                <Field label="Square's signature key" hint="It proves each message really comes from Square. Kept sealed, never shown again.">
+                  <input type="password" autoComplete="off" value={sigKey} onChange={e => setSigKey(e.target.value)}
+                    placeholder="Paste it from the webhook subscription in Square" className={inputCls} />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <Btn kind="main" disabled={sigKey.trim().length < 8 || !!busy} onClick={() => run('sig', async () => { await api.patch(`/square/connections/${c.id}`, { signature_key: sigKey.trim() }); setMode(null); setNote({ text: 'Signature key saved.' }); refresh() })}>
+                    Save key
+                  </Btn>
+                  {c.webhook.signed && (
+                    <Btn disabled={!!busy} onClick={() => run('sig', async () => { await api.patch(`/square/connections/${c.id}`, { signature_key: null }); setMode(null); refresh() })}>
+                      Remove key
+                    </Btn>
+                  )}
+                  <Btn onClick={() => setMode(null)}>Cancel</Btn>
+                </div>
+              </div>
+            )}
+          </SettingRow>
+
+          <SettingRow title={c.status === 'paused' ? 'Paused' : 'Pause it'}
+            says={c.status === 'paused' ? 'No sales are fetched until you start it again.' : 'Stops fetching sales. What is kept stays.'}
+            action={<Btn disabled={!!busy} onClick={() => run('pause', async () => { await api.patch(`/integrations/connections/${c.id}`, { status: c.status === 'paused' ? 'active' : 'paused' }); refresh() })}>
+              {c.status === 'paused' ? <><Play className="w-4 h-4" /> Start again</> : <><Pause className="w-4 h-4" /> Pause</>}
+            </Btn>} />
+
+          {mode === 'remove' ? (
+            <Ask title={'Disconnect ' + c.name + '?'} yes="Yes, disconnect" busy={busy === 'remove'} testid="disconnect" onNo={() => setMode(null)}
+              text={goneWords(c)}
+              onYes={() => run('remove', async () => { await api.delete(`/integrations/connections/${c.id}`); setMode(null); refresh() })} />
+          ) : (
+            <Btn onClick={() => open('remove')}><Trash2 className="w-4 h-4" /> Disconnect</Btn>
           )}
-          <div className="flex justify-end gap-2">
-            <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-            <button type="button" className={btnPrimary} disabled={token.trim().length < 8 || !!busy}
-              onClick={() => run('token', async () => { await api.patch(`/${c.system}/connections/${c.id}`, { access_token: token.trim() }); setMode(null); refresh() })}>
-              {busy === 'token' && <Loader2 className="w-4 h-4 animate-spin" />} Check and replace
-            </button>
-          </div>
         </div>
       )}
-      {mode === 'remove' && (
-        <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 space-y-2">
-          <p className="text-sm">
-            Disconnect <strong>{c.name}</strong>? Its {c.venues.length === 1 ? 'venue loses its' : c.venues.length + ' venues lose their'} link
-            {c.system === 'loyverse' ? ' and cash-up mapping' : ''}, and every sale kept from it ({c.venues.reduce((n, v) => n + v.checks, 0)} receipts) is deleted.
-            {c.system === 'loyverse' ? ' Cash-up days already filled keep their figures.' : ''}
-            {square && c.auth_kind === 'oauth' ? ' Macaroonie\'s access to the Square account is given back.' : ''}
-          </p>
-          <div className="flex justify-end gap-2">
-            <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-            <button type="button" className={btnDanger} disabled={!!busy}
-              onClick={() => run('remove', async () => { await api.delete(`/integrations/connections/${c.id}`); setMode(null); refresh() })}>
-              Yes, disconnect
-            </button>
-          </div>
+    </Section>
+  )
+}
+
+/** One setting of a connection: what it is, how it stands, its buttons, and its form under it. */
+function SettingRow({ title, says, action, children, testid }) {
+  return (
+    <div className="space-y-2" data-testid={testid}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex-1 min-w-[12rem]">
+          <p className="text-sm font-semibold">{title}</p>
+          <p className="text-sm text-muted-foreground">{says}</p>
         </div>
-      )}
-    </Card>
+        {action && <div className="flex flex-wrap gap-2">{action}</div>}
+      </div>
+      {children}
+    </div>
   )
 }
 
@@ -519,7 +459,7 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
 
 function VenueList({ conn: c, canManage, canSetup, onChanged }) {
   if (!c.venues.length) {
-    return <p className="text-sm text-muted-foreground">No venue linked yet. Link a venue to its {c.system === 'square' ? 'Square location' : 'Loyverse store'} to keep its sales.</p>
+    return <p className="text-sm text-muted-foreground">No venue is linked yet, so no sales are kept. Link a venue to its {c.system === 'square' ? 'Square location' : 'Loyverse store'}.</p>
   }
   return (
     <div className="divide-y rounded-xl border">
@@ -542,75 +482,62 @@ function VenueRow({ conn: c, v, canManage, canSetup, onChanged }) {
     setBusy(false)
   }
 
+  const place = c.system === 'square' ? 'location' : 'store'
   return (
-    <div className="p-3 space-y-2">
+    <div className="p-4 space-y-3" data-testid="linked-venue">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold">{v.venue_name}</div>
-          <div className="text-xs text-muted-foreground">
-            {c.system === 'square' ? 'Location' : 'Store'} {v.store_name || v.store_id} · trading day starts {v.day_starts_at}
-          </div>
-          <div className="text-xs mt-1">
-            {v.checks} receipts kept{v.refunds ? ', ' + v.refunds + ' refunds' : ''}{v.cancelled ? ', ' + v.cancelled + ' cancelled' : ''}
-            {v.first_day && <span className="text-muted-foreground"> · {day(v.first_day)} to {day(v.last_day)}</span>}
-          </div>
+        <div className="min-w-0 flex-1 basis-[14rem]">
+          <p className="text-sm font-semibold">{v.venue_name}</p>
+          <p className="text-sm text-muted-foreground">{keptWords(v, day)}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {c.system_label} {place} {v.store_name || v.store_id}. A day starts at {v.day_starts_at}.
+          </p>
         </div>
-        {c.system === 'loyverse' && <Link to={`/cash-recon?venue=${v.venue_id}`} className={cn(btnOutline, 'text-sm')}>Cash-up</Link>}
+        {!mode && (canManage || canSetup) && (
+          <div className="flex flex-wrap gap-2">
+            {c.system === 'loyverse' && <Link to={`/cash-recon?venue=${v.venue_id}`} className={btnCls('plain')}>Open cash-up</Link>}
+            {canSetup && <Btn onClick={() => setMode('edit')}><Pencil className="w-4 h-4" /> Change</Btn>}
+          </div>
+        )}
       </div>
 
-      <div className="space-y-1">
-        <div className="flex items-center justify-between text-xs">
-          <span className="flex items-center gap-1"><History className="w-3.5 h-3.5" /> History (13 months)</span>
-          <span className="text-muted-foreground">
-            {!h.started ? 'Not fetched' : h.done_at ? 'Done ' + ago(h.done_at) + ' · ' + h.count + ' receipts' : pct + '% · ' + h.count + ' receipts so far'}
-          </span>
+      {(!h.done_at || mode === 'edit') && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <span>Past sales, 13 months back</span>
+            <span className="text-muted-foreground">
+              {!h.started ? 'Not fetched' : h.done_at ? 'Fetched ' + ago(h.done_at) + ', ' + count(h.count, 'receipt') : pct + '%, ' + count(h.count, 'receipt') + ' so far'}
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-muted overflow-hidden" role="progressbar" aria-label="Past sales fetched" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <div className={cn('h-full', h.done_at ? 'bg-green-600' : 'bg-primary')} style={{ width: (h.started ? Math.max(pct, 2) : 0) + '%' }} />
+          </div>
         </div>
-        <div className="h-2 rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <div className={cn('h-full', h.done_at ? 'bg-green-600' : 'bg-primary')} style={{ width: (h.started ? Math.max(pct, 2) : 0) + '%' }} />
-        </div>
-      </div>
+      )}
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      {!mode && (canManage || canSetup) && (
-        <div className="flex flex-wrap gap-2">
-          {canManage && c.status !== 'paused' && (
-            <button type="button" className={btnOutline} onClick={() => setMode('history')}><History className="w-4 h-4" /> Fetch history</button>
-          )}
-          {canSetup && <button type="button" className={btnOutline} onClick={() => setMode('edit')}><Pencil className="w-4 h-4" /> Change {c.system === 'square' ? 'location' : 'store'} or day start</button>}
-          {canSetup && <button type="button" className={cn(btnOutline, 'text-destructive')} onClick={() => setMode('unlink')}>Unlink</button>}
-        </div>
+      <ErrorNote error={error} />
+      {!mode && canManage && c.status !== 'paused' && !(h.started && !h.done_at) && (
+        <Btn kind="quiet" onClick={() => setMode('history')}><History className="w-4 h-4" /> Fetch past sales{h.done_at ? ' again' : ''}</Btn>
       )}
       {mode === 'history' && (
-        <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
-          <p className="text-sm">Fetch the last 13 months of {v.venue_name}&apos;s receipts again? Receipts already kept are updated, not doubled. It runs in the background.</p>
-          <div className="flex justify-end gap-2">
-            <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-            <button type="button" className={btnPrimary} disabled={busy}
-              onClick={() => run(() => api.post(`/integrations/connections/${c.id}/venues/${v.venue_id}/history`, {}))}>
-              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Yes, fetch
-            </button>
-          </div>
-        </div>
+        <Ask title={'Fetch the last 13 months of ' + v.venue_name + "'s receipts" + (h.done_at ? ' again?' : '?')} yes="Yes, fetch" danger={false} busy={busy} onNo={() => setMode(null)}
+          text="Receipts already kept are updated, not doubled. It carries on if you leave this page."
+          onYes={() => run(() => api.post(`/integrations/connections/${c.id}/venues/${v.venue_id}/history`, {}))} />
       )}
-      {mode === 'edit' && <LinkForm conn={c} venue={v} onDone={() => { setMode(null); onChanged() }} />}
+      {mode === 'edit' && (
+        <LinkForm conn={c} venue={v} onDone={() => { setMode(null); onChanged() }} onUnlink={() => setMode('unlink')} />
+      )}
       {mode === 'unlink' && (
-        <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 space-y-2">
-          <p className="text-sm">Unlink {v.venue_name} from {c.system_label}?{c.system === 'loyverse' ? ' Its cash-up mapping goes;' : ''} the receipts already kept stay.</p>
-          <div className="flex justify-end gap-2">
-            <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-            <button type="button" className={btnDanger} disabled={busy}
-              onClick={() => run(() => api.delete(`/integrations/connections/${c.id}/venues/${v.venue_id}`))}>
-              Yes, unlink
-            </button>
-          </div>
-        </div>
+        <Ask title={'Unlink ' + v.venue_name + ' from ' + c.system_label + '?'} yes="Yes, unlink" busy={busy} onNo={() => setMode(null)}
+          text={'No more of its sales are fetched' + (c.system === 'loyverse' ? ', and how they fill the cash-up is forgotten' : '') + '. The receipts already kept stay.'}
+          onYes={() => run(() => api.delete(`/integrations/connections/${c.id}/venues/${v.venue_id}`))} />
       )}
     </div>
   )
 }
 
 /** Link a venue to a store (or change a link): venue, store, day start, one Save. */
-function LinkForm({ conn: c, venue = null, onDone }) {
+function LinkForm({ conn: c, venue = null, onDone, onUnlink }) {
   const api = useApi()
   const { data: venues = [] } = useVenues()
   const [venueId, setVenueId] = useState(venue?.venue_id || '')
@@ -639,40 +566,35 @@ function LinkForm({ conn: c, venue = null, onDone }) {
   }
 
   return (
-    <div className="rounded-xl border bg-muted/30 p-3 space-y-3">
+    <div className="rounded-xl bg-muted p-4 space-y-3">
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="block space-y-1">
-          <span className="text-sm font-medium">Venue</span>
+        <Field label="Venue">
           <select value={venueId} disabled={!!venue} onChange={e => setVenueId(e.target.value)} className={inputCls}>
             <option value="">Choose…</option>
             {choices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
-        </label>
-        <label className="block space-y-1">
-          <span className="text-sm font-medium">{c.system_label} {place}</span>
+        </Field>
+        <Field label={c.system_label + ' ' + place}>
           <select value={storeId} onChange={e => setStoreId(e.target.value)} className={inputCls} disabled={isLoading}>
             <option value="">{isLoading ? 'Loading…' : 'Choose a ' + place + '…'}</option>
             {stores.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-        </label>
-        <label className="block space-y-1">
-          <span className="text-sm font-medium">Trading day starts at</span>
+        </Field>
+        <Field label="A day starts at">
           <select value={dayStart} onChange={e => setDayStart(e.target.value)} className={inputCls}>
             {DAY_STARTS.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
-        </label>
+        </Field>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Sales before the trading day start count on the day before (e.g. 04:00 if you trade past midnight), in the
-        venue&apos;s local time. A new {place} link fetches its last 13 months in the background.
+      <p className="text-sm text-muted-foreground">
+        Do you trade past midnight? Pick the hour a new day starts, for example 04:00, and later sales count on the day
+        before. {venue ? 'Changing the ' + place + ' fetches its last 13 months.' : 'Its last 13 months of sales are fetched too.'}
       </p>
-      {storesError && <p className="text-sm text-destructive">{storesError.message}</p>}
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" className={btnOutline} onClick={onDone}>Cancel</button>
-        <button type="button" className={btnPrimary} disabled={!venueId || !storeId || busy} onClick={save}>
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </button>
+      <ErrorNote error={storesError || error} />
+      <div className="flex flex-wrap gap-2">
+        <Btn kind="main" busy={busy} disabled={!venueId || !storeId || busy} onClick={save}>{venue ? 'Save' : 'Link it'}</Btn>
+        <Btn onClick={onDone}>Cancel</Btn>
+        {onUnlink && <Btn onClick={onUnlink} className="ml-auto">Unlink</Btn>}
       </div>
     </div>
   )

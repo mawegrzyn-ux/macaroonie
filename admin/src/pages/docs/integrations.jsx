@@ -224,6 +224,14 @@ export function Section() {
         api/test/sales-every-till.test.mjs (the fixtures&apos; Loyverse sync beside two days of our till),
         shared/test/externalSales.test.mjs.
       </InfoBox>
+      <H3>The page (23 Dec 2026)</H3>
+      <P>
+        <Mono>pages/Integrations.jsx</Mono> draws a connection as its status, its venues and the way to Item
+        mapping; the name, the token, the webhook, pausing and disconnecting are under Connection settings. What
+        it says is in <Mono>components/cashRecon/importWords.js</Mono> (<Mono>importsSentence()</Mono>,{' '}
+        <Mono>keptWords()</Mono>, <Mono>matchWords()</Mono>, <Mono>speedWords()</Mono>, <Mono>goneWords()</Mono>;
+        test <Mono>api/test/cash-office-pages.test.mjs</Mono>).
+      </P>
     </section>
   )
 }
