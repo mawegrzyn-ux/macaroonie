@@ -133,9 +133,10 @@ Questions put to the owner with no answer yet, and the work that stops until the
   waves 1 to 3; the remaining waves are in In flight):
   - answered on 23 Dec (relayed by the roadmap session, session_01N2DW333qJQDiQd2vhFU15s): of the
     eight "idea" stories build five, each in its wave: `inventory.partial-accept-memory` with
-    allergens (wave 3b, built), `matrix-own-venues` and `yield-from-pepper-marked` with recipes
-    (wave 4), `count-undo` with counts (wave 6), `receipt-split` with invoices and expenses (wave
-    9); leave `speed-at-scale`, `quick-order-layouts` and `basket-more` for later. A small idea
+    allergens (wave 3b, built and merged in #688), `matrix-own-venues` and `yield-from-pepper-marked`
+    with recipes (wave 4, built in #691), `count-undo` with counts (wave 6), `receipt-split` with
+    invoices and expenses (wave 9). The owner confirmed on 23 Dec, relayed by the session that
+    started wave 3b: "Keep the ideas, merge #688": the three built stay; leave `speed-at-scale`, `quick-order-layouts` and `basket-more` for later. A small idea
     that would hold its wave up moves to the next wave, said in the pull request;
   - answered on 23 Dec: price creep alerts get a group setting for the basis they follow
     (`inventory.alerts-basis-decision`, `docs/claude/outstanding/stock.md` item 531), list prices
@@ -173,9 +174,9 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   number above main's highest (wave 3b: 399; main has 396, Pepper session A 397, kiosk 398). Wave 3b (meal deal
   and stock-item allergen checks, allergen reports by venue; estimate row IF4, outstanding 533) is
   on branch claude/inventory-allergen-deals (session_01N2DW322hosRtqVcm4M2YPp), with
-  `inventory.partial-accept-memory` (PR #688, green, waiting on its merge); wave 4 with `matrix-own-venues` and
-  `yield-from-pepper-marked` is built on claude/inventory-recipe-editing (migration 400, estimate row IF5,
-  outstanding 534), its pull request to follow #688; wave 5 adds the alerts' basis setting, wave 6 `count-undo`, wave 9
+  `inventory.partial-accept-memory` (PR #688, merged 23 Dec at 10:15Z as d160e61, in the owner's name); wave 4
+  with `matrix-own-venues` and `yield-from-pepper-marked` is PR #691 from claude/inventory-recipe-editing
+  (migration 400, estimate row IF5, outstanding 534), to merge when green; wave 5 adds the alerts' basis setting, wave 6 `count-undo`, wave 9
   `receipt-split`.
   Its three wave branches hold only merged work (their worktrees in this container may remain).
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
