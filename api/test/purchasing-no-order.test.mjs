@@ -62,7 +62,7 @@ test.before(async () => {
 test.after(async () => { await claude.close(); await closeApp() })
 
 test('the setting: off at first; only Purchasing setup changes it; meta says who may book in without an order', async () => {
-  assert.deepEqual(await ok(owner.get('/api/purchasing/settings')), { receive_without_order: 'off' })
+  assert.deepEqual(await ok(owner.get('/api/purchasing/settings')), { receive_without_order: 'off', place_up_to: null })
   let meta = await ok(operator.get('/api/purchasing/meta'))
   assert.equal(meta.receive_without_order, 'off')
   assert.equal(meta.can_receive_without_order, false)

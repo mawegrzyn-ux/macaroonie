@@ -63,7 +63,7 @@ const GROUPS = [
 
 const KIND_ICON = {
   fridge_check: Thermometer, hold_check: Thermometer, cooking_check: Flame, corrective_action: AlertTriangle,
-  checklist: ListChecks, hs_action: ClipboardList, po_to_send: Send, delivery_due: Truck, delivery_not_booked: Truck,
+  checklist: ListChecks, hs_action: ClipboardList, po_to_send: Send, order_due: ShoppingBag, order_sent_back: ClipboardList, delivery_due: Truck, delivery_not_booked: Truck,
   orders_to_approve: ClipboardList, cash_up: Wallet, cash_week: Wallet, wages_to_pay: Users, online_orders: ShoppingBag,
   report_alert: BarChart3, failed_email: MailWarning, review_to_check: MessageSquare, screen_offline: Monitor,
   device_offline: MonitorSmartphone, sold_out: Ban, rota_not_ready: CalendarRange,

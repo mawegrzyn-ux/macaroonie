@@ -244,6 +244,20 @@ export function splitProblem(total, moved, quote) {
 }
 
 /**
+ * Why taking `moved` of a line of `total` packs away to another supplier
+ * leaves an amount this one won't take, or null. Only what stays is theirs:
+ * the part that goes is judged by the other supplier's own minimum and steps
+ * (convertQty()).
+ */
+export function leftProblem(total, moved, quote) {
+  const t = num(total), m = num(moved)
+  if (m <= 0 || m >= t - 1e-9) return null
+  const keep = round4(t - m)
+  const i = qtyIssue(keep, quote)
+  return i ? `${fmtNum(keep)} left ${issueWords(i)}` : null
+}
+
+/**
  * The packs of `to` holding at least what `qty` packs of `from` held
  * (3 x 5 kg is 15 kg: 2 x 10 kg), then up to to's minimum and steps:
  * changing supplier or pack never changes the amount by surprise. Without
@@ -649,6 +663,48 @@ export function basketDiff({ basket, quotes, lines, supplierId, removeMissing = 
  */
 export const orderDay = ({ suggested, asked, next } = {}, today = null) =>
   [suggested, asked].find(d => d && (!today || d >= today)) || next || null
+
+/**
+ * Whether today is the day to order from a supplier the venue usually orders
+ * from: its next delivery's order deadline is today (settings from
+ * supplierForVenue() with next_delivery; only a supplier with delivery days),
+ * nothing is ordered or asked for that day yet (`taken`), and it was ordered for
+ * the same weekday in two or more of the last four weeks (`days`, the delivery
+ * days of the venue's orders from it). now = { date, time } at the venue.
+ * -> { delivery_date, by: 'HH:MM' | null } or null.
+ */
+export function orderDue(settings, { days = [], taken = false } = {}, now) {
+  const day = settings?.next_delivery
+  if (!day || taken || !settings.delivery_days?.length) return null
+  const dl = orderDeadline(settings, day)
+  if (dl.date !== now.date) return null
+  const usual = [1, 2, 3, 4].filter(k => days.includes(addDays(day, -7 * k))).length
+  return usual >= 2 ? { delivery_date: day, by: dl.time } : null
+}
+
+// Two orders this much alike are pointed out: this share of the longer one's items on both, in about the same amounts.
+export const SIMILAR_SHARE = 0.7
+const ABOUT = 0.25
+
+/**
+ * Open purchase orders much like the one about to be placed (inventory.
+ * delivery-details-more): for the day before or after from the same supplier,
+ * or for that day or one either side from another. The same supplier and day is
+ * the duplicate guard's (409 po_exists). lines = [{ item_id, base }]; pos =
+ * [{ id, supplier_id, delivery_date, items: [{ item_id, base }] }], amounts in
+ * each item's base unit. -> the like ones, each with { same, of }.
+ */
+export function similarOrders(lines, pos, { supplier_id, date }) {
+  const mine = new Map((lines || []).filter(l => l.base > 0).map(l => [l.item_id, l.base]))
+  if (!mine.size || !date) return []
+  const near = [addDays(date, -1), date, addDays(date, 1)]
+  return (pos || []).filter(p => near.includes(p.delivery_date) && !(p.supplier_id === supplier_id && p.delivery_date === date)).flatMap(p => {
+    const theirs = p.items || []
+    const same = theirs.filter(i => mine.has(i.item_id) && Math.abs(i.base - mine.get(i.item_id)) <= ABOUT * Math.max(i.base, mine.get(i.item_id))).length
+    const of = Math.max(mine.size, theirs.length)
+    return same / of >= SIMILAR_SHARE - 1e-9 ? [{ ...p, same, of }] : []
+  })
+}
 
 // How far ahead a day the supplier delivers is looked for (past any closed weeks).
 const LOOK_AHEAD_DAYS = 120

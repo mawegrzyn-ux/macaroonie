@@ -104,7 +104,8 @@ export function SharedDeviceLayer({ pill = true }) {
   if (!device) return null
   return (
     <>
-      {pill && <div className="fixed z-[60] right-3 bottom-3 touch:max-[700px]:bottom-[4.5rem] flex items-center gap-1 rounded-full border bg-background shadow-lg pl-3 pr-1 py-1"
+      {/* Above a page's own bottom bar (data-bottom-bar: the order form's Review & place), never over its button. */}
+      {pill && <div className="fixed z-[60] right-3 bottom-3 touch:max-[700px]:bottom-[4.5rem] [body:has([data-bottom-bar])_&]:bottom-20 flex items-center gap-1 rounded-full border bg-background shadow-lg pl-3 pr-1 py-1"
         data-testid="shared-pill">
         <Tablet className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden />
         {person ? (
