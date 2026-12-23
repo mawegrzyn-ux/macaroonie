@@ -513,6 +513,28 @@ export const WEB_SEARCH_MAX = 5
 const WEB_SEARCH = { type: 'web_search_20250305', name: 'web_search', max_uses: WEB_SEARCH_MAX }
 
 /**
+ * A reply's tool searches and their hits (the tool search hit rate,
+ * migration 400): each server_tool_use of the tool search is a search, and a
+ * hit when its result (the tool_search_tool_result for that search) names a
+ * tool the same reply then calls (a tool_use after it). A search whose tool
+ * is called only in a later request of the turn isn't counted as a hit: the
+ * search's tools are loaded in the reply that made it, and the model calls
+ * them there.
+ */
+export function toolSearchCounts(content) {
+  const blocks = Array.isArray(content) ? content : []
+  let searches = 0, hits = 0
+  blocks.forEach((b, i) => {
+    if (b?.type !== 'server_tool_use' || b.name !== TOOL_SEARCH.name) return
+    searches++
+    const result = blocks.find(r => r?.type === 'tool_search_tool_result' && r.tool_use_id === b.id)
+    const found = new Set((Array.isArray(result?.content?.tool_references) ? result.content.tool_references : []).map(r => r?.tool_name).filter(Boolean))
+    if (blocks.slice(i + 1).some(c => c?.type === 'tool_use' && found.has(c.name))) hits++
+  })
+  return { searches, hits }
+}
+
+/**
  * The tools a chat's history found through tool search: the names in its
  * tool_reference blocks (each tool_search_tool_result's tool_references).
  * The API expands each reference into its tool's definition on every
@@ -650,6 +672,7 @@ function searchLine(query, result) {
 async function recordUsage(conv, response) {
   const usage = response.usage
   if (!usage) return
+  const found = toolSearchCounts(response.content)
   await addUsage(conv.tenant_id, conv.channel, {
     requests:   1,
     input:      usage.input_tokens || 0,
@@ -661,6 +684,8 @@ async function recordUsage(conv, response) {
     person:     conv.channel === 'staff_chat' ? { sub: conv.user_sub, email: conv.user_email } : null,
     use:        'chat',
     ms:         CALL_MS.get(response) ?? null,
+    toolSearches:   found.searches,
+    toolSearchHits: found.hits,
   })
 }
 

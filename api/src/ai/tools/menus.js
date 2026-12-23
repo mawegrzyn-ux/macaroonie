@@ -482,6 +482,15 @@ function priceRule(p, { mode, value }, { round_to = 1, round = 'nearest' } = {})
   return changedPrice(p, { how: mode, value, round_to, round })
 }
 
+/** change_prices' card line: what the change is, in words ("Up 5%, rounded to the nearest 10p"). */
+function changeWords({ change, round_to = 1, round = 'nearest' }) {
+  const v = change.value
+  const what = change.mode === 'percent' ? (v >= 0 ? 'Up ' : 'Down ') + Math.abs(v) + '%'
+    : change.mode === 'amount' ? (v >= 0 ? 'Up ' : 'Down ') + money(Math.round(Math.abs(v) * 100))
+    : 'Set to ' + money(Math.round(v * 100))
+  return what + (round_to > 1 ? ', rounded ' + (round === 'nearest' ? 'to the nearest ' : round + ' to ') + round_to + 'p' : '')
+}
+
 // ── Plans ──────────────────────────────────────────────────
 
 /** add_dishes / create_menu sections: returns card lines and the counts. */
@@ -1167,7 +1176,9 @@ export const menuTools = [
       if (!p.changes.length) throw new ToolError('No prices change' + (p.skipped.length ? ' (' + p.skipped.join(', ') + ' have no dish price)' : '') + '.', 422)
       return {
         title: 'Change the prices of ' + plural(p.changes.length, 'dish', 'dishes') + ' on ' + menuLabel(p.menu) + '?',
-        lines: cut(p.changes),
+        lines: [changeWords(input)],
+        before: cut(p.before),
+        after: cut(p.after),
         ...warn(p.skipped.length ? ['No dish price, so not changed: ' + p.skipped.slice(0, 15).join(', ') + (p.skipped.length > 15 ? ' and more' : '')] : []),
         confirmLabel: 'Change prices',
       }
@@ -1553,15 +1564,16 @@ async function planPrices(ctx, input) {
   }
   if (input.change.mode === 'set' && input.change.value < 0) throw new ToolError('A price can\'t be below zero.', 422)
   const withOptions = input.change.mode !== 'set' && input.include_options !== false
-  const changes = [], skipped = []
+  const changes = [], skipped = [], before = [], after = []
   const seen = new Set()
   for (const { it } of targets) {
     if (seen.has(it.id) || it.kind === 'combo' && it.price_pence == null) continue
     seen.add(it.id)
+    // Each part is [label, from, to]: the card's Now and After lines.
     const parts = []
     if (it.price_pence != null) {
       const np = priceRule(it.price_pence, input.change, input)
-      if (np !== it.price_pence) { parts.push(money(it.price_pence) + ' → ' + money(np)); it.price_pence = np }
+      if (np !== it.price_pence) { parts.push(['', it.price_pence, np]); it.price_pence = np }
     } else if (!withOptions || !it.variant_groups.length) {
       skipped.push(it.name)
     }
@@ -1576,17 +1588,21 @@ async function planPrices(ctx, input) {
           if (np === cur) continue
           v.overrides = v.overrides.filter(x => x.option_id !== o.id)
           if (np !== o.price_pence) v.overrides.push({ option_id: o.id, price_pence: np })
-          parts.push(o.label + ' ' + money(cur) + ' → ' + money(np))
+          parts.push([o.label + ' ', cur, np])
         }
       }
       for (const v of it.variants || []) {
         if (!v.price_pence) continue
         const np = priceRule(v.price_pence, input.change, input)
-        if (np !== v.price_pence) { parts.push(v.label + ' ' + money(v.price_pence) + ' → ' + money(np)); v.price_pence = np }
+        if (np !== v.price_pence) { parts.push([v.label + ' ', v.price_pence, np]); v.price_pence = np }
       }
     }
-    if (parts.length) changes.push(it.name + ': ' + parts.join(', '))
+    if (parts.length) {
+      changes.push(it.name + ': ' + parts.map(([l, a, b]) => l + money(a) + ' → ' + money(b)).join(', '))
+      before.push(it.name + ': ' + parts.map(([l, a]) => l + money(a)).join(', '))
+      after.push(it.name + ': ' + parts.map(([l, , b]) => l + money(b)).join(', '))
+    }
   }
-  return { menu, body, changes, skipped }
+  return { menu, body, changes, skipped, before, after }
 }
 

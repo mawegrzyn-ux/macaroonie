@@ -118,6 +118,25 @@ export const pence = (p, currency) => money(p == null ? null : Number(p) / 100, 
 
 export const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
+/**
+ * A card's lines of the form "Label: from → to" as its Now and After columns
+ * ("Label: from", "Label: to"); every other line stays a plain line (rest).
+ * The label is everything up to the last ": " before the arrow, so "From w/c
+ * 12 Oct: Pay: £10 → £11" keeps its week on both sides.
+ */
+export function splitArrows(lines) {
+  const before = [], after = [], rest = []
+  for (const l of lines) {
+    const parts = String(l).split(' → ')
+    const cut = parts.length === 2 ? parts[0].lastIndexOf(': ') : -1
+    if (cut < 0) { rest.push(l); continue }
+    const label = parts[0].slice(0, cut + 2)
+    before.push(parts[0])
+    after.push(label + parts[1])
+  }
+  return { before, after, rest }
+}
+
 /** Does a call carry allergen data: an allergens list (allergens,
  *  add_allergens, remove_allergens), even an empty one, at any depth? A dish
  *  read from a photo with allergens: [] says it has none, which is allergen

@@ -16,13 +16,36 @@
 // are for Manage. Each model request (migration 271) is for View like the
 // month's usage: it has no person.
 
-import { subject, text, number, yesno, choice, date, moment, duration, sum, avg, max, count, countDistinct, ratio, one, many } from './define.js'
+import { subject, text, number, yesno, choice, date, moment, duration, sum, avg, max, median, count, countDistinct, ratio, one, many } from './define.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 import { CHANNEL_LABELS, ACTION_LABELS, USE_LABELS } from '../../../../shared/pepperActions.js'
 
 const MODULE = 'ai_assistant'
 const DAY = '({t}.created_at AT TIME ZONE {tz})::date'
 const GUEST = 'A guest'
+
+// A card's class as chat.js stored it (cardFor()); a card from before
+// migration 276 has none and was consequential.
+const CARD_CLASS = "COALESCE({t}.card->>'class', 'consequential')"
+// As For review and Done by Pepper name them (Review.jsx, PepperDone.jsx).
+const CLASS_LABELS = { reversible: 'Can be undone', consequential: 'Check before it runs', destructive: 'Needs its word typed' }
+const EDITED = "(jsonb_array_length(CASE WHEN jsonb_typeof({t}.card->'edited') = 'array' THEN {t}.card->'edited' ELSE '[]'::jsonb END) > 0)"
+// Cancel stores no result; a card confirmed too late is cancelled with { error: 'expired' } (chat.js).
+const NOT_EXPIRED_NOTE = "COALESCE({t}.result->>'error', '') <> 'expired'"
+// Still waiting For review: unanswered and not past its time (routes/ai.js GET /review).
+const WAITING = "({t}.status = 'pending' AND {t}.decided_at IS NULL AND {t}.expires_at > now())"
+const CARD_ANSWER = '(CASE WHEN {t}.undone_at IS NOT NULL THEN \'undone\'' +
+  " WHEN {t}.status = 'done' THEN 'approved'" +
+  " WHEN {t}.status = 'failed' THEN 'failed'" +
+  " WHEN {t}.status = 'cancelled' AND " + NOT_EXPIRED_NOTE + " THEN 'rejected'" +
+  " WHEN {t}.status = 'cancelled' THEN 'expired'" +
+  " WHEN {t}.status = 'pending' AND {t}.decided_at IS NOT NULL THEN 'approved'" +
+  ' WHEN ' + WAITING + " THEN 'waiting'" +
+  " ELSE 'expired' END)"
+const ANSWER_LABELS = {
+  approved: 'Approved', failed: 'Approved, didn\'t go through', rejected: 'Turned down', expired: 'Expired',
+  undone: 'Approved, then undone', waiting: 'Waiting',
+}
 
 /** Where these subjects come in the catalogue (index.js gathers this folder by it, then by file name). */
 export const order = 160
@@ -40,7 +63,7 @@ export const decisions = {
     'Tokens, codes and sessions': ['ai_access_tokens', 'ai_oauth_clients', 'ai_oauth_grants', 'ai_booking_codes', 'ai_booking_grants'],
     // ai_captures (migration 281): a photo, a voice note or a line waiting on For review.
     // ai_decks (migration 363): the slide decks and handouts made in a chat, as versions of checked slides.
-    'Conversations and files': ['ai_messages', 'ai_attachments', 'ai_pending_actions', 'ai_captures', 'ai_decks'],
+    'Conversations and files': ['ai_messages', 'ai_attachments', 'ai_captures', 'ai_decks'],
     'Unsaved form drafts, each person\'s own': ['form_drafts'],
     // pepper_rule_firings (migration 286): each rule's claim on an event and the day's count, for the cap.
     'A rule\'s claim on each event and its runs that day (the changes are in Pepper\'s audit)': ['pepper_rule_firings'],
@@ -109,6 +132,8 @@ export const subjects = [
       units: number('units', { label: 'Units', adds: true, about: 'What the monthly allowance counts for this request.' }),
       cost: number('cost_usd', { label: 'Cost ($)', adds: true, decimals: 4, about: 'An estimate in US dollars at the model\'s list prices: tokens of each kind and web searches.' }),
       took: duration({ sql: '({t}.ms::numeric / 1000)' }, { label: 'Took', about: 'How long the model took to answer, where it was timed.' }),
+      tool_searches: number('tool_searches', { label: 'Tool searches', adds: true, about: 'Searches the chat\'s reply made for a tool it had not loaded yet (from 23 Dec 2026).' }),
+      tool_search_hits: number('tool_search_hits', { label: 'Tool searches that found the tool', adds: true, about: 'Tool searches that found a tool the same reply then used.' }),
     },
     measures: {
       requests: count({ label: 'Requests' }),
@@ -125,6 +150,13 @@ export const subjects = [
       average_time: avg({ sql: '({t}.ms::numeric / 1000)' }, { type: 'duration', label: 'Average time' }),
       longest_time: max({ sql: '({t}.ms::numeric / 1000)' }, { type: 'duration', label: 'Longest time' }),
       models: countDistinct('model', { label: 'Models' }),
+      median_time: median({ sql: '({t}.ms::numeric / 1000)' }, { type: 'duration', label: 'Median time', where: '{t}.ms IS NOT NULL' }),
+      total_tool_searches: sum('tool_searches', { label: 'Tool searches' }),
+      total_tool_search_hits: sum('tool_search_hits', { label: 'Tool searches that found the tool' }),
+      tool_search_hit_rate: ratio('total_tool_search_hits', 'total_tool_searches', {
+        type: 'percent', label: 'Tool search hit rate',
+        about: 'Of the chat\'s tool searches, the share that found a tool the reply then used. A low rate means ' + ASSISTANT_NAME + ' searches with words that miss the tool.',
+      }),
     },
     list: ['at', 'use', 'model', 'input_tokens', 'output_tokens', 'cost', 'took'],
     sort: [{ by: 'at', dir: 'desc' }],
@@ -192,14 +224,78 @@ export const subjects = [
     links: {
       booking: one('bookings.bookings', 'booking_id', { label: 'Booking', needs: 'bookings' }),
       chat: one('pepper.chats', 'conversation_id', { label: 'Chat' }),
+      // The Confirm card the change ran from (its class, whether it was
+      // changed on the card, when it was undone). A connector call has none.
+      card: one('pepper.cards', 'action_id', { label: 'Card' }),
     },
     list: ['at', 'what', 'channel', 'who', 'went_through'],
     sort: [{ by: 'at', dir: 'desc' }],
     // What was asked and the answer: never reported (they hold guests' details).
-    // Migration 276 (Done by Pepper): the card a change ran from, the card an
-    // Undo undid, the person and the venue: not offered yet (docs/claude/outstanding/pepper.md 54).
+    // Migration 276 (Done by Pepper): the card a change ran from is the Card
+    // link; the card an Undo undid, the person and the venue: not offered yet
+    // (docs/claude/outstanding/pepper.md 54).
     // rule_id (migration 286): the rule a change came from; its actor already says "Rule: <name>".
-    skip: ['input', 'result', 'action_id', 'undo_of', 'venue_id', 'user_sub', 'shared_device_id', 'rule_id'],
+    skip: ['input', 'result', 'undo_of', 'venue_id', 'user_sub', 'shared_device_id', 'rule_id'],
+  }),
+
+  subject({
+    key: 'pepper.cards',
+    label: ASSISTANT_NAME + '\'s cards',
+    one: 'card',
+    area: 'pepper',
+    module: MODULE,
+    level: 'manage',
+    about: 'Every Confirm card ' + ASSISTANT_NAME + ' showed in a staff chat, on the day it was made: what it was for, its class, and how it was answered (approved, changed on the card first, turned down, left to expire, undone after) and how long that took. Cards still waiting are For review. A chat deleted (or past its retention) takes its cards with it. What the card said isn\'t reported. Like the Activity tab, this needs Manage on ' + ASSISTANT_NAME + '.',
+    from: 'ai_pending_actions',
+    name: 'what',
+    date: { sql: DAY, bound: '{t}.created_at', label: 'Day made' },
+    fields: {
+      at: moment('created_at', { label: 'Made' }),
+      what: choice('tool', ACTION_LABELS, { label: 'What it was for' }),
+      card_class: choice({ sql: CARD_CLASS }, CLASS_LABELS, {
+        label: 'Class', about: 'Can be undone (Undo for 10 minutes), Check before it runs (money, guests or stock move), or Needs its word typed (it can\'t be undone).',
+      }),
+      answer: choice({ sql: CARD_ANSWER }, ANSWER_LABELS, { label: 'Answer' }),
+      edited: yesno({ sql: EDITED }, { label: 'Changed on the card', about: 'A time, a party size, a reading or another field was changed on the card before it was answered.' }),
+      undone: yesno({ sql: '({t}.undone_at IS NOT NULL)' }, { label: 'Undone' }),
+      undone_at: moment('undone_at', { label: 'Undone at' }),
+      answered_at: moment('decided_at', { label: 'Answered at' }),
+      time_to_answer: duration({ sql: 'EXTRACT(EPOCH FROM ({t}.decided_at - {t}.created_at))' }, { label: 'Time to answer' }),
+      waiting_for: duration({ sql: '(CASE WHEN ' + WAITING + ' THEN EXTRACT(EPOCH FROM (now() - {t}.created_at)) END)' }, {
+        label: 'Waiting for', about: 'How long a card still waiting has waited so far; empty once it is answered or has expired.',
+      }),
+    },
+    measures: {
+      cards: count({ label: 'Cards' }),
+      approved: count({ label: 'Approved', where: "{t}.status IN ('done', 'failed')", about: 'Confirmed, whether or not the change then went through (an Undo after still counts).' }),
+      edited_count: count({ label: 'Changed on the card', where: EDITED }),
+      approved_unchanged: count({ label: 'Approved as made', where: "{t}.status IN ('done', 'failed') AND NOT " + EDITED }),
+      rejected: count({ label: 'Turned down', where: "{t}.status = 'cancelled' AND " + NOT_EXPIRED_NOTE }),
+      expired: count({ label: 'Expired', where: "(({t}.status = 'cancelled' AND NOT " + NOT_EXPIRED_NOTE + ") OR ({t}.status = 'pending' AND {t}.expires_at <= now()))" }),
+      undone_count: count({ label: 'Undone', where: '{t}.undone_at IS NOT NULL' }),
+      waiting: count({ label: 'Waiting', where: WAITING }),
+      median_wait: median({ sql: 'EXTRACT(EPOCH FROM (now() - {t}.created_at))' }, {
+        type: 'duration', label: 'Median age waiting', where: WAITING,
+        about: 'How long the cards still waiting For review have waited: half have waited less, half longer.',
+      }),
+      median_answer: median({ sql: 'EXTRACT(EPOCH FROM ({t}.decided_at - {t}.created_at))' }, {
+        type: 'duration', label: 'Median time to answer', where: '{t}.decided_at IS NOT NULL',
+      }),
+      approved_rate: ratio('approved', 'cards', { type: 'percent', label: 'Approved (%)' }),
+      edited_rate: ratio('edited_count', 'cards', { type: 'percent', label: 'Changed on the card (%)' }),
+      rejected_rate: ratio('rejected', 'cards', { type: 'percent', label: 'Turned down (%)' }),
+      undone_rate: ratio('undone_count', 'approved', { type: 'percent', label: 'Undone (% of approved)' }),
+    },
+    links: {
+      chat: one('pepper.chats', 'conversation_id', { label: 'Chat' }),
+      changes: many('pepper.actions', 'action_id', { label: 'Changes' }),
+    },
+    list: ['at', 'what', 'card_class', 'answer', 'edited', 'undone'],
+    sort: [{ by: 'at', dir: 'desc' }],
+    // What the card said and the tool's input and result: never reported (they
+    // hold guests' details). Only the card's class and edited list, and the
+    // result's expired note, are read.
+    skip: ['tool_use_id', 'input', 'undo_error'],
   }),
 
   subject({

@@ -198,7 +198,9 @@ export function Section() {
         in the words you would check it by: the venue, the day, the name, the total. When it changes
         something that is already there, it shows <strong>Now</strong> beside <strong>After</strong>, so you
         can see the before and after at a glance (a dish going from on to sold out, a booking from 19:00 to
-        20:00, a guest&apos;s phone number).
+        20:00, a guest&apos;s phone number). Prices show each dish&apos;s price now and after (its options too),
+        a supplier price its price, pack and VAT, the rota each person&apos;s day as it is and as it will be,
+        booking rules each rule, and a staff member&apos;s name, role, pay and leaving date.
       </P>
       <P>
         Some cards let you correct a detail in place: press <strong>Change</strong> on the card, fix the time,
@@ -244,6 +246,12 @@ export function Section() {
         Any day. You see your own changes; an owner or anyone who manages Pepper can switch to{' '}
         <strong>Everyone</strong> to see who confirmed each change. The list is by time only: it never ranks
         or counts people. Undo is there too while it is still open, on your own changes.
+      </P>
+      <P>
+        To see how Pepper&apos;s cards are answered, run the report <strong>Pepper&apos;s cards: approved, changed
+        and turned down</strong> (Reports, starters). By kind of change it counts the cards approved as made,
+        those changed on the card first, turned down, left to expire or undone after, and the median age of the
+        cards still waiting For review. It needs Manage on Pepper, and it never shows what a card said.
       </P>
       <H3>For review</H3>
       <P>

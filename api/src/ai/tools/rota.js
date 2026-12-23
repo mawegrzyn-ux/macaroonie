@@ -38,7 +38,7 @@ import { span } from '../../services/rotaCalc.js'
 import { tipsLeftText } from '../../../../shared/tipPots.js'
 import {
   DateStr, TimeStr, VenueText, venueFor, venueToday, longDate, shortDate, mondayOf, addDays,
-  money, plural, pickByName, audited, CustomIn, customPlan,
+  money, plural, pickByName, audited, CustomIn, customPlan, splitArrows,
 } from './util.js'
 
 const hhmm = t => (t ? String(t).slice(0, 5) : null)
@@ -159,6 +159,15 @@ async function rotaPlan(ctx, input) {
   }))
   const lines = []
   const warnings = []
+  // The card's Now and After: each person and day a change touches, as the week had it and as it will be.
+  const dayText = list => (list.length ? list.map(e => entryText(e, shiftById)).join(', ') : 'nothing')
+  const keyOf = (id, date) => id + '|' + date
+  const was = new Map()
+  for (const e of entries) {
+    const k = keyOf(e.staff_id, e.work_date)
+    was.set(k, [...(was.get(k) || []), { ...e }])
+  }
+  const touched = []
   const pickShift = text => pickByName(activeShifts, text, s => s.name, 'shift', 'No shifts are set up (Rota setup).')
   const spanOf = e => (e.shift_id ? (shiftById.has(e.shift_id) ? span(shiftById.get(e.shift_id).start_time, shiftById.get(e.shift_id).end_time) : null) : span(e.start_time, e.end_time))
   const describeList = list => list.map(e => entryText(e, shiftById)).join(', ')
@@ -167,6 +176,7 @@ async function rotaPlan(ctx, input) {
     const p = pickPerson(people, c.person)
     const day = shortDate(c.date)
     const who = p.name + ', ' + day + ': '
+    const touch = () => { if (!touched.some(t => t.k === keyOf(p.id, c.date))) touched.push({ k: keyOf(p.id, c.date), id: p.id, date: c.date, who }) }
     const off = p.where === 'away' ? p : p.off_days?.[c.date]
     if (off && c.status !== 'off') {
       throw new ToolError(p.name + ' can\'t be on the rota on ' + day + ': ' + awayText(off) + '. Change that on the Staff page first.', 422)
@@ -190,6 +200,7 @@ async function rotaPlan(ctx, input) {
       }
       entries = entries.filter(e => !gone.includes(e))
       lines.push(who + 'off (takes off ' + describeList(gone) + ')')
+      touch()
       continue
     }
 
@@ -210,6 +221,7 @@ async function rotaPlan(ctx, input) {
         }
         for (const e of change) e.status = c.status
         lines.push(who + statusWord + ' (' + change.map(e => entryText({ ...e, status: 'on' }, shiftById)).join(', ') + ')')
+        touch()
         continue
       }
       if (mode === 'day_parts' && activeShifts.length === 1) {
@@ -241,6 +253,7 @@ async function rotaPlan(ctx, input) {
         entries.push({ staff_id: p.id, work_date: c.date, shift_id: sh.id, start_time: null, end_time: null, status: c.status })
       }
       lines.push(who + (c.status === 'on' ? shiftLabel(sh) : STATUS_NAME[c.status].toLowerCase() + ' (' + sh.name + ')'))
+      touch()
       continue
     }
 
@@ -264,11 +277,17 @@ async function rotaPlan(ctx, input) {
       entries.push({ staff_id: p.id, work_date: c.date, shift_id: null, start_time: start, end_time: end, status: c.status })
     }
     lines.push(who + (c.status === 'on' ? start + '-' + end : STATUS_NAME[c.status].toLowerCase() + ' (' + start + '-' + end + ')'))
+    touch()
   }
 
   for (const id of backOn) warnings.push(nameOf(id) + ' was taken off this week\'s rota and goes back on it.')
   const removed = backOn.size ? [...removedIds].filter(id => !backOn.has(id)) : null
-  return { venue, monday, mode, entries, removed, lines, warnings }
+  const before = [], after = []
+  for (const t of touched) {
+    before.push(t.who + dayText(was.get(t.k) || []))
+    after.push(t.who + dayText(entries.filter(e => e.staff_id === t.id && e.work_date === t.date)))
+  }
+  return { venue, monday, mode, entries, removed, lines, before, after, warnings }
 }
 
 const entryBody = e => (e.shift_id
@@ -511,7 +530,9 @@ export const rotaTools = [
       if (!plan.lines.length) throw new ToolError('Nothing to change: ' + plan.warnings.join(' '), 422)
       return {
         title: 'Change the rota?',
-        lines: [plan.venue.name + ', week of ' + weekText(plan.monday), ...plan.lines],
+        lines: [plan.venue.name + ', week of ' + weekText(plan.monday)],
+        before: plan.before,
+        after: plan.after,
         ...(plan.warnings.length ? { warningTitle: 'Check', warnings: plan.warnings } : {}),
         confirmLabel: 'Save rota',
       }
@@ -946,9 +967,13 @@ export const rotaTools = [
         lines.push(...already.map(a => a + ', so that stays as it is.'))
         if (moved.length) warnings.push(...await impactWarnings(ctx, p, impact))
       }
+      // "Name: A → B", "Pay: £10 → £11" go in Now and After; the rest stay lines.
+      const ba = splitArrows(lines)
       return {
         title: 'Change ' + p.person.name + '?',
-        lines,
+        lines: ba.rest,
+        before: ba.before,
+        after: ba.after,
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Save',
         ...(p.monday ? { pin: { from_week: p.monday } } : {}),
@@ -999,8 +1024,10 @@ export const rotaTools = [
       return {
         title: day ? 'Set ' + p.person.name + '\'s leaving date?' : 'Take away ' + p.person.name + '\'s leaving date?',
         lines: day
-          ? [p.venue.name, 'Last working day: ' + longDate(day), ...(input.note ? ['Note: ' + input.note] : [])]
-          : [p.venue.name, 'They go back on the rota for later weeks.', ...(p.person.left_on ? ['Was: ' + longDate(p.person.left_on)] : [])],
+          ? [p.venue.name, ...(input.note ? ['Note: ' + input.note] : [])]
+          : [p.venue.name, 'They go back on the rota for later weeks.'],
+        before: ['Last working day: ' + (p.person.left_on ? longDate(String(p.person.left_on).slice(0, 10)) : 'none')],
+        after: ['Last working day: ' + (day ? longDate(day) : 'none')],
         ...(p.entries ? {
           warningTitle: 'Rota entries come off',
           warnings: [plural(p.entries, 'rota entry', 'rota entries') + ' after ' + shortDate(day) + ' come off the rota.'],

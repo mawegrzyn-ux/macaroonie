@@ -244,6 +244,61 @@ test('Pepper chats: each person\'s own chats, the website chat, and what was sai
   assert.equal((await refused(go({ subject: 'pepper.chats', values: measures(['chats']) }, { ...ALL, ai_assistant: 'view' }))).status, 403)
 })
 
+test('Pepper\'s cards: class, answer, changed on the card, undone, and the median age of those waiting', async () => {
+  const conv = async tid => (await sql`
+    INSERT INTO ai_conversations (tenant_id, channel, user_sub, user_email, title, system_prompt)
+    VALUES (${tid}, 'staff_chat', ${A.owner}, ${email(A.owner)}, 'cards', 'prompt') RETURNING id`)[0].id
+  await sql`DELETE FROM ai_pending_actions WHERE tenant_id = ${ids.a}`   // the fixtures' cards: this test counts its own
+  const cA = await conv(ids.a), cB = await conv(ids.b)
+  const hour = 3600 * 1000
+  const card = (tid, c, o) => sql`
+    INSERT INTO ai_pending_actions (tenant_id, conversation_id, tool_use_id, tool, input, card, status, result, expires_at, created_at, decided_at, undone_at)
+    VALUES (${tid}, ${c}, ${'toolu_' + Math.random().toString(36).slice(2)}, ${o.tool || 'set_sold_out'}, ${sql.json({ secret: SECRET })},
+            ${sql.json({ title: SECRET + ' card', class: o.class, ...(o.edited ? { edited: o.edited } : {}) })},
+            ${o.status}, ${o.result ? sql.json(o.result) : null}, ${new Date(Date.now() + (o.expires ?? 7 * 24) * hour)},
+            ${new Date(Date.now() - (o.age ?? 1) * hour)}, ${o.decided ? new Date() : null}, ${o.undone ? new Date() : null})
+    RETURNING id`
+  const [undone] = await card(ids.a, cA, { class: 'reversible', status: 'done', edited: ['time'], decided: true, undone: true })
+  const [approved] = await card(ids.a, cA, { class: 'consequential', status: 'done', decided: true, tool: 'change_prices' })
+  const [rejected] = await card(ids.a, cA, { class: 'destructive', status: 'cancelled', decided: true })
+  const [lapsed] = await card(ids.a, cA, { class: 'consequential', status: 'cancelled', result: { error: 'expired' }, decided: true })
+  const [w2] = await card(ids.a, cA, { class: 'reversible', status: 'pending', age: 2 })
+  await card(ids.a, cA, { class: 'reversible', status: 'pending', age: 4 })
+  const [old] = await card(ids.a, cA, { status: 'pending', age: 200, expires: -1 })
+  await card(ids.a, cA, { class: 'consequential', status: 'failed', decided: true })
+  await card(ids.b, cB, { class: 'reversible', status: 'pending', age: 50 })
+  await sql`INSERT INTO ai_actions (tenant_id, channel, actor, tool, ok, conversation_id, action_id)
+            VALUES (${ids.a}, 'staff_chat', ${email(A.owner)}, 'set_sold_out', true, ${cA}, ${undone.id})`
+
+  const res = await go({ subject: 'pepper.cards', kind: 'list', rows: ['what', 'card_class', 'answer', 'edited', 'undone'] })
+  const list = listRows(res)
+  assert.equal(list.length, 8, 'the group\'s own cards only')
+  assert.deepEqual([rowOf(list, undone.id).answer, rowOf(list, undone.id).edited, rowOf(list, undone.id).undone], ['undone', true, true])
+  assert.equal(rowOf(list, approved.id).answer, 'approved')
+  assert.equal(rowOf(list, rejected.id).answer, 'rejected')
+  assert.equal(rowOf(list, rejected.id).card_class, 'destructive')
+  assert.equal(rowOf(list, lapsed.id).answer, 'expired')
+  assert.equal(rowOf(list, w2.id).answer, 'waiting')
+  assert.equal(rowOf(list, old.id).answer, 'expired', 'pending past its time')
+  assert.equal(rowOf(list, old.id).card_class, 'consequential', 'a card with no class was consequential')
+  assert.ok(!JSON.stringify(res).includes(SECRET), 'what the card said never shows')
+
+  const f = await figures('pepper.cards', ['cards', 'approved', 'approved_unchanged', 'edited_count', 'rejected', 'expired', 'undone_count', 'waiting', 'median_wait', 'approved_rate', 'undone_rate'])
+  assert.deepEqual(['cards', 'approved', 'approved_unchanged', 'edited_count', 'rejected', 'expired', 'undone_count', 'waiting'].map(k => Number(f[k])),
+    [8, 3, 2, 1, 1, 2, 1, 2])
+  near(f.median_wait, 3 * 3600, 'the middle of 2 and 4 hours', 60)
+  near(f.approved_rate, 3 / 8, 'approved')
+  near(f.undone_rate, 1 / 3, 'undone of approved')
+
+  // The change made from a card reaches its class, whether it was changed and when it was undone.
+  const changes = listRows(await go({ subject: 'pepper.actions', kind: 'list', rows: ['what', 'card.card_class', 'card.edited', 'card.undone_at'], filters: [{ field: 'chat.started', op: 'is_not_empty' }] }))
+  const ran = changes.find(r => r.what === 'set_sold_out' && r['card.card_class'])
+  assert.ok(ran, JSON.stringify(changes))
+  assert.deepEqual([ran['card.card_class'], ran['card.edited']], ['reversible', true])
+  assert.ok(ran['card.undone_at'])
+  assert.equal((await refused(go({ subject: 'pepper.cards', values: measures(['cards']) }, { ...ALL, ai_assistant: 'view' }))).status, 403)
+})
+
 test('New locations: the store openings list, follow-ups left, and the venues module', async () => {
   const one = await ok(owner.post('/api/ai/store-openings/wizard', {}), 'opening')
   const two = await ok(owner.post('/api/ai/store-openings/wizard', {}), 'second opening')

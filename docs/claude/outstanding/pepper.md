@@ -96,7 +96,7 @@ Built (0b): `ai_requests`, one row per model call with what it was for, the mode
 - No median or percentiles: the report engine has sum, average, smallest, largest and counts, so "median response time" is the average and the longest for now.
 - The cost is at the list prices in `PRICES` when the row was written: a price change later doesn't change old rows, and discounts (batch, an Anthropic agreement) aren't known. The time is the model call's only, not the whole chat turn (tools and the database are left out).
 - The staff and guest connectors' calls (`addUsage()` with no model) aren't model requests and aren't kept: the model there is the other app's.
-- Tool search hit rate (one of step 0's numbers) isn't recorded: it needs the tool search blocks of each turn counted (`server_tool_use` of `tool_search_tool_*` against the tools then called).
+- Tool search hit rate: recorded since migration 400 (23 Dec 2026), per reply (`toolSearchCounts()`); see item 621 for its limits. The median time is in `pepper.requests` now (`median_time`).
 
 Built (0c): the evaluation set in `api/eval/` (27 tasks, harness, `npm run eval [-- --live]`), proven in CI against the stand-in model. Not done:
 - **Second live run, after step 3's fixes: 23 Nov 2026, 27 of 27 passed, $0.06, 147 s, 73 requests** (`live-2026-11-23T18-54-06-756Z.json`). One trial per task: run `--trials 3` before trusting a pass rate.
@@ -129,12 +129,12 @@ Built: a class on every tool (101 staff change tools: 24 reversible, 59 conseque
 - **"Done, with Undo" without a card** (decision 4): every change still waits for Confirm. Moving a group's short list of reversible tools to run straight away needs the reversal figures from first customers, a per-group setting and the list chosen by the owner. Never money, pay, prices, allergens, deletions or anything about a person.
 - **Reversible tools without Undo**: log_temperature, log_hold_check, log_cooking_check, log_delivery, add_corrective_action (a food safety record: deleting a reading needs Manage and leaves a hole in a compliance log; logging the check again replaces it), add_hs_action and complete_hs_action (deleting an action needs Manage; reopening one has no route), run_local_capture and reload_screen (nothing to put back), report_issue and request_feature (a ticket the platform sees at once), build_report, copy_report and export_report (Undo would delete a report or file: decide whether that is wanted), order_form and the three new-location planning tools (drafts with no card). Consequential and destructive tools have no Undo in this step.
 - **Undo's limits**: set_sold_out's Undo puts a dish that was sold out "today" back to sold out until the end of the day it is undone on (the same day within 10 minutes, except across midnight). An Undo finds a change made since by someone else only where the route refuses it (a checklist task already unticked: Undo says so); the banner, the pause and a dish's sold-out state are put back as they were before Pepper, over anything changed on the page in between. Undo is offered only in the chat the change was made in and on Done by Pepper, to the person whose chat it is; a manager can't undo someone else's change from there (on purpose).
-- **Before and after**: only on set_sold_out, pause_online_orders, set_website_banner, switch_promotion, change_booking and update_guest_details (update_customer and update_dish already said "from → to" in their lines). Prices (change_prices, update_supplier_price), the rota, booking rules and staff details would benefit next.
+- **Before and after**: on set_sold_out, pause_online_orders, set_website_banner, switch_promotion, change_booking and update_guest_details, and since 23 Dec 2026 on change_prices, update_supplier_price, set_rota, update_booking_rules, update_staff_member and set_staff_leaving (update_customer and update_dish still say "from → to" in their lines). What is left is item 620.
 - **Editable fields**: only create_booking (time, party size, notes), change_booking (time, party size), add_booking_note, add_expense (what, amount), log_temperature (reading, what was done) and add_local_event (title, time). Lists (dishes, order lines, rota changes) are not editable on the card. A changed reading is the person's own, typed on the card.
 - **The typed word** is the guest's or customer's surname (update_guest_details, update_customer, anonymise_customer) or CONFIRM. Staff tools use CONFIRM; a staff member's surname would be closer to the spirit of "a named sign-off". The word is a deliberate pause, not a secret: the card shows it.
 - **Idempotency covers the chat only**: the card is the key. A staff connector (MCP) call has no card, so an app that retries a call runs it again; a key on the connector needs the MCP client to send one.
 - **Done by Pepper**: 200 rows per view; no paging, no search, no filter by person (decision 8 is about ranking; a person filter for multi-site managers is in the strategy's For review and can follow). Rows from before migration 276 have no card, person or venue: they show under a person's own only when their email matches. The "Waiting" tab of For review (unanswered cards, drafts) is step 5. Checked in a browser at 1280 px only, not at 1015 or phone width, and not in the phone app.
-- **The step's measures** (share of change tools with a working Undo, the mix of approved, edited and rejected cards) can be counted from `ai_pending_actions` (status, `card.edited`, `undone_at`) and `ai_actions`, but no report or starter shows them yet; the `pepper.actions` report subject doesn't have the new columns.
+- **The step's measures**: the mix of approved, edited and rejected cards is the `pepper.cards` subject and the starter Pepper's cards: approved, changed and turned down (23 Dec 2026); `pepper.actions` reaches each card's class, edited and undone time through its Card link. The share of change tools with a working Undo is still not reported (it is a fact about the tools, `UNDOABLE`, not rows).
 - **Not run against the live model**: whether Pepper still calls the change tools well with preconditions added to their descriptions is for the next live evaluation (`npm run eval -- --live`). The evaluation harness types a destructive card's word as the person would.
 
 **56. For review and Pepper's task tools, step 5 follow-ups (Pepper-first, 23 Nov 2026, migration 279)**
@@ -146,8 +146,8 @@ Built: unanswered staff cards wait 7 days (not 30 minutes) and are approved late
 - **Approve all** runs one confirm per card, one after another, from the browser; it stops nothing if one fails (each says how it went). Same tool means "same kind"; a manager can't approve another person's cards (cards belong to their chat).
 - **Edit** opens the Pepper page at the card's chat (the remembered chat) rather than the drawer.
 - **Pepper's task tools** name tasks in words; a task whose title shares no word with what the person said isn't found (Pepper is shown the list). The tools don't offer "done by hand" (MANUAL_DONE_KINDS) or bring back a skip; `my_tasks` doesn't take a list of venues (one venue a call). Not run against the live model: the two eval tasks are proven with the stand-in model only.
-- **The step's measure** "median age of items waiting" isn't counted (cards' `created_at` against their answer would give it).
-- Checked in a browser at 1280 px only (a waiting card approved, the Done tab, the menu link), not at 1015 px or on the phone (the phone has no For review page).
+- **The step's measure** "median age of items waiting": counted for Pepper's cards (`pepper.cards`, `median_wait`, 23 Dec 2026). Supplier orders, invoices and captures waiting aren't in it.
+- Checked in a browser at 1280 px (a waiting card approved, the Done tab, the menu link), and on 23 Dec 2026 For review and Done by Pepper at 1015 and 390 px with touch (no side scroll, nothing spilling out of a card, targets 48 px after Done by Pepper's filters were fixed). The phone app (/mobile) still has no For review or Done page: at 390 these are the office pages in a phone's browser.
 
 
 **58. Capture to For review and the venue's words, step 6b and 6c follow-ups (Pepper-first, 24 Nov 2026, migration 281)**
@@ -318,3 +318,24 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - Decks from the main model, if the everyday model's prove weak.
 - Checking slide figures against the chat's tool results (`factTokens()` in `shared/pepperAssist.js`; left out because worked-out figures would be refused).
 - Model-written HTML, scripts, links (opened by the app after a confirm) and interactive pages, each only with its own design and security review.
+
+**620. Now and After, what is left (Pepper session A, 23 Dec 2026)**
+
+- update_staff_member: custom fields' lines ("Label: was to new", from `customPlan()` in `api/src/ai/tools/util.js`, shared by every tool with custom fields) stay plain lines, not Now and After. Changing `customPlan()`'s words to the arrow would move them on every card that uses it; not done in this step.
+- copy_rota_week replaces a whole week: its card still says from and onto which week with a count, no per-person Now and After.
+- update_customer and update_dish still say "from → to" in their lines; `splitArrows()` would move them too.
+- change_prices on a long menu: Now and After are cut to the card's line limit (`cut()`, and 20 lines a column in `cardFor()`); the person sees "... and N more" in each.
+
+**621. Tool search hit rate, its limits (23 Dec 2026, migration 400)**
+
+- Counted per reply: a search is a hit only when the same reply calls a tool it found. A tool found in one request and called in a later request of the turn (after a pause_turn, say) counts as a miss.
+- A search that found the right tool which Pepper then rightly didn't call (it asked a question first) counts as a miss: the rate is a floor, not the share of good searches.
+- Only the staff chat's replies are counted (`recordUsage()`); the readers and builders have no tool search.
+- No starter shows it yet: add `tool_search_hit_rate` to Pepper's cost by model, or a starter of its own, once there are real chats.
+
+**622. Pepper's cards report, its limits (23 Dec 2026)**
+
+- A chat deleted (or past its retention) takes its cards with it, so older months hold fewer cards than were shown.
+- The answer comes from the card's status and `result`: a card cancelled by anything other than Cancel or a late Confirm would read as Turned down (none does today).
+- The For review page itself doesn't show the median age; the report does.
+- This step had no separate review round (four XS stories, about 45 minutes of build); the tests and the browser check are the evidence.
