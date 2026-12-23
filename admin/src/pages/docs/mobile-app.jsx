@@ -289,7 +289,7 @@ export function Section() {
       <P>
         <Mono>admin/src/pages/mobile/MobileWages.jsx</Mono> (<Mono>/mobile/wages</Mono>) is a venue
         picker and week navigator over <Mono>WeekWagesEditor</Mono> with{' '}
-        <Mono>layout="cards"</Mono> (see Cash Reconciliation), so it shows exactly what the
+        <Mono>layout="cards"</Mono> (see Cash-up), so it shows exactly what the
         desktop Wages page and the dashboard widgets show. The earlier Paid checkbox, the
         per-entry <Mono>/paid</Mono> endpoint and the submitted-report lock are gone with wage
         submission (migration 137). It passes <Mono>showBank={'{false}'}</Mono> and{' '}

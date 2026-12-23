@@ -66,7 +66,7 @@ export const OPENING_AREAS = [
     about: 'Kitchen stations and kitchen flows.' },
   { key: 'devices',       label: 'Devices to link',          icon: 'Tablet',            modules: ['pos_setup'],          modes: ['copy', 'new', 'skip'],
     about: 'Tills, kitchen screens, kiosks and menu screens, made ready for someone to link on the day.' },
-  { key: 'cash',          label: 'Cash reconciliation',      icon: 'Wallet',            modules: ['cash_recon'], admin: true, modes: ['copy', 'new', 'skip'],
+  { key: 'cash',          label: 'Cash-up',      icon: 'Wallet',            modules: ['cash_recon'], admin: true, modes: ['copy', 'new', 'skip'],
     about: 'Income sources, payment channels, service charge and tips sources, expense categories.' },
   { key: 'food_safety',   label: 'Food safety',              icon: 'Thermometer',       modules: ['food_safety'],        modes: ['copy', 'new', 'skip'],
     about: 'Fridges and freezers, hold stations, check times, cooking sessions and dishes.' },
@@ -465,8 +465,8 @@ export function previewPlan(plan, template) {
       }
       case 'website': out.website = 'A new location page with the address and contact details' + (plan.brand.kit ? ', with a look of its own ("' + plan.brand.kit.name + '").' : '.'); break
       case 'ordering': out.ordering = plan.menus.ids.length
-        ? 'Set up and switched off, with ' + plural(plan.menus.ids.length, 'menu') + ': set its hours in Ordering setup.'
-        : 'Set up and switched off: pick its menus and hours in Ordering setup.'; break
+        ? 'Set up and switched off, with ' + plural(plan.menus.ids.length, 'menu') + ': set its hours in Online ordering setup.'
+        : 'Set up and switched off: pick its menus and hours in Online ordering setup.'; break
       case 'till': {
         const names = plan.till.streams.map(x => x.name)
         out.till = 'Till settings' + (plan.till.receipt_name ? ' (receipts say "' + plan.till.receipt_name + '")' : '') + ', revenue streams: ' + (names.length ? names.join(', ') : 'Restaurant') + '.'
@@ -527,13 +527,13 @@ export function buildFollowups({ plan, results, template, brief, venueName }) {
       ? 'Switch online ordering on for ' + name + ' on opening day (' + plan.opening_date + ').'
       : 'Check ' + name + '\'s online ordering menus and switch it on when ready.', '/orders/settings')
   }
-  if (plan.opening_date && done('hours')) add('bookings', 'Bookings open from ' + plan.opening_date + ': the "Not open yet" closure ends the day before. Move it on the Schedule page if the date changes.', '/schedule')
+  if (plan.opening_date && done('hours')) add('bookings', 'Bookings open from ' + plan.opening_date + ': the "Not open yet" closure ends the day before. Move it on the Booking hours page if the date changes.', '/schedule')
   if (plan.menus?.made?.length) add('menus', 'Check the menu made from your file (photos, prices, allergens), then publish it so the till, kiosks and website show it.', '/menus')
   if (done('purchasing')) add('suppliers', 'Add ' + name + '\'s account number with each supplier.', '/suppliers')
   if (!done('staff')) add('team', 'Add the team at ' + name + ': their roles, pay and till PINs.', '/staff')
   else add('team', 'Give each person at ' + name + ' a till PIN and check their pay.', '/staff')
-  if (template?.links?.gloriafood) add('gloriafood', 'Link ' + name + ' to its GloriaFood restaurant in Cash Recon settings (links aren\'t copied).', '/cash-recon')
-  if (template?.links?.loyverse) add('loyverse', 'Link ' + name + ' to its Loyverse store in Cash Recon settings (links aren\'t copied).', '/cash-recon')
+  if (template?.links?.gloriafood) add('gloriafood', 'Link ' + name + ' to its GloriaFood restaurant in Cash-up settings (links aren\'t copied).', '/cash-recon')
+  if (template?.links?.loyverse) add('loyverse', 'Link ' + name + ' to its Loyverse store in Cash-up settings (links aren\'t copied).', '/cash-recon')
   for (const a of OPENING_AREAS) {
     const r = results?.[a.key]
     if (r?.status === 'no_access') add('access-' + a.key, 'Someone with access sets up ' + a.label.toLowerCase() + ' for ' + name + '.', AREA_LINKS[a.key])

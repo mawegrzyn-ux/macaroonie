@@ -4,14 +4,14 @@
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'team'
-export const label = 'Team Management'
+export const label = 'Logins'
 export const order = 450
 
 // ── TEAM MANAGEMENT ──────────────────────────────
 export function Section() {
   return (
     <section id="team" data-help="">
-      <H2>Team Management</H2>
+      <H2>Logins</H2>
       <P>
         Manage who has access to your restaurant's admin portal. Invite team members,
         assign roles, and control what each person can see and do.
@@ -22,25 +22,25 @@ export function Section() {
         head={['Role', 'What they can do']}
         rows={[
           ['Owner',    'Everything, and only an owner can invite people, change roles and switch areas on or off.'],
-          ['Admin',    'Changes everything except the team, roles and Navigation (how the menu is laid out).'],
-          ['Operator', 'Runs the day: changes bookings, Cash Recon, the rota, online orders, purchasing and the health and safety checks, and can see customers, venues, tables, the schedule and menus.'],
+          ['Admin',    'Changes everything except logins, roles and the Side menu (how the menu is laid out).'],
+          ['Operator', 'Runs the day: changes bookings, Cash-up, the rota, online orders, purchasing and the health and safety checks, and can see customers, venues, tables, the schedule and menus.'],
           ['Viewer',   'Can see bookings, customers, menus, the rota and the health and safety pages. Can\'t change anything.'],
         ]}
       />
       <P>
         That is how the four roles start; an owner can change what each one can do on{' '}
-        <strong>Access</strong>, under Roles, and make roles of your own. The Team page always says what a
+        <strong>Roles and access</strong>, under Roles, and make roles of your own. The Logins page always says what a
         role can do today, in <strong>Role permissions</strong> at the foot of the page and under the role
         list when you invite someone: how many areas it can change, use and see, and the first few by name.
       </P>
 
       <H3>Inviting a team member</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Go to <strong>Team</strong> in the menu.</li>
+        <li>Go to <strong>Logins</strong> in the menu.</li>
         <li>Click <strong>Invite</strong> (top right). Only owners see this button.</li>
         <li>
           Enter the team member's email, optional full name, and choose a role. The line under the
-          role says what it can do; <strong>The full list is on Access, under Roles</strong> opens it.
+          role says what it can do; <strong>The full list is on Roles and access, under Roles</strong> opens it.
         </li>
         <li>Click <strong>Send invite</strong>.</li>
         <li>
@@ -124,7 +124,7 @@ export function Section() {
           platform, payments use the platform&apos;s keys (Payments tab) and the online ordering fee is taken from each
           card payment.</li>
         <li><strong>The group&apos;s own Stripe account</strong>: not linked to the platform&apos;s Stripe. The group&apos;s
-          owner or admin then adds their account&apos;s keys in Your Stripe account (Ordering setup, Card machines or Gift
+          owner or admin then adds their account&apos;s keys in Your Stripe account (Online ordering setup, Card machines or Gift
           vouchers, Settings); online orders, deposits, gift voucher sales and Stripe card machines use them. No platform
           fee is taken: Stripe allows one only through Connect, so orders and voucher sales record a fee of 0. The
           tenants list marks such a tenant <strong>Own Stripe</strong>.</li>
@@ -153,7 +153,7 @@ export function Section() {
         <li>
           Tap your own key at the foot of the menu, then <strong>Switch restaurant</strong>, to enter
           the new tenant. Then go
-          to <strong>Team</strong> and invite the franchise owner.
+          to <strong>Logins</strong> and invite the franchise owner.
         </li>
       </ol>
       <InfoBox type="info">

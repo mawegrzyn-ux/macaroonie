@@ -362,7 +362,7 @@ test('who may: View reads, Use saves, Manage sets up; no visible channel refused
   for (const res of [await blind.get(weekUrl(V, later)), await blind.get(`${base(V)}/settings`), await blind.put(`${base(V)}/parts`, { parts: [] })]) {
     assert.equal(res.status, 403)
     assert.equal(res.json.code, 'sales')
-    assert.match(res.json.error, /needs view of Till reports, Online orders or Cash Recon/)
+    assert.match(res.json.error, /needs view of Till reports, Online orders or Cash-up/)
   }
   // Another group's venue, either way; a week that isn't a Monday.
   assert.equal((await owner.get(weekUrl(bVenue, later))).status, 404)

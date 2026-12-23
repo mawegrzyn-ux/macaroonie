@@ -4,7 +4,7 @@
 import { H2, H3, P, Mono, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'navigation'
-export const label = 'Navigation'
+export const label = 'Side menu'
 export const order = 270
 
 // ── NAVIGATION ───────────────────
@@ -25,7 +25,7 @@ export function Section() {
         more than one, the privacy policy, deleting your account and <strong>Sign out</strong>.
       </P>
       <P>
-        An owner can arrange this menu for everyone in the restaurant from the <strong>Navigation</strong> page
+        An owner can arrange this menu for everyone in the restaurant from the <strong>Side menu</strong> page
         (More, then Admin). Each person&apos;s own shortcuts are their pins on Home (see Home, Your pins). Its
         colour is set in Settings, <strong>Your group&apos;s look</strong>.
       </P>
@@ -36,7 +36,7 @@ export function Section() {
         in again on this device. Pages no longer have a venue list of their own.
       </P>
       <P>
-        A page about the whole group, such as Team or Menus, shows <strong>Every venue</strong> there instead.
+        A page about the whole group, such as Logins or Menus, shows <strong>Every venue</strong> there instead.
         Some lists that cover every venue keep a filter of their own, such as Reviews and Local info. If you
         have changes not saved, picking another venue asks first.
       </P>
@@ -58,7 +58,7 @@ export function Section() {
         <strong>&ldquo;designers&rdquo;</strong> lists every designer and{' '}
         <strong>&ldquo;tickets&rdquo;</strong> finds the Receipt &amp; ticket designer. Filler words (how, do,
         I, change…) are ignored, so a whole question works. It only ever offers pages your role can open, and
-        a page renamed in the Navigation designer is still found by its old words. When nothing fits, or you
+        a page renamed on the Side menu page is still found by its old words. When nothing fits, or you
         would rather ask, press Enter and Pepper takes the words (see Home, The ask bar).
       </P>
       <H3>Leaving a page with changes not saved</H3>
@@ -71,9 +71,9 @@ export function Section() {
       </P>
       <P>
         It asks in the menu editor and Menu times, the rota, the wages of a week, a role&apos;s details and
-        permissions (Access), Ordering setup, Floor plan, the report builder and report pages, the designers
+        permissions (Roles and access), Online ordering setup, Floor plan, the report builder and report pages, the designers
         (menus for print, receipts and tickets, tills, kiosks, kitchen screens, menu screens, emails), gift
-        voucher designs and settings, and the website&apos;s page builder. A figure on Cash recon that
+        voucher designs and settings, and the website&apos;s page builder. A figure on Cash-up that
         couldn&apos;t be saved asks too. <strong>All menus</strong>, at the top of the menu editor, asks too.
         Reloading or closing the browser tab shows your browser&apos;s own question.
       </P>
@@ -89,11 +89,11 @@ export function Section() {
       <P>
         Every entry in the menu has a short description: a sentence or two, 260 characters at
         most, saying what the page is for. It shows under the entry&apos;s name in the menu and in the
-        search results, and on each row of the Navigation page.
+        search results, and on each row of the Side menu page.
       </P>
       <P>
         Each page comes with standard words. To write your own (your group&apos;s name for a
-        job, a note on who uses the page), open <strong>Navigation</strong>, tap the pencil on a
+        job, a note on who uses the page), open <strong>Side menu</strong>, tap the pencil on a
         row and type in <strong>Description</strong>. The counter shows how much room is left,
         and Save waits while the text is over 260 characters. Leave the box empty, or tap{' '}
         <strong>Use the standard words</strong>, to go back to the standard description.
@@ -115,10 +115,10 @@ export function Section() {
           ['Screen board designer', 'Store tech, after Menu screens', 'The boards your menu screens show.'],
           ['Screen playlists', 'Store tech, after the board designer', 'Boards taking turns, by time of day.'],
           ['Screen walls', 'Store tech, after the playlists', 'Several screens side by side as one picture.'],
-          ['Receipt & ticket designer', 'Store tech, after Printing', 'The designs for printed kitchen tickets, bills and receipts. Printing keeps what prints where.'],
+          ['Receipt & ticket designer', 'Store tech, after What prints where', 'The designs for printed kitchen tickets, bills and receipts. Which design each kind of ticket uses is on What prints where.'],
           ['Menu print designer', 'Menus, under Menus (after Menu times)', 'Every menu with its printed designs. Under Menus in the menu, or search for it.'],
           ['Page builder', 'Brand & web, after Website', 'The website\'s Home page and its other pages, built from blocks. Website keeps the site\'s settings.'],
-          ['Reservations widget', 'Brand & web, after the Page builder', 'How the booking widget looks, and its link and code to share.'],
+          ['Booking widget', 'Brand & web, after the Page builder', 'How the booking widget looks, and its link and code to share.'],
         ]}
       />
       <P>
@@ -128,36 +128,70 @@ export function Section() {
         same permission as the page it came out of (Store tech, Menu screens, Menus, Website).
         A group whose menu had been changed got each new entry straight after the page it
         belongs with; if that page had been taken out of your menu, add the entry on the
-        Navigation page with <strong>Add link</strong>.
+        Side menu page with <strong>Add link</strong>.
       </P>
       <H3>Links that open a page at a venue, day or week</H3>
       <P>
         Six pages can be opened straight at a venue, a day or a week, and one of their tabs, from
         a link: Timeline and Bookings (venue and day), Rota (venue and week), Food safety (venue,
         day and tab: Today, Deliveries, Holds or Cooking), Online orders (venue, day and tab:
-        Orders, Report or Transactions) and Cash recon (venue, and a day, a week or the
+        Orders, Report or Transactions) and Cash-up (venue, and a day, a week or the
         week&apos;s wages). Pepper gives such links when you ask for a page with a venue or a
         day in mind. The page opens where the link says once; after that the venue in the bar,
         the page&apos;s day and week buttons and tabs work as usual, and reloading the page doesn&apos;t take you
         back to the link&apos;s day. A link naming a venue you can&apos;t see, or a day that
         doesn&apos;t exist, opens the page as usual instead.
       </P>
+      <H3>Pages with a new name</H3>
+      <P>
+        In December 2026 some pages took a plainer name. The page, its address and what it does are
+        the same, and the search still finds each by its old name. A name your group typed itself in
+        the menu stays as it is.
+      </P>
+      <DataTable
+        head={['Was', 'Now']}
+        rows={[
+          ['Cash recon', 'Cash-up'],
+          ['Cash Recon link', 'Till to cash-up'],
+          ['Integrations', 'Sales imports'],
+          ['Kiosk analytics', 'Kiosk reports'],
+          ['Schedule', 'Booking hours'],
+          ['Ordering setup', 'Online ordering setup'],
+          ['Reservations widget', 'Booking widget'],
+          ['Widget test', 'Try the booking widget'],
+          ['Allergens (under Service)', 'Allergy check'],
+          ['Allergens & dietary', 'Allergen and diet tags'],
+          ['Allergen matrix', 'Allergens by dish'],
+          ['Variant groups', 'Dish options'],
+          ['Monitor (under Emails)', 'Emails sent'],
+          ['Tech board', 'Device status'],
+          ['Printing', 'What prints where'],
+          ['Staff and PINs', 'Till staff and PINs'],
+          ['Roles (under Staff)', 'Job roles'],
+          ['Team', 'Logins'],
+          ['Access', 'Roles and access'],
+          ['Navigation', 'Side menu'],
+          ['Legacy import', 'Import old records'],
+          ['Issues', 'Report a problem'],
+          ['Documentation', 'Developer notes'],
+        ]}
+      />
       <H3>The standard menu</H3>
       <P>
         Every group starts with the same menu, grouped by job: <strong>Home</strong> (Home, Local info,
         Overview, Dashboards, Reports, Pepper), <strong>Service</strong> (Timeline, Bookings, Customers, Loyalty,
-        Online orders), <strong>Money</strong> (Till reports, Kiosk analytics, Cash recon, Cash dashboard),{' '}
+        Online orders), <strong>Money</strong> (Till reports, Kiosk reports, Cash-up, Cash dashboard),{' '}
         <strong>Health &amp; safety</strong>,{' '}
         <strong>Stock</strong> (Purchasing, with Order lists, Inventory and Suppliers under it),{' '}
         <strong>People</strong> (Staff, Rota, Rota dashboard), <strong>Menus</strong> (Menus with its pages
         under it, the Menu print designer among them, and Promotions),{' '}
-        <strong>Brand &amp; web</strong> (Brand &amp; theme, Website, Page builder, Reservations widget,
-        Media, Reviews, Emails), <strong>Venues</strong> (Venues and New venue, Schedule, Tables, Booking
-        rules, Ordering setup), <strong>Store tech</strong> (Tills, Till layouts, Floor plan, Kiosks, Kiosk
+        <strong>Brand &amp; web</strong> (Brand &amp; theme, Website, Page builder, Booking widget,
+        Media, Reviews, Emails), <strong>Venues</strong> (Venues and New venue, Booking hours, Tables, Booking
+        rules, Online ordering setup), <strong>Store tech</strong> (Tills, Till layouts, Floor plan, Kiosks, Kiosk
         designer, Kitchen screens, Kitchen flow designer, Menu screens, Screen board designer, Screen
-        playlists, Screen walls, Venue hub, Printers, Printing, Receipt &amp; ticket designer, Card machines,
-        Device updates, Order types, Discounts, Charges, Order flows, Revenue streams, Courses, Staff and
-        PINs, Till roles, Receipts and payments, Cash Recon link), <strong>Admin</strong> and{' '}
+        playlists, Screen walls, Venue hub, Printers, What prints where, Receipt &amp; ticket designer, Card machines,
+        Device updates, Order types, Discounts, Charges, Order flows, Revenue streams, Courses, Till staff and
+        PINs, Till roles, Receipts and payments, Till to cash-up), <strong>Admin</strong> and{' '}
         <strong>Help</strong>. Each page is in it once.
         Pages your role can&apos;t open, and modules switched off, don&apos;t show.
       </P>
@@ -170,7 +204,7 @@ export function Section() {
       </P>
       <H3>Arranging the menu</H3>
       <P>
-        The Navigation page shows the current menu as an outline: sections and links,
+        The Side menu page shows the current menu as an outline: sections and links,
         nested as deep as you like. Use the arrow buttons on each row to move an item up or
         down, indent it under the item above, or outdent it back out. <strong>Add section</strong>
         and <strong>Add link</strong> create new items. The first sections have the keys on the rail, up to eight

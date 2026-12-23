@@ -23,11 +23,11 @@ export default function MenuAllergenMatrix() {
           <ChevronLeft className="w-3.5 h-3.5" /> All menus
         </Link>
         <h1 className="text-xl font-semibold mt-1 flex items-center gap-2">
-          <Grid3x3 className="w-5 h-5 text-primary" /> Allergen matrix
+          <Grid3x3 className="w-5 h-5 text-primary" /> Allergens by dish
         </h1>
         <p className="text-sm text-muted-foreground">
           {canEdit
-            ? 'Tap an allergen box to step through Contains, May contain, Can be removed and back to No; tap a dietary box to switch it on or off. Then Save. Tags are managed under Allergens & dietary.'
+            ? 'Tap an allergen box to step through Contains, May contain, Can be removed and back to No; tap a dietary box to switch it on or off. Then Save. Tags are managed under Allergen and diet tags.'
             : 'Which dishes carry each allergen and dietary tag.'}
         </p>
       </div>

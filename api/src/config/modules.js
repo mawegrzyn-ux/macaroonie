@@ -53,7 +53,7 @@ export const MODULES = [
   },
   {
     key:    'schedule',
-    label:  'Schedule',
+    label:  'Booking hours',
     group:  'bookings',
     description: 'Templates, sittings, slot caps, exceptions.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'view' },
@@ -74,7 +74,7 @@ export const MODULES = [
   },
   {
     key:    'widget_test',
-    label:  'Widget test',
+    label:  'Try the booking widget',
     group:  'bookings',
     description: 'Iframe preview of the public booking widget.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
@@ -102,7 +102,7 @@ export const MODULES = [
   },
   {
     key:    'allergens',
-    label:  'Allergen lookup',
+    label:  'Allergy check',
     group:  'menus',
     description: 'Look up which dishes contain an allergen or are free from one, from the published menus. Read only: setting a dish\'s allergens is in Menus.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'view' },
@@ -138,7 +138,7 @@ export const MODULES = [
   },
   {
     key:    'cash_recon',
-    label:  'Cash reconciliation',
+    label:  'Cash-up',
     group:  'cash_recon',
     description: 'Daily reconciliation, weekly grid, SC sources.',
     use: 'Fill in and submit days, add expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and record the wages paid. The settings (sources, channels, categories, staff) and setting a wage list as the default need Manage.',
@@ -160,7 +160,7 @@ export const MODULES = [
     key:    'forecast',
     label:  'Sales forecast',
     group:  'forecast',
-    description: 'Each venue\'s sales forecast by week: Pepper\'s proposal, your own figures, last year and actual sales side by side, with how accurate each was. Needs view of the sales it shows as well (Till reports, Online orders or Cash Recon).',
+    description: 'Each venue\'s sales forecast by week: Pepper\'s proposal, your own figures, last year and actual sales side by side, with how accurate each was. Needs view of the sales it shows as well (Till reports, Online orders or Cash-up).',
     use: 'Enter and change the venue\'s forecast, make and take Pepper\'s figures, and ask Pepper about them, which uses the group\'s AI allowance. The forecast level, parts of the day and day marks need Manage.',
     default: { owner: 'manage', admin: 'manage', operator: 'use', viewer: 'none' },
   },
@@ -182,7 +182,7 @@ export const MODULES = [
     key:    'rota_pay',
     label:  'Rota pay',
     group:  'staff',
-    description: 'Weekly hours and pay (wages) from the rota, pay overrides, fill Cash Recon wages.',
+    description: 'Weekly hours and pay (wages) from the rota, pay overrides, fill cash-up wages.',
     default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
   },
   {
@@ -208,7 +208,7 @@ export const MODULES = [
   },
   {
     key:    'web_ordering_setup',
-    label:  'Ordering setup',
+    label:  'Online ordering setup',
     group:  'web_ordering',
     description: 'Online ordering settings per venue: hours, collection slots, menus, payment methods, tips.',
     default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
@@ -257,7 +257,7 @@ export const MODULES = [
   },
   {
     key:    'team',
-    label:  'Team',
+    label:  'Logins',
     core:   true,
     description: 'Invite users, change roles, deactivate, password reset.',
     default: { owner: 'manage', admin: 'view', operator: 'none', viewer: 'none' },
@@ -271,7 +271,7 @@ export const MODULES = [
   },
   {
     key:    'nav_designer',
-    label:  'Navigation',
+    label:  'Side menu',
     core:   true,
     description: 'Arrange the menu for everyone, and hide pages from a role.',
     default: { owner: 'manage', admin: 'none', operator: 'none', viewer: 'none' },
@@ -299,7 +299,7 @@ export const MODULES = [
   },
   {
     key:    'issue_log',
-    label:  'Issue log',
+    label:  'Report a problem',
     group:  'support',
     description: 'ITIL-style incident and problem tracking.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'view' },
@@ -384,7 +384,7 @@ export const MODULES = [
     key:    'pos_reports',
     label:  'Till reports',
     group:  'pos',
-    description: 'Till sales: X and Z reports, checks with their history, voids, discounts, refunds, offline conflicts, the print queue, filling Cash Recon; kiosk analytics (guests\' visits to the kiosks, played back).',
+    description: 'Till sales: X and Z reports, checks with their history, voids, discounts, refunds, offline conflicts, the print queue, filling the cash-up; kiosk analytics (guests\' visits to the kiosks, played back).',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
   {
@@ -512,7 +512,7 @@ export const MODULE_GROUPS = [
   },
   {
     key:    'cash_recon',
-    label:  'Cash reconciliation',
+    label:  'Cash-up',
     description: 'Daily close-out, weekly grid, service-charge sources.',
     moduleKeys: ['cash_recon', 'cash_dashboard'],
   },
@@ -579,7 +579,7 @@ export const MODULE_GROUPS = [
   {
     key:    'pos',
     label:  'Till (POS)',
-    description: 'Table and counter service on tablets, working offline: orders to the kitchen, bills, payments, X / Z reports into Cash Recon.',
+    description: 'Table and counter service on tablets, working offline: orders to the kitchen, bills, payments, X / Z reports into Cash-up.',
     moduleKeys: ['pos_setup', 'pos_reports', 'remote_access'],
   },
   {

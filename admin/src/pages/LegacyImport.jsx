@@ -77,7 +77,7 @@ export default function LegacyImport() {
       <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
         <div>
           <h1 className="font-semibold flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4" /> Legacy data import
+            <FileSpreadsheet className="w-4 h-4" /> Import old records
           </h1>
           <p className="text-xs text-muted-foreground">
             One-off: import historical checklists and food-safety logs from a spreadsheet. Pre-prod only.

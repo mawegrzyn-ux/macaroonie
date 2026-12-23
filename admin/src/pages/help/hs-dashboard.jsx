@@ -18,7 +18,7 @@ export function Section() {
         date navigator — useful for a kitchen-pass tablet showing "everything due right
         now" without switching between the Food safety and Checklists pages. It can also hold
         any cash, rota or menu widget (see Dashboards). Each widget
-        is a card with its name at the top, like Cash Reconciliation's sections.
+        is a card with its name at the top, like Cash-up's sections.
       </P>
       <H3>Dashboards and widgets</H3>
       <P>
@@ -32,14 +32,14 @@ export function Section() {
       </P>
       <P>
         <strong>Who can change a dashboard.</strong> Each dashboard page has its own permission
-        in Access → Roles (H&amp;S Dashboard, Cash Recon Dashboard, Rota Dashboard,
+        in Roles and access → Roles (H&amp;S Dashboard, Cash dashboard, Rota Dashboard,
         Dashboards). <strong>View</strong> lets someone open the dashboards, switch tabs, change
         the date and use the widgets; they don&apos;t see Edit layout, New dashboard or Add
         widget. <strong>Manage</strong> is needed to add, rename, reorder or delete dashboards
         and to add, remove, resize, rename or set up widgets. What someone can do inside a
         widget (enter figures, tick a checklist, log a temperature) comes from that
-        widget&apos;s own area: for example, the cash widgets follow the Cash Reconciliation
-        permission, so View on Cash Recon Dashboard with Manage on Cash Reconciliation lets
+        widget&apos;s own area: for example, the cash widgets follow the cash-up
+        permission, so View on Cash dashboard with Manage on Cash-up lets
         someone fill in the week without changing the layout. The checks need only{' '}
         <strong>Use</strong> on Checklists and Food safety logs (see Modules &amp; Roles), and a
         dashboard can be hidden from roles that don&apos;t need it (see Dashboards).
@@ -53,7 +53,7 @@ export function Section() {
           ['Hot / cold hold checks', 'The Holds grid.'],
           ['Cooking / reheat checks', 'The till-style cooking checks panel.'],
           ['Action log', 'The full Action Log list (see below) for one venue.'],
-          ['Allergen lookup', 'Read-only allergen and dietary search over a menu (see Menus, Allergen matrix). The menu picked is remembered on that device for each widget.'],
+          ['Allergy check', 'Read-only allergen and dietary search over a menu (see Menus, Allergens by dish). The menu picked is remembered on that device for each widget.'],
         ]}
       />
       <P>

@@ -245,7 +245,7 @@ export function TechBoardSection({ venueId, setup }) {
 
       {/* The one live region: a screen reader hears when the count changes, never the minutes moving on. */}
       <p className="sr-only" role="status" data-testid="tech-announce">
-        {empty ? '' : 'Tech board: ' + (model.attention.length ? model.attention.length + ' need' + (model.attention.length === 1 ? 's' : '') + ' looking at' : 'everything is working')}
+        {empty ? '' : 'Device status: ' + (model.attention.length ? model.attention.length + ' need' + (model.attention.length === 1 ? 's' : '') + ' looking at' : 'everything is working')}
       </p>
       {!empty && <Attention model={model} onOpen={hex ? openTile : null} />}
 

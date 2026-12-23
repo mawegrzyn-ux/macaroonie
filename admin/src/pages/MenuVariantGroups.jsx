@@ -21,7 +21,7 @@ export default function MenuVariantGroups() {
             <ChevronLeft className="w-3.5 h-3.5" /> All menus
           </Link>
           <h1 className="text-xl font-semibold mt-1 inline-flex items-center gap-2">
-            <Layers className="w-5 h-5 text-primary" /> Variant groups
+            <Layers className="w-5 h-5 text-primary" /> Dish options
           </h1>
           <p className="text-sm text-muted-foreground">
             Reusable option sets (Protein, Size…) you can attach to any dish across any menu.

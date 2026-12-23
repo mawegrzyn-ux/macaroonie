@@ -31,7 +31,7 @@ export function Section() {
           },
           {
             q: 'How do I block off a specific date (bank holiday, private event)?',
-            a: 'Go to Schedule → click the calendar/override icon on the day → Add date override → mark it as Closed (or add custom sittings with reduced hours). The override applies to all tables at that venue for that date.',
+            a: 'Go to Booking hours → click the calendar/override icon on the day → Add date override → mark it as Closed (or add custom sittings with reduced hours). The override applies to all tables at that venue for that date.',
           },
           {
             q: 'Can the same table be booked twice in one day?',
@@ -95,7 +95,7 @@ export function Section() {
           },
           {
             q: 'Guests can\'t see late slots in the widget but they appear in the admin timeline.',
-            a: 'Check the Doors close time on that day in the Schedule page. If it\'s set, the widget hides slots at or after that time. Either remove the Doors close time, move it later, or enable \'Allow widget bookings past doors-close time\' in Rules → Opening hours enforcement.',
+            a: 'Check the Doors close time on that day in the Booking hours page. If it\'s set, the widget hides slots at or after that time. Either remove the Doors close time, move it later, or enable \'Allow widget bookings past doors-close time\' in Rules → Opening hours enforcement.',
           },
           {
             q: 'A paid booking via the widget didn\'t show the guest\'s notes / appeared as single table instead of combination.',
@@ -111,7 +111,7 @@ export function Section() {
           },
           {
             q: 'Grey columns appear where I expect the venue to be open.',
-            a: 'Grey columns mean the slot query returned no available slots for that time. This usually means no sitting covers that time in your schedule. Check your sittings on the Schedule page and ensure the day is toggled open.',
+            a: 'Grey columns mean the slot query returned no available slots for that time. This usually means no sitting covers that time in your schedule. Check your sittings on the Booking hours page and ensure the day is toggled open.',
           },
           {
             q: 'I can see fewer slots than expected — some late slots are missing.',
@@ -194,7 +194,7 @@ export function Section() {
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">The stats bar doesn't show Lunch and Dinner separately — it shows a time range instead.</p>
           <p className="text-sm text-muted-foreground">
-            Session names haven't been set yet. Go to <strong>Schedule</strong>, click the pencil
+            Session names haven't been set yet. Go to <strong>Booking hours</strong>, click the pencil
             icon on each sitting, and enter a name (e.g. "Lunch", "Dinner"). The stats bar will
             use these names automatically.
           </p>

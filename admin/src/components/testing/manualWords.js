@@ -29,7 +29,7 @@ export const CHECK_STATUS = {
 export const TESTED_KIND = {
   commit: { word: 'A commit', label: 'Commit', hint: 'The commit the server runs now is filled in. A commit is 7 to 40 letters and digits.' },
   app: { word: 'An app version', label: 'App version', hint: 'The app and its version, as its About screen shows it: Office 1.4.0, Player 2.1.0.' },
-  hub: { word: 'A hub version', label: 'Hub version', hint: 'The hub\'s version, as the Tech board shows it.' },
+  hub: { word: 'A hub version', label: 'Hub version', hint: 'The hub\'s version, as the Device status page shows it.' },
 }
 
 /** What was tested, in a line. */

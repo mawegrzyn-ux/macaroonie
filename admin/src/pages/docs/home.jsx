@@ -202,18 +202,18 @@ export function Section() {
         <Mono>team_suggestions</Mono> (RLS forced): <Mono>role_id</Mono> (tenant_roles, cascade), <Mono>path</Mono>,{' '}
         <Mono>venue_id</Mono> (set null when the venue goes), <Mono>tab</Mono>, <Mono>note</Mono> (140),{' '}
         <Mono>by_sub</Mono>, <Mono>by_label</Mono> (the maker&apos;s name, or their role&apos;s label, as they chose); one per
-        role, page, venue and tab. Navigation (<Mono>nav_designer</Mono>) governs it, as it governs the menu everyone sees.
+        role, page, venue and tab. Side menu (<Mono>nav_designer</Mono>) governs it, as it governs the menu everyone sees.
       </P>
       <DataTable
         head={['Route', 'What it does']}
         rows={[
-          ['GET /api/suggestions/team', 'View on Navigation: the group\'s team suggestions with role_label, the page\'s label, venue_name; can_manage.'],
-          ['POST /api/suggestions/team', 'Manage on Navigation. { role_id, path, venue_id?, tab?, note?, sign_as: name | role }. The page must be in the maker\'s menu (not /: 400); venue and tab through cleanPin() (dropped where the page doesn\'t take them); a role or venue not the group\'s is 404; the same again 409; a note over 140 is 422. 201 with the row.'],
-          ['DELETE /api/suggestions/team/:suggestionId', 'Manage on Navigation. 204, and its team:<id> dismissals go with it; 404 for an id not the group\'s.'],
+          ['GET /api/suggestions/team', 'View on Side menu: the group\'s team suggestions with role_label, the page\'s label, venue_name; can_manage.'],
+          ['POST /api/suggestions/team', 'Manage on Side menu. { role_id, path, venue_id?, tab?, note?, sign_as: name | role }. The page must be in the maker\'s menu (not /: 400); venue and tab through cleanPin() (dropped where the page doesn\'t take them); a role or venue not the group\'s is 404; the same again 409; a note over 140 is 422. 201 with the row.'],
+          ['DELETE /api/suggestions/team/:suggestionId', 'Manage on Side menu. 204, and its team:<id> dismissals go with it; 404 for an id not the group\'s.'],
         ]}
       />
       <P>
-        Admin: <Mono>components/home/TeamSuggestions.jsx</Mono>: <Mono>TeamSuggestionsCard</Mono> on the Navigation designer
+        Admin: <Mono>components/home/TeamSuggestions.jsx</Mono>: <Mono>TeamSuggestionsCard</Mono> on the Side menu page
         (<Mono>team-suggestions</Mono>, <Mono>team-suggestion</Mono>, <Mono>team-suggest-add</Mono>, remove with an inline
         confirm <Mono>team-suggestion-remove</Mono> / <Mono>-remove-yes</Mono>), <Mono>SuggestForm</Mono> portalled
         (<Mono>team-suggest-form</Mono>, <Mono>-page</Mono>, <Mono>-venue</Mono>, <Mono>-tab</Mono>, <Mono>-role</Mono>,{' '}

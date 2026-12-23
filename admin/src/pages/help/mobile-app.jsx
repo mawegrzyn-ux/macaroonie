@@ -50,7 +50,7 @@ export function Section() {
         <li><strong>Privacy policy</strong>: what Macaroonie keeps about you and why, on macaroonie.com (in the Macaroonie
           Office app it opens in the phone&apos;s browser).</li>
         <li><strong>Delete your account</strong>: how to have your Macaroonie account deleted (ask an owner to delete
-          it on the office&apos;s Team page, or email Macaroonie from the address you sign in with) and what is deleted
+          it on the office&apos;s Logins page, or email Macaroonie from the address you sign in with) and what is deleted
           and what is kept, on macaroonie.com/delete-account, in the phone&apos;s browser the same way.</li>
         <li><strong>Sign out</strong>.</li>
       </ul>

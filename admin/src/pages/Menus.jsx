@@ -897,7 +897,7 @@ function MenuDetailsModal({ draft, venues, onChange, onClose }) {
             <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
               <input type="checkbox" checked={!!draft.print_hide_variant_group_headers}
                 onChange={e => onChange('print_hide_variant_group_headers', e.target.checked)} />
-              Don't print variant group headers (e.g. "Choose your protein")
+              Don't print option group headers (e.g. "Choose your protein")
             </label>
             <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
               <input type="checkbox" checked={!!draft.hide_zero_priced_variants}
@@ -1654,7 +1654,7 @@ function AttachedGroupCard({ group: g, open, onToggle, onDetach, onOverride }) {
             </div>
           ))}
           {g.options.length === 0 && (
-            <p className="text-[11px] text-muted-foreground">This group has no options yet: add them on Menus &gt; Variant groups.</p>
+            <p className="text-[11px] text-muted-foreground">This group has no options yet: add them on Menus &gt; Dish options.</p>
           )}
         </div>
       )}
@@ -1774,7 +1774,7 @@ function OwnOptionsCard({ item, variantGroups, attachedIds, onToGroup, onRemove 
           <p className="text-[11px] text-amber-900/80" data-testid="own-options-hint">
             {match
               ? <>The group <strong>{match.name}</strong> has the same options: the dish uses it, with these prices.</>
-              : 'Makes a group with these options and prices (on Menus > Variant groups, where you can rename it and use it on other dishes); guests still see "Choose".'}
+              : 'Makes a group with these options and prices (on Menus > Dish options, where you can rename it and use it on other dishes); guests still see "Choose".'}
           </p>
         </div>
       )}
@@ -1811,7 +1811,7 @@ function AllergenPicker({ tags, item, onSet }) {
     return (
       <div>
         <p className="text-xs font-medium mb-1.5">Allergens</p>
-        <p className="text-[11px] text-muted-foreground">No allergens yet — add the 14 standard ones on Menus &gt; Allergens &amp; dietary.</p>
+        <p className="text-[11px] text-muted-foreground">No allergens yet — add the 14 standard ones on Menus &gt; Allergen and diet tags.</p>
       </div>
     )
   }
@@ -2024,7 +2024,7 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
           <p className="text-xs font-medium mb-1.5">Dietary tags</p>
           <div className="flex flex-wrap gap-1.5">
             {plainTags.length === 0 && (
-              <p className="text-[11px] text-muted-foreground">No dietary tags yet — add some on Menus &gt; Allergens &amp; dietary.</p>
+              <p className="text-[11px] text-muted-foreground">No dietary tags yet — add some on Menus &gt; Allergen and diet tags.</p>
             )}
             {plainTags.map(t => {
               const active = (item.dietary || []).includes(t.code)
@@ -2059,7 +2059,7 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
         <div className="border-t pt-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide">
-              Variant groups
+              Dish options
             </span>
             {availableGroups.length > 0 && (
               <select
@@ -2102,7 +2102,7 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
             <p className="text-[11px] text-muted-foreground">
               {variantGroups.length
                 ? 'No groups on this dish yet — attach Protein / Size from the dropdown above.'
-                : 'No variant groups exist yet — create one under Menus > Variant groups, then attach it here.'}
+                : 'No option groups exist yet — create one under Menus > Dish options, then attach it here.'}
             </p>
           )}
           {attached.length > 0 && (
@@ -2177,7 +2177,7 @@ function CalloutsPanel({ callouts, onChange }) {
                   // Prints the tenant's allergen notice (migration 147), not its own words.
                   <p className="text-xs text-muted-foreground">
                     Prints the allergen notice and its key. Its words and which allergens and dietary tags it lists are set in{' '}
-                    <Link to="/menus/dietary-tags" onClick={leave.link('/menus/dietary-tags')} className="text-primary underline">Allergens &amp; dietary</Link>.
+                    <Link to="/menus/dietary-tags" onClick={leave.link('/menus/dietary-tags')} className="text-primary underline">Allergen and diet tags</Link>.
                   </p>
                 ) : (
                   <TextArea value={c.body || ''} onChange={e => set(i, { body: e.target.value })}

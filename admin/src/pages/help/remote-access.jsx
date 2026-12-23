@@ -105,7 +105,7 @@ export function Section() {
       />
       <P>
         Owners and admins manage remote access to start with; nobody else has it until their role is given it in
-        Access. Give Use only to people you would trust with the devices&apos; screens: whoever is connected
+        Roles and access. Give Use only to people you would trust with the devices&apos; screens: whoever is connected
         sees what is on them.
       </P>
       <P>

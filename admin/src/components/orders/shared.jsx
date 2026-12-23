@@ -688,7 +688,7 @@ export function GloriaFoodOrderModal({ order: o, venue, venueId, onClose }) {
             <div className="rounded-md bg-red-50 border border-red-200 text-red-800 p-3 text-sm">This order was cancelled in GloriaFood.</div>
           )}
           {o.is_test && (
-            <div className="rounded-md bg-muted p-3 text-sm">A GloriaFood test order (placed from GloriaFood&apos;s menu preview). It isn&apos;t counted in Cash Recon.</div>
+            <div className="rounded-md bg-muted p-3 text-sm">A GloriaFood test order (placed from GloriaFood&apos;s menu preview). It isn&apos;t counted in Cash-up.</div>
           )}
           {imported && (
             <div className="rounded-md bg-muted p-3 text-sm">
@@ -841,7 +841,7 @@ export function AvailabilityModal({ venueId, onClose }) {
               ))}
             </div>
           ))}
-          {q.data && !q.data.menus.length && <p className="text-sm text-muted-foreground">No menus are set up for online ordering yet (Ordering setup).</p>}
+          {q.data && !q.data.menus.length && <p className="text-sm text-muted-foreground">No menus are set up for online ordering yet (Online ordering setup).</p>}
         </div>
       </div>
     </div>

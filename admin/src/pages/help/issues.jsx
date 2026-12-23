@@ -4,15 +4,15 @@
 import { H2, H3, P, DataTable } from './parts.jsx'
 
 export const id = 'issues'
-export const label = 'Issue Log'
+export const label = 'Report a problem'
 export const order = 500
 
 export function Section() {
   return (
     <section id="issues" data-help="">
-      <H2>Issue Log</H2>
+      <H2>Report a problem</H2>
       <P>
-        The Issue Log (in the menu) is your ITIL-style incident and service request
+        <strong>Report a problem</strong> (in the menu) is your ITIL-style incident and service request
         tracker. Use it to report bugs, outages, change requests, or service needs. Platform admin
         can acknowledge, update, and resolve issues, and can promote them to the development backlog.
       </P>

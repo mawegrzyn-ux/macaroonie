@@ -360,7 +360,7 @@ export function Section() {
 
       <H3>Who can design emails</H3>
       <P>
-        The <strong>Guest emails</strong> permission (the Access page) covers every guest
+        The <strong>Guest emails</strong> permission (the Roles and access page) covers every guest
         email. <strong>View</strong> opens the page, the designs, the preview and Sent emails, with a
         View only notice; nothing can be changed. <strong>Manage</strong> saves and resets designs,
         location designs and the look, sends tests and changes Settings, and adds pictures to the

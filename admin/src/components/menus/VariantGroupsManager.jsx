@@ -286,7 +286,7 @@ export function VariantGroupsManager() {
         )}
         {groups.length === 0 && (
           <div className="px-3 py-6 text-sm text-muted-foreground text-center">
-            No variant groups yet. Create "Protein" or "Size" and attach them to dishes from the menu editor.
+            No option groups yet. Create "Protein" or "Size" and attach them to dishes from the menu editor.
           </div>
         )}
       </div>
@@ -463,7 +463,7 @@ export function VariantGroupsManager() {
         </div>
       ) : (
         <Btn variant="secondary" onClick={() => setDraft(emptyGroup())}>
-          <Plus className="w-3.5 h-3.5" /> New variant group
+          <Plus className="w-3.5 h-3.5" /> New option group
         </Btn>
       )}
     </div>

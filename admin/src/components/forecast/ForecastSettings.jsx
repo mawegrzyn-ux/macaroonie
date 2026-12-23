@@ -46,8 +46,8 @@ export function ForecastSettings({ venueId, venues, canManage }) {
         <LevelSection key={'l' + venueId + data.settings.level} venueId={venueId} data={data} canManage={canManage} />
         <PartsSection key={'p' + venueId + data.parts.map(p => p.id).join()} venueId={venueId} data={data} canManage={canManage} />
         <SwitchSection key={'d' + venueId + data.settings.delivery_from_recon} venueId={venueId} data={data} canManage={canManage} field="delivery_from_recon"
-          title="Delivery apps" label="Count Delivery apps from Cash Recon"
-          hint="Adds the venue's delivery income from Cash Recon as a channel: in the actual sales, last year and the calendar. Leave it off if these orders are rung into the till as well, or they count twice.">
+          title="Delivery apps" label="Count Delivery apps from Cash-up"
+          hint="Adds the venue's delivery income from Cash-up as a channel: in the actual sales, last year and the calendar. Leave it off if these orders are rung into the till as well, or they count twice.">
           <DeliverySources sources={data.delivery_sources} />
         </SwitchSection>
         <SwitchSection key={'n' + venueId + data.settings.pepper_notes} venueId={venueId} data={data} canManage={canManage} field="pepper_notes"
@@ -225,7 +225,7 @@ function SwitchSection({ venueId, data, canManage, field, title, label, hint, ch
 
 function DeliverySources({ sources = [] }) {
   if (!sources.length) {
-    return <p className="text-xs text-muted-foreground">This venue has no delivery income sources in Cash Recon yet.</p>
+    return <p className="text-xs text-muted-foreground">This venue has no delivery income sources in Cash-up yet.</p>
   }
   return (
     <ul className="rounded-lg border divide-y text-sm" data-testid="fc-delivery-sources">

@@ -492,7 +492,7 @@ export default function ReportView() {
                   <Lock className="w-4 h-4 mt-0.5 shrink-0" />
                   <span>
                     {report.needs ? 'This report needs ' + report.needs + ', which your role doesn\'t have.' : 'Your role can\'t run this report.'}
-                    {' '}An owner or admin can give access on the Access page.
+                    {' '}An owner or admin can give access on the Roles and access page.
                   </span>
                 </div>
               )}

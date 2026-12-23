@@ -36,7 +36,7 @@ export function Section() {
           ['The venue', 'Name, web address (follows the name until you change it), time zone, currency, opening date (empty = open now), address and contact details. Describe it to Pepper (optional) fills in the later steps from a few sentences; anything you set yourself stays as you set it.'],
           ['Brand & theme', 'Your group\'s brand (logo, colours, fonts), shared by every venue. On your first venue you set it up here; later venues show it and can change it for everyone. A later venue\'s web page can also have a look of its own: Make its look builds one from a picture or a few words.'],
           ['Menu', 'Read a menu from photos or a PDF (see Menus, A menu from a photo or PDF), or tick menus the group already has for this venue\'s online ordering. Menus made here can be kept for this venue only.'],
-          ['Opening hours', 'Each day open or closed with its sittings (name, from, to, covers); Same every day copies one day to the rest. Or copy them from the venue you started from, or leave them for the Schedule page.'],
+          ['Opening hours', 'Each day open or closed with its sittings (name, from, to, covers); Same every day copies one day to the rest. Or copy them from the venue you started from, or leave them for the Booking hours page.'],
           ['Tables and bookings', 'Rooms and their tables with seats (Add 6 tables for 4 adds several at once), and the booking rules: smallest and largest party, how far ahead, when online bookings stop.'],
           ['Everything else', 'How many tills, kitchen screens, kiosks and menu screens to get ready, online ordering on straight away or not, and a card per remaining area: copy, new or Later.'],
           ['Check and create', 'What will be set up, what is left for later, and anything to fix first. Create asks once more, then makes it all.'],
@@ -63,7 +63,7 @@ export function Section() {
           ['Store tech', 'Settings, receipts (with the new name and address), revenue streams, floor areas, printers and where tickets print', 'Settings, receipts, revenue streams'],
           ['Kitchen screens', 'Stations and kitchen flows, the flow in use', ''],
           ['Devices to link', 'The same tills, kitchen screens, kiosks and menu screens, with their settings, waiting to be linked', 'As many as you said'],
-          ['Cash reconciliation', 'Income sources, payment channels, tips sources, expense categories', 'A standard set'],
+          ['Cash-up', 'Income sources, payment channels, tips sources, expense categories', 'A standard set'],
           ['Food safety', 'Fridges and freezers, hold stations, check times, cooking sessions and dishes', 'The equipment and check times Pepper wrote down, or a starting set: Fridge 1, Freezer 1, checks at 09:00 and 16:00'],
           ['Checklists', 'Every checklist with its tasks', 'The lists Pepper wrote down, or a starting set: Opening (5 tasks) and Closing (6 tasks), daily'],
           ['Dashboards', 'H&S, cash, rota and other dashboards with their widgets', ''],
@@ -80,7 +80,7 @@ export function Section() {
         Some things are never copied because they belong to one place: supplier account numbers, the team,
         links to Loyverse or GloriaFood, card machines, and paired devices (the new ones wait to be linked). An area your role
         can&apos;t set up is left for someone who can, and goes on the list of things still to do. On a shared tablet it
-        is the role of the person who gave their PIN, not of the account signed in: Cash reconciliation needs an owner
+        is the role of the person who gave their PIN, not of the account signed in: Cash-up needs an owner
         or admin either way.
       </P>
 
@@ -101,7 +101,7 @@ export function Section() {
       <P>
         <strong>Create</strong> asks first, then makes the venue and every area at once: if anything fails,
         nothing is made and the message says which area. Before the opening date the venue stays{' '}
-        <strong>closed for bookings</strong> (a "Not open yet" closure on the Schedule page) and online ordering
+        <strong>closed for bookings</strong> (a "Not open yet" closure on the Booking hours page) and online ordering
         stays off. Afterwards the page shows what each area got and a <strong>Still to do</strong> list (link the
         devices with the installer app, check the printers&apos; addresses, check and publish the menu made from
         your files and the location page, switch online ordering on, add supplier account numbers, add the team and

@@ -39,8 +39,8 @@ const F = {
   cancel_reason: { key: 'cancel_reason', label: 'Reason for cancelling', type: 'multiline', example: 'Sorry, we have run out of rice tonight.', group: 'Order', maybe_empty: true },
   refund_line: { key: 'refund_line', label: 'Refund line', type: 'text', example: 'We have refunded £24.50. It can take a few days to reach your account.', group: 'Order', maybe_empty: true },
   order_link: { key: 'order_link', label: 'Order page link', type: 'link', example: 'https://thaigarden.macaroonie.com/order/status/abc-123', group: 'Order' },
-  collection_instructions: { key: 'collection_instructions', label: 'Collection instructions', type: 'multiline', example: 'Come to the takeaway window on Church Street.', group: 'Ordering setup', maybe_empty: true },
-  confirmation_note: { key: 'confirmation_note', label: 'Confirmation email note', type: 'multiline', example: 'Thanks for ordering with us!', group: 'Ordering setup', maybe_empty: true },
+  collection_instructions: { key: 'collection_instructions', label: 'Collection instructions', type: 'multiline', example: 'Come to the takeaway window on Church Street.', group: 'Online ordering setup', maybe_empty: true },
+  confirmation_note: { key: 'confirmation_note', label: 'Confirmation email note', type: 'multiline', example: 'Thanks for ordering with us!', group: 'Online ordering setup', maybe_empty: true },
 }
 const own = (...keys) => keys.map(k => F[k])
 const BASE = ['guest_name', 'order_number', 'collect_day', 'collect_time', 'collect_words', 'order_link']

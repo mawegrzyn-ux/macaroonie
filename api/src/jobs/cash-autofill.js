@@ -9,7 +9,7 @@ import { Queue, Worker } from 'bullmq'
 import { connection, prefix } from './connection.js'
 
 export const name  = 'cash-autofill'
-export const label = 'Cash Recon fill'
+export const label = 'Cash-up fill'
 // How often it repeats (ms); null for a queue that runs only when a job is added.
 export const every = 300_000
 // Its place on the Status (lowest first).
@@ -27,18 +27,18 @@ export function start(log) {
   const worker = new Worker(name, async () => {
     const { sweepAutoFill } = await import('../services/reconRetrieve.js')
     const ran = await sweepAutoFill(log)
-    if (ran) log.info({ ran }, 'Scheduled Cash Recon fills run')
+    if (ran) log.info({ ran }, 'Scheduled cash-up fills run')
   }, { connection, prefix })
 
   worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'Scheduled Cash Recon fill job failed')
+    log.error({ jobId: job?.id, err }, 'Scheduled cash-up fill job failed')
   })
 
   queue.add('sweep', {}, {
     repeat: { every },
     removeOnComplete: true,
     removeOnFail: 20,
-  }).catch(err => log.warn({ err: err?.message }, 'Scheduled Cash Recon fill not scheduled (Redis?)'))
+  }).catch(err => log.warn({ err: err?.message }, 'Scheduled cash-up fill not scheduled (Redis?)'))
 
   return worker
 }

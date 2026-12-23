@@ -108,7 +108,7 @@ export const WIDGET_TYPES = Object.keys(WIDGET_MODULE)
 
 const MODULE_LABEL = {
   checklists: 'Checklists', food_safety: 'Food safety', hs_action_log: 'the H&S Action Log',
-  menus: 'Menus', cash_recon: 'Cash reconciliation', rota: 'the Rota',
+  menus: 'Menus', cash_recon: 'Cash-up', rota: 'the Rota',
   rota_pay: 'Rota pay', rota_tips: 'Rota tips', local_info: 'Local info', reports: 'Reports',
   stock: 'Stock', costing: 'Costing',
 }

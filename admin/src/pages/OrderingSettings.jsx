@@ -106,7 +106,7 @@ export default function OrderingSettings() {
       <div className="p-4 md:p-6 max-w-3xl mx-auto">
         <Link to="/orders" className="inline-flex items-center gap-1 text-sm text-muted-foreground min-h-[44px] touch-manipulation"><ArrowLeft className="w-4 h-4" /> Online orders</Link>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <h1 className="text-2xl font-bold flex items-center gap-2"><Settings2 className="w-6 h-6 text-primary" /> Ordering setup</h1>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><Settings2 className="w-6 h-6 text-primary" /> Online ordering setup</h1>
         </div>
 
         {(q.isLoading || !f) && <Loader2 className="w-5 h-5 animate-spin" />}

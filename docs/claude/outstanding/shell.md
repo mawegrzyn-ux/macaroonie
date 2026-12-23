@@ -292,7 +292,8 @@ Built: `/evaluate`, the owner's five evaluation steps with every statement check
 **750. Find a page missed everyday words, and the menu was seven screens long** *(done 23 Dec 2026, Counter step 3; noted the same day, the office UX deep dive)*
 - ~~Of 109 everyday phrases the right page came first for 63, and 19 found nothing.~~ A page's record can hold `asks`, the whole things people type for it (`shared/nav/*.js`, `askHit()`): all 109 come first now. The phrases were written with the asks in mind, so real searches will miss some: the usage record keeps what people typed (add an ask where the wrong page was opened, or none).
 - ~~102 links in one column.~~ Up to eight keys and More; each page's description shows under its name.
-- Left: look-alike names (Staff, Staff and PINs and Team; Roles and Till roles; Stock and Inventory; Reports and Till reports; Cash recon, Cash dashboard and Cash Recon link). New names wait for the owner's answer.
+- ~~Look-alike names (Staff, Staff and PINs and Team; Roles and Till roles; Cash recon, Cash dashboard and Cash Recon link).~~ Twenty-three pages have a plainer name since 23 Dec 2026 (migration 403, `docs/OFFICE_UI.md` 8).
+- Left: Purchasing (to be Supplier orders) and Inventory (Items and prices), with the old names still said on the recipes, purchasing and stock pages and in their Help (`components/recipes/Allergens.jsx`, `help/stock.jsx`, `help/recipes.jsx`), once those pages are quiet. Words inside the renamed pages follow with each page's step: Schedule exceptions, for one.
 
 **751. An unknown address showed a blank page, and View only wasn't signalled on several pages** *(done 23 Dec 2026, Counter step 3; noted the same day, the office UX deep dive)*
 - ~~A mistyped address gave a blank page.~~ `pages/NotFound.jsx`, with the menu still there. ~~Bookings, the Timeline, Customers and the Rota said nothing to someone who can only look.~~ They show View only by their name.

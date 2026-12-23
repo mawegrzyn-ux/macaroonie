@@ -178,7 +178,7 @@ export default function MenuTimes() {
               {data.ordering && !data.ordering.is_enabled && (
                 <p className="flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2" data-testid="mt-note-ordering">
                   <Info className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" />
-                  <span>Online ordering is switched off at this location: the Website column counts once it's on in <Link to="/orders/settings" className="underline">Ordering setup</Link>.</span>
+                  <span>Online ordering is switched off at this location: the Website column counts once it's on in <Link to="/orders/settings" className="underline">Online ordering setup</Link>.</span>
                 </p>
               )}
               <p className="flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2" data-testid="mt-note-devices">

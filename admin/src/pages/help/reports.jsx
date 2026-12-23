@@ -31,13 +31,13 @@ export function Section() {
       <P>
         The page lists <strong>Starred</strong> reports first, then <strong>Your reports</strong> and{' '}
         <strong>From your team</strong> (once there are any), then the <strong>Starter reports</strong>{' '}
-        an area at a time: Till sales, Online orders, Bookings, Cash reconciliation, Staff and rota,
+        an area at a time: Till sales, Online orders, Bookings, Cash-up, Staff and rota,
         Kitchen, Self-order kiosks, Loyalty, Purchasing, Food safety and H&amp;S. Type in{' '}
         <strong>Find a report</strong>{' '}
         to search names and descriptions, or tap an area button to see just that area. The star on a
         report keeps it at the top for you only. A starter shown faded with <strong>Needs Online
         orders</strong> (or another area) is one your role can't run; an owner or admin can give
-        access on the Access page. <strong>New report</strong> (top right, with Use or Manage on
+        access on the Roles and access page. <strong>New report</strong> (top right, with Use or Manage on
         Reports) starts one of your own.
       </P>
       <H3>Opening a report</H3>
@@ -189,11 +189,11 @@ export function Section() {
         day starts (<strong>Trading day starts at</strong> in Store tech, Receipts and payments), so
         in the small hours tonight's sales are under Yesterday and Today is still empty. Sales,
         every till; Dishes sold, every till; and Payments, every till put your own till beside a
-        venue's other till (Loyverse, linked on the Integrations page) with a Till column: the other
+        venue's other till (Loyverse, linked on the Sales imports page) with a Till column: the other
         till's receipts count once they come in, on the trading day they fall on, refunds apart. Online
         orders match the Online orders page's Report and
         Transactions tabs: an order sits on the day it was for, rejected and cancelled orders are
-        listed but not counted, and a GloriaFood order sits on the trading day its Cash Recon link
+        listed but not counted, and a GloriaFood order sits on the trading day its Till to cash-up
         puts it on. Bookings sit on the day they are for, at the venue's own time, and Bookings and
         Guests leave out cancelled bookings and no-shows, as the Bookings page does. A deposit sits
         on the day it was paid. Times are shown at the venue's own time.
@@ -207,7 +207,7 @@ export function Section() {
         finished (Finished elsewhere), their Lines timed counts lines rather than portions, and
         their Median own time reads only dishes marked done on their own or bumped alone (Help,
         Kitchen screens). Kiosk visits
-        are Kiosk analytics' own: a visit ordered when it ended with an order, one that didn't
+        are Kiosk reports' own: a visit ordered when it ended with an order, one that didn't
         gave up on the screen it ended on, and what was left in baskets is what those orders
         held. Loyalty points are each member's history added up, as the member's own page shows
         it; a member erased for GDPR has their points taken to nothing without a line in their
@@ -251,10 +251,10 @@ export function Section() {
           ['Pepper\'s use by person and day', 'Manage on Pepper (AI assistant)', 'As the people on the Settings tab, by email: requests and the units each person\'s daily share counts. Their name and role come from the team, with Team access; someone no longer on the team has none.'],
           ['Pepper\'s changes', 'Manage on Pepper (AI assistant)', 'As the Activity tab: what each change was, where it was made, who asked (A guest for the website chat), whether it went through, and the booking it was about. What was asked and the answer aren\'t reported.'],
           ['Pepper\'s chats', 'Manage on Pepper (AI assistant)', 'Every chat on the day it started: who started it, which model it ran on, whether it was closed and why, and how many changes it made. Titles and what was said aren\'t reported; chats idle past your retention are deleted, so older days hold fewer.'],
-          ['Team', 'Team', 'As the Team page lists everyone with a sign-in: their role, whether they are active, when they last signed in and who invited them.'],
-          ['Roles', 'Reports only', 'The four built-in roles and your own, as the Access page lists them, with who has each. What a role may do isn\'t reported.'],
+          ['Logins', 'Logins', 'As the Logins page lists everyone with a sign-in: their role, whether they are active, when they last signed in and who invited them.'],
+          ['Roles', 'Reports only', 'The four built-in roles and your own, as the Roles and access page lists them, with who has each. What a role may do isn\'t reported.'],
           ['New locations', 'Venues', 'Every new location planned on the New location page or with Pepper, on the day it was started: how far it got, when the location was made and how many follow-ups are left. What was typed and Pepper\'s plan aren\'t reported.'],
-          ['Issues', 'Issue log', 'Every issue your group logged, on the day it was logged, with its priority, status and how long resolving it took.'],
+          ['Issues', 'Report a problem', 'Every issue your group logged, on the day it was logged, with its priority, status and how long resolving it took.'],
           ['Feature requests', 'Feature requests', 'The features your group asked for, with every group\'s votes and where each got to. Other groups\' requests aren\'t counted.'],
         ]}
       />
@@ -457,7 +457,7 @@ export function Section() {
           ['Till sales', 'Sales by day; Sales by hour and weekday; Sales by dish; Sales by section; Sales by server; Sales by order type and revenue stream; Payments by tender; Discounts and comps, by whom and why; Voids, by whom and why; Cancelled orders, by whom and why; Charges added and taken off; Tips, by who took the payment; Average spend per check and per guest; VAT by rate; Trading days: cash counted against expected; Sales against the weather; Sales, labour and bookings by venue.'],
           ['Online orders', 'Online orders and sales by day and channel; Top dishes online; Promotions used online; Online orders: time to accept and to get ready; Online refunds; GloriaFood beside your own ordering.'],
           ['Bookings', 'Guests by day and time; Bookings by source; No-shows and cancellations; How far ahead people book; Party sizes; Deposits taken and refunded; New and returning guests; Emails sent and failed.'],
-          ['Cash reconciliation', 'Cash variance by day; Cash variance by week; Cash variance by venue; Days the cash was short; Income against takings; Takings by payment channel; Expenses by category; Wages by week.'],
+          ['Cash-up', 'Cash variance by day; Cash variance by week; Cash variance by venue; Days the cash was short; Income against takings; Takings by payment channel; Expenses by category; Wages by week.'],
           ['Staff and rota', 'Hours and pay by person; Rota pay by week; Hours on the rota by day; Time off by person; Tips by person and pot; Tip pots by week; Rota pay against the wage list; Labour against sales by week.'],
           ['Kitchen', 'Ticket times by station; Dish times by station; Ticket times by hour; Remakes and why; Kitchen screens: taps by screen.'],
           ['Self-order kiosks', 'Kiosk visits and orders by day; Where kiosk guests gave up.'],
@@ -478,16 +478,16 @@ export function Section() {
         Starter reports come with Macaroonie and stay as they are; <strong>Customise</strong> on
         one makes a report of your own that starts the same way. Each needs access to its own
         area as well as to Reports: Till reports for till sales, the kitchen and kiosk visits,
-        Online orders for online orders, Bookings for bookings, Cash reconciliation for cash
+        Online orders for online orders, Bookings for bookings, Cash-up for cash
         days, weeks, expenses and wages, Rota for hours on the rota and time off (Rota pay to see
-        pay, Rota tips for tips and tip pots, and Cash reconciliation for the wage list beside
+        pay, Rota tips for tips and tip pots, and Cash-up for the wage list beside
         the rota), Loyalty members for loyalty, Purchasing for supplier orders (and Purchasing
         setup for prices, price changes and what is out of stock), and Food safety logs,
         Checklists or the H&amp;S Action Log for theirs (H&amp;S days need Food safety logs, and
         Checklists as well for their colour and anything that counts checklists). The newer
         ones need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
         menus, Website CMS for reviews, Local info, Till reports for card machine payments,
-        Store tech for printed tickets, Menu screens for screens offline, Team for team
+        Store tech for printed tickets, Menu screens for screens offline, Logins for team
         sign-ins, Issue log for issues, and Pepper (AI assistant) for Pepper&apos;s use by month
         (Manage on it for use by person and for Pepper&apos;s changes). A figure
         your role can't see is left out of the report with a note saying so, and so are the
@@ -496,7 +496,7 @@ export function Section() {
       </P>
       <P>
         Cash variance, rota pay and tips and each venue's H&amp;S day are worked out each time a
-        report runs, by the same rules as the Cash Recon page, the Rota page and the Overview's
+        report runs, by the same rules as the Cash-up page, the Rota page and the Overview's
         H&amp;S tiles, so a report always shows what those pages show. Pay belongs to the week
         (Hours on the rota by day shows hours only), and each week is worked out with the tip and
         pay rules in force that week: a rate, a role's tip points or a shift's hours changed from a
@@ -711,7 +711,7 @@ export function Section() {
       </P>
       <H3>Who can open, build and share reports</H3>
       <P>
-        Reports is its own module on the Access page. <strong>View</strong> opens and runs the
+        Reports is its own module on the Roles and access page. <strong>View</strong> opens and runs the
         starter reports and any report shared with you, changes the period, venues and other
         choices for the visit, opens rows up, prints and sees their own past runs.{' '}
         <strong>Use</strong> also builds, saves, copies, renames and

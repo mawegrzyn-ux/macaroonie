@@ -69,11 +69,11 @@ export const decisions = {
 export const subjects = [
   subject({
     key: 'group.team',
-    label: 'Team',
+    label: 'Logins',
     one: 'person',
     area: 'shared',
     module: 'team',
-    about: 'Everyone with a sign-in to the group, as the Team page lists them: their role, whether they are active and when they last signed in.',
+    about: 'Everyone with a sign-in to the group, as the Logins page lists them: their role, whether they are active and when they last signed in.',
     from: 'users',
     name: 'name',
     fields: {
@@ -82,7 +82,7 @@ export const subjects = [
       builtin_role: choice({ sql: '{t}.role::text' }, { owner: 'Owner', admin: 'Admin', operator: 'Operator', viewer: 'Viewer' }, {
         label: 'Built-in role', about: 'The fixed role on the sign-in. A custom role, when given, decides what they can do instead.',
       }),
-      custom: yesno({ sql: '(EXISTS (SELECT 1 FROM tenant_roles cr WHERE cr.id = {t}.custom_role_id AND cr.tenant_id = {t}.tenant_id AND NOT cr.is_builtin))' }, { label: 'Has a custom role', about: 'Given a role the group made, as the Team page shows it.' }),
+      custom: yesno({ sql: '(EXISTS (SELECT 1 FROM tenant_roles cr WHERE cr.id = {t}.custom_role_id AND cr.tenant_id = {t}.tenant_id AND NOT cr.is_builtin))' }, { label: 'Has a custom role', about: 'Given a role the group made, as the Logins page shows it.' }),
       active: yesno('is_active', { label: 'Active' }),
       signed_in: yesno({ sql: '({t}.last_login_at IS NOT NULL)' }, { label: 'Has signed in' }),
       last_signed_in: moment('last_login_at', { label: 'Last signed in' }),
@@ -112,7 +112,7 @@ export const subjects = [
     label: 'Roles',
     one: 'role',
     area: 'shared',
-    about: 'The group\'s roles, the four built in and its own, as the Access page lists them. What each role may do isn\'t reported here.',
+    about: 'The group\'s roles, the four built in and its own, as the Roles and access page lists them. What each role may do isn\'t reported here.',
     from: 'tenant_roles',
     name: 'name',
     fields: {
@@ -183,7 +183,7 @@ export const subjects = [
     one: 'issue',
     area: 'shared',
     module: 'issue_log',
-    about: 'Every issue the group logged on the Issue log, on the day it was logged: what kind, its impact, urgency and priority, and where it got to.',
+    about: 'Every issue the group logged on Report a problem, on the day it was logged: what kind, its impact, urgency and priority, and where it got to.',
     from: 'issue_log',
     name: 'title',
     date: { sql: DAY, bound: '{t}.created_at', label: 'Day logged' },

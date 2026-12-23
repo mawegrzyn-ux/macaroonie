@@ -30,7 +30,7 @@ export default function Allergens() {
         {menus.canManage && (
           <Link to="/menus/allergens" data-testid="allergens-matrix-link"
             className="inline-flex items-center gap-2 px-3 min-h-[48px] rounded-md border bg-background text-sm touch-manipulation hover:bg-accent">
-            <Grid3x3 className="w-4 h-4" /> Allergen matrix
+            <Grid3x3 className="w-4 h-4" /> Allergens by dish
           </Link>
         )}
       </div>
@@ -38,11 +38,11 @@ export default function Allergens() {
       <div className="p-4 sm:p-6 max-w-4xl">
         {loaded && !canView ? (
           <div className="rounded-lg border bg-background p-6 text-sm text-muted-foreground" data-testid="allergens-no-access">
-            Your role doesn&apos;t have access to the Allergen lookup. Ask an owner to give your role View on it under Access.
+            Your role doesn&apos;t have access to the Allergy check. Ask an owner to give your role View on it on the Roles and access page.
           </div>
         ) : (
           <div className="rounded-lg border bg-background overflow-hidden">
-            <div className="section-head px-4 py-2.5 text-sm font-semibold">Allergen lookup</div>
+            <div className="section-head px-4 py-2.5 text-sm font-semibold">Allergy check</div>
             <AllergenLookup storeKey="maca_allergen_lookup_page" />
           </div>
         )}

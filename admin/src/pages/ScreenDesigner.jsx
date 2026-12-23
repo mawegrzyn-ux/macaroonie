@@ -891,7 +891,7 @@ function OrderFilterSection({ o, onOpts, types, streams }) {
       <p className="text-[11px] text-muted-foreground">
         None picked shows every one; with both picked, an order must match both.
         Revenue streams are matched by name at each location, so one board works everywhere.
-        Online orders take the stream set in Ordering setup; GloriaFood orders have none, so they don&rsquo;t show while a stream is picked.
+        Online orders take the stream set in Online ordering setup; GloriaFood orders have none, so they don&rsquo;t show while a stream is picked.
         The example numbers here take the order types picked.
       </p>
     </Section>
@@ -1120,7 +1120,7 @@ function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
   // Its screens show the menu screens only until the board is saved.
   const toSave = kit && canSeeKit && savedKit === false
   const at = venueName || 'the venue picked'
-  const shownText = tech?.pending ? 'Reading ' + at + '\'s kit, as Store tech > Tech board does.'
+  const shownText = tech?.pending ? 'Reading ' + at + '\'s kit, as Store tech > Device status does.'
     : view?.example === 'kit' ? 'Your role can\'t see the tills and other kit (Store tech), so the designer draws example kit here, marked Example; this block\'s screens show their own venue\'s real kit.'
       : view?.example === 'none' ? (tech?.failed
         ? 'Couldn\'t read ' + at + '\'s kit just now, so the designer draws example kit, marked Example.'
@@ -1132,7 +1132,7 @@ function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
       <Section title="Store status">
         <p className="text-xs text-muted-foreground">
           The venue&apos;s tills, kitchen screens, kiosks, printers, card machines, menu screens and venue hub, each a hexagon
-          coloured by whether it is working, as on Store tech &gt; Tech board. A screen shows its own venue&apos;s.
+          coloured by whether it is working, as on Store tech &gt; Device status. A screen shows its own venue&apos;s.
         </p>
         <p className="text-xs text-muted-foreground" data-testid="tech-block-shown">{shownText}</p>
         <p className="text-xs rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-2 py-1.5" data-testid="tech-block-staff">
@@ -1647,7 +1647,7 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
 
         {block.type === 'allergen_key' && (
           <Section title="Allergen key">
-            <p className="text-xs text-muted-foreground">Lists the tags used by the dishes on this board, as set in Menus &gt; Allergens &amp; dietary (allergen notice).</p>
+            <p className="text-xs text-muted-foreground">Lists the tags used by the dishes on this board, as set in Menus &gt; Allergen and diet tags (allergen notice).</p>
             <Check label="Show the notice's words too" checked={!!o.show_notice} onChange={v => onOpts({ show_notice: v })} />
             <PxBox label="Size" value={o.size ?? 22} min={6} max={200} onChange={v => onOpts({ size: v })} />
             <ColourField label="Colour" value={o.color || null} optional onChange={v => onOpts({ color: v })} />

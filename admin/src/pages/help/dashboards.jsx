@@ -32,10 +32,10 @@ export function Section() {
       </P>
       <InfoBox type="info">
         A widget only shows to people who can open its area. Add widget only lists widgets from
-        areas you have access to (for example cash widgets need Cash reconciliation, Tips to
+        areas you have access to (for example cash widgets need Cash-up, Tips to
         pay out needs Rota tips), and says how many it left out. If someone without access opens
         a dashboard that has one, they see "You don't have access to ..." in that widget instead
-        of its figures. Access is set per module in Access, as before.
+        of its figures. What each role sees is set per module in Roles and access, as before.
       </InfoBox>
       <H3>Who sees each dashboard</H3>
       <P>
@@ -68,7 +68,7 @@ export function Section() {
       <P>
         In every case, tap the date in the middle to pick any date from your device's calendar.
         On a closed day, a dashboard with H&amp;S checks on it shows the closed-day note (when
-        H&amp;S follows opening days is on). The Action log and Allergen lookup don't depend on a date.
+        H&amp;S follows opening days is on). The Action log and Allergy check don't depend on a date.
       </P>
       <P>
         These dashboards are on the desktop only. On the phone (ops.macaroonie.com) the{' '}

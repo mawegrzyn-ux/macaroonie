@@ -91,7 +91,7 @@ export function Section() {
           ['Opening times, closures, tables, booking rules', '"When can people book on Sunday?", "Close Ware on 25 and 26 December", "Let people book up to 60 days ahead"', 'Schedule, Tables, Rules'],
           ['Health & safety', '"Which checks are still to do today?", "Walk-in fridge is 4 degrees", "Tick everything on the opening checklist"', 'Checklists, Food safety, H&S action log'],
           ['Staff and the rota', '"Who\'s working tomorrow?", "Put Jo on Tuesday lunch", "Sam is off sick on Friday", "Copy last week\'s rota", "Jo\'s last day is 30 November"', 'Staff, Rota, Rota pay, Rota tips'],
-          ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash reconciliation'],
+          ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash-up'],
           ['Online orders and sold out', '"Any orders waiting?", "Accept 12, ready in 20 minutes", "Refund order 7", "Pause online orders", "Pad Thai is sold out"', 'Online orders'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
@@ -327,7 +327,7 @@ export function Section() {
         Adding a supplier, a staff member, an expense or dates the venue is closed is one simple form,
         the same wherever it opens: from Pepper (<em>&ldquo;add Fresh Co as a supplier, they take orders by
         email&rdquo;</em> with <em>&ldquo;I&apos;ll fill it in&rdquo;</em>), from New supplier on the Suppliers page,
-        Add staff on the Staff page, New exception on the Schedule page, or the day&apos;s expenses. Its boxes,
+        Add staff on the Staff page, New exception on the Booking hours page, or the day&apos;s expenses. Its boxes,
         their names and their rules come from what the app accepts when you save, so the form can&apos;t ask for
         something the app would refuse. What Pepper put in is marked <strong>Filled by Pepper</strong> until you
         change it or press OK, and nothing is saved until you press Save.
@@ -336,7 +336,7 @@ export function Section() {
       <P>
         Staff can book past any of the limits guests are held to: the usual party size (Rules
         page), a time&apos;s covers limit, a time that isn&apos;t one of the booking times or is
-        blocked in the schedule (Schedule page), the booking cutoff, how far ahead guests can book,
+        blocked in the schedule (Booking hours page), the booking cutoff, how far ahead guests can book,
         and a time that has already started. When a booking goes past any of these, Pepper says
         which limits are in the way, in the same words as the amber box on the timeline and the
         phone, and asks before going ahead. Say yes and it shows a card headed{' '}
@@ -461,7 +461,7 @@ export function Section() {
       <P>
         Every change shows a card first. A change to a dish&apos;s allergens, and a price that
         changes by more than half, shows a <strong>Check</strong> box on the card: allergens
-        show on the website, printed menus, online ordering, the allergen lookup and the till,
+        show on the website, printed menus, online ordering, the allergy check and the till,
         so read them through before pressing Save.
       </P>
       <P>
@@ -476,7 +476,7 @@ export function Section() {
         photo goes the same way, up to 100 products a card.
       </P>
       <InfoBox type="info">
-        Options use your option groups (Menus → Variant groups): a dish gets its own price per
+        Options use your option groups (Menus → Dish options): a dish gets its own price per
         choice and the group itself isn&apos;t changed. A group name you don&apos;t have yet
         makes a new group, and the card says so. Pepper never guesses allergens from a dish
         name: if a photo or list doesn&apos;t show them, it adds the dishes without and tells
@@ -498,7 +498,7 @@ export function Section() {
           ['Copy a week', 'Rota manage', 'Last week onto this week unless you say otherwise. It replaces everything on the week it copies onto; sickness and time off aren\'t copied.'],
           ['See pay and tips', 'Rota pay view, Rota tips view', 'Hours and pay per person, adjustments, bank and cash; each tip pot, points, shares and what carries to next week. The figures are the Rota page\'s own.'],
           ['Add a pay adjustment', 'Rota pay manage', 'Extra pay, a deduction, or a cash advance (it comes off next week\'s pay by itself).'],
-          ['Fill Cash Recon wages from the rota', 'Rota pay manage', 'The same as the button on the Rota page.'],
+          ['Fill cash-up wages from the rota', 'Rota pay manage', 'The same as the button on the Rota page.'],
           ['Move or adjust tips', 'Rota tips manage', 'Move points or tips from one person to others, or give a bonus or take some off (with a note). Enter a week\'s amounts for tip pot lines, such as the cash tips counted.'],
           ['See, add or change staff', 'Staff view, Staff manage', 'Role, hourly or fixed pay, rate, cash or bank. Set a leaving date, or a period off the rota (a long holiday, long sickness): their rota entries in it come off, and the card says how many.'],
         ]}
@@ -517,12 +517,12 @@ export function Section() {
       <DataTable
         head={['You can', 'Who', 'Notes']}
         rows={[
-          ['See a day or a week', 'Cash reconciliation view', 'Income, takings, service charge, expenses, wages paid from the till and the variance (negative means short), plus what isn\'t entered yet. The variance is the same figure as on the Cash Recon page.'],
-          ['Enter figures', 'Cash reconciliation manage', 'Income sources, payment channels and service charge sources by name. Only what you say changes; income is split into net and VAT as on the page.'],
-          ['Add an expense', 'Cash reconciliation manage', 'Gross amount, VAT, category, and whether it was paid by card (then it isn\'t counted as cash out of the till).'],
-          ['Submit a day', 'Cash reconciliation manage', 'The card shows the totals and the variance first. A submitted day can only be unsubmitted on the Cash Recon page, by an owner or admin.'],
-          ['See and pay wages', 'Cash reconciliation view, manage to pay', 'Each person\'s cash due and paid. Marking wages paid records the cash handed out and the day it came out of the till.'],
-          ['Fill from Loyverse or GloriaFood', 'Cash reconciliation manage', 'Up to 14 days, through the venue\'s field mapping (Cash Recon settings). Submitted days are left alone; the card shows each day\'s figures first.'],
+          ['See a day or a week', 'Cash-up view', 'Income, takings, service charge, expenses, wages paid from the till and the variance (negative means short), plus what isn\'t entered yet. The variance is the same figure as on the Cash-up page.'],
+          ['Enter figures', 'Cash-up manage', 'Income sources, payment channels and service charge sources by name. Only what you say changes; income is split into net and VAT as on the page.'],
+          ['Add an expense', 'Cash-up manage', 'Gross amount, VAT, category, and whether it was paid by card (then it isn\'t counted as cash out of the till).'],
+          ['Submit a day', 'Cash-up manage', 'The card shows the totals and the variance first. A submitted day can only be unsubmitted on the Cash-up page, by an owner or admin.'],
+          ['See and pay wages', 'Cash-up view, manage to pay', 'Each person\'s cash due and paid. Marking wages paid records the cash handed out and the day it came out of the till.'],
+          ['Fill from Loyverse or GloriaFood', 'Cash-up manage', 'Up to 14 days, through the venue\'s field mapping (Cash-up settings). Submitted days are left alone; the card shows each day\'s figures first.'],
         ]}
       />
       <H3>Online orders, sold out, till and kitchen by chat</H3>
@@ -557,14 +557,14 @@ export function Section() {
           ['Find and see customers', 'Customers view', 'Contact details, visits, newsletter, staff notes, their next and past bookings.'],
           ['Change a customer', 'Customers manage', 'Name, email, phone or staff notes; take them off the newsletter (only the guest can sign up again).'],
           ['Anonymise a customer', 'Customers manage', 'For a request to delete someone\'s details (GDPR). Their details on the profile, bookings and online orders are replaced; it can\'t be undone, and the card says so.'],
-          ['See and change opening times', 'Schedule view, manage to change', 'Each weekday\'s booking times and coming closures. Close a venue for dates (Christmas, a private event): the card says how many bookings are already in them, and they stay. Remove a closure to reopen.'],
+          ['See and change opening times', 'Booking hours view, manage to change', 'Each weekday\'s booking times and coming closures. Close a venue for dates (Christmas, a private event): the card says how many bookings are already in them, and they stay. Remove a closure to reopen.'],
           ['See tables and booking rules', 'Tables view, Rules view', 'Tables by section with their covers and combinations; party sizes, how far ahead, when online bookings close, booking length and the rest.'],
           ['Change booking rules', 'Rules manage', 'Only what you say changes; the card shows each rule before and after.'],
         ]}
       />
       <P>
         Changing a sitting&apos;s times or covers, tables and combinations is done on the
-        Schedule and Tables pages; Pepper gives you the link.
+        Booking hours and Tables pages; Pepper gives you the link.
       </P>
       <H3>Website, promotions, reviews, screens and support by chat</H3>
       <P>
@@ -600,7 +600,7 @@ export function Section() {
         the page there: <em>"Open the rota for Ware next week"</em> opens the Rota at Ware on
         next week, <em>"Open food safety on Friday at the Holds tab"</em> opens Food safety on
         Friday&apos;s Holds tab. This works on the Timeline, Bookings, Rota, Food safety, Online orders and
-        Cash recon (a day, a week, or the week&apos;s wages); other pages open as usual, and Pepper
+        Cash-up (a day, a week, or the week&apos;s wages); other pages open as usual, and Pepper
         says so when it couldn&apos;t open one where you asked.
       </P>
       <H3>Attaching photos, screenshots and files</H3>
@@ -1185,7 +1185,7 @@ export function Section() {
         don&apos;t keep guests&apos; details in chats longer than you need them.
       </InfoBox>
       <P>
-        Pepper has its own switch on the Access page (Modules tab), and its own line in each
+        Pepper has its own switch on the Roles and access page (Modules tab), and its own line in each
         role: None hides it, View lets someone chat with it. Switching it off stops Pepper and
         the staff connector; the website chat and guests&apos; AI apps have their own switches
         in Settings.
@@ -1289,15 +1289,15 @@ export function Section() {
       </P>
       <H3>Role descriptions and pages suggested to a role</H3>
       <P>
-        Each role in Settings, Access can have a role description: what people in the role do day to
+        Each role in Settings, Roles and access can have a role description: what people in the role do day to
         day, like a job description. Pepper can read it, and the Owner can ask Pepper to write it:
         paste a job description or say what the role does, and Pepper drafts it and shows it on a card
         with the role and, when there is one already, the description it replaces. Confirm saves it;
-        Undo, for 10 minutes, puts the old one back, unless someone changed it on the Access page in the
+        Undo, for 10 minutes, puts the old one back, unless someone changed it on the Roles and access page in the
         meantime. Pepper writes plain paragraphs and lists (numbered items stay one list, even with blank
-        lines between them); bold, italic, underline and headings are for the editor on the Access page, and
+        lines between them); bold, italic, underline and headings are for the editor on the Roles and access page, and
         neither makes links. Only the Owner can save a description, so Pepper says so to anyone else before
-        any card. A role you have open on the Access page after pressing Ask Pepper to help write it checks
+        any card. A role you have open on the Roles and access page after pressing Ask Pepper to help write it checks
         for Pepper&apos;s description every few seconds and shows it within a few seconds, already saved,
         unless you have typed in the box: then your words stay with a note that a newer description was
         saved, and its Save details keeps the saved one unless you changed the box (Help, Access, Role
@@ -1310,8 +1310,8 @@ export function Section() {
         confirm, the pages show on Home for everyone in the role, signed with your name, and each person
         pins them or dismisses them (Help, Home, Suggest a page to a role). A page already suggested to
         the role is left out, and so is one that isn&apos;t in your own menu, as when you suggest a page on
-        the Navigation page: you can suggest only pages you can open yourself. Undo takes the suggestions
-        off again. Suggesting needs Navigation at Manage (the Owner by default). Home shows only a few
+        the Side menu page: you can suggest only pages you can open yourself. Undo takes the suggestions
+        off again. Suggesting needs Side menu at Manage (the Owner by default). Home shows only a few
         suggestions at a time (Help, Home, Suggested for you), so suggest the pages that matter most.
       </P>
     </section>

@@ -26,8 +26,9 @@ export const pages = [
     description: 'A to-do list of repairs, records, training and cleaning at each venue, with who it is for and when it is due.',
   },
   {
-    path: '/legacy-import', label: 'Legacy import', icon: 'FileSpreadsheet', module: 'test_data',
+    path: '/legacy-import', label: 'Import old records', icon: 'FileSpreadsheet', module: 'test_data',
     section: 'Admin', order: 70, catalogOrder: 870,
+    asks: ['legacy import'],
     keywords: 'legacy import spreadsheet workbook cafe manager old data',
     description: 'Bring in checklists and food safety records from the old spreadsheet.',
   },

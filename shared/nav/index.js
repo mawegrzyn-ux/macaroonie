@@ -27,7 +27,8 @@
 //   asks          whole things people type when they want exactly this page
 //                 ('new booking', 'close a day'), optional: the page comes
 //                 first for one (shared/navSearch.js). A page's own words
-//                 are found without it; an ask belongs to one page only
+//                 are found without it; an ask belongs to one page only.
+//                 A renamed page's old name goes here, so it is still found
 //   description   the page in a sentence (DESCRIPTION_MAX characters at most,
 //                 shared/navSearch.js): shown under its name in the search
 //                 results and the Navigation designer, and searched

@@ -232,7 +232,7 @@ export function CodesModal({ tags, settings, onChange, onClose, usedCodes }) {
       {allergenTags.map(t => <Row key={t.code} tag={t} mapKey="allergen_map" choices={DELIVEROO_ALLERGENS.filter(c => c !== 'no_allergens')} />)}
       <h3 className="text-sm font-semibold pt-2">Dietary</h3>
       {dietaryTags.map(t => <Row key={t.code} tag={t} mapKey="dietary_map" choices={DELIVEROO_DIETARY} />)}
-      {!tags.length && <p className="text-sm text-muted-foreground">No tags yet. Add them under Menus, Allergens & dietary.</p>}
+      {!tags.length && <p className="text-sm text-muted-foreground">No tags yet. Add them under Menus, Allergen and diet tags.</p>}
     </Modal>
   )
 }

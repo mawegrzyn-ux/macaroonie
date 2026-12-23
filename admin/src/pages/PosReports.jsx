@@ -94,7 +94,7 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
       {day.live && <p className="text-sm text-muted-foreground">The day is still open: these figures are as of now. They're fixed when the day is closed on a till.</p>}
       {day.is_generated && (
         <p className="text-sm text-amber-800 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2" data-testid="day-test-note">
-          Test sales made on the Test data page. Its checks aren't on any till, it has no Z number and it doesn't go into Cash Recon.
+          Test sales made on the Test data page. Its checks aren't on any till, it has no Z number and it doesn't go into Cash-up.
         </p>
       )}
       <div className="grid md:grid-cols-2 gap-4">
@@ -202,21 +202,21 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
         )}
       </div>
       {!day.live && !day.is_generated && (
-        <Card title="Cash Recon">
+        <Card title="Cash-up">
           <div className="space-y-3 text-sm">
             {day.recon_filled_at
               ? <p className="flex items-center gap-2 text-green-700"><CheckCircle2 className="w-4 h-4" /> Filled {when(day.recon_filled_at)}.</p>
               : day.recon_error
                 ? <p className="flex items-center gap-2 text-amber-700"><AlertTriangle className="w-4 h-4" /> Not filled: {day.recon_error}.</p>
                 : <p className="text-muted-foreground">Not filled yet.</p>}
-            <p className="text-xs text-muted-foreground">Writes the mapped figures (Store tech, Cash Recon link) into the Cash Recon day for {dayLabel(day.business_date)}. Fields that aren't mapped are left alone; a submitted Cash Recon day isn't changed.</p>
+            <p className="text-xs text-muted-foreground">Writes the mapped figures (Store tech, Till to cash-up) into the cash-up day for {dayLabel(day.business_date)}. Fields that aren't mapped are left alone; a submitted cash-up day isn't changed.</p>
             {canManage && (
               <Btn variant="primary" disabled={fill.isPending} onClick={() => fill.mutate()}>
-                {fill.isPending && <Loader2 className="w-4 h-4 animate-spin" />} {day.recon_filled_at ? 'Fill Cash Recon again' : 'Fill Cash Recon'}
+                {fill.isPending && <Loader2 className="w-4 h-4 animate-spin" />} {day.recon_filled_at ? 'Fill the cash-up again' : 'Fill the cash-up'}
               </Btn>
             )}
             {fill.data && !fill.data.filled && (
-              <p className="text-amber-700">{fill.data.skipped === 'not_mapped' ? 'Nothing is mapped to Cash Recon yet.' : 'The Cash Recon day is already submitted: unsubmit it first.'}</p>
+              <p className="text-amber-700">{fill.data.skipped === 'not_mapped' ? 'Nothing is mapped to Cash-up yet.' : 'The cash-up day is already submitted: unsubmit it first.'}</p>
             )}
             <ErrorNote error={fill.error} />
           </div>
@@ -252,7 +252,7 @@ function DaysTab({ venueId, onShowChecks, openDay = null, onLinkDone }) {
               )}
               {d.closed_at && !d.is_generated && (
                 <span className={cn('text-xs rounded-full px-2 py-0.5 border', d.recon_filled_at ? 'text-green-700 border-green-300 bg-green-50' : d.recon_error ? 'text-amber-700 border-amber-300 bg-amber-50' : 'text-muted-foreground')}>
-                  {d.recon_filled_at ? 'In Cash Recon' : d.recon_error ? 'Cash Recon not filled' : 'Cash Recon not filled'}
+                  {d.recon_filled_at ? 'In Cash-up' : d.recon_error ? 'Cash-up not filled' : 'Cash-up not filled'}
                 </span>
               )}
               <span className="text-sm font-semibold tabular-nums w-24 text-right">{d.closed_at ? money(d.total) : ''}</span>

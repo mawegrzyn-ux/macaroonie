@@ -574,7 +574,7 @@ GET /robots.txt`}</Code>
         background too), <Mono>online_ordering.eta</Mono> <Mono>_colour()</Mono>,{' '}
         <Mono>ordering.eta</Mono> <Mono>boxColour()</Mono>, <Mono>scrolling_text.eta</Mono>,{' '}
         <Mono>footer.eta</Mono> (custom codes since this change; the canvas in{' '}
-        <Mono>siteBlocks.jsx</Mono> too) and the reservations widget (<Mono>resolveRoleHex()</Mono>,
+        <Mono>siteBlocks.jsx</Mono> too) and the booking widget (<Mono>resolveRoleHex()</Mono>,
         in the block and in <Mono>resolveWidgetDefaults()</Mono> in <Mono>siteRenderer.js</Mono>,
         which now also resolves the tenant default confirmation buttons; a role there used to
         reach the page as <Mono>#primary</Mono>).
@@ -685,7 +685,7 @@ GET /robots.txt`}</Code>
         font asked for has no italics). The site (<Mono>siteFontsUrl</Mono> in siteRenderer.js, so every{' '}
         <Mono>it.siteBlocks.googleFontsUrl</Mono>), <Mono>themeResolver.js</Mono> and{' '}
         <Mono>useBlockFont</Mono> ask with it; the voucher print and the menu print designer don&apos;t, so
-        their addresses (and the voucher print&apos;s font cache) are unchanged. The reservations widget runs
+        their addresses (and the voucher print&apos;s font cache) are unchanged. The booking widget runs
         in an iframe with no theme, so its font, calFont and slotFont parameters are font names:{' '}
         <Mono>themeFontName(value, typography, siteFont)</Mono> turns @heading, @body and @script into the
         theme&apos;s font, a listed name stays, anything else is null (the widget&apos;s default);{' '}

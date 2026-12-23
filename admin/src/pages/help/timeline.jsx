@@ -247,7 +247,7 @@ export function Section() {
         The Timeline updates on its own when someone else makes, changes or cancels a booking at
         the venue you are looking at, on another tablet, a phone or the booking widget: you do not
         need to reload the page. This works for everyone whose role has Bookings at View or above
-        (Team, Access). If the connection drops (the internet, or a long shift past your sign-in),
+        (Roles and access). If the connection drops (the internet, or a long shift past your sign-in),
         it connects again by itself within a few seconds, and the Timeline also checks for changes
         every minute. Someone taken off the team, or moved to a role without Bookings, stops getting
         live updates on a Timeline they already have open within the hour. If your own role is given

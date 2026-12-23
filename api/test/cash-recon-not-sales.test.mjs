@@ -127,6 +127,6 @@ test('Pepper: cash_day, cash_week and the submit card give other money in, so it
 
   // What Pepper is told the variance is holds on these figures: takings 150 -
   // expected (income 100 + other money in 50) = 0.
-  const note = promptNotes.find(n => n.startsWith('Cash reconciliation:'))
+  const note = promptNotes.find(n => n.startsWith('Cash-up:'))
   assert.match(note, /expected \(income \+ other money in, adjusted for service charge\)/)
 })

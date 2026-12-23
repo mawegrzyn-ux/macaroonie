@@ -7,8 +7,9 @@
 
 export const pages = [
   {
-    path: '/pos/board', label: 'Tech board', icon: 'Activity', module: 'pos_setup',
+    path: '/pos/board', label: 'Device status', icon: 'Activity', module: 'pos_setup',
     section: 'Store tech', order: 10, catalogOrder: 180,
+    asks: ['tech board'],
     keywords: 'tech board kit status online offline devices tills kitchen screens kiosks printers card machines menu screens hub health working down broken platform',
     description: "A venue's kit on one page: whether each till, kitchen screen, kiosk, printer, card machine, menu screen and the venue hub is working, the last thing it did, and whether Macaroonie itself is up.",
   },
@@ -74,8 +75,9 @@ export const pages = [
     description: 'Courses such as starters, mains and desserts, used to hold dishes and fire them to the kitchen.',
   },
   {
-    path: '/pos/staff', label: 'Staff and PINs', icon: 'KeyRound', module: 'pos_setup',
+    path: '/pos/staff', label: 'Till staff and PINs', icon: 'KeyRound', module: 'pos_setup',
     section: 'Store tech', order: 250, catalogOrder: 370,
+    asks: ['staff and pins'],
     keywords: 'staff pins till sign in codes who can',
     description: 'Who can sign in to the tills, their PINs and their till role.',
   },
@@ -105,10 +107,11 @@ export const pages = [
     description: "See and control a venue's Android tablets and Windows PCs from the office: link them, connect, and the record of every session.",
   },
   {
-    path: '/pos/recon', label: 'Cash Recon link', icon: 'ArrowRightLeft', module: 'pos_setup',
+    path: '/pos/recon', label: 'Till to cash-up', icon: 'ArrowRightLeft', module: 'pos_setup',
     section: 'Store tech', order: 280, catalogOrder: 410,
+    asks: ['cash recon link'],
     keywords: 'cash recon link till z report fills mapping takings',
-    description: "Which Cash Recon fields the till's end of day fills in.",
+    description: "Which cash-up figures the till's end of day fills in.",
   },
   {
     path: '/pos/reports', label: 'Till reports', icon: 'BarChart3', module: 'pos_reports',

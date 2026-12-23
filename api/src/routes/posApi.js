@@ -1265,7 +1265,7 @@ function afterZ(req, device, dayId, again = false) {
     if (!s?.recon_auto_fill) return
     await fillReconFromDay(device.tenant_id, device.venue_id, dayId, 'Till ' + device.name, { once: true, keepHandEdits: again })
   })().catch(async err => {
-    req.log.warn({ err }, 'pos: Cash Recon fill after Z failed')
+    req.log.warn({ err }, 'pos: Cash-up fill after Z failed')
     await withTenant(device.tenant_id, tx => tx`
       UPDATE pos_days SET recon_error = ${String(err.message || err).slice(0, 300)}
        WHERE id = ${dayId} AND tenant_id = ${device.tenant_id}`).catch(() => {})

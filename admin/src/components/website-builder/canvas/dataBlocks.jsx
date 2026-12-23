@@ -291,7 +291,7 @@ export function OpeningHoursCanvas({ data, onChange, config }) {
           ) : hours.length === 0 ? (
             <EmptyPanel Icon={Clock} title="Opening hours"
               hint="No hours set yet."
-              where="Set on the Schedule page, or pick Manual in Opening hours" offSite />
+              where="Set on the Booking hours page, or pick Manual in Opening hours" offSite />
           ) : (
             // As opening_hours.eta: each sitting on its own line, with its name.
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>

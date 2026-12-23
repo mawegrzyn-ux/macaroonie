@@ -112,7 +112,7 @@ export default function EmailMonitoring() {
       <div className="flex items-center justify-between gap-3 px-6 h-14 border-b shrink-0 bg-background">
         <div>
           <h1 className="font-semibold flex items-center gap-2">
-            <Activity className="w-4 h-4" /> Email monitoring
+            <Activity className="w-4 h-4" /> Emails sent
           </h1>
           <p className="text-xs text-muted-foreground">
             The send log of a venue or every venue, and a venue&apos;s SendGrid stats and suppressions.

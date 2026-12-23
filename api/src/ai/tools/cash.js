@@ -66,10 +66,10 @@ function fieldsOf(config) {
 }
 
 function pickField(fields, text) {
-  const none = 'No income sources, payment channels or service charge sources are set up (Cash Recon settings).'
+  const none = 'No income sources, payment channels or service charge sources are set up (Cash-up settings).'
   return /:/.test(text)
-    ? pickByName(fields, text, f => f.full, 'Cash Recon field', none)
-    : pickByName(fields, text, f => f.name, 'Cash Recon field', none)
+    ? pickByName(fields, text, f => f.full, 'Cash-up field', none)
+    : pickByName(fields, text, f => f.name, 'Cash-up field', none)
 }
 
 /** The day's saved amount per field: { [id]: amount }. */
@@ -221,7 +221,7 @@ async function fillPlan(ctx, input) {
   if (to > today) throw new ToolError('Days after today can\'t be filled yet.', 422)
   const preview = await callApi(ctx, 'POST', `/api/${input.source}/venues/${venue.id}/preview`, { body: { from, to } })
   if (!preview.fields.length) {
-    throw new ToolError('Nothing is mapped from ' + SOURCES[input.source] + ' yet: map fields in Cash Recon settings > ' + SOURCES[input.source] + '.', 422)
+    throw new ToolError('Nothing is mapped from ' + SOURCES[input.source] + ' yet: map fields in Cash-up settings > ' + SOURCES[input.source] + '.', 422)
   }
   const cur = preview.currency || venue.currency
   const key = input.source === 'loyverse' ? 'loyverse' : 'source'
@@ -248,22 +248,22 @@ async function fillPlan(ctx, input) {
 export { cashTools as tools }
 export const order = 50
 export const sections = {
-  cash: { label: 'Cash reconciliation and wages paid', modules: ['cash_recon'] },
+  cash: { label: 'Cash-up and wages paid', modules: ['cash_recon'] },
 }
 // The file's line(s) in the list of what Pepper can do.
 export const promptLines = [
-  'Cash reconciliation: cash_day, cash_week (variance), record_cash_day, add_expense, submit_cash_day, ' +
+  'Cash-up: cash_day, cash_week (variance), record_cash_day, add_expense, submit_cash_day, ' +
     'submit_cash_week (a venue that submits once a week), wages_week, mark_wages_paid, fill_cash_from_till ' +
     '(Loyverse, GloriaFood).',
 ]
 // How to use them: a paragraph each, after the list.
 export const promptNotes = [
-  'Cash reconciliation: variance = takings + cash paid out of the till (cash expenses, wages paid that day) - ' +
+  'Cash-up: variance = takings + cash paid out of the till (cash expenses, wages paid that day) - ' +
     'expected (income + other money in, adjusted for service charge); negative means short. Income is sales only; ' +
     'other money in is cash the till takes that isn\'t a sale (gift vouchers sold, deposits: an income source with ' +
     'Counts as sales off, not_sales in cash_day), expected in the till but never income. Read figures from cash_day and ' +
     'cash_week, never add them up yourself. record_cash_day changes only the fields named; a submitted day can\'t ' +
-    'change (an owner or admin unsubmits it on the Cash Recon page). Cash up often happens after closing, past ' +
+    'change (an owner or admin unsubmits it on the Cash-up page). Cash up often happens after closing, past ' +
     'midnight: before 06:00 at the venue (time_now from list_venues), "today\'s cash up" usually means the day that ' +
     'just ended, so check which date they mean and pass it.',
 ]
@@ -273,7 +273,7 @@ export const cashTools = [
     name: 'cash_day',
     activity: 'Looked at the cash up',
     section: 'cash',
-    title: 'Cash Recon day',
+    title: 'Cash-up day',
     description:
       'A day\'s cash reconciliation at a venue (default today): status, income per source (not_sales: other money in, ' +
       'such as gift vouchers sold, expected in the till but not income; left_out: excluded from reconciliation), takings ' +
@@ -325,7 +325,7 @@ export const cashTools = [
     name: 'cash_week',
     activity: 'Looked at the cash week',
     section: 'cash',
-    title: 'Cash Recon week',
+    title: 'Cash-up week',
     description:
       'A week of cash reconciliation (Monday to Sunday): each day\'s status, income (sales), other money in, takings, cash ' +
       'expenses, wages paid from the till and variance, cash wages with no day, and the week\'s variance. Says which days aren\'t started or submitted.',
@@ -377,7 +377,7 @@ export const cashTools = [
       'A submitted day can\'t change until an owner or admin unsubmits it.',
     ],
     section: 'cash',
-    title: 'Enter Cash Recon figures',
+    title: 'Enter cash-up figures',
     description:
       'Enters a day\'s figures (default today): income sources, payment channels (takings) and service charge sources, by name ' +
       '("Card machine", or "Takings: Card" when a name is used twice). Only the fields given change; income is split into net and VAT ' +
@@ -462,7 +462,7 @@ export const cashTools = [
       'Something must be entered for the day, and a venue that submits once a week submits the week instead.',
     ],
     section: 'cash',
-    title: 'Submit a Cash Recon day',
+    title: 'Submit a cash-up day',
     description:
       'Submits a day\'s cash declaration (default today), after which it can\'t change until an owner or admin unsubmits it. ' +
       'The card shows the day\'s totals and variance and what is not entered.',
@@ -503,7 +503,7 @@ export const cashTools = [
     name: 'submit_cash_week',
     class: 'consequential',
     section: 'cash',
-    title: 'Submit a Cash Recon week',
+    title: 'Submit a cash-up week',
     description:
       'Submits a week\'s cash declarations in one go (Monday to Sunday; default last week): every day with figures that ' +
       'isn\'t submitted, up to today. A venue that submits once a week can only submit this way. The card lists the days ' +
@@ -545,7 +545,7 @@ export const cashTools = [
     section: 'cash',
     title: 'Wages for a week',
     description:
-      'The week\'s wages from Cash Recon: each person\'s total, the part paid by bank, the cash due, cash paid and the day it was ' +
+      'The week\'s wages from Cash-up: each person\'s total, the part paid by bank, the cash due, cash paid and the day it was ' +
       'paid, and who still has cash to come.',
     input: z.object({ venue: VenueText, week: WeekDate }),
     readOnly: true,
@@ -617,13 +617,13 @@ export const cashTools = [
     name: 'fill_cash_from_till',
     class: 'consequential',
     preconditions: [
-      'Up to 14 days at a time, none after today, and the fields must be mapped in Cash Recon settings.',
+      'Up to 14 days at a time, none after today, and the fields must be mapped in Cash-up settings.',
     ],
     section: 'cash',
-    title: 'Fill Cash Recon from Loyverse or GloriaFood',
+    title: 'Fill the cash-up from Loyverse or GloriaFood',
     description:
-      'Fills days of Cash Recon (default today; up to 14 days) from Loyverse or GloriaFood, using the venue\'s field mapping ' +
-      '(set up in Cash Recon settings). Only mapped fields change; submitted days are left as they are. The card shows the ' +
+      'Fills days of Cash-up (default today; up to 14 days) from Loyverse or GloriaFood, using the venue\'s field mapping ' +
+      '(set up in Cash-up settings). Only mapped fields change; submitted days are left as they are. The card shows the ' +
       'figures per day and payments not mapped to anything.',
     input: z.object({
       venue: VenueText,
@@ -668,7 +668,7 @@ async function expensePlan(ctx, input) {
   ])
   if (report?.status === 'submitted') throw new ToolError(longDate(date) + ' is submitted. An owner or admin has to unsubmit it first.', 422)
   const cats = (config.expense_categories || []).filter(c => c.is_active !== false)
-  const category = input.category ? pickByName(cats, input.category, c => c.name, 'expense category', 'No expense categories are set up (Cash Recon settings).') : null
+  const category = input.category ? pickByName(cats, input.category, c => c.name, 'expense category', 'No expense categories are set up (Cash-up settings).') : null
   const cur = venue.currency
   const warnings = []
   if ((input.vat_amount || 0) > input.amount) warnings.push('The VAT is more than the gross amount.')
@@ -694,7 +694,7 @@ async function submitPlan(ctx, input) {
   const date = input.date || venueToday(venue)
   const { config, report, summary } = await dayData(ctx, venue, date)
   if (config.venue_settings?.submit_mode === 'weekly') {
-    throw new ToolError(venue.name + ' submits Cash Recon once a week: use submit_cash_week for the week of ' + shortDate(mondayOf(date)) + '.', 422)
+    throw new ToolError(venue.name + ' submits Cash-up once a week: use submit_cash_week for the week of ' + shortDate(mondayOf(date)) + '.', 422)
   }
   if (!report) throw new ToolError('Nothing is entered for ' + longDate(date) + ' yet.', 422)
   if (report.status === 'submitted') throw new ToolError(longDate(date) + ' is already submitted.', 422)

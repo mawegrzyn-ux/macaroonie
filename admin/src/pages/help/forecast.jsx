@@ -284,12 +284,12 @@ export function Section() {
 
       <H3>Delivery apps and the other settings</H3>
       <P>
-        <strong>Count Delivery apps from Cash Recon</strong> adds the venue&apos;s delivery income typed into
-        Cash Recon (Deliveroo, Uber Eats and the like, the income sources of the Delivery type that are on and
+        <strong>Count Delivery apps from Cash-up</strong> adds the venue&apos;s delivery income typed into
+        Cash-up (Deliveroo, Uber Eats and the like, the income sources of the Delivery type that are on and
         counted as sales) as a channel, <strong>Delivery apps</strong>, in the actual sales, last year and the
         Local info calendar. The settings card lists the sources it would count. Leave it off if these orders
         are also rung into the till, or they count twice. A day&apos;s delivery figure is final once the
-        day&apos;s Cash Recon has it or is submitted, or a week after the day.
+        day&apos;s cash-up has it or is submitted, or a week after the day.
       </P>
       <P>
         <strong>Pepper writes notes on each week</strong> switches the weekly notes (below) on or off for the
@@ -337,12 +337,12 @@ export function Section() {
 
       <H3>Who sees what</H3>
       <P>
-        The <strong>Sales forecast</strong> permission (Team, Access): <strong>View</strong> reads the page,
+        The <strong>Sales forecast</strong> permission (Roles and access): <strong>View</strong> reads the page,
         Pepper&apos;s figures and the accuracy, <strong>Use</strong> types and saves the week, makes and takes Pepper&apos;s
         figures and asks Pepper for notes or a review, <strong>Manage</strong> changes the settings and parts and marks days unusual or ordinary. The
         covers booked show as numbers only to people who may view Bookings.
         Owners and admins have Manage, operators Use, viewers none. Because every figure is sales, the page also
-        needs view of Till reports, Online orders or Cash Recon: it shows the channels those allow. The weekly
+        needs view of Till reports, Online orders or Cash-up: it shows the channels those allow. The weekly
         notes are written from every channel&apos;s takings, so only someone who sees every channel of the
         venue reads them or asks for them; others see when they were written. A review is read by people who
         see at least the channels of the person who asked. The Local info weather and entries on this page

@@ -49,7 +49,7 @@ export default function StripeKeysCard() {
       </div>
       <div className="p-5 space-y-4">
         <p className="text-sm text-muted-foreground">
-          Groups connect their own Stripe accounts (Ordering setup, Store tech's Card machines) to take card payments online and on
+          Groups connect their own Stripe accounts (Online ordering setup, Store tech's Card machines) to take card payments online and on
           Stripe card machines. Their money goes to their own account; the platform's online ordering fee is taken as an application fee.
           These are the platform's own keys from your Stripe dashboard, with Connect switched on.
         </p>

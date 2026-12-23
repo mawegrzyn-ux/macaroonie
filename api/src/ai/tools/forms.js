@@ -241,7 +241,7 @@ const PLACE = {
     ]
     const picked = []
     for (const a of v.amounts || []) {
-      const line = pickOr(lines, a.line, l => l.name, 'cash-up line', left, 'No cash-up lines are set up (Cash Recon settings).')
+      const line = pickOr(lines, a.line, l => l.name, 'cash-up line', left, 'No cash-up lines are set up (Cash-up settings).')
       if (line) picked.push({ kind: line.kind, id: line.id, name: line.name, amount: a.amount, ...(a.notes ? { notes: a.notes } : {}) })
     }
     const amounts = firstOnly(picked, a => a.kind + ':' + a.id, a => a.name, left)

@@ -619,7 +619,7 @@ const AREAS = {
     }
     const menus = await planMenus(s, plan)
     await tx`INSERT INTO ordering_settings (venue_id, tenant_id, is_enabled, menu_ids) VALUES (${to}, ${tenantId}, false, ${menus}::uuid[])`
-    return [menus.length ? 'Set up, switched off, with ' + plural(menus.length, 'menu') + ': set its hours in Ordering setup' : 'Set up, switched off: pick its menus and hours in Ordering setup']
+    return [menus.length ? 'Set up, switched off, with ' + plural(menus.length, 'menu') + ': set its hours in Online ordering setup' : 'Set up, switched off: pick its menus and hours in Online ordering setup']
   },
 
   async deliveroo(s) {

@@ -56,7 +56,7 @@ export default function Docs() {
       <main className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto px-6 py-8 space-y-16">
           <div>
-            <h1 className="text-2xl font-bold">System Documentation</h1>
+            <h1 className="text-2xl font-bold">Developer notes</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Technical reference for developers and system administrators.
             </p>

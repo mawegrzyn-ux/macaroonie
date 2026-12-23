@@ -345,7 +345,7 @@ export default function Rules() {
               {requiresDeposit && deposit && !deposit.card_payments_ready && (
                 <p className="text-sm rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2" data-testid="deposit-not-ready">
                   Guests can&apos;t book this venue online until card payments are set up: connect your Stripe account
-                  in <a href="/orders/settings" className="underline font-medium">Online orders, Ordering setup</a>.
+                  in <a href="/orders/settings" className="underline font-medium">Online orders, Online ordering setup</a>.
                 </p>
               )}
               {requiresDeposit && deposit?.card_payments_ready && (

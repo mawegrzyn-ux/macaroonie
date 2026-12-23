@@ -88,7 +88,7 @@ export function ReceiptSettingsSection({ venueId, setup }) {
       </Setting>
       <p className="text-xs text-muted-foreground">
         What receipts, bills and kitchen tickets say and how they look (headings, footers, the order number big) is on the{' '}
-        <Link to="/pos/printing" className="font-medium text-foreground underline">Printing</Link> tab.
+        <Link to="/pos/printing" className="font-medium text-foreground underline">What prints where</Link> page.
       </p>
       <p className="text-xs text-muted-foreground" data-testid="charges-note">
         Service charges and other charges (packaging, delivery) come with the order type: set them on{' '}
@@ -206,8 +206,8 @@ export function ReconSection({ venueId, setup }) {
   ]
   const empty = !f.income.length && !f.takings.length && !f.sc.length
   return (
-    <Section title="Cash Recon" hint="When the day is closed (Z), the till's figures can fill this venue's Cash Recon day. Pick what goes into each field; fields with nothing picked are left alone.">
-      {empty && <p className="text-sm text-muted-foreground">This venue has no Cash Recon income sources, payment channels or service charge sources yet. Set them up in Cash Recon settings.</p>}
+    <Section title="Cash-up" hint="When the day is closed (Z), the till's figures can fill this venue's cash-up day. Pick what goes into each field; fields with nothing picked are left alone.">
+      {empty && <p className="text-sm text-muted-foreground">This venue has no cash-up income sources, payment channels or service charge sources yet. Set them up in Cash-up settings.</p>}
       {f.income.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold mb-1">Income</h3>
@@ -250,7 +250,7 @@ export function ReconSection({ venueId, setup }) {
           </div>
         </div>
       )}
-      <Toggle label="Fill Cash Recon when the day is closed" hint="Off: fill it from Till reports when you're ready. A submitted Cash Recon day is never changed." checked={auto} onChange={setAuto} />
+      <Toggle label="Fill the cash-up when the day is closed" hint="Off: fill it from Till reports when you're ready. A submitted cash-up day is never changed." checked={auto} onChange={setAuto} />
       <div className="flex flex-wrap items-center gap-3 pt-2 border-t">
         <Btn variant="primary" disabled={!dirty || save.isPending}
           onClick={() => save.mutate({ recon_map: { income: clean(map.income), takings: clean(map.takings), sc: clean(map.sc) }, recon_auto_fill: auto })}>

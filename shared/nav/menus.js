@@ -5,9 +5,9 @@
 
 export const pages = [
   {
-    path: '/allergens', label: 'Allergens', icon: 'Wheat', module: 'allergens',
+    path: '/allergens', label: 'Allergy check', icon: 'Wheat', module: 'allergens',
     section: 'Service', order: 60, catalogOrder: 110,
-    asks: ['allergy', 'allergies'],
+    asks: ['allergy', 'allergies', 'allergens', 'allergen lookup'],
     keywords: 'allergen allergy allergies lookup free from gluten dairy nuts peanuts vegan vegetarian dietary guest question dish contains',
     description: "Answer a guest's allergy question: find a dish's allergens, or the dishes free from one, on the menus guests are served.",
   },
@@ -31,20 +31,23 @@ export const pages = [
     description: 'Design printed menus: place sections, dishes, pictures and notes on the page by hand, with several designs for each menu.',
   },
   {
-    path: '/menus/variant-groups', label: 'Menu variant groups', menuLabel: 'Variant groups', icon: 'Layers', module: 'menus',
+    path: '/menus/variant-groups', label: 'Dish options', icon: 'Layers', module: 'menus',
     section: 'Menus', parent: '/menus', order: 30, catalogOrder: 620,
+    asks: ['variant groups', 'option groups'],
     keywords: 'variant groups options choices modifiers extras sizes flavours toppings',
     description: 'Reusable sets of options for dishes, such as sizes, flavours and extras, with their prices and how kiosks show them.',
   },
   {
-    path: '/menus/dietary-tags', label: 'Menu allergens & dietary tags', menuLabel: 'Allergens & dietary', icon: 'Tag', module: 'menus',
+    path: '/menus/dietary-tags', label: 'Allergen and diet tags', icon: 'Tag', module: 'menus',
     section: 'Menus', parent: '/menus', order: 40, catalogOrder: 630,
+    asks: ['allergens and dietary', 'dietary tags'],
     keywords: 'allergens allergy allergies dietary tags vegan vegetarian gluten dairy nuts notice',
     description: 'The allergen and dietary tags dishes can carry, their order and icons, and the allergen notice shown to guests.',
   },
   {
-    path: '/menus/allergens', label: 'Allergen matrix', icon: 'Grid3x3', module: 'menus',
+    path: '/menus/allergens', label: 'Allergens by dish', icon: 'Grid3x3', module: 'menus',
     section: 'Menus', parent: '/menus', order: 50, catalogOrder: 640,
+    asks: ['allergen matrix'],
     keywords: 'allergen allergy matrix allergies contains may contain free from dishes grid publish',
     description: 'A grid of every dish against every allergen: set what a dish contains, may contain or can leave out, then publish.',
   },

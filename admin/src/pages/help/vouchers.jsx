@@ -231,7 +231,7 @@ export function Section() {
         Vouchers without a recipient email show their codes once, straight after you issue them. Copy or print them
         then: afterwards the vouchers show the last 4 characters only, and Close asks before it takes them away. Whoever
         has a code can spend the voucher, like cash. Office sales
-        count as sold by Head office and don&apos;t appear in a till day or Cash Recon. Item vouchers carry their
+        count as sold by Head office and don&apos;t appear in a till day or Cash-up. Item vouchers carry their
         VAT when sold; if a dish&apos;s VAT has changed since the design was saved, issuing asks you to open the design
         and save it again.
       </InfoBox>
@@ -241,7 +241,7 @@ export function Section() {
         Guests buy a gift voucher on your website and pay by card (with Apple Pay or Google Pay where your Stripe account
         offers them) to your Stripe account, as online orders are paid. Set up your Stripe account first, right here
         in <strong>Gift vouchers → Settings → Card payments on your website</strong> (the same Your Stripe account card as
-        in Ordering setup and Card machines, so a group that sells only vouchers never needs Ordering setup): Connect
+        in Online ordering setup and Card machines, so a group that sells only vouchers never needs Online ordering setup): Connect
         Stripe, or, when the platform has set your group to use its own Stripe account, add that account&apos;s keys
         (see Online Orders, Your own Stripe account). On your own account no platform fee is taken on voucher sales.
         Each design ticked <strong>Website</strong> under where it is sold, and on sale, is offered there, for one of its
@@ -321,7 +321,7 @@ export function Section() {
       <InfoBox type="info">
         The page also holds a <strong>Gift voucher balance</strong> block under the shop (below). What is sold, the
         cards and the prices are your designs (Designs tab, with Website ticked under where it is sold). Until Stripe is
-        connected (Ordering setup), guests see your vouchers with a note that they can&apos;t be bought online just now.
+        connected (Online ordering setup), guests see your vouchers with a note that they can&apos;t be bought online just now.
       </InfoBox>
 
       <H3>Checking what is left on a gift voucher</H3>
@@ -757,7 +757,7 @@ export function Section() {
 
       <H3>Who can do what with gift vouchers</H3>
       <P>
-        Gift vouchers have their own permission in Access. View sees the vouchers, the designs, their cards and the
+        Gift vouchers have their own permission in Roles and access. View sees the vouchers, the designs, their cards and the
         settings, can open a card in the designer with Look at the card, and can&apos;t move or resize anything on a
         card. Use also sends a voucher&apos;s email again to
         the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library

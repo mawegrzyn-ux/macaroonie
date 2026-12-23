@@ -28,7 +28,7 @@ export function VoucherShopEditor({ data, onChange }) {
       )}
       {shop?.on && !shop.payment?.ready && (
         <p className={note} data-testid="voucher-shop-no-payments">
-          Card payments aren&apos;t set up: guests see your vouchers but can&apos;t buy them until Stripe is connected (Ordering setup).
+          Card payments aren&apos;t set up: guests see your vouchers but can&apos;t buy them until Stripe is connected (Online ordering setup).
         </p>
       )}
       {isError && <p className="text-xs text-destructive">Could not load your gift vouchers.</p>}

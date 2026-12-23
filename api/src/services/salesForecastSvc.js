@@ -167,9 +167,9 @@ export async function deliverySources(tx, tenantId, venueId) {
      WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND type = 'delivery'
      ORDER BY sort_order, name`
   return rows.map(s => {
-    const why = !s.is_active ? 'Switched off in Cash Recon'
-      : s.exclude_from_recon ? 'Left out of the reconciliation in Cash Recon'
-      : s.counts_as_sales === false ? 'Not counted as sales in Cash Recon'
+    const why = !s.is_active ? 'Switched off in Cash-up'
+      : s.exclude_from_recon ? 'Left out of the reconciliation in Cash-up'
+      : s.counts_as_sales === false ? 'Not counted as sales in Cash-up'
       : null
     return { id: s.id, name: s.name, counts: !why, why }
   })

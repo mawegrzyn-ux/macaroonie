@@ -187,7 +187,7 @@ export async function stripeCall(path, { method = 'GET', form, query, account, i
 }
 
 /** Stripe refusing a group's own saved key (rolled, or deleted, in its Stripe dashboard): what to do, in the group's words. */
-export const OWN_KEY_REFUSED_WORDS = 'Stripe doesn\'t accept your group\'s saved secret key any more (it may have been rolled): add your keys again in Your Stripe account (Ordering setup, Card machines or Gift vouchers, Settings).'
+export const OWN_KEY_REFUSED_WORDS = 'Stripe doesn\'t accept your group\'s saved secret key any more (it may have been rolled): add your keys again in Your Stripe account (Online ordering setup, Card machines or Gift vouchers, Settings).'
 
 /**
  * A Stripe reply that must be good, else a 422 with Stripe's words. A 401
@@ -298,7 +298,7 @@ function ownProblem(t) {
  * a refused key, Stripe not taking charges on the account yet, or no keys.
  * `where`: the page whose Your Stripe account card the person opens.
  */
-export function ownProblemWords(problem, where = 'Ordering setup, Card machines or Gift vouchers, Settings') {
+export function ownProblemWords(problem, where = 'Online ordering setup, Card machines or Gift vouchers, Settings') {
   if (problem === 'key_refused') return OWN_KEY_REFUSED_WORDS
   if (problem === 'charges_off') {
     return 'Stripe can\'t take payments on your Stripe account yet: finish activating it in your Stripe dashboard, then press Check again (' + where + ', Your Stripe account)'

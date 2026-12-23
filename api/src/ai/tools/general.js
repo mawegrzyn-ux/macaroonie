@@ -171,7 +171,7 @@ export const generalTools = [
       'Name the page the way the staff member did ("the rota", "cash up", "opening times"). Only pages they can open are offered. ' +
       'When they have a venue, a day or a week, or a part of the page in mind, pass it too and the link opens the page there ' +
       '("the rota for Ware next week": page "rota", venue "Ware", week). Pages that open at a venue and day: Timeline, Bookings, ' +
-      'Food safety, Online orders, Cash recon (a day); at a venue and week: Rota, Cash recon. ' +
+      'Food safety, Online orders, Cash-up (a day); at a venue and week: Rota, Cash-up. ' +
       'Put the link it returns in your reply as it is.',
     input: z.object({
       page: z.string().trim().min(2).max(100),
@@ -359,7 +359,7 @@ export const generalTools = [
         cant.push({
           ...line,
           why_not: 'Needs ' + LEVEL_WORDS[a.needs] + ' on ' + a.modules.map(m => MODULE_LABEL[m] || m).join(' or ') +
-            ' (this person has ' + theirs.map(l => LEVEL_WORDS[l] || l).join(', ') + '). An owner or admin can change that on the Access page.',
+            ' (this person has ' + theirs.map(l => LEVEL_WORDS[l] || l).join(', ') + '). An owner or admin can change that on the Roles and access page.',
         })
       }
       const out = {

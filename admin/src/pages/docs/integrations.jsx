@@ -5,26 +5,26 @@
 import { H2, H3, P, Mono, DataTable, InfoBox } from './parts.jsx'
 
 export const id = 'integrations'
-export const label = 'Integrations (sales from other tills)'
+export const label = 'Sales imports (other tills)'
 export const order = 145
 
 export function Section() {
   return (
     <section id="integrations" data-doc="">
-      <H2>Integrations: sales from other tills</H2>
+      <H2>Sales imports: sales from other tills</H2>
       <P>
         Phases 1 to 5 of the sales import (migrations 288 to 294, 24 Nov 2026; plan in{' '}
         <Mono>docs/SALES_IMPORT.md</Mono>). Pipeline:{' '}
         <Mono>connector -&gt; raw store -&gt; normalised sales + master data -&gt; mapping -&gt; readers</Mono>.
         Since phase 4 (no migration) nothing reads Loyverse&apos;s <Mono>/receipts</Mono> but the sync:
-        Cash Recon, reports, Today and Pepper read the stored sales (see Readers below).
+        Cash-up, reports, Today and Pepper read the stored sales (see Readers below).
       </P>
       <H3>Tables</H3>
       <DataTable
         head={['Table', 'What it holds']}
         rows={[
           ['pos_connections', 'Was loyverse_connections (288, renamed in place). system (loyverse; square, simphony later), sealed access_token (vault SEALED), status active | paused | error, last_sync_at / last_sync_ok_at / last_sync_error / last_sync_counts, sync_requested_at, sync_claimed_until (one process at a time), sales_synced_to and catalog_synced_to (the catch-up high-water marks), webhook_token_hash (sha256) + hint, webhook_id (Loyverse\'s), webhook_last_at.'],
-          ['pos_connection_venues', 'Was loyverse_venue_links. location_id / location_name (the Loyverse store; unique per connection), day_starts_at, the Cash Recon mappings, and the history import: history_from / history_to (13 months), history_next_from, history_cursor, history_count, history_done_at.'],
+          ['pos_connection_venues', 'Was loyverse_venue_links. location_id / location_name (the Loyverse store; unique per connection), day_starts_at, the cash-up mappings, and the history import: history_from / history_to (13 months), history_next_from, history_cursor, history_count, history_done_at.'],
           ['ext_documents', 'The raw store (289): every document as received with personal data stripped, unique (connection, kind, external id), sha256 hash (an unchanged copy is not normalised again), fetched_at; kept 400 days after the last fetch (RAW_KEEP_DAYS, cleared by the sync job).'],
           ['ext_checks', 'One per receipt (290): venue, business_date (businessDate() in shared/pos/reports.js with the link\'s day_starts_at, from receipt_date), kind sale | refund, refund_for_ref + refund_for_id, cancelled / cancelled_at, order type, device / employee / customer as external refs only, gross / discount / charge / tax / tip / total in pence.'],
           ['ext_check_lines', 'Item lines and their modifiers (parent_line_id); line_kind; external refs (item, variant, option, SKU); names as sold; qty, unit price, gross, discount, tax, net, cost in pence; note. An item line\'s money includes its modifiers (as Loyverse records it): add up item lines only. Mapped columns (292): map_state mapped | ignored | kept | note | in_combo | unmapped, rule_id (references ext_map_rules, set null on delete), item_id (the dish), combo_id, option_id (a modifier line mapped to an option), allocated_net_pence (the main part\'s share on an item line, the modifier\'s share on a modifier line). Dish, option and combo ids are plain ids: a menu save re-inserts its dishes.'],
@@ -111,14 +111,14 @@ export function Section() {
       <DataTable
         head={['Route', 'What it does']}
         rows={[
-          ['GET /api/integrations/connections', 'Every connection with sync state, late flag (syncLate()), webhook state, catalogue counts, and its venues with history progress (historyProgress()) and checks kept. Cash reconciliation view.'],
+          ['GET /api/integrations/connections', 'Every connection with sync state, late flag (syncLate()), webhook state, catalogue counts, and its venues with history progress (historyProgress()) and checks kept. Cash-up view.'],
           ['POST /api/integrations/connections/:id/sync', 'Sync now: marks and queues. Manage.'],
           ['POST /api/integrations/connections/:id/venues/:venueId/history', 'Starts the venue\'s history again. Manage.'],
           ['POST /api/integrations/connections/:id/webhook', 'A new token and address, registered with Loyverse when it allows (the old registration removed); returns { url, registered, error }, the only time the address is shown. Owner/admin + Manage.'],
           ['PATCH /api/integrations/connections/:id', '{ status: active | paused }. Owner/admin + Manage.'],
           ['POST/PATCH/DELETE /api/loyverse/connections', 'The account (unchanged, now on pos_connections). Creating one also sets up the webhook and a first sync; deleting it removes Loyverse\'s webhook and, by cascade, every ext_* row.'],
           ['PUT /api/loyverse/venues/:id/link', '{ connection_id, store_id, day_starts_at }: the store link only; the mapping is kept.'],
-          ['PUT /api/loyverse/venues/:id/mappings', '{ mappings }: the Cash Recon mapping only (Cash Recon settings > Loyverse).'],
+          ['PUT /api/loyverse/venues/:id/mappings', '{ mappings }: the cash-up mapping only (Cash-up settings > Loyverse).'],
           ['GET /api/integrations/mapping/:connectionId?venue_id=', 'The catalogue (items with axes, variants with values; modifiers with options), each with its state at that scope today (catalogState()) and its last 30 days\' sales; the linked venues; the rules with their targets in words; remap_pending. View.'],
           ['GET /api/integrations/mapping/:connectionId/menu?venue_id=', 'The menus the venue sells (every menu without a venue): sections, dishes and combos with their option groups; the option group library. View.'],
           ['GET /api/integrations/mapping/:connectionId/coverage?venue_id=', 'Last 30 days, sales only, cancelled left out, item lines: total, mapped, kept, ignored, unmapped by venue and all; percent = (mapped + kept) / (total - ignored); the 50 unmapped items by value. Also on each connection in GET /connections as mapping { rules, percent }. View.'],
@@ -127,8 +127,8 @@ export function Section() {
           ['PUT / DELETE /api/integrations/mapping/:connectionId/rules/:ruleId', 'The whole rule / removes it; re-maps from the earlier of the old and new effective_from. Manage.'],
           ['GET /api/integrations/mapping/:connectionId/suggestions?venue_id=', 'Phase 3. openThings() (items with one variant, each variant of the others, modifier options; unmapped, only in a bucket, or a note) matched by matchThing() (shared/itemMatch.js) against venueOurs() (the venue\'s menus only): codes first (menu_items.sku / barcode and menu_item_option_codes), then nameScore() with a variant\'s values matched to the dish\'s own options, price and category breaking ties; each with score, reason, the rule it would save (ruleFor()) and up to two others; auto when at or above AUTO_MATCH (0.9) and not tied. Writes nothing. View.'],
           ['POST /api/integrations/mapping/:connectionId/rules/bulk', '{ rules: [rule] } (up to 200): saveRules(), each through cleanRule() and saveRule() in a savepoint of its own (one refused rule reported, the others saved), one re-map from the earliest day. Returns { saved, failed, offers }: offers are learnOffers() (shared/itemMapping.js). Manage.'],
-          ['POST /api/ai/sales-mapping/:connectionId/propose', '{ venue_id, keys? }: Pepper\'s proposals (services/itemMappingAi.js proposeMappings()): one askForJson() call (use item_mapping, two system parts, so two cache marks) for up to 40 open things without a ticked suggestion; refs E (their items, variants, modifier groups and options), D (dishes and combos on the venue\'s menus), G / O (groups, options); names inside <our_menu> / <their_items> as data, angle brackets taken out. toRule() maps refs back and drops an unknown ref or kind, two options of one group, an option not on the dish; then cleanRule() (read only) drops what a save would refuse. Returns { proposals, dropped, couldnt, asked }; nothing saved. Cash reconciliation manage + Pepper view; pepperOn().'],
-          ['POST /api/integrations/mapping/:connectionId/create-dishes', '{ venue_id, section_id, keys }: services/itemMappingMake.js createMissing(). The section must be on a menu the venue sells; things still open; a dish of the same name in the section is skipped. New option groups (price_mode extra) through POST /api/menus/variant-groups, then GET /api/menus/:id, menuSaveBody() (shared/menuSave.js) with the new dishes added to the section and the whole-tree PATCH, all in-process as the person (callApi()); then exact rules (variant -> dish + option) through saveRules(). Dish price = the lowest variant price at the venue\'s store; each option\'s per-dish price = the difference. Cash reconciliation manage + Menus manage (and the menus routes check again).'],
+          ['POST /api/ai/sales-mapping/:connectionId/propose', '{ venue_id, keys? }: Pepper\'s proposals (services/itemMappingAi.js proposeMappings()): one askForJson() call (use item_mapping, two system parts, so two cache marks) for up to 40 open things without a ticked suggestion; refs E (their items, variants, modifier groups and options), D (dishes and combos on the venue\'s menus), G / O (groups, options); names inside <our_menu> / <their_items> as data, angle brackets taken out. toRule() maps refs back and drops an unknown ref or kind, two options of one group, an option not on the dish; then cleanRule() (read only) drops what a save would refuse. Returns { proposals, dropped, couldnt, asked }; nothing saved. Cash-up manage + Pepper view; pepperOn().'],
+          ['POST /api/integrations/mapping/:connectionId/create-dishes', '{ venue_id, section_id, keys }: services/itemMappingMake.js createMissing(). The section must be on a menu the venue sells; things still open; a dish of the same name in the section is skipped. New option groups (price_mode extra) through POST /api/menus/variant-groups, then GET /api/menus/:id, menuSaveBody() (shared/menuSave.js) with the new dishes added to the section and the whole-tree PATCH, all in-process as the person (callApi()); then exact rules (variant -> dish + option) through saveRules(). Dish price = the lowest variant price at the venue\'s store; each option\'s per-dish price = the difference. Cash-up manage + Menus manage (and the menus routes check again).'],
           ['POST /api/integrations/mapping/:connectionId/copy-preview, /copy', '{ from_venue_id, to_venue_id } (both linked to the connection, not the same): copyPlan() takes the source venue\'s own rules, keeps a target the other venue already sells and re-points the rest by normalised name (a dish: one on the venue\'s own menu first; an option: group name + label; a group; a section: title), skipping a rule whose match the venue already has. Preview: { copy, unmatched (with why), existing }, View. Copy works the plan out again and saves it through saveRules(); Manage.'],
         ]}
       />
@@ -152,10 +152,10 @@ export function Section() {
       <DataTable
         head={['Part', 'How it works']}
         rows={[
-          ['The day figure rule', 'dayFiguresFromStored(checks, itemCategory) in shared/externalSales.js: a trading day\'s Cash Recon figures (sales, refund_receipts, gross_sales, refunds, discounts, taxes, tips, surcharges, total_collected, net_sales = gross - refunds - discounts; items, categories and payment_types by ref) from stored checks with their item lines and payments. Cancelled left out; a refund\'s amounts taken as positive and counted against its own day. It replaced summariseReceipts() (shared/loyverse.js), and api/test/sales-every-till.test.mjs holds it to that rule (kept in the test) on the stand-in\'s receipts.'],
+          ['The day figure rule', 'dayFiguresFromStored(checks, itemCategory) in shared/externalSales.js: a trading day\'s cash-up figures (sales, refund_receipts, gross_sales, refunds, discounts, taxes, tips, surcharges, total_collected, net_sales = gross - refunds - discounts; items, categories and payment_types by ref) from stored checks with their item lines and payments. Cancelled left out; a refund\'s amounts taken as positive and counted against its own day. It replaced summariseReceipts() (shared/loyverse.js), and api/test/sales-every-till.test.mjs holds it to that rule (kept in the test) on the stand-in\'s receipts.'],
           ['Synced or not', 'dayCovered(cover, { start, end }) in shared/externalSales.js: the catch-up (pos_connections.sales_synced_to) past the day\'s end and, for a day inside the 13 months the history import reads, the import past the day (history_next_from or history_done_at). A day older than the history is covered.'],
           ['services/storedSales.js', 'venueLink(tx, tenantId, venueId) (the link, its connection\'s system, sync marks and the venue\'s time zone) and storedDays(tx, tenantId, link, dates, { categories }) = { date: figures + checks, covered, not_synced } (not_synced: nothing stored and not covered). Categories for category terms come from ext_catalog items.'],
-          ['Cash Recon fill', 'routes/loyverse.js preview / apply read storedDays(); no Loyverse call. Preview gives synced_to, last_sync_ok_at, connection_id and each day\'s synced. Apply never fills a not_synced day: 422 (NOT_SYNCED) when it is the only day asked, else skipped as not_synced (not_yet for a future day in a Retrieve). POST /api/loyverse/venues/:venueId/sync (Cash Recon use) marks the connection and queues a sync. The fill window (LoyverseFillModal) shows Not synced yet and Sync now; ReconFillModal takes fillable(day) and names skip reasons.'],
+          ['Cash-up fill', 'routes/loyverse.js preview / apply read storedDays(); no Loyverse call. Preview gives synced_to, last_sync_ok_at, connection_id and each day\'s synced. Apply never fills a not_synced day: 422 (NOT_SYNCED) when it is the only day asked, else skipped as not_synced (not_yet for a future day in a Retrieve). POST /api/loyverse/venues/:venueId/sync (Cash-up use) marks the connection and queues a sync. The fill window (LoyverseFillModal) shows Not synced yet and Sync now; ReconFillModal takes fillable(day) and names skip reasons.'],
           ['GET /api/integrations/venues/:venueId/day?date=', 'Till reports view. { linked: false } or { linked, system, label, connection_name, location_name, currency, date (default: the latest stored day), synced, covered, synced_to, last_sync_ok_at, figures (pence: receipts, refund_receipts, gross_sales, refunds, discounts, net_sales, taxes, tips, surcharges, total_collected), payments [{ name, amount }], items [{ name, amount }] (top 20 by value) }. Another tenant\'s venue is refused.'],
           ['Pepper till_day', 'Reads the route above: a date with no trading day on our till but a linked other till answers from it (source "Loyverse (stored sales, synced to ...)", sales in Loyverse\'s terms, takings by payment type, top items by value, a note when not synced); our till\'s day gains other_till when the venue has both.'],
           ['Today', 'opsToday summary.sales (services/opsToday.js daySales(), for pos_reports view, which joins OPS_MODULES): { total_pence, currency, sources: [{ key, label, net_pence, synced }] } from our till\'s day figures (net) and the route above (Loyverse net sales, after refunds), read as the person with callApi. Home\'s Glance shows it as one chip.'],
@@ -188,8 +188,8 @@ export function Section() {
       <DataTable
         head={['Route', 'What it does']}
         rows={[
-          ['GET /api/square/oauth', 'Cash Recon view: { available, environment, redirect_url } (or { available: false }).'],
-          ['POST /api/square/oauth/start', 'Owner/admin + Cash Recon manage: { name } -> { url } (Square\'s authorize page with the signed state).'],
+          ['GET /api/square/oauth', 'Cash-up view: { available, environment, redirect_url } (or { available: false }).'],
+          ['POST /api/square/oauth/start', 'Owner/admin + Cash-up manage: { name } -> { url } (Square\'s authorize page with the signed state).'],
           ['GET /api/square/oauth/callback', 'No sign-in (Square\'s redirect URL): only renames code and state (or error) onto /integrations as square_code / square_state / square_error and redirects. The admin\'s Auth0 provider takes any ?code=&state= as its own callback, which is why they can\'t land on the page directly.'],
           ['POST /api/square/oauth/finish', '{ code, state }: readState() must give this tenant and person (403 before Square is asked otherwise); ObtainToken; the merchant read; a new connection (auth_kind oauth) or new tokens on the tenant\'s connection for that merchant; webhook set up, first sync queued.'],
           ['POST /api/square/connections', '{ name, access_token, environment }: checked with merchant(), sealed; the same merchant twice by token is 409.'],
@@ -198,14 +198,14 @@ export function Section() {
           ['PATCH /api/integrations/connections/:id', 'Now also { name } (any system).'],
           ['DELETE /api/integrations/connections/:id', 'disconnect(): webhook removed at the other till and revoke() where the connector has it (best effort), then the connection, its links and sales.'],
           ['GET /api/integrations/connections/:id/locations', 'The other till\'s locations, asked live with the connection\'s token.'],
-          ['PUT / DELETE /api/integrations/connections/:id/venues/:venueId', '{ location_id, day_starts_at }: links a venue to one of the account\'s locations (checked live; one venue per location; a new or moved link starts the history; moving to another system clears the Cash Recon mapping). DELETE unlinks; sales kept stay.'],
+          ['PUT / DELETE /api/integrations/connections/:id/venues/:venueId', '{ location_id, day_starts_at }: links a venue to one of the account\'s locations (checked live; one venue per location; a new or moved link starts the history; moving to another system clears the cash-up mapping). DELETE unlinks; sales kept stay.'],
           ['POST /webhooks/square/:token', 'Square\'s webhook (signed when the key is set).'],
         ]}
       />
       <P>
         pos_connections gains environment (production | sandbox), auth_kind (token | oauth), refresh_token and
         webhook_signature_key (both sealed: vault SEALED) with webhook_signature_hint, and token_expires_at; a unique
-        index on (tenant, system, merchant_id) for Square. Cash Recon&apos;s fill stays Loyverse&apos;s:{' '}
+        index on (tenant, system, merchant_id) for Square. Cash-up&apos;s fill stays Loyverse&apos;s:{' '}
         <Mono>reconLinks.js</Mono> and <Mono>reconRetrieve.js</Mono> now join <Mono>system = &apos;loyverse&apos;</Mono>,
         so a Square venue is not offered it. The every-till subjects, Today and till_day read Square&apos;s stored
         sales with Source Square unchanged. Tests: api/test/sales-square.test.mjs against
@@ -213,7 +213,7 @@ export function Section() {
         field names are from API v2 as remembered (outstanding item 47).
       </P>
       <InfoBox>
-        Loyverse field names come from what the Cash Recon fill already reads and the plan&apos;s section 2;
+        Loyverse field names come from what the cash-up fill already reads and the plan&apos;s section 2;
         Loyverse&apos;s documentation site couldn&apos;t be reached when this was built, so updated_at_min,
         show_deleted, /dining_options and POST /webhooks are as remembered and want checking against a real
         account (outstanding item 47). Tests: api/test/sales-import.test.mjs and

@@ -12,7 +12,7 @@ export function Section() {
     <section id="website-pepper" data-doc="">
       <H2>Pepper in the page builder</H2>
       <P>
-        22 Dec 2026, no migration of its own (docs/WEBSITE_BUILDER.md, Pepper in the page editor). Pepper adds,
+        22 Dec 2026, no migration of its own (docs/WEBSITE_BUILDER.md, Pepper in the page). Pepper adds,
         moves, removes, fills and styles the blocks of the page open in the website&apos;s page builder. The model
         answers with a list of changes (ops); <Mono>applyPageAnswer()</Mono> in <Mono>shared/pageAssist.js</Mono> alone
         decides which go in and builds the page that comes out. The API sends the page back as the proposal, the

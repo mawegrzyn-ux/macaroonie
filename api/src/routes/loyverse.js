@@ -179,7 +179,7 @@ async function readDays(tenantId, venueId, dates) {
   return withTenant(tenantId, async tx => {
     const venue = await ownVenue(tx, tenantId, venueId)
     const link = await venueLink(tx, tenantId, venueId)
-    if (!link || link.system !== 'loyverse') throw httpError(422, 'This venue isn\'t linked to Loyverse yet. Link it on the Integrations page.')
+    if (!link || link.system !== 'loyverse') throw httpError(422, 'This venue isn\'t linked to Loyverse yet. Link it on the Sales imports page.')
     const fields = mappedFields(await reconFields(tx, tenantId, venueId), link.mappings)
     const figures = await storedDays(tx, tenantId, link, dates, { categories: needsCategories(link.mappings) })
     return { venue, link, fields, figures }
@@ -355,7 +355,7 @@ export default async function loyverseRoutes(app) {
     const body = MappingsBody.parse(req.body)
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
-      if (!(await loadLink(tx, req.tenantId, venueId))) throw httpError(422, 'Link this venue to a Loyverse store first (Integrations).')
+      if (!(await loadLink(tx, req.tenantId, venueId))) throw httpError(422, 'Link this venue to a Loyverse store first (Sales imports).')
       const fields = await reconFields(tx, req.tenantId, venueId)
       const mappings = {}
       for (const group of MAPPING_GROUPS) {
@@ -446,8 +446,8 @@ export default async function loyverseRoutes(app) {
     const link = await withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
       const l = await venueLink(tx, req.tenantId, venueId)
-      if (!l || l.system !== 'loyverse') throw httpError(422, 'This venue isn\'t linked to Loyverse yet. Link it on the Integrations page.')
-      if (l.status === 'paused') throw httpError(409, 'Syncing is paused for this Loyverse account (Integrations).')
+      if (!l || l.system !== 'loyverse') throw httpError(422, 'This venue isn\'t linked to Loyverse yet. Link it on the Sales imports page.')
+      if (l.status === 'paused') throw httpError(409, 'Syncing is paused for this Loyverse account (Sales imports).')
       await markRequested(tx, req.tenantId, l.connection_id)
       return l
     })
@@ -486,7 +486,7 @@ export async function applyLoyverseDays(tenantId, venueId, dates, { by = null, k
     }
     wanted = wanted.filter(d => !early.some(e => e.date === d))
   }
-  if (!fields.length) throw httpError(422, 'Nothing is mapped yet. Map fields in Cash reconciliation settings > Loyverse.')
+  if (!fields.length) throw httpError(422, 'Nothing is mapped yet. Map fields in Cash-up settings > Loyverse.')
   return withTenant(tenantId, async tx => {
     const filled = [], skipped = [...early], kept = []
     for (const date of wanted) {

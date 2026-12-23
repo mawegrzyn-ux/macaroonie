@@ -106,11 +106,11 @@ export const subjects = [
     one: 'option group',
     area: 'menus',
     module: 'menus',
-    about: 'The option groups on Menus, Variant groups (Size, Protein, Flavour), shared by every dish they are on.',
+    about: 'The option groups on Menus, Dish options (Size, Protein, Flavour), shared by every dish they are on.',
     from: 'menu_variant_groups',
     name: 'name',
     fields: {
-      name: text('name', { about: 'The group\'s name on the Variant groups page.' }),
+      name: text('name', { about: 'The group\'s name on the Dish options page.' }),
       display_name: text({ sql: "NULLIF(btrim({t}.display_name), '')" }, { label: 'Name guests see', empty: 'Same as its name', about: 'The display name guests and tills see; empty when it is the group\'s own name.' }),
       price_mode: choice('price_mode', PRICE_MODES, { label: 'Pricing' }),
       min_picks: number('min_select', { label: 'Picks at least', decimals: 0 }),
@@ -175,7 +175,7 @@ export const subjects = [
     one: 'tag',
     area: 'menus',
     module: 'menus',
-    about: 'The allergens (the 14 UK allergens and any of your own) and dietary tags (Vegan, Spicy) on Menus, Allergens & dietary.',
+    about: 'The allergens (the 14 UK allergens and any of your own) and dietary tags (Vegan, Spicy) on Menus, Allergen and diet tags.',
     from: 'menu_dietary_tags',
     name: 'name',
     fields: {

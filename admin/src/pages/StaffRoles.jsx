@@ -84,7 +84,7 @@ export default function StaffRoles() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={BadgeCheck} title="Roles">
+      <PageHeader icon={BadgeCheck} title="Job roles">
         {canManage && (
           <button type="button" onClick={() => setEditing('new')}
             className="h-12 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">

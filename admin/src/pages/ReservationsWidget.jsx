@@ -131,7 +131,7 @@ export default function ReservationsWidget() {
 
   // The page's own bar. The links to the two pages it belongs with sit
   // under the intro, so the title is never cut short on a phone.
-  const header = <PageHeader icon={CalendarCheck} title="Reservations widget" />
+  const header = <PageHeader icon={CalendarCheck} title="Booking widget" />
 
   if (isLoading) {
     return <div className="flex flex-col h-full overflow-hidden" data-testid="reservations-widget-page">
@@ -150,10 +150,10 @@ export default function ReservationsWidget() {
     <div className="flex-1 overflow-y-auto">
     <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
       <p className="text-sm text-muted-foreground" data-testid="rw-intro">
-        These settings apply to every Reservations widget across all your venues unless
+        These settings apply to every Booking widget across all your venues unless
         overridden on a specific embed (page-builder block or external embed code).
         Live preview shows below — what you see here is what visitors see. To put the
-        widget on a page, add the Reservations widget block in the Page builder.
+        widget on a page, add the Booking widget block in the Page builder.
       </p>
 
       {/* The widget goes onto a page as a block in the page builder */}
@@ -362,7 +362,7 @@ export default function ReservationsWidget() {
                   settings: form,
                   theme: tenantSite?.theme,
                 })}
-                title="Reservations widget preview"
+                title="Booking widget preview"
                 style={{
                   width: '100%', minHeight: 720, border: '1px solid var(--border)',
                   borderRadius: 8, background: 'transparent',

@@ -1901,7 +1901,7 @@ export default async function menusRoutes(app) {
          WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
          RETURNING *
       `
-      if (!g) throw httpError(404, 'Variant group not found')
+      if (!g) throw httpError(404, 'Option group not found')
 
       const keepIds = []
       const options = []
@@ -1946,7 +1946,7 @@ export default async function menusRoutes(app) {
       DELETE FROM menu_variant_groups WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
       RETURNING id
     `)
-    if (!row) throw httpError(404, 'Variant group not found')
+    if (!row) throw httpError(404, 'Option group not found')
     return { ok: true }
   })
 
@@ -1959,7 +1959,7 @@ export default async function menusRoutes(app) {
       const [src] = await tx`
         SELECT * FROM menu_variant_groups WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `
-      if (!src) throw httpError(404, 'Variant group not found')
+      if (!src) throw httpError(404, 'Option group not found')
       await tx`
         UPDATE menu_variant_groups SET sort_order = sort_order + 1
          WHERE tenant_id = ${req.tenantId} AND sort_order > ${src.sort_order}

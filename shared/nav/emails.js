@@ -11,8 +11,9 @@ export const pages = [
     description: 'Every email guests get, for bookings, orders, gift vouchers, loyalty, kiosk receipts and booking change codes: the design of each one and the look round them all, the sender, and what was sent.',
   },
   {
-    path: '/email-monitoring', label: 'Email monitor', menuLabel: 'Monitor', icon: 'Activity', module: 'email_templates',
+    path: '/email-monitoring', label: 'Emails sent', icon: 'Activity', module: 'email_templates',
     section: 'Brand & web', parent: '/email-templates', order: 10, catalogOrder: 800,
+    asks: ['email monitor', 'email monitoring'],
     keywords: 'email monitor sendgrid bounces blocks spam suppressions delivery log sent',
     description: 'Whether emails arrive: sent, bounced and blocked addresses, with the log of what was sent.',
   },

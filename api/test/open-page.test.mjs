@@ -57,7 +57,7 @@ test('open_page finds a designer by its own name and says what the page is for',
     ['screen walls', '/screens/walls', 'Screen walls'],
     ['menu print designer', '/menus/print-designs', 'Menu print designer'],
     ['page builder', '/website/builder', 'Page builder'],
-    ['reservations widget', '/website/reservations-widget', 'Reservations widget'],
+    ['reservations widget', '/website/reservations-widget', 'Booking widget'],
   ]) {
     const { error, out, text } = await openPage(token, asked)
     assert.equal(error, false, asked + ': ' + text.slice(0, 200))

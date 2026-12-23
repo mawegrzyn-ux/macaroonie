@@ -4,16 +4,16 @@
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'cash-recon'
-export const label = 'Cash Reconciliation'
+export const label = 'Cash-up'
 export const order = 160
 
 // ── CASH RECONCILIATION ────────────────────────────
 export function Section() {
   return (
     <section id="cash-recon" data-help="">
-      <H2>Cash Reconciliation</H2>
+      <H2>Cash-up</H2>
       <P>
-        The <strong>Cash recon</strong> page (in the menu) is your daily till declaration
+        The <strong>Cash-up</strong> page (in the menu) is your daily till declaration
         and weekly reconciliation — income, service charges &amp; tips, takings, petty
         cash expenses, and staff wages, all per venue.
       </P>
@@ -119,10 +119,10 @@ export function Section() {
         cash. Vouchers sold online or from the office never reach a day's cash-up.
       </P>
       <P>
-        From the till, a closed day fills these for you once Store tech → Cash Recon link maps{' '}
+        From the till, a closed day fills these for you once Store tech → Till to cash-up maps{' '}
         <strong>Money vouchers sold</strong> to the not-sales source, <strong>Item vouchers sold</strong> to a source
         that counts as sales, and <strong>Gift vouchers taken</strong> to a payment channel with Counts as cash off
-        (Help, Till, Gift vouchers in the X, the Z and Cash Recon). A voucher sale refunded on a later day comes off
+        (Help, Till, Gift vouchers in the X, the Z and Cash-up). A voucher sale refunded on a later day comes off
         what it was sold under that day, not off the food. Don&apos;t map Money vouchers sold to a source that
         counts as sales: the voucher and then the meal it pays for would both be income. A dish (item) voucher is
         the other way round: the dish it covers is sold at nothing when it is eaten, and its VAT is on the day it is
@@ -189,8 +189,8 @@ export function Section() {
       <P>
         The <strong>Filled from other systems</strong> box at the top of each tab lists those
         systems; tap one to change what it fills: tills and kiosks open{' '}
-        <strong>Store tech → Cash Recon link</strong>, Loyverse and GloriaFood open their own
-        tabs here. Online orders don't fill Cash Recon yet, so they don't show.
+        <strong>Store tech → Till to cash-up</strong>, Loyverse and GloriaFood open their own
+        tabs here. Online orders don't fill the cash-up yet, so they don't show.
       </P>
       <H3>Staff list — Fixed or Hourly</H3>
       <P>
@@ -204,7 +204,7 @@ export function Section() {
         your staff list, or someone added on the Wages page or the Week staff list widget, starts
         with their weekly amount if they're Fixed per week, and blank otherwise (hourly, per-day
         and per-shift pay depends on the rota). The quickest way to fill a week from the rota is
-        the <strong>Fill Cash Recon wages</strong> button on the Rota page. Typing a Total on the
+        the <strong>Fill cash-up wages</strong> button on the Rota page. Typing a Total on the
         Wages list sets that week's amount directly.
       </P>
       <H3>Service charge sources — Takings/Income effect</H3>
@@ -266,18 +266,18 @@ export function Section() {
       </P>
       <H3>Fill from Loyverse</H3>
       <P>
-        If the venue sells through a <strong>Loyverse</strong> till, Cash Recon can fill a day's
+        If the venue sells through a <strong>Loyverse</strong> till, Cash-up can fill a day's
         income, service charges and takings from Loyverse instead of you typing them in. The Loyverse
-        account and the venue's store are set up on the <strong>Integrations</strong> page (see
-        Integrations); the mapping is set once per venue in Cash Recon settings (gear icon) &gt;{' '}
+        account and the venue's store are set up on the <strong>Sales imports</strong> page (see
+        Sales imports); the mapping is set once per venue in Cash-up settings (gear icon) &gt;{' '}
         <strong>Loyverse</strong> (owners and admins):
       </P>
       <DataTable
         head={['Step', 'What to do']}
         rows={[
-          ['1. Connect the account', 'On the Integrations page (Money > Integrations) tap Connect a till and paste a Loyverse access token (Loyverse Back Office > Integrations > Access tokens). It is checked with Loyverse before it is saved, stored encrypted and never shown again.'],
+          ['1. Connect the account', 'On the Sales imports page (Money > Sales imports) tap Connect a till and paste a Loyverse access token (Loyverse Back Office > Integrations > Access tokens). It is checked with Loyverse before it is saved, stored encrypted and never shown again.'],
           ['2. Link the store', 'On the same page tap Link a venue: choose the venue, its Loyverse store and when its trading day starts (sales before that time count on the day before; e.g. 04:00 if you trade past midnight).'],
-          ['3. Open the Loyverse tab', 'Back in Cash Recon settings > Loyverse, the venue shows its store and day start, with a link to change them on Integrations.'],
+          ['3. Open the Loyverse tab', 'Back in Cash-up settings > Loyverse, the venue shows its store and day start, with a link to change them on Integrations.'],
           ['4. Map the lines', 'Each income source, service charge source and payment channel gets a list of Loyverse figures. Tap Add, choose Add (+) or Subtract (-), then a figure. The line is filled with the sum. Tap + or - on a figure to flip it, or x to remove it. Lines with nothing mapped are never changed.'],
           ['5. Save', 'Nothing is kept until you tap Save. Match payment types by name maps each payment channel to the Loyverse payment type with the same name in one go.'],
         ]}
@@ -304,7 +304,7 @@ export function Section() {
         Then tap <strong>Retrieve</strong> on a day (top of the day) or a week (top of
         the week grid or week cards), or use the <strong>Import from Loyverse / GloriaFood</strong>{' '}
         widget on a dashboard (see Cash Dashboard). A window shows each mapped line with the Loyverse figure and
-        what Cash Recon has now ("same now", "empty now" or the current amount), plus the
+        what Cash-up has now ("same now", "empty now" or the current amount), plus the
         day's receipts, gross sales and any payment types Loyverse took money on that are not
         mapped to a channel. Tick the days to fill and tap <strong>Fill</strong>. Only mapped lines
         are written, their notes stay, and <strong>submitted days are never changed</strong>
@@ -312,7 +312,7 @@ export function Section() {
         mapped lines. A day where refunds were bigger than sales can show a minus figure.
       </P>
       <P>
-        The figures come from the Loyverse receipts Macaroonie has already stored (the Integrations
+        The figures come from the Loyverse receipts Macaroonie has already stored (the Sales imports
         page keeps them in step with Loyverse), not from Loyverse at the moment you fill, so the
         window opens quickly and shows the same figures as reports. The top of the window says how
         far the sync has reached. A day nothing has come in for yet shows <strong>Not synced
@@ -322,17 +322,17 @@ export function Section() {
       </P>
       <InfoBox type="tip">
         If Loyverse stops accepting the token (it was deleted or the account changed), syncing
-        stops and the Integrations page shows the error. Make a new token in Loyverse and use{' '}
+        stops and the Sales imports page shows the error. Make a new token in Loyverse and use{' '}
         <strong>Replace token</strong>.
       </InfoBox>
       <H3>Fill from GloriaFood</H3>
       <P>
-        If guests order through <strong>GloriaFood</strong>, Cash Recon can fill a day&apos;s income,
+        If guests order through <strong>GloriaFood</strong>, Cash-up can fill a day&apos;s income,
         service charges and takings from the venue&apos;s accepted GloriaFood orders, including how
         they were paid. GloriaFood only hands orders over as it accepts them (it has no history to
         read back), so orders count from the day you link the venue onwards; for earlier days, import
         GloriaFood&apos;s order export (see Import past GloriaFood orders below). Set it up once per
-        venue in Cash Recon settings (gear icon) &gt; <strong>GloriaFood</strong> (owners and admins):
+        venue in Cash-up settings (gear icon) &gt; <strong>GloriaFood</strong> (owners and admins):
       </P>
       <DataTable
         head={['Step', 'What to do']}
@@ -370,7 +370,7 @@ export function Section() {
       <H3>See a day&apos;s GloriaFood orders</H3>
       <P>
         On a day, tap <strong>GloriaFood orders</strong> (next to Fill from GloriaFood; it also shows
-        after the day is submitted, and to people who can only view Cash Recon). The window lists every
+        after the day is submitted, and to people who can only view Cash-up). The window lists every
         GloriaFood order on that trading day, the same way a fill counts them (your day rule and trading
         day start), with the orders counted, order totals, tips and the total by payment method at the
         top. Tap an order for its times, subtotal, delivery fee, service fees, tip, tax and how it was
@@ -382,7 +382,7 @@ export function Section() {
       <H3>Import past GloriaFood orders</H3>
       <P>
         For days before the venue was linked, export the order list (CSV, or the same saved as Excel)
-        from the GloriaFood admin panel for that restaurant and import it in Cash Recon settings &gt;
+        from the GloriaFood admin panel for that restaurant and import it in Cash-up settings &gt;
         <strong> GloriaFood</strong> &gt; <strong>Import past orders</strong> (owners and admins; link the
         venue first). Choose the file and the window shows what it found before anything is saved: how
         many orders to add, the dates, the accepted total by payment, rows it can&apos;t use (with the

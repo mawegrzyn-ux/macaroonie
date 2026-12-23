@@ -20,8 +20,9 @@ export const pages = [
     description: 'Design how the self-order kiosks look and work: colours, start screen, menu layout, choices, paying and the order done screen.',
   },
   {
-    path: '/pos/kiosk-analytics', label: 'Kiosk analytics', icon: 'Activity', module: 'pos_reports',
+    path: '/pos/kiosk-analytics', label: 'Kiosk reports', icon: 'Activity', module: 'pos_reports',
     section: 'Money', order: 20, catalogOrder: 430,
+    asks: ['kiosk analytics'],
     keywords: 'kiosk analytics journeys visits replay funnel behaviour watch',
     description: 'How guests use the kiosks: where they give up, time on each screen, popular dishes, and a replay of each visit.',
   },

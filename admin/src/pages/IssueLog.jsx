@@ -370,7 +370,7 @@ export default function IssueLog() {
     <div className="h-full overflow-y-auto">
       <div className="p-6 max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold">Issue log</h1>
+          <h1 className="text-2xl font-bold">Report a problem</h1>
           {canManage && (
             <button
               onClick={() => setShowCreate(true)}

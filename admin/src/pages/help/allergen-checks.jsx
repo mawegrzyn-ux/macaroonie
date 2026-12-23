@@ -19,7 +19,7 @@ export function Section() {
     <section id="allergen-checks" data-help="">
       <H2>Allergens and calories from recipes</H2>
       <P>
-        What a dish declares on its menu (the Allergen matrix) is what guests are told. Macaroonie can check that
+        What a dish declares on its menu (the Allergens by dish page) is what guests are told. Macaroonie can check that
         declaration against what the dish is really made of: the allergens of each ingredient&apos;s supplier product,
         through the dish&apos;s recipe, the prep recipes inside it and what its options add. Where they differ, the
         Recipes page says so, and a person decides.
@@ -112,8 +112,8 @@ export function Section() {
       <P>
         With Recipes manage and Menus manage, tick the differences you agree with and tap <strong>Accept</strong>, then{' '}
         <strong>Yes, change the draft</strong>. The dish&apos;s allergens change in the menu&apos;s <strong>draft</strong>,
-        exactly as the Allergen matrix would save them; guests still see the old declaration until you publish the
-        menu&apos;s allergens (Menus, Allergen matrix, Publish). The check shows &quot;draft not live yet&quot; until then.
+        exactly as the Allergens by dish page would save them; guests still see the old declaration until you publish the
+        menu&apos;s allergens (Menus, Allergens by dish, Publish). The check shows &quot;draft not live yet&quot; until then.
         Differences you didn&apos;t tick stay open: the check shows them again on their own, unticked, saying who left them
         unticked and when, so the next person sees they were looked at. Accepting them is a new Accept with its own Yes;
         to keep the declaration as it is for good, Dismiss them with a note. Only what you ticked, of what differs when you tap Yes, is accepted. Without Menus manage
