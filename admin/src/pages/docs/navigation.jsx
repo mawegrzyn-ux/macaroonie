@@ -159,6 +159,18 @@ export function Section() {
         the browser&apos;s own. The rules, no React: <Mono>undoRule.js</Mono>, tested by{' '}
         <Mono>api/test/shell-designer-undo.test.mjs</Mono>.
       </P>
+      <P>
+        When the server&apos;s copy comes back changed (a save, a return to the tab),{' '}
+        <Mono>{'freshCopy({ base, draft, fresh })'}</Mono> says what to do with it: <Mono>same</Mono>,{' '}
+        <Mono>take</Mono> (nothing here is unsaved: on screen through <Mono>quietly()</Mono>) or{' '}
+        <Mono>theirs</Mono> (someone else saved it under changes made here: those stay, the fresh copy is the new{' '}
+        <Mono>base</Mono>, so Discard changes shows it, and <Mono>DesignerBar</Mono>&apos;s <Mono>others</Mono>{' '}
+        says so in the words of <Mono>othersSaved()</Mono>). What a save answered is the base first, so a
+        page&apos;s own save is never someone else&apos;s. The kiosk, board, receipt and order flow designers, the
+        kitchen flow, and playlists and walls (<Mono>useForm()</Mono> in <Mono>pages/Screens.jsx</Mono>) go by it.
+        A read that fails in the background leaves the design on screen: the page for a design that isn&apos;t
+        there shows only when nothing is loaded, or on a 404 with nothing unsaved.
+      </P>
       <H3>Descriptions</H3>
       <P>
         Every menu entry has a very brief description of what it is for (migration 241, 12 Nov

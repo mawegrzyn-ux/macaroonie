@@ -20,7 +20,7 @@ import { Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, Pick, Segmented, T
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Fold, money } from './shared'
 import { TechPage } from './TechPage'
-import { AskFirst, Facts, WindowFoot } from './deviceParts'
+import { AskFirst, Facts, WindowFoot, useAtVenue } from './deviceParts'
 import { agoWords, cardsSentence, list as listWords } from './deviceWords'
 import StripeAccountCard, { useStripeAccount } from '@/components/orders/StripeAccountCard'
 
@@ -199,6 +199,7 @@ function AccountModal({ account, back = false, onClose }) {
 // Adding a machine: which account it is on, its name, then its code or the
 // machine itself from the account's list.
 function AddReaderModal({ venueId, accounts, canAddAccount, onAddAccount, onClose }) {
+  const atVenue = useAtVenue(venueId)
   const api = useApi()
   const qc = useQueryClient()
   const [accountId, setAccountId] = useState(accounts[0]?.id || 'test')
@@ -233,7 +234,7 @@ function AddReaderModal({ venueId, accounts, canAddAccount, onAddAccount, onClos
   const why = !name.trim() ? 'Give the card machine a name first.' : null
   const byCode = canPair && code.trim().length >= 3
   return (
-    <Modal title="Add a card machine" onClose={onClose}
+    <Modal title={'Add a card machine' + atVenue} onClose={onClose}
       footer={testing
         ? <WindowFoot label="Add the test card machine" busy={add.isPending} disabled={!!why} onSave={() => add.mutate({ provider: 'test', name: name.trim() })} onCancel={onClose} error={add.error} testid="card-reader-add-test" />
         : canPair

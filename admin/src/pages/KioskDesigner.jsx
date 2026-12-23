@@ -59,12 +59,12 @@ import { ColourPicker, useThemeColours, inkOn } from '@/components/ColourPicker'
 import {
   Ask, Btn, Check, DateButton, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, NumberBox, Pick, Segmented, SortableRows, btnCls, inputCls,
 } from '@/components/kit'
-import { usePosVenue, usePosSetup, Fold, Picks } from '@/components/pos/shared'
+import { usePosVenue, usePosSetup, Fold, GoTo, Picks } from '@/components/pos/shared'
 import { kioskDesign } from '@/components/pos/KiosksSection'
 import { groupSays, ratioNote, showsOn } from '@/components/pos/kioskSetupWords'
 import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { DesignerBar, useUndo } from '@/components/layout/designer'
+import { DesignerBar, freshCopy, useUndo } from '@/components/layout/designer'
 
 const FONTS = [SYSTEM_FONT, ...KIOSK_FONTS]
 // Screens the preview can try the design on (Try on): each upright, in the
@@ -363,7 +363,7 @@ function PictureFit({ value, onChange, colors, testId }) {
 }
 
 function ColourRow({ name, label, value, onChange }) {
-  return <ColourPicker label={label} value={value} onChange={onChange} clear={CLEAR_COLORS.includes(name)} testId={'kd-colour-' + name} />
+  return <ColourPicker size="touch" label={label} value={value} onChange={onChange} clear={CLEAR_COLORS.includes(name)} testId={'kd-colour-' + name} />
 }
 
 // The website theme as a starting set: its colours, with black or white
@@ -535,7 +535,7 @@ function BrandPanel({ d, set }) {
         </Quiet>
         <div className="space-y-3" data-testid="kd-part-colours">
           {PART_COLORS.map(k => (
-            <ColourPicker key={k} label={COLOR_LABELS[k]} value={d.brand.colors[k]} optional
+            <ColourPicker key={k} size="touch" label={COLOR_LABELS[k]} value={d.brand.colors[k]} optional
               placeholder={PART_FOLLOWS[k] ? 'Same as ' + COLOR_LABELS[PART_FOLLOWS[k]] : 'As it suits'}
               fallback={partSolid[k]} testId={'kd-colour-' + k}
               onChange={v => set('brand', b => ({ colors: { ...b.colors, [k]: v || null } }))} />
@@ -693,7 +693,7 @@ function LanguagesPanel({ d, set }) {
       </Field>
       <Quiet>
         Your dishes, options and the words you type show as written until they are translated, on{' '}
-        <Link to="/menus/translations" className="underline font-medium text-foreground">Menu translations</Link>.
+        <GoTo to="/menus/translations">Menu translations</GoTo>.
       </Quiet>
     </>
   )
@@ -1810,21 +1810,36 @@ function KioskDesigner() {
   const [pepperBusy, setPepperBusy] = useState(false)
   const saved = useRef(null)
   const [savedKey, setSavedKey] = useState('')
-  const keyOf = x => JSON.stringify({ name: x.name.trim(), settings: normaliseDesign(x.settings) })
+  const partsOf = x => ({ name: x.name.trim(), settings: normaliseDesign(x.settings) })
+  const keyOf = x => JSON.stringify(partsOf(x))
   const loadedFor = useRef(null)
   const [openId, setOpenId] = useState(null) // the design the draft is of, for Undo
+  const [others, setOthers] = useState(false) // someone else saved it under changes made here
+  const now = useRef(null)
+  now.current = draft
   const history = useUndo(draft, setDraft, { key: openId, off: !canManage || pepperBusy })
   useEffect(() => {
-    if (!row || loadedFor.current === row.id) return
-    loadedFor.current = row.id
-    setOpenId(row.id)
+    if (!row) return
     const x = { name: row.name, settings: normaliseDesign(row.settings) }
-    saved.current = x
-    setDraft(x)
-    setSavedKey(keyOf(x))
-    setBoxOpen(null)
-    setStale(null)
-  }, [row])
+    const has = () => { saved.current = x; setSavedKey(keyOf(x)) }
+    if (loadedFor.current !== row.id) {
+      loadedFor.current = row.id
+      setOpenId(row.id)
+      has()
+      setDraft(x)
+      setOthers(false)
+      setBoxOpen(null)
+      setStale(null)
+      return
+    }
+    // A fresh copy waits while Pepper writes: its answer goes in only over the draft it was asked about.
+    if (pepperBusy) return
+    const how = freshCopy({ base: partsOf(saved.current), draft: partsOf(draft), fresh: partsOf(x) })
+    if (how === 'same') return
+    has()
+    setOthers(how === 'theirs')
+    if (how === 'take') { history.quietly(() => setDraft(x)); pepper.close() }
+  }, [row, pepperBusy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const design = useMemo(() => (draft ? normaliseDesign(draft.settings) : null), [draft?.settings]) // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!draft && keyOf(draft) !== savedKey
@@ -1841,11 +1856,15 @@ function KioskDesigner() {
   }
 
   const save = useMutation({
-    mutationFn: () => api.put('/pos/kiosk-designs/' + id, { name: draft.name.trim(), settings: design }),
-    onSuccess: out => {
+    mutationFn: sent => api.put('/pos/kiosk-designs/' + id, partsOf(sent)),
+    onSuccess: (out, sent) => {
       const x = { name: out.name, settings: out.settings }
       saved.current = x
       setSavedKey(keyOf(x))
+      setOthers(false)
+      // As the server tidied it, unless something was changed while it was saving.
+      if (now.current === sent && keyOf(sent) !== keyOf(x)) history.quietly(() => setDraft(x))
+      qc.setQueryData(['kiosk-designs'], list => list?.map(d => (d.id === out.id ? { ...d, ...out } : d)))
       qc.invalidateQueries({ queryKey: ['kiosk-designs'] })
       qc.invalidateQueries({ queryKey: ['pos-setup'] })
       // Saved: Pepper's Undo ends. Translations of the words it wrote still hold the old words.
@@ -1915,7 +1934,7 @@ function KioskDesigner() {
   const back = () => navigate('/pos/kiosk-designs')
 
   if (isLoading) return <div className="p-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" /></div>
-  if (error) return <div className="p-6 max-w-lg"><ErrorNote error={error} /></div>
+  if (error && !designs) return <div className="p-6 max-w-lg"><ErrorNote error={error} /></div>
   if (!row) {
     return (
       <div className="p-6 max-w-3xl">
@@ -1947,7 +1966,7 @@ function KioskDesigner() {
   return (
     <div className="h-full flex flex-col overflow-hidden" data-testid="kiosk-designer">
       <DesignerBar name={draft.name.trim() || 'Kiosk design'} back="All kiosk designs" onBack={back} backTestid="kd-back" perm={perm}
-        dirty={dirty} history={history} save={save} onSave={() => save.mutate()} saveTestid="kd-save" saveOff={!draft.name.trim() || !!writing} onDiscard={discard}>
+        dirty={dirty} history={history} save={save} onSave={() => save.mutate(draft)} saveTestid="kd-save" saveOff={!draft.name.trim() || !!writing} onDiscard={discard} others={others && 'this design'}>
         <Btn className="md:hidden" onClick={() => setPane(p => (p === 'preview' ? 'settings' : 'preview'))} data-testid="kd-pane">{pane === 'preview' ? 'Settings' : 'Preview'}</Btn>
       </DesignerBar>
       {(writing?.scope === 'design' || pepper.done || pepperNote || (stale && !dirty)) && (

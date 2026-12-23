@@ -27,6 +27,9 @@ test('how long ago, in words', () => {
   assert.equal(agoText(ago(4 * 60_000), now), '4 min ago')
   assert.equal(agoText(ago(2 * 3600_000), now), '2 h ago')
   assert.equal(agoText(ago(3 * 86400_000), now), '19 Nov')
+  // Whole ones gone by, as the list beside it says "1 hour".
+  assert.equal(agoText(ago(100 * 60_000), now), '1 h ago')
+  assert.equal(agoText(ago(46.6 * 60_000), now), '46 min ago')
 })
 
 // A venue's board as GET /api/tech-board/venues/:venueId gives it.
@@ -119,6 +122,33 @@ test('a printer on a venue hub that is down says Hub down, not Set up or the hub
   // Back online and reporting: the hub's own words again.
   const back = { ...hub, last_seen_at: ago(20_000) }
   assert.deepEqual(printerState(printer({ status_at: ago(30_000) }), { devices: [back] }, now).slice(1), ['warn', 'Paper low'])
+})
+
+test('a printer on the network is Ready only while a venue hub is there to print on it', () => {
+  const hub = (extra = {}) => ({ id: 'h1', kind: 'hub', name: 'Office hub', paired: true, last_seen_at: ago(3 * 86400_000), ...extra })
+  const net = { id: 'p1', name: 'Grill', is_active: true, connection: 'hub', host: '10.0.0.9', status: { online: true }, status_at: ago(3 * 86400_000), jobs: {} }
+  const state = (...devices) => printerState(net, { devices }, now)
+  assert.deepEqual(state(hub()), ['Office hub is offline (seen 19 Nov)', 'warn', 'Hub down'], 'not the Ready it said three days ago')
+  assert.deepEqual(state(hub({ last_seen_at: null })), ['Office hub hasn\'t been heard from yet', 'warn', 'Hub down'])
+  assert.deepEqual(state(hub({ paired: false })).slice(1), ['warn', 'No hub'])
+  assert.deepEqual(state(hub({ revoked_at: ago(1) })).slice(1), ['warn', 'No hub'])
+  assert.deepEqual(state(hub({ last_seen_at: ago(1000) })).slice(1), ['ok', 'Ready'])
+  // Any hub of the venue takes its tickets: one of two is enough, and the last one to go counts.
+  const spare = hub({ id: 'h2', name: 'Spare', last_seen_at: ago(4 * 60_000) })
+  assert.deepEqual(state(hub(), spare).slice(1), ['ok', 'Ready'])
+  const gone = hub({ id: 'h3', name: 'Unlinked', paired: false, last_seen_at: ago(1000) })
+  const tile = techTiles({ devices: [hub(), spare, gone], printers: [net] }, { now }).find(t => t.kind === 'printer')
+  assert.deepEqual([tile.until, tile.then], [new Date(now + 60_000).toISOString(), { tone: 'warn', word: 'Hub down' }])
+  // Not set up is still that first.
+  assert.equal(printerState({ ...net, host: '' }, { devices: [hub()] }, now)[2], 'Set up')
+})
+
+test('a printer plugged into a till that has gone quiet isn\'t called Ready', () => {
+  const p = { id: 'p1', name: 'Bar', is_active: true, connection: 'device', device_id: 't1', jobs: {} }
+  const state = last_seen_at => printerState(p, { devices: [{ id: 't1', kind: 'terminal', name: 'Till 1', paired: true, last_seen_at }] }, now)
+  assert.deepEqual(state(ago(60_000)), ['Printed by Till 1, seen 1 min ago', 'ok', 'Ready'])
+  assert.deepEqual(state(ago(3 * 3600_000)), ['Printed by Till 1, seen 3 h ago', 'muted', 'Not checked'])
+  assert.deepEqual(state(null), ['Printed by Till 1, not heard from yet', 'muted', 'Not checked'])
 })
 
 test('groups: one per kind of kit, in the board\'s order, worst first, with a badge', () => {
@@ -242,9 +272,9 @@ test('each tile says when its state runs out and what it becomes', () => {
   // A printer on the hub says Hub down when the hub does, failed tickets or not.
   assert.deepEqual([t['printer:p1'].until, t['printer:p1'].then], [new Date(now + 60_000).toISOString(), { tone: 'warn', word: 'Hub down' }])
   assert.deepEqual([t['printer:p2'].word, t['printer:p2'].then], ['2 failed', { tone: 'warn', word: 'Hub down' }])
-  // Plugged into a till, or on the network: the hub's word, nothing timed.
-  assert.equal(t['printer:p3'].until, null)
-  assert.equal(t['printer:p4'].until, null)
+  // On the network the venue's hub prints it too. Plugged into a till already quiet: nothing runs out.
+  assert.deepEqual([t['printer:p4'].word, t['printer:p4'].until, t['printer:p4'].then], ['Ready', new Date(now + 60_000).toISOString(), { tone: 'warn', word: 'Hub down' }])
+  assert.deepEqual([t['printer:p3'].word, t['printer:p3'].until], ['Not checked', null])
   // Menu screens have the shorter cut-off; one with a problem goes offline too.
   assert.deepEqual([t['screen:s1'].until, t['screen:s1'].then], [new Date(now + 30_000).toISOString(), { tone: 'bad', word: 'Offline' }])
   assert.deepEqual([t['screen:s2'].word, t['screen:s2'].then.word], ['Problem', 'Offline'])
@@ -264,7 +294,7 @@ test('a menu screen ageing what it read says what the Tech board says at the sam
   const late = ageTiles(read, now + 5 * 60_000)
   const till = late.find(x => x.name === 'Till 1')
   assert.deepEqual([till.tone, till.word, till.until, till.then], ['bad', 'Offline', null, null])
-  assert.equal(seenText(till, now + 5 * 60_000), 'seen 10 min ago', 'when it was last heard, from the screen\'s clock')
+  assert.equal(seenText(till, now + 5 * 60_000), 'seen 9 min ago', 'when it was last heard (9 and a half minutes), from the screen\'s clock')
   // The hub's inner ring empties as its copy gets older.
   const ring = at => ageTiles(read, at).find(x => x.kind === 'hub').ring.fresh
   assert.deepEqual([ring(now), ring(now + 5 * 60_000), ring(now + 10 * 60_000)], [copyFresh(ago(5 * 60_000), now), 0.33, 0])

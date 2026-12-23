@@ -68,8 +68,8 @@ export function Section() {
       <P>
         Each type keeps its own link to the restaurant. A kiosk switched to a till and back is still the
         same kiosk, still linked; while the tablet shows another type, Store tech shows the kiosk as
-        offline. To stop a tablet being a kiosk for good, Disconnect it in its staff panel (or remove it
-        in Store tech). A tablet that isn&apos;t linked yet also has <strong>Change device type</strong> on
+        offline. To stop a tablet being a kiosk for good, Disconnect it in its staff panel (or take it
+        off in Store tech). A tablet that isn&apos;t linked yet also has <strong>Change device type</strong> on
         its setup screen, and if the app can&apos;t reach Macaroonie it says so, tries again every five
         seconds and offers <strong>Change device type</strong> too.
       </P>

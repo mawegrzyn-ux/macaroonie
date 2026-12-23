@@ -126,3 +126,17 @@ test('which flow the kitchen follows, and where a design is used', () => {
   assert.equal(words.usedOnWords({ screens: [], venues: 0 }), 'Not on any kitchen screen yet.')
   assert.equal(words.freeName('Prep station', [{ name: 'prep  station' }]), 'Prep station 2')
 })
+
+test('a link\'s panel says what the link does, also when Undo changes it underneath', () => {
+  const eat = { kind: 'order_type', id: 'eat' }
+  const is = (targets, exclude, tapped) => words.linkMode(link(null, 'wok', targets, { exclude }), tapped)
+  assert.equal(is([], false), 'every')
+  assert.equal(is([eat], false), 'only')
+  assert.equal(is([eat], true), 'except')
+  // Nothing picked yet: the one tapped, so that there is something to pick from.
+  assert.equal(is([], false, 'only'), 'only')
+  assert.equal(is([], true, 'except'), 'except')
+  // Tapped All but some, then Undo: once to Only some with its pick, twice to every dish.
+  assert.equal(is([eat], false, 'except'), 'only')
+  assert.equal(is([], false, 'except'), 'every')
+})

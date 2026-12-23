@@ -129,6 +129,6 @@ export function flowsSentence(flows = []) {
   if (!flows.length) return 'Suggest a dish, or add a charge, without staff having to remember.'
   const on = flows.filter(f => f.on).length
   const wrong = flows.filter(f => f.problems?.length).length
-  return (on === flows.length ? (on === 1 ? '1 order flow, and it is on.' : (on === 2 ? 'Both' : 'All ' + on) + ' order flows are on.') : on + ' of ' + count(flows.length, 'order flow') + ' ' + (on === 1 ? 'is' : 'are') + ' on.')
+  return (on === flows.length ? (on === 1 ? '1 order flow, and it is on.' : (on === 2 ? 'Both' : 'All ' + on) + ' order flows are on.') : (on ? on + ' of ' + flows.length + ' order flows ' + (on === 1 ? 'is' : 'are') + ' on.' : flows.length === 1 ? '1 order flow, and it is switched off.' : (flows.length === 2 ? 'Both' : 'All ' + flows.length) + ' order flows are switched off.'))
     + (wrong ? ' ' + (wrong === 1 ? '1 needs' : wrong + ' need') + ' finishing first.' : '')
 }

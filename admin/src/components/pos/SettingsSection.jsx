@@ -1,7 +1,7 @@
 // src/components/pos/SettingsSection.jsx
 //
 // Store tech > Receipts and payments, and Till to cash-up. Each group has
-// its own Save and sends only its own fields. Settings are per venue
+// its own Save and sends only its own fields, of those what was changed. Settings are per venue
 // (pos_settings); tills pick changes up straight away (pos.config over the
 // socket, else on their next poll).
 
@@ -13,9 +13,10 @@ import { cn } from '@/lib/utils'
 import { TimeSelect } from '@/components/staff/shared'
 import { Check, EmptyPage, Field, Section, Segmented, btnCls, inputCls } from '@/components/kit'
 import { MANAGER_ACTIONS } from '@shared/pos/permissions.js'
+import { useShellLeave } from '@/components/layout/leaveGuard'
 import { DraftSave, GoTo, Picks, useDraft } from './shared'
 import { TechPage } from './TechPage'
-import { receiptsSentence, reconSentence } from './tillWords'
+import { changedOnly, receiptsSentence, reconSentence } from './tillWords'
 
 const LOGOUTS = [
   { value: 0, label: 'Never' },
@@ -25,7 +26,11 @@ const LOGOUTS = [
   { value: 300, label: '5 minutes' },
 ]
 
-/** One group's form and its Save: `read` takes its fields from the venue's settings, `body` is what it sends. */
+/**
+ * One group's form and its Save: `read` takes its fields from the venue's
+ * settings, `body` is what it sends. A field of the same name in both is left
+ * out while it isn't changed (changedOnly()).
+ */
 function useGroup(venueId, settings, read, body) {
   const api = useApi()
   const qc = useQueryClient()
@@ -33,7 +38,10 @@ function useGroup(venueId, settings, read, body) {
   const saved = useMemo(() => read(settings), [settings])
   const draft = useDraft(saved)
   const save = useMutation({
-    mutationFn: form => api.patch(`/pos/venues/${venueId}/settings`, body(form)),
+    mutationFn: form => {
+      const changed = changedOnly(saved, form)
+      return api.patch(`/pos/venues/${venueId}/settings`, Object.fromEntries(Object.entries(body(form)).filter(([k]) => !(k in form) || k in changed)))
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
   })
   return { ...draft, save }
@@ -253,11 +261,12 @@ export function ReconSection({ venueId, setup, canManage = true }) {
   const venue = setup.venue?.name || 'this venue'
   const f = setup.recon_fields
   const empty = GROUPS.every(g => !f[g].length)
+  const leave = useShellLeave()
   return (
     <TechPage says={reconSentence(f, setup.settings.recon_map, !!setup.settings.recon_auto_fill, venue)}>
       {empty
         ? <EmptyPage title="The cash-up has no lines yet" text="Say what the cash-up at this venue is made of first: its income, how money is taken, and its charges and tips. That is behind the cog on the Cash-up page.">
-            <Link to="/cash-recon" className={btnCls('plain')}>Open Cash-up</Link>
+            <Link to="/cash-recon" onClick={leave.link('/cash-recon')} className={btnCls('plain')}>Open Cash-up</Link>
           </EmptyPage>
         : <FillLines key={'map' + venueId} venueId={venueId} setup={setup} canManage={canManage} />}
       <FillWhen key={'when' + venueId} venueId={venueId} settings={setup.settings} canManage={canManage} />

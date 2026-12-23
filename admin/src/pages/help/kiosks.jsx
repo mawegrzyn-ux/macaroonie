@@ -20,9 +20,9 @@ export function Section() {
         (an Android kiosk or a Windows touch PC).
       </P>
       <InfoBox type="info">
-        Card payments use a <strong>test card reader</strong> for now: the kiosk shows Approve and Decline
-        buttons and no money is taken. Real card terminals connect here later. Until then, let guests pay
-        at the counter (or offer both while you try it out).
+        To take cards a kiosk needs a <strong>card machine</strong>, picked in its settings (Store tech → Card
+        machines has them, see Card machines under Till). With none, guests pay at the counter. The test card
+        machine shows Approve and Decline buttons and takes no money: use it only to try things out.
       </InfoBox>
 
       <H3>Setting up (Store tech → Kiosks)</H3>
@@ -88,7 +88,9 @@ export function Section() {
         Nothing is kept until <strong>Save changes</strong>, at the top. <strong>Undo</strong> and{' '}
         <strong>Redo</strong> beside it step back and forward through what you changed since you opened the
         design (Ctrl Z and Ctrl Shift Z on a keyboard), <strong>Discard changes</strong> goes back to the last
-        save, and leaving with changes not saved asks first. On a phone, Settings and Preview take turns.
+        save, and leaving with changes not saved asks first. If someone else saves the same design while you are
+        changing it, yours stays on the screen and a note says so: Save changes puts yours in place of theirs,
+        Discard changes shows you theirs. On a phone, Settings and Preview take turns.
       </P>
       <P>
         <strong>Save as a new design</strong> (under the design&apos;s name) keeps what you see as a new design under a name you choose,
@@ -201,7 +203,7 @@ export function Section() {
         <li><strong>Message</strong>: words of your own under the rest, e.g. where to collect a takeaway. Translate them on Menus → Menu translations.</li>
         <li><strong>Each order type</strong>: every order type the preview&apos;s revenue stream offers is listed with what that stream asks its guests (a name, a tent or table number: not asked, asked, or must be given; set in Store tech → Revenue streams). When the screen would show something the type&apos;s guests are never asked for, an amber note says so (the name, say, for a type that doesn&apos;t ask for one), and what shows instead. Tick <strong>Show it another way</strong> to give a type its own big value, lines or message; anything left <em>As for every type</em> follows the settings above it. <strong>Show</strong> puts an example order of that type on the preview (a name and a tent only where the type asks for them) and keeps it there while you change things; <strong>Order done</strong> above the preview does the same for the first type.</li>
         <li><strong>Receipts</strong>: printed on the kiosk&apos;s receipt printer (none, the guest can print one, or always); a <strong>QR code</strong> the guest scans with their phone to see the receipt; and <strong>Email the receipt</strong>, where the guest types their email address on the kiosk&apos;s keyboard. Paid by card, the receipt goes straight away; paying at the counter, it goes as soon as the till takes payment (the kiosk tells the guest so).</li>
-        <li><strong>Shows for</strong>: how long the screen stays before the start screen comes back (5 to 120 seconds). It waits while a guest types an email address.</li>
+        <li><strong>Seconds it stays</strong>: how long the screen stays before the start screen comes back (5 to 120 seconds). It waits while a guest types an email address.</li>
       </ul>
       <P>
         The receipt page (the QR code&apos;s link) shows the order as the kiosk receipt design prints it
@@ -279,9 +281,9 @@ export function Section() {
       <P>
         <strong>Banner shape</strong> (under Menu, once there is a banner) sets the shape of every banner:
         Wide (16 by 7, as before), Short (3 by 1, so more of the menu shows below), Tall (16 by 9),
-        <strong> Picture&apos;s own shape</strong> (each banner as wide and high as its own picture or video, so a
+        <strong> The picture&apos;s own</strong> (each banner as wide and high as its own picture or video, so a
         logo or a poster fits without cropping; banners of different shapes change height as they take
-        turns) or <strong>Set your own</strong>: type the width and the height, any two whole numbers, such as
+        turns) or <strong>Your own</strong>: type the width and the height, any two whole numbers, such as
         4 by 1 for a thin strip or a picture&apos;s size in pixels (1920 by 600). A sketch beside them shows the
         shape. A banner can&apos;t be taller than it is wide (that shows square) or thinner than 10 by 1 (that
         shows as 10 by 1); the editor says so under the numbers. A banner is never more than about a third of the
@@ -290,7 +292,7 @@ export function Section() {
       </P>
       <InfoBox type="tip">
         A logo cut short at the bottom of a banner: pick <strong>Whole picture</strong>, or
-        <strong> Picture&apos;s own shape</strong> for the banner, and a colour behind it if the logo&apos;s
+        <strong> The picture&apos;s own</strong> for the banner, and a colour behind it if the logo&apos;s
         background is see-through.
       </InfoBox>
 

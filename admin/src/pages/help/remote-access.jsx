@@ -20,7 +20,7 @@ export function Section() {
 
       <H3>Linking a Windows PC</H3>
       <P>
-        On the PC, open the address shown under <strong>How to add one</strong> (it is{' '}
+        On the PC, open the address shown under <strong>How to add one</strong> (<strong>How to add another device</strong> once there is one; it is{' '}
         <Mono>pos.macaroonie.com/remote</Mono>) and download Macaroonie Remote. Open the file from your downloads;
         if Windows says <em>Windows protected your PC</em>, press <strong>More info</strong> then{' '}
         <strong>Run anyway</strong>, and answer <strong>Yes</strong> when it asks to allow changes. It sets

@@ -93,7 +93,7 @@ function NewFlow({ create, onClose }) {
       <Field group label="What should it do?">
         <Cards className="sm:grid-cols-1" value={draft.kind} options={FLOW_KIND_OPTIONS} onChange={v => setDraft(s => ({ ...s, kind: v }))} label="What should it do?" testid="new-flow-kind-hint" />
       </Field>
-      <Field label="Name" hint="Only you see it, so say what it is for.">
+      <Field label="Name" hint="Staff see it beside a dish or charge the flow added.">
         <input className={inputCls} value={draft.name} maxLength={FLOW_NAME_MAX} autoFocus data-testid="new-flow-name" placeholder={draft.kind === 'ask' ? 'e.g. Add a drink' : 'e.g. Delivery bag charge'}
           onChange={e => setDraft(s => ({ ...s, name: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') go() }} />
       </Field>

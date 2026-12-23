@@ -21,7 +21,7 @@ import { Fold } from './shared'
 import { TechPage } from './TechPage'
 import { CodeStep, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices, TakeOff } from './TillsSection'
 import { PrinterModal, liveHubs, onHub } from './PrintersSection'
-import { CopyLine, Facts, Step, Steps, WindowFoot, useLiveSetup, useSetupChanged } from './deviceParts'
+import { CopyLine, Facts, Step, Steps, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
 import { agoWords, cap, deviceNow, hubFirstWait, hubSentence, hubTrading, hubUpdate } from './deviceWords'
 
 const NAME_HINT = 'Only people in Store tech see it.'
@@ -60,6 +60,7 @@ function InstallSteps({ setup, children }) {
 
 /** Link a hub: how to install it, the code it shows, its name. */
 function AddHub({ venueId, setup, onClose }) {
+  const atVenue = useAtVenue(venueId)
   const api = useApi()
   const changed = useSetupChanged(venueId)
   const [code, setCode] = useState('')
@@ -72,7 +73,7 @@ function AddHub({ venueId, setup, onClose }) {
   })
   const ready = codeReady(code) && (reuseId || name.trim())
   return (
-    <Modal title="Link a venue hub" onClose={onClose}
+    <Modal title={'Link a venue hub' + atVenue} onClose={onClose}
       footer={<WindowFoot label={reuseId ? reuseLabel(setup, reuseId) : 'Link the hub'} busy={save.isPending} disabled={!ready} onSave={() => save.mutate()} onCancel={onClose} error={save.error} testid="hub-save" />}>
       <ReadOnlyFieldset disabled={save.isPending} className="space-y-4">
         <InstallSteps setup={setup}><CodeStep kind="hub" value={code} onChange={setCode} /></InstallSteps>

@@ -85,7 +85,12 @@ test('printers: what each needs', () => {
   assert.equal(printerPlace(net(), setup), 'on the network')
   assert.match(now(plugged, { devices: [till('Bar', 1, { revoked_at: ago(5) })] }).todo, /Bar, which it was plugged into, has been taken off/)
   assert.match(now(plugged, { devices: [till('Bar', null, { paired: false })] }).todo, /Bar, which it is plugged into, isn't linked yet/)
-  // On a hub that is off, whatever the hub said last.
+  // One on a till that has gone quiet is not Ready, and says who it waits for.
+  assert.deepEqual([now(plugged, { devices: [till('Bar', 180)] }).word, now(plugged, { devices: [till('Bar', 180)] }).says], ['Not seen lately', 'Bar prints on it, and was last seen 3 hours ago.'])
+  assert.equal(now(plugged, { devices: [till('Bar', null)] }).says, 'Bar prints on it, and hasn\'t been heard from yet.')
+  // On a hub that is off, whatever the hub said last, plugged into it or on the network.
+  assert.equal(now(net(), { devices: [hub(30)] }).word, 'Hub down')
+  assert.match(now(net(), { devices: [hub(30)] }).todo, /^Can't print while the venue hub is off\. Check the hub's mini PC/)
   assert.equal(now({ ...net({ status: { online: true, paper_low: true } }), connection: 'device', device_id: 'h', local_id: 'usb1' }, { devices: [hub(30)] }).word, 'Hub down')
 })
 
@@ -97,10 +102,20 @@ test('printers: the page\'s sentence', () => {
   assert.equal(printersSentence([net({ jobs: { waiting: 0, failed: 2 } })], setup, NOW), 'Grill printer is ready. 2 tickets didn\'t print today.')
   assert.equal(printersSentence([net({ is_active: false })], setup, NOW), 'Every printer is switched off.')
   assert.equal(printersSentence([net({ status: null, status_at: null })], setup, NOW), '1 printer. Grill printer hasn\'t been checked yet.')
+  // The hub is off: never "ready", whatever it said last.
+  const off = { devices: [hub(60 * 72)] }
+  assert.equal(printersSentence([net()], off, NOW), 'Grill printer can\'t print while the venue hub is off.')
+  assert.equal(printersSentence([net(), net({ id: 'p2' })], off, NOW), '2 printers. Neither can print while the venue hub is off.')
+  assert.equal(printersSentence([net(), net({ id: 'p2', host: null })], off, NOW), '2 printers, 2 need a look.')
+  assert.equal(printersSentence([{ ...net(), connection: 'device', device_id: 'Bar' }], { devices: [till('Bar', 180)] }, NOW), '1 printer. Grill printer is plugged into Bar, which was last seen 3 hours ago.')
 })
 
 test('a test print says whether it worked', () => {
   assert.equal(testPrintWords(null, 'Grill')[1], 'info')
+  // One that can't print now says why it waits.
+  const wait = devices => testPrintWords({ status: 'queued' }, 'Grill', printerNow(net(), { devices }, NOW))
+  assert.deepEqual(wait([hub(1)]), ['Sent. Waiting for Grill to print it.', 'info'])
+  assert.deepEqual(wait([hub(1, { last_seen_at: null })]), ['Sent, but it waits. Can\'t print while the venue hub is off. Check the hub\'s mini PC is switched on and on the network.', 'due'])
   assert.deepEqual(testPrintWords({ status: 'printed' }, 'Grill'), ['It worked: Grill printed the test.', 'done'])
   assert.deepEqual(testPrintWords({ status: 'failed', error: 'no paper' }, 'Grill'), ['The test didn\'t print: no paper. Put that right, then print it again.', 'late'])
 })
@@ -117,7 +132,7 @@ test('what prints where', () => {
     'Receipts from Kiosk 1 print through its own browser', 'Dishes sent to Grill box don\'t print: no printer is picked',
   ])
   assert.equal(printingSentence(rows), 'Dishes sent to Grill box don\'t print: no printer is picked.')
-  assert.equal(printingSentence(rows.slice(0, 3)), '1 of 3 print on a printer, the rest through the device\'s own browser.')
+  assert.equal(printingSentence(rows.slice(0, 3)), '1 of 3 prints on a printer, the rest through the device\'s own browser.')
   assert.equal(printingSentence(rows.slice(0, 1)), 'Everything here prints on a printer.')
   assert.equal(printingSentence([]), 'No tills, kiosks or kitchen printers here yet.')
   setup.devices[0].settings.receipt_printer_id = 'old'
@@ -200,9 +215,14 @@ test('device status: each thing that needs a look says what to do', () => {
   assert.equal(of('till:A').does, 'hasn\'t been seen for 3 hours')
   assert.match(of('till:B').todo, /Open the till on it/)
   assert.match(of('hub:h').todo, /mini PC/)
-  assert.equal(of('printer:p1'), null)
-  assert.equal(of('printer:p2').does, 'didn\'t print 2 tickets today')
-  assert.match(of('printer:p3').does, /venue hub is off/)
+  // Every printer the hub prints, on the network or plugged into it, waits for it.
+  for (const k of ['p1', 'p2', 'p3']) assert.match(of('printer:' + k).does, /venue hub is off/, k)
+  assert.match(of('printer:p2').todo, /2 tickets didn't print today\.$/)
+  // With the hub on, only the one with tickets that didn't print.
+  const on = model({ ...b, devices: [hub(1)] })
+  const onOf = key => tileNeeds(on.tiles.find(t => t.key === key), NOW)
+  assert.equal(onOf('printer:p1'), null)
+  assert.equal(onOf('printer:p2').does, 'didn\'t print 2 tickets today')
   assert.equal(of('card:c').does, 'declined its last payment, 5 minutes ago')
   assert.equal(of('screen:s').does, 'has a problem: no board')
   for (const t of m.attention) {
@@ -211,4 +231,7 @@ test('device status: each thing that needs a look says what to do', () => {
     assert.doesNotMatch(tileSays(t, NOW), /·|undefined| min ago/)
     for (const f of tileFacts(t, NOW)) assert.doesNotMatch(f.value, /·| min ago/)
   }
+  // Plugged into a till that has gone quiet: grey, and it says since when.
+  const quiet = model(board({ devices: [till('A', 180)], printers: [{ ...net(), connection: 'device', device_id: 'A' }] })).tiles.find(t => t.kind === 'printer')
+  assert.equal(tileSays(quiet, NOW), 'Printed by A, seen 3 hours ago.')
 })

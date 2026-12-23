@@ -136,15 +136,19 @@ function printerNeeds(text, word, failed) {
   return { does: 'didn\'t print ' + unit(failed, 'ticket') + ' today', todo: AGAIN }
 }
 
-/** How a printer stands: { word, tone } for its Chip, `todo` when it needs something, `says` when it doesn't. */
+/**
+ * How a printer stands: { word, tone } for its Chip, `todo` when it needs
+ * something, `says` when it doesn't, `does` after its name when it isn't Ready.
+ */
 export function printerNow(p, setup, now = Date.now()) {
   const [text, tone, word] = printerState(p, setup, now)
   if (word === 'Off') return { word: 'Switched off', tone: 'plain', todo: '', says: 'Nothing prints on it.' }
-  if (tone === 'muted') return { word: 'Not checked yet', tone: 'plain', todo: '', says: 'The venue hub checks it once a minute when it is running.' }
-  if (tone === 'ok') {
-    const by = p.connection === 'device' && !onHub(p, setup) ? (setup.devices || []).find(d => d.id === p.device_id) : null
-    return { word: 'Ready', tone: 'done', todo: '', says: by ? by.name + ' prints on it, last seen ' + agoWords(by.last_seen_at, now) + '.' : 'Checked ' + agoWords(p.status_at, now) + '.' }
+  const by = p.connection === 'device' && !onHub(p, setup) ? (setup.devices || []).find(d => d.id === p.device_id) : null
+  if (tone === 'muted') {
+    if (by) return { word: 'Not seen lately', tone: 'plain', todo: '', says: by.name + ' prints on it, and ' + standing(by, now) + '.', does: 'is plugged into ' + by.name + ', which ' + standing(by, now) }
+    return { word: 'Not checked yet', tone: 'plain', todo: '', says: 'The venue hub checks it once a minute.', does: 'hasn\'t been checked yet' }
   }
+  if (tone === 'ok') return { word: 'Ready', tone: 'done', todo: '', says: by ? by.name + ' prints on it, last seen ' + agoWords(by.last_seen_at, now) + '.' : 'Checked ' + agoWords(p.status_at, now) + '.' }
   const n = printerNeeds(text, word, 0)
   return { word: { 'Set up': 'Not set up', Offline: 'Not answering' }[word] || word, tone: tone === 'bad' ? 'late' : 'due', todo: (/hub/i.test(word) ? cap(n.does) + '. ' : '') + n.todo, says: '', does: n.does }
 }
@@ -172,9 +176,10 @@ export function printersSentence(printers, setup, now = Date.now()) {
   const failed = on.reduce((n, p) => n + (p.jobs?.failed || 0), 0)
   const tail = failed ? ' ' + ticketsWords(failed) + '.' : ''
   if (bad.length === 1) return (on.length > 1 ? unit(on.length, 'printer') + '. ' : '') + bad[0].p.name + ' ' + bad[0].does + '.' + tail
+  if (bad.length === on.length && bad.every(x => x.word === 'Hub down')) return unit(on.length, 'printer') + '. ' + (bad.length === 2 ? 'Neither' : 'None') + ' can print while the venue hub is off.' + tail
   if (bad.length) return unit(on.length, 'printer') + ', ' + bad.length + ' need a look.' + tail
   const unsure = said.filter(x => x.tone !== 'done')
-  if (unsure.length) return unit(on.length, 'printer') + '. ' + (unsure.length === 1 ? unsure[0].p.name + ' hasn\'t been checked yet.' : unsure.length + ' haven\'t been checked yet.') + tail
+  if (unsure.length) return unit(on.length, 'printer') + '. ' + (unsure.length === 1 ? unsure[0].p.name + ' ' + unsure[0].does + '.' : unsure.length + ' haven\'t been checked lately.') + tail
   return (on.length === 1 ? on[0].name + ' is ready.' : (on.length === 2 ? 'Both' : 'All ' + on.length) + ' printers are ready.') + tail
 }
 
@@ -183,9 +188,12 @@ export const JOB_WORDS = {
   queued: ['Waiting to print', 'due'], printing: ['Printing', 'info'], printed: ['Printed', 'done'],
   failed: ['Didn\'t print', 'late'], cancelled: ['Cancelled', 'plain'],
 }
-/** Whether a test print worked, in a sentence with its tone. */
-export function testPrintWords(job, printer) {
-  if (!job || job.status === 'queued') return ['Sent. Waiting for ' + printer + ' to print it.', 'info']
+/** Whether a test print worked, in a sentence with its tone. stands: printerNow() of it, which says why one is still waiting. */
+export function testPrintWords(job, printer, stands = null) {
+  if (!job || job.status === 'queued') {
+    const why = stands?.todo && stands.word !== 'Paper low' ? stands.todo : stands?.tone === 'plain' ? stands.says : ''
+    return why ? ['Sent, but it waits. ' + why, 'due'] : ['Sent. Waiting for ' + printer + ' to print it.', 'info']
+  }
   if (job.status === 'printing') return [printer + ' is printing it now.', 'info']
   if (job.status === 'printed') return ['It worked: ' + printer + ' printed the test.', 'done']
   return ['The test didn\'t print' + (job.error ? ': ' + job.error : '') + '. Put that right, then print it again.', 'late']
@@ -227,7 +235,7 @@ export function printingSentence(rows) {
   const own = rows.filter(r => !r.printer).length
   if (!own) return 'Everything here prints on a printer.'
   if (own === rows.length) return 'Receipts print through each till\'s or kiosk\'s own browser.'
-  return rows.length - own + ' of ' + rows.length + ' print on a printer, the rest through the device\'s own browser.'
+  return rows.length - own + ' of ' + rows.length + (rows.length - own === 1 ? ' prints' : ' print') + ' on a printer, the rest through the device\'s own browser.'
 }
 
 // ── Tills ─────────────────────────────────────────────
@@ -372,7 +380,7 @@ export function tileSays(t, now = Date.now()) {
   if (need) return cap(need.does) + '.'
   if (t.tone === 'ok') return t.kind === 'printer' ? 'Ready.' : t.kind === 'card' ? longWords(t.status) + '.' : 'Working.'
   if (t.linked === false) return 'Not linked yet.'
-  if (t.kind === 'printer') return 'Not checked yet.'
+  if (t.kind === 'printer') return /^Printed by /.test(t.status) ? longWords(t.status) + '.' : 'Not checked yet.'
   if (t.kind === 'card') return t.word === 'Quiet' ? 'No payments in the last 30 days.' : longWords(t.status) + '.'
   return 'Linked, not heard from yet.'
 }

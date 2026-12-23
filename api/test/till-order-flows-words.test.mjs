@@ -61,6 +61,9 @@ test('the list says how many are on, and which need finishing', () => {
   assert.equal(words.flowsSentence([f(true)]), '1 order flow, and it is on.')
   assert.equal(words.flowsSentence([f(true), f(true)]), 'Both order flows are on.')
   assert.equal(words.flowsSentence([f(true), f(false, [1]), f(false)]), '1 of 3 order flows is on. 1 needs finishing first.')
+  // The first flow anyone makes starts switched off.
+  assert.equal(words.flowsSentence([f(false, [1])]), '1 order flow, and it is switched off. 1 needs finishing first.')
+  assert.equal(words.flowsSentence([f(false), f(false)]), 'Both order flows are switched off.')
   assert.match(words.flowsSentence([]), /^Suggest a dish/)
 })
 

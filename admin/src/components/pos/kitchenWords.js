@@ -17,6 +17,17 @@ export function listWords(names, joiner = 'and') {
   return w.length < 2 ? w[0] || '' : w.slice(0, -1).join(', ') + ' ' + joiner + ' ' + w[w.length - 1]
 }
 
+/**
+ * Which dishes a link's panel says it takes: 'every', 'only' some or all
+ * 'except' some. The link says it. While nothing is picked it takes every dish
+ * whichever was tapped, so then it is the one `tapped`, for as long as the link
+ * is still as that tap left it: Undo and Redo change a link under its panel.
+ */
+export function linkMode(link, tapped = null) {
+  const said = link.exclude ? 'except' : 'only'
+  return link.targets.length || tapped === said ? said : 'every'
+}
+
 /** The kinds of box, as they are picked: what each is for in a line. The names are KIND_LABELS. */
 export const KIND_DOES = {
   prep: 'Cooks make dishes here: Grill, Fryer, Bar.',

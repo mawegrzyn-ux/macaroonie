@@ -2,7 +2,8 @@
 //
 // Setting up the till, in words: the sentence each Store tech page opens with
 // and the line under each thing on its lists. And the one rule those pages
-// share for a form left open while the server's copy changes (carry()).
+// share for a form left open while the server's copy changes (carry(),
+// changedOnly()).
 // No React and relative imports only: api/test/till-setup-pages.test.mjs
 // reads this file.
 
@@ -32,6 +33,12 @@ export function carry(base, draft, saved) {
   for (const k of Object.keys(saved)) out[k] = same(draft[k], base[k]) ? saved[k] : draft[k]
   return out
 }
+
+/**
+ * What was changed here, of a form open on `base`: a save sends only this, so
+ * that a page left open never puts back what someone else changed beside it.
+ */
+export const changedOnly = (base, form) => Object.fromEntries(Object.entries(form).filter(([k, v]) => !same(v, base[k])))
 
 // Order types
 
@@ -118,6 +125,7 @@ export function chargeProblem(f, { maxPercent, maxAmount }) {
 export function coursesSentence(courses) {
   const on = courses.filter(c => c.is_active)
   if (!courses.length) return 'The order dishes go to the kitchen in, like Starters, then Mains. There are none yet.'
+  if (!on.length) return courses.length === 1 ? 'The one course isn\'t in use.' : 'None of the ' + courses.length + ' courses is in use.'
   const held = on.filter(c => c.hold_by_default).map(c => c.name)
   return many(on.length, 'course') + ', in the order they go to the kitchen.' + (held.length
     ? ' ' + someOf(held) + (held.length === 1 ? ' waits' : ' wait') + ' until staff fire ' + (held.length === 1 ? 'it' : 'them') + '.' : '')

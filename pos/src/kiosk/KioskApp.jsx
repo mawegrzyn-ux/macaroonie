@@ -241,7 +241,7 @@ function DisconnectBox({ waiting }) {
     setMsg(null)
     const r = await disconnect()
     if (!r.ok) { setMsg(r.error); setBusy(false); setStep(0); return }
-    if (!r.told) setMsg('Disconnected here. Macaroonie couldn\'t be told (offline): remove the kiosk in Store tech, or link the code it shows next.')
+    if (!r.told) setMsg('Disconnected here. Macaroonie couldn\'t be told (offline): take the kiosk off in Store tech, or link the code it shows next.')
   }
   return (
     <div className="flex flex-col gap-[.5em] pt-[.6em] border-t border-black/10" data-testid="k-disconnect">

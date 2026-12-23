@@ -77,6 +77,12 @@ export function usedOn({ screen_count = 0, playlist_count = 0, wall_count = 0 })
   return parts.length ? 'On ' + list(parts) + '.' : 'Not used yet.'
 }
 
+/** What deleting a board or a playlist does where it is used: "On 1 screen, which goes dark." ('' when it isn't). */
+export function goesFrom(used, one, many) {
+  const n = (used.screen_count || 0) + (used.playlist_count || 0) + (used.wall_count || 0)
+  return n ? usedOn(used).replace(/\.$/, '') + ', which ' + (n === 1 ? one : many) + '.' : ''
+}
+
 export function boardsSentence(boards) {
   if (!boards.length) return 'A board is what a menu screen shows.'
   const idle = boards.filter(b => !(b.screen_count + b.playlist_count + (b.wall_count || 0)))
@@ -118,7 +124,7 @@ export function playlistsSentence(playlists) {
   const idle = playlists.filter(p => !(p.screen_count + (p.wall_count || 0)))
   return unit(playlists.length, 'playlist') + '. ' + (!idle.length ? (playlists.length === 1 ? 'It is on a screen.' : 'Every one is on a screen.')
     : idle.length === playlists.length ? (playlists.length === 1 ? 'It isn\'t on a screen yet.' : 'None is on a screen yet.')
-      : list(idle.slice(0, 3).map(p => p.name)) + (idle.length > 3 ? ' and more' : '') + (idle.length === 1 ? ' isn\'t' : ' aren\'t') + ' on a screen yet.')
+      : (idle.length > 3 ? idle.length : list(idle.map(p => p.name))) + (idle.length === 1 ? ' isn\'t' : ' aren\'t') + ' on a screen yet.')
 }
 
 // ── Walls ─────────────────────────────────────────────

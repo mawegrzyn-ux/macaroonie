@@ -84,7 +84,7 @@ export function groupSays(id, d) {
         c.bar || c.bar_text ? 'own bottom bar' : null, c.rail || c.rail_text ? 'own side menu' : null])
     }
     case 'start':
-      return said([d.start.media.length ? unit(d.start.media.length, 'picture or video', 'pictures and videos') : 'no pictures', d.start.layout === 'full' ? 'behind the buttons' : 'apart from the buttons'])
+      return d.start.media.length ? said([unit(d.start.media.length, 'picture or video', 'pictures and videos'), d.start.layout === 'full' ? 'behind the buttons' : 'apart from the buttons']) : 'No pictures'
     case 'languages': return list(d.languages.enabled.map(c => KIOSK_LANGUAGES.find(l => l.code === c)?.name).filter(Boolean))
     case 'menu':
       return said([d.menu.home ? 'home page with ' + (list([d.menu.banners.length ? bannersText(d.menu) : null, d.menu.featured.length ? unit(d.menu.featured.length, 'tile') : null].filter(Boolean)) || 'nothing on it yet') : 'no home page',
@@ -107,7 +107,7 @@ export function groupSays(id, d) {
     case 'screen':
       return d.screen.short + ' x ' + d.screen.long + (d.screen.shape === 'keep' ? ', keeps its shape' + (d.screen.bars === 'page' ? ' (page colour bars)' : '') : ', fills any screen')
     case 'timing':
-      return said(['starts again after ' + d.behaviour.idle_secs + ' seconds', d.behaviour.reach && d.behaviour.reach_media.length ? 'pictures above the reach button' : null, d.behaviour.record_journeys ? null : 'visits not recorded'])
+      return said(['asks "Still there?" after ' + d.behaviour.idle_secs + ' seconds', d.behaviour.reach && d.behaviour.reach_media.length ? 'pictures above the reach button' : null, d.behaviour.record_journeys ? null : 'visits not recorded'])
     default: return ''
   }
 }

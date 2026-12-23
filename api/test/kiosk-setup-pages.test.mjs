@@ -45,7 +45,8 @@ test('every group of the designer says what it is set to, with a design as it co
     assert.match(groupSays(id, d), /^[A-Z0-9]/, id + ' says something')
   }
   assert.equal(groupSays('checkout', normaliseDesign({ checkout: { pay_card: false, pay_counter: false } })), 'No way to pay')
-  assert.equal(groupSays('timing', normaliseDesign({ behaviour: { idle_secs: 80, record_journeys: false } })), 'Starts again after 80 seconds, visits not recorded')
+  assert.equal(groupSays('start', d), 'No pictures')
+  assert.equal(groupSays('timing', normaliseDesign({ behaviour: { idle_secs: 80, record_journeys: false } })), 'Asks "Still there?" after 80 seconds, visits not recorded')
 })
 
 test('a banner\'s own shape says when it isn\'t what was typed', () => {

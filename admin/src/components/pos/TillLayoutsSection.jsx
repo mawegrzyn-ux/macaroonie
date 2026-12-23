@@ -18,10 +18,11 @@ import { Copy, Loader2, PanelsTopLeft, Pencil, Plus, Smartphone } from 'lucide-r
 import { useApi } from '@/lib/api'
 import { LAYOUT_TEMPLATES } from '@shared/pos/tillLayout.js'
 import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, Field, Pick, Section, btnCls, inputCls } from '@/components/kit'
+import { useLeaveQuestion, useShellLeave } from '@/components/layout/leaveGuard'
 import { DraftSave, EditWindow, GoTo, useDraft, usePosVenues } from './shared'
 import { TechPage } from './TechPage'
 import { layoutName } from './TillsSection'
-import { layoutGoes, layoutUsedBy, layoutsSentence, listWords } from './tillWords'
+import { changedOnly, layoutGoes, layoutUsedBy, layoutsSentence, listWords } from './tillWords'
 
 const MAX_LAYOUTS = 30
 
@@ -38,7 +39,7 @@ function VenueLayouts({ venueId, venueName, setup, layouts, canManage, onSaved }
   const draft = useDraft(saved)
   const { form, set } = draft
   const save = useMutation({
-    mutationFn: f => api.patch(`/pos/venues/${venueId}/settings`, { till_layout_id: f.till_layout_id || null, phone_layout_id: f.phone_layout_id || null }),
+    mutationFn: f => api.patch(`/pos/venues/${venueId}/settings`, Object.fromEntries(Object.entries(changedOnly(saved, f)).map(([k, v]) => [k, v || null]))),
     onSuccess: onSaved,
   })
   const tills = setup.devices.filter(d => d.kind === 'terminal' && !d.revoked_at)
@@ -103,6 +104,9 @@ export default function TillLayoutsSection({ venueId, setup, canManage = true })
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  // Another page opens: what is picked for the venue below and not saved is asked about first.
+  const ask = useLeaveQuestion()
+  const leave = useShellLeave()
   const { venues } = usePosVenues()
   const venueName = setup.venue?.name || venues.find(v => v.id === venueId)?.name || 'this venue'
   const { data, error } = useTillLayouts()
@@ -114,7 +118,7 @@ export default function TillLayoutsSection({ venueId, setup, canManage = true })
 
   const layouts = data?.layouts || []
   const full = layouts.length >= MAX_LAYOUTS
-  const add = <Btn kind="main" onClick={() => setStarting(true)} disabled={full} data-testid="new-layout"><Plus className="w-4 h-4" /> New layout</Btn>
+  const add = <Btn kind="main" onClick={() => ask(() => setStarting(true))} disabled={full} data-testid="new-layout"><Plus className="w-4 h-4" /> New layout</Btn>
   return (
     <TechPage says={data ? layoutsSentence(layouts, setup.settings, venueName) : ' '} tools={canManage && layouts.length > 0 && add}>
       <ErrorNote error={error || copy.error || remove.error} />
@@ -133,12 +137,12 @@ export default function TillLayoutsSection({ venueId, setup, canManage = true })
                 <p className="text-base font-semibold flex flex-wrap items-center gap-x-2 break-words">{l.name}{l.phone && <Chip>For phones</Chip>}{l.problems > 0 && <Chip tone="due">Needs fixing</Chip>}</p>
                 <p className="text-sm text-muted-foreground">{layoutUsedBy(l.used_by, venues)}.{l.problems > 0 ? ' Something in it has to be put right before it can be saved again.' : ''}</p>
               </div>
-              <Link to={'/pos/layouts/' + l.id} aria-label={(canManage ? 'Change ' : 'Open ') + l.name} data-testid="layout-edit" className={btnCls('plain')}>
+              <Link to={'/pos/layouts/' + l.id} onClick={leave.link('/pos/layouts/' + l.id)} aria-label={(canManage ? 'Change ' : 'Open ') + l.name} data-testid="layout-edit" className={btnCls('plain')}>
                 <Pencil className="w-4 h-4" /> {canManage ? 'Change' : 'Open'}
               </Link>
               {canManage && (
                 <>
-                  <Btn title={'Make a copy of ' + l.name} busy={copy.isPending && copy.variables?.id === l.id} disabled={copy.isPending || full} data-testid="layout-copy" onClick={() => copy.mutate(l)}>
+                  <Btn title={'Make a copy of ' + l.name} busy={copy.isPending && copy.variables?.id === l.id} disabled={copy.isPending || full} data-testid="layout-copy" onClick={() => ask(() => copy.mutate(l))}>
                     <Copy className="w-4 h-4" /> Copy
                   </Btn>
                   <ConfirmDelete label={'Delete ' + l.name} confirmLabel="Yes, delete it" message={layoutGoes(l.used_by, venues)} onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending} />

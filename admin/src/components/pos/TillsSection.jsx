@@ -28,7 +28,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Fold } from './shared'
 import { TechPage } from './TechPage'
 import { CardMachinePick, useCardReaders } from './CardMachinesSection'
-import { AskFirst, Facts, Step, Steps, WindowFoot, useLiveSetup, useSetupChanged } from './deviceParts'
+import { AskFirst, Facts, Step, Steps, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
 import { DEVICE_WORDS, agoWords, cap, codeProblem, deviceNow, devicesSentence, tillLines } from './deviceWords'
 import { RECEIPT_MODE_KEYS, ORDER_PROMPT_KEYS, streamReceiptMode, streamOrderPrompt } from '@shared/pos/tillSettings.js'
 
@@ -498,6 +498,7 @@ function TillSettings({ venueId, setup, device, now, onReplace, onClose }) {
 // ── Add a till: the code, a name, linked ───────────────
 
 function AddTill({ venueId, setup, now, onSettings, onClose }) {
+  const atVenue = useAtVenue(venueId)
   const api = useApi()
   const changed = useSetupChanged(venueId)
   const [step, setStep] = useState('code')
@@ -532,7 +533,7 @@ function AddTill({ venueId, setup, now, onSettings, onClose }) {
   }
   const naming = step === 'name'
   return (
-    <Modal title="Add a till" onClose={onClose} testid="till-add-window"
+    <Modal title={'Add a till' + atVenue} onClose={onClose} testid="till-add-window"
       footer={(
         <WindowFoot testid={naming ? 'device-save' : 'till-code-next'} label={!naming ? 'Next: name it' : reuseId ? reuseLabel(setup, reuseId) : 'Link the till'}
           busy={check.isPending || link.isPending} disabled={naming ? !reuseId && !form.name.trim() : !codeReady(code)}

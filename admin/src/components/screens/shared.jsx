@@ -188,7 +188,7 @@ export const FITS = [
 
 /** A board colour: the website theme's colours, then a custom one; `optional` allows none (null), `clear` See-through. */
 export function ColourField({ label, value, onChange, optional = false, placeholder = 'Board colour', clear = false }) {
-  return <ColourPicker label={label} value={value} onChange={onChange} optional={optional} placeholder={placeholder} clear={clear} />
+  return <ColourPicker size="touch" label={label} value={value} onChange={onChange} optional={optional} placeholder={placeholder} clear={clear} />
 }
 
 /** Whole-number box that keeps what was typed while focused. */

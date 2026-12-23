@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  boardsSentence, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
+  boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
 } from '../../admin/src/components/screens/screenWords.js'
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0)
@@ -58,6 +58,13 @@ test('boards, playlists and walls say what is left to do', () => {
   assert.equal(usedOn({}), 'Not used yet.')
   assert.equal(boardsSentence([{ name: 'A', screen_count: 1, playlist_count: 0 }, { name: 'B', screen_count: 0, playlist_count: 0 }]), '2 boards. B isn\'t used yet.')
   assert.equal(playlistsSentence([{ name: 'A', screen_count: 0 }]), '1 playlist. It isn\'t on a screen yet.')
+  const of = (n, used) => Array.from({ length: n }, (_, i) => ({ name: 'P' + i, screen_count: i < used ? 1 : 0 }))
+  assert.equal(playlistsSentence(of(4, 1)), '4 playlists. P1, P2 and P3 aren\'t on a screen yet.')
+  assert.equal(playlistsSentence(of(6, 1)), '6 playlists. 5 aren\'t on a screen yet.')
+  assert.equal(goesFrom({ screen_count: 1 }, 'goes dark', 'go dark'), 'On 1 screen, which goes dark.')
+  assert.equal(goesFrom({ screen_count: 1, wall_count: 1 }, 'goes dark', 'go dark'), 'On 1 screen and 1 wall, which go dark.')
+  assert.equal(goesFrom({ screen_count: 0, playlist_count: 1 }, 'stops showing it', 'stop showing it'), 'On 1 playlist, which stops showing it.')
+  assert.equal(goesFrom({ screen_count: 0 }, 'goes dark', 'go dark'), '')
   assert.equal(wallSays({ cols: 2, rows: 1, places: [{}] }), '2 across, 1 down. 1 of 2 places has a screen.')
   assert.equal(wallsSentence([{ name: 'Counter', cols: 2, rows: 1, places: [{}, {}], shows: null }]), '1 wall. Counter has nothing to show yet.')
 })

@@ -178,7 +178,8 @@ export function PrepTimesCard({ venueId, canManage = true, onStations }) {
     return k in edits ? edits[k] : setText(timeRow(data, station.id, d.id))
   }
   if (q.isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
-  if (q.error) return <ErrorNote error={q.error} />
+  // A check in the background that failed leaves what is on screen, and what was typed, where it is.
+  if (q.error && !data) return <ErrorNote error={q.error} />
   if (!station) {
     return (
       <EmptyPage title="No prep stations yet" text="Prep times are how long each dish takes at each prep station, so that a Sleeper can make an order finish together.">
@@ -198,7 +199,7 @@ export function PrepTimesCard({ venueId, canManage = true, onStations }) {
         <div className="space-y-1">
           <p className="text-sm text-muted-foreground" data-testid="prep-learn-status">{learnStatus(data.learn)}</p>
           {learnNote && <p className="text-sm font-medium" role="status" data-testid="prep-learned-now">{learnNote}</p>}
-          <ErrorNote error={learn.error} />
+          <ErrorNote error={learn.error || q.error} />
         </div>
         <Segmented value={station.id} options={stations.map(s => ({ value: s.id, label: s.name }))} onChange={setStationId} label="Prep station" testid="prep-station" />
         <div className="flex flex-wrap items-center gap-3">
@@ -255,7 +256,7 @@ export function SleeperDishes({ venueId, station, capMins, edits, onEdit }) {
   const data = q.data
   if (!station) return <p className="text-sm text-muted-foreground">Add the Sleeper and link it in the kitchen flow: the dishes it holds show here, with their prep times.</p>
   if (q.isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
-  if (q.error) return <ErrorNote error={q.error} />
+  if (q.error && !data) return <ErrorNote error={q.error} />
   const z = (data?.sleepers || []).find(s => s.id === station.id)
   if (!z || !z.dishes.length) {
     return <p className="text-sm text-muted-foreground" data-testid="sleeper-dishes-none">No dish goes through it in the kitchen flow in use yet. In the Kitchen flow designer, link Orders in to it, and it to the prep stations.</p>

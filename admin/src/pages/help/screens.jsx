@@ -79,7 +79,7 @@ export function Section() {
         <strong>Screen board designer → New board</strong>: give it a name and the screen&apos;s size (Full HD
         landscape or portrait, 4K, HD, or your own). The designer opens: the board fills the page, with one
         panel beside it. <strong>Add a part</strong> lists what a board can hold and your menus&apos; sections
-        (tap +, or drag onto the board). Drag a part to move it (press anywhere on it, photos
+        (tap Add, or drag it onto the board). Drag a part to move it (press anywhere on it, photos
         included), drag its corner to resize it; parts snap to a grid (hold Alt to place freely,
         arrow keys nudge). On a tablet, tap a part first, then drag it. Tap a part and the panel shows its
         settings; press <strong>Done</strong> to go back. <strong>Board settings</strong> has the board&apos;s
@@ -90,7 +90,9 @@ export function Section() {
         <strong>Undo</strong> and <strong>Redo</strong> at the top step back and forward through what you
         changed since you opened the board (Ctrl Z and Ctrl Shift Z on a keyboard). Nothing is kept until{' '}
         <strong>Save changes</strong>; <strong>Discard changes</strong> goes back to the last save, and leaving
-        with changes not saved asks first.
+        with changes not saved asks first. If someone else saves the same board while you are changing it, yours
+        stays on the screen and a note says so: Save changes puts yours in place of theirs, Discard changes shows
+        you theirs. Playlists and walls do the same.
       </P>
       <P>
         <strong>Grid</strong>: the grid button above the board (next to the zoom buttons) shows lines
@@ -148,7 +150,7 @@ export function Section() {
         It says what Store tech → Device status says about the same venue, at the same moment: the same hexagons,
         the same words. A till that stops calling in turns <strong>Offline</strong> on the screen when it does
         on the Device status page (five minutes after it was last heard from), even between the screen&apos;s checks,
-        and a printer on a venue hub that goes down says <strong>Hub down</strong> on both. If the screen
+        and a printer whose venue hub goes down says <strong>Hub down</strong> on both. If the screen
         can&apos;t check (the venue&apos;s internet is down), it keeps judging what it last had by the clock, so
         kit still turns Offline, and after two missed checks it says <strong>Not updated since</strong> and
         the time of its last answer.
@@ -315,8 +317,8 @@ export function Section() {
       <P>
         Each board <strong>comes on with</strong> a movement (cut, fade, slide in from either
         side, slide up or down, zoom, wipe) at the speed you pick. A board with a video offers{' '}
-        <strong>As long as its video</strong> to show it for exactly that long. The{' '}
-        <strong>Preview</strong> under the list plays the boards with their transitions (up to 5
+        <strong>As long as its video</strong> to show it for exactly that long.{' '}
+        <strong>Play</strong>, on the picture under the list, shows the boards with their transitions (up to 5
         seconds each, so you can check quickly). Screens with the same playlist change boards at
         the same moment.
       </P>

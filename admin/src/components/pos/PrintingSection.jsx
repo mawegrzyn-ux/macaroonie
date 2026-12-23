@@ -10,7 +10,7 @@
 //     (pages/PrintDesigner.jsx, /pos/print-designs/:id)
 // shared/pos/ticketLayout.js.
 
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Copy, Loader2, Plus, ReceiptText } from 'lucide-react'
@@ -19,10 +19,12 @@ import { PRINT_USES, PRINT_AS, SAMPLES, kindOfUse, printAsOf, sampleTicket } fro
 import { kitchenTicket, kitchenSlips, receipt } from '@shared/pos/tickets.js'
 import { previewHtml, PREVIEW_CSS } from '@shared/pos/ticketHtml.js'
 import { Btn, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, PageLink, Pick, SaveRow, Section, btnCls } from '@/components/kit'
-import { usePosVenues } from './shared'
+import { useShellLeave } from '@/components/layout/leaveGuard'
+import { useDraft, usePosVenues } from './shared'
 import { TechPage } from './TechPage'
 import { useLiveSetup } from './deviceParts'
 import { printRows, printingSentence } from './deviceWords'
+import { changedOnly } from './tillWords'
 import { printDesignGoes, printDesignsSentence, printsWhere } from './printDesignWords'
 
 export function usePrintDesigns(venueId) {
@@ -40,14 +42,15 @@ export function usePrintDesigns(venueId) {
 function WhatPrintsWhere({ venueId, setup: read, canManage = true }) {
   const api = useApi()
   const qc = useQueryClient()
+  const leave = useShellLeave()
   const { setup } = useLiveSetup(venueId, read)
   const { data, error } = usePrintDesigns(venueId)
   const rows = printRows(setup)
-  // What was picked here and isn't saved: { 'company:kitchen': design id or '' }.
-  const [picked, setPicked] = useState({})
-  const savedOf = (scope, use) => data?.uses?.[scope]?.[use] || ''
-  const valueOf = (scope, use) => picked[scope + ':' + use] ?? savedOf(scope, use)
-  const changes = Object.entries(picked).map(([k, id]) => [...k.split(':'), id]).filter(([scope, use, id]) => id !== savedOf(scope, use))
+  // { 'company:kitchen': design id or '' }: what was picked here stays, the rest follows the server.
+  const saved = useMemo(() => Object.fromEntries(['company', 'venue'].flatMap(scope => PRINT_USES.map(u => [scope + ':' + u.key, data?.uses?.[scope]?.[u.key] || '']))), [data])
+  const { form, set } = useDraft(saved)
+  const valueOf = (scope, use) => form[scope + ':' + use]
+  const changes = Object.entries(changedOnly(saved, form)).map(([k, id]) => [...k.split(':'), id])
   const save = useMutation({
     // One at a time: what a failure leaves unsaved stays picked.
     mutationFn: async list => {
@@ -63,7 +66,7 @@ function WhatPrintsWhere({ venueId, setup: read, canManage = true }) {
     || (use === 'kiosk_receipt' && nameOf(valueOf('company', 'receipt'))) || 'the standard layout'
   const pick = (scope, use) => ({
     value: valueOf(scope, use), disabled: !canManage || save.isPending, className: 'w-full', 'data-testid': 'use-' + scope,
-    onChange: v => setPicked(p => ({ ...p, [scope + ':' + use]: v })),
+    onChange: v => set({ [scope + ':' + use]: v }),
   })
   const optionsOf = (use, none) => [{ value: '', label: none }, ...designs.filter(d => d.kind === kindOfUse(use)).map(d => ({ value: d.id, label: d.name }))]
 
@@ -76,7 +79,7 @@ function WhatPrintsWhere({ venueId, setup: read, canManage = true }) {
               <li key={r.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2" data-testid="print-place">
                 <p className="text-sm flex-1 min-w-[14rem]"><span className="font-semibold">{r.what}</span> {r.where}.{r.off && <span className="text-red-700"> It is switched off.</span>}</p>
                 {!r.ok && <Chip tone="late">Doesn't print</Chip>}
-                <Link to={r.to} className={btnCls('quiet')} aria-label={(canManage ? 'Change where ' : 'Open where ') + r.what.toLowerCase() + ' print'}>{canManage ? 'Change' : 'Open'}</Link>
+                <Link to={r.to} onClick={leave.link(r.to)} className={btnCls('quiet')} aria-label={(canManage ? 'Change where ' : 'Open where ') + r.what.toLowerCase() + ' print'}>{canManage ? 'Change' : 'Open'}</Link>
               </li>
             ))}
           </ul>
