@@ -36,7 +36,8 @@ ln -s <main checkout>/pos/node_modules <worktree>/pos/node_modules       # a dev
 
 What `test-env.sh` does:
 - It refuses a deployed checkout first and exits 2 (`scripts/refuse-deployed.sh`): a folder at
-  or under `/home/ubuntu/app` (links resolved too), an `api/.env` that sets `NODE_ENV` to
+  or under `/home/ubuntu/app` or `/home/ubuntu/app-next`, where the deploy builds (links
+  resolved too), an `api/.env` that sets `NODE_ENV` to
   `production`, or PM2 running or having saved `macaroonie-api`. The browser harness and the
   fake-clock runner refuse the same way. Never run any of them on the server, and never work
   around the refusal (`infra.md`, `scripts/refuse-deployed.sh`).

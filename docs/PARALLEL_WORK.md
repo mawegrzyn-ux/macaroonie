@@ -342,6 +342,8 @@ With several pull requests a day, two can each pass CI and still break `main` to
 Today a deploy (`.github/workflows/deploy.yml`, over SSH) runs `npm install` for the API, the
 migrations, `npm install` and a build for the admin, `npm install` and a build for the till app,
 then a PM2 restart and a health check, every time, whatever changed. The builds are most of the time.
+(Since 23 Dec 2026 the builds run first, in a folder of their own, and one deploy runs at a time:
+`docs/claude/areas/infra.md`.)
 Ways to cut it, not part of phases 1 and 2:
 - Skip the admin or till build when nothing under `admin/`, `pos/` or `shared/` changed since the last
   deploy (compare the commits).

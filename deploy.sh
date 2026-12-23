@@ -2,7 +2,7 @@
 # =============================================================
 # deploy.sh — Deploy code updates (run after initial setup.sh)
 # Usage:
-#   ./deploy.sh            — deploy both API and admin
+#   ./deploy.sh            — deploy the admin, the till app and the API, in that order
 #   ./deploy.sh api        — deploy API only
 #   ./deploy.sh admin      — deploy admin only
 #   ./deploy.sh pos        — build the till app only (served by the API on pos.)
@@ -80,7 +80,9 @@ case "$TARGET" in
   api)   deploy_api   ;;
   admin) deploy_admin ;;
   pos)   deploy_pos   ;;
-  all)   deploy_api; deploy_admin; deploy_pos ;;
+  # The builds first: the API's part migrates and reloads at once, so the
+  # old API never runs for long on a changed database (outstanding 771).
+  all)   deploy_admin; deploy_pos; deploy_api ;;
   *)     die "Unknown target '$TARGET'. Use: api | admin | pos | all" ;;
 esac
 
