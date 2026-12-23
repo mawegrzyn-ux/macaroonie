@@ -126,9 +126,9 @@ Work built or planned but held back, and what releases it.
 
 Questions put to the owner with no answer yet, and the work that stops until they answer.
 
-- **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): asked
-  on 23 Dec whether to put the stored marks right, which changes live food safety records. Nothing
-  touches them without the owner's yes.
+- **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): the
+  owner said yes on 23 Dec to putting the stored marks right; migration 406 does it. How many it changed
+  and left is in that deploy's log.
 - **What counts as a drink** (#711): the menu section (the Drinks card's tick, else its name), never the
   dish; a meal deal goes by its own section. The owner has been told it can be changed.
 - **Downloads in the Office app** (`docs/claude/outstanding/shell.md` item 662): the code is on main

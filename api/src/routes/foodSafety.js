@@ -432,6 +432,7 @@ export default async function foodSafetyRoutes(app) {
       DO UPDATE SET
         temperature_c     = EXCLUDED.temperature_c,
         is_within_range   = EXCLUDED.is_within_range,
+        mark_corrected_at = NULL,
         corrective_action = EXCLUDED.corrective_action,
         notes             = EXCLUDED.notes,
         recorded_by       = EXCLUDED.recorded_by,
@@ -468,7 +469,7 @@ export default async function foodSafetyRoutes(app) {
     // Judged again only when the temperature is put right: writing what was done, or a note, leaves
     // the mark the reading was given (its limits may have changed since).
     const updates = body.temperature_c === undefined ? body
-      : { ...body, is_within_range: withinRange(body.temperature_c, existing.min_temp_c, existing.max_temp_c) }
+      : { ...body, is_within_range: withinRange(body.temperature_c, existing.min_temp_c, existing.max_temp_c), mark_corrected_at: null }
     const updateFields = Object.keys(updates)
 
     const [row] = await withTenant(req.tenantId, tx => tx`
@@ -780,6 +781,7 @@ export default async function foodSafetyRoutes(app) {
       DO UPDATE SET
         temperature_c     = EXCLUDED.temperature_c,
         is_within_range   = EXCLUDED.is_within_range,
+        mark_corrected_at = NULL,
         corrective_action = EXCLUDED.corrective_action,
         notes             = EXCLUDED.notes,
         recorded_by       = EXCLUDED.recorded_by,
@@ -810,7 +812,7 @@ export default async function foodSafetyRoutes(app) {
     // Judged again only when the temperature is put right: writing what was done, or a note, leaves
     // the mark the reading was given (its limits may have changed since).
     const updates = body.temperature_c === undefined ? body
-      : { ...body, is_within_range: withinRange(body.temperature_c, existing.min_temp_c, existing.max_temp_c) }
+      : { ...body, is_within_range: withinRange(body.temperature_c, existing.min_temp_c, existing.max_temp_c), mark_corrected_at: null }
     const updateFields = Object.keys(updates)
 
     const [row] = await withTenant(req.tenantId, tx => tx`
