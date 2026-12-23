@@ -25,7 +25,7 @@
 import { useSyncExternalStore } from 'react'
 import { ulid } from '@shared/pos/ids.js'
 import {
-  kioskOrder, normaliseDesign, uiText, payMethods, TK, emailHint,
+  kioskOrderAgain, normaliseDesign, uiText, payMethods, TK, emailHint,
   dishLevels, mergeLevels, itemLevels as sharedItemLevels, guestFit, countFits, cleanPrefs,
   kioskFlows, kioskPrompts, promptChoices, cardLeft,
 } from '@shared/kiosk.js'
@@ -1058,7 +1058,7 @@ export async function placeOrder(method, payment = null) {
   if (voucher && method === 'card' && !state.preview) {
     api.post('/pos-api/vouchers/holds/' + voucher.hold_id + '/keep', {}, { timeoutMs: 15000 }).catch(() => {})
   }
-  const key = JSON.stringify([basket, details, orderType, loyalty?.rewards?.map(x => x.redemption_id) || null, state.flowsOff, state.flowsAsked])
+  const key = JSON.stringify([basket, details, orderType, loyalty?.member?.id || null, loyalty?.rewards?.map(x => x.redemption_id) || null, state.flowsOff, state.flowsAsked])
   const before = attempt?.key === key ? attempt : null
   const again = method === 'counter' ? before : null
   // The kiosk numbers its own orders (lib/numbers.js): the guest's number is
@@ -1067,8 +1067,8 @@ export async function placeOrder(method, payment = null) {
   // With what its order flows put on, the prompts answered and what the guest took off.
   // The same order tried at the counter and paid for here instead: the try may
   // be on the till already, so its own events go again with the payment after
-  // them, never its dishes a second time.
-  const r = again ? again.r : kioskOrder(config, orderEntries(state), {
+  // them, never its dishes a second time (while they come to the same total).
+  const r = again ? again.r : kioskOrderAgain(config, orderEntries(state), {
     device, checkId: orderCheckId(), newId: () => ulid(), order_type_id: orderType, loyalty, start: before?.r.events || null,
     charges: orderCharges(state), asked: state.flowsAsked, flows_off: state.flowsOff,
     name: details.name, tent: details.tent, number: nums.number, order_no: nums.order_no,

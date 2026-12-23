@@ -601,8 +601,8 @@ export function Section() {
         <Mono>hub/src/venue.js</Mono>); for a kiosk it also holds the order&apos;s later events on that check
         with the same answer (all but the <Mono>lines.sent</Mono> of an order that carries a payment, so the kitchen has the dishes), as the close decided
         without the payment would be refused for good, and answers within 2 s (<Mono>KIOSK_CLOUD_MS</Mono>). An order
-        tried at the counter and then paid for keeps the try&apos;s events (<Mono>kioskOrder()</Mono>&apos;s{' '}
-        <Mono>start</Mono>), so its dishes go on once.
+        tried at the counter and then paid for keeps the try&apos;s events (<Mono>kioskOrderAgain()</Mono>, its{' '}
+        <Mono>start</Mono>) while they come to the same total, so its dishes go on once.
         Tests: <Mono>shared/pos/test/orderOutbox.test.mjs</Mono>, <Mono>hub/test/kiosk-orders.test.mjs</Mono>.
       </P>
       <P>

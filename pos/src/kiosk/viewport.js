@@ -19,7 +19,8 @@
 //          as before, and takes a CSS zoom instead. Its scale comes from the
 //          window, which a CSS zoom doesn't change, so a browser that already
 //          scales the page (Chrome's own zoom, Desktop site on a phone) isn't
-//          scaled twice, and a window smaller than the screen fits. Sizes in the kiosk's styles,
+//          scaled twice. Made for a kiosk that fills its screen: an ordinary
+//          window much smaller than it may stay unzoomed. Sizes in the kiosk's styles,
 //          its container units, offsetWidth, scroll places and
 //          ResizeObserver are then in the zoomed layout's pixels, but
 //          window.innerWidth, getBoundingClientRect() and a touch's clientX

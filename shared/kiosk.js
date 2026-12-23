@@ -1543,6 +1543,21 @@ export function kioskOrder(config, basket, opts) {
   return { ok: true, events, check: state.check, totals: checkTotals(state.check), skipped }
 }
 
+/**
+ * kioskOrder() for an order tried before at the counter and paid for now
+ * (opts.start: the try's events, or null). The try may be on the till
+ * already, so its own events go again with the payment after them; but only
+ * when they come to what the order comes to now, which is what the guest was
+ * asked to pay. A price or an offer changed since: built afresh, or the
+ * payment wouldn't match the order it is for.
+ */
+export function kioskOrderAgain(config, basket, opts) {
+  const fresh = kioskOrder(config, basket, { ...opts, start: null })
+  if (!asList(opts.start).length || !fresh.ok) return fresh
+  const again = kioskOrder(config, basket, opts)
+  return again.ok && again.totals.total === fresh.totals.total ? again : fresh
+}
+
 // ── Order flows on a kiosk (shared/pos/orderFlows.js) ──────────────
 // The basket holds what the guest put in. What the kiosk's order flows add
 // by themselves (dishes, charges) is worked out from it whenever it changes,
