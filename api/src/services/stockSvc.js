@@ -12,10 +12,11 @@
 // { type, id, label }, by }. qty_base is in the item's base unit; a count's
 // is what was counted (it sets the quantity), every other's is signed.
 // cost_per_base is pounds per base unit at the time: the price paid for a
-// delivery (the invoice's, else the price ordered at), the average paid at
-// the venue over the AVERAGE_DAYS before the move for the rest (the last
-// price paid before it when nothing was received in that window), through
-// itemCost() in shared/costing.js. Costs are only worked out when asked for
+// delivery (the invoice's, else the price ordered at), the weighted average
+// paid at the venue just before the move for the rest, carried through the
+// ledger (paidLedger() in shared/stock.js: deliveries and transfers in weigh
+// by what was on hand, a return goes out at what it was credited), else the
+// last paid (inventory.paid-cost-follows-stock). Costs are only worked out when asked for
 // (`costs: true`); values need Costing view, which the routes check.
 //
 // MOVE_SOURCES is the list of where moves come from. Phase 4b (migration
@@ -68,13 +69,12 @@
 //   is kept under: the PIN person on a shared device, else the account (routes/stock.js re-exports them)
 
 import { systemSql, withSystem, withTenant } from '../config/db.js'
-import { stockOnHand, countUnits, defaultCountUnit, voidReason, transferLineMoves, WASTE_REASON_SEEDS } from '../../../shared/stock.js'
+import { stockOnHand, countUnits, defaultCountUnit, voidReason, transferLineMoves, paidLedgers, WASTE_REASON_SEEDS } from '../../../shared/stock.js'
 import { itemsOf } from '../../../shared/stockItems.js'
 import { varianceSettings } from '../../../shared/variance.js'
 import { bufferPct } from '../../../shared/forecast.js'
 import { poNumberLabel } from '../../../shared/procurement.js'
 import { returnNumberLabel, RETURN_REASONS } from '../../../shared/returns.js'
-import { itemCost, AVERAGE_DAYS } from '../../../shared/costing.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { loadCostItems } from './costingSvc.js'
 import { coverageCtx } from './recipeCoverageSvc.js'
@@ -204,7 +204,7 @@ async function wasteMoves(tx, tenantId, cut) {
 
 /** Till voids marked wasted: each broken into items by its dish's recipe there, kept the first time it is read. */
 async function voidWasteMoves(tx, tenantId, cut) {
-  const voids = await loadWastedVoids(tx, tenantId, { venueIds: cut.venueIds, from: cut.from, to: cut.to })
+  const voids = await loadWastedVoids(tx, tenantId, { venueIds: cut.venueIds, from: cut.from, to: cut.to, ledger: !!cut.ledger })
   const want = cut.itemIds ? new Set(cut.itemIds) : null
   const out = []
   for (const v of voids) {
@@ -342,10 +342,25 @@ async function lateUsageMoves(tx, tenantId, cut) {
  * else the price ordered at, kept on the line). Only lines in the item's
  * base unit as it is now, as deliveries.
  */
+/**
+ * What a return line was credited per base unit, for the paid ledger (paidLedger()): its share
+ * of the credit note (by the credit expected on it), nothing when refused, and null (what was
+ * paid) while the credit is still expected.
+ */
+function creditPerBase(r) {
+  if (!(r.line_base > 0)) return null
+  if (r.status === 'refused') return 0
+  if (r.status !== 'credited' || r.credit_amount == null) return null
+  const share = r.credit_expected > 0 ? r.line_expected / r.credit_expected : 0
+  return (r.credit_amount * share) / r.line_base
+}
+
 async function returnMoves(tx, tenantId, cut) {
   const rows = await tx`
     SELECT r.venue_id, rl.item_id, r.returned_at AS at, (-rl.qty_base)::float8 AS qty_base,
            rl.price::float8 AS price, rl.pack_base_qty::float8 AS pack_base_qty, rl.reason,
+           r.status, r.credit_amount::float8 AS credit_amount, r.credit_expected::float8 AS credit_expected,
+           rl.credit_expected::float8 AS line_expected, rl.qty_base::float8 AS line_base,
            r.id AS source_id, r.number, s.name AS supplier_name, r.created_by AS by
       FROM purchase_return_lines rl
       JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
@@ -357,6 +372,7 @@ async function returnMoves(tx, tenantId, cut) {
   return rows.map(r => ({
     venue_id: r.venue_id, item_id: r.item_id, at: r.at, kind: 'return', qty_base: r.qty_base,
     cost_per_base: r.price / r.pack_base_qty, price: r.price, pack_base_qty: r.pack_base_qty,
+    credit_per_base: creditPerBase(r),
     source: { type: 'return', id: r.source_id, label: returnNumberLabel(r.number) + (r.supplier_name ? ' to ' + r.supplier_name : '') + ' (' + (RETURN_REASONS[r.reason] || r.reason).toLowerCase() + ')' },
     by: r.by,
   }))
@@ -384,9 +400,11 @@ export const MOVE_SOURCES = [
  * sources; costs: true fills cost_per_base and value (signed pounds; a
  * count's value is left to the caller, which knows its change).
  */
-export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null } = {}) {
+export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null, ledger = false } = {}) {
   if ((venueIds && !venueIds.length) || (itemIds && !itemIds.length)) return []
-  const cut = { venueIds, itemIds, from, to, exceptCountId }
+  // ledger: read for the paid ledger only (quantities and paid-in costs): a till void not yet broken in
+  // gives its quantities without a cost and is not kept, as its cost would read this ledger again.
+  const cut = { venueIds, itemIds, from, to, exceptCountId, ledger }
   const lists = await Promise.all(MOVE_SOURCES.filter(s => !kinds || kinds.includes(s.kind)).map(s => s.load(tx, tenantId, cut)))
   const moves = lists.flat().sort((a, b) => new Date(a.at) - new Date(b.at))
   if (costs) await fillCosts(tx, tenantId, moves)
@@ -394,70 +412,51 @@ export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = 
 }
 
 /**
- * What each move cost at its time: the delivery's own price, else the average paid (else the last paid)
- * before it. A move whose cost is its document's (cost_fixed: a transfer line's) keeps it, even none.
+ * What each move cost at its time: the delivery's own price, else the weighted average paid at the
+ * venue just before it (paidLedger() over every move of the item there: deliveries, transfers in,
+ * returns as credited), else the last paid. A move whose cost is its document's (cost_fixed: a
+ * transfer line's) keeps it, even none.
  */
 async function fillCosts(tx, tenantId, moves) {
   const need = moves.filter(m => m.cost_per_base == null && !m.cost_fixed)
   if (need.length) {
     const itemIds = [...new Set(need.map(m => m.item_id))]
     const venueIds = [...new Set(need.map(m => m.venue_id))]
-    const times = need.map(m => new Date(m.at).getTime())
-    const latest = new Date(Math.max(...times))
-    const [items, receipts] = await Promise.all([
-      loadCostItems(tx, tenantId, itemIds),
-      deliveryMoves(tx, tenantId, { venueIds, itemIds, to: latest }),
-    ])
-    const byKey = new Map()
-    for (const r of receipts) {
-      const k = r.venue_id + '|' + r.item_id
-      if (!byKey.has(k)) byKey.set(k, [])
-      byKey.get(k).push(r)
-    }
-    for (const m of need) m.cost_per_base = costAt(items.get(m.item_id), m.venue_id, byKey.get(m.venue_id + '|' + m.item_id) || [], m.at)
+    const latest = new Date(Math.max(...need.map(m => new Date(m.at).getTime())))
+    const ledger = paidLedgers(await loadStockMoves(tx, tenantId, { venueIds, itemIds, to: latest, ledger: true }))
+    for (const m of need) m.cost_per_base = paidOf(ledger(m.venue_id, m.item_id).at(m.at, { before: true }))?.per_base ?? null
   }
   for (const m of moves) {
     m.value = m.kind === 'count' || m.cost_per_base == null ? null : Math.round(m.qty_base * m.cost_per_base * 100) / 100
   }
 }
 
-/** The average paid at a venue over the AVERAGE_DAYS before `at`, else the last price paid before it: { per_base, how } or null. */
-function paidAt(item, venueId, receipts, at) {
-  if (!item) return null
-  const t = new Date(at).getTime()
-  const before = receipts.filter(r => new Date(r.at).getTime() <= t)
-  if (!before.length) return null
-  const data = { receipts: { [item.id]: before }, since: new Date(t - AVERAGE_DAYS * DAY).toISOString() }
-  const avg = itemCost(item, venueId, data, 'average')
-  if (avg.per_base != null) return { per_base: avg.per_base, how: 'average' }
-  const last = itemCost(item, venueId, data, 'last').per_base
-  return last == null ? null : { per_base: last, how: 'last' }
+/** A ledger reading as { per_base, how }: the weighted average, else the last paid; null when neither. */
+function paidOf(p) {
+  if (!p) return null
+  if (p.average != null) return { per_base: p.average, how: 'average' }
+  return p.last == null ? null : { per_base: p.last, how: 'last' }
 }
-const costAt = (item, venueId, receipts, at) => paidAt(item, venueId, receipts, at)?.per_base ?? null
 
 /**
- * A way to ask what an item cost at a venue at a moment, with what was
- * received read once: (venueId, itemId, at) -> pounds per base unit or null
- * (costAt()). For many moments at once (a report's count lines). how: true
- * answers { per_base, how: 'average' | 'last' } or null instead.
+ * A way to ask what an item cost at a venue at a moment, with the moves read
+ * once: (venueId, itemId, at) -> pounds per base unit or null (the weighted
+ * average paid carried through the ledger, else the last paid). For many
+ * moments at once (a report's count lines). how: true answers { per_base,
+ * how: 'average' | 'last', last, last_from } or null instead.
  */
 export async function costLookup(tx, tenantId, venueIds, itemIds, to = null, { how = false } = {}) {
   if (!itemIds.length || !venueIds.length) return () => null
-  const [items, receipts] = await Promise.all([
-    loadCostItems(tx, tenantId, itemIds),
-    deliveryMoves(tx, tenantId, { venueIds, itemIds, to }),
-  ])
-  const byKey = new Map()
-  for (const r of receipts) {
-    const k = r.venue_id + '|' + r.item_id
-    if (!byKey.has(k)) byKey.set(k, [])
-    byKey.get(k).push(r)
+  const ledger = paidLedgers(await loadStockMoves(tx, tenantId, { venueIds, itemIds, to, ledger: true }))
+  const paid = (venueId, itemId, at) => {
+    const p = ledger(venueId, itemId).at(at ?? new Date())
+    const o = paidOf(p)
+    return o ? { ...o, last: p.last, last_from: p.last_from, last_at: p.last_at } : null
   }
-  const paid = (venueId, itemId, at) => paidAt(items.get(itemId), venueId, byKey.get(venueId + '|' + itemId) || [], at ?? new Date())
   return how ? paid : (venueId, itemId, at) => paid(venueId, itemId, at)?.per_base ?? null
 }
 
-/** What each item cost at the venue at a moment (now: the stock value), pounds per base unit, by costAt(). */
+/** What each item cost at the venue at a moment (now: the stock value), pounds per base unit, by costLookup(). */
 export async function itemCostsAt(tx, tenantId, venueId, itemIds, at = null) {
   const out = new Map()
   if (!itemIds.length) return out
@@ -633,7 +632,7 @@ export async function venueDay(tx, tenantId, venueId, at = new Date()) {
  * recipe, link, option rule and option, and every dish on a menu (the
  * draft's definition over what is live: a till sells from the live release,
  * which keeps the draft's ids). Prices aren't needed: what an item cost is
- * the average paid at the venue (costAt()), never the recipe's standard.
+ * the weighted average paid at the venue (costLookup()), never the recipe's standard.
  */
 export async function wasteCtx(tx, tenantId) {
   const { ctx } = await coverageCtx(tx, tenantId)
@@ -665,7 +664,7 @@ export async function wasteCtx(tx, tenantId) {
  * stale: only voids with nothing kept, or whose record changed (the sweep);
  * since: only voids from that moment on.
  */
-export async function loadWastedVoids(tx, tenantId, { venueIds = null, from = null, to = null, days = null, ctx = null, reasons = null, stale = false, since = null } = {}) {
+export async function loadWastedVoids(tx, tenantId, { venueIds = null, from = null, to = null, days = null, ctx = null, reasons = null, stale = false, since = null, ledger = false } = {}) {
   if (venueIds && !venueIds.length) return []
   const rows = await tx`
     SELECT x.* FROM (
@@ -744,7 +743,8 @@ export async function loadWastedVoids(tx, tenantId, { venueIds = null, from = nu
     }
     const itemIds = [...new Set([...parts.values()].flatMap(p => p.items.map(i => i.item_id)))]
     const latest = new Date(Math.max(...fresh.map(r => ts(r.at).getTime())))
-    const costOf = itemIds.length ? await costLookup(tx, tenantId, [...new Set(fresh.map(r => r.venue_id))], itemIds, latest) : () => null
+    // For the paid ledger itself (ledger: true) no cost: it would read this ledger again.
+    const costOf = itemIds.length && !ledger ? await costLookup(tx, tenantId, [...new Set(fresh.map(r => r.venue_id))], itemIds, latest) : () => null
     for (const r of fresh) {
       const p = parts.get(r.id)
       // A dish on no menu now says nothing about the void: what was kept stands (nothing, when nothing was).
@@ -754,7 +754,7 @@ export async function loadWastedVoids(tx, tenantId, { venueIds = null, from = nu
         gaps: p.gaps, recipe: p.recipe, keep: p.known,
       })
     }
-    await keepVoidWaste(tx, tenantId, rows.filter(r => made.get(r.id)?.keep && !sameBreakdown(r, kept(r), made.get(r.id))), made)
+    if (!ledger) await keepVoidWaste(tx, tenantId, rows.filter(r => made.get(r.id)?.keep && !sameBreakdown(r, kept(r), made.get(r.id))), made)
   }
 
   return rows.map(r => {

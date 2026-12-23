@@ -166,6 +166,96 @@ export function runningBalance(moves) {
   })
 }
 
+// ── What was paid, carried through the ledger (inventory.paid-cost-follows-stock) ──
+
+// Moves that bring stock in at a price: a delivery at what was paid, a transfer in at the
+// sender's average when it was sent. A return goes out at what it was credited (or paid).
+export const PAID_IN = ['delivery', 'transfer_in']
+
+/**
+ * The weighted average paid for one item at one venue, carried through its
+ * moves (docs/INVENTORY.md appendix): on hand x average + received x price
+ * paid, over on hand + received. On hand is the ledger's (a count sets it, the
+ * rest add; nothing before the first move), never below zero for the weight.
+ * A delivery or a transfer in with a cost is paid in at it (and is the last
+ * paid); a return goes out at what it was credited (credit_per_base: its
+ * share of the credit note, 0 when refused), else at what was paid while the
+ * credit is still expected, so what wasn't credited stays on the rest (the
+ * price paid for what was kept); everything else (sales, waste, adjustments, counts) leaves the
+ * average as it is. Each moment's figures are kept, so any moment can be asked.
+ * moves: one venue's moves of one item, any order, each { at, kind, qty_base,
+ * cost_per_base }.
+ * -> { at(t, { before }) -> { average, last, last_from, last_at } | null, points }
+ *    before: true leaves out moves at exactly t (a move's own cost is the
+ *    average just before it).
+ */
+export function paidLedger(moves) {
+  let level = 0
+  let average = null
+  let last = null
+  let lastFrom = null
+  let lastAt = null
+  const points = []
+  for (const m of inOrder(moves)) {
+    const q = num(m.qty_base)
+    const kind = MOVE_KINDS[m.kind] || {}
+    const cost = m.cost_per_base == null ? null : Number(m.cost_per_base)
+    if (kind.sets) {
+      level = q
+    } else {
+      if (PAID_IN.includes(m.kind) && q > 0 && cost != null && Number.isFinite(cost)) {
+        const held = Math.max(level, 0)
+        average = average == null || held <= 0 ? cost : (held * average + q * cost) / (held + q)
+        last = cost
+        lastFrom = m.kind
+        lastAt = m.at
+      } else if (m.kind === 'return' && q < 0 && average != null && (m.credit_per_base ?? cost) != null) {
+        // Out at what it was credited (credit_per_base: the credit note's share, 0 when refused), else
+        // at what was paid while the credit is still expected.
+        const out = Number(m.credit_per_base ?? cost)
+        const held = Math.max(level, 0)
+        const left = held + q
+        if (left > 1e-9) average = Math.max(0, (held * average + q * out) / left)
+      }
+      level += q
+    }
+    points.push({ t: time(m.at), average, last, last_from: lastFrom, last_at: lastAt })
+  }
+  const at = (t, { before = false } = {}) => {
+    const T = t == null ? Infinity : time(t)
+    let found = null
+    for (const p of points) {
+      if (before ? p.t < T : p.t <= T) found = p
+      else break
+    }
+    if (!found || (found.average == null && found.last == null)) return null
+    return {
+      average: found.average == null ? null : Math.round(found.average * 1e6) / 1e6,
+      last: found.last, last_from: found.last_from, last_at: found.last_at,
+    }
+  }
+  return { at, points }
+}
+
+/**
+ * Each venue's ledger of each item from a list of moves: (venueId, itemId) ->
+ * paidLedger() (an empty one when it has no moves).
+ */
+export function paidLedgers(moves) {
+  const byKey = new Map()
+  for (const m of moves || []) {
+    const k = m.venue_id + '|' + m.item_id
+    if (!byKey.has(k)) byKey.set(k, [])
+    byKey.get(k).push(m)
+  }
+  const made = new Map()
+  return (venueId, itemId) => {
+    const k = venueId + '|' + itemId
+    if (!made.has(k)) made.set(k, paidLedger(byKey.get(k) || []))
+    return made.get(k)
+  }
+}
+
 // ── Counting in the item's own units ───────────────────────────────────
 
 /**

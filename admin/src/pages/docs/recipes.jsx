@@ -53,7 +53,14 @@ export function Section() {
         <Mono>pack_base_qty</Mono>; <Mono>last</Mono> the latest received line at the venue (<Mono>invoice_price</Mono>,
         else <Mono>price</Mono>, per pack); <Mono>average</Mono> the received lines of the last{' '}
         <Mono>AVERAGE_DAYS</Mono> (90) weighted by quantity (only older ones: <Mono>no_recent</Mono>, not{' '}
-        <Mono>no_receipts</Mono>); a received line whose <Mono>base_unit</Mono> isn&apos;t the item&apos;s is left out
+        <Mono>no_receipts</Mono>); at a venue <Mono>last</Mono> and <Mono>average</Mono> read the venue&apos;s stock
+        ledger instead (<Mono>ctx.paid</Mono> from <Mono>loadPaid()</Mono> in <Mono>costingSvc.js</Mono>, stock&apos;s{' '}
+        <Mono>costLookup()</Mono>: the weighted average following transfers in and returns as credited, the last paid
+        with <Mono>how: &apos;transfer&apos;</Mono> when it came by transfer); the 90-day window is the group&apos;s
+        figure (no venue) only. Menu margins (<Mono>GET /api/menu-margins ?basis</Mono>) and scenarios (preview and
+        one, <Mono>?basis</Mono>, not stored) cost at the basis asked for; a meal deal&apos;s row carries{' '}
+        <Mono>typical_cost</Mono> and <Mono>typical_picks</Mono> (the pick mix of the last <Mono>COVERAGE_DAYS</Mono>
+        days). A received line whose <Mono>base_unit</Mono> isn&apos;t the item&apos;s is left out
         (its pack size is in the old unit); usable cost = cost / (yield / 100), never cost x (1 + waste). <Mono>recipeCost(recipe, ctx)</Mono> returns <Mono>{'{ cost, per_unit, unit, makes, lines, gaps, coverage, complete }'}</Mono>:
         a line&apos;s cost is <Mono>toBase()</Mono> / yield x cost per base unit; a prep recipe inside is costed by its
         own <Mono>per_unit</Mono> (total / (yield_qty x (1 - loss))) with the line converted by{' '}

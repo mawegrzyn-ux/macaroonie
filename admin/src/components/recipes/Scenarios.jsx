@@ -29,7 +29,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Field, inputCls, ErrorNote, Segmented, ConfirmDelete, SortableRows, Modal } from '@/components/staff/shared'
 import { Card, NumInput, btn, fmtDate } from '@/components/purchasing/shared'
-import { penceText, pctText, pounds, BandBadge } from '@/components/recipes/shared'
+import { penceText, pctText, pounds, BandBadge, BASES } from '@/components/recipes/shared'
 import { CHANGE_HOW, MIX_DAY_CHOICES, MIX_DAYS, ROUND_TO, changeProblem, scenarioCsv } from '@shared/scenarios.js'
 
 let keySeq = 0
@@ -146,9 +146,11 @@ function Builder({ id, draft, setDraft, dirty, choices, canManage, canPush, push
   const ready = draft.changes.filter(c => !changeProblem(toApi(c)))
   const previewBody = useMemo(() => ({ ...bodyOf({ ...draft, changes: ready }), name: draft.name.trim() || 'Scenario' }), [JSON.stringify(draft)])
   const [asked, setAsked] = useState(previewBody)
+  // inventory.margins-paid-basis: the figures on standard, last paid or average paid costs (a view, not saved).
+  const [basis, setBasis] = useState('standard')
   useEffect(() => { const t = setTimeout(() => setAsked(previewBody), 400); return () => clearTimeout(t) }, [JSON.stringify(previewBody)])
   const preview = useQuery({
-    queryKey: ['cost-scenarios', 'preview', JSON.stringify(asked)], queryFn: () => api.post('/cost-scenarios/preview', asked),
+    queryKey: ['cost-scenarios', 'preview', JSON.stringify(asked), basis], queryFn: () => api.post('/cost-scenarios/preview' + (basis !== 'standard' ? '?basis=' + basis : ''), asked),
     enabled: !!asked.menu_id, placeholderData: prev => prev,
   })
   const save = useMutation({
@@ -243,6 +245,9 @@ function Builder({ id, draft, setDraft, dirty, choices, canManage, canPush, push
       </Card>
 
       <ErrorNote error={preview.error} />
+      <Field label="Costs at" group>
+        <Segmented value={basis} onChange={setBasis} options={BASES.map(b => ({ value: b.key, label: b.label }))} className="[&>button]:h-12" testid="scenario-basis" />
+      </Field>
       {fig && (
         <>
           <MixCard total={fig.total} sales={sales} loading={preview.isFetching} leftOut={fig.left_out} />

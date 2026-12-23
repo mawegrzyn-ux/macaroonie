@@ -43,8 +43,12 @@ export function Section() {
         unit as it is now, at <Mono>received_at</Mono>), approved counts (lines added per item) and adjustments. Phase
         4b added waste, till voids and transfers there; callers didn&apos;t change. With <Mono>costs</Mono> each move gets{' '}
         <Mono>cost_per_base</Mono>: the price paid for a delivery (invoice price, else ordered), else{' '}
-        <Mono>costAt()</Mono>: the average paid at the venue over the 90 days before the move, else the last price
-        paid before it (<Mono>itemCost()</Mono> in <Mono>shared/costing.js</Mono>). <Mono>loadStockOnHand()</Mono>,{' '}
+        the weighted average paid at the venue just before the move, carried through the ledger by{' '}
+        <Mono>paidLedger()</Mono> / <Mono>paidLedgers()</Mono> in <Mono>shared/stock.js</Mono> (deliveries and
+        transfers in with a cost weigh against the level on hand, never below zero; a return leaves at its{' '}
+        <Mono>credit_per_base</Mono>: its share of the credit note by the credit expected, 0 when refused, what was
+        paid while the credit is expected; counts, sales, waste and adjustments leave the average), else the last
+        paid (inventory.paid-cost-follows-stock). <Mono>loadStockOnHand()</Mono>,{' '}
         <Mono>itemCostsAt()</Mono>, <Mono>costLookup()</Mono>, <Mono>countScope()</Mono>,{' '}
         <Mono>loadCountItems()</Mono> sit beside it. Since phase 5 <Mono>SALES_COUNTED</Mono> is true: usage from
         sales is a source too (kind <Mono>usage</Mono>), and every answer carries <Mono>salesNote()</Mono> (up to when
@@ -403,7 +407,7 @@ export function Section() {
         phase 9b); variance = actual - theoretical;
         explained = waste - adjusted; unexplained = variance - explained, which is the closing count against the
         ledger summed over the counts in between. One price per item for the period (<Mono>pricesAt()</Mono>: the
-        average paid over the 90 days before its end, else the last paid, else <Mono>itemCost()</Mono>&apos;s
+        weighted average paid at its end, carried through the ledger, else the last paid, else <Mono>itemCost()</Mono>&apos;s
         standard). <Mono>itemFlag()</Mono>: |unexplained £| over <Mono>item_pounds</Mono> and over{' '}
         <Mono>item_pct</Mono> of theoretical (any, with none). <Mono>periodVariance()</Mono> ranks by unexplained
         pounds, adds <Mono>share_pct</Mono> (<Mono>costShare()</Mono> in <Mono>shared/costing.js</Mono>, where pounds

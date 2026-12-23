@@ -14,7 +14,9 @@
 //                                        (itemIds: items no recipe line uses
 //                                        to price too, as option rules' items):
 //                                        { items, recipes, quotes, preferred,
-//                                        receipts, since, venueId, basis }
+//                                        receipts, since, venueId, basis, paid }
+//                                        (paid: at a venue on last or average,
+//                                        loadPaid(): its stock ledger's figures)
 //   recipeView(recipe, ctx, { costs, prices })   a recipe with its cost, lines,
 //                                        gaps and coverage; money only with costs
 
@@ -98,6 +100,25 @@ export async function loadReceipts(tx, tenantId, itemIds, venueId = null) {
 }
 
 /**
+ * What was paid for these items at a venue now, carried through its stock
+ * ledger (stock's costLookup(): the weighted average following transfers in
+ * and returns as credited, and the last paid): Map 'venue|item' -> { average,
+ * last, last_from, last_at } or null (nothing paid there). Stock's service
+ * is loaded when asked for: it reads this file's loaders too.
+ */
+export async function loadPaid(tx, tenantId, venueId, itemIds) {
+  const out = new Map()
+  if (!itemIds.length) return out
+  const { costLookup } = await import('./stockSvc.js')
+  const read = await costLookup(tx, tenantId, [venueId], itemIds, null, { how: true })
+  for (const id of itemIds) {
+    const p = read(venueId, id, null)
+    out.set(venueId + '|' + id, p ? { average: p.how === 'average' ? p.per_base : null, last: p.last ?? null, last_from: p.last_from ?? null, last_at: p.last_at ?? null } : null)
+  }
+  return out
+}
+
+/**
  * The cost engine's ctx for one venue (null = the group's own prices) on a
  * basis: every recipe (passed in when already loaded), the items their lines
  * use, those items' prices and what was received of them.
@@ -106,14 +127,15 @@ export async function loadCosting(tx, tenantId, venueId = null, { basis = 'stand
   const all = recipes || await loadRecipes(tx, tenantId)
   // The items the recipes' lines use, and any more asked for (the items option rules add or swap in).
   const itemIds = [...new Set([...[...all.values()].flatMap(r => r.lines.map(l => l.item_id).filter(Boolean)), ...more.filter(Boolean)])]
-  const [items, quotes, preferred, got] = await Promise.all([
+  const [items, quotes, preferred, got, paid] = await Promise.all([
     loadCostItems(tx, tenantId, itemIds),
     loadItemQuotes(tx, tenantId, itemIds),
     loadPreferred(tx, tenantId, itemIds),
     loadReceipts(tx, tenantId, itemIds, venueId),
+    venueId && basis !== 'standard' ? loadPaid(tx, tenantId, venueId, itemIds) : null,
   ])
   return {
-    items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since,
+    items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since, ...(paid ? { paid } : {}),
     venueId: venueId ?? null, basis: BASIS_KEYS.includes(basis) ? basis : 'standard',
   }
 }

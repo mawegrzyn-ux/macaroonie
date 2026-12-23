@@ -46,7 +46,9 @@ import { loadDishCosting, loadScopes, loadCostingSettings } from '../services/di
 import { loadPickMix } from '../services/recipeCoverageSvc.js'
 import { loadTaxRates } from '../services/taxSvc.js'
 import { makeContext, callApi, staffAuthOf, staffPrincipalOf, ToolError } from '../ai/context.js'
-import { pickMix, scopeText } from '../../../shared/costing.js'
+import { pickMix, scopeText, BASIS_KEYS } from '../../../shared/costing.js'
+// inventory.margins-paid-basis: a scenario looked at on standard, last paid or average paid costs (not stored).
+const BasisQuery = z.object({ basis: z.enum(BASIS_KEYS).default('standard') })
 import { isCombo } from '../../../shared/combos.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { menuSaveBody } from '../../../shared/menuSave.js'
@@ -142,7 +144,7 @@ function withoutSales(fig) {
  * the meal deals' typical picks from the same days. scenarioFigures() does
  * the rest. { figures, mix: { from, to, days }, menu, where, words }.
  */
-export async function scenarioView(tx, tenantId, s, { sales = true, scopes = null, names = null } = {}) {
+export async function scenarioView(tx, tenantId, s, { sales = true, scopes = null, names = null, basis = 'standard' } = {}) {
   const loaded = await loadMenuVersion(tx, s.menu_id, tenantId, { version: 'draft' })
   if (!loaded) throw httpError(404, 'Menu not found')
   const menu = resolveItemTypes(loaded)
@@ -153,7 +155,7 @@ export async function scenarioView(tx, tenantId, s, { sales = true, scopes = nul
   const dealIds = (menu.sections || []).flatMap(x => (x.items || []).filter(isCombo).map(i => i.id))
   const [[range], [ctx, rates, settings]] = await Promise.all([
     tx`SELECT (current_date - ${s.mix_days}::int)::text AS from, (current_date - 1)::text AS to`,
-    Promise.all([loadDishCosting(tx, tenantId, scope.venue_id, { menus: [] }), loadTaxRates(tx, tenantId), loadCostingSettings(tx, tenantId)]),
+    Promise.all([loadDishCosting(tx, tenantId, scope.venue_id, { menus: [], basis }), loadTaxRates(tx, tenantId), loadCostingSettings(tx, tenantId)]),
   ])
   const [sold, picks] = await Promise.all([
     dishIds.length ? tx`
@@ -174,7 +176,7 @@ export async function scenarioView(tx, tenantId, s, { sales = true, scopes = nul
     figures: sales ? figures : withoutSales(figures),
     mix: { from: range.from, to: range.to, days: s.mix_days },
     menu: { id: menu.id, name: menu.name, venue_id: menu.venue_id ?? null, version: 'draft' },
-    scope, where: scopeText(scope, ctx.names),
+    scope, where: scopeText(scope, ctx.names), basis,
     words: (s.changes || []).map(c => changeWords(c, n)),
     settings,
   }
@@ -219,19 +221,21 @@ export default async function costScenarioRoutes(app) {
 
   app.post('/preview', { preHandler: canView }, async req => {
     const b = PreviewBody.parse(req.body || {})
+    const { basis } = BasisQuery.parse(req.query || {})
     const sales = await salesFor(req)
     return withTenant(req.tenantId, async tx => {
       const { scopes, names, changes } = await checkBody(tx, req.tenantId, b)
-      return { ...(await scenarioView(tx, req.tenantId, { ...b, changes }, { sales, scopes, names })), sees_sales: sales }
+      return { ...(await scenarioView(tx, req.tenantId, { ...b, changes }, { sales, scopes, names, basis })), sees_sales: sales }
     })
   })
 
   app.get('/:id', { preHandler: canView }, async req => {
     const id = uuid.parse(req.params.id)
+    const { basis } = BasisQuery.parse(req.query || {})
     const sales = await salesFor(req)
     return withTenant(req.tenantId, async tx => {
       const s = await oneScenario(tx, req.tenantId, id)
-      return { scenario: s, ...(await scenarioView(tx, req.tenantId, s, { sales })), sees_sales: sales }
+      return { scenario: s, ...(await scenarioView(tx, req.tenantId, s, { sales, basis })), sees_sales: sales }
     })
   })
 
