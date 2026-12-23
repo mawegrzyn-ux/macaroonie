@@ -146,7 +146,8 @@ button.
     word;
   - the Timeline's booking status colours stay each group's own, with the status in words.
 - **Shape:** controls 14 px corners and 52 px high; tiles 18 to 20 px; the tray 28 px; pills for the
-  venue and the find box. Fields have a 2 px line so they read as places to type.
+  venue and the find box. Fields have a line at 3 to 1 on white and on
+  a tile, so they read as places to type.
 - **Focus:** a 3 px ring in the theme's text-safe shade, 2 px off the control, on everything that
   takes the keyboard.
 - **Fields** are 16 px type, which also stops an iPad zooming into them.
@@ -222,17 +223,22 @@ each file: the count may fall and never rise, and its message names the part to 
 | Submit Declaration, Submit week, Submit | Send in the cash-up |
 | Auth0 invitations not configured... | Invites can't be emailed yet. Ask Macaroonie support. |
 
-**Names in the standard menu** (Cash-up for Cash recon, and the like) wait for the owner's answer:
-until then every page keeps today's name. A group arranges and names its own menu, so a new name
-changes the standard menu only.
+**Names in the standard menu** (Cash-up for Cash recon, and the like): the owner said yes on 23 Dec
+2026. They come in one step after the shell, with the page titles, Help, the search words and
+Pepper's words for each page. A name a group typed itself stays.
 
 ## 9. A group's colours
 
-A group sets two colours: its theme colour (Settings, default `#630812`) and its website's accent.
-Everything Counter draws in colour is worked out from those two, so any pair works:
+Two colours: the theme colour (Settings, default `#630812`, kept on each person's own browser until
+step 3 lets the group choose it) and the group's website accent. Everything Counter draws in colour
+is worked out from those two, so any pair works:
 
-- text on a fill is white or ink, whichever reads better on it;
-- a colour used as text or as the focus ring is darkened until it reads at 4.5 to 1 on white;
+- text on a fill is white or ink, whichever reads better on it, and black on the few mid tones where
+  neither reaches 4.5 to 1;
+- a colour used as text or as the focus ring is darkened until it reads at 4.5 to 1 on white, on a
+  tile and on the ground;
+- a theme colour under 3 to 1 on a tile (white, yellow, sky blue) gets a line round it in the ink, so
+  the main button, the chosen tab and a switch that is on still stand out;
 - the key you are in takes the accent, or a tint of the rail when the accent is too close to it
   (contrast under 1.9 to 1);
 - the dark rail swaps the rail to `#20242a` and puts the theme colour on the key you are in.

@@ -272,7 +272,7 @@ export default function PrintDesigner() {
             <div className="rounded-xl border bg-muted/40 p-3 overflow-x-auto space-y-3">
               <style>{PREVIEW_CSS}</style>
               {htmls.map((h, i) => (
-                <div key={i} className="tk shadow-sm mx-auto" style={{ width: 'calc(' + cols + 'ch + 20px)' }}
+                <div key={i} className="own-look tk shadow-sm mx-auto" style={{ width: 'calc(' + cols + 'ch + 20px)' }}
                   data-testid={i === 0 ? 'pd-preview' : 'pd-preview-more'} dangerouslySetInnerHTML={{ __html: h }} />
               ))}
             </div>
