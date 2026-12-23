@@ -21,7 +21,9 @@ import assert from 'node:assert/strict'
 import { as, ok, closeApp, getApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
-import { addDays, nowAt, poNumberLabel, checkoutText, slotText } from '../../shared/procurement.js'
+import {
+  addDays, nowAt, poNumberLabel, checkoutText, slotText, arrivedQty, withArrived, receiveStatusFor,
+} from '../../shared/procurement.js'
 import { makeContext } from '../src/ai/context.js'
 import { audienceTools, parseInput } from '../src/ai/tools/index.js'
 
@@ -401,18 +403,31 @@ test('Pepper: the venue\'s delivery details, the open-order question, the suppli
   assert.ok(brief.orders_running_late.purchase_orders.some(p => p.po_id === po1.id))
 })
 
-test('booked in as Not delivered, none of it arrived, whatever quantity came with it', async () => {
+test('booked in as Not delivered, none of it arrived, whatever quantity came with it; what comes later counts', async () => {
+  // Counted, so what is on hand is known: 1 kg.
+  await ok(owner.post(`/api/stock/venues/${V}/counts`, { lines: [{ item_id: rice.id, qty: 1, unit: 'kg' }] }), 'counted')
   const { o } = await orderOf([[rice, 4, farm.id]])
   const [po] = (await ok(place(o, { [farm.id]: { delivery_date: day(6) } }), 'placed')).purchase_orders
   await ok(owner.post(`/api/purchasing/pos/${po.id}/mark-sent`, { via: 'phone' }), 'sent')
   const [line] = (await ok(owner.get(`/api/purchasing/pos/${po.id}`))).lines
-  const onHand = async () => (await ok(owner.get('/api/stock/venues/' + V))).items.find(i => i.item_id === rice.id)?.on_hand ?? 0
-  const before = await onHand()
+  const onHand = async () => (await ok(owner.get('/api/stock/venues/' + V))).items.find(i => i.item_id === rice.id).on_hand
+  assert.equal(await onHand(), 1000)
+  const check = { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true }
+  const bookIn = async l => (await ok(owner.post(`/api/purchasing/pos/${po.id}/receive`, { lines: [{ id: line.id, ...l }], check }), 'booked in'))
+    .lines.map(x => [x.receive_status, Number(x.received_qty)])
+
   // What the page sent until 23 Dec 2026: the word, and the quantity ordered still in the box.
-  const got = await ok(owner.post(`/api/purchasing/pos/${po.id}/receive`, {
-    lines: [{ id: line.id, received_qty: 4, status: 'missing' }],
-    check: { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true },
-  }), 'booked in')
-  assert.deepEqual(got.lines.map(l => [l.receive_status, Number(l.received_qty)]), [['missing', 0]])
-  assert.equal(await onHand(), before, 'nothing went into stock')
+  assert.deepEqual(await bookIn({ received_qty: 4, status: 'missing' }), [['missing', 0]])
+  assert.equal(await onHand(), 1000, 'nothing went into stock')
+
+  // It comes after all: the delivery opened again as the page opens it, and 3 typed on the line.
+  const [saved] = (await ok(owner.get(`/api/purchasing/pos/${po.id}`))).lines
+  const row = withArrived({ received_qty: arrivedQty(Number(saved.received_qty), saved.receive_status), status: saved.receive_status, note: '' }, 3)
+  assert.deepEqual(await bookIn({ received_qty: row.received_qty, status: row.status || receiveStatusFor(saved.qty, row.received_qty) }), [['short', 3]])
+  assert.equal(await onHand(), 1000 + 3 * 5000)
+
+  // Pepper's card says what is saved.
+  const { card } = await pepper(A.owner, 'receive_delivery', { po: poNumberLabel(po.number), lines: [{ item: 'Basmati rice', received: 4, status: 'missing' }] })
+  assert.ok(card.lines.includes('Basmati rice: 0 of 4 (Not delivered)'), card.lines.join(' | '))
+  assert.equal(await onHand(), 1000, 'corrected: none of it came')
 })
