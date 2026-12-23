@@ -3,6 +3,9 @@
 // On mount, applies saved theme colour and status colours to CSS variables.
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { hexToHsl, officeColours } from '@/lib/officeColours'
+
+export { hexToHsl }
 
 const Ctx = createContext(null)
 
@@ -35,27 +38,6 @@ export function hexToRgba(hex, alpha = 1) {
 }
 
 // ── Colour helpers ──────────────────────────────────────────────
-
-// Convert a #rrggbb hex string to the "H S% L%" format used by CSS custom properties.
-export function hexToHsl(hex) {
-  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return null
-  const r = parseInt(hex.slice(1, 3), 16) / 255
-  const g = parseInt(hex.slice(3, 5), 16) / 255
-  const b = parseInt(hex.slice(5, 7), 16) / 255
-  const max = Math.max(r, g, b), min = Math.min(r, g, b)
-  const delta = max - min
-  const l = (max + min) / 2
-  let h = 0, s = 0
-  if (delta > 0) {
-    s = delta / (1 - Math.abs(2 * l - 1))
-    if (max === r)      h = ((g - b) / delta) % 6
-    else if (max === g) h = (b - r) / delta + 2
-    else                h = (r - g) / delta + 4
-    h = Math.round(h * 60)
-    if (h < 0) h += 360
-  }
-  return `${h} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`
-}
 
 // Pick white or near-black foreground based on luminance of the background hex.
 function fgForHex(hex) {
@@ -107,6 +89,14 @@ export function applyTheme(hex) {
   if (!hsl) return
   document.documentElement.style.setProperty('--primary', hsl)
   document.documentElement.style.setProperty('--primary-foreground', fgForHex(hex))
+  // The office's own shades of it (lib/officeColours.js), read only under
+  // :root[data-office] (index.css), so the phone app keeps its look.
+  const c = officeColours(hex)
+  for (const [name, value] of Object.entries({
+    '--office-on-fill': hexToHsl(c.onFill), '--office-ink': hexToHsl(c.ink), '--office-ground': hexToHsl(c.ground),
+    '--office-tile': hexToHsl(c.tile), '--office-line': hexToHsl(c.line), '--office-edge': hexToHsl(c.edge),
+  })) document.documentElement.style.setProperty(name, value)
+  document.documentElement.toggleAttribute('data-pale-theme', c.pale)
 }
 
 // Write --site-{role} CSS variables from the tenant's PUBLIC WEBSITE brand

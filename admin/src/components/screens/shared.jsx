@@ -156,7 +156,7 @@ export function BoardPreview({ design, data, tech = null, width = 240, className
     } catch { return '' }
   }, [design, data, tech, W, H])
   return (
-    <div className={cn('relative overflow-hidden rounded-md border bg-black shrink-0', className)} style={{ width, height: Math.round(H * s) }} aria-hidden>
+    <div className={cn('own-look relative overflow-hidden rounded-md border bg-black shrink-0', className)} style={{ width, height: Math.round(H * s) }} aria-hidden>
       <div style={{ transform: `scale(${s})`, transformOrigin: '0 0', width: W, height: H, pointerEvents: 'none' }}
         dangerouslySetInnerHTML={{ __html: html }} />
     </div>

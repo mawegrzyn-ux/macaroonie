@@ -60,22 +60,26 @@ export function Section() {
       <H3>Theme colour</H3>
       <P>
         Choose a brand colour from the preset swatches or enter a hex value in the text box.
-        The entire portal updates instantly — buttons, active nav items, and primary actions all
-        use the chosen colour. Your choice is remembered even after closing the browser.
+        The office changes at once: the main button on each page, the page you are on in the menu,
+        and a light tint behind the page all come from it. Any colour works. On a light colour the
+        words on a button turn dark, and where the colour is used for words it is darkened until it
+        reads. Your choice is remembered even after closing the browser.
       </P>
       <InfoBox type="info">
         Settings are stored locally in your browser — they are not synced across devices or users.
         Each staff member can have their own colour preference.
       </InfoBox>
 
-      <H3>Page colours and card headers</H3>
+      <H3>What the colours mean</H3>
       <P>
-        Every page uses the same look as the Rota dashboard: a light grey background with
-        white cards on it, and each card has a coloured header band. The band colour is
-        your brand's accent colour (Brand &amp; theme → Colours → Accent), so it matches
-        your brand on every page and dashboard. Changing
-        the accent there changes the header bands for everyone in your business. The
-        Theme colour above only changes buttons and highlights.
+        Pages are white, and things that belong together sit on a light tile under a bold heading.
+        Three colours mean the same thing on every page, whatever your brand&apos;s colours are: red is
+        late or wrong, amber is due or needs a look, green is done. Each comes with its word, so
+        nobody has to learn them. The Timeline&apos;s booking colours are your own, below.
+      </P>
+      <P>
+        The phone app keeps the look it had: a grey page, white cards, and a band across the top of
+        each card in your brand&apos;s accent colour (Brand &amp; theme → Colours → Accent).
       </P>
 
       <H3>Booking status colours</H3>

@@ -21,9 +21,9 @@ export function Section() {
       <P>
         Open any day to declare it. Each section (<strong>Income</strong>,{' '}
         <strong>Service Charges &amp; Tips</strong>, <strong>Takings</strong>) is a card
-        with a coloured header band using your website's brand accent colour, so the
-        sections stay visually distinct as you scroll a long page of figures — a plain
-        footer band below each section's figures shows its running total. Every figure
+        with its name at the top on a soft tint, so the sections stay apart as you scroll
+        a long page of figures (on the phone the heading is a band in your website's accent
+        colour). A plain footer band below each section's figures shows its running total. Every figure
         autosaves as you type; there's no separate Save button.
       </P>
       <H3>Petty cash expenses</H3>

@@ -145,7 +145,7 @@ export function Section() {
       <P>
         Since 20 Oct 2026 the group's brand has its own page, <Mono>pages/Brand.jsx</Mono> (route{' '}
         <Mono>/brand</Mono>, catalogue entry with module <Mono>website</Mono>), because kiosks, menu screens,
-        printed menus and the admin's card headers use it too. It renders{' '}
+        printed menus and the phone app's card headings use it too. It renders{' '}
         <Mono>BrandIdentitySection part="brand"</Mono> (brand_name, tagline, logo_url, favicon_url) and{' '}
         <Mono>BrandThemeSection</Mono> (Theme ideas, Colours, Fonts) from <Mono>Website.jsx</Mono>, inside a{' '}
         <Mono>ReadOnlyFieldset</Mono> for people without Website manage. Storage is unchanged:{' '}

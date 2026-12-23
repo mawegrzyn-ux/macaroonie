@@ -2085,7 +2085,7 @@ export default function KioskDesigner() {
   const lockOf = panelId => (!writing ? null : writing.scope === 'box' && panelOf(writing.box) === panelId ? 'box' : 'all')
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-page" data-testid="kiosk-designer">
+    <div className="h-full flex flex-col overflow-hidden bg-ground" data-testid="kiosk-designer">
       <div className="shrink-0 min-h-[56px] border-b bg-background flex flex-wrap items-center gap-2 px-4 py-2 max-lg:notouch:pl-14">
         {leaving ? (
           <span className="inline-flex items-center gap-1.5">

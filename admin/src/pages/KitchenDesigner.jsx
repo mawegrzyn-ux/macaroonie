@@ -189,7 +189,7 @@ function Designer({ guard }) {
   const otherError = save.error && !stale && !nameError ? save.error : null
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-page" data-testid="kds-designer">
+    <div className="h-full flex flex-col overflow-hidden bg-ground" data-testid="kds-designer">
       <div className="shrink-0 border-b bg-background px-4 py-2 max-lg:notouch:pl-14 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={back} data-testid="kds-designer-back"

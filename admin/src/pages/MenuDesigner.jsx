@@ -697,7 +697,7 @@ export default function MenuDesigner() {
   } : null
   const curPageIndex = layout && curPage ? layout.pages.indexOf(curPage) : 0
   return (
-    <div className="h-full flex flex-col bg-muted/30">
+    <div className="h-full flex flex-col bg-ground">
       {/* Top bar */}
       <div className="shrink-0 h-14 border-b bg-background flex items-center gap-2 px-4 max-lg:notouch:pl-14">
         <button onClick={() => navigate(fromMenu ? `/menus?edit=${id}` : '/menus/print-designs')} data-testid="md-back"
@@ -976,7 +976,7 @@ function DesignPage({
           ))}
         </div>
       </div>
-      <div data-page-wrap={page.id} className={cn('relative shadow-md', current && 'ring-2 ring-primary/40')}
+      <div data-page-wrap={page.id} className={cn('own-look relative shadow-md', current && 'ring-2 ring-primary/40')}
         style={{ width: w, height: h }} onPointerDown={onPick}>
         <div className="ml-page" style={{ ...toReactStyle(pageStyle(layout, menu)), position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
           <div ref={contentRef} className="ml-content" style={{

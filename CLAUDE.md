@@ -49,7 +49,7 @@ lives in that area's file, which is read only when a task touches the area.
 | `docs/claude/outstanding/<area>.md` | What isn't built, known limits and follow-ups, one file per area (`OUTSTANDING.md` is only the index). |
 | `docs/claude/estimates.md` | Each feature step's estimate against what it took (build, merge, model, effort). Add a row for every step you build. |
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
-| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `TESTING.md`. |
+| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `TESTING.md`, `OFFICE_UI.md` (how the office looks and reads: read it before drawing any office screen). |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
 | `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`, `frontend-design` (guest-facing designs, and the words on any screen). They point to the notes, never copy them. |
 
@@ -164,7 +164,7 @@ App-wide defaults — assume these on every new screen unless documented otherwi
 9. **All modals scrollable.** Use `max-h-[85vh] overflow-y-auto` on modal content areas so content does not clip on smaller tablet screens.
 10. **Date as a styled button with invisible `<input type="date">` overlay.** Tapping opens the OS date picker on mobile. No custom calendar components.
 11. **`type="tel"` / `inputMode="tel"` on phone inputs.** Triggers numeric keypad on tablets without custom code.
-12. **Grey page, white cards, accent card headers.** Pages sit on `bg-page` (grey). Content goes in white bordered cards; a card's header row uses the `section-head` class (tenant website accent), never `border-b bg-muted/40`. Page title bars are `bg-background`. See `admin/src/index.css`.
+12. **The office looks as `docs/OFFICE_UI.md` says (Counter).** Its look is on under `:root[data-office]` (`admin/src/index.css`), so write the plain classes and let it draw them: `bg-page` for the page, a bordered `bg-background` block whose first row is `section-head` for a group of things (it becomes a tile with a bold heading, no coloured band), never `border-b bg-muted/40`. One filled (`bg-primary`) button a screen; a selected tab or link is not drawn like it. Late, due and done are the red, amber and green families, always with the word. No type under 13 px. The phone app keeps the old look (grey page, white cards, accent card headers).
 
 ---
 

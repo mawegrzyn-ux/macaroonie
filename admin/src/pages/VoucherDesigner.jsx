@@ -415,7 +415,7 @@ export default function VoucherDesigner() {
   const amounts = [...new Set([...(d.product?.amounts || []), ...(d.product?.open ? [d.product.open.min, d.product.open.max] : [])])]
   const problems = save.error?.body?.problems
   return (
-    <div className="h-full flex flex-col bg-page" data-testid="voucher-designer">
+    <div className="h-full flex flex-col bg-ground" data-testid="voucher-designer">
       {/* Top bar */}
       <div className="shrink-0 h-16 border-b bg-background flex items-center gap-2 px-3 max-lg:notouch:pl-14">
         <button type="button" onClick={back} data-testid="vd-back"
@@ -572,7 +572,7 @@ function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, 
   const selBox = selDrawn ? blockBox(selDrawn.b, geo) : null
   const bleed = geo.bleed
   return (
-    <div className="mx-auto relative shadow-md" data-card-wrap="1" style={{ width: geo.sheetW * k, height: geo.sheetH * k }} data-testid="vd-card">
+    <div className="own-look mx-auto relative shadow-md" data-card-wrap="1" style={{ width: geo.sheetW * k, height: geo.sheetH * k }} data-testid="vd-card">
       <div className="vl-face" data-face={face} style={{ ...toReactStyle(faceStyle(layout, face, { bleed: true })), position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: '0 0' }}>
         <div dangerouslySetInnerHTML={{ __html: backgroundHtml(f, layout, { bleed: true }) }} />
         <div ref={contentRef} className="vl-content" style={toReactStyle(contentStyle(layout, { bleed: true }))} data-testid="vd-content">

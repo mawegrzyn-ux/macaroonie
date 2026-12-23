@@ -122,7 +122,7 @@ export function useWeekNav() {
         aria-label="Previous week">
         <ChevronLeft className="w-5 h-5" />
       </button>
-      <span className="w-44 shrink-0 text-center text-sm font-medium whitespace-nowrap">
+      <span className="w-48 shrink-0 text-center text-sm font-medium whitespace-nowrap">
         {format(parseISO(weekStart), 'd MMM')} – {format(addDays(parseISO(weekStart), 6), 'd MMM yyyy')}
       </span>
       <button type="button" onClick={() => setWeekStart(getMonday(addWeeks(parseISO(weekStart), 1)))}

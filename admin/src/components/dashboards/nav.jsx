@@ -101,7 +101,7 @@ export function DashboardNav({ nav, mode, mobile = false }) {
     <div className={cn('relative', mobile ? 'flex-1 min-w-0' : 'shrink-0')}>
       <div className={cn(
         'px-3 rounded-lg text-center whitespace-nowrap overflow-hidden touch-manipulation flex flex-col justify-center',
-        mobile ? 'w-full min-h-[44px] border' : 'w-44 min-h-[44px] hover:bg-accent',
+        mobile ? 'w-full min-h-[44px] border' : 'w-52 min-h-[44px] hover:bg-accent',
       )}>
         {mode === 'week' ? (
           <span className="text-sm font-medium truncate">{weekLabel(weekStart)}</span>

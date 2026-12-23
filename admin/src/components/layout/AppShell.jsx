@@ -1,5 +1,5 @@
 // src/components/layout/AppShell.jsx
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
 import FromReport from '@/components/reports/FromReport'
@@ -261,6 +261,12 @@ export default function AppShell() {
   }, [openBar])
   useEffect(() => { setBarOpen(false) }, [location.pathname])
 
+  // The office's look (index.css, :root[data-office]) is on while the office
+  // is on the page. On <html>, for the windows drawn straight into <body>.
+  useLayoutEffect(() => {
+    document.documentElement.setAttribute('data-office', '')
+    return () => document.documentElement.removeAttribute('data-office')
+  }, [])
   // Leave without saving? for the sidebar's links and the search (leaveGuard.jsx).
   const leave = useLeaveGuardRoot()
 
@@ -287,7 +293,7 @@ export default function AppShell() {
   return (
     <AskContext.Provider value={ask}>
     <LeaveGuardProvider value={leave.ask}>
-    <div className="flex h-screen overflow-hidden bg-page">
+    <div className="flex h-screen overflow-hidden bg-ground">
       {open && (
         <div
           className={cn('fixed inset-0 bg-black/40 z-20', !IS_TOUCH && 'lg:hidden')}
@@ -728,7 +734,7 @@ export default function AppShell() {
           )}
         </div>
       )}
-      <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+      <main className="flex-1 flex flex-col overflow-hidden min-w-0 bg-page">
         {/* A record a report opened: the way back to the report above its page. */}
         <FromReport />
         <PageErrorBoundary key={location.pathname}>
