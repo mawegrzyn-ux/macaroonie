@@ -358,11 +358,8 @@ export default async function mediaRoutes(app) {
       RETURNING *
     `)
 
-    // Delete old file (best-effort — the DB row already points at the new file)
-    if (existing.url) {
-      try { await storage.delete(existing.url) } catch (e) { req.log.warn({ err: e?.message }, 'Old file delete failed') }
-    }
-
+    // The old file stays: pages, menus, screens and the published website hold
+    // its address, and would show a broken picture (outstanding item 763).
     return reply.code(200).send(updated)
   })
 

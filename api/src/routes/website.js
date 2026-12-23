@@ -408,6 +408,9 @@ const VenueConfigBody = z.object({
   widget_theme:     z.enum(['light', 'dark']).optional(),
 
   og_image_url:     z.string().nullable().optional(),
+  // A location with a look of its own: its logo and browser icon.
+  logo_url:         z.string().nullable().optional(),
+  favicon_url:      z.string().nullable().optional(),
   tagline:          z.string().max(300).nullable().optional(),
   // The location's own Website name: read live by the names rule
   // (shared/businessNames.js) while use_brand_override is on (decision 9).

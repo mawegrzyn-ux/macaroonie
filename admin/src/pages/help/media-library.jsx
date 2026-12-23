@@ -100,7 +100,7 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
         <li><strong>Save as new</strong> — creates a fresh image (with a "-edited" suffix on the filename) so the original stays untouched.</li>
-        <li><strong>Replace original</strong> — overwrites the file behind the item. References to it elsewhere (hero images, brand defaults) instantly use the edited version.</li>
+        <li><strong>Replace original</strong> — puts the edited picture in the old one&apos;s place in Media. Galleries and gift voucher cards follow by themselves. Pages, menus, screens and the logo go on showing the old picture until you pick it there again.</li>
       </ul>
       <InfoBox type="info">
         Brightness, contrast, and other adjustments aren&apos;t in this release —
