@@ -271,7 +271,7 @@ function ItemRow({ it, venues, pars, canEdit, onPar, onRemove }) {
       className={cn('flex flex-wrap items-center gap-2 px-2 py-2 bg-background', !it.is_active && 'opacity-60')}>
       {canEdit && (
         <button type="button" {...attributes} {...listeners} aria-label="Drag to reorder"
-          className="w-12 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab touch-manipulation">
+          className="w-12 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab touch-none">
           <GripVertical className="w-4 h-4" />
         </button>
       )}
