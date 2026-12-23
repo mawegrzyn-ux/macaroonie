@@ -41,7 +41,7 @@
   "admin/src/components/emails/FieldPicker.jsx": {"button":5,"field":2},
   "admin/src/components/emails/LookEditor.jsx": {"button":1},
   "admin/src/components/emails/RichText.jsx": {"button":5,"field":1},
-  "admin/src/components/foodSafety/shared.jsx": {"window":6,"button":48,"field":27},
+  "admin/src/components/foodSafety/shared.jsx": {"window":6,"button":49,"field":27},
   "admin/src/components/forecast/AccuracyTab.jsx": {"button":2,"part":1},
   "admin/src/components/forecast/DayMark.jsx": {"field":1,"button":5},
   "admin/src/components/forecast/ForecastSettings.jsx": {"part":1,"button":6},
