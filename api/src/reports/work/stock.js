@@ -312,7 +312,11 @@ export const STOCK_WORKS = {
       const rows = await tx`
         SELECT l.id, l.transfer_id, t.number, t.from_venue_id, t.to_venue_id, t.status, t.sent_at, t.received_at, t.cancelled_at,
                t.sent_by, t.received_by, t.note, l.item_id, i.name AS item_name, i.base_unit,
-               l.qty_base::float8 AS sent, l.received_base::float8 AS received, l.cost_per_base::float8 AS cost_per_base
+               l.qty_base::float8 AS sent, l.received_base::float8 AS received, l.cost_per_base::float8 AS cost_per_base,
+               -- Wave 6: each time some of the line arrived, at its own moment (as the ledger has it).
+               COALESCE((SELECT json_agg(json_build_object('at', rc.received_at, 'qty', rl.qty_base::float8, 'by', rc.received_by) ORDER BY rc.received_at)
+                           FROM stock_transfer_receipt_lines rl JOIN stock_transfer_receipts rc ON rc.id = rl.receipt_id AND rc.tenant_id = rl.tenant_id
+                          WHERE rl.line_id = l.id AND rl.tenant_id = l.tenant_id), '[]'::json) AS receipts
           FROM stock_transfer_lines l
           JOIN stock_transfers t ON t.id = l.transfer_id AND t.tenant_id = l.tenant_id
           JOIN inv_items i ON i.id = l.item_id AND i.tenant_id = l.tenant_id
@@ -330,15 +334,22 @@ export const STOCK_WORKS = {
           item_id: r.item_id, item_name: r.item_name, base_unit: r.base_unit, sent: r.sent, received: r.received, lost,
           value: money(r.sent), received_value: money(r.received), lost_value: money(lost), sent_by: r.sent_by, received_by: r.received_by, note: r.note,
         }
+        // Wave 6: the receiving end is a row per receipt at its moment (the first carries what was sent, its
+        // value and what was lost; later ones only what arrived then), or one row at the send while nothing came.
+        const receipts = (r.receipts || []).filter(x => x.qty > 0 || (r.receipts || []).length === 1)
+        const ins = receipts.length
+          ? receipts.map((x, n) => ({ n, at: x.at, part: n === 0 ? {} : { sent: null, value: null, lost: null, lost_value: null }, received: x.qty, received_value: money(x.qty), received_at: x.at, received_by: x.by }))
+          : [{ n: 0, at: r.sent_at, part: {}, received: r.received, received_value: money(r.received), received_at: r.received_at, received_by: r.received_by }]
         const sides = [
-          { direction: 'out', venue_id: r.from_venue_id, other_venue_id: r.to_venue_id, at: r.sent_at },
-          { direction: 'in', venue_id: r.to_venue_id, other_venue_id: r.from_venue_id, at: r.received_at || r.sent_at },
+          { direction: 'out', venue_id: r.from_venue_id, other_venue_id: r.to_venue_id, at: r.sent_at, key: 'out', extra: {} },
+          ...ins.map(x => ({ direction: 'in', venue_id: r.to_venue_id, other_venue_id: r.from_venue_id, at: x.at, key: x.n ? 'in' + x.n : 'in',
+            extra: { ...x.part, received: x.received, received_value: x.received_value, received_at: x.received_at, received_by: x.received_by } })),
         ]
         for (const s of sides) {
           if (want && !want.has(s.venue_id)) continue
           const day = dayIn(s.at, tzOf.get(s.venue_id))
           if (!inRanges(day, ranges)) continue
-          out.push({ ...shared, id: r.id + '|' + s.direction, direction: s.direction, venue_id: s.venue_id, other_venue_id: s.other_venue_id, date: day })
+          out.push({ ...shared, ...s.extra, id: r.id + '|' + s.key, direction: s.direction, venue_id: s.venue_id, other_venue_id: s.other_venue_id, date: day })
         }
       }
       return out

@@ -3,7 +3,7 @@
 // areas, stocktakes, adjustments; phase 4b: waste and its reasons, till voids
 // marked wasted, transfers between venues; phase 5: usage from sales; phase 6a:
 // stock periods and variance; phase 6b: food cost beyond the period; phase 9a: the forecast and suggested
-// orders). Docs.jsx gathers every file in this
+// orders; wave 6: counts, waste and transfers). Docs.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, InfoBox } from './parts.jsx'
 
@@ -60,7 +60,7 @@ export function Section() {
         <Mono>stock_area_items</Mono> (area, item, <Mono>sort_order</Mono>; an item may be in several areas),{' '}
         <Mono>stock_key_lists</Mono> and <Mono>stock_key_list_items</Mono> (the group&apos;s), <Mono>stock_settings</Mono>{' '}
         (tenant: <Mono>second_person_approves</Mono>, <Mono>blind_count</Mono>), <Mono>stock_venue_settings</Mono>{' '}
-        (venue: <Mono>count_weekday</Mono> 0 Sunday to 6, <Mono>count_kind</Mono>, <Mono>key_list_id</Mono>),{' '}
+        (venue: the count day, since wave 6 the rota in <Mono>stock_count_rota</Mono>, below),{' '}
         <Mono>stock_adjustments</Mono> (venue, item, <Mono>qty</Mono> and <Mono>unit</Mono> as typed, signed{' '}
         <Mono>qty_base</Mono>, <Mono>reason</Mono> required, note, <Mono>adjusted_at</Mono>/<Mono>_by</Mono>,{' '}
         <Mono>reverses_id</Mono> unique). <Mono>stock_counts</Mono> gains <Mono>kind</Mono> full | key,{' '}
@@ -639,6 +639,99 @@ export function Section() {
         A cancelled return&apos;s moves disappear (none dated at the cancelling: the goods never left). The work{' '}
         <Mono>stock_variance</Mono> and the subject <Mono>stock.variance</Mono> carry <Mono>returns</Mono>. Tests{' '}
         <Mono>shared/test/returns.test.mjs</Mono>, <Mono>api/test/purchasing-returns.test.mjs</Mono>.
+      </P>
+      <H3>Wave 6: counts, waste and transfers (migration 403)</H3>
+      <P>
+        Inventory wave 6 (23 Dec 2026; <Mono>docs/INVENTORY.md</Mono> 6.2 to 6.4, 10.3, 10.5). One migration,{' '}
+        <Mono>403_stock_wave6.sql</Mono>.
+      </P>
+      <P>
+        <strong>Transfers in parts, changed, cancelled as a mistake.</strong> <Mono>stock_transfer_receipts</Mono>{' '}
+        (<Mono>received_at</Mono>, <Mono>received_by</Mono>, <Mono>note</Mono>, <Mono>final</Mono>) and{' '}
+        <Mono>stock_transfer_receipt_lines</Mono> (<Mono>line_id</Mono>, <Mono>qty</Mono>/<Mono>unit</Mono>/
+        <Mono>qty_base</Mono>), RLS forced; transfers received before got one receipt each. A line&apos;s{' '}
+        <Mono>received_base</Mono> is the sum of its receipts. <Mono>POST /transfers/:transferId/receive</Mono> takes{' '}
+        <Mono>final</Mono> (default true): false adds a receipt and leaves the transfer <Mono>sent</Mono>; true closes
+        it (lines nothing came of read 0). The first closing receipt names every line, as before; after a part receipt
+        the lines that came are enough. <Mono>PUT /transfers/:transferId</Mono> (<Mono>TransferBody</Mono>, no{' '}
+        <Mono>sent_at</Mono>) replaces the lines of a sent transfer nothing has arrived of (409{' '}
+        <Mono>part_received</Mono> otherwise), at the sender, valued again at the sender&apos;s average at{' '}
+        <Mono>sent_at</Mono>; <Mono>edited_at</Mono>/<Mono>edited_by</Mono>. <Mono>POST /transfers/:transferId/cancel</Mono>{' '}
+        takes <Mono>CancelBody</Mono> <Mono>{'{ mistake }'}</Mono>: <Mono>cancel_mistake</Mono> means no moves at all
+        (refused once anything arrived). <Mono>transferLineMoves()</Mono> reads <Mono>line.receipts</Mono> (each a{' '}
+        <Mono>transfer_in</Mono> at its moment; <Mono>transferReceipts()</Mono>), and a cancelled transfer brings back
+        only what hadn&apos;t arrived. The view gives <Mono>receipts</Mono>, <Mono>part_received</Mono>, each line&apos;s{' '}
+        <Mono>to_come_base</Mono> (<Mono>stillToCome()</Mono>), <Mono>transit_hours</Mono>/<Mono>transit_late</Mono>{' '}
+        (<Mono>transitAge()</Mono>, <Mono>TRANSFER_CHASE_HOURS</Mono> 24), <Mono>can_edit</Mono>,{' '}
+        <Mono>can_cancel_mistake</Mono>.
+      </P>
+      <P>
+        <strong>Notices.</strong> <Mono>GET /venues/:venueId/today</Mono> adds <Mono>outgoing_late</Mono> (sent from the
+        venue, in transit past a day) and <Mono>arrived</Mono> (received in the last{' '}
+        <Mono>TRANSFER_ARRIVED_HOURS</Mono>, 48, with <Mono>short_lines</Mono>); incoming carry <Mono>part</Mono> and{' '}
+        <Mono>late</Mono>. <Mono>opsToday.js</Mono> (shell&apos;s): <Mono>stock_transfer_in_transit</Mono> (late) and{' '}
+        <Mono>stock_transfer_arrived</Mono> (later) for Stock use. The phone&apos;s{' '}
+        <Mono>/mobile/stock-transfers</Mono> (<Mono>MobileStockTransfers.jsx</Mono>, the Transfers tile) shows the same
+        component; <Mono>PHONE_TABS</Mono> sends a transfers task there.
+      </P>
+      <P>
+        <strong>Waste with options and a deal&apos;s dishes.</strong> <Mono>WasteBody</Mono> takes{' '}
+        <Mono>options</Mono> ([<Mono>{'{ option_id, qty }'}</Mono>], each one of the dish&apos;s own choices by{' '}
+        <Mono>itemChoices()</Mono>, 422 otherwise) and, for a meal deal, <Mono>picks</Mono> ([
+        <Mono>{'{ dish_id, options }'}</Mono>], dishes on a menu, never a deal). <Mono>itemsOf()</Mono> breaks them in
+        as usage from sales does. <Mono>stock_waste.options</Mono> and <Mono>picks</Mono> (jsonb, with labels and
+        names) keep what was logged; the entry&apos;s name says it (<Mono>Pad thai (Egg)</Mono>). The pickers give each
+        dish&apos;s <Mono>choices</Mono>. Pepper&apos;s <Mono>log_waste</Mono> takes <Mono>options</Mono> and{' '}
+        <Mono>dishes</Mono> by name. The plain form leaves both out.
+      </P>
+      <P>
+        <strong>Adjustments&apos; values in reports.</strong> <Mono>stock.adjustments</Mono> reads the work{' '}
+        <Mono>stock_adjustments</Mono> (<Mono>api/src/reports/work/stock.js</Mono>): each adjustment with{' '}
+        <Mono>cost_per_base</Mono> and <Mono>value</Mono> by <Mono>costLookup()</Mono> at <Mono>adjusted_at</Mono>, the
+        Adjustments tab&apos;s rule; fields Cost per unit and Value, measures Value adjusted and Value taken off (Costing
+        view). The link to the adjustment it reverses went (a link can&apos;t lead to a worked-out subject); Reverses
+        another stays.
+      </P>
+      <P>
+        <strong>Who counted, by reference; till PINs count.</strong> <Mono>stockPerson()</Mono> gives{' '}
+        <Mono>ref</Mono>: <Mono>user:&lt;users.id&gt;</Mono> (the account, or an office PIN person) or{' '}
+        <Mono>staff:&lt;id&gt;</Mono> (a till PIN person), in <Mono>ids</Mono> too. <Mono>stock_counts</Mono>{' '}
+        <Mono>started_ref</Mono>, <Mono>submitted_ref</Mono>, <Mono>approved_ref</Mono>; <Mono>stock_count_lines.counted_ref</Mono>;{' '}
+        <Mono>approvalProblem()</Mono> counts them among the counters. Routes never send them (<Mono>SHOWN_COLS</Mono>,{' '}
+        <Mono>countView()</Mono>). Starting a count, a key count, a quick count, a line, an area done and a submit are{' '}
+        <Mono>config.sharedDevice: CHECK</Mono> (<Mono>TILL_COUNTS</Mono>); a till PIN person never approves (not at
+        once on a quick count, <Mono>can_approve</Mono> false, the approve route needs an office PIN).
+      </P>
+      <P>
+        <strong>Key lists per venue, the rota, missed counts.</strong> <Mono>stock_key_lists.venue_id</Mono> (null:
+        the group&apos;s; the name is unique per venue); <Mono>KeyListBody</Mono> takes <Mono>venue_id</Mono> (whole
+        save), <Mono>GET /key-lists?venue=</Mono> gives the group&apos;s and that venue&apos;s. A key count keeps{' '}
+        <Mono>key_item_ids</Mono> from its start, which <Mono>countScope()</Mono> reads. <Mono>stock_count_rota</Mono>{' '}
+        (venue, <Mono>weekday</Mono> unique, <Mono>kind</Mono>, <Mono>key_list_id</Mono> cascading) replaces{' '}
+        <Mono>stock_venue_settings.count_weekday</Mono>/<Mono>count_kind</Mono>/<Mono>key_list_id</Mono> (copied,
+        then dropped); <Mono>PUT /venues/:venueId/settings</Mono> takes <Mono>{'{ rota, par_mode }'}</Mono>;{' '}
+        <Mono>loadVenueSettings()</Mono> and <Mono>venueRota()</Mono> read it. <Mono>countDueOn()</Mono> returns the
+        day&apos;s entry; <Mono>countClears()</Mono>; <Mono>missedCount()</Mono> finds the latest rota day in the{' '}
+        <Mono>MISSED_BACK_DAYS</Mono> (7) before today with no count since that clears it. Today&apos;s route gives{' '}
+        <Mono>due</Mono> and <Mono>missed</Mono>; <Mono>stock_count_missed</Mono> is a late card.
+      </P>
+      <P>
+        <strong>The count&apos;s moment.</strong> <Mono>deliveryMoves()</Mono> puts a delivery at the moment of a count
+        (not cancelled) started before it was booked in, whose line for the item (not a confirmed zero) was saved after
+        it (<Mono>booked_at</Mono> keeps its own time; the label says so); the cut applies to the moved time.{' '}
+        <Mono>stock_usage_days.before_qty</Mono>/<Mono>before_at</Mono>: <Mono>workDays()</Mono> splits each trading
+        day at the first count moment (<Mono>countMoments()</Mono>, any count not cancelled) strictly between its first
+        and last sale; a sale at the very moment is inside the count. <Mono>usageMoves()</Mono> gives two moves for a
+        split day. <Mono>dayFingerprints()</Mono> carries the count moments around each day, so a count made, moved or
+        cancelled works the day out again on the next run.
+      </P>
+      <P>
+        <strong>A new venue&apos;s stock.</strong> <Mono>createStore()</Mono>&apos;s purchasing step
+        (<Mono>api/src/services/storeSetup.js</Mono>, the kitchen area&apos;s) also copies, with Stock: storage areas and
+        their items, the venue&apos;s own key-item lists and items, the count rota and <Mono>par_mode</Mono>
+        (<Mono>copyStock()</Mono>); with Recipes, the venue&apos;s own <Mono>recipe_links</Mono> (a stream&apos;s only
+        when the stream was copied); and an <Mono>inv_price_history</Mono> row for each venue price it copies.
+        Tests: <Mono>api/test/stock-wave6.test.mjs</Mono>.
       </P>
     </section>
   )

@@ -196,11 +196,6 @@ export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds
   ])
   const by = new Map()
   const put = (day, k, val) => { if (!by.has(day)) by.set(day, {}); by.get(day)[k] = val }
-  // Wave 6: a count around the day splits its sales, so a count made, moved or cancelled works it out again.
-  for (const day of daysBetween(from, to)) {
-    const near = aroundDay(moments, day)
-    if (near.length && by.get(day)) put(day, 'counts', near)
-  }
   const ms = t => (t ? new Date(t).getTime() : 0)
   for (const r of till) put(r.day, 'till', [r.n, round4(r.q), ms(r.t)])
   for (const r of online) put(r.day, 'online', [r.n, round4(r.q), ms(r.t)])
@@ -211,6 +206,12 @@ export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds
     g.set(r.day, [e[0] + 1, Math.max(e[1], ms(r.updated_at))])
   }
   for (const [day, val] of g) put(day, 'gloriafood', val)
+  // Wave 6: a count around the day splits its sales, so a count made, moved or cancelled works it out again.
+  for (const day of daysBetween(from, to)) {
+    const near = aroundDay(moments, day)
+    // A day with sales only: one with none has nothing to split.
+    if (near.length && by.get(day)) put(day, 'counts', near)
+  }
   const out = new Map()
   for (const day of daysBetween(from, to)) out.set(day, JSON.stringify({ refunds: !!refunds, ...(by.get(day) || {}) }))
   return out

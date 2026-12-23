@@ -418,7 +418,8 @@ export function countClears(entry, count) {
  * A count the rota asked for and nobody took (wave 6, inventory.count-lists-rota):
  * the latest rota day in the `back` days before today (trading days, 'YYYY-MM-DD')
  * with no count since that clears it (countClears(), submitted or approved,
- * dated that day or later). counts: [{ day, kind, key_list_id }]. -> { day,
+ * dated that day or later). rota: [{ weekday, kind, key_list_id, since? }]
+ * (since: the day the rota day was set; none before it is missed). counts: [{ day, kind, key_list_id }]. -> { day,
  * kind, key_list_id, days_ago } or null. Today's own day is Today's count due,
  * never missed.
  */
@@ -429,7 +430,8 @@ export function missedCount(rota, today, counts = [], back = MISSED_BACK_DAYS) {
     const d = new Date(t.getTime() - n * 86400000)
     const day = d.toISOString().slice(0, 10)
     const entry = countDueOn({ rota }, d.getUTCDay())
-    if (!entry) continue
+    // A day before the rota asked for it (since: the day it was set) was never due.
+    if (!entry || (entry.since && day < entry.since)) continue
     if (counts.some(c => c.day >= day && countClears(entry, c))) return null
     return { day, kind: entry.kind, key_list_id: entry.key_list_id ?? null, days_ago: n }
   }

@@ -144,7 +144,8 @@ const COUNT_LABEL = { full: 'Full count', key: 'Key items count' }
  * Wave 6 (inventory.count-moment): a delivery booked in while a count was being taken there, of an
  * item that count's sheet counted after it was booked in (a line saved later, not a zero confirmed
  * at the submit), was on the shelf when it was counted: it sits at the count's moment, inside the
- * count, so it isn't counted twice. Its own moment stays in `booked_at`.
+ * count, so it isn't counted twice. Only while the count was first being taken (booked before its
+ * first submit): a line fixed after a reopen never pulls in a later delivery. Its own moment stays in `booked_at`.
  */
 async function deliveryMoves(tx, tenantId, cut) {
   const rows = await tx`
@@ -164,6 +165,7 @@ async function deliveryMoves(tx, tenantId, cut) {
            WHERE c.tenant_id = po.tenant_id AND c.venue_id = po.venue_id AND c.status <> 'cancelled'
              AND cl.item_id = pl.item_id AND NOT cl.confirmed_zero
              AND c.counted_at < po.received_at AND c.created_at <= po.received_at AND cl.updated_at > po.received_at
+             AND (c.first_submitted_at IS NULL OR po.received_at < c.first_submitted_at)
            ORDER BY c.counted_at DESC LIMIT 1) cc ON true
        WHERE pl.tenant_id = ${tenantId} AND pl.received_qty > 0 AND pl.pack_base_qty > 0
          AND po.received_at IS NOT NULL AND po.status <> 'cancelled' AND pl.base_unit = i.base_unit
@@ -581,11 +583,13 @@ export async function loadVenueSettings(tx, tenantId, venueId) {
   return { venue_id: venueId, rota, par_mode: s?.par_mode ?? null }
 }
 
-/** A venue's count rota (wave 6): [{ weekday, kind, key_list_id, key_list_name }] by weekday. */
+/** A venue's count rota (wave 6): [{ weekday, kind, key_list_id, key_list_name, since (the day it was set) }] by weekday. */
 export async function venueRota(tx, tenantId, venueId) {
   return tx`
-    SELECT r.weekday::int AS weekday, r.kind, r.key_list_id, l.name AS key_list_name
+    SELECT r.weekday::int AS weekday, r.kind, r.key_list_id, l.name AS key_list_name,
+           (r.created_at AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::date::text AS since
       FROM stock_count_rota r LEFT JOIN stock_key_lists l ON l.id = r.key_list_id AND l.tenant_id = r.tenant_id
+      JOIN venues v ON v.id = r.venue_id AND v.tenant_id = r.tenant_id
      WHERE r.tenant_id = ${tenantId} AND r.venue_id = ${venueId} ORDER BY r.weekday`
 }
 

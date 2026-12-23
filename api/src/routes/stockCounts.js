@@ -271,8 +271,8 @@ export default async function stockCountRoutes(app) {
         })
         const settings = await loadStockSettings(tx, req.tenantId)
         const [c] = await tx`
-          INSERT INTO stock_counts (tenant_id, venue_id, kind, status, counted_at, counted_by, note, started_by, submitted_by, submitted_at, started_ref, submitted_ref)
-          VALUES (${req.tenantId}, ${req.params.venueId}, 'key', 'submitted', ${at}, ${me}, ${b.note || null}, ${me}, ${me}, now(), ${ref}, ${ref})
+          INSERT INTO stock_counts (tenant_id, venue_id, kind, status, counted_at, counted_by, note, started_by, submitted_by, submitted_at, started_ref, submitted_ref, first_submitted_at)
+          VALUES (${req.tenantId}, ${req.params.venueId}, 'key', 'submitted', ${at}, ${me}, ${b.note || null}, ${me}, ${me}, now(), ${ref}, ${ref}, now())
           RETURNING ${tx.unsafe(SHOWN_COLS)}`
         await tx`INSERT INTO stock_count_lines ${tx(lines.map(l => ({ ...l, entries: tx.json(l.entries), tenant_id: req.tenantId, count_id: c.id, counted_by: me, counted_ref: ref })), 'tenant_id', 'count_id', 'item_id', 'area_id', 'entries', 'qty_base', 'counted_by', 'counted_ref')}`
         let status = 'submitted'
@@ -418,7 +418,7 @@ export default async function stockCountRoutes(app) {
         await tx`INSERT INTO stock_count_lines ${tx(zeros.map(id => ({ tenant_id: req.tenantId, count_id: c.id, item_id: id, area_id: null, entries: tx.json([]), qty_base: 0, confirmed_zero: true, counted_by: me, counted_ref: ref })), 'tenant_id', 'count_id', 'item_id', 'area_id', 'entries', 'qty_base', 'confirmed_zero', 'counted_by', 'counted_ref')}
                  ON CONFLICT (count_id, item_id, area_id) DO NOTHING`
       }
-      const [row] = await tx`UPDATE stock_counts SET status = 'submitted', submitted_by = ${me}, submitted_ref = ${ref}, submitted_at = now(), updated_at = now()
+      const [row] = await tx`UPDATE stock_counts SET status = 'submitted', submitted_by = ${me}, submitted_ref = ${ref}, submitted_at = now(), first_submitted_at = COALESCE(first_submitted_at, now()), updated_at = now()
                               WHERE id = ${c.id} AND tenant_id = ${req.tenantId} RETURNING ${tx.unsafe(SHOWN_COLS)}`
       return countView(tx, req, row, access, ids)
     })
@@ -500,7 +500,7 @@ export default async function stockCountRoutes(app) {
       const lines = await Promise.all(open.filter(c => c.status === 'submitted').map(c => countLines(tx, req.tenantId, c.id)))
       const stock = await loadStockSettings(tx, req.tenantId)
       const waiting = open.filter(c => c.status === 'submitted').map((c, i) => ({
-        ...c, can_approve: access.can_manage && !tillPerson(req) && !approvalProblem(c, lines[i], ids, stock),
+        ...(({ submitted_ref, ...x }) => x)(c), can_approve: access.can_manage && !tillPerson(req) && !approvalProblem(c, lines[i], ids, stock),
       }))
       // Transfers on their way here (phase 4b): sent, not received or cancelled yet; part of it
       // taken in already (wave 6), and late once in transit past TRANSFER_CHASE_HOURS.

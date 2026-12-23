@@ -18,7 +18,7 @@ export const forms = {
     save: { method: 'POST', path: '/stock/venues/:venue/key-counts' },
     saved: 'Started a key-item count: count it on the Stock page or the phone',
     fields: {
-      key_list_id: { label: 'Key-item list', help: 'The short list to count (set up on the Stock page, Settings).', options: { path: '/stock/key-lists', label: 'name' } },
+      key_list_id: { label: 'Key-item list', help: 'The short list to count (set up on the Stock page, Settings).', options: { path: '/stock/key-lists?venue=:venue', label: 'name' } },
       note:        { label: 'Note', kind: 'textarea', help: 'Optional, e.g. Before the delivery.' },
     },
   },

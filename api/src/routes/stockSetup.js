@@ -309,9 +309,12 @@ export default async function stockSetupRoutes(app) {
         VALUES (${req.tenantId}, ${venueId}, ${b.par_mode}, now())
         ON CONFLICT (venue_id) DO UPDATE SET par_mode = EXCLUDED.par_mode, updated_at = now()
         RETURNING venue_id, par_mode`
+      // A day kept as it was keeps the moment it was set (Today chases a missed count only from then).
+      const had = await tx`SELECT weekday::int AS weekday, kind, key_list_id, created_at FROM stock_count_rota WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
+      const keep = r => had.find(h => h.weekday === r.weekday && h.kind === r.kind && (h.key_list_id ?? null) === (r.key_list_id ?? null))?.created_at || new Date()
       await tx`DELETE FROM stock_count_rota WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       if (b.rota.length) {
-        await tx`INSERT INTO stock_count_rota ${tx(b.rota.map(r => ({ tenant_id: req.tenantId, venue_id: venueId, weekday: r.weekday, kind: r.kind, key_list_id: r.key_list_id })), 'tenant_id', 'venue_id', 'weekday', 'kind', 'key_list_id')}`
+        await tx`INSERT INTO stock_count_rota ${tx(b.rota.map(r => ({ tenant_id: req.tenantId, venue_id: venueId, weekday: r.weekday, kind: r.kind, key_list_id: r.key_list_id, created_at: keep(r) })), 'tenant_id', 'venue_id', 'weekday', 'kind', 'key_list_id', 'created_at')}`
       }
       return { ...row, rota: await venueRota(tx, req.tenantId, venueId) }
     })

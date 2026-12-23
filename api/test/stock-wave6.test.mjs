@@ -204,6 +204,8 @@ test('key-item lists per venue, frozen when a count starts; the rota and a misse
   const wd = d => new Date(d + 'T12:00:00Z').getUTCDay()
   const two = addDays(today, -2)
   await ok(owner.put(`/api/stock/venues/${soho}/settings`, { rota: [{ weekday: wd(two), kind: 'full', key_list_id: null }, { weekday: wd(addDays(today, -1)), kind: 'key', key_list_id: own.id }], par_mode: null }))
+  assert.equal((await ok(owner.get(`/api/stock/venues/${soho}/today?date=${today}`))).missed, null, 'a day before the rota asked for it was never due')
+  await sql`UPDATE stock_count_rota SET created_at = now() - interval '7 days' WHERE venue_id = ${soho}`
   const t = await ok(owner.get(`/api/stock/venues/${soho}/today?date=${today}`))
   assert.ok(t.missed, JSON.stringify(t))
   assert.equal(t.missed.day, addDays(today, -1), 'the latest day missed: yesterday\'s key list')
@@ -255,10 +257,12 @@ test('a count mid-trading splits the day\'s sales: what sold before it is inside
               VALUES (${lid}, ${ids.a}, ${soho}, ${id}, ${d.id}, ${bowl.id}, 'Rice bowl', ${qty}, 900, 750, 150, 'sent')`
   }
   await sale(120, 2) // 400 g before the count
-  const c = await ok(owner.post(`/api/stock/venues/${soho}/counts`, { lines: [{ item_id: rice.id, qty: 5, unit: 'kg' }], counted_at: new Date(Date.now() - 60 * 60000).toISOString() }))
-  assert.equal(c.status, 'approved')
   await sale(30, 3) // 600 g after it
   await usage.runVenueUsage(sql, ids.a, soho, { force: true })
+  // The count, entered afterwards for an hour ago: no sale changes, yet the day is worked out again (its fingerprint has the count).
+  const c = await ok(owner.post(`/api/stock/venues/${soho}/counts`, { lines: [{ item_id: rice.id, qty: 5, unit: 'kg' }], counted_at: new Date(Date.now() - 60 * 60000).toISOString() }))
+  assert.equal(c.status, 'approved')
+  await usage.runVenueUsage(sql, ids.a, soho)
   const [u] = await sql`SELECT qty_base::float8 AS q, before_qty::float8 AS b FROM stock_usage_days WHERE venue_id = ${soho} AND item_id = ${rice.id} AND day = ${today}::date`
   assert.deepEqual([u.q, u.b], [1000, 400])
   assert.equal((await onHand(soho))['Rice'].on_hand, 4300, 'the count, less only what sold after it (600 g) and the pad thai wasted since (100 g)')

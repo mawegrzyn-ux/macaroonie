@@ -131,3 +131,9 @@ ALTER TABLE stock_venue_settings
 ALTER TABLE stock_usage_days
   ADD COLUMN before_qty numeric(16,4),
   ADD COLUMN before_at  timestamptz;
+
+-- When a count was first submitted: a delivery booked in after it is never pulled into the count
+-- (inventory.count-moment), even when a line is fixed after the count is sent back.
+ALTER TABLE stock_counts ADD COLUMN first_submitted_at timestamptz;
+-- When a rota day was set: Today chases a missed count only from then.
+ALTER TABLE stock_count_rota ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();

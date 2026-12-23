@@ -629,7 +629,7 @@ cost, GP, plate cost, shrinkage, wastage, stocktake) and re-run the smart builde
 
 ### 10.5 Copying a venue
 
-`createStore()` learns the new per-venue set-up: storage areas, count lists, venue recipe versions.
+`createStore()` learns the new per-venue set-up: storage areas, count lists, venue recipe versions. *As built (wave 6, 23 Dec 2026, migration 403): the purchasing step's copy takes the storage areas and their items, the venue's own key-item lists, its count rota and pars setting, its own recipe links (a revenue stream's when the stream was copied) and a price history row for each venue price.*
 
 ## 11. Phases
 

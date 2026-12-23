@@ -139,7 +139,8 @@ function Receive({ transfer, onDone }) {
   }, [t])
   const receive = useMutation({
     mutationFn: final => api.post(`/stock/transfers/${t.id}/receive`, {
-      lines: t.lines.filter(l => final ? !t.part_received || Number(got[l.id]?.qty) > 0 : Number(got[l.id]?.qty) > 0)
+      // Closing it names every line (0: nothing more came); a part receipt only what came.
+      lines: t.lines.filter(l => final || Number(got[l.id]?.qty) > 0)
         .map(l => ({ line_id: l.id, qty: Number(got[l.id]?.qty ?? 0), unit: got[l.id]?.unit })),
       note: note.trim() || null, final,
     }),
