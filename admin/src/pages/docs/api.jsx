@@ -18,7 +18,9 @@ export function Section() {
         (set before the route plugins in <Mono>app.js</Mono>) answers every thrown error as{' '}
         <Mono>{'{ error, code?, errors? }'}</Mono>: <Mono>httpError(status, message)</Mono> as
         given, Zod 400 with <Mono>issues</Mono>, Postgres 23505 / 23P01 / 55P03 / 23503 as 409,
-        and 22P02 (text that isn&apos;t a valid value for its type) as 404 "Not found" when it is
+        40P01 (deadlock) and 40001 (serialization failure) as 409 with code{' '}
+        <Mono>try_again</Mono> ("Someone else changed this at the same moment. Please try again.":
+        the transaction rolled back, so the request can be sent again), and 22P02 (text that isn&apos;t a valid value for its type) as 404 "Not found" when it is
         a uuid (a malformed id in the address or body is a record that doesn&apos;t exist) else
         400. Anything else is a 500. Only 500s are logged as errors with the stack; a 4xx is one
         warn line (<Mono>Request refused</Mono> with the status, message and code), so refusals
@@ -42,7 +44,7 @@ export function Section() {
       <DataTable
         head={['Method', 'Path', 'Min role', 'Description']}
         rows={[
-          ['POST', '/holds', 'any', 'Create a hold. UNIQUE (table_id, starts_at) guards concurrent requests.'],
+          ['POST', '/holds', 'any', 'Create a hold. UNIQUE (table_id, starts_at) guards concurrent requests. The place is checked first by assertPlaceAtVenue() (occupancySvc.js, wave 1): a table_id must be an active, allocatable table of the venue (422 "That table is not at this venue"); a combination_id must be the venue\'s (422 "That table combination is not at this venue"), switched on (422 "... is switched off") and fit the party (422 "That table combination seats 3 to 4, not a party of 5"), with or without move_others.'],
           ['DELETE', '/holds/:id', 'any', 'Release a hold immediately. Cancels attached Stripe PI.'],
           ['POST', '/', 'any', 'Make a booking from a staff hold. Staff bookings take no deposit, even at a deposit venue.'],
           ['GET', '/', 'any', 'List bookings — filter by venue_id, date, status. Returns member_table_ids for combos.'],
@@ -136,6 +138,7 @@ export function Section() {
         head={['Piece', 'What it does']}
         rows={[
           ['GET /widget-api/venues/:id', "deposit: { required, online, type, amount_pence, currency, refund_hours_before } from depositPublic(); online = the group's Stripe account can take payments (depositsOnline())."],
+          ['POST /widget-api/venues/:id/holds and /book (wave 1)', 'The time must be one of the guest grid\'s (assertGuestSlot() in guestBookingSvc.js, get_available_slots() with three arguments, the manage page\'s check): a closed day, a time off the grid or past book_until_days is 422 "That time can\'t be booked — please choose another slot" (/book: "... please suggest an alternative slot to the guest"). A time free only if others move passes (tables are the moves engine\'s). The hold\'s table_id or combination_id goes through assertPlaceAtVenue() with tableFits: another venue\'s, switched off, Unallocated or the wrong size is 422 "No tables available for this time — please choose another slot". The confirm checks neither: the hold was checked.'],
           ['POST /widget-api/venues/:id/holds', 'At a deposit venue: 422 when Stripe isn\'t ready ("call them to book") or without an email (the receipt goes there); stores guest_notes on the hold.'],
           ['POST .../holds/:holdId/deposit', "startDeposit(): a PaymentIntent on the group's account (automatic_payment_methods, allow_redirects never, metadata kind deposit + hold, tenant, venue, receipt_email), reused while payable for the same amount; the hold gets stripe_pi_id, stripe_account, deposit_pence and lives at least DEPOSIT_HOLD_SECS (900). Returns client_secret, publishable_key, account, amount_pence, currency, expires_at. 410 hold gone."],
           ['POST .../holds/:holdId/deposit/confirm', "{ payment_intent }: confirmDeposit() reads it from Stripe (404 for another venue's), settleDeposit() books it. 201 booking (+ deposit_pence), 202 still processing (the widget asks again), 402 not paid, 409 { refunded: true } when it can't be booked."],

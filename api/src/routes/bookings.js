@@ -18,7 +18,7 @@ import { notificationQueue } from '../jobs/queues.js'
 import { broadcastBooking, withoutToken } from '../services/broadcastSvc.js'
 import { linkCustomer } from './customers.js'
 import {
-  assertAllocationFree, ensureUnallocatedTable, combinationIsFree, canWidgetDisplace, planDisplaceCombo, tryDisplaceCombo,
+  assertAllocationFree, assertPlaceAtVenue, ensureUnallocatedTable, combinationIsFree, canWidgetDisplace, planDisplaceCombo, tryDisplaceCombo,
 } from '../services/occupancySvc.js'
 import { venueSlots, slotWindowMins } from './slots.js'
 import { scheduleReminder, rescheduleReminder } from '../services/holdBooking.js'
@@ -236,7 +236,7 @@ export default async function bookingsRoutes(app) {
           const plan = await canWidgetDisplace(tx, venue.id, q.covers, s.slot_time, windowEnd)
           if (plan) {
             // Who moves where: the plan for the combination chosen.
-            const full = await planDisplaceCombo(tx, venue.id, plan.combinationId, s.slot_time, windowEnd)
+            const full = await planDisplaceCombo(tx, venue.id, plan.combinationId, s.slot_time, windowEnd, { covers: q.covers })
             const list = full?.displacements ?? []
             name ??= await placeNames(tx, req.tenantId, venue.id)
             const guests = list.length
@@ -313,15 +313,15 @@ export default async function bookingsRoutes(app) {
       if (!rules) throw httpError(404, 'Venue booking rules not configured')
 
       // Staff pass the guest limits (party size, cutoff, ...: R1); the
-      // screens name them first (GET /limits). A table must be the venue's.
-      if (body.table_id) {
-        const [own] = await tx`
-          SELECT id FROM tables
-           WHERE id = ${body.table_id} AND venue_id = ${body.venue_id} AND tenant_id = ${req.tenantId}
-             AND is_active = true AND is_unallocated = false
-        `
-        if (!own) throw httpError(422, 'That table is not at this venue')
-      }
+      // screens name them first (GET /limits). The place named must be one
+      // of the venue's: an active table, or a switched-on combination that
+      // fits the party (wave 1), checked before anything is moved or taken.
+      const firstTable = await assertPlaceAtVenue(tx, {
+        tenantId: req.tenantId, venueId: body.venue_id,
+        tableId: body.combination_id ? null : (body.table_id ?? null),
+        combinationId: body.combination_id ?? null,
+        covers: body.covers,
+      })
 
       const startsAt  = new Date(body.starts_at)
       const endsAt    = new Date(startsAt.getTime() + rules.slot_duration_mins * 60_000)
@@ -341,7 +341,7 @@ export default async function bookingsRoutes(app) {
         if (body.move_others) {
           const windowEnd = new Date(startsAt.getTime() + (rules.slot_duration_mins + (rules.buffer_after_mins ?? 0)) * 60_000)
           if (!await combinationIsFree(tx, body.combination_id, startsAt, windowEnd, { lock: true })) {
-            const disp = await tryDisplaceCombo(tx, body.venue_id, body.combination_id, startsAt, windowEnd)
+            const disp = await tryDisplaceCombo(tx, body.venue_id, body.combination_id, startsAt, windowEnd, { covers: body.covers })
             if (!disp) throw httpError(409, 'No longer free, pick another time')
             moved = disp.displaced
           }
@@ -349,15 +349,7 @@ export default async function bookingsRoutes(app) {
           const name = moved?.length ? await placeNames(tx, req.tenantId, body.venue_id) : null
           moved = (moved ?? []).map(b => ({ row: b, to: name(b.table_id, b.combination_id) }))
         }
-        const [firstMember] = await tx`
-          SELECT m.table_id FROM table_combination_members m
-            JOIN tables t ON t.id = m.table_id
-           WHERE m.combination_id = ${body.combination_id}
-           ORDER BY t.sort_order, t.label
-           LIMIT 1
-        `
-        if (!firstMember) throw httpError(404, 'Combination not found or has no tables')
-        tableId = firstMember.table_id
+        tableId = firstTable
       }
 
       await assertAllocationFree(tx, {

@@ -172,6 +172,44 @@ function overlaps(aStart, aEnd, bStart, bEnd) {
  * clears reminder_sent_at and moves the reminder job (rescheduleReminder).
  * Throws httpError 4xx with a message fit for the guest.
  */
+/**
+ * The guest slot grid's check of a time (get_available_slots(), three
+ * arguments: sittings, doors close, the book-ahead window, started times,
+ * covers caps): `startsAt` must be one of the grid's times on its day at the
+ * venue (`timezone`) with room for `covers`. Tables aren't the grid's: a time
+ * free only if others move passes here and is the moves engine's. An edit
+ * passes its `booking` (and the new `endsAt`) so its own covers aren't
+ * counted against it. Throws 422: `words` when given (the widget's guest
+ * refusal), else words naming the fault. The one check for a guest time:
+ * rescheduleBooking() (the manage page, Pepper) and the widget's hold and
+ * one-step /book (wave 1, outstanding 381 and 438).
+ */
+export async function assertGuestSlot(tx, { venueId, timezone, startsAt, endsAt = null, covers, booking = null, words = null }) {
+  const [{ day }] = await tx`
+    SELECT ((${startsAt.toISOString()}::timestamptz) AT TIME ZONE ${timezone || 'UTC'})::date::text AS day
+  `
+  const slots = await tx`
+    SELECT slot_time, available, available_covers, reason
+      FROM get_available_slots(${venueId}::uuid, ${day}::date, ${covers}::int)
+  `
+  const slot = slots.find(s => new Date(s.slot_time).getTime() === startsAt.getTime())
+  if (!slot) throw httpError(422, words ?? 'That time is not a bookable slot')
+
+  // available_covers is NULL when the slot has no covers limit.
+  if (slot.available_covers != null) {
+    const selfInSlot = !!booking && overlaps(
+      new Date(booking.starts_at), new Date(booking.ends_at),
+      startsAt, endsAt ?? startsAt,
+    )
+    const remaining = Number(slot.available_covers) + (selfInSlot ? booking.covers : 0)
+    if (remaining < covers) {
+      throw httpError(422, words ?? (slot.reason && slot.reason !== 'available'
+        ? 'That slot is ' + String(slot.reason).replace('_', ' ')
+        : 'That slot is no longer available for this party size'))
+    }
+  }
+}
+
 export async function rescheduleBooking(booking, { date, time, covers: newCovers } = {}, { staff = false, overrideLimits = false, dryRun = false } = {}) {
   if (!date && !time && !newCovers) throw httpError(422, 'Nothing to change')
   if (CLOSED.includes(booking.status)) throw httpError(422, 'This booking is ' + booking.status.replace('_', ' ') + ' and can\'t be changed')
@@ -213,26 +251,9 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
       }
 
       // Sitting / doors-close / book-ahead grid for this party size.
-      const slots = await tx`
-        SELECT slot_time, available, available_covers, reason
-          FROM get_available_slots(${booking.t_venue_id}::uuid, ${newDate}::date, ${covers}::int)
-      `
-      const slot = slots.find(s => new Date(s.slot_time).getTime() === startsAt.getTime())
-      if (!slot) throw httpError(422, 'That time is not a bookable slot')
-
-      // available_covers is NULL when the slot has no covers limit.
-      if (slot.available_covers != null) {
-        const selfInSlot = overlaps(
-          new Date(booking.starts_at), new Date(booking.ends_at),
-          startsAt, endsAt,
-        )
-        const remaining = Number(slot.available_covers) + (selfInSlot ? booking.covers : 0)
-        if (remaining < covers) {
-          throw httpError(422, slot.reason && slot.reason !== 'available'
-            ? 'That slot is ' + String(slot.reason).replace('_', ' ')
-            : 'That slot is no longer available for this party size')
-        }
-      }
+      await assertGuestSlot(tx, {
+        venueId: booking.t_venue_id, timezone, startsAt, endsAt, covers, booking,
+      })
     }
 
     let tableId       = booking.table_id

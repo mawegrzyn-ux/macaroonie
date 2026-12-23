@@ -79,6 +79,7 @@ async function widgetSeven(day) {
 /** planDisplaceCombo() for 19:00 to 20:30 (90 minutes, no buffer), as the routes call it. */
 const plan = (venueId, comboId, day) => withTenant(ids.a, tx => planDisplaceCombo(
   tx, venueId, comboId, new Date(at(day, '19:00')), new Date(Date.parse(at(day, '19:00')) + 90 * 60_000),
+  { covers: 4 },
 ))
 const holdsAt = async (day, comboId) => (await sql`
   SELECT count(*)::int AS n FROM booking_holds
@@ -274,9 +275,10 @@ test('5: another venue: its combination is never planned at L, and its booking o
   const day = ahead(7)
   const w = await book(V2, day, u1.id, { guest_name: 'Zqm W' })
   assert.equal(await plan(L, cu.id, day), null, 'V2\'s combination is not planned at L')
+  // Refused before the engine runs: not this venue's (wave 1).
   const phone = await phoneHold(day, cu.id)
-  assert.equal(phone.status, 409, phone.body.slice(0, 200))
-  assert.equal(phone.json.error, STAFF_REFUSED)
+  assert.equal(phone.status, 422, phone.body.slice(0, 200))
+  assert.equal(phone.json.error, 'That table combination is not at this venue')
   assert.equal((await row(w.id)).table_id, u1.id, 'W stays on U1')
 
   // A V2 booking left on L's T2 (as fault (a) or an unchecked table id could).
@@ -300,7 +302,8 @@ test('6: a switched-off combination is never planned or freed', async () => {
   const b = await book(L, day, t3.id, { guest_name: 'Zqm On T3' })
   assert.equal(await plan(L, c34.id, day), null, 'not planned')
   const phone = await phoneHold(day, c34.id)
-  assert.equal(phone.status, 409, phone.body.slice(0, 200))
+  assert.equal(phone.status, 422, phone.body.slice(0, 200))
+  assert.equal(phone.json.error, 'That table combination is switched off', 'refused before the engine (wave 1)')
   assert.equal((await row(b.id)).table_id, t3.id, 'nothing moved')
   assert.equal(await holdsAt(day, c34.id), 0, 'no hold')
 })
@@ -512,4 +515,94 @@ test('14: staff move the booking in the way while the phone\'s hold moves it: bo
   assert.equal(h.status, 201, 'the hold: ' + h.body.slice(0, 200))
   assert.equal(m.status, 200, 'the staff move: ' + m.body.slice(0, 200))
   assert.equal((await row(b.id)).table_id, t3.id, 'B is on T3')
+})
+
+// Wave 1 (outstanding 176, bookings.moves-buffer-fit): a moved booking
+// lands only where it is free for its times plus the venue's buffer after,
+// as a new booking is checked; a named combination the party doesn't fit
+// is never planned.
+test('15: a moved booking keeps the buffer after: no landing place closer than the buffer to the next booking', async () => {
+  const u3 = await ok(owner.post(`/api/venues/${V2}/tables`, { label: 'U3', min_covers: 1, max_covers: 2 }), 'table U3')
+  await ok(owner.patch(`/api/venues/${V2}/rules`, { buffer_after_mins: 30 }), 'a 30 minute buffer at V2')
+  try {
+    // B on U1 19:00 to 20:30; the next booking on U3, the only landing
+    // place, at 20:45: inside B's buffer (to 21:00).
+    const day = ahead(28)
+    const b = await book(V2, day, u1.id, { guest_name: 'Zqm B' })
+    await book(V2, day, u3.id, { guest_name: 'Zqm Next', time: '20:45' })
+    const planned = await withTenant(ids.a, tx => planDisplaceCombo(
+      tx, V2, cu.id, new Date(at(day, '19:00')), new Date(Date.parse(at(day, '19:00')) + 120 * 60_000), { covers: 4 },
+    ))
+    assert.equal(planned, null, 'not planned: U3 is inside B\'s buffer')
+    const web = await guest.post(`/widget-api/venues/${V2}/holds`, {
+      starts_at: at(day, '19:00'), covers: 4, combination_id: cu.id, guest_name: 'Zqm Web', guest_email: 'web@zqm.test',
+    })
+    assert.equal(web.status, 409, 'the widget hold: ' + web.body.slice(0, 200))
+    assert.equal(web.json.error, WIDGET_REFUSED)
+    assert.equal((await row(b.id)).table_id, u1.id, 'B stays on U1')
+
+    // The next booking at 21:00, the end of the buffer: B goes to U3.
+    const day2 = ahead(29)
+    const b2 = await book(V2, day2, u1.id, { guest_name: 'Zqm B' })
+    await book(V2, day2, u3.id, { guest_name: 'Zqm Next', time: '21:00' })
+    const web2 = await guest.post(`/widget-api/venues/${V2}/holds`, {
+      starts_at: at(day2, '19:00'), covers: 4, combination_id: cu.id, guest_name: 'Zqm Web', guest_email: 'web@zqm.test',
+    })
+    assert.equal(web2.status, 201, 'the widget hold: ' + web2.body.slice(0, 200))
+    assert.equal((await row(b2.id)).table_id, u3.id, 'B is on U3')
+  } finally {
+    await ok(owner.patch(`/api/venues/${V2}/rules`, { buffer_after_mins: 0 }), 'buffer back to 0')
+  }
+})
+
+test('16: a combination the party doesn\'t fit is never planned', async () => {
+  const day = ahead(30)
+  await book(L, day, t1.id, { guest_name: 'Zqm B' })
+  const planFor = covers => withTenant(ids.a, tx => planDisplaceCombo(
+    tx, L, c12.id, new Date(at(day, '19:00')), new Date(Date.parse(at(day, '19:00')) + 90 * 60_000), { covers },
+  ))
+  assert.ok(await planFor(4), 'planned for 4 (T1+T2 seats 3 to 4)')
+  assert.equal(await planFor(2), null, 'not for 2')
+  assert.equal(await planFor(5), null, 'not for 5')
+  await assert.rejects(withTenant(ids.a, tx => planDisplaceCombo(
+    tx, L, c12.id, new Date(at(day, '19:00')), new Date(Date.parse(at(day, '19:00')) + 90 * 60_000),
+  )), /needs the new party's covers/, 'the party size is required')
+})
+
+// Wave 1 (bookings.deadlock-answer): Postgres ending a transaction for a
+// deadlock or a serialization failure is a 409 to try again, never a 500.
+test('17: a deadlock or serialization failure answers 409, try again', async () => {
+  const { errorResponse } = await import('../src/middleware/error.js')
+  for (const code of ['40P01', '40001']) {
+    const { status, body } = errorResponse(Object.assign(new Error('deadlock detected'), { code }))
+    assert.equal(status, 409, code)
+    assert.equal(body.error, 'Someone else changed this at the same moment. Please try again.', code)
+    assert.equal(body.code, 'try_again', code)
+  }
+
+  // A real one: two transactions lock two bookings in opposite orders.
+  const day = ahead(31)
+  const x = await book(L, day, t1.id, { guest_name: 'Zqm X' })
+  const y = await book(L, day, t2.id, { guest_name: 'Zqm Y' })
+  const one = await sql.reserve()
+  const two = await sql.reserve()
+  let caught = null
+  try {
+    await one`BEGIN`
+    await two`BEGIN`
+    await one`SELECT id FROM bookings WHERE id = ${x.id} FOR UPDATE`
+    await two`SELECT id FROM bookings WHERE id = ${y.id} FOR UPDATE`
+    const a = one`SELECT id FROM bookings WHERE id = ${y.id} FOR UPDATE`.then(() => null, e => e)
+    await waitFor(() => waiting(-1, sql`wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'`), 'the first to wait')
+    const b = two`SELECT id FROM bookings WHERE id = ${x.id} FOR UPDATE`.then(() => null, e => e)
+    const errs = await Promise.all([a, b])
+    caught = errs.find(Boolean)
+  } finally {
+    await one`ROLLBACK`.catch(() => {})
+    await two`ROLLBACK`.catch(() => {})
+    one.release()
+    two.release()
+  }
+  assert.equal(caught?.code, '40P01', 'Postgres found the deadlock')
+  assert.equal(errorResponse(caught).status, 409, 'and it answers 409')
 })

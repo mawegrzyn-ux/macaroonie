@@ -28,6 +28,14 @@ export function errorResponse(err) {
   // PostgreSQL lock not available (FOR UPDATE NOWAIT)
   if (err.code === '55P03') return { status: 409, body: { error: 'Slot conflict — please try again' } }
 
+  // PostgreSQL deadlock detected (40P01) or serialization failure (40001):
+  // two writers met on the same rows or locks at the same moment and
+  // Postgres ended this one; its transaction rolled back, so trying again
+  // is safe (wave 1, outstanding 176).
+  if (err.code === '40P01' || err.code === '40001') {
+    return { status: 409, body: { error: 'Someone else changed this at the same moment. Please try again.', code: 'try_again' } }
+  }
+
   // PostgreSQL foreign key violation
   if (err.code === '23503') return { status: 409, body: { error: 'Referenced resource not found' } }
 

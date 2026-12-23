@@ -30,13 +30,14 @@ import {
   assertAllocationFree,
   canWidgetDisplace,
   tryDisplaceCombo,
+  assertPlaceAtVenue,
 } from '../services/occupancySvc.js'
 import { bookFromHold, afterNewBooking, widgetBooking } from '../services/holdBooking.js'
 import {
   depositPublic, depositsOnline, loadDepositRule, depositFor, startDeposit, confirmDeposit, cancelDepositIntent,
 } from '../services/depositSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
-import { bookingInstant } from '../services/guestBookingSvc.js'
+import { bookingInstant, assertGuestSlot } from '../services/guestBookingSvc.js'
 
 // The moves engine's 409 moves_changed (others' bookings changed as they
 // were being moved) is worded for staff. A guest, and Pepper speaking to
@@ -637,6 +638,12 @@ export default async function widgetApiRoutes(app) {
       if (Date.now() > startsAt.getTime() - cutoffMs) {
         throw httpError(422, 'Booking cutoff has passed for this slot')
       }
+      // A time of the guest grid with room for the party (a closed day,
+      // 03:00 or past the book-ahead window is refused: items 381, 438).
+      await assertGuestSlot(tx, {
+        venueId: venue.id, timezone: venue.timezone, startsAt, covers: body.covers,
+        words: 'That time can\'t be booked — please suggest an alternative slot to the guest',
+      })
 
       // Auto-allocate: free table → free combo → move others to free a combo.
       const alloc = await allocateBestFit(tx, {
@@ -733,10 +740,28 @@ export default async function widgetApiRoutes(app) {
       if (Date.now() > startsAt.getTime() - cutoffMs) {
         throw httpError(422, 'Booking cutoff has passed for this slot')
       }
+      // A time of the guest grid with room for the party, as the widget
+      // lists them (items 381, 438). Tables are checked below: a time free
+      // only if others move passes here.
+      await assertGuestSlot(tx, {
+        venueId: venue.id, timezone: venue.timezone, startsAt, covers: body.covers,
+        words: 'That time can\'t be booked — please choose another slot',
+      })
 
       let tableId          = body.table_id ?? null
       let combinationId    = body.combination_id ?? null
       let displaced        = []
+
+      // A place the page (or anyone) named must be this venue's, switched
+      // on and fit the party, before it is taken or anyone is moved (wave
+      // 1): a hand-made request is refused in the guest's words.
+      const firstTable = await assertPlaceAtVenue(tx, {
+        tenantId: venue.tenant_id, venueId: venue.id,
+        tableId: combinationId ? null : tableId, combinationId,
+        covers: body.covers, tableFits: true,
+        words: 'No tables available for this time — please choose another slot',
+      })
+      if (combinationId) tableId = null
 
       if (tableId) {
         await assertAllocationFree(tx, {
@@ -753,16 +778,9 @@ export default async function widgetApiRoutes(app) {
           ) AS free
         `
         if (comboFree[0]?.free) {
-          const [firstMember] = await tx`
-            SELECT m.table_id FROM table_combination_members m
-              JOIN tables t ON t.id = m.table_id
-             WHERE m.combination_id = ${combinationId}
-             ORDER BY t.sort_order, t.label LIMIT 1
-          `
-          if (!firstMember) throw httpError(404, 'Combination not found or has no tables')
-          tableId = firstMember.table_id
+          tableId = firstTable
         } else {
-          const disp = await tryDisplaceCombo(tx, venue.id, combinationId, startsAt, windowEnd)
+          const disp = await tryDisplaceCombo(tx, venue.id, combinationId, startsAt, windowEnd, { covers: body.covers })
             .catch(inGuestWords('No tables available for this time — please choose another slot'))
           if (!disp) throw httpError(409, 'No tables available for this time — please choose another slot')
           tableId   = disp.tableId
