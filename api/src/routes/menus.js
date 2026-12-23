@@ -26,7 +26,7 @@ import { SEED_BY_SLUG, ONETHAI_DIETARY_TAGS, ensureStandardAllergens } from '../
 import { randomUUID } from 'node:crypto'
 import { notifyTillsOnWrite } from '../services/posNotify.js'
 import {
-  loadMenuVersion, publishMenu, cancelRelease, publishStatus, menuStatuses, announceMenus,
+  loadMenuVersion, menusShowingTag, publishMenu, cancelRelease, publishStatus, menuStatuses, announceMenus,
   publishAllergens, allergenStatus, groupWordFor,
 } from '../services/menuReleases.js'
 import {
@@ -39,7 +39,7 @@ import { fontFaceCss } from '../../../shared/brandFonts.js'
 import { brandFontsOf } from '../services/brandFontsSvc.js'
 // A font's name: one on the list or a group's own (brand fonts, shared/brandFonts.js).
 const FontName = z.string().max(60).refine(isFontName, { message: 'Not a font\'s name' })
-import { ALLERGEN_LEVELS, allergenKey, menuTags, noticeOf } from '../../../shared/menuTags.js'
+import { ALLERGEN_LEVELS, allergenKey, menuTags, noticeOf, tagsByAnyCode, WEAKEST_FIRST } from '../../../shared/menuTags.js'
 import { cleanTax } from '../../../shared/tax.js'
 import { menuSaveBody } from '../../../shared/menuSave.js'
 import { ITEM_TYPES, cleanItemType, itemType, resolveItemTypes, needsAllergens, cleanSku, cleanBarcode, codeProblems, WORD_SETTINGS } from '../../../shared/catalogue.js'
@@ -904,10 +904,9 @@ async function upsertMenuTree(tx, tenantId, menuId, body) {
   // Resolve dietary codes → tags ONCE. Codes referenced but missing are
   // silently dropped (operator can add them via the dietary tag editor).
   // A standard allergen's key also resolves (the seeds say 'nuts' for a
-  // tenant whose nuts tag has code 'n').
-  const tags = await tx`SELECT id, code, kind, standard_key FROM menu_dietary_tags WHERE tenant_id = ${tenantId}`
-  const tagByCode = Object.fromEntries(tags.filter(t => t.standard_key).map(t => [t.standard_key, t]))
-  for (const t of tags) tagByCode[t.code] = t
+  // tenant whose nuts tag has code 'n'), and so does a code a tag had before
+  // (an editor open since before it changed).
+  const tagByCode = tagsByAnyCode(await tx`SELECT id, code, old_codes, kind, standard_key FROM menu_dietary_tags WHERE tenant_id = ${tenantId}`)
 
   // Wipe + re-insert. Sections cascade to items → variants → dietary,
   // and callouts cascade from menu_id, so a single delete clears the
@@ -1060,11 +1059,51 @@ function tagLevel(tag, level) {
   return tag.kind === 'allergen' && ALLERGEN_LEVELS.includes(level) ? level : 'contains'
 }
 
+/**
+ * A code that means another tag on the menus published before can't be given
+ * to this one: a code that tag had (menu_dietary_tags.old_codes), or its
+ * standard allergen's own.
+ */
+async function refuseOldCode(tx, tenantId, code, tagId = null) {
+  const [was] = await tx`
+    SELECT label FROM menu_dietary_tags
+     WHERE tenant_id = ${tenantId} AND (${code} = ANY(old_codes) OR (standard_key = ${code} AND code <> ${code})) AND id IS DISTINCT FROM ${tagId}::uuid LIMIT 1`
+  if (was) throw httpError(422, `"${code}" means ${was.label} on menus you published before. Pick another short code.`)
+}
+
+/**
+ * An allergen on a menu guests see now, or that is set to go live, can't be
+ * deleted (or joined to a diet tag): it would be gone from them at once, on
+ * menus nobody published again.
+ */
+async function refuseIfGuestsSee(tx, tenantId, tag) {
+  if (tag.kind !== 'allergen') return
+  const menus = await menusShowingTag(tx, tenantId, tag.id)
+  if (!menus.length) return
+  const n = menus.reduce((sum, m) => sum + m.dishes.length, 0)
+  throw httpError(409, `${tag.label} is on ${n === 1 ? '1 dish' : n + ' dishes'} of menus guests see now or soon (${menus.map(m => m.name).slice(0, 3).join(', ')}${menus.length > 3 ? ' and more' : ''}), ` +
+    'and they would lose it at once. Take it off those dishes in Allergens by dish and publish first, or join it to another allergen.')
+}
+
+/** What is saved under a tag's code goes with it to the new one: its translations and its Deliveroo codes. */
+async function moveTagCode(tx, tenantId, from, to) {
+  await tx`
+    UPDATE menu_translations t SET key = ${'tag:' + to}
+     WHERE tenant_id = ${tenantId} AND key = ${'tag:' + from}
+       AND NOT EXISTS (SELECT 1 FROM menu_translations o WHERE o.tenant_id = t.tenant_id AND o.lang = t.lang AND o.key = ${'tag:' + to})`
+  for (const col of ['allergen_map', 'dietary_map']) {
+    await tx`
+      UPDATE deliveroo_settings SET ${tx(col)} = (${tx(col)} - ${from}::text) || jsonb_build_object(${to}::text, ${tx(col)} -> ${from}::text)
+       WHERE tenant_id = ${tenantId} AND ${tx(col)} ? ${from}::text`
+  }
+}
+
 async function ensureDietaryTags(tx, tenantId, tags) {
   for (const t of tags) {
     await tx`
       INSERT INTO menu_dietary_tags (tenant_id, code, label, glyph, colour, sort_order)
-      VALUES (${tenantId}, ${t.code}, ${t.label}, ${t.glyph}, ${t.colour}, ${t.sort_order ?? 0})
+      SELECT ${tenantId}, ${t.code}, ${t.label}, ${t.glyph}, ${t.colour}, ${t.sort_order ?? 0}
+       WHERE NOT EXISTS (SELECT 1 FROM menu_dietary_tags WHERE tenant_id = ${tenantId} AND ${t.code} = ANY(old_codes))
       ON CONFLICT (tenant_id, code) DO NOTHING
     `
   }
@@ -1718,11 +1757,13 @@ export default async function menusRoutes(app) {
 
   app.post('/dietary', { preHandler: PERM.manage}, async (req, reply) => {
     const body = DietaryBody.parse(req.body)
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      INSERT INTO menu_dietary_tags (tenant_id, code, label, glyph, colour, sort_order, kind, show_on_menu)
-      VALUES (${req.tenantId}, ${body.code}, ${body.label}, ${body.glyph}, ${body.colour}, ${body.sort_order}, ${body.kind}, ${body.show_on_menu})
-      RETURNING *
-    `)
+    const [row] = await withTenant(req.tenantId, async tx => {
+      await refuseOldCode(tx, req.tenantId, body.code)
+      return tx`
+        INSERT INTO menu_dietary_tags (tenant_id, code, label, glyph, colour, sort_order, kind, show_on_menu)
+        VALUES (${req.tenantId}, ${body.code}, ${body.label}, ${body.glyph}, ${body.colour}, ${body.sort_order}, ${body.kind}, ${body.show_on_menu})
+        RETURNING *`
+    })
     return reply.code(201).send(row)
   })
 
@@ -1782,11 +1823,18 @@ export default async function menusRoutes(app) {
       if (body.kind === 'dietary' && tag.standard_key) {
         throw httpError(422, `${tag.label} is one of the 14 standard allergens, so it stays an allergen.`)
       }
+      // The menus published before keep the code it has now (migration 406).
+      if (body.code && body.code !== tag.code) {
+        await refuseOldCode(tx, req.tenantId, body.code, tag.id)
+        body.old_codes = [...new Set([...tag.old_codes, tag.code])].filter(c => c !== body.code)
+        fields.push('old_codes')
+      }
       const [row] = await tx`
         UPDATE menu_dietary_tags SET ${tx(body, ...fields)}
          WHERE id = ${tag.id} AND tenant_id = ${req.tenantId}
          RETURNING *
       `
+      if (row.code !== tag.code) await moveTagCode(tx, req.tenantId, tag.code, row.code)
       // A dietary tag has no levels: an allergen turned into one keeps
       // every dish it was on, as plain "has it".
       if (body.kind === 'dietary' && tag.kind === 'allergen') {
@@ -1800,27 +1848,34 @@ export default async function menusRoutes(app) {
   })
 
   // Moves every dish link of a tag onto another tag, then deletes it.
-  // A dish that already has the other tag keeps its own level there.
+  // A dish that has both keeps the stronger level, as the menus guests see
+  // do (shared/menuTags.js withCodesNow()).
   app.post('/dietary/:id/merge', { preHandler: PERM.manage}, async (req) => {
     const { into_id } = z.object({ into_id: z.string().uuid() }).parse(req.body)
     if (into_id === req.params.id) throw httpError(422, 'Pick a different tag to merge into')
     return withTenant(req.tenantId, async tx => {
       const pair = await tx`
-        SELECT id, kind FROM menu_dietary_tags
+        SELECT id, kind, label, code, old_codes FROM menu_dietary_tags
          WHERE tenant_id = ${req.tenantId} AND id = ANY(${[req.params.id, into_id]}::uuid[])
       `
       const from = pair.find(t => t.id === req.params.id)
       const into = pair.find(t => t.id === into_id)
       if (!from || !into) throw httpError(404, 'Dietary tag not found')
+      if (into.kind !== 'allergen') await refuseIfGuestsSee(tx, req.tenantId, from)
       const moved = await tx`
         INSERT INTO menu_item_dietary (item_id, tag_id, tenant_id, level)
         SELECT item_id, ${into.id}, tenant_id, CASE WHEN ${into.kind === 'allergen'}::boolean THEN level ELSE 'contains' END
           FROM menu_item_dietary
          WHERE tag_id = ${from.id} AND tenant_id = ${req.tenantId}
-        ON CONFLICT (item_id, tag_id) DO NOTHING
+        ON CONFLICT (item_id, tag_id) DO UPDATE SET level = EXCLUDED.level
+         WHERE array_position(${WEAKEST_FIRST}::text[], EXCLUDED.level::text)
+             > array_position(${WEAKEST_FIRST}::text[], menu_item_dietary.level::text)
         RETURNING item_id
       `
       await tx`DELETE FROM menu_dietary_tags WHERE id = ${from.id} AND tenant_id = ${req.tenantId}`
+      // The menus published before have the joined tag's code: it means this one now.
+      await tx`UPDATE menu_dietary_tags SET old_codes = ${[...new Set([...into.old_codes, from.code, ...from.old_codes])]}::text[]
+                WHERE id = ${into.id} AND tenant_id = ${req.tenantId}`
       await tx`
         UPDATE menus SET updated_at = now()
          WHERE tenant_id = ${req.tenantId} AND id IN (
@@ -1832,12 +1887,13 @@ export default async function menusRoutes(app) {
   })
 
   app.delete('/dietary/:id', { preHandler: PERM.manage}, async (req) => {
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      DELETE FROM menu_dietary_tags WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
-      RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Dietary tag not found')
-    return { ok: true }
+    return withTenant(req.tenantId, async tx => {
+      const [tag] = await tx`SELECT id, label, kind FROM menu_dietary_tags WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      if (!tag) throw httpError(404, 'Dietary tag not found')
+      await refuseIfGuestsSee(tx, req.tenantId, tag)
+      await tx`DELETE FROM menu_dietary_tags WHERE id = ${tag.id} AND tenant_id = ${req.tenantId}`
+      return { ok: true }
+    })
   })
 
   // ════════════════════════════════════════════════════════════
