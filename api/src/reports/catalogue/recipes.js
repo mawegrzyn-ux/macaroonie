@@ -517,7 +517,7 @@ export const subjects = [
       seen: yesno({ sql: '({t}.seen_at IS NOT NULL)' }, { label: 'Seen' }),
       seen_by: text('seen_by', { label: 'Seen by' }),
       seen_at: moment('seen_at', { label: 'Seen at' }),
-      // Inventory wave 5 (migration 401).
+      // Inventory wave 5 (migration 402).
       direction: choice('direction', { up: 'Crossed', down: 'Back under' }, { label: 'Crossed or back under', about: 'Crossed: the change took the dish over its target or limit. Back under: it fell below the line it had crossed.' }),
       basis: choice('basis', { standard: 'List prices', last: 'Last paid', average: 'Average paid' }, { label: 'Prices followed', about: 'The prices the group\'s alerts followed when it was made (the Cost targets card on Menu margins).' }),
       snoozed_until: date('snoozed_until', { label: 'Snoozed to' }),

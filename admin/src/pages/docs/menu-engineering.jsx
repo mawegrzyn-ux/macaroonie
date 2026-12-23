@@ -94,7 +94,7 @@ export function Section() {
         <Mono>recipes.scenarios</Mono> over <Mono>cost_scenarios</Mono>. Starter <Mono>menu_engineering_month</Mono>{' '}
         (this month, no venues choice).
       </P>
-      <H3>Inventory wave 5 (migration 401)</H3>
+      <H3>Inventory wave 5 (migration 402)</H3>
       <P>
         Engineering: <Mono>engineer(rows, {'{'} names, onMenu {'}'})</Mono> takes the draft&apos;s dishes of the sections
         that sold (<Mono>engineeringFor()</Mono> reads them, services left out): one that sold nothing is one of the

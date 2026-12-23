@@ -376,7 +376,7 @@ export function Section() {
         section has the rest. Not yet: engineering and scenarios. They are the later phases of <Mono>docs/INVENTORY.md</Mono>; what is left is in{' '}
         <Mono>docs/claude/outstanding/recipes.md</Mono>.
       </InfoBox>
-      <H3>Inventory wave 5: margins and prices (migration 401)</H3>
+      <H3>Inventory wave 5: margins and prices (migration 402)</H3>
       <P>
         A dish&apos;s own cost target: <Mono>costing_settings.dishes</Mono> ([{'{'} dish_id, target_pct, limit_pct {'}'}],
         plain menu ids, checked as on a menu by <Mono>dishIdsOnMenus()</Mono>), part of the whole settings save;{' '}

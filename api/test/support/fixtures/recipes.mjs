@@ -109,7 +109,7 @@ export async function fill(ctx) {
     const alerts = await step('cost alerts', () => get('/api/cost-alerts?venue_id=' + V))
     await step('cost alerts summary', () => get('/api/cost-alerts/summary?venue_id=' + V))
     if (alerts?.alerts?.[0]) await step('cost alert seen', () => post('/api/cost-alerts/seen', { ids: [alerts.alerts[0].id] }))
-    // Inventory wave 5 (migration 401): a snooze and a note on an alert.
+    // Inventory wave 5 (migration 402): a snooze and a note on an alert.
     if (alerts?.alerts?.[0]) {
       const later = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
       await step('cost alert snooze', () => post('/api/cost-alerts/' + alerts.alerts[0].id + '/snooze', { until: later }))

@@ -28,7 +28,7 @@
 //                 before (creepBefore()'s snapshot, read before the change:
 //                 a usual supplier, a price switched off or deleted, a
 //                 recipe, a delivery or a credit note) }
-//       Inventory wave 5 (migration 401): on the group's alerts basis
+//       Inventory wave 5 (migration 402): on the group's alerts basis
 //       (costing_settings.alerts_basis: standard, the default, or last or
 //       average paid; creepFollows() says which sources move it), with the
 //       dishes that fell back under (priceFalls(), direction 'down')

@@ -9,4 +9,4 @@
 - Push prices can change the same dishes on other menus in one go, and Undo puts the prices back where nobody has changed them since.
 - An option rule that adds can add more than one thing (a loaded topping: bacon and cheese). Rules of deleted options and targets of sections or dishes no longer on a menu are cleared overnight.
 - On the Menus page a dish's editor links to its recipe, or makes one; a recipe's Link a dish can link it for one venue.
-- Migration 401.
+- Migration 402.

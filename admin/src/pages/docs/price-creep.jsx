@@ -117,7 +117,7 @@ export function Section() {
         <Mono>menuMargins()</Mono>&apos;s <Mono>only</Mono>, <Mono>bandedPct()</Mono>, <Mono>bandedPicks()</Mono> and{' '}
         <Mono>perBaseText()</Mono> in <Mono>shared/costing.js</Mono>.
       </P>
-      <H3>Inventory wave 5: the alerts&apos; basis, more sources, falls, snooze and notes (migration 401)</H3>
+      <H3>Inventory wave 5: the alerts&apos; basis, more sources, falls, snooze and notes (migration 402)</H3>
       <P>
         <Mono>costing_settings.alerts_basis</Mono> (<Mono>standard</Mono>, the default; <Mono>last</Mono>;{' '}
         <Mono>average</Mono>), saved whole with the targets by <Mono>PUT /api/menu-margins/settings</Mono>.{' '}

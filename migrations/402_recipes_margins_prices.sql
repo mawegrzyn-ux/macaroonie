@@ -1,4 +1,4 @@
--- 401_recipes_margins_prices.sql
+-- 402_recipes_margins_prices.sql
 --
 -- Inventory wave 5, margins and prices (23 Dec 2026).
 --

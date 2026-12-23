@@ -55,7 +55,7 @@ export const CREEP_SOURCES = {
   import: 'An inventory import',
   price_update: 'A supplier price list',
   invoice: 'An invoice\'s prices applied',
-  // inventory.cost-alerts-more (23 Dec 2026, migration 401)
+  // inventory.cost-alerts-more (23 Dec 2026, migration 402)
   usual_supplier: 'A usual supplier switched',
   price_off: 'A supplier price switched off, on or deleted',
   recipe: 'A recipe saved',

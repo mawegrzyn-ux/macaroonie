@@ -1,4 +1,4 @@
-// Inventory wave 5, margins and prices (23 Dec 2026, migration 401): the
+// Inventory wave 5, margins and prices (23 Dec 2026, migration 402): the
 // sources price alerts follow on each basis (inventory.alerts-basis-decision),
 // a dish back under its target (inventory.cost-alerts-more), a dish's own cost
 // target (inventory.margins-charges-targets) and a rule that adds more than

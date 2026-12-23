@@ -1,4 +1,4 @@
-// Inventory wave 5, margins and prices (23 Dec 2026, migration 401).
+// Inventory wave 5, margins and prices (23 Dec 2026, migration 402).
 // inventory.alerts-basis-decision: the group setting naming the prices the
 // price alerts follow (list prices the default); on average paid a supplier's
 // price change makes no alert and a delivery booked in dearer does.

@@ -91,7 +91,7 @@ export async function loadCostingSettings(tx, tenantId) {
     SELECT target_pct::float8 AS target_pct, limit_pct::float8 AS limit_pct, sections, dishes, alerts_basis, updated_by, updated_at
       FROM costing_settings WHERE tenant_id = ${tenantId}`
   // dishes: a dish's own target (inventory.margins-charges-targets); alerts_basis: the prices the price alerts,
-  // the cost targets sweep and Today follow (inventory.alerts-basis-decision; migration 401).
+  // the cost targets sweep and Today follow (inventory.alerts-basis-decision; migration 402).
   return row
     ? { ...row, sections: Array.isArray(row.sections) ? row.sections : [], dishes: Array.isArray(row.dishes) ? row.dishes : [], saved: true }
     : { target_pct: DEFAULT_TARGET_PCT, limit_pct: DEFAULT_LIMIT_PCT, sections: [], dishes: [], alerts_basis: 'standard', updated_by: null, updated_at: null, saved: false }
