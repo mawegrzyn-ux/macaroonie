@@ -59,7 +59,8 @@ export function Section() {
         Whenever you come off the device (Lock, or it locking itself), the page is read again for the
         account signed in on it, so the next person never sees your buttons. An order you sent for approval
         still offers <strong>Take it back to change</strong> on the device after it locked: tap it and give
-        your PIN (only the person who asked, or a manager who approves, can take it back).
+        your PIN (only the person who asked, or a manager who approves, can take it back). Another device
+        with nobody switched in doesn&apos;t offer it.
       </P>
       <DataTable
         head={['PIN', 'What it is', 'What it lets you do on a shared device']}

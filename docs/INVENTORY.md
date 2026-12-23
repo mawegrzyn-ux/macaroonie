@@ -1058,7 +1058,10 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   for more, closed days are no history, waste and transfers out are added. Covers scale a day only without a figure.
 - **On its way** (`loadIncoming()`, once `onOrderBefore()`) counts orders and transfers in that arrive in time, for Suggest
   and up to par alike.
-- Limits: `docs/claude/outstanding/stock.md` item 538, `purchasing.md` item 539.
+- **Second part, migration 408**: order emails in the background (`purchase_order_emails`, claimed once so never sent
+  twice), placing without approval up to the group's value, notices to approvers and the person who asked, part of an order to
+  another supplier, files without prices for those who don't see them, what was sent kept (`sent_details`).
+- Limits: `docs/claude/outstanding/stock.md` item 538, `purchasing.md` items 539 and 540.
 
 ### Phase 9b as built (27 Nov 2026)
 

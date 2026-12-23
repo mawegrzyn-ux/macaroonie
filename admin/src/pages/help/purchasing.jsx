@@ -168,6 +168,11 @@ export function Section() {
         ]}
       />
       <P>
+        Review also points out an order that looks the same: most of the same things in about the same amounts,
+        already ordered for the day before, the same day or the day after, from this supplier or another. It only asks you
+        to check; you can still place it.
+      </P>
+      <P>
         The placed screen says which orders were added to. Sending for approval only notes it: the manager
         answers when placing.
       </P>
@@ -183,10 +188,23 @@ export function Section() {
       <DataTable
         head={['Status', 'What to do']}
         rows={[
-          ['To send', 'Not with the supplier yet: Email it, or Print / PDF / Excel and tap Mark as sent. Quantities can still be changed and more of the supplier\'s products added. An email that failed shows why.'],
+          ['To send', 'Not with the supplier yet: Email it, or Print / PDF / Excel and tap Mark as sent. Quantities can still be changed and more of the supplier\'s products added.'],
           ['Sent', 'Waiting for the delivery. "Due today or overdue" lists the ones to expect.'],
           ['Received', 'Booked in. The delivery check is under Food safety → Deliveries.'],
           ['Cancelled', 'Cancelled before it arrived.'],
+        ]}
+      />
+      <P>
+        Orders are emailed in the background, so placing never waits for the mail. The placed screen and the
+        order&apos;s page say how it is going:
+      </P>
+      <DataTable
+        head={['The email', 'What it means, and what to do']}
+        rows={[
+          ['Waiting, or being sent', 'It goes within a minute or so. You can leave the page. The order\'s lines can\'t change while it is being sent.'],
+          ['Sent', 'The order is Sent, with the time and the address.'],
+          ['Didn\'t go', 'The order stays To send and says why. Put it right and tap Email it, or phone them and tap Mark as sent.'],
+          ['Can\'t tell whether it went', 'It was cut off while it was being sent. Ask the supplier whether they have it: then tap Mark as sent, or Email it again. Macaroonie never sends an order a second time by itself.'],
         ]}
       />
       <P>
@@ -223,7 +241,14 @@ export function Section() {
         suppliers set to need it, otherwise optional) and <strong>when it went</strong>: Just now, or Earlier
         (any time in the last 14 days since the order was made, e.g. phoned in yesterday and marked today).
         The reference shows on the order and its card; <strong>Change</strong> (or <strong>Add it</strong>)
-        sets it later, until the order is cancelled.
+        sets it later, until the order is cancelled. If another of that supplier&apos;s orders has the same
+        reference, the order says which one: check you haven&apos;t typed the last one again.
+      </P>
+      <P>
+        Print, PDF and Excel have prices only for people whose role can view purchasing setup; for anyone
+        else the menu says (no prices). The copy emailed to the supplier always has them. The phone, delivery
+        slot and account number on a sent order are the ones the supplier was sent, even if you change them
+        for the venue later.
       </P>
       <P>
         <strong>Copy for checkout</strong> on an order gives what a supplier's website or app asks for at its
@@ -272,7 +297,21 @@ export function Section() {
         the person who typed their PIN may do: Send for approval for a supervisor, even when the account
         signed in on the device could place it, and the request is recorded as theirs. Once the device
         locks, <strong>Take it back to change</strong> stays on the order there: the supervisor taps it and
-        types their PIN. A supervisor can&apos;t mark a price out of stock (section 13).
+        types their PIN. With nobody switched in, only the device the request was sent from offers it.
+        A supervisor can&apos;t mark a price out of stock (section 13).
+      </P>
+      <P>
+        <strong>Orders placed without approval, up to</strong> (Purchasing, Settings) lets people with Purchasing
+        Manage but no approval place smaller orders themselves: type an amount, before VAT and delivery charges.
+        An order over it still goes for approval. Adding to an order that hasn&apos;t been sent counts both
+        together. Leave it empty and they always ask, as before; people with Purchasing Use always ask.
+      </P>
+      <P>
+        <strong>Who is told.</strong> When a request comes in, people who can approve it at that venue get a
+        notice on their phone or browser (if they switched notices on, outside their quiet hours). The person
+        who asked gets one when it is placed or sent back. Today shows the person who asked an order that was sent back, and
+        everyone who fills in orders the suppliers to order from today: those whose deadline is today, and
+        who usually deliver to the venue that weekday.
       </P>
       <DataTable
         head={['Who', 'What they can do with an order waiting for approval']}
@@ -310,6 +349,14 @@ export function Section() {
       <P>
         The two purchase orders link to each other (Split off / Part moved to), and the second one's copy
         tells the supplier which order it was split from.
+      </P>
+      <P>
+        <strong>Order part elsewhere</strong>, on a purchase order that hasn&apos;t arrived, moves part of it to
+        another supplier who sells the same things (it needs Purchasing approval). Pick the supplier, how much
+        to move and their delivery day: the amount becomes their packs at their prices, and the new order goes to them
+        as usual. If the first supplier already has the order, choose whether to email them the changed one now.
+        If you don&apos;t, it waits under To send as Changed until you send it or phone them. The changed copy
+        says what is different from the one they have. To move everything, cancel the order and order again.
       </P>
 
       <H3>8. Reading the invoice when a delivery comes</H3>

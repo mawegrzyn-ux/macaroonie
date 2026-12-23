@@ -2410,7 +2410,7 @@ export const purchasingTools = [
               po: poNumberLabel(po.number), po_id: po.id, supplier: po.supplier_name, delivery: longDate(po.delivery_date),
               ...(addedTo.has(po.id) ? { added_to_it: true } : {}),
               ...(po.total !== undefined ? { total: money(po.total, p.venue.currency) } : {}),
-              sent: r.emailed ? 'emailed' : r.error ? 'not sent: ' + r.error : 'waiting in To send (' + po.send_method + ')',
+              sent: r.queued ? 'being emailed now' : r.error ? 'not sent: ' + r.error : 'waiting in To send (' + po.send_method + ')',
             }
           }),
           message: 'Order placed.',
@@ -2605,7 +2605,7 @@ export const purchasingTools = [
             new_po_delivery: longDate(res.new_po.delivery_date),
             ...(res.was_sent ? {
               sending: res.results.map(r => (r.id === res.new_po.id ? poNumberLabel(res.new_po.number) : poNumberLabel(res.po.number)) + ': ' +
-                (r.emailed ? 'emailed' : r.error ? 'not emailed (' + r.error + ')' : 'waiting in To send')),
+                (r.queued ? 'being emailed now' : r.error ? 'not emailed (' + r.error + ')' : 'waiting in To send')),
             } : {}),
             message: 'Split.' + (res.was_sent ? ' The supplier needs both copies: check they went.' : ' Both wait in To send.'),
           }
@@ -2679,7 +2679,7 @@ export const purchasingTools = [
         return {
           po: poNumberLabel(res.number), status: PO_STATUSES[res.status],
           ...(res.supplier_ref ? { supplier_ref: res.supplier_ref } : {}),
-          message: input.how === 'email' ? 'Emailed to ' + d.supplier_email + '.' : 'Marked as sent.',
+          message: input.how === 'email' ? 'On its way by email to ' + d.supplier_email + '. The order says when it has gone, or if it could not be sent.' : 'Marked as sent.',
         }
       })
     },

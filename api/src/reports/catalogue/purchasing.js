@@ -66,6 +66,9 @@ export const decisions = {
     // The days a supplier is closed (migration 407).
     'supplier_closures',
   ],
+  out: {
+    'the queue of order emails: the order itself says when it was sent, to whom and what went wrong': ['purchase_order_emails'],
+  },
   // supply_order_lines (filled in until placed, then copied onto the purchase order lines reports read)
   // is read by the stock area's Suggested orders since inventory phase 9a (migration 320).
 }
@@ -150,7 +153,8 @@ export const subjects = [
     },
     list: ['number', 'date', 'venue.name', 'supplier.name', 'status', 'total_value'],
     sort: [{ by: 'date', dir: 'desc' }],
-    skip: ['is_generated', 'updated_at'],
+    // sent_details: the phone, slot, account and lines the supplier was sent, for the order's own page.
+    skip: ['is_generated', 'updated_at', 'sent_details'],
   }),
 
   subject({
@@ -427,8 +431,9 @@ export const subjects = [
     list: ['date', 'venue.name', 'list_name', 'status', 'started_by', 'placed_at'],
     sort: [{ by: 'started_at', dir: 'desc' }],
     // What was asked for and the days wanted (the order's working copy), and
-    // the purchase orders it was added to (found from those orders).
-    skip: ['requested_lines', 'supplier_options', 'added_to_po_ids', 'updated_at'],
+    // the purchase orders it was added to (found from those orders); the shared
+    // device it was asked for on only decides where Take it back is offered.
+    skip: ['requested_lines', 'supplier_options', 'added_to_po_ids', 'requested_device_id', 'updated_at'],
   }),
 
   subject({

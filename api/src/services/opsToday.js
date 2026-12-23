@@ -292,19 +292,39 @@ const SOURCES = {
   // Orders to send (late once the supplier's order deadline for the day has
   // passed, deadlinePassed()), deliveries due today, deliveries sent for an
   // earlier day that nobody booked in (late), and credit notes still not in
-  // two weeks after goods went back to the supplier (late).
+  // two weeks after goods went back to the supplier (late). For whoever fills
+  // in orders (Purchasing Use): the suppliers whose order goes in today and
+  // hasn't been started or sent for approval, and orders sent back to change.
   async purchasing(ctx, v, s) {
     const yesterday = addDays(s.date, -1)
-    const [toSend, sent, unbooked] = await Promise.all([
+    const [waitingToSend, sent, unbooked, due, drafts] = await Promise.all([
       callApi(ctx, 'GET', `/api/purchasing/pos?venue_id=${v.id}&status=to_send&order=asc&limit=60`),
       callApi(ctx, 'GET', `/api/purchasing/pos?venue_id=${v.id}&status=sent&from=${s.date}&to=${s.date}&limit=60`),
       callApi(ctx, 'GET', `/api/purchasing/pos?venue_id=${v.id}&status=sent&to=${yesterday}&limit=60`),
+      callApi(ctx, 'GET', `/api/purchasing/venues/${v.id}/orders-due`),
+      callApi(ctx, 'GET', `/api/purchasing/orders?venue_id=${v.id}`),
     ])
+    // One being emailed right now is nobody's task.
+    const toSend = waitingToSend.filter(p => !['waiting', 'sending'].includes(p.email_status))
     const now = { date: s.date, time: s.now }
     const lateToSend = p => !!p.delivery_date && deadlinePassed(p, dayOnly(p.delivery_date), now)
     // Late ones first, then the soonest deliveries (the list comes soonest first).
     const ordered = [...toSend.filter(lateToSend), ...toSend.filter(p => !lateToSend(p))]
     const tasks = [
+      ...drafts.filter(o => o.return_note).slice(0, 10).map(o => ({
+        key: 'order_back:' + o.id, area: 'purchasing', kind: 'order_sent_back', compliance: false,
+        title: 'Change the order sent back: ' + (o.list_name || 'other items'),
+        detail: o.return_note.slice(0, 160),
+        due: null, group: 'now',
+        action: { path: '/purchasing?order=' + o.id, label: 'Open it' },
+      })),
+      ...due.slice(0, 10).map(d => ({
+        key: 'order_due:' + d.supplier_id + ':' + d.delivery_date, area: 'purchasing', kind: 'order_due', compliance: false,
+        title: 'Order from ' + d.supplier_name,
+        detail: 'for delivery ' + shortDate(d.delivery_date) + (d.draft ? ' · started, not sent yet' : ''),
+        due: d.by, group: groupFor(d.by, s.now),
+        action: { path: '/purchasing', label: 'Order' },
+      })),
       ...ordered.slice(0, 10).map(p => {
         const day = dayOnly(p.delivery_date)
         const late = lateToSend(p)

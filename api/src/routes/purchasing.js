@@ -51,13 +51,13 @@ import { z }          from 'zod'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, requireAnyPermission, permissionLevel, permissionLevels } from '../middleware/auth.js'
-import { nobodySwitchedIn } from '../middleware/sharedDevice.js'
+import { askingDevice, nobodySwitchedIn } from '../middleware/sharedDevice.js'
 import { httpError }  from '../middleware/error.js'
 import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
   fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, deliveryTempOk, poNumberLabel, fmtNum,
-  DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay,
+  DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
   PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
 } from '../../../shared/procurement.js'
@@ -67,10 +67,12 @@ import { deliveryAfter, arrivingBefore } from '../../../shared/forecast.js'
 import { venueToday } from '../services/stockUsageSvc.js'
 import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { queuePoEmail, dropPoEmails, assertNotSending, kickPoEmails } from '../services/poEmailSvc.js'
+import { tellPeople } from '../services/notices.js'
 import { returnedOnPo } from '../services/purchaseReturnsSvc.js'
 import {
   resolveQuotes, loadItemQuotes, loadQuotesById, quoteView, loadVenue, venueNow, loadSuppliersForVenue, createPurchaseOrder,
-  loadPo, loadPoLines, poFile, emailPo, nextPoNumber, judgeFirstSend,
+  loadPo, loadPoLines, poFile, loadSentDetails, nextPoNumber, judgeFirstSend,
   invoiceView, codeTaken, codeTakenError,
   RECEIVE_WITHOUT_ORDER, loadPurchasingSettings, mayReceiveWithoutOrder, withoutOrderRefusal,
 } from '../services/purchasingSvc.js'
@@ -113,15 +115,19 @@ const by = req => req.user?.email ?? null
  * whoever gives their PIN next (nobodySwitchedIn()).
  */
 async function accessOf(req) {
-  const [lv, person] = await Promise.all([
+  const [lv, person, device] = await Promise.all([
     permissionLevels(req, ['purchasing', 'purchasing_approve', 'purchasing_setup', 'stock']),
     stockPerson(req),
+    askingDevice(req),
   ])
   return {
     order: permissionAtLeast(lv.purchasing, 'use'),
     // On hand, on order and usage beside each line (inventory phase 5) need Stock view.
     stock: permissionAtLeast(lv.stock, 'view'),
     approve: lv.purchasing_approve === 'manage',
+    // May place an order up to the group's value without approval (purchasing_settings.place_up_to).
+    manage: lv.purchasing === 'manage',
+    device,
     prices: seesPurchasingPrices(lv[PRICES_MODULE]),
     by: person.by,
     ids: person.ids,
@@ -182,23 +188,33 @@ function assertEditable(order, who) {
  * What the caller may do with this order (the screens show only these).
  * Take it back is the person who asked, or an approver. On a shared device
  * with nobody switched in (who.pinNext) the person who gives their PIN next
- * may be the one who asked, so it is offered to anyone who orders; the
- * withdraw itself is made with their PIN and judged on them.
+ * may be the one who asked, so it is offered there when the request was sent
+ * from that device (requested_device_id); the withdraw itself is made with
+ * their PIN and judged on them. Someone with Purchasing Manage and no approval
+ * may place a draft up to the group's order value (mayPlace()): ctx = {
+ * limit, total } where the caller knows them.
  */
-function orderActions(order, who) {
+function orderActions(order, who, ctx = null) {
   const draft = order.status === 'draft'
   const requested = order.status === 'requested'
-  const asker = who.pinNext || (!!order.requested_by && who.ids.includes(order.requested_by))
+  const asker = who.pinNext ? !!order.requested_device_id && order.requested_device_id === who.device
+    : !!order.requested_by && who.ids.includes(order.requested_by)
   return {
     can_edit:     (draft && who.order) || (requested && who.approve),
     can_request:  draft && who.order && !who.approve,
-    can_place:    (draft && who.order && who.approve) || (requested && who.approve),
+    can_place:    (draft && who.order && (who.approve || mayPlace(who, ctx))) || (requested && who.approve),
     can_return:   requested && who.approve,
     can_split:    requested && who.approve,
     can_withdraw: requested && (who.approve || (who.order && asker)),
     can_delete:   (draft && who.order) || (requested && who.approve),
   }
 }
+
+/** Whether an order's value lets someone without approval place it: Purchasing Manage, a value set, and not over it. */
+const mayPlace = (who, ctx) => !!who.manage && ctx?.limit != null && ctx.total > 0 && ctx.total <= ctx.limit + 1e-9
+
+/** An order's value: its lines ex VAT after minimums and steps, delivery charges apart. lines: [{ qty, quote }]. */
+const orderValue = (lines, venueId) => orderTotals(lines.map(l => ({ price: quotePrice(l.quote, venueId), qty: fitQty(l.qty, l.quote), vat_rate: 0 }))).subtotal
 
 async function ownPo(tx, tenantId, id, { lock = false } = {}) {
   const [po] = lock
@@ -391,6 +407,18 @@ async function loadOrder(tx, tenantId, order, who) {
        AND status IN ('to_send', 'sent') AND delivery_date >= ${now.date}::date
      ORDER BY delivery_date, number
   ` : []
+  // Every order still to come at the venue with what is on it, so placing one much like it says so (similarOrders()).
+  const coming = order.status !== 'submitted' ? await tx`
+    SELECT po.id, po.number, po.supplier_id, s.name AS supplier_name, po.delivery_date::text AS delivery_date,
+           jsonb_agg(jsonb_build_object('item_id', l.item_id, 'base', (l.qty * l.pack_base_qty)::float8)) AS items
+      FROM purchase_orders po
+      JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = po.tenant_id
+      JOIN purchase_order_lines l ON l.po_id = po.id AND l.tenant_id = po.tenant_id AND l.item_id IS NOT NULL
+     WHERE po.tenant_id = ${tenantId} AND po.venue_id = ${venue.id} AND po.status IN ('to_send', 'sent') AND NOT po.no_order
+       AND po.delivery_date BETWEEN ${now.date}::date - 1 AND ${now.date}::date + 62
+     GROUP BY po.id, s.name
+     ORDER BY po.delivery_date, po.number LIMIT 60
+  ` : []
 
   const asked = order.requested_lines || null
   const items = rows.map(r => {
@@ -424,6 +452,13 @@ async function loadOrder(tx, tenantId, order, who) {
       ...(suggestionBy.has(r.item_id) ? { suggestion: keptSuggestion(suggestionBy.get(r.item_id)) } : {}),
     }
   })
+  const { place_up_to: limit } = await loadPurchasingSettings(tx, tenantId)
+  const chosenOf = r => {
+    const line = lineBy.get(r.item_id)
+    const all = quotes.get(r.item_id) || []
+    return line?.quote_id ? all.find(q => q.id === line.quote_id) || null : picks.get(r.item_id)?.quote || null
+  }
+  const total = orderValue(rows.map(r => ({ qty: lineBy.get(r.item_id)?.qty ?? 0, quote: chosenOf(r) })).filter(l => l.qty > 0 && l.quote), venue.id)
   return {
     id: order.id, venue_id: venue.id, venue_name: venue.name, list_id: order.list_id, list_name: list?.name ?? null,
     status: order.status, notes: order.notes, created_by: order.created_by, created_at: order.created_at,
@@ -435,9 +470,11 @@ async function loadOrder(tx, tenantId, order, who) {
     returned_by: order.returned_by, returned_at: order.returned_at, return_note: order.return_note,
     split_from: order.split_from,
     show_prices: prices, today: now.date, timezone: venue.timezone || 'Europe/London',
-    ...orderActions(order, who),
+    ...orderActions(order, who, { limit, total }),
+    // Someone who may place up to the group's order value: the screen reads the order again before it offers which.
+    place_up_to: !who.approve && who.manage ? limit : null,
     suppliers: Object.fromEntries(Object.entries(suppliers).map(([id, s]) => [id, supplierView(s, prices)])),
-    open_pos: openPos,
+    open_pos: openPos, coming_pos: coming,
     par_mode: parMode, par_mode_venue: stock.mode, par_mode_setting: stock.setting, stock_counted: stock.counted, sees_stock: who.stock,
     items,
   }
@@ -593,25 +630,35 @@ async function orderLines(tx, tenantId, order, venue) {
 }
 
 /**
- * Email new or changed purchase orders to suppliers that take orders by
- * email, after the transaction that made them has committed (a failed email
- * never loses an order). [{ id, supplier, subtotal }] -> results per PO.
+ * Ask for the email of new or changed purchase orders whose suppliers take
+ * orders by email, in the transaction that made them; the caller kicks the
+ * queue once it has committed (kickPoEmails(), never awaited: a slow or failed
+ * email never holds up or loses an order). [{ id, supplier, subtotal }] ->
+ * { results: per PO (queued: on its way), emails: the rows' ids }.
  */
-async function emailNew(req, pos, prices) {
-  const results = []
+async function askForEmails(tx, tenantId, pos, prices, by) {
+  const results = [], emails = []
   for (const p of pos) {
-    const r = { id: p.id, supplier_name: p.supplier.name, send_method: p.supplier.send_method, emailed: false, error: null }
+    const r = { id: p.id, supplier_name: p.supplier.name, send_method: p.supplier.send_method, queued: false, error: null }
     if (p.supplier.min_order && p.subtotal < p.supplier.min_order) r.below_minimum = true
     if (p.supplier.send_method === 'email') {
       if (!p.supplier.email) r.error = `${p.supplier.name} has no order email address`
       else {
-        try { await emailPo(req.tenantId, p.id, by(req)); r.emailed = true }
-        catch (err) { r.error = err.message }
+        // One already waiting takes the order as it is when it goes: these lines too.
+        const [waiting] = await tx`SELECT id FROM purchase_order_emails WHERE po_id = ${p.id} AND tenant_id = ${tenantId} AND status = 'waiting'`
+        emails.push(waiting?.id ?? (await queuePoEmail(tx, tenantId, p.id, by)).id)
+        r.queued = true
       }
     }
     results.push(prices ? r : { ...r, below_minimum: undefined })
   }
-  return results
+  return { results, emails }
+}
+
+/** The group's people told about an order, after the change has committed and never waited for. */
+function tellLater(req, what) {
+  tellPeople(req.tenantId, { area: 'purchasing', url: '/purchasing', ...what })
+    .catch(err => req.log.warn({ err: err?.message }, 'Order notice not sent'))
 }
 
 // ── Purchase orders ─────────────────────────────────────────────
@@ -629,6 +676,7 @@ async function poList(tx, tenantId, f) {
            COALESCE(sv.delivery_days, s.delivery_days) AS delivery_days,
            (SELECT p2.number FROM purchase_orders p2 WHERE p2.id = po.split_from AND p2.tenant_id = ${tenantId}) AS split_from_number,
            (SELECT count(*)::int FROM purchase_order_lines l WHERE l.po_id = po.id AND l.tenant_id = ${tenantId}) AS line_count,
+           (SELECT e.status FROM purchase_order_emails e WHERE e.po_id = po.id AND e.tenant_id = ${tenantId} ORDER BY e.asked_at DESC, e.id LIMIT 1) AS email_status,
            dc.id AS delivery_check_id, dc.accepted AS delivery_accepted
       FROM purchase_orders po
       JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = ${tenantId}
@@ -690,6 +738,12 @@ async function poDetail(tx, tenantId, id, prices) {
     lead_days: s?.lead_days ?? 1,
     next_delivery: s?.next_delivery ?? null,
     delivery_choices: s ? deliveryDateChoices(s, 8) : [],
+    // The same supplier reference on another of its orders: typed twice, or one order made two times.
+    ref_also_on: po.supplier_ref ? await tx`
+      SELECT id, number, delivery_date::text AS delivery_date FROM purchase_orders
+       WHERE tenant_id = ${tenantId} AND supplier_id = ${po.supplier_id} AND id <> ${id} AND status <> 'cancelled'
+         AND lower(btrim(supplier_ref)) = lower(btrim(${po.supplier_ref}))
+       ORDER BY created_at DESC, id LIMIT 3` : [],
     split_from_po: splits.find(x => x.id === po.split_from) || null,
     split_into: splits.filter(x => x.id !== po.split_from),
     lines: lines.map(strip),
@@ -781,6 +835,9 @@ async function openPoFor(tx, tenantId, venueId, supplierId, day) {
  * lines: [{ item, quote, qty }].
  */
 async function addToPo(tx, tenantId, po, venue, lines, note) {
+  const [now] = await tx`SELECT status FROM purchase_orders WHERE id = ${po.id} AND tenant_id = ${tenantId} FOR UPDATE`
+  if (now.status !== 'to_send') throw httpError(409, `${poNumberLabel(po.number)} has just gone to the supplier: place a separate order instead`, { code: 'po_sent', po_id: po.id })
+  await assertNotSending(tx, tenantId, po.id)
   const onOrder = new Map((await tx`
     SELECT id, quote_id, qty::float8 AS qty FROM purchase_order_lines
      WHERE po_id = ${po.id} AND tenant_id = ${tenantId} AND quote_id IS NOT NULL AND NOT added_on_receipt
@@ -817,6 +874,57 @@ async function addToPo(tx, tenantId, po, venue, lines, note) {
     `
   }
   await recalcPo(tx, tenantId, po.id)
+}
+
+/** What a split or a move takes from each line, checked against the order: Map line id -> packs. */
+function movesOf(given, lineBy) {
+  const moves = new Map()
+  for (const m of given) {
+    const l = lineBy.get(m.id)
+    if (!l) throw httpError(404, 'Line not found')
+    const total = (moves.get(m.id) || 0) + m.qty
+    if (total > l.qty + 1e-9) throw httpError(422, `Only ${fmtNum(l.qty)} of ${l.item_name} can move`)
+    moves.set(m.id, total)
+  }
+  return moves
+}
+
+/** Takes packs off a purchase order's line (all of them: the line goes). -> how many of those moved another restaurant order had added. */
+async function takeOff(tx, tenantId, l, qty) {
+  const left = Math.round((l.qty - qty) * 1000) / 1000
+  // What another restaurant order added stays on the first part as far as it fits.
+  const addedLeft = Math.min(Number(l.added_qty) || 0, Math.max(0, left))
+  if (left <= 1e-9) await tx`DELETE FROM purchase_order_lines WHERE id = ${l.id} AND tenant_id = ${tenantId}`
+  else await tx`UPDATE purchase_order_lines SET qty = ${left}, added_qty = ${addedLeft} WHERE id = ${l.id} AND tenant_id = ${tenantId}`
+  return Math.round(((Number(l.added_qty) || 0) - addedLeft) * 1000) / 1000
+}
+
+/** An order its supplier already has was changed: back to To send as amended, to go again when someone says so. */
+const amended = (tx, tenantId, poId, by) => tx`
+  UPDATE purchase_orders SET status = 'to_send', amended_at = now(), amended_by = ${by}, send_error = NULL, updated_at = now()
+   WHERE id = ${poId} AND tenant_id = ${tenantId}`
+
+/**
+ * Who else sells what is on a purchase order at its venue: Map supplier id ->
+ * { supplier (its settings at the venue), lines: Map line id -> its price for
+ * the item }. Items switched off, and prices or suppliers that are, left out.
+ */
+async function otherOffers(tx, tenantId, po, venue) {
+  const lines = (await loadPoLines(tx, tenantId, po.id)).filter(l => l.item_id && !l.added_on_receipt)
+  const live = new Set((await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND is_active AND id = ANY(${lines.map(l => l.item_id)}::uuid[])`).map(r => r.id))
+  const { quotes } = await resolveQuotes(tx, tenantId, venue.id, [...live])
+  const out = new Map()
+  for (const l of lines) {
+    const all = live.has(l.item_id) ? quotes.get(l.item_id) || [] : []
+    for (const sid of new Set(all.map(q => q.supplier_id))) {
+      if (sid === po.supplier_id) continue
+      if (!out.has(sid)) out.set(sid, { supplier: null, lines: new Map() })
+      out.get(sid).lines.set(l.id, chooseQuote(all.filter(q => q.supplier_id === sid), venue.id)?.quote)
+    }
+  }
+  const settings = out.size ? await loadSuppliersForVenue(tx, tenantId, venue, [...out.keys()]) : {}
+  for (const [sid, o] of out) o.supplier = settings[sid]
+  return out
 }
 
 async function recalcPo(tx, tenantId, poId) {
@@ -896,6 +1004,19 @@ const SplitPoBody = z.object({
   agreed:        z.boolean().optional(),
   agreed_with:   optText(200),
 })
+
+const MovePoBody = z.object({
+  supplier_id:   uuid,
+  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive() })).min(1).max(2000),
+  delivery_date: date,
+  notes:         optText(2000),
+  agreed:        z.boolean().optional(),
+  agreed_with:   optText(200),
+  // The other supplier already has an order for that day: a separate one all the same.
+  separate:      z.boolean().optional(),
+  // This order's supplier already has it: email them the amended copy now.
+  tell_first:    z.boolean().optional(),
+}).strict()
 
 const invoiceIdx = z.number().int().min(0).max(1000)
 const invoicePrice = z.number().min(0).max(10000000).nullable()
@@ -982,6 +1103,9 @@ const NO_ORDER_DAYS = 31
 
 const SettingsBody = z.object({
   receive_without_order: z.enum(RECEIVE_WITHOUT_ORDER),
+  // Someone with Purchasing Manage and no approval may place an order up to this value (ex VAT); null: they always ask.
+  // Left out: it stays as it is.
+  place_up_to: z.number().positive().max(1000000).nullable().optional(),
 })
 
 /**
@@ -1472,6 +1596,34 @@ export default async function purchasingRoutes(app) {
     `
   }))
 
+  // Suppliers whose order for the next delivery has to go in today, that the
+  // venue usually orders from for that weekday and hasn't yet (orderDue()):
+  // Today's order tasks. A request or a draft with their lines counts as begun.
+  app.get('/venues/:venueId/orders-due', { preHandler: canRead }, async req => withTenant(req.tenantId, async tx => {
+    const venue = await loadVenue(tx, req.tenantId, req.params.venueId)
+    const now = venueNow(venue)
+    const rows = await tx`
+      SELECT po.supplier_id, array_agg(DISTINCT po.delivery_date::text) AS days FROM purchase_orders po
+        JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = po.tenant_id AND s.is_active
+       WHERE po.tenant_id = ${req.tenantId} AND po.venue_id = ${venue.id} AND po.status <> 'cancelled' AND NOT po.no_order
+         AND po.delivery_date >= ${now.date}::date - 35
+       GROUP BY po.supplier_id`
+    if (!rows.length) return []
+    const suppliers = await loadSuppliersForVenue(tx, req.tenantId, venue, rows.map(r => r.supplier_id))
+    const begun = await tx`
+      SELECT DISTINCT q.supplier_id, o.status FROM supply_orders o
+        JOIN supply_order_lines l ON l.order_id = o.id AND l.tenant_id = o.tenant_id AND l.qty > 0
+        JOIN inv_quotes q ON q.id = l.quote_id AND q.tenant_id = o.tenant_id
+       WHERE o.tenant_id = ${req.tenantId} AND o.venue_id = ${venue.id} AND o.status IN ('draft', 'requested') AND o.updated_at > now() - interval '7 days'`
+    const asked = new Set(begun.filter(b => b.status === 'requested').map(b => b.supplier_id))
+    const drafted = new Set(begun.filter(b => b.status === 'draft').map(b => b.supplier_id))
+    return rows.flatMap(r => {
+      const s = suppliers[r.supplier_id]
+      const due = s && orderDue(s, { days: r.days, taken: asked.has(s.id) || r.days.includes(s.next_delivery) }, now)
+      return due ? [{ supplier_id: s.id, supplier_name: s.name, ...due, draft: drafted.has(s.id) }] : []
+    }).sort((a, b) => (a.by || '24').localeCompare(b.by || '24') || a.supplier_name.localeCompare(b.supplier_name))
+  }))
+
   // ── Restaurant orders ──
   app.get('/orders', { preHandler: canRead }, async req => {
     const venueId = req.query.venue_id || null
@@ -1754,7 +1906,7 @@ export default async function purchasingRoutes(app) {
   app.post('/orders/:id/request', { preHandler: canDraft }, async req => {
     const b = RequestBody.parse(req.body || {})
     const who = await accessOf(req)
-    return withTenant(req.tenantId, async tx => {
+    const out = await withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
       draftOnly(o)
       const venue = await loadVenue(tx, req.tenantId, o.venue_id)
@@ -1779,12 +1931,18 @@ export default async function purchasingRoutes(app) {
         UPDATE supply_orders
            SET status = 'requested', requested_by = ${who.by}, requested_at = now(), requested_lines = ${tx.json(asked)},
                supplier_options = ${tx.json(options)},
-               notes = ${b.note === undefined ? o.notes : b.note}, return_note = NULL, updated_at = now()
+               notes = ${b.note === undefined ? o.notes : b.note}, return_note = NULL, requested_device_id = ${who.device}, updated_at = now()
          WHERE id = ${o.id} AND tenant_id = ${req.tenantId}
         RETURNING *
       `
       return loadOrder(tx, req.tenantId, u, who)
     })
+    // The people who can approve it, but not the one who asked. No prices in a notice.
+    tellLater(req, {
+      venueId: out.venue_id, tag: 'order-asked:' + out.id, url: '/purchasing?order=' + out.id, module: 'purchasing_approve', level: 'manage', exceptEmail: who.by,
+      title: 'An order to approve', body: `${out.venue_name}: ${out.list_name || 'other items'}, asked for by ${out.requested_by || 'someone'}`,
+    })
+    return out
   })
 
   // An approver sends a request back to be changed: a draft again, with a
@@ -1792,17 +1950,22 @@ export default async function purchasingRoutes(app) {
   app.post('/orders/:id/return', { preHandler: canApprove }, async req => {
     const { note } = z.object({ note: z.string().trim().min(1, 'Say why it is going back').max(2000) }).parse(req.body || {})
     const who = await accessOf(req)
-    return withTenant(req.tenantId, async tx => {
+    const out = await withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
       if (o.status !== 'requested') throw httpError(409, 'Only an order waiting for approval can be sent back')
       const [u] = await tx`
         UPDATE supply_orders
-           SET status = 'draft', returned_by = ${by(req)}, returned_at = now(), return_note = ${note}, updated_at = now()
+           SET status = 'draft', returned_by = ${who.by}, returned_at = now(), return_note = ${note}, updated_at = now()
          WHERE id = ${o.id} AND tenant_id = ${req.tenantId}
         RETURNING *
       `
       return loadOrder(tx, req.tenantId, u, who)
     })
+    if (out.requested_by && out.requested_by !== who.by) tellLater(req, {
+      venueId: out.venue_id, tag: 'order-back:' + out.id, url: '/purchasing?order=' + out.id, module: 'purchasing', level: 'use', toEmail: out.requested_by,
+      title: 'Your order was sent back', body: `${out.venue_name}: ${out.list_name || 'other items'}. ${note}`.slice(0, 300),
+    })
+    return out
   })
 
   // The person who asked (or an approver) takes a request back to change it.
@@ -1909,8 +2072,10 @@ export default async function purchasingRoutes(app) {
   // supplier listed) until the caller says, per supplier, whether to add the
   // lines to it (not once sent) or place a separate order. Suppliers that
   // take orders by email are emailed straight after (an order added to is
-  // emailed whole); the rest wait in "To send". Needs Purchasing approval.
-  app.post('/orders/:id/submit', { preHandler: canApprove }, async req => {
+  // emailed whole), in the background; the rest wait in "To send". Needs
+  // Purchasing approval, or Purchasing Manage and an order up to the group's
+  // value (place_up_to; 403 needs_approval over it).
+  app.post('/orders/:id/submit', { preHandler: canDraftOrApprove }, async req => {
     const b = SubmitBody.parse(req.body || {})
     const who = await accessOf(req)
     const prices = who.prices
@@ -1918,8 +2083,13 @@ export default async function purchasingRoutes(app) {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
       if (o.status === 'submitted') throw httpError(409, 'This order has already been sent to suppliers')
       if (o.status === 'draft' && !who.order) throw httpError(403, 'You can see orders but not fill them in')
+      const { place_up_to: limit } = await loadPurchasingSettings(tx, req.tenantId)
+      if (!who.approve && (o.status !== 'draft' || !who.manage || limit == null)) throw httpError(403, NOT_APPROVER)
       const venue = await loadVenue(tx, req.tenantId, o.venue_id)
-      const { groups } = await orderLines(tx, req.tenantId, o, venue)
+      const { lines: all, groups } = await orderLines(tx, req.tenantId, o, venue)
+      const overLimit = extra => !who.approve && !mayPlace(who, { limit, total: orderValue(all, venue.id) + extra })
+      const tooMuch = () => httpError(403, 'This order is over the value you can place yourself. Send it for approval instead.', { code: 'needs_approval' })
+      if (overLimit(0)) throw tooMuch()
       const suppliers = await loadSuppliersForVenue(tx, req.tenantId, venue, [...groups.keys()])
       const now = venueNow(venue)
       const asked = o.status === 'requested' ? o.supplier_options || {} : {}
@@ -1949,6 +2119,9 @@ export default async function purchasingRoutes(app) {
             throw httpError(422, `${poNumberLabel(open.number)} has already gone to ${s.name}: place a separate order instead`,
               { code: 'po_sent', supplier_id: sid, po_id: open.id })
           }
+          // Topping up an open order counts what is on it, or two small ones would pass for one big one.
+          const [{ had }] = await tx`SELECT subtotal::float8 AS had FROM purchase_orders WHERE id = ${open.id} AND tenant_id = ${req.tenantId}`
+          if (overLimit(had)) throw tooMuch()
           await addToPo(tx, req.tenantId, open, venue, lines, notes)
           // The day agreed for these lines, kept on the order they joined (an earlier agreement stands).
           if (agreed.day_agreed_by) {
@@ -1961,7 +2134,7 @@ export default async function purchasingRoutes(app) {
         }
         const po = await createPurchaseOrder(tx, req.tenantId, {
           venue, supplier: s, deliveryDate, notes, lines,
-          supplyOrderId: o.id, createdBy: by(req), requestedBy: o.status === 'requested' ? o.requested_by : null, agreed,
+          supplyOrderId: o.id, createdBy: who.by, requestedBy: o.status === 'requested' ? o.requested_by : null, agreed,
         })
         pos.push({ id: po.id, supplier: s, subtotal: Number(po.subtotal) })
       }
@@ -1977,13 +2150,18 @@ export default async function purchasingRoutes(app) {
            WHERE order_id = ${o.id} AND item_id = ${l.item_id} AND tenant_id = ${req.tenantId}`
       }
       await tx`
-        UPDATE supply_orders SET status = 'submitted', submitted_at = now(), submitted_by = ${by(req)},
+        UPDATE supply_orders SET status = 'submitted', submitted_at = now(), submitted_by = ${who.by},
                added_to_po_ids = ${added}::uuid[], updated_at = now()
          WHERE id = ${o.id} AND tenant_id = ${req.tenantId}
       `
-      return { orderId: o.id, pos, added }
+      return { orderId: o.id, pos, added, asker: o.status === 'requested' ? o.requested_by : null, venue, ...(await askForEmails(tx, req.tenantId, pos, prices, who.by)) }
     })
-    const results = await emailNew(req, created.pos, prices)
+    const { results } = created
+    kickPoEmails(req.tenantId, created.emails, req.log)
+    if (created.asker && created.asker !== who.by) tellLater(req, {
+      venueId: created.venue.id, tag: 'order-placed:' + created.orderId, url: '/purchasing?order=' + created.orderId, module: 'purchasing', level: 'use', toEmail: created.asker,
+      title: 'Your order was placed', body: `${created.venue.name}: ${created.pos.map(p => p.supplier.name).join(', ')}`.slice(0, 300),
+    })
     const pos = await withTenant(req.tenantId, tx => poList(tx, req.tenantId, { supplyOrderId: created.orderId }))
     // The group's rules on placed orders (step 8B2): each new purchase order, never waited for.
     const fresh = new Set(created.pos.map(p => p.id))
@@ -2043,6 +2221,7 @@ export default async function purchasingRoutes(app) {
       if ((b.delivery_date !== undefined || b.notes !== undefined) && !['to_send', 'sent'].includes(po.status)) {
         throw httpError(409, 'This order can no longer be changed')
       }
+      if (b.delivery_date !== undefined || b.notes !== undefined) await assertNotSending(tx, req.tenantId, po.id)
       if (b.delivery_date) {
         const [{ day }] = await tx`SELECT delivery_date::text AS day FROM purchase_orders WHERE id = ${po.id} AND tenant_id = ${req.tenantId}`
         if (b.delivery_date !== day) {
@@ -2071,6 +2250,7 @@ export default async function purchasingRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       if (po.status !== 'to_send') throw httpError(409, 'Only an order not yet sent can be changed. Cancel it and order again.')
+      await assertNotSending(tx, req.tenantId, po.id)
       const venue = await loadVenue(tx, req.tenantId, po.venue_id)
       const current = new Map((await loadPoLines(tx, req.tenantId, po.id)).map(l => [l.id, l]))
       for (const l of b.lines || []) {
@@ -2127,14 +2307,23 @@ export default async function purchasingRoutes(app) {
     })
   })
 
+  // Email it to the supplier, in the background (services/poEmailSvc.js): the
+  // answer is the order with its email on the way (`email.status`). 409 while
+  // one is on its way already, so a second tap never sends a second copy.
   app.post('/pos/:id/send', { preHandler: canOrderOrApprove }, async req => {
     const prices = await showPrices(req)
-    await withTenant(req.tenantId, async tx => {
-      const po = await ownPo(tx, req.tenantId, req.params.id)
+    const me = (await stockPerson(req)).by
+    const made = await withTenant(req.tenantId, async tx => {
+      const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       if (!['to_send', 'sent'].includes(po.status)) throw httpError(409, 'This order can no longer be sent')
+      if (po.no_order) throw httpError(409, 'This delivery was booked in without an order: there is no order to send')
+      const [s] = await tx`SELECT name, email FROM suppliers WHERE id = ${po.supplier_id} AND tenant_id = ${req.tenantId}`
+      if (!s.email) throw httpError(422, `${s.name} has no order email address`)
+      const row = await queuePoEmail(tx, req.tenantId, po.id, me)
+      return { row, po: await poDetail(tx, req.tenantId, po.id, prices) }
     })
-    await emailPo(req.tenantId, req.params.id, by(req))
-    return withTenant(req.tenantId, tx => poDetail(tx, req.tenantId, req.params.id, prices))
+    kickPoEmails(req.tenantId, [made.row.id], req.log)
+    return made.po
   })
 
   // Marked as sent by hand (printed, phoned, put in on their website): with
@@ -2147,6 +2336,8 @@ export default async function purchasingRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       if (po.status !== 'to_send') throw httpError(409, 'This order is not waiting to be sent')
+      // Sent another way: an email still waiting must not follow it.
+      await dropPoEmails(tx, req.tenantId, po.id, 'Marked as sent another way')
       const [s] = await tx`SELECT name, ref_required FROM suppliers WHERE id = ${po.supplier_id} AND tenant_id = ${req.tenantId}`
       if (s.ref_required && !b.supplier_ref) {
         throw httpError(422, `${s.name} needs their order reference: type in the reference from their confirmation`, { code: 'supplier_ref' })
@@ -2168,7 +2359,8 @@ export default async function purchasingRoutes(app) {
         UPDATE purchase_orders
            SET status = 'sent', sent_at = COALESCE(${sentAt ? sentAt.toISOString() : null}::timestamptz, now()),
                sent_by = ${by(req)}, sent_via = ${b.via},
-               supplier_ref = COALESCE(${b.supplier_ref ?? null}, supplier_ref), send_error = NULL, updated_at = now()
+               supplier_ref = COALESCE(${b.supplier_ref ?? null}, supplier_ref), send_error = NULL,
+               sent_details = ${tx.json(await loadSentDetails(tx, req.tenantId, po.id))}, updated_at = now()
          WHERE id = ${po.id} AND tenant_id = ${req.tenantId}
       `
       // On time or late, judged at the time it went (once: a resend keeps it).
@@ -2177,15 +2369,16 @@ export default async function purchasingRoutes(app) {
     })
   })
 
-  // The PO as a file: pdf, xlsx, or html (for printing). It is the
-  // document the supplier gets, so it always carries the prices. csv is
+  // The PO as a file: pdf, xlsx, or html (for printing). It carries prices
+  // only for someone who sees purchasing prices; the copy emailed to the
+  // supplier always has them. csv is
   // the supplier's quick order: code, name, qty (no prices).
   app.get('/pos/:id/file', { preHandler: canRead }, async (req, reply) => {
     const format = ['pdf', 'xlsx', 'html', 'csv'].includes(req.query.format) ? req.query.format : 'pdf'
     const po = await withTenant(req.tenantId, tx => ownPo(tx, req.tenantId, req.params.id))
     // A delivery booked in without an order has no order to give the supplier.
     if (po.no_order) throw httpError(409, 'This delivery was booked in without an order: there is no order to print or send')
-    const f = await poFile(req.tenantId, req.params.id, format)
+    const f = await poFile(req.tenantId, req.params.id, format, { prices: await showPrices(req) })
     reply.header('Content-Type', f.contentType)
     reply.header('Content-Disposition', `${format === 'html' ? 'inline' : 'attachment'}; filename="${f.filename}"`)
     return reply.send(f.content)
@@ -2196,6 +2389,7 @@ export default async function purchasingRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       if (!['to_send', 'sent'].includes(po.status)) throw httpError(409, 'A received or cancelled order cannot be cancelled')
+      await dropPoEmails(tx, req.tenantId, po.id, 'The order was cancelled')
       await tx`
         UPDATE purchase_orders SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${by(req)}, updated_at = now()
          WHERE id = ${po.id} AND tenant_id = ${req.tenantId}
@@ -2216,6 +2410,7 @@ export default async function purchasingRoutes(app) {
     const made = await withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       if (!['to_send', 'sent'].includes(po.status)) throw httpError(409, 'Only an order that hasn\'t arrived can be split')
+      await assertNotSending(tx, req.tenantId, po.id)
       const venue = await loadVenue(tx, req.tenantId, po.venue_id)
       const [{ day }] = await tx`SELECT delivery_date::text AS day FROM purchase_orders WHERE id = ${po.id} AND tenant_id = ${req.tenantId}`
       if (b.delivery_date === day) throw httpError(422, 'The second order must be for another day than this one')
@@ -2223,14 +2418,7 @@ export default async function purchasingRoutes(app) {
       const agreed = dayAgreed(checkDeliveryDay(sup, b.delivery_date, venueNow(venue), b.agreed), me, b.agreed_with)
       const lines = await loadPoLines(tx, req.tenantId, po.id)
       const lineBy = new Map(lines.map(l => [l.id, l]))
-      const moves = new Map()
-      for (const m of b.lines) {
-        const l = lineBy.get(m.id)
-        if (!l) throw httpError(404, 'Line not found')
-        const total = (moves.get(m.id) || 0) + m.qty
-        if (total > l.qty + 1e-9) throw httpError(422, `Only ${fmtNum(l.qty)} of ${l.item_name} can move`)
-        moves.set(m.id, total)
-      }
+      const moves = movesOf(b.lines, lineBy)
       if (lines.every(l => (moves.get(l.id) || 0) >= l.qty - 1e-9)) {
         throw httpError(422, 'That moves the whole order: change its delivery day instead')
       }
@@ -2244,17 +2432,14 @@ export default async function purchasingRoutes(app) {
                                      delivery_charge, created_by, requested_by, split_from,
                                      day_agreed_by, day_agreed_at, day_agreed_with, day_agreed_for)
         VALUES (${req.tenantId}, ${number}, ${po.supply_order_id}, ${po.venue_id}, ${po.supplier_id}, 'to_send', ${b.delivery_date},
-                ${b.notes === undefined ? po.notes : b.notes}, ${po.delivery_charge}, ${by(req)}, ${po.requested_by}, ${po.id},
+                ${b.notes === undefined ? po.notes : b.notes}, ${po.delivery_charge}, ${me}, ${po.requested_by}, ${po.id},
                 ${agreed.day_agreed_by}, ${agreed.day_agreed_at}, ${agreed.day_agreed_with}, ${agreed.day_agreed_for})
         RETURNING id
       `
       for (const l of lines) {
         const qty = moves.get(l.id)
         if (!qty) continue
-        // What another restaurant order added stays on the first part as far as it fits.
-        const left = Math.round((l.qty - qty) * 1000) / 1000
-        const addedLeft = Math.min(Number(l.added_qty) || 0, left)
-        const addedMoved = Math.round(((Number(l.added_qty) || 0) - addedLeft) * 1000) / 1000
+        const addedMoved = await takeOff(tx, req.tenantId, l, qty)
         await tx`
           INSERT INTO purchase_order_lines ${tx({
             tenant_id: req.tenantId, po_id: n.id, item_id: l.item_id, quote_id: l.quote_id, item_name: l.item_name,
@@ -2263,8 +2448,6 @@ export default async function purchasingRoutes(app) {
             added_qty: addedMoved, sort_order: l.sort_order,
           })}
         `
-        if (qty >= l.qty - 1e-9) await tx`DELETE FROM purchase_order_lines WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
-        else await tx`UPDATE purchase_order_lines SET qty = ${left}, added_qty = ${addedLeft} WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
       }
       // Orders that added to this one are on both parts now.
       await tx`
@@ -2273,26 +2456,112 @@ export default async function purchasingRoutes(app) {
       await recalcPo(tx, req.tenantId, po.id)
       await recalcPo(tx, req.tenantId, n.id)
       const wasSent = po.status === 'sent'
-      if (wasSent) {
-        await tx`
-          UPDATE purchase_orders SET status = 'to_send', amended_at = now(), amended_by = ${by(req)}, send_error = NULL, updated_at = now()
-           WHERE id = ${po.id} AND tenant_id = ${req.tenantId}
-        `
-      }
+      if (wasSent) await amended(tx, req.tenantId, po.id, me)
       const supplier = (await loadSuppliersForVenue(tx, req.tenantId, venue, [po.supplier_id]))[po.supplier_id]
       const totals = await tx`SELECT id, subtotal::float8 AS subtotal FROM purchase_orders WHERE id IN (${po.id}, ${n.id}) AND tenant_id = ${req.tenantId}`
       const sub = new Map(totals.map(t => [t.id, t.subtotal]))
-      return { poId: po.id, newId: n.id, wasSent, supplier, sub }
+      // Only an order the supplier already had is emailed again, both parts: the person was told so when they split it.
+      const asked = wasSent
+        ? await askForEmails(tx, req.tenantId, [po.id, n.id].map(id => ({ id, supplier, subtotal: sub.get(id) })), prices, me)
+        : { results: [], emails: [] }
+      return { poId: po.id, newId: n.id, wasSent, ...asked }
     })
-    // Only an order the supplier already had is emailed again by itself.
-    const results = made.wasSent
-      ? await emailNew(req, [made.poId, made.newId].map(id => ({ id, supplier: made.supplier, subtotal: made.sub.get(id) })), prices)
-      : []
+    kickPoEmails(req.tenantId, made.emails, req.log)
     return withTenant(req.tenantId, async tx => ({
       po: await poDetail(tx, req.tenantId, made.poId, prices),
       new_po: await poDetail(tx, req.tenantId, made.newId, prices),
       was_sent: made.wasSent,
-      results,
+      results: made.results,
+    }))
+  })
+
+  // The other suppliers that sell what is on a purchase order, for ordering
+  // part of it from one of them: { suppliers: [{ id, name, its delivery
+  // settings at the venue, lines: { [line id]: the price it would go on } }] }.
+  // Each line takes that supplier's price by the rule every order uses
+  // (chooseQuote() over its own prices).
+  app.get('/pos/:id/other-suppliers', { preHandler: canApprove }, async req => {
+    const prices = await showPrices(req)
+    return withTenant(req.tenantId, async tx => {
+      const po = await ownPo(tx, req.tenantId, req.params.id)
+      const venue = await loadVenue(tx, req.tenantId, po.venue_id)
+      const offers = await otherOffers(tx, req.tenantId, po, venue)
+      return {
+        suppliers: [...offers.values()].map(o => ({
+          ...supplierView(o.supplier, prices), delivery_choices: deliveryDateChoices(o.supplier, 8),
+          lines: Object.fromEntries([...o.lines].map(([id, q]) => [id, quoteView(q, venue.id, prices)])),
+        })).sort((a, b) => a.name.localeCompare(b.name)),
+      }
+    })
+  })
+
+  // Part of a purchase order ordered from another supplier instead: the
+  // amounts moved (packs of this order) become a new purchase order in that
+  // supplier's packs (convertQty(), its minimum and steps) at its prices, for
+  // the day given, emailed or left in To send as placing does. This order
+  // keeps the rest; when its supplier already had it, it goes back to To send
+  // as amended, its next copy lists what changed (sinceSent()), and it is
+  // emailed only when the person says so (tell_first).
+  app.post('/pos/:id/move', { preHandler: canApprove }, async req => {
+    const b = MovePoBody.parse(req.body || {})
+    const prices = await showPrices(req)
+    const me = (await stockPerson(req)).by
+    const made = await withTenant(req.tenantId, async tx => {
+      const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
+      if (!['to_send', 'sent'].includes(po.status)) throw httpError(409, 'Only an order that hasn\'t arrived can be split')
+      await assertNotSending(tx, req.tenantId, po.id)
+      const venue = await loadVenue(tx, req.tenantId, po.venue_id)
+      if (b.supplier_id === po.supplier_id) throw httpError(422, 'Pick another supplier than this order\'s')
+      const offer = (await otherOffers(tx, req.tenantId, po, venue)).get(b.supplier_id)
+      if (!offer) throw httpError(404, 'That supplier sells nothing on this order')
+      const supplier = offer.supplier
+      const agreed = dayAgreed(checkDeliveryDay(supplier, b.delivery_date, venueNow(venue), b.agreed), me, b.agreed_with)
+      const lines = await loadPoLines(tx, req.tenantId, po.id)
+      const lineBy = new Map(lines.map(l => [l.id, l]))
+      const moves = movesOf(b.lines, lineBy)
+      if (lines.every(l => (moves.get(l.id) || 0) >= l.qty - 1e-9)) {
+        throw httpError(422, `That moves the whole order: cancel this one and order from ${supplier.name} instead`)
+      }
+      const open = await openPoFor(tx, req.tenantId, venue.id, supplier.id, b.delivery_date)
+      if (open && !b.separate) {
+        throw httpError(409, `${supplier.name} already has ${poNumberLabel(open.number)} for that day. Add to that order instead, or place a separate one.`,
+          { code: 'po_exists', conflicts: [{ supplier_id: supplier.id, po_id: open.id, po_number: open.number, po_status: open.status, delivery_date: b.delivery_date }] })
+      }
+      const items = new Map((await tx`
+        SELECT i.id, i.name, i.storage, i.base_unit, c.name AS category_name
+          FROM inv_items i LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = i.tenant_id
+         WHERE i.tenant_id = ${req.tenantId} AND i.id = ANY(${lines.map(l => l.item_id).filter(Boolean)}::uuid[])`).map(i => [i.id, i]))
+      const fresh = []
+      for (const [id, qty] of moves) {
+        const l = lineBy.get(id)
+        const quote = offer.lines.get(id)
+        if (!quote) throw httpError(422, `${supplier.name} doesn't sell ${l.item_name}`)
+        checkSplitQty(l.item_name, l.qty, qty, l)
+        fresh.push({ item: items.get(l.item_id), quote, qty: convertQty(qty, l, quote) })
+      }
+      for (const [id, qty] of moves) await takeOff(tx, req.tenantId, lineBy.get(id), qty)
+      await recalcPo(tx, req.tenantId, po.id)
+      const n = await createPurchaseOrder(tx, req.tenantId, {
+        venue, supplier, deliveryDate: b.delivery_date, notes: b.notes === undefined ? supplier.driver_instructions ?? null : b.notes, lines: fresh,
+        supplyOrderId: po.supply_order_id, createdBy: me, requestedBy: po.requested_by, agreed,
+      })
+      await tx`UPDATE purchase_orders SET split_from = ${po.id} WHERE id = ${n.id} AND tenant_id = ${req.tenantId}`
+      const wasSent = po.status === 'sent'
+      if (wasSent) await amended(tx, req.tenantId, po.id, me)
+      const first = (await loadSuppliersForVenue(tx, req.tenantId, venue, [po.supplier_id]))[po.supplier_id]
+      const [{ subtotal }] = await tx`SELECT subtotal::float8 AS subtotal FROM purchase_orders WHERE id = ${po.id} AND tenant_id = ${req.tenantId}`
+      const asked = await askForEmails(tx, req.tenantId, [
+        ...(wasSent && b.tell_first ? [{ id: po.id, supplier: first, subtotal }] : []),
+        { id: n.id, supplier, subtotal: Number(n.subtotal) },
+      ], prices, me)
+      return { poId: po.id, newId: n.id, wasSent, ...asked }
+    })
+    kickPoEmails(req.tenantId, made.emails, req.log)
+    return withTenant(req.tenantId, async tx => ({
+      po: await poDetail(tx, req.tenantId, made.poId, prices),
+      new_po: await poDetail(tx, req.tenantId, made.newId, prices),
+      was_sent: made.wasSent,
+      results: made.results,
     }))
   })
 
@@ -2507,10 +2776,11 @@ export default async function purchasingRoutes(app) {
     const b = SettingsBody.parse(req.body)
     return withTenant(req.tenantId, async tx => {
       await tx`
-        INSERT INTO purchasing_settings (tenant_id, receive_without_order, updated_by, updated_at)
-        VALUES (${req.tenantId}, ${b.receive_without_order}, ${by(req)}, now())
+        INSERT INTO purchasing_settings (tenant_id, receive_without_order, place_up_to, updated_by, updated_at)
+        VALUES (${req.tenantId}, ${b.receive_without_order}, ${b.place_up_to ?? null}, ${by(req)}, now())
         ON CONFLICT (tenant_id) DO UPDATE
-          SET receive_without_order = EXCLUDED.receive_without_order, updated_by = EXCLUDED.updated_by, updated_at = now()
+          SET receive_without_order = EXCLUDED.receive_without_order, 
+              place_up_to = CASE WHEN ${b.place_up_to === undefined} THEN purchasing_settings.place_up_to ELSE EXCLUDED.place_up_to END, updated_by = EXCLUDED.updated_by, updated_at = now()
       `
       return loadPurchasingSettings(tx, req.tenantId)
     })
@@ -2529,6 +2799,8 @@ export default async function purchasingRoutes(app) {
       can_draft: permissionAtLeast(lv.purchasing, 'use'),
       can_order: lv.purchasing === 'manage',
       can_approve: lv.purchasing_approve === 'manage',
+      // The order value someone without approval may place themselves (Purchasing Manage), or null.
+      place_up_to: lv.purchasing === 'manage' && lv.purchasing_approve !== 'manage' ? settings.place_up_to : null,
       can_setup: lv.purchasing_setup === 'manage',
       can_mark_stock: lv.purchasing === 'manage' || lv.purchasing_approve === 'manage' || lv.purchasing_setup === 'manage',
       delivery_temp_max: DELIVERY_TEMP_MAX,

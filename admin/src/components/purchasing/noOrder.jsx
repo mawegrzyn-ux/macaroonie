@@ -19,8 +19,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Search, Settings, ChevronRight, Check } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Modal, inputCls, ErrorNote } from '@/components/staff/shared'
-import { btn, IS_TOUCH } from '@/components/purchasing/shared'
+import { Modal, inputCls, ErrorNote, Field } from '@/components/staff/shared'
+import { btn, IS_TOUCH, NumInput } from '@/components/purchasing/shared'
 
 const CHOICES = [
   { key: 'off', label: 'Off', hint: 'Deliveries are only booked in against a purchase order.' },
@@ -50,15 +50,18 @@ function PurchasingSettingsModal({ onClose }) {
   })
   const [value, setValue] = useState(null)
   const current = value ?? data?.receive_without_order ?? 'off'
+  // undefined: not touched. null: off, every order without approval asks.
+  const [typed, setTyped] = useState(undefined)
+  const upTo = typed === undefined ? data?.place_up_to ?? null : typed
   const save = useMutation({
-    mutationFn: () => api.put('/purchasing/settings', { receive_without_order: current }),
+    mutationFn: () => api.put('/purchasing/settings', { receive_without_order: current, place_up_to: upTo > 0 ? upTo : null }),
     onSuccess: saved => {
       qc.setQueryData(['purchasing-settings'], saved)
       qc.invalidateQueries({ queryKey: ['purchasing-meta'] })
       onClose()
     },
   })
-  const changed = data && current !== data.receive_without_order
+  const changed = data && (current !== data.receive_without_order || (upTo > 0 ? upTo : null) !== data.place_up_to)
   return (
     <Modal title="Purchasing settings" onClose={onClose}
       footer={(
@@ -92,6 +95,12 @@ function PurchasingSettingsModal({ onClose }) {
               </span>
             </button>
           ))}
+          <div className="border-t pt-4 mt-4 space-y-2">
+            <Field label="Orders placed without approval, up to (£, ex VAT)"
+              hint="For people with Purchasing Manage but no Purchasing approval. Empty: every order of theirs asks a manager. Over it, they send the order for approval. People with Use always ask; people with approval place any order.">
+              <NumInput value={upTo} onChange={v => setTyped(v)} placeholder="Always ask" data-testid="purchasing-place-up-to" />
+            </Field>
+          </div>
         </div>
       )}
       <ErrorNote error={error || save.error} />

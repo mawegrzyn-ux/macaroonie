@@ -3,12 +3,12 @@
 What is not built, known limits and follow-ups in this area (`docs/claude/areas/purchasing.md`). Item numbers are the old CLAUDE.md numbering, kept so earlier references still work; a new item takes the next number after the highest in any file of this folder. Check the live code before calling anything here pending.
 
 **16. Purchasing — follow-ups** *(Purchasing shipped with migration 153)*
-- Approval is by role only (migration 180): no "orders over a set value need approval" rule, and approvers aren't told when a request comes in (no email or push; they see the count on the Order tab and in Pepper's day briefing).
-- Splitting moves whole quantities between two orders of the same supplier; it can't send part of an order to another supplier, and a split PO that the supplier already had relies on them reading the Amended copy (nothing is phoned or confirmed).
+- ~~Approval by role only, approvers not told.~~ Built 23 Dec 2026 (migration 408, item 540).
+- ~~Part of an order to another supplier.~~ Built 23 Dec 2026 (Order part elsewhere, item 540). A changed order the supplier already had still relies on them reading the Amended copy (nothing is phoned or confirmed), which now lists what changed.
 - Stock counts: pars are a usual quantity; stock on hand exists since migration 287 (item 63) but "order to par" doesn't subtract what's on the shelf yet.
 - Invoices and credit notes: no invoice matching against received quantities. ~~No credit tracking for shortages beyond the line note.~~ Returns and their credit notes since inventory phase 9b (migration 321, item 83); a short or missing line is still only the line note (nothing arrived, so nothing goes back: no credit is tracked for it).
 - Costs: nothing feeds Cash Recon or a COGS / recipe costing view yet; `purchase_order_lines` hold the prices paid.
-- `emailPo()` runs inside the request after the order is saved (one email per supplier); a slow provider makes Place order slow. Move to the notification queue if that shows up.
+- ~~Emails sent inside the request.~~ Built 23 Dec 2026 (migration 408): in the background, once for each ask.
 - PO files always include prices (they go to the supplier), so staff without price access can still see prices in a downloaded PDF/Excel.
 - Not tried on a real tablet/phone (keypad temps, print from iPad).
 - Delivery days (1 Nov 2026): a day placed as "agreed with the supplier" isn't recorded on the purchase order (no flag, note or name of who agreed). Bank holidays and a supplier's closed weeks aren't known: the day check only knows the weekly delivery days. (Per-venue lead days came with migration 233.) Built 23 Dec 2026 (wave 8, migration 407, inventory.delivery-calendar): item 539 lists what it left.
@@ -58,11 +58,11 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 **90. Purchasing Use orders (29 Nov 2026): what is left** *(shipped 29 Nov 2026, no migration)*
 - **The approver's and the purchase-order side's "by" columns on a shared device**: `requested_by` and a new draft's `created_by` are the person who gave the PIN (`stockPerson()`), but `returned_by`, `submitted_by`, a purchase order's `created_by`, `sent_by`, `received_by`, `cancelled_by`, `amended_by`, an invoice's `applied_by`, the delivery check's recorder and `out_of_stock_by` still write the signed-in account (`by(req)` in `routes/purchasing.js`). Move them to the person the same way (the routes that lack `accessOf()` need `stockPerson()`), and check the PO documents and history that print them.
 - **Out of stock** (`PUT /quotes/:id/stock`, `set_out_of_stock`) stays Manage on a purchasing module: a supervisor filling in an order can't record that the supplier is out. Ask the owner whether Use should.
-- **Today** still offers orders to send and deliveries to book in to Manage only (`taskLevel()`), and has no "order due" item for a supervisor; nothing tells a supervisor their request was placed or sent back except the Order tab (and Pepper's `order_requests`).
+- **Today** still offers orders to send and deliveries to book in to Manage only (`taskLevel()`). ~~No order due item for a supervisor, nobody told.~~ Built 23 Dec 2026 (item 540).
 - **No data change**: roles saved before 29 Nov with Purchasing Use (porters for returns) now also fill in orders and send them for approval. A role meant only to start returns has no level for that alone any more.
-- **The shared device's other pages**: every query is read again whenever the person changes (a switch, Lock, the idle lock, the server ending it; the idle lock and the server's end since the review fixes), but a dialog opened before keeps what it was opened with; only the order form's review follows the order both ways (Place order, Send for approval).
-- **Take it back on a shared device with nobody switched in** (review fixes) is offered to anyone who orders, since the next PIN may be the person who asked: someone else who taps it gives their PIN and is refused ("Only the person who asked, or an approver, can take this request back"). The device could remember who sent each request there and offer it only for them; nothing records that yet.
-- **The office's floating shared-device pill sits over the right end of the order form's bottom bar** (seen in the review fixes' browser check at 1280 and 1015 px): its Review & place or Send for approval is covered there; the same action is in the form's top bar. A core layout question (`SharedDeviceLayer`), not changed here.
+- **The shared device's other pages**: every query is read again whenever the person changes (a switch, Lock, the idle lock, the server ending it; the idle lock and the server's end since the review fixes), ~~but a dialog opened before keeps what it was opened with~~ and since 23 Dec 2026 an order's dialogs close when the new person may not do them.
+- **Take it back on a shared device with nobody switched in** (review fixes) is offered to anyone who orders, since the next PIN may be the person who asked: someone else who taps it gives their PIN and is refused ("Only the person who asked, or an approver, can take this request back"). Since 23 Dec 2026 it is offered only on the device the request was sent from (`requested_device_id`).
+- **The office's floating shared-device pill sits over the right end of the order form's bottom bar** (seen in the review fixes' browser check at 1280 and 1015 px): its Review & place or Send for approval is covered there; the same action is in the form's top bar. Fixed 23 Dec 2026: the pill moves up while a page has a `[data-bottom-bar]`.
 - **Stop-gap that needed no code**: before this shipped, the owner could set the Supervisor role's Purchasing back to Manage (Access, Roles), which also lets the role send purchase orders and book deliveries in.
 
 **758. After Mark as sent the red "Not emailed" line stays, and raw mail errors are shown** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
@@ -77,3 +77,12 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **The order deadline doesn't move for a closure**: a supplier that must have the order before it shuts still shows its usual cutoff (the days' notice counted back may fall on a closed day).
 - **An order already placed for a day that is closed afterwards** isn't pointed out by itself: the order's page says so only when its day is changed.
 - **Pepper** follows the closed days and warns about a bank holiday when placing, but can't add closed days or say who agreed a day.
+
+**540. Purchasing: what approval by value, order emails and moving to another supplier (wave 8) left for later** *(23 Dec 2026, migration 408)*
+- **The value limit is one for the group**, for Purchasing Manage without approval: no limit per role, venue or supplier, and Purchasing Use always asks. Someone could place two orders under it for the same day (a second order apart from the first is its own value). Pepper's `place_order` still needs approval at any value.
+- **Notices** follow each person's switches and quiet hours; a request made in quiet hours isn't told again after them (the count on the Order tab and Today stay). There is no email to approvers.
+- **Order due on Today** needs delivery days on the supplier and two of the last four deliveries on that weekday; a supplier that delivers any day is never due.
+- **A return's email** still goes in the request (`emailReturn()`), and a return's PDF still carries prices for anyone who may open it.
+- **Order part elsewhere** is on placed purchase orders; on a request or a draft the approver changes the line's supplier instead. Pepper can't do it yet.
+- **An unsure email** can't be checked with the provider: a person asks the supplier.
+- **The similar order hint** compares with the orders coming when the form was read, not with other drafts or requests.

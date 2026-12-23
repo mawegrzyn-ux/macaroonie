@@ -19,8 +19,9 @@ export const queue = new Queue(name, { connection, prefix })
 
 // ── Notification worker ───────────────────────────────────────
 // Routes booking emails through the email system (emailWorker.processEmailJob:
-// the venue's provider, its design, the fields) and order emails through
-// orderEmailWorker.processOrderEmailJob.
+// the venue's provider, its design, the fields), order emails through
+// orderEmailWorker.processOrderEmailJob and purchase orders to suppliers
+// through poEmailSvc.runPoEmail.
 
 // The booking job types: one per booking email kind (booking.confirmation,
 // .reminder, .modification, .cancellation in shared/emails/bookings.js).
@@ -38,6 +39,7 @@ export function unsendableJob(job) {
   const name = job?.name
   const data = job?.data ?? {}
   if (name === 'order_email') return null
+  if (name === 'po_email') return data.tenantId && data.emailId ? null : 'no emailId or tenantId'
   if (name !== 'booking_email') return 'an old job name: ' + String(name)
   if (!data.bookingId || !data.tenantId) return 'no bookingId or tenantId'
   if (!BOOKING_TYPES.has(data.type)) return 'an unknown booking email type: ' + String(data.type)
@@ -55,6 +57,11 @@ export async function processNotification(job, log) {
     const { processOrderEmailJob } = await import('./orderEmailWorker.js')
     log.info({ orderId: job.data.orderId, type: job.data.type }, 'Processing order email')
     return processOrderEmailJob({ data: job.data, log: msg => log.info(msg) })
+  }
+  // A purchase order to its supplier (purchasing, migration 408): claimed before it is sent, so a retry never sends it twice.
+  if (job.name === 'po_email') {
+    const { runPoEmail } = await import('../services/poEmailSvc.js')
+    return runPoEmail(job.data, log)
   }
   const { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt } = job.data
   log.info({ bookingId, type }, 'Processing notification')

@@ -233,6 +233,17 @@ export function nobodySwitchedIn(req) {
   return !req.acting && !!headerOf(req, DEVICE_HEADER)
 }
 
+/**
+ * The shared device a request comes from: its id, else null. A plain read with
+ * nobody switched in has no req.sharedDevice (it is the account's own), so a
+ * flag kept to one device looks it up here.
+ */
+export async function askingDevice(req) {
+  if (req.sharedDevice) return req.sharedDevice.id
+  const token = headerOf(req, DEVICE_HEADER)
+  return token && req.tenantId ? (await findDevice(req.tenantId, token))?.id ?? null : null
+}
+
 /** The person for a task log or an audit row: { sub, name } of whoever made the change. */
 export function actingPerson(req) {
   if (!req.acting) return null

@@ -57,7 +57,7 @@ import {
 import {
   fitQty, qtyProblem, packsToPar, orderTotals, lineAmounts, fmtNum, poNumberLabel, receiveStatusFor,
   deliveryTempOk, RECEIVE_STATUSES, DELIVERY_TEMP_MAX, deliveryDateChoices, addDays,
-  convertQty, splitProblem, deliveryDayProblem, bankHolidayNote, orderDay, deadlineText, nowAt, formatBase, slotText, checkoutText,
+  convertQty, similarOrders, splitProblem, deliveryDayProblem, bankHolidayNote, orderDay, deadlineText, nowAt, formatBase, slotText, checkoutText,
   deadlinePassed, quickOrder, quickOrderCsv, outOfStock, parStock, PAR_MODES,
 } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
@@ -87,6 +87,7 @@ const NO_ORDER_DAYS = 31
 
 // Returns to the supplier and their credit notes (inventory phase 9b): their own file, loaded when shown.
 const PoReturns = lazy(() => import('@/components/purchasing/returns').then(m => ({ default: m.PoReturns })))
+const MoveSupplierModal = lazy(() => import('@/components/purchasing/moveSupplier').then(m => ({ default: m.MoveSupplierModal })))
 const ReturnsTab = lazy(() => import('@/components/purchasing/returns').then(m => ({ default: m.ReturnsTab })))
 
 // ── App shell ───────────────────────────────────────────────────
@@ -251,7 +252,13 @@ function OrderHome({ venueId, meta, onOpen }) {
         </button>
       </div>
       {!canOrder && <p className="text-xs text-muted-foreground">You can see orders but not fill them in.</p>}
-      {canOrder && !canApprove && <p className="text-xs text-muted-foreground">Your orders go to a manager for approval before they reach suppliers.</p>}
+      {canOrder && !canApprove && (
+        <p className="text-sm text-muted-foreground">
+          {meta?.place_up_to != null
+            ? `You can place orders up to ${money(meta.place_up_to)} ex VAT yourself. Bigger ones go to a manager for approval.`
+            : 'Your orders go to a manager for approval before they reach suppliers.'}
+        </p>
+      )}
       <ErrorNote error={start.error} />
     </div>
   )
@@ -586,15 +593,22 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
   const hasExtras = editable && order.items.some(it => !it.on_list)
   const requested = order.status === 'requested'
   const mainAction = order.can_place ? 'place' : order.can_request ? 'request' : null
-  const mainLabel = mainAction === 'place' ? 'Place order' : 'Send for approval'
-  const openReview = async () => { await save.flush(); setReviewing(mainAction) }
+  // Someone who may place up to the group's order value: which it is depends on the quantities, so the order is
+  // read again before the review says Place or Send for approval.
+  const byValue = order.place_up_to != null
+  const mainLabel = byValue ? 'Review order' : mainAction === 'place' ? 'Place order' : 'Send for approval'
+  const openReview = async () => {
+    await save.flush()
+    if (byValue) await qc.refetchQueries({ queryKey: ['supply-order', orderId] })
+    setReviewing(mainAction)
+  }
 
   return (
     <div className="flex flex-col min-h-full">
       <div className={cn(!embedded && 'sticky top-0 z-10', 'bg-background border-b', phone ? 'px-3 py-2' : 'px-4 py-2')}>
         <div className="flex items-center gap-2">
           <button type="button" onClick={async () => { await save.flush(); qc.invalidateQueries({ queryKey: ['supply-orders'] }); onBack() }}
-            className="w-11 h-11 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back">
+            className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back">
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="flex-1 min-w-0">
@@ -733,14 +747,14 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       </div>
 
       {lineCount > 0 && (
-        <div className={cn(!embedded && 'sticky bottom-0 z-20', 'mt-auto border-t bg-background px-4 py-2 flex items-center gap-3')}>
+        <div data-bottom-bar={embedded ? undefined : ''} className={cn(!embedded && 'sticky bottom-0 z-20', 'mt-auto border-t bg-background px-4 py-2 flex items-center gap-3')}>
           <span className="flex-1 min-w-0 text-sm">
             <strong>{lineCount}</strong> line{lineCount === 1 ? '' : 's'} · {bySupplier.length} supplier{bySupplier.length === 1 ? '' : 's'}
             {prices && <> · <strong>{money(grand)}</strong> inc VAT</>}
           </span>
           {mainAction && (
             <button type="button" className={btn.primary} disabled={goneLines.length > 0 || held} onClick={openReview}>
-              {mainAction === 'place' ? 'Review & place' : 'Send for approval'}
+              {byValue ? 'Review order' : mainAction === 'place' ? 'Review & place' : 'Send for approval'}
             </button>
           )}
         </div>
@@ -768,8 +782,10 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
             lines: g.lines.map(l => ({ code: l.q.supplier_code, name: l.q.product_name || l.it.name, qty: l.qty })),
           }))} />
       )}
-      {basket && <BasketModal order={order} meta={meta} onClose={() => setBasket(false)} onApplied={reload} />}
-      {suggesting && (
+      {/* Each window shows only while whoever is on the device now may do what it does: on a shared tablet a
+          switch, Lock or the idle lock reads the order again, and the last person's window goes with them. */}
+      {editable && basket && <BasketModal order={order} meta={meta} onClose={() => setBasket(false)} onApplied={reload} />}
+      {canSuggest && suggesting && (
         <SuggestModal suppliers={suggestSuppliers} now={now} busy={suggestBusy} error={suggestError}
           onSuggest={suggestFor} onClose={() => setSuggesting(false)} />
       )}
@@ -784,7 +800,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
             onPick={qid => { setQuote(it, qid); setSwitching(null) }} onClose={() => setSwitching(null)} />
         )
       })()}
-      {adding && (
+      {editable && adding && (
         <AddItemModal order={order} prices={prices} onClose={() => setAdding(false)}
           onAdd={async (item, quote) => {
             setAdding(false)
@@ -793,16 +809,16 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
             qc.invalidateQueries({ queryKey: ['supply-order', orderId] })
           }} />
       )}
-      {reviewing && (
+      {reviewing && mainAction && (
         <ReviewModal order={order} groups={bySupplier} prices={prices} mode={reviewing} onClose={() => setReviewing(null)}
           onPlaced={r => { setReviewing(null); setResult(r); qc.invalidateQueries({ queryKey: ['supply-orders'] }); qc.invalidateQueries({ queryKey: ['purchase-orders'] }) }}
           onRequested={fresh => { setReviewing(null); reload(fresh) }} />
       )}
-      {splitting && (
+      {order.can_split && splitting && (
         <SplitRequestModal order={order} groups={bySupplier} onClose={() => setSplitting(false)}
           onSplit={(res, days) => { setSplitting(false); reload(res.order); setSplitDone({ id: res.new_order_id, days }) }} />
       )}
-      {sendingBack && (
+      {order.can_return && sendingBack && (
         <SendBackModal order={order} onClose={() => setSendingBack(false)}
           onDone={() => { setSendingBack(false); qc.invalidateQueries({ queryKey: ['supply-orders'] }); onBack() }} />
       )}
@@ -848,6 +864,7 @@ function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline 
           {order.can_withdraw && (!order.can_return || pinNext) && (
             <button type="button" className={btn.outline} disabled={busy} onClick={onWithdraw} data-testid="order-withdraw"><Undo2 className="w-4 h-4" />Take it back to change</button>
           )}
+          {order.can_withdraw && pinNext && <span className="text-sm text-muted-foreground" data-testid="order-withdraw-who">For {order.requested_by || 'whoever asked'} or a manager, with their PIN</span>}
           {order.can_delete && <ConfirmDelete label="Decline" confirmLabel="Yes, delete it" disabled={busy} onConfirm={onDecline} />}
         </div>
       )}
@@ -938,13 +955,13 @@ function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, as
   const lastOtherPack = last && quote && last.pack_label !== quote.pack_label
   const parBtn = par > 0 && (
     <button type="button" onClick={() => onQty(par)} title="Set to par" disabled={readOnly}
-      className={cn('h-11 px-2 rounded-lg border text-xs touch-manipulation disabled:opacity-60', qty === par ? 'bg-primary/10 border-primary' : 'hover:bg-muted')}>
+      className={cn('h-12 px-2 rounded-lg border text-xs touch-manipulation disabled:opacity-60', qty === par ? 'bg-primary/10 border-primary' : 'hover:bg-muted')}>
       Par {fmtNum(par)}
     </button>
   )
   const removeBtn = onRemove && (
     <button type="button" onClick={onRemove} aria-label={`Remove ${it.name}`}
-      className="w-11 h-11 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation"><X className="w-4 h-4" /></button>
+      className="w-12 h-12 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation"><X className="w-4 h-4" /></button>
   )
   // Below sm the item text gets a line of its own, so Par and remove sit
   // beside the name and the pack, quantity and last figure fit one line.
@@ -999,7 +1016,7 @@ function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, as
         <QtyStepper value={qty} onChange={onQty} step={quote?.order_multiple || 1} min={quote?.min_qty || 0}
           disabled={!quote || readOnly || !!gone} label={it.name} />
         {view.lastQty && <LastQty last={last} otherPack={lastOtherPack} />}
-        {hasExtras && <div className="hidden sm:block w-11 shrink-0">{removeBtn}</div>}
+        {hasExtras && <div className="hidden sm:block w-12 shrink-0">{removeBtn}</div>}
       </div>
     </div>
   )
@@ -1331,7 +1348,7 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
     // PIN switch on a shared device to someone who may only ask): the order
     // and what the person may do are read again, so this offers Send for approval.
     onError: e => {
-      if (['po_exists', 'po_sent'].includes(e?.body?.code) || e?.status === 403) {
+      if (['po_exists', 'po_sent', 'needs_approval'].includes(e?.body?.code) || e?.status === 403) {
         qc.invalidateQueries({ queryKey: ['supply-order', order.id] })
       }
       if (e?.status === 403) qc.invalidateQueries({ queryKey: ['purchasing-meta'] })
@@ -1379,7 +1396,7 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
             </ul>
             {below && <p className="text-xs text-amber-800 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />Below their minimum order of {money(s.min_order)}</p>}
             <div className="flex flex-wrap items-start gap-2">
-              <span className="text-sm h-11 inline-flex items-center">{request ? 'Wanted' : 'Delivery'}</span>
+              <span className="text-sm h-12 inline-flex items-center">{request ? 'Wanted' : 'Delivery'}</span>
               <div className="flex-1 min-w-[200px]">
                 <DeliveryDayPicker value={opts[s.id].delivery_date} min={order.today} choices={deliveryDateChoices(s)}
                   onChange={d => {
@@ -1404,6 +1421,12 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
             <StockNote date={opts[s.id].delivery_date} supplierName={s.name} testId="review-stock"
               lines={g.lines.map(l => ({ key: l.it.item_id, name: l.it.name, quote: l.q }))} />
             <DeliveryDetails supplier={s} />
+            {similarOrders(g.lines.map(l => ({ item_id: l.it.item_id, base: l.qty * l.q.pack_base_qty })), order.coming_pos, { supplier_id: s.id, date: opts[s.id].delivery_date }).map(p => (
+              <p key={p.id} className="flex items-start gap-1.5 text-sm text-amber-900" data-testid="review-similar">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>Already ordered? {poNumberLabel(p.number)} from {p.supplier_name} for {fmtDate(p.delivery_date)} has {p.same} of the same {p.of === 1 ? 'item' : `${p.of} items`} in about the same amounts.</span>
+              </p>
+            ))}
             {openFor(s.id) && (
               <OpenPoChoice po={openFor(s.id)} supplier={s} asking={request} value={existing[s.id]}
                 onChange={v => setExisting(x => ({ ...x, [s.id]: v }))} />
@@ -1414,7 +1437,7 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
                 onChange={e => set(s.id, 'notes', e.target.value)} placeholder="e.g. Ring the bell at the back door" />
             </Field>
             {s.driver_instructions && opts[s.id].notes !== s.driver_instructions && (
-              <button type="button" className="text-xs underline text-muted-foreground min-h-[44px] touch-manipulation" data-testid="review-note-reset"
+              <button type="button" className="text-xs underline text-muted-foreground min-h-[48px] touch-manipulation" data-testid="review-note-reset"
                 onClick={() => set(s.id, 'notes', s.driver_instructions)}>
                 Use the driver instructions again
               </button>
@@ -1556,6 +1579,36 @@ function sendHint(s) {
   return 'You send the PDF'
 }
 
+// An order's email on its way (services/poEmailSvc.js): waiting for its turn, or being sent.
+const EMAIL_MOVING = ['waiting', 'sending']
+const emailMoving = po => EMAIL_MOVING.includes(po?.email?.status)
+/** Reads an order again every two seconds while its email is on its way. */
+const whileEmailing = q => (emailMoving(q.state.data) ? 2000 : false)
+
+/** How the email of an order just placed or split is going, kept up to date. */
+function EmailProgress({ poId }) {
+  const api = useApi()
+  const { data: po } = useQuery({ queryKey: ['purchase-order', poId], queryFn: () => api.get(`/purchasing/pos/${poId}`), refetchInterval: whileEmailing })
+  if (!po) return null
+  return <EmailState po={po} />
+}
+
+function EmailState({ po }) {
+  const s = po.email?.status
+  if (EMAIL_MOVING.includes(s)) {
+    return <p role="status" className="text-sm text-muted-foreground flex items-center gap-2" data-testid="po-email" data-state={s}><Loader2 className="w-4 h-4 animate-spin" />Emailing it to {po.supplier_email || po.supplier_name}. You can leave this page.</p>
+  }
+  if (s === 'failed' || s === 'unsure') {
+    return (
+      <p role="status" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="po-email" data-state={s}>
+        {s === 'failed' ? 'Not emailed: ' : ''}{po.send_error || 'it could not be sent'}{s === 'failed' ? '. Send it again, or send it another way and mark it sent.' : ''}
+      </p>
+    )
+  }
+  if (s === 'sent') return <p role="status" className="text-sm text-green-800" data-testid="po-email" data-state={s}>Emailed to {po.sent_to || po.supplier_name} {when(po.sent_at)}.</p>
+  return null
+}
+
 function PlacedView({ result, prices, phone, onDone, onOpenPo }) {
   // Lines added to an order already open for the same day (migration 233)
   // are on that purchase order, not a new one.
@@ -1582,9 +1635,9 @@ function PlacedView({ result, prices, phone, onDone, onOpenPo }) {
                 Added to {poNumberLabel(p.number)}, already open for {fmtDate(p.delivery_date)}.
               </p>
             )}
-            {r.emailed && <p className="text-xs text-green-700 px-1">Emailed to the supplier.</p>}
+            {r.queued && <EmailProgress poId={p.id} />}
             {r.error && <p className="text-xs text-red-700 px-1">Not emailed: {r.error}. Open it to try again or send it another way.</p>}
-            {!r.emailed && !r.error && p.status === 'to_send' && <p className="text-xs text-amber-800 px-1">Open it to print or download it, then mark it as sent.</p>}
+            {!r.queued && !r.error && p.status === 'to_send' && <p className="text-xs text-amber-800 px-1">Open it to print or download it, then mark it as sent.</p>}
             {r.below_minimum && <p className="text-xs text-amber-800 px-1">Below the supplier's minimum order.</p>}
           </div>
         )
@@ -1622,7 +1675,10 @@ function PoCard({ po, prices, onOpen }) {
           {po.amended_at && po.status === 'to_send' && <span className="text-[11px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-900">Changed</span>}
           {po.split_from && <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted">Split</span>}
           {po.no_order && <NoOrderBadge />}
-          {po.send_error && po.status === 'to_send' && <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />}
+          {EMAIL_MOVING.includes(po.email_status) && <span className="text-[13px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-900" data-testid="po-card-emailing">Emailing</span>}
+          {['failed', 'unsure'].includes(po.email_status) && po.send_error && (
+            <span className="text-[13px] px-1.5 py-0.5 rounded bg-red-100 text-red-900 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />{po.email_status === 'failed' ? 'Not emailed' : 'Check the email went'}</span>
+          )}
         </span>
         <span className="block text-sm text-muted-foreground">
           {poNumberLabel(po.number)} · {fmtDate(po.delivery_date)} · {po.line_count} line{po.line_count === 1 ? '' : 's'}
@@ -1699,7 +1755,7 @@ function Deliveries({ venueId, meta, onOpen }) {
             placeholder="Their reference, PO number or a product code" aria-label="Find an order by their reference, PO number or a product code" />
           {search && (
             <button type="button" onClick={() => setSearch('')} aria-label="Clear the search"
-              className="absolute right-0 top-0 w-11 h-11 flex items-center justify-center text-muted-foreground touch-manipulation">
+              className="absolute right-0 top-0 w-12 h-12 flex items-center justify-center text-muted-foreground touch-manipulation">
               <X className="w-4 h-4" />
             </button>
           )}
@@ -1741,7 +1797,8 @@ function Section({ title, hint, pos, prices, onOpen, empty }) {
 function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { data: po, isLoading, error } = useQuery({ queryKey: ['purchase-order', poId], queryFn: () => api.get(`/purchasing/pos/${poId}`) })
+  // Read again every two seconds while its email is on its way, so it says when it has gone or failed.
+  const { data: po, isLoading, error } = useQuery({ queryKey: ['purchase-order', poId], queryFn: () => api.get(`/purchasing/pos/${poId}`), refetchInterval: whileEmailing })
   const [receiving, setReceiving] = useState(false)
   const [markSent, setMarkSent] = useState(false)
   // Changing the order while it waits in To send: quantities per line, and
@@ -1752,6 +1809,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
   const [busy, setBusy] = useState(null)
   const [fileErr, setFileErr] = useState(null)
   const [splitting, setSplitting] = useState(false)
+  const [moving, setMoving] = useState(false)
   const [splitDone, setSplitDone] = useState(null)
   const [priceList, setPriceList] = useState(false)
   // A new delivery day the supplier can't make waits here for "Agreed with
@@ -1832,9 +1890,9 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
   // Correct the delivery once received, and the order's details and history.
   const menuItems = [
     ...(po.no_order ? [] : [
-      { key: 'print', label: 'Print', icon: Printer, disabled: !!busy, onClick: () => file('html') },
-      { key: 'pdf', label: 'PDF', icon: FileText, disabled: !!busy, onClick: () => file('pdf') },
-      { key: 'excel', label: 'Excel', icon: FileSpreadsheet, disabled: !!busy, onClick: () => file('xlsx') },
+      { key: 'print', label: prices ? 'Print' : 'Print (no prices)', icon: Printer, disabled: !!busy, onClick: () => file('html') },
+      { key: 'pdf', label: prices ? 'PDF' : 'PDF (no prices)', icon: FileText, disabled: !!busy, onClick: () => file('pdf') },
+      { key: 'excel', label: prices ? 'Excel' : 'Excel (no prices)', icon: FileSpreadsheet, disabled: !!busy, onClick: () => file('xlsx') },
       { key: 'checkout', label: 'Copy for checkout', icon: Copy, onClick: () => setCheckout(true) },
       { key: 'quick-order', label: 'Codes for quick order', icon: Copy, onClick: () => setQuick(true) },
     ]),
@@ -1845,7 +1903,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
   return (
     <div className={cn('space-y-4', phone ? 'p-3' : 'p-4 max-w-4xl mx-auto')}>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onBack} className="w-11 h-11 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back"><ArrowLeft className="w-4 h-4" /></button>
+        <button type="button" onClick={onBack} className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back"><ArrowLeft className="w-4 h-4" /></button>
         <div className="flex-1 min-w-0">
           <p className="font-semibold truncate">{po.supplier_name} <span className="font-normal text-muted-foreground">{poNumberLabel(po.number)}</span></p>
           <p className="text-xs text-muted-foreground truncate">{po.venue_name}</p>
@@ -1900,8 +1958,11 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
           </div>
         </div>
       </div>
-      {po.send_error && po.status === 'to_send' && (
-        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Email failed: {po.send_error}</p>
+      {po.email && po.email.status !== 'sent' && <EmailState po={po} />}
+      {po.ref_also_on?.length > 0 && (
+        <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="po-ref-also">
+          Their reference {po.supplier_ref} is also on {po.ref_also_on.map(x => `${poNumberLabel(x.number)} (${fmtDate(x.delivery_date)})`).join(', ')}. Check it was typed for the right order.
+        </p>
       )}
       {po.amended_at && po.status === 'to_send' && (
         <p className="text-sm text-orange-900 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
@@ -1911,23 +1972,23 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
       {splitDone && (
         <div className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm space-y-1">
           <p className="flex flex-wrap items-center gap-2">
-            <span className="flex-1 min-w-[200px]">Split: part moved to {poNumberLabel(splitDone.new_po.number)} for {fmtDate(splitDone.new_po.delivery_date)}.</span>
+            <span className="flex-1 min-w-[200px]">Split: part moved to {poNumberLabel(splitDone.new_po.number)}{splitDone.new_po.supplier_id !== po.supplier_id ? ` from ${splitDone.new_po.supplier_name}` : ''} for {fmtDate(splitDone.new_po.delivery_date)}.</span>
             <button type="button" className={btn.outline} onClick={() => onOpenPo(splitDone.new_po.id)}>Open it</button>
           </p>
           {splitDone.results.map(r => (
             <p key={r.id} className={cn('text-xs', r.error ? 'text-red-700' : 'text-muted-foreground')}>
               {r.id === splitDone.new_po.id ? poNumberLabel(splitDone.new_po.number) : poNumberLabel(po.number)}:{' '}
-              {r.emailed ? 'emailed to the supplier' : r.error ? `not emailed (${r.error}): send it again` : 'waiting in To send: send it again'}
+              {r.queued ? 'being emailed to the supplier' : r.error ? `not emailed (${r.error}): send it again` : 'waiting in To send: send it again'}
             </p>
           ))}
-          {!splitDone.was_sent && <p className="text-xs text-muted-foreground">Both wait in To send.</p>}
+          {!splitDone.was_sent && !splitDone.results.length && <p className="text-sm text-muted-foreground">Both wait in To send.</p>}
         </div>
       )}
 
       {canOrder && open && !editing && (
         <div className="flex flex-wrap gap-2">
           {po.status === 'sent' && <button type="button" className={btn.primary} onClick={() => setReceiving(true)}><PackageCheck className="w-4 h-4" />Book in delivery</button>}
-          {po.status === 'to_send' && po.supplier_email && (
+          {po.status === 'to_send' && po.supplier_email && !emailMoving(po) && (
             <button type="button" className={btn.primary} disabled={send.isPending} onClick={() => send.mutate()}>
               {send.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}Email to {po.supplier_email}
             </button>
@@ -1944,8 +2005,11 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
           {canApprove && (
             <button type="button" className={btn.outline} onClick={() => setSplitting(true)}><Scissors className="w-4 h-4" />Split for another day</button>
           )}
+          {canApprove && (
+            <button type="button" className={btn.outline} onClick={() => setMoving(true)} data-testid="po-move-supplier"><Truck className="w-4 h-4" />Order part elsewhere</button>
+          )}
           {po.status === 'sent' && po.supplier_email && (
-            <button type="button" className={btn.outline} disabled={send.isPending} onClick={() => send.mutate()}><Repeat className="w-4 h-4" />Email again</button>
+            <button type="button" className={btn.outline} disabled={send.isPending || emailMoving(po)} onClick={() => send.mutate()}><Repeat className="w-4 h-4" />Email again</button>
           )}
         </div>
       )}
@@ -2007,7 +2071,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
                   {money(lineAmounts(l.added_on_receipt ? addedAsLine(l) : editing ? { ...l, qty: editedQty(l) } : l).net)}
                 </span>
               )}
-              {editing && added.length > 0 && <span className="hidden sm:block w-11 shrink-0" aria-hidden="true" />}
+              {editing && added.length > 0 && <span className="hidden sm:block w-12 shrink-0" aria-hidden="true" />}
             </div>
           ))}
           {editing && added.map(x => {
@@ -2027,7 +2091,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
                   </span>
                 )}
                 <button type="button" onClick={() => toggleAdded(x.item, x.quote)} aria-label={`Don't add ${x.item.name}`}
-                  className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
+                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -2076,7 +2140,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
         </div>
       )}
 
-      {markSent && (
+      {canOrder && markSent && (
         <MarkSentModal po={po} onClose={() => setMarkSent(false)} onSaved={saved => { done(saved); setMarkSent(false) }} />
       )}
       {checkout && <CheckoutCopyModal po={po} onClose={() => setCheckout(false)} />}
@@ -2089,14 +2153,20 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
           }]}
           onCsv={() => api.download(`/purchasing/pos/${poId}/file?format=csv`, `${poNumberLabel(po.number)}-${po.supplier_name.replace(/[^\w-]+/g, '-')}.csv`)} />
       )}
-      {receiving && <ReceiveForm po={po} meta={meta} onClose={() => setReceiving(false)} onSaved={saved => {
+      {canOrder && receiving && <ReceiveForm po={po} meta={meta} onClose={() => setReceiving(false)} onSaved={saved => {
         done(saved); setReceiving(false); qc.invalidateQueries({ queryKey: ['fs-deliveries'] })
         if (meta?.can_setup && saved.price_list?.length) setPriceList(true)
       }} />}
-      {priceList && <PriceListModal po={po} onClose={() => setPriceList(false)} onSaved={saved => {
+      {meta?.can_setup && priceList && <PriceListModal po={po} onClose={() => setPriceList(false)} onSaved={saved => {
         done(saved); setPriceList(false); qc.invalidateQueries({ queryKey: ['inv-items'] }); qc.invalidateQueries({ queryKey: ['inv-item'] })
       }} />}
-      {splitting && (
+      {canApprove && moving && (
+        <Suspense fallback={null}>
+          <MoveSupplierModal po={po} DayCheck={DayCheck} dayBlocked={dayBlocked} agreedBody={agreedBody} onClose={() => setMoving(false)}
+            onMoved={res => { setMoving(false); done(res.po); setSplitDone(res) }} />
+        </Suspense>
+      )}
+      {canApprove && splitting && (
         <SplitPoModal po={po} onClose={() => setSplitting(false)}
           onSplit={res => { setSplitting(false); done(res.po); setSplitDone(res) }} />
       )}
@@ -2189,12 +2259,12 @@ function PoHistoryModal({ po, onOpenPo, onClose }) {
       {(po.split_from_po || po.split_into?.length > 0) && (
         <div className="border-t pt-3 flex flex-wrap items-center gap-2 text-sm">
           {po.split_from_po && (
-            <button type="button" className="underline touch-manipulation min-h-[44px]" onClick={() => onOpenPo(po.split_from_po.id)}>
+            <button type="button" className="underline touch-manipulation min-h-[48px]" onClick={() => onOpenPo(po.split_from_po.id)}>
               Split off {poNumberLabel(po.split_from_po.number)} ({fmtDate(po.split_from_po.delivery_date)})
             </button>
           )}
           {po.split_into?.map(x => (
-            <button key={x.id} type="button" className="underline touch-manipulation min-h-[44px]" onClick={() => onOpenPo(x.id)}>
+            <button key={x.id} type="button" className="underline touch-manipulation min-h-[48px]" onClick={() => onOpenPo(x.id)}>
               Part moved to {poNumberLabel(x.number)} ({fmtDate(x.delivery_date)})
             </button>
           ))}
@@ -2571,7 +2641,7 @@ function CheckoutCopyModal({ po, onClose }) {
               <p className="text-sm break-words">{l.value}</p>
             </div>
             <button type="button" onClick={() => copy(l.value, i)} aria-label={`Copy ${l.label || 'this line'}`}
-              className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation">
+              className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation">
               {copied === i ? <Check className="w-4 h-4 text-green-700" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
             </button>
           </div>
@@ -2823,7 +2893,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
   return (
     <div className="fixed inset-0 z-50 bg-page flex flex-col" role="dialog" aria-modal="true" aria-label="Book in delivery">
       <div className="flex items-center gap-2 px-4 h-14 border-b bg-background shrink-0">
-        <button type="button" onClick={onClose} className="w-11 h-11 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Close"><X className="w-4 h-4" /></button>
+        <button type="button" onClick={onClose} className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Close"><X className="w-4 h-4" /></button>
         <div className="flex-1 min-w-0">
           <p className="font-semibold truncate">{isNew ? 'Without an order' : 'Book in'}: {po.supplier_name}</p>
           <p className="text-xs text-muted-foreground">
@@ -2903,7 +2973,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
                     {!noOrder && <div className="flex flex-wrap gap-1.5">
                       {RECEIVE_STATUSES.map(s => (
                         <button key={s.key} type="button" onClick={() => setRow(l.id, 'status', s.key === auto ? null : s.key)}
-                          className={cn('h-9 px-3 rounded-full border text-xs touch-manipulation', status === s.key ? (s.key === 'ok' ? 'bg-green-600 text-white border-green-600' : 'bg-amber-500 text-white border-amber-500') : 'hover:bg-muted')}>
+                          className={cn('h-12 px-3 rounded-full border text-sm touch-manipulation', status === s.key ? (s.key === 'ok' ? 'bg-green-600 text-white border-green-600' : 'bg-amber-500 text-white border-amber-500') : 'hover:bg-muted')}>
                           {s.label}
                         </button>
                       ))}
