@@ -4,36 +4,44 @@
 import { H2, H3, P, DataTable } from './parts.jsx'
 
 export const id = 'feature-requests'
-export const label = 'Feature Requests'
+export const label = 'Feature requests'
 export const order = 510
 
 export function Section() {
   return (
     <section id="feature-requests" data-help="">
-      <H2>Feature Requests</H2>
+      <H2>Feature requests</H2>
       <P>
-        The Feature Requests page (in the menu) is a shared wishlist across all
-        tenants. Submit requests, upvote existing ones, and track progress as platform admin moves
-        items through their lifecycle.
+        <strong>Feature requests</strong> (Help in the menu) is one list for every restaurant group on
+        Macaroonie. Press <strong>Ask for something new</strong>, say what you would like and what it would
+        help you do. Every group sees it with your group&apos;s name, so leave out anything private.
       </P>
-      <H3>Upvoting</H3>
+      <H3>Voting</H3>
       <P>
-        Click the upvote button on any request to add your vote. Click again to remove it. Your
-        votes are tied to your account. The upvote count is visible to all tenants — popular
-        requests get prioritised.
+        Press <strong>Vote</strong> beside an idea you want too. Press it again to take your vote back. You have
+        one vote for each idea. The ideas with the most votes stand at the top; <strong>Newest</strong> puts the
+        latest first.
       </P>
-      <H3>Lifecycle statuses</H3>
+      <H3>What became of it</H3>
+      <P>
+        <strong>Open</strong>, <strong>Built</strong> and <strong>Not going ahead</strong> sort the list. Tap an
+        idea to read the whole of it and what we say about it.
+      </P>
       <DataTable
-        head={['Status', 'Meaning']}
+        head={['It says', 'Meaning']}
         rows={[
-          ['Submitted', 'Received, not yet reviewed.'],
-          ['Under review', 'Platform admin is evaluating feasibility.'],
-          ['Planned', 'Accepted, will be built in a future sprint.'],
-          ['In progress', 'Currently being built.'],
-          ['Shipped', 'Deployed and available.'],
-          ['Declined', 'Not going ahead — see admin notes for reason.'],
+          ['New', 'Sent. Nobody has looked at it yet.'],
+          ['Being looked at', 'We are working out whether and how.'],
+          ['Planned', 'It will be built.'],
+          ['In progress', 'It is being built.'],
+          ['Built', 'It is in the app.'],
+          ['Not going ahead', 'It won\'t be built. What we say about it gives the reason.'],
         ]}
       />
+      <P>
+        Platform admins open an idea to say where it stands and what we say about it (every group reads that),
+        and to put it on the Backlog.
+      </P>
     </section>
   )
 }

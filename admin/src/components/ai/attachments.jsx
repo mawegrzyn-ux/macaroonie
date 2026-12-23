@@ -155,7 +155,7 @@ export function PendingFiles({ files, onRemove }) {
           <FileThumb kind={f.kind} src={f.preview} className="w-10 h-10" />
           <div className="min-w-0 py-1">
             <div className="text-xs font-medium truncate">{f.name}</div>
-            <div className={cn('text-[11px]', f.status === 'error' ? 'text-destructive leading-snug' : 'text-muted-foreground truncate')}>
+            <div className={cn('text-xs', f.status === 'error' ? 'text-destructive leading-snug' : 'text-muted-foreground truncate')}>
               {f.status === 'uploading' ? 'Uploading...' : f.status === 'error' ? f.error : sizeText(f.bytes)}
             </div>
           </div>
@@ -260,7 +260,7 @@ function DocFile({ file, local }) {
       {busy ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <FileText className="w-4 h-4 shrink-0" />}
       <span className="min-w-0">
         <span className="block text-xs font-medium truncate">{file.name}</span>
-        <span className="block text-[11px] opacity-80">{(file.kind === 'pdf' ? 'PDF' : 'Text') + (file.bytes ? ', ' + sizeText(file.bytes) : '')}</span>
+        <span className="block text-xs opacity-80">{(file.kind === 'pdf' ? 'PDF' : 'Text') + (file.bytes ? ', ' + sizeText(file.bytes) : '')}</span>
       </span>
     </button>
   )

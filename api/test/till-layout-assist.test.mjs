@@ -268,7 +268,7 @@ test('permissions: Store tech View, no Pepper, Pepper off and no AI key are refu
   try {
     const none = await owner.post(URL(layoutId), body)
     assert.equal(none.status, 503, 'no AI key on the server')
-    assert.match(none.json.error, /isn't set up on this server/)
+    assert.match(none.json.error, /isn't set up yet\. Ask Macaroonie support/)
   } finally {
     env.ANTHROPIC_API_KEY = key
     await removeKey()

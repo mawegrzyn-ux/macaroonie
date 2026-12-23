@@ -40,6 +40,8 @@ test('switching any area off asks, naming it; switching one on never does', () =
   assert.match(said('pos'), /tills, kiosks and kitchen screens are cut off as well/)
   assert.match(said('screens'), /menu screens are cut off as well/)
   assert.match(said('bookings'), /Guests can still book online/)
+  assert.match(said('loyalty'), /Guests can still join, and earn and spend/)
+  assert.match(said('vouchers'), /Guests can still buy vouchers and spend them/)
   assert.doesNotMatch(said('cash_recon'), /Guests|cut off/)
 })
 
@@ -60,10 +62,10 @@ test('another role picked asks, naming the person and both roles; the same role 
 
 test('Deactivate asks, naming the person and the group', () => {
   assert.deepEqual(deactivateAsk({ name: 'Zqx Olly', group: 'Thai House' }), {
-    question: 'Deactivate Zqx Olly?',
-    detail: 'They can\'t sign in to Thai House until an owner reactivates them. Nothing they did is deleted.',
-    yes: 'Yes, deactivate',
-    no: 'Keep them active',
+    question: 'Stop Zqx Olly signing in?',
+    detail: 'They can\'t sign in to Thai House until an owner lets them back in. Nothing they did is deleted.',
+    yes: 'Yes, stop them',
+    no: 'Keep their login',
   })
   assert.match(deactivateAsk({ name: 'Zqx Olly' }).detail, /sign in to this group until/)
 })
@@ -92,6 +94,25 @@ test('an area off: its pages leave the owner\'s menu, a change is refused, guest
   }
   assert.deepEqual(await routes(), menu)
   assert.equal((await ok(owner.get('/api/venues/' + venue))).name, 'Zqx Ware', 'nothing was deleted')
+})
+
+test('Owners always manage Logins: nobody can save the right away that puts the others back', async () => {
+  const role = async key => (await ok(owner.get('/api/access/roles'))).find(r => r.key === key)
+  const mine = await role('owner')
+  for (const team of ['none', 'view']) {
+    const no = await owner.patch('/api/access/roles/' + mine.id, { permissions: { ...mine.permissions, team } })
+    assert.equal(no.status, 422, team)
+    assert.match(no.json.error || no.json.message, /^Owners always manage Logins/)
+  }
+  assert.equal((await role('owner')).permissions.team, 'manage')
+  // Any other right of theirs, and Logins on another role, are still an owner's to change.
+  await ok(owner.patch('/api/access/roles/' + mine.id, { permissions: { ...mine.permissions, test_data: 'none' } }))
+  assert.equal((await role('owner')).permissions.test_data, 'none')
+  const admin = await role('admin')
+  await ok(owner.patch('/api/access/roles/' + admin.id, { permissions: { ...admin.permissions, team: 'none' } }))
+  assert.equal((await role('admin')).permissions.team, 'none')
+  await ok(owner.patch('/api/access/roles/' + mine.id, { permissions: mine.permissions }))
+  await ok(owner.patch('/api/access/roles/' + admin.id, { permissions: admin.permissions }))
 })
 
 test('someone deactivated can\'t get in until an owner reactivates them, and then has the role they had', async () => {

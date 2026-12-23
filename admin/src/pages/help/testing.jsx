@@ -102,7 +102,7 @@ export function Section() {
         hardware, a paid model) and whether it wipes a database. <strong>Wipes a database</strong>{' '}
         means it empties a database or deletes rows from one: the API tests, the browser checks,
         the simulator, the fake-clock runs, Pepper&apos;s evaluation and the others that start
-        from a database of their own, and the office&apos;s Test data page, whose Clear removes
+        from a database of their own, and the office&apos;s Test data page, whose Delete removes
         the rows its generator marked. A tool that only writes, such as the smart report check or
         the widget test (a booking made there is a real booking), does not carry it; its page says
         where it writes. Tap a suite to open it.

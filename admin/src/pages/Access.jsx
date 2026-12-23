@@ -1,10 +1,10 @@
 // src/pages/Access.jsx
 //
-// Access management: per-tenant module switches + custom roles
-// with permission matrix.
-//
-// RBAC: owner only for mutations (the API enforces).
-// Available to anyone for viewing the matrix.
+// Roles and access (/access): the roles with what each can see and change, and
+// the areas switched on or off for the whole group (?tab=areas). Everyone with
+// View reads it; only an owner changes anything (the API holds to it). The
+// words are components/team/accessWords.js, lib/roleSummary.js and
+// lib/accessAsks.js.
 //
 // A role's description (migration 349): rich text, like a job description,
 // kept as TipTap's JSON (RichTextJsonEditor) and saved with the details
@@ -13,23 +13,27 @@
 // role (a saved description).
 
 import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  Shield, Plus, Loader2, X, Trash2, Lock, Sparkles,
-} from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2, Plus, Search, Sparkles } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { switchAsk } from '@/lib/accessAsks'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
+import { roleSummary } from '@/lib/roleSummary'
 import { RichTextJsonEditor } from '@/components/RichTextEditor'
 import { useAsk } from '@/components/layout/AskBar'
-import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { inRole } from '@/components/InRole'
+import { accessSentence, byArea, keyFor, nameTaken, LEVEL_WORDS } from '@/components/team/accessWords'
+import {
+  Ask, Btn, Check, Chip, ConfirmDelete, ErrorNote, Field, Note, PageHeader, SaveRow, Section, Segmented, Switch, Tabs, ViewOnly, inputCls,
+} from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { cleanRichText, richTextPlain } from '@shared/emailRichText.js'
 
-// Every module offers none / view / manage; a few (checklists, food safety,
-// the H&S action log) also offer use: the everyday work without the setup.
-// GET /access/modules sends each module's own `levels`.
+// Every area offers none / view / manage; a few (checklists, food safety, the
+// H&S action log) also offer use: the everyday work without the setup.
+// GET /access/modules sends each one's own `levels`.
 const LEVELS = ['none', 'view', 'manage']
 
 // A value as JSON with every object's keys in order, to compare two documents.
@@ -48,312 +52,141 @@ const storedDoc = d => {
 }
 const sameDoc = (a, b) => sortedJson(storedDoc(a)) === sortedJson(storedDoc(b))
 
-const LEVEL_COLOURS = {
-  none:   'bg-gray-100 text-gray-500',
-  view:   'bg-amber-100 text-amber-700',
-  use:    'bg-sky-100 text-sky-700',
-  manage: 'bg-emerald-100 text-emerald-700',
+const useAccess = () => {
+  const api = useApi()
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
+  const isOwner = me?.role === 'owner' || !!me?.is_platform_admin
+  const groups = useQuery({ queryKey: ['access-module-groups'], queryFn: () => api.get('/access/module-groups') })
+  const modules = useQuery({ queryKey: ['access-modules'], queryFn: () => api.get('/access/modules') })
+  const roles = useQuery({ queryKey: ['access-roles'], queryFn: () => api.get('/access/roles') })
+  return { me, isOwner, groups, modules, roles }
 }
 
-export default function Access() {
-  const [tab, setTab] = useState('modules')
+function Access() {
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'areas' ? 'areas' : 'roles'
+  const [editing, setEditing] = useState(null)   // a role | 'new'
+  const { me, isOwner, groups, modules, roles } = useAccess()
+  const error = groups.error || modules.error || roles.error
+  const ready = groups.data && modules.data && roles.data
 
+  if (editing && ready) return <RoleEditor role={editing === 'new' ? null : editing} modules={modules.data} groups={groups.data} onClose={() => setEditing(null)} />
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
-        <div>
-          <h1 className="font-semibold flex items-center gap-2">
-            <Shield className="w-4 h-4" /> Roles and access
-          </h1>
-          <p className="text-xs text-muted-foreground">Modules + roles</p>
-        </div>
-        <div className="flex items-center gap-1 rounded-md border p-0.5">
-          {[
-            ['modules', 'Modules'],
-            ['roles',   'Roles'],
-          ].map(([k, label]) => (
-            <button key={k} onClick={() => setTab(k)}
-              className={cn(
-                'px-3 py-1.5 text-sm font-medium rounded touch-manipulation min-h-[36px]',
-                tab === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-              )}>
-              {label}
-            </button>
-          ))}
-        </div>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Roles and access" says={ready ? accessSentence(roles.data, groups.data) : ' '}>
+        {me && <ViewOnly perm={{ loaded: true, canManage: isOwner }} />}
+        {isOwner && ready && tab === 'roles' && <Btn kind="main" onClick={() => setEditing('new')} data-testid="access-role-new"><Plus className="w-4 h-4" /> New role</Btn>}
+      </PageHeader>
+      <div className="px-4 sm:px-6 pb-3 shrink-0">
+        <Tabs value={tab} onChange={k => setParams(k === 'areas' ? { tab: 'areas' } : {}, { replace: true })} tabs={[{ key: 'roles', label: 'Roles' }, { key: 'areas', label: 'Areas on or off' }]} />
       </div>
-
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-4xl mx-auto p-6">
-          {tab === 'modules' && <ModulesPanel />}
-          {tab === 'roles'   && <RolesPanel />}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          <ErrorNote error={error} />
+          {!ready && !error && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />}
+          {ready && tab === 'areas' && <Areas groups={groups.data} modules={modules.data} isOwner={isOwner} />}
+          {ready && tab === 'roles' && <Roles roles={roles.data} modules={modules.data} isOwner={isOwner} onOpen={setEditing} />}
         </div>
       </div>
     </div>
   )
 }
 
-// ──────────────────────────────────────────────────────────
-// Modules tab — master on/off switch per GROUP. Tightly-coupled
-// modules (bookings, venues, tables, schedule, rules, customers,
-// widget_test) all toggle together under one "Bookings" switch
-// because they're operationally one product.
-//
-// Switching an area off asks first, in its row (switchAsk() in
-// lib/accessAsks.js); switching one on is a single tap.
-// ──────────────────────────────────────────────────────────
+export default inRole('team', 'Roles and access', Access, { owners: true })
 
-// For a question's ref: shown whole as it opens. One function, so it runs once.
-const intoView = el => { el?.scrollIntoView({ block: 'nearest' }) }
-
-function ModulesPanel() {
+// ── Areas on or off: one switch for each, for everyone ──────────
+// Bookings, its venues, tables, hours and rules go together under one switch
+// because they work as one. Switching an area off asks first, in its row
+// (switchAsk()); switching one on is a single tap.
+function Areas({ groups, modules, isOwner }) {
   const api = useApi()
-  const qc  = useQueryClient()
-  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
-  const isOwner = me?.role === 'owner' || me?.is_platform_admin
-
-  const { data: groups = [], isLoading } = useQuery({
-    queryKey: ['access-module-groups'],
-    queryFn:  () => api.get('/access/module-groups'),
-  })
-
-  const { data: modules = [] } = useQuery({
-    queryKey: ['access-modules'],
-    queryFn:  () => api.get('/access/modules'),
-  })
-
-  // The area whose switch-off question is open (a group key).
-  const [asking, setAsking] = useState(null)
-  const toggleGroup = useMutation({
+  const qc = useQueryClient()
+  const [asking, setAsking] = useState(null)   // the area whose question is open
+  const flip = useMutation({
     mutationFn: ({ key, is_enabled }) => api.patch(`/access/module-groups/${key}`, { is_enabled }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['access-module-groups'] })
       qc.invalidateQueries({ queryKey: ['access-modules'] })
-      qc.invalidateQueries({ queryKey: ['me'] })  // refreshes nav gating
+      qc.invalidateQueries({ queryKey: ['me'] })   // the menu follows
+      setAsking(null)
     },
-    onSettled: () => setAsking(null),
   })
-  const flip = (g, on) => {
+  const tap = (g, on) => {
+    flip.reset()
     if (switchAsk(g, on)) return setAsking(g.key)
     setAsking(null)
-    toggleGroup.mutate({ key: g.key, is_enabled: on })
+    flip.mutate({ key: g.key, is_enabled: on })
   }
-
-  if (isLoading) return <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-
-  // Modules NOT in any group are core (always-on, no toggle).
-  const groupModuleKeys = new Set(groups.flatMap(g => g.moduleKeys))
-  const coreModules = modules.filter(m => !groupModuleKeys.has(m.key))
-
+  const always = byArea(modules, groups).find(g => g.key === 'always')?.modules ?? []
   return (
-    <div className="space-y-4">
-      {me && !isOwner && (
-        <div data-testid="access-switches-view-only"><ReadOnlyNotice what="which areas are on" /></div>
-      )}
+    <>
       <p className="text-sm text-muted-foreground" data-testid="access-switches-intro">
-        Each switch turns a whole area on or off for everyone, owners included. While an area is off,
-        its pages leave the menu and nobody can change anything in it. Nothing is deleted: switch it
-        back on and it is all there. Only an owner can use these switches. What each role can see and
-        change is on the <strong>Roles</strong> tab.
+        For everyone, owners included. An area that is off leaves the menu, and nobody can change anything in it.
+        Nothing is deleted: switch it back on and it is all there.{!isOwner && ' Only an owner can change these.'}
       </p>
-
-      <div className="border rounded-xl overflow-hidden bg-background divide-y">
+      <div className="rounded-xl border divide-y overflow-hidden">
         {groups.map(g => {
           const ask = asking === g.key ? switchAsk(g, false) : null
           return (
-          <div key={g.key} className="px-5 py-4">
-            <div className="flex items-start gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium">{g.label}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{g.description}</p>
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  Includes:&nbsp;
-                  {g.moduleKeys.map((k, i) => {
-                    const m = modules.find(mm => mm.key === k)
-                    return (
-                      <span key={k} className="inline-block">
-                        {i > 0 && ', '}
-                        <span className="font-mono">{m?.label ?? k}</span>
-                      </span>
-                    )
-                  })}
-                </p>
+            <div key={g.key} className="px-4 py-3 bg-background space-y-3" data-testid="access-area" data-area={g.key}>
+              <div className="flex items-center gap-4">
+                <div className="flex-1 min-w-0">
+                  <h2 className="text-base font-semibold">{g.label}</h2>
+                  <p className="text-sm text-muted-foreground">{g.description}</p>
+                </div>
+                <Switch words checked={g.is_enabled} label={g.label} disabled={!isOwner || flip.isPending} onChange={on => tap(g, on)} />
               </div>
-              {/* 48 px to tap around the 44 by 24 switch, which stays where it was. */}
-              <label className={cn('inline-flex items-center justify-end w-12 h-12 -mt-2 -ml-1 shrink-0 touch-manipulation',
-                isOwner ? 'cursor-pointer' : 'cursor-not-allowed')}>
-                <input type="checkbox"
-                  aria-label={g.label}
-                  checked={g.is_enabled}
-                  disabled={!isOwner || toggleGroup.isPending}
-                  onChange={e => flip(g, e.target.checked)}
-                  className="sr-only peer" />
-                <div className={cn(`w-11 h-6 bg-gray-200 peer-checked:bg-primary rounded-full
-                                relative after:content-[''] after:absolute after:top-0.5 after:left-0.5
-                                after:bg-white after:rounded-full after:w-5 after:h-5 after:transition-all
-                                peer-checked:after:translate-x-5`, !isOwner && 'opacity-40')} />
-              </label>
+              {ask && <Ask title={ask.question} text={ask.detail} yes={ask.yes} no={ask.no} busy={flip.isPending} error={flip.error} testid="access-switch"
+                onYes={() => flip.mutate({ key: g.key, is_enabled: false })} onNo={() => { flip.reset(); setAsking(null) }} />}
+              {!ask && flip.error && flip.variables?.key === g.key && <ErrorNote error={flip.error} />}
             </div>
-            {/* On a row at the foot of the screen the question is brought up from under it. */}
-            {ask && (
-              <div ref={intoView} className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-switch-ask">
-                <p className="text-sm w-full"><span className="font-medium">{ask.question}</span> {ask.detail}</p>
-                <button type="button" disabled={toggleGroup.isPending} data-testid="access-switch-yes"
-                  onClick={() => toggleGroup.mutate({ key: g.key, is_enabled: false })}
-                  className="px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium min-h-[48px] disabled:opacity-50 touch-manipulation">
-                  {ask.yes}
-                </button>
-                <button type="button" onClick={() => setAsking(null)} data-testid="access-switch-no"
-                  className="px-4 rounded-md border bg-background text-sm font-medium min-h-[48px] touch-manipulation">
-                  {ask.no}
-                </button>
-              </div>
-            )}
-            {toggleGroup.isError && toggleGroup.variables?.key === g.key && (
-              <p className="mt-2 text-xs text-destructive">{toggleGroup.error?.body?.error || toggleGroup.error?.message}</p>
-            )}
-          </div>
           )
         })}
       </div>
-
-      {coreModules.length > 0 && (
-        <div className="border rounded-xl overflow-hidden bg-muted/30">
-          <div className="px-5 py-3 border-b">
-            <p className="text-sm font-semibold">Always-on</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Core modules — no master switch. Per-role access is still configurable on the Roles tab.
-            </p>
-          </div>
-          <div className="divide-y">
-            {coreModules.map(m => (
-              <div key={m.key} className="px-5 py-3">
-                <p className="text-sm font-medium">{m.label}</p>
-                <p className="text-xs text-muted-foreground">{m.description}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+      {always.length > 0 && <p className="text-sm text-muted-foreground">Always on: {always.map(m => m.label).join(', ')}. Who sees them is set in each role.</p>}
+    </>
   )
 }
 
-// ──────────────────────────────────────────────────────────
-// Roles tab — list + permission matrix editor
-// ──────────────────────────────────────────────────────────
-
-function RolesPanel() {
+// ── Roles ───────────────────────────────────────────────────────
+function Roles({ roles, modules, isOwner, onOpen }) {
   const api = useApi()
-  const qc  = useQueryClient()
-  const [editing, setEditing] = useState(null)
-  const [creating, setCreating] = useState(false)
-  // Deleting a custom role asks first, in the row (no browser popup).
-  const [confirmDelete, setConfirmDelete] = useState(null)
-
-  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
-  const isOwner = me?.role === 'owner' || me?.is_platform_admin
-
-  const { data: roles = [], isLoading } = useQuery({
-    queryKey: ['access-roles'],
-    queryFn:  () => api.get('/access/roles'),
-  })
-
-  const { data: modules = [] } = useQuery({
-    queryKey: ['access-modules'],
-    queryFn:  () => api.get('/access/modules'),
-  })
-
+  const qc = useQueryClient()
   const remove = useMutation({
-    mutationFn: (id) => api.delete(`/access/roles/${id}`),
-    onSuccess: () => { setConfirmDelete(null); qc.invalidateQueries({ queryKey: ['access-roles'] }) },
+    mutationFn: id => api.delete(`/access/roles/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['access-roles'] }),
   })
-
-  if (isLoading) return <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-
-  if (editing || creating) {
-    const role = editing ?? null
-    return <RoleEditor role={role} modules={modules} onClose={() => { setEditing(null); setCreating(false) }} />
-  }
-
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          4 built-in roles ship with the platform. Edit their permissions or add custom roles
-          for finer-grained access (e.g. &ldquo;Manager&rdquo;, &ldquo;Host&rdquo;).
-        </p>
-        {isOwner && (
-          <button onClick={() => setCreating(true)}
-            className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 touch-manipulation">
-            <Plus className="w-4 h-4" /> New role
-          </button>
-        )}
-      </div>
-
-      <div className="border rounded-xl overflow-hidden bg-background divide-y">
+    <>
+      <ErrorNote error={remove.error} />
+      <div className="rounded-xl border divide-y overflow-hidden">
         {roles.map(r => (
-          <div key={r.id} className="flex items-center hover:bg-accent/50 transition-colors" data-testid="access-role-row" data-role-id={r.id}>
-          <button type="button" onClick={() => setEditing(r)}
-            className="flex-1 min-w-0 flex items-center gap-4 px-5 py-3 text-left touch-manipulation">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-medium truncate">{r.label}</p>
-                {r.is_builtin && (
-                  <span className="text-[10px] inline-flex items-center gap-0.5 rounded-full bg-blue-100 text-blue-700 px-1.5 py-0.5">
-                    <Lock className="w-2.5 h-2.5" /> built-in
-                  </span>
-                )}
-                {!r.is_active && (
-                  <span className="text-[10px] rounded-full bg-gray-200 text-gray-600 px-1.5 py-0.5">inactive</span>
-                )}
-                {r.role_description && (
-                  <span className="text-[10px] rounded-full bg-emerald-100 text-emerald-700 px-1.5 py-0.5" data-testid="access-role-described">role description</span>
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground truncate">
-                {r.description || <span className="italic">(no description)</span>}
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                key: <span className="font-mono">{r.key}</span>
-              </p>
-            </div>
-          </button>
-            {isOwner && !r.is_builtin && (confirmDelete === r.id ? (
-              <div className="flex items-center gap-1.5 pr-3 shrink-0">
-                <span className="text-xs text-muted-foreground hidden sm:inline">Delete {r.label}?</span>
-                <button type="button" onClick={() => remove.mutate(r.id)} disabled={remove.isPending} data-testid="access-role-delete-yes"
-                  className="px-4 rounded bg-destructive text-destructive-foreground text-xs font-medium min-h-[48px] disabled:opacity-50 touch-manipulation">
-                  Delete
-                </button>
-                <button type="button" onClick={() => { setConfirmDelete(null); remove.reset() }}
-                  className="px-4 rounded border text-xs min-h-[48px] touch-manipulation">
-                  Keep
-                </button>
-              </div>
-            ) : (
-              <button type="button" onClick={() => { remove.reset(); setConfirmDelete(r.id) }} aria-label={`Delete role ${r.label}`} data-testid="access-role-delete"
-                className="mr-3 p-2 shrink-0 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 min-w-[48px] min-h-[48px] inline-flex items-center justify-center touch-manipulation">
-                <Trash2 className="w-4 h-4" />
-              </button>
-            ))}
+          <div key={r.id} className="flex items-center gap-1 pr-2 bg-background" data-testid="access-role-row" data-role-id={r.id}>
+            {/* kit-ok: a whole row that opens */}
+            <button type="button" onClick={() => onOpen(r)} className="flex-1 min-w-0 flex items-center gap-3 px-4 py-3 min-h-[72px] text-left hover:bg-muted touch-manipulation">
+              <span className="flex-1 min-w-0">
+                <span className="flex flex-wrap items-center gap-2 text-base font-semibold"><span className="break-words min-w-0">{r.label}</span>
+                  {!r.is_builtin && <Chip>Your own</Chip>}{!r.is_active && <Chip tone="due">Not in use</Chip>}{r.role_description && <Chip tone="info" testid="access-role-described">Has a description</Chip>}</span>
+                {r.description && <span className="block text-sm break-words">{r.description}</span>}
+                <span className="block text-sm text-muted-foreground">{roleSummary(r, modules)}</span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" aria-hidden="true" />
+            </button>
+            {isOwner && !r.is_builtin && <ConfirmDelete big label={'Delete ' + r.label} confirmLabel="Yes, delete it" disabled={remove.isPending} onConfirm={() => remove.mutate(r.id)} />}
           </div>
         ))}
       </div>
-      {remove.error && (
-        <p className="text-xs text-destructive" data-testid="access-role-delete-error">{remove.error?.body?.error || remove.error.message}</p>
-      )}
-    </div>
+      <p className="text-sm text-muted-foreground">Owner, Admin, Operator and Viewer are here from the start. {isOwner ? 'Change what they can do, or make a role of your own, such as Host.' : 'An owner changes them.'}</p>
+    </>
   )
 }
 
-// ──────────────────────────────────────────────────────────
-// Role editor: the role's details, then the permission matrix per module.
+// ── One role: its details, then what it can see and change ──────
 //
-// Each card saves itself (design rule 5): Save details (Create role for a
-// new one, which takes the permissions set so far) and Save permissions,
-// which sends only the permissions, so neither card's unsaved edits are
-// saved or lost by the other's Save. Back with anything unsaved asks first.
+// Each part saves itself (design rule 5): the details (Add the role for a new
+// one, which takes the access set so far) and the access, which sends only
+// the permissions, so neither part's unsaved edits are saved or lost by the
+// other's Save. Leaving with anything unsaved asks first.
 //
 // `base` is the last saved copy of the role. It follows each save's reply
 // and the roles list (['access-roles'], polled every few seconds for a while
@@ -362,7 +195,6 @@ function RolesPanel() {
 // editor opened with would otherwise go stale under it. A field the person
 // hasn't changed here follows the newer copy; one they have keeps their
 // words, and for the description a note offers the saved one.
-// ──────────────────────────────────────────────────────────
 
 const PEPPER_POLL_MS  = 4_000
 const PEPPER_POLL_FOR = 20 * 60_000
@@ -373,7 +205,7 @@ const savedSig = r => sortedJson({
   role_description: r?.role_description ?? null, permissions: r?.permissions ?? {},
 })
 
-function RoleEditor({ role, modules, onClose }) {
+function RoleEditor({ role, modules, groups, onClose }) {
   const api = useApi()
   const qc  = useQueryClient()
 
@@ -381,20 +213,17 @@ function RoleEditor({ role, modules, onClose }) {
   const isOwner = me?.role === 'owner' || me?.is_platform_admin
   const ask = useAsk()
   const canAsk = isOwner && !!ask?.canAskAi
+  const leave = useLeaveQuestion()
+  const [find, setFind] = useState('')
 
   const [base, setBase]               = useState(role ?? null)
   const isNew = !base
 
   const [label, setLabel]             = useState(role?.label || '')
-  const [key, setKey]                 = useState(role?.key   || '')
   const [description, setDescription] = useState(role?.description || '')
   const [roleDescription, setRoleDescription] = useState(role?.role_description ?? null)
   const [active, setActive]           = useState(role?.is_active ?? true)
   const [permissions, setPermissions] = useState(role?.permissions || {})
-  const [detailsError, setDetailsError] = useState(null)
-  const [permsError, setPermsError]     = useState(null)
-  const [justSaved, setJustSaved]       = useState(null)   // 'details' | 'permissions'
-  const [leaving, setLeaving]           = useState(null)   // 'top' | 'bottom': Back asked
   const [newerDescription, setNewerDescription] = useState(false)
   const [pepperAskedAt, setPepperAskedAt] = useState(null)
 
@@ -412,7 +241,10 @@ function RoleEditor({ role, modules, onClose }) {
     refetchInterval: () => (pepperAskedAt && Date.now() - pepperAskedAt < PEPPER_POLL_FOR ? PEPPER_POLL_MS : false),
   })
   const listed = base ? roles?.find(r => r.id === base.id) : null
+  const clash = isNew && label.trim() && nameTaken(label, roles ?? []) ? 'There is a role with that name already.' : null
 
+  // Owners always manage Logins (the API holds to it): the one right that puts every other back.
+  const stays = key => key === 'team' && !!base?.is_builtin && base.key === 'owner'
   const setPerm = (modKey, level) => setPermissions(p => ({ ...p, [modKey]: level }))
   // Pepper reads the saved description, so suggesting waits for a Save.
   // Compared as stored (sameDoc): the editor's JSON carries attrs the saved
@@ -420,16 +252,13 @@ function RoleEditor({ role, modules, onClose }) {
   const descriptionSaved = sameDoc(roleDescription, base?.role_description)
 
   const detailsChanged = isNew
-    ? !!(label.trim() || key.trim() || description.trim() || storedDoc(roleDescription))
+    ? !!(label.trim() || description.trim() || storedDoc(roleDescription) || Object.values(permissions).some(l => l && l !== 'none'))
     : label.trim() !== (base.label || '').trim()
       || description.trim() !== (base.description || '').trim()
       || active !== (base.is_active ?? true)
       || !descriptionSaved
   const permKeys = [...new Set([...Object.keys(permissions), ...Object.keys(base?.permissions || {})])]
   const permsChanged = permKeys.some(k => (permissions[k] ?? null) !== (base?.permissions?.[k] ?? null))
-  const unsaved = detailsChanged || permsChanged
-  // The menu and the search ask before they leave these; Back asks below, in its own words.
-  useUnsavedWork(unsaved && !!isOwner)
 
   // A newer saved copy becomes the baseline. `sent` holds what a save from
   // here just sent: those fields take the reply's copy (the API cleans the
@@ -491,27 +320,23 @@ function RoleEditor({ role, modules, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listed])
 
-  function saved(row, sent, card) {
+  function saved(row, sent) {
     adopt(row, sent)
-    setJustSaved(card)
-    setLeaving(null)
     qc.invalidateQueries({ queryKey: ['access-roles'] })
     qc.invalidateQueries({ queryKey: ['me'] })
   }
 
-  // The details card: label, key (new role), description, role description,
+  // The details: name (a new role's key comes from it), description, role description,
   // active. Only what changed is sent; the role description only when it was
   // changed here, so one Pepper saved meanwhile stays.
   const saveDetails = useMutation({
     mutationFn: ({ id, body }) => id ? api.patch(`/access/roles/${id}`, body) : api.post('/access/roles', body),
-    onSuccess: (row, { body }) => saved(row, body, 'details'),
-    onError: (e) => setDetailsError(e?.body?.error || e.message),
+    onSuccess: (row, { body }) => saved(row, body),
   })
   function onSaveDetails() {
-    setDetailsError(null)
     if (isNew) {
       return saveDetails.mutate({ body: {
-        key: key.trim(), label: label.trim(), description: description.trim() || null,
+        key: keyFor(label, roles ?? []), label: label.trim(), description: description.trim() || null,
         role_description: roleDescription, is_active: active, sort_order: 99, permissions,
       } })
     }
@@ -523,15 +348,13 @@ function RoleEditor({ role, modules, onClose }) {
     saveDetails.mutate({ id: base.id, body })
   }
 
-  // The permissions card sends the permissions alone: unsaved details stay
+  // The access sends the permissions alone: unsaved details stay
   // in their card, neither saved nor lost.
   const savePerms = useMutation({
     mutationFn: ({ id, body }) => api.patch(`/access/roles/${id}`, body),
-    onSuccess: (row, { body }) => saved(row, body, 'permissions'),
-    onError: (e) => setPermsError(e?.body?.error || e.message),
+    onSuccess: (row, { body }) => saved(row, body),
   })
   function onSavePerms() {
-    setPermsError(null)
     savePerms.mutate({ id: base.id, body: { permissions } })
   }
 
@@ -551,226 +374,92 @@ function RoleEditor({ role, modules, onClose }) {
     setNewerDescription(false)
   }
 
-  function back(where) {
-    if (unsaved && isOwner) setLeaving(where)
-    else onClose()
-  }
-
-  const unsavedWords = detailsChanged && permsChanged ? 'The role details and the permissions are not saved.'
-    : detailsChanged ? 'The role details are not saved.' : 'The permissions are not saved.'
-  const leaveConfirm = (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-role-leave">
-      <p className="text-sm w-full">
-        <span className="font-medium">Leave without saving?</span> {unsavedWords}
-      </p>
-      <button type="button" onClick={onClose} data-testid="access-role-leave-yes"
-        className="px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium min-h-[48px] touch-manipulation">
-        Leave
-      </button>
-      <button type="button" onClick={() => setLeaving(null)} data-testid="access-role-leave-no"
-        className="px-4 rounded-md border bg-background text-sm font-medium min-h-[48px] touch-manipulation">
-        Keep editing
-      </button>
-    </div>
-  )
-
-  // Under each card's Save: what state the card is in, in words.
-  const detailsStatus = saveDetails.isPending ? 'Saving...'
-    : isNew ? (!label.trim() || !key.trim() ? 'Add a label and a key first.' : 'Not created yet.')
-    : !label.trim() ? 'Add a label first.'
-    : detailsChanged ? 'Unsaved changes.'
-    : justSaved === 'details' ? 'Saved.' : 'No changes to save.'
-  const detailsCanSave = isNew ? !!(label.trim() && key.trim()) : !!label.trim() && detailsChanged
-  const permsStatus = savePerms.isPending ? 'Saving...'
-    : permsChanged ? 'Unsaved changes.'
-    : justSaved === 'permissions' ? 'Saved.' : 'No changes to save.'
+  const q = find.trim().toLowerCase()
+  const areas = byArea(modules, groups)
+    .map(g => ({ ...g, modules: g.modules.filter(m => !q || (g.label + ' ' + m.label + ' ' + (m.description || '') + ' ' + (m.use || '')).toLowerCase().includes(q)) }))
+    .filter(g => g.modules.length)
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <button type="button" onClick={() => back('top')} data-testid="access-role-back"
-          className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1 px-2 -ml-2 min-h-[48px] touch-manipulation">
-          <X className="w-4 h-4" /> Back
-        </button>
-        {base?.is_builtin && (
-          <span className="text-xs inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-700 px-2 py-1">
-            <Lock className="w-3 h-3" /> Built-in role — permissions can be edited, key cannot
-          </span>
-        )}
-      </div>
-      {leaving === 'top' && leaveConfirm}
-
-      <div className="border rounded-xl overflow-hidden bg-background" data-testid="access-role-details">
-        <div className="px-5 py-3 section-head">
-          <h2 className="text-sm font-semibold">{isNew ? 'New role' : `Edit: ${base.label}`}</h2>
-        </div>
-        <div className="p-5 space-y-4">
-          <div>
-            <label className="text-sm font-medium block mb-1">Label</label>
-            <input value={label} onChange={e => setLabel(e.target.value)} disabled={!isOwner}
-              placeholder="Manager" data-testid="access-role-label"
-              className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50" />
-          </div>
-          {isNew && (
-            <div>
-              <label className="text-sm font-medium block mb-1">Key</label>
-              <p className="text-xs text-muted-foreground mb-1">
-                Lowercase identifier (a-z, 0-9, _, -). Cannot be changed later.
-              </p>
-              <input value={key} onChange={e => setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))}
-                placeholder="manager" data-testid="access-role-key"
-                className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary font-mono" />
-            </div>
-          )}
-          <div>
-            <label className="text-sm font-medium block mb-1">Description</label>
-            <textarea value={description} onChange={e => setDescription(e.target.value)} disabled={!isOwner}
-              rows={2} data-testid="access-role-short"
-              className="w-full border rounded-md px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50" />
-          </div>
-          <div data-testid="access-role-description">
-            <p className="text-sm font-medium mb-0.5">Role description</p>
-            <p className="text-xs text-muted-foreground mb-1">
-              Like a job description: what this role does day to day. {ASSISTANT_NAME} reads it to suggest pages to the people in this role.
-            </p>
-            {!isOwner && !roleDescription ? (
-              <p className="text-sm text-muted-foreground italic border rounded-md px-3 py-2 bg-muted/20">No role description yet.</p>
-            ) : (
-              <RichTextJsonEditor value={roleDescription} onChange={setRoleDescription} readOnly={!isOwner}
-                label="Role description" testId="access-role-description-editor"
-                placeholder="For example: runs the pass at lunch, checks the fridges, orders from the suppliers on Mondays." />
-            )}
-            {isOwner && newerDescription && !descriptionSaved && (
-              <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-role-newer">
-                <p className="text-sm">
-                  A newer role description was saved while you were editing, for example by {ASSISTANT_NAME}. Your words in the box are not saved.
-                </p>
-                <div className="flex flex-wrap items-center gap-2 mt-2">
-                  <button type="button" onClick={showSavedDescription} data-testid="access-role-newer-show"
-                    className="px-4 rounded-md border bg-background text-sm font-medium min-h-[48px] touch-manipulation">
-                    Show the saved description
-                  </button>
-                  <span className="text-xs text-muted-foreground">This replaces your unsaved words in the box.</span>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title={isNew ? 'New role' : base.label} says={isNew ? 'Name it, then say what it can see and change.' : roleSummary({ ...base, permissions }, modules)}>
+        {me && <ViewOnly perm={{ loaded: true, canManage: isOwner }} />}
+        <Btn onClick={() => leave(onClose)} data-testid="access-role-back"><ChevronLeft className="w-4 h-4" /> All roles</Btn>
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-6">
+          <Section testid="access-role-details">
+            <Field label="Name"><input value={label} onChange={e => setLabel(e.target.value)} disabled={!isOwner} maxLength={60} placeholder="e.g. Host" autoFocus={isNew} data-testid="access-role-label" className={inputCls} /></Field>
+            <Field label="In a line" hint="Shown in the list of roles.">
+              <input value={description} onChange={e => setDescription(e.target.value)} disabled={!isOwner} maxLength={500} placeholder="e.g. Greets guests and runs the book" data-testid="access-role-short" className={inputCls} />
+            </Field>
+            <div data-testid="access-role-description" className="space-y-2">
+              <div>
+                <p className="text-sm font-medium">What they do day to day</p>
+                <p className="text-sm text-muted-foreground">Like a job description. {ASSISTANT_NAME} reads it to suggest pages to the people in this role.</p>
+              </div>
+              {!isOwner && !roleDescription ? <p className="text-sm text-muted-foreground">Nothing written yet.</p> : (
+                <RichTextJsonEditor value={roleDescription} onChange={setRoleDescription} readOnly={!isOwner}
+                  label="Role description" testId="access-role-description-editor"
+                  placeholder="For example: runs the pass at lunch, checks the fridges, orders from the suppliers on Mondays." />
+              )}
+              {isOwner && newerDescription && !descriptionSaved && (
+                <Note testid="access-role-newer">
+                  <span className="block">A newer one was saved while you were writing, for example by {ASSISTANT_NAME}. Your words here aren&apos;t saved.</span>
+                  <Btn className="mt-2 text-foreground" onClick={showSavedDescription} data-testid="access-role-newer-show">Use the saved one in place of mine</Btn>
+                </Note>
+              )}
+              {canAsk && (
+                <div className="flex flex-wrap gap-2">
+                  <Btn onClick={askToWrite} data-testid="access-role-ask-write"><Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to help write it</Btn>
+                  {!isNew && base.role_description && <Btn onClick={askToSuggest} disabled={!descriptionSaved} data-testid="access-role-ask-suggest"><Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to suggest pages</Btn>}
                 </div>
-              </div>
-            )}
-            {canAsk && (
-              <div className="flex flex-wrap gap-2 mt-2">
-                <button type="button" onClick={askToWrite} data-testid="access-role-ask-write"
-                  className="inline-flex items-center gap-2 rounded-md border px-4 min-h-[48px] text-sm font-medium touch-manipulation hover:bg-accent">
-                  <Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to help write it
-                </button>
-                {!isNew && base.role_description && (
-                  <button type="button" onClick={askToSuggest} disabled={!descriptionSaved} data-testid="access-role-ask-suggest"
-                    className="inline-flex items-center gap-2 rounded-md border px-4 min-h-[48px] text-sm font-medium touch-manipulation hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed">
-                    <Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to suggest pages
-                  </button>
-                )}
-              </div>
-            )}
-            {canAsk && !isNew && base.role_description && !descriptionSaved && (
-              <p className="text-xs text-muted-foreground mt-1">Save first: {ASSISTANT_NAME} suggests pages from the saved description.</p>
-            )}
-          </div>
-          {!isNew && (
-            <label className="inline-flex items-center gap-2 text-sm min-h-[48px] touch-manipulation">
-              <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} disabled={!isOwner}
-                data-testid="access-role-active" className="w-5 h-5" />
-              Active
-            </label>
-          )}
-        </div>
-        {/* Each foot's Save and its words sit at the start: Pepper's drawer,
-            open while the person writes the description, covers the right. */}
-        {isOwner && (
-          <div className="px-5 py-3 border-t flex flex-wrap items-center gap-3" data-testid="access-role-details-foot">
-            <button type="button" onClick={onSaveDetails} data-testid="access-role-details-save"
-              disabled={!detailsCanSave || saveDetails.isPending}
-              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-5 min-h-[48px] inline-flex items-center gap-2 touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed">
-              {saveDetails.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {isNew ? 'Create role' : 'Save details'}
-            </button>
-            <p className={cn('text-xs', detailsChanged && !isNew ? 'text-amber-700 font-medium' : 'text-muted-foreground')}
-              data-testid="access-role-details-status" aria-live="polite">
-              {detailsStatus}
-            </p>
-            {detailsError && <p className="text-xs text-destructive w-full" data-testid="access-role-details-error">{detailsError}</p>}
-          </div>
-        )}
-      </div>
-
-      {/* Permission matrix */}
-      <div className="border rounded-xl overflow-hidden bg-background" data-testid="access-role-permissions">
-        <div className="px-5 py-3 section-head">
-          <h2 className="text-sm font-semibold">Permissions</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Module-level access. <span className="font-mono">none</span> = hidden, <span className="font-mono">view</span> = read-only,
-            <span className="font-mono"> manage</span> = full edit. Some modules also offer <span className="font-mono">use</span>:
-            the everyday work without the setup. Each of those rows says what Use allows.
-          </p>
-        </div>
-        <div className="divide-y">
-          {modules.map(m => (
-            <div key={m.key} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-medium">{m.label}</p>
-                  {!m.is_enabled && (
-                    <span className="text-[10px] rounded-full bg-gray-200 text-gray-600 px-1.5 py-0.5">disabled at tenant</span>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground">{m.description}</p>
-                {m.use && (
-                  <p className="text-xs text-sky-800 mt-0.5" data-testid="access-use-hint">Use: {m.use}</p>
-                )}
-              </div>
-              <div className="flex items-center gap-1 rounded-md border p-0.5 shrink-0 self-start sm:self-auto" data-testid="access-levels" data-module={m.key}>
-                {(m.levels ?? LEVELS).map(lvl => (
-                  <button key={lvl} data-level={lvl} aria-pressed={permissions[m.key] === lvl}
-                    onClick={() => isOwner && setPerm(m.key, lvl)}
-                    disabled={!isOwner}
-                    className={cn(
-                      'px-3 py-1.5 text-xs font-medium rounded capitalize touch-manipulation min-h-[32px] disabled:cursor-not-allowed',
-                      permissions[m.key] === lvl
-                        ? LEVEL_COLOURS[lvl]
-                        : 'text-muted-foreground hover:bg-accent',
-                    )}>
-                    {lvl}
-                  </button>
-                ))}
-              </div>
+              )}
+              {canAsk && !isNew && base.role_description && !descriptionSaved && <p className="text-sm text-muted-foreground">Save first: {ASSISTANT_NAME} suggests pages from the saved one.</p>}
             </div>
-          ))}
-        </div>
-        {isOwner && (
-          <div className="px-5 py-3 border-t flex flex-wrap items-center gap-3" data-testid="access-role-perms-foot">
-            {isNew ? (
-              <p className="text-xs text-muted-foreground">These are saved with the role when you press Create role, above.</p>
-            ) : (
-              <>
-                <button type="button" onClick={onSavePerms} data-testid="access-role-perms-save"
-                  disabled={!permsChanged || savePerms.isPending}
-                  className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-5 min-h-[48px] inline-flex items-center gap-2 touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed">
-                  {savePerms.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Save permissions
-                </button>
-                <p className={cn('text-xs', permsChanged ? 'text-amber-700 font-medium' : 'text-muted-foreground')}
-                  data-testid="access-role-perms-status" aria-live="polite">
-                  {permsStatus}
-                </p>
-                {permsError && <p className="text-xs text-destructive w-full" data-testid="access-role-perms-error">{permsError}</p>}
-              </>
+            {!isNew && <Check checked={active} onChange={setActive} disabled={!isOwner} label="In use" hint="Offered when you invite someone or change a role." testid="access-role-active" />}
+            {isOwner && (
+              <SaveRow dirty={detailsChanged} mutation={saveDetails} onSave={onSaveDetails} label={isNew ? 'Add the role' : 'Save the details'} disabled={!label.trim() || !!clash} testid="access-role-details-foot"
+                refused={detailsChanged && (!label.trim() || clash) ? <span className="text-amber-800">{clash || 'Give the role a name.'}</span> : null} />
             )}
-          </div>
-        )}
-      </div>
+          </Section>
 
-      {leaving === 'bottom' && leaveConfirm}
-      <div className="flex gap-2 pb-6">
-        <button type="button" onClick={() => back('bottom')} data-testid="access-role-back-bottom"
-          className="text-sm font-medium rounded-md border bg-background px-4 min-h-[48px] touch-manipulation">
-          Back to roles
-        </button>
+          <div className="space-y-4" data-testid="access-role-permissions">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex-1 basis-72">
+                <h2 className="text-lg font-extrabold">What it can see and change</h2>
+                <p className="text-sm text-muted-foreground">View: look, change nothing. Use: the everyday work, where it is offered. Manage: all of it, the setup too.</p>
+              </div>
+              <label className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input value={find} onChange={e => setFind(e.target.value)} placeholder="Find a page" aria-label="Find a page" className={cn(inputCls, 'pl-9')} />
+              </label>
+            </div>
+            {areas.map(g => (
+              <Section key={g.key} title={g.label} hint={g.off ? 'Switched off for everyone, so nobody sees these now.' : null} bodyClass="p-0">
+                <div className="divide-y bg-background">
+                  {g.modules.map(m => (
+                    <div key={m.key} className="px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                      <div className="flex-1 basis-60 min-w-0">
+                        <p className="text-sm font-semibold">{m.label}</p>
+                        <p className="text-sm text-muted-foreground">{m.description}</p>
+                        {m.use && <p className="text-sm text-muted-foreground" data-testid="access-use-hint">Use: {m.use}</p>}
+                        {stays(m.key) && <p className="text-sm font-medium" data-testid="access-stays">Owners always manage this, so there is always someone who can change a role.</p>}
+                      </div>
+                      <div data-testid="access-levels" data-module={m.key}>
+                        <Segmented value={permissions[m.key] ?? 'none'} disabled={!isOwner || (stays(m.key) && permissions[m.key] === 'manage')} label={m.label} onChange={lvl => setPerm(m.key, lvl)}
+                          options={(m.levels ?? LEVELS).map(lvl => ({ value: lvl, label: LEVEL_WORDS[lvl] || lvl }))} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Section>
+            ))}
+            {!areas.length && <p className="text-sm text-muted-foreground">No page matches that.</p>}
+            {isOwner && (isNew
+              ? <p className="text-sm text-muted-foreground">These are saved with the role: tap Add the role, above.</p>
+              : <div className="sticky -bottom-10 bg-background pt-3 pb-4 border-t"><SaveRow dirty={permsChanged} mutation={savePerms} onSave={onSavePerms} label="Save what it can do" testid="access-role-perms-foot" /></div>)}
+          </div>
+        </div>
       </div>
     </div>
   )

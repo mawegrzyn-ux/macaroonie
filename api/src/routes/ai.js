@@ -81,7 +81,7 @@ import { ACTION_LABELS } from '../../../shared/pepperActions.js'
 import { wantsStream, eventStream, errorEvent } from '../ai/sse.js'
 import { staffInstructions, ownFieldsFor } from '../ai/prompts.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
-import { ASSISTANT_NAME, MESSAGE_MAX } from '../../../shared/assistant.js'
+import { ASSISTANT_NAME, MESSAGE_MAX, NOT_SET_UP } from '../../../shared/assistant.js'
 import { IMAGE_MAKER_KEYS } from '../../../shared/imageMakers.js'
 import { chatMarkdown, chatExportName, cleanTitle, chatSearchWords, TITLE_MAX } from '../../../shared/chatExport.js'
 import { publicOrigin } from './mcpOauth.js'
@@ -148,7 +148,7 @@ function mcpOrigin() {
 }
 
 async function staffChatAllowed(req) {
-  if (!(await chatConfigured())) throw httpError(503, ASSISTANT_NAME + ' isn\'t set up on this server yet.')
+  if (!(await chatConfigured())) throw httpError(503, NOT_SET_UP)
   const settings = await getAiSettings(req.tenantId)
   if (!settings.staff_enabled) throw httpError(403, ASSISTANT_NAME + ' is switched off for this restaurant group.')
   if (await permissionLevel(req, 'ai_assistant') === 'none') throw httpError(403, 'You don\'t have access to ' + ASSISTANT_NAME + '.')

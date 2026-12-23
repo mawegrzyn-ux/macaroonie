@@ -1776,13 +1776,13 @@ function TenantLegalSection({ tenantSite }) {
         {names && (
           <div className="pt-2 border-t space-y-1 text-xs" data-testid="legal-names">
             <p><span className="text-muted-foreground">Legal name on these pages: </span><strong>{names.legal.name}</strong></p>
-            {legalUsing && <p className="text-muted-foreground">{legalUsing}. Add your company's own name in <Link to="/settings" className="underline">Settings, Your business</Link>.</p>}
+            {legalUsing && <p className="text-muted-foreground">{legalUsing}. Add your company's own name in <Link to="/settings?tab=business" className="underline">Settings, Your business</Link>.</p>}
             <p className="text-muted-foreground">
               The pages say {'{legal_name}'} and {'{brand}'} where the names go, filled in each time they are shown, so a name change shows without making them again.
             </p>
             {!names.details?.privacy_email && (
               <p className="text-amber-700" data-testid="legal-no-email">
-                Your Privacy page has no address to write to. Add a privacy contact email in <Link to="/settings" className="underline">Settings, Your business</Link>, then make fresh copies.
+                Your Privacy page has no address to write to. Add a privacy contact email in <Link to="/settings?tab=business" className="underline">Settings, Your business</Link>, then make fresh copies.
               </p>
             )}
           </div>
@@ -3179,9 +3179,12 @@ function AllergenRow({ row, onChange, onRemove }) {
 function AllergensSection({ config }) {
   const api = useApi()
   const qc  = useQueryClient()
+  // The venue's own: without venue_id the save is refused and the read is empty.
+  const venueId = config.venue_id
   const { data = NOT_LOADED } = useQuery({
-    queryKey: ['website-allergens'],
-    queryFn:  () => api.get('/website/allergens'),
+    queryKey: ['website-allergens', venueId],
+    queryFn:  () => api.get(`/website/allergens?venue_id=${venueId}`),
+    enabled:  !!venueId,
   })
   const initial = useMemo(() => ({
     info_type:       data.info_type || 'document',
@@ -3193,8 +3196,8 @@ function AllergensSection({ config }) {
   const dirty = JSON.stringify(state) !== JSON.stringify(initial)
 
   const save = useMutation({
-    mutationFn: () => api.post('/website/allergens', state),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['website-allergens'] }),
+    mutationFn: () => api.post(`/website/allergens?venue_id=${venueId}`, state),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['website-allergens', venueId] }),
   })
 
   return (
@@ -3815,7 +3818,7 @@ const IDENTITY_PARTS = {
   all:   ['site_name', 'tagline', 'logo_url', 'favicon_url', 'og_image_url'],
 }
 
-export function BrandIdentitySection({ venueId = null, part = 'all', title, description }) {
+export function BrandIdentitySection({ venueId = null, part = 'all', title, description, onDirty }) {
   const api = useApi()
   const qc  = useQueryClient()
   const isVenue  = !!venueId
@@ -3836,6 +3839,7 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
   const [state, setState] = useState(initial)
   useEffect(() => setState(initial), [initial])
   const dirty = JSON.stringify(state) !== JSON.stringify(initial)
+  useEffect(() => { onDirty?.(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
   const [saveError, setSaveError]   = useState(null)
   const [savedFlash, setSavedFlash] = useState(false)
 
@@ -3935,7 +3939,7 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
   )
 }
 
-export function BrandThemeSection({ venueId = null, onSaved }) {
+export function BrandThemeSection({ venueId = null, onSaved, onDirty }) {
   const api = useApi()
   const qc  = useQueryClient()
   const { canManage } = usePermission('website')
@@ -3953,6 +3957,7 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
   const baseline = useMemo(() => mergeTheme(brand.theme), [brand.theme])
   useEffect(() => setTheme(mergeTheme(brand.theme)), [brand.theme])
   const dirty = JSON.stringify(theme) !== JSON.stringify(baseline)
+  useEffect(() => { onDirty?.(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
   const [saveError, setSaveError]   = useState(null)
   const [savedFlash, setSavedFlash] = useState(false)
 

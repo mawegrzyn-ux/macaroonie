@@ -32,7 +32,7 @@ test('Cash reconciliation offers Use, and the role keeps it', async () => {
   assert.deepEqual(levelsOf('cash_recon'), ['none', 'view', 'use', 'manage'])
   assert.equal(workLevel('cash_recon'), 'use')
   const mods = await ok(owner.get('/api/access/modules'))
-  assert.match(mods.find(m => m.key === 'cash_recon').use, /Fill in and submit days/)
+  assert.match(mods.find(m => m.key === 'cash_recon').use, /Fill in days and send them in/)
   assert.equal((await ok(cashier.get('/api/me'))).permissions.cash_recon, 'use')
 })
 

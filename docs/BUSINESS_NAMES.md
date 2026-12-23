@@ -22,7 +22,7 @@ Read from main at commit 8f788fe (5 Dec 2026). Nothing was changed or run. Revis
 
 | Field | Where on screen | Who can change it | What it is for |
 |---|---|---|---|
-| **Account name** | Platform > Tenants > Create tenant / Edit > Name | Macaroonie platform admins only. A group cannot rename itself. | The group's account: the account switcher, sign-in and invitation screens. Also sent to Stripe once, when the group first connects Stripe (not when the account is made). |
+| **Account name** | Platform > Groups > New group / Change > Name | Macaroonie platform admins only. A group cannot rename itself. | The group's account: the account switcher, sign-in and invitation screens. Also sent to Stripe once, when the group first connects Stripe (not when the account is made). |
 | **Brand name** | Brand & theme > Brand identity > Brand name. Also the New location wizard's Brand step. | Website Manage | "Your restaurant group's name, shown across every location." The box has no grey text, so when it is empty it shows nothing. A group with the Website module switched off cannot set it at all. |
 | **Site name** | Website > Look & layout > Website name and sharing > Site name | Website Manage | "Shown in the website header next to the logo and in the footer. Leave empty to use the brand name." |
 | **A location's Site name** | Website > pick a location > Give a location its own look > Brand identity > Site name | Website Manage | Part of a location's own look. Making the look copies the group's Site name into it. The New location wizard copies Site name, or else Brand name. |

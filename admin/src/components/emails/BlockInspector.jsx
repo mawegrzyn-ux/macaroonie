@@ -1,16 +1,15 @@
 // components/emails/BlockInspector.jsx (emails)
 //
 // One block's settings in the guest email designer (the email designer's
-// spec 2.2 and 4.3): segmented choices, toggles, colours, the rich text
-// editor, pictures from the Media library, Move to and Delete. It opens under
+// spec 2.2 and 4.3): choices, ticks, colours, the rich text editor, pictures
+// from the Media library, Move to and Delete, all the kit's. It opens under
 // the block's row in the block list (a block in a section's column: under
 // its section, at the list's full width).
 //
 // A colour is one of the brand's colour tokens (primary, accent, text,
-// muted, border, card, outer: they follow each location's Brand & theme) or
+// muted, border, card, outer: they follow each venue's Brand & theme) or
 // a colour of its own (ColourPicker, #rrggbb); a section's background can
-// also be none. Delete asks "Are you sure?" on the page, never in a browser
-// pop-up. View only: everything is shown in a ReadOnlyFieldset, the editor
+// also be none. Delete asks first, in the page. View only: everything is shown in a ReadOnlyFieldset, the editor
 // read only, the picture without its drop and remove.
 //
 // A text or footer block has Write this with Pepper under its words (the
@@ -21,12 +20,12 @@
 // writing... and Stop waiting sits beside it. The row closes when the answer
 // is put in.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { AlignLeft, AlignCenter, AlignRight, ArrowRightLeft, Sparkles, Trash2 } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { ColourPicker, Swatch } from '@/components/ColourPicker'
 import { PicturePick } from '@/components/media/PicturePick'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { Ask, Btn, Check, Field, NumberBox, Segmented, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import {
   BLOCK_LABELS, COLUMN_TYPES, HEADING_SIZES, LIMITS, LOGO_SIZES, PADDING, SPACER_HEIGHTS, IMAGE_WIDTH, newId,
@@ -39,45 +38,10 @@ const TOKEN_LABELS = {
   primary: 'Primary', accent: 'Accent', text: 'Text', muted: 'Muted', border: 'Border', card: 'Card', outer: 'Outer',
 }
 
-/** Choices in a row of 48 px buttons. options: [{ value, label, icon? }]. */
-export function Segmented({ label, value, options, onChange, testId, className }) {
-  return (
-    <div className={className} data-testid={testId}>
-      {label && <p className="text-xs font-medium mb-1">{label}</p>}
-      <div className="inline-flex flex-wrap rounded-md border overflow-hidden" role="group" aria-label={label}>
-        {options.map(o => {
-          const Icon = o.icon
-          const on = String(value) === String(o.value)
-          return (
-            <button key={String(o.value)} type="button" onClick={() => onChange(o.value)} aria-pressed={on}
-              title={o.title || o.label} aria-label={Icon && !o.text ? o.label : undefined}
-              className={cn('min-h-[48px] min-w-[48px] px-3 text-sm inline-flex items-center justify-center gap-1.5 border-r last:border-r-0 touch-manipulation',
-                on ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-accent')}>
-              {Icon && <Icon className="w-4 h-4" />}
-              {(!Icon || o.text) && o.label}
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-/** A setting that is on or off, with its words. */
-export function ToggleRow({ label, hint, value, onChange, testId }) {
-  return (
-    <button type="button" role="switch" aria-checked={!!value} onClick={() => onChange(!value)} data-testid={testId}
-      className="w-full flex items-center gap-3 text-left min-h-[48px] touch-manipulation">
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm">{label}</span>
-        {hint && <span className="block text-[11px] text-muted-foreground">{hint}</span>}
-      </span>
-      <span className={cn('relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors', value ? 'bg-primary' : 'bg-muted-foreground/30')}>
-        <span className={cn('inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform', value ? 'translate-x-6' : 'translate-x-1')} />
-      </span>
-    </button>
-  )
-}
+/** One of a few choices, under its name. options: [{ value, label, icon? }]. */
+const Choice = ({ label, value, options, onChange, testId }) => (
+  <Field group label={label}><Segmented label={label} value={value} options={options} onChange={onChange} testid={testId} /></Field>
+)
 
 const ALIGN_OPTIONS = [
   { value: 'left', label: 'Left', icon: AlignLeft },
@@ -86,73 +50,45 @@ const ALIGN_OPTIONS = [
 ]
 
 function AlignChoice({ value, onChange }) {
-  return <Segmented label="Line up" value={value} options={ALIGN_OPTIONS} onChange={onChange} />
+  return <Choice label="Line up" value={value} options={ALIGN_OPTIONS} onChange={onChange} />
 }
 
 /**
- * A colour: the brand's tokens as swatches (their colours at this location),
+ * A colour: the brand's tokens as swatches (their colours at this venue),
  * none when `allowNone`, then a colour of its own.
  */
 function ColourChoice({ label, value, onChange, tokens, colours, allowNone = false, fallback }) {
   const own = /^#[0-9a-f]{6}$/i.test(value || '') ? value : null
+  const none = value === 'none' || value === 'transparent'
   return (
-    <div>
-      <p className="text-xs font-medium mb-1">{label}</p>
+    <Field group label={label}>
       <div className="flex flex-wrap gap-1 mb-2" role="group" aria-label={label + ': brand colours'}>
-        {allowNone && (
-          <button type="button" onClick={() => onChange('none')} aria-pressed={value === 'none' || value === 'transparent'}
-            className={cn('h-12 px-3 rounded-md border text-sm touch-manipulation',
-              value === 'none' || value === 'transparent' ? 'ring-2 ring-primary ring-offset-1' : 'hover:bg-accent')}>
-            None
-          </button>
-        )}
+        {allowNone && <Btn onClick={() => onChange('none')} aria-pressed={none} className={none ? 'border-2 border-foreground' : undefined}>None</Btn>}
         {tokens.map(t => (
           <span key={t} className="inline-flex flex-col items-center">
             <Swatch hex={colours?.[t] || '#ffffff'} label={TOKEN_LABELS[t]} active={value === t} onClick={() => onChange(t)} size="touch" />
-            <span className="text-[10px] text-muted-foreground mt-0.5">{TOKEN_LABELS[t]}</span>
+            <span className="text-xs text-muted-foreground mt-0.5">{TOKEN_LABELS[t]}</span>
           </span>
         ))}
       </div>
       <ColourPicker label="Or a colour of its own" value={own} optional placeholder="Brand colour" size="touch"
         themeSwatches={false} fallback={colours?.[fallback] || null}
         onChange={hex => onChange(hex || fallback)} />
-    </div>
-  )
-}
-
-/** A whole number box that lets the box be empty while typing (general.md). */
-function NumberBox({ label, value, min, max, onChange }) {
-  const [text, setText] = useState(String(value))
-  useEffect(() => setText(String(value)), [value])
-  return (
-    <label className="block">
-      <span className="text-xs font-medium block mb-1">{label}</span>
-      <input type="number" inputMode="numeric" min={min} max={max} value={text}
-        onChange={e => {
-          setText(e.target.value)
-          const n = Math.round(Number(e.target.value))
-          if (e.target.value !== '' && Number.isFinite(n) && n >= min && n <= max) onChange(n)
-        }}
-        onBlur={() => setText(String(value))}
-        className="w-28 h-12 border rounded-md px-3 text-sm bg-background touch-manipulation" />
-    </label>
+    </Field>
   )
 }
 
 /** Where a picture comes from: the Media library, or a typed https:// address. */
 function PictureChoice({ label, url, onChange, readOnly, note }) {
   return (
-    <div>
-      <p className="text-xs font-medium mb-1">{label}</p>
+    <Field group label={label} hint={note}>
       <div className="flex items-start gap-3">
         <PicturePick url={url || null} onChange={v => onChange(v || '')} scope="emails" size="wide" contain
           disabled={readOnly} label={label.toLowerCase()} testId="email-picture-pick" />
         <input value={url || ''} onChange={e => onChange(e.target.value.trim())} readOnly={readOnly}
-          placeholder="or an https:// address" aria-label={label + ': address'}
-          className="flex-1 min-w-0 h-12 border rounded-md px-3 text-sm bg-background touch-manipulation" />
+          placeholder="or an https:// address" aria-label={label + ': address'} className={inputCls + ' flex-1 min-w-0'} />
       </div>
-      {note && <p className="text-[11px] text-muted-foreground mt-1">{note}</p>}
-    </div>
+    </Field>
   )
 }
 
@@ -166,10 +102,9 @@ function BlockPepper({ blockId, pepper }) {
   const again = (pepper.wrote || []).includes(blockId)
   return (
     <div className="space-y-2">
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} disabled={!!pepper.busy} data-testid="email-block-pepper"
-        className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation disabled:opacity-50">
+      <Btn onClick={() => setOpen(o => !o)} aria-expanded={open} disabled={!!pepper.busy} data-testid="email-block-pepper">
         <Sparkles className="w-4 h-4" />{(again ? 'Write it again with ' : 'Write this with ') + ASSISTANT_NAME}
-      </button>
+      </Btn>
       {open && (
         <AskRow testId="email-block-pepper-row" writing={pepper.writing === blockId} busy={!!pepper.busy}
           placeholder="For example: mention we hold tables for 15 minutes" onStop={pepper.stop}
@@ -192,7 +127,8 @@ export function targetLabel(target, blocks, listName) {
  * @param block     { id, type, data }
  * @param onChange  (data) => void
  * @param ctx       { fields, kind, tokens (colours by token), readOnly, problems,
- *                    onDelete, targets, onMove, listName, blocks, pepper? (the
+ *                    onDelete, targets, onMove, listName, blocks, where?
+ *                    (words for a block shown away from its row), pepper? (the
  *                    designer's Write this with Pepper; the look passes none) }
  */
 export function BlockInspector({ block, onChange, ctx }) {
@@ -201,6 +137,7 @@ export function BlockInspector({ block, onChange, ctx }) {
   const set = patch => onChange({ ...d, ...patch })
   const tokenList = Object.keys(TOKEN_LABELS)
   const [asking, setAsking] = useState(null)   // 'delete' | 'move' | null
+  const name = (BLOCK_LABELS[block.type] || 'block').toLowerCase()
   const targets = (ctx.targets || []).filter(t => t.parent.kind === 'top' || COLUMN_TYPES.includes(block.type))
 
   let body = null
@@ -212,7 +149,7 @@ export function BlockInspector({ block, onChange, ctx }) {
       const cols = d.columns || []
       body = (
         <>
-          <Segmented label="Columns" value={cols.length} testId="email-section-columns"
+          <Choice label="Columns" value={cols.length} testId="email-section-columns"
             options={[{ value: 1, label: 'One' }, { value: 2, label: 'Two' }]}
             onChange={n => {
               if (n === cols.length) return
@@ -222,9 +159,9 @@ export function BlockInspector({ block, onChange, ctx }) {
             }} />
           <ColourChoice label="Background" value={d.background} onChange={v => set({ background: v })} tokens={tokenList}
             colours={tokens} allowNone fallback="none" />
-          <Segmented label="Space round it" value={d.padding} onChange={v => set({ padding: v })}
+          <Choice label="Space round it" value={d.padding} onChange={v => set({ padding: v })}
             options={Object.keys(PADDING).map(k => ({ value: k, label: k[0].toUpperCase() + k.slice(1) }))} />
-          <p className="text-[11px] text-muted-foreground">Two columns sit side by side on wide screens and one under the other on phones and in some mail apps.</p>
+          <p className="text-sm text-muted-foreground">Two columns sit side by side on a computer, and one under the other on phones and in some mail apps.</p>
         </>
       )
       break
@@ -234,7 +171,7 @@ export function BlockInspector({ block, onChange, ctx }) {
         <>
           <LineInput label="Heading" value={d.text} onChange={v => set({ text: v })} fields={fields} maxLength={LIMITS.heading}
             readOnly={readOnly} testId="email-heading-text" />
-          <Segmented label="Size" value={d.size} onChange={v => set({ size: v })}
+          <Choice label="Size" value={d.size} onChange={v => set({ size: v })}
             options={HEADING_SIZES.map((s, i) => ({ value: s, label: ['Large', 'Medium', 'Small'][i] }))} />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
           <ColourChoice label="Colour" value={d.colour} onChange={v => set({ colour: v })} tokens={tokenList} colours={tokens} fallback="text" />
@@ -245,9 +182,9 @@ export function BlockInspector({ block, onChange, ctx }) {
       words = <RichText doc={d.doc} onChange={doc => set({ doc })} fields={fields} readOnly={readOnly && !busy} busy={busy} label="Text" testId="email-rich-text" />
       body = (
         <>
-          <Segmented label="Size" value={d.size} onChange={v => set({ size: v })} options={[{ value: 15, label: 'Normal' }, { value: 13, label: 'Small' }]} />
+          <Choice label="Size" value={d.size} onChange={v => set({ size: v })} options={[{ value: 15, label: 'Normal' }, { value: 13, label: 'Small' }]} />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
-          <Segmented label="Colour" value={d.colour} onChange={v => set({ colour: v })} options={[{ value: 'text', label: 'Text' }, { value: 'muted', label: 'Muted' }]} />
+          <Choice label="Colour" value={d.colour} onChange={v => set({ colour: v })} options={[{ value: 'text', label: 'Text' }, { value: 'muted', label: 'Muted' }]} />
         </>
       )
       break
@@ -259,11 +196,11 @@ export function BlockInspector({ block, onChange, ctx }) {
           <LineInput label="Words for the picture" value={d.alt} onChange={v => set({ alt: v })} maxLength={LIMITS.alt} readOnly={readOnly}
             hint="Shown when a mail app hides pictures, and read out by screen readers." />
           <div className="flex flex-wrap items-end gap-3">
-            <Segmented label="Width" value={d.width === 'full' ? 'full' : 'set'}
+            <Choice label="Width" value={d.width === 'full' ? 'full' : 'set'}
               options={[{ value: 'full', label: 'Full width' }, { value: 'set', label: 'Set width' }]}
               onChange={v => set({ width: v === 'full' ? 'full' : (d.width === 'full' ? 300 : d.width) })} />
             {d.width !== 'full' && (
-              <NumberBox label="Pixels" value={d.width} min={IMAGE_WIDTH.min} max={IMAGE_WIDTH.max} onChange={n => set({ width: n })} />
+              <Field label="Pixels wide"><NumberBox value={d.width} min={IMAGE_WIDTH.min} max={IMAGE_WIDTH.max} onChange={n => n != null && set({ width: n })} /></Field>
             )}
           </div>
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
@@ -277,11 +214,11 @@ export function BlockInspector({ block, onChange, ctx }) {
           <LineInput label="Words on the button" value={d.label} onChange={v => set({ label: v })} fields={fields}
             maxLength={LIMITS.buttonLabel} readOnly={readOnly} testId="email-button-label" />
           <LinkInput label="Link" value={d.link} onChange={v => set({ link: v })} fields={fields} readOnly={readOnly} testId="email-button-link" />
-          <Segmented label="Style" value={d.style} onChange={v => set({ style: v })}
+          <Choice label="Style" value={d.style} onChange={v => set({ style: v })}
             options={[{ value: 'filled', label: 'Filled' }, { value: 'outline', label: 'Outline' }]} />
           <ColourChoice label="Colour" value={d.colour} onChange={v => set({ colour: v })} tokens={tokenList} colours={tokens} fallback="primary" />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
-          <ToggleRow label="Full width" value={d.full_width} onChange={v => set({ full_width: v })} />
+          <Check label="Full width" checked={!!d.full_width} onChange={v => set({ full_width: v })} />
         </>
       )
       break
@@ -289,16 +226,16 @@ export function BlockInspector({ block, onChange, ctx }) {
       body = (
         <>
           <ColourChoice label="Colour" value={d.colour} onChange={v => set({ colour: v })} tokens={tokenList} colours={tokens} fallback="border" />
-          <Segmented label="Thickness" value={d.thickness} onChange={v => set({ thickness: v })}
+          <Choice label="Thickness" value={d.thickness} onChange={v => set({ thickness: v })}
             options={[{ value: 1, label: 'Thin' }, { value: 2, label: 'Thick' }]} />
-          <Segmented label="Space round it" value={d.space} onChange={v => set({ space: v })}
+          <Choice label="Space round it" value={d.space} onChange={v => set({ space: v })}
             options={[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }]} />
         </>
       )
       break
     case 'spacer':
       body = (
-        <Segmented label="Height" value={d.height} onChange={v => set({ height: v })}
+        <Choice label="Height" value={d.height} onChange={v => set({ height: v })}
           options={SPACER_HEIGHTS.map(h => ({ value: h, label: h + ' px' }))} />
       )
       break
@@ -308,10 +245,10 @@ export function BlockInspector({ block, onChange, ctx }) {
         <>
           <LineInput label="Heading (optional)" value={d.heading} onChange={v => set({ heading: v })} fields={fields}
             maxLength={LIMITS.heading} readOnly={readOnly} />
-          <p className="text-[11px] text-muted-foreground">The email's own details, filled in when it is sent.</p>
+          <p className="text-sm text-muted-foreground">The email's own details, filled in when it is sent.</p>
           {opts.map(o => (
-            <ToggleRow key={o.key} label={o.label} value={d.options?.[o.key] ?? !!o.default}
-              onChange={v => set({ options: { ...(d.options || {}), [o.key]: v } })} testId={'email-detail-' + o.key} />
+            <Check key={o.key} label={o.label} checked={d.options?.[o.key] ?? !!o.default}
+              onChange={v => set({ options: { ...(d.options || {}), [o.key]: v } })} testid={'email-detail-' + o.key} />
           ))}
         </>
       )
@@ -320,12 +257,12 @@ export function BlockInspector({ block, onChange, ctx }) {
     case 'logo':
       body = (
         <>
-          <Segmented label="Size" value={d.size} onChange={v => set({ size: v })}
+          <Choice label="Size" value={d.size} onChange={v => set({ size: v })}
             options={LOGO_SIZES.map(s => ({ value: s, label: s + ' px' }))} />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
           <PictureChoice label="A picture of its own (optional)" url={d.src} onChange={v => set({ src: v })} readOnly={readOnly}
             note="Left empty, the brand's logo from Brand & theme. PNG, JPEG or GIF. Pick a logo with its own background so it shows in dark mode." />
-          <ToggleRow label="Links to the website" value={d.link_to_site} onChange={v => set({ link_to_site: v })} />
+          <Check label="Links to the website" checked={!!d.link_to_site} onChange={v => set({ link_to_site: v })} />
         </>
       )
       break
@@ -333,8 +270,8 @@ export function BlockInspector({ block, onChange, ctx }) {
       words = <RichText doc={d.doc} onChange={doc => set({ doc })} fields={fields} readOnly={readOnly && !busy} busy={busy} label="Footer words" testId="email-footer-text" />
       body = (
         <>
-          <ToggleRow label="Legal lines" hint="From Settings > Your business." value={d.legal} onChange={v => set({ legal: v })} />
-          <ToggleRow label="Privacy policy link" value={d.privacy_link} onChange={v => set({ privacy_link: v })} />
+          <Check label="Legal lines" hint="From Settings > Your business." checked={!!d.legal} onChange={v => set({ legal: v })} />
+          <Check label="Privacy policy link" checked={!!d.privacy_link} onChange={v => set({ privacy_link: v })} />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
         </>
       )
@@ -344,57 +281,38 @@ export function BlockInspector({ block, onChange, ctx }) {
   }
 
   return (
-    <div className="border-t border-b bg-muted/20 px-3 py-3 space-y-3" data-testid="email-inspector" data-block-id={block.id}>
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{BLOCK_LABELS[block.type]} settings</p>
+    <div className="px-3 pt-3 pb-4 space-y-4" data-testid="email-inspector" data-block-id={block.id}>
+      {/* Under a section, away from its own row: say which block this is. */}
+      {ctx.where && <p className="text-sm font-extrabold">{BLOCK_LABELS[block.type]} {ctx.where}</p>}
       <Problems list={problems} />
       {words && <ReadOnlyFieldset disabled={readOnly}>{words}</ReadOnlyFieldset>}
       {/* Outside the fieldset, so its Stop waiting works while the rest is locked. */}
       {words && ctx.pepper?.canAsk && <BlockPepper blockId={block.id} pepper={ctx.pepper} />}
-      <ReadOnlyFieldset disabled={readOnly} className="space-y-3">
+      <ReadOnlyFieldset disabled={readOnly} className="space-y-4">
         {body}
       </ReadOnlyFieldset>
-      {!readOnly && (
-        <div className="pt-1 space-y-2">
+      {!readOnly && (asking === 'delete' ? (
+        <div data-testid="email-block-delete-ask">
+          <Ask title={'Delete the ' + name + '?'} text={(block.type === 'columns' ? 'The blocks in it go too. ' : '') + 'It is gone from the email once you save.'}
+            yes="Yes, delete it" no="Keep it" testid="email-block-delete" onYes={() => { setAsking(null); ctx.onDelete() }} onNo={() => setAsking(null)} />
+        </div>
+      ) : (
+        <div className="space-y-2">
           <div className="flex flex-wrap gap-2">
-            {targets.length > 0 && (
-              <button type="button" onClick={() => setAsking(a => (a === 'move' ? null : 'move'))} aria-expanded={asking === 'move'}
-                className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation">
-                <ArrowRightLeft className="w-4 h-4" />Move to
-              </button>
-            )}
-            <button type="button" onClick={() => setAsking(a => (a === 'delete' ? null : 'delete'))} aria-expanded={asking === 'delete'}
-              data-testid="email-block-delete"
-              className="min-h-[48px] px-3 rounded-md border border-destructive/40 text-destructive text-sm inline-flex items-center gap-1.5 hover:bg-destructive/5 touch-manipulation">
-              <Trash2 className="w-4 h-4" />Delete
-            </button>
+            {targets.length > 0 && <Btn onClick={() => setAsking(a => (a === 'move' ? null : 'move'))} aria-expanded={asking === 'move'}><ArrowRightLeft className="w-4 h-4" />Move to</Btn>}
+            <Btn onClick={() => setAsking('delete')} data-testid="email-block-delete"><Trash2 className="w-4 h-4" />Delete</Btn>
           </div>
           {asking === 'move' && (
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Move the block to">
+            <div className="flex flex-wrap gap-2" role="group" aria-label={'Move the ' + name + ' to'}>
               {targets.map(t => (
-                <button key={t.key + ':' + t.at} type="button" disabled={t.current}
-                  onClick={() => { setAsking(null); ctx.onMove(t) }}
-                  className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent disabled:opacity-50 touch-manipulation">
+                <Btn key={t.key + ':' + t.at} disabled={t.current} onClick={() => { setAsking(null); ctx.onMove(t) }}>
                   {targetLabel(t, ctx.blocks, ctx.listName)}{t.current ? ' (here now)' : ''}
-                </button>
+                </Btn>
               ))}
             </div>
           )}
-          {asking === 'delete' && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 space-y-2" role="alert" data-testid="email-block-delete-ask">
-              <p className="text-sm">
-                Are you sure? This deletes the {BLOCK_LABELS[block.type].toLowerCase()}
-                {block.type === 'columns' ? ' and the blocks in it' : ''}. It isn't saved until you press Save.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => setAsking(null)}
-                  className="min-h-[48px] px-4 rounded-md border text-sm hover:bg-accent touch-manipulation">Keep it</button>
-                <button type="button" onClick={() => { setAsking(null); ctx.onDelete() }} data-testid="email-block-delete-yes"
-                  className="min-h-[48px] px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation">Yes, delete it</button>
-              </div>
-            </div>
-          )}
         </div>
-      )}
+      ))}
     </div>
   )
 }
