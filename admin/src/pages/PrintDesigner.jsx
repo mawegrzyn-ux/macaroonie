@@ -22,7 +22,7 @@
 // that something collects tickets for (not one plugged into a kiosk).
 
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Loader2, Printer, ScrollText } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -33,8 +33,8 @@ import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import {
   Btn, Check, ConfirmDelete, EmptyPage, ErrorNote, Field, Modal, Note, Pick, Section, Segmented, SortableRows, errorText, inputCls,
 } from '@/components/kit'
-import { Picks, usePosVenue, usePosSetup } from '@/components/pos/shared'
-import { DesignerBar, useUndo } from '@/components/layout/designer'
+import { GoTo, Picks, usePosVenue, usePosSetup } from '@/components/pos/shared'
+import { DesignerBar, freshCopy, useUndo } from '@/components/layout/designer'
 import {
   BLOCK_TYPES, KITCHEN_FIELDS, RECEIPT_FIELDS, TEXT_KEYS, SAMPLES, TITLE_MAINS, PRINT_AS, SAMPLE_RECEIPT_LINK,
   normaliseVariation, applyVariation, blockSummary, sampleTicket, canRemove, printAsOf,
@@ -81,7 +81,10 @@ function PrintDesigner() {
   const { venues, venueId: storeVenueId } = usePosVenue({ keepsWork: true })
   const { data: design, error, isLoading } = useQuery({ queryKey: ['print-design', id], queryFn: () => api.get('/pos/print-designs/' + id) })
   const [doc, setDoc] = useState(null) // { draft: { name, layout }, variation: { texts, hidden } }: what is on screen
-  const [base, setBase] = useState(null) // the same as last saved
+  const now = useRef(null)
+  now.current = doc
+  const [base, setBase] = useState(null) // the same as the server has it
+  const [others, setOthers] = useState(false) // someone else saved it under changes made here
   const [openKey, setOpenKey] = useState(null) // the design and venue `doc` is of
   const [where, setWhere] = useState('')
   const [selId, setSelId] = useState(null)
@@ -91,25 +94,32 @@ function PrintDesigner() {
   const [testing, setTesting] = useState(false)
   const { data: venueSetup } = usePosSetup(where || null)
 
-  const companyDirty = !!doc && !same(doc.draft, base.draft)
-  const venueDirty = !!doc && !!where && !same(doc.variation, base.variation)
-  const dirty = companyDirty || venueDirty
+  // Everywhere the design is changed, at one venue its words there: the part a save sends.
+  const part = where ? 'variation' : 'draft'
+  const dirty = !!doc && !same(doc[part], base[part])
   useUnsavedWork(canManage && dirty)
   const history = useUndo(doc, setDoc, { key: openKey, off: !canManage })
   const show = (d, at) => {
     const next = { draft: { name: d.name, layout: d.layout }, variation: variationOf(d, at) }
     setDoc(next)
     setBase(next)
+    setOthers(false)
     setOpenKey(d.id + ':' + at)
   }
   // A design is put on screen as it opens. A fresh copy (after a save, or
-  // someone else's change) comes in only while nothing here is unsaved.
+  // someone else's change) goes on screen while nothing here is unsaved;
+  // else it is what Discard shows, and the page says so when it changed what
+  // is being changed here.
   useEffect(() => {
     if (!design) return
     if (openKey === design.id + ':' + where) {
       const next = { draft: { name: design.name, layout: design.layout }, variation: variationOf(design, where) }
-      if (dirty || same(next, doc)) return
-      history.quietly(() => show(design, where))
+      if (same(next, base)) return
+      const how = freshCopy({ base: base[part], draft: doc[part], fresh: next[part] })
+      if (how === 'take' || !dirty) return history.quietly(() => show(design, where))
+      setBase(next)
+      history.quietly(() => setDoc({ ...next, [part]: doc[part] }))
+      if (how === 'theirs') setOthers(true)
     } else { setWhere(''); setSelId(null); show(design, '') }
   }, [design]) // eslint-disable-line react-hooks/exhaustive-deps
   const pickWhere = v => { setWhere(v); setSelId(null); show(design, v) }
@@ -122,16 +132,20 @@ function PrintDesigner() {
     mutationFn: sent => (where
       ? api.put(`/pos/print-designs/${id}/variations/${where}`, { texts: sent.variation.texts, hidden: sent.variation.hidden })
       : api.put('/pos/print-designs/' + id, { name: sent.draft.name.trim() || design.name, layout: sent.draft.layout })),
-    onSuccess: (_, sent) => {
-      // Changed while it was being saved: that is still to save.
-      setBase(sent)
+    onSuccess: (out, sent) => {
+      // As the server tidied it. What was changed while it was being saved is still to save.
+      const kept = { ...sent, [part]: where ? { texts: out.texts, hidden: out.hidden } : { name: out.name, layout: out.layout } }
+      setBase(kept)
+      setOthers(false)
+      if (now.current === sent && !same(kept, sent)) history.quietly(() => setDoc(kept))
       qc.invalidateQueries({ queryKey: ['print-design', id] })
       qc.invalidateQueries({ queryKey: ['print-designs'] })
     },
   })
 
   const back = () => navigate('/pos/print-designs')
-  if (error) {
+  // Not here, or deleted while nothing was unsaved. A check in the background that failed leaves the design where it is.
+  if (error && (!doc || (error.status === 404 && !dirty))) {
     return (
       <div className="p-6 max-w-3xl space-y-3">
         <EmptyPage icon={ScrollText} title="This design isn't here" text="It may have been deleted, or it couldn't be read just now."><Btn kind="main" onClick={back}>See the designs</Btn></EmptyPage>
@@ -190,7 +204,7 @@ function PrintDesigner() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <DesignerBar name={draft.name.trim() || design.name} back="All designs" onBack={back} backTestid="pd-back" perm={perm}
-        dirty={dirty} history={history} save={save} onSave={() => save.mutate(doc)} saveTestid="pd-save" onDiscard={() => { save.reset(); setDoc(base) }} discardTestid="pd-discard">
+        dirty={dirty} history={history} save={save} onSave={() => save.mutate(doc)} saveTestid="pd-save" onDiscard={() => { save.reset(); setDoc(base) }} discardTestid="pd-discard" others={others && 'this design'}>
         <Btn className="md:hidden" onClick={() => setPane(x => (x === 'paper' ? 'parts' : 'paper'))} data-testid="pd-pane">{pane === 'paper' ? 'Parts' : 'Preview'}</Btn>
       </DesignerBar>
       <div className="flex-1 min-h-0 flex">
@@ -285,7 +299,7 @@ function PrintDesigner() {
             )}
             {kind === 'receipt' && (
               <p className="text-sm text-muted-foreground max-w-[380px] mx-auto">
-                The name, address and VAT number come from <Link to="/pos/receipts" className="underline font-medium text-foreground">Receipts and payments</Link>
+                The name, address and VAT number come from <GoTo to="/pos/receipts">Receipts and payments</GoTo>
                 {where ? '' : '. Pick a venue to see its own'}.
               </p>
             )}

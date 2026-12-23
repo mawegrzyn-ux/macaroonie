@@ -47,15 +47,17 @@ export function Section() {
         label, link, icon and ring line and colour, each colour at least 3 : 1 on the light page and the dark
         boards; tone ok | warn | bad | muted; <Mono>deviceState()</Mono>, <Mono>lastAction()</Mono>,{' '}
         <Mono>printerState()</Mono> (moved here from the Printers section; it returns{' '}
-        <Mono>[text, tone, word]</Mono>, the word naming the fix: Hub down for a printer on a venue hub that is
-        down, No hub, Set up, Paper low; failed tickets today change the word to &ldquo;3 failed&rdquo; only for a
+        <Mono>[text, tone, word]</Mono>, the word naming the fix: Hub down for a printer whose venue hub is
+        down (the one it is plugged into, or, on the network, every hub of the venue: only hubs take a network
+        printer&apos;s tickets), No hub, Set up, Paper low; Ready only while something that can print it is online, so one
+        plugged into a till that has gone quiet is Not checked, the till may be trading offline; failed tickets today change the word to &ldquo;3 failed&rdquo; only for a
         printer that seemed fine), <Mono>hubCopy()</Mono> for the hub&apos;s copy for trading offline,{' '}
         <Mono>agoText()</Mono>, which the admin&apos;s <Mono>ago()</Mono> now calls).{' '}
         <Mono>techModel(tiles, {'{ light }'})</Mono> gives the groups (worst first, <Mono>badge</Mono> &ldquo;2 of 3
         up&rdquo;), <Mono>techHealth()</Mono> (worst tone with the platform&apos;s <Mono>PLATFORM_LIGHT</Mono>, counts,
         &ldquo;12 up, 1 down&rdquo;) and <Mono>attention</Mono>. A muted tile is <em>not linked</em> when its{' '}
         <Mono>linked</Mono> is false (a device or menu screen not paired) and <em>not checked</em> otherwise (a
-        printer the hub hasn&apos;t checked, a quiet card machine, a paired screen not heard from):{' '}
+        printer the hub hasn&apos;t checked or whose till is quiet, a quiet card machine, a paired screen not heard from):{' '}
         <Mono>mutedWords()</Mono> words them for the health and a group&apos;s badge (&ldquo;1 not linked, 2 not
         checked&rdquo;). <Mono>seenText(tile, now, {'{ short }'})</Mono> the &ldquo;seen 4 min ago&rdquo; (short,
         &ldquo;4 min ago&rdquo;, on the hexagon); <Mono>screenTiles()</Mono> what a menu screen may know (with{' '}
@@ -70,7 +72,7 @@ export function Section() {
         are, not by the <Mono>state</Mono> the server worked out when it read the board. Each tile carries{' '}
         <Mono>until</Mono> and <Mono>then</Mono> (<Mono>runsOut()</Mono>): when its tone and word run out with
         nothing new heard and what they become (an online device Offline at last seen + <Mono>DEVICE_ONLINE_MS</Mono>,
-        a menu screen at + <Mono>SCREEN_ONLINE_MS</Mono>, a printer on a hub Hub down at the hub&apos;s; at most one
+        a menu screen at + <Mono>SCREEN_ONLINE_MS</Mono>, a printer at the last of what can print it; at most one
         change by time per tile). <Mono>ageTiles(tiles, now)</Mono> applies them (and empties the hub&apos;s ring
         from <Mono>ring.at</Mono> with <Mono>copyFresh()</Mono>), <Mono>nextTileChange()</Mono> says when to draw
         again; the page wakes then too (<Mono>useNow(every, wakeAt)</Mono> in <Mono>TechBoardSection.jsx</Mono>), so
@@ -1267,9 +1269,11 @@ export function Section() {
         <Mono>DraftSave</Mono> for a group with its own Save, <Mono>Picks</Mono> (several of a list),{' '}
         <Mono>Fold</Mono> (settings rarely needed) and <Mono>GoTo</Mono> (a link in the words that asks first).{' '}
         <Mono>useDraft()</Mono> goes by <Mono>carry(base, draft, saved)</Mono>: when a fresh copy arrives, what was
-        changed here stays and the rest follows the server. Receipts and payments and Till to cash-up send each
-        group&apos;s own fields to <Mono>PATCH /api/pos/venues/:id/settings</Mono> (every field of it is optional), and
-        Till layouts sends the venue&apos;s two picks on Save, not as a list is picked from.{' '}
+        changed here stays and the rest follows the server. Receipts and payments, Till to cash-up, Till layouts
+        (the venue&apos;s two picks, on Save), Device updates and the kitchen screens&apos; Online orders send{' '}
+        <Mono>PATCH /api/pos/venues/:id/settings</Mono> only the fields that were changed
+        (<Mono>changedOnly(base, form)</Mono>; every field of it is optional), so a page left open never puts back
+        what someone else changed beside it.{' '}
         <Mono>DELETE /api/pos/revenue-streams/:id</Mono> answers <Mono>switched_off</Mono> for a stream with sales, and
         the page says so. Test: <Mono>api/test/till-setup-pages.test.mjs</Mono>.
       </P>

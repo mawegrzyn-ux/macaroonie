@@ -1,45 +1,30 @@
-// Generic editor for blocks that pull content from elsewhere
-// (gallery, hours, contact, etc). Heading + a jump to the section
-// that owns the data.
-import { FormRow } from '../shared'
-import { ExternalLink } from 'lucide-react'
+// Editor for blocks that show what is kept elsewhere (opening hours,
+// contact, PDF menus, allergens): a heading of their own, and the way to the
+// page that holds the rest.
+import { ArrowRight } from 'lucide-react'
+import { Btn } from '@/components/kit'
+import { Hint, Line } from './parts'
 
-const SOURCE_HINT = {
-  gallery:        'Manage images on the dedicated Gallery section. Layout style + size are set there too.',
-  opening_hours:  'Uses the venue\'s booking hours by default. Open Opening hours to advertise different times.',
-  find_us:        'Address + map embed live in the Find us section.',
-  contact:        'Phone, email, social links live in the Contact section.',
-  reservations_widget: 'Pick which venue\'s widget to embed. Its look is set on the Booking widget page.',
-  menu_pdfs:      'Lists the PDFs uploaded in Website > PDF menus. Shows nothing while PDF menus are switched off there.',
-  allergens:      'Manage allergen info in the Allergens section.',
+const FROM = {
+  opening_hours: 'Shows your booking hours, or the times typed in on the Website page, under Opening hours.',
+  contact:       'Shows the phone, email and social links set on the Website page, under Contact.',
+  menu_pdfs:     'Lists the PDFs added on the Website page, under PDF menus. It shows nothing while they are switched off there.',
+  allergens:     'Shows the allergen list or PDF set on the Website page, under Allergens.',
 }
 
+// The section of the Website page that holds it (PageBuilder's onJumpTo).
 const JUMP = {
-  opening_hours: { key: 'hours', label: 'Edit opening hours' },
+  opening_hours: { key: 'hours', label: 'Change the opening hours' },
 }
 
 export function DataBlockEditor({ blockType, data, onChange, onJumpTo }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   const jump = JUMP[blockType]
   return (
-    <div className="space-y-3">
-      <FormRow label="Heading"
-        hint={SOURCE_HINT[blockType] || 'Content for this block lives in another section.'}>
-        <input value={data.heading || ''} onChange={e => set('heading')(e.target.value)}
-          className="w-full text-sm border rounded-md px-2 py-1.5" />
-      </FormRow>
-      {jump && onJumpTo ? (
-        <button type="button" onClick={() => onJumpTo(jump.key)}
-          className="w-full inline-flex items-center justify-center gap-1.5 text-sm border rounded-md px-3 py-2 min-h-[36px] hover:bg-accent">
-          <ExternalLink className="w-3.5 h-3.5" />
-          {jump.label}
-        </button>
-      ) : (
-        <p className="text-xs text-muted-foreground inline-flex items-center gap-1">
-          <ExternalLink className="w-3 h-3" />
-          Content for this block is managed elsewhere — it pulls automatically.
-        </p>
-      )}
+    <div className="space-y-4">
+      <Line label="Heading" value={data.heading} onChange={set('heading')} placeholder="None" />
+      <Hint>{FROM[blockType] || 'The rest fills itself in from what you have set up.'}</Hint>
+      {jump && onJumpTo && <Btn onClick={() => onJumpTo(jump.key)}>{jump.label} <ArrowRight className="w-4 h-4" /></Btn>}
     </div>
   )
 }

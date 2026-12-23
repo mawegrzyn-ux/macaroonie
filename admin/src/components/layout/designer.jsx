@@ -8,13 +8,17 @@
 //
 // Back asks first when something isn't saved (leaveGuard.jsx): the designer
 // says so with useUnsavedWork(). Discard is a step like any other, so Undo
-// brings back what it threw away. Under it, why a Save didn't work.
+// brings back what it threw away. Under it, why a Save didn't work, and with
+// `others` ('this design') that someone else saved it under changes made here
+// (freshCopy() in undoRule.js: Discard then shows theirs).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Redo2, Undo2 } from 'lucide-react'
-import { Btn, Chip, IconBtn, ViewOnly, WorkBar, errorText } from '@/components/kit'
+import { Btn, Chip, IconBtn, Note, ViewOnly, WorkBar, errorText } from '@/components/kit'
 import { useLeaveQuestion } from './leaveGuard'
-import { emptyHistory, noted, stepBack, stepForward, undoKey } from './undoRule.js'
+import { emptyHistory, noted, othersSaved, stepBack, stepForward, undoKey } from './undoRule.js'
+
+export { freshCopy, othersSaved } from './undoRule.js'
 
 /**
  * Undo and Redo over a draft kept in state: every change made to it, by
@@ -80,7 +84,7 @@ export function useUndo(draft, setDraft, { key, off = false } = {}) {
   }
 }
 
-export function DesignerBar({ name, back, onBack, backTestid, dirty, history, save, onSave, saveOff = false, saveTestid, onDiscard, discardTestid, perm, children }) {
+export function DesignerBar({ name, back, onBack, backTestid, dirty, history, save, onSave, saveOff = false, saveTestid, onDiscard, discardTestid, others, perm, children }) {
   const leave = useLeaveQuestion()
   const { canManage } = perm
   return (
@@ -110,6 +114,9 @@ export function DesignerBar({ name, back, onBack, backTestid, dirty, history, sa
         <p role="alert" className="mx-4 mb-2 office:mx-6 rounded-lg border border-red-200 bg-red-50 text-red-800 px-3 py-2 text-sm" data-testid="designer-not-saved">
           <strong>Not saved.</strong> {errorText(save.error)}
         </p>
+      )}
+      {canManage && dirty && others && (
+        <div className="px-4 pb-2 office:px-6"><Note testid="designer-others">{othersSaved(others)}</Note></div>
       )}
     </div>
   )

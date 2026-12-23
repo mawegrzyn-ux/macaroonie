@@ -119,7 +119,7 @@ test('a flow is made switched off, saved with only the company\'s own ids, and s
   assert.deepEqual(saved.problems, [])
   // In words, with the names.
   assert.match(saved.summary, /^When a dish is added, if the channel is zqc bar or Delivery and the order type is Eat in and the dish added is /)
-  assert.match(saved.where, /^Every location · Zqc Front till$/)
+  assert.match(saved.where, /^Every venue · Zqc Front till$/)
   // A channel no location has, and stored as it was saved.
   assert.ok(saved.warnings.some(w => w.code === 'no_channel' && /Delivery/.test(w.message)), JSON.stringify(saved.warnings))
   const [row] = await sql`SELECT name, is_active, flow FROM pos_order_flows WHERE id = ${made.id}`

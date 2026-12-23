@@ -19,6 +19,13 @@ test('a fresh copy from the server never replaces what was typed', () => {
   assert.deepEqual(w.carry(base, { name: 'C', vat: '1', list: [1] }, { name: 'B', vat: '2', list: [1, 2] }), { name: 'C', vat: '2', list: [1, 2] })
 })
 
+test('a save sends only what was changed here', () => {
+  const base = { till: 'a', phone: '', list: [1] }
+  assert.deepEqual(w.changedOnly(base, { till: 'a', phone: 'b', list: [1] }), { phone: 'b' })
+  assert.deepEqual(w.changedOnly(base, { till: '', phone: '', list: [1, 2] }), { till: '', list: [1, 2] })
+  assert.deepEqual(w.changedOnly(base, { ...base }), {})
+})
+
 test('order types, discounts and courses say how they stand', () => {
   assert.equal(w.typesSentence([]), 'No order types yet.')
   assert.equal(w.typesSentence([{ name: 'Eat in', is_active: true }, { name: 'Take out', is_active: true }, { name: 'Old', is_active: false }]),
@@ -29,6 +36,8 @@ test('order types, discounts and courses say how they stand', () => {
   assert.equal(w.discountsSentence([{}, {}]), '2 discounts to pick by name on every till. None needs a manager.')
   assert.equal(w.discountSays({ kind: 'percent', value: 50, scope: 'check' }), 'Takes 50% off the whole check. Anyone signed in on a till can use it.')
   assert.equal(w.discountSays({ kind: 'amount', value: 500, scope: 'line', needs_manager: true }), 'Takes £5.00 off the items staff pick.')
+  assert.equal(w.coursesSentence([{ name: 'Mains', is_active: false }]), 'The one course isn\'t in use.')
+  assert.equal(w.coursesSentence([{ name: 'Mains', is_active: false }, { name: 'Starters', is_active: false }]), 'None of the 2 courses is in use.')
   assert.equal(w.coursesSentence([{ name: 'Starters', is_active: true }, { name: 'Mains', is_active: true, hold_by_default: true }]),
     '2 courses, in the order they go to the kitchen. Mains waits until staff fire it.')
   assert.equal(w.courseSays({ is_active: true, short_name: 'MN', hold_by_default: true }), 'Printed as MN. Waits until staff fire it.')

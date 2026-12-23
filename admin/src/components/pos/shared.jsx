@@ -95,7 +95,8 @@ export function GoTo({ to, children }) {
  * The window that adds or changes one thing on a Store tech list. `problem`
  * is what stops the save, in words, beside the button; `isNew` can be saved
  * as it opens. `remove`: { label, title, text, yes, mutation }, a button at
- * the end that asks first. Nothing can be typed while it saves, so nothing is
+ * the end that asks first. Why a save was refused goes once something is
+ * changed: it was about what stood there then. Nothing can be typed while it saves, so nothing is
  * lost as it closes.
  */
 export function EditWindow({ title, isNew, dirty, problem, save, onSave, saveLabel, remove, onClose, wide, testid, saveTestid, children }) {
@@ -104,12 +105,12 @@ export function EditWindow({ title, isNew, dirty, problem, save, onSave, saveLab
   return (
     <KitModal title={title} onClose={onClose} dirty={dirty} wide={wide} testid={testid}
       footer={<>
-        {save.error && <div className="basis-full"><KitError error={save.error} /></div>}
+        {save.error && !problem && <div className="basis-full"><KitError error={save.error} /></div>}
         <KitBtn kind="main" busy={save.isPending} disabled={!!problem || busy || (!isNew && !dirty)} onClick={onSave} data-testid={saveTestid}>{saveLabel || (isNew ? 'Add' : 'Save changes')}</KitBtn>
         <KitBtn onClick={onClose}>Cancel</KitBtn>
         {problem && (dirty || !isNew) && <span className="basis-40 flex-1 self-center text-sm text-amber-800" role="status" data-testid="window-problem">{problem}</span>}
       </>}>
-      <ReadOnlyFieldset disabled={busy} className="space-y-5">{children}</ReadOnlyFieldset>
+      <div onChange={() => { if (save.isError) save.reset() }}><ReadOnlyFieldset disabled={busy} className="space-y-5">{children}</ReadOnlyFieldset></div>
       {remove && (asking
         ? <Ask title={remove.title} text={remove.text} yes={remove.yes} busy={remove.mutation.isPending} error={remove.mutation.error}
             onYes={() => remove.mutation.mutate()} onNo={() => { remove.mutation.reset(); setAsking(false) }} testid="window-remove" />

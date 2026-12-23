@@ -578,9 +578,11 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
     }
   }
 
+  // Copied: closing the window loses nothing. Not allowed to copy (no permission): it still has to be written down.
+  const copySecret = () => navigator.clipboard?.writeText(secret.value).then(() => setSecret(s => ({ ...s, copied: true })), () => {})
   if (secret) {
     return (
-      <Modal title="Saved" onClose={() => onSaved?.(secret.schedule)} dirty={false}
+      <Modal title="Saved" onClose={() => onSaved?.(secret.schedule)} dirty={!secret.copied} losing="The signing secret isn't shown again. Without it the other app can't check what it is sent."
         footer={<Btn kind="main" onClick={() => onSaved?.(secret.schedule)} data-testid="sched-secret-done">Done</Btn>}>
         <div className="space-y-3" data-testid="sched-secret">
           <p className="text-sm font-semibold">Copy the signing secret now: it isn&apos;t shown again.</p>
@@ -588,7 +590,7 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
             For whoever looks after the other app. Each post carries an X-Macaroonie-Signature header: t=the time,v1=an HMAC-SHA256 of the time, a dot and the body, made with this secret. Check it before trusting a post.
           </p>
           <code className="block break-all rounded-lg border bg-background px-3 py-2 text-sm" data-testid="sched-secret-text">{secret.value}</code>
-          <Btn onClick={() => navigator.clipboard?.writeText(secret.value).catch(() => {})} data-testid="sched-secret-copy">Copy the secret</Btn>
+          <Btn onClick={copySecret} data-testid="sched-secret-copy">{secret.copied ? 'Copied' : 'Copy the secret'}</Btn>
         </div>
       </Modal>
     )

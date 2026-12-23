@@ -862,7 +862,7 @@ function SettingsPanel({ stations, station, view, full, onFull, onKeys, onClose 
         <Keyboard size={20} /> Bump bar and keyboard keys
       </button>
       <div className="text-sm text-white/60 px-1 pt-2">
-        Tickets turn amber after {st.target_mins} min and red after {st.late_mins} min. Stations, timings and the kitchen flows (what goes where) are set in Macaroonie: Store tech, Kitchen screens.
+        Tickets turn amber after {st.target_mins} min and red after {st.late_mins} min. Stations and timings are set in Macaroonie: Store tech, Kitchen screens. What goes where is set on the Kitchen flow designer.
       </div>
       {isOrderLevel(station) && (
         <div className="text-sm text-white/60 px-1" data-testid="kds-tick-note">
@@ -991,7 +991,7 @@ function FlowPanel({ s, names, onClose }) {
         <div className="text-sm text-white/50 px-1">Last switched {whenText(now.switched_at)}{now.switched_by ? ' by ' + now.switched_by : ''}.</div>
       )}
       {liveView
-        ? <div className="text-sm text-white/60 px-1" data-testid="kds-flow-view-only">This is the live view: switch flows on a kitchen screen or in Macaroonie: Store tech, Kitchen screens.</div>
+        ? <div className="text-sm text-white/60 px-1" data-testid="kds-flow-view-only">This is the live view: switch flows on a kitchen screen or in Macaroonie: Store tech, Kitchen flow designer.</div>
         : !canSwitch && <div className="text-sm text-amber-300 px-1">This screen can't switch flows. It can be allowed in Macaroonie: Store tech, Kitchen screens.</div>}
     </Panel>
   )

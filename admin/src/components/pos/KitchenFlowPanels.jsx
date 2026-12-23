@@ -19,7 +19,7 @@ import { PRINT_AS, printAsOf } from '@shared/pos/ticketLayout.js'
 import { usePrepTimes } from './KitchenPrepTimes'
 import { Cards, FindOne, Panel } from './flowParts'
 import { Fold, Picks } from './shared'
-import { KIND_DOES, KIND_MORE, balanceRule, busyRule, count, listWords, stationLine, targetName, targetWords } from './kitchenWords'
+import { KIND_DOES, KIND_MORE, balanceRule, busyRule, count, linkMode, listWords, stationLine, targetName, targetWords } from './kitchenWords'
 
 export const KIND_STRIP = { start: '#71717a', prep: '#0ea5e9', expo: '#f59e0b', runner: '#8b5cf6', board: '#059669', balance: '#f43f5e', printer: '#57534e', sleeper: '#6366f1', setter: '#f97316' }
 
@@ -401,12 +401,13 @@ export function TimerPanel({ timer: t, names, nameOf, canManage, onChange, onRem
 
 // ── A link ──────────────────────────────────────────────────────
 
-const modeOf = link => (link.targets.length ? (link.exclude ? 'except' : 'only') : 'every')
 
 export function LinkPanel({ link, lk, setup, shared, canManage, nameOf, fromBalance, boxSettings, siblings, onChange, onRemove, onClose }) {
   const [q, setQ] = useState('')
-  // Which dishes: every, only these, all but these. The last two with nothing picked yet still take every dish.
-  const [mode, setMode] = useState(() => modeOf(link))
+  // Which dishes: every, only these, all but these. The last two with nothing picked yet still take every dish,
+  // so the one tapped is kept here. Else the link says it (linkMode()): Undo changes the link under this panel.
+  const [tapped, setTapped] = useState(null)
+  const mode = linkMode(link, tapped)
   const kept = useRef([]) // what was picked, for a change of mind after Every dish
   const title = nameOf(link.from) + ' to ' + nameOf(link.to)
   const remove = canManage && <ConfirmDelete text="Take the link out" label="Remove link" confirmLabel="Yes, take it out" onConfirm={onRemove} />
@@ -423,9 +424,12 @@ export function LinkPanel({ link, lk, setup, shared, canManage, nameOf, fromBala
   }
   // A filter entry is { kind, id }, or (a shared flow's streams and tills) { kind, name }.
   const has = t => link.targets.some(x => targetKey(x) === targetKey(t))
-  const toggle = t => onChange({ targets: has(t) ? link.targets.filter(x => targetKey(x) !== targetKey(t)) : [...link.targets, t] })
+  const toggle = t => {
+    setTapped(mode)
+    onChange({ targets: has(t) ? link.targets.filter(x => targetKey(x) !== targetKey(t)) : [...link.targets, t], exclude: mode === 'except' })
+  }
   const pickMode = v => {
-    setMode(v)
+    setTapped(v)
     if (v === 'every') { if (link.targets.length) kept.current = link.targets; onChange({ targets: [], exclude: false }) }
     else onChange({ exclude: v === 'except', targets: link.targets.length ? link.targets : kept.current })
   }

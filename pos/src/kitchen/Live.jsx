@@ -50,7 +50,7 @@ const PREFS_KEY = 'maca_kds_live'
 const ON_MS = 3 * 60_000
 const VIEW_ONLY = 'This is the live view: nothing changes from here. Tap on the kitchen screen itself.'
 const BUMPING_OFF = 'Bumping is off in the live view: switch on Allow bumping at the top of the page first.'
-const WATCH_ONLY = 'Watch only: this link can\'t bump. Open Live view again from Store tech (with Manage) to get one that can.'
+const WATCH_ONLY = 'Watch only: this link can\'t bump. Open the live view again from Store tech, Kitchen screens (with Manage) to get one that can.'
 // The socket's heartbeat (see the socket effect in useKitchenFeed).
 const PING_EVERY_MS = 25000
 const PONG_WAIT_MS = 10000

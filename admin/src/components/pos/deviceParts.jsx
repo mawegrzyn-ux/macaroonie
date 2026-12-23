@@ -10,6 +10,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Ask, Btn, ErrorNote } from '@/components/kit'
 import { withBoard } from './deviceWords'
+import { usePosVenues } from './shared'
 
 /** The time, moving on every 30 seconds, for "last seen 5 minutes ago". */
 export function useNow(every = 30_000) {
@@ -39,6 +40,13 @@ export function useLiveSetup(venueId, setup) {
   const live = useMemo(() => (newer ? withBoard(setup, board.data) : setup), [setup, board.data, newer])
   const now = Math.max(useNow(), board.dataUpdatedAt, readAt)
   return { setup: live, now }
+}
+
+/** " at Ware" for the title of a window that adds something to a venue; '' for a group with one. */
+export function useAtVenue(venueId) {
+  const { venues } = usePosVenues()
+  const name = venues.length > 1 && venues.find(v => v.id === venueId)?.name
+  return name ? ' at ' + name : ''
 }
 
 /** After a device is linked, changed or taken off: both copies are read again. */
@@ -94,7 +102,8 @@ export function Facts({ rows }) {
 
 /**
  * The last row of a window that saves: its button, Cancel, and beside them
- * what went wrong or (`why`) what is still missing. The first moments after a
+ * (`why`) what is still missing, else what went wrong: with something missing
+ * the form has changed since, and the old refusal isn't about it. The first moments after a
  * tap answer nothing, so a button that changes its meaning isn't tapped twice.
  */
 export function WindowFoot({ label, onSave, busy, disabled, onCancel, cancel = 'Cancel', error, why, testid, children }) {
@@ -103,7 +112,7 @@ export function WindowFoot({ label, onSave, busy, disabled, onCancel, cancel = '
       <Btn kind="main" busy={!!busy} disabled={disabled} onClick={onSave} data-testid={testid}>{label}</Btn>
       {onCancel && <Btn disabled={!!busy} onClick={onCancel}>{cancel}</Btn>}
       {children}
-      {(error || why) && <div className="basis-full">{error ? <ErrorNote error={error} /> : <p className="text-sm text-muted-foreground">{why}</p>}</div>}
+      {(error || why) && <div className="basis-full">{why ? <p className="text-sm text-muted-foreground">{why}</p> : <ErrorNote error={error} />}</div>}
     </>
   )
 }

@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { DesignerBar, useUndo } from '@/components/layout/designer'
+import { DesignerBar, freshCopy, useUndo } from '@/components/layout/designer'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn, Check, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, Section, Segmented, SortableRows, Switch, inputCls } from '@/components/kit'
 import { Picks, money } from '@/components/pos/shared'
@@ -52,7 +52,6 @@ function cleanFlow(f) {
   delete n.sort_order
   return n
 }
-const sameFlow = (a, b) => JSON.stringify(cleanFlow(a)) === JSON.stringify(cleanFlow(b))
 
 /**
  * A flow as the designer edits it: normalised, but its words (the name, the
@@ -423,14 +422,17 @@ function Designer({ id }) {
   // What the other kind had, so switching kind and back loses nothing.
   const stash = useRef({})
 
-  // A fresh copy: a draft nobody has touched follows it, one being changed stays.
+  // A fresh copy: a draft nobody has touched follows it, one being changed
+  // stays and the page says that someone else saved it. Discard shows `saved`.
   const last = useRef(null)
+  const [others, setOthers] = useState(false)
   useEffect(() => {
     if (!saved) return
     const was = last.current
     last.current = saved
-    if (now.current && !(was && sameFlow(now.current, was))) return
-    history.quietly(() => setDraft(asDraft(saved)))
+    const how = now.current && was ? freshCopy({ base: cleanFlow(was), draft: cleanFlow(now.current), fresh: cleanFlow(saved) }) : 'take'
+    if (how === 'take') history.quietly(() => setDraft(asDraft(saved)))
+    if (how !== 'same') setOthers(how === 'theirs')
   }, [saved]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
@@ -438,6 +440,8 @@ function Designer({ id }) {
     onSuccess: (out, sent) => {
       // As the server tidied it, unless something was changed while it was saving.
       if (now.current === sent) history.quietly(() => setDraft(asDraft(out)))
+      last.current = out
+      setOthers(false)
       qc.setQueryData(['order-flow', id], out)
       qc.invalidateQueries({ queryKey: ['order-flow', id] })
       qc.invalidateQueries({ queryKey: ['order-flows'] })
@@ -494,7 +498,7 @@ function Designer({ id }) {
     <div className="flex flex-col h-full overflow-hidden">
       <DesignerBar name={f.name.trim() || saved.name} back="Order flows" onBack={() => navigate('/pos/flows')} backTestid="of-back" perm={perm}
         dirty={dirty} history={history} save={save} onSave={() => save.mutate(draft)} saveTestid="of-save" saveOff={blocked}
-        onDiscard={() => { setDraft(asDraft(saved)); save.reset() }} discardTestid="of-discard">
+        onDiscard={() => { setDraft(asDraft(saved)); save.reset() }} discardTestid="of-discard" others={others && 'this flow'}>
         <Switch words checked={f.on} disabled={!canManage} label={f.on ? 'Switch the flow off' : 'Switch the flow on'} onChange={v => set({ on: v })} testid="of-on" />
       </DesignerBar>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10" data-testid="of-scroller">

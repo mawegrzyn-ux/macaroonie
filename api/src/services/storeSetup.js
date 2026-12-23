@@ -588,7 +588,7 @@ const AREAS = {
         })
         if (scr.length) lines.push(plural(scr.length, 'menu screen') + ' showing the same boards, ready to link')
       } else if (plan.devices.menu_screens || (await tx`SELECT 1 FROM screens WHERE tenant_id = ${tenantId} AND venue_id = ${s.from} LIMIT 1`).length) {
-        lines.push('Menu screens left out: they need Screens manage')
+        lines.push('Menu screens left out: they need Menu screens at Manage')
       }
       return lines.length ? lines : ['No devices to copy']
     }
@@ -611,8 +611,8 @@ const AREAS = {
           const code = await nextScreenCode(tx, tenantId, usedCodes)
           await tx`INSERT INTO screens (tenant_id, venue_id, name, short_code, sort_order) VALUES (${tenantId}, ${to}, ${'Menu screen ' + i}, ${code}, ${i})`
         }
-        lines.push(plural(d.menu_screens, 'menu screen') + ', ready to link (pick their boards on the Screens page)')
-      } else lines.push('Menu screens left out: they need Screens manage')
+        lines.push(plural(d.menu_screens, 'menu screen') + ', ready to link (pick their boards on the Menu screens page)')
+      } else lines.push('Menu screens left out: they need Menu screens at Manage')
     }
     return lines
   },

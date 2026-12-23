@@ -18,7 +18,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { ImageIcon, Clock, MapPin, Phone, BookOpen, AlertTriangle, Loader2, Calendar, ShoppingBag, BadgePercent, Star, MessageCircle } from 'lucide-react'
+import { ImageIcon, Clock, MapPin, Phone, BookOpen, AlertTriangle, Loader2, Calendar, BadgePercent, Star, MessageCircle } from 'lucide-react'
 import { promoSummary, promoTerms, promoLink, promoRunning } from '@shared/promotions.js'
 import { isRemovable, menuTags, allergenKey } from '@shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '@shared/menuBlock.js'
@@ -89,7 +89,7 @@ export function FindUsCanvas({ data, onChange, config }) {
         ) : (
           <EmptyPanel Icon={MapPin} title="Find us"
             hint="No address, phone, email or map yet."
-            where={config?.venue_id ? 'Set in Find us for this location' : 'Set in Find us, or put the block on a location page'} offSite />
+            where={config?.venue_id ? 'Set it in Website, Find us' : 'Set it in Website, Find us, or put the block on a venue\'s own page'} offSite />
         )}
       </div>
     </section>
@@ -123,7 +123,7 @@ export function ContactCanvas({ data, onChange, config }) {
           ) : (
             <EmptyPanel Icon={Phone} title="Contact"
               hint="No phone, email or social links yet."
-              where={config?.venue_id ? 'Set in Contact for this location' : 'Set in Contact'} offSite />
+              where="Set it in Website, Contact" offSite />
           )}
         </div>
       </div>
@@ -206,9 +206,9 @@ export function GalleryCanvas({ data, onChange }) {
         ) : resolved.length === 0 ? (
           <EmptyPanel Icon={ImageIcon} title="Gallery"
             hint={source === 'items'
-              ? 'No images selected.'
-              : (categoryId ? 'No images in this category.' : 'No images in your Media library.')}
-            where="Set up the gallery in the block settings or upload images on the Media page" />
+              ? 'No pictures picked yet.'
+              : (categoryId ? 'No pictures in this folder.' : 'No pictures on Media yet.')}
+            where="Choose the pictures in the block's settings, or add some in Media" />
         ) : (
           <div style={gridStyle}>
             {resolved.map(img => {
@@ -282,8 +282,8 @@ export function OpeningHoursCanvas({ data, onChange, config }) {
           <BlockHeading data={data} onChange={onChange} margin="0 0 16px" />
           {!venueId ? (
             <EmptyPanel Icon={Clock} title="Opening hours"
-              hint="This page has no location, so no hours to show."
-              where="Put the block on a location page" offSite="page" />
+              hint="This page isn't one venue's, so there are no hours to show."
+              where="Put the block on a venue's own page" offSite="page" />
           ) : isLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: 24, color: 'var(--c-muted)' }}>
               <Loader2 className="animate-spin" size={20} />
@@ -291,7 +291,7 @@ export function OpeningHoursCanvas({ data, onChange, config }) {
           ) : hours.length === 0 ? (
             <EmptyPanel Icon={Clock} title="Opening hours"
               hint="No hours set yet."
-              where="Set on the Booking hours page, or pick Manual in Opening hours" offSite />
+              where="Set them on Booking hours, or choose Typed in here under Website, Opening hours" offSite />
           ) : (
             // As opening_hours.eta: each sitting on its own line, with its name.
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -343,21 +343,21 @@ export function MenuPdfsCanvas({ data, onChange, config }) {
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <BlockHeading data={data} onChange={onChange} />
         {!venueId ? (
-          <EmptyPanel Icon={BookOpen} title="Menus (PDFs)"
-            hint="PDF menus live per-location, so this block shows nothing on a page shared by several locations."
-            where="Put it on a location page" />
+          <EmptyPanel Icon={BookOpen} title="PDF menus"
+            hint="Each venue has its own PDF menus, so this block shows nothing on a page of the whole website."
+            where="Put it on a venue's own page" />
         ) : !on ? (
           <EmptyPanel Icon={BookOpen} title="Hidden on the website"
-            hint="PDF menus are switched off for this location, so this block shows nothing."
-            where="Switch them on in Website > PDF menus" />
+            hint="This venue's PDF menus are switched off, so this block shows nothing."
+            where="Switch them on in Website, PDF menus" />
         ) : isLoading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 24, color: 'var(--c-muted)' }}>
             <Loader2 className="animate-spin" size={20} />
           </div>
         ) : menus.length === 0 ? (
-          <EmptyPanel Icon={BookOpen} title="Menus (PDFs)"
+          <EmptyPanel Icon={BookOpen} title="PDF menus"
             hint="No PDF menus uploaded yet, so this block shows nothing."
-            where="Upload them in Website > PDF menus" />
+            where="Add them in Website, PDF menus" />
         ) : (
           <div style={{
             display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap',
@@ -397,8 +397,8 @@ export function AllergensCanvas({ data, onChange, config }) {
         <BlockHeading data={data} onChange={onChange} />
         {!venueId ? (
           <EmptyPanel Icon={AlertTriangle} title="Allergens"
-            hint="Allergen info lives per-location."
-            where="Set in Allergens section" />
+            hint="Each venue has its own allergen information."
+            where="Set it in Website, Allergens" />
         ) : isLoading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 24, color: 'var(--c-muted)' }}>
             <Loader2 className="animate-spin" size={20} />
@@ -437,8 +437,8 @@ export function AllergensCanvas({ data, onChange, config }) {
           </table>
         ) : (
           <EmptyPanel Icon={AlertTriangle} title="Allergens"
-            hint="No allergen info yet."
-            where="Set in Allergens section" />
+            hint="No allergen information yet."
+            where="Set it in Website, Allergens" />
         )}
       </div>
     </section>
@@ -578,8 +578,8 @@ export function ReservationsWidgetCanvas({ data, onChange, config }) {
           />
         ) : (
           <EmptyPanel Icon={Calendar} title="Booking widget"
-            hint="No venue resolved."
-            where="Pick a venue on the block, set a default on the tenant site, or attach a venue to this page" />
+            hint="No venue to book at yet."
+            where="Pick a venue in the block's settings" />
         )}
       </div>
     </section>
@@ -641,7 +641,7 @@ export function PromoCtaCanvas({ data, onChange }) {
   if (!p) {
     return (
       <section className="block" style={{ padding: 'var(--blk-pt, 32px) 0 var(--blk-pb, 32px)' }}>
-        <EmptyPanel Icon={isLoading && data.promo_id ? Loader2 : BadgePercent} title="Promo"
+        <EmptyPanel Icon={isLoading && data.promo_id ? Loader2 : BadgePercent} title="Promotion"
           hint={data.promo_id && !isLoading ? 'This promotion no longer exists. Choose another in the block settings.' : 'Choose a promotion in the block settings.'} />
       </section>
     )

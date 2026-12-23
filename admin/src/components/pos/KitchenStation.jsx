@@ -19,7 +19,7 @@ import { STATION_KINDS, KIND_LABELS, isBumpKind, STATUS_LOOKS, STATUS_ANIMS, RUS
 import { ColourPick, Fold } from './shared'
 import { useKitchenDesigns, printerDesignOf, printAsWords, KIND_STRIP } from './KitchenFlow'
 import { SleeperDishes, changedTimes, usePrepTimes } from './KitchenPrepTimes'
-import { KIND_DOES, KIND_MORE, listWords } from './kitchenWords'
+import { KIND_DOES, KIND_MORE, count, listWords } from './kitchenWords'
 import { Cards, FindOne } from './flowParts'
 import { WindowFoot } from './deviceParts'
 
@@ -422,7 +422,7 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
         </>
       )}
       {prepKind && (
-        <Fold id="station-extra" title="Extra time" says={form.extra_mins ? form.extra_mins + ' minutes on top of every prep time here.' : 'None on top of the prep times.'} testid="station-extra">
+        <Fold id="station-extra" title="Extra time" says={form.extra_mins ? count(form.extra_mins, 'minute') + ' on top of every prep time here.' : 'None on top of the prep times.'} testid="station-extra">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             Add
             <NumberBox value={form.extra_mins} min={0} max={EXTRA_MINS_MAX} onChange={v => set({ extra_mins: v ?? 0 })} ariaLabel="Extra minutes for every dish here" className="w-20" />

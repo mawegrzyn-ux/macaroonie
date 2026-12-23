@@ -48,7 +48,7 @@ import {
   Btn, Check, ConfirmDelete, EmptyPage, Field, IconBtn, Note, Pick, Segmented, SortableRows, Tabs, errorText, inputCls,
 } from '@/components/kit'
 import { Fold, Picks } from '@/components/pos/shared'
-import { DesignerBar, useUndo } from '@/components/layout/designer'
+import { DesignerBar, freshCopy, useUndo } from '@/components/layout/designer'
 import {
   useScreenCss, useBoardFonts, useScreenData, ColourField, PxBox, useTick, usePreviewTech, hasTechBlock,
 } from '@/components/screens/shared'
@@ -194,7 +194,7 @@ function ScreenDesigner() {
   useScreenCss()
   useTick(30_000)
 
-  const { data: design, isLoading, isError } = useQuery({
+  const { data: design, isLoading, error } = useQuery({
     queryKey: ['screen-design', id], queryFn: () => api.get(`/screens/designs/${id}`),
   })
   const venues = useVenues()
@@ -244,7 +244,7 @@ function ScreenDesigner() {
   const dragRef = useRef(null)
   const live = useRef({})
 
-  // Load once per board; a refetch never replaces what is being edited.
+  // Load once per board; a fresh copy of it later is taken in below.
   const loadedFor = useRef(null)
   useEffect(() => {
     if (!design || loadedFor.current === design.id) return
@@ -340,6 +340,19 @@ function ScreenDesigner() {
   nowDoc.current = doc
   const history = useUndo(doc, d => { setName(d.name); setLayout(d.layout) }, { key: loadKey, off: !canEdit })
 
+  // A fresh copy of the open board: on screen while nothing here is unsaved,
+  // else what Discard shows, and the page says that someone else saved it.
+  const [others, setOthers] = useState(false)
+  useEffect(() => {
+    if (!design || !layout || loadKey !== design.id || pepper.writing) return
+    const fresh = { name: design.name, l: normalizeBoard(design.layout, design.width, design.height) }
+    const how = freshCopy({ base: JSON.parse(savedJson), draft: { name, l: layout }, fresh })
+    if (how === 'same') return
+    setSavedJson(JSON.stringify(fresh))
+    setOthers(how === 'theirs')
+    if (how === 'take') { history.quietly(() => { setLayout(fresh.l); setName(fresh.name) }); pepper.close() }
+  }, [design, !!pepper.writing]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const save = useMutation({
     mutationFn: sent => api.put(`/screens/designs/${id}`, { name: sent.name.trim() || 'Board', width: sent.layout.width, height: sent.layout.height, layout: sent.layout }),
     onSuccess: (row, sent) => {
@@ -348,6 +361,7 @@ function ScreenDesigner() {
       // Changed while it was being saved: what is on screen stays, still to save.
       if (nowDoc.current === sent) history.quietly(() => { setLayout(l); setName(row.name) })
       setSavedJson(JSON.stringify({ name: row.name, l }))
+      setOthers(false)
       qc.invalidateQueries({ queryKey: ['screen-designs'] })
       qc.setQueryData(['screen-design', id], row)
     },
@@ -536,7 +550,8 @@ function ScreenDesigner() {
 
   // ── Render ─────────────────────────────────────────────────────
   if (isLoading) return <div className="p-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" /></div>
-  if (isError || !design) {
+  // Not here, or deleted while nothing was unsaved. A check in the background that failed leaves the board where it is.
+  if (!design || (error?.status === 404 && !dirty)) {
     return (
       <div className="p-6 max-w-3xl">
         <EmptyPage icon={Presentation} title="This board isn't here" text="It may have been deleted, or it couldn't be read just now."><Btn kind="main" onClick={() => navigate('/screens/boards')}>See the boards</Btn></EmptyPage>
@@ -563,7 +578,7 @@ function ScreenDesigner() {
   return (
     <div className="h-full flex flex-col overflow-hidden">
       <DesignerBar name={name || 'Board'} back="All boards" onBack={() => navigate('/screens/boards')} backTestid="board-back" perm={perm}
-        dirty={dirty} history={history} save={save} onSave={() => save.mutate(doc)} saveTestid="board-save" saveOff={!!pepper.writing} onDiscard={discard}>
+        dirty={dirty} history={history} save={save} onSave={() => save.mutate(doc)} saveTestid="board-save" saveOff={!!pepper.writing} onDiscard={discard} others={others && 'this board'}>
         <Btn onClick={() => setPlaying(p => !p)} data-testid="board-play" title={playing ? 'Stop, and show each part where it ends up' : 'See it move, as on a screen'}>
           {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />} {playing ? 'Stop' : 'Play'}
         </Btn>
@@ -1074,7 +1089,7 @@ function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
   const toSave = kit && canSeeKit && savedKit === false
   const at = venueName || 'the venue picked'
   const shownText = tech?.pending ? 'Reading ' + at + '\'s kit, as Device status does.'
-    : view?.example === 'kit' ? 'Your role can\'t see the tills and other kit (Store tech), so the designer draws example kit here, marked Example; this block\'s screens show their own venue\'s real kit.'
+    : view?.example === 'kit' ? 'Your role can\'t see the tills and other kit (Store tech), so the designer draws example kit here, marked Example; the board\'s screens show their own venue\'s real kit.'
       : view?.example === 'none' ? (tech?.failed
         ? 'Couldn\'t read ' + at + '\'s kit just now, so the designer draws example kit, marked Example.'
         : 'No venue picked, so the designer draws example kit, marked Example: pick a venue in As at to see its kit.')

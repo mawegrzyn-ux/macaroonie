@@ -20,7 +20,7 @@ import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { inRole } from '@/components/InRole'
 import { Btn, Chip, EmptyPage, ErrorNote, Field, Modal, PageHeader, Pick, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
 import { Fold, usePosVenue } from '@/components/pos/shared'
-import { AskFirst, CopyLine, Facts, Step, Steps, WindowFoot, useNow } from '@/components/pos/deviceParts'
+import { AskFirst, CopyLine, Facts, Step, Steps, WindowFoot, useAtVenue, useNow } from '@/components/pos/deviceParts'
 import { agoWords, cap, remoteSentence, sessionOutcome, sessionVerb } from '@/components/pos/deviceWords'
 import { PLATFORM_NAMES } from '@shared/remote.js'
 
@@ -219,6 +219,7 @@ const consentHint = c => c === 'ask'
   : 'Sessions start with nobody at the device. It still shows who is connected, with a Stop button.'
 
 function LinkModal({ venueId, data, preset, onClose }) {
+  const atVenue = useAtVenue(venueId)
   const api = useApi()
   const qc = useQueryClient()
   const [code, setCode] = useState('')
@@ -237,10 +238,10 @@ function LinkModal({ venueId, data, preset, onClose }) {
   const full = code.replace(/[^A-Za-z0-9]/g, '').length === 6
   const ready = full && (reusing || name.trim())
   return (
-    <Modal title={preset.agent_id && reusing ? 'Link ' + reusing.name + ' again' : 'Link a device'} onClose={onClose}
+    <Modal title={preset.agent_id && reusing ? 'Link ' + reusing.name + ' again' : 'Link a device' + atVenue} onClose={onClose}
       footer={<WindowFoot label="Link it" busy={link.isPending} disabled={!ready} onSave={() => link.mutate()} onCancel={onClose} error={link.error} why={full && !ready ? 'Give the device a name.' : null} testid="remote-link-save" />}>
       <ReadOnlyFieldset disabled={link.isPending} className="space-y-4">
-        <Field label="The code the device shows" hint="No code yet? Close this, and see How to add on this page.">
+        <Field label="The code the device shows" hint="No code yet? Close this, and see how to add one on this page.">
           <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} autoFocus maxLength={9} placeholder="ABC-123"
             data-testid="remote-code" autoCapitalize="characters" autoComplete="off" spellCheck={false}
             className={cn(inputCls, 'h-16 !text-3xl font-bold font-mono tracking-[0.2em] text-center placeholder:opacity-40')} />

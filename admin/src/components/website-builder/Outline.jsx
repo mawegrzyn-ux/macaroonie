@@ -1,12 +1,13 @@
 // components/website-builder/Outline.jsx
 //
-// The page builder's outline (website builder step E3): the page as a tree
+// The list of the page's blocks (website builder step E3): the page as a tree
 // (blocks, and the columns and tabs inside Columns and Tabs blocks), to
 // select a block, drag it to another place (into or out of a column or a
 // tab too) and hide or lock it. Its own drag area with the same drop rule as
 // the canvas (PageBuilder's handleAnyDragEnd), by pointer, touch or keyboard
 // (Space to pick up, the arrows, Space to drop).
 
+import { useEffect, useRef } from 'react'
 import {
   DndContext, closestCorners, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors, useDroppable,
 } from '@dnd-kit/core'
@@ -14,8 +15,10 @@ import {
   SortableContext, verticalListSortingStrategy, useSortable, sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, Eye, EyeOff, Lock, Unlock, X, ListTree } from 'lucide-react'
+import { GripVertical, Eye, EyeOff, Lock, Unlock, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { IconBtn } from '@/components/kit'
+import { BLOCK_BY_KEY } from './blockRegistry'
 import { blockLabel } from './blockLabel'
 import { slotsOf, parentKey } from './blockTree'
 
@@ -29,39 +32,44 @@ export function tabName(slot, i) {
 
 export function Outline({
   blocks, selectedId, lockedIds, canLock, onSelect, onToggleHidden, onToggleLock, onDragEnd, onClose,
-  onDragStart, onDragCancel, shared = false,
+  onDragStart, onDragCancel, shared = false, readOnly = false,   // readOnly: View, a list to go to a block with
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
-  const rowProps = { selectedId, lockedIds, canLock, onSelect, onToggleHidden, onToggleLock }
+  const rowProps = { selectedId, lockedIds, canLock, onSelect, onToggleHidden, onToggleLock, readOnly }
+  // The block picked on the page is in view in the list too.
+  const box = useRef(null)
+  useEffect(() => {
+    const row = selectedId && box.current?.querySelector('[data-block-id="' + window.CSS.escape(selectedId) + '"]')
+    if (!row) return
+    const r = row.getBoundingClientRect(), b = box.current.getBoundingClientRect()
+    if (r.top < b.top) box.current.scrollTop -= b.top - r.top + 8
+    else if (r.bottom > b.bottom) box.current.scrollTop += r.bottom - b.bottom + 8
+  }, [selectedId, shared])
   return (
     // In the builder's side column: on its own it takes the column, with the
     // block's settings below it it takes up to two fifths.
-    <aside data-testid="builder-outline" aria-label="Page outline"
-      className={cn('border bg-background rounded-lg flex flex-col w-full min-h-0', shared ? 'max-h-[40%] shrink-0' : 'flex-1')}>
-      <div className="flex items-center gap-2 pl-4 pr-1 border-b min-h-[48px]">
-        <ListTree className="w-4 h-4 text-primary" />
-        <p className="text-sm font-semibold flex-1">Outline</p>
-        <button type="button" onClick={onClose} aria-label="Close the outline" title="Close the outline"
-          className="w-12 h-12 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent touch-manipulation">
-          <X className="w-4 h-4" />
-        </button>
+    <aside data-testid="builder-outline" aria-label="Blocks on this page"
+      className={cn('border bg-background rounded-xl flex flex-col w-full min-h-0', shared ? 'max-h-[40%] shrink-0' : 'flex-1')}>
+      <div className="flex items-start gap-2 pl-4 pr-1 pt-1 pb-1">
+        <div className="flex-1 min-w-0 pt-2.5">
+          <h2 className="text-base font-extrabold">Blocks on this page</h2>
+          {!shared && blocks.length > 0 && <p className="text-sm text-muted-foreground">{'Tap one to go to it.' + (readOnly ? '' : ' Drag one by its handle to move it, into a column or a tab too.')}</p>}
+        </div>
+        <IconBtn icon={X} label="Close the list of blocks" onClick={onClose} />
       </div>
-      <div className="flex-1 overflow-y-auto py-1">
+      <div ref={box} className="flex-1 overflow-y-auto overscroll-contain pb-2">
         {blocks.length === 0 ? (
-          <p className="text-sm text-muted-foreground px-4 py-3">No blocks yet.</p>
+          <p className="text-sm text-muted-foreground px-4 py-2">Nothing on this page yet.</p>
         ) : (
           <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragCancel={onDragCancel} onDragEnd={onDragEnd}>
             <OutlineList list={blocks} parent={{ kind: 'top' }} depth={0} {...rowProps} />
           </DndContext>
         )}
       </div>
-      <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-        Drag a row by its handle to move the block, also into a column or a tab. Keyboard: Space on a handle, the arrows, Space.
-      </p>
     </aside>
   )
 }
@@ -74,57 +82,51 @@ function OutlineList({ list, parent, depth, ...rowProps }) {
   )
 }
 
-function OutlineRow({ block, depth, selectedId, lockedIds, canLock, onSelect, onToggleHidden, onToggleLock }) {
+function OutlineRow({ block, depth, selectedId, lockedIds, canLock, onSelect, onToggleHidden, onToggleLock, readOnly }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.id })
   const { name, type } = blockLabel(block)
+  const Icon = BLOCK_BY_KEY[block.type]?.icon
   const slots = slotsOf(block)
   const selected = selectedId === block.id
   const locked = !!block.locked
   const insideLocked = !locked && lockedIds?.has(block.id)
   const chrome = block.type === 'header' || block.type === 'footer'
-  const rowProps = { selectedId, lockedIds, canLock, onSelect, onToggleHidden, onToggleLock }
+  const rowProps = { selectedId, lockedIds, canLock, onSelect, onToggleHidden, onToggleLock, readOnly }
+  const small = [block.hidden && 'Hidden from guests', type].filter(Boolean).join(', ')
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }}>
       <div data-testid="outline-row" data-block-id={block.id}
-        className={cn('flex items-center gap-1 pr-1 min-h-[48px]', selected ? 'bg-primary/10' : 'hover:bg-accent/60')}
-        style={{ paddingLeft: 4 + depth * 16 }}>
-        <button type="button" {...attributes} {...listeners} aria-label={'Drag to move ' + name}
-          className="w-12 h-12 shrink-0 inline-flex items-center justify-center text-muted-foreground cursor-grab touch-none">
-          <GripVertical className="w-4 h-4" />
-        </button>
-        <button type="button" onClick={() => onSelect(block.id)} aria-current={selected ? 'true' : undefined}
-          className={cn('flex-1 min-w-0 text-left min-h-[48px] touch-manipulation', block.hidden && 'opacity-50')}>
-          <span className={cn('block text-sm truncate', selected && 'font-semibold text-primary')}>{name}</span>
-          {(type || block.hidden) && (
-            <span className="block text-[11px] text-muted-foreground truncate">
-              {[block.hidden && 'Hidden', type].filter(Boolean).join(' · ')}
-            </span>
-          )}
-        </button>
-        {!chrome && (
-          // Locked: still tappable, so the tap gets the lock note.
-          <button type="button" onClick={() => onToggleHidden(block.id)} aria-disabled={locked || insideLocked ? 'true' : undefined}
-            aria-pressed={!!block.hidden}
-            aria-label={'Hide ' + name + ' on the site'}
-            title={block.hidden ? 'Hidden: tap to show it on the site' : 'Hide it on the site'}
-            className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation',
-              (locked || insideLocked) && 'opacity-40',
-              block.hidden ? 'text-amber-700' : 'text-muted-foreground hover:text-foreground')}>
-            {block.hidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+        className={cn('flex items-center pr-1 min-h-[52px] mx-1 rounded-lg', selected ? 'bg-accent' : 'hover:bg-muted')}
+        style={{ paddingLeft: depth * 14 }}>
+        {readOnly ? <span className="w-3" /> : (
+          /* kit-ok: the grip */
+          <button type="button" {...attributes} {...listeners} aria-label={'Drag to move ' + name}
+            className="w-12 h-12 shrink-0 inline-flex items-center justify-center text-muted-foreground cursor-grab touch-none">
+            <GripVertical className="w-5 h-5" />
           </button>
         )}
-        {(canLock || locked || insideLocked) && (
+        {/* kit-ok: the row goes to its block */}
+        <button type="button" onClick={() => onSelect(block.id)} aria-current={selected ? 'true' : undefined}
+          className={cn('flex-1 min-w-0 flex items-center gap-2 text-left min-h-[48px] touch-manipulation', block.hidden && 'opacity-60')}>
+          {Icon && !depth && <Icon className="w-4 h-4 shrink-0 text-muted-foreground" />}
+          <span className="min-w-0">
+            <span className={cn('block text-sm leading-tight truncate', selected && 'font-bold')}>{name}</span>
+            {small && <span className="block text-sm leading-tight text-muted-foreground truncate">{small}</span>}
+          </span>
+        </button>
+        {!chrome && !readOnly && (
+          // Locked: still tappable, so the tap gets the lock note.
+          <IconBtn icon={block.hidden ? EyeOff : Eye} label={block.hidden ? 'Show ' + name + ' to guests' : 'Hide ' + name + ' from guests'}
+            aria-disabled={locked || insideLocked ? 'true' : undefined} onClick={() => onToggleHidden(block.id)}
+            className={cn((locked || insideLocked) && 'opacity-40', block.hidden && 'text-amber-800')} />
+        )}
+        {!readOnly && (canLock || locked || insideLocked) && (
           // Without the right, or inside a locked block: still tappable, so the
           // tap gets the lock note.
-          <button type="button" onClick={() => onToggleLock(block.id)} aria-disabled={!canLock || insideLocked ? 'true' : undefined}
-            aria-pressed={locked || insideLocked}
-            aria-label={'Lock ' + name}
-            title={insideLocked ? 'Inside a locked block' : locked ? (canLock ? 'Locked: tap to unlock' : 'Locked: only an owner or an admin can unlock it') : 'Lock it: only owners and admins can change it'}
-            className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation',
-              (!canLock || insideLocked) && 'cursor-default',
-              locked || insideLocked ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}>
-            {locked || insideLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
-          </button>
+          <IconBtn icon={locked || insideLocked ? Lock : Unlock}
+            label={insideLocked ? name + ' is inside a locked block' : locked ? (canLock ? 'Unlock ' + name : name + ' is locked') : 'Lock ' + name + ': only owners and admins can change it'}
+            aria-disabled={!canLock || insideLocked ? 'true' : undefined} onClick={() => onToggleLock(block.id)}
+            className={cn((!canLock || insideLocked) && 'cursor-default', (locked || insideLocked) && 'text-foreground')} />
         )}
       </div>
       {slots && slots.map((slot, i) => {
@@ -145,9 +147,9 @@ function SlotRow({ parent, label, depth, empty }) {
   const { setNodeRef, isOver } = useDroppable({ id: parentKey(parent) })
   return (
     <div ref={setNodeRef} data-testid="outline-slot"
-      className={cn('flex items-center min-h-[36px] text-xs text-muted-foreground pr-2', isOver && 'bg-primary/10 text-primary')}
-      style={{ paddingLeft: 12 + depth * 16 }}>
-      {label}{empty && <span className="ml-1 italic">(empty: drop a block here)</span>}
+      className={cn('flex items-center min-h-[36px] text-sm font-medium text-muted-foreground pr-2 mx-1 rounded-lg', isOver && 'bg-accent text-foreground')}
+      style={{ paddingLeft: 14 + depth * 14 }}>
+      {label}{empty && <span className="ml-1 font-normal">(empty, drop a block here)</span>}
     </div>
   )
 }

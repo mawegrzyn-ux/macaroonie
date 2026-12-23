@@ -37,22 +37,41 @@ export function whenLabel(at, now = new Date()) {
   return date + ', ' + time
 }
 
-/** Who published it and how: "Published now by Sam", "Scheduled by Sam", "Pepper, for Sam", "Put live now by Sam". */
+/** whenLabel() inside a sentence: "today at 14:05", "tomorrow at 12:01", "on 3 Dec at 09:30". */
+export function whenInWords(at, now = new Date()) {
+  const [, day, time] = /^(.*?),? (\d\d:\d\d)$/.exec(whenLabel(at, now)) || []
+  if (!day) return ''
+  return (/^(Today|Yesterday|Tomorrow)$/.test(day) ? day.toLowerCase() : 'on ' + day) + ' at ' + time
+}
+
+/** The same after "from" or "until": "today at 14:05", "3 Dec at 09:30". */
+export const momentWords = (at, now = new Date()) => whenInWords(at, now).replace(/^on /, '')
+
+/** "today", "yesterday", "5 days ago", or the date once it's over a month. */
+export function agoLabel(at, now = new Date()) {
+  const days = Math.round((dayStart(now) - dayStart(at)) / 86_400_000)
+  if (days <= 0) return 'today'
+  if (days === 1) return 'yesterday'
+  if (days <= 31) return days + ' days ago'
+  return 'on ' + new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** Who published it and how: "Published by Sam", "Published at a set time, by Sam", "Published by Pepper for Sam", "Put back live by Sam". */
 export function publishedBy(p) {
   if (!p) return ''
   const by = p.by_name ? ' by ' + p.by_name : ''
   switch (p.how) {
-    case 'pepper':    return 'Pepper, for ' + (p.by_name || 'someone')
-    case 'scheduled': return 'Scheduled' + by
-    case 'put_live':  return 'Put live now' + by
-    case 'first':     return 'Published before history was kept'
-    default:          return 'Published now' + by
+    case 'pepper':    return 'Published by Pepper for ' + (p.by_name || 'someone')
+    case 'scheduled': return 'Published at a set time' + (p.by_name ? ', by ' + p.by_name : '')
+    case 'put_live':  return 'Put back live' + by
+    case 'first':     return 'Published before History was kept'
+    default:          return 'Published' + by
   }
 }
 
-/** "Restored from 3 Dec, 09:30" for a version put back live, else null. */
+/** "the version from 3 Dec at 09:30" for a version put back live, else null. */
 export function restoredFrom(p) {
-  return p?.restored_from_at ? 'Restored from ' + whenLabel(p.restored_from_at) : null
+  return p?.restored_from_at ? 'the version from ' + momentWords(p.restored_from_at) : null
 }
 
 /**

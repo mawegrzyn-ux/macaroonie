@@ -174,3 +174,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **413. R1: what was tried** *(19 Dec 2026)*
 - The rules are tested in `shared/pos/test/voucherFigures.test.mjs` and `tickets.test.mjs`, and through `/pos-api/events`, the close of the day and the Cash Recon fill in `api/test/till-voucher-figures.test.mjs` (section 7's three examples, a voucher sale refunded on a later day, the link's labels and the breakdowns backfill).
 - In a browser (Chromium at 1280 and 1015 px): Till reports' day view with a stored Z holding vouchers (the Gift vouchers card, Money taken (without gift vouchers), the item vouchers' VAT row), and Store tech > Cash Recon link offering, saving and showing again Vouchers sold and Gift vouchers taken. The till's own Reports screen (`pos/src/screens/Reports.jsx`) was built but not opened in a browser: it draws the same `voucherDayLines()`. No printed X or Z was tried on a printer; the ticket lines are unit tested.
+
+**765. Store tech: what the redraw left** *(noted 23 Dec 2026, Counter step 11)*
+- **A list saved whole can put back a colleague's change to the same list**: the charges grid, the ways to pay, what needs a manager and the till to cash-up lines are each one field, so a page left open sends the whole of it. The other settings pages send only what was changed, and the designers say when somebody else saved. It needs a version sent with the save and refused by the API, as the kitchen screen designer has. So do the windows of a device, a station and a screen.
+- **A kiosk design somebody else deleted** while there is unsaved work here shows "This design has gone", and the work can't be saved as a new one from there.
+- The venue hub's own page (`hub/src/statusPage.js`) still says "removed or unlinked": changing `hub/src` gives every hub a new version, so it waits for one that has another reason.
+

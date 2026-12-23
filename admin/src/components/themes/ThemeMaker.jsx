@@ -12,14 +12,16 @@
 // measured colours and the words go to POST /api/ai/themes for themes made
 // to suit. Every theme previews on any of the four places; Use this hands the
 // kit to the designer (onApply), which fills its form for the person to save.
+// The window's top is what a theme is made from, the themes are under it.
 // Themes used are kept on this device (maca_theme_kits) to use elsewhere.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Image as ImageIcon, Loader2, RefreshCw, Sparkles, Upload, Wand2, X } from 'lucide-react'
+import { Image as ImageIcon, Loader2, Sparkles, Upload, Wand2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { Btn, EmptyPage, ErrorNote, Field, Modal, Segmented, inputCls } from '@/components/kit'
 import { FileDropArea } from '@/components/FileDropArea'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { useAiStatus } from '@/components/ai/ChatView'
@@ -237,25 +239,21 @@ export function KitSwatches({ kit, className }) {
 
 function KitCard({ kit, view, name, onUse, onMore, canMore, busy }) {
   return (
-    <div className="border rounded-lg p-2 flex flex-col gap-2 bg-background" data-testid="tm-kit" data-kit-name={kit.name}>
+    <div className="border rounded-xl p-3 flex flex-col gap-3 bg-background" data-testid="tm-kit" data-kit-name={kit.name}>
       <KitPreview kit={kit} target={view} name={name} />
       <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <p className="text-sm font-semibold truncate flex-1">{kit.name}</p>
-          <KitSwatches kit={kit} />
+        <div className="flex items-start gap-2">
+          <p className="text-sm font-semibold flex-1 min-w-0 break-words">{kit.name}</p>
+          <KitSwatches kit={kit} className="shrink-0" />
         </div>
         {kit.about && <p className="text-xs text-muted-foreground mt-0.5">{kit.about}</p>}
-        <p className="text-[11px] text-muted-foreground mt-0.5">
-          {kit.fonts.display ? kit.fonts.display + ' / ' : ''}{kit.fonts.heading} / {kit.fonts.body}
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Fonts: {[...new Set([kit.fonts.display, kit.fonts.heading, kit.fonts.body].filter(Boolean))].join(', ')}
         </p>
       </div>
-      <div className="flex gap-2 mt-auto">
-        <button type="button" onClick={() => onUse(kit)} data-testid="tm-use"
-          className="flex-1 min-h-[44px] px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium touch-manipulation">Use this</button>
-        {canMore && (
-          <button type="button" onClick={() => onMore(kit)} disabled={busy} data-testid="tm-more"
-            className="min-h-[44px] px-3 rounded-md border text-sm touch-manipulation disabled:opacity-50">More like this</button>
-        )}
+      <div className="flex flex-wrap gap-2 mt-auto">
+        <Btn className="flex-1" onClick={() => onUse(kit)} data-testid="tm-use">Use this</Btn>
+        {canMore && <Btn kind="quiet" onClick={() => onMore(kit)} disabled={busy} data-testid="tm-more">More like this</Btn>}
       </div>
     </div>
   )
@@ -265,10 +263,10 @@ function KitGroup({ title, note, children, testId }) {
   return (
     <section className="space-y-2" data-testid={testId}>
       <div>
-        <h3 className="text-sm font-semibold">{title}</h3>
-        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+        <h3 className="text-base font-extrabold">{title}</h3>
+        {note && <p className="text-sm text-muted-foreground">{note}</p>}
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">{children}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
     </section>
   )
 }
@@ -298,28 +296,24 @@ export function ThemeMaker({ target, current, onApply, onClose }) {
   const fileRef = useRef(null)
   const resultsRef = useRef(null)
   const asked = useRef(0)
+  const reads = useRef(0)   // the picture asked for last: one that arrives late doesn't take its place
 
   const pictureKits = useMemo(() => kitsFromPalette(picture?.palette || []), [picture])
   const brandKit = useMemo(() => (target !== 'website' && site?.theme?.colors ? kitFromBrand(site) : null), [target, site])
   const fontsUrl = useMemo(() => kitFontsUrl([...aiKits, ...pictureKits, ...recent, ...(brandKit ? [brandKit] : [])]), [aiKits, pictureKits, recent, brandKit])
   useFontLink(fontsUrl)
 
-  useEffect(() => {
-    // The Media window answers its own Escape.
-    const onKey = e => { if (e.key === 'Escape' && !mediaOpen) onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, mediaOpen])
-
   async function takePicture(load) {
+    const n = ++reads.current
     setReading(true)
     setError(null)
     try {
-      setPicture(await load())
+      const got = await load()
+      if (n === reads.current) setPicture(got)
     } catch (e) {
-      setError(e.message || 'That picture couldn\'t be read.')
+      if (n === reads.current) setError(e.message || 'That picture couldn\'t be read.')
     } finally {
-      setReading(false)
+      if (n === reads.current) setReading(false)
     }
   }
 
@@ -343,8 +337,8 @@ export function ThemeMaker({ target, current, onApply, onClose }) {
       if (n !== asked.current) return
       setAiKits((res?.kits || []).map(k => normaliseKit(k, { source: 'ai' })))
       setNotes(res?.notes || '')
-      // On a phone the themes are below the form.
-      if (window.innerWidth < 1024) requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+      // The themes are under the form.
+      requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
     } catch (e) {
       if (n === asked.current) setError(e?.body?.error || e.message || 'Themes couldn\'t be made. Try again.')
     } finally {
@@ -359,214 +353,156 @@ export function ThemeMaker({ target, current, onApply, onClose }) {
   }
 
   const canMake = canAi && (!!picture || !!prompt.trim())
+  const card = k => ({ kit: k, view, name: brandName, onUse: use, canMore: canAi, busy, onMore: kit => make({ like: kit }) })
+  const nothing = !busy && !brandKit && !aiKits.length && !pictureKits.length && !recent.length
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4"
-      role="dialog" aria-modal="true" aria-label="Theme maker" data-testid="theme-maker">
-      <div className="w-full sm:max-w-6xl bg-background rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col max-h-[92vh] sm:max-h-[90vh]">
-        <div className="flex items-center gap-3 px-4 py-3 border-b">
-          <Wand2 className="w-4 h-4 text-primary shrink-0" />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold">Theme maker</h2>
-            <p className="text-xs text-muted-foreground truncate">For the {TARGET_NAMES[target].toLowerCase()}. Nothing changes until you save.</p>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close"
-            className="h-11 w-11 -mr-2 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto max-h-[85vh]">
-          <div className="grid lg:grid-cols-[320px_minmax(0,1fr)] gap-0">
-            {/* Start from */}
-            <div className="p-4 space-y-4 lg:border-r">
-              <div>
-                <p className="text-sm font-semibold">A picture</p>
-                <p className="text-xs text-muted-foreground mb-2">Your logo, a photo of the restaurant or the food, or anything with the look you want.</p>
-                <FileDropArea onFiles={files => takePicture(() => readPicture(files[0]))} onRefused={setError} disabled={reading || busy}>
-                  <div className="rounded-lg border border-dashed bg-muted/20 p-2">
-                    {picture ? (
-                      <div className="space-y-2">
-                        <div className="relative">
-                          <img src={picture.preview} alt="Your picture" draggable={false} className="w-full h-36 object-contain rounded bg-background" />
-                          <button type="button" onClick={() => { setPicture(null); setError(null) }} aria-label="Remove the picture"
-                            className="absolute top-1 right-1 w-9 h-9 rounded-full bg-background/90 border flex items-center justify-center touch-manipulation">
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <div data-testid="tm-palette">
-                          <p className="text-[11px] text-muted-foreground mb-1">Its main colours</p>
-                          <div className="flex h-6 rounded overflow-hidden border">
-                            {picture.palette.map(p => (
-                              <span key={p.hex} title={p.hex} data-hex={p.hex} style={{ background: p.hex, flexGrow: Math.max(p.share, 0.04) }} />
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="h-28 flex flex-col items-center justify-center text-center text-xs text-muted-foreground gap-1">
-                        {reading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImageIcon className="w-5 h-5" />}
-                        <span>{reading ? 'Reading the picture…' : 'Drop a picture here'}</span>
-                      </div>
-                    )}
+    <>
+      <Modal title={'Make a look for the ' + TARGET_NAMES[target].toLowerCase()} onClose={onClose} wide testid="theme-maker"
+        dirty={busy || !!picture || !!prompt.trim() || aiKits.length > 0}>
+        <div className="grid sm:grid-cols-2 gap-x-6 gap-y-3 items-center">
+          <FileDropArea onFiles={files => takePicture(() => readPicture(files[0]))} onRefused={setError} disabled={reading || busy}>
+            <div className="rounded-xl border border-dashed p-3">
+              {picture ? (
+                <div className="space-y-2">
+                  <img src={picture.preview} alt="Your picture" draggable={false} className="w-full h-36 object-contain rounded-lg bg-muted" />
+                  <div data-testid="tm-palette">
+                    <p className="text-xs text-muted-foreground mb-1">Its main colours</p>
+                    <div className="flex h-8 rounded-lg overflow-hidden border">
+                      {picture.palette.map(p => (
+                        <span key={p.hex} title={p.hex} data-hex={p.hex} style={{ background: p.hex, flexGrow: Math.max(p.share, 0.04) }} />
+                      ))}
+                    </div>
                   </div>
-                </FileDropArea>
-                <input ref={fileRef} type="file" accept="image/*" className="sr-only" data-testid="tm-file"
-                  onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) takePicture(() => readPicture(f)) }} />
-                <div className="flex flex-wrap gap-2 mt-2">
-                  <button type="button" onClick={() => fileRef.current?.click()} disabled={reading}
-                    className="min-h-[44px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50">
-                    <Upload className="w-3.5 h-3.5" /> Upload
-                  </button>
-                  <button type="button" onClick={() => setMediaOpen(true)} disabled={reading} data-testid="tm-media"
-                    className="min-h-[44px] px-3 rounded-md border text-sm touch-manipulation disabled:opacity-50">From Media</button>
-                  {site?.logo_url && (
-                    <button type="button" onClick={() => takePicture(() => readPictureUrl(site.logo_url))} disabled={reading} data-testid="tm-logo"
-                      className="min-h-[44px] px-3 rounded-md border text-sm touch-manipulation disabled:opacity-50">Use my logo</button>
-                  )}
                 </div>
-              </div>
-
-              <div>
-                <label htmlFor="tm-prompt" className="text-sm font-semibold block">The look you want</label>
-                <p className="text-xs text-muted-foreground mb-2">In your own words. Optional with a picture.</p>
-                <textarea id="tm-prompt" value={prompt} onChange={e => setPrompt(e.target.value.slice(0, 1000))} rows={3}
-                  data-testid="tm-prompt" disabled={!canAi}
-                  placeholder={canAi ? 'e.g. Relaxed Italian, terracotta and olive, handwritten touches' : ASSISTANT_NAME + ' isn\'t available'}
-                  className="w-full border rounded-md px-3 py-2 text-sm bg-background disabled:opacity-60" />
-                {canAi && (
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {EXAMPLES.map(x => (
-                      <button key={x} type="button" onClick={() => setPrompt(p => (p.trim() ? p.trim() + ', ' : '') + x.toLowerCase())}
-                        className="min-h-[36px] px-2.5 rounded-full border text-xs touch-manipulation hover:bg-muted">{x}</button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {canAi ? (
-                <button type="button" onClick={() => make()} disabled={!canMake || busy} data-testid="tm-make"
-                  className="w-full min-h-[48px] rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center justify-center gap-2 touch-manipulation disabled:opacity-50">
-                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  {busy ? ASSISTANT_NAME + ' is making themes…' : aiKits.length ? 'Make new themes' : 'Make themes'}
-                </button>
               ) : (
-                <p className="text-xs text-muted-foreground rounded-md bg-muted/40 px-3 py-2" data-testid="tm-no-ai">
-                  {ASSISTANT_NAME} isn&apos;t available{ai?.configured === false ? ' on this server' : ai && !ai.enabled ? ' (switched off for your group)' : ''}, so themes come from the picture&apos;s colours only.
-                </p>
-              )}
-              {error && <p className="text-sm text-destructive" role="alert" data-testid="tm-error">{error}</p>}
-            </div>
-
-            {/* Themes */}
-            <div className="p-4 space-y-5 min-w-0" ref={resultsRef}>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-muted-foreground">Show on</span>
-                <div className="inline-flex rounded-md border overflow-hidden" role="group" aria-label="Show on">
-                  {Object.entries(TARGET_NAMES).map(([k, label]) => (
-                    <button key={k} type="button" onClick={() => setView(k)} aria-pressed={view === k} data-testid={'tm-view-' + k}
-                      className={cn('min-h-[40px] px-3 text-xs touch-manipulation', view === k ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted')}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {brandKit && (
-                <KitGroup title="Your brand" note="The colours and fonts on Brand & theme." testId="tm-brand-kit">
-                  <KitCard kit={brandKit} view={view} name={brandName} onUse={use} canMore={canAi} busy={busy}
-                    onMore={kit => make({ like: kit })} />
-                </KitGroup>
-              )}
-
-              {(busy || aiKits.length > 0) && (
-                <KitGroup title={'From ' + ASSISTANT_NAME} note={notes} testId="tm-ai-kits">
-                  {busy
-                    ? [0, 1, 2].map(i => <div key={i} className="h-64 rounded-lg border bg-muted/30 animate-pulse" />)
-                    : aiKits.map((k, i) => (
-                      <KitCard key={'ai' + i} kit={k} view={view} name={brandName} onUse={use} canMore={canAi} busy={busy}
-                        onMore={kit => make({ like: kit })} />
-                    ))}
-                </KitGroup>
-              )}
-              {aiKits.length > 0 && !busy && (
-                <button type="button" onClick={() => make()} disabled={!canMake}
-                  className="min-h-[44px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50">
-                  <RefreshCw className="w-3.5 h-3.5" /> Try again
-                </button>
-              )}
-
-              {pictureKits.length > 0 && (
-                <KitGroup title="From the picture's colours" note="Made straight from the colours measured in your picture." testId="tm-picture-kits">
-                  {pictureKits.map((k, i) => (
-                    <KitCard key={'p' + i} kit={k} view={view} name={brandName} onUse={use} canMore={canAi} busy={busy}
-                      onMore={kit => make({ like: kit })} />
-                  ))}
-                </KitGroup>
-              )}
-
-              {recent.length > 0 && (
-                <KitGroup title="Themes you used" note="On this device, so one theme can go on the website, kiosks, screens and print." testId="tm-recent-kits">
-                  {recent.map((k, i) => (
-                    <KitCard key={'r' + i} kit={k} view={view} name={brandName} onUse={use} canMore={canAi} busy={busy}
-                      onMore={kit => make({ like: kit })} />
-                  ))}
-                </KitGroup>
-              )}
-
-              {!busy && !aiKits.length && !pictureKits.length && !recent.length && (
-                <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                  {canAi
-                    ? 'Add a picture or describe the look, then Make themes. Themes from the picture\'s colours show at once.'
-                    : 'Add a picture: themes from its colours show here.'}
+                <div className="h-36 flex flex-col items-center justify-center text-center text-sm text-muted-foreground gap-1">
+                  {reading ? <Loader2 className="w-6 h-6 animate-spin" /> : <ImageIcon className="w-6 h-6" />}
+                  <span>{reading ? 'Reading the picture' : 'Drop a picture here'}</span>
                 </div>
               )}
             </div>
+          </FileDropArea>
+          <div className="space-y-3 min-w-0">
+            <div>
+              <h3 className="text-base font-extrabold">Start from a picture</h3>
+              <p className="text-sm text-muted-foreground">Your logo, the restaurant, the food, or anything with the look you want.</p>
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" data-testid="tm-file"
+              onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) takePicture(() => readPicture(f)) }} />
+            <div className="flex flex-wrap gap-2">
+              {site?.logo_url && (
+                <Btn onClick={() => takePicture(() => readPictureUrl(site.logo_url))} disabled={reading} data-testid="tm-logo">Use our logo</Btn>
+              )}
+              <Btn onClick={() => fileRef.current?.click()} disabled={reading}><Upload className="w-4 h-4" /> Upload a picture</Btn>
+              <Btn onClick={() => setMediaOpen(true)} disabled={reading} data-testid="tm-media">Choose one of yours</Btn>
+              {picture && <Btn kind="quiet" onClick={() => { reads.current++; setReading(false); setPicture(null); setError(null) }}>Take off</Btn>}
+            </div>
+            {!canAi && (
+              <p className="text-xs text-muted-foreground" data-testid="tm-no-ai">
+                The looks come from the picture&apos;s own colours. {ASSISTANT_NAME} can also make them from your words, but
+                isn&apos;t {ai && ai.configured !== false && !ai.enabled ? 'switched on for your group' : 'available here'}.
+              </p>
+            )}
           </div>
         </div>
-      </div>
+        {canAi && (
+          <div className="space-y-3">
+            <Field label={'Or say the look you want, and ' + ASSISTANT_NAME + ' makes it'} hint="In your own words. You can do both.">
+              <textarea value={prompt} onChange={e => setPrompt(e.target.value.slice(0, 1000))} rows={2} data-testid="tm-prompt"
+                placeholder="e.g. Relaxed Italian, terracotta and olive, handwritten touches" className={cn(inputCls, 'h-auto py-2')} />
+            </Field>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Some looks to start from">
+              {EXAMPLES.map(x => (
+                <Btn key={x} className="px-3" onClick={() => setPrompt(p => (p.trim() ? p.trim() + ', ' : '') + x.toLowerCase())}>{x}</Btn>
+              ))}
+            </div>
+            <Btn kind="main" busy={busy} disabled={!canMake} onClick={() => make()} data-testid="tm-make">
+              {!busy && <Sparkles className="w-4 h-4" />}
+              {busy ? ASSISTANT_NAME + ' is making them' : aiKits.length ? 'Make 3 new ones' : 'Make 3 looks'}
+            </Btn>
+          </div>
+        )}
+        {error && <div data-testid="tm-error"><ErrorNote error={error} /></div>}
+
+        <div className="space-y-5 pt-1" ref={resultsRef}>
+          {nothing ? (
+            <EmptyPage icon={Wand2} title="The looks show here"
+              text={canAi ? 'Add a picture and some show at once, or say what you want and press Make 3 looks.' : 'Add a picture and three show at once.'} />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm font-medium">See them on</span>
+              <Segmented label="See them on" value={view} onChange={setView}
+                options={Object.entries(TARGET_NAMES).map(([value, label]) => ({ value, label, testid: 'tm-view-' + value }))} />
+            </div>
+          )}
+
+          {(busy || aiKits.length > 0) && (
+            <KitGroup title={'From ' + ASSISTANT_NAME} note={notes} testId="tm-ai-kits">
+              {busy
+                ? [0, 1, 2].map(i => <div key={i} className="h-64 rounded-xl border bg-muted animate-pulse" />)
+                : aiKits.map((k, i) => <KitCard key={'ai' + i} {...card(k)} />)}
+            </KitGroup>
+          )}
+          {pictureKits.length > 0 && (
+            <KitGroup title="From your picture" note="Made from the colours measured in it." testId="tm-picture-kits">
+              {pictureKits.map((k, i) => <KitCard key={'p' + i} {...card(k)} />)}
+            </KitGroup>
+          )}
+          {brandKit && (
+            <KitGroup title="Your brand" note="The colours and fonts on Brand & theme." testId="tm-brand-kit">
+              <KitCard {...card(brandKit)} />
+            </KitGroup>
+          )}
+          {recent.length > 0 && (
+            <KitGroup title="Looks you used before" note="On this device, so one look can go on the website, kiosks, screens and print." testId="tm-recent-kits">
+              {recent.map((k, i) => <KitCard key={'r' + i} {...card(k)} />)}
+            </KitGroup>
+          )}
+        </div>
+      </Modal>
       {mediaOpen && (
         <MediaLibraryModal open mode="picker" kind="image" onClose={() => setMediaOpen(false)}
           onPick={url => { setMediaOpen(false); takePicture(() => readPictureUrl(url)) }} />
       )}
-    </div>
+    </>
   )
 }
 
 /**
  * The button a designer shows (people who can change the design only). After
- * a theme is used it says so until the next one, as the form still needs Save.
+ * a look is used it says so until the next one, as the form still needs Save;
+ * a form that knows says with `filled` whether it still holds something not
+ * saved.
  */
-export function ThemeMakerButton({ target, current, onApply, className, label = 'Make a theme' }) {
+export function ThemeMakerButton({ target, current, onApply, className, label = 'Make a look', filled = true }) {
   const [open, setOpen] = useState(false)
   const [used, setUsed] = useState(null)
+  useEffect(() => { if (!filled) setUsed(null) }, [filled])
   // Designers other than the website's can take the brand in one tap.
   const brandKit = useBrandKit()
   const brand = target !== 'website' ? brandKit : null
   return (
     <>
       <span className={cn('inline-flex flex-wrap items-center gap-2', className)}>
-        <button type="button" onClick={() => setOpen(true)} data-testid="theme-maker-open"
-          className="min-h-[44px] px-3 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-1.5 touch-manipulation hover:bg-muted">
-          <Wand2 className="w-4 h-4 text-primary" /> {label}
-        </button>
+        <Btn onClick={() => setOpen(true)} data-testid="theme-maker-open"><Wand2 className="w-4 h-4" /> {label}</Btn>
         {brand && (
-          <button type="button" onClick={() => { setUsed(brand.name); onApply(brand) }} data-testid="theme-use-brand"
-            title="The colours and fonts on Brand & theme"
-            className="min-h-[44px] px-3 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-1.5 touch-manipulation hover:bg-muted">
+          <Btn onClick={() => { setUsed(brand.name); onApply(brand) }} data-testid="theme-use-brand" title="The colours and fonts on Brand & theme" aria-label="Use the brand">
             <KitSwatches kit={brand} className="shrink-0" /> Use the brand
-          </button>
+          </Btn>
         )}
-        {used && (
-          <span className="text-xs text-muted-foreground" data-testid="theme-maker-used">
+        {used && filled && (
+          <span className="text-sm text-muted-foreground" role="status" data-testid="theme-maker-used">
             Filled in from &ldquo;{used}&rdquo;. Check it, then save.
           </span>
         )}
       </span>
       {/* In <body>: designers sit in fieldsets and scrolled panels. */}
       {open && createPortal(
-        <ThemeMaker target={target} current={current} onClose={() => setOpen(false)}
-          onApply={kit => { setUsed(kit.name); onApply(kit) }} />,
+        <div onClick={e => e.stopPropagation()}>
+          <ThemeMaker target={target} current={current} onClose={() => setOpen(false)}
+            onApply={kit => { setUsed(kit.name); onApply(kit) }} />
+        </div>,
         document.body,
       )}
     </>

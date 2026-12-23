@@ -592,7 +592,7 @@ function TimersCard({ timers, capped }) {
         })}
       </div>
       <p className="text-xs text-muted-foreground mt-3">
-        Timers are set in Store tech, Kitchen screens, on the flow (Add a timer). A dish counts once it is tapped done at the timer's end, whichever flow sent it, if it passed both points; per ticket, once every dish of the order going that way is.
+        Timers are set in Store tech, Kitchen flow designer (Timers, Add a timer). A dish counts once it is tapped done at the timer's end, whichever flow sent it, if it passed both points; per ticket, once every dish of the order going that way is.
         {capped ? ' Only the first 20,000 kitchen orders of these days are counted: pick fewer days.' : ''}
       </p>
     </Section>

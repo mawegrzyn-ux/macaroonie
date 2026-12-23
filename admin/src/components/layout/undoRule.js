@@ -4,6 +4,11 @@
 // A history is { past, future, at }: the drafts before this one and after it,
 // and when the last change came. A run of quick changes (typing, a slider
 // being dragged) is one step.
+//
+// And what a designer does with the server's copy when it comes back changed
+// while it is open: freshCopy() and othersSaved().
+
+import { sameValue } from '../../../../shared/editHistory.js'
 
 export const RUN_MS = 600
 export const MAX_STEPS = 100
@@ -28,6 +33,25 @@ export function stepForward(h, draft) {
   if (!h.future.length) return null
   return { history: { past: [...h.past, draft], future: h.future.slice(1), at: 0 }, draft: h.future[0] }
 }
+
+/**
+ * The server's copy is `fresh` now. The page has `draft` on screen, made over
+ * `base`, the copy it had before.
+ *   'same'    nothing changed there
+ *   'take'    nothing here is unsaved: put theirs on screen
+ *   'theirs'  someone else saved it under changes made here. Those stay on
+ *             screen, and `fresh` is the base from now on: Discard shows it,
+ *             and the page says so (othersSaved()).
+ * A page's own save coming back isn't someone else's: what the save answered
+ * is its base first.
+ */
+export function freshCopy({ base, draft, fresh }) {
+  if (sameValue(base, fresh)) return 'same'
+  return sameValue(draft, base) || sameValue(draft, fresh) ? 'take' : 'theirs'
+}
+
+/** What the page says then: othersSaved('this design'). */
+export const othersSaved = what => 'Someone else saved ' + what + ' while you were changing it. Save changes puts yours in place of theirs. Discard changes shows you theirs.'
 
 /** Undo, Redo or null for a key pressed: never in a box that has an undo of its own. */
 export function undoKey(e) {

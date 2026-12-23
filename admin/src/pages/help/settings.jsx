@@ -80,7 +80,7 @@ export function Section() {
       </P>
       <P>
         The phone app keeps the look it had: a grey page, white cards, and a band across the top of
-        each card in your brand&apos;s accent colour (Brand &amp; theme → Colours → Accent).
+        each card in your brand&apos;s accent colour (Brand &amp; theme, Colours and fonts, Accent).
       </P>
 
       <H3>Booking status colours</H3>

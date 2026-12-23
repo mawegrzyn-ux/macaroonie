@@ -20,9 +20,9 @@ export function Section() {
         (an Android kiosk or a Windows touch PC).
       </P>
       <InfoBox type="info">
-        Card payments use a <strong>test card reader</strong> for now: the kiosk shows Approve and Decline
-        buttons and no money is taken. Real card terminals connect here later. Until then, let guests pay
-        at the counter (or offer both while you try it out).
+        To take cards a kiosk needs a <strong>card machine</strong>, picked in its settings (Store tech → Card
+        machines has them, see Card machines under Till). With none, guests pay at the counter. The test card
+        machine shows Approve and Decline buttons and takes no money: use it only to try things out.
       </InfoBox>
 
       <H3>Setting up (Store tech → Kiosks)</H3>
@@ -88,7 +88,9 @@ export function Section() {
         Nothing is kept until <strong>Save changes</strong>, at the top. <strong>Undo</strong> and{' '}
         <strong>Redo</strong> beside it step back and forward through what you changed since you opened the
         design (Ctrl Z and Ctrl Shift Z on a keyboard), <strong>Discard changes</strong> goes back to the last
-        save, and leaving with changes not saved asks first. On a phone, Settings and Preview take turns.
+        save, and leaving with changes not saved asks first. If someone else saves the same design while you are
+        changing it, yours stays on the screen and a note says so: Save changes puts yours in place of theirs,
+        Discard changes shows you theirs. On a phone, Settings and Preview take turns.
       </P>
       <P>
         <strong>Save as a new design</strong> (under the design&apos;s name) keeps what you see as a new design under a name you choose,
@@ -109,7 +111,7 @@ export function Section() {
       <DataTable
         head={['Group', 'What you set']}
         rows={[
-          ['Colours, logo and fonts', 'Logo, colours (start from a set: Website colours (your website theme\'s), Fresh, Red and gold, Night, Ocean, Plain, then change any: each colour offers the website\'s colours as swatches, or a custom one), the bottom bar\'s and the side menu\'s own colours (see Bottom bar and side menu colours below), the fonts for headings and text, headings in capitals, rounded corners, and Text sizes: a slider each for Body text, Headings, Buttons and Prices, from 80% to 150% (buttons from 90%) in steps of 5 (under Corners and text sizes, with the rounded corners), 100% being the kiosk\'s own size. Body text sets the size of everything else on the screen (dishes, choices, the order); headings, buttons and prices each have their own on top. The preview follows as you move them; nothing changes on the kiosks until you save. All back to 100% puts them back. Colours that are hard to read together are pointed out. Make a theme (at the top) fills all of these from a picture and a few words (see Website Builder, Make a theme from a picture).'],
+          ['Colours, logo and fonts', 'Logo, colours (start from a set: Website colours (your brand\'s), Fresh, Red and gold, Night, Ocean, Plain, then change any: each colour offers the website\'s colours as swatches, or a custom one), the bottom bar\'s and the side menu\'s own colours (see Bottom bar and side menu colours below), the fonts for headings and text, headings in capitals, rounded corners, and Text sizes: a slider each for Body text, Headings, Buttons and Prices, from 80% to 150% (buttons from 90%) in steps of 5 (under Corners and text sizes, with the rounded corners), 100% being the kiosk\'s own size. Body text sets the size of everything else on the screen (dishes, choices, the order); headings, buttons and prices each have their own on top. The preview follows as you move them; nothing changes on the kiosks until you save. All back to 100% puts them back. Colours that are hard to read together are pointed out. Make a theme (at the top) fills all of these from a picture and a few words (see Website Builder, Make a theme from a picture).'],
           ['Layout', 'The bar along the top (logo and language) on or off. Back and Start again with their words, or icons only. How pictures are drawn is set apart for dishes (under Menu) and for choices (under Choices). Top of a dish\'s page: the photo beside the words, or Photo on top, with the photo lined up left, centre or right and the name, description, price and allergens under it lined up left, centre or right (on a wide screen the photo is always above the words in its own column, and only the words\' line-up applies). A meal deal\'s pages follow it too: the deal\'s picture and words on its steps, and a picked dish\'s own photo and words on its options page. Shade behind the dish\'s photo (on unless you turn it off): a quiet shade behind the dish\'s photo on its page and in the order, so cut-out pictures (PNGs on a see-through background) sit on the same background whether one pick shows or several share the photo; off, the page\'s own background, even behind a split photo (a No frame photo gets the design\'s rounded corners while the shade shows). Build a meal deal\'s picture from the picks (on unless you turn it off): see A meal deal\'s picture below. The picture flies into the order (on unless you turn it off): see Adding to the order below.'],
           ['Screen', 'The screen the design is made for: Full HD kiosk (1080 x 1920), HD, a 16:10 or 4:3 tablet, QHD, 4K, or another size you type in (its width and height upright, in the pixels its browser counts: a phone or tablet reports fewer than it has, often half). The preview shows the design at this size. On a screen of another shape: Keep this shape (bars around the kiosk, black or the Page colour) or Fill the screen. See Screens of another shape or size above.'],
           ['Start screen', 'Pictures apart from the buttons or behind them; pictures and videos taking turns (drag to order, up to 8), each with a Fit (see Fitting pictures below); the headline and the question; each order type\'s words, icon or picture; the Allergens button.'],
@@ -201,7 +203,7 @@ export function Section() {
         <li><strong>Message</strong>: words of your own under the rest, e.g. where to collect a takeaway. Translate them on Menus → Menu translations.</li>
         <li><strong>Each order type</strong>: every order type the preview&apos;s revenue stream offers is listed with what that stream asks its guests (a name, a tent or table number: not asked, asked, or must be given; set in Store tech → Revenue streams). When the screen would show something the type&apos;s guests are never asked for, an amber note says so (the name, say, for a type that doesn&apos;t ask for one), and what shows instead. Tick <strong>Show it another way</strong> to give a type its own big value, lines or message; anything left <em>As for every type</em> follows the settings above it. <strong>Show</strong> puts an example order of that type on the preview (a name and a tent only where the type asks for them) and keeps it there while you change things; <strong>Order done</strong> above the preview does the same for the first type.</li>
         <li><strong>Receipts</strong>: printed on the kiosk&apos;s receipt printer (none, the guest can print one, or always); a <strong>QR code</strong> the guest scans with their phone to see the receipt; and <strong>Email the receipt</strong>, where the guest types their email address on the kiosk&apos;s keyboard. Paid by card, the receipt goes straight away; paying at the counter, it goes as soon as the till takes payment (the kiosk tells the guest so).</li>
-        <li><strong>Shows for</strong>: how long the screen stays before the start screen comes back (5 to 120 seconds). It waits while a guest types an email address.</li>
+        <li><strong>Seconds it stays</strong>: how long the screen stays before the start screen comes back (5 to 120 seconds). It waits while a guest types an email address.</li>
       </ul>
       <P>
         The receipt page (the QR code&apos;s link) shows the order as the kiosk receipt design prints it
@@ -258,7 +260,7 @@ export function Section() {
         <li>Back on a bottom bar is solid in the bar&apos;s words colour with the bar&apos;s colour for its words; Start again and the other buttons on the bar are outlined in the words colour. View order keeps the Highlights colour.</li>
         <li>The section picked down the side gets a tint of the Buttons colour on the side menu&apos;s own colour.</li>
         <li>A pair that is hard to read (red words on a red bar, say) is pointed out under the colours.</li>
-        <li>Picking a colour set (Fresh, Night and the others) or a theme from the theme maker starts the bottom bar and side menu colours over: they follow the new colours.</li>
+        <li>Picking a colour set (Fresh, Night and the others) or a look from Make a look starts the bottom bar and side menu colours over: they follow the new colours.</li>
         <li>A design without a side menu (Menu, Sections down the side: None) keeps its side menu colours but doesn&apos;t show them.</li>
       </ul>
 
@@ -279,9 +281,9 @@ export function Section() {
       <P>
         <strong>Banner shape</strong> (under Menu, once there is a banner) sets the shape of every banner:
         Wide (16 by 7, as before), Short (3 by 1, so more of the menu shows below), Tall (16 by 9),
-        <strong> Picture&apos;s own shape</strong> (each banner as wide and high as its own picture or video, so a
+        <strong> The picture&apos;s own</strong> (each banner as wide and high as its own picture or video, so a
         logo or a poster fits without cropping; banners of different shapes change height as they take
-        turns) or <strong>Set your own</strong>: type the width and the height, any two whole numbers, such as
+        turns) or <strong>Your own</strong>: type the width and the height, any two whole numbers, such as
         4 by 1 for a thin strip or a picture&apos;s size in pixels (1920 by 600). A sketch beside them shows the
         shape. A banner can&apos;t be taller than it is wide (that shows square) or thinner than 10 by 1 (that
         shows as 10 by 1); the editor says so under the numbers. A banner is never more than about a third of the
@@ -290,7 +292,7 @@ export function Section() {
       </P>
       <InfoBox type="tip">
         A logo cut short at the bottom of a banner: pick <strong>Whole picture</strong>, or
-        <strong> Picture&apos;s own shape</strong> for the banner, and a colour behind it if the logo&apos;s
+        <strong> The picture&apos;s own</strong> for the banner, and a colour behind it if the logo&apos;s
         background is see-through.
       </InfoBox>
 
@@ -336,7 +338,7 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Copy the link</strong>, <strong>Open it</strong>, or the QR code for someone holding a phone or tablet. The window shows how many times the link was opened.</li>
-        <li>The line under the design&apos;s name shows your group&apos;s <strong>Brand name</strong> (Brand &amp; theme → Brand identity; your account name while it has none), then the venue whose menu and prices it shows. A new Brand name shows the next time the link is opened, without publishing the website. A venue&apos;s own Site name is for its web pages only, so the link keeps the Brand name.</li>
+        <li>The line under the design&apos;s name shows your group&apos;s <strong>Brand name</strong> (Brand &amp; theme, Name and logo; your account name while it has none), then the venue whose menu and prices it shows. A new Brand name shows the next time the link is opened, without publishing the website. A venue&apos;s own name (Website, Look and layout) is for its web pages only, so the link keeps the Brand name.</li>
         <li>Each design has one link. Saving the design updates what the link shows; changes you haven't saved aren't in it.</li>
         <li><strong>Showing</strong>: the published menu (what the kiosks show), or the menu with changes not live yet, to show a new menu before it goes live. The changes show on the link as soon as they are saved on the Menus page, unfinished ones too, and the page tells whoever opens it that it includes changes not published yet.</li>
         <li><strong>Works until</strong> gives the link an end date (leave it empty for none). <strong>Make a new link</strong> stops the old one for everyone and makes another; <strong>Stop sharing</strong> stops it.</li>

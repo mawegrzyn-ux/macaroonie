@@ -379,7 +379,7 @@ export async function pullLive() {
 function handleError(err) {
   if (err instanceof OfflineError || err?.offline) { link.trouble(); return }
   if (err?.status === 401) {
-    toast('This till was removed in Store tech. Link it again with the code it shows.', 'bad', 8000)
+    toast('This till was taken off in Store tech. Link it again with the code it shows.', 'bad', 8000)
     unpair()
     return
   }
@@ -880,7 +880,7 @@ const link = createDeviceLink({
     else if (m.type === 'pos.presence') pull()
     else if (m.type === 'pos.config') loadConfig()
     else if (m.type === 'pos.print') devicePrinting?.nudge()
-    else if (m.type === 'pos.revoked' && m.device_id === state.device?.id) { toast('This till was removed in Store tech.', 'bad', 8000); unpair() }
+    else if (m.type === 'pos.revoked' && m.device_id === state.device?.id) { toast('This till was taken off in Store tech.', 'bad', 8000); unpair() }
   },
 })
 

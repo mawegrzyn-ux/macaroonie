@@ -24,7 +24,7 @@ export function Section() {
         rows={[
           ['website_config',         'Singleton per tenant (UNIQUE tenant_id). 60+ columns covering identity, branding, hero, about, find-us, contact, social, ordering, delivery, SEO, analytics, feature toggles, + custom_domain, custom_domain_verified, template_key, theme (JSONB).'],
           ['website_opening_hours',  '7-day grid with multiple sessions per day (day_of_week, opens_at, closes_at, is_closed, label, sort_order).'],
-          ['website_gallery_images', 'Ordered gallery images (image_url, caption, sort_order).'],
+          ['website_gallery_images', 'Not used since 23 Dec 2026: the Gallery block picks its pictures from Media (outstanding 762).'],
           ['website_pages',          'Custom CMS pages and modals: the group\'s (venue_id null) or a location\'s. A slug is unique per scope (migration 043\'s two partial indexes). parent_id and path (migration 378): a page inside a page, see Pages inside pages below. Content is free HTML; blocks is the builder\'s.'],
           ['website_menu_documents', 'PDF menu uploads with labels, per location (website_config_id). website_config.show_menu (default true) gates them: off, the venue bundle loads none, so the menu_pdfs block renders nothing, /locations/:slug/menu is 404 and JSON-LD hasMenu is left out. The page builder hides the block from its picker (BlockAvailabilityContext in canvas/BlockInserter.jsx, computed in PageBuilder.jsx from the page\'s venue or the only venue) and its canvas shows a Hidden placeholder. Every PAGE_TEMPLATES starter except From scratch includes the block.'],
           ['website_allergen_info',  'Singleton per config; info_type = document | structured. Structured data is a JSONB array of {dish, allergens[], notes}.'],
@@ -79,13 +79,9 @@ export function Section() {
         step index on mobile) — both can be used together. Both fields have to be listed
         in <Mono>ThemeSchema</Mono>'s <Mono>boxed_steps</Mono> entry in{' '}
         <Mono>routes/website.js</Mono>: Zod strips unknown keys, and until they were added
-        every save silently dropped them (the Layout card saved, then reverted). The step
-        value fields in <Mono>BrandLayoutFields.jsx</Mono> use <Mono>StepNumberInput</Mono>,
-        which keeps the typed text while focused (same idea as the menu{' '}
-        <Mono>PriceInput</Mono>). The step pickers under it (default step, mobile override,
-        and the block inspector's Boxed inset) show each step's phone value next to or
-        instead of its desktop value; the mobile override row shows only the phone value,
-        since that is the only place it applies.
+        every save silently dropped them (the Layout card saved, then reverted). In the
+        office (<Mono>BrandLayoutFields.jsx</Mono>, How wide your pages are) they are the five
+        sizes: Space at the sides, On a phone held upright, and Change what the five sizes are.
       </P>
       <P>
         Every consumer resolves through 5 shared CSS variables (
@@ -145,10 +141,18 @@ export function Section() {
       <P>
         Since 20 Oct 2026 the group's brand has its own page, <Mono>pages/Brand.jsx</Mono> (route{' '}
         <Mono>/brand</Mono>, catalogue entry with module <Mono>website</Mono>), because kiosks, menu screens,
-        printed menus and the phone app's card headings use it too. It renders{' '}
+        printed menus and the phone app's card headings use it too. Its four parts are in the address (
+        <Mono>?part=</Mono>name, look, fonts, designs). It renders{' '}
         <Mono>BrandIdentitySection part="brand"</Mono> (brand_name, tagline, logo_url, favicon_url) and{' '}
-        <Mono>BrandThemeSection</Mono> (Theme ideas, Colours, Fonts) from <Mono>Website.jsx</Mono>, inside a{' '}
-        <Mono>ReadOnlyFieldset</Mono> for people without Website manage. Storage is unchanged:{' '}
+        <Mono>BrandThemeSection</Mono> (ideas, colours, fonts) from <Mono>components/website/brand.jsx</Mono>, inside a{' '}
+        <Mono>ReadOnlyFieldset</Mono> for people without Website manage. Both stay in the page while another part is
+        open, and hold only what was changed (<Mono>useEdits.js</Mono> over the saved copy; the rules,{' '}
+        <Mono>withEdit()</Mono> and <Mono>leftAfter()</Mono>, are in <Mono>brandWords.js</Mono>), so the other part's
+        save or a fresh copy never takes back words being typed, and a save takes away only what it sent. Given{' '}
+        <Mono>beside</Mono> (the other one's values, from its <Mono>onDraft</Mono>) a part shows{' '}
+        <Mono>BrandPreview</Mono> and its Save beside the form; without it (New venue, a venue's own look) they are
+        in one column. <Mono>onDirty(dirty)</Mono> tells the page around it. Tests:{' '}
+        <Mono>api/test/website-brand-words.test.mjs</Mono>. Storage is unchanged:{' '}
         <Mono>tenant_site</Mono> through <Mono>/website/brand-defaults</Mono>, so the public site shows a new logo,
         colours or fonts after Publish, while <Mono>/api/me</Mono>'s <Mono>site_theme</Mono> (swatches, card
         headers) and the designers' Use the brand read the saved draft straight away. The Brand name is read live
@@ -162,9 +166,9 @@ export function Section() {
         (Menus manage, from <Mono>GET /api/menus/print-designs</Mono>); the ticked ones take{' '}
         <Mono>kitFromBrand(tenant_site)</Mono> (<Mono>shared/themeKit.js</Mono>, source <Mono>brand</Mono>)
         through the mappers <Mono>kioskBrandFromKit()</Mono> / <Mono>boardFromKit()</Mono> /{' '}
-        <Mono>printFromKit()</Mono>, saved with each design's own PUT (a board is read first: its list row has no
-        layout). In the designers, <Mono>ThemeMakerButton</Mono> shows Use the brand (<Mono>useBrandKit()</Mono>)
-        and the theme maker lists Your brand first for every target but the website.
+        <Mono>printFromKit()</Mono>, saved with each design's own PUT. Each design is read again just before (the PUT sends the
+        whole design, so an old copy would undo what was changed since). In the designers, <Mono>ThemeMakerButton</Mono> shows Use the brand (<Mono>useBrandKit()</Mono>)
+        and the theme maker lists Your brand for every target but the website.
       </P>
       <H3>Brand & theme — tenant default + per-venue site overrides</H3>
       <P>
@@ -183,23 +187,22 @@ export function Section() {
         is the one place this resolves.
       </P>
       <P>
-        Admin UI: <Mono>BrandSection</Mono> in <Mono>Website.jsx</Mono> (rendered under{' '}
-        <Mono>tenant-brand</Mono>, labelled Look &amp; layout) shows a pill selector — "Whole website"
-        plus one pill per venue with an active override — only when the tenant has more than one venue.
-        Whole website shows a card pointing at <Mono>/brand</Mono>, <Mono>BrandIdentitySection part="site"</Mono>{' '}
+        Admin UI: <Mono>BrandSection</Mono> in <Mono>components/website/brand.jsx</Mono> (rendered under{' '}
+        <Mono>tenant-brand</Mono>, Look and layout) offers The whole website and each venue with a look of its
+        own, when the group has more than one venue.
+        The whole website shows a card pointing at <Mono>/brand</Mono>, <Mono>BrandIdentitySection part="site"</Mono>{' '}
         (the Sharing picture only: the group Site name was dropped by migration 338, Business names) and{' '}
-        <Mono>BrandLayoutSection</Mono>; a venue pill shows identity (part all: the location&apos;s
-        own Site name with its Using line), theme and layout for that venue.{' '}
-        <Mono>Give a location its own look</Mono> calls <Mono>POST /website/config</Mono> (ensures the
+        <Mono>BrandLayoutSection</Mono>; a venue shows identity (part all: the venue&apos;s
+        own name on its pages with its Using line), theme and layout for that venue.{' '}
+        <Mono>Give a venue its own look</Mono> calls <Mono>POST /website/config</Mono> (ensures the
         venue's row exists) then <Mono>PATCH /website/config?venue_id=X</Mono> with{' '}
         <Mono>use_brand_override: true</Mono> and every look field COPIED from the
         tenant's current values at that moment — a snapshot, not a live link; editing the
         tenant default afterwards does not change an already-created override. The name is not copied
         (nor by the New location wizard, <Mono>storeSetup.js</Mono> ownLook): an empty location Site name
         shows the Brand name, live.{' '}
-        <Mono>Remove override</Mono> just flips the flag back to <Mono>false</Mono> (inline
-        double-confirm); the venue's stored values are left in place in case the operator
-        re-adds the override later. <Mono>BrandIdentitySection</Mono>,{' '}
+        <Mono>Stop its own look</Mono> just flips the flag back to <Mono>false</Mono> after a question; the
+        venue's stored values are left in place, and giving it its own look again copies the group's over them. <Mono>BrandIdentitySection</Mono>,{' '}
         <Mono>BrandThemeSection</Mono>, and <Mono>BrandLayoutSection</Mono> all take an
         optional <Mono>venueId</Mono> prop — <Mono>null</Mono> (default) edits{' '}
         <Mono>tenant_site</Mono> via <Mono>/website/brand-defaults</Mono> exactly as before;
@@ -213,7 +216,7 @@ export function Section() {
         <Mono>website_config</Mono>. Until 20 Oct 2026 both routes also stripped{' '}
         <Mono>colors</Mono> / <Mono>typography</Mono> from every venue's theme and set its{' '}
         <Mono>template_key</Mono> to NULL (left over from before migration 098). The column is
-        NOT NULL, so every save that sent a template (Brand identity always does) failed with
+        NOT NULL, so every save that sent a template (Name and logo always does) failed with
         a 500 once a venue had website settings, and theme saves emptied overrides' colours
         and fonts.
       </P>
@@ -243,13 +246,13 @@ export function Section() {
           ['GET /api/website/config',             'auth',  'Fetch singleton config for the current tenant. Returns {} when no row exists yet.'],
           ['POST /api/website/config',            'admin', 'Create config row (first-time setup). Requires subdomain_slug.'],
           ['PATCH /api/website/config',           'admin', 'Partial update. Mutating custom_domain clears custom_domain_verified.'],
-          ['GET /api/website/tenant-site/slug-available', 'auth',  'Global uniqueness check across ALL tenants (system mode, not withTenant()): { available }. An address SlugSchema refuses answers 400 with the schema\'s own reason as error ("That subdomain is reserved"), which the Domain section shows under the field.'],
-          ['POST /api/website/tenant-site/verify-domain', 'admin', 'DNS-resolves custom_domain, matches A records to platformIps() (what the site\'s own address and the root resolve to, plus APP_PUBLIC_IPS) and/or a CNAME ending in PUBLIC_ROOT_DOMAIN. Updates the verified flag (verified also writes the domain sync\'s kick file); returns server_status, server_auto, server_state and a hint.'],
-          ['GET/POST/PATCH/DELETE /api/website/gallery',    'auth/admin', 'Gallery CRUD + /gallery/reorder.'],
+          ['GET /api/website/tenant-site/slug-available', 'auth',  'Global uniqueness check across ALL tenants (system mode, not withTenant()): { available }. An address SlugSchema refuses answers 400 with the schema\'s own reason as error ("Macaroonie keeps that address for itself. Try another"), which Web address shows under the field.'],
+          ['POST /api/website/tenant-site/verify-domain', 'admin', 'DNS-resolves custom_domain, matches A records to platformIps() (what the site\'s own address and the root resolve to, plus APP_PUBLIC_IPS) and/or a CNAME ending in PUBLIC_ROOT_DOMAIN. Updates the verified flag (verified also writes the domain sync\'s kick file); returns server_status, server_auto and server_state. What to say when it finds nothing is recordWanted() (components/website/websiteWords.js).'],
+          ['GET/POST/PATCH/DELETE /api/website/gallery',    'auth/admin', 'Gallery CRUD + /gallery/reorder. Needs ?venue_id=. Not called by the office since 23 Dec 2026 (outstanding 762).'],
           ['GET/POST/PATCH/DELETE /api/website/pages',      'auth/admin', 'Custom pages CRUD (?venue_id=tenant|<uuid>), and PATCH /pages/reorder: parent_id, the tree\'s refusals and the reorder body are under Pages inside pages below.'],
           ['GET/POST/DELETE /api/website/menus',            'auth/admin', 'PDF menu docs CRUD. GET and POST need ?venue_id= (without it GET returns [] and POST 404s, which is why the admin page could never upload before it sent one).'],
           ['GET/POST /api/website/opening-hours',           'auth/admin', 'Bulk upsert (POST replaces the whole set).'],
-          ['GET/POST /api/website/allergens',                'auth/admin', 'Upsert allergen info (document or structured).'],
+          ['GET/POST /api/website/allergens',                'auth/admin', 'Upsert allergen info (document or structured). Needs ?venue_id= (without it GET returns {} and POST 404s).'],
           ['POST /api/website/upload',            'admin', 'multipart/form-data. Fields: file, kind (images | menus | docs). Delegates to storageSvc.'],
           ['GET /api/site/:slug',                 'public', 'Full site bundle (JSON). 404 when not published. Short cache headers.'],
           ['GET /api/site/:slug/sitemap.xml',     'public', 'Dynamic sitemap.'],
@@ -269,7 +272,7 @@ resolveSiteHost(host) → { slug, customDomain } | null
 
 // reserved subdomains bypass the renderer entirely, with their
 // staging- and preview- addresses (RESERVED_SUBDOMAINS), and SlugSchema
-// refuses them as an address ("That subdomain is reserved")
+// refuses them as an address ("Macaroonie keeps that address for itself...")
 www, api, admin, app, mail, static, assets, cdn, ws,
 stripe, webhook, webhooks              // infrastructure
 office, ops, pos, kitchen, kds, kiosk, hub,
@@ -296,11 +299,12 @@ GET /robots.txt`}</Code>
         <Mono>/vouchers</Mono> (and llms.txt) only while it is open.
       </P>
       <P>
-        The block inspector&apos;s Container width row (Boxed, Wide, Full bleed) writes <Mono>data.container</Mono>.
+        How wide it is, on the Look tab of a block&apos;s settings (Normal, Wide, Edge to edge), writes{' '}
+        <Mono>data.container</Mono> (boxed, wide, full).
         A block whose own editor sets its width is listed in <Mono>OWN_WIDTH_BLOCKS</Mono>{' '}
-        (<Mono>blockRegistry.js</Mono>; the gift voucher shop, Narrow, Boxed or Wide): the inspector leaves the row
-        out for it, so two rows never write the same field and Full bleed (which its partial doesn&apos;t draw) is never
-        offered, and keeps its Boxed inset. <Mono>NO_CONTAINER_BLOCKS</Mono> leaves out both. Shared helpers the
+        (<Mono>blockRegistry.js</Mono>; the gift voucher shop and balance and the loyalty card: narrow, boxed or
+        wide): the settings leave the row out for it, so two rows never write the same field and full (which its
+        partial doesn&apos;t draw) is never offered, and keep Space at the sides (<Mono>boxed_step</Mono>). <Mono>NO_CONTAINER_BLOCKS</Mono> leaves out both. Shared helpers the
         partials call reach them as <Mono>it.siteBlocks</Mono> (<Mono>SITE_BLOCKS</Mono> in{' '}
         <Mono>siteRenderer.js</Mono>), so a partial and its canvas share one rule: the shop&apos;s button words are{' '}
         <Mono>shopInk()</Mono> (<Mono>shared/voucherLayout.js</Mono>) in both. <Mono>/vouchers</Mono> and{' '}
@@ -333,11 +337,11 @@ GET /robots.txt`}</Code>
           ['Roll back', 'planRestore() settles each scope\'s tree with settlePages(rows, { prefer: the version\'s page ids as written }). rows: the version\'s pages, parent_id mapped through the ids the restore gives (newPageId() may give a new one; a parent the version lacks, a draft then, is staging\'s page with that id where it is kept), and the kept pages with their staging parent_id under any new slug. settlePages() keeps each parent where the rules allow; where they don\'t (the parent gone, a modal or built-in page, the page one itself, a loop, deeper than 3) it moves a page to the top level, one not in prefer where there is one (a kept draft before a version\'s page), in id order, so the same rows give the same answer (Put live now makes the plan twice and compares). Returns { parent, path, moved }. Each write\'s page then carries the settled parent_id and path (plan.places), so applyRestore(), replacedPages(), liveTarget() and Put live now\'s copy read one value; plan.moved lists the kept pages it moves. applyRestore(): one UPDATE first sets parent_id null on every written page that exists and every moved kept page (so no page passes through a place the trigger refuses on the way to its settled one), then the moves and renames as before, then the writes by the depth of their settled path (parents first), parent_id in the UPDATE and the INSERT. path is never written (pageContent() leaves it out: the trigger\'s), and overwrittenWork() compares parent_id, not path (a derived path is not the operator\'s work). draftsOf(plan, st, live) gives each kept draft path, venue_slug, renamed_to (its new path), moved_to_top and new_path (its path after whenever it changes, also when a page above it moves or is renamed); PublishHistory.jsx draftMove() words them as addresses (a modal by #modal/<slug>).'],
           ['The check', 'shared/publishCheck.js. brokenLink() reads /p/<path> and /locations/<venue>/p/<path> through pathSlugs() and findPageAt() among non-built-in pages: found at its path, or as moved, is not broken (an #anchor is looked for on the page it forwards to); /p/<built-in slug> as before. movedLink(href, unit, site): the new address when a link goes to a moved page\'s old address, else null. moved_link (warning): has a link that goes to /p/lunch, which now lives at /p/menus/lunch: the old address forwards there, but change the link; for each block link, and for the header\'s and footer\'s own links (tenant_site.header_config and footer_config through linksOf(); only old addresses there, their broken links aren\'t looked for: outstanding 129), placed on section tenant-header or tenant-footer with block_type header or footer and no block id. parent_draft (warning): a published page whose parent isn\'t among the published pages: lives inside "Menus", which isn\'t published: /p/menus shows Page not found while this page is live; in a version\'s check (Put live now: no drafts in the copy) lives inside a page that isn\'t published, with the page\'s address less its last part. publishCheckSvc.js checkBundle() gives page units path (their address) and parent_id, and checkSite() header, tenantDrafts and venueDrafts (the pages that don\'t go live).'],
           ['storeSetup.js', 'Kitchen area: the New location wizard\'s copy of a location (Like a venue you have) copies its pages one depth at a time (the depth from path, 1 to MAX_PAGE_DEPTH), so each parent is in, its new id in s.ids, before the pages inside it (copyTable() remaps parent_id); the table works the paths out again. Built-in pages are not copied, as before.'],
-          ['Admin: the keys', 'components/website-builder/pages/shell.js. A page or modal opens as its own section: tenant-p:<id> for the group\'s, p:<id> for a location\'s (pageItemKey(), pageItemId()). All pages and All modals are tenant-pages or pages and tenant-modals or modals (listKey()); Home is tenant-page, a location\'s page page. isBuilderKey() is the one test for a Page builder key (Website.jsx\'s dispatch, the max-w-3xl width, ?section on the wrong page); ownsReadOnly() the keys whose parts keep their own View rules. sectionOf(section, page): ?section=tenant-pages|pages&page=<id> (the check\'s Go to and Pepper\'s links, modals too) opens that page\'s own section, with the block target. PagesShellContext: open(key, { guard, made }), startNew({ tenant, kind, parentId }), creating and doneCreating(), ask and setAsk (a new page\'s brief for Pepper), made (a page just made, so its editor doesn\'t read it as gone).'],
-          ['Admin: the menu', 'pages/PagesRail.jsx, in the Page builder\'s aside (Website.jsx with builder). Pages: New page (Manage), All pages, Home (Location page in venue mode), then pageTree() of the scope\'s pages, built-in included, indented 12 px a level, a draft muted with Draft under its title, a page with pages inside with a chevron; branches are closed unless they hold the open page, and opening a page drops the hand toggles of the pages above it. Modals: New modal, All modals, each modal in siblingGroup() order. Group mode reads [website-pages, tenant]; venue mode (several locations) [website-pages, <venue id>], never the last location\'s while it loads; a failed read says why with Try again; a location not set up shows no New or pages. With one location the menu is the group\'s pages only (that location\'s own pages are not reachable from it: outstanding).'],
-          ['Admin: a page', 'pages/PageEditor.jsx (React.lazy, keyed per page). The h1 is the page\'s title (after the location\'s name in venue mode); a summary line (addressOf(): pagePath(), locationPagePath() or #modal/<slug>; Draft; Inside and the trail); Edit details (Details for View): title, URL slug with Lives at, Opens as (Modal off with nestingProblem()\'s reason while pages sit inside), Inside (InsideField in pages/pageForm.jsx: Top level and parentChoices(), each with its trail and the address it would give, and why when none fits), Published, search and sharing, HTML fallback; New page inside while depth allows; Delete (ConfirmDelete, rota\'s public staff/shared.jsx; a note in its place while pages sit inside; none for built-in pages). PATCH sends parent_id only when it changes (null for a modal), so a plain save doesn\'t move a page last. A new slug or a move of a page with pages inside says so before saving (with a new slug: the pages inside forward, its own old address goes nowhere). The details not saved count while closed (useReportUnsaved). A page deleted elsewhere stays on screen read only with Go to All pages. View: Website.jsx doesn\'t disable its read-only fieldset for these sections (ownsReadOnly()), so Details, Go to and Try again work, and PageEditor puts its own around the fields and the builder. A failed read of the pages: why, with Try again.'],
-          ['Admin: All pages, All modals', 'pages/PageLists.jsx (React.lazy). The tree with SortableRows (rota\'s public staff/shared.jsx) once per parent, nested in the parent\'s row, so a drag stays among siblings and a parent drags with its pages; locked without Manage (the row\'s button is Open for View). A drop sends PATCH /pages/reorder and sets the cache at once; a refusal shows its reason and draws the list afresh as the server has it. NewPageForm (title, slug, Inside, Published, the Pepper brief): on create the row goes into [website-pages, scope], the brief to the shell, and the page\'s own section opens without the leave question. The form parts (SectionCard, FormRow, refusalText and the rest) are in pages/formParts.jsx; useScopePages(), addressOf(), addressInside(), pagesInside(), InsideField and PageSeoFields in pages/pageForm.jsx.'],
-          ['LinkPicker.jsx', 'Pages per scope in pageTree() order, indented by depth (their anchors one more): Site pages, then <Location> pages for the location being edited. pageHref() through pagePath() and locationPagePath(). summarise() and missingAnchor() find a page as the site does (findPageAt()): a link to an old address reads <title> (old address), with where it lives now and Use the new address.'],
+          ['Admin: the keys', 'components/website-builder/pages/shell.js. A page or pop-up (kind modal) opens as its own section: tenant-p:<id> for the group\'s, p:<id> for a venue\'s (pageItemKey(), pageItemId()). All pages and All pop-ups are tenant-pages or pages and tenant-modals or modals (listKey()); Home is tenant-page, a venue\'s own page page. isBuilderKey() is the one test for a Page builder key (?section on the wrong page). sectionOf(section, page): ?section=tenant-pages|pages&page=<id> (the check\'s Go to and Pepper\'s links, pop-ups too) opens that page\'s own section, with the block target. PagesShellContext: open(key, { guard, made }), startNew({ tenant, kind, parentId }), creating and doneCreating(), ask and setAsk (a new page\'s brief for Pepper), made (a page just made, so its editor doesn\'t read it as gone), hideList(on) and listAway (the list of pages, LIST_PX wide, makes way while a block\'s settings are open and there is no room for both).'],
+          ['Admin: the list', 'pages/PagesRail.jsx, on the left of components/website/builder.jsx. Pages: Home (Its own page for a venue), then pageTree() of the scope\'s pages, built-in included, indented 12 px a level, Draft under a draft\'s title, a page with pages inside with a chevron, All pages, New page (Manage); branches are closed unless they hold the open page, and opening a page drops the hand toggles of the pages above it. Pop-ups: each modal in siblingGroup() order, All pop-ups, New pop-up. With several venues a choice above it (pages-of-site, pages-of-venue) says whose pages it lists: the website\'s [website-pages, tenant] or the venue\'s in the bar at the top [website-pages, <venue id>], never the last venue\'s while it loads; a failed read says why with Try again; a venue not set up shows its card (VenueSetUp.jsx) and no pages. With one venue the list is the group\'s pages only (that venue\'s own pages are not reachable from it: outstanding).'],
+          ['Admin: a page', 'pages/PageEditor.jsx (React.lazy, keyed per page). PageHead (pages/pageForm.jsx): the title, Draft or Built in, a summary line (addressOf(): pagePath(), locationPagePath() or #modal/<slug>, and the pages it sits inside). Details opens a window (page-details): title, Address (AddressField), How it opens (a pop-up is off with nestingProblem()\'s reason while pages sit inside), Inside another page (InsideField: parentChoices(), each with its trail and the address it would give, and why when none fits), Goes live when you next publish (is_published), On Google and in shared links, HTML while it has no blocks. Closing it with changes asks; a save closes it only when nothing was typed since. New page inside while depth allows; Delete (ConfirmDelete; none while pages sit inside, with a line in Details, and none for built-in pages). PATCH sends parent_id only when it changes (null for a modal), so a plain save doesn\'t move a page last. A new slug or a move of a page with pages inside says so before saving (with a new slug: the pages inside forward, its own old address goes nowhere). A page deleted elsewhere stays on screen read only with Go to All pages. View: every part of the builder keeps to it by itself (PageEditor\'s Details opens read only; the builder shows the page and changes nothing, so Computer, Phone and Blocks still work). A failed read of the pages: why, with Try again.'],
+          ['Admin: All pages, All pop-ups', 'pages/PageLists.jsx (React.lazy). The tree with the kit\'s SortableRows once per parent, nested in the parent\'s row, so a drag stays among siblings and a parent drags with its pages; locked without Manage (the row\'s button is Open for View). A drop sends PATCH /pages/reorder and sets the cache at once; a refusal shows its reason and draws the list afresh as the server has it. NewPageWindow (title, Address, which follows the title through slugFrom() until someone types one, Inside, Goes live, the Pepper brief): on create the row goes into [website-pages, scope], the brief to the shell, and the page\'s own section opens without the leave question. useScopePages(), addressOf(), addressInside(), pagesInside(), PageHead, AddressField, InsideField and PageSeoFields are in pages/pageForm.jsx.'],
+          ['LinkPicker.jsx', 'One of four kinds (KINDS): A page of yours, A web address, Phone, Email; it opens on the kind of the link there is, with it in the box. A page: Your pages, then Pages of <venue> for the venue being edited, in pageTree() order, indented by depth (their anchors one more), On this page (left out with currentLabel: null in the context) and Pop-ups (left out with popups: false). pageHref() through pagePath() and locationPagePath(). summarise() and missingAnchor() find a page as the site does (findPageAt()): a link to an old address reads <title> (old address), with where it lives now and Use the new address.'],
           ['Tests', 'shared/test/pageTree.test.mjs; shared/test/publishCheck.test.mjs (nested links and old addresses, moved_link in blocks and in the header and footer, parent_draft); api/test/website-nested-pages.test.mjs (each refusal through the API, a rename and a move reaching the pages inside, delete with pages inside, the slug words, the reorder, the site at /p/a/b and /locations/v/p/a/b, the 302 with its query, a trailing slash, %2F and 4 parts 404, a built-in slug, the sitemap, a plain-SQL 4th level); api/test/website-nested-restore.test.mjs (the change list, Copy to staging bringing a tree back, the settled cases, Put live now\'s copy matching staging, a version from before nesting); api/test/website-publish-check.test.mjs; api/test/store-openings.test.mjs (pages copied parents first); api/test/reports-content.test.mjs. The fixture (api/test/support/fixtures/website.mjs) makes a page inside the about page and a reorder, so the cross-tenant sweep replays both as tenant B.'],
         ]}
       />
@@ -407,7 +411,7 @@ GET /robots.txt`}</Code>
           ['it.requestPath, head.eta', 'baseCtx() sets requestPath (the address without its query or a trailing slash). head.eta: canonical and og:url are siteUrl + requestPath; the title is an extra page\'s own meta_title as typed, else the page\'s own (an extra page, kind custom or page, "Title – Site"; a location "Venue – Site"), then meta_title, then the site name. An extra page\'s meta_description and og_image_url win over the site\'s; og:image is made a full address (a /uploads/ path gets siteUrl); robots noindex for staging, the block preview and a page with noindex (the loyalty page\'s own noindex only when not already written). <html lang> and og:locale come from siteLanguage(config.language). analyticsOn (const analyticsOn = !it.isStaging && !it.blockPreview) is the one decision on GA4 and the Meta pixel: both blocks need it and their ID in config, so staging (baseCtx() isStaging: the staging- address; a custom domain never) and the block preview run neither, and the cookie banner still shows on staging. No other template writes tracking code (website-banner-live.test.mjs walks views and assets). The emergency banner is it.banner (bundle.banner, null when off), its link through siteLink(); the block preview draws none. collectBlockFonts walks home, location, page and modal page blocks for their own fonts, and loads the theme\'s accent font (themeFonts() in shared/fonts.js) when a block in ACCENT_BLOCKS (menu_inline, story_with_stamp, dish_list, hero, order_options, scrolling_text) is on the page, a block\'s data names "@script", or the template is Onethai. The page\'s :root sets --f-heading, --f-body, --f-script (fontStack(), written with <%~ %>: Eta would escape its quotes) and --f-script-style (normal for a handwriting font, else italic).'],
           ['hero.eta', 'The background is the wrapper\'s (data.design, below); the section paints var(--blk-bg, transparent). Words are white when whiteWords(design) (a picture or gradient with no scheme), else the theme\'s or the scheme\'s; the primary button\'s words are var(--c-on-primary, #fff). New heroes and the templates\' start with HERO_DESIGN (blockRegistry.js), the primary to accent gradient. Full height is 100vh in both. Every style is heroLayout(data) in shared/heroBlock.js, as HeroCanvas; the words in <em> are drawn by HERO_ACCENT_CSS from the heading\'s own --hero-em-font, --hero-em-style and --hero-em-colour. A font the hero names is loaded by its own link (googleFontsUrl(h.fonts)).'],
           ['blockTree.js', 'copyOfBlock(block): a deep copy with fresh ids and no anchors (cloneWithFreshIds(block, { clearAnchors: true })); duplicateBlock(tree, id, copy) puts it after the original at any depth, and PageBuilder selects it.'],
-          ['canvas/BlockInserter.jsx', 'offeredBlocks(hidden, nested) (no Columns or Tabs inside a column or tab), rankBlocks(blocks, query) (exact name, name starts with, a word of the name, name contains, then description). Popover: a fresh query each time, Enter adds the first result, placed above or below by the room it has and scrolled into view. BlockShell\'s Add block after uses the same Popover.'],
+          ['canvas/BlockInserter.jsx', 'The "+" of a gap (24 px high, always there, with its words on either side of the selected block) and the dashed box of an empty column, tab or page end. Both call openPicker({ nested, onPick }) from BlockAvailabilityContext. offeredBlocks(hidden, nested): never a block the page can\'t use, and no Columns or Tabs inside a column or tab. The window is BlockPicker.jsx; findBlocks() (builderWords.js) ranks: the name, names that start with it, a word of the name, another word for the block (its old name too), then its line. Enter adds the best match while searching.'],
           ['LinkPicker.jsx', 'missingAnchor(href, ...): the anchor a #x, /#x, /p/<path>#x or #modal/slug:x link names when no block on that page has it (collectAnchors(), which follows ANCHOR_FALLBACK). Not judged: #x in the header and footer (currentBlocks empty) and built-in pages. Order online is listed once (the fixed row only while there is no system order page). PageBuilder passes currentPath (/, /locations/slug, pagePath() or locationPagePath(): /p/<path>, /locations/slug/p/<path>; #modal/slug; null on built-in pages) and the live currentBlocks in the picker\'s context, so a link to the page being edited is judged against the blocks on screen. The list opens upward when there is more room above.'],
         ]}
       />
@@ -417,7 +421,7 @@ GET /robots.txt`}</Code>
         canonical and font, a euro location&apos;s menu prices and title).
       </P>
 
-      <H3>The Design tab: data.design and the block wrapper</H3>
+      <H3>The Look tab: data.design and the block wrapper</H3>
       <P>
         Website builder step D1 (<Mono>docs/WEBSITE_BUILDER.md</Mono>). Every block but the header and
         footer (<Mono>UNSTYLED_BLOCKS</Mono>) can carry <Mono>data.design</Mono>, the same shape for every
@@ -425,8 +429,8 @@ GET /robots.txt`}</Code>
         <Mono>data.style</Mono> for their own look. One implementation, <Mono>shared/blockStyle.js</Mono>,
         used by <Mono>blocks/renderer.eta</Mono> on the site and <Mono>DesignWrap</Mono> in{' '}
         <Mono>canvas/BlockNode.jsx</Mono> in the builder; the panel is <Mono>canvas/DesignPanel.jsx</Mono>,
-        the Design tab of <Mono>canvas/BlockInspector.jsx</Mono> (tabs Content, Design with the width,
-        Advanced with the anchor).
+        the Look tab of <Mono>canvas/BlockInspector.jsx</Mono> (What it says, Look with the width, More with the
+        link&apos;s name). &quot;As usual&quot; there is a setting left out.
       </P>
       <DataTable
         head={['Part', 'Detail']}
@@ -443,7 +447,7 @@ GET /robots.txt`}</Code>
           ['Generic padding', 'section.block { padding: var(--blk-pt, var(--sy)) 0 var(--blk-pb, var(--sy)) } (var(--sy-m) at 700 px and below) in head.eta and ThemeFrame.jsx: a section with no padding of its own (online ordering, empty states) takes Spacing too. divider.eta and DividerCanvas split their size above and below on the variables.'],
           ['Templates', 'onethai/partials/styles.eta (and ThemeFrame\'s onethaiCss) declares its colour names (--plum, --ink, --paper and the rest) again on .blk[data-bg="scheme"], so its headings follow a block\'s scheme; its alternating cream band skips wrappers with data-bg, and #booking:not([data-bg]) keeps a Design background.'],
           ['Migration 333', '333_website_block_design.sql converted the old options into data.design wherever blocks are stored (home_blocks, published_snapshot, page_blocks, website_pages.blocks; inside columns and tabs too) and removed them: text, tabs and columns background (surface: a surface colour, accent: the Accent scheme); heading background (a colour); order_options (default dark), reviews_band, scrolling_text and cta_strip (default primary) bg_style (primary: Brand, accent, dark, surface or light: a surface colour); hero bg_style, image_url, overlay_opacity (a picture with a black shade at the old opacity, 0.4 when unset; no picture or gradient: the primary to accent gradient; surface; transparent: nothing). Tests: api/test/website-block-design.test.mjs runs its function on sample blocks.'],
-          ['Tests', 'shared/test/blockStyle.test.mjs; the Design tab test in api/test/website-site-matches-builder.test.mjs (the wrapper, its variables, data-hide, the anchor on the wrapper, a refused picture).'],
+          ['Tests', 'shared/test/blockStyle.test.mjs; the design test in api/test/website-site-matches-builder.test.mjs (the wrapper, its variables, data-hide, the anchor on the wrapper, a refused picture).'],
         ]}
       />
       <P>
@@ -462,7 +466,7 @@ GET /robots.txt`}</Code>
           ['type', '{ heading: { font, size sm..xl (HEADING_SIZES, clamp()), weight 400..900, case none | upper }, text: { font, size sm..xl (TEXT_SIZES) } }. A font is a theme key (@heading, @body, @script) or a font in shared/fonts.js (blockFont()). It is written as --blk-hf / --blk-tf, which the hfont and tfont rules read, and as --f-heading / --f-body for the partials\' own var(--f-...), except where that would set a variable to itself (@heading for headings) or two to each other (@body for headings with @heading for text). data-set flags: hfont, hsize (h1 and h2), hweight, hupper or hcase, tfont, tsize (p, li, blockquote, dd, dt, figcaption, td, th). designFonts(design) lists the Google Fonts to load: renderer.eta writes a stylesheet link before the wrapper, DesignWrap uses useBlockFont(). OWN_FONT_BLOCKS (hero, heading, cta_strip, scrolling_text) keep their fonts in Content: the panel shows a note instead of Type.'],
           ['box', '{ border: { width 1, 2, 4 or 8, colour (border when not given) }, radius none..lg (RADII; anything but none adds overflow: hidden), shadow sm..lg, width narrow 720 | medium 960 | wide 1200 (max-width: min(Npx, calc(100% - 2 * var(--boxed-pad, 16px))), centred), min_height sm 240px..screen 100vh (the wrapper becomes a centred flex column, display: flex inline, which is why the page-wide data-hide rules are display: none !important) }. The panel calls width Largest width (No limit, 720, 960, 1200 px) and min_height Minimum height (Short, Medium, Tall, Full screen).'],
           ['designContrasts(design, colours, type)', '[{ part, what, ratio }] for each pair set that can be measured: words (only once a scheme, background or text colour is set), headings, links (against the block\'s background), button words (against the button). Pictures are skipped. The panel warns under MIN_CONTRAST (4.5, shared/blockStyle.js) next to the part; the check before publishing lists them (code contrast). designContrast() is its words entry.'],
-          ['data.css_class', 'Advanced tab. blockCssClass(raw): up to 3 names, each starting with a letter, letters, digits, - and _, at most 40 characters, none starting blk- (the site\'s own). renderer.eta and DesignWrap add it to the wrapper\'s class.'],
+          ['data.css_class', 'Its settings, More. blockCssClass(raw): up to 3 names, each starting with a letter, letters, digits, - and _, at most 40 characters, none starting blk- (the site\'s own). renderer.eta and DesignWrap add it to the wrapper\'s class.'],
           ['Tests', 'shared/test/blockStyle.test.mjs (D2 parts), api/test/website-publish-check.test.mjs (the published wrapper: class, data-set, variables, the font link and the page-wide rule).'],
         ]}
       />
@@ -482,7 +486,7 @@ GET /robots.txt`}</Code>
           ['scriptJson(value)', 'JSON.stringify with every < written as \\u003c, so </script> or <!-- in a value can\'t end or change the script. Used by reservations_widget.eta, head.eta\'s ld+json and gallery.eta.'],
           ['The widget\'s address', '/reservations/:venueId and /reservations/tenant/:tenantId take their look and confirmation from query parameters that anyone can write. Values for the page\'s script go through scriptJson. Fonts are used only when they are in the widget\'s own list (_FONT_WEIGHTS). confBody goes through confirmHtmlFromAddress() in siteRenderer.js, which keeps p, br, strong, b, em, i, u, ul, ol, li, h2 to h4 and a (its href, &amp; decoded, through siteLink, opening in a new tab) with no attributes, draws a div as a p, an h1 as an h2 and an h5 or h6 as an h4, and leaves out other tags while keeping their text. A confBody that is exactly the tenant\'s saved confirmation_body_html (isSavedConfirmText(), the Share & embed link copies it into the address) is the saved text: the page uses that as written, as on the tenant\'s own site. ctas keep only links siteLink takes. Merge field values ({{guest_name}} and the rest) are HTML-escaped before they go in.'],
           ['On the way in', 'routes/website.js: social_links values go through typedLink() then webLink() (a bare instagram.com/name is saved with https://; anything else gives a 400). banner_link_url, widget_settings.confirmation_ctas[].url and a document_url pass SiteLinkSchema (siteLink()); a gallery image_url and a menu file_url too, and must not be empty. widget_settings lists confirmation_heading, confirmation_body_html and confirmation_ctas: before 4 Dec 2026 Zod dropped them (z.object() strips keys it doesn\'t list), so the widget\'s confirmation was never saved.'],
-          ['LinkPicker.jsx', 'The Custom URL box runs siteLink() on Use or Enter: it refuses with a reason, or stores the link siteLink returns (a bare address with https://). A saved value siteLink refuses is shown in red under the trigger.'],
+          ['LinkPicker.jsx', 'typedAs(kind, text) on Use it or Enter: a web address through siteLink() (a bare one gets https://), a phone number as tel:, an email as mailto:; anything else is refused in words. A saved value siteLink refuses says so under the box.'],
         ]}
       />
       <P>
@@ -501,13 +505,15 @@ GET /robots.txt`}</Code>
         head={['Piece', 'What it does']}
         rows={[
           ['shared/editHistory.js', 'startHistory(present), change(h, next, { merge, now }) (no step when nothing changed; the same merge key within MERGE_MS, 1 s, replaces the last step), undo, redo, canUndo, canRedo, mapHistory(h, fn), HISTORY_LIMIT 100. sameValue compares through stableJson (object keys sorted, as jsonb reorders them), the one in shared/externalSales.js, re-exported. Tests: shared/test/editHistory.test.mjs.'],
-          ['setPage / setBlocks', 'Every change goes through change(). patch() (canvas typing) and replace() (block settings) merge by editKey(id, before, after) (shared/editHistory.js): edit:<block id>:<the fields changed>, a data key, one level into a plain object (design.bg), other block keys as @key. Typing in one field keeps one key (one step until a pause); a size then a weight are two steps however quick. The header and footer switches change the flag and the block in one step. remove() shows the "Block deleted, Undo" note while the page is as the delete left it (8 s).'],
-          ['savedState, baseline, elsewhere', 'savedState is the record as loaded (EMPTY_BLOCKS when it has none); baseline is what unsaved changes are measured from (the last save, or the record as last loaded); dirty = !sameValue(present, baseline). A record equal to the last one seen (the seen ref) does nothing: an extra page\'s config is a new object every render, and the list isn\'t read again until after onSuccess. A new record: equal to the baseline, or to the page being saved (the saving ref, set in mutationFn, cleared onSettled), nothing; different with nothing unsaved, loaded and the history started again; different with unsaved changes, the banner (Load the saved page, a step; Keep my changes, the baseline moves). The banner and a save error sit in the toolbar\'s sticky card.'],
-          ['Save', 'save.mutate(present) sends the blocks, both flags and templateLook(style, tenant theme) (template_key, and theme_defaults merged over the tenant\'s theme as it is at save, deepMergeTheme). onSuccess makes what was sent the baseline, clears the banner when it shows that page, and clears that same style through the history (mapHistory; another template\'s style picked and undone stays).'],
-          ['Templates', 'applyTemplate() is one change (blocks, both flags on, style from templateStyle(): Home only, { template_key, theme_defaults }). The canvas previews templateLook(style, brandConfig.theme) over brandConfig (shownBrand) and the block config. Nothing is saved until Save.'],
+          ['setPage / setBlocks', 'Every change goes through change(). patch() (canvas typing) and replace() (block settings) merge by editKey(id, before, after) (shared/editHistory.js): edit:<block id>:<the fields changed>, a data key, one level into a plain object (design.bg), other block keys as @key. Typing in one field keeps one key (one step until a pause); a size then a weight are two steps however quick. The header and footer switches change the flag and the block in one step. remove() shows the block\'s name, deleted, with Undo while the page is as the delete left it (block-deleted, 8 s).'],
+          ['savedState, baseline, elsewhere', 'savedState is the record as loaded (EMPTY_BLOCKS when it has none); baseline is what unsaved changes are measured from (the last save, or the record as last loaded); dirty = !sameValue(present, baseline). A record equal to the last one seen (the seen ref) does nothing: an extra page\'s config is a new object every render, and the list isn\'t read again until after onSuccess. A new record: equal to the baseline, or to the page being saved (the saving ref, set in mutationFn, cleared onSettled), nothing; different with nothing unsaved, loaded and the history started again; different with unsaved changes, the banner (Load the saved page, a step; Keep my changes, the baseline moves). The banner (builder-elsewhere) and why a save was refused (builder-refused) sit in the bar, which stays at the top.'],
+          ['Save', 'Beside it builder-saved says Saved, Not saved yet, Saving or Not saved: saveState() (the kit\'s) on dirty, which is measured against what was last sent, so what is typed while a save runs reads as not saved. save.mutate(present) sends the blocks, both flags and templateLook(style, tenant theme) (template_key, and theme_defaults merged over the tenant\'s theme as it is at save, deepMergeTheme). onSuccess makes what was sent the baseline, clears the banner when it shows that page, and clears that same style through the history (mapHistory; another template\'s style picked and undone stays).'],
+          ['The bar', 'builder-bar in PageBuilder.jsx: the page\'s name and pageSays() (builderWords.js), Undo and Redo, Computer or Phone, Blocks, Ask Pepper, More and Save, the one filled button. Two rows while the builder is narrow. MorePanel (BuilderMore.jsx) holds the header and footer choice (setHeaderMode(), setFooterMode()), the ready-made pages, Go back to the last save, Full screen, the live website and the keys. View sees the page and the list with nothing to change them.'],
+          ['Add a block', 'One window for every way in (BlockPicker.jsx): the "+" of a gap or of an empty column, and a block\'s More, call openPicker({ nested, onPick }) from BlockAvailabilityContext; PageBuilder draws it outside ThemeFrame, so the website\'s fonts don\'t reach it. The names, lines, groups and other words for a block are BLOCK_WORDS in builderWords.js (no React: api/test/website-builder-words.test.mjs), read by blockRegistry.js; findBlocks() ranks the search. added() selects the new block, opens its settings and brings it into view, and ignores a tap on the page for 400 ms (the second of a double tap on the window).'],
+          ['Templates', 'The window of ready-made pages (ReadyMadePages, BuilderMore.jsx) asks before it replaces blocks and says when the look of the whole website changes (Home). applyTemplate() is one change (blocks, both flags on, style from templateStyle(): Home only, { template_key, theme_defaults }). The canvas previews templateLook(style, brandConfig.theme) over brandConfig (shownBrand) and the block config. Nothing is saved until Save.'],
           ['Keys', 'Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z and Ctrl+Y redo, on the document. Not while typing (typingIn(): a textarea, contenteditable, or an input other than a checkbox, radio, range, button, colour or file) and not while an aria-modal, dialog or alertdialog is open.'],
-          ['leaveGuard.jsx', 'useLeaveGuardRoot() in Website.jsx keeps a set of parts with changes not saved and gives guard(fn) and the question (Keep editing, Leave without saving; focus kept inside and given back, Escape taken in the capture phase). useReportUnsaved(dirty) reports a part by its useId(): PageBuilder (dirty and no save under way), PageEditor (a page\'s details, open or closed) and NewPageForm (once it has a title, slug or brief). useUnsavedCheck() for PublishModal\'s note. RailLink, selectNav (the menu\'s items; not for the open section), jumpTo, startNew (New page, New modal, New page inside), the Site button and the location select go through guard; opening a page just made doesn\'t (open(key, { guard: false })). beforeunload in PageBuilder, which is also what the AppShell sidebar and the search (Ctrl K) read before they leave the page (Navigation, The leave guard); PageEditor and NewPageForm have none, so those two moves don\'t ask for them. No router blocker: the browser\'s Back leaves without asking.'],
-          ['One builder per record', 'Website.jsx gives the location page\'s PageBuilder key={venueId} and a page\'s or modal\'s PageEditor key={pageId} (its PageBuilder inside), so another record starts a new history instead of reading as saved elsewhere.'],
+          ['leaveGuard.jsx', 'Since 23 Dec 2026 only names for the office\'s own guard (components/layout/leaveGuard.jsx: Navigation, The leave guard): useReportUnsaved is useUnsavedWork, useGuard is useLeaveQuestion, useUnsavedCheck() is leaveGuarded(window), for the Publish window\'s note and a roll back. So the website\'s list, the venue in the bar, the menu, the search, a reload and a closed tab all ask about the same thing: PageBuilder, a page\'s details, the new page window and every SaveRow with dirty. useLeaveGuardRoot() and LeaveGuardProvider stay for the kitchen designer and Emails, with nothing to draw. No router blocker: the browser\'s Back leaves without asking.'],
+          ['One builder per record', 'components/website/builder.jsx gives a venue\'s own page\'s PageBuilder key={venueId} and a page\'s or pop-up\'s PageEditor a key of its scope and id (its PageBuilder inside), so another record starts a new history instead of reading as saved elsewhere.'],
         ]}
       />
 
@@ -565,8 +571,10 @@ GET /robots.txt`}</Code>
         <Mono>ThemeColourPicker</Mono> (<Mono>components/website-builder/ThemeColourPicker.jsx</Mono>)
         stores a theme role name (<Mono>primary</Mono>, <Mono>accent</Mono>, <Mono>background</Mono>,{' '}
         <Mono>surface</Mono>, <Mono>text</Mono>, <Mono>muted</Mono>, <Mono>border</Mono>) for a
-        swatch, or <Mono>#rrggbb</Mono> for its custom colour (the rainbow swatch, with a code box
-        while one is in use; <Mono>allowCustom</Mono> turns it off). Every reader resolves both: a
+        swatch, or <Mono>#rrggbb</Mono> for a colour of its own (the rainbow swatch, with a code box
+        while one is in use; <Mono>allowCustom</Mono> turns it off). The roles' names in the office (Main colour,
+        Accent, Page, Cards, Text, Quiet text, Lines) are <Mono>BRAND_COLOURS</Mono> in{' '}
+        <Mono>components/website/brandWords.js</Mono>, for this field, <Mono>ColourPicker</Mono> and Brand &amp; theme. Every reader resolves both: a
         role to <Mono>var(--c-*)</Mono> (background is <Mono>--c-bg</Mono>), a code as it is.
         Readers: <Mono>shared/headingBlock.js</Mono> <Mono>roleColour()</Mono>,{' '}
         <Mono>tabs.eta</Mono> / <Mono>tabColour()</Mono>, <Mono>ai_chat.eta</Mono>,{' '}
@@ -587,7 +595,7 @@ GET /robots.txt`}</Code>
 
       <H3>Theme maker (a picture and words to a theme)</H3>
       <P>
-        One look for four designers: Website &gt; Brand &amp; theme (Theme ideas card), the kiosk
+        One look for four designers: Brand &amp; theme (Make it from a picture), the kiosk
         designer&apos;s Brand panel, the menu screen designer&apos;s board panel and the printed
         menu designer&apos;s Page setup (Colours). <Mono>shared/themeKit.js</Mono> holds the
         rules; a <strong>kit</strong> is <Mono>{'{ name, about, colors: { background, surface, text, muted, border, primary, primary_text, accent, accent_text }, fonts: { heading, body, script, display }, shape: square | soft | round, heading_case: upper | normal, source }'}</Mono>.
@@ -619,7 +627,7 @@ GET /robots.txt`}</Code>
         Admin: <Mono>components/themes/ThemeMaker.jsx</Mono>. <Mono>ThemeMakerButton</Mono> (shown only
         with Manage) opens <Mono>ThemeMaker</Mono> in a portal in <Mono>{'<body>'}</Mono> (designers sit in
         fieldsets and scrolled panels). <Mono>readPicture()</Mono> shrinks the picture to 1024 px on a
-        canvas, measures the palette before a white backing, sends a JPEG; From Media and Use my logo
+        canvas, measures the palette before a white backing, sends a JPEG; Choose one of yours and Use our logo
         fetch the file first (same origin). Previews per place (<Mono>KitPreview</Mono>) draw through the
         same mappers, so a preview is what Use this gives. Use this calls the designer&apos;s{' '}
         <Mono>onApply(kit)</Mono>, which fills its form; Save stays the designer&apos;s. Kits used are kept
@@ -699,8 +707,8 @@ GET /robots.txt`}</Code>
         <Mono>THEME_FONT_VARS</Mono> (<Mono>@heading</Mono>, <Mono>@body</Mono>, <Mono>@script</Mono>) =
         that theme variable, a FONT_WEIGHTS name = its stack and the Google font to load, anything else =
         themeVar. The editors use <Mono>FontChoice</Mono> (<Mono>website-builder/FontChoice.jsx</Mono>,{' '}
-        <Mono>part</Mono> heading | body | accent): the part&apos;s theme font, the other two, or Pick a font
-        (FontPicker). Canvases load a picked font with <Mono>useBlockFont(name)</Mono>{' '}
+        <Mono>part</Mono> heading | body | accent): the part&apos;s theme font, the other two (Heading font, Text font,
+        Accent font), or Another font (FontPicker). Canvases load a picked font with <Mono>useBlockFont(name)</Mono>{' '}
         (<Mono>canvas/useBlockFont.js</Mono>).
       </P>
       <P>
@@ -736,7 +744,7 @@ GET /robots.txt`}</Code>
           ['shared/faqBlock.js', 'faqAnswerLines(answer): lines of parts { text } or { text, href }; a link is [words](address), the address through siteLink() (else the words alone; spaces allowed, so tel:0123 456 works). faqAnswerText(answer): the words, links as their words. faqLink(words, href): what FaqEditor\'s Add a link writes, or null; a bracket in the address is stored as %28 / %29, as the link ends at the first ). faqPageSchema(items): FAQPage with the questions that have both a question and an answer, or null. faq.eta and FaqCanvas (when the block isn\'t selected) draw answers with it. Tests: shared/test/faqBlock.test.mjs.'],
           ['FaqEditor.jsx', 'Questions in a @dnd-kit sortable list (Pointer, Touch and Keyboard sensors; the rows carry no ids, so ids are faq-<index>), Add a link (words and LinkPicker), Remove. All 48 px. The open Add a link box is held by the editor as { at, count } and closes when the list is reordered or the number of questions changes, so it never moves under another question.'],
           ['FaqCanvas', 'Selected, the answer is an InlineText with lineBreaks: it reads and writes innerText, so Enter makes a new line (textContent drops the <div> or <br> Enter adds). Not selected, the answer is drawn with faqAnswerLines() as the site draws it.'],
-          ['PagesSection', 'PageSeoFields (Website.jsx): the four fields for a page that isn\'t a pop-up, in the details form (detailsDirty, saveMeta). The list tags a noindex page NOT IN SEARCH.'],
+          ['A page\'s details', 'PageSeoFields (pages/pageForm.jsx): the four fields for a page that isn\'t a pop-up. All pages marks a noindex page Not on Google.'],
         ]}
       />
       <P>
@@ -760,7 +768,7 @@ GET /robots.txt`}</Code>
         image, body, iconAbove, iconSide, iconSideRight, headingRow, heading, headingInRow, sub, buttons,
         buttonPrimary, buttonSecondary). The partial reaches it as <Mono>it.siteBlocks.ctaLayout</Mono>{' '}
         and writes it with <Mono>styleString()</Mono>; the canvas uses <Mono>styleObject()</Mono>. Data:
-        heading, subheading, ctas [&#123; text, link, style &#125;] (up to 3), design (the Design tab; a new
+        heading, subheading, ctas [&#123; text, link, style &#125;] (up to 3), design (the Look tab; a new
         strip is the Brand scheme; onColour() picks white or the scheme&apos;s words and the main
         button&apos;s colours), align, visual, icon (a key in <Mono>CTA_ICONS</Mono>, files in{' '}
         <Mono>template-assets/onethai/icons/</Mono>), icon_url (the tenant&apos;s own, shown as an img),
@@ -830,10 +838,10 @@ GET /robots.txt`}</Code>
         (<Mono>PageBuilder.jsx</Mono> sets <Mono>data-preview</Mono> on the preview box), so only the mobile
         preview stacks. <Mono>ColumnsEditor.jsx</Mono>: count (equal widths and the phone order of the
         remaining columns after a change), widths, gap, align, stack on, the phone order (a dnd-kit list,
-        pointer, touch and keyboard; shown when every column has an id); the background is the Design tab&apos;s.{' '}
+        pointer, touch and keyboard; shown when every column has an id); the background is the Look tab&apos;s.{' '}
         <Mono>cloneWithFreshIds()</Mono> (Duplicate) maps <Mono>mobile_order</Mono> to the copy&apos;s column
         ids. <Mono>BlockInspector</Mono>&apos;s <Mono>nested</Mono> prop (the block&apos;s parent is a column or
-        tab) leaves out Container width, except for <Mono>CAPPED_WIDTH_BLOCKS</Mono> (blockRegistry.js: their
+        tab) leaves out How wide it is, except for <Mono>CAPPED_WIDTH_BLOCKS</Mono> (blockRegistry.js: their
         partials cap their width by it), and its Escape ignores a key already used (a keyboard drag
         cancelled). Tests:{' '}
         <Mono>shared/test/columnsBlock.test.mjs</Mono>, the columns test in{' '}
@@ -842,7 +850,7 @@ GET /robots.txt`}</Code>
       <P>
         Tabs: editor <Mono>TabsEditor.jsx</Mono> (tab list via <Mono>SortableRows</Mono>, style underline |
         pills | boxed, align left | center | stretch, active_colour theme role, mobile tabs | accordion;
-        the background is the Design tab&apos;s), canvas <Mono>TabsCanvas</Mono> in <Mono>canvas/blockCanvas.jsx</Mono> (shows one slot at a
+        the background is the Look tab&apos;s), canvas <Mono>TabsCanvas</Mono> in <Mono>canvas/blockCanvas.jsx</Mono> (shows one slot at a
         time), SSR <Mono>blocks/tabs.eta</Mono>: ARIA tablist with arrow keys, accordion at 700px and below
         when mobile = accordion, first panel visible without JS, and a URL hash matching a tab's anchor or any
         element inside a panel opens that panel. Server code that walks blocks for data (the three loaders in{' '}
@@ -853,8 +861,8 @@ GET /robots.txt`}</Code>
       </P>
       <P>
         Full screen: <Mono>PageBuilder.jsx</Mono> state in localStorage <Mono>maca_builder_fullscreen</Mono>.
-        The root becomes <Mono>fixed inset-0 z-[45]</Mono> (above the AppShell burger at z-40, below modals at
-        z-50), the canvas and <Mono>BlockInspector</Mono> (<Mono>fullHeight</Mono>) each scroll on their own.
+        The root becomes <Mono>fixed inset-0 z-[45]</Mono> (over the menus, below windows at z-50), and the page
+        and <Mono>BlockInspector</Mono> each scroll on their own.
       </P>
 
       <H3>Guestplan block (guestplan_widget)</H3>
@@ -884,15 +892,15 @@ GET /robots.txt`}</Code>
         head={['Piece', 'What it does']}
         rows={[
           ['blockTree.js', 'stepMove(tree, id, dir): past a neighbour; into a Columns block next to it (the last column\'s end going up, the first column\'s start going down); column to column; out of a container at either end. Tabs are stepped over (STEP_INTO is columns only); a container never goes into another. canStep(): false only at the page\'s own ends. moveTargets(tree, id): top:start, top:end, then every column and tab ({ key: parentKey(parent), parent, at: end, container, slot, slotIndex, current }); only the page for a container. moveToTarget(). SLOT_FIELD now comes from shared/blockAnchors.js. copyOfBlock() clears anchors and locked at every level.'],
-          ['BlockShell.jsx toolbar', 'Move up and down (Alt+arrows in the title), Add block after, More (MoreButton: a role menu block-more with 48 px rows in words: Select the Columns or Tabs block around it on nested blocks, Move to (role dialog move-to, labels Columns › Column 1, Tabs › Lunch tab, (locked) on a locked container), Add block before (the block picker)), Settings, Duplicate, Delete (aria-disabled on a locked block: still tappable, so the tap gets the lock note). The toolbar hangs from the right edge, or the left when it would run past the nearest clipping ancestor (measured on selection). A locked block\'s content sits under an inert layer (locked-layer) with a Locked pill (locked-block-note); a hidden one shows Hidden: not on the site and is faded by ThemeFrame. The block\'s label is its name, else its type.'],
-          ['Keys (PageBuilder.jsx)', 'One document listener through a ref of the latest handlers: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; with a block selected Delete or Backspace, Ctrl/Cmd+D, Alt+Up and Alt+Down, Escape (closes the settings, preventDefault so BlockInspector\'s own window listener skips it; then deselects). Skipped while typing (typingIn(): text boxes, contentEditable and selects, whose Alt+Down opens them), the block keys also while the focus is in the block\'s settings (Delete on a focused button there isn\'t Delete the block), while a dialog is open (the Move to and block picker popovers are role dialog) and while a drag is under way (dragging, set by onDragStart, onDragEnd and onDragCancel of the canvas and the outline). The canvas DndContext and the outline\'s have a KeyboardSensor with sortableKeyboardCoordinates.'],
+          ['BlockShell.jsx: a block\'s tools', 'Since 23 Dec 2026 the selected block\'s tools (BlockBar, block-tools) are keys of 64 by 54 px with their words, in the canvas\'s left margin: a portal into BlockBarContext.host (the page-canvas box, PageBuilder), placed level with the block by measuring both (a ResizeObserver and every render), sticky under the builder\'s bar, so a tall block keeps them in view. Move holds the drag listeners (the grip), then Settings, Copy, Delete (aria-disabled on a locked block: still tappable, so the tap gets the lock note) and More (a role menu, block-more: Add a block above it or below it, Move it to another place (move-to: Columns, column 1; Tabs, behind Lunch; (locked) on a locked container), up or down one place, the Columns or Tabs block around it). Taps in the first 400 ms after the tools come up do nothing (a double tap on Copy made two). A block that isn\'t selected has a drag handle in the same margin (pcf-drag-handle), one in a column or a tab only its Move key. The margins add up to 96 px (76 left, 20 right) as they did before, so the page is as wide as it was. The selected block\'s name sits on the gap above it. A locked block\'s content sits under an inert layer (locked-layer) with a Locked pill (locked-block-note); a hidden one shows Hidden from guests and is faded by ThemeFrame.'],
+          ['Keys (PageBuilder.jsx)', 'One document listener through a ref of the latest handlers: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; with a block selected Delete or Backspace, Ctrl/Cmd+D, Alt+Up and Alt+Down, Escape (closes the settings, preventDefault so BlockInspector\'s own window listener skips it; then deselects). Skipped while typing (typingIn(): text boxes, contentEditable and selects, whose Alt+Down opens them), the block keys also while the focus is in the block\'s settings (Delete on a focused button there isn\'t Delete the block), while a dialog is open (the windows and the bar\'s More are role dialog; a block\'s More takes Escape first) and while a drag is under way (dragging, set by onDragStart, onDragEnd and onDragCancel of the canvas and the list). A move scrolls the page by as much as the block moved (keepInPlace()), so it stays where it was on the screen. The canvas DndContext and the list\'s have a KeyboardSensor with sortableKeyboardCoordinates.'],
           ['Hero in place', 'canvas/InlineAccentText.jsx edits heading_html as one line: the DOM is replaced only while it isn\'t focused; on input and blur it is read through heroHeadingHtml() (shared/heroBlock.js: words, <em> (an <i> becomes <em>) and <br>, every attribute and other tag dropped, open <em> closed); Ctrl/Cmd+I runs execCommand(italic), as does the Accent words button (accent-bar) drawn above the heading while it is focused (absolutely placed from its offsetTop and offsetLeft in the hero\'s positioned inner box; mousedown is prevented so the focus stays, and the last selection in the heading is put back first); paste is plain text; heading is kept as the plain words (accentPlain()). heroLayout() draws heading_html through heroHeadingHtml too, so the site never prints it raw. The eyebrow and the buttons\' words are InlineText.'],
-          ['Outline.jsx', 'The page as a tree: rows (outline-row, data-block-id) with a grip, the name and type, Hide (not for header and footer) and Lock (owners and admins; others see a padlock on locked rows, aria-disabled so a tap gets the lock note; a fixed label with aria-pressed; buttons 48 px; a hidden row says Hidden under its name); a row per column or tab (outline-slot, a droppable with the id parentKey(parent), so a drop on it puts the block at its end). Its own DndContext with SortableContext ids outline:<parentKey>, ending in PageBuilder\'s handleAnyDragEnd, the same drop rule as the canvas. It shares the right-hand column with BlockInspector (up to 40% of it when both are open), remembered in localStorage maca_builder_outline.'],
-          ['BlockInspector Advanced', 'Name, Hide on the site (not header or footer), the anchor, CSS class name (styled blocks), Lock (owners and admins). A locked block\'s settings (and one inside a locked block) are in a disabled, inert fieldset with a note naming who can unlock it.'],
+          ['Outline.jsx', 'Blocks in the bar: the page as a tree: rows (outline-row, data-block-id) with a grip, the name and type, Hide (not for header and footer) and Lock (owners and admins; others see a padlock on locked rows, aria-disabled so a tap gets the lock note; buttons 48 px); a row per column or tab (outline-slot, a droppable with the id parentKey(parent), so a drop on it puts the block at its end). Its own DndContext with SortableContext ids outline:<parentKey>, ending in PageBuilder\'s handleAnyDragEnd, the same drop rule as the canvas. The selected block\'s row is scrolled into view. It shares the right-hand column (builder-side, 340 px) with BlockInspector (up to 40% of it when both are open), remembered in localStorage maca_builder_outline. Where the builder is under 860 px wide (a tablet beside the menus) the column lies over the page\'s right side (data-over), so the page isn\'t squeezed.'],
+          ['BlockInspector.jsx', 'Three tabs. What it says: the block\'s editor (editors/, drawn with editors/parts.jsx: Line, Words, List, Choice, Tick, ColourRow, PictureRow, FontRow, LinkRow, Group, Fold, Rows, ButtonRows), what a guest reads first, the rare things in folds (Fold keeps what was opened open on the next block). Look: DesignPanel, then the width. More: the block\'s name, Hide from guests (not header or footer), Lock (owners and admins) and, folded, the name a link finds it by and the CSS class name (styled blocks). A locked block\'s settings (and one inside a locked block) are in a disabled, inert fieldset with a note naming who can unlock it.'],
           ['Hidden', 'blockShown(b) in shared/blockStyle.js: not hidden, or a header or footer (the chrome draws those whatever the flag). renderer.eta (through it.siteBlocks) draws nothing for a block it refuses (its children with it), and the check before publishing (shownBlocks()) skips the same; the builder gives them no anchor.'],
           ['shared/blockLocks.js', 'LOCK_ROLES (owner, admin), canLockBlocks(role), lockedIds(blocks) (locked blocks and everything inside them), lockedChanges(before, after): [{ id, type, name, what }] with what changed, removed, unlocked or locked, comparing type, data, name, hidden, locked and how the blocks around it are shown (hidden, design.visibility) through a canonical JSON (keys sorted, nulls dropped); a move is not a change unless it goes into or out of a hidden or one-device block, and a second block with a locked block\'s id is a change. lockedChangesText().'],
           ['The lock on the API', 'refuseLockedChanges(req, before, after) in routes/website.js: 403 with code locked_blocks and locked_ids, unless the caller is a platform admin or an owner or admin (and, signed in on a shared office device, the PIN person is one too). Every save of blocks there: PATCH /tenant-site (home_blocks), PATCH /config (page_blocks), POST, PATCH and DELETE /pages. A roll back from History (POST /tenant-site/publishes/:id/restore and /put-live) runs refuseLocked() in publishSvc.js first: lockedChanges() over each block list it replaces (home, each location page in the version, each page it overwrites) against the version\'s, never a page it keeps as a draft. PATCH and POST /brand-defaults drop home_blocks (Brand & theme sends only the look). The role test is canLockBlocks(role) from shared/blockLocks.js for the account and the PIN person. storeSetup\'s copy mode writes blocks without it (outstanding).'],
-          ['The lock in the builder', 'usePermission(website).isOwnerOrAdmin is canLock. setPage() refuses a change that lockedChanges() finds (with the lock-note toast) unless opts.lock (the lock switch) or opts.restore (Back to saved, Load the saved page); remove(), duplicate(), insertAfter() and addInColumn() check before changing the selection. Undo and redo go through stepHistory(): for someone who can\'t lock, a step that lockedChanges() finds (back past a lock that Load the saved page brought) is refused with the note.'],
+          ['The lock in the builder', 'usePermission(website).isOwnerOrAdmin is canLock. setPage() refuses a change that lockedChanges() finds (with the lock-note toast) unless opts.lock (the lock switch) or opts.restore (Go back to the last save, Load the saved page); remove(), duplicate(), insertAfter() and addInColumn() check before changing the selection. Undo and redo go through stepHistory(): for someone who can\'t lock, a step that lockedChanges() finds (back past a lock that Load the saved page brought) is refused with the note.'],
           ['Tests', 'shared/test/blockLocks.test.mjs, api/test/website-publish-check.test.mjs (the refusals for an operator with Website Manage, an admin\'s changes, pages, pop-ups and location pages, hidden blocks on the site).'],
         ]}
       />
@@ -911,60 +919,75 @@ GET /robots.txt`}</Code>
         rows={[
           ['Units', 'Home (place section tenant-page), each published page and pop-up (tenant-pages, page_id), each location page (page, venue_id; not for a group with one location, whose /locations/{slug} goes home: links into it are checked against the home page) and each location\'s published pages (pages). Each with its ctx: config, opening hours, menus, gallery items, reviews, media alt text, colours.'],
           ['Errors (decision 4)', 'test_page: a page or pop-up whose title or address matches TEST_PAGE_WORDS (test, dummy, temp, tmp, untitled, lorem, ipsum, asdf as whole words). broken_link: brokenLink(href, unit, site) over each shown block\'s link fields (link, url, href, cta_url, button_link, link_url), href="..." in its text and ](...) in FAQ answers, and a Gallery\'s shown pictures\' button links (galleryLinks()): #anchor on the page, #modal/slug(:anchor), /, /p/<path> (pathSlugs() and findPageAt(): a page at its path, or a moved page\'s old address, which forwards and is moved_link, not broken), the system pages (/order, /loyalty, /vouchers), /locations/slug (#anchor, /menu, /order, /p/<path>), a path with #modal/slug; other sites, mailto:, tel:, files, /uploads, /reservations and the site\'s own addresses are left alone.'],
-          ['Warnings', 'empty_block (emptyBlock(): the partials\' own rules, e.g. findUsContent(), contactHasContent(), ctaLayout().has), missing_alt (Image without alt and no Media library alt; Gallery pictures without alt_text), no_description (home without the site\'s, a page without its own), duplicate_anchor (anchorsOf(), the second asker), contrast (designContrasts() under MIN_CONTRAST 4.5, from shared/blockStyle.js, which the Design tab warns with too), name_placeholder (misspeltNames(text, keys): a word in braces that looks like a name key but is none, through fillNames() from shared/businessNames.js; in the site footer\'s copyright_text (site.footer, place Footer, section tenant-footer), a footer block\'s copyright_text (FOOTER_KEYS), a legal page\'s HTML while it has no blocks, and a legal page\'s block text, blockTexts() (WORDING_KEYS)). publishCheckSvc.js gives page units content and is_legal and the site its footer_config. moved_link (a link to a moved page\'s old address, also the header\'s and footer\'s own links) and parent_draft (a published page inside a page that isn\'t): see Pages inside pages.'],
+          ['Warnings', 'empty_block (emptyBlock(): the partials\' own rules, e.g. findUsContent(), contactHasContent(), ctaLayout().has), missing_alt (Image without alt and no Media library alt; Gallery pictures without alt_text), no_description (home without the site\'s, a page without its own), duplicate_anchor (anchorsOf(), the second asker), contrast (designContrasts() under MIN_CONTRAST 4.5, from shared/blockStyle.js, which the Look tab warns with too), name_placeholder (misspeltNames(text, keys): a word in braces that looks like a name key but is none, through fillNames() from shared/businessNames.js; in the site footer\'s copyright_text (site.footer, place Footer, section tenant-footer), a footer block\'s copyright_text (FOOTER_KEYS), a legal page\'s HTML while it has no blocks, and a legal page\'s block text, blockTexts() (WORDING_KEYS)). publishCheckSvc.js gives page units content and is_legal and the site its footer_config. moved_link (a link to a moved page\'s old address, also the header\'s and footer\'s own links) and parent_draft (a published page inside a page that isn\'t): see Pages inside pages.'],
           ['An issue', '{ level, code, text, place: { label, section, venue_id, page_id }, block_id, block_type, block_name }.'],
           ['Publishing', 'POST /tenant-site/publish and POST /tenant-site/schedule-publish take accept_errors; without it, errors give 409 with code publish_check (refuseOnErrors()). A check that throws is logged and the publish goes ahead (the window offers no tick then). A scheduled publish is checked when it is scheduled, not when the job runs. Pepper\'s publish_website (ai/tools/site.js) lists the check\'s errors on its card (checkLine()) and sends accept_errors: true once confirmed. A pop-up is a page at /p/slug too (siteRenderer.js), so the check takes those addresses; a path with #modal/slug looks for the pop-up in the location the path goes to.'],
-          ['Admin', 'PublishCheck.jsx: usePublishCheck() (query publish-check, fetched each time the window opens), the lists (6 shown, then Show all), Check again, the Publish anyway tick (publish-anyway). PublishModal sends accept_errors with Publish now and Schedule, both off while there are errors and no tick; a 409 fetches the check again and unticks. Go to block or Go to page closes the window and goes to /website/builder?section&venue&page&block through the leave guard; Website.jsx turns the address into a GoToContext target (goTo.js): sectionOf() (pages/shell.js) opens the page\'s or modal\'s own section (tenant-p:<id> or p:<id>), PageBuilder selects the block, opens its settings and scrolls it into view (looking for it for up to 3 s).'],
+          ['Admin', 'PublishCheck.jsx: usePublishCheck() (query publish-check, fetched each time the window opens), the lists (6 shown, then Show all), Check again, the Publish anyway tick (publish-anyway). The Publish window sends accept_errors with Publish now and a publish at a set time, both off while there are errors and no tick; a 409 fetches the check again and unticks. A problem\'s button goes to issuePlace() (components/website/websiteWords.js: the page builder with section, venue, page and block; the Header or Footer part of Website; On Google for the home page\'s missing description) through the leave question. builder.jsx turns the address into a GoToContext target (goTo.js): sectionOf() (pages/shell.js) opens the page\'s own section, PageBuilder selects the block, opens its settings and scrolls it into view (looking for it for up to 3 s). The server says each change and problem in the names the Website page has; changeName() is there for publishes kept from before 23 Dec 2026, whose rows hold the older names (SEO, location page).'],
           ['Tests', 'shared/test/publishCheck.test.mjs, api/test/website-publish-check.test.mjs.'],
         ]}
       />
 
       <H3>Publishing (admin)</H3>
       <P>
-        <Mono>Website.jsx</Mono>: <Mono>PublishButton</Mono> sits at the top of the builder's left menu
-        (above the Site / location switcher and Home). Its line reads <Mono>usePublishStatus()</Mono> (when the
-        live History row went live, or Not published yet) and <Mono>tenant_site.scheduled_publish_at</Mono>, with
-        a Staging button beside it (testid <Mono>staging-button</Mono>) that opens <Mono>StagingModal</Mono>{' '}
-        (testid <Mono>staging-window</Mono>): the staging address with copy (<Mono>staging-address</Mono>), Open
-        staging (<Mono>staging-open</Mono>, through <Mono>useOpenStaging()</Mono>'s signed link when a password is
-        on), the noindex note and <Mono>StagingPassword</Mono>; without a subdomain it says to set one in Domain.
-        Both windows are drawn by <Mono>SiteWindow</Mono> (85vh, scrolling, sticky header with Close, Escape or a
-        tap outside closes). Only Manage on Website gets the buttons and the windows (<Mono>canManage</Mono> in{' '}
-        <Mono>Website</Mono>); View sees neither, as before History.{' '}
-        <Mono>PublishModal</Mono> (<Mono>sm:max-w-2xl</Mono>, testid <Mono>publish-window</Mono>) has five tabs
-        (<Mono>role=tablist</Mono>, scrolling sideways when narrow, testids <Mono>publish-tab-publish</Mono>,{' '}
-        <Mono>publish-tab-changes</Mono>, <Mono>publish-tab-check</Mono>, <Mono>publish-tab-history</Mono> and{' '}
-        <Mono>publish-tab-links</Mono>; Changes shows the change count, Check the error count in red and the
-        warning count in amber). A tab change scrolls the window back to its top. Publish is the summary
-        (<Mono>publish-summary</Mono>: <Mono>summary-changes</Mono> with See changes, <Mono>summary-check</Mono>{' '}
-        with See check, the Last published line), <Mono>publish-blocked-note</Mono> with Go to Check while the
-        check has errors and Publish anyway isn&apos;t ticked, the scheduled publish with Cancel
-        (<Mono>publish-scheduled</Mono>), Publish now (<Mono>publish-now</Mono>) and Schedule
-        (<Mono>publish-schedule</Mono>). Changes is <Mono>PendingChanges</Mono> (every change, each with Show
-        changes when it has a ref). Check is <Mono>PublishCheck</Mono> with Go to and the Publish anyway tick; the
-        check&apos;s query and the tick are held by <Mono>PublishModal</Mono>, so the counts show on every tab and
-        the tick stays while moving between them. Publish now:{' '}
-        <Mono>POST /website/tenant-site/publish</Mono> (answers <Mono>{'{ publish, identical }'}</Mono>;{' '}
-        <Mono>identical</Mono> shows Nothing new, testid <Mono>publish-identical</Mono>),{' '}
-        <Mono>POST|DELETE /website/tenant-site/schedule-publish</Mono>, and the Last published line
-        (testid <Mono>publish-last</Mono>: <Mono>published_at</Mono> and <Mono>publishedBy(status)</Mono> from
-        publish-status, with a link to History). Publish now invalidates <Mono>tenant-site</Mono>,{' '}
-        <Mono>publish-status</Mono>, <Mono>publish-check</Mono>, <Mono>publishes</Mono>,{' '}
-        <Mono>publish-version</Mono>, <Mono>publish-changes</Mono> and <Mono>preview-links</Mono> (a publish
-        tidies the copies). History is <Mono>components/website-builder/PublishHistory.jsx</Mono> and Preview
-        links <Mono>PreviewLinks.jsx</Mono>, each loaded with <Mono>React.lazy</Mono> inside{' '}
-        <Mono>Suspense</Mono> (see Preview links below); the who and when wording the tabs use
-        is <Mono>publishWords.js</Mono> (<Mono>whenLabel()</Mono>: Today, Yesterday or Tomorrow, else the date,
-        past and future alike, so a link&apos;s end or a scheduled publish reads as its day; <Mono>publishedBy()</Mono>,{' '}
-        <Mono>restoredFrom()</Mono>; <Mono>pageAddress(site, path)</Mono>, a page on a site&apos;s address with or
-        without its trailing slash), which imports nothing so Website.jsx can import it without pulling History
-        into the main bundle, and <Mono>api/test/website-preview-links.test.mjs</Mono> tests it. The Override
-        staging button and its route are gone. Copy to staging on the Live row puts staging&apos;s content back
-        to the live copy, but unlike Override it keeps what a roll back keeps (keptFields(): the brand and theme
-        unless ticked, the analytics and widget setup, each location&apos;s facts) and keeps pages made since as
-        drafts, so an unpublished change to those stays waiting to publish. The <Mono>tenant-domain</Mono> section (<Mono>TenantDomainSection</Mono>, labelled
-        Domain) keeps the subdomain, custom domain, DNS verify and the <Mono>is_published</Mono> switch with their
-        own Save.
+        <Mono>pages/Website.jsx</Mono> loads two shells from <Mono>components/website/</Mono> with{' '}
+        <Mono>React.lazy</Mono>: <Mono>settings.jsx</Mono> (<Mono>/website</Mono>) and <Mono>builder.jsx</Mono>{' '}
+        (<Mono>/website/builder</Mono>). <Mono>settings.jsx</Mono> keeps the part that is open in the address
+        (<Mono>?section=</Mono>; none is the overview, <Mono>Overview.jsx</Mono>) and its parts are{' '}
+        <Mono>PARTS</Mono> in <Mono>websiteWords.js</Mono>: a <Mono>tenant-</Mono> key is the whole
+        website&apos;s, the rest the office venue&apos;s (<Mono>VenueInBar</Mono> makes the bar offer the venues
+        while one is on screen; <Mono>?venue=</Mono> sets the office&apos;s venue and leaves the address). A page
+        builder key, <Mono>tenant-widget</Mono> and the old gallery, ordering and delivery sections are sent to
+        the page that has them.
+      </P>
+      <P>
+        Each part is a file of its own beside them (<Mono>hours.jsx</Mono>, <Mono>findUs.jsx</Mono>,{' '}
+        <Mono>legal.jsx</Mono>...). <Mono>usePart()</Mono> (<Mono>parts.jsx</Mono>) holds what was typed over what
+        is kept: a fresh copy changes only the boxes nobody touched (<Mono>settleDraft()</Mono>), another venue
+        starts afresh, and after a save only what was typed since is unsaved. <Mono>SavePart</Mono> is its Save and
+        asks before the part is left. The hours, map and link rules are in <Mono>partsWords.js</Mono>.
+      </P>
+      <P>
+        Both open with <Mono>useSiteBar()</Mono> (<Mono>siteBar.jsx</Mono>): the sentence (<Mono>siteSentence()</Mono>:
+        the address, whether guests can see it, what waits), See the website (<Mono>siteHost()</Mono>: the
+        group&apos;s own address only once our server serves it), Preview (<Mono>staging-button</Mono>) and Publish
+        (<Mono>publish-button</Mono>), the last two for Manage only. Their windows load when opened.{' '}
+        <Mono>previewWindow.jsx</Mono> (<Mono>staging-window</Mono>): the address with Copy
+        (<Mono>staging-address</Mono>), Open the preview (<Mono>staging-open</Mono>, through{' '}
+        <Mono>useOpenPreview()</Mono>&apos;s signed link when a password is on; one that fails says why) and the
+        password. <Mono>publishWindow.jsx</Mono> (<Mono>publish-window</Mono>) has five tabs (testids{' '}
+        <Mono>publish-tab-publish</Mono>, <Mono>-changes</Mono>, <Mono>-check</Mono>, <Mono>-history</Mono>,{' '}
+        <Mono>-links</Mono>). Publish is the summary (<Mono>publish-summary</Mono>: <Mono>summary-changes</Mono>,{' '}
+        <Mono>summary-check</Mono>, <Mono>publish-blocked-note</Mono> in its place while errors stop it), a publish
+        already set (<Mono>publish-scheduled</Mono>) and When (<Mono>publish-schedule</Mono>): Now with{' '}
+        <Mono>publish-now</Mono>, or a day and a time with <Mono>publish-later</Mono> (<Mono>scheduleTime()</Mono>,{' '}
+        <Mono>scheduleRefusal()</Mono>). Changes is <Mono>PendingChanges</Mono>, Check is <Mono>PublishCheck</Mono>;
+        the check&apos;s query and the tick are held by the window, so the counts show on every tab and the tick
+        stays while moving between them. The status is read afresh as the window opens, so it never says nothing
+        waits from half a minute ago, and Publish now still works when it says so (the API answers{' '}
+        <Mono>identical</Mono>, <Mono>publish-identical</Mono>). &quot;Published&quot; goes once something else
+        waits.
+      </P>
+      <P>
+        <Mono>POST /website/tenant-site/publish</Mono> answers <Mono>{'{ publish, identical }'}</Mono> and
+        invalidates <Mono>tenant-site</Mono>, <Mono>publish-status</Mono>, <Mono>publish-check</Mono>,{' '}
+        <Mono>publishes</Mono>, <Mono>publish-version</Mono>, <Mono>publish-changes</Mono> and{' '}
+        <Mono>preview-links</Mono> (a publish tidies the copies); <Mono>POST|DELETE
+        /website/tenant-site/schedule-publish</Mono> answer the site&apos;s row. History is{' '}
+        <Mono>components/website-builder/PublishHistory.jsx</Mono> and Preview links <Mono>PreviewLinks.jsx</Mono>,
+        each loaded when its tab opens. Who and when are worded in <Mono>publishWords.js</Mono>{' '}
+        (<Mono>whenLabel()</Mono>, <Mono>whenInWords()</Mono>, <Mono>publishedBy()</Mono>,{' '}
+        <Mono>restoredFrom()</Mono>, <Mono>pageAddress()</Mono>), everything else the two pages say in{' '}
+        <Mono>websiteWords.js</Mono>, both without React (<Mono>api/test/website-page-words.test.mjs</Mono>). Undo
+        what isn&apos;t published (Copy to staging on the live row) keeps what a roll back keeps
+        (<Mono>keptFields()</Mono>) and pages made since as drafts, so an unpublished change to those stays waiting.
+      </P>
+      <P>
+        Web address (<Mono>tenant-domain</Mono>, <Mono>domain.jsx</Mono>) has the subdomain, the group&apos;s own
+        domain and the <Mono>is_published</Mono> switch with one Save, which sends only what changed. Connecting a
+        domain follows <Mono>domainStage()</Mono>: none, records (<Mono>dnsRecords()</Mono> picks a CNAME or A
+        records, <Mono>dnsMessage()</Mono> words them for whoever looks after it, Check it now is{' '}
+        <Mono>verify-domain</Mono>), checking, opening, waiting, failed, manual (platform admins get the command)
+        and open.
       </P>
       <P>
         Publish status: <Mono>GET /website/tenant-site/publish-status</Mono> → <Mono>publishStatus()</Mono> in{' '}
@@ -973,14 +996,15 @@ GET /robots.txt`}</Code>
         through <Mono>canonical()</Mono> (<Mono>shared/blockLocks.js</Mono>: keys sorted, null and missing keys
         dropped, so jsonb key order and fields added to the lists since don&apos;t count). It returns{' '}
         <Mono>{'{ exists, publish_id, published_at, how, by_name, scheduled_publish_at, never_published, in_sync, changes: [{ label, kind, ref? }] }'}</Mono>:
-        tenant fields grouped by <Mono>TENANT_AREAS</Mono> (Home page, Header, Footer, Brand &amp; theme, SEO, …,
-        anything else Site settings), pages by id (added / changed / moved to / now at / removed or hidden, and one Page order entry per scope: see Pages inside pages), per location its page
+        tenant fields grouped by <Mono>TENANT_AREAS</Mono> (Home page, Header, Footer, Brand &amp; theme, On Google, …,
+        anything else Other settings; rows made before 23 Dec 2026 hold the older names, which <Mono>changeName()</Mono> in{' '}
+        <Mono>components/website/websiteWords.js</Mono> shows as these), pages by id (added / changed / moved to / now at / removed or hidden, and one Page order entry per scope: see Pages inside pages), per location its page
         (<Mono>page_blocks</Mono>, header/footer switches), its own brand (only while <Mono>use_brand_override</Mono>{' '}
         is on, since a tenant theme save strips colours from every location) and other details
         (<Mono>changesBetween()</Mono>, also the change list a publish records).{' '}
-        <Mono>usePublishStatus()</Mono> in <Mono>Website.jsx</Mono> refetches 600 ms after any successful mutation
-        (mutation cache subscription), every 30 s and on focus; <Mono>PublishButton</Mono> shows the line and a count
-        badge, <Mono>PendingChanges</Mono> the list in the publish window&apos;s Changes tab. Each change carries a{' '}
+        <Mono>usePublishStatus()</Mono> in <Mono>components/website/publish.jsx</Mono> refetches 600 ms after any
+        successful mutation (mutation cache subscription), every 30 s and on focus; <Mono>siteSentence()</Mono> says
+        the count, <Mono>PendingChanges</Mono> the list in the publish window&apos;s Changes tab. Each change carries a{' '}
         <Mono>ref</Mono> when it is one page&apos;s blocks (<Mono>home</Mono>, <Mono>{'page:<id>'}</Mono> for a
         page or pop-up, <Mono>{'venue:<id>'}</Mono> for a location page), and <Mono>PendingChanges</Mono> gives
         those a Show changes toggle (testid <Mono>show-changes</Mono>, see Preview links below). Fixed alongside:{' '}
@@ -999,9 +1023,9 @@ GET /robots.txt`}</Code>
         names and the header&apos;s <Mono>brand_text</Mono> out of every saved published copy.
       </P>
       <P>
-        The emergency banner is in no publish list either (Website S3 part 1): its five columns,{' '}
+        The notice across the site is in no publish list either (Website S3 part 1): its five columns,{' '}
         <Mono>SITE_BANNER_FIELDS</Mono> in <Mono>shared/siteConfig.js</Mono>, are out of{' '}
-        <Mono>TENANT_SITE_CONTENT_FIELDS</Mono>, and <Mono>TENANT_AREAS</Mono> has no Emergency banner row, so
+        <Mono>TENANT_SITE_CONTENT_FIELDS</Mono>, and <Mono>TENANT_AREAS</Mono> has no row for it, so
         a publish copies none of it, <Mono>publishStatus()</Mono> never lists it and a roll back from History
         never writes it back. Both bundle builders in{' '}
         <Mono>siteDataSvc.js</Mono> set <Mono>banner: siteBanner(ts)</Mono> from the live{' '}
@@ -1039,7 +1063,7 @@ GET /robots.txt`}</Code>
           ['putLiveNow()', 'Reads the plan and liveTarget() (the version laid over the live copy: what a roll back keeps comes from the live copy, never staging, so nothing unpublished slips out; locations outside the version stay as they are live), checks it first (409 publish_check without accept_errors; nothing written), then in the locked transaction reads it again and refuses with 409 site_changed when it differs, restores staging and publishes the target (how put_live, restored_from the version, keepSchedule unless cancel_scheduled).'],
           ['How the live site reads its row', 'siteDataSvc.js resolveTenantSite() joins website_publishes on live_publish_id and tenant_id (system mode, the site is found by slug or domain) and reads its snapshot as live_snapshot; buildPublishedTenantBundle(ts, snapshot) lays it over the draft row, and a published bundle carries it as snapshot so a location page reads its frozen config and pages from the same copy. No row: 404. businessNamesSvc.js and publishCheckSvc.js read the same row.'],
           ['The Pepper mark', 'api/src/middleware/via.js (core): PEPPER_HEADER x-maca-via, AS_PEPPER, viaPepper(req), believed only beside the internal-call secret. publish_website sends AS_PEPPER, so its row reads Pepper, for <name>; website_status lists the last three publishes.'],
-          ['Admin', 'PublishHistory.jsx (lazy): query publishes; each row shows whenLabel, publishedBy and restoredFrom, the first 5 changes then and N more (history-more-changes, a 48 px button on its own line under them), Published with N check errors, the Live badge (publish-live-badge). Preview (history-preview: a 1-hour own link opened in a new tab, the tab opened during the tap; history-preview-error) and Share link (history-share: onShare(id), the Preview links tab with that version chosen) on every row (part 3). Copy to staging (history-copy) on every row, Put live now (history-put-live) on all but the Live one. VersionConfirm reads publish-version [id, brand] (placeholderData keeps the panel while the brand tick refetches): lost changes, the drafts it replaces (history-drafts-replaced: lost entries of kind draft, each said to be replaced and published again, on staging or on staging and the live site), the brand tick (history-brand: Copy to staging only when brand_differs, Put live now when brand_differs or brand_differs_live, naming whose brand differs and every place the brand is read), kept, drafts (comes off the live site only for was_live), missing files (history-missing-files: missing_files, worded as put into staging or put live), the scheduled publish with a cancel tick (history-cancel-scheduled), and for Put live now the check (PublishCheck with heading and anyway props) and a second Are you sure? (history-put-live-go, then history-put-live-yes). Refused while useUnsavedCheck() finds changes not saved (history-unsaved). After either, it closes the confirm, invalidates publishes, publish-status, publish-check, publish-changes, preview-links, tenant-site, brand-defaults, website-config, website-configs, website-pages (and me with the brand), then removes the publish-version queries no confirm reads (never invalidated: Put live now can push the version out of History, and the closing confirm would read it again for a 404), and calls onRestored: Website.jsx keys its main on a counter, so the open section and its page builder start afresh and undo can\'t put the old blocks back. A Put live now answered identical: true (the live site already showed the version) says the live site stays as it is and staging has the version now. What it did (publish-history-done, role status) shows under the row acted on, in place of its confirm, and is scrolled into view (scrollIntoView, block nearest, a scroll margin for the window\'s sticky header) when it appears and again once History has been read again, as Put live now adds a row at the top; at the top of the list only when that row has left History. The row: the words take the full width with the buttons under them.'],
+          ['Admin', 'PublishHistory.jsx (lazy): query publishes; each row shows whenLabel, publishedBy and restoredFrom, the first 5 changes then and N more (history-more-changes, a 48 px button on its own line under them), Published with N check errors, the Live badge (publish-live-badge). See it (history-preview: a 1-hour own link opened in a new tab, the tab opened during the tap; history-preview-error) and Share a link (history-share: onShare(id), the Preview links tab with that version chosen) on every row (part 3). Copy to staging (history-copy: Bring it back, or Undo what isn\'t published on the Live row), Put it live now (history-put-live) on all but the Live one. VersionConfirm (scrolled into view, its Yes deaf for the first 400 ms) reads publish-version [id, brand] (placeholderData keeps the panel while the brand tick refetches): lost changes, the drafts it replaces (history-drafts-replaced: lost entries of kind draft, each said to be replaced and published again, on staging or on staging and the live site), the brand tick (history-brand: Copy to staging only when brand_differs, Put live now when brand_differs or brand_differs_live, naming whose brand differs and every place the brand is read), kept, drafts (comes off the live site only for was_live), missing files (history-missing-files: missing_files, worded as put into staging or put live), the scheduled publish with a cancel tick (history-cancel-scheduled), and for Put live now the check (PublishCheck with heading and anyway props) and a second Are you sure? (history-put-live-go, then history-put-live-yes). Refused while useUnsavedCheck() finds changes not saved (history-unsaved). After either, it closes the confirm, invalidates publishes, publish-status, publish-check, publish-changes, preview-links, tenant-site, brand-defaults, website-config, website-configs, website-pages (and me with the brand), then removes the publish-version queries no confirm reads (never invalidated: Put live now can push the version out of History, and the closing confirm would read it again for a 404), and calls onRestored: settings.jsx and builder.jsx key what is open on a counter, so the open part and its page builder start afresh and undo can\'t put the old blocks back. A Put live now answered identical: true (the live site already showed the version) says the live site stays as it is and staging has the version now. What it did (publish-history-done, role status) shows under the row acted on, in place of its confirm, and is scrolled into view (scrollIntoView, block nearest, a scroll margin for the window\'s sticky header) when it appears and again once History has been read again, as Put live now adds a row at the top; at the top of the list only when that row has left History. The row: the words take the full width with the buttons under them.'],
           ['Tests', 'api/test/website-publish-history.test.mjs (who, how, changes and check errors, an identical publish, the last 10, Pepper\'s mark and a browser\'s refused, a scheduled publish\'s name, Copy to staging\'s keep lists, drafts and renames (was_live from the live copy, a page made since never live), built-in pages and a deleted location, locks, Put live now checked first and nothing written on a refusal, its brand tick judged against the live site (unticked keeps the live brand, ticked brings the version\'s), the preview\'s missing files, check and scheduled publish, a draft of a page the version has listed as replaced and replaced by both roll backs (a live page, the site\'s or a location\'s, hidden since as it is listed as hidden, on a version\'s row and the Live row; a draft matching the version that the live site hasn\'t either not listed; a page deleted since listed as deleted), the missing files counted among what the roll back takes from the version with the brand ticked and not (the version\'s logo gone counts only when ticked, the live site\'s own logo gone never), a location\'s own brand counted by the tick only while it shows, a setting listed as lost only where the roll back overwrites a change since the last publish (staging set back to the version\'s words lists nothing, a change staging shares with the version is not lost though the version writes another field of the area, the Live row lists every one, the brand ticked when staging already has the version\'s), a live page only hidden listed as hidden though the version\'s words differ, a location\'s own-look picture gone counted only while its own look is on after the roll back, View against Manage and another group\'s version), shared/test/publishCheck.test.mjs (fileAddresses, filesWords, missing_file).'],
         ]}
       />
@@ -1081,7 +1105,7 @@ GET /robots.txt`}</Code>
           ['The preview address', 'routes/siteRenderer.js resolveSiteHost(): preview-{slug} gives isPreview. previewGate() runs first on every request there: X-Robots-Tag noindex, Cache-Control no-store, Referrer-Policy no-referrer. PREVIEW_ROUTES maps each route path to page (the copy), unavailable (Not available in a preview: /v/:token, its print, an order\'s status, the loyalty app\'s files) or open (robots.txt, disallow everything); every other route and every method but GET and HEAD is not found. ?preview= wins over the cookie: a running link sets mcrn_preview (host-only, until the link ends) and 302s to the same URL without the token; an ended or stopped one answers 410 with views/site/preview_ended.eta and clears the cookie; a token that finds no link answers 404 with the same view (it.gone: the link has ended, or it isn\'t the whole link, as one tidied away a day after it ended can\'t be told from one cut short), clearing the cookie when the token came from it; no token or cookie at all is not found. readPreviewLink(slug, token) is system mode and matches the token to that address\'s site only (an active tenant\'s). loadPreviewCopy() then puts the copy on req.siteHost.preview and loadTenantBundle() draws it.'],
           ['On the page', 'views/site/shared/preview_band.eta at the top of every page (previewBand(): which version, menus and prices as today, when the link ends). blocks/renderer.eta draws a block on _PREVIEW_OFF (online_ordering, loyalty_card, voucher_shop, voucher_balance, ai_chat, guestplan_widget, reservations_widget) as blocks/preview_off.eta: its heading and Not available in a preview. The block preview (/_preview/block) and the voucher shop refuse a preview address.'],
           ['Show changes', 'publishChanges(tenantId, ref) in publishSvc.js: one changed page\'s blocks, the live copy against buildPublishSnapshot(), through pageBlockChanges() (shared/blockChanges.js, the one compare): added, removed, changed, moved (dir up or down: the longest run that kept its order stays put) and parentChanged (into, out of or between Columns and Tabs, with from and to). live_path and staging_path: the page\'s address on each (/ for home, /locations/<slug> for a location page, pagePath() from shared/sitePages.js for a page, under /locations/<slug> for a location\'s own page), null where it isn\'t served (not live yet; deleted on staging).'],
-          ['Admin', 'Website.jsx PublishModal: the Preview links tab renders PreviewLinks.jsx (lazy). It holds madeLink (the link just made, shown once with Copy link and Open, testids preview-link-url and preview-link-copy, kept while moving between tabs) and shareFrom (History\'s Share link). PreviewLinks: the form (preview-link-new: preview-shows-frozen or preview-shows-version with the preview-version select over the publishes query, preview-days-1/7/30, the label, preview-link-make, preview-link-error), preview-links-no-address with no or too long an address, the list (preview-link-row with data-state; Stop link preview-link-stop, its confirm preview-link-stop-confirm and preview-link-stop-yes), preview-links-empty. PendingChanges: Show changes per change with a ref renders BlockChanges.jsx (lazy, query publish-changes [ref]; block-changes, block-change, block-changes-none, View live block-changes-live and View staging block-changes-staging through useOpenStaging(e, path); both addresses through pageAddress() from publishWords.js, as staging-access\'s url ends in a slash and the paths start with one). blockLabel.js names a block as the outline does (Outline.jsx imports it too). TenantDomainSection: the slug check (55 at most, no preview- or staging-, worked out as the address is typed; slug-available answers whether it is free, or refuses it with its reason (a reserved name), shown under the field, in an effect that sets state when the answer comes; the reserved list is the API\'s alone). SaveBar and Verify DNS show a refused save\'s reason through refusalText(): a field\'s Zod issue (body.issues) before ApiError\'s message, which is only body.error ("Validation error"), slug-stops-previews before the save with the running count, slug-stopped-previews after it. Save and Verify DNS send subdomain_slug only when it changed, so a site whose address is longer than 55 (allowed before 341) still saves its other settings.'],
+          ['Admin', 'publishWindow.jsx: the Preview links tab renders PreviewLinks.jsx (lazy). It holds madeLink (the link just made, shown once with Copy the link and Open it, testids preview-link-url and preview-link-copy, kept while moving between tabs; closing the window asks until it was copied or opened, onUsed) and shareFrom (History\'s Share a link). PreviewLinks: the form (preview-link-new: preview-shows-frozen or preview-shows-version with the preview-version select over the publishes query, preview-days-1/7/30, the label, preview-link-make, preview-link-error), preview-links-no-address with no or too long an address, the list (preview-link-row with data-state; Stop it preview-link-stop, its confirm preview-link-stop-confirm and preview-link-stop-yes), preview-links-empty. PendingChanges: Show changes per change with a ref renders BlockChanges.jsx (lazy, query publish-changes [ref]; block-changes, block-change, block-changes-none, As it is now block-changes-live and As it will be block-changes-staging through useOpenPreview().open(e, path); both addresses through pageAddress() from publishWords.js, as staging-access\'s url ends in a slash and the paths start with one). blockLabel.js names a block as the outline does (Outline.jsx imports it too). TenantDomainSection: the slug check (55 at most, no preview- or staging-, worked out as the address is typed; slug-available answers whether it is free, or refuses it with its reason (a reserved name), shown under the field, in an effect that sets state when the answer comes; the reserved list is the API\'s alone). The Save (inWords() in formParts.jsx) and the check show a refusal\'s reason through refusalText(): a field\'s Zod issue (body.issues) before ApiError\'s message, which is only body.error ("Validation error"), slug-stops-previews before the save with the running count, slug-stopped-previews after it. The save sends only what changed, so a site whose address is longer than 55 (allowed before 341) still saves its other settings, and a switch someone else moved meanwhile isn\'t put back. Check it now saves nothing: it shows once the address is saved.'],
           ['Tests', 'api/test/website-preview-links.test.mjs (a link shown once; the token, its cookie and redirect serving the version, not live or staging; every route on a preview address; no link or another site\'s; the version over the live copy; a frozen copy staying as made; stopped and ended links with an own link; View against Manage and another group\'s version or link; reserved and too long addresses; auth and login refused as an address and never served as a site, even from a row that holds one; a password change keeping links and an address change stopping them; tidyCopies keeping a version past the 10 while a link shows it, and History\'s routes refusing it, then a removed link\'s page saying it has ended or isn\'t the whole link; the CHECK validated; Show changes with its paths; whenLabel() ahead and pageAddress()), shared/test/blockChanges.test.mjs (pageBlockChanges).'],
         ]}
       />
@@ -1132,40 +1156,33 @@ GET /robots.txt`}</Code>
         <Mono>{'{ protected, updated_at, updated_by, url }'}</Mono> (never the hash);{' '}
         <Mono>PUT</Mono> the same with <Mono>{'{ password }'}</Mono> (6-200 characters, not blank) or{' '}
         <Mono>{'{ password: null }'}</Mono> to remove, owner/admin; <Mono>POST /website/tenant-site/staging-link</Mono>{' '}
-        → the staging URL, with a preview key when protected. Admin UI in <Mono>Website.jsx</Mono>:{' '}
-        <Mono>useStagingAccess()</Mono>, <Mono>StagingPassword</Mono> in the Staging window (<Mono>StagingModal</Mono>, from the Staging
-        button beside Publish), and{' '}
-        <Mono>useOpenStaging()</Mono> on that window&apos;s Open staging and Show changes&apos; View staging (opens the tab
-        during the click, then sends it to the signed link, opener cleared; <Mono>(e, path)</Mono> puts the page&apos;s
-        path on the link, since the key works on any staging path and the gate drops it once the cookie is set).
+        → the staging URL, with a preview key when protected. Admin UI in <Mono>components/website/previewWindow.jsx</Mono>:{' '}
+        <Mono>usePreviewAccess()</Mono>, <Mono>Password</Mono> in the Preview window, and{' '}
+        <Mono>useOpenPreview()</Mono> on that window&apos;s Open the preview and Show changes&apos; As it will be (opens
+        the tab during the click, then sends it to the signed link, opener cleared; <Mono>(e, path)</Mono> puts the
+        page&apos;s path on the link, since the key works on any staging path and the gate drops it once the cookie is
+        set; a link that couldn&apos;t be made closes the tab and says why).
         The password has nothing to do with preview links: they are on another address with their own token, so
-        adding, changing or removing it leaves them working (decision 17). <Mono>StagingPassword</Mono> says so
+        adding, changing or removing it leaves them working (decision 17). The window says so
         (testid <Mono>staging-password-previews</Mono>).
       </P>
 
       <H3>Admin page</H3>
       <P>
-        <Mono>admin/src/pages/Website.jsx</Mono> at the <Mono>/website</Mono> route.
-        Left-rail nav with 18 sections. First-time tenants see an onboarding card that
-        POSTs a subdomain slug to create the config row.
+        <Mono>admin/src/pages/Website.jsx</Mono> is two pages, <Mono>/website</Mono> and{' '}
+        <Mono>/website/builder</Mono>: see Publishing (admin) above. A venue with no config row gets{' '}
+        <Mono>VenueSetUp.jsx</Mono>, which POSTs <Mono>/website/config</Mono>. The parts draw with the office kit;
+        what the page parts still share of their own is in{' '}
+        <Mono>components/website-builder/pages/formParts.jsx</Mono> (<Mono>refusalText()</Mono>,{' '}
+        <Mono>FileUpload</Mono> and <Mono>ImageField</Mono>).
       </P>
-      <P>Shared primitives (the form parts are in <Mono>components/website-builder/pages/formParts.jsx</Mono> since nested pages, so the lazy page parts share them without pulling in Website.jsx):</P>
-      <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
-        <li><Mono>SectionCard</Mono>, <Mono>FormRow</Mono>, <Mono>Toggle</Mono>, <Mono>SaveBar</Mono> — layout</li>
-        <li><Mono>FileUpload</Mono>, <Mono>ImageField</Mono> — wrap <Mono>api.upload()</Mono></li>
-        <li><Mono>useConfigFields(config, fields)</Mono> — hook used by simple sections to stage edits and PATCH a subset of config fields on save</li>
-        <li>
-          Gallery uses <Mono>@dnd-kit/sortable</Mono> (new dep). Touch-drag requires a
-          200ms delay to avoid conflict with page scroll.
-        </li>
-      </ul>
 
       <H3>Custom domain lifecycle</H3>
       <Code>{`1. Tenant saves tenant_site.custom_domain (PATCH /website/tenant-site).
    cleanCustomDomain(): lower case, no scheme / path / port / trailing dot,
    must be a hostname, refuses our own root and *.root (422), and another
    tenant's domain (409). Only a CHANGED domain sets
-   custom_domain_verified = false (the Domain section sends the domain
+   custom_domain_verified = false (Web address sends the domain
    with every save).
 2. Tenant adds DNS:
      CNAME www → {slug}.{root}
@@ -1217,7 +1234,7 @@ GET /robots.txt`}</Code>
         listens on 443, <Mono>http</Mono> before the certificate, <Mono>none</Mono> without the file,
         null when the API isn&apos;t on the nginx server), plus <Mono>server_auto</Mono> (the sync&apos;s{' '}
         <Mono>last-run</Mono> is under 5 minutes old) and <Mono>server_state</Mono> (its{' '}
-        <Mono>&lt;domain&gt;.json</Mono>, <Mono>next_try</Mono> in ms). The Domain section shows the
+        <Mono>&lt;domain&gt;.json</Mono>, <Mono>next_try</Mono> in ms). Web address shows the
         progress while <Mono>server_auto</Mono> is on (refetching every 10 seconds until https), the
         manual command for platform admins when it is off, and links the domain only once it is{' '}
         <Mono>https</Mono>. <Mono>DOMAIN_SYNC_DIR</Mono> and <Mono>NGINX_SITES_ENABLED</Mono> override

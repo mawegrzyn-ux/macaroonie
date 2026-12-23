@@ -191,7 +191,7 @@ function Plan({ area, draft, setDraft, selected, setSelected, labels, readOnly }
           return (
             <div key={t.id} onPointerDown={e => start(e, 'tables', t, 'move')} data-testid={'table-' + labels[t.id]}
               className={cn('absolute flex items-center justify-center bg-primary/10 border-2 border-primary/50 text-sm font-semibold touch-none', !readOnly && 'cursor-move',
-                t.shape === 'round' ? 'rounded-full' : 'rounded-xl', sel('tables', t.id) && 'ring-2 ring-foreground ring-offset-2 z-10')}
+                t.shape === 'round' ? 'rounded-full' : 'rounded-[6px]' /* the office's round corners make a table for two a circle */, sel('tables', t.id) && 'ring-2 ring-foreground ring-offset-2 z-10')}
               style={{ left: t.x * scale, top: t.y * scale, width: s.w * scale, height: s.h * scale }}>
               {labels[t.id]}
               {sel('tables', t.id) && <Handle onPointerDown={e => start(e, 'tables', t, 'resize')} />}
@@ -200,6 +200,18 @@ function Plan({ area, draft, setDraft, selected, setSelected, labels, readOnly }
         })}
       </div>
     </div>
+  )
+}
+
+/** Where the table or thing picked stands, typed: the way to move it without dragging. */
+function WhereItStands({ el, onMove }) {
+  return (
+    <Field group label="Where it stands" hint="In squares, from the corner at the top left.">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="inline-flex items-center gap-2"><NumberBox value={el.x} decimals={1} max={80} onChange={v => v != null && onMove({ x: snap(v) }, 'x')} ariaLabel="From the left" className="w-20" /> from the left</span>
+        <span className="inline-flex items-center gap-2"><NumberBox value={el.y} decimals={1} max={60} onChange={v => v != null && onMove({ y: snap(v) }, 'y')} ariaLabel="From the top" className="w-20" /> from the top</span>
+      </div>
+    </Field>
   )
 }
 
@@ -354,6 +366,7 @@ function PosFloor() {
                     <NumberBox value={wide.h} decimals={1} min={1} max={20} onChange={v => setSide('h', v)} ariaLabel="Table depth" className="w-20" /> deep
                   </div>
                 </Field>
+                <WhereItStands el={selTable} onMove={changeTable} />
                 <div className="flex flex-wrap gap-2">
                   <Btn onClick={() => changeTable({ rotation: (selTable.rotation + 90) % 360 })}><RotateCw className="w-4 h-4" /> Turn it</Btn>
                   <Btn onClick={() => { setDraft(d => ({ ...d, tables: d.tables.filter(t => t.id !== selTable.id) })); setSelected(null) }}><Trash2 className="w-4 h-4" /> Take off the plan</Btn>
@@ -371,6 +384,7 @@ function PosFloor() {
                     <NumberBox value={selDecor.h} decimals={1} min={0.5} max={60} onChange={v => v && changeDecor({ h: snap(v) }, 'h')} ariaLabel="Depth" className="w-20" /> deep
                   </div>
                 </Field>
+                <WhereItStands el={selDecor} onMove={changeDecor} />
                 <Btn onClick={() => { setDraft(d => ({ ...d, decor: d.decor.filter(x => x.id !== selDecor.id) })); setSelected(null) }}><Trash2 className="w-4 h-4" /> Take off the plan</Btn>
               </Section>
             )}

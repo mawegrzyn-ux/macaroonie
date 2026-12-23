@@ -52,7 +52,8 @@ export function InlineText({
       style={style}
       onFocus={onFocus}
       onBlur={(e) => {
-        onChange?.(read(e.currentTarget))
+        // Only what was typed is a change: tapping in and out leaves the page as it was.
+        if (read(e.currentTarget) !== (value || '')) onChange?.(read(e.currentTarget))
         onBlur?.()
       }}
       onInput={(e) => onChange?.(read(e.currentTarget))}

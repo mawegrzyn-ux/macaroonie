@@ -58,8 +58,9 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
-import { useUndo } from '@/components/layout/designer'
+import { othersSaved, useUndo } from '@/components/layout/designer'
 import { Btn, Chip, EmptyPage, IconBtn, Note, PageLink, SaveRow, Section, Segmented, ViewOnly } from '@/components/kit'
+import { sameValue } from '@shared/editHistory.js'
 import { flowProblems, flowWarnings, dishRoute, KIND_LABELS, START, isBumpKind, resolveSharedFlow, boxProblems, flowName } from '@shared/pos/kitchen.js'
 import { normaliseTimers, timerProblems, timerLabel, canEndTimer, newTimerId, DEFAULT_TIMER_TARGET } from '@shared/pos/kitchenTimers.js'
 import { boxWords, flowDepths, flowPageSentence, flowSentence, flowSteps, freeName, isExcept, linkLabel } from './kitchenWords'
@@ -113,6 +114,9 @@ function stationsByName(stations) {
 
 // A saved link as the designer edits it (key = its id while unsaved).
 const linkDraft = l => ({ key: l.id, from: l.from || null, to: l.to, targets: l.targets || [], exclude: !!l.exclude, always: !!l.always })
+
+/** What a save of a flow changes, from the setup or from what the save answered. */
+const savedParts = f => ({ links: f.links || [], layout: f.layout || {}, off: f.off_station_ids || [], boxes: f.boxes || [], timers: f.timers || [] })
 
 function seedDraft(setup, flow) {
   if (flow?.shared) {
@@ -365,8 +369,14 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
 
   // A change from elsewhere (station added, removed, saved flow): take it in,
   // keeping an unsaved draft but dropping links to stations that are gone.
-  const flowKey = JSON.stringify({ links: flow.links, layout: flow.layout, off: flow.off_station_ids, boxes: flow.boxes, timers: flow.timers }) + '|' + stations.map(s => s.id).join(',')
+  const stationKey = stations.map(s => s.id).join(',')
+  const flowKey = JSON.stringify(savedParts(flow)) + '|' + stationKey
+  // The flow as the server last had it here, to tell someone else's save from this page's own.
+  const known = useRef({ flow: savedParts(flow), stations: stationKey })
+  const [others, setOthers] = useState(false)
   useEffect(() => {
+    const was = known.current
+    known.current = { flow: savedParts(flow), stations: stationKey }
     // The station made from Add a box: picked, and put where it was dropped.
     const fresh = !shared && waiting.current ? stations.filter(s => !waiting.current.ids.has(s.id)) : []
     const at = fresh.length === 1 ? waiting.current.at : null
@@ -374,9 +384,11 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
     if (at) setAutoTidy(false)
     const put = d => (at ? { ...d, layout: { ...d.layout, [fresh[0].id]: at } } : d)
     const seed = seedDraft(setup, flow)
-    if (!dirty) { takeIn(seed, put(seed)); return }
+    if (!dirty) { takeIn(seed, put(seed)); setOthers(false); return }
     // Discard goes back to what is saved now.
     setBase(seed)
+    // A station added or taken off changes the flow with it: that isn't someone else's save.
+    if (was.stations === stationKey && !sameValue(was.flow, known.current.flow)) setOthers(true)
     // A shared flow's boxes don't change with this venue's stations.
     if (shared) return
     setDraft(d => {
@@ -633,6 +645,8 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
         layout: out.layout,
         timers: out.timers || [],
       }
+      known.current = { ...known.current, flow: savedParts(out) }
+      setOthers(false)
       // What was changed while it was saving stays, still to be saved.
       if (now.current === sent) { takeIn(kept); show() } else setBase(kept)
       qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
@@ -880,6 +894,7 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
   )
   const notes = (
     <>
+      {canManage && dirty && others && <Note testid="flow-others">{othersSaved('this flow')}</Note>}
       {problems.length > 0 && (
         <Note tone="late" testid="flow-problems" className="space-y-1">
           <p className="font-semibold flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> Put this right to save the flow</p>

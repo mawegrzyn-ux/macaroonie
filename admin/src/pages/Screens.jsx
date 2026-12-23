@@ -19,7 +19,7 @@
 // one in the bar above the page. What the pages say: components/screens/screenWords.js.
 // The player runs on screens.<domain> (screen/ + routes/screenSite.js).
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Copy, Film, Grid2x2, Link2, ListVideo, Loader2, Monitor, Plus, Presentation, Smartphone, X } from 'lucide-react'
@@ -33,8 +33,9 @@ import {
   Ask, Btn, Chip, ConfirmDelete, Drawer, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, PageHeader, Pick, SaveRow, Section, Segmented,
   SortableRows, Tabs, ViewOnly, btnCls, inputCls,
 } from '@/components/kit'
-import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion, useShellLeave, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { usePageVenue } from '@/components/layout/venue'
+import { freshCopy, othersSaved } from '@/components/layout/designer'
 import { Fold } from '@/components/pos/shared'
 import { CopyLine, Facts, Step, Steps, WindowFoot, useNow } from '@/components/pos/deviceParts'
 import { agoWords } from '@/components/pos/deviceWords'
@@ -43,7 +44,7 @@ import {
   BoardPreview, useScreenData, ROTATIONS, FITS, PxBox, usePreviewTech, hasTechBlock, useSeenAt, SCREENS_PLACE_KEY, previewTechWords,
 } from '@/components/screens/shared'
 import {
-  boardsSentence, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
+  boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
 } from '@/components/screens/screenWords'
 import { BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize, venuesShowing } from '@shared/screenLayout.js'
 import { PlaylistPreview, WallPreview, useFullDesigns } from '@/components/screens/previews'
@@ -111,21 +112,29 @@ const Loading = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foregr
 const Quiet = ({ children, ...rest }) => <p {...rest} className="text-sm text-muted-foreground">{children}</p>
 
 /**
- * A form over the server's copy (`row`, made into the form by formOf): what
- * was typed stays while a save runs and when a fresh copy arrives; the fresh
- * copy comes in only while nothing here is unsaved.
+ * A form over the server's copy (`row`, made into the form by formOf; bodyOf is
+ * what a save sends of it, and what is compared). What was typed stays while a
+ * save runs and when a fresh copy arrives; the fresh copy goes on screen while
+ * nothing here is unsaved, else it is what reset() shows and `others` says that
+ * someone else saved it (freshCopy()). kept(row, sent): what a save answered.
  */
-function useForm(row, formOf) {
-  const [form, setForm] = useState(() => formOf(row))
-  const [base, setBase] = useState(form)
-  const dirty = JSON.stringify(form) !== JSON.stringify(base)
+function useForm(row, formOf, bodyOf) {
+  const start = form => ({ form, base: form, others: false })
+  const [at, setAt] = useState(() => start(formOf(row)))
   useEffect(() => {
-    if (dirty) return
-    const fresh = formOf(row)
-    setForm(fresh)
-    setBase(fresh)
-  }, [row.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { form, set: patch => setForm(f => ({ ...f, ...(typeof patch === 'function' ? patch(f) : patch) })), dirty, kept: setBase, reset: () => setForm(base) }
+    setAt(s => {
+      const fresh = formOf(row)
+      const how = freshCopy({ base: bodyOf(s.base), draft: bodyOf(s.form), fresh: bodyOf(fresh) })
+      return how === 'same' ? s : how === 'take' ? start(fresh) : { ...s, base: fresh, others: true }
+    })
+  }, [row]) // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = JSON.stringify(bodyOf(at.form)) !== JSON.stringify(bodyOf(at.base))
+  return {
+    form: at.form, dirty, others: at.others && dirty,
+    set: patch => setAt(s => ({ ...s, form: { ...s.form, ...(typeof patch === 'function' ? patch(s.form) : patch) } })),
+    kept: (saved, sent) => setAt(s => (s.form === sent ? start(formOf(saved)) : { ...s, base: formOf(saved), others: false })),
+    reset: () => setAt(s => start(s.base)),
+  }
 }
 
 // ── Menu screens ────────────────────────────────────────────────────
@@ -434,6 +443,7 @@ function ScreenSettings({ screen, playerUrl, venues, designs, playlists, canMana
   const set = patch => setF(x => ({ ...x, ...patch }))
   const dirty = JSON.stringify(f) !== JSON.stringify(start)
   const [asking, setAsking] = useState(false)
+  const leave = useShellLeave()
   const refresh = () => qc.invalidateQueries({ queryKey: ['screens'] })
   const save = useMutation({
     mutationFn: () => {
@@ -457,7 +467,7 @@ function ScreenSettings({ screen, playerUrl, venues, designs, playlists, canMana
           {screen.wall ? (
             <>
               <p className="text-sm">It is part of the wall <span className="font-semibold">{screen.wall.name}</span> ({placeName(screen.wall)}), so it shows its part of what the wall shows.</p>
-              <Link to="/screens/walls" className={btnCls('plain')}>Open Screen walls</Link>
+              <Link to="/screens/walls" onClick={leave.link('/screens/walls')} className={btnCls('plain')}>Open Screen walls</Link>
             </>
           ) : <ContentPicker designs={designs} playlists={playlists} value={f} onChange={set} />}
         </Section>
@@ -541,7 +551,6 @@ function BoardsPage({ perm, canManage }) {
       ) : (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
           {list.map(d => {
-            const used = d.screen_count + d.playlist_count + (d.wall_count || 0)
             return (
               <div key={d.id} className="rounded-xl border bg-background overflow-hidden flex flex-col" data-testid="board-card">
                 <Link to={`/screens/boards/${d.id}`} className="block bg-black/90 p-3 touch-manipulation" aria-label={(canManage ? 'Design ' : 'Open ') + d.name}>
@@ -558,7 +567,7 @@ function BoardsPage({ perm, canManage }) {
                   <div className="flex flex-wrap items-center gap-1 mt-auto">
                     <Link to={`/screens/boards/${d.id}`} className={btnCls('plain', 'mr-auto')}>{canManage ? 'Design it' : 'Open'}</Link>
                     {canManage && <IconBtn icon={Copy} label={'Copy ' + d.name} onClick={() => copy.mutate(d)} disabled={copy.isPending} />}
-                    {canManage && <ConfirmDelete onConfirm={() => remove.mutate(d.id)} label={'Delete ' + d.name} confirmLabel="Yes, delete" message={used ? usedOn(d).replace('.', '') + ', which stop showing it.' : ''} disabled={remove.isPending} />}
+                    {canManage && <ConfirmDelete onConfirm={() => remove.mutate(d.id)} label={'Delete ' + d.name} confirmLabel="Yes, delete" message={goesFrom(d, 'stops showing it', 'stop showing it')} disabled={remove.isPending} />}
                   </div>
                   {remove.error && remove.variables === d.id && <ErrorNote error={remove.error} />}
                 </div>
@@ -615,6 +624,16 @@ function PickList({ rows, openId, onPick, testid, label }) {
   )
 }
 
+/**
+ * The one picked from the list, beside it from 1000 px. Narrower it is under
+ * the list, so it is brought on screen as it opens: else a tap seems to do nothing.
+ */
+function Opened({ picked, children }) {
+  const ref = useRef(null)
+  useEffect(() => { if (picked && window.innerWidth < 1000) ref.current?.scrollIntoView({ block: 'start' }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={ref} className="min-w-0">{children}</div>
+}
+
 let tmpId = 0
 const newKey = () => 'n' + (++tmpId)
 
@@ -642,10 +661,10 @@ function PlaylistsPage({ perm, canManage }) {
         <EmptyPage icon={ListVideo} title="No playlists yet"
           text="A playlist is a list of boards that take turns, or that change with the time of day, such as a lunch board until 15:00 and then a dinner board. Every venue can use it.">{make}</EmptyPage>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)] items-start">
+        <div className="grid gap-5 min-[1000px]:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] items-start">
           <PickList label="Playlists" testid="playlist-pick" openId={open?.id} onPick={id => { if (id !== open?.id) leave(() => setOpenId(id)) }}
             rows={playlists.map(p => ({ id: p.id, name: p.name, says: playlistSays(p.items, nameOf) }))} />
-          {open ? <PlaylistEditor key={open.id} playlist={open} designs={designs} canManage={canManage} onDeleted={() => setOpenId(null)} />
+          {open ? <Opened key={open.id} picked={open.id === openId}><PlaylistEditor playlist={open} designs={designs} canManage={canManage} onDeleted={() => setOpenId(null)} /></Opened>
             : <Quiet>Pick a playlist to see it.</Quiet>}
         </div>
       )}
@@ -685,12 +704,11 @@ function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
   const { data: walls = [] } = useWalls()
   const shownAt = useMemo(() => venuesShowing({ playlistId: playlist.id }, { screens: screenList?.screens || [], walls, venues }),
     [playlist.id, screenList, walls, venues])
-  const { form, set, dirty: touched, kept, reset } = useForm(playlist, playlistForm)
+  const { form, set, dirty, others, kept, reset } = useForm(playlist, playlistForm, playlistBody)
   const { name, items } = form
-  const dirty = touched && JSON.stringify(playlistBody(form)) !== JSON.stringify(playlistBody(playlistForm(playlist)))
   const setItems = fn => set(f => ({ items: fn(f.items) }))
   const refresh = () => { qc.invalidateQueries({ queryKey: ['screen-playlists'] }); qc.invalidateQueries({ queryKey: ['screens'] }) }
-  const save = useMutation({ mutationFn: sent => api.put(`/screens/playlists/${playlist.id}`, playlistBody(sent)), onSuccess: (_, sent) => { kept(sent); return refresh() } })
+  const save = useMutation({ mutationFn: sent => api.put(`/screens/playlists/${playlist.id}`, playlistBody(sent)), onSuccess: (out, sent) => { kept(out, sent); return refresh() } })
   const remove = useMutation({ mutationFn: () => api.delete(`/screens/playlists/${playlist.id}`), onSuccess: () => { refresh(); onDeleted() } })
   const setItem = (key, patch) => setItems(list => list.map(i => (i.key === key ? { ...i, ...patch } : i)))
   const designName = id => designs.find(d => d.id === id)?.name || 'A deleted board'
@@ -698,11 +716,10 @@ function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
   const onNow = itemsOnAt(items, localParts(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone))
   // SortableRows keeps its own order from `items`: give it a stable array.
   const sortable = useMemo(() => items.map(i => ({ ...i, id: i.key })), [items])
-  const used = playlist.screen_count + (playlist.wall_count || 0)
 
   return (
     <Section title={playlist.name} hint={usedOn(playlist)}
-      actions={canManage && <ConfirmDelete onConfirm={() => remove.mutate()} label="Delete the playlist" confirmLabel="Yes, delete" message={used ? usedOn(playlist).replace('.', '') + ', which go dark.' : ''} disabled={remove.isPending} />}>
+      actions={canManage && <ConfirmDelete onConfirm={() => remove.mutate()} label="Delete the playlist" confirmLabel="Yes, delete" message={goesFrom(playlist, 'goes dark', 'go dark')} disabled={remove.isPending} />}>
       <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
         <Field label="Name"><input className={inputCls} value={name} onChange={e => set({ name: e.target.value })} maxLength={120} /></Field>
         <Field group label="Its boards, in order" hint={items.length > 1 ? 'With no times set they take turns. With times, a board shows only then.' : null}>
@@ -744,6 +761,7 @@ function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
           </div>
         </Field>
       </ReadOnlyFieldset>
+      {canManage && others && <Note testid="playlist-others">{othersSaved('this playlist')}</Note>}
       {canManage && (
         <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(form)} label="Save changes" disabled={!name.trim()} refused={!name.trim() && <span className="text-amber-800">Give the playlist a name.</span>}>
           {dirty && <ConfirmDelete text="Discard changes" label="Discard changes" confirmLabel="Yes, discard them" onConfirm={() => { save.reset(); reset() }} disabled={save.isPending} />}
@@ -788,12 +806,14 @@ function WallsPage({ perm, canManage }) {
         <EmptyPage icon={Grid2x2} title="No walls here yet"
           text="A wall is several screens side by side that show one picture between them. They change boards and play videos together.">{make}</EmptyPage>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)] items-start">
+        <div className="grid gap-5 min-[1000px]:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)] items-start">
           <PickList label="Walls" testid="wall-pick" openId={open?.id} onPick={id => { if (id !== open?.id) leave(() => setOpenId(id)) }}
             rows={walls.map(w => ({ id: w.id, name: w.name, says: wallSays(w) }))} />
           {open ? (
-            <WallEditor key={open.id} wall={open} walls={allWalls} screens={screenList?.screens || []} designs={designs} playlists={playlists}
-              venues={venues} canManage={canManage} onDeleted={() => setOpenId(null)} />
+            <Opened key={open.id} picked={open.id === openId}>
+              <WallEditor wall={open} walls={allWalls} screens={screenList?.screens || []} designs={designs} playlists={playlists}
+                venues={venues} canManage={canManage} onDeleted={() => setOpenId(null)} />
+            </Opened>
           ) : <Quiet>Pick a wall to see it.</Quiet>}
         </div>
       )}
@@ -846,13 +866,12 @@ function WallEditor({ wall, walls, screens, designs, playlists, venues, canManag
   const qc = useQueryClient()
   const leave = useLeaveQuestion()
   const navigate = useNavigate()
-  const { form: f, set, dirty: touched, kept, reset } = useForm(wall, wallForm)
+  const { form: f, set, dirty, others, kept, reset } = useForm(wall, wallForm, wallBody)
   const body = wallBody(f)
   const placeList = body.places
-  const dirty = touched && JSON.stringify(body) !== JSON.stringify(wallBody(wallForm(wall)))
   const [made, setMade] = useState(null)
   const refresh = () => Promise.all(['screen-walls', 'screens', 'screen-designs', 'screen-playlists'].map(k => qc.invalidateQueries({ queryKey: [k] })))
-  const save = useMutation({ mutationFn: sent => api.put(`/screens/walls/${wall.id}`, wallBody(sent)), onSuccess: (_, sent) => { kept(sent); return refresh() } })
+  const save = useMutation({ mutationFn: sent => api.put(`/screens/walls/${wall.id}`, wallBody(sent)), onSuccess: (out, sent) => { kept(out, sent); return refresh() } })
   const remove = useMutation({ mutationFn: () => api.delete(`/screens/walls/${wall.id}`), onSuccess: () => { refresh(); onDeleted() } })
 
   const venueScreens = screens.filter(s => s.venue_id === f.venue_id)
@@ -932,6 +951,7 @@ function WallEditor({ wall, walls, screens, designs, playlists, venues, canManag
         </Fold>
       </ReadOnlyFieldset>
       {full && <div className="overflow-x-auto"><WallPreview design={full} venueId={f.venue_id} cols={f.cols} rows={f.rows} gap={f.gap} labels={labels} /></div>}
+      {canManage && others && <Note testid="wall-others">{othersSaved('this wall')}</Note>}
       {canManage && (
         <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(f)} label="Save changes" disabled={!f.name.trim()} refused={!f.name.trim() && <span className="text-amber-800">Give the wall a name.</span>}>
           {dirty && <ConfirmDelete text="Discard changes" label="Discard changes" confirmLabel="Yes, discard them" onConfirm={() => { save.reset(); reset() }} disabled={save.isPending} />}

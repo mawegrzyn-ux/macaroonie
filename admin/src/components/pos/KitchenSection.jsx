@@ -38,9 +38,10 @@ import ScreenDesignsCard, { useScreenDesigns } from './KitchenDesigns'
 import { PrepTimesCard } from './KitchenPrepTimes'
 import { StationModal } from './KitchenStation'
 import { DeviceRow, InstallerLine, ShownCodeField, LinkDeviceModal, LinkDeviceButton, TakeOff, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices, deviceUrl } from './TillsSection'
-import { WindowFoot, useLiveSetup, useSetupChanged } from './deviceParts'
+import { WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
 import { deviceNow } from './deviceWords'
 import { Fold, Picks, useDraft } from './shared'
+import { changedOnly } from './tillWords'
 import { TechPage } from './TechPage'
 import { kitchenSentence, screenLine, stationLine } from './kitchenWords'
 
@@ -65,6 +66,7 @@ const labelOf = (list, v) => list.find(x => x.value === v)?.label || list[0].lab
 // ── Kitchen screens (devices) ────────────────────────────────────
 
 function ScreenModal({ venueId, setup, device, now, onReplace, onClose }) {
+  const atVenue = useAtVenue(venueId)
   const api = useApi()
   const qc = useQueryClient()
   const s = device?.settings || {}
@@ -147,7 +149,7 @@ function ScreenModal({ venueId, setup, device, now, onReplace, onClose }) {
     </div>
   )
   return (
-    <Modal title={device ? device.name : 'Add a kitchen screen'} onClose={onClose} testid="screen-window" dirty={dirty}
+    <Modal title={device ? device.name : 'Add a kitchen screen' + atVenue} onClose={onClose} testid="screen-window" dirty={dirty}
       footer={<WindowFoot label={device ? 'Save changes' : reuseId ? reuseLabel(setup, reuseId) : 'Add the screen'} onSave={go} busy={save.isPending} disabled={!!missing}
         onCancel={onClose} error={save.error} why={missing} testid="device-save" />}>
       {!device && <ShownCodeField setup={setup} kind="kds" value={code} onChange={setCode} onEnter={go} autoFocus />}
@@ -309,8 +311,8 @@ function onlineForm(settings, gloriafood) {
     kds_online_ready: settings.kds_online_ready !== false,
     kds_gloriafood: !!settings.kds_gloriafood,
     kds_gloriafood_lead_mins: settings.kds_gloriafood_lead_mins ?? 20,
-    // What each GloriaFood type goes to now (the server matched the ones
-    // not picked yet by name), so Save keeps what is shown.
+    // What each GloriaFood type goes to now: the server matched the ones not
+    // picked yet by name.
     kds_gloriafood_types: { ...(gloriafood?.types || {}) },
   }
 }
@@ -323,9 +325,12 @@ function OnlineTab({ venueId, setup, canManage }) {
   // What is typed stays when a fresh copy comes in, also after a save.
   const { form, set, dirty } = useDraft(saved)
   const save = useMutation({
-    mutationFn: () => api.patch(`/pos/venues/${venueId}/settings`, gf ? form : {
-      kds_online_orders: form.kds_online_orders, kds_online_ready: form.kds_online_ready,
-    }),
+    mutationFn: () => {
+      const changed = changedOnly(saved, form)
+      // Saving anything about GloriaFood keeps the types as they are shown, matched by name too.
+      const types = Object.keys(changed).some(k => k.startsWith('kds_gloriafood')) ? { kds_gloriafood_types: form.kds_gloriafood_types } : {}
+      return api.patch(`/pos/venues/${venueId}/settings`, { ...changed, ...types })
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
   })
   const types = (setup.order_types || []).filter(t => t.is_active || Object.values(form.kds_gloriafood_types).includes(t.id))

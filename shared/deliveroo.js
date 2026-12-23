@@ -15,6 +15,7 @@
 // Values are kept as the strings Deliveroo uses: prices in pounds without
 // trailing zeros ("13.5"), tax rate "20", allergens "eggs,milk".
 
+import { isAmount, readAmount } from './amounts.js'
 import { normName, nameScore, rankDishes, AUTO_MATCH } from './itemMatch.js'
 
 export { nameScore, rankDishes, AUTO_MATCH }
@@ -82,10 +83,7 @@ export function priceText(pence) {
 
 /** Deliveroo price text -> pence, or null. */
 export function pricePence(text) {
-  const t = String(text ?? '').replace(/[£,\s]/g, '')
-  if (t === '') return null
-  const n = Number(t)
-  return Number.isFinite(n) ? Math.round(n * 100) : null
+  return isAmount(text) ? Math.round(readAmount(text) * 100) : null
 }
 
 /** Uplift by pct, then round to `to` pence (1, 5, 10, 50, 100), up or to the nearest. */
@@ -290,7 +288,7 @@ export function buildRow(row, { columns, match, link = {}, fill = defaultFill(),
  * can match.
  */
 export function parseCsv(text) {
-  const s = String(text ?? '').replace(/^﻿/, '')
+  const s = String(text ?? '').replace(/^\uFEFF/, '')
   const cells = []
   let row = [], cell = '', quoted = false, i = 0
   const firstBreak = s.search(/\r?\n/)

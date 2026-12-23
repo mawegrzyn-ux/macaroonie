@@ -25,7 +25,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Fold } from './shared'
 import { TechPage } from './TechPage'
-import { AskFirst, WindowFoot, useLiveSetup, useSetupChanged } from './deviceParts'
+import { AskFirst, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
 import { DEVICE_WORDS, JOB_WORDS, agoWords, printerNow, printerPlace, printerUsers, printersSentence, testPrintWords } from './deviceWords'
 import { deviceOnline, printerState, onHub, liveHubs } from '@shared/techBoard.js'
 
@@ -61,6 +61,7 @@ export const hubOnline = d => deviceOnline(d)   // shared/techBoard.js
 export { printerState, onHub, liveHubs }
 
 export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
+  const atVenue = useAtVenue(venueId)
   const api = useApi()
   const changed = useSetupChanged(venueId)
   const hubs = liveHubs(setup)
@@ -103,7 +104,7 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
   const users = printer ? printerUsers(printer.id, setup) : []
   const busy = save.isPending || remove.isPending
   return (
-    <Modal title={printer ? start.name + ' settings' : 'Add a printer'} onClose={onClose} dirty={dirty}
+    <Modal title={printer ? start.name + ' settings' : 'Add a printer' + atVenue} onClose={onClose} dirty={dirty}
       footer={(
         <WindowFoot label={printer ? 'Save changes' : 'Add the printer'} busy={save.isPending} disabled={!!why || busy || (!!printer && !dirty)} onSave={() => save.mutate()} onCancel={onClose}
           error={save.error} why={dirty || printer ? why : null} testid="printer-save" />
@@ -235,7 +236,7 @@ function TicketsModal({ venueId, setup, printer, canManage, onClose }) {
     onSuccess: job => { setTestId(job.id); refresh() },
   })
   const list = (jobs.data || []).filter(j => j.printer_id === printer.id).slice(0, 40)
-  const [words, tone] = testId ? testPrintWords(list.find(j => j.id === testId), printer.name) : []
+  const [words, tone] = testId ? testPrintWords(list.find(j => j.id === testId), printer.name, printerNow(setup.printers.find(p => p.id === printer.id) || printer, setup)) : []
   const now = Math.max(Date.now(), jobs.dataUpdatedAt)
   return (
     <Modal title={'Tickets on ' + printer.name} onClose={onClose} dirty={false}
@@ -309,7 +310,7 @@ function Printers({ venueId, setup: read, canManage }) {
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Btn onClick={() => setTickets(p)} title={'Tickets on ' + p.name} data-testid="printer-tickets-open">Tickets</Btn>
+                  <Btn onClick={() => setTickets(p)} title={'Tickets on ' + p.name} data-testid="printer-tickets-open">{canManage && p.is_active ? 'Tickets and test print' : 'Tickets'}</Btn>
                   <Btn onClick={() => setEditing(p)} disabled={!canManage} title={'Settings for ' + p.name} data-testid="printer-settings">Settings</Btn>
                 </div>
               </div>

@@ -139,15 +139,15 @@ export function Section() {
       <P>
         <Mono>PATCH /api/website/tenant-site</Mono> and <Mono>/brand-defaults</Mono> drop a <Mono>site_name</Mono>{' '}
         in the body like any key their Zod schema doesn&apos;t name (a body with nothing else gets the usual 400, No
-        fields to update), and their GETs no longer carry it. Website, Look &amp; layout&apos;s Whole website pill
-        shows the Sharing picture only (<Mono>IDENTITY_PARTS.site</Mono> in <Mono>Website.jsx</Mono>). The publish
+        fields to update), and their GETs no longer carry it. Website, Look and layout shows
+        the Sharing picture only for the whole website (<Mono>components/website/brand.jsx</Mono>). The publish
         lists in <Mono>publishSvc.js</Mono> (<Mono>TENANT_SITE_CONTENT_FIELDS</Mono>,{' '}
         <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono>, <Mono>PAGE_CONTENT_FIELDS</Mono>, exported for the test) hold
-        columns only, and <Mono>listed()</Mono> means a roll back from publish History (Copy to staging, Put live
+        columns only, and <Mono>listed()</Mono> means a roll back from publish History (Bring it back, Put it live
         now) writes back only listed fields, never a field an older snapshot still holds. The widget API&apos;s public <Mono>site_name</Mono>{' '}
         (<Mono>widgetApi.js</Mono>) is the rule&apos;s Website name, unchanged. Test:{' '}
         <Mono>api/test/website-business-names.test.mjs</Mono> (Publish and Copy to staging without the column, the
-        Look &amp; layout save keeping every other field, every Help and Docs section that names{' '}
+        Look and layout save keeping every other field, every Help and Docs section that names{' '}
         <Mono>tenant_site.site_name</Mono> saying migration 338 dropped it). Its replay of 338 on the old shapes was
         retired with migration 340: the file&apos;s steps name <Mono>tenant_site.published_snapshot</Mono>, which is gone.
       </P>

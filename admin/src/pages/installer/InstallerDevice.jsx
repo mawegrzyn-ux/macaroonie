@@ -121,7 +121,7 @@ function Edit({ kind, device, overview, venueId }) {
             onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} data-testid="device-name" />
         </Field>
         {kind === 'screen' && device.wall
-          ? <p className="text-sm text-muted-foreground">It is part of the wall {device.wall.name}: the wall decides what it shows (Screens page, Walls).</p>
+          ? <p className="text-sm text-muted-foreground">It is part of the wall {device.wall.name}: the wall decides what it shows (Store tech, Screen walls).</p>
           : <KindSettings kind={kind} settings={draft.settings} overview={overview}
               onChange={settings => setDraft(d => ({ ...d, settings }))} />}
         {kind === 'screen' && (

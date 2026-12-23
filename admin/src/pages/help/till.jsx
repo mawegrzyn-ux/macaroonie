@@ -52,7 +52,7 @@ export function Section() {
         In each group the worst one sits in the middle. The big hexagon first is the venue overall: how many
         are up, down or need a look, and whether Macaroonie itself is up. Something down glows gently (not when
         your device asks for less movement); an offline one says how long ago it was last seen; a
-        printer with failed tickets today says how many; a printer plugged into a venue hub that is down says{' '}
+        printer with failed tickets today says how many; a printer whose venue hub is down says{' '}
         <strong>Hub down</strong> (get the hub back, not the printer), and one waiting for a hub says{' '}
         <strong>No hub</strong>. The venue hub&apos;s thin inner ring shows how up to date its copy for trading
         offline is (full: just now; the key says so too). Tap a hexagon for its details.
@@ -75,8 +75,9 @@ export function Section() {
       <P>
         The page checks again every minute, or press <strong>Check now</strong>; in between it still turns a
         till Offline the moment its five minutes are up. A till or kiosk counts as working when it was heard
-        from in the last five minutes, a menu screen in the last two and a half. A printer on a venue hub is
-        judged by the hub as last checked. If a check can&apos;t get through, the page keeps what it had and says how
+        from in the last five minutes, a menu screen in the last two and a half. A printer the venue
+        hub prints on is judged by the hub&apos;s last check, and says Hub down once the hub itself is off; one plugged into a
+        till that hasn&apos;t been heard from isn&apos;t called ready. If a check can&apos;t get through, the page keeps what it had and says how
         old it is. Card machines don&apos;t say whether they&apos;re on, so their last payment is shown instead.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -94,8 +95,8 @@ export function Section() {
         <li><strong>Card machines</strong>: the card machines at the venue, their payments, and your Dojo, Stripe or SumUp accounts; each till and kiosk picks its machine (see Card machines below).</li>
         <li><strong>Receipts and payments</strong>, in four groups, each with its own Save: <strong>Ways to pay</strong> (with their names, and whether the till asks for a tip), <strong>At the top of the receipt</strong> (name, address, VAT number), <strong>The day and signing out</strong> (when the trading day starts, and after how long staff are signed out) and <strong>What needs a manager every time</strong> (see Manager approvals below). Tax rates are set on Menus → Tax rates.</li>
         <li><strong>Till to cash-up</strong>: for each line of the cash-up, tap what the till should add up for it (<strong>Save what goes where</strong>), and say when it is filled in (see End of day).</li>
-        <li><strong>Floor plan</strong> (Store tech → Floor plan): the map of tables staff see on the till. Add an area (e.g. Restaurant), tap a table under <strong>Tables to put on it</strong> and drag it where it stands. Tap a table for its shape (Square or Round), its size (<strong>As big as a table for</strong> 2, 4, 6 or 8, or a size of its own; a square of the plan is about half a metre), <strong>Turn it</strong> and <strong>Take off the plan</strong>; the dot at its corner changes its size too. <strong>Around them</strong> adds walls, the bar, plants and labels. Undo and Redo go back and forward a step, and <strong>Save changes</strong> saves the area: tills change straight away. Going to another area asks first when something isn&apos;t saved. Tables themselves are added on the Tables page.</li>
-        <li><strong>Tills</strong>: each till at the venue with whether it is working, the layout it uses and where its receipts and card payments go. To add one, press <strong>Add a till</strong> and follow the steps: open the address it shows on the tablet, type the code the tablet shows, press <strong>Next</strong> (a code that is used, old or on another kind of device is refused here, with why), give it a name, say whether it is for table service or the counter, and <strong>Link the till</strong>: the tablet sets itself up, and the window says Working once it is heard from. Or scan the QR code with your phone and do the same in the installer app. <strong>Settings</strong> on a till&apos;s row holds everything about it, in groups by what staff notice (see A till&apos;s own settings below), and at the end the tablet it is on: <strong>Replace the device</strong> puts the till on another tablet (type the code that tablet shows; the old one stops), as does choosing <strong>One already here</strong> in Add a till, and <strong>Take it off</strong> signs it out (it asks first: let a till that was offline catch up before you do). The ones taken off are listed at the end of the page, each with <strong>Bring back</strong>. A till that isn&apos;t working says what to check on its row, with Replace the device there too. Each till and kiosk gets its own block of counter <strong>order numbers</strong> when it is added (the first 1 to 99, the next 100 to 199, and so on); change it in its settings (<strong>Counter order numbers</strong>). Two tills or kiosks at a venue can&apos;t share numbers: the window says which one already uses them.</li>
+        <li><strong>Floor plan</strong> (Store tech → Floor plan): the map of tables staff see on the till. Add an area (e.g. Restaurant), tap a table under <strong>Tables to put on it</strong> and drag it where it stands. Tap a table for its shape (Square or Round), its size (<strong>As big as a table for</strong> 2, 4, 6 or 8, or a size of its own; a square of the plan is about half a metre), <strong>Turn it</strong> and <strong>Take off the plan</strong>; the dot at its corner changes its size too, and <strong>Where it stands</strong> moves it by typing how many squares it is from the left and from the top. <strong>Around them</strong> adds walls, the bar, plants and labels. Undo and Redo go back and forward a step, and <strong>Save changes</strong> saves the area: tills change straight away. Going to another area asks first when something isn&apos;t saved. Tables themselves are added on the Tables page.</li>
+        <li><strong>Tills</strong>: each till at the venue with whether it is working, the layout it uses and where its receipts and card payments go. To add one, press <strong>Add a till</strong> and follow the steps: open the address it shows on the tablet, type the code the tablet shows, press <strong>Next: name it</strong> (a code that is used, old or on another kind of device is refused here, with why), give it a name, say whether it is for table service or the counter, and <strong>Link the till</strong>: the tablet sets itself up, and the window says Working once it is heard from. Or scan the QR code with your phone and do the same in the installer app. <strong>Settings</strong> on a till&apos;s row holds everything about it, in groups by what staff notice (see A till&apos;s own settings below), and at the end the tablet it is on: <strong>Replace the device</strong> puts the till on another tablet (type the code that tablet shows; the old one stops), as does choosing <strong>One already here</strong> in Add a till, and <strong>Take it off</strong> signs it out (it asks first: let a till that was offline catch up before you do). The ones taken off are listed at the end of the page, each with <strong>Bring back</strong>. A till that isn&apos;t working says what to check on its row, with Replace the device there too. Each till and kiosk gets its own block of counter <strong>order numbers</strong> when it is added (the first 1 to 99, the next 100 to 199, and so on); change it in its settings (<strong>Counter order numbers</strong>). Two tills or kiosks at a venue can&apos;t share numbers: the window says which one already uses them.</li>
         <li><strong>Till layouts</strong>: arrange the till&apos;s order screen yourself (where the order, the categories, the dishes and your own buttons go, and how big they are), pick the layout this venue&apos;s tills use, and give a till its own in its window (see Till layouts: arrange the order screen below).</li>
       </ol>
 
@@ -115,7 +116,7 @@ export function Section() {
         on, <strong>Its make</strong> is <strong>Epson and most others</strong> or <strong>Star</strong> (Star printers such as the TSP650 and SP700, which speak Star
         unless someone switched them to ESC/POS). If tickets come out with a stray <strong>!</strong> and{' '}
         <strong>B</strong> on every line, or the £ sign is wrong, it is the other one: change it and print the
-        ticket again from <strong>Tickets</strong>. The hub picks the change up within a minute.
+        ticket again from <strong>Tickets and test print</strong>. The hub picks the change up within a minute.
       </P>
       <P>
         Tick <strong>It prints with a ribbon</strong> for a printer that prints by striking the paper (an impact or dot-matrix printer),
@@ -127,9 +128,9 @@ export function Section() {
         It has its own page, Store tech → <strong>Venue hub</strong> (see Set up the venue hub on a mini PC below); the
         Printers page says which hub prints its printers, with a link to it. Every minute it tells Macaroonie how each of its printers is (ready,
         paper low, out of paper, cover open, not answering), shown on the printer&apos;s row. A printer&apos;s
-        <strong> Tickets</strong> button lists its latest tickets; one that didn&apos;t print can be printed again
+        <strong> Tickets and test print</strong> button lists its latest tickets; one that didn&apos;t print can be printed again
         with <strong>Print again</strong>. <strong>Print a test</strong>, in the same window, prints an example with the
-        design this venue uses and says whether it came out, or why not (it needs a design to print with: make one in
+        design this venue uses and says whether it came out, why not, or what it is waiting for, such as a venue hub that is off (it needs a design to print with: make one in
         the Receipt &amp; ticket designer).
       </P>
       <P>
@@ -143,7 +144,7 @@ export function Section() {
       </P>
       <InfoBox type="warning">
         Kitchen printers only, no kitchen screens? Dishes that only reach printers count as done there, so online
-        orders would show as ready at once. Switch off <strong>Mark them ready when the kitchen finishes</strong> in
+        orders would show as ready at once. Switch off <strong>Tell the guest it is ready</strong> in
         Kitchen screens → Online orders, and move them on from the Online orders board.
       </InfoBox>
 
@@ -160,7 +161,7 @@ export function Section() {
           ['1. Install it', 'On the mini PC, open the address shown on Store tech → Venue hub (pos. and your web address, then /hub, with a Copy button beside it) and press Download the installer. On Windows, open the downloaded macaroonie-hub-setup.cmd; if Windows says it protected your PC, press More info, then Run anyway, and answer Yes when it asks to allow changes. On Linux, run sh ~/Downloads/macaroonie-hub-setup.sh in a terminal and type the password. It installs everything the hub needs and starts it with the computer. (The page also has the one-line commands, under Other ways to install it.)'],
           ['2. Link it', 'When it finishes it shows a six-letter code (on Windows the hub\'s page opens with it). Press Link a hub and type it, or scan the QR code on the hub\'s page with the installer app on your phone.'],
           ['3. Add its printers', 'Network printers: on the Printers page, Add a printer, By network cable or Wi-Fi, type the address. USB printers: the Venue hub page lists the ones plugged into the hub; press Add it beside one.'],
-          ['4. Check it', 'On the Venue hub page, the hub says Working, whether it is up to date, and has a link to its own page (its computer and version are in Settings, under Technical details); on the Printers page, each printer says whether it is ready. Open its Tickets and press Print a test.'],
+          ['4. Check it', 'On the Venue hub page, the hub says Working, whether it is up to date, and has a link to its own page (its computer and version are in Settings, under Technical details); on the Printers page, each printer says whether it is ready. Press its Tickets and test print, then Print a test.'],
         ]}
       />
       <P>
@@ -226,14 +227,14 @@ export function Section() {
       <DataTable
         head={['What', 'How']}
         rows={[
-          ['Switch it on or off', 'Store tech → Venue hub, When the internet is down: Send orders through the hub (Hub first), then Save. It is on as standard once there is a hub. Off, every device uses Macaroonie directly and the hub only prints.'],
+          ['Switch it on or off', 'Store tech → Venue hub, When the internet is down: tick Send orders through the hub, so the venue keeps trading (Hub first), then Save. It is on as standard once there is a hub. Off, every device uses Macaroonie directly and the hub only prints.'],
           ['What devices need', 'Macaroonie Player, the Android app (version 1.3 or later), on each till, kiosk, kitchen screen and menu screen. A device in a web browser can\'t reach the hub (browsers block it from a secure page) and simply keeps using Macaroonie.'],
           ['How to tell it is working', 'The till\'s dot at the top says Live · venue hub, or Venue hub · internet down (still green). The kitchen screen\'s bar says the same. On the till, Settings shows the hub\'s address. The Venue hub page says how many devices use it and whether everything has gone to Macaroonie.'],
           ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, gift vouchers (selling one, paying with one, a dish voucher, and refunding an order that sold one), receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
           ['Switching the kitchen flow', 'Works through the hub with the internet down: a kitchen screen in the app switches at once for the whole kitchen on the venue network, and the hub sends the switch up later (Kitchen screens → Switching the kitchen flow). A switch made in Store tech reaches the hub within a few seconds once it can reach Macaroonie.'],
           ['A change Macaroonie refused', 'Rare: two tills changed the same order at once, one through the hub, one straight to Macaroonie. The Venue hub page counts them; the till that made the change lists it under Not saved, as for a till that was offline, and Till reports, Not saved lists it too (with a kitchen screen\'s switch of the kitchen flow that wasn\'t kept).'],
           ['Refused for a moment on a busy night', 'A card machine payment, a loyalty reward or a gift voucher goes through the hub to Macaroonie, once the hub has sent that order\'s own changes (other orders never hold it up). If a change to the same order is still on its way, the till says The venue hub is still sending this order: try again in a moment. Nothing is lost: try again a few seconds later. A kiosk tries again by itself: the kitchen has the order at once, and the till shows it as not paid until the payment is through (Kiosks, What guests see). Gift vouchers need the internet (or the card or loyalty words) means the hub couldn\'t reach Macaroonie: take cash or card, or take one of your own vouchers as Other voucher with its number (V and 8 digits) or the last 4 characters of its code and adjust it in Gift vouchers afterwards (Gift vouchers at the till below). Other voucher is also for another company\'s vouchers.'],
-          ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: the Venue hub page says so, and says why. A hub older than version 1.4.0 has hub first off, because it can\'t check gift vouchers with Macaroonie (also with gift vouchers switched off: vouchers already sold still come back to the till). With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
+          ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: the Venue hub page says so, and says why. A hub older than version 1.4.0 has hub first off, because it can\'t check gift vouchers with Macaroonie (also with gift vouchers switched off: vouchers already sold still come back to the till). With It updates by itself ticked in its settings it updates at its next quiet moment; without it, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
         ]}
       />
       <InfoBox type="info">
@@ -252,7 +253,7 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>What prints where</strong> (Store tech → What prints where) first says, a line each, where this venue&apos;s paper comes out: <em>Receipts and bills from Till 1 print on Bar printer</em>. <strong>Change</strong> opens the till, kiosk or kitchen flow that decides it, and a line with no printer says it doesn&apos;t print. Then, for <em>Kitchen tickets</em>, <em>Till receipts and bills</em> and <em>Kiosk receipts</em>, pick a design for <strong>Every venue</strong> and, if this venue needs another, for this one, and <strong>Save</strong>. Kiosk receipts print like till receipts until you pick a kiosk design.</li>
-        <li><strong>New design</strong> (Store tech → Receipt &amp; ticket designer) starts from the usual layout, under Kitchen tickets or under Receipts and bills. A design is a list of parts from top to bottom, with the paper beside it: drag the grips to change the order, tap a part to change it where it is, <strong>Add a part</strong> for more, and <strong>Take it out</strong> (in the open part) for one you don&apos;t want. The dishes, and a receipt&apos;s total, always stay. <strong>Undo</strong> and <strong>Redo</strong> at the top step through what you changed, and nothing is kept until <strong>Save changes</strong>.</li>
+        <li><strong>New design</strong> (Store tech → Receipt &amp; ticket designer) starts from the usual layout, under Kitchen tickets or under Receipts and bills. A design is a list of parts from top to bottom, with the paper beside it: drag the grips to change the order, tap a part to change it where it is, <strong>Add a part</strong> for more, and <strong>Take it out</strong> (in the open part) for one you don&apos;t want. The dishes, and a receipt&apos;s total, always stay. <strong>Undo</strong> and <strong>Redo</strong> at the top step through what you changed, and nothing is kept until <strong>Save changes</strong>. If someone else saves the same design while you are changing it, yours stays on the screen and a note says so: Save changes puts yours in place of theirs, Discard changes shows you theirs.</li>
         <li><strong>Kitchen ticket parts</strong>: Station name; <strong>Order title</strong> (what prints big: the table or order number as usual, or the tent number, the table, the order number or the customer&apos;s name; an order without it prints the usual title), its size and white on black; <strong>Details</strong> (order type, tent, table, name, order number, covers, server, check number, time sent; plain or a white-on-black band); <strong>Dishes</strong> (normal or tall, seat numbers on or off); your own <strong>Text</strong>; <strong>Line</strong>; <strong>Space</strong>.</li>
         <li><strong>An order prints as</strong> (kitchen ticket designs only, set for every venue): <strong>One ticket per order</strong> (every dish a printer gets for an order on one ticket, by course: the usual way), <strong>A slip for each dish</strong> (each dish line on its own slip, so 2 x Cola is one slip) or <strong>A slip for each one</strong> (each portion on its own slip, so 2 x Cola prints two slips of 1 x Cola). Each slip has the order&apos;s title and details as the design draws them and <em>SLIP 2 OF 5</em> over the dish; held, fired and voided dishes print as slips with their HOLD, FIRE or VOID; an allergy update stays one ticket. With slips chosen the preview shows the example order&apos;s first two slips and says how many it prints. A design prints this way wherever it is used: the venue&apos;s kitchen tickets (What prints where), and any kitchen printer box that picks it under <strong>What it prints</strong> (Kitchen flow designer → the box). The designs list says how each kitchen design prints and which printer boxes use it; deleting a design a box uses puts the box back on the venue&apos;s kitchen design.</li>
         <li><strong>Receipt parts</strong>: a <strong>Logo</strong> and a <strong>QR code</strong> (see Logos and QR codes on receipts below); your name, address and VAT number (from Receipts and payments); a <strong>heading</strong> with different words on a receipt and on a bill (e.g. VAT RECEIPT / YOUR BILL); <strong>Order title</strong> (a big order number or tent, handy for counter and kiosk orders); <strong>Details</strong> (table, check, served by, covers, order type and name, tent, date and time); <strong>Dishes</strong> (with options and meal parts priced under each, or one line each); <strong>Totals</strong>; <strong>VAT</strong>; <strong>Payments</strong>; a <strong>footer</strong> with its own words on receipts and bills; Text; Line; Space.</li>
@@ -282,7 +283,7 @@ export function Section() {
           <li><strong>Black and white only</strong>: receipt printers have no grey or colour. Colours and shading print as patterns of dots; a dark logo on a light background prints best.</li>
           <li><strong>Width</strong>: at most 72 mm on 80 mm paper, and never wider than the receipt&apos;s lines: 72 mm on a printer set to 48 characters, 63 mm at 42 (the usual setting) and 48 mm on 58 mm paper (32 characters). A wider logo is made to fit; a QR code keeps every square the same size, so it may print a little smaller.</li>
           <li><strong>Impact (dot-matrix) printers</strong> print neither: their tickets go out without the logo and the QR code.</li>
-          <li><strong>A ticket printed again</strong> (one that waited or failed, then <strong>Print again</strong> in Store tech → Printers → Tickets) prints the logo as the design has it then, at that venue: moved, made smaller or its shading changed since, it prints the new way; taken out of the design, or left out at the venue, it doesn&apos;t print. The rest of the ticket prints as it was.</li>
+          <li><strong>A ticket printed again</strong> (one that waited or failed, then <strong>Print again</strong> in Store tech → Printers → Tickets and test print) prints the logo as the design has it then, at that venue: moved, made smaller or its shading changed since, it prints the new way; taken out of the design, or left out at the venue, it doesn&apos;t print. The rest of the ticket prints as it was.</li>
           <li><strong>Cheap printers</strong> (unbranded copies of Epson printers) can be slow over pictures, or print them in bands with small gaps. Use <strong>Print a test</strong> on each printer before you rely on it.</li>
           <li><strong>Long QR texts are dense</strong>: the more words, the finer the squares, and the harder a phone finds it. Keep links short; make the code bigger if the designer warns you.</li>
           <li><strong>Plain numbers can be guessed</strong>: a link with the check or order number in it can be changed by hand to the next number. Don&apos;t let such a link show a receipt, an address or anything private. The receipt&apos;s own page ({'{receipt_link}'}) has a long code nobody can guess, but only kiosk orders have one; on other receipts a code that uses it is left off.</li>
@@ -327,7 +328,7 @@ export function Section() {
         link: tills at <strong>pos.macaroonie.com</strong>, kitchen screens at{' '}
         <strong>kitchen.macaroonie.com</strong> (kds.macaroonie.com goes there too), self-order kiosks at{' '}
         <strong>kiosk.macaroonie.com</strong> and menu screens at <strong>screens.macaroonie.com</strong>.
-        Store tech shows the right one on each tab and in the Add window. The code a device shows can
+        The Add window of each page shows the right one. The code a device shows can
         only become that kind of device: a kitchen screen's code typed in Add a kiosk is refused and says
         so.
       </P>
@@ -341,7 +342,7 @@ export function Section() {
         ]}
       />
       <P>
-        A disconnected device keeps its name and settings in Store tech (or Screens) and shows{' '}
+        A disconnected device keeps its name and settings in Store tech and shows{' '}
         <strong>Not linked</strong>: press <strong>Link a device</strong> on its row and type the code the
         device shows (the same device or another one). To take a device away for good, press{' '}
         <strong>Take it off</strong> in its settings instead.
@@ -420,10 +421,10 @@ export function Section() {
         order, the categories, the dishes and your own buttons go, how big their buttons are, and where a
         dish&apos;s choices show while it is being added. Layouts are shared by every venue. The list says which
         venues and tills use each one; <strong>Change</strong> opens it, <strong>Copy</strong> makes a copy and opens that.
-        Under it, <strong>What the tills show</strong> picks the layout this venue&apos;s tills use{' '}
+        Under it, <strong>What the tills at</strong> your venue <strong>show</strong> picks the layout this venue&apos;s tills use{' '}
         <strong>on a tablet or bigger screen</strong> and <strong>on a phone</strong> (one made for a phone):
-        nothing changes on a till until you press <strong>Change the tills</strong>. A till can have its own in its window on Tills
-        (<strong>Screen layout</strong>: As the venue, The standard screen, or a layout). Tills with no layout keep
+        nothing changes on a till until you press <strong>Change the tills</strong>. A till can have its own in its settings on Tills
+        (<strong>Till layout</strong>: As the venue, The standard screen, or a layout). Tills with no layout keep
         the standard screen.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -685,11 +686,11 @@ export function Section() {
       <P>
         The till&apos;s other screens fit a phone as well. The floor shows <strong>Tables</strong> and{' '}
         <strong>Tabs and orders</strong> as two tabs, the tables as tiles; Closed checks shows the list, then the
-        check you tap. A table-service till set to <strong>Rows to swipe</strong> (Store tech → Tills, On a
-        phone) shows the tables and tabs as rows instead: a free table with its seats, or the check on it with its
+        check you tap. A table-service till set to <strong>Rows to swipe</strong> (Store tech → Tills, Settings,
+        When the till is a phone, Tables show as) shows the tables and tabs as rows instead: a free table with its seats, or the check on it with its
         total. Swipe a check&apos;s row to the <strong>right to pay</strong> (the check opens in Pay) or to the <strong>left to send</strong> what is
-        new to the kitchen, or to fire the course waiting when nothing is new (a till set to{' '}
-        <strong>Swipe left: Fire the course waiting</strong> fires first, and sends when no course waits); what
+        new to the kitchen, or to fire the course waiting when nothing is new (a till with <strong>A swipe left first</strong> set to{' '}
+        <strong>Fires the course waiting</strong> fires first, and sends when no course waits); what
         the swipe will do shows behind the row as it moves, and it happens once the row has moved about a third
         of the way across (160 px at most). A swipe left <strong>always asks first</strong>, even with one
         course, so a swipe made by mistake sends nothing: the <strong>Send</strong> window (named after the
@@ -715,11 +716,11 @@ export function Section() {
         head={['Setting (Store tech → Tills, Settings)', 'What it does']}
         rows={[
           ['It opens on (table service)', 'Tables and tabs: the floor with its tables, and tabs. Only tabs: no tables; the floor page is called Orders and lists the tabs and orders, with New tab.'],
-          ['How many guests, Seats, Courses (table service)', 'As the revenue stream, or the till\'s own way: see Guests, seats and courses.'],
+          ['How many guests, Seats, Courses (table service)', 'As its revenue stream (the choice carries the stream\'s name and what it does: As Restaurant: must have), or the till\'s own way: see Guests, seats and courses.'],
           ['Paying with dishes the kitchen doesn\'t have yet (table service)', 'Warn first (the usual): Pay says what the kitchen hasn\'t been told yet, with Send and pay or Pay without sending. Send them as it is paid: items not sent go to the kitchen and courses waiting are fired as the check closes, without asking.'],
           ['Leaving an order with dishes the kitchen doesn\'t have yet (table service)', 'Ask first (the usual): going back to the floor with items the kitchen hasn\'t had (Back, a layout\'s Back to tables button, the top bar\'s pages, the till menu, Sign out) asks first: Send and leave, Leave without sending, or Stay on the order (see Leaving an order with items not sent). Just leave: the items wait on the order until someone sends them.'],
-          ['A receipt when a check is paid', 'As the revenue stream (the usual: the stream\'s own setting, on Revenue streams; the window says which it is), or the till\'s own: Ask each time, Always print or Don\'t print.'],
-          ['Asking for the order type, name and tent number', 'As the revenue stream (the usual), or the till\'s own: One screen or Two steps (see Asking for the order type, name and tent number).'],
+          ['A receipt when a check is paid', 'As its revenue stream (the usual: As Restaurant: ask each time, the stream\'s own setting, on Revenue streams), or the till\'s own: Ask each time, Always print or Don\'t print.'],
+          ['Asking for the order type, name and tent number', 'As its revenue stream (the usual: As Restaurant: one screen), or the till\'s own: One screen or Two steps (see Asking for the order type, name and tent number).'],
           ['Tables show as, when the till is a phone (table service)', 'Tiles: the tables as tiles, the tabs as a list. Rows to swipe: tables and tabs as rows; swipe right to pay, left to send what is new or fire the course waiting, always asking first (see Phone layouts).'],
           ['A swipe left first (table service, Rows to swipe)', 'Sends what is new (the usual): a swipe left sends what the kitchen hasn\'t had, else fires the course waiting. Fires the course waiting: it fires first, else sends. Either way the Send or Fire window asks first.'],
           ['Let staff send an order before it is paid (counter)', 'Off (the usual): counter orders go to the kitchen as they are paid. On: the till has a Send button too.'],
@@ -739,12 +740,12 @@ export function Section() {
         <li><strong>Swipe an item to the left</strong> for its button: <strong>Delete</strong> before it&apos;s sent (a message offers <strong>Undo</strong> for a few seconds), <strong>Void</strong> once the kitchen has it (the void window opens: pick a reason). A long swipe deletes straight away. <strong>Swipe a dish to the right</strong> for <strong>Options</strong> (a dish with choices or a meal deal not sent yet): it opens Change options, and a long swipe opens it straight away.</li>
         <li><strong>Drag an item by its grip</strong> (the dots on its left) to another course: every course shows while you drag, so you can drop it into an empty one too. Only items not sent yet move between courses. Grouped <strong>By seat</strong>, drag an item to another seat (sent items too).</li>
         <li><strong>More</strong>: <strong>Menus</strong> (which menus show, when the stream has more than one; see The menu on the till), guests, move table, <strong>Combine tables</strong> (see Combining tables), name, order type, tent number, <strong>Allergy</strong> (see Allergies on an order), server, revenue stream, discount, charges, offers, split or move items to another check, merge checks, an item not on the menu, print bill, no sale, close an empty check, <strong>Cancel order</strong>. On a till whose layout leaves out the top bar, the till menu is under the order&apos;s actions in More (the till&apos;s pages, Sign out and its details).</li>
-        <li><strong>Pay</strong>: <strong>Exact cash</strong> and <strong>Exact card</strong> take the amount shown in one tap (Exact card goes to the till&apos;s card machine when it has one, otherwise it records a card payment taken on your own machine). Or pick a way to pay: cash (with change), card, card machine (see Card machines), Other voucher (see Gift vouchers at the till) and so on, a tip if switched on, and as many payments as needed to split the bill. When it&apos;s all paid the till closes the check with or without a receipt, as set on the check&apos;s revenue stream (Store tech → Revenue streams, or the till&apos;s own window): <strong>Ask each time</strong> shows the two buttons, <strong>Always print</strong> and <strong>Don&apos;t print</strong> close it straight away. When the check has items not sent to the kitchen, or a course waiting to be fired, Pay says so first: <strong>Send and pay</strong> tells the kitchen to make it all now, <strong>Pay without sending</strong> leaves it (nothing goes to the kitchen after the check is paid). A till set to <strong>Send and fire them as it is paid</strong> does that by itself without asking (see A till&apos;s own settings below).</li>
+        <li><strong>Pay</strong>: <strong>Exact cash</strong> and <strong>Exact card</strong> take the amount shown in one tap (Exact card goes to the till&apos;s card machine when it has one, otherwise it records a card payment taken on your own machine). Or pick a way to pay: cash (with change), card, card machine (see Card machines), Other voucher (see Gift vouchers at the till) and so on, a tip if switched on, and as many payments as needed to split the bill. When it&apos;s all paid the till closes the check with or without a receipt, as set on the check&apos;s revenue stream (Store tech → Revenue streams, or the till&apos;s own window): <strong>Ask each time</strong> shows the two buttons, <strong>Always print</strong> and <strong>Don&apos;t print</strong> close it straight away. When the check has items not sent to the kitchen, or a course waiting to be fired, Pay says so first: <strong>Send and pay</strong> tells the kitchen to make it all now, <strong>Pay without sending</strong> leaves it (nothing goes to the kitchen after the check is paid). A till set to <strong>Send them as it is paid</strong> does that by itself without asking (see A till&apos;s own settings above).</li>
       </ol>
       <P>
         <strong>Counter</strong> (on a counter till) takes an order with a number (from the till&apos;s own range of order
         numbers, see Check and order numbers), pays it, and sends it to the kitchen when it's paid: a counter till
-        has no Send button unless it is set to show one (Store tech → Tills, <strong>Show a Send button</strong>),
+        has no Send button unless it is set to have one (Store tech → Tills, <strong>Let staff send an order before it is paid</strong>),
         and no guests, seats or courses. Tap{' '}
         <strong>New order</strong>, or just tap the first dish: the till takes over the screen to ask the
         order type (Eat in, Take out...: the ones the till's revenue stream offers) and the customer name
@@ -767,8 +768,8 @@ export function Section() {
       <H3>Leaving an order with items not sent</H3>
       <P>
         A table-service till asks before it leaves an order whose items the kitchen hasn&apos;t had (Store
-        tech → Tills, <strong>Leaving an order with items not sent</strong>: <strong>Ask whether to send
-        them</strong>, the usual since 24 Nov 2026). Going back to the floor asks first: <strong>Back</strong>,
+        tech → Tills, <strong>Leaving an order with dishes the kitchen doesn&apos;t have yet</strong>: <strong>Ask
+        first (the usual)</strong>). Going back to the floor asks first: <strong>Back</strong>,
         the top bar&apos;s pages, the till menu&apos;s pages and <strong>Sign out</strong>, and a till
         layout&apos;s <strong>Back to tables</strong> and Sign out buttons. The window lists what hasn&apos;t gone and offers:
       </P>
@@ -888,7 +889,7 @@ export function Section() {
         Store tech → <strong>Order flows</strong> holds rules that act on orders by themselves, on tills,
         self-order kiosks and online ordering, shared by every venue (each runs where you say). The list reads
         each one as a sentence: <em>On Delivery orders, add Bag charge.</em> <strong>New order flow</strong>: pick
-        what it should do, give it a name (for you: Add a drink, Delivery bag) and{' '}
+        what it should do, give it a name (Add a drink, Delivery bag: staff see it beside a dish or charge the flow added) and{' '}
         <strong>Make it and set it up</strong>. It opens in the designer.
         A new flow, or a copy, starts switched off: switch it on in the list (it asks first, since staff and guests
         see it straight away) or in the designer once nothing is left to set up. Drag the list into order: when two
@@ -907,7 +908,8 @@ export function Section() {
         says in words what it is set to. Tap one to change it; <strong>Next</strong> goes on to the one after.
         Beside the steps is the prompt or the order as staff or guests will see it. <strong>Save changes</strong>{' '}
         keeps them, <strong>Undo</strong> and <strong>Redo</strong> step through them, and{' '}
-        <strong>Discard changes</strong> puts back what was saved.
+        <strong>Discard changes</strong> puts back what was saved. If someone else saves the same flow while you
+        are changing it, a note says so, and Discard changes shows you theirs.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>When</strong>: what it should do (Ask something or Add something) and, for a prompt, when it asks.</li>
@@ -954,8 +956,8 @@ export function Section() {
       />
       <P>
         A theme colour follows its theme when the theme changes. On tills and online ordering the theme is
-        your brand (<strong>Brand &amp; theme</strong>; a venue with its own Brand &amp; theme uses its
-        own). On kiosks it is each kiosk&apos;s design, so one prompt can be blue on one kiosk and purple on
+        your brand (<strong>Brand &amp; theme</strong>; a venue with a look of its own uses
+        that). On kiosks it is each kiosk&apos;s design, so one prompt can be blue on one kiosk and purple on
         another; the preview asks which kiosk design to show when you have more than one. Words on a colour
         you pick (on a band, the dishes, the button) are picked to read well.
       </P>
@@ -1058,7 +1060,7 @@ export function Section() {
         Each revenue stream decides three things for its tables and tabs (Store tech →{' '}
         <strong>Revenue streams</strong>, the pencil): <strong>How many guests</strong>, <strong>Use seat numbers</strong> and{' '}
         <strong>Use courses</strong> (the last two under <strong>Seats, courses and how the till asks</strong>). A till can do each its own way in its window (Store tech → Tills);{' '}
-        <strong>As the revenue stream</strong> follows the stream. Counter tills never ask for guests and use no
+        the first choice, named after the stream (<strong>As Restaurant</strong>), follows it. Counter tills never ask for guests and use no
         seats or courses, whatever the stream says.
       </P>
       <DataTable

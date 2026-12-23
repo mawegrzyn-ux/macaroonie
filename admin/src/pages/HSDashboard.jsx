@@ -25,6 +25,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, ArrowRight, Check as Tick, EyeOff, LayoutGrid, Loader2, Maximize2, Minimize2, Pencil, Plus, SlidersHorizontal, Users,
 } from 'lucide-react'
+import { lastTried } from '@/hooks/lastTried'
 import { useApi } from '@/lib/api'
 import { inRole } from '@/components/InRole'
 import { cn } from '@/lib/utils'
@@ -406,9 +407,9 @@ export function DashboardPage({ config }) {
     patchWidget.mutate({ id: widget.id, [field]: value })
   }
 
-  // Taking a card off that fails says so in its own question.
-  const problem = [reorderDashboards, reorderWidgets, patchWidget].find(m => m.error)?.error
-    ?? (!rolesFor && !dashModal ? patchDashboard.error : null)
+  // The last thing tried, when it failed. The windows and the questions say their own.
+  const last = lastTried(reorderDashboards, reorderWidgets, patchWidget, patchDashboard, createDashboard, deleteDashboard, createWidget, removeWidget)
+  const problem = [reorderDashboards, reorderWidgets, patchWidget].includes(last) || (last === patchDashboard && !rolesFor && !dashModal) ? last.error : null
   // Editing marks the dashboards some roles don't see.
   const tabs = dashboards.map(d => ({ key: d.id, label: d.name, icon: editing && d.hidden_role_ids?.length ? EyeOff : undefined }))
   const notMine = !!myRoleId && !!activeDashboard?.hidden_role_ids?.includes(myRoleId)

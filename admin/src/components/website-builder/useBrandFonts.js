@@ -9,7 +9,7 @@
 // list too. Someone who may list no fonts (no View on a font designer's
 // module) gets an empty list.
 //
-//   useBrandFonts() -> { fonts: rows, families: [names], isLoading }
+//   useBrandFonts() -> { fonts: rows, families: [names], isLoading, error }
 
 import { useEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -33,7 +33,7 @@ function putFaces(css) {
 
 export function useBrandFonts() {
   const api = useApi()
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['brand-fonts'],
     queryFn: () => api.get('/website/fonts').catch(e => (e?.status === 403 ? EMPTY : Promise.reject(e))),
     staleTime: 60_000,
@@ -43,5 +43,5 @@ export function useBrandFonts() {
   const css = useMemo(() => fontFaceCss(fonts), [fonts])
   useEffect(() => { putFaces(css) }, [css])
   const families = useMemo(() => brandFamilies(fonts), [fonts])
-  return { fonts, families, isLoading }
+  return { fonts, families, isLoading, error: data ? null : error }
 }

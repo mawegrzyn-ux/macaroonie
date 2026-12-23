@@ -4,8 +4,8 @@
 // shared/brandFonts.js): the group's own font files, one per weight and
 // style of a family, uploaded here and offered at the top of every font list
 // (FontPicker, through useBrandFonts()). Upload is its own explicit step
-// (design rule 5): a family's name, its weight and style, the file and the
-// licence tick, then Upload. Removing a file asks first (design rule 6).
+// (design rule 5): the file, its name, weight and style and the licence tick,
+// then Upload. Taking a file off asks first (design rule 6).
 // Website Manage uploads and removes; anyone who sees Brand & theme sees the
 // list. The API's rules are routes/brandFonts.js.
 
@@ -14,7 +14,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Trash2, Upload } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { cn } from '@/lib/utils'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Ask, Btn, Check, ErrorNote, Field, IconBtn, Pick, Section, Segmented, inputCls } from '@/components/kit'
 import {
   BRAND_FONT_LIMITS, FONT_FORMATS, FONT_WEIGHT_LIST, WEIGHT_NAMES, familyProblem, faceLabel,
 } from '@shared/brandFonts.js'
@@ -28,19 +29,19 @@ export function BrandFontsCard() {
   const api = useApi()
   const qc = useQueryClient()
   const { canManage } = usePermission('website')
-  const { fonts, families, isLoading } = useBrandFonts()
+  const { fonts, families, isLoading, error: listError } = useBrandFonts()
   const [form, setForm] = useState(EMPTY_FORM)
   const [file, setFile] = useState(null)
-  const [error, setError] = useState(null)
-  const [confirm, setConfirm] = useState(null)   // the id of the file asked about
+  const [asking, setAsking] = useState(null)     // the file asked about
   const [done, setDone] = useState(null)         // the face just uploaded, for the line after Upload
   const input = useRef(null)
+  const change = more => { setForm(f => ({ ...f, ...more })); setDone(null); if (!upload.isPending) upload.reset() }
 
   const upload = useMutation({
     mutationFn: () => api.upload('/website/fonts', file, {
       family: form.family.trim(), weight: form.weight, style: form.style, licence: form.licence ? 'yes' : 'no',
     }),
-    onMutate: () => { setError(null); setDone(null) },
+    onMutate: () => setDone(null),
     onSuccess: row => {
       qc.invalidateQueries({ queryKey: ['brand-fonts'] })
       setDone(row?.family ? faceLabel(row) : null)
@@ -49,157 +50,96 @@ export function BrandFontsCard() {
       setFile(null)
       if (input.current) input.current.value = ''
     },
-    onError: e => setError(e?.body?.error || e?.message || 'The font couldn\'t be uploaded. Try again.'),
   })
   const remove = useMutation({
     mutationFn: id => api.delete('/website/fonts/' + id),
-    onSuccess: () => { setConfirm(null); qc.invalidateQueries({ queryKey: ['brand-fonts'] }) },
-    onError: e => setError(e?.body?.error || e?.message || 'The font couldn\'t be removed. Try again.'),
+    onSuccess: () => { setAsking(null); setDone(null); qc.invalidateQueries({ queryKey: ['brand-fonts'] }) },
   })
+  useUnsavedWork(!!file)   // a font chosen and not uploaded
 
   const nameProblem = form.family.trim() ? familyProblem(form.family) : null
   const full = fonts.length >= BRAND_FONT_LIMITS.files
   const tooBig = file && file.size > BRAND_FONT_LIMITS.bytes
-  const ready = !!form.family.trim() && !nameProblem && !!file && !tooBig && form.licence && !full
+  const left = [!file && 'choose the file', !form.family.trim() && 'give it a name', !form.licence && 'tick the licence'].filter(Boolean)
+  const ready = !left.length && !nameProblem && !tooBig && !full
 
   return (
-    <div className="bg-background border rounded-xl overflow-hidden" data-testid="brand-fonts">
-      <div className="px-5 py-3 section-head">
-        <h2 className="text-sm font-semibold">Your fonts</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Your brand&apos;s own fonts. They show first in the font lists of the website, the booking widget, kiosks,
-          menu screens, printed menus and gift vouchers, and guest emails can use them. Upload one file for each
-          weight and style you use (Regular, Bold, Italic ...).
-        </p>
-      </div>
-      <div className="p-5 space-y-5">
-        {isLoading ? (
-          <div className="flex items-center text-sm text-muted-foreground gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading</div>
-        ) : families.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No fonts of your own yet.</p>
-        ) : (
-          <div className="space-y-3">
-            {families.map(family => (
-              <div key={family} className="border rounded-lg p-3 space-y-2" data-testid="brand-font-family">
-                <p className="text-xl" style={{ fontFamily: '"' + family + '", sans-serif' }}>{family}</p>
-                <div className="flex flex-wrap gap-2">
-                  {fonts.filter(f => f.family === family).map(f => (
-                    <div key={f.id} className="inline-flex items-center gap-2 border rounded-md pl-3 text-sm" data-testid="brand-font-face">
-                      <span style={{ fontFamily: '"' + family + '", sans-serif', fontWeight: f.weight, fontStyle: f.style }}>
-                        {(WEIGHT_NAMES[f.weight] || f.weight) + (f.style === 'italic' ? ' italic' : '')}
-                      </span>
-                      <span className="text-xs text-muted-foreground">{FONT_FORMATS[f.format]?.label} {kb(f.bytes)}</span>
-                      {canManage && (confirm === f.id ? (
-                        <span className="inline-flex items-center gap-1 pr-1">
-                          <span className="text-xs">Remove {faceLabel(f)}?</span>
-                          <button type="button" onClick={() => remove.mutate(f.id)} disabled={remove.isPending}
-                            data-testid="brand-font-remove-yes"
-                            className="min-h-[48px] px-3 rounded-md bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50">
-                            {remove.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Yes, remove'}
-                          </button>
-                          <button type="button" onClick={() => setConfirm(null)}
-                            className="min-h-[48px] px-3 rounded-md border text-xs touch-manipulation">No</button>
-                        </span>
-                      ) : (
-                        <button type="button" onClick={() => setConfirm(f.id)} aria-label={'Remove ' + faceLabel(f)}
-                          data-testid="brand-font-remove"
-                          className="w-12 h-12 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                </div>
+    <Section title="Your own fonts" testid="brand-fonts"
+      hint="Upload your brand's fonts and they come first in every list of fonts: the website, kiosks, menu screens, printed menus, gift vouchers and emails.">
+      {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
+        : listError ? <ErrorNote error={listError} />
+          : !families.length && <p className="text-sm text-muted-foreground">No fonts of your own yet.</p>}
+      {families.map(family => (
+        <div key={family} className="rounded-xl border bg-background p-4 space-y-3" data-testid="brand-font-family">
+          <div>
+            <p className="text-sm font-semibold">{family}</p>
+            <p className="text-xl truncate" style={{ fontFamily: '"' + family + '", sans-serif' }}>Fresh food, made with care. £9.50</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {fonts.filter(f => f.family === family).map(f => (
+              <div key={f.id} className="inline-flex items-center gap-2 border rounded-lg pl-3 text-sm min-h-[48px]" data-testid="brand-font-face">
+                <span style={{ fontFamily: '"' + family + '", sans-serif', fontWeight: f.weight, fontStyle: f.style }}>
+                  {(WEIGHT_NAMES[f.weight] || f.weight) + (f.style === 'italic' ? ' italic' : '')}
+                </span>
+                <span className={'text-xs text-muted-foreground' + (canManage ? '' : ' pr-3')}>{FONT_FORMATS[f.format]?.label}, {kb(f.bytes)}</span>
+                {canManage && <IconBtn icon={Trash2} label={'Take off ' + faceLabel(f)} danger data-testid="brand-font-remove" onClick={() => { remove.reset(); setAsking(f) }} />}
               </div>
             ))}
-            <p className="text-xs text-muted-foreground">
-              Removing a file changes words in that weight and style to a standard font everywhere at once, your live
-              website too.
-            </p>
           </div>
-        )}
+          {asking?.family === family && fonts.some(f => f.id === asking.id) && (
+            <Ask key={asking.id} title={'Take off ' + faceLabel(asking) + '?'} yes="Yes, take it off" testid="brand-font-remove"
+              text="Words in it change to a standard font everywhere at once, your live website too. This can't be undone, but you can upload it again."
+              busy={remove.isPending} error={remove.error} onYes={() => remove.mutate(asking.id)} onNo={() => setAsking(null)} />
+          )}
+        </div>
+      ))}
 
-        {canManage && (
-          <div className="border-t pt-4 space-y-3" data-testid="brand-font-upload">
-            <p className="text-sm font-medium">Upload a font</p>
-            {full ? (
-              <p className="text-sm text-muted-foreground">
-                You have {BRAND_FONT_LIMITS.files} font files, the most a group can have: remove one to upload another.
-              </p>
-            ) : (
-              <>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="block text-sm sm:col-span-1">
-                    <span className="font-medium block mb-1">Font name</span>
-                    <input value={form.family} list="brand-font-families" maxLength={60}
-                      onChange={e => setForm(f => ({ ...f, family: e.target.value }))}
-                      placeholder="For example: Acme Sans" data-testid="brand-font-family-input"
-                      className="w-full border rounded-md px-3 py-2 text-sm bg-background min-h-[48px] touch-manipulation" />
-                    <datalist id="brand-font-families">{families.map(f => <option key={f} value={f} />)}</datalist>
-                  </label>
-                  <label className="block text-sm">
-                    <span className="font-medium block mb-1">Weight</span>
-                    <select value={form.weight} onChange={e => setForm(f => ({ ...f, weight: Number(e.target.value) }))}
-                      className="w-full border rounded-md px-3 py-2 text-sm bg-background min-h-[48px] touch-manipulation">
-                      {FONT_WEIGHT_LIST.map(w => <option key={w} value={w}>{WEIGHT_NAMES[w]} ({w})</option>)}
-                    </select>
-                  </label>
-                  <div className="text-sm">
-                    <span className="font-medium block mb-1">Style</span>
-                    <div className="inline-flex border rounded-md overflow-hidden" role="group" aria-label="Style">
-                      {[['normal', 'Normal'], ['italic', 'Italic']].map(([v, label]) => (
-                        <button key={v} type="button" onClick={() => setForm(f => ({ ...f, style: v }))} aria-pressed={form.style === v}
-                          className={cn('min-h-[48px] px-4 text-sm touch-manipulation border-l first:border-l-0',
-                            form.style === v ? 'bg-primary/10 text-primary font-medium' : 'hover:bg-accent')}>
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                {nameProblem && <p className="text-xs text-destructive">{nameProblem}</p>}
-                <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => input.current?.click()}
-                    className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent inline-flex items-center gap-1.5 touch-manipulation">
-                    <Upload className="w-4 h-4" /> {file ? 'Choose another file' : 'Choose the font file'}
-                  </button>
-                  {file && <span className="text-sm">{file.name} ({kb(file.size)})</span>}
-                  <input ref={input} type="file" accept={ACCEPT} className="hidden" data-testid="brand-font-file"
-                    onChange={e => { setFile(e.target.files?.[0] || null); setError(null) }} />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  A font file whose name ends .woff2, .woff, .ttf or .otf, 2 MB at most (.woff2 files are the smallest
-                  and load quickest). A font that came as a .zip: open the .zip first and upload the files inside.
-                </p>
-                {tooBig && <p className="text-xs text-destructive">That file is {kb(file.size)}: a font file can be 2 MB at most.</p>}
-                <label className="flex items-start gap-2 text-sm min-h-[48px] touch-manipulation cursor-pointer">
-                  <input type="checkbox" checked={form.licence} onChange={e => setForm(f => ({ ...f, licence: e.target.checked }))}
-                    data-testid="brand-font-licence" className="w-5 h-5 mt-0.5 shrink-0" />
-                  <span>
-                    We have a licence to use this font on our website, kiosks and menu screens, and in what we print and
-                    send. Many fonts bought for use on a computer don&apos;t cover websites or apps: check the licence
-                    with whoever sold it.
-                  </span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => upload.mutate()} disabled={!ready || upload.isPending}
-                    data-testid="brand-font-upload-button"
-                    className="min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 touch-manipulation">
-                    {upload.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} Upload
-                  </button>
-                  <span className="text-xs text-muted-foreground">{fonts.length} of {BRAND_FONT_LIMITS.files} files</span>
-                </div>
-              </>
-            )}
+      {canManage && full && (
+        <p className="text-sm text-muted-foreground">You have {BRAND_FONT_LIMITS.files} font files, the most a group can have. Take one off to upload another.</p>
+      )}
+      {canManage && !full && (
+        <div className="space-y-4" data-testid="brand-font-upload">
+          <p className="text-base font-extrabold">Upload a font</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Btn onClick={() => input.current?.click()} disabled={upload.isPending}><Upload className="w-4 h-4" /> {file ? 'Choose another file' : 'Choose the font file'}</Btn>
+            {file && <span className="text-sm break-all">{file.name}, {kb(file.size)}</span>}
+            <input ref={input} type="file" accept={ACCEPT} className="hidden" data-testid="brand-font-file"
+              onChange={e => { const f = e.target.files?.[0]; if (f) { setFile(f); setDone(null); upload.reset() } }} />
           </div>
-        )}
-        {done && !error && (
-          <p className="text-sm" role="status" data-testid="brand-font-done">
-            {done} is uploaded. To use it, pick it in a font list (Fonts on this page, or a designer&apos;s) and save there.
+          {tooBig && <p className="text-sm text-red-700" role="alert">That file is {kb(file.size)}: a font file can be 2 MB at most.</p>}
+          <p className="text-xs text-muted-foreground">
+            Its name ends .woff2, .woff, .ttf or .otf, and it is 2 MB at most. If it came as a .zip, open that first and
+            choose a file from inside. One file for each weight you use: regular, bold, italic.
           </p>
-        )}
-        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      </div>
-    </div>
+          <div className="flex flex-wrap gap-4">
+            <Field label="Name of the font" error={nameProblem} className="flex-1 min-w-[12rem]">
+              <input value={form.family} list="brand-font-families" maxLength={60} onChange={e => change({ family: e.target.value })}
+                placeholder="For example: Acme Sans" data-testid="brand-font-family-input" className={inputCls} />
+            </Field>
+            <datalist id="brand-font-families">{families.map(f => <option key={f} value={f} />)}</datalist>
+            <Field label="Weight">
+              <Pick value={form.weight} onChange={v => change({ weight: Number(v) })} options={FONT_WEIGHT_LIST.map(w => ({ value: w, label: WEIGHT_NAMES[w] + ' (' + w + ')' }))} />
+            </Field>
+            <Field group label="Style">
+              <Segmented label="Style" value={form.style} onChange={style => change({ style })} options={[{ value: 'normal', label: 'Upright' }, { value: 'italic', label: 'Italic' }]} />
+            </Field>
+          </div>
+          <Check checked={form.licence} onChange={licence => change({ licence })} testid="brand-font-licence"
+            label="We have a licence to use this font on our website, kiosks and menu screens, and in what we print and send."
+            hint="Many fonts bought for a computer don't cover websites or apps. Whoever sold it can say." />
+          <div className="flex flex-wrap items-center gap-3">
+            <Btn kind="main" busy={upload.isPending} disabled={!ready} onClick={() => upload.mutate()} data-testid="brand-font-upload-button">Upload the font</Btn>
+            {(file || form.family.trim()) && left.length > 0 && !upload.isPending && <span className="text-sm text-muted-foreground">First {left.join(', then ')}.</span>}
+            {fonts.length > 0 && <span className="text-xs text-muted-foreground">{fonts.length} of {BRAND_FONT_LIMITS.files} files used</span>}
+          </div>
+          <ErrorNote error={upload.error} />
+        </div>
+      )}
+      {done && (
+        <p className="text-sm text-emerald-700" role="status" data-testid="brand-font-done">
+          {done} is uploaded. To use it, pick it in a list of fonts and save there.
+        </p>
+      )}
+    </Section>
   )
 }

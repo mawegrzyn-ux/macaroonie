@@ -57,15 +57,16 @@ test('links that go nowhere, and the ones the check leaves alone', () => {
     '/p/deal', '/locations/soho/p/brunch', '/locations/soho#modal/brunch']
   for (const href of ok) assert.equal(brokenLink(href, unit, s), null, href)
   const bad = {
-    '#nope': /#nope, which no block on this page has/,
+    '#nope': /a part of this page called nope, and there isn't one\. .*Link to this block$/,
+    '#reservations': /called reservations, and there isn't one\. Add the Booking widget block there, or pick another link$/,
     '/#nope': /the home page/,
     '/p/missing': /isn't on the published site/,
     '/p/about#nope': /that page/,
     '#modal/missing': /pop-up "missing"/,
     '#modal/deal:nope': /that pop-up/,
     '/loyalty': null,
-    '/locations/elsewhere': /a location that isn't on the site/,
-    '/locations/soho#nope': /that location page/,
+    '/locations/elsewhere': /a venue that isn't on the site/,
+    '/locations/soho#nope': /that venue's page/,
     '/locations/soho/p/missing': /isn't on the published site/,
     '/locations/soho/rubbish': /isn't a page on the site/,
     '/p/missing#modal/deal': /isn't on the published site/,
@@ -91,11 +92,12 @@ test('test pages are errors; a page without a description is a warning', () => {
   const r = checkSite(site({ units }))
   assert.deepEqual(r.errors.map(e => [e.code, e.place.label]), [['test_page', 'Page "Test page"'], ['test_page', 'Page'], ['test_page', 'Pop-up']])
   assert.deepEqual(r.warnings.map(w => w.code), ['no_description'], 'Contest is not a test page; it has no description of its own')
-  assert.match(r.warnings[0].text, /search engines show the site's/)
+  assert.match(r.warnings[0].text, /Google shows the website's/)
+  assert.match(r.errors[0].text, /untick Goes live when you next publish/, 'the tick as the page\'s details name it')
   assert.equal(TEST_PAGE_WORDS.test('Testimonials'), false)
   // The home page with no site description.
   const r2 = checkSite(site({ siteDescription: '' }))
-  assert.deepEqual(r2.warnings.map(w => [w.code, w.block_id]), [['no_description', null]])
+  assert.deepEqual(r2.warnings.map(w => [w.code, w.block_id, w.text]), [['no_description', null, 'has no description for Google: add one under On Google']])
 })
 
 test('broken links inside columns and text, with the block named; hidden blocks are skipped', () => {
@@ -144,8 +146,10 @@ test('warnings: repeated anchors, empty data blocks, alt text, contrast', () => 
     ['contrast', 'd'],
     ['contrast', 'e'],
   ])
-  assert.match(r.warnings.find(w => w.block_id === 'g').text, /has 2 pictures with no alt text/)
-  assert.match(r.warnings.find(w => w.block_id === 'h').text, /only on a location page/)
+  assert.match(r.warnings.find(w => w.block_id === 'g').text, /has 2 pictures with no words for guests who can't see them/)
+  assert.match(r.warnings.find(w => w.block_id === 'i').text, /fill in What the picture shows/)
+  assert.match(r.warnings.find(w => w.block_id === 'b').text, /the same name for links, menu,/)
+  assert.match(r.warnings.find(w => w.block_id === 'h').text, /only on a venue's page/)
   assert.match(r.warnings.find(w => w.block_id === 'e').text, /button words that are hard to read \(1\.\d to 1, aim for 4\.5/)
 })
 
@@ -159,7 +163,7 @@ test('empty data blocks, by the rule each partial draws with', () => {
   assert.equal(emptyBlock(blk('m', 'menu_inline', { menu_id: 'x' }), { menus_by_id: { x: {} } }), null)
   assert.equal(emptyBlock(blk('r', 'reviews_band', { items: [{ text: 'Good' }] }), {}), null)
   assert.match(emptyBlock(blk('r', 'reviews_band', { source: 'db', items: [{ text: 'Good' }] }), {}), /no reviews/)
-  assert.equal(emptyBlock(blk('s', 'cta_strip', {}), {}), null, 'a new CTA strip draws its starter words')
+  assert.equal(emptyBlock(blk('s', 'cta_strip', {}), {}), null, 'a new banner with buttons draws its starter words')
   assert.match(emptyBlock(blk('s', 'cta_strip', { heading: '', subheading: '', ctas: [{ text: '' }] }), {}), /no heading, text or button words/)
   assert.equal(emptyBlock(blk('t', 'text', {}), {}), null)
 })
@@ -242,7 +246,7 @@ test('files no longer stored: a warning on the block or page that shows them, th
   const onPage = missing.find(w => w.place.page_id === 'p1')
   assert.match(onPage.text, /1 PDF no longer stored .* in its text or sharing picture/)
   const rest = missing.find(w => !w.block_id && w.place.label === 'Home page')
-  assert.match(rest.text, /1 picture .* in the site's look \(logo, favicon, sharing picture or background\)/, 'the logo: on the home page')
+  assert.match(rest.text, /1 picture .* in the site's look \(logo, browser icon, sharing picture or background\)/, 'the logo: on the home page')
   assert.ok(!missing.some(w => w.block_id === 'ok'), 'a file still stored is not named')
 
   const none = checkSite(site({ homeBlocks, units: [home(homeBlocks)] }))
@@ -290,7 +294,7 @@ test('links to pages inside pages: at their path; an old address forwards (not b
     assert.equal(brokenLink(href, unit, s), null, href + ' forwards, so it is not broken')
     assert.equal(movedLink(href, unit, s), now, href)
   }
-  assert.match(brokenLink('/p/lunch#nope', unit, s) || '', /#nope, which no block on that page has/, 'the anchor is looked for on the page it forwards to')
+  assert.match(brokenLink('/p/lunch#nope', unit, s) || '', /a part of that page called nope, and there isn't one/, 'the anchor is looked for on the page it forwards to')
   const bad = ['/p/menus/lunch/kids/more', '/p/menus/nothing', '/p/Menus', '/p/menus%2Flunch', '/p/menus//lunch', '/locations/soho/p/events/nothing']
   for (const href of bad) assert.match(brokenLink(href, unit, s) || '', /isn't on the published site/, href)
   assert.match(brokenLink('/p/order', unit, s) || '', /isn't on the published site/, 'a built-in page\'s slug under /p/ as before')

@@ -142,9 +142,9 @@ export function Section() {
       />
       <P>
         Not asked: the browser&apos;s Back and Forward, other links inside a page (Pepper&apos;s answers, Back
-        to the report, Areas on or off on Roles and access) and the Mobile view button. The website builder keeps its
-        own guard for moves inside the Website page; an extra page&apos;s details and the new page form report
-        only to that one.
+        to the report, Areas on or off on Roles and access) and the Mobile view button. The website&apos;s names
+        for this guard (<Mono>components/website-builder/leaveGuard.jsx</Mono>: <Mono>useReportUnsaved()</Mono>,{' '}
+        <Mono>useGuard()</Mono>) are the same hooks.
       </P>
       <H3>The designers&apos; top row: saved or not, Undo and Redo</H3>
       <P>
@@ -158,6 +158,18 @@ export function Section() {
         tidied copy after a save, something worked out from the change before). Ctrl Z in a box of words is
         the browser&apos;s own. The rules, no React: <Mono>undoRule.js</Mono>, tested by{' '}
         <Mono>api/test/shell-designer-undo.test.mjs</Mono>.
+      </P>
+      <P>
+        When the server&apos;s copy comes back changed (a save, a return to the tab),{' '}
+        <Mono>{'freshCopy({ base, draft, fresh })'}</Mono> says what to do with it: <Mono>same</Mono>,{' '}
+        <Mono>take</Mono> (nothing here is unsaved: on screen through <Mono>quietly()</Mono>) or{' '}
+        <Mono>theirs</Mono> (someone else saved it under changes made here: those stay, the fresh copy is the new{' '}
+        <Mono>base</Mono>, so Discard changes shows it, and <Mono>DesignerBar</Mono>&apos;s <Mono>others</Mono>{' '}
+        says so in the words of <Mono>othersSaved()</Mono>). What a save answered is the base first, so a
+        page&apos;s own save is never someone else&apos;s. The kiosk, board, receipt and order flow designers, the
+        kitchen flow, and playlists and walls (<Mono>useForm()</Mono> in <Mono>pages/Screens.jsx</Mono>) go by it.
+        A read that fails in the background leaves the design on screen: the page for a design that isn&apos;t
+        there shows only when nothing is loaded, or on a 404 with nothing unsaved.
       </P>
       <H3>Descriptions</H3>
       <P>
@@ -207,7 +219,7 @@ export function Section() {
           ['Screen playlists', '/screens/playlists', 'screens', 'The Playlists tab of Menu screens', 'pages/Screens.jsx page="playlists"'],
           ['Screen walls', '/screens/walls', 'screens', 'The Walls tab of Menu screens', 'pages/Screens.jsx page="walls"'],
           ['Menu print designer', '/menus/print-designs (a menu: /menus/print-designs/:menuId, ?design=<id>)', 'menus', 'The Design print button in the menu editor (still there)', 'pages/MenuPrintDesigns.jsx (the list); pages/MenuDesigner.jsx'],
-          ['Page builder', '/website/builder', 'website', 'The Home and Pages & modals sections of Website (its own menu now has Pages and Modals: Home, All pages and each page, All modals and each modal)', 'pages/Website.jsx with the builder prop (BUILD_TENANT_NAV / BUILD_VENUE_NAV / BUILD_SINGLE_NAV name its sections; isBuilderKey() in components/website-builder/pages/shell.js; its menu is PagesRail)'],
+          ['Page builder', '/website/builder', 'website', 'The Home and Pages & modals sections of Website (its own list has Pages and Pop-ups: Home, each page, All pages, each pop-up, All pop-ups)', 'pages/Website.jsx with the builder prop, components/website/builder.jsx (isBuilderKey() in components/website-builder/pages/shell.js; its list is PagesRail)'],
           ['Booking widget', '/website/reservations-widget', 'website', 'A page that was only linked from Website', 'pages/ReservationsWidget.jsx'],
         ]}
       />
@@ -227,7 +239,7 @@ export function Section() {
         <Mono>main.jsx</Mono> for <Mono>/pos/kiosks/designs/:id</Mono>,{' '}
         <Mono>/pos/printing/designs/:id</Mono> and <Mono>/menus/:id/design</Mono> (keeping the id
         and the <Mono>?query</Mono>), <Mono>/screens?tab=</Mono> in <Mono>Screens.jsx</Mono>,{' '}
-        <Mono>/website?section=</Mono> in <Mono>Website.jsx</Mono> and <Mono>/reservations-widget</Mono>.
+        <Mono>/website?section=</Mono> in <Mono>components/website/settings.jsx</Mono> and <Mono>/reservations-widget</Mono>.
       </P>
       <P>
         <strong>Which link is lit.</strong> The menu lights a link at any address that starts

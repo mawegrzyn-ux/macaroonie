@@ -142,7 +142,7 @@ import {
 import { chargeValueText } from '@shared/pos/charges.js'
 import { timesLabel } from '@shared/menuTimes.js'
 import { heatShare, heatColour, heatInk, TAPS_KEEP_DAYS } from '@shared/pos/tillTaps.js'
-import { DesignerBar } from '@/components/layout/designer'
+import { DesignerBar, othersSaved } from '@/components/layout/designer'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 // Screens to preview on: the till's top bar takes 64 px, the layout the rest.
@@ -382,7 +382,7 @@ function TillLayoutDesigner() {
 
   const save = useMutation({
     mutationFn: ({ sent }) => api.put('/pos/till-layouts/' + id, { name: sent.name.trim() || base.name, layout: sent.layout }),
-    onSuccess: (out, { key }) => {
+    onSuccess: (out, { sent, key }) => {
       qc.invalidateQueries({ queryKey: ['till-layouts'] })
       qc.invalidateQueries({ queryKey: ['pos-setup'] })
       if (loaded.current !== key) return qc.invalidateQueries({ queryKey: ['till-layout', id] })
@@ -390,6 +390,9 @@ function TillLayoutDesigner() {
       server.current = { id, fresh: freshOf(out) }
       setBase(server.current.fresh)
       setOthers(false)
+      // Tidied by the server (a button of a discount since deleted is gone): that goes on screen, with no step to undo.
+      const { fresh } = server.current
+      setHist(h => (h && h.present === sent && !same(sent, fresh) ? { ...h, present: fresh } : h))
       qc.setQueryData(['till-layout', id], out)
       pepper.close()
       setNote(null)
@@ -526,7 +529,7 @@ function TillLayoutDesigner() {
       </DesignerBar>
       {others && dirty && (
         <div className="px-4 sm:px-6 pb-2 shrink-0">
-          <Note testid="tl-others">Someone else saved this layout while you were changing it. Save changes puts yours in place of theirs. Discard changes shows you theirs.</Note>
+          <Note testid="tl-others">{othersSaved('this layout')}</Note>
         </div>
       )}
       {((asking && canAsk) || bandNote || pepper.done || waitHere) && (

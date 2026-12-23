@@ -4,31 +4,7 @@
 // and how these settings reach shared/ordering.eta.
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
-import { FormRow } from '../shared'
-import { ThemeColourPicker } from '../ThemeColourPicker'
-
-const input = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]'
-
-function Check({ label, hint, checked, onChange }) {
-  return (
-    <label className="flex items-start gap-2 text-sm min-h-[36px] cursor-pointer">
-      <input type="checkbox" className="mt-0.5" checked={!!checked} onChange={e => onChange(e.target.checked)} />
-      <span>
-        {label}
-        {hint && <span className="block text-xs text-muted-foreground mt-0.5">{hint}</span>}
-      </span>
-    </label>
-  )
-}
-
-function Group({ title, children }) {
-  return (
-    <div className="space-y-3 border-t pt-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</p>
-      {children}
-    </div>
-  )
-}
+import { Choice, ColourRow, Fold, Line, List, Num, Tick, Words } from './parts'
 
 export function OnlineOrderingEditor({ data, onChange }) {
   const api = useApi()
@@ -39,109 +15,74 @@ export function OnlineOrderingEditor({ data, onChange }) {
     staleTime: 60_000,
   })
   const mode = data.basket_mode === 'modal' ? 'modal' : 'side'
+  const sticks = data.sticky_nav !== false || (mode === 'side' && data.basket_sticky !== false)
   return (
-    <div className="space-y-3">
-      <FormRow label="Venue"
-        hint="Automatic: on /order the venue the guest chose; on a location page that location; with one venue taking online orders, that venue; otherwise guests pick a location. Only venues with online ordering switched on (Online orders, Setup) show anything.">
-        <select value={data.venue_id || ''} onChange={e => set('venue_id')(e.target.value || null)} className={input}>
-          <option value="">Automatic</option>
-          {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select>
-      </FormRow>
-      <FormRow label="Heading (optional)" hint="Shown above the menu.">
-        <input value={data.heading || ''} onChange={e => set('heading')(e.target.value)} className={input} />
-      </FormRow>
+    <div className="space-y-4">
+      <Line label="Heading" hint="Shown above the menu." value={data.heading} onChange={set('heading')} placeholder="None" />
+      <List label="Venue" value={data.venue_id || ''} onChange={v => set('venue_id')(v || null)}
+        hint="Work it out: the venue the guest chose, or the venue this page is about, or the only one taking orders online. If none of those fits, guests pick one. Venues show here once online ordering is switched on for them (Online ordering setup)."
+        options={[['', 'Work it out'], ...venues.map(v => [v.id, v.name])]} />
 
-      <Group title="Title and text">
-        <Check label="Hide the title" checked={data.hide_title} onChange={set('hide_title')}
-          hint="Useful when a hero or heading above already says where the order is from." />
-        {!data.hide_title && (
-          <FormRow label="Title" hint="Blank: the venue name. {venue} and {address} fill in this venue's name and address.">
-            <input value={data.title_text || ''} onChange={e => set('title_text')(e.target.value)} placeholder="Venue name" className={input} />
-          </FormRow>
-        )}
-        <Check label="Hide the text under the title" checked={data.hide_subtitle} onChange={set('hide_subtitle')} />
-        {!data.hide_subtitle && (
-          <FormRow label="Text under the title" hint="Blank: “Order for collection · address”. {venue} and {address} work here too.">
-            <textarea rows={2} value={data.subtitle_text || ''} onChange={e => set('subtitle_text')(e.target.value)}
-              placeholder="Order for collection · address" className={input} />
-          </FormRow>
-        )}
-      </Group>
+      <div>
+        <Fold id="order-title" title="Title" says={data.hide_title ? 'Hidden.' : data.title_text || 'The venue\'s name.'}>
+          <Tick label="Hide the title" hint="When a banner or heading above already says where the order is from." checked={data.hide_title} onChange={set('hide_title')} />
+          {!data.hide_title && (
+            <Line label="Title" hint="Empty: the venue's name. {venue} and {address} fill in this venue's name and address."
+              value={data.title_text} onChange={set('title_text')} placeholder="The venue's name" />
+          )}
+          <Tick label="Hide the words under the title" checked={data.hide_subtitle} onChange={set('hide_subtitle')} />
+          {!data.hide_subtitle && (
+            <Words label="Words under the title" rows={2} hint="Empty: Order for collection and the address. {venue} and {address} work here too."
+              value={data.subtitle_text} onChange={set('subtitle_text')} placeholder="Order for collection, and the address" />
+          )}
+        </Fold>
 
-      <Group title="Basket">
-        <FormRow label="Show the basket">
-          <div className="grid grid-cols-2 gap-1.5">
-            {[['side', 'Beside the menu', 'On phones it is always a pop-up.'], ['modal', 'Pop-up only', 'A basket button floats at the bottom, like on phones.']].map(([k, label, hint]) => (
-              <button key={k} type="button" onClick={() => set('basket_mode')(k)} title={hint}
-                className={'text-sm border rounded-md px-2 py-2 min-h-[44px] touch-manipulation ' + (mode === k ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent')}>
-                {label}
-              </button>
-            ))}
+        <Fold id="order-basket" title="Basket" says={mode === 'modal' ? 'Behind a button.' : 'Beside the menu.'}>
+          <Choice label="Where it shows" value={mode} onChange={set('basket_mode')}
+            hint={mode === 'modal' ? 'A basket button floats at the bottom, as on phones.' : 'On phones it is always behind a button.'}
+            options={[['side', 'Beside the menu'], ['modal', 'Behind a button']]} />
+          <div>
+            {mode === 'side' && (
+              <Tick label="Keep the basket in view while scrolling" hint="On computers and tablets. A long basket scrolls inside itself."
+                checked={data.basket_sticky !== false} onChange={set('basket_sticky')} />
+            )}
+            <Tick label="Show the VAT under the total" hint="In the basket and at checkout." checked={data.show_vat !== false} onChange={set('show_vat')} />
+            <Tick label="Show promotions" hint="Those marked to show in the promo box (Promotions): above the basket on computers, under the title on phones."
+              checked={data.show_promo_box !== false} onChange={set('show_promo_box')} />
           </div>
-        </FormRow>
-        {mode === 'side' && (
-          <Check label="Keep the basket in view while scrolling" checked={data.basket_sticky !== false} onChange={set('basket_sticky')}
-            hint="Desktop and tablet. A long basket scrolls inside itself." />
-        )}
-        <FormRow label="Basket background">
-          <ThemeColourPicker value={data.basket_bg || ''} onChange={set('basket_bg')} noneLabel="Default" />
-        </FormRow>
-        <FormRow label="Basket text colour" hint="Pick one if the background is dark.">
-          <ThemeColourPicker value={data.basket_text || ''} onChange={set('basket_text')} noneLabel="Default" />
-        </FormRow>
-        <Check label="Show VAT under the total" checked={data.show_vat !== false} onChange={set('show_vat')}
-          hint="“Includes VAT £x” in the basket and at checkout." />
-        <Check label="Show the promo box" checked={data.show_promo_box !== false} onChange={set('show_promo_box')}
-          hint="Cards for promotions marked “Show in the promo box” (Promotions page): above the basket on desktop, under the title on phones." />
-      </Group>
+          <ColourRow label="Behind the basket" value={data.basket_bg || ''} onChange={set('basket_bg')} />
+          <ColourRow label="Words in the basket" hint="Pick one if what is behind them is dark." value={data.basket_text || ''} onChange={set('basket_text')} />
+        </Fold>
 
-      <Group title="Menu">
-        <Check label="Keep the category bar in view while scrolling" checked={data.sticky_nav !== false} onChange={set('sticky_nav')}
-          hint="The menu and category tabs (and search, if on) stay at the top; the current category is highlighted." />
-        {(data.sticky_nav !== false || (mode === 'side' && data.basket_sticky !== false)) && (
-          <FormRow label="Space for a sticky site header (px)" hint="Leave at 0: the bar and basket fit below your site header automatically. Enter a height only to override that.">
-            <input type="number" inputMode="numeric" min={0} max={200} value={data.sticky_offset ?? 0}
-              onChange={e => set('sticky_offset')(Math.max(0, Math.min(200, Number(e.target.value) || 0)))} className={input + ' w-28'} />
-          </FormRow>
-        )}
-        <Check label="Search box" checked={data.show_search} onChange={set('show_search')}
-          hint="Guests can search dishes by name or description across all menus." />
-        {data.show_search && (
-          <FormRow label="Show search as" hint="An icon saves space: a round magnifier at the start of the category bar that stays put while the categories scroll under it. Tapping it opens the search box.">
-            <div className="grid grid-cols-3 gap-1.5">
-              {[['bar', 'Full-width box'], ['icon_phone', 'Icon on phones'], ['icon', 'Icon everywhere']].map(([k, label]) => {
-                const on = (data.search_style || 'bar') === k
-                return (
-                  <button key={k} type="button" onClick={() => set('search_style')(k)}
-                    className={'text-sm border rounded-md px-2 py-2 min-h-[44px] touch-manipulation ' + (on ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent')}>
-                    {label}
-                  </button>
-                )
-              })}
-            </div>
-          </FormRow>
-        )}
-        <Check label="Highlight house favourites" checked={data.highlight_favourites} onChange={set('highlight_favourites')}
-          hint="Dishes ticked as House favourite on the Menus page get a badge and a coloured edge." />
-        {data.highlight_favourites && (
-          <FormRow label="Badge text">
-            <input value={data.favourite_label || ''} onChange={e => set('favourite_label')(e.target.value)} placeholder="House favourite" className={input} />
-          </FormRow>
-        )}
-        {data.highlight_favourites && (
-          <FormRow label="Favourite background">
-            <ThemeColourPicker value={data.favourite_bg || ''} onChange={set('favourite_bg')} noneLabel="Default" />
-          </FormRow>
-        )}
-        {data.highlight_favourites && (
-          <FormRow label="Favourite text colour" hint="Pick one if the background is dark.">
-            <ThemeColourPicker value={data.favourite_text || ''} onChange={set('favourite_text')} noneLabel="Default" />
-          </FormRow>
-        )}
-        <Check label="Let guests add a note to each dish" checked={data.item_notes !== false} onChange={set('item_notes')}
-          hint="The “Note for the kitchen” box on each dish. The order-wide notes and allergy boxes at checkout stay." />
-      </Group>
+        <Fold id="order-menu" title="Finding a dish" says={data.show_search ? 'With a search box.' : 'By category, with no search box.'}>
+          <Tick label="Keep the categories in view while scrolling" hint="They stay at the top, with the one the guest is in marked."
+            checked={data.sticky_nav !== false} onChange={set('sticky_nav')} />
+          <Tick label="A search box" hint="Guests search every menu by a dish's name or description." checked={data.show_search} onChange={set('show_search')} />
+          {data.show_search && (
+            <List label="How the search shows" hint="A magnifier takes less room: a tap opens the box."
+              value={data.search_style || 'bar'} onChange={set('search_style')}
+              options={[['bar', 'A box across the page'], ['icon_phone', 'A magnifier on phones'], ['icon', 'A magnifier everywhere']]} />
+          )}
+          {sticks && (
+            <Num label="Room for your website's header" unit="px" min={0} max={200} value={data.sticky_offset ?? 0} onChange={v => set('sticky_offset')(v ?? 0)}
+              hint="Leave it at 0: what stays in view sits below your header by itself. Type a height only if it doesn't." />
+          )}
+        </Fold>
+
+        <Fold id="order-dishes" title="Dishes" says={data.highlight_favourites ? 'House favourites stand out.' : 'All alike.'}>
+          <Tick label="Make house favourites stand out" hint="Dishes ticked as a house favourite on the menu get a badge and a coloured edge."
+            checked={data.highlight_favourites} onChange={set('highlight_favourites')} />
+          {data.highlight_favourites && (
+            <>
+              <Line label="Words on the badge" value={data.favourite_label} onChange={set('favourite_label')} placeholder="House favourite" />
+              <ColourRow label="Behind a favourite" value={data.favourite_bg || ''} onChange={set('favourite_bg')} />
+              <ColourRow label="Words of a favourite" hint="Pick one if what is behind them is dark." value={data.favourite_text || ''} onChange={set('favourite_text')} />
+            </>
+          )}
+          <Tick label="Let guests add a note to a dish" hint="The notes and allergy boxes at checkout stay either way."
+            checked={data.item_notes !== false} onChange={set('item_notes')} />
+        </Fold>
+      </div>
     </div>
   )
 }

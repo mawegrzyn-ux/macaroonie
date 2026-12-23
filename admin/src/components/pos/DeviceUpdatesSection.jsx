@@ -13,6 +13,7 @@ import { PULL_TIMES, PULL_PRESETS, pullTimes, presetOf, asksPerHour } from '@sha
 import { Ask, Btn, Field, Note, Pick, SaveRow, Section, Segmented } from '@/components/kit'
 import { useDraft } from './shared'
 import { TechPage } from './TechPage'
+import { changedOnly } from './tillWords'
 import { everyWords, list, updatesSentence } from './deviceWords'
 
 // The choices each time offers (seconds), always including its default.
@@ -37,7 +38,7 @@ function Updates({ venueId, setup, canManage }) {
   const [asking, setAsking] = useState(false)
 
   const save = useMutation({
-    mutationFn: pull => api.patch(`/pos/venues/${venueId}/settings`, { pull }),
+    mutationFn: pull => api.patch(`/pos/venues/${venueId}/settings`, { pull: changedOnly(saved, pull) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
   })
   const everywhere = useMutation({

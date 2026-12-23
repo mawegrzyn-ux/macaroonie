@@ -6,7 +6,8 @@
 //   /p/events#hours         page + anchor
 //   #modal/allergens        modal page
 //   #modal/allergens:hours  modal + inner anchor
-//   https://…               custom / external
+//   https://...             somewhere else on the web
+//   tel:... mailto:...      a phone number, an email address
 //   /menu  /  /locations  /  /order    built-ins
 //
 // Pages are listed as the builder's menu lists them (pageTree(), per scope:
@@ -21,10 +22,11 @@ import { siteLink } from '@shared/links.js'
 import { useContext, useMemo, useState, useRef, useEffect, useLayoutEffect, createContext } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ChevronDown, Link2, X } from 'lucide-react'
+import { ChevronDown, Link2, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { collectAnchors, ANCHOR_FALLBACK, BLOCK_BY_KEY } from './blockRegistry'
 import { cn } from '@/lib/utils'
+import { Btn, Field, IconBtn, Note, Segmented, inputCls } from '@/components/kit'
+import { collectAnchors, ANCHOR_FALLBACK, BLOCK_BY_KEY } from './blockRegistry'
 
 export const LinkCatalogContext = createContext({
   currentBlocks: [],
@@ -36,6 +38,9 @@ export const LinkCatalogContext = createContext({
   homeBlocks: [],
   venueSlug: null,
   venueId: null,
+  // currentLabel: null leaves the page's own parts out (a link that isn't on
+  // a page: the notice, the booking widget), popups: false the pop-ups.
+  popups: true,
 })
 
 export function LinkCatalogProvider({ value, children }) {
@@ -86,32 +91,53 @@ function movedLink(href, where) {
   return to === v ? null : { title: hit.page.title || hit.page.slug, href: to }
 }
 
+// The kinds of link a person picks from, and the one a kept link is.
+const KINDS = [
+  { value: 'page', label: 'A page of yours' }, { value: 'web', label: 'A web address' }, { value: 'phone', label: 'Phone' }, { value: 'email', label: 'Email' },
+]
+const BARE = { phone: /^tel:/i, email: /^mailto:/i }
+function kindOf(href) {
+  const v = String(href || '').trim()
+  if (BARE.phone.test(v)) return 'phone'
+  if (BARE.email.test(v)) return 'email'
+  return v && !/^[/#]/.test(v) ? 'web' : 'page'
+}
+
+// What was typed as a link the site will draw (shared/links.js: never
+// javascript: or data:, a bare example.com gets https://), or null.
+function typedAs(kind, text) {
+  const t = text.trim()
+  if (!t) return null
+  if (kind === 'phone') return /^\+?[\d\s().-]{5,}$/.test(t) ? siteLink('tel:' + t.replace(/[^\d+]/g, '')) : null
+  if (kind === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? siteLink('mailto:' + t) : null
+  return siteLink(t)
+}
+const TYPED = {
+  web: { label: 'Web address', placeholder: 'example.com/menu', type: 'url', why: 'That isn\'t a web address. Type it as you see it in the browser, such as example.com/menu.' },
+  phone: { label: 'Phone number', placeholder: '01920 000000', type: 'tel', why: 'That isn\'t a phone number.' },
+  email: { label: 'Email address', placeholder: 'hello@example.com', type: 'email', why: 'That isn\'t an email address.' },
+}
+
 function summarise(href, pages, currentAnchors, where) {
   const v = String(href || '')
-  if (!v) return 'Choose a link…'
+  if (!v) return ''
+  const part = (name, a) => (a ? name + ', ' + a : name)
   if (v.startsWith('#modal/')) {
-    const rest = v.slice('#modal/'.length)
-    const [slug, a] = rest.split(':')
+    const [slug, a] = v.slice('#modal/'.length).split(':')
     const p = pages.find(x => x.slug === slug && x.kind === 'modal')
-    const title = p?.title || slug
-    return a ? `${title} · #${a}` : `${title} (modal)`
+    return part((p?.title || slug) + ' (pop-up)', a)
   }
   if (v.startsWith('#')) {
     const a = v.slice(1)
-    const hit = currentAnchors.find(x => x.id === a)
-    return hit ? `This page · ${hit.label}` : `This page · #${a}`
+    return 'This page, ' + (a ? currentAnchors.find(x => x.id === a)?.label || a : 'the top')
   }
+  if (BARE.phone.test(v)) return 'Call ' + v.replace(BARE.phone, '')
+  if (BARE.email.test(v)) return 'Email ' + v.replace(BARE.email, '').split('?')[0]
   const [path, hash] = v.split('#')
   const found = pageAtPath(path, where)
-  if (found) {
-    const title = (found.page.title || found.page.slug) + (found.moved ? ' (old address)' : '')
-    return hash ? `${title} · #${hash}` : title
-  }
-  if (path === '/') return hash ? `Home · #${hash}` : 'Home'
-  if (path === '/menu') return hash ? `Menu · #${hash}` : 'Menu'
-  if (path === '/locations') return hash ? `Locations · #${hash}` : 'Locations'
-  if (path === '/order') return 'Order online'
-  return v
+  if (found) return part((found.page.title || found.page.slug) + (found.moved ? ' (old address)' : ''), hash)
+  const own = { '/': 'Home', '/menu': 'Menu', '/locations': 'Venues page', '/order': 'Order online' }[path]
+  return own ? part(own, hash) : v
 }
 
 // The anchor a link names that no block on its page has: { anchor, here }
@@ -151,12 +177,14 @@ function blockWithAnchor(anchor) {
   return type ? (BLOCK_BY_KEY[type]?.label || type) : null
 }
 
-export function LinkPicker({ value, onChange, placeholder = 'Choose a link', className = '' }) {
+/** `label` names what the link is for, for a screen reader; `placeholder` is what the box says while there is none. */
+export function LinkPicker({ value, onChange, placeholder = 'Choose a link', className = '', label: name = 'Link' }) {
   const api = useApi()
   const catalog = useContext(LinkCatalogContext)
   const [open, setOpen] = useState(false)
-  const [custom, setCustom] = useState('')
-  const [customRefused, setCustomRefused] = useState(false)
+  const [kind, setKind] = useState('page')
+  const [typed, setTyped] = useState('')
+  const [typedRefused, setTypedRefused] = useState(false)
   const triggerRef = useRef(null)
   const popRef     = useRef(null)
   const refusalRef = useRef(null)
@@ -173,7 +201,7 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
     function place() {
       const r = triggerRef.current?.getBoundingClientRect()
       if (!r) return
-      const width = Math.max(r.width, 320)
+      const width = Math.min(Math.max(r.width, 460), window.innerWidth - 16)
       // Keep the panel on-screen if the trigger sits near the right edge
       // (the inspector column is only 340px wide).
       const left = Math.min(r.left, window.innerWidth - width - 8)
@@ -203,19 +231,26 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
       if (popRef.current?.contains(e.target))     return
       setOpen(false)
     }
-    function onKey(e) { if (e.key === 'Escape') setOpen(false) }
+    // Taken first: Escape closes this list, not the window it was opened from.
+    function onKey(e) {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
     document.addEventListener('mousedown', onDoc)
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('mousedown', onDoc)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [open])
 
   // The reason sits under the box at the foot of the list: scroll to it.
   useEffect(() => {
-    if (customRefused) refusalRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [customRefused])
+    if (typedRefused) refusalRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [typedRefused])
 
   const { data: tenantRead } = useQuery({
     queryKey: ['website-pages', 'tenant'],
@@ -236,7 +271,7 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
   })
   const tenantPages = tenantRead || NONE
   const venuePages = (catalog.venueId && venueRead) || NONE
-  const venueName = venues.find(v => v.id === catalog.venueId)?.name || 'Location'
+  const venueName = venues.find(v => v.id === catalog.venueId)?.name || 'the venue'
 
   const pages = useMemo(() => {
     const seen = new Set()
@@ -274,19 +309,28 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
   })
   const missingBlock = missing ? blockWithAnchor(missing.anchor) : null
 
+  // It opens on the kind of link there is now, with it in the box to change.
+  function openList() {
+    const now = kindOf(value)
+    setKind(now)
+    setTyped(now === 'page' ? '' : String(value || '').replace(BARE[now] || '', ''))
+    setTypedRefused(false)
+    setOpen(o => !o)
+  }
+  function pickKind(next) {
+    setKind(next)
+    setTyped(next !== 'page' && next === kindOf(value) ? String(value || '').replace(BARE[next] || '', '') : '')
+    setTypedRefused(false)
+  }
   function pick(href) {
     onChange(href)
     setOpen(false)
   }
-  // A typed address is used only when the site will draw it (shared/links.js):
-  // never javascript: or data:, a bare example.com gets https://.
-  function takeCustom() {
-    if (!custom.trim()) return
-    const href = siteLink(custom)
-    if (!href) { setCustomRefused(true); return }
-    setCustomRefused(false)
-    setCustom('')
-    pick(href)
+  function takeTyped() {
+    if (!typed.trim()) return
+    const href = typedAs(kind, typed)
+    if (href) pick(href)
+    else setTypedRefused(true)
   }
   // A link saved before the check, or by hand, that the site won't draw.
   const refused = !!value && !siteLink(value)
@@ -295,130 +339,88 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
   // A link to a page's old address: it forwards, but the new one is better.
   const moved = refused ? null : movedLink(value, where)
 
+  const box = TYPED[kind]
   return (
     <div className={cn('relative min-w-0', className)}>
       <div className="flex items-stretch gap-1 min-w-0">
-        <button ref={triggerRef} type="button" onClick={() => setOpen(o => !o)}
-          aria-haspopup="dialog" aria-expanded={open}
-          className="flex-1 min-w-0 text-left text-sm border rounded-md px-2 py-1.5 min-h-[48px] bg-background inline-flex items-center gap-2 hover:bg-accent/40 touch-manipulation">
-          <Link2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-          <span className={cn('flex-1 min-w-0 truncate', value ? '' : 'text-muted-foreground')}>{value ? label : placeholder}</span>
-          <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+        {/* kit-ok: a box that opens the list of links, as a Pick does its own */}
+        <button ref={triggerRef} type="button" onClick={openList} aria-haspopup="dialog" aria-expanded={open} aria-label={name + ': ' + (value ? label : placeholder)}
+          className={cn(inputCls, 'flex-1 min-w-0 inline-flex items-center gap-2 text-left hover:bg-muted office:hover:bg-accent')}>
+          <Link2 className="w-4 h-4 text-muted-foreground shrink-0" />
+          <span className={cn('flex-1 min-w-0 truncate', !value && 'text-muted-foreground')}>{value ? label : placeholder}</span>
+          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
         </button>
-        {value && (
-          <button type="button" onClick={() => onChange('')} aria-label="Clear the link" title="Clear the link"
-            className="w-12 shrink-0 inline-flex items-center justify-center border rounded-md text-muted-foreground hover:bg-accent touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        {value && <IconBtn icon={X} label="Take the link off" onClick={() => onChange('')} />}
       </div>
-      {refused && (
-        <p className="mt-1 text-xs text-destructive flex items-start gap-1.5" role="alert">
-          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-          <span>Your site won't use this link, so the button goes nowhere. Pick another link.</span>
-        </p>
-      )}
+      {refused && <Note tone="late" className="mt-1">Your website can&apos;t use this link, so tapping it does nothing. Pick another one.</Note>}
       {moved && (
-        <div className="mt-1 space-y-1" data-testid="link-moved">
-          <p className="text-xs text-amber-800 flex items-start gap-1.5">
-            <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-            <span>
-              This is {moved.title}&apos;s old address: it now lives at <span className="font-mono break-all">{moved.href}</span>.
-              The old one forwards there, but the link is better on the new one.
-            </span>
-          </p>
-          <button type="button" onClick={() => onChange(moved.href)}
-            className="min-h-[48px] px-3 rounded-md border text-xs font-medium hover:bg-accent touch-manipulation">
-            Use the new address
-          </button>
-        </div>
+        <Note className="mt-1 space-y-2" testid="link-moved">
+          <p>{moved.title} has moved to <span className="break-all">{moved.href}</span>. The old address still takes guests there, but the new one is better.</p>
+          <Btn className="text-foreground" onClick={() => onChange(moved.href)}>Use the new address</Btn>
+        </Note>
       )}
       {!refused && missing && (
-        <p className="mt-1 text-xs text-amber-800 flex items-start gap-1.5">
-          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-          <span>
-            {missing.here ? 'Nothing on this page' : 'Nothing on that page'} has the anchor #{missing.anchor}, so
-            this link goes nowhere.{' '}
-            {missingBlock
-              ? `Add a ${missingBlock} block to ${missing.here ? 'this' : 'that'} page, or pick another link.`
-              : `Type ${missing.anchor} as a block's Anchor ID (its settings, under Link to this block), or pick another link.`}
-          </span>
-        </p>
+        <Note className="mt-1">
+          This link goes to a part of {missing.here ? 'this page' : 'that page'} called {missing.anchor}, and there isn&apos;t one.{' '}
+          {missingBlock
+            ? `Add the ${missingBlock} block to ${missing.here ? 'this' : 'that'} page, or pick another link.`
+            : `Give a block that name in its settings, under Link to this block, or pick another link.`}
+        </Note>
       )}
       {open && createPortal(
-        <div ref={popRef}
+        <div ref={popRef} role="dialog" aria-label="Where the link goes" data-testid="link-list"
           style={{ position: 'fixed', left: coords.left, width: coords.width, zIndex: 9999, maxHeight: coords.maxHeight,
             ...(coords.top != null ? { top: coords.top } : { bottom: coords.bottom }) }}
-          className="overflow-y-auto bg-background border rounded-lg shadow-xl p-2 text-sm">
-          <Group title={catalog.currentLabel || 'This page'}>
-            <Row label="Top of this page (no section)" hint="#" onClick={() => pick('#')} />
-            {currentAnchors.map(a => (
-              <Row key={a.id} label={a.label} hint={`#${a.id}`}
-                onClick={() => pick(`#${a.id}`)} />
-            ))}
-            {currentAnchors.length === 0 && (
-              <p className="px-2 py-1 text-[11px] text-muted-foreground">No anchors on this page yet. Set Anchor ID on a block.</p>
-            )}
-          </Group>
-
-          <Group title="Site pages">
-            <Row label="Home" hint="/" onClick={() => pick('/')} />
-            {homeAnchors.length > 0 && catalog.currentLabel !== 'Home' && homeAnchors.map(a => (
-              <Row key={`home-${a.id}`} label={`Home · ${a.label}`} hint={`/#${a.id}`}
-                depth={1} onClick={() => pick(`/#${a.id}`)} />
-            ))}
-            <Row label="Menu" hint="/menu" onClick={() => pick('/menu')} />
-            <Row label="Locations" hint="/locations" onClick={() => pick('/locations')} />
-            {!hasOrderPage && <Row label="Order online" hint="/order" onClick={() => pick('/order')} />}
-            <PageRows tree={tenantTree} venueSlug={catalog.venueSlug} pick={pick} />
-          </Group>
-
-          {venueTree.length > 0 && (
-            <Group title={venueName + ' pages'}>
-              <PageRows tree={venueTree} venueSlug={catalog.venueSlug} pick={pick} />
-            </Group>
-          )}
-
-          <Group title="Modals">
-            {modals.length === 0 ? (
-              <p className="px-2 py-1 text-[11px] text-muted-foreground">No modals yet: make one with New modal, under Modals in the Page builder&apos;s menu.</p>
-            ) : modals.map(p => {
-              const href = pageHref(p, catalog.venueSlug)
-              const anchors = collectAnchors(p.blocks)
-              return (
-                <div key={p.id}>
-                  <Row label={p.title} hint="opens as overlay" onClick={() => pick(href)} />
-                  {anchors.map(a => (
-                    <Row key={`${p.id}-${a.id}`} label={a.label} hint={`#modal/${p.slug}:${a.id}`}
-                      depth={1} onClick={() => pick(`#modal/${p.slug}:${a.id}`)} />
-                  ))}
-                </div>
-              )
-            })}
-          </Group>
-
-          <Group title="Custom URL">
-            <div className="flex gap-1 px-1 pb-1">
-              <input
-                value={custom}
-                onChange={e => { setCustom(e.target.value); setCustomRefused(false) }}
-                onKeyDown={e => { if (e.key === 'Enter') takeCustom() }}
-                placeholder="https://…  or  /path"
-                aria-label="A web address, a page or an anchor"
-                aria-invalid={customRefused}
-                className={cn('flex-1 text-xs border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation',
-                  customRefused && 'border-destructive')}
-              />
-              <button type="button" onClick={takeCustom}
-                className="text-xs px-3 min-h-[48px] rounded-md bg-primary text-primary-foreground touch-manipulation">Use</button>
+          className="overflow-y-auto bg-background border rounded-xl shadow-xl p-3 text-sm space-y-3">
+          <Segmented value={kind} options={KINDS} onChange={pickKind} label="What kind of link" />
+          {box ? (
+            <div className="space-y-2">
+              <Field label={box.label}>
+                <input value={typed} type="text" inputMode={box.type} autoCapitalize="none" placeholder={box.placeholder} aria-invalid={typedRefused}
+                  onChange={e => { setTyped(e.target.value); setTypedRefused(false) }}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); takeTyped() } }} className={inputCls} />
+              </Field>
+              {typedRefused && <p ref={refusalRef} className="text-sm text-red-700" role="alert">{box.why}</p>}
+              <Btn kind="main" disabled={!typed.trim()} onClick={takeTyped}>Use it</Btn>
             </div>
-            {customRefused && (
-              <p ref={refusalRef} className="px-1 pb-1 text-xs text-destructive" role="alert">
-                That can&apos;t be a link on your site. Type a web address (example.com/menu), a page (/menu),
-                an anchor (#menu), or mailto: or tel: followed by an address or number.
-              </p>
-            )}
-          </Group>
+          ) : (
+            <>
+              <Group title="Your pages">
+                <Row label="Home" hint="/" onClick={() => pick('/')} />
+                {catalog.currentPath !== '/' && homeAnchors.map(a => (
+                  <Row key={'home-' + a.id} label={a.label} hint="part of Home" depth={1} onClick={() => pick('/#' + a.id)} />
+                ))}
+                <Row label="Menu" hint="/menu" onClick={() => pick('/menu')} />
+                <Row label="Venues page" hint="/locations" onClick={() => pick('/locations')} />
+                {!hasOrderPage && <Row label="Order online" hint="/order" onClick={() => pick('/order')} />}
+                <PageRows tree={tenantTree} venueSlug={catalog.venueSlug} pick={pick} />
+              </Group>
+              {venueTree.length > 0 && (
+                <Group title={'Pages of ' + venueName}>
+                  <PageRows tree={venueTree} venueSlug={catalog.venueSlug} pick={pick} />
+                </Group>
+              )}
+              {catalog.currentLabel !== null && <Group title={catalog.currentBlocks?.length ? 'On this page' : catalog.currentLabel || 'This page'}>
+                <Row label="The top of the page" onClick={() => pick('#')} />
+                {currentAnchors.map(a => <Row key={a.id} label={a.label} hint={'#' + a.id} onClick={() => pick('#' + a.id)} />)}
+                {!!catalog.currentBlocks?.length && !currentAnchors.length && (
+                  <p className="px-3 text-sm text-muted-foreground">To link to a block here, give it a name in its settings, under Link to this block.</p>
+                )}
+              </Group>}
+              {catalog.popups !== false && modals.length > 0 && (
+                <Group title="Pop-ups">
+                  {modals.map(p => (
+                    <div key={p.id}>
+                      <Row label={p.title} hint="opens over the page" onClick={() => pick(pageHref(p, catalog.venueSlug))} />
+                      {collectAnchors(p.blocks).map(a => (
+                        <Row key={p.id + a.id} label={a.label} hint={'part of ' + p.title} depth={1} onClick={() => pick('#modal/' + p.slug + ':' + a.id)} />
+                      ))}
+                    </div>
+                  ))}
+                </Group>
+              )}
+            </>
+          )}
         </div>,
         document.body,
       )}
@@ -428,24 +430,22 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
 
 function Group({ title, children }) {
   return (
-    <div className="mb-2 last:mb-0">
-      <p className="px-2 py-1 text-[10px] uppercase tracking-wide font-semibold text-muted-foreground">{title}</p>
+    <div>
+      <p className="px-3 pb-1 text-sm font-semibold">{title}</p>
       {children}
     </div>
   )
 }
 
-// One scope's pages, each indented by its depth, its anchors one more.
+// One scope's pages, each indented by its depth, its parts one more.
 function PageRows({ tree, venueSlug, pick }) {
   return tree.map(({ page: p, depth }) => {
     const href = pageHref(p, venueSlug)
-    const anchors = collectAnchors(p.blocks)
     return (
       <div key={p.id}>
         <Row label={p.title} hint={href} depth={depth} onClick={() => pick(href)} />
-        {anchors.map(a => (
-          <Row key={`${p.id}-${a.id}`} label={a.label} hint={`${href}#${a.id}`}
-            depth={depth + 1} onClick={() => pick(`${href}#${a.id}`)} />
+        {collectAnchors(p.blocks).map(a => (
+          <Row key={p.id + a.id} label={a.label} hint={'part of ' + p.title} depth={depth + 1} onClick={() => pick(href + '#' + a.id)} />
         ))}
       </div>
     )
@@ -454,12 +454,11 @@ function PageRows({ tree, venueSlug, pick }) {
 
 function Row({ label, hint, onClick, depth = 0 }) {
   return (
-    <button type="button" onClick={onClick} style={depth ? { paddingLeft: 8 + depth * 12 } : undefined}
-      className={cn(
-        'w-full text-left px-2 py-1.5 rounded hover:bg-accent flex items-baseline gap-2 min-h-[32px]',
-      )}>
-      <span className="flex-1 truncate">{label}</span>
-      {hint && <span className="text-[10px] font-mono text-muted-foreground truncate max-w-[45%]">{hint}</span>}
+    // kit-ok: the whole row is one tap target
+    <button type="button" onClick={onClick} style={{ paddingLeft: 12 + depth * 16 }}
+      className="w-full text-left pr-3 min-h-[48px] rounded-lg hover:bg-muted office:hover:bg-accent flex items-center gap-3 touch-manipulation">
+      <span className="flex-1 min-w-0 truncate">{label}</span>
+      {hint && <span className="text-xs text-muted-foreground truncate max-w-[45%]">{hint}</span>}
     </button>
   )
 }

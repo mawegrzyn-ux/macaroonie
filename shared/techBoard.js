@@ -43,15 +43,15 @@ export function seenState(lastSeenAt, limitMs, { linked = true, now = Date.now()
 
 export const deviceOnline = (d, now = Date.now()) => seenState(d?.last_seen_at, DEVICE_ONLINE_MS, { linked: d?.paired ?? !!d?.secret_hash, now }) === 'online'
 
-/** How long ago, in a few words: just now, 4 min ago, 2 h ago, 3 Nov; never. */
+/** How long ago, in a few words: just now, 4 min ago, 2 h ago, 3 Nov; never. Whole minutes and hours gone by, as the office's own words count them (deviceWords.js). */
 export function agoText(iso, now = Date.now()) {
   if (!iso) return 'never'
   const t = new Date(iso).getTime()
   if (!Number.isFinite(t)) return 'never'
-  const s = Math.round((now - t) / 1000)
+  const s = Math.floor((now - t) / 1000)
   if (s < 60) return 'just now'
-  if (s < 3600) return Math.round(s / 60) + ' min ago'
-  if (s < 86400) return Math.round(s / 3600) + ' h ago'
+  if (s < 3600) return Math.floor(s / 60) + ' min ago'
+  if (s < 86400) return Math.floor(s / 3600) + ' h ago'
   return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
@@ -62,37 +62,47 @@ export const onHub = (p, setup) => p.connection === 'device' && (setup?.devices 
 export const liveHubs = setup => (setup?.devices || []).filter(d => d.kind === 'hub' && !d.revoked_at)
 
 /**
+ * The devices that can print a printer: the one it is plugged into, or, on the
+ * network, any venue hub here (POST /pos-api/print-jobs/claim: only hubs take a
+ * network printer's tickets).
+ */
+const printedBy = (p, setup) => (p.connection === 'device' ? (setup?.devices || []).filter(d => d.id === p.device_id) : liveHubs(setup))
+/** Of several devices, the one heard from last. */
+const heardLast = devices => devices.reduce((a, d) => (!a || new Date(d.last_seen_at || 0) > new Date(a.last_seen_at || 0) ? d : a), null)
+
+/** Why none of the hubs that print a printer can now: [text, tone, word]; null when one is online. */
+function hubGone(hubs, now) {
+  if (hubs.some(h => deviceOnline(h, now))) return null
+  const hub = heardLast(hubs.filter(h => h.paired))
+  if (!hub) return [hubs.length === 1 ? hubs[0].name + ' isn\'t linked yet' : 'Its venue hubs aren\'t linked yet', 'warn', 'No hub']
+  return [hub.name + (hub.last_seen_at ? ' is offline (seen ' + agoText(hub.last_seen_at, now) + ')' : ' hasn\'t been heard from yet'), 'warn', 'Hub down']
+}
+
+/**
  * What we know about a printer: [text, tone, word]. The text in a few words;
  * the word is what its hexagon and a menu screen show, and names the fix: a
- * printer on a venue hub that is down says Hub down (never Set up, or the
+ * printer whose venue hub is down says Hub down (never Ready, Set up, or the
  * Paper low the hub last reported), one with no hub to print through No hub.
- * setup: { devices }.
+ * It is Ready only while something that can print it is online: plugged into a
+ * till that has gone quiet, nothing is known of it (the till may be trading
+ * offline and printing). setup: { devices }.
  */
 export function printerState(p, setup, now = Date.now()) {
   if (!p.is_active) return ['Switched off', 'muted', 'Off']
-  const devices = setup?.devices || []
-  if (onHub(p, setup)) {
-    const hub = devices.find(d => d.id === p.device_id)
-    if (hub.revoked_at) return [hub.name + ' was removed: pick another hub', 'warn', 'Set up']
-    if (!p.local_id) return ['Pick which printer on the hub this is', 'warn', 'Set up']
-    if (!deviceOnline(hub, now)) {
-      return hub.paired
-        ? [hub.name + ' is offline (seen ' + agoText(hub.last_seen_at, now) + ')', 'warn', 'Hub down']
-        : [hub.name + ' isn\'t linked yet', 'warn', 'No hub']
-    }
-    return hubPrinterState(p, now)
-  }
+  const by = printedBy(p, setup)
   if (p.connection === 'device') {
-    const d = devices.find(x => x.id === p.device_id)
+    const d = by[0]
+    const hub = onHub(p, setup)
     if (!d) return ['Pick the till, kitchen screen or kiosk it is plugged into', 'warn', 'Set up']
-    if (d.revoked_at) return [d.name + ' was removed: pick another device', 'warn', 'Set up']
-    return d.paired
-      ? ['Printed by ' + d.name + ', seen ' + agoText(d.last_seen_at, now), 'ok', 'Ready']
-      : ['Printed by ' + d.name + ' (not linked yet)', 'warn', 'Set up']
+    if (d.revoked_at) return [d.name + ' was removed: pick another ' + (hub ? 'hub' : 'device'), 'warn', 'Set up']
+    if (hub) return !p.local_id ? ['Pick which printer on the hub this is', 'warn', 'Set up'] : hubGone(by, now) || hubPrinterState(p, now)
+    if (!d.paired) return ['Printed by ' + d.name + ' (not linked yet)', 'warn', 'Set up']
+    const text = 'Printed by ' + d.name + (d.last_seen_at ? ', seen ' + agoText(d.last_seen_at, now) : ', not heard from yet')
+    return deviceOnline(d, now) ? [text, 'ok', 'Ready'] : [text, 'muted', 'Not checked']
   }
   if (!p.host) return ['Type its address on the network', 'warn', 'Set up']
-  if (!liveHubs(setup).length) return ['Waiting for a venue hub: link one on the Venue hub page', 'warn', 'No hub']
-  return hubPrinterState(p, now)
+  if (!by.length) return ['Waiting for a venue hub: link one on the Venue hub page', 'warn', 'No hub']
+  return hubGone(by, now) || hubPrinterState(p, now)
 }
 
 /** What the hub last said about a printer it prints to: [text, tone, word]. */
@@ -222,8 +232,8 @@ function printerTileState(p, setup, now) {
  * heard, and what they become: { until (ISO), then: { tone, word } }, or
  * nothing when time alone doesn't change them. at: the moment (ms) a
  * cut-off passes; stateAt(ms) the tile's [text, tone, word] then. Each tile
- * changes by time alone at most once (online to offline; a hub's printer to
- * Hub down), so then holds from until on.
+ * changes by time alone at most once (online to offline; a printer with what
+ * prints it), so then holds from until on.
  */
 function runsOut(at, now, stateAt, tone, word) {
   if (!Number.isFinite(at) || at <= now) return {}
@@ -276,9 +286,8 @@ export function techTiles(board, { now = Date.now(), setup = null } = {}) {
     const jobs = p.jobs || {}
     const parts = []
     if (jobs.waiting) parts.push(jobs.waiting + ' waiting')
-    // A printer on a venue hub says Hub down once the hub stops calling in.
-    const hub = onHub(p, setupOf) ? setupOf.devices.find(d => d.id === p.device_id) : null
-    const change = hub ? runsOut(timeOf(hub.last_seen_at) + DEVICE_ONLINE_MS, now, at => printerTileState(p, setupOf, at), tone, word) : {}
+    // It says Hub down, or nothing known, once the last device that can print it stops calling in.
+    const change = runsOut(timeOf(heardLast(printedBy(p, setupOf).filter(d => d.paired))?.last_seen_at) + DEVICE_ONLINE_MS, now, at => printerTileState(p, setupOf, at), tone, word)
     const last = p.last_job
     const lastText = last ? (last.status === 'failed' ? 'last ticket failed ' + agoText(last.at, now) + (last.error ? ': ' + last.error : '') : 'last ticket ' + agoText(last.at, now)) : null
     if (lastText) parts.push(lastText)

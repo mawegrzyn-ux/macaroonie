@@ -8,7 +8,7 @@
 //                        publishes with who did them, the banner            website, view
 //   publish_website      publish the site now (recorded in History as
 //                        Pepper's, for the person)                          website, manage
-//   set_website_banner   the emergency banner on every page (on / off)       website, manage
+//   set_website_banner   the notice across the site (on / off)               website, manage
 //   list_promotions      promotions with what they give, when, uses          promotions, view
 //   switch_promotion     turn a promotion on or off                          promotions, manage
 //   list_reviews         recent reviews, rating, approved / featured         website, view
@@ -32,6 +32,7 @@ import { webLink } from '../../../../shared/links.js'
 import { siteBanner, SITE_BANNER_FIELDS, BANNER_SEVERITIES } from '../../../../shared/siteConfig.js'
 import { AS_PEPPER } from '../../middleware/via.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
+import { blockTypeName } from '../../../../shared/pageAssist.js'
 import { localParts, shortDate, plural, pickByName, audited, venueFor, venueToday, VenueText, tenantVenueList } from './util.js'
 
 const when = (ts, tz) => {
@@ -44,10 +45,11 @@ async function tzOf(ctx) {
   return venues[0]?.timezone || 'Europe/London'
 }
 
-const SEVERITY = { info: 'information', warn: 'warning', alert: 'urgent' }
-/** The website banner in words (a card's before / after line). */
-const bannerLine = (on, text) => (on ? 'Banner on: ' + String(text || '').slice(0, 160) : 'No banner')
-/** The banner the site shows now, in words: siteBanner() (shared/siteConfig.js),
+// The kinds the Website page names them by (NOTICE_KINDS, partsWords.js).
+const SEVERITY = { info: 'News', warn: 'A change', alert: 'Urgent' }
+/** The notice across the site in words (a card's before / after line). */
+const bannerLine = (on, text) => (on ? 'On: ' + String(text || '').slice(0, 160) : 'No notice')
+/** The notice the site shows now, in words: siteBanner() (shared/siteConfig.js),
  *  the rule the site draws it by, so one switched on with no words is off.
  *  Read live from the site's settings: it never waits for a publish. */
 const bannerNow = site => {
@@ -103,10 +105,10 @@ const squashText = s => String(s ?? '').trim().replace(/\s+/g, ' ')
 // belong to, and the file's lines in the system prompt (prompts.js).
 
 // One problem the check before publishing found, for a confirm card: where,
-// the block, what (shared/publishCheck.js words).
+// the block (its own name, else its type's), what (shared/publishCheck.js words).
 function checkLine(issue) {
   const what = issue.block_name ? '"' + issue.block_name + '" '
-    : issue.block_type ? 'a ' + String(issue.block_type).replace(/_/g, ' ') + ' block ' : 'the page '
+    : issue.block_type ? 'the ' + (blockTypeName(issue.block_type) || 'unnamed') + ' block ' : 'the page '
   return (issue.place?.label || 'The site') + ': ' + what + issue.text
 }
 export { siteTools as tools }
@@ -121,13 +123,13 @@ export const promptLines = [
     'list_reviews / latest_reviews / record_reviews / moderate_review, screens_status / reload_screen, email_log, ' +
     'report_issue, list_issues, request_feature.',
 ]
-// The page editor has its own Build with Pepper (docs/WEBSITE_BUILDER.md, Pepper in
+// The page builder has its own Ask Pepper (docs/WEBSITE_BUILDER.md, Pepper in
 // the page editor): the chat sends people there rather than changing pages.
 export const promptNotes = [
   'Website pages: building or changing a page of the website (adding, moving or taking out sections, writing their ' +
-    'words, pictures, colours, fonts or spacing, or making a new page) is done in the website\'s page editor, where ' +
-    ASSISTANT_NAME + ' helps on the page itself: tell the person to open the page in Website, Page builder, and press Build with ' +
-    ASSISTANT_NAME + '; for a new page, Page builder, All pages, New page, with what the page is for under Build it with ' + ASSISTANT_NAME + '. ' +
+    'words, pictures, colours, fonts or spacing, or making a new page) is done in the website\'s page builder, where ' +
+    ASSISTANT_NAME + ' helps on the page itself: tell the person to open the page in Website, Page builder, and press Ask ' +
+    ASSISTANT_NAME + '; for a new page, Page builder, All pages, New page, with what the page is for under Have ' + ASSISTANT_NAME + ' make a first version. ' +
     'It needs Manage on Website: someone without it asks a person who has it. ' +
     'Give them the link with open_page. Your website tools don\'t change pages, their blocks or the theme.',
 ]
@@ -141,7 +143,7 @@ export const siteTools = [
     description:
       'The restaurant\'s website: its address (and custom domain), whether it is live, when it was last published and by ' +
       'whom, the last three publishes (when, how, who, what changed), what is changed but not published yet, a scheduled ' +
-      'publish, and the emergency banner (live as soon as it is saved: never waiting to publish). Rolling back to an ' +
+      'publish, and the notice across the site (live as soon as it is saved: never waiting to publish). Going back to an ' +
       'earlier version is done in Website, Publish, History.',
     input: z.object({}),
     readOnly: true,
@@ -187,7 +189,7 @@ export const siteTools = [
       const warnings = [
         ...(status.scheduled_publish_at ? ['The publish scheduled for ' + when(status.scheduled_publish_at, tz) + ' is replaced.'] : []),
         ...(check.errors || []).map(checkLine),
-        ...((check.warnings || []).length ? [(check.warnings.length === 1 ? '1 smaller warning' : check.warnings.length + ' smaller warnings') + ': see Website, Publish.'] : []),
+        ...((check.warnings || []).length ? [(check.warnings.length === 1 ? '1 smaller warning' : check.warnings.length + ' smaller warnings') + ': see Website, Publish, Check.'] : []),
       ]
       return {
         title: 'Publish the website?',
@@ -211,10 +213,11 @@ export const siteTools = [
     name: 'set_website_banner',
     class: 'reversible',
     section: 'website',
-    title: 'Website banner',
+    title: 'Notice across the site',
     description:
-      'Turns the emergency banner on every page of the website on (with text, how urgent, an optional link) or off, ' +
-      'e.g. "Closed today due to a power cut". It shows straight away on the live site and staging, no publish needed.',
+      'Switches the notice across the site (a strip at the top of every page of the website, also called the banner) on ' +
+      '(with text, what kind it is, an optional link) or off, e.g. "Closed today due to a power cut". Guests see it ' +
+      'straight away, with nothing to publish.',
     input: z.object({
       on: z.boolean(),
       text: z.string().trim().max(500).optional(),
@@ -231,21 +234,21 @@ export const siteTools = [
       body.banner_enabled = !!undo.banner_enabled
       if (!body.banner_severity) delete body.banner_severity
       await callApi(ctx, 'PATCH', '/api/website/tenant-site', { body })
-      return { message: undo.banner_enabled ? 'The earlier banner is back.' : 'The banner is off again.' }
+      return { message: undo.banner_enabled ? 'The earlier notice is back.' : 'The notice is off again.' }
     },
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'website', 'manage')
       const site = await callApi(ctx, 'GET', '/api/website/tenant-site')
-      if (input.on && !(input.text || site.banner_text)) throw new ToolError('What should the banner say?', 422)
+      if (input.on && !(input.text || site.banner_text)) throw new ToolError('What should the notice say?', 422)
       return {
-        title: input.on ? 'Show this banner?' : 'Turn the banner off?',
+        title: input.on ? 'Show this notice across the site?' : 'Switch the notice off?',
         lines: input.on
           ? [SEVERITY[input.severity || site.banner_severity || 'info'] + ': ' + (input.text || site.banner_text),
             ...(input.link_url ? ['Link: ' + (input.link_text || input.link_url) + ' (' + input.link_url + ')'] : [])]
           : ['Now: ' + (siteBanner(site)?.text || 'already off')],
         before: [bannerLine(!!siteBanner(site), site.banner_text)],
         after:  [bannerLine(input.on, input.text || site.banner_text)],
-        confirmLabel: input.on ? 'Show banner' : 'Turn off',
+        confirmLabel: input.on ? 'Show it' : 'Switch it off',
       }
     },
     async run(ctx, input) {

@@ -1139,7 +1139,7 @@ export function Section() {
         says what it does for <Mono>BUMP_NOTE_MS</Mono> (8 s, or until OK; 6 Nov 2026, it stayed before);
         then the switch and a badge on every screen card (<Mono>live-bump-badge</Mono>, also in full screen)
         say it is on, and either turns it off. A link without <Mono>b</Mono> (made before 5 Nov 2026, or by
-        someone with pos_setup view) shows <Mono>WATCH_ONLY</Mono>: open Live view again from Store tech. With it on, a frame&apos;s{' '}
+        someone with pos_setup view) shows <Mono>WATCH_ONLY</Mono>: open the live view again from Store tech. With it on, a frame&apos;s{' '}
         <Mono>POST /pos-api/events</Mono> goes to <Mono>POST /pos-api/kitchen-live/events</Mono> with the
         screen&apos;s id (a kitchen screen&apos;s device id, or a station id in One per station) and the page
         pulls the orders at once (<Mono>pull</Mono> from <Mono>useKitchenFeed()</Mono>); a refusal of the whole

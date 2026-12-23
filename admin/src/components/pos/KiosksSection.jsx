@@ -27,7 +27,7 @@ import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Fold } from './shared'
 import { TechPage } from './TechPage'
-import { Facts, WindowFoot, useLiveSetup, useSetupChanged } from './deviceParts'
+import { Facts, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
 import { agoWords, codeProblem, deviceNow, devicesSentence } from './deviceWords'
 import {
   DeviceRow, InstallerLine, LinkDeviceButton, LinkDeviceModal, OrderNumbersField, RemovedDevices, ReusePick, ShownCodeField, TakeOff,
@@ -152,6 +152,7 @@ function KioskSettings({ venueId, setup, device, now, onReplace, onClose }) {
 // ── Add a kiosk: the code, a name, linked ──────────────
 
 function AddKiosk({ venueId, setup, now, onSettings, onClose }) {
+  const atVenue = useAtVenue(venueId)
   const api = useApi()
   const changed = useSetupChanged(venueId)
   const [step, setStep] = useState('code')
@@ -188,7 +189,7 @@ function AddKiosk({ venueId, setup, now, onSettings, onClose }) {
   }
   const naming = step === 'name'
   return (
-    <Modal title="Add a kiosk" onClose={onClose} testid="kiosk-add-window"
+    <Modal title={'Add a kiosk' + atVenue} onClose={onClose} testid="kiosk-add-window"
       footer={(
         <WindowFoot testid={naming ? 'device-save' : 'kiosk-code-next'} label={!naming ? 'Next: name it' : reuseId ? reuseLabel(setup, reuseId) : 'Link the kiosk'}
           busy={check.isPending || link.isPending} disabled={naming ? !reuseId && !form.name.trim() : !codeReady(code)}

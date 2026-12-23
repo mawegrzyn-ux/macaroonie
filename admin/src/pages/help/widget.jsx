@@ -13,18 +13,17 @@ export function Section() {
     <section id="widget" data-help="">
       <H2>Booking Widget</H2>
       <P>
-        The booking widget is an embeddable piece of your website that lets guests book a table
-        directly, without calling the restaurant. It enforces all your booking rules automatically.
+        Guests book a table with it by themselves, on your website or any other. It keeps to your booking
+        rules.
       </P>
 
-      <H3>Testing the widget</H3>
+      <H3>Trying it yourself</H3>
       <P>
-        Before embedding on your website, use the built-in test page at{' '}
-        <strong>Try the booking widget</strong> in the menu, at the venue in the bar at the top. It is the
-        real widget: a booking you make there is kept on the Timeline and the guest&apos;s emails are sent, so
-        cancel it when you have seen enough. Pick the day and the number of guests it starts with, and try a
-        light or dark background and a colour (only on that page). <strong>Send a test email</strong> sends one of
-        the booking emails with made-up details, with no booking made.
+        <strong>Try the booking widget</strong>, in the menu, takes you through a booking as a guest would, at the
+        venue in the bar at the top. It is the real widget: a booking you make there is kept on the Timeline and the
+        guest&apos;s emails are sent, so cancel it when you have seen enough. Pick the day and the number of guests it
+        starts with, and try a light or dark background and a colour (only on that page).{' '}
+        <strong>Send a test email</strong> sends one of the booking emails with made-up details, with no booking made.
       </P>
 
       <H3>Guest booking flow</H3>
@@ -68,21 +67,27 @@ export function Section() {
         from "parking" on a popular slot indefinitely.
       </P>
 
-      <H3>Putting it on another website</H3>
+      <H3>Putting it on a website</H3>
       <P>
-        Your Macaroonie website has the widget already. For another website, open{' '}
-        <strong>Booking widget</strong> in the menu: <strong>Share &amp; embed</strong>, near the foot of the
-        page, has a link and a piece of code for each venue. Paste the code where the widget should be. Its
-        colours and fonts are set on the same page.
+        On a website made here, add the Booking widget block to a page in the Page builder. For any other website,
+        open <strong>Booking widget</strong> and tap <strong>Put it on another website</strong>: it has a message
+        with the code to send to whoever looks after that website, and a link that opens the widget by itself.
+      </P>
+
+      <H3>How it looks</H3>
+      <P>
+        The colours, fonts, corners and words are on the <strong>Booking widget</strong> page, beside the widget
+        itself, for every venue at once. A block in the Page builder can have its own. A venue&apos;s pages can
+        show it light or dark: Website, Booking.
       </P>
 
       <H3>Your name on other websites and apps</H3>
       <P>
         Websites and apps that book with you through the public booking address (a widget
         embedded on another site, or an AI assistant that looks you up by your website address)
-        are given your brand name: <strong>Brand &amp; theme</strong> &gt; Brand identity &gt;{' '}
-        <strong>Brand name</strong>, or your account name when it is left empty. For a venue whose
-        location has its own look and its own Site name, they are given that name instead. A name
+        are given your brand name: <strong>Brand &amp; theme</strong>, Name and logo,{' '}
+        <strong>Brand name</strong>, or your account name when it is left empty. For a venue with a look of
+        its own and a name typed there (Website, Look and layout), they are given that name instead. A name
         change reaches them at once, without Publish.
       </P>
     </section>

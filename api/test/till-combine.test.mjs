@@ -197,7 +197,7 @@ test('refused: another tenant\'s table, a table that doesn\'t exist, the main ta
   const a = await openOn(T1)
   const theirs = await one('check.tables_joined', { table_ids: [theirTable] }, { check_id: a })
   assert.equal(theirs.code, 'table')
-  assert.match(theirs.error, /isn't one of this location's/)
+  assert.match(theirs.error, /isn't one of this venue's/)
   assert.equal((await one('check.tables_joined', { table_ids: ['11111111-2222-4333-8444-555555555555'] }, { check_id: a })).code, 'table')
   assert.equal((await one('check.tables_joined', { table_ids: [T1] }, { check_id: a })).code, 'invalid')
   assert.equal((await one('check.tables_joined', { table_ids: [] }, { check_id: a })).code, 'invalid')
