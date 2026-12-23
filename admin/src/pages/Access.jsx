@@ -19,6 +19,8 @@ import {
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { switchAsk } from '@/lib/accessAsks'
+import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { RichTextJsonEditor } from '@/components/RichTextEditor'
 import { useAsk } from '@/components/layout/AskBar'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
@@ -95,6 +97,9 @@ export default function Access() {
 // modules (bookings, venues, tables, schedule, rules, customers,
 // widget_test) all toggle together under one "Bookings" switch
 // because they're operationally one product.
+//
+// Switching an area off asks first, in its row (switchAsk() in
+// lib/accessAsks.js); switching one on is a single tap.
 // ──────────────────────────────────────────────────────────
 
 function ModulesPanel() {
@@ -113,6 +118,8 @@ function ModulesPanel() {
     queryFn:  () => api.get('/access/modules'),
   })
 
+  // The area whose switch-off question is open (a group key).
+  const [asking, setAsking] = useState(null)
   const toggleGroup = useMutation({
     mutationFn: ({ key, is_enabled }) => api.patch(`/access/module-groups/${key}`, { is_enabled }),
     onSuccess: () => {
@@ -120,7 +127,13 @@ function ModulesPanel() {
       qc.invalidateQueries({ queryKey: ['access-modules'] })
       qc.invalidateQueries({ queryKey: ['me'] })  // refreshes nav gating
     },
+    onSettled: () => setAsking(null),
   })
+  const flip = (g, on) => {
+    if (switchAsk(g, on)) return setAsking(g.key)
+    setAsking(null)
+    toggleGroup.mutate({ key: g.key, is_enabled: on })
+  }
 
   if (isLoading) return <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
 
@@ -130,14 +143,20 @@ function ModulesPanel() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Master on/off per product area. Disabling a group hides its nav entries for everyone
-        in the tenant (including owners) and the API rejects mutations on routes belonging
-        to that group. Granular per-role access is set on the <strong>Roles</strong> tab.
+      {me && !isOwner && (
+        <div data-testid="access-switches-view-only"><ReadOnlyNotice what="which areas are on" /></div>
+      )}
+      <p className="text-sm text-muted-foreground" data-testid="access-switches-intro">
+        Each switch turns a whole area on or off for everyone, owners included. While an area is off,
+        its pages leave the menu and nobody can change anything in it. Nothing is deleted: switch it
+        back on and it is all there. Only an owner can use these switches. What each role can see and
+        change is on the <strong>Roles</strong> tab.
       </p>
 
       <div className="border rounded-xl overflow-hidden bg-background divide-y">
-        {groups.map(g => (
+        {groups.map(g => {
+          const ask = asking === g.key ? switchAsk(g, false) : null
+          return (
           <div key={g.key} className="px-5 py-4">
             <div className="flex items-start gap-4">
               <div className="flex-1 min-w-0">
@@ -156,20 +175,41 @@ function ModulesPanel() {
                   })}
                 </p>
               </div>
-              <label className="inline-flex items-center cursor-pointer shrink-0 mt-1">
+              {/* 48 px to tap around the 44 by 24 switch, which stays where it was. */}
+              <label className={cn('inline-flex items-center justify-end w-12 h-12 -mt-2 -ml-1 shrink-0 touch-manipulation',
+                isOwner ? 'cursor-pointer' : 'cursor-not-allowed')}>
                 <input type="checkbox"
+                  aria-label={g.label}
                   checked={g.is_enabled}
                   disabled={!isOwner || toggleGroup.isPending}
-                  onChange={e => toggleGroup.mutate({ key: g.key, is_enabled: e.target.checked })}
+                  onChange={e => flip(g, e.target.checked)}
                   className="sr-only peer" />
-                <div className="w-11 h-6 bg-gray-200 peer-checked:bg-primary rounded-full
+                <div className={cn(`w-11 h-6 bg-gray-200 peer-checked:bg-primary rounded-full
                                 relative after:content-[''] after:absolute after:top-0.5 after:left-0.5
                                 after:bg-white after:rounded-full after:w-5 after:h-5 after:transition-all
-                                peer-checked:after:translate-x-5" />
+                                peer-checked:after:translate-x-5`, !isOwner && 'opacity-40')} />
               </label>
             </div>
+            {ask && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-switch-ask">
+                <p className="text-sm w-full"><span className="font-medium">{ask.question}</span> {ask.detail}</p>
+                <button type="button" disabled={toggleGroup.isPending} data-testid="access-switch-yes"
+                  onClick={() => toggleGroup.mutate({ key: g.key, is_enabled: false })}
+                  className="px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium min-h-[48px] disabled:opacity-50 touch-manipulation">
+                  {ask.yes}
+                </button>
+                <button type="button" onClick={() => setAsking(null)} data-testid="access-switch-no"
+                  className="px-4 rounded-md border bg-background text-sm font-medium min-h-[48px] touch-manipulation">
+                  {ask.no}
+                </button>
+              </div>
+            )}
+            {toggleGroup.isError && toggleGroup.variables?.key === g.key && (
+              <p className="mt-2 text-xs text-destructive">{toggleGroup.error?.body?.error || toggleGroup.error?.message}</p>
+            )}
           </div>
-        ))}
+          )
+        })}
       </div>
 
       {coreModules.length > 0 && (
@@ -189,12 +229,6 @@ function ModulesPanel() {
             ))}
           </div>
         </div>
-      )}
-
-      {!isOwner && (
-        <p className="text-xs text-muted-foreground italic">
-          Only owners can change module switches.
-        </p>
       )}
     </div>
   )
