@@ -27,6 +27,9 @@
 //                                               their cost % before and after, and a deal's picks then
 //   crossingMoves(moves)                        the moves behind a crossing: the rises first
 //   causeWords(moves)                           "Chicken thighs up 12%, Butter up 5%" (no money)
+//   priceFalls(beforeRows, afterRows)           the dishes a change took back under (direction 'down')
+//   creepFollows(source, basis)                 whether a change from a source moves a cost on the basis
+//                                               the alerts follow (ALERT_BASES: the group's setting)
 //   alertSummary(alerts)                        the banner's and Today's words: "4 dishes crossed 35%
 //                                               since 1 Dec: Chicken thighs up 12%"
 //
@@ -52,8 +55,30 @@ export const CREEP_SOURCES = {
   import: 'An inventory import',
   price_update: 'A supplier price list',
   invoice: 'An invoice\'s prices applied',
+  // inventory.cost-alerts-more (23 Dec 2026, migration 402)
+  usual_supplier: 'A usual supplier switched',
+  price_off: 'A supplier price switched off, on or deleted',
+  recipe: 'A recipe saved',
+  // inventory.alerts-basis-decision: on a paid basis
+  delivery: 'A delivery booked in',
+  credit_note: 'A credit note',
 }
 export const CREEP_SOURCE_KEYS = Object.keys(CREEP_SOURCES)
+// Which basis each source moves (inventory.alerts-basis-decision): a supplier's list prices move
+// the standard cost only, what was paid moves last and average paid only, a recipe moves every basis.
+const SOURCE_MOVES = { delivery: 'paid', credit_note: 'paid', recipe: 'any' }
+/** The basis price alerts follow, in words (the group setting costing_settings.alerts_basis). */
+export const ALERT_BASES = {
+  standard: 'List prices: alerts when a supplier\'s price changes (the price each venue orders on)',
+  last: 'Last paid: alerts when a delivery is booked in dearer than the last, or a credit note lowers it',
+  average: 'Average paid: alerts when what the venue holds was paid more for (deliveries, credits)',
+}
+export const ALERT_BASIS_KEYS = Object.keys(ALERT_BASES)
+/** Whether a change from this source can move a cost on this basis (the hook works nothing out otherwise). */
+export function creepFollows(source, basis = 'standard') {
+  const moves = SOURCE_MOVES[source] || 'standard'
+  return moves === 'any' || (moves === 'paid' ? basis !== 'standard' : basis === 'standard')
+}
 /** The threshold a band is over. */
 export const CROSSED = { watch: 'its cost target', over: 'its cost limit' }
 // How many items a cause names before "and N more".
@@ -179,8 +204,9 @@ export function itemMoves(items = [], before = {}, after = {}, venueId = null) {
   for (const it of items || []) {
     const item = get(after.items, it.item_id) || get(before.items, it.item_id)
     if (!item) continue
-    const b = itemCost(item, venueId, before, 'standard')
-    const a = itemCost(item, venueId, after, 'standard')
+    // On the ctx's basis (the alerts' basis, inventory wave 5): standard unless the ctx says otherwise.
+    const b = itemCost(item, venueId, before, before.basis || 'standard')
+    const a = itemCost(item, venueId, after, after.basis || 'standard')
     if (b.per_base == null && a.per_base == null) continue
     if (b.per_base != null && a.per_base != null && Math.abs(a.per_base - b.per_base) < 1e-9) continue
     const qty = it.qty_base == null ? null : num(it.qty_base)
@@ -257,6 +283,37 @@ export function priceCrossings(beforeRows = [], afterRows = []) {
   })
 }
 
+const BAND_RANK = { good: 0, watch: 1, over: 2 }
+/**
+ * The dishes a change took back under (inventory.cost-alerts-more): over their
+ * target or limit before, in a lower band after (under the limit, or back on
+ * target). Same shape as priceCrossings(), new_band 'watch' or 'good',
+ * threshold_pct the line it fell back under. A dish no longer costed after is
+ * left out (that is a gap, not a fall).
+ */
+export function priceFalls(beforeRows = [], afterRows = []) {
+  const was = overTarget(beforeRows)
+  const same = d => r => r.dish_id === d.dish_id && (r.menu_id ?? null) === (d.menu_id ?? null) && (r.order_type_id ?? null) === (d.order_type_id ?? null)
+  const out = []
+  for (const d of was) {
+    const a = (afterRows || []).find(same(d))
+    const now = bandedPct(a)
+    if (now == null || !a?.band) continue
+    if ((BAND_RANK[a.band] ?? 0) >= (BAND_RANK[d.band] ?? 0)) continue
+    const t = a.thresholds || {}
+    const b = (beforeRows || []).find(same(d))
+    out.push({
+      dish_id: d.dish_id, name: d.name, menu_id: d.menu_id, menu: d.menu, section: d.section,
+      order_type_id: d.order_type_id, order_type: d.order_type,
+      old_cost_pct: d.cost_pct, old_band: d.band, new_cost_pct: round2(now), new_band: a.band,
+      threshold_pct: d.band === 'over' ? (t.limit_pct ?? d.limit_pct) : (t.target_pct ?? d.target_pct),
+      target_pct: t.target_pct ?? d.target_pct, limit_pct: t.limit_pct ?? d.limit_pct,
+      picks_before: bandedPicks(b), picks_after: bandedPicks(a), direction: 'down',
+    })
+  }
+  return out
+}
+
 // A move that adds to a serving's cost: dearer, or priced where it had no price (its quantity unknown: by its %).
 const rises = m => (m.effect != null ? m.effect > 0 : m.before == null ? m.after != null : m.pct != null && m.pct > 0)
 
@@ -306,8 +363,12 @@ export function dayWords(day) {
  * words }
  */
 export function alertSummary(alerts = []) {
-  const list = (alerts || []).filter(Boolean)
-  if (!list.length) return { count: 0, dishes: 0, venues: 0, threshold_pct: null, since: null, top: null, words: '' }
+  // A dish back under (direction 'down') is counted apart: the words are about what crossed.
+  const all = (alerts || []).filter(Boolean)
+  const list = all.filter(a => a.direction !== 'down')
+  const back = new Set(all.filter(a => a.direction === 'down').map(a => a.dish_id)).size
+  const backWords = back ? plural(back, 'dish', 'dishes') + ' back under' : ''
+  if (!list.length) return { count: 0, dishes: 0, venues: 0, threshold_pct: null, since: null, top: null, back_under: back, words: backWords }
   const dishes = new Set(list.map(a => a.dish_id)).size
   const venues = new Set(list.map(a => a.venue_id)).size
   const pcts = new Set(list.map(a => (a.threshold_pct == null ? null : Number(a.threshold_pct))))
@@ -340,5 +401,5 @@ export function alertSummary(alerts = []) {
     : list.every(a => a.new_band === 'over') ? 'crossed their cost limit' : list.every(a => a.new_band === 'watch') ? 'crossed their cost target' : 'crossed their cost target or limit'
   const words = plural(dishes, 'dish', 'dishes') + ' ' + crossed + (venues > 1 ? ' at ' + venues + ' venues' : '') +
     ' since ' + dayWords(since) + (top ? ': ' + moveWords(top) : '')
-  return { count: list.length, dishes, venues, threshold_pct: threshold, since, top, words }
+  return { count: list.length, dishes, venues, threshold_pct: threshold, since, top, back_under: back, words: words + (back ? '; ' + backWords : '') }
 }

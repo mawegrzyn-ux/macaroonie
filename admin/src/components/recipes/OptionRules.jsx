@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, AlertTriangle, CheckCircle2, CircleDashed } from 'lucide-react'
+import { ArrowLeft, Loader2, AlertTriangle, CheckCircle2, CircleDashed, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Field, inputCls, ErrorNote, ConfirmDelete, Segmented } from '@/components/staff/shared'
@@ -144,11 +144,14 @@ export function OptionEditor({ optionId, onClose, onOpenDish, canManage }) {
 
 // ── A rule, edited ────────────────────────────────────────────
 
-const blankRule = { action: 'nothing', item_id: null, sub_recipe_id: null, swap_item_id: null, qty: null, unit: null, factor: null, recipe_id: null, note: '' }
+const blankRule = { action: 'nothing', item_id: null, sub_recipe_id: null, swap_item_id: null, qty: null, unit: null, factor: null, recipe_id: null, note: '', also: [] }
 const ruleOf = r => (r ? {
   action: r.action, item_id: r.item_id, sub_recipe_id: r.sub_recipe_id, swap_item_id: r.swap_item_id, qty: r.qty == null ? null : Number(r.qty),
   unit: r.unit, factor: r.factor == null ? null : Number(r.factor), recipe_id: r.recipe_id, note: r.note || '',
+  also: (Array.isArray(r.also) ? r.also : []).map(l => ({ item_id: l.item_id ?? null, sub_recipe_id: l.sub_recipe_id ?? null, qty: l.qty == null ? null : Number(l.qty), unit: l.unit ?? null })),
 } : blankRule)
+// inventory.option-rules-more: up to this many more lines on a rule that adds (shared/costing.js ALSO_MAX).
+const ALSO_MAX = 8
 
 /** The rule for one option (target: { option_id, dish_id, option_label }), saved whole with its own button. */
 export function RuleForm({ target, rule, canManage, invalidate = [], onSaved, testid = 'rule-form' }) {
@@ -167,6 +170,7 @@ export function RuleForm({ target, rule, canManage, invalidate = [], onSaved, te
     mutationFn: () => api.put('/recipe-options/rules', {
       ...target, action: d.action, item_id: d.item_id || null, sub_recipe_id: d.sub_recipe_id || null, swap_item_id: d.swap_item_id || null,
       qty: d.qty ?? null, unit: d.unit || null, factor: d.factor ?? null, recipe_id: d.recipe_id || null, note: (d.note || '').trim() || null,
+      also: d.action === 'add' ? d.also.map(l => ({ item_id: l.item_id || null, sub_recipe_id: l.sub_recipe_id || null, qty: l.qty, unit: l.unit })) : [],
     }),
     onSuccess: r => { after(); onSaved?.(r) },
   })
@@ -200,6 +204,7 @@ export function RuleForm({ target, rule, canManage, invalidate = [], onSaved, te
             ? <SearchPick options={preps} value={d.sub_recipe_id || null} onChange={v => set({ sub_recipe_id: v ?? '', unit: null })} placeholder="Search prep recipes" disabled={!edit} testid="rule-prep" />
             : <SearchPick options={items} value={d.item_id} onChange={v => set({ item_id: v, unit: null })} placeholder="Search inventory items" disabled={!edit} testid="rule-item" />}
           <QtyUnit d={d} set={set} units={lineUnits} edit={edit} />
+          <AlsoLines lines={d.also} setLines={also => set({ also })} items={items} preps={preps} edit={edit} />
         </>
       )}
       {(d.action === 'remove' || d.action === 'swap') && (
@@ -242,6 +247,37 @@ export function RuleForm({ target, rule, canManage, invalidate = [], onSaved, te
           </button>
           {rule && <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">Take the rule off <ConfirmDelete label="Delete rule" onConfirm={() => del.mutate()} disabled={del.isPending} big /></span>}
         </div>
+      )}
+    </div>
+  )
+}
+
+/** What else a rule that adds puts in (a loaded topping: bacon and cheese), each a line of its own. */
+function AlsoLines({ lines, setLines, items, preps, edit }) {
+  const setLine = (i, patch) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  return (
+    <div className="space-y-2" data-testid="rule-also">
+      {lines.map((l, i) => {
+        const units = l.sub_recipe_id != null ? preps.find(p => p.id === l.sub_recipe_id)?.units : items.find(x => x.id === l.item_id)?.units
+        return (
+          <div key={i} className="rounded-lg border p-2 space-y-2" data-testid="rule-also-line">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium flex-1">And</span>
+              <Segmented value={l.sub_recipe_id != null ? 'prep' : 'item'} disabled={!edit} onChange={v => setLine(i, { item_id: null, sub_recipe_id: v === 'prep' ? '' : null, unit: null })}
+                options={[{ value: 'item', label: 'Item' }, { value: 'prep', label: 'Prep recipe' }]} className="[&>button]:h-12" />
+              {edit && <ConfirmDelete label="Take this line off" onConfirm={() => setLines(lines.filter((_, j) => j !== i))} big />}
+            </div>
+            {l.sub_recipe_id != null
+              ? <SearchPick options={preps} value={l.sub_recipe_id || null} onChange={v => setLine(i, { sub_recipe_id: v ?? '', unit: null })} placeholder="Search prep recipes" disabled={!edit} testid="rule-also-prep" />
+              : <SearchPick options={items} value={l.item_id} onChange={v => setLine(i, { item_id: v, unit: null })} placeholder="Search inventory items" disabled={!edit} testid="rule-also-item" />}
+            <QtyUnit d={l} set={patch => setLine(i, patch)} units={units} edit={edit} />
+          </div>
+        )
+      })}
+      {edit && lines.length < ALSO_MAX && (
+        <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setLines([...lines, { item_id: null, sub_recipe_id: null, qty: null, unit: null }])} data-testid="rule-also-add">
+          <Plus className="w-4 h-4" />It adds something else too
+        </button>
       )}
     </div>
   )

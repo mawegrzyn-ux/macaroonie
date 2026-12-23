@@ -682,13 +682,19 @@ function LinkDish({ recipe, onClose, onOpenDish }) {
   const { data } = useQuery({ queryKey: ['recipe-dishes'], queryFn: () => api.get('/recipe-links/dishes') })
   const [q, setQ] = useState('')
   const [dish, setDish] = useState(null)
+  // inventory.recipe-from-menu-editor: for every venue, or one venue (its cell of the matrix).
+  const [venueId, setVenueId] = useState('')
+  const { data: pickers } = usePickers()
+  const venues = pickers?.venues || []
+  const venueName = venues.find(v => v.id === venueId)?.name
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const hits = (data?.dishes || []).filter(d => d.kind === 'dish' || d.kind === 'goods')
     .filter(d => words.every(w => (d.name + ' ' + d.menu + ' ' + (d.section || '')).toLowerCase().includes(w))).slice(0, 12)
   const link = useMutation({
     // A dish that already uses this recipe keeps its portions (a double stays 2); a cell save without them is 1.
     mutationFn: () => api.put('/recipe-links/dishes/' + dish.id + '/cell', {
-      recipe_id: recipe.id, portions: dish.default?.recipe_id === recipe.id ? Number(dish.default.portions) || 1 : 1,
+      ...(venueId ? { venue_id: venueId } : {}),
+      recipe_id: recipe.id, portions: !venueId && dish.default?.recipe_id === recipe.id ? Number(dish.default.portions) || 1 : 1,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['recipe-dish-links', recipe.id] })
@@ -702,7 +708,7 @@ function LinkDish({ recipe, onClose, onOpenDish }) {
       footer={dish && (
         <>
           <button type="button" className={cn(btn.primary, 'h-12')} disabled={link.isPending} onClick={() => link.mutate()} data-testid="link-dish-save">
-            {link.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Link for every venue
+            {link.isPending && <Loader2 className="w-4 h-4 animate-spin" />}{venueId ? 'Link for ' + venueName : 'Link for every venue'}
           </button>
           <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => { onClose(); onOpenDish?.(dish.id) }}>Open its matrix instead</button>
         </>
@@ -724,7 +730,16 @@ function LinkDish({ recipe, onClose, onOpenDish }) {
       ) : (
         <div className="space-y-2 text-sm">
           <p><strong>{dish.name}</strong> on {dish.menu}.</p>
-          {dish.default && dish.default.recipe_id !== recipe.id
+          {venues.length > 1 && (
+            <Field label="Where">
+              <select className={cn(inputCls, 'h-12 w-full')} value={venueId} onChange={e => setVenueId(e.target.value)} data-testid="link-dish-venue">
+                <option value="">Every venue</option>
+                {venues.map(v => <option key={v.id} value={v.id}>{v.name} only</option>)}
+              </select>
+            </Field>
+          )}
+          {venueId ? <p className="text-muted-foreground">{recipe.name} becomes its recipe at {venueName}, any order type; the other venues keep what they use.</p>
+            : dish.default && dish.default.recipe_id !== recipe.id
             ? <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-amber-900">It uses {dish.default.recipe_name} for every venue now: this replaces it. To use {recipe.name} at some venues or order types only, open its matrix.</p>
             : <p className="text-muted-foreground">{recipe.name} becomes its recipe for every venue and order type, unless a cell of its matrix says otherwise.</p>}
           <button type="button" className={cn(btn.ghost, 'h-12')} onClick={() => setDish(null)}>Pick another dish</button>

@@ -64,7 +64,7 @@ import {
 import { loadStockOnHand, stockPerson } from '../services/stockSvc.js'
 import { suggestFor } from '../services/stockForecastSvc.js'
 import { venueToday } from '../services/stockUsageSvc.js'
-import { priceChanged, firesCostAlerts } from '../services/priceCreepSvc.js'
+import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
 import { returnedOnPo } from '../services/purchaseReturnsSvc.js'
 import {
@@ -994,6 +994,10 @@ async function receiveInto(tx, req, po, b, prices) {
   const lines = await loadPoLines(tx, req.tenantId, po.id)
   const given = new Map(b.lines.map(l => [l.id, l]))
   for (const id of given.keys()) if (!lines.some(l => l.id === id)) throw httpError(404, 'Line not found')
+  // What was paid at the venue before this delivery, for price creep when the group's alerts follow what was paid
+  // (the recipes area's inventory.alerts-basis-decision; nothing is read on list prices).
+  const paidItems = [...new Set([...lines.map(l => l.item_id), ...(b.add || []).map(a => a.item_id)].filter(Boolean))]
+  const creepSnap = await creepBefore(tx, req.tenantId, { source: 'delivery', itemIds: paidItems, venueIds: [po.venue_id] })
 
   // Lines for what arrived but wasn't ordered.
   const added = []
@@ -1150,6 +1154,7 @@ async function receiveInto(tx, req, po, b, prices) {
   // hold other allergens: it counts at the venue for SUBSTITUTE_DAYS (shared/allergenCheck.js).
   const subs = [...lines, ...kept].filter(l => l.receive_status === 'substituted' && l.item_id).map(l => l.item_id)
   if (subs.length) await allergensChanged(tx, req, { kind: 'substitute', itemIds: [...new Set(subs)], venueIds: [po.venue_id] })
+  await priceChanged(tx, req, { before: creepSnap, itemIds: paidItems, venueIds: [po.venue_id], source: 'delivery', poId: po.id })
 }
 
 /** A delivery without an order arrived on a day up to NO_ORDER_DAYS back, not after today. */

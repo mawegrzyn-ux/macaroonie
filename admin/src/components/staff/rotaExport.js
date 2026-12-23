@@ -18,6 +18,7 @@
 // and the grid on screen (including unsaved changes, which are flagged).
 
 import { format, parseISO } from 'date-fns'
+import { saveFile } from '@/lib/officeApp'
 
 const hhmm = t => (t ? String(t).slice(0, 5) : '')
 const toMin = t => { const [h, m] = hhmm(t).split(':').map(Number); return h * 60 + (m || 0) }
@@ -455,12 +456,6 @@ export async function saveRotaImage(sheet, { preferShare = false } = {}) {
       }
     }
   }
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  // A browser's download, or the Office app's share sheet (lib/officeApp.jsx).
+  await saveFile(blob, name)
 }

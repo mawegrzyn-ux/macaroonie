@@ -21,6 +21,10 @@ export const roleByValue = (roles, value) =>
   (roles || []).find(r => (r.is_builtin ? r.key : r.id) === value) ?? null
 
 const isOwner = role => !!role?.is_builtin && role.key === 'owner'
+// Owner or Admin itself: a role the group made replaces it (routes/team.js stores
+// 'operator' underneath), so it never passes requireRole(), whatever its levels.
+const isAdminOrOwner = role => !!role?.is_builtin && (role.key === 'owner' || role.key === 'admin')
+const ADMIN_ONLY = 'what only owners and admins can do, such as seeing the Team page, refunding a deposit and setting up card payments.'
 const inUse = modules => (modules || []).filter(m => m.is_enabled !== false)
 const rank = (module, role) => Math.max(0, (module.levels || []).indexOf(role.permissions?.[module.key]))
 
@@ -72,9 +76,9 @@ export function roleChange(from, to, modules) {
   const out = []
   if (more.length) out.push('They will be able to do more in ' + areas(more) + '.')
   if (less.length) out.push('They will be able to do less in ' + areas(less) + '.')
+  if (isAdminOrOwner(to) && !isAdminOrOwner(from)) out.push('They will also be able to do ' + ADMIN_ONLY)
+  if (isAdminOrOwner(from) && !isAdminOrOwner(to)) out.push('They will lose ' + ADMIN_ONLY)
   if (isOwner(to) && !isOwner(from)) out.push('They will also be able to invite people, change roles and switch areas on or off.')
-  // Only for a built-in role: given a role the group made, someone keeps the
-  // built-in role underneath (users.role), and an owner what only owners can do.
-  if (isOwner(from) && to.is_builtin && !isOwner(to)) out.push('They will no longer be able to invite people, change roles or switch areas on or off.')
+  if (isOwner(from) && !isOwner(to)) out.push('They will no longer be able to invite people, change roles or switch areas on or off.')
   return out.length ? out.join(' ') : 'What they can do stays the same.'
 }

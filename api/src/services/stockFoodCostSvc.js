@@ -155,7 +155,8 @@ export async function weekFigures(tx, tenantId, venueId, start) {
 /**
  * The venue's dishes over their cost target now: every live menu for it (the
  * group's and its own) at every active order type, through menuMargins() at
- * today's standard prices, then overTarget(). pre: what a sweep loaded once
+ * today's prices on the basis the group's price alerts follow (standard, or
+ * last or average paid: costing_settings.alerts_basis), then overTarget(). pre: what a sweep loaded once
  * for the group ({ menus, types, rates, settings, recipes }).
  * -> { dishes: overTarget()'s, menus, settings }
  */
@@ -169,7 +170,8 @@ export async function venueOverTarget(tx, tenantId, venueId, pre = {}) {
     pre.rates || loadTaxRates(tx, tenantId),
     pre.recipes || loadRecipes(tx, tenantId),
   ])
-  const ctx = await loadDishCosting(tx, tenantId, venueId, { recipes })
+  // On the basis the group's price alerts follow (inventory.alerts-basis-decision), so the sweep, Today and the alerts agree.
+  const ctx = await loadDishCosting(tx, tenantId, venueId, { recipes, basis: settings.alerts_basis || 'standard' })
   const rows = []
   const scopes = types.length ? types : [{ id: null, name: null }]
   for (const menu of menus) {

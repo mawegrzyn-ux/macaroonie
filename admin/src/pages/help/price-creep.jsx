@@ -77,6 +77,29 @@ export function Section() {
         they are. Changes made before recipe history started weren&apos;t kept: before a recipe&apos;s first kept
         version (dated at its last change before then) it is taken as that version, and Pepper says so.
       </P>
+      <H3>Which prices the alerts follow</H3>
+      <P>
+        On Menu margins, the <strong>Cost targets</strong> card has <strong>Price alerts follow</strong>. List prices
+        (the default) alerts when a supplier&apos;s price changes: the price each venue orders on. Last paid or average
+        paid alerts on what you actually paid: a delivery booked in dearer than before, or a credit note or a refused
+        return that changes what the stock cost. On a paid basis a supplier&apos;s price list alone makes no alert
+        (nothing was paid yet). Today&apos;s dishes over target and rules about dishes over target follow the same
+        prices, so they agree with the alerts.
+      </P>
+      <H3>More changes make an alert, and good news too</H3>
+      <P>
+        Besides a price typed in or a price list, an alert also comes from switching the usual supplier, switching a
+        supplier price off or on or deleting it, and saving a recipe (more chicken in the platter). When a change takes
+        a dish back under the line it had crossed, that is an alert too, marked <strong>back under</strong> with a
+        green arrow; the banner counts those apart (&quot;1 dish back under&quot;).
+      </P>
+      <H3>Snooze and notes</H3>
+      <P>
+        In the list, each alert has <strong>Snooze to</strong> tomorrow, a week or a month: it leaves the banner and
+        Today until that day (Wake it brings it back). <strong>Add a note</strong> keeps what you found out (&quot;the
+        supplier says it falls in January&quot;) with your name. Both need Costing manage, and both are for the whole
+        group.
+      </P>
       <H3>Reports and who sees what</H3>
       <P>
         In Reports, <strong>Cost alerts</strong> is a subject (ask for &quot;price rises&quot; or &quot;cost creep&quot;),
