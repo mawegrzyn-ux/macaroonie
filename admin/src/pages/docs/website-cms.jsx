@@ -924,12 +924,26 @@ GET /robots.txt`}</Code>
         <Mono>Website.jsx</Mono>: <Mono>PublishButton</Mono> sits at the top of the builder's left menu
         (above the Site / location switcher and Home). Its line reads <Mono>usePublishStatus()</Mono> (when the
         live History row went live, or Not published yet) and <Mono>tenant_site.scheduled_publish_at</Mono>, with
-        a Staging link beside it (<Mono>staging-{'{subdomain_slug}'}</Mono>, new tab, only when a subdomain is
-        set). Only Manage on Website gets the button and the window (<Mono>canManage</Mono> in{' '}
+        a Staging button beside it (testid <Mono>staging-button</Mono>) that opens <Mono>StagingModal</Mono>{' '}
+        (testid <Mono>staging-window</Mono>): the staging address with copy (<Mono>staging-address</Mono>), Open
+        staging (<Mono>staging-open</Mono>, through <Mono>useOpenStaging()</Mono>'s signed link when a password is
+        on), the noindex note and <Mono>StagingPassword</Mono>; without a subdomain it says to set one in Domain.
+        Both windows are drawn by <Mono>SiteWindow</Mono> (85vh, scrolling, sticky header with Close, Escape or a
+        tap outside closes). Only Manage on Website gets the buttons and the windows (<Mono>canManage</Mono> in{' '}
         <Mono>Website</Mono>); View sees neither, as before History.{' '}
-        <Mono>PublishModal</Mono> (<Mono>sm:max-w-2xl</Mono>) has three tabs (<Mono>role=tablist</Mono>, testids{' '}
-        <Mono>publish-tab-publish</Mono>, <Mono>publish-tab-history</Mono> and{' '}
-        <Mono>publish-tab-links</Mono>). Publish: the staging link, the change list with Show changes,{' '}
+        <Mono>PublishModal</Mono> (<Mono>sm:max-w-2xl</Mono>, testid <Mono>publish-window</Mono>) has five tabs
+        (<Mono>role=tablist</Mono>, scrolling sideways when narrow, testids <Mono>publish-tab-publish</Mono>,{' '}
+        <Mono>publish-tab-changes</Mono>, <Mono>publish-tab-check</Mono>, <Mono>publish-tab-history</Mono> and{' '}
+        <Mono>publish-tab-links</Mono>; Changes shows the change count, Check the error count in red and the
+        warning count in amber). A tab change scrolls the window back to its top. Publish is the summary
+        (<Mono>publish-summary</Mono>: <Mono>summary-changes</Mono> with See changes, <Mono>summary-check</Mono>{' '}
+        with See check, the Last published line), <Mono>publish-blocked-note</Mono> with Go to Check while the
+        check has errors and Publish anyway isn&apos;t ticked, the scheduled publish with Cancel
+        (<Mono>publish-scheduled</Mono>), Publish now (<Mono>publish-now</Mono>) and Schedule
+        (<Mono>publish-schedule</Mono>). Changes is <Mono>PendingChanges</Mono> (every change, each with Show
+        changes when it has a ref). Check is <Mono>PublishCheck</Mono> with Go to and the Publish anyway tick; the
+        check&apos;s query and the tick are held by <Mono>PublishModal</Mono>, so the counts show on every tab and
+        the tick stays while moving between them. Publish now:{' '}
         <Mono>POST /website/tenant-site/publish</Mono> (answers <Mono>{'{ publish, identical }'}</Mono>;{' '}
         <Mono>identical</Mono> shows Nothing new, testid <Mono>publish-identical</Mono>),{' '}
         <Mono>POST|DELETE /website/tenant-site/schedule-publish</Mono>, and the Last published line
@@ -966,7 +980,7 @@ GET /robots.txt`}</Code>
         (<Mono>changesBetween()</Mono>, also the change list a publish records).{' '}
         <Mono>usePublishStatus()</Mono> in <Mono>Website.jsx</Mono> refetches 600 ms after any successful mutation
         (mutation cache subscription), every 30 s and on focus; <Mono>PublishButton</Mono> shows the line and a count
-        badge, <Mono>PendingChanges</Mono> the list in the publish window. Each change carries a{' '}
+        badge, <Mono>PendingChanges</Mono> the list in the publish window&apos;s Changes tab. Each change carries a{' '}
         <Mono>ref</Mono> when it is one page&apos;s blocks (<Mono>home</Mono>, <Mono>{'page:<id>'}</Mono> for a
         page or pop-up, <Mono>{'venue:<id>'}</Mono> for a location page), and <Mono>PendingChanges</Mono> gives
         those a Show changes toggle (testid <Mono>show-changes</Mono>, see Preview links below). Fixed alongside:{' '}
@@ -1119,8 +1133,9 @@ GET /robots.txt`}</Code>
         <Mono>PUT</Mono> the same with <Mono>{'{ password }'}</Mono> (6-200 characters, not blank) or{' '}
         <Mono>{'{ password: null }'}</Mono> to remove, owner/admin; <Mono>POST /website/tenant-site/staging-link</Mono>{' '}
         → the staging URL, with a preview key when protected. Admin UI in <Mono>Website.jsx</Mono>:{' '}
-        <Mono>useStagingAccess()</Mono>, <Mono>StagingPassword</Mono> in the publish window&apos;s Staging card, and{' '}
-        <Mono>useOpenStaging()</Mono> on both Staging links and Show changes&apos; View staging (opens the tab
+        <Mono>useStagingAccess()</Mono>, <Mono>StagingPassword</Mono> in the Staging window (<Mono>StagingModal</Mono>, from the Staging
+        button beside Publish), and{' '}
+        <Mono>useOpenStaging()</Mono> on that window&apos;s Open staging and Show changes&apos; View staging (opens the tab
         during the click, then sends it to the signed link, opener cleared; <Mono>(e, path)</Mono> puts the page&apos;s
         path on the link, since the key works on any staging path and the gate drops it once the cookie is set).
         The password has nothing to do with preview links: they are on another address with their own token, so
