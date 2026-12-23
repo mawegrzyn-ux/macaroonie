@@ -1,111 +1,100 @@
 // src/pages/help/media-library.jsx
-// The Help page's "Media Library" section. Help.jsx gathers every file in this
+// The Help page's "Media" section. Help.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, InfoBox } from './parts.jsx'
 
 export const id = 'media-library'
-export const label = 'Media Library'
+export const label = 'Media'
 export const order = 480
 
-// ── MEDIA LIBRARY ────────────────────────────────
+// ── MEDIA ───────────────────────────────────────
 export function Section() {
   return (
     <section id="media-library" data-help="">
-      <H2>Media Library</H2>
+      <H2>Media</H2>
       <P>
-        The <strong>Media</strong> page (in the menu, under Website) is your tenant&apos;s
-        shared image library. Every image uploaded anywhere in the platform — hero
-        shots, brand logos, gallery photos, OG images — is stored here and can be
-        picked again from any image field via the new <strong>Choose from library</strong>
-        button.
+        <strong>Media</strong> (under Brand &amp; web in the menu) is your group&apos;s one store of pictures and
+        videos. Every picture anyone uploads, for the website, a menu, a kiosk or a menu screen, is kept here and can
+        be used again anywhere.
       </P>
 
-      <H3>Two ways to use it</H3>
-      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>
-          <strong>Picker</strong> — opens automatically when you click "Choose from library"
-          next to any image field on the website builder, brand defaults, etc.
-          Pick one image and click <strong>Insert selected</strong> — the field gets the URL.
-        </li>
-        <li>
-          <strong>Manager</strong> — open <strong>Media</strong> from the menu to browse,
-          rename, recategorise, or bulk-delete without being mid-task. It opens as a normal
-          page; use the menu to leave it.
-        </li>
-      </ol>
-
-      <H3>Categories</H3>
+      <H3>Putting a picture somewhere</H3>
       <P>
-        User-defined flat tags. Create them from the panel on the left (&ldquo;+ New category&rdquo;).
-        Hover a category to rename or delete. Deleting a category does NOT delete its
-        items — they just become uncategorised.
+        Wherever a picture goes there are two buttons: <strong>Upload a picture</strong>, from your computer, and{' '}
+        <strong>Choose one of yours</strong>, which opens your pictures in a window. Tap one, then{' '}
+        <strong>Use this picture</strong>. You can also drop a picture from your computer straight onto the place.
+        Once a picture is there, <strong>Change</strong> opens the window again and <strong>Take off</strong> takes
+        the picture off (it stays in Media). In the window, <strong>Upload a picture</strong> adds one and picks it
+        for you.
       </P>
 
-      <H3>Scope (form filter)</H3>
-      <P>
-        Each image is tagged with a <strong>scope</strong> — either &ldquo;shared&rdquo;
-        (global library) or a specific form key like <code className="font-mono">website:hero</code>.
-        The Form filter dropdown lets you see only images for a particular form, or all.
-        Use <strong>Move to scope</strong> in the detail panel to promote an image from
-        form-specific to shared (so it can be reused anywhere).
-      </P>
-
-      <H3>Upload</H3>
+      <H3>Adding pictures and videos</H3>
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
-        <li>Click <strong>Upload</strong> in the panel on the left to pick files.</li>
-        <li>Or drag image files anywhere onto the modal.</li>
-        <li>Multiple files at once is fine; each gets its own progress chip.</li>
-        <li>If a file with the same name (or identical contents) exists in the same scope, you&apos;ll be asked: <strong>Replace</strong> / <strong>Keep both</strong> / <strong>Cancel</strong>.</li>
-        <li>Set <strong>Upload to</strong> in the panel on the left before uploading to auto-tag new files into a category.</li>
+        <li>On Media, press <strong>Upload</strong>, or drop files anywhere on the page. Several at once is fine.</li>
+        <li>They go in the folder that is open. With no folder open, they go in none.</li>
+        <li>A picture is a JPG, PNG, WebP, GIF, SVG or ICO file, 12 MB at most. A video is an MP4 or WebM file, 150 MB at most, for menu screens and kiosks. A file that can&apos;t be added says why, and stays on the page until you close it.</li>
+        <li>An iPhone photo file (HEIC) can&apos;t be shown on websites: save it as a JPG first.</li>
+        <li>When you add a file you have already, it says so and offers <strong>Use the one there</strong>. When another file has the same name, you choose: <strong>Keep both</strong>, <strong>Don&apos;t add it</strong> or <strong>Delete the old one</strong>.</li>
       </ul>
 
-      <H3>Alt text, and Pepper writing it</H3>
+      <H3>Folders, and finding one again</H3>
       <P>
-        Pick a picture and its panel has an <strong>Alt text</strong> box: a short line that says what
-        the picture shows, such as <em>Pad Thai with prawns and lime</em>. Screen readers read it out to
-        people who can&apos;t see the picture, search engines read it, and your website&apos;s Gallery,
-        Image block and hero logo use it. Type it and tap <strong>Save alt text</strong>.
+        Folders are down the left. <strong>New folder</strong> makes one; open a folder to rename it (the pencil) or
+        delete it (the bin). Deleting a folder keeps its files: they are then in no folder. A gallery on the website
+        can show a folder, so a folder deleted leaves that gallery empty.
       </P>
       <P>
-        Or tap <strong>Write it with Pepper</strong>. Pepper looks at the picture and writes its alt text
-        in your website&apos;s language (Website, SEO), and puts it in the box. Nothing is saved yet: read
-        it, change anything Pepper got wrong (the name of a dish it can&apos;t know), then tap{' '}
-        <strong>Save alt text</strong>. When the box already holds words the button reads{' '}
-        <strong>Write it with Pepper instead</strong> (<strong>Write it again with Pepper</strong> after
-        Pepper wrote them), and Pepper&apos;s words replace what is in the box. The box can&apos;t be typed
-        in while Pepper is looking at the picture.
-        The button shows to people who can change media and use Pepper, when Pepper is switched on for your
-        group. It works on pictures, not videos.
-      </P>
-      <InfoBox type="tip">
-        Check what Pepper wrote before you save it. Pepper says what it sees; it can&apos;t know your
-        dish names or the story behind a picture, and good alt text says what matters to a guest.
-      </InfoBox>
-
-      <H3>Multi-select</H3>
-      <P>
-        Hover a thumbnail to reveal its checkbox; or hold ⌘/Ctrl/Shift while clicking to
-        add to selection. The right panel switches to bulk actions: move category, move
-        scope, delete all.
+        <strong>Find by name</strong> looks through all of them. <strong>Added for</strong> shows the ones uploaded
+        for one place, such as Dishes, Kiosks or the website&apos;s big picture. It is only there to find a file again:
+        any file can be used anywhere. <strong>Pictures</strong> and <strong>List</strong> are two ways to see them.
       </P>
 
-      <H3>Image editor</H3>
+      <H3>One picture</H3>
       <P>
-        Click <strong>Edit image</strong> in the detail panel to open the editor.
-        You can crop (with aspect ratio presets — Free / 1:1 / 4:3 / 3:2 / 16:9 / 9:16),
-        rotate in 90° increments, and flip horizontally or vertically.
+        Tap a picture to see it with its name, what it shows, its folder and what it was added for. Change any of
+        them and press <strong>Save</strong>. Going to another picture first asks if something isn&apos;t saved.
       </P>
       <P>
-        Two ways to save:
+        <strong>What it shows (alt text)</strong> is a short line such as <em>Pad Thai with prawns and lime</em>. It is
+        read out to people who can&apos;t see the picture, search engines read it, and your website&apos;s
+        Gallery, Image block and hero logo use it.
+      </P>
+      <P>
+        Or press <strong>Write it with Pepper</strong>. Pepper looks at the picture and puts the words in the box, in
+        your website&apos;s language. Nothing is saved yet: read it, change anything Pepper got wrong (it can&apos;t
+        know a dish&apos;s name), then press <strong>Save</strong>. When the box already holds words the button reads{' '}
+        <strong>Write it with Pepper instead</strong>, and Pepper&apos;s words take their place. The button shows to
+        people who can change Media and use Pepper, when Pepper is switched on for your group. It works on pictures,
+        not videos.
+      </P>
+
+      <H3>Several at once</H3>
+      <P>
+        Press <strong>Choose several</strong> and tap the ones you want (or hold Ctrl and click). Then put them in a
+        folder, change what they were added for, or delete them, together. <strong>Done choosing</strong> ends it.
+      </P>
+
+      <H3>Cropping and turning</H3>
+      <P>
+        <strong>Crop or turn</strong> opens a picture on its own. Pick a shape (as it is, square, 4 to 3, 3 to 2, wide
+        or tall), drag the picture so the part you want is in the frame, and slide <strong>Closer</strong> to go in.{' '}
+        <strong>Turn</strong> it left or right, or <strong>Flip</strong> it. The line under it says how big it comes out.
       </P>
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
-        <li><strong>Save as new</strong> — creates a fresh image (with a "-edited" suffix on the filename) so the original stays untouched.</li>
-        <li><strong>Replace original</strong> — overwrites the file behind the item. References to it elsewhere (hero images, brand defaults) instantly use the edited version.</li>
+        <li><strong>Save as a new picture</strong> adds it beside the old one, which stays as it was.</li>
+        <li><strong>Change this picture</strong> puts it in the old one&apos;s place in Media, and asks first: pages, menus and screens that show the old one go on showing it until you pick the picture there again. Only the website&apos;s galleries and gift voucher cards follow by themselves.</li>
       </ul>
+
+      <H3>Deleting</H3>
+      <P>
+        <strong>Delete</strong> asks first. A picture that is deleted goes from every page, menu, kiosk and screen that
+        shows it, your live website too, and it can&apos;t be undone. Media doesn&apos;t list where a picture is used,
+        so check the places you remember first.
+      </P>
       <InfoBox type="info">
-        Brightness, contrast, and other adjustments aren&apos;t in this release —
-        just crop / rotate / flip for now. If you need colour adjustments,
-        edit the file in your image tool of choice and re-upload.
+        Everyone in your group can look through the pictures. Adding and changing them needs Manage on Website, Menus,
+        Menu screens, Store tech, Gift vouchers or Guest emails. Someone with Manage on Recipes only can add a
+        recipe&apos;s photo.
       </InfoBox>
     </section>
   )

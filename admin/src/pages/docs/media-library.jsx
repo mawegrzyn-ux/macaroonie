@@ -13,25 +13,38 @@ export function Section() {
       <H2>Media Library</H2>
       <P>
         One component, <Mono>MediaLibraryModal</Mono> in{' '}
-        <Mono>components/media/MediaLibrary.jsx</Mono>, serves three uses. As a picker (
-        <Mono>mode="picker"</Mono>) it opens as a modal from any image field and returns{' '}
-        <Mono>(url, item)</Mono> through <Mono>onPick</Mono>. As a modal manager (
-        <Mono>mode="manager"</Mono>) it has no insert action. With <Mono>inline</Mono> it
-        fills its container as a page: no backdrop, no close or fullscreen buttons, no footer,
-        and no Escape handler.
-        The menu&apos;s Media link (<Mono>pages/Media.jsx</Mono>, <Mono>/media</Mono>) renders{' '}
-        <Mono>{'<MediaLibraryModal open inline mode="manager" />'}</Mono>.
+        <Mono>components/media/MediaLibrary.jsx</Mono>, in two shapes. As a picker (
+        <Mono>mode="picker"</Mono>) it is the kit&apos;s wide <Mono>Modal</Mono>, drawn in{' '}
+        <Mono>{'<body>'}</Mono>, and returns <Mono>(url, item)</Mono> through <Mono>onPick</Mono>. With{' '}
+        <Mono>inline</Mono> it is the Media page (<Mono>pages/Media.jsx</Mono>, <Mono>/media</Mono>): folders, files,
+        and the chosen file&apos;s details. A file is a <Mono>media_items</Mono> row, a folder a{' '}
+        <Mono>media_categories</Mono> row, and Added for is its <Mono>scope</Mono>. API routes live in{' '}
+        <Mono>routes/media.js</Mono> (<Mono>/api/media</Mono>). The page opens for anyone with Website view, and for
+        whoever manages Menus, Menu screens, Store tech, Gift vouchers or Guest emails.
       </P>
       <P>
-        The duplicate-upload dialog is <Mono>absolute inset-0</Mono> inside the panel, so the
-        panel is <Mono>relative</Mono> in page and fullscreen modes. The image editor is its own{' '}
-        <Mono>fixed</Mono> overlay in every mode. API routes live in{' '}
-        <Mono>routes/media.js</Mono> (<Mono>/api/media</Mono>).
+        <Mono>useLibrary.js</Mono> holds what both share: the filters, the files (<Mono>useInfiniteQuery</Mono>, 200 at
+        a time with <Mono>offset</Mono>, Show older ones; the search is the server&apos;s), what is chosen, and{' '}
+        <Mono>add()</Mono>: one file at a time, <Mono>fileProblem()</Mono> first, then check-duplicate, whose answer the
+        person gives in the page (<Mono>media-duplicate</Mono>); Delete the old one deletes only after the new file is
+        up. A refused or failed file stays listed until it is closed. <Mono>MediaDetails.jsx</Mono> has the side
+        parts: <Mono>FileDetails</Mono> (one Save; <Mono>onDirty</Mono> lets the page hold a move and ask),{' '}
+        <Mono>SeveralFiles</Mono> (<Mono>POST /items/bulk</Mono>), the folder window and <Mono>Adding</Mono>. The words
+        are <Mono>mediaWords.js</Mono> (<Mono>addedFor()</Mono> names a scope), tested by{' '}
+        <Mono>api/test/website-media-words.test.mjs</Mono>.
+      </P>
+      <P>
+        <Mono>ImageEditor.jsx</Mono>: react-easy-crop&apos;s <Mono>croppedAreaPixels</Mono> count from the top left of
+        the picture as turned, so the saved part is cut from the turned canvas with nothing added. A turned picture is
+        drawn small enough (<Mono>fit</Mono>) that the frame can hold all of it. Change this picture posts to{' '}
+        <Mono>/items/:id/replace</Mono>, which gives the file a new address and leaves the old file where it is: whatever stored the
+        old address (pages, menus, screens, the logo) goes on showing the old picture; whatever stored the id (the Gallery block,
+        voucher cards, H&amp;S actions) follows.
       </P>
       <P>
         Uploads and changes need Website, Menus, Menu screens, Till setup, Gift vouchers or Guest emails manage
-        (<Mono>PERM.manage</Mono> in <Mono>routes/media.js</Mono>; the modal&apos;s <Mono>canEdit</Mono> is the
-        same list). Pictures up to 12 MB; MP4 / WebM videos up
+        (<Mono>PERM.manage</Mono> in <Mono>routes/media.js</Mono>; <Mono>canEdit</Mono> in{' '}
+        <Mono>useLibrary.js</Mono> is the same list; Recipes manage alone uploads for the recipes scope). Pictures up to 12 MB; MP4 / WebM videos up
         to 150 MB (migration 167, for menu screens): <Mono>req.parts()</Mono> gets a 150 MB limit
         per call and each part is checked against its own type&apos;s limit, and sharp only reads
         pictures. <Mono>GET /items?kind=image|video</Mono> filters; the picker takes a{' '}
@@ -88,7 +101,7 @@ export function Section() {
         group&apos;s picture is 404, a video 422; then <Mono>pepperOn()</Mono> (403 when Pepper is off).{' '}
         <Mono>mediaBytes()</Mono> (printDesignSvc.js) reads the file from <Mono>/uploads</Mono> or the
         storage&apos;s address. Answers <Mono>{'{ alt_text, language }'}</Mono> and saves nothing: the
-        page puts the words in its Alt text box and the person saves them with{' '}
+        page puts the words in its What it shows box and the person saves them with{' '}
         <Mono>PATCH /api/media/items/:id</Mono>.
       </P>
       <P>
@@ -102,10 +115,10 @@ export function Section() {
         takes off quotes and an opening like Image of, and starts it with a capital; empty is 422.
       </P>
       <P>
-        Admin: <Mono>DetailSingle</Mono> in <Mono>MediaLibrary.jsx</Mono> offers the button
+        Admin: <Mono>FileDetails</Mono> in <Mono>MediaDetails.jsx</Mono> offers the button
         (<Mono>media-alt-write</Mono>) to people who can change media when <Mono>/ai/status</Mono> says{' '}
-        <Mono>can_chat</Mono>, for pictures. The answer fills the box only if the same picture is still
-        open, and the box is read only while the call runs; a note (<Mono>media-alt-written</Mono>) says to check it and save, and an error shows in{' '}
+        <Mono>can_chat</Mono>, for pictures. The part is drawn anew for each file, so an answer never
+        fills another picture&apos;s box, and the box is read only while the call runs; a note (<Mono>media-alt-written</Mono>) says to check it and save, and an error shows in{' '}
         <Mono>media-alt-error</Mono>. Tests: <Mono>api/test/media-alt-text.test.mjs</Mono>.
       </P>
     </section>

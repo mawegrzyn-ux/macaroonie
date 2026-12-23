@@ -1,23 +1,35 @@
 // The brand: its identity (name, logo, pictures) and theme (colours, fonts),
-// for the group and for a location with a look of its own. Brand & theme
+// for the group and for a venue with a look of its own. Brand & theme
 // (/brand), the Website page and New venue draw these.
+//
+//   BrandIdentitySection   venueId, part, title, description, onDirty
+//   BrandThemeSection      venueId, onSaved, onDirty; fonts={false} leaves the group's own fonts out
+//   both                   beside: the other one's values, for a page that shows the brand beside the
+//                          form (/brand); onDraft tells that page this one's values as they change
+//
+// A form holds only what was changed (useEdits.js), so a fresh copy arriving,
+// or the other part's save, never takes back words being typed.
 
 import { useState, useEffect, useMemo } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Palette, X, Plus, Loader2 } from 'lucide-react'
+import { Loader2, Palette, Plus, RotateCcw, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { cn } from '@/lib/utils'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { Ask, Btn, ErrorNote, Field, Modal, PageLink, Pick, SaveRow, Section, Segmented, inputCls } from '@/components/kit'
+import { ColourPicker } from '@/components/ColourPicker'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import { BrandLayoutSection } from '@/components/website-builder/BrandLayoutSection'
-import { FONT_OPTIONS, googleFontsUrl, themeFonts, fontStack, ACCENT_FONT_DEFAULT } from '@shared/fonts.js'
+import { FONT_OPTIONS, themeFonts, ACCENT_FONT_DEFAULT } from '@shared/fonts.js'
 import { websiteThemeFromKit } from '@shared/themeKit.js'
 import { businessNames, usingLine } from '@shared/businessNames.js'
 import { useWebsiteNames, useRefreshNames } from '@/components/website-builder/siteNames'
-import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
+import { ThemeMakerButton } from '@/components/themes/ThemeMaker'
 import { BrandFontsCard } from '@/components/website-builder/BrandFonts'
-import { SectionCard, FormRow, TextInput, SaveBar, ImageField } from '@/components/website-builder/pages/formParts'
+import { ImageField } from '@/components/website-builder/pages/formParts'
+import { BRAND_COLOURS, colourProblems } from './brandWords'
+import { BrandPreview } from './BrandPreview'
+import { useEdits } from './useEdits'
 
 // What a section reads while its query is still loading: one object for
 // every render. A fresh {} as the default made the sections that copy the
@@ -25,8 +37,6 @@ import { SectionCard, FormRow, TextInput, SaveBar, ImageField } from '@/componen
 // on every render until the answer came: React's "Maximum update depth
 // exceeded" (found by the S3 part 1 browser check on Emergency banner).
 export const NOT_LOADED = {}
-
-// ── Theme manager ───────────────────────────────────────────
 
 const DEFAULT_THEME = {
   colors: {
@@ -56,14 +66,13 @@ function mergeTheme(existing) {
 
 // ── Theme presets ────────────────────────────────────────────
 //
-// Each preset is a partial theme that gets deep-merged onto the current one
-// when the user clicks "Apply". Easy to extend — add another entry here.
+// Each one is colours and two fonts, filled into the form when it is tapped.
 
 const THEME_PRESETS = [
   {
     key: 'classic-burgundy',
     label: 'Classic burgundy',
-    description: 'Warm, traditional, restaurant-y.',
+    description: 'Warm and traditional.',
     theme: {
       colors:     { primary: '#630812', accent: '#f4a7b9', background: '#ffffff', surface: '#f9f6f1', text: '#1a1a1a', muted: '#666666', border: '#e5e7eb' },
       typography: { heading_font: 'Playfair Display', body_font: 'Inter' },
@@ -72,7 +81,7 @@ const THEME_PRESETS = [
   {
     key: 'modern-mono',
     label: 'Modern mono',
-    description: 'Editorial, minimal, type-driven.',
+    description: 'Black on white, with big headings.',
     theme: {
       colors:     { primary: '#0a0a0a', accent: '#2563eb', background: '#ffffff', surface: '#f5f5f5', text: '#0a0a0a', muted: '#525252', border: '#e5e5e5' },
       typography: { heading_font: 'DM Serif Display', body_font: 'Inter' },
@@ -81,7 +90,7 @@ const THEME_PRESETS = [
   {
     key: 'warm-terracotta',
     label: 'Warm terracotta',
-    description: 'Sunny, casual, hospitality-friendly.',
+    description: 'Sunny and relaxed.',
     theme: {
       colors:     { primary: '#b85c38', accent: '#e8a87c', background: '#fefaf6', surface: '#f5e6d3', text: '#2d1810', muted: '#7a5a4a', border: '#e8d5b7' },
       typography: { heading_font: 'Cormorant Garamond', body_font: 'Karla' },
@@ -90,7 +99,7 @@ const THEME_PRESETS = [
   {
     key: 'fresh-greens',
     label: 'Fresh greens',
-    description: 'Light, modern, market-style.',
+    description: 'Light and fresh, like a market.',
     theme: {
       colors:     { primary: '#2d5a3d', accent: '#88b366', background: '#ffffff', surface: '#f4f9f4', text: '#1a2e22', muted: '#5e7568', border: '#dde8de' },
       typography: { heading_font: 'Lora', body_font: 'Open Sans' },
@@ -99,7 +108,7 @@ const THEME_PRESETS = [
   {
     key: 'midnight-bistro',
     label: 'Midnight bistro',
-    description: 'Dark, moody, fine-dining.',
+    description: 'Dark and moody, for evenings.',
     theme: {
       colors:     { primary: '#d4af37', accent: '#e8c258', background: '#1a1a1a', surface: '#2a2a2a', text: '#f5f5f5', muted: '#a0a0a0', border: '#3a3a3a' },
       typography: { heading_font: 'Playfair Display', body_font: 'Manrope' },
@@ -108,7 +117,7 @@ const THEME_PRESETS = [
   {
     key: 'coastal-blue',
     label: 'Coastal blue',
-    description: 'Crisp, airy, seaside vibe.',
+    description: 'Crisp and airy, by the sea.',
     theme: {
       colors:     { primary: '#1e6091', accent: '#7fc1de', background: '#fbfdff', surface: '#eef6fb', text: '#0d2940', muted: '#5a7a92', border: '#d4e3ed' },
       typography: { heading_font: 'Libre Baskerville', body_font: 'Work Sans' },
@@ -116,151 +125,56 @@ const THEME_PRESETS = [
   },
 ]
 
-// ── Theme preview ────────────────────────────────────────────
-// Renders a sample card using the current theme as inline CSS variables —
-// no iframe, just a styled <div>. Updates instantly as the user tweaks.
-
-function ThemePreview({ theme, siteName }) {
-  const t = mergeTheme(theme)
-  const accent = themeFonts(t.typography).accent
-  useFontLink(googleFontsUrl([t.typography.heading_font, t.typography.body_font, accent]))
-  const style = {
-    '--c-primary':    t.colors.primary,
-    '--c-accent':     t.colors.accent,
-    '--c-bg':         t.colors.background,
-    '--c-surface':    t.colors.surface,
-    '--c-text':       t.colors.text,
-    '--c-muted':      t.colors.muted,
-    '--c-border':     t.colors.border,
-    // Quoted: a group's own font's name may hold spaces and digits (brand fonts).
-    '--f-heading':    '"' + t.typography.heading_font + '"',
-    '--f-body':       '"' + t.typography.body_font + '"',
-    '--r-md':         `${t.radii.md_px}px`,
-    '--r-lg':         `${t.radii.lg_px}px`,
-    '--btn-radius':   `${t.buttons.radius_px}px`,
-    background:       'var(--c-bg)',
-    color:            'var(--c-text)',
-    fontFamily:       'var(--f-body), system-ui, sans-serif',
-    border:           '1px solid var(--c-border)',
-    borderRadius:     'var(--r-lg)',
+// A theme as one flat list ('colors.primary': '#630812'), for useEdits(), and back.
+const flat = theme => Object.fromEntries(Object.entries(theme).flatMap(([part, o]) => Object.entries(o).map(([k, v]) => [part + '.' + k, v])))
+function nested(values) {
+  const out = {}
+  for (const [path, v] of Object.entries(values)) {
+    const at = path.indexOf('.'), part = path.slice(0, at)
+    out[part] = { ...out[part], [path.slice(at + 1)]: v }
   }
-  return (
-    <SectionCard title="Live preview" description="A snapshot of the current theme. Updates as you tweak below.">
-      <div style={style} className="overflow-hidden">
-        {/* Mini hero */}
-        <div style={{
-          background: `linear-gradient(135deg, ${t.colors.primary}, ${t.colors.accent})`,
-          padding: '40px 32px', color: '#fff',
-        }}>
-          <p style={{ fontSize: 11, letterSpacing: '0.15em', textTransform: 'uppercase', opacity: 0.85, marginBottom: 8 }}>Preview</p>
-          <h1 style={{ fontFamily: 'var(--f-heading)', fontWeight: t.typography.heading_weight, fontSize: 32, lineHeight: 1.1, margin: 0 }}>
-            {siteName}
-          </h1>
-          <p data-testid="theme-preview-accent" style={{ fontFamily: fontStack(accent), fontSize: 24, fontWeight: 600, margin: '4px 0 0' }}>
-            made with care
-          </p>
-          <p style={{ marginTop: 8, opacity: 0.9, maxWidth: 380 }}>
-            Seasonal food, served all day in the heart of the neighbourhood.
-          </p>
-          <button type="button" style={{
-            marginTop: 16,
-            background: '#fff',
-            color: t.colors.primary,
-            padding: `${t.buttons.padding_y_px}px ${t.buttons.padding_x_px}px`,
-            borderRadius: 'var(--btn-radius)',
-            fontWeight: t.buttons.weight,
-            border: 'none', cursor: 'default',
-          }}>
-            Book a table
-          </button>
-        </div>
-        {/* Body band */}
-        <div style={{ padding: '24px 32px', background: 'var(--c-surface)' }}>
-          <h2 style={{ fontFamily: 'var(--f-heading)', fontWeight: t.typography.heading_weight, fontSize: 22, margin: '0 0 8px 0' }}>
-            About us
-          </h2>
-          <p style={{ color: 'var(--c-muted)', margin: '0 0 8px 0', lineHeight: t.typography.line_height }}>
-            A short paragraph showing how the body font and muted colour read on the surface band.
-            <a href="#" style={{ color: t.colors.primary, marginLeft: 4 }}>Read more →</a>
-          </p>
-        </div>
-        {/* Footer band */}
-        <div style={{ padding: '14px 32px', borderTop: '1px solid var(--c-border)', fontSize: 12, color: 'var(--c-muted)' }}>
-          Buttons use weight {t.buttons.weight} · radius {t.buttons.radius_px}px ·
-          headings {t.typography.heading_font} · body {t.typography.body_font} · accent {accent}
-        </div>
-      </div>
-    </SectionCard>
-  )
+  return out
+}
+// The standard look: what this form sets, never the layout (Website, Look and
+// layout) or how the logo shows, which are the same record.
+const STANDARD = {
+  ...flat({ colors: DEFAULT_THEME.colors, typography: DEFAULT_THEME.typography, radii: DEFAULT_THEME.radii, buttons: DEFAULT_THEME.buttons }),
+  'colors.background_image': null,
 }
 
-function ColourField({ label, value, onChange }) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium">{label}</p>
-      </div>
-      <input type="color" value={value}
-        onChange={e => onChange(e.target.value)}
-        className="w-12 h-10 border rounded cursor-pointer bg-transparent shrink-0" />
-      <TextInput value={value}
-        onChange={e => onChange(e.target.value)}
-        className="w-28 font-mono text-xs uppercase" />
-    </div>
-  )
-}
+const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
 
-function SliderField({ label, value, onChange, min, max, step = 1, unit = 'px', hint }) {
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1">
-        <p className="text-sm font-medium">{label}</p>
-        <span className="text-xs text-muted-foreground font-mono">{value}{unit}</span>
-      </div>
-      <input type="range"
-        min={min} max={max} step={step} value={value}
-        onChange={e => onChange(Number(e.target.value))}
-        className="w-full accent-primary" />
-      {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
-    </div>
-  )
-}
-
-// ── Brand & theme — tenant default + per-venue site overrides ──────────────
+// ── One venue's look, or the whole website's ───────────────────
 //
-// Single-venue tenants only ever see the tenant default (no selector — see
-// `venues.length <= 1` guard below). Multi-venue tenants get a pill row:
-// "Default" plus one pill per venue that has added its own override
-// (website_config.use_brand_override = true). "+ Add site override" seeds
-// a venue's brand/theme fields from the CURRENT tenant default at the
-// moment it's added, then that venue's pills edit independently from then
-// on — no ongoing blending between tenant and venue (see
-// BRAND_OVERRIDE_FIELDS in shared/siteConfig.js).
+// A group with one venue only has the group's brand. With more, a venue can
+// have a look of its own (website_config.use_brand_override): it starts as a
+// copy of the group's brand and is its own from then on, with nothing blended
+// between the two (BRAND_OVERRIDE_FIELDS in shared/siteConfig.js).
 export function BrandSection({ venues, allConfigs }) {
   const api = useApi()
   const qc  = useQueryClient()
+  const leave = useLeaveQuestion()
   const refreshNames = useRefreshNames()
-  const [target, setTarget] = useState(null) // null = tenant default, else venueId
-  const [addingVenueId, setAddingVenueId] = useState('')
-  const [removing, setRemoving] = useState(false)
+  const { canManage } = usePermission('website')
+  const [target, setTarget] = useState(null) // null: the group's brand, else a venue
+  const [adding, setAdding] = useState(null) // the venue picked in the window ('' none yet), or null
+  const [stopping, setStopping] = useState(false)
 
-  const { data: tenantSite = {} } = useQuery({
+  const { data: tenantSite } = useQuery({
     queryKey: ['brand-defaults'],
     queryFn:  () => api.get('/website/brand-defaults'),
   })
 
-  const overrideVenueIds = useMemo(
-    () => new Set((allConfigs || []).filter(c => c.use_brand_override).map(c => c.venue_id)),
-    [allConfigs]
-  )
-  const overrideVenues = venues.filter(v => overrideVenueIds.has(v.id))
-  const availableVenues = venues.filter(v => !overrideVenueIds.has(v.id))
+  const own = useMemo(() => new Set((allConfigs || []).filter(c => c.use_brand_override).map(c => c.venue_id)), [allConfigs])
+  const withOwn = venues.filter(v => own.has(v.id))
+  const without = venues.filter(v => !own.has(v.id))
+  const venue = venues.find(v => v.id === target)
 
-  const addOverride = useMutation({
+  const addOwn = useMutation({
     mutationFn: async (venueId) => {
       await api.post('/website/config', { venue_id: venueId })
-      // The location's own name is not copied: left empty, its pages use
-      // the Brand name through the names rule (shared/businessNames.js).
+      // The venue's own name is not copied: left empty, its pages use the
+      // Brand name through the names rule (shared/businessNames.js).
       return api.patch(`/website/config?venue_id=${venueId}`, {
         use_brand_override: true,
         tagline:          tenantSite.tagline ?? null,
@@ -279,170 +193,172 @@ export function BrandSection({ venues, allConfigs }) {
       qc.invalidateQueries({ queryKey: ['website-config', venueId] })
       refreshNames()
       setTarget(venueId)
-      setAddingVenueId('')
+      setAdding(null)
     },
   })
 
-  const removeOverride = useMutation({
+  const stopOwn = useMutation({
     mutationFn: (venueId) => api.patch(`/website/config?venue_id=${venueId}`, { use_brand_override: false }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['website-configs'] })
       refreshNames()
       setTarget(null)
-      setRemoving(false)
+      setStopping(false)
     },
   })
 
-  const showSelector = venues.length > 1
+  const show = v => leave(() => { stopOwn.reset(); setStopping(false); setTarget(v || null) })
 
   return (
-    <div className="space-y-5">
-      {showSelector && (
-        <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={() => setTarget(null)}
-            className={cn('h-9 px-3 rounded-full text-sm font-medium touch-manipulation border',
-              target === null ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent')}>
-            Whole website
-          </button>
-          {overrideVenues.map(v => (
-            <button key={v.id} type="button" onClick={() => setTarget(v.id)}
-              className={cn('h-9 px-3 rounded-full text-sm font-medium touch-manipulation border',
-                target === v.id ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent')}>
-              {v.name}
-            </button>
-          ))}
-          {availableVenues.length > 0 && (
-            addingVenueId !== '__open__' ? (
-              <button type="button" onClick={() => setAddingVenueId('__open__')}
-                className="h-9 px-3 rounded-full text-sm font-medium touch-manipulation border border-dashed text-muted-foreground hover:bg-accent inline-flex items-center gap-1">
-                <Plus className="w-3.5 h-3.5" /> Give a location its own look
-              </button>
-            ) : (
-              <div className="flex items-center gap-1.5">
-                <select autoFocus value="" onChange={e => e.target.value && addOverride.mutate(e.target.value)}
-                  className="h-9 rounded-full border bg-background px-3 text-sm touch-manipulation">
-                  <option value="">Choose a venue…</option>
-                  {availableVenues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-                <button type="button" onClick={() => setAddingVenueId('')}
-                  className="h-9 w-9 rounded-full border hover:bg-accent inline-flex items-center justify-center touch-manipulation">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )
+    <div className="space-y-4">
+      {venues.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {withOwn.length > 0 && (
+            <Segmented label="Whose look" value={target || ''} onChange={show}
+              options={[{ value: '', label: 'The whole website' }, ...withOwn.map(v => ({ value: v.id, label: v.name }))]} />
+          )}
+          {canManage && without.length > 0 && (
+            <Btn onClick={() => leave(() => { addOwn.reset(); setAdding('') })}><Plus className="w-4 h-4" /> Give a venue its own look</Btn>
           )}
         </div>
       )}
 
-      {showSelector && target != null && (
-        <div className="flex items-center justify-between bg-muted/40 border rounded-xl px-4 py-2.5">
-          <p className="text-xs text-muted-foreground">
-            {venues.find(v => v.id === target)?.name}&apos;s location page has its own look, independent of the group&apos;s brand.
-          </p>
-          {removing ? (
-            <span className="flex items-center gap-2 text-xs">
-              Stop this location's own look and use the group's brand again?
-              <button type="button" onClick={() => removeOverride.mutate(target)}
-                className="text-destructive font-medium hover:underline">Yes, remove</button>
-              <button type="button" onClick={() => setRemoving(false)} className="text-muted-foreground hover:underline">Cancel</button>
-            </span>
-          ) : (
-            <button type="button" onClick={() => setRemoving(true)}
-              className="text-xs text-destructive hover:underline shrink-0 ml-3">Remove override</button>
-          )}
-        </div>
+      {adding != null && (
+        <Modal title="A look of its own" onClose={() => setAdding(null)} dirty={false}
+          footer={<>
+            <Btn kind="main" busy={addOwn.isPending} disabled={!adding || !tenantSite} onClick={() => addOwn.mutate(adding)}>Give it its own look</Btn>
+            <Btn onClick={() => setAdding(null)}>Cancel</Btn>
+          </>}>
+          <p className="text-sm">It starts as a copy of the group&apos;s brand. What you change after that shows on this venue&apos;s page only.</p>
+          <Field label="Venue">
+            <Pick className="w-full" value={adding} onChange={setAdding}>
+              <option value="">Choose a venue</option>
+              {without.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </Pick>
+          </Field>
+          <ErrorNote error={addOwn.error} />
+        </Modal>
       )}
 
-      {target == null ? (
+      {target && venue && (stopping ? (
+        <Ask title={'Stop ' + venue.name + '\'s own look?'} yes="Yes, use the group's brand" busy={stopOwn.isPending} error={stopOwn.error}
+          text="Its page goes back to the group's brand: the name at once, the rest when you publish. What was set here isn't kept for next time."
+          onYes={() => stopOwn.mutate(target)} onNo={() => setStopping(false)} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-background px-4 py-3">
+          <p className="text-sm flex-1 min-w-[14rem]">{venue.name}&apos;s page has a look of its own. A change to the group&apos;s brand doesn&apos;t reach it.</p>
+          {canManage && <Btn onClick={() => { stopOwn.reset(); setStopping(true) }}>Stop its own look</Btn>}
+        </div>
+      ))}
+
+      {!target ? (
         <>
-          <div className="bg-background border rounded-xl px-5 py-4 flex flex-wrap items-center gap-3" data-testid="website-brand-moved">
-            <Palette className="w-5 h-5 text-primary shrink-0" />
-            <p className="text-sm flex-1 min-w-[220px]">
-              The name, logo, colours and fonts are your brand: set them on <strong>Brand &amp; theme</strong>.
-              The website shows a new name at once, and a new logo, colours or fonts after you publish it.
-            </p>
-            <Link to="/brand" className="min-h-[44px] px-4 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-1.5 touch-manipulation hover:bg-muted">
-              Open Brand &amp; theme
-            </Link>
-          </div>
+          <PageLink to="/brand" icon={Palette} title="The name, logo, colours and fonts are on Brand & theme" label="Open Brand & theme" testId="website-brand-moved">
+            The website shows a new name at once, and a new logo, colours or fonts when you publish it.
+          </PageLink>
           <BrandIdentitySection part="site" />
           <BrandLayoutSection venueId={null} />
         </>
       ) : (
         <>
-          <BrandIdentitySection venueId={target} part="all" />
-          <BrandThemeSection venueId={target} />
-          <BrandLayoutSection venueId={target} />
+          <BrandIdentitySection key={'name:' + target} venueId={target} part="all" />
+          <BrandThemeSection key={'look:' + target} venueId={target} />
+          <BrandLayoutSection key={'layout:' + target} venueId={target} />
         </>
       )}
     </div>
   )
 }
 
-// ── Brand defaults sections ─────────────────────────────────
+// ── The saved brand, and saving some of it ─────────────────────
 
 // Which identity fields each place edits: the group's brand (Brand & theme
-// page), the website's sharing picture (Website > Look & layout) or a
-// location's own website look (its own Site name and every field but the
-// group's name). The group has no Site name of its own: the website is
-// called by the Brand name (migration 338 dropped tenant_site.site_name).
+// page), the website's sharing picture (Website, Look and layout) or a
+// venue's own look (its own name and every field but the group's name). The
+// group has no website name of its own: the website is called by the Brand
+// name (migration 338 dropped tenant_site.site_name).
 const IDENTITY_PARTS = {
   brand: ['brand_name', 'tagline', 'logo_url', 'favicon_url'],
   site:  ['og_image_url'],
   all:   ['site_name', 'tagline', 'logo_url', 'favicon_url', 'og_image_url'],
 }
 
-export function BrandIdentitySection({ venueId = null, part = 'all', title, description }) {
+function useBrandRow(venueId, enabled = true) {
   const api = useApi()
-  const qc  = useQueryClient()
-  const isVenue  = !!venueId
-  const fields = IDENTITY_PARTS[part] || IDENTITY_PARTS.all
-  // A location has no Brand name of its own, the group no Site name.
-  const has = k => fields.includes(k) && !(isVenue && k === 'brand_name') && !(!isVenue && k === 'site_name')
-  const queryKey = isVenue ? ['website-config', venueId] : ['brand-defaults']
-  const { data: brand = NOT_LOADED } = useQuery({
+  const qc = useQueryClient()
+  const queryKey = venueId ? ['website-config', venueId] : ['brand-defaults']
+  const { data, error } = useQuery({
     queryKey,
-    queryFn: () => isVenue ? api.get(`/website/config?venue_id=${venueId}`) : api.get('/website/brand-defaults'),
+    queryFn: () => venueId ? api.get(`/website/config?venue_id=${venueId}`) : api.get('/website/brand-defaults'),
+    enabled,
   })
-  const hasBrand = !!brand?.id
+  const row = data || NOT_LOADED
+  return {
+    row, ready: !!data, error: data ? null : error,
+    send: body => venueId ? api.patch(`/website/config?venue_id=${venueId}`, body)
+      : row.id ? api.patch('/website/brand-defaults', body) : api.post('/website/brand-defaults', body),
+    // The saved copy at once, so the boxes never show the old words in between; then the server's.
+    wrote: body => {
+      qc.setQueryData(queryKey, old => (old ? { ...old, ...body } : old))
+      qc.invalidateQueries({ queryKey })
+      qc.invalidateQueries({ queryKey: venueId ? ['website-configs'] : ['tenant-site'] })
+      qc.invalidateQueries({ queryKey: ['publish-status'] })
+    },
+    // A copy asked for before the save must not land after it.
+    before: () => qc.cancelQueries({ queryKey }),
+  }
+}
+
+// The form, and beside it the Save with the brand as it would look under it:
+// both stay on screen while the form scrolls. Without `side` the form is alone.
+function Beside({ side, children }) {
+  if (!side) return <div className="space-y-4">{children}</div>
+  return (
+    <div className="grid gap-4 items-start min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] min-[1000px]:gap-6">
+      <div className="space-y-4 min-w-0">{children}</div>
+      <div className="space-y-4 min-w-0 min-[1000px]:sticky min-[1000px]:top-0">{side}</div>
+    </div>
+  )
+}
+
+function SaveBrand({ form, save, label, testid }) {
+  return (
+    <SaveRow dirty={form.dirty} mutation={save} onSave={() => save.mutate(form.values)} label={label} testid={testid}>
+      {form.dirty && !save.isPending && <Btn kind="quiet" onClick={() => { save.reset(); form.undo() }}><Undo2 className="w-4 h-4" /> Undo changes</Btn>}
+    </SaveRow>
+  )
+}
+
+export function BrandIdentitySection({ venueId = null, part = 'all', title, description, onDirty, onDraft, beside }) {
+  const { canManage } = usePermission('website')
+  const isVenue  = !!venueId
+  const { row, ready, error, send, wrote, before } = useBrandRow(venueId)
+  // A venue has no Brand name of its own, the group no website name.
+  const fields = useMemo(() => (IDENTITY_PARTS[part] || IDENTITY_PARTS.all)
+    .filter(k => !(isVenue && k === 'brand_name') && !(!isVenue && k === 'site_name')), [part, isVenue])
+  const has = k => fields.includes(k)
   // The names as the site has them (the one rule), for the "Using" lines
   // under the name boxes, worked out again as the boxes are typed in.
   const { data: names = null } = useWebsiteNames(venueId)
   const refreshNames = useRefreshNames()
-  const initial = useMemo(() => Object.fromEntries(fields.map(k => [k, brand[k] ?? ''])), [brand, fields])
-  const [state, setState] = useState(initial)
-  useEffect(() => setState(initial), [initial])
-  const dirty = JSON.stringify(state) !== JSON.stringify(initial)
-  const [saveError, setSaveError]   = useState(null)
-  const [savedFlash, setSavedFlash] = useState(false)
+  const saved = useMemo(() => Object.fromEntries(fields.map(k => [k, row[k] ?? ''])), [row, fields])
+  const form = useEdits(saved)
+  const state = form.values
+  const { dirty } = form
+  useEffect(() => { onDirty?.(dirty) }, [dirty])   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Only this part's fields; empty = not set.
   const save = useMutation({
-    mutationFn: () => {
-      // Only this card's fields; empty = not set.
-      const body = {}
-      for (const k of fields) if (has(k)) body[k] = state[k] === '' ? null : state[k]
-      if (isVenue) return api.patch(`/website/config?venue_id=${venueId}`, body)
-      return hasBrand ? api.patch('/website/brand-defaults', body)
-                      : api.post('/website/brand-defaults', body)
-    },
-    onMutate: () => { setSaveError(null); setSavedFlash(false) },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey })
-      qc.invalidateQueries({ queryKey: isVenue ? ['website-configs'] : ['tenant-site'] })
+    mutationFn: values => send(Object.fromEntries(fields.map(k => [k, values[k] === '' ? null : values[k]]))),
+    onMutate: before,
+    onSuccess: (_row, values) => {
+      wrote(Object.fromEntries(fields.map(k => [k, values[k] === '' ? null : values[k]])))
       if (has('brand_name') || has('site_name')) refreshNames()
-      setSavedFlash(true)
-      setTimeout(() => setSavedFlash(false), 2000)
-    },
-    onError: (e) => {
-      // Surface the API error so silent failures stop being invisible.
-      const msg = e?.body?.error || e?.message || 'Save failed'
-      setSaveError(msg)
-      // eslint-disable-next-line no-console
-      console.error('Brand identity save failed:', e)
+      if (form.kept(values)) save.reset()   // typed while it was saving: not saved yet
     },
   })
 
-  const field = k => v => setState(s => ({ ...s, [k]: v }))
+  const field = k => v => form.put(k, v || '')
   // The names as they would be with what is typed (shared/businessNames.js).
   const typedBrand = names && businessNames({ account_name: names.account, brand_name: state.brand_name }).brand
   const brandUsing = has('brand_name') && typedBrand ? usingLine(typedBrand, 'brand') : null
@@ -451,209 +367,186 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
     account_name: names.account, brand_name: savedBrandName,
     location: { site_name: state.site_name, use_brand_override: true },
   }).website
+  const shownName = (isVenue ? typedSite?.name : typedBrand?.name) || names?.website?.name || 'Your restaurant'
+  const { tagline = '', logo_url: logo = '' } = state
+  useEffect(() => { if (ready) onDraft?.({ name: shownName, tagline, logo }) }, [ready, shownName, tagline, logo])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (error) return <ErrorNote error={error} />
+  if (!ready) return <Spinner />
+  const saveRow = canManage && <SaveBrand form={form} save={save} label={part === 'site' ? 'Save the sharing picture' : 'Save'} testid="brand-identity-save" />
   return (
-    <div className="space-y-5">
-      <SectionCard title={title || (part === 'site' ? 'Sharing picture' : 'Brand identity')}
-        description={description || (isVenue
-          ? "This location's own website identity, independent of the group's brand."
-          : part === 'site'
-            ? 'The picture shown when a page is shared.'
-            : 'Your brand everywhere: the website, gift vouchers, loyalty, emails and printed menus.')}>
+    <Beside side={beside && <>
+      {saveRow}
+      <BrandPreview theme={mergeTheme(beside.theme || row.theme)} name={shownName} tagline={tagline} logo={logo} />
+    </>}>
+      <Section title={title || (part === 'site' ? 'Sharing picture' : isVenue ? 'Its name and logo' : 'Name and logo')}
+        hint={description || (isVenue ? 'This venue\'s own, apart from the group\'s brand.'
+          : part === 'site' ? 'What people see when someone shares a page of the website.'
+            : 'On the website, gift vouchers, loyalty, emails, printed menus and reports.')}>
         {has('brand_name') && (
-          <FormRow label="Brand name" hint="Your group's name: on the website, gift vouchers, loyalty, emails, printed menus and reports.">
-            <TextInput value={state.brand_name} data-testid="brand-name" onChange={e => field('brand_name')(e.target.value)}
-              placeholder={names?.account || ''} />
+          <div>
+            <Field label="Brand name">
+              <input className={inputCls} value={state.brand_name} maxLength={200} data-testid="brand-name" onChange={e => field('brand_name')(e.target.value)}
+                placeholder={names?.account || ''} />
+            </Field>
             {brandUsing && (
               <p className="text-xs text-muted-foreground mt-1" data-testid="brand-name-using">
-                {brandUsing}. Macaroonie sets the account name; type a Brand name to use another.
+                {brandUsing}. Macaroonie set that one up; type a Brand name to use another.
               </p>
             )}
-          </FormRow>
+          </div>
         )}
         {has('site_name') && (
-          <FormRow label="Site name" hint="This location's name on its own pages: the header, footer, browser tab and search results.">
-            <TextInput value={state.site_name} onChange={e => field('site_name')(e.target.value)}
-              placeholder={names?.brand?.name || ''} data-testid="location-site-name" />
+          <div>
+            <Field label="Name on its pages">
+              <input className={inputCls} value={state.site_name} maxLength={200} onChange={e => field('site_name')(e.target.value)}
+                placeholder={names?.brand?.name || ''} data-testid="location-site-name" />
+            </Field>
             {typedSite && usingLine(typedSite, 'location') && (
               <p className="text-xs text-muted-foreground mt-1" data-testid="location-site-name-using">{usingLine(typedSite, 'location')}</p>
             )}
-          </FormRow>
+          </div>
         )}
         {has('tagline') && (
-          <FormRow label="Tagline" hint="A short line under the brand name, e.g. in the website header.">
-            <TextInput value={state.tagline} data-testid="brand-tagline" onChange={e => field('tagline')(e.target.value)} />
-          </FormRow>
+          <Field label="Tagline" hint={'A short line under the name, in the website\'s header. ' + (isVenue ? 'Empty: the group\'s.' : 'Leave it empty for none.')}>
+            <input className={inputCls} value={state.tagline} maxLength={300} data-testid="brand-tagline" onChange={e => field('tagline')(e.target.value)} />
+          </Field>
         )}
-        {has('logo_url') && <FormRow label="Logo"><ImageField url={state.logo_url} onChange={v => field('logo_url')(v || '')} /></FormRow>}
+        {has('logo_url') && <Field group label="Logo"><ImageField contain url={state.logo_url} onChange={field('logo_url')} hint={isVenue ? 'With none here, the group\'s shows.' : undefined} /></Field>}
         {has('favicon_url') && (
-          <FormRow label="Favicon"><ImageField url={state.favicon_url} accept="image/*,.ico"
-            hint="The small picture in the browser tab. An .ico, PNG or SVG file, square, at least 48 x 48 pixels."
-            onChange={v => field('favicon_url')(v || '')} /></FormRow>
+          <Field group label="Browser icon">
+            <ImageField contain url={state.favicon_url} accept="image/*,.ico" onChange={field('favicon_url')}
+              hint="The small square picture in the browser's tab: a PNG, SVG or ICO file, 48 by 48 pixels or more." />
+          </Field>
         )}
         {has('og_image_url') && (
-          <FormRow label="Social preview image" hint="Shown when a page is shared on social media or in a message.">
-            <ImageField url={state.og_image_url} onChange={v => field('og_image_url')(v || '')} />
-          </FormRow>
+          <Field group label={part === 'site' ? 'Picture' : 'Sharing picture'}>
+            <ImageField url={state.og_image_url} onChange={field('og_image_url')}
+              hint={part === 'site' ? undefined : 'What people see when someone shares its page.'} />
+          </Field>
         )}
-      </SectionCard>
-      {saveError && (
-        <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3">
-          <strong>Save failed:</strong> {saveError}
-        </div>
-      )}
-      {savedFlash && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-md px-4 py-2">
-          ✓ Saved
-        </div>
-      )}
-      <SaveBar dirty={dirty} saving={save.isPending} error={save.error}
-        onReset={() => setState(initial)} onSave={() => save.mutate()} />
-    </div>
+      </Section>
+      {!beside && saveRow}
+    </Beside>
   )
 }
 
-export function BrandThemeSection({ venueId = null, onSaved }) {
-  const api = useApi()
+// ── Colours and fonts ──────────────────────────────────────────
+
+function Slider({ label, says, value, onChange, min, max, step = 1 }) {
+  return (
+    <label className="block">
+      <span className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-medium">{label}</span><span className="text-muted-foreground tabular-nums">{says}</span>
+      </span>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))}
+        className="w-full h-12 touch-manipulation accent-[hsl(var(--primary-ink,var(--primary)))]" />
+    </label>
+  )
+}
+
+export function BrandThemeSection({ venueId = null, onSaved, onDirty, onDraft, beside, fonts = true }) {
   const qc  = useQueryClient()
   const { canManage } = usePermission('website')
   const isVenue  = !!venueId
-  const queryKey = isVenue ? ['website-config', venueId] : ['brand-defaults']
-  const { data: brand = NOT_LOADED } = useQuery({
-    queryKey,
-    queryFn: () => isVenue ? api.get(`/website/config?venue_id=${venueId}`) : api.get('/website/brand-defaults'),
-  })
-  const hasBrand = !!brand?.id
-  // The preview shows the website name (the one rule): this location's own
+  const { row, ready, error, send, wrote, before } = useBrandRow(venueId)
+  // The preview shows the website name (the one rule): this venue's own
   // while it uses its own look, else the Brand name.
   const { data: names = null } = useWebsiteNames(venueId)
-  const [theme, setTheme] = useState(() => mergeTheme(brand.theme))
-  const baseline = useMemo(() => mergeTheme(brand.theme), [brand.theme])
-  useEffect(() => setTheme(mergeTheme(brand.theme)), [brand.theme])
-  const dirty = JSON.stringify(theme) !== JSON.stringify(baseline)
-  const [saveError, setSaveError]   = useState(null)
-  const [savedFlash, setSavedFlash] = useState(false)
+  // A venue's empty tagline or logo is the group's on its pages (mergeLocationConfig()).
+  const { row: group } = useBrandRow(null, isVenue)
+  const saved = useMemo(() => flat(mergeTheme(row.theme)), [row.theme])
+  const form = useEdits(saved)
+  const theme = useMemo(() => nested(form.values), [form.values])
+  const { dirty } = form
+  useEffect(() => { onDirty?.(dirty) }, [dirty])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ready) onDraft?.(theme) }, [ready, theme])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
-    mutationFn: () => {
-      // The older single colour and font fields follow the theme (emails,
-      // the guest booking page and printed menus still read them).
-      const body = { theme, primary_colour: theme.colors.primary, font_family: theme.typography.body_font }
-      if (isVenue) return api.patch(`/website/config?venue_id=${venueId}`, body)
-      return hasBrand ? api.patch('/website/brand-defaults', body)
-                      : api.post('/website/brand-defaults', body)
+    // The older single colour and font fields follow the theme (emails, the
+    // guest booking page and printed menus still read them).
+    mutationFn: values => {
+      const t = nested(values)
+      return send({ theme: t, primary_colour: t.colors.primary, font_family: t.typography.body_font })
     },
-    onMutate: () => { setSaveError(null); setSavedFlash(false) },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey })
-      qc.invalidateQueries({ queryKey: isVenue ? ['website-configs'] : ['tenant-site'] })
+    onMutate: before,
+    onSuccess: (_row, values) => {
+      const t = nested(values)
+      wrote({ theme: t, primary_colour: t.colors.primary, font_family: t.typography.body_font })
       if (!isVenue) qc.invalidateQueries({ queryKey: ['me'] })
-      setSavedFlash(true)
-      setTimeout(() => setSavedFlash(false), 2000)
+      if (form.kept(values)) save.reset()   // changed while it was saving: not saved yet
       onSaved?.()
-    },
-    onError: (e) => {
-      const msg = e?.body?.error || e?.message || 'Save failed'
-      setSaveError(msg)
-      // eslint-disable-next-line no-console
-      console.error('Brand theme save failed:', e)
     },
   })
 
-  function setPath(section, key, value) {
-    setTheme(t => ({ ...t, [section]: { ...t[section], [key]: value } }))
-  }
-  // A preset sets colours and fonts only (the background picture stays).
-  function applyPreset(p) {
-    setTheme(t => mergeTheme({
-      ...t,
-      colors:     { ...t.colors, ...p.theme.colors },
-      typography: { ...t.typography, ...p.theme.typography },
-    }))
-  }
+  if (error) return <ErrorNote error={error} />
+  if (!ready) return <Spinner />
+  const { colors, typography } = theme
+  const problems = colourProblems(colors)
+  const colour = k => v => form.put('colors.' + k, v)
+  const type = k => v => form.put('typography.' + k, v)
+  // A ready-made look sets colours and fonts only (the background picture stays).
+  const pickIdea = p => form.putAll(flat(p.theme))
+  const look = <BrandPreview theme={theme} name={beside?.name || names?.website?.name || 'Your restaurant'}
+    tagline={beside ? beside.tagline : row.tagline || group.tagline} logo={beside ? beside.logo : row.logo_url || group.logo_url}
+    className={beside ? undefined : 'max-w-md'} />
+  const saveRow = canManage && <SaveBrand form={form} save={save} label="Save colours and fonts" testid="brand-theme-save" />
 
   return (
-    <div className="space-y-5">
-      <SectionCard title="Theme ideas"
-        description="Make a theme from your logo or a photo and a few words, or start from a ready-made one. It fills in the colours and fonts below; nothing changes until you save.">
-        {canManage && (
-          <ThemeMakerButton target="website" current={theme}
-            onApply={kit => setTheme(t => mergeTheme(websiteThemeFromKit(kit, t)))} />
-        )}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3" data-testid="theme-presets">
-          {THEME_PRESETS.map(p => (
-            <button key={p.key} type="button" onClick={() => applyPreset(p)}
-              className="border rounded-lg p-3 text-left hover:border-primary min-h-[48px] touch-manipulation">
-              <div className="flex gap-1 mb-2">
-                <div className="w-6 h-6 rounded" style={{ background: p.theme.colors.primary }} />
-                <div className="w-6 h-6 rounded" style={{ background: p.theme.colors.accent }} />
-                <div className="w-6 h-6 rounded border" style={{ background: p.theme.colors.background }} />
-                <div className="w-6 h-6 rounded" style={{ background: p.theme.colors.text }} />
-              </div>
-              <p className="text-sm font-medium">{p.label}</p>
-              <p className="text-xs text-muted-foreground">{p.description}</p>
-            </button>
+    <Beside side={beside && <>{saveRow}{look}</>}>
+      {canManage && (
+        <Section title="Start from an idea" hint="It fills in the colours and fonts below. Nothing changes until you save."
+          actions={<ThemeMakerButton target="website" current={theme} label="Make it from a picture" filled={dirty}
+            onApply={kit => form.putAll(flat(mergeTheme(websiteThemeFromKit(kit, theme))))} />}>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-testid="theme-presets">
+            {THEME_PRESETS.map(p => (
+              // kit-ok: a ready-made look, the whole tile is one tap target
+              <button key={p.key} type="button" onClick={() => pickIdea(p)}
+                className="border bg-background rounded-lg p-3 text-left flex flex-col items-start hover:border-primary min-h-[48px] touch-manipulation">
+                <span className="flex gap-1 mb-2" aria-hidden="true">
+                  {['primary', 'accent', 'background', 'text'].map(k => <span key={k} className="w-6 h-6 rounded border" style={{ background: p.theme.colors[k] }} />)}
+                </span>
+                <span className="block text-sm font-medium">{p.label}</span>
+                <span className="block text-xs text-muted-foreground">{p.description}</span>
+              </button>
+            ))}
+          </div>
+        </Section>
+      )}
+      {!beside && look}
+      <Section title="Colours" hint={isVenue ? 'This venue\'s own, apart from the group\'s brand.' : 'The website uses them, and kiosks, menu screens and printed menus offer them.'}>
+        <div className="grid sm:grid-cols-2 gap-x-6 gap-y-4">
+          {BRAND_COLOURS.map(c => (
+            <ColourPicker key={c.key} label={c.label} hint={c.hint} warning={problems[c.key]} themeSwatches={false}
+              value={colors[c.key]} onChange={v => v && colour(c.key)(v)} testId={'brand-colour-' + c.key} />
           ))}
         </div>
-      </SectionCard>
-      <ThemePreview theme={theme} siteName={names?.website?.name || 'Your restaurant'} />
-      <SectionCard title="Colours"
-        description={isVenue
-          ? "This location's own website colours, independent of the group's brand."
-          : 'Your brand colours: the website uses them, and every designer (kiosks, menu screens, printed menus) offers them.'}>
-        <ColourField label="Primary" value={theme.colors.primary} onChange={v => setPath('colors', 'primary', v)} />
-        <ColourField label="Accent" value={theme.colors.accent} onChange={v => setPath('colors', 'accent', v)} />
-        <ColourField label="Background" value={theme.colors.background} onChange={v => setPath('colors', 'background', v)} />
-        <div>
-          <label className="text-sm font-medium block mb-1">Background image</label>
-          <p className="text-xs text-muted-foreground mb-2">Optional. Sits behind the background colour on every page — covers the viewport and stays fixed while scrolling.</p>
-          <ImageField url={theme.colors.background_image} onChange={v => setPath('colors', 'background_image', v)} />
-        </div>
-        <ColourField label="Surface" value={theme.colors.surface} onChange={v => setPath('colors', 'surface', v)} />
-        <ColourField label="Text" value={theme.colors.text} onChange={v => setPath('colors', 'text', v)} />
-        <ColourField label="Muted" value={theme.colors.muted} onChange={v => setPath('colors', 'muted', v)} />
-        <ColourField label="Border" value={theme.colors.border} onChange={v => setPath('colors', 'border', v)} />
-      </SectionCard>
-      <SectionCard title="Fonts">
-        <FormRow label="Heading font">
-          <FontPicker fonts={FONT_OPTIONS}
-            value={theme.typography.heading_font}
-            onChange={f => setPath('typography', 'heading_font', f)} />
-        </FormRow>
-        <FormRow label="Body font">
-          <FontPicker fonts={FONT_OPTIONS}
-            value={theme.typography.body_font}
-            onChange={f => setPath('typography', 'body_font', f)} />
-        </FormRow>
-        <FormRow label="Accent font"
-          hint="The handwritten touches: the hero's accent words, a dish list's column headings, the story stamp, and any block whose font you set to Accent.">
-          <FontPicker fonts={FONT_OPTIONS}
-            value={themeFonts(theme.typography).accent}
-            onChange={f => setPath('typography', 'script_font', f)} />
-        </FormRow>
-        <SliderField label="Base font size" unit="px" min={12} max={22} value={theme.typography.base_size_px} onChange={v => setPath('typography', 'base_size_px', v)} />
-        <SliderField label="Heading scale" unit="x" min={1.0} max={1.8} step={0.05} value={theme.typography.heading_scale} onChange={v => setPath('typography', 'heading_scale', v)} />
-      </SectionCard>
-      {saveError && (
-        <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3">
-          <strong>Save failed:</strong> {saveError}
-        </div>
+        <Field group label="Picture behind the page" hint="Optional. It fills the screen behind every page and stays still as people scroll.">
+          <ImageField url={colors.background_image} onChange={v => colour('background_image')(v || null)} />
+        </Field>
+      </Section>
+      <Section title="Fonts">
+        <Field group label="Headings">
+          <FontPicker label="Font for headings" fonts={FONT_OPTIONS} value={typography.heading_font} onChange={type('heading_font')} />
+        </Field>
+        <Field group label="Text">
+          <FontPicker label="Font for text" fonts={FONT_OPTIONS} value={typography.body_font} onChange={type('body_font')} />
+        </Field>
+        <Field group label="Accent" hint="Handwritten touches, such as the words over a big picture and a dish list's headings.">
+          <FontPicker label="Accent font" fonts={FONT_OPTIONS} value={themeFonts(typography).accent} onChange={type('script_font')} />
+        </Field>
+        <Slider label="Size of the text" says={typography.base_size_px + ' px'} min={12} max={22}
+          value={typography.base_size_px} onChange={type('base_size_px')} />
+        <Slider label="Size of headings" says={typography.heading_scale < 1.15 ? 'Close to the text' : typography.heading_scale < 1.4 ? 'Standard' : 'Large'}
+          min={1.0} max={1.8} step={0.05} value={typography.heading_scale} onChange={type('heading_scale')} />
+      </Section>
+      {canManage && (
+        <Btn kind="quiet" onClick={() => form.putAll(STANDARD)}><RotateCcw className="w-4 h-4" /> Start again from the standard look</Btn>
       )}
-      {savedFlash && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-md px-4 py-2">
-          ✓ Saved
-        </div>
-      )}
-      <div className="flex items-center justify-between pt-2 border-t">
-        <button type="button" onClick={() => setTheme(structuredClone(DEFAULT_THEME))}
-          className="text-xs text-muted-foreground hover:text-foreground px-3 py-1.5">Reset to defaults</button>
-        <button type="button" onClick={() => save.mutate()} disabled={!dirty || save.isPending} data-testid="brand-theme-save"
-          className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50">
-          {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {isVenue ? 'Save colours and fonts' : 'Save brand colours and fonts'}
-        </button>
-      </div>
-      {/* The group's own font files (brand fonts): uploaded and removed on
-          their own, so the card sits below the theme's Save, not above it. */}
-      {!isVenue && <BrandFontsCard />}
-    </div>
+      {!beside && saveRow}
+      {/* The group's own font files: uploaded and removed on their own, so
+          they sit below the colours' and fonts' Save, not above it. */}
+      {fonts && !isVenue && <BrandFontsCard />}
+    </Beside>
   )
 }

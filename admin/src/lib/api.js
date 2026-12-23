@@ -223,10 +223,12 @@ export function useApi() {
     const token = await getToken()
     return sharedRetry(async () => {
       const fd    = new FormData()
-      fd.append('file', file)
+      // The fields go first: a route that checks the file as it arrives (its
+      // type, for a kind: POST /website/upload) has read only what came before it.
       for (const [k, v] of Object.entries(extraFields)) {
         if (v != null) fd.append(k, String(v))
       }
+      fd.append('file', file)
       const res = await fetch(`${BASE}${path}`, {
         method: 'POST',
         headers: authHeaders(token),   // do NOT set Content-Type; fetch handles the boundary

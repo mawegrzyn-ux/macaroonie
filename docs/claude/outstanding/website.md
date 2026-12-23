@@ -46,8 +46,8 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 
 **121. Website builder: small things the B0 to B2 review found, older than it** *(noted 4 Dec 2026)*
 - `formatPence()` (`shared/orderPricing.js`) knows the symbols for GBP, EUR and USD only; a location in another currency shows a bare number with no symbol on the menu block. Not the website's file: a change there goes to the ordering area.
-- The block picker's search box takes focus as it opens, which raises the on-screen keyboard on a tablet and hides half the list.
-- The block toolbar's buttons are 26 px and a block's drag handle 28 px, under the 48 px rule; they sit over the block and grow into it if made bigger, so they need a design of their own (D1 is the place).
+- ~~The block picker's search box takes focus as it opens, which raises the on-screen keyboard on a tablet and hides half the list.~~ Done 23 Dec 2026 (Counter step 10): only where there is a mouse.
+- ~~The block toolbar's buttons are 26 px and a block's drag handle 28 px, under the 48 px rule; they sit over the block and grow into it if made bigger, so they need a design of their own (D1 is the place).~~ Done 23 Dec 2026 (Counter step 10): keys of 64 by 54 px in the margin beside the block (`canvas/BlockShell.jsx`).
 - ~~Pages & modals shows a LIVE badge on a page marked Draft when the site is live.~~ Gone with nested pages (22 Dec 2026): All pages, All modals and the builder's menu show Draft on a page not published, and no LIVE tag.
 - At 1015 px the sidebar's menu button sits over the Publish button's corner in the builder's side panel.
 - In a very short panel the link picker's list keeps a 200 px floor and can run past the bottom of the screen.
@@ -56,7 +56,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - ~~Button and menu links on the site are written as typed~~ Done 4 Dec 2026: `siteLink()` in `shared/links.js` (item 123 has what is left).
 - White text and icons on the accent band: the default accents (`#f4a7b9` in `head.eta`, `#e8a87c` in the theme kit) give about 2:1. The theme kit has `accent_text`, but the site and the builder (`head.eta`, `ThemeFrame.jsx`) set no variable for it; with one (`--c-on-accent` from `inkOn()`), the CTA strip's accent band in `shared/ctaBlock.js` would use it. The same holds for any block that writes white on the accent.
 - `var(--btn-radius)` is not a theme variable (the theme sets `--btn-r`), so these buttons ignore the theme's corners: `find_us.eta`, `promo_cta.eta` and `canvas/dataBlocks.jsx` (website), `allergens.eta` (menus), `loyalty_cta.eta` (loyalty).
-- Other block editors still have their own `Check` (`PromoCtaEditor.jsx`, `OnlineOrderingEditor.jsx`) and inputs under 48 px or without `touch-manipulation` (`HeroEditor.jsx`); move them to `Pills` / `Check` in `website-builder/shared.jsx`. The colour swatches in `ThemeColourPicker.jsx` (the Heading block's colours and others) are under 48 px too.
+- ~~Other block editors still have their own `Check` (`PromoCtaEditor.jsx`, `OnlineOrderingEditor.jsx`) and inputs under 48 px or without `touch-manipulation` (`HeroEditor.jsx`); move them to `Pills` / `Check` in `website-builder/shared.jsx`. The colour swatches in `ThemeColourPicker.jsx` (the Heading block's colours and others) are under 48 px too.~~ Done 23 Dec 2026 (Counter step 10): every block editor is drawn with `editors/parts.jsx` on the office kit.
 - One small speck of the old crop is left beside the small chilli icon (`icon-chilli-small.png`), visible only at the large size.
 
 **123. Website: what the link check left** *(noted 4 Dec 2026)*
@@ -79,7 +79,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The keyboard undo stands aside while any dialog is open (`aria-modal`, `role="dialog"`); a dialog that has neither (some older pickers) still lets Ctrl+Z through to the page.
 
 **125. Website builder: what L1 left** *(noted 4 Dec 2026)*
-- At 1015 px with the block settings open, the canvas is about 300 px wide: columns side by side are squeezed (Full screen gives the page more room). The desktop preview never stacks, by design.
+- ~~At 1015 px with the block settings open, the canvas is about 300 px wide: columns side by side are squeezed (Full screen gives the page more room). The desktop preview never stacks, by design.~~ Done 23 Dec 2026 (Counter step 10): the settings lie over the page there, so it keeps its width.
 - Other blocks still switch at a window width (`@media`): Tabs' accordion on phones, the menu, dish list, reviews band and story partials. The mobile preview doesn't show those; D1's wrapper is the place to move them onto container queries.
 - Four columns have equal widths only; three-column widths are the wide middle, left or right.
 - A block moved into a column keeps its saved Container width (the row is hidden in its settings, and inside a column every width draws the same), except the eight `CAPPED_WIDTH_BLOCKS` (FAQ, Allergens, PDF menus, Loyalty, AI chat, Contact, Opening hours, Guestplan): their partials cap their own width by it, so they keep the row inside a column. D1's style model should drop those caps.
@@ -133,8 +133,8 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The builder offers Lock by the account's role (`usePermission().isOwnerOrAdmin`, from `/me`), not the PIN person's on a shared office device: an admin account with an operator signed in by PIN sees Lock, and the API refuses the save (403 `locked_blocks`). `/me` doesn't report the PIN person's role for any page yet.
 - Move up and down step over a Tabs block (into a Columns block's column, not into a tab); Move to lists the tabs.
 - The outline shows every tab's blocks, but the canvas still shows the open tab only: selecting a block in a closed tab from the outline doesn't open its tab.
-- At 1015 px the builder's toolbar still wraps onto two rows while Back to saved shows. The Outline button shows its word only from 1536 px (an icon with a label below that), to keep the toolbar on one row.
-- The block toolbar's own buttons are still about 26 px (item 121); More holds the rarer actions as 48 px rows in words.
+- ~~At 1015 px the builder's toolbar still wraps onto two rows while Back to saved shows. The Outline button shows its word only from 1536 px (an icon with a label below that), to keep the toolbar on one row.~~ Since 23 Dec 2026 the bar has two rows on purpose while the builder is narrow, every tool with its word.
+- ~~The block toolbar's own buttons are still about 26 px (item 121); More holds the rarer actions as 48 px rows in words.~~ Done 23 Dec 2026, item 121.
 - The Type part of the Design tab isn't offered on blocks with fonts of their own (hero, heading, CTA strip, scrolling text): they keep their own font settings. A heading font of Theme body with a text font of Theme heading on one block draws both from `--blk-hf` / `--blk-tf` only: the partials' own `var(--f-heading)` and `var(--f-body)` keep the theme's there.
 - The CSS class name is written on the block's wrapper only; there is no custom CSS (decision 3), so a class is only useful to a template's own stylesheet or a script.
 - Backspace deletes the selected block as Delete does (a Mac's delete key is Backspace); Undo brings it back, there is no confirmation.
@@ -275,3 +275,6 @@ The grip is rota's `SortableRow` (`admin/src/components/staff/shared.jsx`, `w-11
 
 **610. Website: the Publish and Staging windows weren't checked at phone width** *(noted 23 Dec 2026, publish window tidy-up)*
 The browser check ran at 1280 and 1015 px. Below about 640 px the publish window's five tabs scroll sideways (`overflow-x-auto` on the tab bar) rather than wrap; it works but hides Preview links off the edge on a phone. Check at 390 px if the builder is ever used on a phone.
+
+**762. Website: settings of a venue's website that no block reads** *(noted 23 Dec 2026, Counter step 10)*
+The blocks took over from these long ago, so filling them in changed nothing guests see, and the Website page no longer offers them: `website_config.show_find_us`, `show_contact`, `show_booking_widget`, `show_ordering`, `show_delivery`, `widget_venue_id`, `online_ordering_links`, `delivery_links`, `gallery_style`, `gallery_size`, `show_gallery`, and the table `website_gallery_images` with its routes (`/website/gallery`). Pictures are the Gallery block's own, picked from Media; ordering and delivery links are a button, the Ways to order block or the Online ordering block. The API, the stored data and the publish lists (`api/src/services/publishSvc.js`, `shared/siteConfig.js`) are as they were. They can be dropped with a migration once the owner agrees. Also with nowhere to set them: `cuisine` and `price_range`, which `head.eta` gives to search engines.

@@ -13,15 +13,15 @@ export function Section() {
     <section id="widget" data-help="">
       <H2>Booking Widget</H2>
       <P>
-        The booking widget is an embeddable piece of your website that lets guests book a table
-        directly, without calling the restaurant. It enforces all your booking rules automatically.
+        Guests book a table with it by themselves, on your website or any other. It keeps to your booking
+        rules.
       </P>
 
-      <H3>Testing the widget</H3>
+      <H3>Trying it yourself</H3>
       <P>
-        Before embedding on your website, use the built-in test page at{' '}
-        <strong>Try the booking widget</strong> in the menu. This runs the full booking flow in your
-        browser so you can confirm slots appear correctly and bookings land in the Timeline.
+        <strong>Try the booking widget</strong>, in the menu, takes you through a booking as a guest would, at the
+        venue in the bar at the top. It makes a real booking and sends the real emails, so cancel it afterwards.
+        The same page can send you any of the booking emails with made-up details, without a booking.
       </P>
 
       <H3>Guest booking flow</H3>
@@ -65,32 +65,19 @@ export function Section() {
         from "parking" on a popular slot indefinitely.
       </P>
 
-      <H3>Embedding on your website</H3>
+      <H3>Putting it on a website</H3>
       <P>
-        Add the following script tag to your website, replacing <code className="bg-muted px-1 rounded text-xs">YOUR_VENUE_ID</code> with
-        your venue's UUID (found on the Venues page):
+        On a website made here, add the Booking widget block to a page in the Page builder. For any other website,
+        open <strong>Booking widget</strong> and tap <strong>Put it on another website</strong>: it has a message
+        with the code to send to whoever looks after that website, and a link that opens the widget by itself.
       </P>
-      <pre className="bg-gray-900 text-green-300 text-xs rounded-lg p-4 overflow-x-auto mb-4 leading-relaxed">
-{`<script
-  src="https://your-domain.com/widget/loader.js"
-  data-venue-id="YOUR_VENUE_ID"
-  defer
-></script>
-<div id="macaroonie-widget"></div>`}
-      </pre>
 
-      <H3>Customising the widget appearance</H3>
+      <H3>How it looks</H3>
       <P>
-        The widget reads CSS custom properties from your website for theming. Add these to
-        your website's CSS to match your brand:
+        The colours, fonts, corners and words are on the <strong>Booking widget</strong> page, beside the widget
+        itself, for every venue at once. A block in the Page builder can have its own. A venue&apos;s pages can
+        show it light or dark: Website, Booking.
       </P>
-      <pre className="bg-gray-900 text-green-300 text-xs rounded-lg p-4 overflow-x-auto mb-4 leading-relaxed">
-{`:root {
-  --booking-accent: #d97706;     /* Button and highlight colour */
-  --booking-radius: 8px;         /* Border radius */
-  --booking-font: 'Your Font';   /* Font family */
-}`}
-      </pre>
 
       <H3>Your name on other websites and apps</H3>
       <P>

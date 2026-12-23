@@ -5,7 +5,7 @@
 // one selection model, one set of mutators (see ./blockTree.js), and one
 // recursive node renderer (./canvas/BlockNode).
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 // Undo and redo (website builder step E1): one history for the blocks, the
 // header and footer switches and a template's style not yet saved.
 import { startHistory, change, undo, redo, canUndo, canRedo, mapHistory, sameValue, editKey } from '@shared/editHistory.js'
@@ -16,10 +16,7 @@ import {
 import {
   SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
-import {
-  Save, RefreshCw, Layers, Loader2, Sparkles, X, ExternalLink, Monitor, Smartphone,
-  Maximize2, Minimize2, Undo2, Redo2, AlertTriangle, ListTree, Lock,
-} from 'lucide-react'
+import { Check as Tick, LayoutTemplate, List, Loader2, Lock, Monitor, Plus, Redo2, Smartphone, Sparkles, Undo2, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { lockedIds as lockedIdsOf, lockedChanges } from '@shared/blockLocks.js'
@@ -27,16 +24,22 @@ import { useGoTo } from './goTo'
 import { Outline, tabName } from './Outline'
 import { blockLabel } from './blockLabel'
 import { cn } from '@/lib/utils'
-import { newBlock, PAGE_TEMPLATES, BLOCK_BY_KEY } from './blockRegistry'
+import { Btn, EmptyPage, IconBtn, Note, Segmented, errorText } from '@/components/kit'
+import { answersNow, saveState } from '@/components/kit/rules'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { newBlock, BLOCK_BY_KEY } from './blockRegistry'
+import { deletedSays, lockedSays, pageSays, refusedSays, saveSays } from './builderWords'
+import { BlockPicker, PickTile } from './BlockPicker'
+import { MorePanel, ReadyMadePages } from './BuilderMore'
 import { ThemeFrame }     from './canvas/ThemeFrame'
 import { resolveTheme }   from './canvas/themeResolver'
-import { BlockInserter, BlockAvailabilityContext } from './canvas/BlockInserter'
+import { BlockInserter, BlockAvailabilityContext, offeredBlocks } from './canvas/BlockInserter'
+import { BlockBarContext } from './canvas/BlockShell'
 import { useVoucherShop } from './canvas/voucherBlocks'
 import { BlockInspector } from './canvas/BlockInspector'
 import { BlockNode }      from './canvas/BlockNode'
 import { LinkCatalogProvider } from './LinkPicker'
 import { SiteNamesContext, useWebsiteNames } from './siteNames'
-import { useReportUnsaved } from './leaveGuard'
 import { uploadSiteImage } from './shared'
 import { useFileDrop, noImageDrag } from '@/lib/fileDrop'
 import { useAiStatus } from '@/components/ai/ChatView'
@@ -79,6 +82,9 @@ function typingIn(t) {
   if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return true
   return t.tagName === 'INPUT' && !NOT_TYPING.test(t.type || 'text')
 }
+
+// A block's box on the page.
+const blockBox = id => document.querySelector('.pcf-block[data-block-id="' + CSS.escape(id) + '"]')
 
 // Tiny deep-merge for the theme JSONB — only the two-level shape we use
 // ({ colors: {...}, typography: {...}, ... }). New keys win, but existing
@@ -246,10 +252,17 @@ export function PageBuilder({
   // only while Vouchers are on (they show nothing on the website while off).
   const { data: voucherShop } = useVoucherShop()
   const vouchersOn = !!voucherShop?.on
+  const { canManage: canManageSite, loaded: permLoaded, isOwnerOrAdmin: canLock } = usePermission('website')
+  // Someone who can look and not change sees the page with nothing to change it with.
+  const readOnly = permLoaded && !canManageSite
+  // The Add a block window: { nested, onPick } while it is open, or null.
+  const [picker, setPicker] = useState(null)
   const availability = useMemo(() => ({
     hidden:   [...(pdfMenusOn ? [] : ['menu_pdfs']), ...(vouchersOn ? [] : ['voucher_shop', 'voucher_balance'])],
     pdfMenus: { venueId: menuVenueId, on: pdfMenusOn },
-  }), [pdfMenusOn, menuVenueId, vouchersOn])
+    readOnly,
+    openPicker: setPicker,
+  }), [pdfMenusOn, menuVenueId, vouchersOn, readOnly])
 
   const initial = useMemo(() => Array.isArray(config?.[blocksField]) ? config[blocksField] : EMPTY_BLOCKS, [config, blocksField])
   // Shared header/footer show/hide — see showHeaderField/showFooterField.
@@ -286,7 +299,6 @@ export function PageBuilder({
   // the API refuses it, with a note; only the lock switch itself changes one
   // (opts.lock). Going back to a saved state (Back to saved, Load the saved
   // page, undo and redo) isn't a change made here.
-  const { isOwnerOrAdmin: canLock } = usePermission('website')
   const [lockNote, setLockNote] = useState(false)
   function refusedByLock(cur, next) {
     if (!next || next === cur) return false
@@ -329,6 +341,7 @@ export function PageBuilder({
     try { localStorage.setItem('maca_builder_outline', on ? '1' : '0') } catch { /* private mode */ }
   }
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   // Approximate mobile preview — narrows the canvas box to a phone-ish
   // width. This does NOT change the browser's actual viewport, so CSS
   // @media rules (section padding, etc.) still evaluate against the real
@@ -377,13 +390,8 @@ export function PageBuilder({
   }, [savedState])
 
   const dirty = useMemo(() => !sameValue(hist.present, baseline), [hist.present, baseline])
-  // A reload or a closed browser tab asks too.
-  useEffect(() => {
-    if (!dirty) return
-    const warn = e => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  // Leaving asks first (the menu, another page, a reload, a closed tab).
+  useUnsavedWork(dirty)
   // Keys, except while typing in a box or in text on the page (the box's own
   // keys work), while a dialog or picker is open over the builder, and while
   // a block is being moved by the keyboard:
@@ -392,13 +400,13 @@ export function PageBuilder({
   //   Ctrl+D (Cmd+D) duplicates it, Alt+Up and Alt+Down move it a step,
   //   Escape closes its settings, then lets it go.
   const keys = useRef(null)
-  keys.current = { selectedId, inspectorOpen, remove, duplicate, move, stepHistory }
+  keys.current = { selectedId, inspectorOpen, remove, duplicate, move, stepHistory, readOnly }
   const [dragging, setDragging] = useState(false)
   const draggingRef = useRef(false)
   draggingRef.current = dragging
   useEffect(() => {
     function onKey(e) {
-      if (draggingRef.current) return
+      if (draggingRef.current || keys.current.readOnly) return
       if (typingIn(e.target)) return
       // While Pepper works the page is read only: a change would drop its answer.
       if (keys.current.writing && String(e.key).toLowerCase() !== 'escape') return
@@ -433,7 +441,7 @@ export function PageBuilder({
     if (selectedId && !findBlock(blocks, selectedId)) { setSelectedId(null); setInspectorOpen(false) }
   }, [blocks, selectedId])
   // "Block deleted, Undo": shown while the page is as the delete left it.
-  const [deleted, setDeleted] = useState(null)   // { present, label }
+  const [deleted, setDeleted] = useState(null)   // { present, says }
   useEffect(() => {
     if (!deleted) return
     const t = setTimeout(() => setDeleted(null), 8000)
@@ -446,7 +454,6 @@ export function PageBuilder({
   // Build with Pepper: Website Manage and Pepper's chat for this person (the API's
   // guards: website manage, Pepper view, Pepper on). The page is read only
   // while Pepper works; its answer is one step of the history.
-  const { canManage: canManageSite } = usePermission('website')
   const { data: aiStatus } = useAiStatus()
   const canAsk = canManageSite && !!aiStatus?.can_chat
   const [askOpen, setAskOpen] = useState(false)
@@ -511,7 +518,7 @@ export function PageBuilder({
     // (and fonts) have settled the layout.
     let tries = 0
     const find = () => {
-      const el = document.querySelector('.pcf-block[data-block-id="' + CSS.escape(goToBlock) + '"]')
+      const el = blockBox(goToBlock)
       if (el) {
         el.scrollIntoView({ block: 'center' })
         goToTimer.current = setTimeout(() => el.isConnected && el.scrollIntoView({ block: 'center' }), 400)
@@ -552,8 +559,9 @@ export function PageBuilder({
     },
     onSettled: () => { saving.current = null },
   })
-  // While a save is under way, leaving doesn't ask: the save carries on.
-  useReportUnsaved(dirty && !save.isPending)
+  // What was sent is the baseline the moment it is saved, so `dirty` alone
+  // says whether anything typed since (also while it was saving) isn't kept.
+  const saved = saveState({ dirty, isPending: save.isPending, isSuccess: false, failed: save.isError && dirty })
 
   // ── Drag-end: handles every move (top-level, within-column,
   //              cross-column, top↔column) under one DndContext.
@@ -609,11 +617,42 @@ export function PageBuilder({
 
   // ── Top-level inserts ───────────────────────────────────────
 
+  // A block just added is selected with its settings open, and in view. A
+  // tap that lands on the page right after is the second of a double tap on
+  // the window that was over it: it picks nothing.
+  // Counted from when the page has been drawn, which a slow tablet takes a while over.
+  const settled = useRef(0)
+  const stillSettling = () => !answersNow(settled.current, Date.now())
+  function settle() {
+    settled.current = Infinity
+    const drawn = () => { if (settled.current === Infinity) settled.current = Date.now() }
+    requestAnimationFrame(() => requestAnimationFrame(drawn))
+    setTimeout(drawn, 1500)
+  }
+  function bringIntoView(id, behavior = 'smooth') {
+    setTimeout(() => {
+      const el = blockBox(id)
+      const r = el?.getBoundingClientRect()
+      if (r && (r.top < 200 || r.bottom > window.innerHeight - 80)) {
+        el.scrollIntoView({ block: r.height > window.innerHeight * 0.55 ? 'start' : 'center', behavior })
+      }
+    }, 80)
+  }
+  function added(block) {
+    settle()
+    setSelectedId(block.id)
+    setInspectorOpen(true)
+    bringIntoView(block.id)
+  }
+  // The other view is taller or shorter: the block being worked on stays on the screen.
+  function showOn(mode) {
+    setPreviewMode(mode)
+    if (selectedId) bringIntoView(selectedId, 'auto')
+  }
   function addTop(key, atIndex) {
     const block = newBlock(key)
     setBlocks(arr => insertAt(arr, { kind: 'top' }, atIndex, block))
-    setSelectedId(block.id)
-    setInspectorOpen(true)
+    added(block)
   }
 
   // ── Shared header / footer mode ──────────────────────────────
@@ -636,8 +675,8 @@ export function PageBuilder({
       if (blocks.some(b => b.type === 'header')) { setPage(s => ({ ...s, showHeader: true })); return }
       const block = newBlock('header')
       setPage(s => ({ ...s, showHeader: true, blocks: [block, ...s.blocks] }))
-      setSelectedId(block.id)
-      setInspectorOpen(true)
+      setMoreOpen(false)
+      added(block)
     } else {
       setPage(s => ({ ...s, showHeader: mode !== 'off', blocks: s.blocks.filter(b => b.type !== 'header') }))
     }
@@ -648,8 +687,8 @@ export function PageBuilder({
       if (blocks.some(b => b.type === 'footer')) { setPage(s => ({ ...s, showFooter: true })); return }
       const block = newBlock('footer')
       setPage(s => ({ ...s, showFooter: true, blocks: [...s.blocks, block] }))
-      setSelectedId(block.id)
-      setInspectorOpen(true)
+      setMoreOpen(false)
+      added(block)
     } else {
       setPage(s => ({ ...s, showFooter: mode !== 'off', blocks: s.blocks.filter(b => b.type !== 'footer') }))
     }
@@ -672,7 +711,7 @@ export function PageBuilder({
     const next = { ...hist.present, blocks: treeRemove(hist.present.blocks, id) }
     if (refusedByLock(hist.present, next)) return
     setHist(h => change(h, next))
-    setDeleted({ present: next, label: BLOCK_BY_KEY[info.block.type]?.label || 'Block' })
+    setDeleted({ present: next, says: deletedSays(blockLabel(info.block).name) })
     if (selectedId === id) { setSelectedId(null); setInspectorOpen(false) }
   }
   // The copy is selected, so its settings are the ones open next.
@@ -683,11 +722,25 @@ export function PageBuilder({
     const cur = hist.present
     if (refusedByLock(cur, { ...cur, blocks: treeDuplicate(cur.blocks, id, copy) })) return
     setBlocks(arr => treeDuplicate(arr, id, copy))
+    settle()
     setSelectedId(copy.id)
+    bringIntoView(copy.id)
   }
   // Move up and down step into and out of containers (step E2, stepMove()).
+  // The page scrolls with it, so the block and its tools stay where they were.
   function move(id, dir) {
+    keepInPlace(id)
     setBlocks(arr => stepMove(arr, id, dir))
+  }
+  function keepInPlace(id) {
+    const before = blockBox(id)?.getBoundingClientRect().top
+    if (before == null) return
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = blockBox(id)
+      let box = el?.parentElement
+      while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+      if (box) box.scrollTop += el.getBoundingClientRect().top - before
+    }))
   }
   // Move to (step E2): the page's start or end, or the end of a column or tab.
   function moveTo(id, key) {
@@ -702,7 +755,7 @@ export function PageBuilder({
         ? (t.at === 'start' ? 'Top of the page' : 'End of the page')
         : blockLabel(t.container).name + (containers.filter(c => c.type === t.container.type).length > 1
           ? ' ' + (containers.filter(c => c.type === t.container.type).indexOf(t.container) + 1) : '')
-          + ' › ' + (t.container.type === 'tabs' ? tabName(t.slot, t.slotIndex) + ' tab' : 'Column ' + (t.slotIndex + 1))
+          + ', ' + (t.container.type === 'tabs' ? 'behind ' + tabName(t.slot, t.slotIndex) : 'column ' + (t.slotIndex + 1))
           + (locked.has(t.container.id) ? ' (locked)' : ''),
     }))
   }
@@ -738,8 +791,7 @@ export function PageBuilder({
   }
   function selectAndShow(id) {
     setSelectedId(id)
-    const el = document.querySelector('.pcf-block[data-block-id="' + CSS.escape(id) + '"]')
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    blockBox(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }
 
   // Add a block inside a column. Called from ColumnsCanvas.
@@ -749,8 +801,7 @@ export function PageBuilder({
     const cur = hist.present
     if (refusedByLock(cur, { ...cur, blocks: insertAt(cur.blocks, parentRef, atIndex, block) })) return
     setBlocks(arr => insertAt(arr, parentRef, atIndex, block))
-    setSelectedId(block.id)
-    setInspectorOpen(true)
+    added(block)
   }
 
   // Insert a new block immediately after (or, with before, before) `afterId`,
@@ -770,8 +821,7 @@ export function PageBuilder({
     }
     if (refusedByLock(cur, { ...cur, blocks: add(cur.blocks) })) return
     setBlocks(add)
-    setSelectedId(block.id)
-    setInspectorOpen(true)
+    added(block)
   }
   function insertBefore(beforeId, key) { insertAfter(beforeId, key, true) }
 
@@ -786,7 +836,7 @@ export function PageBuilder({
     const info = el ? findBlock(blocks, el.dataset.blockId) : null
     const patch = info && Object.hasOwn(PICTURE_PATCH, info.block.type) ? PICTURE_PATCH[info.block.type] : null
     const list = files.slice(0, 10)
-    setDropNote({ busy: list.length > 1 ? `Adding ${list.length} pictures…` : 'Adding the picture…' })
+    setDropNote({ busy: list.length > 1 ? 'Adding ' + list.length + ' pictures' : 'Adding the picture' })
     try {
       let after = info?.block.id || null
       for (let i = 0; i < list.length; i++) {
@@ -817,7 +867,7 @@ export function PageBuilder({
       }
       setDropNote(null)
     } catch (err) {
-      setDropNote({ error: 'Couldn\'t add that picture: ' + (err?.body?.error || err?.message || 'upload failed') })
+      setDropNote({ error: 'That picture wasn\'t added: ' + (err?.body?.error || err?.message || 'try again') })
     }
   }
   const fileDrop = useFileDrop({
@@ -858,7 +908,7 @@ export function PageBuilder({
 
   const nodeHandlers = {
     selectedId,
-    onSelect:        (id) => setSelectedId(id),
+    onSelect:        (id) => { if (!stillSettling()) setSelectedId(id) },
     onPatch:         patch,
     onRemove:        remove,
     onDuplicate:     duplicate,
@@ -876,8 +926,6 @@ export function PageBuilder({
     config: pendingStyle ? { ...canvasConfig, ...pendingLook } : canvasConfig,
   }
 
-  // The current style pack — picked via "Templates" button. Drives the
-  // server-rendered header/footer/decorations on the live site.
   // Tenant's actual boxed-inset step values, so the inspector's per-block
   // override picker can show real values (e.g. "20px" / "5%") instead of
   // the generic 1-5 labels. ThemeFrame resolves the same theme for the
@@ -887,13 +935,6 @@ export function PageBuilder({
   const boxedSteps = useMemo(() => resolveTheme(shownBrand).boxedSteps, [shownBrand])
   // The theme's colours, for the Design tab's schemes and contrast check.
   const inspectorColours = useMemo(() => siteColours(shownBrand), [shownBrand])
-
-  const templateKey = shownBrand?.template_key || 'classic'
-  const TEMPLATE_LABELS = { classic: 'Classic', modern: 'Modern', onethai: 'Thai cafe' }
-  const templateLabel = TEMPLATE_LABELS[templateKey] || templateKey
-  const liveUrl = config?.subdomain_slug
-    ? `https://${config.subdomain_slug}.macaroonie.com`
-    : null
 
   const catalogValue = useMemo(() => {
     const venueSlug = config?.venue_id ? (venues.find(v => v.id === config.venue_id)?.slug || null) : null
@@ -916,237 +957,235 @@ export function PageBuilder({
     }
   }, [blocks, blocksField, currentLabel, effectiveTenantSite, config, venues])
 
+  // ── The builder's own measures ─────────────────────────────
+  // What the bar covers of the page (the tools and the settings start under
+  // it), how wide the builder is (a tablet beside the menus has no room for
+  // the settings beside the page: they lie over its right side, so the page
+  // keeps its width) and how tall the settings can be.
+  const barRef = useRef(null)
+  const rowRef = useRef(null)
+  const [size, setSize] = useState({ bar: 64, width: 1200, view: 700, pad: 0 })
+  // Whether the bar is held at the top, the page scrolled under it.
+  const [stuck, setStuck] = useState(false)
+  useLayoutEffect(() => {
+    const bar = barRef.current, row = rowRef.current
+    if (!bar || !row || typeof ResizeObserver === 'undefined') return
+    let scroller = row.parentElement
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+    // pad: a sticky box stops at the scroller's padding, so the page would
+    // show in a strip above the bar.
+    const pad = scroller ? parseFloat(getComputedStyle(scroller).paddingTop) || 0 : 0
+    const read = () => {
+      const next = { bar: Math.round(bar.offsetHeight), width: Math.round(row.offsetWidth), view: Math.round((scroller || document.documentElement).clientHeight), pad }
+      setSize(s => (Object.keys(next).every(k => s[k] === next[k]) ? s : next))
+    }
+    const onScroll = () => setStuck(!!scroller && bar.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1 && scroller.scrollTop > 0)
+    read()
+    onScroll()
+    scroller?.addEventListener('scroll', onScroll, { passive: true })
+    const ro = new ResizeObserver(read)
+    ro.observe(bar)
+    ro.observe(row)
+    if (scroller) ro.observe(scroller)
+    return () => { ro.disconnect(); scroller?.removeEventListener('scroll', onScroll) }
+  }, [fullScreen])
+  const narrow = size.width < (canAsk ? 1080 : 940)
+  const over = size.width < 860
+  const [canvasEl, setCanvasEl] = useState(null)
+  const barTop = fullScreen ? 0 : size.bar - size.pad
+  const blockBar = useMemo(() => ({ host: canvasEl, top: barTop }), [canvasEl, barTop])
+
+  const pageName = currentLabel !== 'This page' ? currentLabel
+    : blocksField === 'home_blocks' ? 'Home'
+    : (blocksField === 'page_blocks' && venues.find(v => v.id === config?.venue_id)?.name) || currentLabel
+  // An extra page's name is above the bar already (PageEditor), until it scrolls away.
+  const showName = fullScreen || stuck || blocksField !== 'blocks'
+  const hiddenCount = flattenBlocks(blocks).filter(b => b.hidden).length
+  const liveUrl = config?.subdomain_slug ? 'https://' + config.subdomain_slug + '.macaroonie.com' : null
+  const readyMade = showTemplates && pageKind !== 'modal'
+  const askPepper = () => { setPicker(null); setAskOpen(true) }
+  // The other ways to start, first in the Add a block window and on an empty page.
+  const pepperWay = canAsk && { key: 'pepper', icon: Sparkles, title: 'Ask ' + ASSISTANT_NAME, line: 'Say what you want, and ' + ASSISTANT_NAME + ' adds it for you to check.', go: askPepper }
+  const readyWay = readyMade && { key: 'ready', icon: LayoutTemplate, title: 'Start from a ready-made page', line: 'It is laid out already: change the words and the pictures.', go: () => { setPicker(null); setTemplatesOpen(true) } }
+  const firstWay = { key: 'block', icon: Plus, title: 'Add a first block', line: 'One at a time: a welcome banner, your menu, your opening hours.', go: () => setPicker({ nested: false, onPick: k => addTop(k, 0) }) }
+  const settingsOpen = inspectorOpen && !!selectedBlock && !readOnly
+  const sideOpen = outlineOpen || settingsOpen
+
   return (
     <BlockAvailabilityContext.Provider value={availability}>
     <SiteNamesContext.Provider value={siteNames}>
     <LinkCatalogProvider value={catalogValue}>
-    {/* Full screen edit mode covers the app sidebar and the website menu
-        (z-[45]: over the AppShell burger at z-40, under modals at z-50):
-        toolbar on top, then the page and the block settings side by side,
-        each scrolling on its own. */}
+    {/* Full screen covers the app's menu and the website's own (z-[45]: under
+        windows at z-50): the bar on top, then the page and the settings side
+        by side, each scrolling on its own. */}
     <div className={fullScreen
-      ? 'fixed inset-0 z-[45] bg-muted flex flex-col gap-3 p-3'
-      : 'space-y-3'}>
-      {/* Top toolbar, with the saved elsewhere and save error notes in the
-          same card, so they stay in view while the page scrolls. */}
-      <div className={`border rounded-lg bg-background overflow-hidden ${fullScreen ? 'shrink-0' : 'sticky top-0 z-10'}`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
-        <div>
-          <p className="text-sm font-semibold inline-flex items-center gap-1.5">
-            <Layers className="w-4 h-4" /> Page builder
-            <span className="ml-2 text-[11px] font-medium px-2 py-0.5 rounded bg-primary/10 text-primary">
-              {templateLabel}
-            </span>
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {blockCount === 0
-              ? (dirty ? 'No blocks · unsaved changes' : 'Empty — start from a template or add a block' + (canAsk ? ', or build it with ' + ASSISTANT_NAME + '.' : '.'))
-              : `${blockCount} block${blockCount !== 1 ? 's' : ''}` + (dirty ? ' · unsaved changes' : ' · saved')}
-            {liveUrl && (
-              <> · <a href={liveUrl} target="_blank" rel="noopener"
-                className="text-primary hover:underline inline-flex items-center gap-1">
-                View live <ExternalLink className="w-3 h-3" />
-              </a></>
+      // kit-ok: the builder itself, over the menus
+      ? 'fixed inset-0 z-[45] bg-background flex flex-col px-4 pb-3'
+      : ''}>
+      <div ref={barRef} data-testid="builder-bar" className={cn('bg-background z-30', fullScreen ? 'shrink-0' : 'sticky')} style={fullScreen ? undefined : { top: -size.pad }}>
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          <div className="order-1 flex-1 min-w-[9rem]">
+            {showName && <p className="text-lg font-extrabold leading-tight truncate" data-testid="builder-page">{pageName}</p>}
+            <p className="text-sm text-muted-foreground truncate" data-testid="builder-says">
+              {pageSays({ count: blockCount, hidden: hiddenCount, writing: pepperWriting ? ASSISTANT_NAME : null })}
+            </p>
+          </div>
+          <div className={cn('flex flex-wrap items-center gap-2', narrow ? 'order-3 basis-full' : 'order-2')}>
+            <Segmented label="See the page as on" value={previewMode} onChange={showOn}
+              options={[{ value: 'desktop', label: 'Computer', icon: Monitor, testid: 'view-desktop' }, { value: 'mobile', label: 'Phone', icon: Smartphone, testid: 'view-mobile' }]} />
+            <Btn onClick={() => setOutlineOpen(!outlineOpen)} aria-pressed={outlineOpen} data-testid="builder-outline-toggle" className={cn(outlineOpen && 'bg-accent')}>
+              <List className="w-4 h-4" /> Blocks
+            </Btn>
+            {canAsk && (
+              <Btn onClick={() => setAskOpen(o => !o)} aria-expanded={askOpen} data-testid="page-pepper-open" className={cn(askOpen && 'bg-accent')}>
+                {pepperWriting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} Ask {ASSISTANT_NAME}
+              </Btn>
             )}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center border rounded-md overflow-hidden" role="group" aria-label="Undo and redo">
-            <button type="button" onClick={() => stepHistory(undo)} disabled={!canUndo(hist) || pepperWriting}
-              aria-label="Undo" title="Undo (Ctrl+Z)" data-testid="builder-undo"
-              className="inline-flex items-center justify-center w-12 h-12 touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
-              <Undo2 className="w-4 h-4" />
-            </button>
-            <button type="button" onClick={() => stepHistory(redo)} disabled={!canRedo(hist) || pepperWriting}
-              aria-label="Redo" title="Redo (Ctrl+Shift+Z)" data-testid="builder-redo"
-              className="inline-flex items-center justify-center w-12 h-12 border-l touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
-              <Redo2 className="w-4 h-4" />
-            </button>
+            {fullScreen && <Btn onClick={() => setFullScreen(false)}>Leave full screen</Btn>}
+            <MorePanel open={moreOpen} setOpen={setMoreOpen} disabled={pepperWriting} readOnly={readOnly}
+              header={headerMode} footer={footerMode} onHeader={setHeaderMode} onFooter={setFooterMode} chrome={pageKind !== 'modal'}
+              onReadyMade={readyMade ? () => setTemplatesOpen(true) : null}
+              onBack={dirty ? () => { setPage(() => baseline, { restore: true }); assist.close() } : null}
+              fullScreen={fullScreen} onFullScreen={setFullScreen} liveUrl={liveUrl} />
           </div>
-          <div className="inline-flex items-center border rounded-md overflow-hidden">
-            <button type="button" onClick={() => setPreviewMode('desktop')}
-              title="Desktop preview" aria-label="Desktop preview" aria-pressed={previewMode === 'desktop'}
-              className={`inline-flex items-center justify-center w-12 h-12 touch-manipulation ${
-                previewMode === 'desktop' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent'}`}>
-              <Monitor className="w-4 h-4" />
-            </button>
-            <button type="button" onClick={() => setPreviewMode('mobile')}
-              title="Mobile preview (approximate — narrows the box, doesn't change the browser viewport)"
-              aria-label="Mobile preview" aria-pressed={previewMode === 'mobile'}
-              className={`inline-flex items-center justify-center w-12 h-12 border-l touch-manipulation ${
-                previewMode === 'mobile' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent'}`}>
-              <Smartphone className="w-4 h-4" />
-            </button>
-          </div>
-          <button type="button" onClick={() => setOutlineOpen(!outlineOpen)} aria-pressed={outlineOpen}
-            title="Outline: the page as a list, to select, move, hide and lock blocks" aria-label="Outline" data-testid="builder-outline-toggle"
-            className={cn('inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation',
-              outlineOpen ? 'bg-primary/10 text-primary border-primary/40' : 'hover:bg-accent')}>
-            <ListTree className="w-3.5 h-3.5" /> <span className="hidden 2xl:inline">Outline</span>
-          </button>
-          {canAsk && (
-            <button type="button" onClick={() => setAskOpen(o => !o)} aria-expanded={askOpen} data-testid="page-pepper-open"
-              title={ASSISTANT_NAME + ' adds, changes or styles blocks for you'}
-              className={cn('inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation',
-                askOpen ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent')}>
-              {pepperWriting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              Build with {ASSISTANT_NAME}
-            </button>
+          {!readOnly && (
+            <div className={cn('flex items-center gap-3', narrow ? 'order-2' : 'order-3')}>
+              <span className="inline-flex" role="group" aria-label="Undo and redo">
+                <IconBtn icon={Undo2} label="Undo" onClick={() => stepHistory(undo)} disabled={!canUndo(hist) || pepperWriting} data-testid="builder-undo" className="text-foreground" />
+                <IconBtn icon={Redo2} label="Redo" onClick={() => stepHistory(redo)} disabled={!canRedo(hist) || pepperWriting} data-testid="builder-redo" className="text-foreground" />
+              </span>
+              <span role="status" data-testid="builder-saved" data-state={saved}
+                className={cn('text-sm font-medium inline-flex items-center gap-1',
+                  saved === 'failed' ? 'text-red-700' : saved === 'unsaved' ? 'text-amber-800' : saved === 'saving' ? 'text-muted-foreground' : 'text-emerald-700')}>
+                {(saved === 'saved' || saved === 'none') && <Tick className="w-4 h-4" />}{saveSays(saved)}
+              </span>
+              <Btn kind="main" busy={save.isPending} disabled={!dirty || pepperWriting} onClick={() => save.mutate(hist.present)} data-testid="builder-save">Save</Btn>
+            </div>
           )}
-          {showTemplates && (
-            <button type="button" onClick={() => setTemplatesOpen(true)} disabled={pepperWriting}
-              className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation disabled:opacity-50">
-              <Sparkles className="w-3.5 h-3.5" /> Templates
-            </button>
-          )}
-          {dirty && (
-            <button type="button" onClick={() => { setPage(() => baseline, { restore: true }); assist.close() }} disabled={pepperWriting}
-              title="Back to the last save (Undo brings your changes back)"
-              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-2 py-2 min-h-[48px] touch-manipulation">
-              <RefreshCw className="w-3.5 h-3.5" /> Back to saved
-            </button>
-          )}
-          <button type="button" onClick={() => setFullScreen(!fullScreen)}
-            title={fullScreen ? 'Exit full screen' : 'Full screen: hide the menus while you edit'}
-            className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
-            {fullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{fullScreen ? 'Exit full screen' : 'Full screen'}</span>
-          </button>
-          <button type="button" onClick={() => save.mutate(hist.present)} disabled={!dirty || save.isPending || pepperWriting}
-            className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground rounded-md px-3 py-2 text-sm font-medium min-h-[48px] touch-manipulation disabled:opacity-50">
-            {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            Save
-          </button>
         </div>
-      </div>
-
-      {elsewhere && (
-        <div role="alert" data-testid="builder-elsewhere"
-          className="flex flex-wrap items-center gap-3 border-t border-amber-300 bg-amber-50 text-amber-900 px-4 py-2.5 text-sm">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span className="flex-1 min-w-[14rem]">
-            This page was saved somewhere else (another tab, or someone else) while you were editing it.
-            Load the saved page, or keep your changes: saving them then replaces the other version.
-          </span>
-          <button type="button" onClick={() => { setPage(() => elsewhere, { restore: true }); setBaseline(elsewhere); setElsewhere(null); setLoadSeq(n => n + 1) }}
-            className="min-h-[48px] px-3 rounded-md border border-amber-400 bg-background font-medium touch-manipulation">
-            Load the saved page
-          </button>
-          <button type="button" onClick={() => { setBaseline(elsewhere); setElsewhere(null) }}
-            className="min-h-[48px] px-3 rounded-md border border-amber-400 bg-background font-medium touch-manipulation">
-            Keep my changes
-          </button>
-        </div>
-      )}
-      {save.isError && (
-        <p role="alert" className="border-t border-destructive/40 bg-destructive/5 text-destructive px-4 py-2.5 text-sm">
-          Couldn&apos;t save the page: {save.error?.body?.error || save.error?.message || 'try again'}. Your changes are still here.
-        </p>
-      )}
+        {elsewhere && (
+          <Note className="mb-2 flex flex-wrap items-center gap-2" testid="builder-elsewhere">
+            <p role="alert" className="flex-1 basis-[24rem]">
+              This page was saved somewhere else while you were editing it, in another tab or by someone else.
+              Load that page (Undo brings yours back), or keep yours: saving it then takes the other one&apos;s place.
+            </p>
+            <Btn className="text-foreground" onClick={() => { setPage(() => elsewhere, { restore: true }); setBaseline(elsewhere); setElsewhere(null); setLoadSeq(n => n + 1) }}>Load the saved page</Btn>
+            <Btn className="text-foreground" onClick={() => { setBaseline(elsewhere); setElsewhere(null) }}>Keep my changes</Btn>
+          </Note>
+        )}
+        {saved === 'failed' && (
+          <Note tone="late" className="mb-2" testid="builder-refused"><span role="alert">{refusedSays(errorText(save.error))}</span></Note>
+        )}
       </div>
 
       {canAsk && (
-        <div className={fullScreen ? 'shrink-0' : ''}>
+        <div className={cn('mb-3 empty:hidden', fullScreen && 'shrink-0 max-h-[45vh] overflow-y-auto')}>
           <PageAssistPanel assist={assist} blocks={blocks} open={askOpen} onClose={() => setAskOpen(false)}
             selected={selectedBlock} onPicture={putPicture} emptyPage={blocks.length === 0} />
         </div>
       )}
 
-      {/* Header/footer mode — shared default, custom for this page, or off.
-          See setHeaderMode/setFooterMode above. Not for a modal (pageKind). */}
-      {pageKind !== 'modal' && (
-        <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border rounded-lg bg-background px-4 py-2.5 ${fullScreen ? 'shrink-0' : ''}`}>
-          <ChromeModePicker label="Header" mode={headerMode} onChange={setHeaderMode} disabled={pepperWriting} />
-          <ChromeModePicker label="Footer" mode={footerMode} onChange={setFooterMode} disabled={pepperWriting} />
-        </div>
-      )}
-
-      {/* Canvas + Inspector */}
-      <div className={fullScreen ? 'flex gap-3 flex-1 min-h-0' : 'flex gap-3 items-start'}>
-        {/* isolate: the blocks' own layers (toolbars, handles, the Hidden and
-            Locked marks) stay under the builder's sticky toolbar. */}
-        <div className={`relative flex-1 min-w-0 border rounded-lg isolate ${fullScreen ? 'bg-background overflow-y-auto' : 'bg-muted/30'}`}
+      {/* The page and, beside it, the list of blocks and the settings. */}
+      <div ref={rowRef} className={fullScreen ? 'flex gap-3 flex-1 min-h-0' : 'flex gap-3 items-start'}>
+        {/* isolate: the blocks' own layers (tools, handles, the Hidden and
+            Locked marks) stay under the builder's bar. */}
+        <div className={cn('relative flex-1 min-w-0 rounded-xl border isolate bg-ground', fullScreen && 'overflow-y-auto')}
           aria-busy={pepperWriting || undefined}>
           {pepperWriting && (
             // Read only while Pepper works: a change made now would drop its answer.
-            // Above the blocks' own toolbars, handles and inserters (z 20 to 25).
+            // Above the blocks' own tools, handles and "+" (z 20 to 30).
             <div className="absolute inset-0 z-[40] bg-background/40 cursor-wait" data-testid="page-pepper-busy" />
           )}
           <div
-            // inert while Pepper works: no tap, key or Tab reaches the blocks.
-            inert={pepperWriting ? '' : undefined}
-            onClick={() => { setSelectedId(null); setInspectorOpen(false) }}
+            ref={setCanvasEl}
+            // inert while Pepper works, and for View (words on the page would
+            // take typing): no tap, key or Tab reaches the blocks.
+            inert={pepperWriting || readOnly ? '' : undefined}
+            onClick={() => { if (stillSettling()) return; setSelectedId(null); setInspectorOpen(false) }}
             onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="page-canvas"
-            className={cn(previewMode === 'mobile' ? 'px-4 py-6 flex justify-center' : 'px-12 py-6',
-              fileDrop.over && 'ring-4 ring-inset ring-primary/50 bg-primary/5 rounded-lg')}
+            // With the settings over its right side, what adds a block keeps to the left.
+            style={over && sideOpen ? { '--plus-at': '22%', '--add-at': 'flex-start' } : undefined}
+            // The margins hold the blocks' tools (canvas/BlockShell.jsx) and add
+            // up to 96 px: the page is drawn that much narrower than its box.
+            className={cn('relative min-h-[340px]', previewMode === 'mobile' ? 'px-4 py-6 flex justify-center items-start' : 'pl-[76px] pr-5 py-6',
+              fileDrop.over && 'ring-4 ring-inset ring-foreground/50 rounded-xl')}
           >
             {/* data-preview: blocks that lay out on their own width (Columns
-                stacking, shared/columnsBlock.js) do so in the mobile preview. */}
+                stacking, shared/columnsBlock.js) do so in the phone view. */}
             <div data-preview={previewMode} data-testid="preview-box" className={previewMode === 'mobile'
               ? 'w-[390px] max-w-full bg-background rounded-[24px] border shadow-sm overflow-hidden'
               : 'w-full'}>
-            <PreviewModeContext.Provider value={previewMode}>
-            <ThemeFrame config={shownBrand}>
-              {blocks.length === 0 ? (
-                <div className="py-12">
-                  <BlockInserter mode="empty" onPick={(k) => addTop(k, 0)} />
-                </div>
-              ) : (
-                <>
-                  <DndContext sensors={sensors} collisionDetection={closestCorners}
-                    onDragStart={() => setDragging(true)}
-                    onDragCancel={() => setDragging(false)}
-                    onDragEnd={e => { setDragging(false); handleAnyDragEnd(e) }}>
-                    <SortableContext id="top" items={blocks.map(b => b.id)} strategy={verticalListSortingStrategy}>
-                      <BlockInserter onPick={(k) => addTop(k, 0)} />
-                      {blocks.map((block, i) => (
-                        <div key={block.id}>
-                          <BlockNode
-                            block={block}
-                            parent={{ kind: 'top' }}
-                            index={i}
-                            siblingCount={blocks.length}
-                            {...nodeHandlers}
-                          />
-                          <BlockInserter onPick={(k) => addTop(k, i + 1)} />
-                        </div>
-                      ))}
-                    </SortableContext>
-                  </DndContext>
-                  {/* Always-visible inserter after the last block.
-                      The hover-revealed 24px strips between blocks are easy to
-                      miss — especially the trailing one, which sits inside the
-                      canvas's bottom padding. This persistent CTA makes "add
-                      another block" obvious. */}
-                  <div className="pt-2">
-                    <BlockInserter mode="empty" label="Add another block"
-                      onPick={(k) => addTop(k, blocks.length)} />
+            {blocks.length === 0 ? (
+              readOnly ? <EmptyPage icon={LayoutTemplate} title="Nothing on this page yet" /> : (
+                <div className="rounded-xl bg-background p-4 sm:p-6 space-y-4" data-testid="builder-start">
+                  <div>
+                    <h2 className="text-lg font-extrabold">Nothing on this page yet</h2>
+                    <p className="text-sm text-muted-foreground">Pick a way to start. You can change everything afterwards, and guests see nothing until you publish.</p>
                   </div>
-                </>
+                  <div className="grid gap-2 max-w-2xl">
+                    {[readyWay, pepperWay, firstWay].filter(Boolean).map(x => <PickTile key={x.key} icon={x.icon} title={x.title} line={x.line} onClick={x.go} testid={'start-' + x.key} />)}
+                  </div>
+                </div>
+              )
+            ) : (
+            <PreviewModeContext.Provider value={previewMode}>
+            <BlockBarContext.Provider value={blockBar}>
+            <ThemeFrame config={shownBrand}>
+              <DndContext sensors={sensors} collisionDetection={closestCorners}
+                onDragStart={() => setDragging(true)}
+                onDragCancel={() => setDragging(false)}
+                onDragEnd={e => { setDragging(false); handleAnyDragEnd(e) }}>
+                <SortableContext id="top" items={blocks.map(b => b.id)} strategy={verticalListSortingStrategy}>
+                  <BlockInserter onPick={(k) => addTop(k, 0)} near={selectedId === blocks[0].id} />
+                  {blocks.map((block, i) => (
+                    <div key={block.id}>
+                      <BlockNode
+                        block={block}
+                        parent={{ kind: 'top' }}
+                        index={i}
+                        siblingCount={blocks.length}
+                        {...nodeHandlers}
+                      />
+                      <BlockInserter onPick={(k) => addTop(k, i + 1)} near={!!selectedId && (selectedId === block.id || selectedId === blocks[i + 1]?.id)} />
+                    </div>
+                  ))}
+                </SortableContext>
+              </DndContext>
+              {!readOnly && (
+                <div className="pt-2">
+                  <BlockInserter mode="empty" label="Add another block"
+                    onPick={(k) => addTop(k, blocks.length)} />
+                </div>
               )}
             </ThemeFrame>
+            </BlockBarContext.Provider>
             </PreviewModeContext.Provider>
+            )}
             </div>
           </div>
         </div>
 
-        {/* The outline and the block's settings share one column on the
-            right, the outline on top, so the canvas keeps its width (step E3). */}
-        {(outlineOpen || (inspectorOpen && selectedBlock)) && (
-        <div data-testid="builder-side" aria-busy={pepperWriting || undefined} inert={pepperWriting ? '' : undefined} className={cn('flex flex-col gap-3 w-[340px] shrink-0 min-h-0',
-          fullScreen ? 'h-full relative' : 'max-h-[calc(100vh-180px)] sticky top-0')}>
+        {/* The list of blocks and the block's settings share one column on the
+            right, the list on top, so the page keeps its width (step E3).
+            Where there is no room beside the page the column lies over its
+            right side (`over`), so the page isn't squeezed. */}
+        {sideOpen && (
+        <div data-testid="builder-side" data-over={over || undefined} aria-busy={pepperWriting || undefined} inert={pepperWriting ? '' : undefined}
+          className={cn('flex flex-col gap-3 w-[340px] shrink-0 min-h-0', over && '-ml-[352px] z-20 [&>aside]:shadow-xl',
+            fullScreen ? 'h-full relative' : 'sticky')}
+          style={fullScreen ? undefined : { top: barTop + 4, height: Math.max(320, size.view - size.bar - 12) }}>
         {pepperWriting && (
           // Read only while Pepper works, as the canvas is.
-          <div className="absolute inset-0 z-30 bg-background/40 cursor-wait rounded-lg" data-testid="page-pepper-busy-side" />
+          <div className="absolute inset-0 z-30 bg-background/40 cursor-wait rounded-xl" data-testid="page-pepper-busy-side" />
         )}
         {outlineOpen && (
           <Outline blocks={blocks} selectedId={selectedId} lockedIds={locked} canLock={canLock}
             onSelect={selectAndShow} onToggleHidden={toggleHidden} onToggleLock={toggleLock}
             onDragStart={() => setDragging(true)} onDragCancel={() => setDragging(false)}
             onDragEnd={e => { setDragging(false); handleAnyDragEnd(e) }}
-            onClose={() => setOutlineOpen(false)} shared={!!(inspectorOpen && selectedBlock)} />
+            onClose={() => setOutlineOpen(false)} shared={settingsOpen} readOnly={readOnly} />
         )}
-        {inspectorOpen && selectedBlock && (
+        {settingsOpen && (
           <BlockInspector
             block={selectedBlock}
             nested={findBlock(blocks, selectedBlock.id)?.parent?.kind === 'column'}
@@ -1166,62 +1205,38 @@ export function PageBuilder({
       </div>
 
       {(fileDrop.over || dropNote) && (
-        <div role="status" data-testid="drop-note"
-          className={`fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg px-4 py-2.5 text-sm flex items-center gap-2 ${
-            dropNote?.error ? 'bg-destructive text-destructive-foreground' : 'bg-foreground text-background'}`}>
+        <Toast testid="drop-note" className={dropNote?.error && 'bg-destructive text-destructive-foreground'}
+          onClose={dropNote?.error ? () => setDropNote(null) : null}>
           {dropNote?.busy && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
-          <span>{dropNote?.error || dropNote?.busy || 'Drop onto an Image, Hero or Story block to use it there, onto any other block to add an Image block after it.'}</span>
-          {dropNote?.error && (
-            <button type="button" onClick={() => setDropNote(null)} aria-label="Close" className="w-8 h-8 -mr-2 flex items-center justify-center rounded touch-manipulation"><X className="w-4 h-4" /></button>
-          )}
-        </div>
+          <span>{dropNote?.error || dropNote?.busy || 'Drop it on a Picture, Welcome banner or Story block to use it there, or on any other block to add a Picture block after it.'}</span>
+        </Toast>
       )}
 
       {/* Read out when a block is deleted (always in the page, so a screen
           reader hears the change). */}
       <div role="status" className="sr-only">
-        {deleted && hist.present === deleted.present ? `${deleted.label} block deleted. Undo is at the bottom of the screen.` : ''}
+        {deleted && hist.present === deleted.present ? deleted.says + ' Undo is at the bottom of the screen.' : ''}
       </div>
       {deleted && hist.present === deleted.present && (
-        <div data-testid="block-deleted"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg bg-foreground text-background pl-4 pr-1 py-1 text-sm flex items-center gap-3">
-          <span>{deleted.label} block deleted</span>
-          <button type="button" onClick={() => { stepHistory(undo); setDeleted(null) }} disabled={pepperWriting}
-            className="min-h-[48px] px-4 rounded-md font-semibold underline underline-offset-2 touch-manipulation disabled:opacity-50">
-            Undo
-          </button>
-          <button type="button" onClick={() => setDeleted(null)} aria-label="Close this note"
-            className="w-12 h-12 flex items-center justify-center rounded-md touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <Toast testid="block-deleted" onClose={() => setDeleted(null)}>
+          <span>{deleted.says}</span>
+          <Btn className="text-foreground" onClick={() => { stepHistory(undo); setDeleted(null) }} disabled={pepperWriting}>Undo</Btn>
+        </Toast>
       )}
-
       {lockNote && (
-        <div role="status" data-testid="lock-note"
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg bg-foreground text-background pl-4 pr-1 py-1 text-sm flex items-center gap-3">
-          <Lock className="w-4 h-4 shrink-0" />
-          <span>{canLock
-            ? 'That block is locked. Unlock it first (its Advanced tab, or the outline).'
-            : 'That block is locked: only an owner or an admin can change it or unlock it.'}</span>
-          <button type="button" onClick={() => setLockNote(false)} aria-label="Close this note"
-            className="w-12 h-12 flex items-center justify-center rounded-md touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <Toast testid="lock-note" className="bottom-24" onClose={() => setLockNote(false)}>
+          <Lock className="w-4 h-4 shrink-0" /><span role="status">{lockedSays(canLock)}</span>
+        </Toast>
       )}
 
-      {selectedBlock && !inspectorOpen && (
-        <div className="fixed bottom-6 right-6 z-40">
-          <button type="button" onClick={() => setInspectorOpen(true)}
-            className="inline-flex items-center gap-2 bg-foreground text-background rounded-full px-4 min-h-[48px] text-sm shadow-lg hover:opacity-90 touch-manipulation">
-            <Layers className="w-4 h-4" /> Open settings
-          </button>
-        </div>
+      {picker && (
+        <BlockPicker blocks={offeredBlocks(availability.hidden, picker.nested)}
+          ways={picker.nested ? [] : [blocks.length === 0 && readyWay, pepperWay].filter(Boolean)}
+          onClose={() => setPicker(null)}
+          onPick={k => { const { onPick } = picker; setPicker(null); onPick(k) }} />
       )}
-
       {templatesOpen && (
-        <TemplatePickerModal onClose={() => setTemplatesOpen(false)} onApply={applyTemplate} replacing={blocks.length} />
+        <ReadyMadePages onClose={() => setTemplatesOpen(false)} onApply={applyTemplate} replacing={blocks.length} withLook={blocksField === 'home_blocks'} />
       )}
     </div>
     </LinkCatalogProvider>
@@ -1230,85 +1245,13 @@ export function PageBuilder({
   )
 }
 
-// ─────────────────────────────────────────────────────────────
-
-/** The page's templates. With blocks on the page already, picking one asks
- *  first (on the page, no browser pop-up): it replaces them all. */
-function TemplatePickerModal({ onClose, onApply, replacing = 0 }) {
-  const [picked, setPicked] = useState(null)
+/** A line at the foot of the screen about what just happened, with its way back. */
+function Toast({ children, onClose, className, testid }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="template-picker-title"
-        className="bg-background rounded-xl shadow-2xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col"
-        onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 h-14 border-b flex items-center justify-between">
-          <h2 id="template-picker-title" className="font-semibold text-sm">Start from a template</h2>
-          <button type="button" onClick={onClose} aria-label="Close the templates" title="Close the templates"
-            className="w-12 h-12 inline-flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
-          {PAGE_TEMPLATES.map(t => (
-            <button key={t.key} type="button" onClick={() => (replacing > 0 ? setPicked(t) : onApply(t))}
-              className={cn('text-left border rounded-lg p-4 hover:border-primary hover:shadow-sm touch-manipulation', picked?.key === t.key && 'border-primary ring-2 ring-primary/30')}>
-              <div className="flex items-start justify-between gap-2 mb-1">
-                <p className="text-sm font-semibold">{t.label}</p>
-                {t.style_pack && (
-                  <span className="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary shrink-0">
-                    {t.style_pack}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground mb-3">{t.description}</p>
-              <div className="flex flex-wrap gap-1">
-                {t.blocks.length === 0
-                  ? <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">empty</span>
-                  : t.blocks.map((b, i) => (
-                    <span key={i} className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-mono">
-                      {b.type}
-                    </span>
-                  ))}
-              </div>
-            </button>
-          ))}
-        </div>
-        {picked && (
-          <div className="border-t px-5 py-3 flex flex-wrap items-center gap-2 bg-destructive/5" data-testid="template-replace-confirm">
-            <p className="flex-1 min-w-[200px] text-sm">
-              Replace all {replacing} block{replacing !== 1 ? 's' : ''} on this page with the &quot;{picked.label}&quot; template?
-            </p>
-            <button type="button" onClick={() => onApply(picked)}
-              className="min-h-[48px] px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation">Replace them</button>
-            <button type="button" onClick={() => setPicked(null)}
-              className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation hover:bg-muted">Cancel</button>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// Compact 3-way segmented control for header/footer mode. See
-// setHeaderMode/setFooterMode in PageBuilder for what each option does.
-const CHROME_MODES = [
-  { value: 'default', label: 'Site default' },
-  { value: 'custom',  label: 'Custom here' },
-  { value: 'off',     label: 'Off' },
-]
-
-function ChromeModePicker({ label, mode, onChange, disabled = false }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">{label}</span>
-      <div className="inline-flex items-center border rounded-md overflow-hidden">
-        {CHROME_MODES.map((m, i) => (
-          <button key={m.value} type="button" onClick={() => onChange(m.value)} disabled={disabled}
-            aria-pressed={mode === m.value}
-            className={`text-xs px-3 min-h-[48px] touch-manipulation disabled:opacity-50 ${i > 0 ? 'border-l' : ''} ${
-              mode === m.value ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-accent'}`}>
-            {m.label}
-          </button>
-        ))}
-      </div>
+    <div data-testid={testid}
+      className={cn('fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-xl shadow-lg bg-foreground text-background pl-4 pr-2 py-2 min-h-[56px] text-sm flex items-center gap-3', className)}>
+      {children}
+      {onClose && <IconBtn icon={X} label="Close this note" onClick={onClose} className="text-inherit hover:bg-white/15 office:hover:bg-white/15" />}
     </div>
   )
 }

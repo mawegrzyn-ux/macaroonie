@@ -1,262 +1,87 @@
 // src/pages/WidgetTest.jsx
-// Admin-side booking widget test harness.
-// Left panel: configuration (venue, date, covers, widget appearance).
-// Right panel: live widget preview running the real booking flow.
-// Mirrors exactly what the Ember widget will do.
+// Try the booking widget (/widget-test): book as a guest would, on the
+// office's own copy of the flow (components/widget/BookingWidget.jsx), and
+// send a booking email to yourself. A booking made here is a real one.
 
 import { useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { Settings2, ExternalLink, RefreshCw, Mail, Loader2, Check } from 'lucide-react'
+import { addDays, format } from 'date-fns'
 import { useApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { inRole } from '@/components/InRole'
 import BookingWidget from '@/components/widget/BookingWidget'
-import { WorkBar } from '@/components/kit'
+import { ColourPicker } from '@/components/ColourPicker'
 import { usePageVenue } from '@/components/layout/venue'
+import { Btn, DateButton, ErrorNote, Field, Note, PageHeader, PageLink, Pick, Section, Segmented, inputCls } from '@/components/kit'
 
-export default function WidgetTest() {
+const NO_VENUES = []
+const HEX = /^#[0-9a-fA-F]{6}$/
+const GUESTS = [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ value: n, label: n + (n === 1 ? ' guest' : ' guests') }))
+const LOOKS = [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]
+const EMAILS = [
+  { value: 'confirmation', label: 'Booking confirmed' }, { value: 'reminder', label: 'Reminder' },
+  { value: 'modification', label: 'Booking changed' }, { value: 'cancellation', label: 'Booking cancelled' },
+]
+
+function TryEmail({ venueId, venueName }) {
   const api = useApi()
-
-  const [date,     setDate]     = useState(() => {
-    const d = new Date(); d.setDate(d.getDate() + 1)
-    return d.toISOString().split('T')[0]
-  })
-  const [covers,   setCovers]   = useState(2)
-  const [theme,    setTheme]    = useState('light')
-  const [accentHex, setAccent]  = useState('#2563eb')
-  const [key,      setKey]      = useState(0)   // increment to force widget remount
-
-  const { data: venues = [] } = useQuery({
-    queryKey: ['venues'],
-    queryFn:  () => api.get('/venues'),
-  })
-
-  const [venueId] = usePageVenue(venues, { onPick: () => reset() })
-  const selectedVenue = venues.find(v => v.id === venueId)
-
-  function reset() { setKey(k => k + 1) }
-
+  const [type, setType] = useState('confirmation')
+  const [to, setTo] = useState('')
+  const send = useMutation({ mutationFn: body => api.post('/email-templates/send-test', body) })
+  // "Sent" is about what was sent: it goes when something is changed.
+  const change = fn => v => { send.reset(); fn(v) }
   return (
-    <div className="flex h-full overflow-hidden">
+    <Section title="Send yourself a booking email" hint="With made-up details, as this venue sends it. No booking is made.">
+      <Field label="Which one"><Pick value={type} onChange={change(setType)} options={EMAILS} label="Which email" className="w-full" /></Field>
+      <Field label="To">
+        <input type="email" value={to} onChange={e => change(setTo)(e.target.value)} placeholder="you@example.com" className={inputCls} />
+      </Field>
+      <ErrorNote error={send.error} />
+      {send.isSuccess && <Note tone="done">Sent. Its subject starts with [TEST], and it is listed on Emails sent.</Note>}
+      <Btn busy={send.isPending} disabled={!venueId || !to.trim()} onClick={() => send.mutate({ venue_id: venueId, type, to: to.trim().toLowerCase() })}>
+        Send it{venueName ? ' as ' + venueName : ''}
+      </Btn>
+    </Section>
+  )
+}
 
-      {/* ── Config panel ─────────────────────────────────── */}
-      <aside className="w-72 shrink-0 border-r flex flex-col overflow-hidden">
-        <WorkBar title="Try the booking widget" />
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
-
-          <Section title="Venue">
-            <p className="text-sm font-medium">{selectedVenue?.name}</p>
-            {selectedVenue && (
-              <p className="text-xs text-muted-foreground mt-1.5">
-                {selectedVenue.timezone} · {selectedVenue.currency}
-              </p>
-            )}
+function WidgetTest() {
+  const api = useApi()
+  const [date, setDate] = useState(() => format(addDays(new Date(), 1), 'yyyy-MM-dd'))
+  const [covers, setCovers] = useState(2)
+  const [theme, setTheme] = useState('light')
+  const [accent, setAccent] = useState('#2563eb')
+  const [key, setKey] = useState(0)   // the widget starts again
+  const again = () => setKey(k => k + 1)
+  const { data: venues = NO_VENUES } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [venueId] = usePageVenue(venues, { onPick: () => again() })
+  const venue = venues.find(v => v.id === venueId)
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Try the booking widget" says="Book as a guest would. It makes a real booking and sends the real emails, so cancel it afterwards.">
+        <Btn onClick={again}>Start again</Btn>
+      </PageHeader>
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
+        <div className="md:w-[22rem] xl:w-[26rem] shrink-0 md:overflow-y-auto px-4 sm:px-6 pt-1 pb-6 space-y-4">
+          <Section title="Start with">
+            <Field group label="The day"><DateButton value={date} onChange={v => { setDate(v); again() }} label="The day" /></Field>
+            <Field label="How many"><Pick value={covers} onChange={v => { setCovers(Number(v)); again() }} options={GUESTS} label="How many guests" /></Field>
+            <Field group label="Look"><Segmented value={theme} options={LOOKS} onChange={setTheme} label="Light or dark" /></Field>
+            <ColourPicker label="Its colour" value={accent} onChange={v => HEX.test(v || '') && setAccent(v)} />
           </Section>
-
-          <Section title="Booking params">
-            <label className="block text-xs text-muted-foreground mb-1">Date</label>
-            <input
-              type="date"
-              value={date}
-              onChange={e => { setDate(e.target.value); reset() }}
-              className="w-full text-sm border rounded-lg px-3 py-2"
-            />
-            <label className="block text-xs text-muted-foreground mb-1 mt-3">Default covers</label>
-            <div className="flex gap-1.5">
-              {[1,2,3,4,5,6,7,8].map(n => (
-                <button
-                  key={n}
-                  onClick={() => { setCovers(n); reset() }}
-                  className={`w-8 h-8 rounded-full text-xs font-medium border transition-colors
-                    ${covers === n ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent'}`}
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
-          </Section>
-
-          <Section title="Appearance">
-            <label className="block text-xs text-muted-foreground mb-1">Theme</label>
-            <div className="flex gap-2">
-              {['light','dark'].map(t => (
-                <button
-                  key={t}
-                  onClick={() => setTheme(t)}
-                  className={`flex-1 text-sm py-1.5 rounded-lg border capitalize transition-colors
-                    ${theme === t ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent'}`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-            <label className="block text-xs text-muted-foreground mb-1 mt-3">Accent colour</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={accentHex}
-                onChange={e => setAccent(e.target.value)}
-                className="w-10 h-9 rounded border cursor-pointer"
-              />
-              <input
-                type="text"
-                value={accentHex}
-                onChange={e => setAccent(e.target.value)}
-                className="flex-1 text-sm border rounded-lg px-3 py-2 font-mono"
-              />
-            </div>
-          </Section>
-
-          <Section title="Embed code">
-            <pre className="text-xs bg-muted rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all">
-{`<script src="https://cdn.macaroonie.com/widget.js"></script>
-<div id="booking-widget"
-  data-venue="${venueId}"
-  data-accent="${accentHex}"
-  data-theme="${theme}">
-</div>`}
-            </pre>
-          </Section>
-
-          <Section title="Test emails">
-            <p className="text-xs text-muted-foreground mb-2 leading-relaxed">
-              Real bookings made via the widget on the right automatically trigger confirmation
-              + reminder emails. Use this to send a stand-alone test through the venue&apos;s
-              configured provider (no booking is created).
-            </p>
-            <EmailTester venueId={venueId} />
-          </Section>
-
-          <div className="flex gap-2">
-            <button
-              onClick={reset}
-              className="flex items-center gap-1.5 flex-1 justify-center text-sm py-2 border rounded-lg hover:bg-accent"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Reset
-            </button>
-          </div>
+          <TryEmail venueId={venueId} venueName={venue?.name} />
+          <PageLink to="/website/reservations-widget" title="Its look for guests, and its code" label="Booking widget">
+            The colours, fonts and words guests get, and how to put it on another website.
+          </PageLink>
         </div>
-      </aside>
-
-      {/* ── Widget preview panel ──────────────────────────── */}
-      <div className={`flex-1 flex flex-col overflow-hidden transition-colors
-        ${theme === 'dark' ? 'bg-zinc-900' : 'bg-slate-50'}`}
-      >
-        {/* Preview header */}
-        <div className={`flex items-center justify-between px-5 h-14 border-b shrink-0
-          ${theme === 'dark' ? 'border-zinc-700 bg-zinc-800' : 'border-slate-200 bg-white'}`}
-        >
-          <div className="flex items-center gap-2">
-            <div className="flex gap-1.5">
-              {['bg-red-400','bg-yellow-400','bg-green-400'].map(c => (
-                <div key={c} className={`w-3 h-3 rounded-full ${c}`} />
-              ))}
-            </div>
-            <span className={`text-xs font-mono ml-2 ${theme === 'dark' ? 'text-zinc-400' : 'text-slate-400'}`}>
-              {selectedVenue?.name ?? 'restaurant.com'} — booking widget preview
-            </span>
-          </div>
-          <span className={`text-xs ${theme === 'dark' ? 'text-zinc-500' : 'text-slate-400'}`}>
-            Live · connected to API
-          </span>
-        </div>
-
-        {/* Widget container — centred like it would be on a real restaurant page */}
-        <div className="flex-1 overflow-y-auto flex items-start justify-center p-8">
-          {venueId ? (
-            <BookingWidget
-              key={key}
-              venueId={venueId}
-              date={date}
-              initialCovers={covers}
-              theme={theme}
-              accentHex={accentHex}
-            />
-          ) : (
-            <div className={`text-sm ${theme === 'dark' ? 'text-zinc-500' : 'text-slate-400'}`}>
-              Select a venue to preview the widget
-            </div>
-          )}
+        <div className={cn('flex-1 min-w-0 min-h-[40rem] md:min-h-0 overflow-y-auto flex items-start justify-center p-6 rounded-tl-xl', theme === 'dark' ? 'bg-zinc-900' : 'bg-ground')}>
+          {venueId
+            ? <BookingWidget key={key} venueId={venueId} date={date} initialCovers={covers} theme={theme} accentHex={accent} />
+            : <p className="text-sm text-muted-foreground">Add a venue first, on the Venues page.</p>}
         </div>
       </div>
     </div>
   )
 }
 
-function Section({ title, children }) {
-  return (
-    <div>
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">{title}</p>
-      {children}
-    </div>
-  )
-}
-
-function EmailTester({ venueId }) {
-  const api = useApi()
-  const [type, setType]   = useState('confirmation')
-  const [to, setTo]       = useState('')
-  const [error, setError] = useState(null)
-  const [success, setSuccess] = useState(false)
-
-  const send = useMutation({
-    mutationFn: () => api.post('/email-templates/send-test', {
-      venue_id: venueId,
-      type,
-      to: to.trim().toLowerCase(),
-    }),
-    onSuccess: () => {
-      setSuccess(true)
-      setError(null)
-      setTimeout(() => setSuccess(false), 4000)
-    },
-    onError: (e) => {
-      setSuccess(false)
-      setError(e?.body?.error || e.message)
-    },
-  })
-
-  const disabled = !venueId || !to.trim() || send.isPending
-
-  return (
-    <div className="space-y-2">
-      <label className="block text-xs text-muted-foreground">Type</label>
-      <select
-        value={type}
-        onChange={e => setType(e.target.value)}
-        className="w-full text-sm border rounded-lg px-3 py-2"
-      >
-        <option value="confirmation">Confirmation</option>
-        <option value="reminder">Reminder</option>
-        <option value="modification">Modification</option>
-        <option value="cancellation">Cancellation</option>
-      </select>
-
-      <label className="block text-xs text-muted-foreground mt-2">Recipient</label>
-      <input
-        type="email"
-        value={to}
-        onChange={e => setTo(e.target.value)}
-        placeholder="you@example.com"
-        className="w-full text-sm border rounded-lg px-3 py-2"
-      />
-
-      <button
-        onClick={() => send.mutate()}
-        disabled={disabled}
-        className="w-full mt-2 inline-flex items-center justify-center gap-1.5 text-sm py-2 rounded-lg bg-primary text-primary-foreground disabled:opacity-50"
-      >
-        {send.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-         : success     ? <Check className="w-3.5 h-3.5" />
-         : <Mail className="w-3.5 h-3.5" />}
-        {send.isPending ? 'Sending…' : success ? 'Sent — check inbox' : 'Send test email'}
-      </button>
-
-      {error && <p className="text-xs text-destructive mt-1">{error}</p>}
-      {success && (
-        <p className="text-xs text-emerald-700 mt-1">
-          Subject prefixed with [TEST]. Logged in Email Templates → Sent emails.
-        </p>
-      )}
-    </div>
-  )
-}
+export default inRole('widget_test', 'Try the booking widget', WidgetTest)

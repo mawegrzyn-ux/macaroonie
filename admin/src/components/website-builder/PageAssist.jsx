@@ -1,6 +1,6 @@
 // components/website-builder/PageAssist.jsx (website)
 //
-// Build with Pepper in the page builder (docs/WEBSITE_BUILDER.md, Pepper in the page
+// Ask Pepper in the page builder (docs/WEBSITE_BUILDER.md, Pepper in the page
 // editor, 22 Dec 2026): Pepper adds, moves, removes, fills and styles the
 // page's blocks. The rule is shared/pageAssist.js, run on the server
 // (POST /api/ai/website/assist, /api/ai/website/pages/:id/assist); the
@@ -29,9 +29,9 @@
 // pictures); Upload and Pick from the library put in the person's own.
 
 import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, Images, Loader2, Sparkles, Upload, X } from 'lucide-react'
+import { ImagePlus, Images, Sparkles, Upload, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { Btn, ErrorNote, IconBtn, Note, Segmented } from '@/components/kit'
 import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { useAiStatus } from '@/components/ai/ChatView'
@@ -41,6 +41,7 @@ import { withPicture } from '@shared/blockStyle.js'
 import { findBlock } from './blockTree'
 import { blockLabel } from './blockLabel'
 import { uploadSiteImage } from './shared'
+import { Words } from './editors/parts'
 
 const PROMPT_MIN = 10
 const PROMPT_MAX = 2000
@@ -179,39 +180,34 @@ export function PageAssistPanel({ assist, blocks, open, onClose, selected, onPic
   const blockScope = scope === 'block' && !!selected
   useEffect(() => { if (!selected) setScope('page') }, [selected])
 
+  const panel = useRef(null)
+  // Opened from the bar with the page scrolled down: brought into view.
+  useEffect(() => { if (open) panel.current?.scrollIntoView({ block: 'nearest' }) }, [open])
+
   if (!open && !pepper.done && !writing && !note && !wanted.length) return null
   return (
-    <div className="border rounded-lg bg-background px-4 py-3 space-y-3 max-h-[45vh] overflow-y-auto" data-testid="page-pepper">
+    <section ref={panel} aria-label={'Ask ' + ASSISTANT_NAME} style={{ scrollMarginTop: 170, scrollMarginBottom: 20 }}
+      className="rounded-xl bg-muted px-4 py-3 space-y-3" data-testid="page-pepper">
       {open && (
-        <div className="space-y-2">
+        <div className="space-y-3">
           <div className="flex items-start gap-2">
-            <p className="flex-1 text-xs text-muted-foreground">
-              {emptyPage
-                ? 'Tell ' + ASSISTANT_NAME + ' what this page is for, and it builds a first version: its sections, words, look and the pictures it needs. '
-                : ASSISTANT_NAME + ' changes the page with you: add a section, write or shorten words, change a look. '}
-              What {ASSISTANT_NAME} does goes on the page unsaved, for you to check, then Save or Undo.
-            </p>
-            <button type="button" onClick={onClose} aria-label={'Close Build with ' + ASSISTANT_NAME} data-testid="page-pepper-close-ask"
-              className="w-12 h-12 -mt-2 -mr-2 shrink-0 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation">
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex-1 min-w-0 pt-1.5">
+              <h2 className="text-base font-extrabold">{emptyPage ? 'What is this page for?' : 'What should ' + ASSISTANT_NAME + ' do?'}</h2>
+              <p className="text-sm text-muted-foreground">
+                {emptyPage ? ASSISTANT_NAME + ' writes a first version. ' : 'Add a part, write or shorten words, change how it looks. '}
+                Nothing is kept until you save, and you can undo it.
+              </p>
+            </div>
+            <IconBtn icon={X} label="Close" onClick={onClose} data-testid="page-pepper-close-ask" />
           </div>
           {selected && (
-            <div className="inline-flex border rounded-md overflow-hidden" role="group" aria-label="What to change">
-              {[['page', 'The whole page'], ['block', 'This block: ' + blockLabel(selected).name]].map(([v, label]) => (
-                <button key={v} type="button" onClick={() => setScope(v)} aria-pressed={scope === v} disabled={writing}
-                  data-testid={'page-pepper-scope-' + v}
-                  className={cn('min-h-[48px] px-3 text-sm touch-manipulation max-w-[20rem] truncate border-l first:border-l-0',
-                    scope === v ? 'bg-primary/10 text-primary font-medium' : 'hover:bg-accent')}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Segmented label="What to change" value={scope} onChange={setScope} disabled={writing}
+              options={[['page', 'The whole page'], ['block', 'Only ' + clipped(blockLabel(selected).name)]].map(([value, label]) => ({ value, label, testid: 'page-pepper-scope-' + value }))} />
           )}
           <AskRow testId="page-pepper-row" picks={PAGE_PICKS} writing={writing} busy={writing || assist.picturesBusy > 0}
             placeholder={emptyPage
               ? 'For example: our story, with a picture of the kitchen team and a button to book'
-              : 'For example: add our opening hours under the hero, on a darker background'}
+              : 'For example: add our opening hours under the welcome banner, on a darker background'}
             onWrite={brief => assist.ask(blockScope ? 'block' : 'page', { brief, blockId: blockScope ? selected.id : null })
               .then(ok => { if (ok) onClose() })} />
         </div>
@@ -220,18 +216,16 @@ export function PageAssistPanel({ assist, blocks, open, onClose, selected, onPic
         summary={didWords} saveLine={null} undoLabel={'Undo ' + ASSISTANT_NAME + '\'s changes'} />
       {say && pepper.done && (
         <p className="text-sm" data-testid="page-pepper-say">
-          <Sparkles className="inline w-3.5 h-3.5 mr-1 text-primary align-[-2px]" />{say}
+          <Sparkles className="inline w-4 h-4 mr-1 align-[-3px]" />{say}
         </p>
       )}
-      {note && (
-        <p className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')} role="status" data-testid="page-pepper-note">
-          {note.text}
-        </p>
-      )}
+      {note && <div role="status"><Note tone={note.kind === 'error' ? 'late' : 'info'} testid="page-pepper-note">{note.text}</Note></div>}
       {wanted.length > 0 && <PicturesWanted items={wanted} assist={assist} onPicture={onPicture} writing={writing} />}
-    </div>
+    </section>
   )
 }
+
+const clipped = name => (name.length > 28 ? name.slice(0, 27).trim() + '\u2026' : name)
 
 // The pictures Pepper suggests, each with its three ways in.
 function PicturesWanted({ items, assist, onPicture, writing }) {
@@ -239,10 +233,10 @@ function PicturesWanted({ items, assist, onPicture, writing }) {
   const canMake = (ai?.image_makers || []).length > 0
   return (
     <div className="space-y-2" data-testid="page-pepper-pictures">
-      <p className="text-sm font-medium">Pictures {ASSISTANT_NAME} suggests</p>
+      <h3 className="text-base font-extrabold">Pictures {ASSISTANT_NAME} suggests</h3>
       {!canMake && (
-        <p className="text-xs text-muted-foreground">
-          Making pictures with {ASSISTANT_NAME} isn&apos;t set up for your group: upload one, or pick one from your Media library.
+        <p className="text-sm text-muted-foreground">
+          Making pictures with {ASSISTANT_NAME} isn&apos;t set up for your group: upload one, or pick one from Media.
         </p>
       )}
       {items.map(item => (
@@ -302,67 +296,46 @@ function WantedPicture({ item, canMake, assist, onPicture, writing = false }) {
 
   const ready = prompt.trim().length >= PROMPT_MIN
   return (
-    <div className="rounded-md border p-3 space-y-2" data-testid="page-pepper-picture">
+    <div className="rounded-xl bg-background p-3 space-y-3" data-testid="page-pepper-picture">
       <div className="flex items-start gap-2">
-        <ImagePlus className="w-4 h-4 mt-0.5 shrink-0 text-primary" />
-        <p className="flex-1 text-sm">
-          <span className="font-medium">{item.title || 'A picture'}:</span> {item.describe}
+        <ImagePlus className="w-5 h-5 mt-0.5 shrink-0" />
+        <p className="flex-1 min-w-0 text-sm">
+          <span className="font-bold">{item.title || 'A picture'}:</span> {item.describe}
         </p>
-        <button type="button" onClick={() => assist.dismiss(item.key)} aria-label="Not now" disabled={!!busy}
-          className="w-12 h-12 -mt-3 -mr-2 shrink-0 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation disabled:opacity-50">
-          <X className="w-4 h-4" />
-        </button>
+        <IconBtn icon={X} label="Not now" onClick={() => assist.dismiss(item.key)} disabled={!!busy} className="-mt-3 -mr-2" />
       </div>
       {making ? (
-        <div className="space-y-2">
-          <textarea value={prompt} rows={3} maxLength={PROMPT_MAX} readOnly={!!busy}
-            onChange={e => setPrompt(e.target.value.slice(0, PROMPT_MAX))}
-            aria-label="What the picture shows" data-testid="page-pepper-picture-prompt"
-            className="w-full min-h-[48px] border rounded-md px-3 py-2 text-sm bg-background touch-manipulation" />
-          <div className="inline-flex border rounded-md overflow-hidden" role="group" aria-label="Shape">
-            {SHAPES.map(s => (
-              <button key={s.value} type="button" onClick={() => setShape(s.value)} aria-pressed={shape === s.value} disabled={!!busy}
-                className={cn('min-h-[48px] px-3 text-sm touch-manipulation border-l first:border-l-0',
-                  shape === s.value ? 'bg-primary/10 text-primary font-medium' : 'hover:bg-accent')}>
-                {s.label}
-              </button>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {ASSISTANT_NAME} makes one picture and puts it in your Media library (in {ASSISTANT_NAME} pictures). It counts towards your group&apos;s pictures for the day.
+        <div className="space-y-3">
+          <Words label="What the picture shows" rows={3} value={prompt} maxLength={PROMPT_MAX} readOnly={!!busy}
+            onChange={v => setPrompt(v.slice(0, PROMPT_MAX))} testid="page-pepper-picture-prompt" />
+          <Segmented label="Shape" value={shape} onChange={setShape} disabled={!!busy} options={SHAPES} />
+          <p className="text-sm text-muted-foreground">
+            {ASSISTANT_NAME} makes one picture and keeps it in Media too, under {ASSISTANT_NAME} pictures. It counts towards your group&apos;s pictures for the day.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={make} disabled={!ready || !!busy || writing} data-testid="page-pepper-picture-make"
-              className="min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 touch-manipulation">
-              {busy === 'make' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-              {busy === 'make' ? 'Making the picture...' : 'Make the picture'}
-            </button>
-            <button type="button" onClick={() => setMaking(false)} disabled={!!busy}
-              className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent touch-manipulation disabled:opacity-50">
-              Cancel
-            </button>
+            <Btn kind="next" busy={busy === 'make'} onClick={make} disabled={!ready || !!busy || writing} data-testid="page-pepper-picture-make">
+              {busy !== 'make' && <Sparkles className="w-4 h-4" />}{busy === 'make' ? 'Making the picture' : 'Make the picture'}
+            </Btn>
+            <Btn kind="quiet" onClick={() => setMaking(false)} disabled={!!busy}>Cancel</Btn>
           </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           {canMake && (
-            <button type="button" onClick={() => setMaking(true)} disabled={!!busy || writing} data-testid="page-pepper-picture-ask"
-              className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50">
-              <Sparkles className="w-4 h-4" /> Make it with {ASSISTANT_NAME}
-            </button>
+            <Btn onClick={() => setMaking(true)} disabled={!!busy || writing} data-testid="page-pepper-picture-ask">
+              <Sparkles className="w-4 h-4" /> {ASSISTANT_NAME} makes it
+            </Btn>
           )}
-          <button type="button" onClick={() => file.current?.click()} disabled={!!busy || writing} data-testid="page-pepper-picture-upload"
-            className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50">
-            {busy === 'upload' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} Upload
-          </button>
-          <button type="button" onClick={() => setLibrary(true)} disabled={!!busy || writing} data-testid="page-pepper-picture-library"
-            className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50">
-            <Images className="w-4 h-4" /> Pick from the library
-          </button>
+          <Btn busy={busy === 'upload'} onClick={() => file.current?.click()} disabled={!!busy || writing} data-testid="page-pepper-picture-upload">
+            {busy !== 'upload' && <Upload className="w-4 h-4" />} Upload one
+          </Btn>
+          <Btn onClick={() => setLibrary(true)} disabled={!!busy || writing} data-testid="page-pepper-picture-library">
+            <Images className="w-4 h-4" /> Pick from Media
+          </Btn>
           <input ref={file} type="file" accept="image/*" className="hidden" onChange={e => upload(e.target.files?.[0])} />
         </div>
       )}
-      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+      {error && <ErrorNote error={{ message: error }} />}
       {library && (
         <MediaLibraryModal open mode="picker" kind="image" onClose={() => setLibrary(false)}
           onPick={(url, picked) => { setLibrary(false); put(url, picked?.alt_text || '') }} />

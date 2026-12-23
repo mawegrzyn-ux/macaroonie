@@ -1,59 +1,50 @@
 // components/website-builder/pages/PageLists.jsx
 //
-// All pages and All modals in the Page builder (nested pages, 22 Dec 2026),
-// loaded lazily by Website.jsx.
+// All pages and All pop-ups (kind modal) in the Page builder (nested pages,
+// 22 Dec 2026), loaded lazily by components/website/builder.jsx.
 //
 // - All pages: the scope's pages as a tree (siblingGroup() per parent, the
 //   order the reorder route checks). Each parent's pages are their own drag
-//   list (rota's SortableRows) inside the parent's row, so a page is dragged
+//   list (the kit's SortableRows) inside the parent's row, so a page is dragged
 //   only among its siblings and a parent drags with the pages inside it.
 //   Putting a page inside another is the page's own Inside choice.
-// - All modals: one flat list, dragged the same way.
+// - All pop-ups: one flat list, dragged the same way.
 // - A drag saves the whole sibling list (PATCH /website/pages/reorder, rule
 //   13); a refusal (the list changed) shows its reason and the list as the
 //   server has it: the list is drawn afresh, never left in the refused order
 //   (SortableRows keeps its own order until it gets a new list).
-// - New page / New modal opens the form above the list. Once made, the page
-//   goes into the list read (no "not found" while the list is read again),
+// - New page / New pop-up opens a window. Its address follows the title until
+//   it is typed. Once made, the page goes into the list read (no "not found" while the list is read again),
 //   its brief for Pepper to the shell, and its own item opens straight away.
-// - View on Website: Website.jsx leaves this section out of its read only
+// - View on Website: builder.jsx leaves this section out of its read only
 //   fieldset, so a row's Open works; New, Delete and the drag are this
-//   file's own canManage checks. Rows' buttons are 48 px (design rule 1).
+//   file's own canManage checks.
 // - A parent's grip sits by its title, not halfway down the block of pages
-//   inside it: GRIP_AT_TOP over SortableRows' rows (rota's file, unchanged).
+//   inside it: GRIP_AT_TOP over SortableRows' rows.
 
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { useAiStatus } from '@/components/ai/ChatView'
-import { ConfirmDelete, ErrorNote, SortableRows } from '@/components/staff/shared'
+import { Btn, Check, Chip, ConfirmDelete, EmptyPage, ErrorNote, Field, Modal, SortableRows, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { BRIEF_MAX } from '@shared/pepperAssist.js'
 import { siblingGroup } from '@shared/pageTree.js'
 import { useReportUnsaved } from '../leaveGuard'
-import { SectionCard, FormRow, TextInput, TextArea, refusalText } from './formParts'
-import { useScopePages, pagesKey, scopeOf, addressOf, addressInside, slugInput, InsideField } from './pageForm'
+import { refusalText } from './formParts'
+import { useScopePages, pagesKey, scopeOf, addressOf, slugInput, slugFrom, AddressField, InsideField, PageHead } from './pageForm'
 import { usePagesShell, pageItemKey } from './shell'
 
 const NONE = []
 
-// SortableRows (staff/shared.jsx) centres each row's grip on the whole row,
-// which for a parent is the parent and every page inside it. Over its markup
-// (the list's box, then each row, then the grip button first) this puts the
-// grip at the row's top, level with the title line (PageRow's py-1, 48 px).
+// SortableRows centres each row's grip on the whole row, which for a parent is
+// the parent and every page inside it. Over its markup (the list's box, then
+// each row, then the grip button first) this puts the grip at the row's top,
+// level with the title line (PageRow's py-1, 48 px).
 const GRIP_AT_TOP = '[&>div>div]:items-start [&>div>div>button]:mt-1.5'
-
-function Tag({ children, tone = 'muted' }) {
-  return (
-    <span className={tone === 'amber'
-      ? 'text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium uppercase'
-      : 'text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium uppercase'}>
-      {children}
-    </span>
-  )
-}
 
 // One row: the page, then (pages only) the pages inside it as their own
 // drag list. `ctx` carries the lists and the actions; a component of its own
@@ -63,28 +54,28 @@ function PageRow({ page, ctx }) {
   const modal = page.kind === 'modal'
   return (
     <div className="py-1" data-testid={'page-row-' + page.id}>
-      <div className="flex flex-wrap items-center gap-2 min-h-[48px]">
-        {/* A width of its own (basis-48): an open Delete confirm wraps below
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[48px]">
+        {/* A width of its own (basis-48): an open Delete question wraps below
             the title instead of squeezing it to nothing */}
         <div className="min-w-0 grow basis-48">
-          <p className="text-sm font-medium truncate">{page.title || page.slug}</p>
-          <p className="text-xs text-muted-foreground truncate font-mono">{addressOf(page, ctx.venueSlug)}</p>
+          <p className="text-sm font-semibold break-words flex flex-wrap items-center gap-2">
+            {page.title || page.slug}
+            {page.system_key ? <Chip>Built in</Chip> : !page.is_published && <Chip tone="due">Draft</Chip>}
+            {page.noindex && !modal && <Chip>Not on Google</Chip>}
+          </p>
+          <p className="text-sm text-muted-foreground break-all">{addressOf(page, ctx.venueSlug)}</p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-full">
-          <Tag>{page.system_key ? 'Built in' : modal ? 'Modal' : 'Page'}</Tag>
-          {!page.system_key && !page.is_published && <Tag>Draft</Tag>}
-          {page.noindex && !modal && <Tag tone="amber">Not in search</Tag>}
-          <button type="button" onClick={() => ctx.onEdit(page)} data-testid={'page-open-' + page.id}
-            className="h-12 min-w-[48px] px-3 rounded-lg border text-xs font-medium hover:bg-accent touch-manipulation">
-            {ctx.canManage ? 'Edit' : 'Open'}
-          </button>
+        <div className="flex flex-wrap items-center justify-end gap-1 max-w-full">
+          <Btn onClick={() => ctx.onEdit(page)} data-testid={'page-open-' + page.id} aria-label={(ctx.canManage ? 'Change ' : 'Open ') + (page.title || page.slug)}>
+            {ctx.canManage ? 'Change' : 'Open'}
+          </Btn>
           {ctx.canManage && !page.system_key && (kids ? (
-            <span className="text-[11px] leading-tight text-muted-foreground max-w-[9rem]">
+            <span className="text-sm leading-tight text-muted-foreground max-w-[11rem] px-2">
               To delete it, move or delete the pages inside first.
             </span>
           ) : (
             <ConfirmDelete big label={'Delete ' + (page.title || page.slug)} disabled={ctx.deleting}
-              message="Links to it will go nowhere; the check lists them before you publish."
+              message="Links to it will go nowhere. The check lists them before you publish."
               onConfirm={() => ctx.onDelete(page)} />
           ))}
         </div>
@@ -100,8 +91,8 @@ function PageRow({ page, ctx }) {
   )
 }
 
-// The new page or modal form, above the list.
-function NewPageForm({ venueId, kind, parentId, pages, venueSlug, onCancel }) {
+// The new page or pop-up window.
+function NewPageWindow({ venueId, kind, parentId, pages, venueSlug, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const shell = usePagesShell()
@@ -109,18 +100,21 @@ function NewPageForm({ venueId, kind, parentId, pages, venueSlug, onCancel }) {
   const { data: aiStatus } = useAiStatus()
   const canAsk = canManage && !!aiStatus?.can_chat
   const modal = kind === 'modal'
-  const [form, setForm] = useState({ title: '', slug: '', parent_id: parentId || null, is_published: true })
+  // slug null: it follows the title until someone types one.
+  const [form, setForm] = useState({ title: '', slug: null, parent_id: parentId || null, is_published: true })
+  const slug = form.slug ?? slugFrom(form.title)
   const [brief, setBrief] = useState('')
   const [done, setDone] = useState(false)
+  const typed = !done && !!(form.title || form.slug || brief)
   // What is typed counts as changes not saved until the page is made.
-  useReportUnsaved(!done && !!(form.title || form.slug || brief))
-  const asNew = useMemo(() => ({ kind: 'page', system_key: null, slug: form.slug, venue_id: venueId || null }), [form.slug, venueId])
+  useReportUnsaved(typed)
+  const asNew = useMemo(() => ({ kind: 'page', system_key: null, slug, venue_id: venueId || null }), [slug, venueId])
   const parentRow = form.parent_id ? pages.find(p => p.id === form.parent_id) || null : null
 
   const create = useMutation({
     mutationFn: () => api.post(`/website/pages?venue_id=${scopeOf(venueId)}`, {
       title: form.title,
-      slug: form.slug,
+      slug,
       kind,
       is_published: form.is_published,
       ...(modal ? {} : { parent_id: form.parent_id || null }),
@@ -141,55 +135,39 @@ function NewPageForm({ venueId, kind, parentId, pages, venueSlug, onCancel }) {
     },
   })
 
-  const what = modal ? 'modal' : 'page'
+  const what = modal ? 'pop-up' : 'page'
   return (
-    <div className="rounded-lg border p-4 space-y-4 bg-muted/20" data-testid="new-page-form">
-      <p className="text-sm font-semibold">{modal ? 'New modal' : 'New page'}</p>
-      <FormRow label="Title">
-        <TextInput value={form.title} autoFocus aria-label="Title"
+    <Modal title={'New ' + what} onClose={onClose} dirty={typed} testid="new-page-form"
+      footer={<>
+        {create.error && <div className="basis-full"><ErrorNote error={{ message: 'Not made: ' + refusalText(create.error) }} /></div>}
+        <Btn kind="main" busy={create.isPending} disabled={!form.title || !slug} onClick={() => create.mutate()} data-testid="new-page-create">Make the {what}</Btn>
+        <Btn onClick={onClose} disabled={create.isPending}>Cancel</Btn>
+      </>}>
+      <Field label="Title">
+        <input value={form.title} autoFocus aria-label="Title" className={inputCls} placeholder={modal ? 'Christmas offer' : 'About us'}
           onChange={e => setForm(f => ({ ...f, title: e.target.value }))} />
-      </FormRow>
-      <FormRow label="URL slug"
-        hint={modal
-          ? `Opens as an overlay via #modal/${form.slug || 'your-slug'} (also at /p/${form.slug || 'your-slug'})`
-          : 'Lives at ' + addressInside(asNew, parentRow, form.slug, venueSlug)}>
-        <TextInput value={form.slug} aria-label="URL slug"
-          onChange={e => setForm(f => ({ ...f, slug: slugInput(e.target.value) }))} />
-      </FormRow>
+      </Field>
+      <AddressField page={asNew} parent={parentRow} modal={modal} slug={slug} venueSlug={venueSlug}
+        onChange={v => setForm(f => ({ ...f, slug: slugInput(v) }))} />
       {!modal && (
         <InsideField page={asNew} pages={pages} value={form.parent_id} venueSlug={venueSlug}
           onChange={v => setForm(f => ({ ...f, parent_id: v }))} />
       )}
-      <label className="inline-flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
-        <input type="checkbox" className="w-5 h-5" checked={form.is_published} aria-label="Published"
-          onChange={e => setForm(f => ({ ...f, is_published: e.target.checked }))} />
-        Published
-      </label>
+      <Check checked={form.is_published} onChange={on => setForm(f => ({ ...f, is_published: on }))} label="Goes live when you next publish"
+        hint={'Untick it to keep the ' + what + ' as a draft.'} />
       {canAsk && (
-        <FormRow label={'Build it with ' + ASSISTANT_NAME + ' (optional)'}
-          hint={'Say what the ' + what + ' is for. Once it is made, ' + ASSISTANT_NAME + ' builds a first version in the builder: unsaved, for you to check and Save.'}>
-          <TextArea value={brief} maxLength={BRIEF_MAX} data-testid="new-page-pepper-brief"
-            aria-label={'Build it with ' + ASSISTANT_NAME}
-            placeholder="For example: our story, with a picture of the kitchen team and a button to book"
-            onChange={e => setBrief(e.target.value.slice(0, BRIEF_MAX))} className="min-h-[72px]" />
-        </FormRow>
+        <Field label={'Have ' + ASSISTANT_NAME + ' make a first version (you can leave this empty)'}
+          hint={'Say what the ' + what + ' is for. ' + ASSISTANT_NAME + ' builds it for you to check, change and save.'}>
+          <textarea value={brief} maxLength={BRIEF_MAX} data-testid="new-page-pepper-brief" className={cn(inputCls, 'h-auto py-2 min-h-[88px]')}
+            placeholder="Our story, with a picture of the kitchen team and a button to book"
+            onChange={e => setBrief(e.target.value.slice(0, BRIEF_MAX))} />
+        </Field>
       )}
-      {create.error && <p className="text-sm text-destructive" role="alert">{'Not made: ' + refusalText(create.error)}</p>}
-      <div className="flex items-center justify-end gap-2 pt-2 border-t">
-        <button type="button" onClick={onCancel}
-          className="text-sm text-muted-foreground px-3 min-h-[48px] touch-manipulation">Cancel</button>
-        <button type="button" onClick={() => create.mutate()} data-testid="new-page-create"
-          disabled={create.isPending || !form.title || !form.slug}
-          className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[48px] inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation">
-          {create.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-          Create &amp; build
-        </button>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
-/** All pages (kind page) or All modals (kind modal) of one scope: the group's (venueId null) or a location's. */
+/** All pages (kind page) or All pop-ups (kind modal) of one scope: the whole website's (venueId null) or a venue's. */
 export default function PageList({ venueId = null, kind = 'page', venues = NONE }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -197,7 +175,8 @@ export default function PageList({ venueId = null, kind = 'page', venues = NONE 
   const { canManage } = usePermission('website')
   const tenant = !venueId
   const modal = kind === 'modal'
-  const venueSlug = venueId ? venues.find(v => v.id === venueId)?.slug || null : null
+  const venue = venueId ? venues.find(v => v.id === venueId) || null : null
+  const venueSlug = venue?.slug || null
   const key = pagesKey(venueId)
   const { data: pages, error: listError, isFetching, refetch } = useScopePages(venueId)
   const list = pages || NONE
@@ -217,7 +196,7 @@ export default function PageList({ venueId = null, kind = 'page', venues = NONE 
   }, [list, modal])
   const top = groups.get(null) || NONE
 
-  // The new form: from the menu's + New page or a page's New page inside
+  // The new form: from the list's New page or a page's New page inside
   // (the shell's creating), or this list's own button.
   const fromShell = c => (c && c.kind === kind ? { parent_id: c.parent_id || null, seq: c.seq } : null)
   const [creating, setCreating] = useState(() => fromShell(shell?.creating))
@@ -238,7 +217,7 @@ export default function PageList({ venueId = null, kind = 'page', venues = NONE 
     onMutate: async ({ ids }) => {
       await qc.cancelQueries({ queryKey: key })
       const before = qc.getQueryData(key)
-      // The new order at once, so the menu follows the list.
+      // The new order at once, so the list beside it follows.
       qc.setQueryData(key, old => old?.map(p => {
         const i = ids.indexOf(p.id)
         return i < 0 || p.sort_order === i ? p : { ...p, sort_order: i }
@@ -270,55 +249,46 @@ export default function PageList({ venueId = null, kind = 'page', venues = NONE 
     onReorder: (parentId, ids) => { del.reset(); reorder.mutate({ parent_id: parentId, ids }) },
   }
 
-  const what = modal ? 'modal' : 'page'
+  const what = modal ? 'pop-up' : 'page'
+  const startNew = () => setCreating({ parent_id: null, seq: Date.now() })
+  const add = canManage && !!pages && (
+    <Btn kind="main" onClick={startNew} data-testid={modal ? 'new-modal' : 'new-page'}><Plus className="w-4 h-4" /> New {what}</Btn>
+  )
+  const empty = !!pages && top.length === 0
   return (
-    <div className="space-y-5" data-testid={modal ? 'all-modals' : 'all-pages'}>
-      <SectionCard title={modal ? 'Modals' : 'Pages'}
-        description={modal
-          ? 'Overlays that open over the page a guest is on. Link to one (and its section anchors) from any link selector.'
-          : 'Your site\'s pages. Link to them (and their section anchors) from the header, buttons, and anywhere else that has a link selector.'}
-        action={canManage && !creating && (
-          <button type="button" onClick={() => setCreating({ parent_id: null, seq: Date.now() })}
-            data-testid={modal ? 'new-modal' : 'new-page'}
-            className="min-h-[48px] px-4 text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-primary/10 text-primary rounded-md font-medium touch-manipulation">
-            <Plus className="w-4 h-4" /> {modal ? 'New modal' : 'New page'}
-          </button>
-        )}>
-        {canManage && creating && (
-          <NewPageForm key={creating.seq} venueId={venueId} kind={kind} parentId={creating.parent_id}
-            pages={list} venueSlug={venueSlug} onCancel={() => setCreating(null)} />
-        )}
-        {reorder.error && <ErrorNote error={{ message: 'Not reordered: ' + refusalText(reorder.error) }} />}
-        {del.error && <ErrorNote error={{ message: 'Not deleted: ' + refusalText(del.error) }} />}
-        {listError && <ErrorNote error={{ message: refusalText(listError) }} />}
-        {!pages && listError ? (
-          <div className="flex justify-center py-4">
-            <button type="button" onClick={() => refetch()} disabled={isFetching}
-              className="min-h-[48px] px-4 rounded-md border text-sm font-medium hover:bg-accent touch-manipulation inline-flex items-center gap-1.5 disabled:opacity-50">
-              {isFetching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Try again
-            </button>
-          </div>
-        ) : !pages ? (
-          <div className="flex items-center justify-center py-8 text-muted-foreground">
-            <Loader2 className="w-5 h-5 animate-spin" />
-          </div>
-        ) : top.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-6">{modal ? 'No modals yet.' : 'No pages yet.'}</p>
-        ) : (
-          <div className={GRIP_AT_TOP}>
-            <SortableRows key={'top-' + drawn} items={top} locked={!canManage}
-              onReorder={ids => ctx.onReorder(null, ids)}
-              renderItem={p => <PageRow page={p} ctx={ctx} />} />
-          </div>
-        )}
-        {!modal && pages && top.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {canManage ? 'Drag a ' + what + ' to change its place among the pages beside it. ' : ''}
-            To put a page inside another, open it and change Inside.
-          </p>
-        )}
-      </SectionCard>
+    <div className="space-y-4 max-w-4xl" data-testid={modal ? 'all-modals' : 'all-pages'}>
+      <PageHead title={venue ? (modal ? 'Pop-ups of ' : 'Pages of ') + venue.name : modal ? 'All pop-ups' : 'All pages'}
+        says={modal ? 'A pop-up opens over the page a guest is on, from any link or button you point at it.'
+          : 'Link to a page from the header, a button or any other link.'}>
+        {!empty && add}
+      </PageHead>
+      {canManage && creating && (
+        <NewPageWindow key={creating.seq} venueId={venueId} kind={kind} parentId={creating.parent_id}
+          pages={list} venueSlug={venueSlug} onClose={() => setCreating(null)} />
+      )}
+      {reorder.error && <ErrorNote error={{ message: 'The order wasn\'t saved: ' + refusalText(reorder.error) }} />}
+      {del.error && <ErrorNote error={{ message: 'Not deleted: ' + refusalText(del.error) }} />}
+      {listError && (
+        <div className="space-y-2">
+          <ErrorNote error={{ message: 'Couldn\'t read the ' + what + 's: ' + refusalText(listError) }} />
+          {!pages && <Btn onClick={() => refetch()} busy={isFetching}>Try again</Btn>}
+        </div>
+      )}
+      {!pages ? (!listError && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+      ) : empty ? (
+        <EmptyPage title={'No ' + what + 's yet'} text={modal ? 'An offer, a notice or a sign-up that opens over the page.' : 'Such as About us, Private dining or Jobs.'}>{add}</EmptyPage>
+      ) : (
+        <div className={GRIP_AT_TOP}>
+          <SortableRows key={'top-' + drawn} items={top} locked={!canManage}
+            onReorder={ids => ctx.onReorder(null, ids)}
+            renderItem={p => <PageRow page={p} ctx={ctx} />} />
+        </div>
+      )}
+      {!modal && !empty && !!pages && canManage && (
+        <p className="text-sm text-muted-foreground">
+          Drag a page to change its place among the pages beside it. To put it inside another, open it and change where it sits in its details.
+        </p>
+      )}
     </div>
   )
 }
