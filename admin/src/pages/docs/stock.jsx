@@ -514,7 +514,7 @@ export function Section() {
         closed, else <Mono>periodFigures()</Mono>), <Mono>venueOverTarget()</Mono> (every live menu for the venue at
         every active order type, standard prices), <Mono>menuMarginsWeek()</Mono> (a dish&apos;s menu through its
         section), <Mono>setupGaps(tx, tenantId, venueId, {'{ modules }'})</Mono> (only the gaps of{' '}
-        <Mono>GAP_MODULES</Mono> asked for; &quot;no price&quot; as the cost engine prices: an active quote of an active
+        <Mono>GAP_MODULES</Mono> asked for; <Mono>path</Mono> is a menu page and <Mono>tab</Mono> one of its record&apos;s tabs; &quot;no price&quot; as the cost engine prices: an active quote of an active
         supplier, or a delivery received in the item&apos;s base unit), <Mono>stockOverview(tx, tenantId, access,{' '}
         {'{ now }'})</Mono> (each venue&apos;s own trading week, its <Mono>day_starts_at</Mono> read with the venues; a
         row&apos;s <Mono>week_start</Mono>), <Mono>tradingWeek(venue, at)</Mono> and{' '}
@@ -755,7 +755,7 @@ export function Section() {
       <P>
         <strong>A new venue&apos;s stock.</strong> <Mono>createStore()</Mono>&apos;s purchasing step
         (<Mono>api/src/services/storeSetup.js</Mono>, the kitchen area&apos;s) also copies, with Stock: storage areas and
-        their items, the venue&apos;s own key-item lists and items, the count rota and <Mono>par_mode</Mono>
+        their items, the venue&apos;s own key-item lists and items, the count rota and <Mono>par_mode</Mono>{' '}
         (<Mono>copyStock()</Mono>); with Recipes, the venue&apos;s own <Mono>recipe_links</Mono> (a stream&apos;s only
         when the stream was copied); and an <Mono>inv_price_history</Mono> row for each venue price it copies.
         Tests: <Mono>api/test/stock-wave6.test.mjs</Mono>.

@@ -44,9 +44,8 @@ export function Section() {
         went up are named first.
       </P>
       <InfoBox>
-        A change of usual supplier, a supplier price switched off, a recipe change or a new menu price isn&apos;t a price
-        change: those are picked up within the hour by the regular look at dishes over their cost target (Home and your
-        rules still hear about them), but they make no cost alert.
+        A new menu price makes no alert, though it can take a dish over its target: that is picked up within the hour by the
+        regular look at dishes over their cost target, so Home and your rules still hear about it.
       </InfoBox>
       <H3>On Menu margins</H3>
       <P>

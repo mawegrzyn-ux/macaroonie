@@ -1821,9 +1821,6 @@ export function marginSteps(row) {
 export const COVERAGE_DAYS = 30
 export const SALE_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills' }
 export const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out' }
-export const FIX_KINDS = {
-  link: 'Link a recipe', recipe: 'Finish the recipe', option: 'Say what an option does', deal: 'Cost the meal deal\'s dishes', map: 'Map it to a menu dish',
-}
 export const LEFT_OUT_WHY = { gone: 'no longer on a menu', service: 'a service: no recipe needed', open: 'not a menu dish (an open item typed in on the till): nothing to cost' }
 
 // A meal deal's gaps that no recipe fixes: a typed-in choice (no dish), no dishes picked.
@@ -1834,8 +1831,8 @@ const DEAL_GAPS = new Set(['custom_choice', 'no_picks'])
  * option_id (a library option's id, 'v:<label>' for its own), label, own,
  * group (the group's name, null for its own), group_id, mode, price_pence,
  * option (the library's row, null for its own or one gone), hit (ruleFor():
- * { rule, from } or null), state: 'rule' | 'gap' | 'default', default_text
- * }]. The one rule for the matrix (dishOptions() in routes/recipeLinks.js)
+ * { rule, from } or null), state: 'rule' | 'gap' | 'default', default_type,
+ * default_text }]. The one rule for the matrix (dishOptions() in routes/recipeLinks.js)
  * and coverage (optionGaps()): with no rule, optionDefault() of the library
  * option, else of what the menu offers (its group's price mode and price).
  */
@@ -1850,17 +1847,17 @@ export function offeredOptions(dish, ctx = {}) {
       const d = hit ? null : optionDefault(own ? { own: true } : lib || { price_mode: c.mode, price_pence: o.price_pence })
       out.push({
         option_id: o.id, label: o.label, own, group: own ? null : c.name, group_id: own ? null : c.key, mode: c.mode,
-        price_pence: o.price_pence ?? null, option: lib, hit, state: hit ? 'rule' : d.state, default_text: d ? d.text : null,
+        price_pence: o.price_pence ?? null, option: lib, hit, state: hit ? 'rule' : d.state, default_type: d ? d.type : null, default_text: d ? d.text : null,
       })
     }
   }
   return out
 }
 
-/** The options a dish offers that need a rule before a sale with them can be costed: [{ option_id, label, group, text }]. */
+/** The options a dish offers that need a rule before a sale with them can be costed: [{ option_id, label, group, type, text }]. */
 export function optionGaps(dish, ctx = {}) {
   if (!dish || isCombo(dish)) return []
-  return offeredOptions(dish, ctx).filter(o => o.state === 'gap').map(o => ({ option_id: o.option_id, label: o.label, group: o.group, text: o.default_text }))
+  return offeredOptions(dish, ctx).filter(o => o.state === 'gap').map(o => ({ option_id: o.option_id, label: o.label, group: o.group, type: o.default_type, text: o.default_text }))
 }
 
 /**
@@ -1899,7 +1896,7 @@ export function soldState(sold, ctx = {}) {
   const picked = pickedOf(sold, dish)
   for (const o of optionGaps(dish, ctx)) {
     if (picked && ownOptionLabel(o.option_id) == null && !picked.has(o.option_id)) continue
-    add({ kind: 'option', option_id: o.option_id, text: (o.group ? o.group + ': ' : '') + o.label + ': it isn\'t said what it does (' + o.text.charAt(0).toLowerCase() + o.text.slice(1) + '). Say it on the Recipes page, Options tab.' })
+    add({ kind: 'option', option_id: o.option_id, text: o.label + (o.group ? ' (' + o.group + ')' : '') + (o.type === 'side' ? ' is a side with no recipe yet. Pick one' : ' adds something, but what isn\'t said yet. Say it') + ' on the Recipes page, Options tab.' })
   }
   // Nothing in it could be costed, with no gap to say why (a meal deal none of whose choices is found).
   if (!fixes.length && dc.coverage !== 'full') {

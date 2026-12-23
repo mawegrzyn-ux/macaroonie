@@ -120,7 +120,7 @@ function Places({ data, costs, edit, onPick }) {
         {p.cell.recipe ? <span className="block font-semibold">{recipeWords(p.cell)}</span> : <Chip tone="due">No recipe yet</Chip>}
         {costs && p.cell.recipe && <CellCost c={p.cell} />}
       </span>
-      <Btn onClick={() => onPick(p.cell.key)}>{p.cell.recipe ? (edit ? 'Change' : 'Look') : 'Pick a recipe'}</Btn>
+      {(edit || p.cell.recipe) && <Btn onClick={() => onPick(p.cell.key)}>{!edit ? 'Look' : p.cell.recipe ? 'Change' : 'Pick a recipe'}</Btn>}
     </li>
   )
   return (

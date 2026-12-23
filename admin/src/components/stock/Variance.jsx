@@ -106,7 +106,7 @@ function FoodCost({ data }) {
   const dc = data.drink_cost
   const band = data.band
   const uncounted = [fc.complete === false && fc.uncounted_used, dc?.complete === false && dc.uncounted_used]
-  // With nothing counted at both ends the API's share is 0: not known, never "all explained".
+  // With nothing counted at the start and the end the API's share is 0: not known, never "all explained".
   const none = data.totals?.counted === 0
   // A share of no sales is nothing to wait for.
   const share = (n, net) => (net === 0 ? 'No sales' : pct(n))
@@ -122,7 +122,7 @@ function FoodCost({ data }) {
       )}
       <div className="flex flex-wrap gap-2" data-testid="variance-food-cost">
         <Figure label="Food cost, what was used" value={share(fc.actual_pct, fc.net_food_pence)} sub={fc.actual_value != null ? pounds(fc.actual_value) + ' of food' : null} testid="variance-actual-pct" />
-        <Figure label="Food cost by the recipes (theoretical)" value={share(fc.theoretical_pct, fc.net_food_pence)} sub={fc.theoretical_value != null ? pounds(fc.theoretical_value) + ' of food' : null} testid="variance-theoretical-pct" />
+        <Figure label="Food cost by the recipes" value={share(fc.theoretical_pct, fc.net_food_pence)} sub={fc.theoretical_value != null ? pounds(fc.theoretical_value) + ' of food' : null} testid="variance-theoretical-pct" />
         <Figure label="The gap" value={fc.net_food_pence === 0 ? 'No sales' : points(fc.gap_pts)} testid="variance-gap" />
       </div>
       {dc && (
@@ -134,12 +134,12 @@ function FoodCost({ data }) {
       )}
       {uncounted[0] !== false && (
         <p className="text-sm text-muted-foreground" data-testid="variance-food-cost-partial">
-          What was used in food is known once every item sales took is counted at both ends. {count(uncounted[0], 'item isn\'t', 'items aren\'t')} yet.
+          What was used in food is known once every item sales took is counted at the start and the end of the period. {count(uncounted[0], 'item isn\'t', 'items aren\'t')} yet.
           {data.period?.current ? ' It shows when the next full count is approved.' : ' Count everything in each full count, so the next period has it.'}
         </p>
       )}
       {uncounted[1] !== false && (
-        <p className="text-sm text-muted-foreground" data-testid="variance-drink-cost-partial">What was used in drinks is known once every item drinks took is counted at both ends. {count(uncounted[1], 'item isn\'t', 'items aren\'t')} yet.</p>
+        <p className="text-sm text-muted-foreground" data-testid="variance-drink-cost-partial">What was used in drinks is known once every item drinks took is counted at the start and the end of the period. {count(uncounted[1], 'item isn\'t', 'items aren\'t')} yet.</p>
       )}
     </div>
   )
@@ -227,7 +227,7 @@ function ItemDrawer({ venueId, periodId, row, onClose }) {
     <Drawer title={row.name} subtitle="In this period" onClose={onClose} dirty={holds} wide>
       <ErrorNote error={error} />
       <div className="flex flex-wrap items-center gap-3">
-        <p className="text-2xl font-extrabold tabular-nums" data-testid="variance-item-unexplained">{known ? (r.unexplained ? missing(r.unexplained, u) + money(r.unexplained_value) : 'Everything is explained') : 'Not counted at both ends yet'}</p>
+        <p className="text-2xl font-extrabold tabular-nums" data-testid="variance-item-unexplained">{known ? (r.unexplained ? missing(r.unexplained, u) + money(r.unexplained_value) : 'Everything is explained') : 'Not counted at the start and the end of the period yet'}</p>
         <Flag row={r} />
       </div>
       <Section title="Why it may be">

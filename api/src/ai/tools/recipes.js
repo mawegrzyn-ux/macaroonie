@@ -582,7 +582,7 @@ export const changeTools = [
         title: 'Add ' + plural(read.recipes.length, 'draft recipe') + ' from what was read?',
         lines: [...card.lines, DRAFT_NOTE],
         ...(card.warnings.length ? { warningTitle: 'Check', warnings: card.warnings } : {}),
-        confirmLabel: 'Make drafts',
+        confirmLabel: 'Add ' + plural(read.recipes.length, 'draft recipe'),
         pin: { read: body },
       }
     },
@@ -662,9 +662,9 @@ export const changeTools = [
     section: 'recipes',
     description:
       'Links menu dishes to dish recipes by name: which recipe (and how many portions of it) a dish uses for every venue, ' +
-      'or at a venue, a revenue stream at a venue, an order type (takeaway, delivery) or a mix: a cell of the dish\'s ' +
-      'variation matrix on the Recipes page. Leave venue, stream and order_type out for every venue. A closer cell beats ' +
-      'every venue. The card shows what each cell holds now and what it becomes; Undo puts each back.',
+      'or at a venue, a revenue stream at a venue, an order type (takeaway, delivery) or a mix: one of the places under ' +
+      'Which recipe it uses on the dish\'s page (Recipes, Dishes). Leave venue, stream and order_type out for every venue. ' +
+      'The closest place wins over every venue. The card shows what each place uses now and what it becomes; Undo puts each back.',
     input: z.object({
       links: z.array(z.object({
         dish: z.string().trim().min(1).max(200).describe('The dish\'s name on the menu'),
@@ -741,7 +741,7 @@ export const changeTools = [
       const q = new URLSearchParams({ ...(venue ? { venue_id: venue.id } : {}), ...(input.days ? { days: String(input.days) } : {}) })
       const c = await callApi(ctx, 'GET', '/api/recipes/coverage' + (q.toString() ? '?' + q.toString() : ''))
       const pct = p => (p == null ? 'nothing sold' : fmtNum(p, 1) + '%')
-      if (!c.sold) return { where: venue ? venue.name : 'every venue', message: 'Nothing was sold in the last ' + plural(c.days, 'day') + ' (test till sales are left out).', page: '/recipes' }
+      if (!c.sold) return { where: venue ? venue.name : 'every venue', message: 'Nothing was sold in the last ' + plural(c.days, 'day') + ' (test till sales are left out).', page: '/recipes?fix=1' }
       return {
         where: venue ? venue.name : 'every venue', days: c.days, costed: pct(c.percent) + ' of sales',
         ...(c.can.money ? { sales: money(c.total_pence - c.left_out_pence), costed_sales: money(c.costed_pence) } : {}),
@@ -752,7 +752,7 @@ export const changeTools = [
         })),
         ...(c.dishes.length > MAX_LIST ? { more: c.dishes.length - MAX_LIST + ' more on the page' } : {}),
         ...(c.left_out.length ? { left_out: c.left_out.slice(0, 10).map(l => l.name + ': ' + l.why) } : {}),
-        page: '/recipes',
+        page: '/recipes?fix=1',
       }
     },
   },

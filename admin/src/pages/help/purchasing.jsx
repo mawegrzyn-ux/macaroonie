@@ -567,9 +567,9 @@ export function Section() {
         this guide. The Inventory page&apos;s Stock on hand tab links there. An item below its par at a venue (the
         highest par on the venue&apos;s order lists) is still marked <strong>Below par</strong>, on the Stock page.
       </P>
-      <H3>17. Units and yield for recipes</H3>
+      <H3>17. Units, yield and energy for recipes</H3>
       <P>
-        Each item&apos;s drawer has a <strong>Units and yield</strong> card, which recipes cost the item by (see
+        Each item&apos;s drawer has a <strong>Units, yield and energy</strong> card, which recipes cost the item by (see
         Recipes). <strong>Yield</strong> is the share left after trimming (an onion about 88%): a recipe using 100
         g needs 100 ÷ 0.88 = about 114 g bought. <strong>Used in recipes in</strong> and <strong>Counted in</strong>{' '}
         are the units it is usually used and counted in. <strong>Its own units</strong> are sizes beyond g, kg, ml
@@ -632,7 +632,7 @@ export function Section() {
         not sent yet) needs Purchasing at <strong>Use</strong> or more (Use also fills in orders and sends them for
         approval, but doesn&apos;t send purchase orders or book deliveries in); sending it, the credit note and refused need <strong>Purchasing approval</strong>. Prices and money
         show only to people who see purchasing prices. Stock shows what went back as <em>returned</em> on the item&apos;s
-        history, and variance takes it out of actual usage, so goods sent back aren&apos;t counted as loss. The report
+        history, and variance takes it out of what was used, so goods sent back aren&apos;t counted as loss. The report
         starter <strong>Credits still owed</strong> lists each supplier&apos;s returns waiting for a credit note. Pepper
         can start a return too (&quot;send back the two crushed cases of chicken from today&apos;s Brakes delivery&quot;);
         sending it and the credit note stay on this page.

@@ -12,7 +12,7 @@
 // Outside the area: useStockMeta, useStockList, EntriesEditor, CountStatus
 // and matchItem.
 
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, Loader2, Plus, ScanLine, Search, X } from 'lucide-react'
@@ -272,17 +272,28 @@ export function EntriesEditor({ item, entries, onChange, disabled, testid = 'sto
   )
 }
 
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const without = (edits, other) => Object.fromEntries(Object.entries(edits).filter(([k, v]) => !(k in other) || !same(v, other[k])))
 /**
  * What a settings part holds over what is saved: only what was changed here
  * is kept, so a fresh copy from the server (another part's save fetches the
- * settings again) never puts the old value back over it. -> { value, dirty, set }
+ * settings again) never puts the old value back over it, and nothing that is
+ * saved is held on to: it would go out again later, over what someone else
+ * saved meanwhile. -> { value, dirty, set, sending }
+ *   save.mutate(value, sending(value)): once it is saved the boxes show what
+ *   the server kept (1.255 as 1.26); what was typed meanwhile stays.
  */
 export function useEdits(saved) {
   const [edits, setEdits] = useState({})
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  // While a save is on its way, what is put back as it was is a change to it.
+  const out = useRef(false)
   return {
     value: saved ? { ...saved, ...edits } : null,
     dirty: !!saved && Object.keys(edits).some(k => !same(edits[k], saved[k])),
-    set: patch => setEdits(e => ({ ...e, ...patch })),
+    set: patch => setEdits(e => (out.current ? { ...e, ...patch } : without({ ...e, ...patch }, saved || {}))),
+    sending: value => {
+      out.current = true
+      return { onSuccess: () => setEdits(e => without(e, value)), onSettled: () => { out.current = false } }
+    },
   }
 }

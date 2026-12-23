@@ -97,7 +97,7 @@ export const MOVE_KINDS = {
   waste: { label: 'Waste' },
   transfer_out: { label: 'Sent to another venue' },
   transfer_in: { label: 'Received from another venue' },
-  lost_in_transit: { label: 'Lost in transit' },
+  lost_in_transit: { label: 'Lost on the way' },
   // Phase 5 (migration 311): what a trading day's sales took off (below zero), one move per item per day.
   usage: { label: 'Sales' },
   // Phase 9b (migration 321): what went back to the supplier (below zero), at the moment the return was made.
@@ -661,10 +661,10 @@ export function transferLineMoves(t, line) {
     if (lost > 0) out.push(move(t.from_venue_id, t.sent_at, 'lost_in_transit', -lost, 'to ' + to + ': didn\'t arrive', t.received_by))
     ins()
   } else {
-    out.push(move(t.from_venue_id, t.sent_at, 'transfer_out', -sent, 'to ' + to + (t.status === 'sent' ? ' (in transit)' : ''), t.sent_by))
+    out.push(move(t.from_venue_id, t.sent_at, 'transfer_out', -sent, 'to ' + to + (t.status === 'sent' ? ' (on its way)' : ''), t.sent_by))
     ins()
     const back = round4(Math.max(0, sent - got))
-    if (t.status === 'cancelled' && back > 0) out.push(move(t.from_venue_id, t.cancelled_at || t.sent_at, 'transfer_in', back, 'cancelled: back from transit', t.cancelled_by))
+    if (t.status === 'cancelled' && back > 0) out.push(move(t.from_venue_id, t.cancelled_at || t.sent_at, 'transfer_in', back, 'cancelled: it came back', t.cancelled_by))
   }
   return out
 }

@@ -252,7 +252,8 @@ function Builder({ id, server, start, choices, tell, canManage, canPush, fresh, 
 
       <ErrorNote error={preview.error} />
       {preview.isLoading && !!asked.menu_id && <Waiting />}
-      {fig && <WhatItDoes total={fig.total} sales={sales} working={working} leftOut={fig.left_out} mix={mix} where={preview.data.where} says={says} />}
+      {/* With nothing sold there is nothing to total: the header says so. */}
+      {fig && (fig.total.before.units > 0 || fig.total.left_out_units > 0) && <WhatItDoes total={fig.total} sales={sales} working={working} leftOut={fig.left_out} mix={mix} where={preview.data.where} />}
 
       {canManage && (
         <div className="flex flex-wrap items-center gap-3">
@@ -340,7 +341,7 @@ function ChangeRow({ c, sections, dishes, disabled, onChange, onRemove }) {
 
 const Becomes = () => <ArrowRight className="inline w-4 h-4 mx-1 text-muted-foreground" aria-label="becomes" />
 
-function WhatItDoes({ total, sales, working, leftOut, mix, where, says }) {
+function WhatItDoes({ total, sales, working, leftOut, mix, where }) {
   const b = total.before, a = total.after
   const move = (key, label, f, tone) => ({
     key, label, tone, value: b[key] == null && a[key] == null ? 'Not known' : b[key] === a[key] ? f(a[key]) : <>{f(b[key])}<Becomes />{f(a[key])}</>,
@@ -348,7 +349,7 @@ function WhatItDoes({ total, sales, working, leftOut, mix, where, says }) {
   const gp = total.change.gp_pence
   return (
     <Section title="What it does" hint={mix ? 'At what sold ' + daysWords(mix.from, mix.to) + (where ? ', ' + where : '') + '.' : null} className={cn(working && 'opacity-60')}>
-      {!(b.units > 0) ? <p className="text-sm" data-testid="scenario-total">{says}</p> : <div className="[&_.bg-muted]:bg-background">
+      {b.units > 0 && <div className="[&_.bg-muted]:bg-background">
         <Figures testid="scenario-total" items={[
           sales && gp != null && { key: 'change', value: gp === 0 ? 'No change' : moneyWords(Math.abs(gp)) + (gp > 0 ? ' more' : ' less'), label: 'gross profit', tone: gp > 0 ? 'text-emerald-700' : gp < 0 ? 'text-red-700' : '', testid: 'scenario-gp-change' },
           move('cost_pct', 'cost %, all dishes together', pctText),
@@ -363,7 +364,7 @@ function WhatItDoes({ total, sales, working, leftOut, mix, where, says }) {
           {leftOut?.length > 0 && ': ' + leftOut.slice(0, 6).map(l => l.name + ' (' + qtyWords(l.units) + ', ' + l.why + ')').join(', ') + (leftOut.length > 6 ? ' and more' : '')}.
         </p>
       )}
-      {!sales && <p className="text-sm text-muted-foreground">What was taken and the gross profit are the till&apos;s figures: they need the till reports in your role as well.</p>}
+      {!sales && b.units > 0 && <p className="text-sm text-muted-foreground">What was taken and the gross profit are the till&apos;s figures: they need the till reports in your role as well.</p>}
     </Section>
   )
 }

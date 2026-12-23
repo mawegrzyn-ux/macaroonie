@@ -29,11 +29,17 @@
 // when no one recipe has exactly that name (OpenByName).
 //
 // Each view draws itself in a Frame (components/recipes/shared.jsx): the
-// page's header, then what it holds. Dishes, Options and Allergens sit in
-// PartFrame and say what its header says with usePageHead(). The words are
-// components/recipes/recipeWords.js.
+// page's header, then what it holds. The four tabs share one PartFrame, so
+// the header and the tabs stay as they are while what is under them changes
+// (the keyboard stays on the tabs, and Allergens keeps its search and picks
+// while one check is open); a part says what the header says with
+// usePageHead(). The words are components/recipes/recipeWords.js.
+//
+// ?venue= is one venue for the page (the list's costs, What to fix, a
+// recipe's costs, the allergen checks): the bar at the top then says it.
 
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { createContext, Fragment, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChefHat, ChevronRight, Plus, Search, Sparkles, Wrench } from 'lucide-react'
@@ -42,8 +48,9 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { useOfficeVenue, usePageVenue } from '@/components/layout/venue'
 import { Btn, Chip, EmptyPage, ErrorNote, Pick, Segmented, Tabs, ViewOnly, inputCls } from '@/components/kit'
-import { BasisPick, BASES, COVERAGE, Fold, Frame, HeadContext, VenuePick, Waiting, perLabel, pounds, rowCls } from '@/components/recipes/shared'
+import { BasisPick, BASES, COVERAGE, Fold, Frame, HeadContext, VenuePick, Waiting, perLabel, pounds, rowCls, usePageHead } from '@/components/recipes/shared'
 import { recipesSentence, rowMissing, rowSays } from '@/components/recipes/recipeWords'
 import { RecipeEditor } from '@/components/recipes/RecipeEditor'
 import { DishList } from '@/components/recipes/DishList'
@@ -75,7 +82,11 @@ function Recipes() {
   const dishId = params.get('dish')
   const optionId = params.get('option')
   const reading = params.get('read') === '1' && canManage
-  const fixing = params.get('fix') === '1'
+  // Home, a pin and Pepper's open_page say ?tab=fix (shared/nav/recipes.js); the page's own word is fix=1, which stays while a dish is open.
+  const fixing = params.get('fix') === '1' || params.get('tab') === 'fix'
+  useEffect(() => {
+    if (params.get('tab') === 'fix') setParams(p => { const n = new URLSearchParams(p); n.delete('tab'); n.set('fix', '1'); return n }, { replace: true })
+  }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
   const tab = TABS.some(t => t.key === params.get('tab')) ? params.get('tab') : 'recipes'
   const venueId = params.get('venue') || ''
   const basis = BASES.some(b => b.key === params.get('basis')) ? params.get('basis') : 'standard'
@@ -96,6 +107,9 @@ function Recipes() {
   const onVenue = v => set({ venue: v })
   const onBasis = b => set({ basis: b === 'standard' ? '' : b })
   const byName = params.get('name')
+  // On what is worked out at the page's venue. A recipe's lines stay while its costs are looked at elsewhere, so the bar needn't ask;
+  // an allergen check belongs to the venue before.
+  const atVenue = venueId && <AtOneVenue venueId={venueId} onPick={v => set({ venue: v, check: '' })} keepsWork={!!openId} />
 
   if (byName) return <OpenByName name={byName} onFound={id => set({ name: '', recipe: id })} onSearch={q => set({ name: '', q })} />
   if (reading) {
@@ -107,9 +121,12 @@ function Recipes() {
   }
   if (openId) {
     return (
-      <RecipeEditor key={openId} id={openId === 'new' ? null : openId} venueId={venueId} basis={basis} perm={perm} back={back}
-        onVenue={onVenue} onBasis={onBasis} onOpen={id => set({ recipe: id, for_dish: '' })} onClose={() => set({ recipe: '', for_dish: '' })}
-        onOpenDish={toDish} onOpenOption={toOption} forDish={openId === 'new' ? params.get('for_dish') : null} canManage={canManage} />
+      <>
+        {openId !== 'new' && atVenue}
+        <RecipeEditor key={openId} id={openId === 'new' ? null : openId} venueId={venueId} basis={basis} perm={perm} back={back}
+          onVenue={onVenue} onBasis={onBasis} onOpen={id => set({ recipe: id, for_dish: '' })} onClose={() => set({ recipe: '', for_dish: '' })}
+          onOpenDish={toDish} onOpenOption={toOption} forDish={openId === 'new' ? params.get('for_dish') : null} canManage={canManage} />
+      </>
     )
   }
   if (dishId) {
@@ -128,50 +145,82 @@ function Recipes() {
     )
   }
   if (fixing) {
-    return <WhatToFix venueId={venueId} onVenue={onVenue} onClose={() => set({ fix: '' })} onOpenDish={toDish} onOpenRecipe={toRecipe} onOpenOption={toOption} perm={perm} />
+    return (
+      <>
+        {atVenue}
+        <WhatToFix venueId={venueId} onVenue={onVenue} onClose={() => set({ fix: '' })} onOpenDish={toDish} onOpenRecipe={toRecipe} onOpenOption={toOption} perm={perm} />
+      </>
+    )
   }
 
   const checkId = tab === 'allergens' ? params.get('check') : null
   const tabs = <Tabs value={tab} tabs={TABS} onChange={asked(k => set({ tab: k === 'recipes' ? '' : k }))} label="Recipes" testid="recipes-tabs" />
-  if (tab === 'recipes') {
-    return (
-      <RecipeList tabs={tabs} perm={perm} venueId={venueId} basis={basis} startQ={params.get('q') || ''} onVenue={onVenue} onBasis={onBasis}
-        onOpen={id => set({ recipe: id })} onRead={() => set({ read: '1' })} onFix={() => set({ fix: '1' })} />
-    )
-  }
   return (
-    <PartFrame key={checkId || tab} perm={perm} title="Recipes" says={TAB_SAYS[tab]} tabs={!checkId && tabs}>
-      {tab === 'dishes' && <DishList onOpen={asked(id => set({ dish: id }))} canManage={canManage} startQ={params.get('q') || ''} onMake={asked(id => set({ tab: '', recipe: 'new', for_dish: id }))} />}
-      {tab === 'options' && <OptionList onOpen={asked(id => set({ option: id }))} />}
-      {tab === 'allergens' && (
-        <Suspense fallback={<Waiting />}>
-          <AllergenChecks canManage={canManage} openId={checkId} startQ={params.get('q') || ''} startChanged={params.get('changed') === '1'}
-            onOpen={asked(id => setParams(p => { const n = new URLSearchParams(p); n.set('check', id); return n }))}
-            onClose={asked(() => set({ check: '' }))} />
-        </Suspense>
-      )}
+    <PartFrame key="tabs" perm={perm} title="Recipes" says={TAB_SAYS[tab]} tabs={!checkId && tabs} part={checkId || tab} wide={tab !== 'recipes'}>
+      {['recipes', 'allergens'].includes(tab) && atVenue}
+      <Fragment key={tab}>
+        {tab === 'recipes' && (
+          <RecipeList perm={perm} venueId={venueId} basis={basis} startQ={params.get('q') || ''} onVenue={onVenue} onBasis={onBasis}
+            onOpen={id => set({ recipe: id })} onRead={() => set({ read: '1' })} onFix={() => set({ fix: '1' })} />
+        )}
+        {tab === 'dishes' && <DishList onOpen={asked(id => set({ dish: id }))} canManage={canManage} startQ={params.get('q') || ''} onMake={asked(id => set({ tab: '', recipe: 'new', for_dish: id }))} />}
+        {tab === 'options' && <OptionList onOpen={asked(id => set({ option: id }))} />}
+        {tab === 'allergens' && (
+          <Suspense fallback={<Waiting />}>
+            <AllergenChecks canManage={canManage} openId={checkId} venueId={venueId} onVenue={onVenue} startQ={params.get('q') || ''} startChanged={params.get('changed') === '1'}
+              onOpen={asked(id => setParams(p => { const n = new URLSearchParams(p); n.set('check', id); return n }))}
+              onClose={asked(() => set({ check: '' }))} />
+          </Suspense>
+        )}
+      </Fragment>
     </PartFrame>
   )
 }
 
 export default inRole('recipes', 'Recipes', Recipes)
 
-/** The page's header over a part that says what goes in it (usePageHead()). Give it a key by what is open: one that stays keeps the list's scroll. */
-function PartFrame({ perm, title, says, tabs, children }) {
+/** On the page while it shows one venue's figures: the bar above then says which, and offers the choice. */
+function AtOneVenue({ venueId, onPick, keepsWork }) {
+  const office = useOfficeVenue()
+  usePageVenue(office?.venues || [], { onPick, keepsWork })
+  const known = !!office?.venues.some(v => v.id === venueId)
+  useEffect(() => { if (known) office.setVenueId(venueId) }, [venueId, known]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
+const ToolsPlace = createContext(null)
+/** A part's own buttons, in the page's header. */
+function PageTools({ children }) {
+  const place = useContext(ToolsPlace)
+  return place && createPortal(children, place)
+}
+
+/**
+ * The page's header over a part that says what goes in it (usePageHead(),
+ * PageTools). `part` names what is open: a new one starts at its top.
+ */
+function PartFrame({ perm, title, says, tabs, part, wide = true, children }) {
   const [head, setHead] = useState({})
+  const [place, setPlace] = useState(null)
+  const box = useRef(null)
+  useEffect(() => { box.current?.closest('.overflow-y-auto')?.scrollTo(0, 0) }, [part])
   return (
     <HeadContext.Provider value={setHead}>
-      <Frame title={head.title || title} says={head.says || says} tools={<ViewOnly perm={perm} />} wide>
-        {tabs}
-        {children}
-      </Frame>
+      <ToolsPlace.Provider value={place}>
+        <Frame title={head.title || title} says={head.says || says} tools={<><ViewOnly perm={perm} /><div ref={setPlace} className="contents" /></>} wide={wide}>
+          <div ref={box} className="space-y-4">
+            {tabs}
+            {children}
+          </div>
+        </Frame>
+      </ToolsPlace.Provider>
     </HeadContext.Provider>
   )
 }
 
 // ── The Recipes tab ───────────────────────────────────────────
 
-function RecipeList({ tabs, perm, venueId, basis, startQ, onVenue, onBasis, onOpen, onRead, onFix }) {
+function RecipeList({ perm, venueId, basis, startQ, onVenue, onBasis, onOpen, onRead, onFix }) {
   const api = useApi()
   const [q, setQ] = useState(startQ)
   const [kind, setKind] = useState('')
@@ -207,16 +256,14 @@ function RecipeList({ tabs, perm, venueId, basis, startQ, onVenue, onBasis, onOp
     <Btn kind="main" onClick={() => onOpen('new')} data-testid="recipe-new"><Plus className="w-4 h-4" /> New recipe</Btn>
   )
   const read = perm.canManage && <Btn onClick={onRead} data-testid="recipe-read"><Sparkles className="w-4 h-4" /> Read recipes</Btn>
+  usePageHead({ says: sold ? recipesSentence({ coverage: sold, units }) : null })
   return (
-    <Frame title="Recipes" says={sold ? recipesSentence({ coverage: sold, units }) : ' '} tools={(
-      <>
-        <ViewOnly perm={perm} />
+    <>
+      <PageTools>
         {(sold?.dishes?.length > 0 || units > 0) && <Btn onClick={onFix} data-testid="recipe-fix"><Wrench className="w-4 h-4" /> What to fix</Btn>}
         {!nothing && read}
         {!nothing && add}
-      </>
-    )}>
-      {tabs}
+      </PageTools>
       <ErrorNote error={error || soldError} />
       {isLoading && <Waiting />}
       {nothing && (
@@ -236,7 +283,7 @@ function RecipeList({ tabs, perm, venueId, basis, startQ, onVenue, onBasis, onOp
             {costs && <BasisPick basis={basis} onBasis={onBasis} />}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Segmented value={kind} onChange={setKind} label="Dishes or prep" options={[{ value: '', label: 'All' }, { value: 'dish', label: 'Dishes' }, { value: 'prep', label: 'Prep' }]} testid="recipe-kind" />
+            <Segmented value={kind} onChange={setKind} label="Dish or prep recipes" options={[{ value: '', label: 'All' }, { value: 'dish', label: 'Dish recipes' }, { value: 'prep', label: 'Prep recipes' }]} testid="recipe-kind" />
             <Pick value={coverage} onChange={setCoverage} label="How much is costed" data-testid="recipe-coverage"
               options={[{ value: '', label: 'Costed or not (' + all + ')' }, ...['full', 'partial', 'none'].map(k => ({ value: k, label: COVERAGE[k] + ' (' + counts[k] + ')' }))]} />
             <Pick value={active} onChange={setActive} label="In use or switched off" data-testid="recipe-active"
@@ -259,7 +306,7 @@ function RecipeList({ tabs, perm, venueId, basis, startQ, onVenue, onBasis, onOp
           )}
         </>
       )}
-    </Frame>
+    </>
   )
 }
 

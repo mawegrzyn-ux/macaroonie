@@ -32,7 +32,7 @@ export function Section() {
       </P>
       <H3>Finding a recipe</H3>
       <P>
-        The page opens on the list: search it, or show only dishes, only prep, only what is not fully costed or
+        The page opens on the list: search it, or show only <strong>Dish recipes</strong>, only <strong>Prep recipes</strong>, only what is not fully costed or
         what is switched off. Each row says what the recipe makes and, with Costing access, what a portion (or a
         litre, or a kilo) costs at the venue picked beside the search box. A yellow label shows only when something is missing:{' '}
         <strong>Nothing in it yet</strong>, <strong>2 lines to fix</strong>, <strong>Not checked yet</strong>. Tap a row to open the recipe.
@@ -68,7 +68,7 @@ export function Section() {
         kitchen&apos;s version, or one venue&apos;s own way of making it. A variation is listed under the recipe it
         varies and is a recipe of its own, so it has its own lines and its own cost. <strong>Copy</strong> makes
         a separate recipe instead. Which variation a dish uses at which venue and for which way of selling it
-        (eat in, takeaway, delivery) is set on the dish&apos;s matrix (below).
+        (eat in, takeaway, delivery) is set on the dish&apos;s page, under <strong>Which recipe it uses</strong> (below).
       </P>
       <H3>What a recipe costs</H3>
       <P>
@@ -103,9 +103,9 @@ export function Section() {
         were booked in each, before it was counted in g&quot;) so you know to cost it at the standard price until the next delivery. The list over the recipes shows
         only the <strong>Fully costed</strong>, <strong>Partly costed</strong> or <strong>Not costed</strong> ones, with how many there are of each.
       </P>
-      <H3>Units and yield on inventory items</H3>
+      <H3>Units, yield and energy on inventory items</H3>
       <P>
-        On the <strong>Inventory</strong> page, an item&apos;s drawer has a <strong>Units and yield</strong> card:
+        On the <strong>Inventory</strong> page, an item&apos;s drawer has a <strong>Units, yield and energy</strong> card:
         its yield (what is left after trimming: an onion about 88%), the unit recipes usually use it in and the
         unit it is usually counted in, and its own units, each as so much of what it is counted in (1 slice = 20
         g, 1 each = 150 g for an item kept in grams, 1 tbsp = 15 ml). A unit a recipe uses can&apos;t be deleted
@@ -124,7 +124,7 @@ export function Section() {
       <DataTable
         head={['Access', 'View', 'Manage']}
         rows={[
-          ['Recipes', 'Read recipes, their lines, methods and photos, which recipe each dish uses where, and what options do: no money.', 'Make and change recipes, link dishes and set option rules.'],
+          ['Recipes', 'Read recipes, their lines, methods and photos, which recipe each dish uses where, and what options do: no money.', 'Make and change recipes, link dishes and say what options do.'],
           ['Costing', 'See what recipes and dishes cost, how it is worked out, and Menu margins.', 'Set the cost targets and save scenarios on Menu margins, and mark price alerts as seen.'],
         ]}
       />
@@ -156,7 +156,7 @@ export function Section() {
         dish has gone from every menu is listed at the end of the tab and is unlinked after 30
         days; if the dish comes back in that time it keeps its recipe.
       </P>
-      <H3>The matrix: a recipe by venue, revenue stream and order type</H3>
+      <H3>Which recipe a dish uses: by venue, revenue stream and order type</H3>
       <P>
         A dish can be made one way everywhere and another way in some places. Open it and{' '}
         <strong>Which recipe it uses</strong> says so as a list: the recipe used everywhere, then each place that uses
@@ -243,7 +243,7 @@ export function Section() {
       <P>
         Menu margins&apos; <strong>Sold</strong> tab shows what really sold at a venue (or every venue) over the days
         you pick (the last 7 at first): how many, what was taken before VAT and after discounts, what the ingredients cost by the
-        recipes (the theoretical cost, with the options and meal deal picks each sale had, at what you paid for
+        recipes (with the options and meal deal picks each sale had, at what you paid for
         the items then), the gross profit and the cost %, then each dish by section. It comes from usage from sales, worked out
         every few minutes (the Stock page&apos;s Usage tab). A dish with some that couldn&apos;t be costed says how many and
         isn&apos;t said to be on or over its target until every one is. Gross profit and cost % are worked out over the sales that
@@ -252,7 +252,7 @@ export function Section() {
         <strong>By order type</strong> and <strong>By revenue
         stream</strong> compare eat in with takeaway, or the bar with the restaurant. A sale that reached a closed day late is in its day here. What was taken, gross profit and
         cost % are the till&apos;s figures, so they need till reports view as well as Costing view: without it the tab
-        shows how many sold and the theoretical cost only. A dish none of whose items has a price says its cost is{' '}
+        shows how many sold and what their ingredients cost only. A dish none of whose items has a price says its cost is{' '}
         <strong>Not known</strong>, never £0.00.
       </P>
       <H3>Cost targets</H3>
@@ -270,11 +270,11 @@ export function Section() {
       <P>
         Under its name the Recipes page says how much of your sales can be costed: <strong>62% of the last 30 days&apos; sales can be costed</strong> (your own figure):
         of everything sold on the till, the self-order kiosks, online and any other till linked on the
-        Integrations page in the 30 days up to yesterday (the same days as a report&apos;s Last 30 days), the
+        Sales imports page in the 30 days up to yesterday (the same days as a report&apos;s Last 30 days), the
         share whose cost Macaroonie can work out. Pick a venue, or every venue. A dish sold counts as costed
         when the recipe it uses where it was sold (that venue, revenue stream and order type) has no gaps and
-        the options picked with it that add something have a rule: an extra nobody picked doesn&apos;t count
-        against the sales without it. Sales from another till linked on the Integrations page are judged by the
+        the options picked with it that add something say what they add: an extra nobody picked doesn&apos;t count
+        against the sales without it. Sales from another till are judged by the
         options the dish offers, since their picks aren&apos;t known. Test till sales are left out, and so are services,
         dishes no longer on a menu and open items (an item typed in on the till with its own price: it isn&apos;t
         a menu dish, so there is no recipe to give it).
@@ -282,7 +282,7 @@ export function Section() {
       <P>
         When something is left to do, <strong>What to fix</strong> beside it opens the dishes not costed yet, the best sellers first, each with what to do: <strong>Link a
         recipe</strong> (opens the dish), <strong>Open</strong> the recipe to finish it, say what an option
-        does, or, for an item sold on another till linked on the Integrations page, map it to a menu dish on the
+        does, or, for an item sold on another till, map it to a menu dish on the
         Item mapping page. Costing the top few first costs most of what you sell. Sales show in pounds for
         people with till reports access, as in the Recipe coverage report; everyone else sees each dish&apos;s
         share of sales instead. <strong>By till and by venue</strong>, at the end, has the share for each till and channel;
@@ -291,7 +291,7 @@ export function Section() {
       </P>
       <P>
         Recipes also take what is sold off stock (usage from sales, on the Stock page). Saving a recipe, a dish&apos;s
-        link or an option rule works the last two weeks of sales out again with it within minutes, so on hand and
+        link or what an option does works the last two weeks of sales out again with it within minutes, so on hand and
         the Sold tab follow the fix.
       </P>
       <H3>Reading recipes in</H3>
@@ -333,7 +333,7 @@ export function Section() {
         dish&apos;s name, its product code as the recipe&apos;s code and its section as the category, and is linked to
         the dish for every venue when the dish has no recipe yet. The dish&apos;s options are listed with what each
         does, each a tap from changing it. On the Menus page, a dish&apos;s editor has <strong>Recipe and cost</strong>:
-        <strong> Its recipe</strong> opens its matrix and <strong>Make a recipe for this dish</strong> starts one (save
+        <strong> Its recipe</strong> opens the dish on the Recipes page, with the recipe it uses where, and <strong>Make a recipe for this dish</strong> starts one (save
         the menu first if you have just added the dish). From a recipe, <strong>Link a dish</strong> links it for every
         venue or, with <strong>Where</strong>, for one venue only.
       </P>
@@ -350,7 +350,7 @@ export function Section() {
       </P>
       <H3>A typical yield</H3>
       <P>
-        In an inventory item&apos;s <strong>Units and yield</strong> card, <strong>Suggest a typical yield</strong> asks
+        In an inventory item&apos;s <strong>Units, yield and energy</strong> card, <strong>Suggest a typical yield</strong> asks
         Pepper what is usually usable of it once trimmed (a whole salmon about 55 to 60%). It is only a
         suggestion: tap <strong>Use</strong> to put it in the yield, then <strong>Save</strong>. The card then says the
         yield is Pepper&apos;s suggestion, not weighed here, until someone types their own figure. Weighing one before

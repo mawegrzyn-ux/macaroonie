@@ -24,7 +24,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChefHat, ChevronDown, ChevronLeft, ChevronRight, Copy, Layers, Loader2, Package, Plus, Search, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion, useShellLeave, useUnsavedWork } from '@/components/layout/leaveGuard'
 import {
   Ask, Btn, Check, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, Modal, Note, Pick, SaveRow, Section, Segmented, SortableRows, ViewOnly, inputCls,
 } from '@/components/kit'
@@ -89,10 +89,14 @@ function OneRecipe({ id, venueId, basis, onVenue, onBasis, onOpen, onClose, onOp
   useUnsavedWork(detailsDirty || linesDirty || methodDirty)
 
   /** The recipe as a save gave it back: here, and at every other venue and price it was looked at with (a save from there would send its old lines). */
-  const took = saved => {
+  const took = async saved => {
+    // An answer asked for before this save (another venue picked while it was on its way) would put the old lines back.
+    await qc.cancelQueries({ queryKey: ['recipe', id] })
     setStored(saved)
     qc.setQueryData(key, saved)
     qc.removeQueries({ queryKey: ['recipe', id], predicate: q => q.queryKey[2] !== venueId || q.queryKey[3] !== basis })
+    // Its costs are those of the venue and the prices it was saved at: the ones picked meanwhile are asked for.
+    if ((saved.venue?.id || '') !== venueId || (saved.basis || 'standard') !== basis) qc.invalidateQueries({ queryKey: key })
     for (const k of ['recipes', 'recipe-pickers', 'recipe-coverage', 'recipes-missing-sizes', 'recipe-dishes', 'recipe-dish']) qc.invalidateQueries({ queryKey: [k] })
   }
   const save = useMutation({
@@ -104,11 +108,18 @@ function OneRecipe({ id, venueId, basis, onVenue, onBasis, onOpen, onClose, onOp
       if (parts.details) setDetails(d => (d === parts.details ? detailsOf(saved) : d))
       if (parts.lines) setLines(l => (l === parts.lines && !sameLines(l, linesOf(saved)) ? linesOf(saved) : l))
       if (parts.method) setMethod(m => (m === parts.method ? methodOf(saved) : m))
-      took(saved)
+      return took(saved)
     },
     onError: () => qc.invalidateQueries({ queryKey: ['recipe', id] }),
   })
   const mine = part => save.variables?.part === part
+  // A line added from the notes: it is on the sheet, and out of the notes, also beside something typed meanwhile.
+  const added = saved => {
+    const was = server
+    setLines(l => (sameLines(l, linesOf(was)) ? linesOf(saved) : [...l, ...linesOf(saved).slice(was.lines.length)]))
+    setDetails(d => (d.notes === detailsOf(was).notes ? { ...d, notes: detailsOf(saved).notes } : d))
+    return took(saved)
+  }
 
   const items = useMemo(() => new Map((pickers?.items || []).map(i => [i.id, i])), [pickers])
   const preps = useMemo(() => new Map((pickers?.recipes || []).map(r => [r.id, r])), [pickers])
@@ -164,7 +175,7 @@ function OneRecipe({ id, venueId, basis, onVenue, onBasis, onOpen, onClose, onOp
             onSave={() => save.mutate({ part: 'lines', parts: { lines } })} />
           {/* inventory.recipe-notes-lines: lines a draft's notes hold as read but not matched, added in one tap each. */}
           {edit && String(server.notes || '').includes('Read but not matched') && (
-            <LeftOut recipe={server} query={query} blocked={linesDirty || detailsDirty || save.isPending} onSaved={took} />
+            <LeftOut recipe={server} query={query} blocked={linesDirty || detailsDirty || save.isPending} onSaved={added} />
           )}
           <Method value={method} onChange={setMethod} edit={edit} dirty={methodDirty} save={save} mine={mine('method')}
             onSave={() => save.mutate({ part: 'method', parts: { method } })} />
@@ -505,7 +516,11 @@ function Line({ line, live, item, prep, costs, edit, working, fresh, onChange, o
   )
 }
 
+// A link to another page from here: with something not saved, the office asks first.
+const linkCls = 'inline-flex items-center min-h-[48px] font-medium underline touch-manipulation'
+
 function AddLine({ pickers, recipeId, onAdd }) {
+  const away = useShellLeave()
   const [q, setQ] = useState('')
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const hits = !words.length ? [] : [
@@ -527,7 +542,12 @@ function AddLine({ pickers, recipeId, onAdd }) {
       </div>
       {words.length > 0 && (
         <div className="rounded-lg border divide-y overflow-hidden bg-background" data-testid="recipe-add-results">
-          {!hits.length && <p className="p-3 text-sm text-muted-foreground">Nothing is called that. Items are added on the <Link to="/inventory" className="underline">Inventory page</Link>.</p>}
+          {!hits.length && (
+            <div className="px-3 pt-3 text-sm">
+              <p className="text-muted-foreground">Nothing is called that. Items are added on the Inventory page.</p>
+              <Link to="/inventory" onClick={away.link('/inventory')} className={linkCls}>Open the Inventory page</Link>
+            </div>
+          )}
           {hits.map(x => (
             // kit-ok: the whole row is one tap target
             <button key={x.kind + x.id} type="button" onClick={() => pick(x)} data-testid="recipe-add-hit" className={rowCls}>
@@ -563,7 +583,7 @@ function LeftOut({ recipe, query, blocked, onSaved }) {
       words: line.words, qty: Number(line.qty), unit: line.unit,
       ...(pick.kind === 'item' ? { item_id: pick.item_id } : { sub_recipe_id: pick.sub_recipe_id }),
     }),
-    onSuccess: saved => { onSaved(saved); refetch() },
+    onSuccess: async saved => { await onSaved(saved); refetch() },
   })
   const lines = data?.lines || []
   if (!isLoading && !lines.length && !error) return null
@@ -628,6 +648,7 @@ const FIX_RECIPE = { sub_partial: true, empty: true, no_yield: true }
 function Costs({ recipe, live, costs, changed, previewed, working, error, venueId, basis, onVenue, onBasis, onOpen }) {
   const lineOf = g => (g.line == null ? null : live.lines?.[g.line])
   const how = costs && live.explanation?.rows?.length > 0
+  const away = useShellLeave()
   return (
     <Section title={previewed ? 'What it costs with your changes' : 'What it costs'} testid="recipe-cost"
       actions={working && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" aria-label="Working out the cost" />}>
@@ -658,7 +679,7 @@ function Costs({ recipe, live, costs, changed, previewed, working, error, venueI
               <li key={i} className="px-3 py-2 text-sm bg-background space-y-1">
                 <p className="font-semibold">{g.text}</p>
                 <p className="text-muted-foreground">{g.fix}</p>
-                {FIX_ITEM[g.reason] && l?.item_id && <Link to={'/inventory?item=' + l.item_id} className="inline-flex items-center min-h-[48px] font-medium underline touch-manipulation">Open it on the Inventory page</Link>}
+                {FIX_ITEM[g.reason] && l?.item_id && <Link to={'/inventory?item=' + l.item_id} onClick={away.link('/inventory?item=' + l.item_id)} className={linkCls}>Open it on the Inventory page</Link>}
                 {FIX_RECIPE[g.reason] && l?.sub_recipe_id && <Btn onClick={() => onOpen(l.sub_recipe_id)}>Open {l.name}</Btn>}
               </li>
             )

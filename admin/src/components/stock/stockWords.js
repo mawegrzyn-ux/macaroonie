@@ -26,9 +26,10 @@ export function onHandSays(data) {
   if (!items.length) return 'No items in use yet. Add them on the Inventory page.'
   const never = items.filter(i => i.on_hand == null).length
   const low = items.filter(i => i.low).length
+  const under = items.filter(i => i.on_hand < 0).length
   if (never === items.length) return count(items.length, 'item') + ', none of them counted yet. Start with a full count.'
   return count(items.length, 'item') + (data.total_value ? ', worth ' + pounds(data.total_value) : '') + '. '
-    + (low ? low + ' ' + is(low) + ' below par.' : 'Nothing is below par.')
+    + ([under && under + ' ' + is(under) + ' below zero.', low && low + ' ' + is(low) + ' below par.'].filter(Boolean).join(' ') || 'Nothing is below par.')
 }
 
 /** What moved an item since its last count, a part each: ["2 kg delivered", "1 kg wasted"]. */
@@ -45,12 +46,18 @@ export function movedWords(i) {
 }
 
 /**
- * What needs doing first at the venue: [{ key, text, more, button, go }], go
- * the address it opens. counts: the venue's counts, transfers: its transfers,
+ * What needs doing first at the venue: [{ key, text, more, button, go, show }],
+ * go the address it opens, show the items the list is narrowed to ('zero',
+ * 'low'). What can't be true comes first: less than nothing on the shelf. counts: the venue's counts, transfers: its transfers,
  * items: its stock list; can: whether the person may count (Stock use).
  */
 export function stockToDo({ counts = [], transfers, items = [], can = false }) {
   const out = []
+  const some = (which, key, more = '') => which.length && out.push({
+    key, text: count(which.length, 'item') + ' ' + is(which.length) + (key === 'zero' ? ' below zero' : ' below par'),
+    more: names(which.map(i => i.name)) + more, button: 'Show ' + (which.length === 1 ? 'it' : 'them'), show: key,
+  })
+  some(items.filter(i => i.on_hand < 0), 'zero', '. A delivery not booked in, or a recipe that takes too much.')
   for (const t of transfers?.incoming || []) {
     out.push({
       key: 'in:' + t.id, text: t.from_name + ' has sent stock here' + (t.transit_late ? ', and it is late' : ''),
@@ -64,8 +71,7 @@ export function stockToDo({ counts = [], transfers, items = [], can = false }) {
   for (const c of counts.filter(x => x.status === 'submitted')) {
     out.push({ key: 'wait:' + c.id, text: 'A count is waiting for approval', more: countName(c) + (c.submitted_by ? ', sent in by ' + c.submitted_by : ''), button: 'Look at it', go: { tab: 'counts', count: c.id } })
   }
-  const low = items.filter(i => i.low)
-  if (low.length) out.push({ key: 'low', text: count(low.length, 'item') + ' ' + is(low.length) + ' below par', more: names(low.map(i => i.name)), button: 'Show ' + (low.length === 1 ? 'it' : 'them'), low: true })
+  some(items.filter(i => i.low), 'low')
   return out
 }
 
@@ -231,7 +237,9 @@ export function varianceSays(data) {
   }
   if (flagged.length) return 'Every flagged item has been reviewed.'
   const known = data.rows.filter(r => r.unexplained != null).length
-  if (!known) return p?.current ? 'Nothing has been counted since the last full count, so what is missing isn\'t known yet.' : 'Nothing was counted at both ends of this period.'
+  if (!known) return p?.current ? 'Nothing has been counted since the last full count, so what is missing isn\'t known yet.' : 'Nothing was counted at the start and the end of this period.'
+  // Small gaps on many items: none is over the limits for an item, and together they are over the venue's.
+  if (data.band?.over) return 'No single item is over your limits, but together they are: ' + Math.abs(data.band.unexplained_pct).toFixed(2) + '% of sales can\'t be explained.'
   return 'Nothing is over your limits in this period.'
 }
 

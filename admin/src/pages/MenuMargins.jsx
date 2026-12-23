@@ -44,7 +44,7 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
-import { useOfficeVenue } from '@/components/layout/venue'
+import { useOfficeVenue, usePageVenue } from '@/components/layout/venue'
 import { Btn, Check, Drawer, EmptyPage, ErrorNote, Field, Note, PageHeader, Pick, Section, Segmented, Tabs, ViewOnly, btnCls } from '@/components/kit'
 import { pounds, penceText, bandWord, CoverageBadge, BASES, Fold, Waiting } from '@/components/recipes/shared'
 import { CostPct, FigureTable, GroupRow, cellCls } from '@/components/recipes/marginParts'
@@ -69,6 +69,15 @@ const SORTS = [
   { value: 'cost_pct', label: 'Highest cost % first' }, { value: 'gp', label: 'Most gross profit first' }, { value: 'name', label: 'By name' }, { value: 'section', label: 'As on the menu' },
 ]
 const KIND_WORDS = { deal: 'Meal deal', goods: 'Goods', service: 'Service' }
+
+/** On the page while it shows one venue's figures: the bar above then says which, and offers the choice. */
+function AtOneVenue({ venueId, venues, onPick }) {
+  const office = useOfficeVenue()
+  usePageVenue(venues, { onPick })
+  const known = !!office?.venues.some(v => v.id === venueId)
+  useEffect(() => { if (known) office.setVenueId(venueId) }, [venueId, known]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
 
 function MenuMargins() {
   const perm = usePermission('costing')
@@ -142,6 +151,8 @@ function MenuMargins() {
   const says = targets ? 'How much of a dish\'s price its ingredients should cost.' : tab === 'margins' ? (data ? marginsSays(data) : ' ') : said[tab] || ' '
   return (
     <div className="h-full flex flex-col overflow-hidden" data-testid="margins-page">
+      {/* Cost targets are every venue's, and a scenario picks its own. */}
+      {c && venueId && !targets && !params.get('scenario') && <AtOneVenue venueId={venueId} venues={c.venues} onPick={onVenue} />}
       <PageHeader title={targets ? 'Cost targets' : 'Menu margins'} says={<span data-testid={tab === 'margins' && !targets ? 'margins-summary' : 'margins-says'}>{says}</span>}>
         <ViewOnly perm={perm} />
         {tab === 'margins' && !targets && c && <Btn onClick={() => set({ targets: '1' })} data-testid="margins-targets"><Percent className="w-4 h-4" />Cost targets</Btn>}

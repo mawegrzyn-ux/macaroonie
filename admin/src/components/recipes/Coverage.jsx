@@ -19,7 +19,7 @@ import { ChevronLeft } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { Btn, ErrorNote, Note, Section, ViewOnly, btnCls } from '@/components/kit'
-import { SALE_CHANNELS, FIX_KINDS } from '@shared/costing.js'
+import { SALE_CHANNELS } from '@shared/costing.js'
 import { MissingSizes, useMissingSizes } from './MissingSizes'
 import { Fold, Frame, VenuePick, Waiting, penceText } from './shared'
 import { coverageSentence, soldSays } from './recipeWords'
@@ -125,9 +125,9 @@ function UncostedRow({ d, money, onOpenDish, onOpenRecipe, onOpenOption }) {
           {money ? penceText(d.sales_pence) : d.share_pct != null ? d.share_pct + '% of sales' : ''}
         </span>
       </div>
-      <ul className="text-sm space-y-0.5">
-        {d.fixes.slice(0, 4).map((f, i) => <li key={i}><span className="font-medium">{FIX_KINDS[f.kind]}:</span> <span className="text-muted-foreground">{f.text}</span></li>)}
-        {d.fixes.length > 4 && <li className="text-muted-foreground">and {d.fixes.length - 4} more</li>}
+      <ul className="text-sm text-muted-foreground space-y-0.5">
+        {d.fixes.slice(0, 4).map((f, i) => <li key={i}>{f.text}</li>)}
+        {d.fixes.length > 4 && <li>and {d.fixes.length - 4} more</li>}
       </ul>
       <div className="flex flex-wrap gap-2">
         {d.dish_id && (kinds.includes('link') || kinds.includes('option')) && (

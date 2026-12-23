@@ -210,6 +210,8 @@ test('explain_variance: each piece of evidence with its fix, only what bears on 
   for (const e of ev) {
     assert.ok(e.fix && EVIDENCE_KINDS[e.kind], e.kind + ' has a fix')
     assert.doesNotMatch(String(e.page || ''), /[0-9a-f]{8}-[0-9a-f]{4}/, 'no ids in a page')
+    // The Variance tab shows them: its words, not the accounts'.
+    assert.doesNotMatch(e.label + ' ' + e.text + ' ' + e.fix, /theoretical|actual usage|unexplained|in transit/i, e.kind)
   }
   const noValues = explainVariance({ item: { name: 'Chicken', base_unit: 'g' }, row, waste: { entries: 1 } })
   assert.doesNotMatch(noValues.find(e => e.kind === 'waste').text, /£/, 'no pounds without Costing view')

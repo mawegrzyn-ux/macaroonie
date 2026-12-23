@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { losesWork, picksSomething, windowStack, outsideAction, wrapFocus, saveState, answersNow, ANSWER_AFTER_MS, numberTyped, errorText } from '../../admin/src/components/kit/rules.js'
+import { losesWork, picksSomething, windowStack, outsideAction, wrapFocus, saveState, answersNow, ANSWER_AFTER_MS, askerAgain, numberTyped, errorText } from '../../admin/src/components/kit/rules.js'
 import { issueWords } from '../../admin/src/components/forms/plainWords.js'
 import { handDrawn, countsOf, rises, lowered, isOffice } from '../../scripts/check-kit.mjs'
 
@@ -77,6 +77,19 @@ test('a Save says what is true: not saved yet, saved, not saved', () => {
 test('the second tap of a double tap does not answer the question it opened', () => {
   assert.equal(answersNow(1000, 1000 + ANSWER_AFTER_MS - 1), false)
   assert.equal(answersNow(1000, 1000 + ANSWER_AFTER_MS), true)
+})
+
+test('a question gives the keyboard back to what asked it, also when its button was drawn again', () => {
+  const btn = (words, attrs = {}) => ({ ...el('BUTTON', attrs), textContent: words, isConnected: !attrs.gone })
+  const undo = btn('Undo', { 'data-testid': 'waste-undo' })
+  assert.equal(askerAgain(undo, []), undo, 'still on the page')
+  const gone = btn('Undo', { 'data-testid': 'waste-undo', gone: true })
+  const again = btn(' Undo ', { 'data-testid': 'waste-undo' })
+  assert.equal(askerAgain(gone, [btn('Close'), btn('Undo'), again]), again, 'its test id and its words')
+  assert.equal(askerAgain(btn('', { 'aria-label': 'Delete rice', gone: true }), [btn('', { 'aria-label': 'Delete beef' })]), null, 'another row\'s is not it')
+  // Two alike: it can't be told which, so neither.
+  assert.equal(askerAgain(gone, [again, btn('Undo', { 'data-testid': 'waste-undo' })]), null)
+  assert.equal(askerAgain(null, [again]), null, 'nobody asked: it was there as the page opened')
 })
 
 const PAGE = `

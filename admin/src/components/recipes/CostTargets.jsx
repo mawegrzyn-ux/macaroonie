@@ -69,9 +69,9 @@ export default function CostTargets({ settings, sections = [], dishes = [], canM
     <div className="space-y-4 max-w-4xl">
       <div><Btn onClick={onBack} data-testid="targets-back"><ArrowLeft className="w-4 h-4" />Margins</Btn></div>
       <div className="space-y-4" data-testid="targets">
-        <Section title="Every dish" hint="How much of a dish's price, before VAT, its ingredients should cost.">
+        <Section title="Every dish">
           <Limits value={d} onChange={patch => setD(x => ({ ...x, ...patch }))} disabled={!canManage} of="every dish" testid="targets" />
-          <p className="text-sm text-muted-foreground">A dish at the first or under is on target. Between the two it is over target. Above the second it is over the limit.</p>
+          <p className="text-sm text-muted-foreground">Both are shares of a dish&apos;s price before VAT. At the first or under it is on target. Between the two it is over target. Above the second it is over the limit.</p>
         </Section>
         <Section title="Sections and dishes with their own" hint="A dish's own beats its section's, and a section's beats the one for every dish.">
           {d.sections.length > 0 && <ul className="rounded-xl bg-background divide-y">{d.sections.map((s, i) => row('sections', s, i, titleOf(s.section_id)))}</ul>}
