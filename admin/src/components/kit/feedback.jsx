@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check as Tick, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn } from './button'
 import { saveState, answersNow } from './rules'
 
@@ -41,13 +42,16 @@ export function Chip({ tone = 'plain', children, testid, className }) {
  * A section's Save, and whether it worked, said where the person is looking.
  *
  *   mutation   the TanStack mutation it runs (isPending, isSuccess, error)
- *   dirty      whether this section holds something not saved
+ *   dirty      whether this section holds something not saved. Given, leaving
+ *              the page while it is true asks first (layout/leaveGuard.jsx)
  *   onSave     what the button does; with none it submits the form it is in
  *   mine       false when another section's Save ran the shared mutation last
  *
  * "Saved" shows after a save until the next change.
  */
-export function SaveRow({ dirty = true, mutation, mine = true, onSave, label = 'Save', children, disabled, testid }) {
+export function SaveRow({ dirty: holds, mutation, mine = true, onSave, label = 'Save', children, disabled, testid }) {
+  const dirty = holds ?? true
+  useUnsavedWork(holds === true)
   const { isPending, isSuccess, error } = mutation
   // A change made after the save: "Saved" no longer says the truth.
   const [changedSince, setChangedSince] = useState(false)
