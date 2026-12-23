@@ -275,7 +275,7 @@ export function Section() {
         yourname.macaroonie.com/vouchers). It works as soon as gift vouchers are switched on, even if your website isn&apos;t
         published yet: until it is, the page shows your logo and colours with the shop on its own. Once your website is
         published, the page uses your website&apos;s look, and you can design it like any other page in{' '}
-        <strong>Website, Page builder, Pages &amp; modals</strong>: change its title and add anything around the shop. It
+        <strong>Website, Page builder, Pages, Gift vouchers</strong>: change its title and add anything around the shop. It
         can&apos;t be deleted, unpublished or moved, and it shows nothing while gift vouchers are switched off. Link to it
         from your menu or a button like any page. A website published before this update shows the standard page until
         you publish again.

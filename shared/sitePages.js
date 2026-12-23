@@ -8,6 +8,10 @@
 //   vouchers /vouchers the gift voucher shop and balance blocks (migration 331)
 // Used by the API (site routes, sitemap, llms.txt) and the admin (page list,
 // link picker), so a page's address is worked out in one place.
+//
+// Pages inside pages (migration 378): a page's address is /p/ and its path
+// (menus/lunch), which the table's trigger works out from its parent. The
+// rules for the tree are in shared/pageTree.js.
 
 export const SYSTEM_PAGES = Object.freeze({
   order:   Object.freeze({ path: '/order',   label: 'Ordering', title: 'Order online', what: 'the ordering page' }),
@@ -17,10 +21,20 @@ export const SYSTEM_PAGES = Object.freeze({
 
 export const SYSTEM_PAGE_KEYS = Object.freeze(Object.keys(SYSTEM_PAGES))
 
-/** A tenant-level page's address on the site: /order, /loyalty, /vouchers or /p/<slug>. */
+/** A page's path below /p/ (menus/lunch, the table's trigger works it out:
+ *  shared/pageTree.js); a page with no path yet is at the top level, its slug. */
+export const pathOf = p => (p && (p.path ?? p.slug)) || ''
+
+/** A tenant-level page's address on the site: /order, /loyalty, /vouchers or /p/<path>. */
 export function pagePath(p, anchor) {
   const sys = p && p.system_key ? SYSTEM_PAGES[p.system_key] : null
-  const base = sys ? sys.path : '/p/' + (p && p.slug)
+  const base = sys ? sys.path : '/p/' + pathOf(p)
+  return anchor ? base + '#' + anchor : base
+}
+
+/** A location's own page's address: /locations/<venue>/p/<path>. */
+export function locationPagePath(venueSlug, p, anchor) {
+  const base = '/locations/' + venueSlug + '/p/' + pathOf(p)
   return anchor ? base + '#' + anchor : base
 }
 

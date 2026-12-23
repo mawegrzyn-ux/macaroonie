@@ -48,7 +48,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - `formatPence()` (`shared/orderPricing.js`) knows the symbols for GBP, EUR and USD only; a location in another currency shows a bare number with no symbol on the menu block. Not the website's file: a change there goes to the ordering area.
 - The block picker's search box takes focus as it opens, which raises the on-screen keyboard on a tablet and hides half the list.
 - The block toolbar's buttons are 26 px and a block's drag handle 28 px, under the 48 px rule; they sit over the block and grow into it if made bigger, so they need a design of their own (D1 is the place).
-- Pages & modals shows a LIVE badge on a page marked Draft when the site is live.
+- ~~Pages & modals shows a LIVE badge on a page marked Draft when the site is live.~~ Gone with nested pages (22 Dec 2026): All pages, All modals and the builder's menu show Draft on a page not published, and no LIVE tag.
 - At 1015 px the sidebar's menu button sits over the Publish button's corner in the builder's side panel.
 - In a very short panel the link picker's list keeps a 200 px floor and can run past the bottom of the screen.
 
@@ -126,10 +126,10 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 ---
 **129. Website builder: what S2, D2, E2 and E3 left** *(noted 5 Dec 2026)*
 - A scheduled publish isn't checked when it fires: the check runs in the Publish window and on the publish route only (`publishCheckSvc.js`).
-- The check doesn't read the header's and footer's own links (their config, not blocks), and doesn't know whether `/loyalty` or `/vouchers` are switched on: a link to either is taken as good.
+- The check reads the header's and footer's own links (their config, not blocks) only for a moved page's old address (the `moved_link` warning, since nested pages, 22 Dec 2026, migration 378): a broken link there (a page deleted or renamed, a mistyped address) isn't looked for, so it goes live with no word. It also doesn't know whether `/loyalty` or `/vouchers` are switched on: a link to either is taken as good.
 - `emptyBlock()` (`shared/publishCheck.js`) restates five partials' one-line "nothing to draw" conditions (`image.eta`, `opening_hours.eta`, `gallery.eta`, `reviews_band.eta`, `menu_inline.eta`; find us, contact and the CTA strip already call shared rules). Move each into a shared helper the partial calls too if any grows past a one-liner.
 - `publishCheckSvc.js` loads the staging bundle with `loadTenantBundle({ slug })`, a system-mode slug lookup, though the tenant is known (it checks the bundle is the caller's). A tenant-scoped loader would be tidier.
-- Locks: the API checks every save of blocks in `routes/website.js` and the roll back from History (`refuseLocked()` in `publishSvc.js`, on the pages it replaces; Override staging is gone since S3 part 2). `storeSetup.website()`'s copy mode copies a location's blocks (locks included) into a new location without the check; a page's own fields (PATCH `/pages/:id` `is_published`, `kind`, `slug`) can take a page holding locked blocks off the site; the checks read the current blocks without `FOR UPDATE`, so a save at the same moment as a lock can overwrite it.
+- Locks: the API checks every save of blocks in `routes/website.js` and the roll back from History (`refuseLocked()` in `publishSvc.js`, on the pages it replaces; Override staging is gone since S3 part 2). `storeSetup.website()`'s copy mode copies a location's blocks (locks included) into a new location without the check; a page's own fields (PATCH `/pages/:id` `is_published`, `kind`, `slug`, and `parent_id` since nested pages) can take a page holding locked blocks off the site, and moving a page (or renaming or moving the page it sits inside) changes the address of its locked blocks, as a slug change does; the checks read the current blocks without `FOR UPDATE`, so a save at the same moment as a lock can overwrite it.
 - The builder offers Lock by the account's role (`usePermission().isOwnerOrAdmin`, from `/me`), not the PIN person's on a shared office device: an admin account with an operator signed in by PIN sees Lock, and the API refuses the save (403 `locked_blocks`). `/me` doesn't report the PIN person's role for any page yet.
 - Move up and down step over a Tabs block (into a Columns block's column, not into a tab); Move to lists the tabs.
 - The outline shows every tab's blocks, but the canvas still shows the open tab only: selecting a block in a closed tab from the outline doesn't open its tab.
@@ -242,3 +242,33 @@ Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusin
 - The kiosk's and themes' Google lists (`KIOSK_EXTRA_FONTS`, `DISPLAY_FONT_WEIGHTS`, `SCREEN_FONT_WEIGHTS`) are three near-copies older than this branch; the upload route passes the theme's and the screens' to `familyProblem()`. One list of display fonts in `shared/fonts.js` would let the admin's own check see them too.
 - The font chips on the Your fonts card still show the file type (WOFF2 48 KB).
 - The admin's own name check (`familyProblem()` in `BrandFonts.jsx`) has no kiosk or screen display fonts (`listed`), as passing them would put `shared/screenLayout.js` in the main bundle: "Bebas Neue" is refused only after the file is sent.
+
+**504. Website: a group with one location can't reach that location's own pages in the Page builder** *(noted 22 Dec 2026, older than nested pages)*
+With one location the builder's menu shows the group's pages only (`railTenant` in `Website.jsx`: the site's mode, or a sole location), as `BUILD_SINGLE_NAV` did before nested pages. Pages that belong to the location itself (`website_pages.venue_id` set: made while the group had several locations, or copied by the new location wizard) still go live at `/locations/<slug>/p/...` and are checked before a publish, but can't be opened, reordered or deleted from the menu or All pages. Showing them under the location's name, or moving them to the group's pages, would close it.
+
+**505. Website: no nesting by drag** *(noted 22 Dec 2026, migration 378)*
+A page goes inside another only through Inside in its details (Edit details, or New page inside). All pages drags a page only among the pages beside it: each parent's pages are their own drag list, so a drop on another page can't happen. Why: the owner asked for drag to reorder among siblings; dragging into a page needs a drop target per page and the depth rule (`nestingProblem()`, 3 levels) shown while dragging.
+
+**506. Website: links aren't changed when a page moves** *(noted 22 Dec 2026, migration 378)*
+Moving a page, or renaming or moving the page it sits inside, changes its address; links to the old one in blocks and in the header and footer stay as they were. The site forwards the old address (302, by the page's last slug), the publish check warns about each (`moved_link`), and the link picker offers Use the new address on a link it opens, but nothing changes them all at once. A "change the links" action from the check would have to write every page's blocks (locked blocks too) and the header and footer.
+
+**507. Website: a renamed page's own old address goes nowhere** *(noted 22 Dec 2026, migration 378)*
+The site forwards an address by the page's last slug (`findPageAt()` in `shared/pageTree.js`), so after a rename only the pages inside the renamed page forward (their slugs are unchanged); the renamed page's old address shows Page not found, as any rename did before nesting. The check lists links to it as broken (`broken_link`) and the editor's note says so, but outside links (search results, printed QR codes) go nowhere. Keeping a page's old slugs (a list of old addresses per page) would let a rename forward too.
+
+**508. Website: a published page can go live inside a page that isn't published** *(noted 22 Dec 2026, migration 378)*
+Nothing in the tree's rules looks at Published: a page can be published inside a draft, and Put live now can leave a version's page inside a page the roll back keeps as a draft. The live site then serves the page at its path while the parent's own address shows Page not found. The check warns (`parent_draft`, in the Publish window and Put live now's confirm) but doesn't stop it. Whether to refuse it, or publish the parent with it, is the owner's call.
+
+**509. Website: the link picker has no filter box** *(noted 22 Dec 2026, migration 378)*
+The picker lists the site's pages, then the location's, as a tree with their anchors. A group with many pages, or deep trees, scrolls a long list in the narrow side panel (item 121 has its 200 px floor). A filter box (title or address) would find a page quickly; it should take focus only when tapped, as item 121 asks of the block picker's search.
+
+**510. Website: the Page builder's address doesn't keep the open page** *(noted 22 Dec 2026, migration 378)*
+`?section=&venue=&page=&block=` are read once and taken off the address (`Website.jsx`), and opening a page from the menu doesn't write them back, so a reload, or an address copied from the browser, opens Home and not the page that was open. Writing the open section to the address (replacing, not adding a history step) would keep it.
+
+**511. Website: full screen doesn't name the page** *(noted 22 Dec 2026, migration 378)*
+The page builder's Full screen covers the menus and the page editor's title; its toolbar says Page builder and the template, not which page or modal is open, so someone moving between pages can't tell which one they are changing. `PageEditor.jsx` already passes the page's title to `PageBuilder` (`currentLabel`, used by the link picker); the toolbar could show it.
+
+**512. Website: All pages' drag grip is 44 px, and placed by reaching into rota's markup** *(noted 22 Dec 2026, migration 378)*
+The grip is rota's `SortableRow` (`admin/src/components/staff/shared.jsx`, `w-11 h-11`), under the 48 px rule (design rule 1), and it is centred on the whole row, which for a parent is the parent and every page inside it. `PageLists.jsx` moves it to the row's top with arbitrary selectors over that markup (`GRIP_AT_TOP`), which stops working without a word if rota's markup changes. A size and an alignment option on `SortableRows` (rota's public file, its own small pull request) would do both properly.
+
+**513. Website: POST /pages ignores `is_legal`** *(noted 22 Dec 2026, older than nested pages)*
+`PageBody` takes `is_legal`, but the INSERT in `POST /website/pages` doesn't write it (only `PATCH /pages/:id` does), so a page made with `is_legal: true` isn't a legal page (its names filled in, the footer's legal links) until a PATCH sets it. The admin's new page form doesn't send it, and `POST /legal-pages` makes the legal pages; the nested pages test sets it with a PATCH. Write it in the INSERT, or take it out of the POST's schema.

@@ -47,6 +47,8 @@ import { usePageAssist, PageAssistPanel, pictureInto } from './PageAssist'
 
 // The site's own rule for a page's config (siteDataSvc.js uses it too).
 import { BRAND_OVERRIDE_FIELDS, mergeLocationConfig } from '@shared/siteConfig.js'
+// A page's address (its path inside the pages it sits in, nested pages).
+import { pagePath, locationPagePath } from '@shared/sitePages.js'
 import { siteColours, withPicture } from '@shared/blockStyle.js'
 import { PreviewModeContext } from './canvas/LiveBlockFrame'
 // What a file dropped onto a block of this type changes: its picture (a CTA
@@ -143,10 +145,14 @@ export function PageBuilder({
   onJumpTo,
   showTemplates   = true,
   currentLabel    = 'This page',
-  // A new page made with a brief for Pepper (PagesSection's Create & build):
-  // asked once the builder is open, then onInitialAsk() clears it.
+  // A new page made with a brief for Pepper (All pages' Create & build,
+  // pages/PageLists.jsx; PageEditor passes it on): asked once the builder is
+  // open, then onInitialAsk() clears it.
   initialAsk      = null,
   onInitialAsk,
+  // An extra page's kind (PageEditor passes it): a modal has no Header or
+  // Footer row, since a modal opens over a page and the site ignores both.
+  pageKind        = null,
 }) {
   const api = useApi()
   const qc  = useQueryClient()
@@ -892,13 +898,14 @@ export function PageBuilder({
   const catalogValue = useMemo(() => {
     const venueSlug = config?.venue_id ? (venues.find(v => v.id === config.venue_id)?.slug || null) : null
     // This page's own address, so a link to it is checked against the blocks
-    // being edited rather than the last saved ones (LinkPicker).
+    // being edited rather than the last saved ones (LinkPicker). An extra
+    // page's is its path (/p/menus/lunch): pagePath() and locationPagePath().
     const currentPath = blocksField === 'home_blocks' ? '/'
       : blocksField === 'page_blocks' ? (venueSlug ? `/locations/${venueSlug}` : null)
       : !config?.slug ? null
       : config.kind === 'modal' ? `#modal/${config.slug}`
       : config.system_key ? null
-      : venueSlug ? `/locations/${venueSlug}/p/${config.slug}` : `/p/${config.slug}`
+      : venueSlug ? locationPagePath(venueSlug, config) : pagePath(config)
     return {
       currentBlocks: blocks,
       currentLabel,
@@ -1046,11 +1053,13 @@ export function PageBuilder({
       )}
 
       {/* Header/footer mode — shared default, custom for this page, or off.
-          See setHeaderMode/setFooterMode above. */}
-      <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border rounded-lg bg-background px-4 py-2.5 ${fullScreen ? 'shrink-0' : ''}`}>
-        <ChromeModePicker label="Header" mode={headerMode} onChange={setHeaderMode} disabled={pepperWriting} />
-        <ChromeModePicker label="Footer" mode={footerMode} onChange={setFooterMode} disabled={pepperWriting} />
-      </div>
+          See setHeaderMode/setFooterMode above. Not for a modal (pageKind). */}
+      {pageKind !== 'modal' && (
+        <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border rounded-lg bg-background px-4 py-2.5 ${fullScreen ? 'shrink-0' : ''}`}>
+          <ChromeModePicker label="Header" mode={headerMode} onChange={setHeaderMode} disabled={pepperWriting} />
+          <ChromeModePicker label="Footer" mode={footerMode} onChange={setFooterMode} disabled={pepperWriting} />
+        </div>
+      )}
 
       {/* Canvas + Inspector */}
       <div className={fullScreen ? 'flex gap-3 flex-1 min-h-0' : 'flex gap-3 items-start'}>
