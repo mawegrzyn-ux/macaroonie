@@ -1545,6 +1545,7 @@
     "office-app/package.json",
     "office-app/scanCore.js",
     "office-app/shareCore.js",
+    "office-app/saveCore.js",
     "office-app/speechCore.js",
     "office-app/store-assets/**",
     "office-app/test/**",
