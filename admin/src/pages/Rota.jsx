@@ -16,8 +16,9 @@ import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { usePermission } from '@/hooks/usePermission'
 import { PageHeader, Section, ViewOnly } from '@/components/kit'
+import { inRole } from '@/components/InRole'
 
-export default function Rota() {
+function Rota() {
   const { data: venues = [], isSuccess: venuesLoaded } = useVenues()
   const [venueId, setVenueId] = useVenueChoice(venues)
   const { ctx, element: weekNav, setWeekStart } = useWeekNav()
@@ -65,3 +66,5 @@ export default function Rota() {
     </div>
   )
 }
+
+export default inRole('rota', 'Rota', Rota)

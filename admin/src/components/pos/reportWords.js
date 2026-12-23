@@ -1,6 +1,5 @@
 // Till reports in words (/pos/reports): the sentence under the page's name,
-// a day's line, and what a check's and a print job's status is called. And the
-// sentence under Kiosk reports.
+// a day's line, and what a check's and a print job's status is called.
 // Relative imports only: api/test reads this file.
 
 const count = (n, one) => Number(n || 0).toLocaleString('en-GB') + ' ' + one + (Number(n) === 1 ? '' : 's')
@@ -37,13 +36,4 @@ export function dayWords(d, time) {
   const checks = count(d.checks, 'check')
   if (!d.closed_at) return 'Open now, ' + checks
   return checks + ', closed at ' + time(d.closed_at) + (d.is_generated ? '' : '. Z report ' + d.z_number)
-}
-
-/** Kiosk reports' sentence: how many visits, how many ordered. */
-export function kioskSentence(o, { from, to, today, dayLabel, money }) {
-  const one = from === to
-  const span = one ? (from === today ? 'today' : 'on ' + dayLabel(from)) : 'from ' + dayLabel(from) + ' to ' + (to === today ? 'today' : dayLabel(to))
-  if (!o?.sessions) return 'No visits ' + span + '.'
-  return count(o.sessions, 'visit') + ' ' + span + '. '
-    + (o.ordered ? count(o.ordered, 'order') + ', ' + money(o.revenue) + ' in all.' : 'Nobody ordered.')
 }

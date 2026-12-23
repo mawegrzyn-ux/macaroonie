@@ -148,7 +148,7 @@ export function SummaryRow({ label, days, render }) {
  *   fillable     day -> bool (default every day): a day it says no to is
  *                never ticked (Loyverse: a day not synced yet)
  */
-const SKIP_WORDS = { submitted: 'submitted', not_synced: 'not synced yet', no_sales: 'no sales', not_yet: 'not over yet' }
+const SKIP_WORDS = { submitted: 'already sent in', not_synced: 'not synced yet', no_sales: 'no sales', not_yet: 'not over yet' }
 
 export function ReconFillModal({ source, venueId, dates, onClose, onApplied, termLabel, subtitle, hasSales, summary, notices, fillable = () => true }) {
   const api = useApi()
@@ -227,7 +227,7 @@ export function ReconFillModal({ source, venueId, dates, onClose, onApplied, ter
                       <th key={d.date} className="px-2 py-2 border-b text-center min-w-[112px] align-top">
                         <div className="text-xs font-semibold">{dayLabel(d.date)}</div>
                         {locked ? (
-                          <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-green-700 min-h-[48px]"><Lock className="w-3 h-3" /> Submitted</div>
+                          <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-green-700 min-h-[48px]"><Lock className="w-3 h-3" /> Sent in</div>
                         ) : !fillable(d) ? (
                           <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-amber-700 min-h-[48px]" data-testid="fill-not-synced"><AlertTriangle className="w-3 h-3" /> Not synced yet</div>
                         ) : (
@@ -289,7 +289,7 @@ export function ReconFillModal({ source, venueId, dates, onClose, onApplied, ter
             </div>
           ) : (
             <div className="text-xs text-muted-foreground flex-1 min-w-0">
-              Only mapped lines are written; their notes stay. Submitted days are never changed.
+              Only mapped lines are written; their notes stay. A day already sent in is never changed.
               {applyError && <div className="text-sm text-destructive mt-1">{applyError}</div>}
             </div>
           )}

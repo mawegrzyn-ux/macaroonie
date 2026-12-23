@@ -127,7 +127,7 @@ test('Pepper: submit_cash_day refuses at a weekly venue; submit_cash_week submit
   await assert.rejects(pepper(A.operator, 'submit_cash_day', { venue: name, date: lastMonday }), /once a week/)
   const { card, out } = await pepper(A.operator, 'submit_cash_week', { venue: name, week: lastMonday })
   assert.match(card.title, /^Send in the week of /)
-  assert.ok(card.lines.some(l => l.startsWith('To submit: ')))
+  assert.ok(card.lines.some(l => l.startsWith('To send in: ')))
   // On a Monday the day filled as yesterday above is last week's Sunday, a third day.
   assert.equal(out.submitted.length, today === monday ? 3 : 2)
   await assert.rejects(pepper(A.operator, 'submit_cash_week', { venue: name, week: lastMonday }), /already sent in/)

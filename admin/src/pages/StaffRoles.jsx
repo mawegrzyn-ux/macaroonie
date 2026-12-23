@@ -20,6 +20,7 @@ import {
 } from '@/components/staff/shared'
 import { Btn, Chip, EmptyPage, Check } from '@/components/kit'
 import { pointsWords } from '@/components/staff/rotaWords'
+import { inRole } from '@/components/InRole'
 
 // The name and Active (offered in the pickers) apply to every week; the
 // multiplier from a week, sent only when it changed. Any edit closes an
@@ -68,7 +69,7 @@ function RoleEditor({ initial, roles, thisWeek, onClose }) {
   )
 }
 
-export default function StaffRoles() {
+function StaffRoles() {
   const api = useApi()
   const qc = useQueryClient()
   const { data: setup, isLoading } = useRotaSetup()
@@ -118,3 +119,5 @@ export default function StaffRoles() {
     </div>
   )
 }
+
+export default inRole('staff', 'Job roles', StaffRoles)

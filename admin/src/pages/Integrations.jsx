@@ -33,6 +33,7 @@ import { useVenues } from '@/components/staff/shared'
 import { DAY_STARTS } from '@/components/cashRecon/reconShared'
 import { count, goneWords, importsSentence, keptWords, matchWords, speedWords } from '@/components/cashRecon/importWords'
 import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Note, PageHeader, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
+import { inRole } from '@/components/InRole'
 
 const ago = at => at ? formatDistanceToNow(new Date(at), { addSuffix: true }) : 'never'
 const day = d => d ? format(new Date(d + 'T12:00:00'), 'd MMM yyyy') : ''
@@ -51,7 +52,7 @@ function useIntegrations() {
   })
 }
 
-export default function Integrations() {
+function Integrations() {
   const perm = usePermission('cash_recon')
   const canSetup = perm.canManage && perm.isOwnerOrAdmin
   const { data, isLoading, error } = useIntegrations()
@@ -68,9 +69,6 @@ export default function Integrations() {
 
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-4xl space-y-4">
-        {perm.loaded && !perm.canView && (
-          <EmptyPage icon={Plug} title="Sales imports are part of Cash-up" text="Your role doesn't have access to Cash-up. Ask an owner or admin." />
-        )}
         {perm.canManage && !perm.isOwnerOrAdmin && (
           <Note tone="info">You can fetch sales and past sales. Connecting a till and linking a venue is for owners and admins.</Note>
         )}
@@ -105,6 +103,8 @@ export default function Integrations() {
     </div>
   )
 }
+
+export default inRole('cash_recon', 'Sales imports', Integrations)
 
 // ── Connect ──────────────────────────────────────────────────────────────────
 

@@ -32,6 +32,7 @@ import { SettingsView } from '@/components/cashRecon/CashSettings'
 import { DayView } from '@/components/cashRecon/DayView'
 import { weekSentence } from '@/components/cashRecon/cashWords'
 import { getMonday, isoWeekDates, todayStr } from '@/components/cashRecon/parts'
+import { inRole } from '@/components/InRole'
 
 export * from '@/components/cashRecon/parts'
 export { DayView, SpreadsheetView, WeekSubmitButton }
@@ -102,7 +103,7 @@ function WagesView({ venueId, weekStart, onBack }) {
   )
 }
 
-export default function CashRecon() {
+function CashRecon() {
   const api = useApi()
   const [view, setView] = useState('week') // week, day, wages, settings
   const [weekStart, setWeekStart] = useState(getMonday(new Date()))
@@ -136,3 +137,5 @@ export default function CashRecon() {
   return <WeekPage key={venueId} venueId={venueId} weekStart={weekStart} setWeekStart={setWeekStart}
     onSelectDay={d => { setDayDate(d); setView('day') }} onSelectWages={() => setView('wages')} onSettings={() => setView('settings')} />
 }
+
+export default inRole('cash_recon', 'Cash-up', CashRecon)

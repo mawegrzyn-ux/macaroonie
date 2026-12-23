@@ -44,6 +44,7 @@ import {
 } from '@/components/staff/shared'
 import { Btn, Chip, EmptyPage, Check } from '@/components/kit'
 import { payWords, staffSentence } from '@/components/staff/rotaWords'
+import { inRole } from '@/components/InRole'
 
 const todayStr = () => format(new Date(), 'yyyy-MM-dd')
 
@@ -575,7 +576,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   )
 }
 
-export default function Staff() {
+function Staff() {
   const api = useApi()
   const qc = useQueryClient()
   const { data: venues = [] } = useVenues()
@@ -681,3 +682,5 @@ export default function Staff() {
     </div>
   )
 }
+
+export default inRole('staff', 'Staff', Staff)

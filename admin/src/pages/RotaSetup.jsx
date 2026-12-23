@@ -27,6 +27,7 @@ import {
 import { TipPotsSection } from '@/components/staff/TipPotsSetup'
 import { Btn, Chip, Section, Check } from '@/components/kit'
 import { cn } from '@/lib/utils'
+import { inRole } from '@/components/InRole'
 
 const MODES = [
   { value: 'day_parts', label: 'Shifts' },
@@ -332,7 +333,7 @@ function RuleChangesCard({ changes, names, canManage }) {
   )
 }
 
-export default function RotaSetup() {
+function RotaSetup() {
   const api = useApi()
   const qc = useQueryClient()
   const { data: setup, isLoading } = useRotaSetup()
@@ -387,3 +388,5 @@ export default function RotaSetup() {
     </div>
   )
 }
+
+export default inRole('staff', 'Rota setup', RotaSetup)

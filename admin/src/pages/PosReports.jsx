@@ -27,6 +27,7 @@ import { usePosVenue, money } from '@/components/pos/shared'
 import { CHECK_STATUS, PRINT_STATUS, dayWords, tillSentence } from '@/components/pos/reportWords'
 import { Btn, Chip, DateButton, EmptyPage, ErrorNote, Note, PageHeader, Pick, Section, Segmented, Tabs, ViewOnly, inputCls } from '@/components/kit'
 import { useLinked } from '@/lib/linked'
+import { inRole } from '@/components/InRole'
 
 const TABS = [
   { key: 'days', label: 'Days' },
@@ -708,7 +709,7 @@ function KitchenTab({ venueId }) {
   )
 }
 
-export default function PosReports() {
+function PosReports() {
   const { venues, venueId, setVenueId, isLoading } = usePosVenue({ onPick: () => linked.clear() })
   // A check or a trading day a link asks for (a report's row): its venue first.
   const linked = useLinked('check', 'day', 'venue')
@@ -751,3 +752,5 @@ export default function PosReports() {
     </div>
   )
 }
+
+export default inRole('pos_reports', 'Till reports', PosReports)

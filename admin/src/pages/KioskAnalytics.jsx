@@ -26,8 +26,9 @@ import {
   frameAt, journeySteps, journeyLength, OUTCOME_LABELS, SCREEN_LABELS, OUTCOMES,
 } from '@shared/kioskJourney.js'
 import { usePosVenue, money } from '@/components/pos/shared'
-import { kioskSentence } from '@/components/pos/reportWords'
+import { kioskSentence } from '@/components/pos/kioskWords'
 import { Btn, Check, Chip, DateButton, EmptyPage, ErrorNote, Note, PageHeader, Pick, Section, Segmented, Tabs } from '@/components/kit'
+import { inRole } from '@/components/InRole'
 
 const isoDate = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -577,7 +578,7 @@ function KioskFrame({ url, vp, frame, asSeen = false }) {
 
 // ── The page ─────────────────────────────────────────────────────
 
-export default function KioskAnalytics() {
+function KioskAnalytics() {
   const api = useApi()
   const { venues, venueId, isLoading } = usePosVenue()
   const [params, setParams] = useSearchParams()
@@ -639,3 +640,5 @@ export default function KioskAnalytics() {
     </div>
   )
 }
+
+export default inRole('pos_reports', 'Kiosk reports', KioskAnalytics)

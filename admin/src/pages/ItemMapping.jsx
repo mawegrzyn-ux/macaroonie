@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { Suggestions, PepperProposals, PatternEditor, patternWords, CreateMissing, CopyFromVenue } from '@/components/cashRecon/MappingTools'
 import { Ask, Btn, Chip, DateButton, EmptyPage, ErrorNote, IconBtn, Modal, PageHeader, Pick, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
+import { inRole } from '@/components/InRole'
 
 const pence = p => (p < 0 ? '-' : '') + '£' + (Math.abs(Number(p) || 0) / 100).toFixed(2)
 const dayLabel = d => (d ? format(new Date(d + 'T12:00:00'), 'd MMM yyyy') : '')
@@ -51,7 +52,7 @@ function StateBadge({ s }) {
   return <Chip tone={STATE_TONE[s.state] || 'plain'}>{s.label}</Chip>
 }
 
-export default function ItemMapping() {
+function ItemMapping() {
   const api = useApi()
   const perm = usePermission('cash_recon')
   const menusPerm = usePermission('menus')
@@ -113,9 +114,6 @@ export default function ItemMapping() {
       </PageHeader>
 
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10"><div className="max-w-6xl space-y-4">
-        {perm.loaded && !perm.canView && (
-          <EmptyPage title="Item mapping is part of Cash-up" text="Your role doesn't have access to Cash-up. Ask an owner or admin." />
-        )}
         {conns && !connections.length && (
           <EmptyPage title="No other till is connected" text="Connect one on Sales imports, then say here what its items are.">
             <Link to="/integrations" className={btnCls('main')}>Open Sales imports</Link>
@@ -155,6 +153,8 @@ export default function ItemMapping() {
     </div>
   )
 }
+
+export default inRole('cash_recon', 'Item mapping', ItemMapping)
 
 // ── Coverage ─────────────────────────────────────────────────────────────────
 

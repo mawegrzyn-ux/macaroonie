@@ -30,6 +30,7 @@ import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { addDays, mondayOf } from '@shared/reports/period.js'
 import { Btn, DateButton, EmptyPage, IconBtn, PageHeader, Tabs, ViewOnly } from '@/components/kit'
+import { inRole } from '@/components/InRole'
 
 const thisMonday = () => mondayOf(format(new Date(), 'yyyy-MM-dd'))
 const SAYS = {
@@ -45,7 +46,7 @@ function weekText(monday) {
   return (a.getMonth() === b.getMonth() ? format(a, 'd') : format(a, 'd MMM')) + ' to ' + format(b, 'd MMM yyyy')
 }
 
-export default function Forecast() {
+function Forecast() {
   const { data: venues = [], isSuccess: venuesLoaded } = useVenues()
   const [venueId, setVenueIdRaw] = useVenueChoice(venues, { keepsWork: true, onPick: id => { go({ venueId: id }); return true } })
   const [week, setWeekRaw] = useState(thisMonday)
@@ -101,9 +102,7 @@ export default function Forecast() {
   )
 
   let body
-  if (perm.loaded && !perm.canView) {
-    body = <Empty title="The forecast isn't in your role">Ask an owner or admin if you need it.</Empty>
-  } else if (perm.loaded && !seesSales) {
+  if (perm.loaded && !seesSales) {
     body = <Empty title="The forecast shows sales">Your role also needs to see Till reports, Online orders or Cash-up. Ask an owner or admin.</Empty>
   } else if (venuesLoaded && !venues.length) {
     body = <Empty title="Add a venue first">Each venue has its own forecast.</Empty>
@@ -138,6 +137,8 @@ export default function Forecast() {
     </div>
   )
 }
+
+export default inRole('forecast', 'Sales forecast', Forecast)
 
 function Empty({ title, children }) {
   return <div className="px-4 sm:px-6 pt-1 max-w-6xl"><EmptyPage icon={TrendingUp} title={title} text={children} testid="fc-note" /></div>
