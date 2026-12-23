@@ -286,14 +286,14 @@ const PLACE = {
     const plan = await rotaPlan(ctx, { venue: venue.id, changes })
     left.push(...plan.warnings)
     if (!plan.lines.length) return {}
-    const touched = new Set(plan.touched)
+    const touched = new Set(plan.named)
     const entries = plan.entries.filter(e => e.work_date === date && touched.has(e.staff_id))
       .map(e => (e.shift_id
         ? { staff_id: e.staff_id, work_date: e.work_date, shift_id: e.shift_id, status: e.status }
         : { staff_id: e.staff_id, work_date: e.work_date, start_time: e.start_time, end_time: e.end_time, status: e.status }))
     return {
       changes: plan.lines.map(line => ({ name: line })), day: date, staff_ids: [...touched], entries,
-      ...(plan.removed ? { back_on: plan.touched.filter(id => !plan.removed.includes(id)) } : {}),
+      ...(plan.removed ? { back_on: plan.named.filter(id => !plan.removed.includes(id)) } : {}),
     }
   },
   temps: async (ctx, venue, date, v, left) => {
