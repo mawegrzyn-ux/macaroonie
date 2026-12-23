@@ -449,6 +449,7 @@
     "api/src/services/hsTestDataSvc.js",
     "api/src/services/legacyImportSvc.js",
     "api/src/services/readingRange.js",
+    "api/test/hs-reading-range.test.mjs",
     "api/src/utils/checklistPeriod.js"
    ],
    "public": [
