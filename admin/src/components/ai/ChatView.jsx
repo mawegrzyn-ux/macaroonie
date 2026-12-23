@@ -68,10 +68,10 @@ function rowsOf(shown, pending, live) {
   return rows
 }
 
-function Artifact({ item, linkFor }) {
+function Artifact({ item, linkFor, onKeep = null }) {
   return (
     <Suspense fallback={<div className="h-24 rounded-lg border bg-background flex items-center justify-center"><Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /></div>}>
-      <ArtifactCard item={item} linkFor={linkFor} />
+      <ArtifactCard item={item} linkFor={linkFor} onKeep={onKeep} />
     </Suspense>
   )
 }
@@ -331,6 +331,17 @@ export default function ChatView({ conversationId, onConversationId, className, 
     apply(res)
   }
 
+  // A table or chart card kept as a report or put on a dashboard: the server
+  // builds the report from the answer stored with the card and keeps what
+  // was done in the chat.
+  const cardKept = async (toolUseId, body) => {
+    if (!conversationId) throw new Error('The chat has no id yet.')
+    const res = await api.post(`/ai/conversations/${conversationId}/cards/${toolUseId}/keep`, body)
+    apply(res)
+    qc.invalidateQueries({ queryKey: ['reports'] })
+    return res
+  }
+
   useEffect(() => {
     const el = listRef.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
@@ -452,7 +463,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
         )}
         {rowsOf(shown, pending, live).map(row => (row.pending
           ? <UserBubble key={row.key} text={pending.text} files={pending.files} local />
-          : <ChatItem key={row.key} item={row.item} decide={decide} busy={row.live || working} linkFor={linkFor} onFormSaved={formSaved} />))}
+          : <ChatItem key={row.key} item={row.item} decide={decide} busy={row.live || working} linkFor={linkFor} onFormSaved={formSaved} onKeep={row.live ? null : cardKept} />))}
         {working && (
           <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite" data-testid="chat-activity">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -560,7 +571,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
   )
 }
 
-function ChatItem({ item, decide, busy = false, linkFor = null, onFormSaved = null }) {
+function ChatItem({ item, decide, busy = false, linkFor = null, onFormSaved = null, onKeep = null }) {
   if (item.type === 'user') return <UserBubble text={item.text} files={item.attachments} />
   if (item.type === 'assistant') {
     if (!item.text.trim()) return null
@@ -589,7 +600,7 @@ function ChatItem({ item, decide, busy = false, linkFor = null, onFormSaved = nu
       </div>
     )
   }
-  if (ARTIFACTS.has(item.type)) return <Artifact item={item} linkFor={linkFor} />
+  if (ARTIFACTS.has(item.type)) return <Artifact item={item} linkFor={linkFor} onKeep={onKeep} />
   if (item.type === 'form') return <FormCard card={{ ...item.form, tool_use_id: item.tool_use_id, saved: item.saved }} linkFor={linkFor} onFormSaved={onFormSaved} />
   if (item.type === 'nav') return <NavCard pages={item.pages} linkFor={linkFor} />
   return null

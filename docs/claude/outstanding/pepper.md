@@ -32,7 +32,7 @@ The Pepper-first plan is built, steps 0 to 8 (`docs/PEPPER_FIRST.md` section 13)
 
 **4. Bigger builds.**
 - **Forms that take Pepper's values**: cooking checks, a checklist, the cash-up, wages, sold out and a rota day. The cash-up's counts are measured values, so they need the "only from the person's words" check that temperatures have (item 53).
-- **From a chart card to a report or a dashboard**: save a table or chart Pepper drew as a report, re-reading the figures from the report engine rather than Pepper's numbers (item 131).
+- ~~**From a chart card to a report or a dashboard**~~ built 23 Dec 2026 (pepper.chart-to-report); its limits are item 680.
 - **Pictures**: change part of one (a mask), extend one, and make variations (item 131).
 - **The registry behind the Confirm card and the audit entry**, as the strategy planned; only `what_can_i_do` reads it today (item 61).
 - **Own fields on more objects** (bookings, dishes, orders), and more rule triggers and actions (item 62).
@@ -194,7 +194,7 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - ~~**Picture limits are fixed**~~ (23 Dec 2026, migration 396: the group's settings `pictures_per_person` and `pictures_per_day`, and each picture in `addUsage()` under the channel `pictures` with a cost; follow-ups in item 661). Still counted in `ai_images`. Over the staff connector a confirm tool runs without a card (as every confirm tool), so only these counts stop an AI app.
 - **The real makers haven't been called from a test**: the shapes were written from each maker's published API and checked against the stand-in (`fake-image-makers.mjs`), the edits form and Gemini's picture parts included. The first real key per maker should be tried on the live site.
 - **The Media link says nothing when the picture has gone**: a picture deleted or moved to another category since opens the category with nothing selected. On the phone the link opens the office Media page, which is laid out for 1015 px and up.
-- **Tables, charts and diagrams aren't saved anywhere but the chat**: no "save as a report" or "add to a dashboard" from a chart card, and a table's figures are what Pepper passed in, not re-read from a report.
+- **Tables, charts and diagrams aren't saved anywhere but the chat**: no "save as a report" or "add to a dashboard" from a chart card, and a table's figures are what Pepper passed in, not re-read from a report. (Built 23 Dec 2026 for a table or chart of an ask_data or run_report answer: item 680. A diagram, and figures Pepper worked out, still stay in the chat.)
 - **Diagram layout is layered, down or across** (`direction`): no groups, swimlanes or boxes inside boxes; 40 boxes and 60 arrows at most.
 - **Markdown tables in answers**: `:---:` is drawn right-aligned, `|-|-|` (single dashes) isn't taken as the rule row, rows past 100 are dropped without a note, more than 12 columns stays as text, and a second table in the same paragraph stays as text. Pepper is told to keep markdown tables to five rows and four columns.
 - **Table cells**: a percentage column's decimals are set per cell (4.7% beside 4.75%); a figure written the continental way ("1.234,56") is read as 1.23456.
@@ -340,6 +340,16 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - The For review page itself doesn't show the median age; the report does.
 - One reviewer read the diff (23 Dec 2026): 3 findings (Now and After cut to 20 lines with no word of it, `splitArrows()` cutting a value holding ": ", a card being confirmed read as Approved but not counted), all fixed in one round.
 
+
+**680. A chart or table kept as a report, follow-ups** *(23 Dec 2026, pepper.chart-to-report, no migration)*
+
+- **Only a card of the last ask_data or run_report answer**: `answerSource()` takes the chat's latest answer, so a card drawn from an earlier answer after another one, or from two answers put together, can't be kept (the model is told to leave `from_data` out). Whether the card's figures are that answer's is the model's word (the tool description); the saved report re-reads the data either way, so what is saved is right for its plan, but it may not be what the card showed. Not checked against the live model: whether Pepper sets `from_data` when it should is for the next live evaluation.
+- **run_report for another period or other venues isn't kept**: a dashboard's report widget shows the report's own period (`settings.report` only), so the card would put something else on the dashboard. Pepper can answer again with ask_data on the report's plan (get_report), and that card can be kept. A report widget with its own period would remove the limit (dashboards).
+- **The Dashboards page only**: Add to a dashboard lists the blank dashboards (`/api/custom-dashboards`), not the H&S, Cash or Rota dashboards, which take a report widget too. It adds to an existing dashboard; a venue with none is sent to the Dashboards page. The widget goes in at sort order 0 (first), two columns wide.
+- **A private report on a shared dashboard**: the report is the person's own until shared, so others who open the dashboard see the widget's "not shared" state. The card says so; sharing stays on the report's page (or Pepper's share_report).
+- **Pepper can't do either by chat**: there is no tool to put a report on a dashboard ("put that on the Soho dashboard"); build_report saves one by chat. A tool would need its own card class and the dashboards' permission in its `modules`.
+- **The Office app and a touch screen**: checked in a browser at 1280, 1015 and 390 px (the phone's Pepper page); not in the Office app's web view or on a real touch screen.
+- **A second save after the chat was cleared**: the note lives in the chat, so a card in a chat cleared after the group's days is gone with it; the report stays.
 **660. Earlier chats search, follow-ups** *(noted 23 Dec 2026, Pepper session C, no migration)*
 - Names only: what was said in a chat isn't searched (the messages are content blocks, often with tool results and guest details; a search of them wants its own index and a decision on closed chats).
 - 30 matches at most, newest first, with no "more" and no count; no highlight of the words found.
