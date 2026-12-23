@@ -250,8 +250,8 @@ function RecipeList({ perm, venueId, basis, startQ, onVenue, onBasis, onOpen, on
   }, [rows])
   const counts = data?.counts || { full: 0, partial: 0, none: 0 }
   const all = counts.full + counts.partial + counts.none
-  // Nothing yet: the first step is in the page, so the header's buttons wait.
-  const nothing = !!data && active === 'on' && !data.recipes.length
+  // Nothing yet, none switched off either: the first step is in the page, so the header's buttons wait.
+  const nothing = !!data && active === 'on' && !data.recipes.length && !data.switched_off
   const add = perm.canManage && (
     <Btn kind="main" onClick={() => onOpen('new')} data-testid="recipe-new"><Plus className="w-4 h-4" /> New recipe</Btn>
   )
@@ -290,7 +290,7 @@ function RecipeList({ perm, venueId, basis, startQ, onVenue, onBasis, onOpen, on
               options={[{ value: 'on', label: 'In use' }, { value: 'off', label: 'Switched off' }]} />
           </div>
           {!ordered.length ? (
-            <p className="text-sm text-muted-foreground py-4" data-testid="recipe-none">{data.recipes.length ? 'No recipe matches.' : 'No recipe is switched off.'}</p>
+            <p className="text-sm text-muted-foreground py-4" data-testid="recipe-none">{data.recipes.length ? 'No recipe matches.' : active === 'on' ? 'Every recipe is switched off. Pick Switched off above to see them.' : 'No recipe is switched off.'}</p>
           ) : (
             <ul className="rounded-xl border divide-y overflow-hidden" data-testid="recipe-list">
               {ordered.map(r => <Row key={r.id} r={r} costs={costs} onOpen={onOpen} />)}

@@ -71,7 +71,7 @@ function PeriodActions({ data, venueId }) {
       ) : data.can_close ? <Btn onClick={() => ask('close')} data-testid="variance-close"><Lock className="w-4 h-4" />Close the period</Btn>
         : <Btn onClick={() => ask('reopen')} data-testid="variance-reopen"><LockOpen className="w-4 h-4" />Open it again</Btn>}
       {asking === 'reopen' && (
-        <Modal title="Open this period again?" onClose={() => setAsking(null)} dirty={!!note.trim() && !reopen.isPending} testid="variance-reopen-ask"
+        <Modal title="Open this period again?" onClose={() => setAsking(null)} dirty={!!note.trim()} saving={reopen.isPending} testid="variance-reopen-ask"
           footer={<>
             <Btn kind="main" busy={reopen.isPending} disabled={note.trim().length < 3} onClick={() => reopen.mutate()} data-testid="variance-reopen-yes">Open it again</Btn>
             <Btn onClick={() => setAsking(null)}>Keep it closed</Btn>
@@ -279,6 +279,7 @@ function ItemDrawer({ venueId, periodId, row, onClose }) {
         {line('Wasted', qty(r.waste || 0, u))}
         {r.adjusted ? line('Adjusted', signed(r.adjusted, u)) : null}
         {line('Not explained', known ? missing(r.unexplained, u) + money(r.unexplained_value) : NOT_KNOWN, null, true)}
+        {r.share_pct != null ? line('As a share of food and drink sales', Math.abs(r.share_pct) + '%', 'variance-share') : null}
       </Section>
       {data?.intervals?.length > 0 && (
         <Section title="Between its counts" bodyClass="p-0">

@@ -59,6 +59,12 @@ test('Tab goes round inside the window', () => {
   assert.equal(wrapFocus([a, b, c], b, false), null)
   assert.equal(wrapFocus([a, b, c], 'outside', false), a)
   assert.equal(wrapFocus([], a, false), null)
+  // A question's box in the window has the keyboard (it is no control itself): its Yes is next, never the window's Close.
+  const [close, box, yes, no, save] = ['close', 'box', 'yes', 'no', 'save']
+  assert.equal(wrapFocus([close, yes, no, save], box, false, 1), yes)
+  assert.equal(wrapFocus([close, yes, no, save], box, true, 1), close)
+  assert.equal(wrapFocus([close, yes], box, false, 2), close, 'the last thing in the window: round to the first')
+  assert.equal(wrapFocus([yes, close], box, true, 0), close)
 })
 
 test('a Save says what is true: not saved yet, saved, not saved', () => {

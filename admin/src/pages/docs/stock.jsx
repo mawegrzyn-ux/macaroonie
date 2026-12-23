@@ -131,10 +131,12 @@ export function Section() {
         nothing. The sheet fetches the count every few seconds while it is a draft. <Mono>useLineSaver()</Mono>{' '}
         (<Mono>components/stock/lineSaver.js</Mono>, over <Mono>lineSaves()</Mono> in <Mono>shared/stock.js</Mono>, which
         sends one line&apos;s saves one after the other and remembers one that failed) cancels a fetch of the count that was asked for before a line was saved; shows the
-        server&apos;s line again once it holds what was typed; and keeps a line that failed in memory
-        (<Mono>UNSAVED</Mono>, for the life of the app), sent again on <Mono>online</Mono>, Try again and before a
-        submit. Sending the count in awaits <Mono>flush()</Mono>, true only when no line is waiting, saving or
-        failed. The sheet is read only when the count&apos;s <Mono>can_count</Mono> is false.
+        server&apos;s line again once it holds what was typed; and keeps every line that isn&apos;t the server&apos;s yet in
+        one store for each count (<Mono>countLines()</Mono>, <Mono>components/stock/countLines.js</Mono>, no React in it), for the
+        life of the app, so a save still on its way when the sheet closes is known when it opens again. They are sent
+        again on <Mono>online</Mono>, Try again and before a submit. Sending the count in awaits{' '}
+        <Mono>flush()</Mono>, true only when no line is waiting, saving or failed; a line the server refused itself
+        (<Mono>refusesLine()</Mono>: a 4xx that isn&apos;t the count&apos;s own 409) is named and can be left out. The sheet is read only when the count&apos;s <Mono>can_count</Mono> is false.
       </InfoBox>
       <H3>Waste (phase 4b, migration 308)</H3>
       <P>
@@ -276,7 +278,7 @@ export function Section() {
         <Mono>pages/mobile/MobileStockWaste.jsx</Mono> and its Waste tile (phase 4b). The Items and prices page&apos;s{' '}
         <Mono>?tab=stock</Mono> links to <Mono>/stock</Mono>. Test ids: <Mono>stock-row</Mono>,{' '}
         <Mono>stock-count-line</Mono>, <Mono>stock-entry-qty</Mono>, <Mono>stock-count-submit</Mono>,{' '}
-        <Mono>stock-count-zero-all</Mono>, <Mono>stock-count-approve</Mono>, <Mono>stock-review-row</Mono>,{' '}
+        <Mono>stock-count-zero-all</Mono>, <Mono>stock-count-unsaved</Mono>, <Mono>stock-count-refused</Mono>, <Mono>stock-count-approve</Mono>, <Mono>stock-review-row</Mono>,{' '}
         <Mono>stock-adjust-save</Mono>, <Mono>stock-area-add</Mono>; 4b <Mono>waste-form</Mono>,{' '}
         <Mono>waste-search</Mono>, <Mono>waste-pick</Mono>, <Mono>waste-qty</Mono>, <Mono>waste-unit</Mono>,{' '}
         <Mono>waste-reason</Mono> (<Mono>data-reason</Mono>), <Mono>waste-preview</Mono>, <Mono>waste-save</Mono>,{' '}

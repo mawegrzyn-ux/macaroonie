@@ -48,7 +48,7 @@ function NewAdjustment({ venueId, onClose }) {
   const base = item && amount > 0 ? entriesToBase([{ qty: amount, unit: unit || item.default_unit }], item.units, item).qty_base : null
   const after = base != null && item.on_hand != null ? item.on_hand + (sign === 'off' ? -base : base) : null
   return (
-    <Modal title="Put a figure right" onClose={onClose} dirty={!save.isPending && !!(itemId || reason || note)} testid="stock-adjust-form"
+    <Modal title="Put a figure right" onClose={onClose} dirty={!!(itemId || reason || note)} saving={save.isPending} testid="stock-adjust-form"
       footer={<>
         <Btn kind="main" busy={save.isPending} disabled={!ready} onClick={() => save.mutate()} data-testid="stock-adjust-save">Save the adjustment</Btn>
         <Btn disabled={save.isPending} onClick={onClose}>Cancel</Btn>

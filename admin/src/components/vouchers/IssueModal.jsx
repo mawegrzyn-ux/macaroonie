@@ -194,7 +194,7 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
   const typed = (set, key) => e => set(x => ({ ...x, [key]: e.target.value }))
   return (
     // It stays open while they are being made: a code is shown only once.
-    <Modal title={title} onClose={() => { if (!issue.isPending) onClose() }} dirty={holds && !issue.isPending} footer={(
+    <Modal title={title} onClose={onClose} dirty={holds} saving={issue.isPending} footer={(
       <>
         {/* A refusal shows here, by the button: the form above can be scrolled away from it. */}
         {issue.error && <div className="w-full" data-testid="vch-issue-error"><ErrorNote error={lostAnswer(issue.error) ? 'No answer came back, so they may have been sold. Close this and look at the newest vouchers before you try again.' : issue.error} /></div>}

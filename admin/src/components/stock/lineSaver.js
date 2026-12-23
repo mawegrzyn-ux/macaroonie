@@ -9,116 +9,73 @@
 //     typed last is what the server ends with.
 //   - What is on the sheet is what was typed until that very line is saved;
 //     after that it is the server's, so the others' changes show.
-//   - A line that didn't get there (no signal in the walk-in) is kept, also
-//     when the sheet is closed and opened again in this app: it is sent again
-//     when the connection is back, on Try again, and before the count is sent
-//     in, which stops if it still fails.
+//   - A line that didn't get there (no signal in the walk-in, or the count was
+//     sent in from another device meanwhile) is kept for as long as the app is
+//     open (countLines.js), also when the sheet is closed while its save is
+//     still on its way: it is sent again when the connection is back, on Try
+//     again, and before the count is sent in, which stops if it still fails.
 //
-//   linesLeftOut(countId)   how many never got there, for the review
-//   useLineSaver(countId) -> { typed, state, busy, failed, save, flush, forget }
-//     typed    line key -> the entries on screen that aren't the server's yet
-//     state    line key -> 'waiting' | 'saving' | 'saved' | { error }
-//     flush()  sends every line waiting or failed; true once all are saved
+//   useLinesLeftOut(countId)   how many never got there, for the review
+//   useLineSaver(countId) -> { typed, state, busy, slow, failed, save, flush, drop, forget }
+//     typed, state   as countLines.js has them
+//     busy     how many are on their way; `slow` once one has had no answer for a while
+//     failed   the lines that didn't save: [{ key, error, refused, about }]
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { errorText } from '@/components/kit'
-import { lineSaves } from '@shared/stock.js'
+import { countLines, unsent } from '@/components/stock/countLines'
 
-const SAVE_AFTER_MS = 900
 export const keyOf = (itemId, areaId) => itemId + '|' + (areaId || '')
 
-// Count id -> line key -> { body, error, again }: the lines that didn't save. `again` when
-// trying again may work (no answer, a server fault), not when the server said no to the line.
-const UNSAVED = new Map()
+// Count id -> its lines, for the life of the app. `with`: the api and the query client the sheet has now
+// (useApi() is a new object on every render).
+const COUNTS = new Map()
+function linesOf(countId) {
+  if (COUNTS.has(countId)) return COUNTS.get(countId)
+  const cacheKey = ['stock', 'count', countId]
+  const has = { api: null, qc: null }
+  const lines = countLines(async (body, k) => {
+    const out = await has.api.put(`/stock/counts/${countId}/lines`, body)
+    // A copy of the count asked for before this line was saved doesn't have it: never put on top.
+    await has.qc.cancelQueries({ queryKey: cacheKey })
+    has.qc.setQueryData(cacheKey, c => {
+      if (!c) return c
+      const others = c.lines.filter(l => keyOf(l.item_id, l.area_id) !== k)
+      return { ...c, lines: out.line ? [...others, out.line] : others }
+    })
+  // Kept through the review: it is read again once the count is put back to counting.
+  }, { say: err => (err.status === 409 ? 'The count was sent in before this line got there.' : errorText(err)) })
+  const it = { ...lines, with: (api, qc) => { has.api = api; has.qc = qc } }
+  COUNTS.set(countId, it)
+  return it
+}
+
+// The phone is put away or the signal is back: what waits goes now, of a sheet closed since too.
+const sendAll = () => { for (const lines of COUNTS.values()) lines.flush() }
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', sendAll)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendAll() })
+}
+
+const useLines = lines => useSyncExternalStore(lines.subscribe, lines.now)
 
 /** How many lines typed here never got into a count (it was sent in or cancelled from another device meanwhile). */
-export const linesLeftOut = countId => UNSAVED.get(countId)?.size || 0
-
-/** Every box on the line holds a number: nothing on it is only on the screen. */
-const whole = entries => entries.every(e => e.qty != null)
+export const useLinesLeftOut = countId => unsent(useLines(linesOf(countId)).state).failed.length
 
 export function useLineSaver(countId) {
-  // useApi() is a new object on every render: kept in a ref, so the saves stay the same object and
-  // the wait before saving isn't cut short.
   const api = useApi()
-  const apiRef = useRef(api)
-  apiRef.current = api
   const qc = useQueryClient()
-  const unsaved = useMemo(() => {
-    const kept = new Map([...(UNSAVED.get(countId) || [])].filter(([, x]) => x.again))
-    UNSAVED.set(countId, kept)
-    return kept
-  }, [countId])
-  const [state, setState] = useState(() => Object.fromEntries([...unsaved].map(([k, x]) => [k, { error: x.error }])))
-  const [typed, setTyped] = useState(() => Object.fromEntries([...unsaved].map(([k, x]) => [k, x.body.entries])))
-  const saver = useMemo(() => {
-    const cacheKey = ['stock', 'count', countId]
-    const newest = new Map([...unsaved].map(([k, x]) => [k, x.body]))   // line key -> the body typed last
-    async function put(k, body) {
-      const current = () => newest.get(k) === body
-      if (!current()) return   // typed over while the save before it was on its way: the newer one goes
-      setState(s => ({ ...s, [k]: 'saving' }))
-      try {
-        const out = await apiRef.current.put(`/stock/counts/${countId}/lines`, body)
-        // A copy of the count asked for before this line was saved doesn't have it: never put on top.
-        await qc.cancelQueries({ queryKey: cacheKey })
-        qc.setQueryData(cacheKey, c => {
-          if (!c) return c
-          const lines = c.lines.filter(l => keyOf(l.item_id, l.area_id) !== k)
-          return { ...c, lines: out.line ? [...lines, out.line] : lines }
-        })
-        if (!current()) return
-        unsaved.delete(k)
-        setState(s => ({ ...s, [k]: 'saved' }))
-        setTyped(t => {
-          if (!t[k] || !whole(t[k])) return t
-          const { [k]: gone, ...rest } = t
-          return rest
-        })
-      } catch (err) {
-        if (current()) {
-          unsaved.set(k, { body, error: errorText(err), again: !err.status || err.status >= 500 })
-          setState(s => ({ ...s, [k]: { error: errorText(err) } }))
-        }
-        throw err
-      }
-    }
-    const saves = lineSaves(put, { delay: SAVE_AFTER_MS })
-    return {
-      save(itemId, areaId, entries) {
-        const k = keyOf(itemId, areaId)
-        const body = { item_id: itemId, area_id: areaId || null, entries: entries.filter(e => e.qty != null).map(e => ({ qty: e.qty, unit: e.unit })) }
-        newest.set(k, body)
-        unsaved.delete(k)
-        setTyped(t => ({ ...t, [k]: entries }))
-        setState(s => ({ ...s, [k]: 'waiting' }))
-        saves.save(k, body)
-      },
-      async flush() {
-        for (const [k, x] of unsaved) saves.save(k, x.body)
-        return (await saves.flush()) && !unsaved.size
-      },
-      forget() { unsaved.clear(); setState({}); setTyped({}) },
-    }
-  }, [qc, countId, unsaved])
-  useEffect(() => {
-    // The phone is put away or the signal is back: what waits goes now.
-    const hidden = () => { if (document.visibilityState === 'hidden') saver.flush() }
-    const online = () => { saver.flush() }
-    document.addEventListener('visibilitychange', hidden)
-    window.addEventListener('online', online)
-    return () => {
-      document.removeEventListener('visibilitychange', hidden)
-      window.removeEventListener('online', online)
-      saver.flush()
-    }
-  }, [saver])
-  const all = Object.values(state)
+  const lines = useMemo(() => { const it = linesOf(countId); it.tidy(); return it }, [countId])
+  lines.with(api, qc)
+  const { typed, state } = useLines(lines)
+  useEffect(() => () => { lines.flush() }, [lines])
   return {
-    ...saver, typed, state,
-    busy: all.filter(v => v === 'waiting' || v === 'saving').length,
-    failed: all.filter(v => v?.error).length,
+    ...unsent(state), typed, state, flush: lines.flush, drop: lines.drop, forget: lines.forget,
+    save(item, areaId, entries) {
+      const body = { item_id: item.id, area_id: areaId || null, entries: entries.filter(e => e.qty != null).map(e => ({ qty: e.qty, unit: e.unit })) }
+      lines.save(keyOf(item.id, areaId), body, entries, { item_id: item.id, name: item.name, area_id: areaId || null })
+    },
   }
 }

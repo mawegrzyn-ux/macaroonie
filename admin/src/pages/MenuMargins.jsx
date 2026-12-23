@@ -102,11 +102,13 @@ function MenuMargins() {
   const tellEngineering = useCallback(t => setSaid(s => ({ ...s, engineering: t })), [])
   const tellScenarios = useCallback(t => setSaid(s => ({ ...s, scenarios: t })), [])
   const choices = useQuery({ queryKey: ['menu-margins', 'choices'], queryFn: () => api.get('/menu-margins') })
-  const c = choices.data?.choices
 
   // What it is worked out for: the address's, else the first menu, the office's venue and the first order type.
   // A link to what sold, or to the price alerts, that names no venue is about every venue.
   const wide = tab === 'sold' || tab === 'engineering' || params.get('alerts') === '1'
+  // The office's venue isn't known until its venues are in: guessed before that, the first venue became the office's.
+  const waits = !wide && !params.get('venue') && !!office?.isLoading
+  const c = waits ? undefined : choices.data?.choices
   const start = c && {
     menu: c.menus[0]?.id || '',
     venue: wide ? 'all' : (c.venues.find(v => v.id === office?.venueId) || c.venues[0])?.id || 'all',

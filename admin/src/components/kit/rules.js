@@ -43,10 +43,16 @@ export function outsideAction({ dirty, typed, picked, form }) {
   return (dirty ?? (typed || (picked && form))) ? 'ask' : 'close'
 }
 
-/** The next control for Tab inside the window: the first after the last, the last before the first. */
-export function wrapFocus(items, active, back) {
+/**
+ * The next control for Tab inside the window: the first after the last, the last
+ * before the first. `place`: something in the window that isn't a control has the
+ * keyboard (a question's box), and how many controls come before it: Tab goes on
+ * from there, to the question's own Yes, not back to the window's Close.
+ */
+export function wrapFocus(items, active, back, place = null) {
   if (!items.length) return null
   const i = items.indexOf(active)
+  if (i === -1 && place != null) return items[(back ? place - 1 + items.length : place) % items.length]
   if (back && i <= 0) return items[items.length - 1]
   if (!back && (i === -1 || i === items.length - 1)) return items[0]
   return null

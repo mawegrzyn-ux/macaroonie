@@ -63,7 +63,7 @@ export function EntryWindow({ node, kind, parentId, tree, roles, modules, routeC
   })
 
   return (
-    <Modal title={node ? node.label : isPage ? 'Add a page to the menu' : 'Add a section'} onClose={onClose} dirty={dirty && !saving}
+    <Modal title={node ? node.label : isPage ? 'Add a page to the menu' : 'Add a section'} onClose={onClose} dirty={dirty} saving={saving}
       footer={<>
         <Btn kind="main" busy={saving} disabled={!dirty || !f.label.trim() || (isPage && !f.route) || tooLong} onClick={save} data-testid="nav-item-save">
           {node ? 'Save changes' : isPage ? 'Add the page' : 'Add the section'}

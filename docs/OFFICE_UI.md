@@ -190,7 +190,7 @@ old names, so a page written before the kit has its look; new code imports from 
 | `PageHeader` | How a page opens (5.3) | `title`, `says` (the sentence), tools as children |
 | `Section` | Things that belong together | Heading, `hint`, `actions`; a tile |
 | `PageLink`, `EmptyPage` | The way to another page; nothing here yet | An empty page says what it is for and gives the first step as a button |
-| `Modal`, `Drawer` | Something to finish before going on | Escape and a tap beside it close it; once something was typed, chosen or added in it, they ask first. A window that knows whether it holds work says so with `dirty` (false for one that saves as it goes). The keyboard stays inside; it scrolls within 85% of the height |
+| `Modal`, `Drawer` | Something to finish before going on | Escape and a tap beside it close it; once something was typed, chosen or added in it, they ask first. A window that knows whether it holds work says so with `dirty` (false for one that saves as it goes). The keyboard stays inside; it scrolls within 85% of the height `saving` while its save is on its way: nothing closes it then, so a refusal is always seen. |
 | `SaveRow` | A section's Save | Says Not saved yet, Saved, or Not saved and why, beside the button. Give it `dirty` and leaving the page while something isn't saved asks first. `mine={false}` where sections share one save |
 | `Ask`, `ConfirmDelete` | A question before something that can't be undone | In the page; "Yes, ..." names the act. A double tap never answers it |
 | `Note`, `Chip`, `ErrorNote` | A line to read, a status, what went wrong | `tone`: late, due, done, info. A status always has its word |

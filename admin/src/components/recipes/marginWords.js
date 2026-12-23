@@ -313,14 +313,21 @@ export function allergenWords(levels, none) {
   return capital(on.map(k => lower(LABEL[k]) + (levels[k] === 'may_contain' ? ' (may contain)' : levels[k] === 'removable' ? ' (can be left out)' : '')).join(', '))
 }
 
-/** The Allergens tab's sentence. data: GET /allergen-checks. It says what to decide and what isn't known, never that a dish is fine to eat. */
-export function allergensSays(data) {
+/** A sentence about one venue says which: "At Soho, no dish ..."; with no venue it is as it was. */
+export const atVenue = (venue, text) => (venue ? 'At ' + venue + ', ' + text[0].toLowerCase() + text.slice(1) : text)
+
+/**
+ * The Allergens tab's sentence. data: GET /allergen-checks; venue: the name of the
+ * one it is for, said whenever there is one: another venue's dish may still need a
+ * decision. It says what to decide and what isn't known, never that a dish is fine to eat.
+ */
+export function allergensSays(data, venue = '') {
   if (!data) return ' '
   const n = data.counts
-  if (!data.rows.length) return 'No dishes to check yet.'
+  if (!data.rows.length) return atVenue(venue, 'No dishes to check yet.')
   const cal = data.rows.filter(r => r.calories?.state === 'open').length
   return sentences([
-    n.open ? many(n.open, 'dish', 'dishes') + (n.open === 1 ? ' needs' : ' need') + ' a decision.' : 'No dish is waiting for a decision.',
+    atVenue(venue, n.open ? many(n.open, 'dish', 'dishes') + (n.open === 1 ? ' needs' : ' need') + ' a decision.' : 'No dish is waiting for a decision.'),
     n.incomplete ? many(n.incomplete, 'dish', 'dishes') + (n.incomplete === 1 ? ' has' : ' have') + ' ingredients whose allergens aren\'t known.' : null,
     n.not_checkable ? many(n.not_checkable, 'dish', 'dishes') + ' can\'t be checked yet.' : null,
     cal ? many(cal, 'dish\'s calories differ', 'dishes\' calories differ') + ' from ' + (cal === 1 ? 'its recipe.' : 'their recipes.') : null,
@@ -373,4 +380,22 @@ export function acceptSays(chosen, suggestOf) {
     of(null).length ? 'no longer say ' + list(of(null)) : null,
   ].filter(Boolean)
   return parts.length ? 'It will ' + list(parts) + '.' : ''
+}
+
+/**
+ * The recipe picked for a place of a dish (DishMatrix's window). cell: the place now;
+ * mine: what the person chose, { recipeId, portions }, each only once touched, so
+ * another place picked after it keeps their choice and fills in the rest from there.
+ * adding: the place is picked in the window, so what it uses now is no choice yet.
+ * -> { recipeId, portions, changed: there is something to save, dirty: there is something to lose }
+ */
+export function placeChoice(cell, mine, adding) {
+  const now = { recipeId: cell.set?.recipe_id || cell.recipe?.id || null, portions: cell.set?.portions ?? cell.portions ?? 1 }
+  const { recipeId, portions } = { ...now, ...mine }
+  const touched = Object.keys(mine).length > 0
+  const differs = recipeId !== cell.set?.recipe_id || Number(portions) !== Number(cell.set?.portions ?? NaN)
+  return {
+    recipeId, portions, changed: !!recipeId && differs && (touched || !adding),
+    dirty: touched && (recipeId !== now.recipeId || Number(portions) !== Number(now.portions)),
+  }
 }

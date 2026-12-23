@@ -121,7 +121,7 @@ export function SuggestForm({ initial = null, onClose }) {
   const ready = path && roleId && note.length <= NOTE_MAX
   const dirty = path !== (initial?.path || '') || !!roleId || !!note.trim()
   return createPortal(
-    <Modal title="Suggest a page to a role" onClose={onClose} dirty={dirty && !save.isPending} testid="team-suggest-form"
+    <Modal title="Suggest a page to a role" onClose={onClose} dirty={dirty} saving={save.isPending} testid="team-suggest-form"
       footer={<>
         <Btn kind="main" busy={save.isPending} disabled={!ready} onClick={() => save.mutate()} data-testid="team-suggest-save">Suggest it</Btn>
         <Btn onClick={onClose}>Cancel</Btn>

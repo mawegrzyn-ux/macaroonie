@@ -90,7 +90,7 @@ export function Section() {
         <Mono>routes/recipes.js</Mono>, registered by <Mono>api/src/areas/recipes.js</Mono>. Reading needs recipes
         View, changing recipes Manage. <Mono>GET /</Mono> <Mono>?venue_id &amp;basis &amp;kind &amp;q &amp;active=on|off|all</Mono>{' '}
         (each with coverage and gap count; <Mono>cost</Mono> and <Mono>per_unit</Mono> for costing View; counts by
-        coverage; <Mono>can</Mono>); <Mono>GET /pickers</Mono> (items with <Mono>unit_choices</Mono>, prep recipes,
+        coverage; <Mono>switched_off</Mono>, how many are; <Mono>can</Mono>); <Mono>GET /pickers</Mono> (items with <Mono>unit_choices</Mono>, prep recipes,
         recipes a variation may vary, categories, yield units); <Mono>GET /:recipeId</Mono> (lines with their item or
         prep recipe, gaps, <Mono>used_in</Mono>, <Mono>variations</Mono>; with costs <Mono>bases</Mono> (each basis&apos;s
         per unit) and <Mono>explanation</Mono>); <Mono>POST /preview</Mono> (a draft&apos;s cost, nothing written; a
