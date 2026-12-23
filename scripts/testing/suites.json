@@ -369,7 +369,7 @@
       "who": "People with the Widget test module (View or more)",
       "runs": { "where": "office", "trigger": "In the office" },
       "items": [
-        { "name": "Try the booking widget with a venue, date and covers", "match": "live widget preview running the real booking flow" }
+        { "name": "Try the booking widget with a venue, date and covers", "match": "Book as a guest would" }
       ],
       "docs": "admin/src/pages/help/bookings.jsx"
     },
