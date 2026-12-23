@@ -20,6 +20,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Field, inputCls, ErrorNote, Segmented } from '@/components/staff/shared'
 import { NumInput, btn } from '@/components/purchasing/shared'
+import { Btn, IconBtn } from '@/components/kit/button'
 import { canScan, scanBarcode, photoCapture } from '@/lib/officeApp'
 import { matchItem, qty, pounds } from '@/components/stock/shared'
 import { WASTE_KINDS, WASTE_KIND_KEYS } from '@shared/stock.js'
@@ -59,11 +60,11 @@ function OptionChips({ dish, value, onChange, testid = 'waste-options' }) {
           <p className="text-xs text-muted-foreground mb-1">{c.name}</p>
           <div className="flex flex-wrap gap-1.5">
             {c.options.map(o => (
-              <button key={o.id} type="button" aria-pressed={on.has(o.id)} data-testid="waste-option"
+              <Btn key={o.id} aria-pressed={on.has(o.id)} data-testid="waste-option"
                 onClick={() => onChange(on.has(o.id) ? value.filter(x => x !== o.id) : [...value, o.id])}
-                className={cn('min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation', on.has(o.id) ? 'border-primary bg-primary/10 font-medium' : 'bg-background')}>
+                className={on.has(o.id) ? 'border-primary bg-primary/10 font-semibold' : ''}>
                 {o.label}
-              </button>
+              </Btn>
             ))}
           </div>
         </div>
@@ -85,8 +86,7 @@ function DealDishes({ dishes, picks, onChange }) {
           <div key={n} className="rounded-lg border p-2 space-y-2" data-testid="waste-deal-dish">
             <div className="flex items-center gap-2 text-sm">
               <span className="flex-1 font-medium">{d?.name || 'A dish'}</span>
-              <button type="button" onClick={() => onChange(picks.filter((_, i) => i !== n))} aria-label={'Take ' + (d?.name || 'it') + ' off'}
-                className="w-12 h-12 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation"><X className="w-4 h-4" /></button>
+              <IconBtn icon={X} label={'Take ' + (d?.name || 'it') + ' off'} onClick={() => onChange(picks.filter((_, i) => i !== n))} />
             </div>
             <OptionChips dish={d} value={pk.options} onChange={v => onChange(picks.map((x, i) => (i === n ? { ...x, options: v } : x)))} testid="waste-deal-options" />
           </div>
@@ -99,6 +99,7 @@ function DealDishes({ dishes, picks, onChange }) {
       {found.length > 0 && (
         <div className="rounded-lg border divide-y bg-background">
           {found.map(d => (
+            // kit-ok: a row that is one tap target, as the dish picker's rows
             <button key={d.id} type="button" onClick={() => { onChange([...picks, { dish_id: d.id, options: [] }]); setSearch('') }} data-testid="waste-deal-add"
               className="w-full text-left px-3 py-2 text-sm hover:bg-muted min-h-[48px] touch-manipulation">
               {d.name}{d.menu && <span className="text-xs text-muted-foreground"> · {d.menu}</span>}

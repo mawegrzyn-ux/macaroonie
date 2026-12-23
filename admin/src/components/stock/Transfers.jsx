@@ -21,6 +21,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Field, inputCls, ErrorNote, useVenues } from '@/components/staff/shared'
 import { Card, NumInput, btn } from '@/components/purchasing/shared'
+import { Btn } from '@/components/kit/button'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { useStockList, matchItem, qty, when, pounds, TransferStatus } from '@/components/stock/shared'
 import { entriesToBase, lostInTransit, asSentEntry, unitChoice } from '@shared/stock.js'
@@ -111,7 +112,7 @@ function SendTransfer({ venueId, editing = null, onDone }) {
       <button type="button" className={cn(btn.primary, 'h-12')} disabled={!ready || send.isPending} onClick={() => send.mutate()} data-testid="transfer-send-save">
         {send.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />}{editing ? 'Save the changes' : 'Send ' + (lines.length ? lines.length + ' item' + (lines.length === 1 ? '' : 's') : '')}
       </button>
-      {editing && <button type="button" className={cn(btn.outline, 'h-12 ml-2')} onClick={() => onDone?.()} data-testid="transfer-edit-close">Keep it as it was</button>}
+      {editing && <Btn className="ml-2" onClick={() => onDone?.()} data-testid="transfer-edit-close">Keep it as it was</Btn>}
       <ErrorNote error={send.error} />
     </div>
   )
@@ -176,9 +177,9 @@ function Receive({ transfer, onDone }) {
         <button type="button" className={cn(btn.primary, 'h-12')} disabled={receive.isPending || t.lines.some(l => got[l.id]?.qty == null)} onClick={() => receive.mutate(true)} data-testid="transfer-receive-save">
           {receive.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Receive it: nothing more is coming
         </button>
-        <button type="button" className={cn(btn.outline, 'h-12')} disabled={receive.isPending || !t.lines.some(l => Number(got[l.id]?.qty) > 0)} onClick={() => receive.mutate(false)} data-testid="transfer-receive-part">
+        <Btn disabled={receive.isPending || !t.lines.some(l => Number(got[l.id]?.qty) > 0)} onClick={() => receive.mutate(false)} data-testid="transfer-receive-part">
           Part arrived: the rest is still coming
-        </button>
+        </Btn>
       </div>
       <ErrorNote error={receive.error} />
     </div>
@@ -226,7 +227,7 @@ function TransferCard({ t, values, open, onOpen, venueId }) {
       ))}
       {editing && full && <SendTransfer venueId={venueId} editing={full} onDone={() => setEditing(false)} />}
       {t.can_edit && !incoming && !editing && (
-        <button type="button" className={cn(btn.outline, 'mr-2')} onClick={() => setEditing(true)} data-testid="transfer-edit">Change it</button>
+        <Btn className="mr-2" onClick={() => setEditing(true)} data-testid="transfer-edit">Change it</Btn>
       )}
       {t.can_cancel && !incoming && !editing && (asking ? (
         <span className="inline-flex flex-wrap gap-1">
@@ -234,9 +235,9 @@ function TransferCard({ t, values, open, onOpen, venueId }) {
             {t.part_received ? 'Yes, cancel the rest: it comes back here' : 'Yes, cancel it: the stock comes back here'}
           </button>
           {t.can_cancel_mistake && (
-            <button type="button" className="h-12 px-3 rounded-lg border border-destructive text-destructive text-sm touch-manipulation" onClick={() => { setAsking(false); cancel.mutate(true) }} data-testid="transfer-cancel-mistake">
+            <Btn className="border-destructive text-destructive" onClick={() => { setAsking(false); cancel.mutate(true) }} data-testid="transfer-cancel-mistake">
               Yes, it was a mistake: it never left
-            </button>
+            </Btn>
           )}
           <button type="button" className={btn.outline} onClick={() => setAsking(false)}>Keep it</button>
         </span>
