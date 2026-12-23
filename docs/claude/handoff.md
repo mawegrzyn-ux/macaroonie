@@ -121,6 +121,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
   recorded item 503 (date overrides send the same shape). Bookings item 501 (`Schedule.jsx`'s v4
   `invalidateQueries([...])`) was fixed by #673. Core item 500 (what the Rules
   check doesn't do): say whether to build any of it.
+- **Found on #668's CI**: reports item 602, the sold-out test in `reports-extras` fails when a CI
+  run crosses the venue's midnight (it did on #668; the re-run passed). Say whether to fix.
 - **Nested pages left** (`docs/claude/outstanding/website.md` 504 to 513, `shell.md` 514): nesting
   by drag, links not rewritten when a page moves, a renamed page's own old address going nowhere,
   a published page under an unpublished one, the link picker's filter, the open page kept on
