@@ -89,6 +89,21 @@ export const starters = [
   }),
 
   starter({
+    key: 'pepper_cards',
+    name: ASSISTANT_NAME + '\'s cards: approved, changed and turned down',
+    about: 'The Confirm cards ' + ASSISTANT_NAME + ' showed, by class: how many were approved as made, changed on the card first, turned down, left to expire or undone after, and the median age of the cards still waiting For review. The mix says which kinds of change people trust ' + ASSISTANT_NAME + ' with.',
+    period: 'last_month',
+    venues: false,
+    spec: {
+      subject: 'pepper.cards',
+      rows: ['card_class'],
+      values: m('cards', 'approved_unchanged', 'edited_count', 'rejected', 'expired', 'undone_count', 'approved_rate', 'edited_rate', 'waiting', 'median_wait'),
+      sort: [{ by: 'cards', dir: 'desc' }],
+      drill: { down: ['what', 'answer', { field: 'date', bucket: 'week' }] },
+    },
+  }),
+
+  starter({
     key: 'group_team_sign_ins',
     name: 'Team sign-ins',
     about: 'Everyone active on the team with when they last signed in, those who never have first, then the longest since.',
