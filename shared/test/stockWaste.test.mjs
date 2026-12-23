@@ -169,6 +169,7 @@ test('the Stock page opens at its Waste and Transfers tabs, and is found by thei
   for (const w of ['waste', 'wastage', 'spoilage', 'transfer', 'in transit']) assert.ok(NAV_KEYWORDS['/stock'].includes(w), w)
   assert.match(NAV_DESCRIPTIONS['/stock'], /waste/)
   assert.match(NAV_DESCRIPTIONS['/stock'], /transfers/)
+  assert.equal(MOVE_KINDS.lost_in_transit.label, 'Lost on the way', 'the Transfers tab\'s words')
 })
 
 test('a till void counts under the group\'s reason of its name, else its own words as preparation', () => {

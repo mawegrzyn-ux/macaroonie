@@ -5,7 +5,7 @@ import { Check as Tick, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn } from './button'
-import { answersNow, errorText, FRESH_COPY_MS, saveState } from './rules'
+import { answersNow, askerAgain, errorText, FRESH_COPY_MS, saveState } from './rules'
 
 export { errorText }
 
@@ -89,17 +89,66 @@ export function SaveRow({ dirty: holds, mutation, mine = true, onSave, label = '
 }
 
 /**
+ * What a question in the page needs beside its words: it takes the keyboard as
+ * it opens (its box, never a button, so Enter answers nothing by accident),
+ * Escape in it is No, and the keyboard goes back to what asked once it closes.
+ * A list picked from keeps it: the arrow keys change its choice one at a time,
+ * so the question comes up while someone is still on the way down.
+ * `answer` wraps what a button does: a question opens under the finger that
+ * asked, so the second tap of a double tap doesn't answer it. Spread
+ * `boxProps` on the box.
+ */
+function useQuestion({ onNo, busy }) {
+  const box = useRef(null)
+  const openedAt = useRef(Date.now())
+  // What had the keyboard as this was first drawn, and what it was in: by the time an effect runs its button may be gone.
+  const [asker] = useState(() => {
+    const el = document.activeElement
+    const around = []
+    for (let at = el?.parentElement; at; at = at.parentElement) around.push(at)
+    return el && el !== document.body ? { el, around } : null
+  })
+  const answer = fn => () => { if (answersNow(openedAt.current, Date.now())) fn() }
+  const onNobody = () => !document.activeElement || document.activeElement === document.body
+  useEffect(() => {
+    const home = asker?.around.find(el => el.contains(box.current))
+    if (asker?.el.tagName !== 'SELECT') box.current?.focus({ preventScroll: true })
+    box.current?.scrollIntoView({ block: 'nearest' })
+    return () => {
+      // Someone who has gone on to something else keeps the keyboard there.
+      if (!home?.isConnected || !onNobody()) return
+      askerAgain(asker.el, [...home.querySelectorAll(asker.el.tagName)])?.focus({ preventScroll: true })
+    }
+  }, [asker])
+  // Yes was held while it was being done and it didn't work: the question is still there to answer.
+  const was = useRef(busy)
+  useEffect(() => {
+    if (was.current && !busy && onNobody()) box.current?.focus({ preventScroll: true })
+    was.current = busy
+  }, [busy])
+  return {
+    answer,
+    boxProps: {
+      ref: box, tabIndex: -1,
+      onKeyDown: e => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return
+        // Its own: the window it may be in stays open.
+        e.preventDefault()
+        e.stopPropagation()
+        if (!busy) answer(onNo)()
+      },
+    },
+  }
+}
+
+/**
  * A question in the page before something that can't be undone (design rule
  * 6): what will happen, then "Yes, ..." naming the act, then the way out.
  */
 export function Ask({ title, text, yes, no = 'Cancel', onYes, onNo, busy, danger = true, error, className, testid }) {
-  const box = useRef(null)
-  const openedAt = useRef(Date.now())
-  // It opens under the finger that asked: the second tap of a double tap doesn't answer it.
-  const answer = fn => () => { if (answersNow(openedAt.current, Date.now())) fn() }
-  useEffect(() => { box.current?.scrollIntoView({ block: 'nearest' }) }, [])
+  const { answer, boxProps } = useQuestion({ onNo, busy })
   return (
-    <div ref={box} role="group" aria-label={title} data-testid={testid}
+    <div {...boxProps} role="group" aria-label={title} data-testid={testid}
       className={cn('rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 space-y-2', className)}>
       <p className="text-sm font-semibold">{title}</p>
       {text && <p className="text-sm">{text}</p>}
@@ -112,6 +161,24 @@ export function Ask({ title, text, yes, no = 'Cancel', onYes, onNo, busy, danger
   )
 }
 
+/** ConfirmDelete while it asks. */
+function SureDelete({ label, message, confirmLabel, disabled, onYes, onNo }) {
+  const { answer, boxProps } = useQuestion({ onNo })
+  return (
+    <span {...boxProps} role="group" aria-label={label + '?'} className={cn('inline-flex items-center gap-1 rounded-lg', message && 'flex-wrap justify-end')}>
+      {message && <span className="basis-full text-xs text-muted-foreground text-right pb-1">{message}</span>}
+      <button type="button" onClick={answer(onYes)} disabled={disabled}
+        className="h-12 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50">
+        {confirmLabel}
+      </button>
+      <button type="button" onClick={answer(onNo)}
+        className="h-12 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">
+        Cancel
+      </button>
+    </span>
+  )
+}
+
 /**
  * Delete with an inline "Are you sure?" (design rule 6). `message` is said
  * beside the two buttons while asking; `text` puts a word on the button in
@@ -119,26 +186,12 @@ export function Ask({ title, text, yes, no = 'Cancel', onYes, onNo, busy, danger
  */
 export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes, delete', disabled, message, text }) {
   const [asking, setAsking] = useState(false)
-  const askedAt = useRef(0)
-  // The second tap of a double tap on the bin answers nothing, as in Ask.
-  const answer = fn => () => { if (answersNow(askedAt.current, Date.now())) fn() }
   if (asking) {
-    return (
-      <span className={cn('inline-flex items-center gap-1', message && 'flex-wrap justify-end')}>
-        {message && <span className="basis-full text-xs text-muted-foreground text-right pb-1">{message}</span>}
-        <button type="button" onClick={answer(() => { setAsking(false); onConfirm() })} disabled={disabled}
-          className="h-12 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50">
-          {confirmLabel}
-        </button>
-        <button type="button" onClick={answer(() => setAsking(false))}
-          className="h-12 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">
-          Cancel
-        </button>
-      </span>
-    )
+    return <SureDelete label={label} message={message} confirmLabel={confirmLabel} disabled={disabled}
+      onYes={() => { setAsking(false); onConfirm() }} onNo={() => setAsking(false)} />
   }
   return (
-    <button type="button" onClick={() => { askedAt.current = Date.now(); setAsking(true) }} disabled={disabled} aria-label={label} title={label}
+    <button type="button" onClick={() => setAsking(true)} disabled={disabled} aria-label={label} title={label}
       className={cn('h-12 shrink-0 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation disabled:opacity-50',
         text ? 'px-3 border text-xs font-medium' : 'flex items-center justify-center w-12')}>
       {text || <Trash2 className="w-4 h-4" />}

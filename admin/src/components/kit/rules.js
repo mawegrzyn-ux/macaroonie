@@ -108,3 +108,17 @@ export const FRESH_COPY_MS = 2000
 /** A question answers nothing in its first moments, so a double tap on what asked it doesn't. */
 export const ANSWER_AFTER_MS = 400
 export const answersNow = (openedAt, now) => now - openedAt >= ANSWER_AFTER_MS
+
+/**
+ * The control that asked a question, once the question is gone: itself while
+ * it is on the page, else the one drawn again in its place (a question often
+ * takes the place of its button): the only one near it with the same test id
+ * and the same words. null when there is none, or it can't be told which.
+ */
+export function askerAgain(asker, near = []) {
+  if (!asker) return null
+  if (asker.isConnected) return asker
+  const words = el => el.getAttribute('aria-label') || (el.textContent || '').trim()
+  const same = near.filter(el => el.tagName === asker.tagName && el.getAttribute('data-testid') === asker.getAttribute('data-testid') && words(el) === words(asker))
+  return same.length === 1 ? same[0] : null
+}

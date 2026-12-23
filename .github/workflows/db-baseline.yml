@@ -42,8 +42,7 @@ jobs:
             if [[ -n "${UP_TO}" ]]; then
               echo "Marking migrations up to ${UP_TO} as applied (no SQL runs)"
               node scripts/migrate.js --baseline-up-to "${UP_TO}"
-            else
-              echo "Marking ALL existing migrations as applied (no SQL runs)"
+            else echo "Marking ALL existing migrations as applied (no SQL runs)"
               node scripts/migrate.js --baseline
             fi
 

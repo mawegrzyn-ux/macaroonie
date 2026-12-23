@@ -209,8 +209,12 @@ export function dishesSays(data) {
   if (!data) return ' '
   const n = data.counts
   if (!n.dishes) return 'No dishes yet: they are made on the Menus page.'
-  return n.unlinked ? n.unlinked + ' of ' + many(n.dishes, 'dish', 'dishes') + (n.unlinked === 1 ? ' has' : ' have') + ' no recipe yet, so ' + (n.unlinked === 1 ? 'it can\'t' : 'they can\'t') + ' be costed.'
-    : 'Every dish that needs a recipe has one.'
+  // With no recipe for every venue, only some places' own: not "has one".
+  const some = (data.dishes || []).filter(d => d.coverage === 'some').length
+  return sentences([
+    n.unlinked ? n.unlinked + ' of ' + many(n.dishes, 'dish', 'dishes') + (n.unlinked === 1 ? ' has' : ' have') + ' no recipe yet, so ' + (n.unlinked === 1 ? 'it can\'t' : 'they can\'t') + ' be costed.' : null,
+    some ? many(some, 'dish', 'dishes') + (some === 1 ? ' has' : ' have') + ' a recipe in some places only.' : null,
+  ]) || 'Every dish that needs a recipe has one.'
 }
 
 /** Where a cell of the matrix is, in words: "Every venue", "Soho, take out", "Take out everywhere". */

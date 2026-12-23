@@ -47,6 +47,10 @@ test('the map: what Google copies is right, a link to the map is not', () => {
   assert.equal(mapProblem('https://www.google.com/maps/embed?pb=1'), null)
   assert.equal(mapProblem('<iframe src="https://www.google.com/maps/embed?pb=1" width="600"></iframe>'), null)
   assert.equal(mapProblem('https://www.openstreetmap.org/export/embed.html?bbox=1'), null)
+  // A map of their own (Google My Maps), signed in to a second account too.
+  assert.equal(mapProblem('https://www.google.com/maps/d/embed?mid=1abc'), null)
+  assert.equal(mapProblem('<iframe src="https://www.google.com/maps/d/u/0/embed?mid=1abc&ehbc=2E312F"></iframe>'), null)
+  assert.match(mapProblem('https://www.google.com/maps/d/viewer?mid=1abc'), /link to the map/)
   assert.match(mapProblem('https://maps.app.goo.gl/abc'), /link to the map/)
   assert.match(mapProblem('https://www.google.co.uk/maps/place/Thai'), /link to the map/)
   assert.match(mapProblem('our place'), /isn't a map/)

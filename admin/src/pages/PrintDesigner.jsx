@@ -116,7 +116,7 @@ function PrintDesigner() {
       const next = { draft: { name: design.name, layout: design.layout }, variation: variationOf(design, where) }
       if (same(next, base)) return
       const how = freshCopy({ base: base[part], draft: doc[part], fresh: next[part] })
-      if (how === 'take' || !dirty) return history.quietly(() => show(design, where))
+      if (how === 'take' || !dirty) return history.takeIn({ draft: doc, fresh: next }, () => show(design, where))
       setBase(next)
       history.quietly(() => setDoc({ ...next, [part]: doc[part] }))
       if (how === 'theirs') setOthers(true)
@@ -204,7 +204,7 @@ function PrintDesigner() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <DesignerBar name={draft.name.trim() || design.name} back="All designs" onBack={back} backTestid="pd-back" perm={perm}
-        dirty={dirty} history={history} save={save} onSave={() => save.mutate(doc)} saveTestid="pd-save" onDiscard={() => { save.reset(); setDoc(base) }} discardTestid="pd-discard" others={others && 'this design'}>
+        dirty={dirty} history={history} save={save} onSave={() => save.mutate(doc)} saveTestid="pd-save" onDiscard={() => { save.reset(); setDoc(base); setOthers(false) }} discardTestid="pd-discard" others={others && 'this design'}>
         <Btn className="md:hidden" onClick={() => setPane(x => (x === 'paper' ? 'parts' : 'paper'))} data-testid="pd-pane">{pane === 'paper' ? 'Parts' : 'Preview'}</Btn>
       </DesignerBar>
       <div className="flex-1 min-h-0 flex">

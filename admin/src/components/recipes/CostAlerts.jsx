@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { addDays, format } from 'date-fns'
-import { TrendingUp, Check } from 'lucide-react'
+import { TrendingDown, TrendingUp, Check } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Ask, Btn, Chip, Drawer, ErrorNote, Field, Note, inputCls } from '@/components/kit'
@@ -58,8 +58,8 @@ export default function CostAlerts({ venueId = '', canManage = false, open = fal
     <>
       <ErrorNote error={summary.error} />
       {some && !asking && (
-        <Note testid="cost-alerts-banner" className="flex flex-wrap items-center gap-3">
-          <TrendingUp className="w-5 h-5 shrink-0" aria-hidden="true" />
+        <Note tone={s.count > 0 ? 'due' : 'done'} testid="cost-alerts-banner" className="flex flex-wrap items-center gap-3">
+          {s.count > 0 ? <TrendingUp className="w-5 h-5 shrink-0" aria-hidden="true" /> : <TrendingDown className="w-5 h-5 shrink-0" aria-hidden="true" />}
           <p className="flex-1 min-w-[14rem] font-medium" data-testid="cost-alerts-words">{s.count > 0 ? s.words : backUnder(s.back_under)}</p>
           <Btn className="text-foreground" onClick={onOpen} data-testid="cost-alerts-open">See them</Btn>
           {canManage && <Btn kind="quiet" onClick={() => { seen.reset(); setAsking(true) }} data-testid="cost-alerts-seen"><Check className="w-4 h-4" />Mark as seen</Btn>}

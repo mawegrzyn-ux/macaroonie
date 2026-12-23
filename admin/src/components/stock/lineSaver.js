@@ -5,8 +5,8 @@
 // saved on its own a moment after it is typed (lineSaves() in
 // shared/stock.js), so two people can count two areas of one count at once.
 //
-//   - Two saves of one line go one after the other, so what was typed last is
-//     what the server ends with.
+//   - Two saves of one line go one after the other (lineSaves()), so what was
+//     typed last is what the server ends with.
 //   - What is on the sheet is what was typed until that very line is saved;
 //     after that it is the server's, so the others' changes show.
 //   - A line that didn't get there (no signal in the walk-in) is kept, also
@@ -56,7 +56,6 @@ export function useLineSaver(countId) {
   const saver = useMemo(() => {
     const cacheKey = ['stock', 'count', countId]
     const newest = new Map([...unsaved].map(([k, x]) => [k, x.body]))   // line key -> the body typed last
-    const before = new Map()                                             // line key -> its save before this one
     async function put(k, body) {
       const current = () => newest.get(k) === body
       if (!current()) return   // typed over while the save before it was on its way: the newer one goes
@@ -86,12 +85,7 @@ export function useLineSaver(countId) {
         throw err
       }
     }
-    const saves = lineSaves((k, body) => {
-      const go = () => put(k, body)
-      const p = (before.get(k) || Promise.resolve()).then(go, go)
-      before.set(k, p)
-      return p
-    }, { delay: SAVE_AFTER_MS })
+    const saves = lineSaves(put, { delay: SAVE_AFTER_MS })
     return {
       save(itemId, areaId, entries) {
         const k = keyOf(itemId, areaId)

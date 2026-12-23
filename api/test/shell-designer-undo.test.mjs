@@ -3,7 +3,7 @@
 // designer does when the server's copy changes under it.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_STEPS, RUN_MS, emptyHistory, freshCopy, noted, othersSaved, stepBack, stepForward, undoKey } from '../../admin/src/components/layout/undoRule.js'
+import { MAX_STEPS, RUN_MS, emptyHistory, freshCopy, historyAfter, noted, othersSaved, stepBack, stepForward, undoKey } from '../../admin/src/components/layout/undoRule.js'
 
 const d = n => ({ n })
 
@@ -61,4 +61,24 @@ test('a fresh copy goes on screen, unless something here is unsaved', () => {
   // They saved what is on screen here.
   assert.equal(freshCopy({ base, draft: mine, fresh: { ...mine } }), 'take')
   assert.match(othersSaved('this board'), /^Someone else saved this board .*Discard changes shows you theirs\.$/)
+})
+
+// Undo after somebody else's save, then Save, wiped out their work with no word (Counter step 11).
+test('their version starts a new history: Undo never puts a whole old draft over it', () => {
+  // I change it twice and save; the save comes back as it is on screen.
+  let h = noted(noted(emptyHistory(), d(0), d(1), 0), d(1), d(2), 5000)
+  const mine = d(2)
+  h = historyAfter(h, { draft: mine, fresh: { n: 2 } })
+  assert.equal(h.past.length, 2, 'my own save coming back keeps my steps')
+  // Nothing of mine is unsaved, and a colleague's save arrives.
+  const theirs = { n: 2, colour: 'red' }
+  assert.equal(freshCopy({ base: mine, draft: mine, fresh: theirs }), 'take')
+  h = historyAfter(h, { draft: mine, fresh: theirs })
+  assert.equal(stepBack(h, theirs), null, 'no way back past what they saved')
+  assert.equal(stepForward(h, theirs), null)
+  // What I do from there goes back to theirs, and no further.
+  h = noted(h, theirs, { ...theirs, n: 3 }, 9000)
+  const back = stepBack(h, { ...theirs, n: 3 })
+  assert.deepEqual(back.draft, theirs)
+  assert.equal(stepBack(back.history, back.draft), null)
 })

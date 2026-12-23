@@ -7,15 +7,16 @@ export const pages = [
   {
     path: '/recipes', label: 'Recipes', icon: 'ChefHat', module: 'recipes',
     section: 'Stock', order: 20, catalogOrder: 165,
-    keywords: 'recipes recipe book prep batch sub-recipe ingredients method dish cost plate cost food cost costing portion yield gp margin allergen allergens allergen check may contain declared allergens',
-    description: 'What goes into each dish and prep batch, the method and photo, what each costs at every venue\'s supplier prices, and where a dish\'s declared allergens differ from its recipes.',
-    accepts: ['tab'], tabs: ['recipes', 'dishes', 'options', 'allergens'],
+    keywords: 'recipes recipe book prep batch sub-recipe ingredients method photo dish cost plate cost food cost costing portion yield gp margin allergen allergens allergen check may contain declared allergens',
+    description: 'What goes into each dish and each batch you make, how to make it, and what it costs.',
+    // fix: What to fix, which the page keeps as ?fix=1.
+    accepts: ['tab'], tabs: ['recipes', 'fix', 'dishes', 'options', 'allergens'],
   },
   {
     path: '/menu-margins', label: 'Menu margins', icon: 'BadgePercent', module: 'costing',
     section: 'Stock', order: 30, catalogOrder: 167,
     keywords: 'menu margins margin gp gross profit cost percent cost percentage food cost plate cost dish cost target threshold vat net price meal deal options sold dishes sold theoretical cost theoretical food cost menu engineering stars dogs plough horse puzzle scenario what if price change push prices price creep cost creep price rise cost alert',
-    description: 'Each dish\'s price net of VAT, cost, GP and cost % against your targets; what really sold; menu engineering; what-if scenarios that push new prices into a menu\'s draft; and the dishes a supplier price rise took over target.',
+    description: 'What each dish costs you and earns you, which ones cost too much, and what a new price would do.',
     accepts: ['tab'], tabs: ['margins', 'sold', 'engineering', 'scenarios'],
   },
 ]

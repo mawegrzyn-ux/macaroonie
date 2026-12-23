@@ -8,12 +8,14 @@ import * as w from '../../admin/src/components/stock/stockWords.js'
 const when = at => at.slice(0, 10)
 const item = (name, on_hand, low = false) => ({ item_id: name, name, base_unit: 'g', on_hand, low })
 
-test('On hand says how many items, what they are worth and what is below par', () => {
+test('On hand says how many items, what they are worth and what is below zero or par', () => {
   assert.equal(w.onHandSays(null), '')
   assert.equal(w.onHandSays({ items: [] }), 'No items in use yet. Add them on the Items and prices page.')
   assert.equal(w.onHandSays({ items: [item('Rice', null), item('Oil', null)] }), '2 items, none of them counted yet. Start with a full count.')
   assert.equal(w.onHandSays({ total_value: 12.5, items: [item('Rice', 100, true), item('Oil', 5)] }), '2 items, worth £12.50. 1 is below par.')
   assert.equal(w.onHandSays({ items: [item('Rice', 100), item('Oil', null)] }), '2 items. Nothing is below par.', 'an item this venue never keeps is no news')
+  assert.equal(w.onHandSays({ items: [item('Rice', -5, true), item('Oil', 5, true), item('Eggs', 9)] }), '3 items. 1 is below zero. 2 are below par.')
+  assert.equal(w.onHandSays({ items: [item('Rice', -5), item('Oil', 5)] }), '2 items. 1 is below zero.', 'below zero is never "Nothing is below par"')
 })
 
 test('what moved an item since its count is said by what moved it', () => {
@@ -38,8 +40,16 @@ test('what needs doing: what is on its way, a count half done or waiting, then w
   assert.equal(todo[2].more, 'Key items: Proteins, sent in by Sam')
   assert.equal(todo[3].text, '2 items are below par')
   assert.deepEqual(todo[0].go, { tab: 'transfers', transfer: 't1' })
+  assert.equal(todo[3].show, 'low', 'its button narrows the list')
   assert.deepEqual(w.stockToDo({}), [])
   assert.equal(w.stockToDo({ counts: [{ id: 'c', kind: 'full', status: 'draft', items: 0 }] })[0].button, 'Look at it', 'View only looks, it does not count')
+})
+
+test('stock below zero comes first of all, with what makes it so', () => {
+  const todo = w.stockToDo({ counts: [{ id: 'c1', kind: 'full', status: 'draft', items: 1 }], items: [item('Rice', -5, true), item('Oil', 0), item('Eggs', null)] })
+  assert.deepEqual(todo.map(t => t.key), ['zero', 'draft:c1', 'low'])
+  assert.deepEqual({ ...todo[0] }, { key: 'zero', text: '1 item is below zero', more: 'Rice. A delivery not booked in, or a recipe that takes too much.', button: 'Show it', show: 'zero' })
+  assert.equal(w.stockToDo({ items: [item('Rice', -5), item('Oil', -1)] })[0].text, '2 items are below zero')
 })
 
 test('the Counts tab says what is going on, else when the last full count was', () => {
@@ -129,6 +139,11 @@ test('usage and variance say the figure and what to look at first', () => {
   assert.equal(w.varianceSays({ rows: [row('Chicken', true, {})] }), 'Every flagged item has been reviewed.')
   assert.equal(w.varianceSays({ rows: [row('Chicken', false)] }), 'Nothing is over your limits in this period.')
   assert.match(w.varianceSays({ period: { current: true }, rows: [row('Chicken', false, null, null)] }), /isn't known yet/)
+  assert.equal(w.varianceSays({ period: { current: false }, rows: [row('Chicken', false, null, null)] }), 'Nothing was counted at the start and the end of this period.')
+  // Many small gaps: no item over its limits, the venue over its own (the figure below says so in red).
+  assert.equal(w.varianceSays({ band: { over: true, unexplained_pct: 2.314 }, rows: [row('Chicken', false)] }), 'No single item is over your limits, but together they are: 2.31% of sales can\'t be explained.')
+  assert.equal(w.varianceSays({ band: { over: true, unexplained_pct: -1.5 }, rows: [row('Chicken', false)] }), 'No single item is over your limits, but together they are: 1.50% of sales can\'t be explained.')
+  assert.equal(w.varianceSays({ band: { over: true, unexplained_pct: 2.3 }, rows: [row('Chicken', true)] }), '1 item to look at. Start with Chicken.', 'an item over its limits is said first')
 })
 
 test('a period says where it stands, and why it was opened again', () => {

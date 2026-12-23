@@ -319,7 +319,7 @@ export const EVALUATE = {
             { id: 's4-9', text: 'Till history is one ordered event log per venue. Checks, lines and payments are derived from it.' },
             { id: 's4-10', text: 'Hosting: one AWS Lightsail Ubuntu 24.04 machine runs nginx, the API, PostgreSQL, Redis, the jobs and the certificates. Its last recorded size (November 2026) was 2 vCPU, about 4 GB RAM and 77 GB disk.' },
             { id: 's4-11', text: 'Uploads are stored on the same machine by default. A driver for S3, Cloudflare R2 or DigitalOcean Spaces is built.' },
-            { id: 's4-12', text: 'Deploy: GitHub Actions connects over SSH, resets the code to main, runs migrations, builds the apps on the server, restarts the API and checks its health for 30 s.' },
+            { id: 's4-12', text: 'Deploy: GitHub Actions connects over SSH, builds the apps on the server in a folder of their own, then updates the code to main, runs migrations, puts the new builds in place, restarts the API and checks its health for 30 s.' },
           ],
         },
         {

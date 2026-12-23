@@ -122,13 +122,17 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         Deployment is automated via <strong>GitHub Actions</strong> on every push. To deploy: run{' '}
         <Mono>git push</Mono> from the local laptop — the Actions workflow builds the admin portal
         and the device apps and reloads the API automatically, one worker at a time, so the API keeps
-        answering through a deploy (Restarts and memory, below).
+        answering through a deploy (Restarts and memory, below). One deploy runs at a time: a second
+        push waits for the first one&apos;s to end (the workflow&apos;s <Mono>concurrency</Mono> group).
+        GitHub keeps only the newest one waiting and shows an older one as cancelled; every deploy takes
+        the latest <Mono>main</Mono>, so nothing is left out.
       </P>
       <InfoBox type="tip">
         Migrations are <strong>applied automatically</strong> by the deploy workflow
         via <Mono>api/scripts/migrate.js</Mono>. The runner tracks applied files in a
         <Mono>schema_migrations</Mono> table and only applies new ones — each in its
-        own transaction. A failing migration aborts the deploy before the API reloads.
+        own transaction. A failing migration aborts the deploy before the API reloads, with the
+        old office and till apps still in place.
       </InfoBox>
       <H3>Migration runner</H3>
       <P>
@@ -192,7 +196,7 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         changes anything. Migrate it first (<Mono>node scripts/migrate.js</Mono>).{' '}
         <Mono>scripts/test-env.sh</Mono>, the browser check harness and the fake-clock runner
         also refuse a checkout deployed on the server (<Mono>scripts/refuse-deployed.sh</Mono>:
-        the checkout is <Mono>/home/ubuntu/app</Mono>, its <Mono>api/.env</Mono> sets{' '}
+        the checkout is <Mono>/home/ubuntu/app</Mono> or the deploy&apos;s build folder <Mono>/home/ubuntu/app-next</Mono>, its <Mono>api/.env</Mono> sets{' '}
         <Mono>NODE_ENV=production</Mono>, or pm2 knows <Mono>macaroonie-api</Mono>). They need
         Redis like the API. <Mono>LOG_LEVEL=info npm test</Mono> shows the API&apos;s log (silent
         otherwise). A run takes about four minutes. Two runs on one computer (or a run beside a dev
@@ -248,12 +252,17 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
       <Code>{`# From the developer's laptop:
 git push origin main
 # The GitHub Actions workflow then:
-#   1. SSH to Lightsail
-#   2. git fetch + hard reset to origin/main
-#   3. npm install (api)
+#   1. SSH to Lightsail, git fetch
+#   2. in /home/ubuntu/app-next, a second working copy (git worktree) that
+#      nothing is served from: the new commit, admin/.env copied from
+#      /home/ubuntu/app, npm install + build (admin, then the till app in
+#      pos/). The live app stays as it is; a build that fails ends here
+#   3. in /home/ubuntu/app ($APP): hard reset to the same commit,
+#      npm install (api)
 #   4. node scripts/migrate.js   (auto-baselines then applies pending)
-#   5. npm install + build (admin, then the till app in pos/)
-#   6. cd $APP && pm2 reload ecosystem.config.cjs
+#   5. the new dist and dist-demo folders swapped in by a rename (the old
+#      ones wait in app-next as dist.old until the next deploy)
+#   6. cd $APP && pm2 reload ecosystem.config.cjs, seconds after step 4
 #      (a cluster reload by file name: one worker at a time, the old one
 #      stopped once the new one is ready; the file's settings apply)
 #   7. nginx patches (sudo): /manage and /site/ on the apex, SPA cache headers,
@@ -270,7 +279,9 @@ git push origin main
         The deploy's script runs over SSH with <Mono>script_stop</Mono> (appleboy/ssh-action): every
         line is trimmed and gets an exit-code check after it, unless it ends with a backslash. So no
         quoted string, <Mono>$( )</Mono>, heredoc or pipe may run on to the next line: the check
-        would land inside it. A script longer than one line goes in a file under{' '}
+        would land inside it. What follows a failed command (an <Mono>else</Mono>, a function called after{' '}
+        <Mono>||</Mono>) starts on the line that opens it, or the check reads the failure and ends the
+        deploy there. A script longer than one line goes in a file under{' '}
         <Mono>scripts/</Mono> (as <Mono>pm2-all-online.mjs</Mono> does).{' '}
         <Mono>api/test/infra-deploy-script.test.mjs</Mono> reads every workflow that uses the action
         and fails on such a line, and runs <Mono>bash -n</Mono> on the script as the action sends it.

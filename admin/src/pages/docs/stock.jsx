@@ -129,8 +129,8 @@ export function Section() {
         The count sheet saves each line as it is typed (debounced, about a second) instead of a Save button: the one
         place Standard Design Rule 5 gives way, so two people can count two areas at once and a sleeping phone loses
         nothing. The sheet fetches the count every few seconds while it is a draft. <Mono>useLineSaver()</Mono>{' '}
-        (<Mono>components/stock/lineSaver.js</Mono>) sends one line&apos;s saves one after the other, so the last typed
-        is what stays; cancels a fetch of the count that was asked for before a line was saved; shows the
+        (<Mono>components/stock/lineSaver.js</Mono>, over <Mono>lineSaves()</Mono> in <Mono>shared/stock.js</Mono>, which
+        sends one line&apos;s saves one after the other and remembers one that failed) cancels a fetch of the count that was asked for before a line was saved; shows the
         server&apos;s line again once it holds what was typed; and keeps a line that failed in memory
         (<Mono>UNSAVED</Mono>, for the life of the app), sent again on <Mono>online</Mono>, Try again and before a
         submit. Sending the count in awaits <Mono>flush()</Mono>, true only when no line is waiting, saving or
@@ -514,7 +514,7 @@ export function Section() {
         closed, else <Mono>periodFigures()</Mono>), <Mono>venueOverTarget()</Mono> (every live menu for the venue at
         every active order type, standard prices), <Mono>menuMarginsWeek()</Mono> (a dish&apos;s menu through its
         section), <Mono>setupGaps(tx, tenantId, venueId, {'{ modules }'})</Mono> (only the gaps of{' '}
-        <Mono>GAP_MODULES</Mono> asked for; &quot;no price&quot; as the cost engine prices: an active quote of an active
+        <Mono>GAP_MODULES</Mono> asked for; <Mono>path</Mono> is a menu page and <Mono>tab</Mono> one of its record&apos;s tabs; &quot;no price&quot; as the cost engine prices: an active quote of an active
         supplier, or a delivery received in the item&apos;s base unit), <Mono>stockOverview(tx, tenantId, access,{' '}
         {'{ now }'})</Mono> (each venue&apos;s own trading week, its <Mono>day_starts_at</Mono> read with the venues; a
         row&apos;s <Mono>week_start</Mono>), <Mono>tradingWeek(venue, at)</Mono> and{' '}
@@ -755,7 +755,7 @@ export function Section() {
       <P>
         <strong>A new venue&apos;s stock.</strong> <Mono>createStore()</Mono>&apos;s purchasing step
         (<Mono>api/src/services/storeSetup.js</Mono>, the kitchen area&apos;s) also copies, with Stock: storage areas and
-        their items, the venue&apos;s own key-item lists and items, the count rota and <Mono>par_mode</Mono>
+        their items, the venue&apos;s own key-item lists and items, the count rota and <Mono>par_mode</Mono>{' '}
         (<Mono>copyStock()</Mono>); with Recipes, the venue&apos;s own <Mono>recipe_links</Mono> (a stream&apos;s only
         when the stream was copied); and an <Mono>inv_price_history</Mono> row for each venue price it copies.
         Tests: <Mono>api/test/stock-wave6.test.mjs</Mono>.

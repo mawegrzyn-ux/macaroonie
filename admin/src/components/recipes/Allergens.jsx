@@ -41,7 +41,7 @@ import { ArrowLeft, Check as Tick, ChevronRight, Search, ShieldAlert, Undo2, X }
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useShellLeave, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Ask, Btn, Check, Chip, ErrorNote, Field, Note, Pick, Section, inputCls } from '@/components/kit'
 import { STANDARD_ALLERGENS } from '@shared/menuTags.js'
 import { evidenceWords, checkState, pickedDifferences, isUnknownSubstitute, CHECK_STATES, DIFFERENCE_KINDS, NOTE_MAX, DEAL_RULE } from '@shared/allergenCheck.js'
@@ -75,7 +75,6 @@ const groupSource = r => (r.deal ? 'from the dishes it holds' : r.stock_item_id 
 // A scope group's suggestion with no allergens: none only when everything is known.
 const groupEmpty = g => (!g.recipe ? 'No recipe linked here' : g.complete ? 'None of the 14 on its products\' lists' : 'Not known yet')
 const thingsWords = n => (n === 1 ? '1 thing' : n + ' things')
-const linkCls = 'inline-flex items-center min-h-[48px] underline touch-manipulation'
 const when = at => (at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
 export const LIABILITY = 'Your business is responsible for what each dish declares. This check is only as good as the supplier data under it: it suggests, and a person decides. Nothing here changes a dish by itself.'
@@ -100,19 +99,24 @@ export function AllergenChips({ levels, empty, testid }) {
   )
 }
 
+/** A link to where something is put right, on a line of its own. With a reason typed and not saved, or a recipe being changed, the office asks first. */
+function Away({ to, children }) {
+  const away = useShellLeave()
+  return <div><Link to={to} onClick={away.link(to)} className="inline-flex items-center min-h-[48px] text-sm underline touch-manipulation">{children}</Link></div>
+}
+
 /** A thing nobody knows yet, with what to do about it and the way there. */
 function Gap({ text, fix, to, label }) {
   return (
     <li className="px-4 py-2">
       <p className="text-sm font-semibold flex gap-2"><ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />{text}</p>
-      <p className="text-sm text-muted-foreground pl-6">{fix}{to && <> <Link className={linkCls} to={to}>{label}</Link></>}</p>
+      <div className="text-sm text-muted-foreground pl-6">{fix}{to && <Away to={to}>{label}</Away>}</div>
     </li>
   )
 }
 
-export default function AllergenChecks({ canManage, openId, onOpen, onClose, startQ = '', startChanged = false }) {
+export default function AllergenChecks({ canManage, openId, venueId, onVenue, onOpen, onClose, startQ = '', startChanged = false }) {
   const api = useApi()
-  const [venueId, setVenueId] = useState('')
   const [filter, setFilter] = useState(startChanged ? 'changed' : 'open')
   const [q, setQ] = useState(startQ)
   const { data, isLoading, error } = useQuery({
@@ -145,7 +149,7 @@ export default function AllergenChecks({ canManage, openId, onOpen, onClose, sta
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input className={cn(inputCls, 'pl-9')} value={q} onChange={e => setQ(e.target.value)} placeholder="Search dishes" aria-label="Search dishes" />
         </label>
-        <Pick value={venueId} onChange={setVenueId} label="Venue" className="max-w-[14rem]" data-testid="allergen-venue"
+        <Pick value={venueId} onChange={onVenue} label="Venue" className="max-w-[14rem]" data-testid="allergen-venue"
           options={[{ value: '', label: 'Every venue' }, ...data.venues.map(v => ({ value: v.id, label: v.name }))]} />
         <Pick value={filter} onChange={setFilter} label="Show" data-testid="allergen-filter" options={FILTERS.map(f => ({ value: f.value, label: f.label + ' (' + count(f.value) + ')' }))} />
       </div>
@@ -275,7 +279,8 @@ function CheckDetail({ row, venueId, canManage, canDecide, onClose }) {
             : !row.published && (
               <div className="text-sm text-amber-900" data-testid="allergen-not-live">
                 This is the menu&apos;s draft. Guests are still told: <AllergenChips levels={row.live_declared} empty="none" />. Publish the menu&apos;s
-                allergens on <Link className={linkCls} to="/menus/allergens">Allergens by dish</Link> to put it live.
+                allergens to put it live.
+                <Away to="/menus/allergens">Open Allergens by dish</Away>
               </div>
             )}
         </Section>
@@ -579,9 +584,10 @@ export function RecipeSuggestion({ recipeId, stamp = null }) {
               )}
             </div>
           ))}
-          <p className="text-sm">
-            What a dish declares is set on its menu, and the <Link className={linkCls} to="/recipes?tab=allergens">Allergens tab</Link> shows where they differ.
-          </p>
+          <div className="text-sm">
+            What a dish declares is set on its menu. The Allergens tab shows where they differ.
+            <Away to="/recipes?tab=allergens">Open the Allergens tab</Away>
+          </div>
           {data.calories && <RecipeCalories cal={data.calories} />}
         </div>
       )}
@@ -609,7 +615,7 @@ function RecipeCalories({ cal }) {
             <li key={d.dish_id} className="px-4 py-2 flex flex-wrap items-center gap-x-3">
               <span className="flex-1 min-w-[10rem]"><span className="font-semibold">{d.dish}</span><span className="block text-muted-foreground">{[d.menu, d.section, d.portions !== 1 ? d.portions + ' portions' : null].filter(Boolean).join(', ')}</span></span>
               <span className="tabular-nums">Declares {d.declared == null ? 'none' : kcalText(d.declared)}{d.suggested != null ? ', recipe ' + kcalText(d.suggested) : ''}</span>
-              {d.agrees === false && <Link className={linkCls} to={'/recipes?tab=allergens&check=' + d.dish_id}>Check it</Link>}
+              {d.agrees === false && <Away to={'/recipes?tab=allergens&check=' + d.dish_id}>Check it</Away>}
             </li>
           ))}
         </ul>

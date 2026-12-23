@@ -133,8 +133,8 @@ export function Section() {
         A change that could alter what a dish holds works its check out again straight away: a supplier price added,
         changed, switched off or deleted (another product can become the cheapest), a venue&apos;s own price, a
         product&apos;s allergens saved, the usual supplier switched, a supplier switched off or on, a supplier deleted (its
-        prices go with it), a product substituted on a delivery, a recipe saved, which recipe a dish uses, or an
-        option&apos;s rule. Only the dishes that use what changed are looked at again, through their prep recipes and the
+        prices go with it), a product substituted on a delivery, a recipe saved, which recipe a dish uses, or what
+        an option does. Only the dishes that use what changed are looked at again, through their prep recipes and the
         options that add it. Saving a menu does too, for the dishes the save changed (a dish added, its options, its declared
         allergens or dietary tags, its calories), whether on the Menus page, Allergens by dish or by Pepper; and so does
         adding a venue, for the dishes on the menus it sells. A copy of a menu keeps its dishes&apos; accepted and dismissed

@@ -29,7 +29,7 @@ export function Section() {
           ['H&S checks today', 'How today\'s checklists and temperature, holding, cooking and delivery checks stand, venue by venue. A delivery that failed a check with nothing written about it counts as late.'],
           ['H&S checks this week', 'The same for each day of this week, Monday to Sunday, with how many checks were done.'],
           ['Allergy check', 'Pick a menu and search a dish, or tap Allergens & diet and then what the guest can\'t have: dishes with it, or that may contain it, are left out. Contains, May contain and Can be left out look different, and Nothing recorded means nobody has filled that dish in: check first. For a guest who is waiting, the Allergy check page is quicker (see Menus).'],
-          ['Stock', 'Each venue in a line: counts to approve, transfers to receive, flagged items to review, the last full count and, with Costing view and Till reports view, this week\'s theoretical food cost and the latest actual. Needs Stock view; tap a venue for its Stock page.'],
+          ['Stock', 'Each venue in a line: counts to approve, transfers to receive, flagged items to review, the last full count and, with Costing view and Till reports view, this week\'s food cost by the recipes and the latest counted one. Needs Stock view; tap a venue for its Stock page.'],
         ]}
       />
       <H3>What the H&amp;S words mean</H3>

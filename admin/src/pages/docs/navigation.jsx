@@ -336,7 +336,10 @@ export function Section() {
         <Mono>docs/OFFICE_UI.md</Mono> section 7. The per-area <Mono>shared.jsx</Mono> kits hand them on
         under their old names. The rules with no React in them (when a window may close by itself, what
         a Save says, when a question takes an answer) are in <Mono>kit/rules.js</Mono>, tested by{' '}
-        <Mono>api/test/shell-kit.test.mjs</Mono>. A part&apos;s office look is written with the{' '}
+        <Mono>api/test/shell-kit.test.mjs</Mono>. <Mono>Ask</Mono> and <Mono>ConfirmDelete</Mono> share{' '}
+        <Mono>useQuestion()</Mono>: the question&apos;s box takes the keyboard as it opens (not after a list is picked from,
+        whose arrow keys may still be going), Escape in it is No, and the keyboard goes back to what asked, or to the button
+        drawn again in its place (<Mono>askerAgain()</Mono>). A part&apos;s office look is written with the{' '}
         <Mono>office:</Mono> variant, since the phone app shares the parts.
       </P>
       <P>

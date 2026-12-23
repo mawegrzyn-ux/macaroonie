@@ -195,12 +195,14 @@ function ScreensTab({ venueId, setup, now, canManage, onAdd, onStations }) {
   const flow = (setup.kds_flows || []).find(f => f.id === setup.kds_active_flow_id) || (setup.kds_flows || [])[0]
   return (
     <>
-      {!stations.length ? (
+      {!stations.length && (
         <EmptyPage icon={CookingPot} title="Start with your stations" testid="kitchen-empty"
           text="A station is a place dishes go: Grill, Fryer, the pass. Add them first, then link a screen for each.">
           {canManage && <Btn kind="main" onClick={onStations}><Plus className="w-4 h-4" /> Add a station</Btn>}
         </EmptyPage>
-      ) : !screens.length ? (
+      )}
+      {/* A screen still linked is always here, also with every station gone: this is where it is taken off. */}
+      {!screens.length ? stations.length > 0 && (
         <EmptyPage icon={CookingPot} title="No kitchen screens yet" testid="kitchen-empty"
           text="A kitchen screen is an Android tablet or a TV that shows orders as they come in, in place of paper tickets.">
           {canManage && <Btn kind="main" onClick={onAdd}><Plus className="w-4 h-4" /> Add a kitchen screen</Btn>}

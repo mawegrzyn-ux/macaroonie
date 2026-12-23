@@ -611,7 +611,7 @@ export function Section() {
         this guide. Items and prices links there under More. An item below its usual amount at a venue (the
         highest par on the venue&apos;s order lists) is marked <strong>Below par</strong> on the Stock page.
       </P>
-      <H3>17. Units and yield for recipes</H3>
+      <H3>17. Units, yield and energy for recipes</H3>
       <P>
         An open item has a <strong>Units and yield</strong> part, which recipes cost the item by (see
         Recipes). <strong>Yield</strong> is the share left after trimming (an onion about 88%): a recipe using 100
@@ -675,7 +675,7 @@ export function Section() {
         <em>Chase the credit note</em> for whoever can record it. Who can do what: starting a return (and cancelling one
         not sent yet) needs <strong>Use</strong> or more on Supplier orders. Sending it, the credit note and refused need{' '}
         <strong>Order approval</strong>. Money shows only to people who see supplier prices. Stock shows what went back as{' '}
-        <em>returned</em> on the item&apos;s history, and variance takes it out of actual usage, so goods sent back
+        <em>returned</em> on the item&apos;s history, and variance takes it out of what was used, so goods sent back
         aren&apos;t counted as loss. The report starter <strong>Credits still owed</strong> lists each supplier&apos;s returns waiting for
         a credit note. Pepper can start a return too (&quot;send back the two crushed cases of chicken from today&apos;s
         Brakes delivery&quot;). Sending it and the credit note stay on this page.

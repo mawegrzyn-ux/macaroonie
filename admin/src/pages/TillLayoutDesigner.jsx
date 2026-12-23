@@ -491,9 +491,12 @@ function TillLayoutDesigner() {
   const order = isOrder(pepper.done?.changed)
   const zonePepper = canAsk ? { pepper, ask: (zoneId, brief, fillEmpty) => pepper.ask('zone', { zoneId, brief, fillEmpty }) } : null
   const reorder = canAsk ? { pepper, sel, canSales, note: cardNote, ask: opts => pepper.ask('reorder', opts) } : null
-  // Back to what is saved, as one step like any other: Undo brings the changes back.
+  // Back to what is saved, as one step like any other: Undo brings the changes back. Not when it shows what
+  // someone else saved: a step back from there would put the old draft over theirs.
   const discard = () => {
-    setDraft(base)
+    if (others) setHist(startHistory(base))
+    else setDraft(base)
+    setOthers(false)
     save.reset()
     pepper.close()
     setNote(null)

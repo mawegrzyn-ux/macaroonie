@@ -59,7 +59,7 @@ export function Section() {
         with <Mono>how: &apos;transfer&apos;</Mono> when it came by transfer); the 90-day window is the group&apos;s
         figure (no venue) only. Menu margins (<Mono>GET /api/menu-margins ?basis</Mono>) and scenarios (preview and
         one, <Mono>?basis</Mono>, not stored) cost at the basis asked for; a meal deal&apos;s row carries{' '}
-        <Mono>typical_cost</Mono> and <Mono>typical_picks</Mono> (the pick mix of the last <Mono>COVERAGE_DAYS</Mono>
+        <Mono>typical_cost</Mono> and <Mono>typical_picks</Mono> (the pick mix of the last <Mono>COVERAGE_DAYS</Mono>{' '}
         days). A received line whose <Mono>base_unit</Mono> isn&apos;t the item&apos;s is left out
         (its pack size is in the old unit); usable cost = cost / (yield / 100), never cost x (1 + waste). <Mono>recipeCost(recipe, ctx)</Mono> returns <Mono>{'{ cost, per_unit, unit, makes, lines, gaps, coverage, complete }'}</Mono>:
         a line&apos;s cost is <Mono>toBase()</Mono> / yield x cost per base unit; a prep recipe inside is costed by its
@@ -110,9 +110,13 @@ export function Section() {
       <H3>Admin</H3>
       <P>
         <Mono>pages/Recipes.jsx</Mono> (lazy, <Mono>admin/src/routes/recipes.jsx</Mono>; address{' '}
-        <Mono>?recipe= &amp;venue= &amp;basis=</Mono>, <Mono>?q=</Mono> to start the list&apos;s search and <Mono>?fix=1</Mono> for What to fix),
+        <Mono>?recipe= &amp;venue= &amp;basis=</Mono>, <Mono>?q=</Mono> to start the list&apos;s search and <Mono>?fix=1</Mono> for What to fix, which{' '}
+        <Mono>?tab=fix</Mono> turns into: the tab key of its menu record, so Home&apos;s set-up gaps and <Mono>pageLink()</Mono> can open it),
         behind <Mono>inRole(&apos;recipes&apos;)</Mono>. Each view draws itself in a <Mono>Frame</Mono> (the page&apos;s header and scroller);
-        Dishes, Options and Allergens sit in <Mono>PartFrame</Mono> and say what its header says with <Mono>usePageHead()</Mono>. The page asks
+        the four tabs (Recipes, Dishes, Options, Allergens) share one <Mono>PartFrame</Mono>, so the header and the tabs are drawn once and
+        what is under them is keyed by the tab: a part says what the header says with <Mono>usePageHead()</Mono> and puts its own buttons
+        there with <Mono>PageTools</Mono>. <Mono>?venue=</Mono> is one venue for the list, a recipe, What to fix and Allergens
+        (<Mono>AtOneVenue</Mono> tells the bar at the top, through <Mono>usePageVenue()</Mono>; Menu margins has its own). The page asks
         before any move out of a part that holds work not saved. <Mono>components/recipes/RecipeEditor.jsx</Mono> (<Mono>Details</Mono> under What it makes,{' '}
         <Mono>Ingredients</Mono> and <Mono>Method</Mono>, each with its own Save sending the whole recipe through <Mono>saveBody()</Mono>;
         the live cost from <Mono>POST /preview</Mono> 350 ms after a change, not asked for while something typed can&apos;t be saved; <Mono>Costs</Mono>,{' '}
@@ -175,7 +179,7 @@ export function Section() {
         the cost route sends <Mono>plain</Mono> to people without Costing view. A meal deal sums its picks (a list,
         a till line&apos;s combo parts with <Mono>modifiers</Mono>, or a basket&apos;s <Mono>combo</Mono> with{' '}
         <Mono>choices</Mono>), or gives <Mono>min</Mono> / <Mono>max</Mono> over its steps&apos; choices
-        (<Mono>stepChoices()</Mono>; a step with a condition adds nothing to the least); <Mono>typical</Mono> is the cost at
+        (<Mono>stepChoices()</Mono>; a step with a condition adds nothing to the least); <Mono>typical</Mono> is the cost at{' '}
         <Mono>typicalPicks()</Mono> (phase 5: each step&apos;s most sold dish from <Mono>ctx.pickMix</Mono>, else its first
         choice; <Mono>typical_picks</Mono>). Goods with no link offer the inventory item with the same barcode
         (<Mono>goods_item</Mono>); a service is <Mono>not_needed</Mono>, never a gap.{' '}
@@ -242,7 +246,7 @@ export function Section() {
         <Mono>recipes.source</Mono> (migration 304): <Mono>reader</Mono> (read in from a file or text) |{' '}
         <Mono>pepper</Mono> (Pepper&apos;s <Mono>make_recipe</Mono>) | null (made on the page, copied, a goods recipe).
         Kept when the recipe goes live. <Mono>needsCheck(r)</Mono> in <Mono>shared/costing.js</Mono> is{' '}
-        <Mono>status = draft</Mono> with a source: <Mono>recipeCost()</Mono> then adds the gap <Mono>draft</Mono>
+        <Mono>status = draft</Mono> with a source: <Mono>recipeCost()</Mono> then adds the gap <Mono>draft</Mono>{' '}
         (&ldquo;not checked yet&rdquo;, line null), so the recipe, every recipe it sits inside and every dish linked to it
         are partly costed until it is made live. A draft with no source (a variation, a copy) is costed as before. A copy
         of an unchecked draft keeps its source.
@@ -279,7 +283,7 @@ export function Section() {
       </P>
       <P>
         Coverage by sales: <Mono>salesCoverage(rows, ctxFor)</Mono>, <Mono>soldState()</Mono>, <Mono>optionGaps()</Mono>{' '}
-        (from <Mono>offeredOptions()</Mono>, the matrix&apos;s rule too; a meal deal&apos;s typed-in choice is a{' '}
+        (from <Mono>offeredOptions()</Mono>, the matrix&apos;s rule too, each with its <Mono>type</Mono>, which words its fix; a meal deal&apos;s typed-in choice is a{' '}
         <Mono>deal</Mono> fix),{' '}
         <Mono>costedShare()</Mono> in <Mono>shared/costing.js</Mono>: a dish sold at its venue, stream and order type is
         costed when <Mono>dishCost()</Mono> there has no gaps and no option it offers needs a rule; the share is{' '}
@@ -377,7 +381,7 @@ export function Section() {
         <Mono>shared/test/recipeEditing.test.mjs</Mono>, <Mono>api/test/recipe-editing.test.mjs</Mono>.
       </P>
       <InfoBox type="info">
-        Phase 5 (27 Nov 2026) built usage from sales on the same walk: <Mono>usageOf()</Mono>, <Mono>recipeUsage()</Mono>,
+        Phase 5 (27 Nov 2026) built usage from sales on the same walk: <Mono>usageOf()</Mono>, <Mono>recipeUsage()</Mono>,{' '}
         <Mono>matchOptions()</Mono>, <Mono>typicalPicks()</Mono>, <Mono>pickMix()</Mono> and <Mono>soldMargins()</Mono> in{' '}
         <Mono>shared/costing.js</Mono>; <Mono>dishCost()</Mono>&apos;s lines carry <Mono>bought</Mono>; the recipe, link
         and option rule routes mark usage days on change (<Mono>marksUsageOnChange()</Mono>); Menu margins&apos; Sold

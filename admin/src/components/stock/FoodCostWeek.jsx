@@ -59,9 +59,9 @@ const RESTS_ON = { period: 'from a stock period\'s counts', key_counts: 'from th
 
 // What the counted figure is for, or why there is none.
 function countedWords(a, kind, hasPeriod) {
-  if (!a) return kind === 'drink' && hasPeriod ? 'not worked out for drinks in this period' : 'needs a full count at both ends'
+  if (!a) return kind === 'drink' && hasPeriod ? 'not worked out for drinks in this period' : 'needs a full count at the start and the end'
   const when = a.period?.words || 'same period'
-  if (!a.complete) return when + ', ' + (a.uncounted_used ? a.uncounted_used + (a.uncounted_used === 1 ? ' item' : ' items') + ' not counted at both ends' : 'not known yet')
+  if (!a.complete) return when + ', ' + (a.uncounted_used ? a.uncounted_used + (a.uncounted_used === 1 ? ' item' : ' items') + ' not counted at the start and the end' : 'not known yet')
   return when + (pts(a.gap_pts) ? ', gap ' + pts(a.gap_pts) : '')
 }
 

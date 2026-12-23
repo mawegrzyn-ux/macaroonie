@@ -177,13 +177,9 @@ function DishRow({ d, sales, onOpen }) {
 
 // ── The four boxes ───────────────────────────────────────────
 
-// The chart's own colours, light and dark (the admin has no dark theme yet; the OS setting picks).
+// The chart's own colours. The office has one theme, light, whatever the device is set to: a dark set here drew it black on a white page.
 const CHART_STYLE = `
 .eng-chart { --eng-surface: #ffffff; --eng-ink: #191919; --eng-ink-2: #5c5c5c; --eng-grid: #e3e3e3; --eng-rule: #8a8a8a; --eng-point: #257de0; --eng-tint: rgba(37,125,224,0.06); }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .eng-chart { --eng-surface: #191919; --eng-ink: #efefef; --eng-ink-2: #9c9c9c; --eng-grid: #333333; --eng-rule: #7a7a7a; --eng-point: #338ced; --eng-tint: rgba(51,140,237,0.10); }
-}
-:root[data-theme="dark"] .eng-chart { --eng-surface: #191919; --eng-ink: #efefef; --eng-ink-2: #9c9c9c; --eng-grid: #333333; --eng-rule: #7a7a7a; --eng-point: #338ced; --eng-tint: rgba(51,140,237,0.10); }
 `
 
 // Drawn at about the size it is shown (half the page), so that its words stay 13 px.

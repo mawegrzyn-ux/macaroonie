@@ -369,7 +369,7 @@ test('Today: the dishes over their cost target (the Menu margins figure, at the 
   assert.equal(setupRule({ gaps: feed.gaps, levels: { stock: 'manage', recipes: 'manage', purchasing_setup: 'manage' } }).length, 3)
   // A gap's path is a menu page, its tab apart (Home matches the page against the person's menu).
   assert.deepEqual(feed.gaps.filter(g => g.module !== 'food_safety').map(g => [g.module, g.path, g.tab || null]).sort(),
-    [['purchasing_setup', '/inventory', null], ['recipes', '/recipes', null], ['stock', '/stock', 'settings']])
+    [['purchasing_setup', '/inventory', null], ['recipes', '/recipes', 'fix'], ['stock', '/stock', 'settings']])
   // Home shows them (review fixes: the levels Home filters by hold Recipes and Supplier orders setup, and the
   // paths are the menu's), to someone who manages the three, with links that open the page at the venue
   // (Inventory sits under Purchasing in the menu, so Purchasing view is needed to reach it at all).
@@ -379,7 +379,7 @@ test('Today: the dishes over their cost target (the Menu margins figure, at the 
     const mine = home.suggestions.filter(x => x.rule === 'setup')
     assert.deepEqual(mine.map(x => x.key).sort(), stockKeys, JSON.stringify(home.suggestions))
     assert.equal(mine.find(x => x.key.startsWith('setup:no_stock_areas')).link, `/stock?venue=${soho}&tab=settings`)
-    assert.equal(mine.find(x => x.key.startsWith('setup:top_sellers')).link, '/recipes')
+    assert.equal(mine.find(x => x.key.startsWith('setup:top_sellers')).link, '/recipes?tab=fix', 'What to fix, not the list')
     assert.equal(mine.find(x => x.key === 'setup:items_no_price').link, '/inventory')
   })
   // Someone who manages Recipes and has no Stock view still gets theirs; only theirs reach the feed.

@@ -172,14 +172,20 @@ export function RuleForm({ target, rule, canManage, invalidate = [], onSaved, on
     mutationFn: sent => api.put('/recipe-options/rules', bodyOf(target, sent)),
     onSuccess: (r, sent) => { base.current = sent; after(); onSaved?.(r) },
   })
-  const del = useMutation({ mutationFn: () => api.delete('/recipe-options/rules/' + rule.id), onSuccess: () => { base.current = d; after(); onSaved?.(null) } })
+  const del = useMutation({
+    mutationFn: () => api.delete('/recipe-options/rules/' + rule.id),
+    // What was saved before is gone: Saved beside the button would no longer be true.
+    onSuccess: () => { base.current = d; save.reset(); after(); onSaved?.(null) },
+  })
   const lineUnits = d.action === 'swap' ? items.find(i => i.id === d.swap_item_id)?.units
     : d.sub_recipe_id ? preps.find(p => p.id === d.sub_recipe_id)?.units : items.find(i => i.id === d.item_id)?.units
   const edit = canManage
   const problem = ruleProblem(bodyOf(target, d))
+  // A dish with no answer of its own follows the option's: that is in its cost.
+  const unsaid = target.dish_id && target.option_id ? 'It does what the option does on every dish, until you say something else here.' : 'Nothing is said yet, so it is in no cost and no stock figure.'
   return (
     <div className="space-y-4" data-testid={testid}>
-      <Field label="What it does" group hint={RULE_ACTIONS.find(a => a.key === d.action)?.hint || 'Nothing is said yet, so it is in no cost and no stock figure.'}>
+      <Field label="What it does" group hint={RULE_ACTIONS.find(a => a.key === d.action)?.hint || unsaid}>
         <Segmented value={d.action} disabled={!edit} label="What it does" testid="rule-action"
           onChange={k => set({ ...blankRule, note: d.note, action: k, item_id: ['add', 'remove', 'swap'].includes(k) ? d.item_id : null })}
           options={RULE_ACTIONS.map(a => ({ value: a.key, label: ACTION_WORDS[a.key] || a.label }))} />

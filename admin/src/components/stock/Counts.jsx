@@ -10,7 +10,7 @@
 //   Counts({ venueId, countId, onOpenCount })
 //   API GET/POST /api/stock/venues/:venueId/counts, GET /api/stock/key-lists
 
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, ClipboardList } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -80,6 +80,12 @@ export function CountRow({ c, onOpen, action }) {
 }
 
 export default function Counts({ venueId, countId, onOpenCount }) {
+  const qc = useQueryClient()
+  // A count's lines save one by one while it is open: back from it, the list and To do first ask again how far it is.
+  useEffect(() => {
+    if (!countId) return undefined
+    return () => { qc.invalidateQueries({ queryKey: ['stock', venueId, 'counts'] }) }
+  }, [qc, countId, venueId])
   const { data: meta } = useStockMeta()
   const { data, isLoading, error } = useCounts(venueId)
   // Lines that didn't get to the server are still on the sheet: going back asks first.

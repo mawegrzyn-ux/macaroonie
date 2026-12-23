@@ -123,8 +123,10 @@ test('soldState: costed, or how to fix it (link, recipe, option rule, map); serv
   const cheesy = s('d-cheesy')
   assert.equal(cheesy.state, 'uncosted')
   assert.deepEqual(cheesy.fixes.map(f => [f.kind, f.option_id]), [['option', 'o-cheese']])
-  assert.match(cheesy.fixes[0].text, /Extras: Cheese: it isn't said what it does/)
+  assert.match(cheesy.fixes[0].text, /^Cheese \(Extras\) adds something, but what isn't said yet\. Say it on the Recipes page, Options tab\.$/)
   assert.deepEqual(optionGaps(ctx().dishes.get('d-cheesy'), ctx()).map(o => o.option_id), ['o-cheese'])
+  const side = new Map([...options, ['o-cheese', { ...options.get('o-cheese'), variation_type: 'side' }]])
+  assert.equal(soldState({ dish_id: 'd-cheesy', venue_id: V }, ctx({ options: side })).fixes[0].text, 'Cheese (Extras) is a side with no recipe yet. Pick one on the Recipes page, Options tab.')
   const ruled = soldState({ dish_id: 'd-cheesy', venue_id: V }, ctx({ rules: [{ id: 'r1', option_id: 'o-cheese', dish_id: null, option_label: null, action: 'add', item_id: 'cheddar', qty: 30, unit: 'g' }] }))
   assert.equal(ruled.state, 'costed', 'given a rule, it is costed')
   // The read-in draft: costed in money, but not counted as costed until checked.

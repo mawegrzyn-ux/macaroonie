@@ -1,8 +1,8 @@
 // src/components/stock/OnHand.jsx
 //
-// The Stock page's On hand tab, where it opens: what needs doing first (stock
-// on its way here, a count half done or waiting for approval, what is below
-// par: stockToDo() in stockWords.js), then each active item at the venue with
+// The Stock page's On hand tab, where it opens: what needs doing first (what
+// is below zero, stock on its way here, a count half done or waiting for
+// approval, what is below par: stockToDo() in stockWords.js), then each active item at the venue with
 // what is on hand (the last approved count plus the deliveries, adjustments,
 // waste, transfers and sales since: stockOnHand() in shared/stock.js, worked
 // out by the API) and, with Costing view, its value. Tapping an item opens its
@@ -31,6 +31,7 @@ function ItemRow({ i, values, onOpen }) {
         <span className="block text-sm font-semibold">{i.name}</span>
         <span className="block text-[13px] text-muted-foreground truncate">{[i.areas?.join(', '), i.code].filter(Boolean).join(', ')}</span>
       </span>
+      {i.on_hand < 0 && <Chip tone="late" testid="stock-below-zero">Below zero</Chip>}
       {i.low && <Chip tone="due" testid="stock-low">Below par ({qty(i.par_base, i.base_unit)})</Chip>}
       <span className="w-24 text-right tabular-nums text-base font-semibold" data-testid="stock-on-hand-qty">
         {i.on_hand == null ? <span className="text-sm font-normal text-muted-foreground">Not counted</span> : qty(i.on_hand, i.base_unit)}
@@ -42,7 +43,7 @@ function ItemRow({ i, values, onOpen }) {
 }
 
 /** What needs doing first, each with the button that does it. */
-function ToDo({ rows, onGo, onLow }) {
+function ToDo({ rows, onGo, onShow }) {
   if (!rows.length) return null
   return (
     <Section title="To do first" bodyClass="p-0" testid="stock-to-do">
@@ -54,7 +55,7 @@ function ToDo({ rows, onGo, onLow }) {
               {r.more && <span className="block text-[13px] text-muted-foreground">{r.more}</span>}
             </span>
             {r.late && <Chip tone="late">Late</Chip>}
-            <Btn onClick={() => (r.low ? onLow() : onGo(r.go))}>{r.button}<ArrowRight className="w-4 h-4" /></Btn>
+            <Btn onClick={() => (r.show ? onShow(r.show) : onGo(r.go))}>{r.button}<ArrowRight className="w-4 h-4" /></Btn>
           </div>
         ))}
       </div>
@@ -62,7 +63,7 @@ function ToDo({ rows, onGo, onLow }) {
   )
 }
 
-const FILTERS = { low: i => i.low, never: i => i.on_hand == null }
+const FILTERS = { zero: i => i.on_hand < 0, low: i => i.low, never: i => i.on_hand == null }
 
 export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
   const { data, isLoading, error } = useStockList(venueId)
@@ -72,8 +73,8 @@ export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
   const [search, setSearch] = useState('')
   const [only, setOnly] = useState('all')
   const items = data?.items || []
-  const n = { low: items.filter(FILTERS.low).length, never: items.filter(FILTERS.never).length }
-  // The last one below par was put right while only those were shown: everything again, never an empty list.
+  const n = { zero: items.filter(FILTERS.zero).length, low: items.filter(FILTERS.low).length, never: items.filter(FILTERS.never).length }
+  // The last one below zero or par was put right while only those were shown: everything again, never an empty list.
   const showing = n[only] ? only : 'all'
   const rows = items.filter(i => matchItem(i, search)).filter(i => showing === 'all' || FILTERS[showing](i))
   const values = !!data?.sees_values
@@ -96,12 +97,13 @@ export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
         <EmptyPage icon={Boxes} title="No items yet" text="Stock is kept for the items on the Items and prices page. Add what you buy there, then count it here." />
       ) : data && (
         <>
-          <ToDo rows={stockToDo({ counts, transfers, items, can })} onGo={onGo} onLow={() => { setSearch(''); setOnly('low') }} />
+          <ToDo rows={stockToDo({ counts, transfers, items, can })} onGo={onGo} onShow={which => { setSearch(''); setOnly(which) }} />
           <div className="flex flex-wrap gap-2 items-center">
             <div className="flex-1 min-w-[16rem]"><FindBox value={search} onChange={setSearch} placeholder="Find an item by name, code or barcode" testid="stock-search" scanTestid="stock-scan" /></div>
-            {(n.low > 0 || n.never > 0) && (
+            {(n.zero > 0 || n.low > 0 || n.never > 0) && (
               <Segmented value={showing} onChange={setOnly} label="Which items" testid="stock-which" options={[
                 { value: 'all', label: 'All items' },
+                ...(n.zero ? [{ value: 'zero', label: 'Below zero ' + n.zero }] : []),
                 ...(n.low ? [{ value: 'low', label: 'Below par ' + n.low }] : []),
                 ...(n.never ? [{ value: 'never', label: 'Not counted ' + n.never }] : []),
               ]} />

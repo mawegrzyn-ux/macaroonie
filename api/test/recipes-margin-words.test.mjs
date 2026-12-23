@@ -100,6 +100,10 @@ test('which recipe a dish uses where is a list: everywhere, then the places with
   const bare = { ...matrix, cells: Object.fromEntries(Object.entries(matrix.cells).map(([k, c]) => [k, { ...c, set: null, recipe: null }])) }
   assert.equal(w.dishSays(bare), 'No recipe yet, so it can\'t be costed.')
   assert.equal(w.dishesSays({ counts: { dishes: 3, unlinked: 1 } }), '1 of 3 dishes has no recipe yet, so it can\'t be costed.')
+  const some = { coverage: 'some' }
+  assert.equal(w.dishesSays({ counts: { dishes: 3, unlinked: 0 }, dishes: [some, { coverage: 'full' }] }), '1 dish has a recipe in some places only.', 'a recipe at one venue is not "has one"')
+  assert.equal(w.dishesSays({ counts: { dishes: 3, unlinked: 1 }, dishes: [some, some] }), '1 of 3 dishes has no recipe yet, so it can\'t be costed. 2 dishes have a recipe in some places only.')
+  assert.equal(w.dishesSays({ counts: { dishes: 3, unlinked: 0 }, dishes: [{ coverage: 'full' }] }), 'Every dish that needs a recipe has one.')
 })
 
 test('what an option does is a sentence, and one that says nothing yet says so', () => {

@@ -46,6 +46,7 @@ function NewAdjustment({ venueId, onClose }) {
   const ready = item && amount > 0 && reason.trim()
   // What on hand becomes, by the same sizes the API reads (entriesToBase()).
   const base = item && amount > 0 ? entriesToBase([{ qty: amount, unit: unit || item.default_unit }], item.units, item).qty_base : null
+  const after = base != null && item.on_hand != null ? item.on_hand + (sign === 'off' ? -base : base) : null
   return (
     <Modal title="Put a figure right" onClose={onClose} dirty={!save.isPending && !!(itemId || reason || note)} testid="stock-adjust-form"
       footer={<>
@@ -69,7 +70,8 @@ function NewAdjustment({ venueId, onClose }) {
             <div className="space-y-2">
               <Segmented value={sign} onChange={setSign} label="Take off or add" options={[{ value: 'off', label: 'Take off' }, { value: 'on', label: 'Add' }]} testid="stock-adjust-sign" />
               <QtyUnit big qty={amount} unit={unit || item.default_unit} units={item.units} onQty={setAmount} onUnit={setUnit} label={item.name} qtyTestid="stock-adjust-qty" className="max-w-sm" />
-              {base != null && item.on_hand != null && <p className="text-sm" data-testid="stock-adjust-after">On hand goes from {qty(item.on_hand, item.base_unit)} to <strong>{qty(item.on_hand + (sign === 'off' ? -base : base), item.base_unit)}</strong>.</p>}
+              {after != null && <p className="text-sm" data-testid="stock-adjust-after">On hand goes from {qty(item.on_hand, item.base_unit)} to <strong>{qty(after, item.base_unit)}</strong>.</p>}
+              {after < 0 && sign === 'off' && <p className="text-sm text-amber-800" data-testid="stock-adjust-below">That takes it below zero, and there can&apos;t be less than nothing on the shelf. Check the amount and its unit.</p>}
               {item.on_hand == null && <p className="text-sm text-amber-800">It has never been counted here. On hand starts from its first count, so an adjustment before that changes nothing.</p>}
             </div>
           </Field>

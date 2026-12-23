@@ -607,7 +607,7 @@ const SOURCES = {
       tasks.push({
         key: 'stock_count:' + v.id + ':' + s.date, area: 'stock', kind: 'stock_count_due', compliance: false,
         title: key ? 'Key items count due' + (t.due.key_list_name ? ': ' + t.due.key_list_name : '') : 'Stock count due',
-        detail: t.draft ? 'Started: carry on counting, then submit it' : weekday(s.date) + ' is the count day',
+        detail: t.draft ? 'Started: carry on counting, then send it in' : weekday(s.date) + ' is the count day',
         due: null, group: 'now',
         action: { path: '/stock?tab=counts&venue=' + v.id + (t.draft ? '&count=' + t.draft.id : ''), label: t.draft ? 'Carry on' : 'Start the count' },
       })
@@ -628,7 +628,7 @@ const SOURCES = {
       tasks.push({
         key: 'stock_approve:' + c.id, area: 'stock', kind: 'stock_count_to_approve', compliance: false,
         title: (c.kind === 'key' ? 'Key items count' : 'Stock count') + ' to approve',
-        detail: 'Submitted' + (c.submitted_by ? ' by ' + c.submitted_by : '') + (c.submitted_at ? ' on ' + shortDate(localParts(c.submitted_at, v.timezone).date) : ''),
+        detail: 'Sent in' + (c.submitted_by ? ' by ' + c.submitted_by : '') + (c.submitted_at ? ' on ' + shortDate(localParts(c.submitted_at, v.timezone).date) : ''),
         due: null, group: 'now',
         action: { path: '/stock?tab=counts&venue=' + v.id + '&count=' + c.id, label: 'Review it' },
       })
@@ -649,7 +649,7 @@ const SOURCES = {
         key: 'stock_transfer:' + x.id, area: 'stock', kind: 'stock_transfer_to_receive', compliance: false,
         title: (x.part ? 'Rest of a transfer to receive from ' : 'Transfer to receive from ') + x.from_name,
         detail: 'Transfer ' + x.number + ' · ' + x.lines + (x.lines === 1 ? ' item' : ' items') + ' · sent ' + shortDate(localParts(x.sent_at, v.timezone).date) + (x.sent_by ? ' by ' + x.sent_by : '')
-          + (x.late ? ' · in transit for ' + transitText(x.transit_hours) : ''),
+          + (x.late ? ' · on its way for ' + transitText(x.transit_hours) : ''),
         due: null, group: x.late ? 'late' : 'now',
         action: { path: '/stock?tab=transfers&venue=' + v.id + '&transfer=' + x.id, label: 'Receive it' },
       })
@@ -659,7 +659,7 @@ const SOURCES = {
       tasks.push({
         key: 'stock_transfer_late:' + x.id, area: 'stock', kind: 'stock_transfer_in_transit', compliance: false,
         title: 'Transfer to ' + x.to_name + ' not received yet',
-        detail: 'Transfer ' + x.number + ' · in transit for ' + transitText(x.transit_hours) + ' · ask ' + x.to_name + ' to receive it, or cancel it',
+        detail: 'Transfer ' + x.number + ' · on its way for ' + transitText(x.transit_hours) + ' · ask ' + x.to_name + ' to receive it, or cancel it',
         due: null, group: 'late',
         action: { path: '/stock?tab=transfers&venue=' + v.id + '&transfer=' + x.id, label: 'Look at it' },
       })
@@ -669,7 +669,7 @@ const SOURCES = {
       tasks.push({
         key: 'stock_transfer_arrived:' + x.id, area: 'stock', kind: 'stock_transfer_arrived', compliance: false,
         title: 'Transfer ' + x.number + ' arrived at ' + x.to_name,
-        detail: (x.short_lines ? plural(x.short_lines, 'item') + ' short: lost in transit' : 'All of it arrived')
+        detail: (x.short_lines ? plural(x.short_lines, 'item') + ' short: lost on the way' : 'All of it arrived')
           + ' · received ' + shortDate(localParts(x.received_at, v.timezone).date) + (x.received_by ? ' by ' + x.received_by : ''),
         due: null, group: 'later',
         action: { path: '/stock?tab=transfers&venue=' + v.id + '&transfer=' + x.id, label: 'Look at it' },
@@ -719,7 +719,7 @@ const SOURCES = {
     if (!r.can_decide || (!r.count && !kcal)) return []
     const latest = [r.latest_at, r.calories?.latest_at].filter(Boolean).map(t => new Date(t).getTime()).sort((a, b) => b - a)[0]
     const dishes = r.dishes.map(d => d.dish)
-    const what = [r.count ? plural(r.count, 'dish', 'dishes') + '\' allergens' : null, kcal ? plural(kcal, 'calorie figure') : null].filter(Boolean).join(' and ')
+    const what = [r.count ? plural(r.count, 'dish\'s', 'dishes\'') + ' allergens' : null, kcal ? plural(kcal, 'calorie figure') : null].filter(Boolean).join(' and ')
     return [{
       key: 'allergen_checks:' + v.id + ':' + (latest || 0), area: 'allergen_checks', kind: 'allergen_checks_to_review', compliance: false,
       title: 'Allergen checks to review',

@@ -25,7 +25,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, ListChecks, Pencil, Plus, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn, Check, Chip, ConfirmDelete, Drawer, ErrorNote, Field, IconBtn, Modal, Pick, SaveRow, Section, Segmented, SortableRows, inputCls } from '@/components/kit'
 import { NumInput } from '@/components/purchasing/shared'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
@@ -46,6 +46,15 @@ const PARTS = [
 function useStockSettings() {
   const api = useApi()
   return useQuery({ queryKey: ['stock', 'settings'], queryFn: () => api.get('/stock/settings') })
+}
+
+/** For a settings save's onSuccess: what the server kept is shown at once, then everything that reads it is asked for again. */
+function useTook(queryKey = ['stock']) {
+  const qc = useQueryClient()
+  return changes => {
+    qc.setQueryData(['stock', 'settings'], s => s && { ...s, ...changes(s) })
+    return qc.invalidateQueries({ queryKey })
+  }
 }
 
 /** Items in the order they are counted, with a search to add more and a cross to take one off; Save sends the whole list. */
@@ -110,6 +119,9 @@ function Areas({ venueId, venue, canManage }) {
   const order = useMutation({ mutationFn: ids => api.put(`/stock/venues/${venueId}/areas/order`, { ids }), onSettled: done })
   const saveItems = useMutation({ mutationFn: ({ id, item_ids }) => api.put(`/stock/areas/${id}/items`, { item_ids }), onSuccess: () => { setEditing(null); done() } })
   const items = useMemo(() => areas || [], [areas])
+  // A name typed and not saved: leaving asks.
+  const was = renaming && items.find(a => a.id === renaming.id)?.name
+  useUnsavedWork((!!name.trim() && !add.isPending) || (!!renaming && renaming.name.trim() !== was && !rename.isPending))
   return (
     <Section title={'Storage areas' + (venue ? ' at ' + venue : '')} hint="Walk-in, dry store, bar. A count goes area by area, in this order. Something kept in two areas is counted in both, and the count adds them up.">
       <div className="space-y-3" data-testid="stock-areas">
@@ -201,11 +213,11 @@ function KeyLists({ venueId, venue, canManage }) {
 /** How counts are approved and taken, and refunds on other tills: the group's, saved whole. */
 function CountingRules({ canManage }) {
   const api = useApi()
-  const qc = useQueryClient()
+  const took = useTook()
   const { data, error } = useStockSettings()
   const saved = data && { second_person_approves: data.second_person_approves, blind_count: data.blind_count, refunds_return_stock: data.refunds_return_stock }
-  const { value, dirty, set } = useEdits(saved)
-  const save = useMutation({ mutationFn: b => api.put('/stock/settings', b), onSuccess: () => qc.invalidateQueries({ queryKey: ['stock'] }) })
+  const { value, dirty, set, sending } = useEdits(saved)
+  const save = useMutation({ mutationFn: b => api.put('/stock/settings', b), onSuccess: kept => took(() => kept) })
   return (
     <Section title="Counting rules" hint="For every venue.">
       {!value ? (error ? <ErrorNote error={error} /> : <Spinner />) : (
@@ -215,7 +227,7 @@ function CountingRules({ canManage }) {
             <Check checked={value.blind_count} onChange={v => set({ blind_count: v })} label="Blind counts" hint="What is expected stays hidden while counting, so people count what is there. It shows once the count is sent in." />
             <Check checked={value.refunds_return_stock} onChange={v => set({ refunds_return_stock: v })} label="Refunds on other tills give stock back" hint="Leave it off when the food was made and eaten anyway. Switched on, a refund on Loyverse or Square puts back what the dish used." />
           </ReadOnlyFieldset>
-          {canManage && <SaveRow testid="stock-approval-save-row" dirty={dirty} mutation={save} onSave={() => save.mutate(value)} label={<span data-testid="stock-approval-save">Save counting rules</span>} />}
+          {canManage && <SaveRow testid="stock-approval-save-row" dirty={dirty} mutation={save} onSave={() => save.mutate(value, sending(value))} label={<span data-testid="stock-approval-save">Save counting rules</span>} />}
         </div>
       )}
     </Section>
@@ -229,10 +241,11 @@ const rotaBody = rota => Object.entries(rota).filter(([, v]) => v).map(([d, v]) 
 /** The venue's own settings are saved whole (rota and par_mode): each part sends the other as it is saved. */
 function useVenueSettings(venueId) {
   const api = useApi()
-  const qc = useQueryClient()
+  const took = useTook(['stock', 'settings'])
   const { data, error } = useStockSettings()
   const mine = data?.venues?.find(v => v.venue_id === venueId)
-  const save = useMutation({ mutationFn: b => api.put(`/stock/venues/${venueId}/settings`, b), onSuccess: () => qc.invalidateQueries({ queryKey: ['stock', 'settings'] }) })
+  const save = useMutation({ mutationFn: b => api.put(`/stock/venues/${venueId}/settings`, b), 
+    onSuccess: kept => took(s => ({ venues: s.venues.map(v => (v.venue_id === kept.venue_id ? { ...v, ...kept } : v)) })) })
   return { mine, error, save }
 }
 
@@ -245,7 +258,7 @@ function CountDays({ venueId, canManage }) {
   const api = useApi()
   const { mine, error, save } = useVenueSettings(venueId)
   const lists = useQuery({ queryKey: ['stock', 'key-lists', venueId], queryFn: () => api.get('/stock/key-lists?venue=' + venueId) })
-  const { value, dirty, set } = useEdits(mine && { rota: rotaOf(mine) })
+  const { value, dirty, set, sending } = useEdits(mine && { rota: rotaOf(mine) })
   const day = (d, v) => { const { [d]: was, ...rest } = value.rota; set({ rota: v ? { ...rest, [d]: v } : rest }) }
   const options = [{ value: '', label: 'No count' }, { value: 'full', label: 'Full count' },
     ...(lists.data || []).map(l => ({ value: l.id, label: 'Key items: ' + l.name + (l.venue_id ? '' : ' (every venue)') }))]
@@ -263,7 +276,7 @@ function CountDays({ venueId, canManage }) {
             </div>
           </ReadOnlyFieldset>
           <ErrorNote error={lists.error} />
-          {canManage && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ rota: rotaBody(value.rota), par_mode: mine.par_mode ?? null })} label={<span data-testid="stock-count-day-save">Save count days</span>} />}
+          {canManage && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ rota: rotaBody(value.rota), par_mode: mine.par_mode ?? null }, sending(value))} label={<span data-testid="stock-count-day-save">Save count days</span>} />}
         </div>
       )}
     </Section>
@@ -273,21 +286,21 @@ function CountDays({ venueId, canManage }) {
 /** How the venue's order lists read their pars (phase 5): up to par, the par as it is, or up to par once counted. */
 function Pars({ venueId, canManage }) {
   const { mine, error, save } = useVenueSettings(venueId)
-  const { value, dirty, set } = useEdits(mine && { par_mode: mine.par_mode ?? '' })
+  const { value, dirty, set, sending } = useEdits(mine && { par_mode: mine.par_mode ?? '' })
   return (
     <Section title={'Pars on order lists' + (mine ? ' at ' + mine.name : '')} hint="What Fill to par on an order asks for.">
       {!value ? (error ? <ErrorNote error={error} /> : <Spinner />) : (
         <div className="space-y-4">
           <ReadOnlyFieldset disabled={!canManage}>
-            <Field label="Fill to par orders">
+            <Field label="Fill to par orders" hint={value.par_mode ? undefined : mine.counted ? 'Stock has been counted here, so now it is up to the par.' : 'Nothing has been counted here yet, so for now it is the whole par.'}>
               <Pick value={value.par_mode} onChange={v => set({ par_mode: v })} label="Fill to par orders" data-testid="stock-par-mode" className="w-full sm:w-auto" options={[
-                { value: '', label: 'The par until there is an approved count, then up to the par' + (mine.counted ? ' (it is now)' : '') },
+                { value: '', label: 'Up to the par once stock is counted here, the whole par before that' },
                 { value: 'up_to', label: 'Up to the par: less what is on hand and on order' },
-                { value: 'order', label: 'The par itself, whatever is on the shelf' },
+                { value: 'order', label: 'The whole par, whatever is on the shelf' },
               ]} />
             </Field>
           </ReadOnlyFieldset>
-          {canManage && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ rota: rotaBody(rotaOf(mine)), par_mode: value.par_mode || null })} label={<span data-testid="stock-par-mode-save">Save pars</span>} />}
+          {canManage && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ rota: rotaBody(rotaOf(mine)), par_mode: value.par_mode || null }, sending(value))} label={<span data-testid="stock-par-mode-save">Save pars</span>} />}
         </div>
       )}
     </Section>
@@ -332,6 +345,8 @@ function WasteReasons({ canManage }) {
   const add = useMutation({ mutationFn: b => api.post('/stock/waste-reasons', b), onSuccess: (_, b) => { setName(x => (x.trim() === b.name ? '' : x)); done() } })
   const remove = useMutation({ mutationFn: id => api.delete('/stock/waste-reasons/' + id), onSuccess: done })
   const order = useMutation({ mutationFn: ids => api.put('/stock/waste-reasons/order', { ids }), onSettled: done })
+  // A reason typed and not added: leaving asks.
+  useUnsavedWork(!!name.trim() && !add.isPending)
   const items = useMemo(() => reasons || [], [reasons])
   return (
     <Section title="Waste reasons" hint="For every venue, in the order the waste form shows them. Spoilage is gone off or out of date, preparation is lost in the kitchen, plate is what guests leave or send back.">
@@ -366,12 +381,12 @@ function WasteReasons({ canManage }) {
 /** The variance band (phase 6a): when a venue's period, and an item in it, is flagged. Saved on its own. */
 function VarianceBand({ canManage }) {
   const api = useApi()
-  const qc = useQueryClient()
+  const took = useTook()
   const { data, error } = useStockSettings()
-  const { value, dirty, set } = useEdits(data?.variance)
+  const { value, dirty, set, sending } = useEdits(data?.variance)
   const save = useMutation({
     mutationFn: v => api.put('/stock/variance-settings', { band_pct: Number(v.band_pct), item_pct: Number(v.item_pct), item_pounds: Number(v.item_pounds) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['stock'] }),
+    onSuccess: kept => took(() => ({ variance: kept })),
   })
   const bad = value && ['band_pct', 'item_pct', 'item_pounds'].some(k => value[k] == null || !Number.isFinite(Number(value[k])) || Number(value[k]) < 0)
   const box = (key, label) => <NumInput value={value[key]} onChange={v => set({ [key]: v })} className="w-20 text-center" aria-label={label} data-testid={'variance-band-' + key} />
@@ -384,7 +399,7 @@ function VarianceBand({ canManage }) {
             <p className="flex flex-wrap items-center gap-2">Flag an item when more than {box('item_pct', 'Percent of what sales took')} % of what sales took, and more than £ {box('item_pounds', 'Pounds')}, can&apos;t be explained.</p>
           </ReadOnlyFieldset>
           <p className="text-[13px] text-muted-foreground">An item has to be over both, missing or over. Most groups start at 1%, 3% and £50.</p>
-          {canManage && <SaveRow dirty={!!dirty} mutation={save} disabled={!!bad} refused={bad ? <span className="text-amber-800">Fill in every number first.</span> : null} onSave={() => save.mutate(value)} label={<span data-testid="variance-band-save">Save limits</span>} />}
+          {canManage && <SaveRow dirty={!!dirty} mutation={save} disabled={!!bad} refused={bad ? <span className="text-amber-800">Fill in every number first.</span> : null} onSave={() => save.mutate(value, sending(value))} label={<span data-testid="variance-band-save">Save limits</span>} />}
         </div>
       )}
     </Section>
@@ -395,10 +410,10 @@ function VarianceBand({ canManage }) {
 // before what is on hand and on order is taken off. Saved on its own (PUT /api/stock/forecast-settings).
 function Buffer({ canManage }) {
   const api = useApi()
-  const qc = useQueryClient()
+  const took = useTook()
   const { data, error } = useStockSettings()
-  const { value, dirty, set } = useEdits(data?.buffer_pct == null ? null : { buffer_pct: Number(data.buffer_pct) })
-  const save = useMutation({ mutationFn: v => api.put('/stock/forecast-settings', { buffer_pct: Number(v.buffer_pct) }), onSuccess: () => qc.invalidateQueries({ queryKey: ['stock'] }) })
+  const { value, dirty, set, sending } = useEdits(data?.buffer_pct == null ? null : { buffer_pct: Number(data.buffer_pct) })
+  const save = useMutation({ mutationFn: v => api.put('/stock/forecast-settings', { buffer_pct: Number(v.buffer_pct) }), onSuccess: kept => took(() => kept) })
   const problem = value ? bufferProblem(value.buffer_pct) : null
   return (
     <Section title="Suggested orders" hint="For every venue.">
@@ -408,7 +423,7 @@ function Buffer({ canManage }) {
             <p className="flex flex-wrap items-center gap-2">Order <NumInput value={value.buffer_pct} onChange={v => set({ buffer_pct: v })} className="w-20 text-center" aria-label="Percent more than the forecast" data-testid="stock-buffer-pct" /> % more than sales are forecast to use, to be safe.</p>
           </ReadOnlyFieldset>
           <p className="text-[13px] text-muted-foreground">Suggest on an order adds it to the forecast up to the delivery after next, then takes off what is on hand and on order. It is 10% unless you change it.</p>
-          {canManage && <SaveRow dirty={dirty} mutation={save} disabled={!!problem} refused={problem ? <span className="text-amber-800">{problem}.</span> : null} onSave={() => save.mutate(value)} label={<span data-testid="stock-buffer-save">Save the extra</span>} />}
+          {canManage && <SaveRow dirty={dirty} mutation={save} disabled={!!problem} refused={problem ? <span className="text-amber-800">{problem}.</span> : null} onSave={() => save.mutate(value, sending(value))} label={<span data-testid="stock-buffer-save">Save the extra</span>} />}
         </div>
       )}
     </Section>

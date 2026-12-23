@@ -113,7 +113,7 @@ export default function Usage({ venueId, canManage }) {
                       {u.gaps.map(g => <span key={g.text} className="block text-[13px]"><span className="text-amber-800">{g.text}.</span>{g.fix ? ' ' + g.fix : ''}</span>)}
                     </span>
                     {u.dish_id && <Link to={'/recipes?tab=dishes&dish=' + u.dish_id} className={btnCls('plain')}>Open the dish<ArrowRight className="w-4 h-4" /></Link>}
-                    {!u.dish_id && u.channels.some(c => c === 'imported' || c === 'gloriafood') && <Link to="/item-mapping" className={btnCls('plain')}>Item mapping<ArrowRight className="w-4 h-4" /></Link>}
+                    {!u.dish_id && u.channels.includes('imported') && <Link to="/integrations/mapping" className={btnCls('plain')}>Item mapping<ArrowRight className="w-4 h-4" /></Link>}
                   </div>
                 ))}
                 {uncosted.length > FEW && !every && <div className="p-2"><Btn kind="quiet" onClick={() => setEvery(true)}>Show all {uncosted.length}</Btn></div>}
