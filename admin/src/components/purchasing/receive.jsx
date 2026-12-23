@@ -9,8 +9,12 @@
 //
 // Everything typed is kept on this device until it is saved (receiveKeep.js), so a
 // phone that sleeps, a page loaded again or a wrong tap loses nothing, and a save whose
-// answer never came is looked up before it is sent again. Book it in is never a dead
-// button: with something left to do it goes to it and says what.
+// answer never came is looked up before it is sent again. Two people at one delivery:
+// the form works on the order as it was when it opened, and that goes with it
+// (po.stamp). Once somebody else has booked it in or corrected it theirs stays, and this
+// one says who and when; once the order was changed the person sees it first, then
+// carries on. Book it in is never a dead button: with something left to do it goes to it
+// and says what.
 
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -18,12 +22,13 @@ import { CheckCircle2, Circle, PackageCheck, Sparkles, WifiOff } from 'lucide-re
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Btn, Chip, ConfirmDelete, DateButton, ErrorNote, Field, Note, Section, Segmented, inputCls, pickedCls } from '@/components/kit'
+import { Ask, Btn, Chip, ConfirmDelete, DateButton, ErrorNote, Field, Note, Section, Segmented, inputCls, pickedCls } from '@/components/kit'
 import { answersNow } from '@/components/kit/rules'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { QtyStepper, NumInput, StorageBadge, money, fmtDate, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
-import { orderTotals, fmtNum, receiveStatusFor, RECEIVE_STATUSES, addDays, nowAt } from '@shared/procurement.js'
+import { orderTotals, fmtNum, receiveStatusFor, RECEIVE_STATUSES, addDays, nowAt, arrivedQty, withArrived } from '@shared/procurement.js'
+import { leaveGuarded } from '@shared/signIn.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import {
   InvoiceReader, readingToForm, extraOf, extraProblem, InvoiceLineNote, ExtrasSection, ItemPickModal, manualExtra,
@@ -32,20 +37,25 @@ import {
 import { OrdersHead } from './head'
 import { EndBar, useOnline } from './deliveryParts'
 import { TEMP_WORDS, bookingLeft, bookingSays, count, nearTime, packWords, tempProblem } from './deliveryWords'
-import { beforeAgain, dropKept, keep, keepKey, readKept } from './receiveKeep'
+import { beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, sameDelivery, takenSays } from './receiveKeep'
 
 // How far back a delivery without an order can be booked in (as the API).
 const NO_ORDER_DAYS = 31
 const COLD = ['chilled', 'frozen']
 
-/** The form as it opens: what was ordered, or what was booked in before. Nothing is ticked on an order not booked in yet. */
+/**
+ * The form as it opens: what was ordered, or what was booked in before. Nothing is ticked on an order not booked in
+ * yet; one booked in was counted (`changed`), so an invoice read for it later says what was charged and changes no count.
+ */
 function startForm(po) {
   const prev = po.delivery_check
   const wasTemp = storage => prev?.items?.find(i => i.temp_c != null && po.lines.find(l => l.item_name === i.name)?.storage === storage)?.temp_c ?? null
+  // A word the quantity says by itself isn't held: 3 of 4 typed on a line that came in full is Short, not OK.
+  const said = l => (l.receive_status && l.receive_status !== (po.no_order ? 'ok' : receiveStatusFor(l.qty, l.received_qty)) ? l.receive_status : null)
   return {
     rows: Object.fromEntries(po.lines.map(l => [l.id, {
-      received_qty: l.received_qty ?? (l.added_on_receipt ? 0 : l.qty), status: l.receive_status || null, note: l.receive_note || '',
-      ticked: po.status === 'received', changed: false,
+      received_qty: arrivedQty(l.received_qty ?? (l.added_on_receipt ? 0 : l.qty), l.receive_status), status: said(l), note: l.receive_note || '',
+      ticked: po.status === 'received', changed: po.status === 'received',
     }])),
     chk: {
       packaging_ok: prev?.packaging_ok ?? true, damage_ok: prev?.damage_ok ?? true, quality_ok: prev?.quality_ok ?? true,
@@ -123,7 +133,7 @@ function ArrivedLine({ l, r, auto, noOrder, wanted, missing, set, children }) {
             {name}
             {!(came > 0) && <span className="block text-[13px] text-red-700">Comes off the delivery when you save</span>}
           </div>
-          <QtyStepper value={r.received_qty} onChange={v => set({ received_qty: v })} label={l.item_name} />
+          <QtyStepper value={r.received_qty} onChange={v => set({ ...withArrived(r, v), changed: true })} label={l.item_name} />
         </div>
         {children}
       </div>
@@ -151,7 +161,7 @@ function ArrivedLine({ l, r, auto, noOrder, wanted, missing, set, children }) {
       {open && (
         <div className="pl-4 sm:pl-[3.75rem] pr-4 pb-3 space-y-3" data-testid="receive-changing">
           <Field group label={'How many came?' + (ordered != null ? ' ' + fmtNum(ordered) + (ordered === 1 ? ' was' : ' were') + ' ordered.' : '')}>
-            <QtyStepper value={r.received_qty} onChange={v => set({ received_qty: v, ticked: true, changed: true })} label={l.item_name} />
+            <QtyStepper value={r.received_qty} onChange={v => set({ ...withArrived(r, v), ticked: true, changed: true })} label={l.item_name} />
           </Field>
           <div className="flex flex-wrap gap-2" role="group" aria-label={'How ' + l.item_name + ' came'}>
             {RECEIVE_STATUSES.map(s => (
@@ -171,25 +181,26 @@ function ArrivedLine({ l, r, auto, noOrder, wanted, missing, set, children }) {
   )
 }
 
-export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
+export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false }) {
   const api = useApi()
+  // The order as it was when this opened. live: as it is now, read again behind the form.
+  const [po] = useState(live)
   const qc = useQueryClient()
   const leave = useLeaveQuestion()
   const online = useOnline()
   const { data: ai } = useAiStatus()
-  const prices = !!po.show_prices
+  const prices = !!live.show_prices
   const canSetup = !!meta?.can_setup
   // A delivery without an order (migration 238): new (no id yet) or being corrected. Its lines are what
   // arrived; the day it came can be set.
   const noOrder = !!po.no_order
   const isNew = noOrder && !po.id
   const key = keepKey(po)
-  const [first] = useState(() => readKept(key))
-  const [f, setF] = useState(() => {
-    const s = startForm(po)
-    return first ? { ...s, ...first.form, rows: { ...s.rows, ...first.form.rows } } : s
-  })
-  const [fresh] = useState(() => JSON.stringify(startForm(po)))
+  const [first] = useState(() => keptFor(po))
+  const [start] = useState(() => startForm(po))
+  const [f, setF] = useState(() => (first ? formFromKept(first.form, start, po) : start))
+  const [fresh] = useState(() => JSON.stringify(start))
+  const correcting = !isNew && po.status === 'received'
   const [carriedOn, setCarriedOn] = useState(!!first)
   const [reader, setReader] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -197,6 +208,10 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
   const [keptHere, setKeptHere] = useState(true)
   // The last try had no answer and got there after all, and something was changed since.
   const [gotThere, setGotThere] = useState(null)
+  // Somebody else booked it in, corrected it or changed the order since this was opened: { by, at, corrected } or { changed }.
+  const [taken, setTaken] = useState(null)
+  // On the phone, whose pages have no question of their own (leaveGuard.jsx): the way out that waits for one.
+  const [leaving, setLeaving] = useState(null)
   const sent = useRef(first?.sent || null)
   const finished = useRef(false)
   const here = useRef(true)
@@ -213,7 +228,7 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
   const touched = typed !== fresh
   const latest = useRef(f)
   latest.current = f
-  const remember = () => setKeptHere(keep(key, { form: latest.current, sent: sent.current, status: po.status, supplier: { id: po.supplier_id, name: po.supplier_name } }))
+  const remember = () => setKeptHere(keep(key, { form: formToKeep(latest.current, start, po), sent: sent.current, stamp: po.stamp, supplier: { id: po.supplier_id, name: po.supplier_name } }))
   useEffect(() => {
     if (finished.current) return
     // Why it was refused may not hold any more once something is changed.
@@ -224,13 +239,34 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
   }, [typed])
   // Only a device that can't keep it (a private window) has something to lose.
   useUnsavedWork(touched && !keptHere)
-  const startAgain = () => { sent.current = null; dropKept(key); setF(startForm(po)); setCarriedOn(false); setTried(false); save.reset() }
+  const startAgain = () => { sent.current = null; dropKept(key); setF(start); setCarriedOn(false); setTried(false); save.reset() }
+  const goOut = go => { if (phone && leaveGuarded(window)) setLeaving(() => go); else leave(go) }
+
+  // The last try got there after all: it is booked in, and nothing is sent again.
+  const settled = there => {
+    if (finished.current) return
+    finished.current = true
+    dropKept(key)
+    if (!here.current) return
+    if (JSON.stringify(bodyNow.current()) === JSON.stringify(sent.current?.body)) onSaved(there)
+    else setGotThere(there)
+  }
+  const takenBy = x => { setWaits(false); setTaken(x) }
+  // Left with no answer and opened again: whether it got there is looked up before anything is typed twice.
+  useEffect(() => {
+    if (first?.sent) beforeAgain(api, po, first.sent).then(there => { if (there && !save.isPending) settled(there) }, () => { /* no connection: the next try looks */ })
+  }, [])
+  // The order read again while this is open, and it is something else now.
+  useEffect(() => {
+    if (isNew || finished.current || save.isPending || live.stamp === po.stamp) return
+    if (sent.current && sameDelivery(live, sent.current.body)) settled(live)
+    else takenBy(live.status === 'received' ? { by: live.received_by, at: correcting ? live.updated_at : live.received_at, corrected: correcting } : { changed: true })
+  }, [live.stamp])
 
   // ── What is on the form ──
-  // A line the form hasn't seen (the order read again with lines added on receipt) reads as what was saved for it.
-  const rowOf = l => f.rows[l.id] || { received_qty: l.received_qty ?? 0, status: l.receive_status || null, note: l.receive_note || '', ticked: true }
+  const rowOf = l => f.rows[l.id]
   const set = patch => setF(x => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }))
-  const setRow = (l, patch) => set(x => ({ rows: { ...x.rows, [l.id]: { ...rowOf(l), ...x.rows[l.id], ...patch } } }))
+  const setRow = (l, patch) => set(x => ({ rows: { ...x.rows, [l.id]: { ...x.rows[l.id], ...patch } } }))
   const setC = patch => set(x => ({ chk: { ...x.chk, ...patch } }))
   const setExtras = fn => set(x => ({ extras: fn(x.extras) }))
   const { chk, extras, lineInv, missing, reading } = f
@@ -276,7 +312,7 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
       missing: x.missing.filter(id => id !== lineId),
     }))
   }
-  const tickAll = () => set(x => ({ rows: { ...x.rows, ...Object.fromEntries(po.lines.map(l => [l.id, { ...rowOf(l), ...x.rows[l.id], ticked: true }])) } }))
+  const tickAll = () => set(x => ({ rows: { ...x.rows, ...Object.fromEntries(po.lines.map(l => [l.id, { ...x.rows[l.id], ticked: true }])) } }))
 
   const added = extras.filter(x => x.mode === 'add' && x.item)
   const arrived = [
@@ -318,7 +354,7 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
     lines: added.filter(x => x.qty > 0).map(addLine),
     check: check(),
   } : {
-    notes: f.notes,
+    stamp: po.stamp, notes: f.notes,
     ...(reading ? { invoice_id: reading.invoice.id } : {}),
     ...(noOrder && f.day !== po.delivery_date ? { received_date: f.day } : {}),
     lines: po.lines.map(l => {
@@ -334,6 +370,8 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
     add: added.filter(x => x.qty > 0).map(addLine),
     check: check(),
   })
+  const bodyNow = useRef(toSend)
+  bodyNow.current = toSend
   const save = useMutation({
     // With no connection it fails at once and says so, rather than spin: what was typed is kept, and it is tried again.
     networkMode: 'always',
@@ -348,10 +386,16 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
       } catch (err) {
         // Refused: nothing was saved. With no answer it may have been, and the next try looks first.
         if (err?.status && err.status < 500) { sent.current = null; remember() }
+        const { code, by, at, corrected } = err?.body || {}
+        if (['booked_in', 'changed_meanwhile'].includes(code)) {
+          takenBy(code === 'booked_in' ? { by, at, corrected } : { changed: true })
+          qc.invalidateQueries({ queryKey: ['purchase-order', po.id] })
+        }
         throw err
       }
     },
     onSuccess: ({ saved, asSent }) => {
+      if (finished.current) return
       finished.current = true
       dropKept(key)
       if (!here.current) {
@@ -362,10 +406,10 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
     },
     onError: err => setWaits(!err?.status),
   })
-  useEffect(() => { if (online && waits && !save.isPending) save.mutate() }, [online])
+  useEffect(() => { if (online && waits && !taken && !save.isPending) save.mutate() }, [online])
   const goTo = part => top.current?.querySelector('[data-part="' + part + '"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   const bookIn = () => {
-    if (finished.current) return
+    if (finished.current || taken) return
     if (left.length) { setTried(true); goTo(left[0].key) }
     else save.mutate()
   }
@@ -373,16 +417,20 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
 
   const inv = reading?.invoice
   const charges = inv ? inv.lines.filter(l => l.is_charge) : []
-  const correcting = !isNew && po.status === 'received'
   const what = correcting ? 'Save the correction' : 'Book it in'
-  const day = noOrder ? f.day : now.date
+  // The day of the food safety check: a correction stays on the day the goods came.
+  const day = noOrder ? f.day : (correcting && po.delivery_check?.delivery_date) || now.date
   return (
-    <div className={cn('space-y-4 scroll-mt-4', phone && 'pb-44')} role="region" aria-label="Book in delivery" data-testid="receive-form" ref={top}>
-      <OrdersHead title={(correcting ? 'Correct ' : 'Book in ') + po.supplier_name} says={bookingSays(po, now)}>
+    <div className={cn('space-y-4 scroll-mt-4', phone && 'pb-44')} role="region" aria-label={correcting ? 'Correct the delivery' : 'Book it in'} data-testid="receive-form" ref={top}>
+      <OrdersHead title={(correcting ? 'Correct ' : 'Book in ') + po.supplier_name} says={taken ? '' : bookingSays(po, now)}>
         {/* It opens where Book it in was: the second tap of a double tap on that doesn't close it again. */}
-        <Btn onClick={() => { if (answersNow(openedAt.current, Date.now())) leave(onClose) }} data-testid="receive-back">{isNew ? 'All orders' : 'Back to the order'}</Btn>
+        <Btn onClick={() => { if (answersNow(openedAt.current, Date.now())) goOut(onClose) }} data-testid="receive-back">{isNew ? 'All orders' : 'Back to the order'}</Btn>
       </OrdersHead>
-      {carriedOn && (
+      {leaving && (
+        <Ask title="Leave without saving?" testid="receive-leave" text={keptHere ? 'The photos you picked aren\'t read yet, so they are lost. What you typed stays on this device.' : 'What you typed here is lost.'} yes="Yes, leave" no="Stay here"
+          onYes={() => { const go = leaving; setLeaving(null); go() }} onNo={() => setLeaving(null)} />
+      )}
+      {carriedOn && !taken && !gotThere && (
         <Note tone="info" testid="receive-kept">
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex-1 min-w-[14rem]">Carrying on from what was typed on this device {nearTime(first.at, now, po.timezone)}.</span>
@@ -390,7 +438,7 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
           </div>
         </Note>
       )}
-      <fieldset disabled={save.isPending || !!gotThere} className="space-y-4 min-w-0">
+      <fieldset disabled={save.isPending || !!gotThere || !!taken} className="space-y-4 min-w-0">
         {noOrder && (
           <Section title="When it came" testid="no-order-delivery">
             <div className="grid sm:grid-cols-2 gap-4">
@@ -424,7 +472,7 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
             </div>
           </Section>
         ) : reader ? (
-          <Section title="Their invoice or delivery note" actions={<Btn kind="quiet" onClick={() => leave(() => setReader(false))}>Not now</Btn>}>
+          <Section title="Their invoice or delivery note" actions={<Btn kind="quiet" onClick={() => goOut(() => setReader(false))}>Not now</Btn>}>
             <InvoiceReader po={po} onRead={applyReading} />
           </Section>
         ) : ai?.can_chat && (
@@ -507,6 +555,11 @@ export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
           <>
             <Note className="basis-full" testid="receive-got-there">Your first try got there after all, so it is booked in. What you changed after it isn&apos;t saved: open the order and correct it.</Note>
             <Btn kind="main" className={cn(phone && 'w-full')} onClick={() => onSaved(gotThere)}>Open the order</Btn>
+          </>
+        ) : taken ? (
+          <>
+            <Note tone="late" className="basis-full" testid="receive-taken">{takenSays(taken, now, po.timezone, touched ? keptHere : null)}</Note>
+            <Btn kind="main" className={cn(phone && 'w-full')} onClick={() => { finished.current = true; if (!taken.changed) dropKept(key); onClose() }} data-testid="receive-see">{taken.changed ? 'See the order now' : 'See what was booked in'}</Btn>
           </>
         ) : (
           <>

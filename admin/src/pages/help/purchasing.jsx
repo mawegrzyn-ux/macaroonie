@@ -117,7 +117,7 @@ export function Section() {
         head={['Which price a venue orders', '']}
         rows={[
           ['The venue\'s own choice', 'Picked under Which one each venue orders, shown when an item has more than one price.'],
-          ['Else your choice', 'Tap Order this one on a price. Go back to the cheapest takes the choice away.'],
+          ['Else your choice', 'Tap Always order this one on a price. Go back to the cheapest takes the choice away.'],
           ['Else the cheapest', 'Per kg, litre or each, at that venue\'s price.'],
         ]}
       />
@@ -126,7 +126,7 @@ export function Section() {
         brand (item <em>Ketchup</em>, supplier&apos;s name <em>Heinz Tomato Ketchup</em>). Staff still order{' '}
         <em>Ketchup</em>; the supplier&apos;s name shows under it on the order form and is what they see on their copy of the
         order. For two brands from one supplier, give each its own price with its own name: staff pick between
-        them by tapping the pack, and <strong>Order this one</strong> decides which is ordered normally.
+        them by tapping the pack, and <strong>Always order this one</strong> decides which is ordered normally.
       </P>
       <P>
         <strong>Venue prices</strong> set what one venue pays when it differs from
@@ -145,7 +145,7 @@ export function Section() {
       <P>
         Deleting an item that has been ordered, is on an order being filled in, or has been counted or adjusted
         on the Stock page, switches it off instead, so those orders and stock records keep it. A price or a supplier that an open order uses (a draft with a quantity,
-        or one waiting for approval) can&apos;t be deleted: switch it off instead, and the order shows the line as
+        or one waiting for approval) can&apos;t be deleted: switch it off instead, and the order shows the item as
         needing another price (see Placing an order).
         <strong> Categories</strong>, under More, are the headings items come under on lists and orders; drag them into the order you want.
       </P>
@@ -183,11 +183,13 @@ export function Section() {
         <li><strong>Add an item</strong> finds anything you buy by its name or code. To order from another supplier, or in another pack, tap the item&apos;s pack. The amount stays the same: each choice says what it becomes, for example 3 × Bag, 5 kg (15 kg) becomes 2 × Sack, 10 kg (20 kg).</li>
         <li>The bar at the bottom says how many items from how many suppliers, the total, and who is still <strong>under their minimum</strong>. Tap <strong>Review and order</strong>.</li>
         <li>Check each supplier&apos;s <strong>delivery day</strong>: tap one of their next days, or the date for any other. Under it is when to order by. Write a note for them if you like; it starts as the venue&apos;s driver instructions. <strong>Go back</strong> keeps the days and the notes while you change a quantity.</li>
-        <li>Tap <strong>Order from</strong> and the supplier. The next page says which orders are being emailed and which are yours to send.</li>
+        <li>Tap <strong>Order from</strong> and the supplier. The next page says which orders are being emailed and which are yours to send. An email that doesn&apos;t go has <strong>Open it to send it</strong>.</li>
       </ol>
       <P>
         Every quantity is saved as you type it, and the bar says <strong>Saved</strong>. If one doesn&apos;t save, the item
-        says so with <strong>Try again</strong>, and the order can&apos;t be reviewed until it has. An order you leave
+        says so with <strong>Try again</strong>, and the order can&apos;t be reviewed until it has. A comma works as the
+        point does: 2,5 is two and a half. If somebody else changes the order while you review it, nothing is ordered: the review
+        shows what is on it now, to check again. An order you leave
         waits on the Order tab as <strong>Not finished</strong>. Amounts below a supplier&apos;s minimum, or not in
         their steps, are rounded up. Staff see prices only if their role can view Supplier orders setup.
       </P>
@@ -255,12 +257,14 @@ export function Section() {
       />
       <P>
         <strong>Find an order</strong> finds one in any state by its number, by the supplier&apos;s reference (part of it is
-        enough) or by a whole product code on it. Home lists the same late orders.
+        enough) or by a whole product code on it. An order is <em>Order 10</em> on the screen and <em>PO-00010</em> on the
+        paper, email or file a supplier gets and in reports: the same order, and either finds it. Home lists the same
+        late orders, and <strong>Book it in</strong> there opens the booking in.
       </P>
       <P>
         An order opens with its state in a sentence and one filled button, the next step: <strong>Email it</strong>,{' '}
         <strong>Send it</strong> or <strong>Book it in</strong>. Under it are the delivery day, the supplier&apos;s own reference and
-        the lines. Everything else is behind <strong>More</strong>: changing the quantities, adding items, splitting it, ordering
+        what was ordered. Everything else is behind <strong>More</strong>: changing the quantities, adding items, splitting it, ordering
         part of it from another supplier, emailing it again, <strong>Print</strong>, <strong>PDF</strong> and <strong>Excel</strong>,
         the codes and delivery details to copy, <strong>Correct the delivery</strong> (once it is booked in),{' '}
         <strong>Details and history</strong> (who asked for it, ordered it, sent it and booked it in, and when, the account number,
@@ -272,7 +276,7 @@ export function Section() {
         Made for the back door, on a phone or a tablet. Tap <strong>Book it in</strong> beside the order, then:
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Tap <strong>Everything came as ordered</strong>, or tick the lines one by one. For a line that was different, tap <strong>Change</strong>: how many came (fewer is Short), or Damaged, Substituted or Not delivered, with a note.</li>
+        <li>Tap <strong>Everything came as ordered</strong>, or tick the items one by one. For one that was different, tap <strong>Change</strong>: how many came (fewer is Short), or Damaged, Substituted or Not delivered, with a note.</li>
         <li>Type the temperature of the chilled goods (8°C or colder) and of the frozen goods (-15°C or colder). You are only asked for what came.</li>
         <li>Say if the packaging, damage or quality and dates were not right, or if you didn&apos;t accept it. When something is wrong, say what was done about it.</li>
         <li>Tap <strong>Book it in</strong>, which is always at the foot of the screen. With something left to do it takes you to it.</li>
@@ -282,7 +286,13 @@ export function Section() {
         until it is booked in: if it goes to sleep, or you go back to the list, the order says{' '}
         <strong>Carry on</strong>. With no connection you can fill it all in and tap Book it in: it is booked in by itself when the
         connection is back, if you leave the page open. Trying again never books a delivery in twice.{' '}
-        <strong>Correct the delivery</strong> (behind More) puts right one that is booked in.
+        <strong>Correct the delivery</strong> (behind More) puts right one that is booked in; its food safety check stays on the
+        day the goods came. If somebody else books it in, corrects it or changes the order while you have it open, theirs stays: it
+        says so, and one button takes you to the order as it is now.
+      </P>
+      <P>
+        If somebody else books the delivery in or corrects it while you have it open, theirs stays and what you typed isn&apos;t
+        saved. The page says who and when, with <strong>See what was booked in</strong>. If something in it is wrong, correct it there.
       </P>
       <H3>Sending an order</H3>
       <P>
@@ -292,7 +302,7 @@ export function Section() {
       <DataTable
         head={['The email', 'What it means, and what to do']}
         rows={[
-          ['Emailing it', 'It goes within a minute or so. You can leave the page. The lines can\'t change while it is being sent.'],
+          ['Emailing it', 'It goes within a minute or so. You can leave the page. The items can\'t change while it is being sent.'],
           ['Hasn\'t gone yet', 'Still waiting after a few minutes. It is tried for two hours, then stopped. If it can\'t wait, tap Send it another way: the email then doesn\'t go.'],
           ['Emailed', 'The order is Sent, with the time and the address.'],
           ['Not emailed', 'The order stays under To send and says why. Email it again, or send it another way.'],
@@ -301,8 +311,8 @@ export function Section() {
       />
       <P>
         <strong>Send it</strong>, or <strong>Send it another way</strong>, asks how the order reaches the supplier and gives you what
-        that takes: the paper to print, the PDF or the Excel file, a link to their website with the lines, the{' '}
-        <strong>Codes for quick order</strong> and the <strong>Delivery details to copy</strong>, or their phone number with the lines
+        that takes: the paper to print, the PDF or the Excel file, a link to their website with the items, the{' '}
+        <strong>Codes for quick order</strong> and the <strong>Delivery details to copy</strong>, or their phone number with the items
         to read out. Then tap <strong>Mark as sent</strong>. You can add their <strong>order reference</strong> (suppliers can be set to
         need it) and say when it went, up to 14 days back. The reference can be added or changed later on the order&apos;s page. If
         another of that supplier&apos;s orders has the same one, the order says which.
@@ -320,10 +330,10 @@ export function Section() {
       <H3>Changing an order before it goes</H3>
       <P>
         While an order waits under <strong>To send</strong>, someone with Order approval can change it, behind{' '}
-        <strong>More</strong>. <strong>Change quantities</strong>: 0 takes a line off, and an amount below the supplier&apos;s minimum or
+        <strong>More</strong>. <strong>Change quantities</strong>: 0 takes an item off, and an amount below the supplier&apos;s minimum or
         between their steps is rounded up, and says so. <strong>Add items</strong> lists what that supplier sells you: tap what to
-        add, tap Done and set how many. Added products go on at today&apos;s price for the venue. Then tap{' '}
-        <strong>Save changes</strong>. Once an order has been sent its lines can&apos;t change: cancel it and order again.
+        add, tap Done and set how many. Added items go on at today&apos;s price for the venue. Then tap{' '}
+        <strong>Save changes</strong>. Once an order has been sent its items can&apos;t change: cancel it and order again.
       </P>
       <P>
         The delivery day can be moved until the delivery is booked in. A day the supplier doesn&apos;t deliver, or one past their
@@ -422,18 +432,18 @@ export function Section() {
       <DataTable
         head={['On the invoice', 'What the form does']}
         rows={[
-          ['A line that was ordered', 'Sets how many came (fewer marks it Short) and shows the line as invoiced. A line you counted yourself keeps your count, and says when you are charged for another number. People who see prices get the invoice\'s price, with how much it differs from the ordered one, and can correct it.'],
-          ['Something else instead of what was ordered', 'Marks the ordered line Substituted, with what came instead.'],
+          ['A line that was ordered', 'Sets how many came (fewer marks it Short) and shows the line as invoiced. An item you counted yourself keeps your count, and says when you are charged for another number; so does every item of a delivery that is booked in already. People who see prices get the invoice\'s price, with how much it differs from the ordered one, and can correct it.'],
+          ['Something else instead of what was ordered', 'Marks the ordered item Substituted, with what came instead.'],
           ['Not ordered, but one of the supplier\'s products', 'Listed under On the invoice, not ordered, set to Add it: it is booked in as well.'],
-          ['Not ordered and not recognised', 'Listed there too, waiting for you: Add it (pick your item, then one of the supplier\'s packs or the pack as on the invoice; with Supplier orders setup you can make a new item), Came instead (of an ordered line), or Leave out. Each one needs an answer before you can book it in.'],
-          ['An ordered line that isn\'t on the invoice', 'Says so: check whether it came.'],
+          ['Not ordered and not recognised', 'Listed there too, waiting for you: Add it (pick your item, then one of the supplier\'s packs or the pack as on the invoice; with Supplier orders setup you can make a new item), Came instead (of an ordered item), or Leave out. Each one needs an answer before you can book it in.'],
+          ['An ordered item that isn\'t on the invoice', 'Says so: check whether it came.'],
           ['Delivery charges, deposits, discounts', 'Said under Their invoice, for people who see prices.'],
         ]}
       />
       <P>
         If Pepper matched a line wrongly, tap <strong>Not this line</strong> beside it: the invoice line moves to the list below, for
         you to say what it is. The order keeps the prices it was made at, with the invoice&apos;s prices beside them. The invoice
-        stays with the order. Lines that came without being ordered are marked Not ordered on the order&apos;s page, and for
+        stays with the order. Items that came without being ordered are marked Not ordered on the order&apos;s page, and for
         people who see prices their total is under the order&apos;s own, which stays as ordered.
       </P>
 
@@ -446,12 +456,12 @@ export function Section() {
         head={['Line', 'Choices']}
         rows={[
           ['A price that changed', 'Everywhere (the supplier\'s price), this venue only (its own price), or Keep the old price.'],
-          ['A product not in the price list', 'Add to price list: the supplier\'s name for it, code and pack come from the invoice and can be changed. You can make it the one ordered from now on, at this venue or everywhere.'],
+          ['Something not in the price list', 'Add to price list: the supplier\'s name for it, code and pack come from the invoice and can be changed. Always order this one makes it the one ordered from now on, at this venue or everywhere.'],
           ['A substitute', 'Just this time, or add it as another product for the same item (another brand from that supplier).'],
         ]}
       />
       <P>
-        Each change shows in the price&apos;s History as from the invoice. People who book deliveries in without Supplier orders
+        Each change shows in the item&apos;s <strong>Price history</strong> as from the invoice. People who book deliveries in without Supplier orders
         setup still record the invoice&apos;s prices, for a manager to look at.
       </P>
       <H3>10. Supplier codes and quick orders</H3>
@@ -466,7 +476,7 @@ export function Section() {
         rows={[
           ['The order form\'s search box', 'Items by name, our own code, any supplier\'s code (whole or part) or the supplier\'s product name.'],
           ['Add an item, Add items on an order', 'The same. A supplier\'s code typed in full offers that supplier\'s product, even when the item is usually ordered from someone else.'],
-          ['The Deliveries search', 'An order with that product code on a line (the whole code), besides their reference and our order number.'],
+          ['The Deliveries search', 'An order with that product code on it (the whole code), besides their reference and our order number.'],
           ['Items and prices', 'Items by name, code or any supplier\'s code or product name.'],
         ]}
       />
@@ -474,7 +484,7 @@ export function Section() {
         <strong>Codes for quick order</strong> (on an order to a supplier, under More) and <strong>Codes for their
         website</strong> (on an order you are filling in, behind More) give each supplier's codes with how many packs, ready for the quick order box on their website
         or app: <em>MEA161:20,POR106:7</em>, on one line or one a line (remembered on this device). Copy puts
-        them on the clipboard; <strong>CSV file</strong> downloads the same lines as code, name and quantity,
+        them on the clipboard; <strong>CSV file</strong> downloads the same as code, name and quantity,
         with no prices. Lines whose price has no product code are listed underneath to add by hand: add the
         code to the price on Items and prices and it is there next time.
       </P>
@@ -496,7 +506,7 @@ export function Section() {
         rows={[
           ['Update a supplier\'s prices', 'One supplier\'s new prices matched by their product code. Pick the supplier, then type or paste a code and a price on each line, or choose a CSV or Excel file with a Code and a Price column (their prices now come as one to change). See what changes lists every change, with one of 20% or more marked, and the codes it couldn\'t use (not found, switched off, on two products, unreadable). Update saves them into each price\'s history. A price without a code and a venue\'s own price stay as they are; a collection price column is left out (a price here is for a pack delivered).'],
           ['Check for mistakes', 'A code on two products, two items in use with one name, items nobody sells (no price from a supplier that is switched on), and prices without a product code. Tap an item to open it. Anyone who can see the page can run it.'],
-          ['Switch several items off or on', 'Tap items to pick them (or Pick all shown), then Switch off or Switch on. The window first says what will change, which items are on open orders (those lines then have to come off before the order can be sent) and which codes another item already uses (switching on waits until that is put right). Switched-off items keep their prices and history.'],
+          ['Switch several items off or on', 'Tap items to pick them (or Pick all shown), then Switch off or Switch on. The window first says what will change, which items are on open orders (they then have to come off before the order can be sent) and which codes another item already uses (switching on waits until that is put right). Switched-off items keep their prices and history.'],
         ]}
       />
       <H3>12. Bringing a supplier's basket into an order</H3>
@@ -576,16 +586,16 @@ export function Section() {
         rows={[
           ['When it came', 'Today, or the day it came (up to a month back), and their delivery note or invoice number if there is one.'],
           ['Read the invoice', 'As for an order: the supplier\'s products Pepper finds are added; anything else waits for you to add it or leave it out.'],
-          ['What came', 'Add a product: find your item and tap one of the supplier\'s packs, or give the pack as it came. Set how many came; the cross takes a line off. People who see prices can type what was paid (it starts at the price list\'s).'],
+          ['What came', 'Add an item: find it and tap one of the supplier\'s packs, or give the pack as it came. Set how many came; the cross takes one off. People who see prices can type what was paid (it starts at the price list\'s).'],
           ['The temperatures and the checks', 'The same as for any delivery. They are kept in Food safety for the day it came.'],
         ]}
       />
       <P>
         One you started and didn&apos;t save waits at the top of Deliveries, on the phone or tablet it was typed on:{' '}
         <strong>Carry on</strong>, or throw it away. Once it is booked in it is under Past orders, marked{' '}
-        <strong>No order</strong>, with what came as its lines and its total at the prices paid. It is never sent to the supplier, so
+        <strong>No order</strong>, with what came and its total at the prices paid. It is never sent to the supplier, so
         it has no Print, PDF or Excel copy, and it doesn&apos;t count as the last order. <strong>Correct the delivery</strong>{' '}
-        changes how many came (0 takes a line off), adds products or moves the day. Pepper can show these deliveries but
+        changes how many came (0 takes an item off), adds items or moves the day. Pepper can show these deliveries but
         can&apos;t book one in yet.
       </P>
       <H3>15. Barcodes on items and supplier products</H3>
@@ -608,8 +618,8 @@ export function Section() {
       <P>
         Stock on hand and counting are on a page of their own: <strong>Stock</strong> (main menu, under Stock),
         with counts by storage area, approval, adjustments and each item&apos;s history. See the Stock section of
-        this guide. Items and prices links there under More. An item below its usual amount at a venue (the
-        highest par on the venue&apos;s order lists) is marked <strong>Below par</strong> on the Stock page.
+        this guide. Items and prices links there under More. An item with less than its usual amount at a venue (the
+        highest one on the venue&apos;s order lists) says <strong>Below the usual amount</strong> on the Stock page.
       </P>
       <H3>17. Units, yield and energy for recipes</H3>
       <P>
@@ -649,11 +659,11 @@ export function Section() {
         When goods from a delivery go back to the supplier (damaged, the wrong item, short dated or poor quality),
         record a <strong>return</strong> against that delivery once it is booked in. What goes back comes off stock at
         the venue straight away, and the credit you expect for it (what you paid, before VAT) is chased until the
-        supplier&apos;s <strong>credit note</strong> comes. Marking a line Damaged when you book the delivery in stays as it
+        supplier&apos;s <strong>credit note</strong> comes. Marking an item Damaged when you book the delivery in stays as it
         was (it is the delivery check&apos;s record). A return is what you then send back.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Open the delivery (Deliveries, then Past orders). Under its lines, <strong>Sent back to</strong> the supplier lists its returns. A line that came damaged, or came as something else, offers <strong>Return it</strong>, filled in: all that is left of it, the reason and the note.</li>
+        <li>Open the delivery (Deliveries, then Past orders). Under what was ordered, <strong>Sent back to</strong> the supplier lists its returns. An item that came damaged, or came as something else, offers <strong>Return it</strong>, filled in: all that is left of it, the reason and the note.</li>
         <li>Or tap <strong>Return items</strong>: tick what goes back, set how many (never more than came, less what other returns took), pick why, add a note (Other needs one), and say whether it goes back <strong>Now</strong> or went back <strong>With the delivery</strong> (the driver took it). Tap <strong>Return</strong>.</li>
         <li>Tell the supplier: <strong>Email it</strong> sends it with a PDF (what goes back, why, the price paid and the credit you expect), or <strong>Mark as sent</strong> when they heard another way (handed to the driver, phoned, on their website). <strong>PDF</strong> and <strong>Print</strong> give the same paper.</li>
         <li>When their credit note comes, tap <strong>The credit note came</strong>: its number, its date and the amount before VAT (the amount only for people who see the prices; someone else can add it later). A different amount than expected is said. <strong>They refused it</strong>, with why, when the supplier won&apos;t credit it: the goods stay off stock.</li>
@@ -683,7 +693,7 @@ export function Section() {
       <InfoBox type="info">
         All of this can also be done by chat with Pepper (Ask Pepper): ordering, booking deliveries
         in, changing prices and importing a supplier's price list from a PDF or photo. Pepper understands
-        suppliers' codes too ("order 20 MEA161", "add 2 POR106 to PO-00012"), gives the quick order codes
+        suppliers' codes too ("order 20 MEA161", "add 2 POR106 to order 12"), gives the quick order codes
         for an order, checks the catalogue, switches several items off or on, updates a supplier's prices
         by their codes, brings a supplier's basket into an order and marks a price out of stock. See
         Pepper → Supplier orders by chat.

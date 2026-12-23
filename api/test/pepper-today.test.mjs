@@ -55,12 +55,13 @@ test('tasks are named in words: several of one kind together, different kinds as
     { key: 'f2', kind: 'fridge_check', title: 'Fridge and freezer check: Evening', detail: '0 of 1 logged' },
     { key: 'c1', kind: 'checklist', title: 'Oak Opening', detail: '0 of 1 ticked' },
     { key: 'c2', kind: 'checklist', title: 'Oak Deep clean', detail: '0 of 1 ticked · this week' },
-    { key: 'p1', kind: 'po_to_send', title: 'Send the order to Oak Fresh Co', detail: 'PO-1' },
+    { key: 'p1', kind: 'po_to_send', title: 'Send the order to Oak Fresh Co', detail: 'Order 12, for Fri 25 Dec' },
   ]
   assert.deepEqual(matchTasks(list, 'the fridge checks').map(t => t.key), ['f1', 'f2'])
   assert.deepEqual(matchTasks(list, 'temps').map(t => t.key), ['f1', 'f2'])
   assert.deepEqual(matchTasks(list, 'weekly checklist').map(t => t.key), ['c2'])
   assert.deepEqual(matchTasks(list, 'fresh co order').map(t => t.key), ['p1'])
+  assert.deepEqual([matchTasks(list, 'order 12'), matchTasks(list, 'PO-00012')].map(x => x[0].key), ['p1', 'p1'], 'by its number, as on the screen or on the paper')
   assert.throws(() => matchTasks(list, 'oak'), /More than one kind/)
   assert.throws(() => matchTasks(list, 'wages'), /No task on the list matches/)
 })

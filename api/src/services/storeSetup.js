@@ -774,8 +774,8 @@ const AREAS = {
     const stock = s.allowedModule('stock') ? await copyStock(s) : null
     const links = s.allowedModule('recipes') ? await copyTable(s, 'recipe_links', { need: ['revenue_stream_id'], set: { created_by: s.by ?? null, missing_since: null } }) : []
     return [
-      plural(sv.length, 'supplier') + ' with the same delivery days, cutoffs and slots (account numbers, delivery phones and driver instructions left blank)',
-      plural(lists.length, 'order list') + ', ' + plural(pars.length, 'par') + (pct !== 100 ? ' at ' + pct + '%' : ''),
+      plural(sv.length, 'supplier') + ' with the same delivery days, times to order by and slots (account numbers, delivery phones and driver instructions left blank)',
+      plural(lists.length, 'order list') + ', ' + plural(pars.length, 'usual amount') + (pct !== 100 ? ' at ' + pct + '%' : ''),
       prices.length ? plural(prices.length, 'price') + ' of its own' : null,
       stock,
       links.length ? plural(links.length, 'recipe') + ' of its own for its dishes' : null,

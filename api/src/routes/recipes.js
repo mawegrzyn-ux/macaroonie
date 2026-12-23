@@ -91,7 +91,7 @@ const LineBody = z.object({
   unit:          z.string().trim().min(1).max(30),
   yield_pct:     z.number().min(1).max(100).nullable().optional(),
   note:          z.string().trim().max(500).nullable().optional(),
-}).refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Each line is an inventory item or a prep recipe')
+}).refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Each line is an item or a prep recipe')
 
 // Every field of a recipe: a save (PUT) sends them all, the ones the page
 // doesn't edit too (rule 13); a new recipe (POST) may leave some out.
@@ -138,7 +138,7 @@ const LeftOutAdd = z.object({
   sub_recipe_id: uuid.nullable().optional(),
   qty:           z.number().positive().max(10000000),
   unit:          z.string().trim().min(1).max(30),
-}).strict().refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Pick an inventory item or a prep recipe')
+}).strict().refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Pick an item or a prep recipe')
 
 const DraftLine = z.object({
   item_id:       uuid.nullable().optional(),
@@ -148,7 +148,7 @@ const DraftLine = z.object({
   unit:          z.string().trim().min(1).max(30),
   yield_pct:     z.number().min(1).max(100).nullable().optional(),
   note:          z.string().trim().max(500).nullable().optional(),
-}).refine(l => [l.item_id, l.sub_recipe_id, l.new_key].filter(Boolean).length === 1, 'Each line is an inventory item or a prep recipe')
+}).refine(l => [l.item_id, l.sub_recipe_id, l.new_key].filter(Boolean).length === 1, 'Each line is an item or a prep recipe')
 const DraftRecipe = z.object({
   key:        z.string().trim().min(1).max(20),
   name:       FIELDS.name,

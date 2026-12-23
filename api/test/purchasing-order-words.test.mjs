@@ -14,10 +14,13 @@ const s = (name, next_delivery, cutoff_time, lead_days = 1) => ({ id: name, name
 const kitchen = { id: 'k', name: 'Kitchen', timezone: 'Europe/London', suppliers: [s('Harbour Fish', '2026-12-26', '11:00:00'), s('Market Greens', '2026-12-24', '14:00:00')] }
 const dry = { id: 'd', name: 'Dry store', timezone: 'Europe/London', suppliers: [s('Thames', '2026-12-28', null, 2)] }
 
-test('a typed number is read as every amount is, but part of one stays a part', () => {
+test('a typed number is read as every amount is, but one comma is the decimal point', () => {
   assert.deepEqual(numberFrom('12,50'), { text: '12,50', value: 12.5 })
   assert.deepEqual(numberFrom('£1,240.50'), { text: '1,240.50', value: 1240.5 })
-  assert.equal(numberFrom('1,250').value, 1250)
+  // A weight off a scale: never a thousand times too much.
+  assert.equal(numberFrom('2,345').value, 2.345)
+  assert.equal(numberFrom('1,').value, 1)
+  assert.equal(numberFrom('1,000,000').value, 1000000)
   assert.equal(numberFrom('0,125').value, 0.125)
   assert.equal(numberFrom(',5').value, 0.5)
   assert.equal(numberFrom('0.125').value, 0.125)
@@ -101,6 +104,7 @@ test('the usual amounts: the button, how they are read, and what filling them in
 test('Suggest says once what it filled in and why', () => {
   const note = { supplier: 'Market Greens', arrives: '2026-12-24', after: '2026-12-26', same: 2, none: ['Red chillies'] }
   assert.equal(suggestWords(note, 3), 'Suggested 3 amounts from Market Greens, to arrive Thu 24 Dec and last until Sat 26 Dec: what sales should use until then, less what is here and on its way. Check them, then OK them. Nothing is saved until you do. 2 items were already right. Nothing suggested for Red chillies: no sales use in four weeks and no usual amount.')
+  assert.match(suggestWords({ ...note, same: 1, enough: 5 }, 3), / 1 item was already right\. 5 items need none\. /)
   assert.equal(suggestWords({ ...note, same: 0, none: [] }, 0), 'Suggested from Market Greens, to arrive Thu 24 Dec and last until Sat 26 Dec.')
 })
 

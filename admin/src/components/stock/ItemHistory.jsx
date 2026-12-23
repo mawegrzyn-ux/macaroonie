@@ -46,7 +46,7 @@ export default function ItemHistory({ venueId, item, onClose }) {
       <div className="space-y-4" data-testid="stock-history">
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-3xl font-extrabold tabular-nums" data-testid="stock-history-on-hand">{now == null ? 'Not counted' : qty(now, unit)}</p>
-          {item.low && <Chip tone="due">Below par</Chip>}
+          {item.low && <Chip tone="due">Below the usual amount</Chip>}
         </div>
         <dl className="rounded-xl border bg-background px-4 py-2">
           <Fact label="Last count">{item.counted_at ? qty(item.counted, unit) + ', ' + when(item.counted_at) : 'Never. On hand starts from its first count.'}</Fact>

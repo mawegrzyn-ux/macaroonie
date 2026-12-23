@@ -103,7 +103,7 @@ export function Section() {
       <P>
         In Reports, <strong>Cost alerts</strong> is a subject (ask for &quot;price rises&quot; or &quot;cost creep&quot;),
         and the starter <strong>Dishes that crossed the cost limit</strong> lists this month&apos;s so far. Cost alerts
-        need Costing view; the supplier&apos;s name and pack beside a change need purchasing prices too.
+        need Costing view; the supplier&apos;s name and pack beside a change need View on Supplier orders setup too.
       </P>
     </section>
   )

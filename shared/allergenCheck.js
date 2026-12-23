@@ -296,7 +296,7 @@ function rollUp(entries, venueId, ctx, venueName) {
     const item = get(ctx.items, e.item_id)
     const line = { item_id: e.item_id, item: item?.name || 'An item that is gone', via: e.via, option: e.option }
     if (!item) {
-      gaps.push({ ...line, reason: 'item_gone', text: 'An ingredient of ' + (e.via[0] || 'the recipe') + ' is no longer an inventory item', fix: 'Take the line out of the recipe, or pick what it should be.' })
+      gaps.push({ ...line, reason: 'item_gone', text: 'An ingredient of ' + (e.via[0] || 'the recipe') + ' is no longer on Items and prices', fix: 'Take the line out of the recipe, or pick what it should be.' })
       continue
     }
     const p = productAt(e.item_id, venueId, ctx)
@@ -812,7 +812,7 @@ export const CHANGE_KINDS = {
   recipe: 'A recipe changed',
   link: 'Which recipe a dish uses changed',
   option_rule: 'An option\'s rule changed',
-  item: 'An inventory item changed',
+  item: 'An item changed',
   supplier: 'A supplier switched off or on, or deleted',
   // inventory.allergen-hooks-more: a menu saved (a dish added, its options or its declaration
   // changed: the Menus page, the allergen matrix, Pepper's menu tools) and a new venue.
@@ -860,7 +860,7 @@ export function changeWords(change = {}) {
     case 'recipe': return recipes ? recipes + ' changed' : 'A recipe changed'
     case 'link': return 'Which recipe ' + (change.dishes?.length ? few(change.dishes) : 'a dish') + ' uses changed'
     case 'option_rule': return (change.options?.length ? few(change.options) + ': ' : '') + 'an option\'s rule changed'
-    case 'item': return (items || 'An inventory item') + ' changed'
+    case 'item': return (items || 'An item') + ' changed'
     case 'supplier': return (change.supplier || 'A supplier') + (change.deleted ? ' deleted, with its prices' : ' switched ' + (change.on ? 'on' : 'off'))
     case 'venue': return (change.venues?.length ? few(change.venues) : 'A venue') + ' added'
     case 'menu': return 'A menu saved'

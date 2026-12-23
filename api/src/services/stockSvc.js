@@ -74,7 +74,7 @@ import { stockOnHand, countUnits, defaultCountUnit, voidReason, transferLineMove
 import { itemsOf } from '../../../shared/stockItems.js'
 import { varianceSettings } from '../../../shared/variance.js'
 import { bufferPct } from '../../../shared/forecast.js'
-import { poNumberLabel } from '../../../shared/procurement.js'
+import { itsName } from '../../../shared/procurement.js'
 import { returnNumberLabel, RETURN_REASONS } from '../../../shared/returns.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { loadCostItems } from './costingSvc.js'
@@ -154,7 +154,7 @@ async function deliveryMoves(tx, tenantId, cut) {
              (pl.received_qty * pl.pack_base_qty)::float8 AS qty_base,
              pl.received_qty::float8 AS packs, pl.pack_base_qty::float8 AS pack_base_qty,
              COALESCE(pl.invoice_price, pl.price)::float8 AS price,
-             po.id AS source_id, po.number, s.name AS supplier_name, po.received_by AS by
+             po.id AS source_id, po.number, po.no_order, s.name AS supplier_name, po.received_by AS by
         FROM purchase_order_lines pl
         JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
         JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
@@ -174,7 +174,7 @@ async function deliveryMoves(tx, tenantId, cut) {
   return rows.map(r => ({
     venue_id: r.venue_id, item_id: r.item_id, at: r.at, kind: 'delivery', qty_base: r.qty_base,
     cost_per_base: r.price / r.pack_base_qty, packs: r.packs, pack_base_qty: r.pack_base_qty, price: r.price,
-    source: { type: 'delivery', id: r.source_id, label: poNumberLabel(r.number) + (r.supplier_name ? ' from ' + r.supplier_name : '') + (r.count_id ? ' (booked in while counting: counted with it)' : '') },
+    source: { type: 'delivery', id: r.source_id, label: itsName(r) + (r.supplier_name ? ' from ' + r.supplier_name : '') + (r.count_id ? ' (booked in while counting: counted with it)' : '') },
     by: r.by, ...(r.count_id ? { booked_at: r.booked_at } : {}),
   }))
 }

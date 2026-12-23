@@ -11,13 +11,14 @@
 //   - A line that didn't get there is kept and sent again: with the next
 //     change, on Try again, when the connection is back and before the order
 //     is reviewed, which stops if it still fails.
-//   - Leaving the page sends what still waits.
+//   - Leaving the page sends what still waits. Loading it again or closing it can't be
+//     relied on to: the browser asks first while something is on its way.
 //
 //   useOrderSaver(orderId) -> { state, busy, failed, queue, flush, drop }
 //     state          item id -> 'waiting' | 'saving' | { error }; nothing once saved
 //     queue(line)    { item_id, qty, quote_id? }
 //     flush()        sends everything not saved; true once all of it is
-//     drop(itemId)   forgets a line that was taken off the order
+//     drop(itemId)   forgets a line being taken off the order -> the line, to queue again if it stays on
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -58,6 +59,7 @@ export function useOrderSaver(orderId) {
     const kept = new Map()      // item id -> a line that didn't save
     let timer = null
     let running = Promise.resolve()
+    let sending = false
     const mark = (ids, v) => setState(s => {
       const next = { ...s }
       for (const id of ids) { if (v) next[id] = v; else delete next[id] }
@@ -85,7 +87,8 @@ export function useOrderSaver(orderId) {
         const lines = [...waiting.values()]
         waiting.clear()
         mark(lines.map(l => l.item_id), 'saving')
-        const bad = await send(lines)
+        sending = true
+        const bad = await send(lines).finally(() => { sending = false })
         const failed = new Set(bad.map(b => b.line.item_id))
         const saved = lines.filter(l => !failed.has(l.item_id))
         if (saved.length) await keepCopy(saved)
@@ -117,18 +120,28 @@ export function useOrderSaver(orderId) {
         clearTimeout(timer)
         timer = setTimeout(flush, SAVE_AFTER_MS)
       },
-      drop(id) { waiting.delete(id); kept.delete(id); mark([id], null) },
+      drop(id) {
+        const line = waiting.get(id) || kept.get(id) || null
+        waiting.delete(id); kept.delete(id); mark([id], null)
+        return line
+      },
       holds: () => waiting.size + kept.size > 0,
+      busyNow: () => sending || waiting.size + kept.size > 0,
     }
   }, [qc, orderId])
   useEffect(() => {
     const send = () => { if (saver.holds()) saver.flush() }
     const hidden = () => { if (document.visibilityState === 'hidden') send() }
+    // Only the browser's own leaving: a move inside the app asks these listeners too (shared/signIn.js), and
+    // there what waits is sent.
+    const closing = e => { if (e.isTrusted && saver.busyNow()) { send(); e.preventDefault() } }
     document.addEventListener('visibilitychange', hidden)
     window.addEventListener('online', send)
+    window.addEventListener('beforeunload', closing)
     return () => {
       document.removeEventListener('visibilitychange', hidden)
       window.removeEventListener('online', send)
+      window.removeEventListener('beforeunload', closing)
       // What waits goes on leaving; the Order tab's counts are read after it.
       if (saver.holds()) saver.flush().then(() => qc.invalidateQueries({ queryKey: ['supply-orders'] }))
       else qc.invalidateQueries({ queryKey: ['supply-orders'] })

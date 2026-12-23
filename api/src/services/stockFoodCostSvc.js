@@ -346,7 +346,7 @@ export async function setupGaps(tx, tenantId, venueId, { modules = GAP_MODULES }
     })
   }
   if (unpriced?.n) {
-    gaps.push({ key: 'items_no_price', module: 'purchasing_setup', path: '/inventory', reason: unpriced.n + (unpriced.n === 1 ? ' inventory item used in recipes has' : ' inventory items used in recipes have') + ' no supplier price yet' })
+    gaps.push({ key: 'items_no_price', module: 'purchasing_setup', path: '/inventory', reason: unpriced.n + (unpriced.n === 1 ? ' item used in recipes has' : ' items used in recipes have') + ' no supplier price yet' })
   }
   return gaps
 }

@@ -122,7 +122,7 @@ test('booking a delivery in without an order: a purchase order received at once,
   assert.equal(po.delivery_check.accepted, true)
   assert.equal(po.delivery_check.temp_ok, true)
   assert.equal(po.delivery_check.corrective_action, 'Kept, credit asked')
-  assert.match(po.delivery_check.notes, /booked in without an order, 2 lines/)
+  assert.match(po.delivery_check.notes, /^Delivery \d+: booked in without an order, 2 items/)
   assert.match(po.delivery_check.notes, /Cups: Damaged \(One sleeve crushed\)/)
   assert.ok(po.delivery_check.items.every(i => i.ordered === undefined), 'nothing was ordered')
   assert.equal(po.delivery_check.items.find(i => i.name === 'Milk').temp_c, 4)

@@ -165,7 +165,7 @@ export function Section() {
           ['Corrective action needed', 'A reading (fridge, hold, cooking or delivery) is out of range with no corrective action'],
           ['A checklist', 'A checklist due today, this week or this month is not finished'],
           ['H&S action', 'An open action log entry is due today or overdue'],
-          ['Send the order to...', 'A supplier order is waiting to be sent (Late once the supplier\'s cutoff for its delivery day has passed)'],
+          ['Send the order to...', 'A supplier order is waiting to be sent (Late once the supplier\'s cut-off for its delivery day has passed)'],
           ['Book in the delivery from...', 'A supplier order sent earlier is due to arrive today, or its day has gone and it was never booked in (Late)'],
           ['Order from...', 'You fill in orders, today is the last day to order for their next delivery, and they usually deliver to this venue that weekday. It goes once the order is placed or sent for approval'],
           ['Change the order sent back', 'A manager sent an order back: change it and ask again'],

@@ -12,7 +12,7 @@ import { QtyStepper, DeliveryDayPicker, StorageBadge, money, fmtDate, IS_TOUCH, 
 import { fmtNum, addDays, splitProblem, deliveryDayProblem, nowAt, outOfStock } from '@shared/procurement.js'
 import { StockBadge, StockNote } from '@/components/purchasing/stock'
 import { DayCheck, agreedBody, dayBlocked } from './orderReview'
-import { FindBox, RowBtn, Rows, Spinner } from './deliveryParts'
+import { ChangedMeanwhile, FindBox, RowBtn, Rows, Spinner, changedMeanwhile } from './deliveryParts'
 import { count, orderNoIn, packWords } from './deliveryWords'
 
 /**
@@ -71,14 +71,19 @@ export function AddPoItemsModal({ po, added, onToggle, onClose }) {
   )
 }
 
-/** Part of an order on another day: how much of each line moves, and to which day. */
-export function SplitPoModal({ po, onClose, onSplit }) {
+/**
+ * Part of an order on another day: how much of each item moves, and to which day. po: the order as it was when
+ * this opened, kept, so `of` is what the person saw (ChangedMeanwhile). onChanged: read the order again.
+ */
+export function SplitPoModal({ po: live, onClose, onSplit, onChanged }) {
   const api = useApi()
+  const [po] = useState(live)
   const [move, setMove] = useState({})
   const [day, setDay] = useState(() => po.delivery_choices.find(d => d > po.delivery_date) || addDays(po.delivery_date, 1))
   const [agreed, setAgreed] = useState(null)
   const now = nowAt(po.timezone)
   const moved = l => Number(move[l.id]) || 0
+  const setMoved = (l, qty) => setMove(m => ({ ...m, [l.id]: qty }))
   const moving = po.lines.filter(l => moved(l) > 0)
   const any = moving.length > 0
   const everything = po.lines.every(l => moved(l) >= l.qty)
@@ -90,11 +95,12 @@ export function SplitPoModal({ po, onClose, onSplit }) {
   const badDay = dayBlocked(settings, day, now, agreed)
   const split = useMutation({
     mutationFn: () => api.post(`/purchasing/pos/${po.id}/split`, {
-      lines: moving.map(l => ({ id: l.id, qty: moved(l) })),
+      lines: moving.map(l => ({ id: l.id, qty: moved(l), of: l.qty })),
       delivery_date: day,
       ...agreedBody(agreed, deliveryDayProblem(po, day, now)),
     }),
     onSuccess: onSplit,
+    onError: onChanged,
   })
   const sent = po.status === 'sent'
   const how = sent
@@ -102,8 +108,10 @@ export function SplitPoModal({ po, onClose, onSplit }) {
       ? `${po.supplier_name} already has this order. Both parts are emailed to ${po.supplier_email} straight away, this one marked as changed.`
       : `${po.supplier_name} already has this order. Both parts go back under To send: send them again, this one marked as changed.`)
     : 'Both parts wait under To send.'
+  const title = `Split ${orderNoIn(po.number)} for another day`
+  if (changedMeanwhile(split.error)) return <ChangedMeanwhile title={title} error={split.error} onClose={onClose} />
   return (
-    <Modal title={`Split ${orderNoIn(po.number)} for another day`} onClose={onClose} dirty={any && !split.isPending}
+    <Modal title={title} onClose={onClose} dirty={any && !split.isPending}
       footer={<>
         <Btn kind="main" busy={split.isPending} disabled={!any || everything || sameDay || badSplit || badDay} onClick={() => split.mutate()} data-testid="split-po-go">
           <Scissors className="w-4 h-4" />Split into two orders
@@ -112,7 +120,7 @@ export function SplitPoModal({ po, onClose, onSplit }) {
         {split.error && <div className="basis-full"><ErrorNote error={split.error} /></div>}
       </>}>
       <p className="text-sm">
-        How much of each line comes later? It goes on a second order from {po.supplier_name}, at the same prices{po.delivery_charge > 0 ? ' and with the same delivery charge' : ''}.
+        How much of each item comes later? It goes on a second order from {po.supplier_name}, at the same prices{po.delivery_charge > 0 ? ' and with the same delivery charge' : ''}.
       </p>
       <Rows>
         {po.lines.map(l => (
@@ -125,8 +133,8 @@ export function SplitPoModal({ po, onClose, onSplit }) {
             </span>
             <span className="flex items-center gap-1">
               <QtyStepper value={moved(l)} label={l.item_name + ' that comes later'} step={l.order_multiple || 1} max={l.qty}
-                onChange={v => setMove(m => ({ ...m, [l.id]: Math.min(v, l.qty) }))} />
-              <Btn kind="quiet" onClick={() => setMove(m => ({ ...m, [l.id]: moved(l) >= l.qty ? 0 : l.qty }))}>{moved(l) >= l.qty ? 'None' : 'All'}</Btn>
+                onChange={v => setMoved(l, Math.min(v, l.qty))} />
+              <Btn kind="quiet" onClick={() => setMoved(l, moved(l) >= l.qty ? 0 : l.qty)}>{moved(l) >= l.qty ? 'None' : 'All'}</Btn>
             </span>
           </div>
         ))}
@@ -145,7 +153,7 @@ export function SplitPoModal({ po, onClose, onSplit }) {
         )}
       </div>
       {everything && <Note>That moves the whole order. Change its delivery day instead.</Note>}
-      <p className="text-sm" data-testid="split-how">{any && !everything ? count(moving.length, 'line') + (moving.length === 1 ? ' moves. ' : ' move. ') : ''}{how}</p>
+      <p className="text-sm" data-testid="split-how">{any && !everything ? count(moving.length, 'item') + (moving.length === 1 ? ' moves. ' : ' move. ') : ''}{how}</p>
     </Modal>
   )
 }

@@ -5,7 +5,7 @@
 // (chooseQuote(), unitPrice()); only what is said about them is decided here.
 // Relative imports only: api/test/purchasing-item-words.test.mjs reads this file.
 
-import { BASE_UNITS, chooseQuote, fmtNum, packParts, slotText, unitPrice } from '../../../../shared/procurement.js'
+import { BASE_UNITS, chooseQuote, fmtNum, noticeWords, packParts, slotText, unitPrice } from '../../../../shared/procurement.js'
 import { pounds } from '../../../../shared/costing.js'
 
 export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
@@ -52,7 +52,7 @@ export function importLines(r) {
     r.items_matched && count(r.items_matched, 'item') + ' you have already',
     r.quotes_created && count(r.quotes_created, 'new price'),
     r.quotes_updated && count(r.quotes_updated, 'price') + ' you have already, ' + (r.prices_changed ? r.prices_changed + (r.prices_changed === 1 ? ' of them at a new amount' : ' of them at new amounts') : 'none at a new amount'),
-    r.order_lines_converted && 'A new pack on ' + count(r.order_lines_converted, 'line') + ' of open orders, which keep the amount ordered',
+    r.order_lines_converted && 'A new pack for ' + count(r.order_lines_converted, 'item') + ' on open orders, which keep the amount ordered',
     r.suppliers_created && count(r.suppliers_created, 'new supplier'),
     r.categories_created && count(r.categories_created, 'new category', 'new categories'),
   ].filter(Boolean)
@@ -161,9 +161,6 @@ export function daysWords(days) {
   const say = i => DAY_NAMES[MON_FIRST[i]]
   return list(runs.flatMap(r => (r.length > 2 ? [say(r[0]) + ' to ' + say(r[r.length - 1])] : r.map(say))))
 }
-
-/** Days' notice in words: "the same day", "the day before", "3 days before". */
-export const noticeWords = n => (Number(n) === 0 ? 'the same day' : Number(n ?? 1) === 1 ? 'the day before' : n + ' days before')
 
 /** By when to order: "Order by 14:00 the day before". */
 export const orderBy = s => (s.cutoff_time ? 'Order by ' + hhmm(s.cutoff_time) + (Number(s.lead_days) > 1 ? ', ' : ' ') : 'Order ') + noticeWords(s.lead_days)

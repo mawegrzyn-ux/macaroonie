@@ -103,7 +103,7 @@ export default async function documentReadRoutes(app) {
       let po, lines
       if (body.po_id) {
         po = await loadPo(tx, req.tenantId, body.po_id)
-        if (po.status === 'cancelled') throw httpError(409, 'A cancelled order cannot be received')
+        if (po.status === 'cancelled') throw httpError(409, 'This order was cancelled, so it can\'t be booked in')
         lines = await loadPoLines(tx, req.tenantId, po.id)
       } else {
         // No order yet: the supplier's products are all there is to match.

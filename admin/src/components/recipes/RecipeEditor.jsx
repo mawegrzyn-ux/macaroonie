@@ -473,7 +473,7 @@ function Line({ line, live, item, prep, costs, edit, working, fresh, onChange, o
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex-1 min-w-[9rem]">
           <span className="flex items-center gap-2 font-semibold">
-            {line.sub_recipe_id ? <ChefHat className="w-4 h-4 text-muted-foreground shrink-0" aria-label="A prep recipe" /> : <Package className="w-4 h-4 text-muted-foreground shrink-0" aria-label="An inventory item" />}
+            {line.sub_recipe_id ? <ChefHat className="w-4 h-4 text-muted-foreground shrink-0" aria-label="A prep recipe" /> : <Package className="w-4 h-4 text-muted-foreground shrink-0" aria-label="An item" />}
             <span className="break-words min-w-0">{name}{thing?.is_active === false && <span className="font-normal text-muted-foreground"> (switched off)</span>}</span>
           </span>
           {says && !more && <span className="block text-sm text-muted-foreground break-words">{says}</span>}
@@ -612,7 +612,7 @@ function LeftOut({ recipe, query, blocked, onSaved }) {
                     <Plus className="w-4 h-4" /> Add {l.qty} {unitLabel(l.unit)} {p.name}{p.state === 'matched' ? '' : '?'}
                   </Btn>
                 ))}
-                {Number(l.qty) > 0 && !picks(l).length && <span className="text-sm text-muted-foreground">Nothing in the inventory is like it. Add the item there, then add it under Ingredients.</span>}
+                {Number(l.qty) > 0 && !picks(l).length && <span className="text-sm text-muted-foreground">Nothing on Items and prices is like it. Add it there, then add it under Ingredients.</span>}
               </div>
             </li>
           ))}

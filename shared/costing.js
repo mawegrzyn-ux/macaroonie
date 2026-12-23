@@ -393,7 +393,7 @@ export function recipeCost(recipe, ctx = {}, state = null) {
       const item = get(ctx.items, l.item_id)
       if (!item) {
         row.problem = 'missing'
-        gaps.push(gap(l, i, 'missing', 'This line\'s inventory item is gone', FIX.missing()))
+        gaps.push(gap(l, i, 'missing', 'This line\'s item is gone', FIX.missing()))
         return row
       }
       row.name = item.name

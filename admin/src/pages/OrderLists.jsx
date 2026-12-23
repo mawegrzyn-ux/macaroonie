@@ -245,7 +245,7 @@ function OpenList({ listId, venues, venueNames, canEdit, onOpen }) {
       )}
       {win === 'add' && (
         <AddItems list={list} onClose={() => setWin(null)}
-          onAdd={more => api.put(`/purchasing/lists/${listId}/items`, { item_ids: [...ids, ...more] }).then(saved => { latest.current++; refresh(saved) })} />
+          onAdd={more => setItems.mutateAsync({ ids: [...ids, ...more] })} />
       )}
       {win === 'settings' && <ListSettings list={list} venues={venues} canEdit={canEdit} onSaved={refresh} onClose={() => setWin(null)} onOpen={onOpen} />}
     </div>

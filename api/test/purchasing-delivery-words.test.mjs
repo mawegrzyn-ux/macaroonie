@@ -7,7 +7,9 @@ import {
   bookingLeft, bookingSays, cardWords, checkSays, deliveriesSays, deliveryGroups, emailSays, itsNo, lineCame, nearDay, nearTime,
   nextStep, orderNo, orderSays, packWords, poLateness, returnSays, returnsSays, tempProblem,
 } from '../../admin/src/components/purchasing/deliveryWords.js'
-import { beforeAgain, dropKept, keep, keepKey, keptNew, readKept, sameDelivery } from '../../admin/src/components/purchasing/receiveKeep.js'
+import {
+  beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, keptNew, readKept, sameDelivery, takenSays,
+} from '../../admin/src/components/purchasing/receiveKeep.js'
 
 const now = { date: '2026-12-23', time: '10:00' }
 const tz = 'Europe/London'
@@ -57,9 +59,9 @@ test('the list is due today, late, to send, on its way, and its sentence says so
 })
 
 test('a card says the number, the day and the size, and money only when it is seen', () => {
-  assert.equal(cardWords(po(), now, n => '£' + n.toFixed(2)), 'Order 10, due today, 2 lines, £19.90')
-  assert.equal(cardWords(po({ delivery_date: '2026-12-22', line_count: 1 }), now), 'Order 10, was due yesterday, 1 line')
-  assert.equal(cardWords(po({ status: 'received', no_order: true }), now), 'Delivery 10, came today, 2 lines')
+  assert.equal(cardWords(po(), now, n => '£' + n.toFixed(2)), 'Order 10, due today, 2 items, £19.90')
+  assert.equal(cardWords(po({ delivery_date: '2026-12-22', line_count: 1 }), now), 'Order 10, was due yesterday, 1 item')
+  assert.equal(cardWords(po({ status: 'received', no_order: true }), now), 'Delivery 10, came today, 2 items')
 })
 
 test('an order says its state in a sentence', () => {
@@ -72,7 +74,7 @@ test('an order says its state in a sentence', () => {
   assert.match(orderSays(po({ status: 'to_send', delivery_date: '2026-12-24', amended_at: 'x' }), now), /^To send again, for tomorrow\./)
   assert.match(orderSays(po({ status: 'to_send', email: { status: 'waiting' } }), now), /^On its way to Market Greens by email/)
   const lines = [{ receive_status: 'ok' }, { receive_status: 'short' }]
-  assert.equal(orderSays(po({ status: 'received', received_at: '2026-12-23T09:05:00Z', received_by: 'Ana', lines }), now), 'Booked in today at 09:05 by Ana. 1 of 2 lines wasn\'t right.')
+  assert.equal(orderSays(po({ status: 'received', received_at: '2026-12-23T09:05:00Z', received_by: 'Ana', lines }), now), 'Booked in today at 09:05 by Ana. 1 of 2 items wasn\'t right.')
   assert.match(orderSays(po({ status: 'received', lines: [{ receive_status: 'ok' }] }), now), /Everything ordered came\.$/)
   assert.equal(orderSays(po({ status: 'cancelled' }), now), 'Cancelled.')
 })
@@ -120,13 +122,13 @@ test('what still stops a delivery from being booked in, in the page\'s order', (
   const left = x => bookingLeft({ lines, ...x }).map(l => l.key + ': ' + l.text)
   assert.deepEqual(left({ has: { chilled: true, frozen: true }, temps: { chilled: 3 }, problem: true }), [
     'lines: Tick what came, or say everything did.', 'frozen: Take the temperature of the frozen goods.', 'done: Say what was done about it.'])
-  assert.deepEqual(left({ lines: [{ ticked: true }, { ticked: false }], extras: 2 }), ['lines: 1 line to tick or change.', 'extras: 2 lines on the invoice need a decision.'])
+  assert.deepEqual(left({ lines: [{ ticked: true }, { ticked: false }], extras: 2 }), ['lines: 1 item to tick or change.', 'extras: 2 lines on the invoice need a decision.'])
   assert.deepEqual(left({ noOrder: true, nothing: true }), ['extras: Add what came.'])
   assert.deepEqual(left({ lines: lines.map(() => ({ ticked: true })), has: { chilled: true }, temps: { chilled: 0 }, problem: true, done: 'Sent back' }), [])
   assert.equal(tempProblem('chilled', 8), null)
   assert.equal(tempProblem('chilled', null), null)
   assert.match(tempProblem('frozen', -12), /^Too warm: frozen goods should be -15 °C or colder/)
-  assert.match(bookingSays(po({ lines: [{}, { added_on_receipt: true }] }), now), /^Order 10, due today, 1 line\./)
+  assert.match(bookingSays(po({ lines: [{}, { added_on_receipt: true }] }), now), /^Order 10, due today, 1 item\./)
 })
 
 test('returns say what is owed', () => {
@@ -135,7 +137,7 @@ test('returns say what is owed', () => {
   assert.equal(returnsSays([r(), r({ overdue: true })], false, money), '2 credit notes are owed to you, £20.00 before VAT. 1 has waited 14 days or more.')
   assert.equal(returnsSays([r({ overdue: true })], false), '1 credit note is owed to you. It has waited 14 days or more.')
   assert.equal(returnsSays([r({ status: 'credited' })], true, money), 'No credit notes are owed to you.')
-  assert.equal(returnSays(r({ credit_note_number: 'CN-1' }), () => 'Mon 21 Dec'), '1 line, went back Mon 21 Dec, from order 9, credit note CN-1')
+  assert.equal(returnSays(r({ credit_note_number: 'CN-1' }), () => 'Mon 21 Dec'), '1 item, went back Mon 21 Dec, from order 9, credit note CN-1')
 })
 
 // ── Kept on the device ───────────────────────────────────────
@@ -175,6 +177,8 @@ test('a save with no answer is known by what it said', () => {
   assert.equal(sameDelivery(saved, { ...body, lines: [{ ...body.lines[0], received_qty: 1 }] }), false)
   assert.equal(sameDelivery(saved, { ...body, add: [] }), false)
   assert.equal(sameDelivery(saved, { ...body, notes: 'One torn' }), false)
+  // A quantity is kept with three decimals.
+  assert.equal(sameDelivery({ ...saved, lines: [{ ...saved.lines[0], received_qty: 2.346 }, saved.lines[1]] }, { ...body, lines: [{ ...body.lines[0], received_qty: 2.3456 }] }), true)
   // A line that came with nothing of it is taken off the delivery.
   assert.equal(sameDelivery(saved, { ...body, lines: [...body.lines, { id: 'gone', received_qty: 0, status: 'missing' }] }), true)
 })
@@ -194,4 +198,35 @@ test('trying again looks first, for an order and for a delivery that had none', 
   // One like it from this morning isn't this one.
   assert.equal(await beforeAgain(api('2026-12-23T08:00:00Z'), fresh, one), null)
   await assert.rejects(beforeAgain({ get: async () => { throw new TypeError('Failed to fetch') } }, { id: 'p1' }, sent))
+})
+
+test('only what somebody ticked or changed is kept, and not once somebody else has booked it in', () => {
+  const row = (received_qty, x = {}) => ({ received_qty, status: null, note: '', ticked: false, changed: false, ...x })
+  const order = (a, b, c, stamp = 'open:1') => ({ id: 'p1', stamp, lines: [{ id: 'a', qty: a }, { id: 'b', qty: b }, { id: 'c', qty: c }] })
+  const start = p => ({ rows: Object.fromEntries(p.lines.map(l => [l.id, row(l.qty)])), notes: '' })
+  const then = order(8, 4, 2)
+  const form = { ...start(then), notes: 'Late', rows: { a: row(8, { ticked: true }), b: row(4), c: row(1, { ticked: true, changed: true }) } }
+  const kept = JSON.parse(JSON.stringify(formToKeep(form, start(then), then)))
+  assert.deepEqual(Object.keys(kept.rows), ['a', 'c'], 'the untouched one is the order\'s')
+  assert.deepEqual(formFromKept(kept, start(then), then), form)
+  // Split since: what was only ticked is ticked again, what was counted stays, the rest is what is ordered now.
+  const since = order(5, 3, 1, 'open:2')
+  assert.deepEqual(formFromKept(kept, start(since), since).rows, { a: row(5), b: row(3), c: row(1, { ticked: true, changed: true }) })
+
+  keep('p1', { form: kept, stamp: 'open:1' })
+  assert.ok(keptFor(then))
+  assert.ok(keptFor(since), 'changed since, and still to be booked in')
+  assert.equal(keptFor(order(8, 4, 2, 'received:1')), null)
+  // A correction is only for the delivery as it was then.
+  keep('p1', { form: kept, stamp: 'received:1' })
+  assert.ok(keptFor(order(8, 4, 2, 'received:1')))
+  assert.equal(keptFor(order(8, 4, 2, 'received:2')), null)
+  // A delivery with no order has nothing to be compared with.
+  keep('new:v:s', { form: {}, supplier: { id: 's', name: 'Brakes' }, sent: { at: 1, body: {} } })
+  assert.ok(keptFor({ id: null, venue_id: 'v', supplier_id: 's' }))
+  assert.ok(keptNew('v')[0].sent)
+  assert.equal(takenSays({ by: 'Ana', at: '2026-12-23T09:05:00Z', corrected: false }, now, tz), 'Ana booked this delivery in today at 09:05, while you had it open. Theirs stays, and what you typed here isn\'t saved.')
+  assert.match(takenSays({ by: null, at: '2026-12-22T09:05:00Z', corrected: true }, now, tz), /^Somebody corrected this delivery yesterday at 09:05,/)
+  assert.match(takenSays({ changed: true }, now, tz), /nothing is booked in yet\. See what it says now, then carry on: what you typed is kept here\.$/)
+  assert.match(takenSays({ changed: true }, now, tz, null), /then book it in\.$/)
 })

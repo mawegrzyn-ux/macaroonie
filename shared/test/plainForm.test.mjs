@@ -3,7 +3,7 @@
 // always draw the same form, and what is sent is only what the schema takes.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutOf, controlOf, shown, startOf, problemOf, bodyOf, savedLine, pickOption, BUTTON_CHOICES } from '../plainForm.js'
+import { layoutOf, controlOf, shown, startOf, problemOf, bodyOf, savedLine, pickOption, selectOptions, BUTTON_CHOICES } from '../plainForm.js'
 
 // A field list as GET /api/forms/staff_member gives it (api/src/forms/rota.js).
 const STAFF = [
@@ -41,6 +41,18 @@ test('the layout: every field drawn once, in the list\'s order, each with its co
   assert.equal(controlOf(many), 'select')
   assert.equal(controlOf({ type: 'email' }), 'input:email')
   assert.equal(controlOf({ type: 'tel' }), 'input:tel')
+})
+
+test('a time or a number picked from a list: always a list, and sent as what it is', () => {
+  const by = { key: 'by', type: 'time', none: 'Any time', choices: [{ value: '14:00', label: '14:00' }, { value: '14:15', label: '14:15' }] }
+  const notice = { key: 'notice', type: 'int', min: 0, max: 30, none: false, default: '1', choices: [{ value: '0', label: 'the same day' }, { value: '1', label: 'the day before' }] }
+  assert.deepEqual([controlOf(by), controlOf(notice)], ['select', 'select'], 'two choices, and still not buttons')
+  assert.deepEqual(selectOptions(by, [], '').map(o => o.label), ['Any time', '14:00', '14:15'])
+  assert.deepEqual(selectOptions(by, [], '14:10').map(o => o.label), ['Any time', '14:10', '14:00', '14:15'], 'a time Pepper gave that isn\'t on the list shows')
+  assert.deepEqual(selectOptions(notice, [], '1').map(o => o.label), ['the same day', 'the day before'], 'no empty choice')
+  assert.deepEqual(selectOptions({ type: 'choice', required: true, options: {} }, [{ value: 'r1', label: 'Chef' }], '').map(o => o.label), ['Pick one', 'Chef'])
+  assert.equal(startOf(notice, undefined), '1')
+  assert.deepEqual(bodyOf([by, notice], { by: '14:15', notice: '0' }), { by: '14:15', notice: 0 })
 })
 
 test('start values: Pepper\'s (or a draft\'s), else the schema\'s default, else empty; a pick by name', () => {

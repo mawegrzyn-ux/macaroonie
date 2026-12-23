@@ -87,8 +87,9 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
   const api = useApi()
   const qc = useQueryClient()
   const { data: order, error } = useQuery({ queryKey: ['supply-order', orderId], queryFn: () => api.get(`/purchasing/orders/${orderId}`) })
-  // What was changed here, over the order as it was read: item id -> { qty, quote_id }. A line nobody
-  // touched is the order's own, also when it is read again.
+  // What was changed here and isn't saved, over the order as it was read: item id -> { qty, quote_id }
+  // (lineOf()). A line nobody touched, and one that is saved, is the order's own: also when somebody
+  // else changes it and it is read again.
   const [lines, setLines] = useState({})
   const [search, setSearch] = useState('')
   // Only what is picked: the items picked as it was switched on, so a row taken down to nothing stays under the finger.
@@ -142,6 +143,12 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
 
   useEffect(() => { if (order?.venue_id) onVenue?.(order.venue_id) }, [order?.venue_id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!save.failed) setStopped(null) }, [save.failed])
+  // Ordered, asked for or sent back meanwhile (also by a try of our own whose answer never came): its review is over.
+  const status = useRef(null)
+  useEffect(() => {
+    if (status.current && order && order.status !== status.current) { setReviewing(null); setAnswers({}) }
+    status.current = order?.status ?? null
+  }, [order?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // An item just added is somewhere down its own group: bring it into sight once it is there.
   const list = useRef(null)
@@ -187,7 +194,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['supply-orders'] }); onBack() },
   })
 
-  const lineOf = it => ({ qty: it.qty, quote_id: it.quote?.id ?? null, ...lines[it.item_id] })
+  const held = id => !!save.state[id] || (!!pepper && id in pepper) || id in suggested
+  const lineOf = it => ({ qty: it.qty, quote_id: it.quote?.id ?? null, ...(held(it.item_id) ? lines[it.item_id] : null) })
   const qtyOf = it => Number(lineOf(it).qty) || 0
   const pickedLive = it => it.quotes.find(q => q.id === lineOf(it).quote_id) || null
   // A line with a quantity whose price, supplier or item has been switched
@@ -202,8 +210,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
     (goneOf(it) ? null : it.quotes.find(q => q.id === it.default_quote_id) || null)
 
   // What the lines say now, for an answer that comes back later (Suggest).
-  const qtyNow = useRef(qtyOf)
-  qtyNow.current = qtyOf
+  const qtyNow = useRef(null)
+  qtyNow.current = id => { const it = order?.items.find(x => x.item_id === id); return it ? qtyOf(it) : 0 }
 
   // Each quantity is saved with the price it is shown on (the line keeps it).
   // A change to a line Pepper filled, or Suggest filled, takes its mark off.
@@ -248,10 +256,10 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
     setSuggestError(null)
     try {
       if (!(await save.flush())) throw new Error("Some items didn't save, so nothing was suggested. Check the connection and try again.")
-      const before = new Map(order.items.map(it => [it.item_id, qtyNow.current(it)]))
+      const before = new Map(order.items.map(it => [it.item_id, qtyNow.current(it.item_id)]))
       const r = await api.post(`/purchasing/orders/${orderId}/suggest`, { supplier_id: supplier.id, ...(day ? { delivery_date: day } : {}) })
       const made = {}, info = {}
-      let same = 0
+      let same = 0, enough = 0
       for (const l of r.lines) {
         if (!l.kept) continue
         info[l.item_id] = {
@@ -259,8 +267,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
           basis: l.basis, summary: l.summary, words: l.words,
         }
         const it = order.items.find(x => x.item_id === l.item_id)
-        const qty = it && qtyNow.current(it)
-        if (it && Number(l.qty) === qty) same += 1
+        const qty = it && qtyNow.current(it.item_id)
+        if (it && Number(l.qty) === qty) { if (qty > 0) same += 1; else enough += 1 }
         if (!it || Number(l.qty) === qty || qty !== before.get(l.item_id)) continue
         made[l.item_id] = { qty: l.qty, current: qty }
       }
@@ -274,7 +282,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
       })
       setSuggestNote({
         supplier: r.supplier_name, arrives: r.next_delivery, after: r.after,
-        same, none: r.lines.filter(l => !l.kept).map(l => l.name),
+        same, enough, none: r.lines.filter(l => !l.kept).map(l => l.name),
       })
       setSuggesting(false)
       qc.invalidateQueries({ queryKey: ['supply-order', orderId] })
@@ -286,7 +294,17 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
   }
   const removeExtra = useMutation({
     // A change to the line still on its way would put it back on.
-    mutationFn: async itemId => { save.drop(itemId); await save.flush(); await api.delete(`/purchasing/orders/${orderId}/lines/${itemId}`) },
+    mutationFn: async itemId => {
+      const line = save.drop(itemId)
+      try {
+        await save.flush()
+        await api.delete(`/purchasing/orders/${orderId}/lines/${itemId}`)
+      } catch (e) {
+        // It stays on, so what was typed for it is still to save.
+        if (line) save.queue(line)
+        throw e
+      }
+    },
     onSuccess: async (_, itemId) => {
       await qc.cancelQueries({ queryKey: ['supply-order', orderId] })
       qc.setQueryData(['supply-order', orderId], o => o && { ...o, items: o.items.filter(i => i.item_id !== itemId) })
@@ -315,7 +333,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
     }
     for (const g of m.values()) g.totals = prices ? orderTotals(g.lines, g.supplier.delivery_charge) : null
     return [...m.values()]
-  }, [order, lines]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [order, lines, save.state, pepper, suggested]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back: what still waits is saved first. When it doesn't save, the page asks.
   const back = async () => {
@@ -350,7 +368,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
   const now = nowAt(order.timezone)
   // A price out of stock is judged against the supplier's next delivery.
   const stockDayOf = quote => (quote ? order.suppliers[quote.supplier_id]?.next_delivery || order.today : null)
-  const stockChanged = () => qc.invalidateQueries({ queryKey: ['supply-order', orderId] })
+  const readAgain = () => { qc.invalidateQueries({ queryKey: ['supply-order', orderId] }) }
   const visible = order.items.filter(it => (!picked || picked.has(it.item_id) || qtyOf(it) > 0) && (!q || matchesSearch(it, q)))
   const groups = groupRows(visible, groupBy, order, quoteOf, now)
   const lineCount = bySupplier.reduce((n, g) => n + g.lines.length, 0)
@@ -381,8 +399,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
   const hasExtras = editable && order.items.some(it => !it.on_list)
   const requested = order.status === 'requested'
   const mainAction = order.can_place ? 'place' : order.can_request ? 'request' : null
-  // Someone who may order up to the group's value: which it is depends on the quantities, so the order is
-  // read again before the review says Order or Send for approval.
+  // Someone who may order up to the group's value: which it is depends on the quantities.
   const byValue = order.place_up_to != null
   const mainLabel = mainAction === 'place' && !byValue ? 'Review and order' : 'Review the order'
   const waits = barWaits({ gone: goneLines.map(it => it.name), waiting: waiting.length + suggestWaiting.length })
@@ -392,7 +409,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
     try {
       // What is ordered is what the server has: a line that didn't save stops here.
       if (!(await save.flush())) { setStopped('review'); return }
-      if (byValue) await qc.refetchQueries({ queryKey: ['supply-order', orderId] })
+      // Read again: somebody else may have changed it, and the review shows what goes out.
+      await qc.refetchQueries({ queryKey: ['supply-order', orderId] })
       setReviewing(mainAction)
     } finally { setOpening(false) }
   }
@@ -572,7 +590,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
         const gone = goneOf(it)
         return (
           <ItemModal it={it} current={quoteOf(it)} gone={gone} qty={qtyOf(it)}
-            prices={prices} order={order} now={now} canMark={canMark} onStockChanged={stockChanged}
+            prices={prices} order={order} now={now} canMark={canMark} onStockChanged={readAgain}
             suggestion={suggestionOf(it)} canUse={editable} onUse={v => { setQty(it, v); setItem(null) }}
             canPick={editable && gone?.why !== 'item_off' && (gone ? it.quotes.length > 0 : it.quotes.length > 1)}
             onPick={qid => { if (qid !== quoteOf(it)?.id || gone) setQuote(it, qid); setItem(null) }} onClose={() => setItem(null)} />
@@ -588,7 +606,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
           onRequested={fresh => { setAnswers({}); setReviewing(null); reload(fresh) }} />
       )}
       {order.can_split && splitting && (
-        <SplitRequestModal order={order} groups={bySupplier} onClose={() => setSplitting(false)}
+        <SplitRequestModal order={order} groups={bySupplier} onChanged={readAgain} onClose={() => { setSplitting(false); readAgain() }}
           onSplit={(res, days) => { setSplitting(false); reload(res.order); setSplitDone({ id: res.new_order_id, days }) }} />
       )}
       {order.can_return && sendingBack && (
@@ -626,7 +644,7 @@ function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline 
       {options.length > 0 && (
         <p><span className="font-medium">Delivery wanted:</span> {options.map(([sid, o]) => `${order.suppliers[sid]?.name || 'a supplier'} ${fmtDate(o.delivery_date)}`).join(', ')}.</p>
       )}
-      {order.can_edit && <p>An item you change says what was asked for.</p>}
+      {order.can_edit && <p>If you change an amount, the one asked for stays beside it.</p>}
       {acts && (
         <div className="flex flex-wrap items-center gap-2 text-foreground">
           {order.can_return && <Btn className="h-12" onClick={onSendBack} data-testid="order-send-back"><Undo2 className="w-4 h-4" />Send it back</Btn>}
@@ -661,7 +679,7 @@ function groupRows(items, groupBy, order, quoteOf, now) {
       sub = s ? deliveryHint(s, now) : null
     } else {
       key = it.category_name || 'none'
-      name = it.category_name || 'Other'
+      name = it.category_name || 'No category'
       sort = String(it.category_sort ?? 9999).padStart(6, '0')
     }
     if (!m.has(key)) m.set(key, { key, name, sort, sub, items: [] })

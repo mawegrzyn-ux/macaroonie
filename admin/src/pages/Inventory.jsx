@@ -19,7 +19,7 @@
 // never its id). ?tab=stock, the address stock on hand had here, goes to /stock.
 // API: routes/inventory.js.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { MoreHorizontal, Package, Plus, ScanLine, Search, Upload, X } from 'lucide-react'
@@ -93,13 +93,21 @@ function Inventory() {
     if (key === 'select') { setWin(null); setSelecting(true) } else setWin(key)
   }
 
+  // A tool opened from More has nothing to give the keyboard back to (that window is gone): it goes to More.
+  const moreBtn = useRef(null)
+  const was = useRef(win)
+  useEffect(() => {
+    if (was.current && !win && document.activeElement === document.body) moreBtn.current?.focus({ preventScroll: true })
+    was.current = win
+  }, [win])
+
   if (params.get('tab') === 'stock') return <Navigate to="/stock" replace />
   const nothing = !!items && !items.length
   return (
     <div className="h-full flex flex-col overflow-hidden">
       <PageHeader title="Items and prices" says={itemsSays(items) || ' '}>
         <ViewOnly perm={perm} />
-        <Btn onClick={() => setWin('more')} data-testid="inv-more"><MoreHorizontal className="w-4 h-4" />More</Btn>
+        <Btn ref={moreBtn} onClick={() => setWin('more')} data-testid="inv-more"><MoreHorizontal className="w-4 h-4" />More</Btn>
         {canEdit && !nothing && <Btn kind="main" onClick={() => setOpenId('new')} data-testid="inv-new"><Plus className="w-4 h-4" />New item</Btn>}
       </PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">

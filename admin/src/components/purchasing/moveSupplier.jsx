@@ -6,20 +6,23 @@
 // of each line, and the day. The amounts are shown in the other supplier's packs
 // (convertQty(), the server's rule). When this order's supplier already has it,
 // the window says what they will be told and asks whether to email them now:
-// nothing goes to them unless the person says so.
+// nothing goes to them unless the person says so. It works on the order as it was when
+// the window opened (ChangedMeanwhile, deliveryParts.jsx).
 
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { Btn, Check as Tick, ErrorNote, Modal, Note, Pick, Field } from '@/components/kit'
 import { CodeTag, DeliveryDayPicker, QtyStepper, fmtDate, money } from '@/components/purchasing/shared'
 import { StockNote } from '@/components/purchasing/stock'
 import { convertQty, deliveryDayProblem, fmtNum, nowAt, orderTotals, leftProblem } from '@shared/procurement.js'
-import { Rows, Spinner } from './deliveryParts'
+import { ChangedMeanwhile, Rows, Spinner, changedMeanwhile } from './deliveryParts'
 import { count, orderNo, orderNoIn, packWords } from './deliveryWords'
 
-export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, agreedBody }) {
+export function MoveSupplierModal({ po: live, onClose, onMoved, onChanged, DayCheck, dayBlocked, agreedBody }) {
   const api = useApi()
+  const qc = useQueryClient()
+  const [po] = useState(live)
   const { data, isLoading, error } = useQuery({ queryKey: ['po-other-suppliers', po.id], queryFn: () => api.get(`/purchasing/pos/${po.id}/other-suppliers`) })
   const suppliers = data?.suppliers || []
   const [sid, setSid] = useState(null)
@@ -47,14 +50,17 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
   const canTell = sent && po.send_method === 'email' && !!po.supplier_email
   const go = useMutation({
     mutationFn: () => api.post(`/purchasing/pos/${po.id}/move`, {
-      supplier_id: s.id, delivery_date: day, lines: lines.filter(l => moved(l) > 0).map(l => ({ id: l.id, qty: moved(l) })),
+      supplier_id: s.id, delivery_date: day, lines: lines.filter(l => moved(l) > 0).map(l => ({ id: l.id, qty: moved(l), of: l.qty })),
       ...agreedBody(agreed, deliveryDayProblem(s, day, now)), ...(separate ? { separate: true } : {}), ...(canTell ? { tell_first: tell } : {}),
     }),
     onSuccess: onMoved,
+    onError: () => { onChanged(); qc.invalidateQueries({ queryKey: ['po-other-suppliers', po.id] }) },
   })
   const clash = go.error?.body?.code === 'po_exists' ? go.error.body.conflicts[0] : null
+  const title = `Order part of ${orderNoIn(po.number)} from another supplier`
+  if (changedMeanwhile(go.error)) return <ChangedMeanwhile title={title} error={go.error} onClose={onClose} />
   return (
-    <Modal title={`Order part of ${orderNoIn(po.number)} from another supplier`} onClose={onClose} dirty={any && !go.isPending}
+    <Modal title={title} onClose={onClose} dirty={any && !go.isPending}
       footer={<>
         {/* Asked where the button is: the rest of the window may be scrolled away from it. */}
         {clash && (
@@ -77,7 +83,7 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
         <div className="space-y-4">
           <Field label="Order from">
             <Pick value={s.id} className="w-full" onChange={v => { setSid(v); setMove({}); setPicked(null); setAgreed(null); setSeparate(false); go.reset() }} data-testid="move-supplier-pick">
-              {suppliers.map(x => <option key={x.id} value={x.id}>{x.name} ({Object.keys(x.lines).length} of {count(po.lines.length, 'line')})</option>)}
+              {suppliers.map(x => <option key={x.id} value={x.id}>{x.name} ({Object.keys(x.lines).length} of {count(po.lines.length, 'item')})</option>)}
             </Pick>
           </Field>
           <p className="text-sm">{emailed ? `The new order is emailed to ${s.email} straight away.` : 'The new order waits under To send, for you to send it.'}</p>

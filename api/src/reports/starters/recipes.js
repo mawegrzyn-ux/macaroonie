@@ -68,7 +68,7 @@ export const starters = [
   starter({
     key: 'uncosted_dishes_by_sales',
     name: 'Uncosted dishes by sales',
-    about: 'The dishes sold in the last 14 days that couldn\'t be costed as they were sold (with the options and meal deal picks each sale had), most units first: how many sold and how many weren\'t costed, what they sold for net, and why not (no recipe linked, a recipe with gaps, an option with no rule or not matched, an item with no price) with how to fix it. From usage from sales (inventory phase 5). Costing these first costs most of what you sell.',
+    about: 'The dishes sold in the last 14 days that couldn\'t be costed as they were sold (with the options and meal deal picks each sale had), most units first: how many sold and how many weren\'t costed, what they sold for net, and why not (no recipe linked, a recipe with gaps, an option with no rule or not matched, an item with no price) with how to fix it. From usage from sales. Costing these first costs most of what you sell.',
     period: { relative: 'last_n_days', n: 14 },
     spec: {
       subject: 'stock.dish_sales',

@@ -45,7 +45,7 @@ export function Section() {
         didn&apos;t mention is set to No: look at those), then Save. Nothing is saved until you do, and the file isn&apos;t
         kept. Putting allergens in needs Supplier orders setup manage, and Pepper offers to read a sheet only to people who have it.
         When the sheet has a nutrition table, Pepper also reads the energy (kcal per 100 g, per 100 ml, or each): tick{' '}
-        <strong>Also save ... as the item&apos;s energy</strong> and it is saved on the inventory item with the allergens, for
+        <strong>Also save ... as the item&apos;s energy</strong> and it is saved on the item with the allergens, for
         the calorie check. It is ticked when the item has no energy yet, and offered only when the sheet&apos;s figure fits how
         the item is counted.
       </P>
@@ -102,7 +102,7 @@ export function Section() {
         aren&apos;t known: make it a dish to check it. A change to one of the deal&apos;s dishes works the deal out again too.
       </P>
       <P>
-        A <strong>Food and drink</strong> dish with no recipe whose <strong>barcode</strong> is an inventory item&apos;s (a
+        A <strong>Food and drink</strong> dish with no recipe whose <strong>barcode</strong> is an item&apos;s on Items and prices (a
         can of drink or a bag of prawn crackers sold as it is bought) is checked by that item&apos;s supplier product, as if
         it were the recipe&apos;s one line. Link a recipe and the recipe is used instead. Dishes typed as Retail goods or
         Services declare no allergens, so they aren&apos;t checked: to check a packaged food, keep it typed as Food and drink.

@@ -80,8 +80,8 @@ test('an item\'s small line', () => {
 })
 
 test('an import says only what it brings in', () => {
-  assert.deepEqual(w.importLines({ items_created: 0, items_matched: 2, quotes_created: 1, quotes_updated: 3, prices_changed: 1, order_lines_converted: 0, suppliers_created: 0, categories_created: 2 }),
-    ['2 items you have already', '1 new price', '3 prices you have already, 1 of them at a new amount', '2 new categories'])
+  assert.deepEqual(w.importLines({ items_created: 0, items_matched: 2, quotes_created: 1, quotes_updated: 3, prices_changed: 1, order_lines_converted: 2, suppliers_created: 0, categories_created: 2 }),
+    ['2 items you have already', '1 new price', '3 prices you have already, 1 of them at a new amount', 'A new pack for 2 items on open orders, which keep the amount ordered', '2 new categories'])
   assert.deepEqual(w.importLines({ items_created: 0, items_matched: 0, quotes_created: 0, quotes_updated: 0, prices_changed: 0 }), [])
 })
 

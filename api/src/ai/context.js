@@ -111,7 +111,7 @@ const DENIED = {
   hs_action_log: { view: 'see the H&S action log',    use: 'add to or tick off the H&S action log', manage: 'delete H&S actions or change their categories' },
   purchasing:    { view: 'see supplier orders',       use: 'fill in supplier orders or send them for approval', manage: 'send or receive supplier orders' },
   purchasing_approve: { view: 'approve supplier orders', manage: 'approve supplier orders (change, place, split or cancel them)' },
-  purchasing_setup: { view: 'see the inventory, suppliers and prices', manage: 'change the inventory, suppliers, prices or order lists' },
+  purchasing_setup: { view: 'see items and prices or suppliers', manage: 'change items, prices, suppliers or order lists' },
   menus:         { view: 'see menus',                 manage: 'change menus' },
   staff:         { view: 'see staff',                 manage: 'change staff' },
   rota:          { view: 'see the rota',              manage: 'change the rota' },

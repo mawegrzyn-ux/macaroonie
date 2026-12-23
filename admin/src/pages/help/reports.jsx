@@ -17,7 +17,7 @@ export function Section() {
         <strong>Reports</strong> (under Home in the menu) answers questions about your own
         figures: till sales, online orders, table bookings, cash reconciliation, staff, the rota
         with its pay and tips, the kitchen screens, self-order kiosk visits, loyalty, gift vouchers,
-        purchasing, recipes and what dishes cost, stock,
+        supplier orders, recipes and what dishes cost, stock,
         food safety, checklists and the H&S action log, menus, reviews and the website, local news
         and the weather, and Store tech&apos;s tills, card machines, printers and menu screens. It comes with over a hundred starter reports, such as Sales by day (and Sales by day, every till, with another till such as Loyverse), Payments by tender, No-shows and
         cancellations, Cash variance by day, Hours and pay by person, Ticket times by station and
@@ -221,7 +221,7 @@ export function Section() {
         history, so their history no longer adds up to their points. Supplier orders sit on the
         day they are delivered, cancelled orders are left out of spend, and deliveries booked in
         without an order count with the rest; prices and money need Supplier orders setup, as on the
-        purchasing pages. A reading out of range with nothing written in its corrective action is
+        pages themselves. A reading out of range with nothing written in its corrective action is
         unresolved, the rule the Overview's H&amp;S cards use, and a checklist sits on the first
         day of its day, week or month.
       </P>

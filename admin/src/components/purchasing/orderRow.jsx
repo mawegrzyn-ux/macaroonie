@@ -54,7 +54,7 @@ export function OrderRow({ it, quote, gone, qty, view, counted, showCode, hasPar
   const kept = suggestion && !suggest ? suggestionPacks(suggestion, quote, it.quotes) : null
   const facts = itemFacts(it, { quote, view, counted, suggested: kept != null && kept !== qty ? kept : null })
   const usual = par > 0 && !readOnly && (
-    <Btn onClick={() => onQty(par)} aria-pressed={qty === par} title="Put the usual amount on this line" data-testid="order-line-usual"
+    <Btn onClick={() => onQty(par)} aria-pressed={qty === par} title="Put the usual amount on the order" data-testid="order-line-usual"
       className={cn('h-12 px-3', qty === par && 'border-transparent bg-transparent text-emerald-700')}>{qty === par && <Check className="w-4 h-4" />}{usualLabel(par, parMode)}</Btn>
   )
   const remove = onRemove && <IconBtn icon={X} label={`Take ${it.name} off`} onClick={onRemove} disabled={removing} />
@@ -132,7 +132,7 @@ function PackLabel({ quote, price, gone, canOpen, onOpen, label }) {
   if (!canOpen) return <div className={cn(width, 'px-2')}>{inner}</div>
   return (
     // kit-ok: the pack, its size and its price are one tap target that opens the item
-    <button type="button" onClick={onOpen} aria-label={`${name} ${quote.pack_size || ''}: ${label}`} data-testid="order-line-pack"
+    <button type="button" onClick={onOpen} aria-label={[name, under].filter(Boolean).join(', ') + ': ' + label} data-testid="order-line-pack"
       className={cn(width, 'min-h-[48px] rounded-lg px-2 hover:bg-muted touch-manipulation')}>
       {inner}
     </button>
@@ -180,7 +180,7 @@ export function ItemModal({ it, current, gone, qty, prices, order, now, canPick,
             <>
               <span className="flex items-center gap-2">
                 <span className="flex-1 font-semibold">{q.supplier_name}</span>
-                {q.id === it.default_quote_id && <Chip>Usual</Chip>}
+                {q.id === it.default_quote_id && <Chip tone="done">You order this one</Chip>}
                 {on && <span className="inline-flex items-center gap-1 text-sm font-medium"><Check className="w-4 h-4" />{canPick ? 'Picked' : 'On the order'}</span>}
               </span>
               <span className="block text-sm">{packWords(q.pack_label)}{prices && q.price != null ? `, ${money(q.price)}` : ''}</span>

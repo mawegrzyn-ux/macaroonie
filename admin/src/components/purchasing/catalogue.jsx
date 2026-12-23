@@ -175,7 +175,7 @@ export function SwitchItemsModal({ ids, named = [], on, onClose, onDone }) {
               <ul className="mt-1 space-y-0.5">
                 {preview.on_open_orders.map(o => <li key={o.item_id}>{o.item_name}: {o.venues.join(', ')}</li>)}
               </ul>
-              <p className="mt-1">Those lines will say so, and have to come off before the order can be sent.</p>
+              <p className="mt-1">Those orders will say so, and the item has to come off before one can be sent.</p>
             </Note>
           )}
           {preview.code_conflicts?.length > 0 && (

@@ -196,7 +196,7 @@ test('explain_variance: each piece of evidence with its fix, only what bears on 
   const ev = explainVariance({
     item: { name: 'Chicken thighs', base_unit: 'g' }, row, sees_values: true,
     uncosted: [{ name: 'Chicken wrap', qty: 12, why: 'No recipe linked' }],
-    corrected: [{ label: 'PO-0012 from Brakes', received_at: T(1), changed_at: T(12) }],
+    corrected: [{ label: 'Order 12 from Brakes', received_at: T(1), changed_at: T(12) }],
     unit_changes: [{ name: 'tray', at: T(4) }],
     old_unit_deliveries: 1,
     waste: { entries: 1, voids: 0 },

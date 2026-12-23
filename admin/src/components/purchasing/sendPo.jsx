@@ -84,7 +84,7 @@ export function QuickOrderModal({ groups, onCsv, onClose }) {
     <Modal title="Codes for quick order" onClose={onClose} dirty={false}
       footer={<Btn onClick={onClose}>Close</Btn>}>
       <p className="text-sm">
-        Paste these into the quick order box on their website or app: their product codes with how many packs. The CSV file has the same lines, for a website that takes a file.
+        Paste these into the quick order box on their website or app: their product codes with how many packs. The CSV file has the same, for a website that takes a file.
       </p>
       <Field label="Put the codes" group>
         <Segmented value={sep} onChange={setSep}
@@ -100,7 +100,7 @@ export function QuickOrderModal({ groups, onCsv, onClose }) {
                 className={cn(inputCls, 'h-auto py-2 font-mono text-sm resize-none')} />
             ) : (
               <p className="text-sm" data-testid="quick-order-none">
-                None of these lines has {g.name}&apos;s product code yet. Add the codes to their prices on the Items and prices page.
+                None of these items has {g.name}&apos;s product code yet. Add the codes to their prices on the Items and prices page.
               </p>
             )}
             {g.coded.length > 0 && (

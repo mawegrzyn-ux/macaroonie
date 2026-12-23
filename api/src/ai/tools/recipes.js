@@ -1130,7 +1130,7 @@ const LIABILITY = 'The declaration on the menu is what guests are told, and the 
 /** A supplier product of an item by name (and its supplier's), through the Items and prices page's routes. */
 async function productFor(ctx, itemText, supplierText) {
   const items = await callApi(ctx, 'GET', '/api/inventory/items')
-  const item = pickByName(items, itemText, i => i.name, 'inventory item', 'The inventory is empty.')
+  const item = pickByName(items, itemText, i => i.name, 'item', 'There are no items yet.')
   const quotes = (item.quotes || []).filter(q => q.is_active)
   if (!quotes.length) throw new ToolError(item.name + ' has no supplier price yet: add one first, then its allergens.', 404)
   let pool = quotes

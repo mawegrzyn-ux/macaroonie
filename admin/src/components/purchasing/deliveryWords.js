@@ -6,7 +6,7 @@
 // (api/test/purchasing-delivery-words.test.mjs).
 
 import {
-  addDays, dayText, deadlinePassed, deadlineText, deliveryTempOk, DELIVERY_TEMP_MAX, fmtNum, nowAt, RECEIVE_STATUSES,
+  addDays, dayText, deadlinePassed, deadlineText, deliveryTempOk, DELIVERY_TEMP_MAX, fmtNum, itsName, itsNo, nowAt, orderNo, orderNoIn, RECEIVE_STATUSES,
 } from '../../../../shared/procurement.js'
 import { CREDIT_OVERDUE_DAYS } from '../../../../shared/returns.js'
 
@@ -14,12 +14,8 @@ export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : ma
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
 const cap = s => s.slice(0, 1).toUpperCase() + s.slice(1)
 
-/** An order by its number, as people say it ("Order 10"). Its paper copy says PO-00010. */
-export const orderNo = n => 'Order ' + (n ?? '')
-/** The same in the middle of a sentence. */
-export const orderNoIn = n => 'order ' + (n ?? '')
-/** An order, or a delivery that came without one, in a sentence: "order 10", "delivery 21". */
-export const itsNo = po => (po.no_order ? 'delivery ' + (po.number ?? '') : orderNoIn(po.number))
+/** An order by its number, as people say it ("Order 10", "order 10"), and a delivery that came without one. Paper says PO-00010. */
+export { itsNo, orderNo, orderNoIn }
 /** A pack as it is said: "Bag, 1 kg" for "Bag · 1 kg". */
 export const packWords = label => String(label ?? '').replace(/\s*·\s*/g, ', ')
 
@@ -82,13 +78,13 @@ export function deliveriesSays(groups, now) {
   return parts.join(' ')
 }
 
-/** What a card says under the supplier's name: "Order 10, due today, 3 lines, £19.90". money: writes a price, or null when they aren't seen. */
+/** What a card says under the supplier's name: "Order 10, due today, 3 items, £19.90". money: writes a price, or null when they aren't seen. */
 export function cardWords(po, now, money = null) {
   const day = nearDay(po.delivery_date, now)
   const due = po.status === 'received' ? (po.no_order ? 'came ' : 'for ') + day
     : po.status === 'cancelled' ? 'was for ' + day
       : po.status === 'sent' ? (po.delivery_date < now.date ? 'was due ' : 'due ') + day : 'for ' + day
-  return [cap(itsNo(po)), due, count(po.line_count, 'line'), money && po.total != null && money(po.total)].filter(Boolean).join(', ')
+  return [itsName(po), due, count(po.line_count, 'item'), money && po.total != null && money(po.total)].filter(Boolean).join(', ')
 }
 
 // ── One order ──────────────────────────────────────────────────
@@ -105,7 +101,7 @@ export function orderSays(po, now) {
     const wrong = wrongLines(po).length
     const all = po.lines.filter(l => !l.added_on_receipt).length
     return 'Booked in' + (po.received_at ? ' ' + nearTime(po.received_at, now, po.timezone) + who(po.received_by) : '') + '. '
-      + (po.no_order ? 'It came without an order.' : wrong ? (all === 1 ? 'It wasn\'t right.' : wrong + ' of ' + count(all, 'line') + (wrong === 1 ? ' wasn\'t' : ' weren\'t') + ' right.') : 'Everything ordered came.')
+      + (po.no_order ? 'It came without an order.' : wrong ? (all === 1 ? 'It wasn\'t right.' : wrong + ' of ' + count(all, 'item') + (wrong === 1 ? ' wasn\'t' : ' weren\'t') + ' right.') : 'Everything ordered came.')
   }
   if (po.status === 'sent') {
     if (po.delivery_date < now.date) return 'It was due ' + day + ' and isn\'t booked in. Did it come?'
@@ -186,8 +182,8 @@ export const TEMP_WORDS = {
 export function bookingSays(po, now) {
   if (po.no_order && !po.id) return 'It came without an order. Add what is here, then book it in.'
   if (po.status === 'received') return cap(itsNo(po)) + ' is booked in. Put right what was wrong, then save it.'
-  const lines = count(po.lines.filter(l => !l.added_on_receipt).length, 'line')
-  return orderNo(po.number) + ', ' + (po.delivery_date < now.date ? 'was due ' : 'due ') + nearDay(po.delivery_date, now) + ', ' + lines + '. Tick what came, change what didn\'t.'
+  const items = count(po.lines.filter(l => !l.added_on_receipt).length, 'item')
+  return orderNo(po.number) + ', ' + (po.delivery_date < now.date ? 'was due ' : 'due ') + nearDay(po.delivery_date, now) + ', ' + items + '. Tick what came, change what didn\'t.'
 }
 
 /**
@@ -200,8 +196,8 @@ export function bookingLeft({ noOrder = false, lines = [], extras = 0, nothing =
   const out = []
   const left = noOrder ? 0 : lines.filter(l => !l.ticked).length
   if (nothing) out.push({ key: 'extras', text: 'Add what came.' })
-  if (left) out.push({ key: 'lines', text: left === lines.length ? 'Tick what came, or say everything did.' : count(left, 'line') + ' to tick or change.' })
-  if (extras) out.push({ key: 'extras', text: noOrder ? count(extras, 'line') + (extras === 1 ? ' isn\'t' : ' aren\'t') + ' finished.' : count(extras, 'line') + ' on the invoice ' + (extras === 1 ? 'needs' : 'need') + ' a decision.' })
+  if (left) out.push({ key: 'lines', text: left === lines.length ? 'Tick what came, or say everything did.' : count(left, 'item') + ' to tick or change.' })
+  if (extras) out.push({ key: 'extras', text: noOrder ? count(extras, 'item') + (extras === 1 ? ' isn\'t' : ' aren\'t') + ' finished.' : count(extras, 'line') + ' on the invoice ' + (extras === 1 ? 'needs' : 'need') + ' a decision.' })
   for (const k of ['chilled', 'frozen']) if (has[k] && temps[k] == null) out.push({ key: k, text: 'Take the temperature of the ' + k + ' goods.' })
   if (problem && !String(done).trim()) out.push({ key: 'done', text: 'Say what was done about it.' })
   return out
@@ -223,7 +219,7 @@ export function returnsSays(returns, all, money = null) {
     + (late ? ' ' + (late === owed.length ? (late === 1 ? 'It has' : 'They have') : late + (late === 1 ? ' has' : ' have')) + ' waited ' + CREDIT_OVERDUE_DAYS + ' days or more.' : '')
 }
 
-/** What a return's row says: "2 lines, went back Mon 21 Dec, from order 10". */
+/** What a return's row says: "2 items, went back Mon 21 Dec, from order 10". */
 export function returnSays(ret, day) {
-  return cap([count(ret.line_count, 'line'), 'went back ' + day(ret.returned_at), 'from ' + orderNoIn(ret.po_number), ret.credit_note_number && 'credit note ' + ret.credit_note_number].filter(Boolean).join(', '))
+  return cap([count(ret.line_count, 'item'), 'went back ' + day(ret.returned_at), 'from ' + orderNoIn(ret.po_number), ret.credit_note_number && 'credit note ' + ret.credit_note_number].filter(Boolean).join(', '))
 }

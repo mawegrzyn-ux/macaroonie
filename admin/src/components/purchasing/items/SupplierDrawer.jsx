@@ -23,15 +23,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useVenues, hhmm, timeOptions } from '@/components/staff/shared'
+import { useVenues, hhmm } from '@/components/staff/shared'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { Btn, Check, Chip, ConfirmDelete, Drawer, ErrorNote, Field, Modal, NumberBox, Pick, SaveRow, Section, Segmented, Tabs, btnCls, inputCls } from '@/components/kit'
 import { CodeTag, DayPicker, money } from '@/components/purchasing/shared'
 import { ClosuresCard } from '@/components/purchasing/closures'
 import { CustomFieldsCard } from '@/components/forms/CustomFields'
 import { Spinner, useEdits } from '@/components/purchasing/items/parts'
-import { SEND_METHODS } from '@shared/procurement.js'
-import { count, daysWords, deliveryExample, deliverySays, noticeWords, orderBy, packWords, perWords, venueSays } from '@/components/purchasing/itemWords'
+import { ORDER_TIMES, SEND_METHODS, noticeWords } from '@shared/procurement.js'
+import { count, daysWords, deliveryExample, deliverySays, orderBy, packWords, perWords, venueSays } from '@/components/purchasing/itemWords'
 
 const METHOD_TEXT = {
   email: 'Emailed to them as soon as the order is sent.',
@@ -330,10 +330,9 @@ function VenueWindow({ s, venue, venues, canEdit, onSaved, onClose }) {
 
 /** A time on the quarter hour, or none. */
 function OptionalTime({ value, onChange, disabled, label, none }) {
-  const opts = timeOptions(15)
   const v = value ? hhmm(value) : ''
   return (
     <Pick value={v} disabled={disabled} label={label} onChange={t => onChange(t || null)} className="tabular-nums"
-      options={[{ value: '', label: none }, ...(v && !opts.includes(v) ? [v, ...opts] : opts).map(t => ({ value: t, label: t }))]} />
+      options={[{ value: '', label: none }, ...(v && !ORDER_TIMES.includes(v) ? [v, ...ORDER_TIMES] : ORDER_TIMES).map(t => ({ value: t, label: t }))]} />
   )
 }

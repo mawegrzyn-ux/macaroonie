@@ -229,7 +229,7 @@ async function ownQuote(tx, tenantId, id) {
       FROM inv_quotes q JOIN inv_items i ON i.id = q.item_id AND i.tenant_id = ${tenantId}
      WHERE q.id = ${id} AND q.tenant_id = ${tenantId}
   `
-  if (!q) throw httpError(404, 'Quote not found')
+  if (!q) throw httpError(404, 'This price isn\'t here any more')
   return q
 }
 
@@ -517,7 +517,7 @@ async function runImport(tx, tenantId, rows, by, changed = null, energyChanged =
         INSERT INTO inv_items (tenant_id, name, category_id, base_unit, storage, code, barcode, yield_pct, kcal_per_100g, kcal_each, kcal_source)
         VALUES (${tenantId}, ${r.item.slice(0, 200)}, ${categoryId}, ${itemBase}, ${storage || 'ambient'}, ${r.code || null}, ${itemCode.code},
                 ${sizes.values.yield_pct ?? 100}, ${sizes.values.kcal_per_100g ?? null}, ${sizes.values.kcal_each ?? null},
-                ${sizes.values.kcal_per_100g != null || sizes.values.kcal_each != null ? 'The inventory import' : null})
+                ${sizes.values.kcal_per_100g != null || sizes.values.kcal_each != null ? 'The import on Items and prices' : null})
         RETURNING id, name, code, barcode, base_unit, is_active, yield_pct::float8 AS yield_pct, kcal_per_100g::float8 AS kcal_per_100g, kcal_each::float8 AS kcal_each
       `
       if (Object.keys(sizes.values).length) out.sizes_set++
@@ -621,7 +621,7 @@ function sizesToSet(values, item) {
   const set = {}
   if (values.yield_pct != null && values.yield_pct !== Number(item.yield_pct ?? 100)) { set.yield_pct = values.yield_pct; set.yield_source = null }
   for (const k of ['kcal_per_100g', 'kcal_each']) {
-    if (values[k] != null && values[k] !== (item[k] == null ? null : Number(item[k]))) { set[k] = values[k]; set.kcal_source = 'The inventory import' }
+    if (values[k] != null && values[k] !== (item[k] == null ? null : Number(item[k]))) { set[k] = values[k]; set.kcal_source = 'The import on Items and prices' }
   }
   return set
 }
@@ -932,7 +932,7 @@ export default async function inventoryRoutes(app) {
                  (SELECT count(*) FROM inv_item_units WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId})
                + (SELECT count(*) FROM recipe_lines WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId}) AS r
         `
-        if (Number(used.n) > 0) throw httpError(422, 'Remove its supplier quotes and pars before changing how it is counted')
+        if (Number(used.n) > 0) throw httpError(422, 'Take off its supplier prices, and its usual amounts on order lists, before changing how it is counted')
         // Its own units are so many of its base unit, and recipes give it in units of that kind.
         if (Number(used.r) > 0) throw httpError(422, 'Take it out of its recipes and remove its own units before changing how it is counted')
       }
@@ -1311,7 +1311,7 @@ export default async function inventoryRoutes(app) {
       if (b.venue_id) await checkVenues(tx, req.tenantId, [b.venue_id])
       if (b.quote_id) {
         const [q] = await tx`SELECT id FROM inv_quotes WHERE id = ${b.quote_id} AND item_id = ${item.id} AND tenant_id = ${req.tenantId}`
-        if (!q) throw httpError(404, 'Quote not found for this item')
+        if (!q) throw httpError(404, 'This price isn\'t here any more')
       }
       const snap = await creepBefore(tx, req.tenantId, { source: 'usual_supplier', itemIds: [item.id] })
       await tx`

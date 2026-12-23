@@ -221,8 +221,8 @@ test('Pepper: one venue\'s supplier settings change without losing another venue
     supplier: 'Brakes', needs_their_reference: true,
     venue: { venue_id: V, delivery_phone: '01920 000222', days_notice: 2, delivery_slot_from: '07:00', delivery_slot_to: '09:30' },
   })
-  assert.ok(set.card.lines.some(l => /Marking sent needs their reference: no to yes/i.test(l)), set.card.lines.join(' | '))
-  assert.ok(set.card.lines.some(l => l.startsWith(venueName + ':') && /notice 2 days/.test(l) && /07:00-09:30/.test(l) && /01920 000222/.test(l)),
+  assert.ok(set.card.lines.some(l => /^They give a reference for each order: no to yes/.test(l)), set.card.lines.join(' | '))
+  assert.ok(set.card.lines.some(l => l.startsWith(venueName + ':') && /order by .*, 2 days before/.test(l) && /07:00-09:30/.test(l) && /01920 000222/.test(l)),
     set.card.lines.join(' | '))
   const detail = await ok(owner.get(`/api/suppliers/${brakes.id}`))
   assert.equal(detail.ref_required, true)

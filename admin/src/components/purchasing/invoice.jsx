@@ -75,7 +75,7 @@ export function InvoiceReader({ po, onRead, disabled }) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="inv-no-ai">
         {ASSISTANT_NAME} can read an invoice for you, but
-        {ai.configured === false ? ' isn\'t set up here yet' : !ai.enabled ? ' is switched off for your group' : ' isn\'t in your role'}. Fill in what came below.
+        {ai.configured === false ? ' isn\'t set up here yet' : !ai.enabled ? ' is switched off for your group' : ' isn\'t in your role'}. Fill in what came yourself.
       </p>
     )
   }
@@ -235,8 +235,8 @@ export function priceTyped(x) {
 export function extraProblem(x) {
   if (!x.mode) return 'Choose what this is'
   if (x.mode === 'skip') return null
-  if (x.mode === 'line') return x.line_id ? null : 'Pick the ordered line it came instead of'
-  if (!x.item) return 'Pick the inventory item'
+  if (x.mode === 'line') return x.line_id ? null : 'Pick the ordered item it came instead of'
+  if (!x.item) return 'Pick the item'
   if (!(x.qty > 0)) return 'Enter how many arrived'
   if (x.quote_id) return null
   if (!x.pack?.unit || !x.pack?.qty) return 'Say how it came packed'
@@ -311,6 +311,7 @@ const Problem = ({ children }) => <p className="text-[13px] text-amber-800 flex 
 
 export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv, onCameInstead, onAdd = null }) {
   const [picking, setPicking] = useState(null)   // extra key
+  const { data: ai } = useAiStatus()
   const set = (key, patch) => setExtras(xs => xs.map(x => (x.key === key ? { ...x, ...patch } : x)))
   const ordered = po.lines.filter(l => !l.added_on_receipt)
   // Without an order (migration 238) these are what arrived: nothing came
@@ -319,10 +320,10 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
   const modes = noOrder ? MODES.filter(m => m.value !== 'line') : MODES
   return (
     <Section title={noOrder ? (po.lines.length ? 'Also came' : 'What came') : 'On the invoice, not ordered'} bodyClass="p-0" testid="inv-extras"
-      actions={onAdd && <Btn kind={extras.length ? 'plain' : 'next'} onClick={onAdd} data-testid="no-order-add"><Plus className="w-4 h-4" />Add a product</Btn>}>
+      actions={onAdd && <Btn kind={extras.length ? 'plain' : 'next'} onClick={onAdd} data-testid="no-order-add"><Plus className="w-4 h-4" />Add an item</Btn>}>
       {noOrder && !extras.length && (
         <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="no-order-empty">
-          {po.lines.length ? 'Anything else that came goes here.' : 'Add each product that came, or read their invoice above.'}
+          {po.lines.length ? 'Anything else that came goes here.' : ai?.can_chat ? 'Add each item that came, or read their invoice above.' : 'Add each item that came.'}
         </p>
       )}
       <div className="divide-y">
@@ -368,7 +369,7 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
               {x.mode === 'line' && (
                 <Field label="It came instead of">
                   <Pick className="w-full" value={x.line_id || ''} onChange={v => { const id = v || null; set(x.key, { line_id: id }); if (id) onCameInstead(id, x) }}>
-                    <option value="">Pick the ordered line</option>
+                    <option value="">Pick the ordered item</option>
                     {ordered.map(l => (
                       <option key={l.id} value={l.id}>{l.item_name} ({packWords(l.pack_label)}){lineInv[l.id] && lineInv[l.id].idx !== x.idx ? ', already on the invoice' : ''}</option>
                     ))}
@@ -592,7 +593,7 @@ export function PriceListModal({ po, onClose, onSaved }) {
                     </Field>
                   </div>
                   <Field label="Pack" group><PackFields value={d.pack} onChange={pack => setD(r.line_id, { pack })} /></Field>
-                  <Field label="Order this one from now on" group>
+                  <Field label="Always order this one" group>
                     <Choices value={d.usual || 'none'} onChange={v => setD(r.line_id, { usual: v === 'none' ? null : v })}
                       options={[{ value: 'none', label: 'No' }, { value: 'venue', label: `At ${po.venue_name}` }, { value: 'company', label: 'Everywhere' }]} />
                   </Field>
@@ -602,7 +603,7 @@ export function PriceListModal({ po, onClose, onSaved }) {
           )
         })}
       </div>
-      {bad && <Problem>Type the pack size of each product being added</Problem>}
+      {bad && <Problem>Type the pack size of each one being added</Problem>}
     </Modal>
   )
 }

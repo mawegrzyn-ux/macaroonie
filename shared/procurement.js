@@ -64,10 +64,16 @@ export const SEND_METHODS = [
   { key: 'pdf',   label: 'PDF file' },
 ]
 
+/** Times of the day a supplier's order can be due by, or its driver come: every quarter of an hour. */
+export const ORDER_TIMES = Array.from({ length: 96 }, (_, i) => String(Math.floor(i / 4)).padStart(2, '0') + ':' + String((i % 4) * 15).padStart(2, '0'))
+
+/** Days' notice in words: "the same day", "the day before", "3 days before". */
+export const noticeWords = n => (Number(n) === 0 ? 'the same day' : Number(n ?? 1) === 1 ? 'the day before' : n + ' days before')
+
 export const PO_STATUSES = {
   to_send:   'To send',
   sent:      'Sent',
-  received:  'Received',
+  received:  'Booked in',
   cancelled: 'Cancelled',
 }
 
@@ -103,6 +109,20 @@ export const arrivedQty = (received, status) => (status === 'missing' ? 0 : rece
 
 /** A line of the booking-in form ({ received_qty, status, note }) with another quantity: some of it came, so Not delivered goes. */
 export const withArrived = (row, qty) => ({ ...row, received_qty: qty, status: Number(qty) > 0 && row.status === 'missing' ? null : row.status })
+
+/**
+ * Whether an order is still what somebody was shown before they ordered it: the same
+ * items, each with the same quantity from the same price. shown, now: [{ item_id, qty,
+ * quote_id }]; nothing shown (undefined) is always so, for a caller that shows none.
+ */
+export function asShown(shown, now) {
+  if (!shown) return true
+  const by = new Map(now.map(l => [l.item_id, l]))
+  return shown.length === by.size && shown.every(s => {
+    const l = by.get(s.item_id)
+    return !!l && Math.abs(Number(l.qty) - Number(s.qty)) < 0.0005 && (!s.quote_id || s.quote_id === l.quote_id)
+  })
+}
 
 const num = v => (v == null || v === '' ? 0 : Number(v))
 export const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100
@@ -305,8 +325,8 @@ export function packsToPar(parBase, quote, stock = null) {
 
 // How a venue's order lists read their pars (stock_venue_settings.par_mode, migration 311).
 export const PAR_MODES = {
-  up_to: { label: 'Order up to par', hint: 'What is on hand and on its way in time is taken off the par.' },
-  order: { label: 'Order the par', hint: 'The par is what to order, whatever is on the shelf.' },
+  up_to: { label: 'Order up to the usual amount', hint: 'What is on hand and on its way in time is taken off it.' },
+  order: { label: 'Order the usual amount', hint: 'It is what to order, whatever is on the shelf.' },
 }
 
 /** A venue's par mode: its setting, else up to par once it has an approved stock count, else the par as it is. */
@@ -867,7 +887,7 @@ export function deliveryDayProblem(settings = {}, date, now, name = 'The supplie
     return {
       code: 'late',
       message: dl.time
-        ? `Too late for ${dayText(date)}: ${name}'s cutoff for it was ${said}`
+        ? `Too late for ${dayText(date)}: ${name}'s cut-off for it was ${said}`
         : `Too late for ${dayText(date)}: it had to be ordered by ${said}`,
     }
   }
@@ -918,9 +938,16 @@ export function minutesToCutoff(cutoffTime, now) {
   return h * 60 + m - (nh * 60 + nm)
 }
 
+/** An order's number on the paper, the email and the files a supplier or an accountant gets: PO-00010. */
 export function poNumberLabel(n) {
   return 'PO-' + String(n ?? 0).padStart(5, '0')
 }
+/** The same order on a screen, as people say it: "Order 10", and "order 10" in the middle of a sentence. */
+export const orderNo = n => 'Order ' + (n ?? '')
+export const orderNoIn = n => 'order ' + (n ?? '')
+/** An order, or a delivery that came without one: "Order 10" or "Delivery 21"; itsNo() in the middle of a sentence. */
+export const itsName = po => (po.no_order ? 'Delivery ' : 'Order ') + (po.number ?? '')
+export const itsNo = po => (po.no_order ? 'delivery ' : 'order ') + (po.number ?? '')
 
 // ── Stock on hand (migration 287; inventory phase 4a, migrations 305 to 307)
 // The rule is stockOnHand() in shared/stock.js (the stock area), re-exported

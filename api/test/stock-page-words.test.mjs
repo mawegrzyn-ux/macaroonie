@@ -12,10 +12,10 @@ test('On hand says how many items, what they are worth and what is below zero or
   assert.equal(w.onHandSays(null), '')
   assert.equal(w.onHandSays({ items: [] }), 'No items in use yet. Add them on the Items and prices page.')
   assert.equal(w.onHandSays({ items: [item('Rice', null), item('Oil', null)] }), '2 items, none of them counted yet. Start with a full count.')
-  assert.equal(w.onHandSays({ total_value: 12.5, items: [item('Rice', 100, true), item('Oil', 5)] }), '2 items, worth £12.50. 1 is below par.')
-  assert.equal(w.onHandSays({ items: [item('Rice', 100), item('Oil', null)] }), '2 items. Nothing is below par.', 'an item this venue never keeps is no news')
-  assert.equal(w.onHandSays({ items: [item('Rice', -5, true), item('Oil', 5, true), item('Eggs', 9)] }), '3 items. 1 is below zero. 2 are below par.')
-  assert.equal(w.onHandSays({ items: [item('Rice', -5), item('Oil', 5)] }), '2 items. 1 is below zero.', 'below zero is never "Nothing is below par"')
+  assert.equal(w.onHandSays({ total_value: 12.5, items: [item('Rice', 100, true), item('Oil', 5)] }), '2 items, worth £12.50. 1 is below the usual amount.')
+  assert.equal(w.onHandSays({ items: [item('Rice', 100), item('Oil', null)] }), '2 items. Nothing is below its usual amount.', 'an item this venue never keeps is no news')
+  assert.equal(w.onHandSays({ items: [item('Rice', -5, true), item('Oil', 5, true), item('Eggs', 9)] }), '3 items. 1 is below zero. 2 are below the usual amount.')
+  assert.equal(w.onHandSays({ items: [item('Rice', -5), item('Oil', 5)] }), '2 items. 1 is below zero.', 'below zero is never "Nothing is below its usual amount"')
 })
 
 test('what moved an item since its count is said by what moved it', () => {
@@ -38,7 +38,7 @@ test('what needs doing: what is on its way, a count half done or waiting, then w
   assert.equal(todo[0].more, '3 kg of Rice')
   assert.equal(todo[1].more, 'Full count, 1 item counted so far')
   assert.equal(todo[2].more, 'Key items: Proteins, sent in by Sam')
-  assert.equal(todo[3].text, '2 items are below par')
+  assert.equal(todo[3].text, '2 items are below the usual amount')
   assert.deepEqual(todo[0].go, { tab: 'transfers', transfer: 't1' })
   assert.equal(todo[3].show, 'low', 'its button narrows the list')
   assert.deepEqual(w.stockToDo({}), [])

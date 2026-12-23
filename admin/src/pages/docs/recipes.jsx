@@ -27,7 +27,7 @@ export function Section() {
         <Mono>variant_of</Mono> (a variation: the recipe it varies, which is no variation itself; ON DELETE SET
         NULL), <Mono>notes</Mono>, <Mono>is_active</Mono>, <Mono>created_by</Mono>. <Mono>recipe_lines</Mono>:{' '}
         <Mono>recipe_id</Mono> (cascade), <Mono>sort_order</Mono>, exactly one of <Mono>item_id</Mono> (an
-        inventory item) or <Mono>sub_recipe_id</Mono> (a prep recipe; never the line&apos;s own recipe), <Mono>qty</Mono>{' '}
+        item) or <Mono>sub_recipe_id</Mono> (a prep recipe; never the line&apos;s own recipe), <Mono>qty</Mono>{' '}
         &gt; 0, <Mono>unit</Mono> (free text, 1 to 30: a unit the thing doesn&apos;t know is a gap, not a refusal),{' '}
         <Mono>yield_pct</Mono> (the line&apos;s own, else the item&apos;s), <Mono>note</Mono>. Both force RLS. Nothing
         stores a cost. Lines point at items and recipes with plain foreign keys: an item in a recipe is switched off
@@ -181,7 +181,7 @@ export function Section() {
         <Mono>choices</Mono>), or gives <Mono>min</Mono> / <Mono>max</Mono> over its steps&apos; choices
         (<Mono>stepChoices()</Mono>; a step with a condition adds nothing to the least); <Mono>typical</Mono> is the cost at{' '}
         <Mono>typicalPicks()</Mono> (phase 5: each step&apos;s most sold dish from <Mono>ctx.pickMix</Mono>, else its first
-        choice; <Mono>typical_picks</Mono>). Goods with no link offer the inventory item with the same barcode
+        choice; <Mono>typical_picks</Mono>). Goods with no link offer the item with the same barcode
         (<Mono>goods_item</Mono>); a service is <Mono>not_needed</Mono>, never a gap.{' '}
         <Mono>dishMargin()</Mono> / <Mono>menuMargins(menu, scope, ctx, {'{ rates, settings }'})</Mono>: price by{' '}
         <Mono>fromPrice()</Mono> (the till and online price: one price per dish on a menu), VAT by{' '}

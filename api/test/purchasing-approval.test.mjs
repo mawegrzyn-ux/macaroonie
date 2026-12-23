@@ -18,7 +18,7 @@ import assert from 'node:assert/strict'
 import { as, ok, closeApp, getApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
-import { addDays, poNumberLabel } from '../../shared/procurement.js'
+import { addDays } from '../../shared/procurement.js'
 import { makeContext } from '../src/ai/context.js'
 import { audienceTools, parseInput, toolAllowed } from '../src/ai/tools/index.js'
 import { FORMS } from '../../shared/forms.js'
@@ -337,7 +337,7 @@ test('Purchasing Use: a supervisor starts, fills in and sends an order for appro
 test('the words: the Access page\'s Purchasing Use line, and Use can\'t mark a price out of stock', async () => {
   const purchasing = (await ok(owner.get('/api/access/modules'))).find(m => m.key === 'purchasing')
   assert.equal(purchasing.use, 'Fill in orders and send them for approval, and return goods from a booked-in delivery. '
-    + 'Sending purchase orders and booking deliveries in need Manage. '
+    + 'Sending orders to suppliers and booking deliveries in need Manage. '
     + 'Placing an order (Manage may place small ones when Supplier orders settings give an amount), sending a return and recording its credit note need Order approval.', 'the credit note is recorded, not sent')
   // Help says marking a price out of stock needs Manage on one of the three modules: not Use.
   const meta = await ok(supervisor.get('/api/purchasing/meta'))
@@ -412,11 +412,11 @@ test('Pepper: an operator sends for approval; the approver splits, sends back an
   await refused(A.operator, 'split_order', { po: po.po, lines: [{ item: 'rice', quantity: 1 }], delivery_date: day(8) }, 403)
   await refused(A.operator, 'cancel_purchase_order', { po: po.po }, 403)
   const poSplit = await pepper(A.owner, 'split_order', { po: po.po, lines: [{ item: 'rice', quantity: 1 }], delivery_date: day(8) })
-  assert.equal(poSplit.card.title, 'Split ' + po.po + '?')
-  assert.match(poSplit.out.new_po, /^PO-\d{5}$/)
+  assert.match(po.po, /^Order \d+$/)
+  assert.equal(poSplit.card.title, 'Split ' + po.po.replace('Order', 'order') + '?')
+  assert.match(poSplit.out.new_po, /^Order \d+$/)
   const marked = await pepper(A.operator, 'send_purchase_order', { po: poSplit.out.new_po, how: 'phone' })
   assert.match(marked.out.message, /Marked as sent/)
-  assert.equal(poNumberLabel(Number(po.po.slice(3))), po.po)
 })
 
 test('Pepper: Purchasing Use sends an order for approval, fills it in, and is refused placing it', async () => {

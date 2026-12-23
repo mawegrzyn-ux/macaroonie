@@ -24,7 +24,7 @@
 // term reads the same moves). What may be done is returnActions() in
 // shared/returns.js, the same flags the page shows. The person is kept as the
 // stock documents keep them (stockPerson(): the PIN person on a shared device).
-// Money (prices, the credit expected, the amount credited) needs purchasing
+// Money (prices, the credit expected, the amount credited) needs supplier
 // prices (seesPurchasingPrices()); a credit amount is taken only from someone
 // who sees them. Every query filters tenant_id itself; every id in a URL or
 // body is checked to be the group's.
@@ -34,7 +34,7 @@ import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requireAnyPermission, requirePermission, permissionLevels } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
-import { PRICES_MODULE, seesPurchasingPrices } from '../../../shared/procurement.js'
+import { PRICES_MODULE, fmtNum, seesPurchasingPrices } from '../../../shared/procurement.js'
 import {
   returnLinesProblem, returnedAtProblem, returnActions, returnTotals, paidPrice, paidVatRate, returnableLines,
   RETURN_REASON_KEYS, RETURN_STATUSES, RETURN_SENT_VIA, RETURN_NOTE_MAX, MAX_RETURN_LINES, CREDIT_OVERDUE_DAYS, RETURN_BACK_DAYS,
@@ -56,6 +56,8 @@ export const StartBody = z.object({
   lines: z.array(z.object({
     po_line_id: Id,
     qty: z.number().positive().max(100000),
+    // How many the page showed could still go back: 409 when that has changed (a second go after a lost answer).
+    of: z.number().min(0).max(100000).optional(),
     reason: z.enum(RETURN_REASON_KEYS),
     note: Note,
   }).strict()).min(1).max(MAX_RETURN_LINES),
@@ -102,7 +104,7 @@ async function ownPo(tx, tenantId, id, { lock = false } = {}) {
   const [po] = lock
     ? await tx`SELECT id, venue_id, supplier_id, status, received_at, number FROM purchase_orders WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`
     : await tx`SELECT id, venue_id, supplier_id, status, received_at, number FROM purchase_orders WHERE id = ${id} AND tenant_id = ${tenantId}`
-  if (!po) throw httpError(404, 'Purchase order not found')
+  if (!po) throw httpError(404, 'This order isn\'t here any more')
   return po
 }
 
@@ -163,6 +165,12 @@ export default async function purchaseReturnRoutes(app) {
       if (why) throw httpError(422, why, { code: 'returned_at' })
       const poLines = await loadPoLines(tx, req.tenantId, po.id)
       const returnable = returnableLines(poLines, await returnedOnPo(tx, req.tenantId, po.id))
+      for (const g of b.lines) {
+        const left = returnable.find(l => l.id === g.po_line_id)
+        if (g.of != null && left && Math.abs(left.left - g.of) >= 0.0005) {
+          throw httpError(409, `${fmtNum(left.left)} of ${left.item_name} can still go back, not ${fmtNum(g.of)}: a return was made while you had this open, or your last try did get there. Look at the returns again first.`, { code: 'changed_meanwhile' })
+        }
+      }
       const problem = returnLinesProblem(b.lines, returnable)
       if (problem) throw httpError(422, problem, { code: 'lines' })
       const byId = new Map(returnable.map(l => [l.id, l]))
@@ -267,7 +275,7 @@ export default async function purchaseReturnRoutes(app) {
     const access = await returnAccess(req)
     // A price from the browser only from someone who sees purchasing prices (purchasing's rule for invoice prices).
     if (b.credit_amount != null && !access.prices) {
-      throw httpError(403, 'Your role doesn\'t see purchasing prices, so it can\'t record the amount: record the credit note\'s number, and someone who sees prices adds the amount', { code: 'prices' })
+      throw httpError(403, 'Your role doesn\'t see supplier prices, so it can\'t record the amount: record the credit note\'s number, and someone who sees prices adds the amount', { code: 'prices' })
     }
     const { by } = await stockPerson(req)
     return withTenant(req.tenantId, async tx => {

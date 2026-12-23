@@ -29,7 +29,7 @@ import { localParts, longDate, shortDate, mondayOf, money } from '../ai/tools/ut
 import { staffTools } from '../ai/tools/staff.js'
 import { rotaTools } from '../ai/tools/rota.js'
 import { openDatesOrNull } from './openDays.js'
-import { poNumberLabel, deadlinePassed } from '../../../shared/procurement.js'
+import { orderNo, deadlinePassed } from '../../../shared/procurement.js'
 import { weekAhead } from '../../../shared/localInfo.js'
 import { loadStates, applyStates, canChange } from './opsTasks.js'
 import { deviceOnline } from '../../../shared/techBoard.js'
@@ -308,6 +308,8 @@ const SOURCES = {
     // One still waiting after a few minutes ('late') is listed again: it may never go by itself in time.
     const toSend = waitingToSend.filter(p => !['waiting', 'sending'].includes(p.email_status))
     const now = { date: s.date, time: s.now }
+    // Book it in opens the booking in itself, for whoever may do it (meta's can_order and can_approve); others see the order.
+    const mayBook = ['purchasing', 'purchasing_approve'].some(m => permissionAtLeast(s.levels[m] || 'none', 'manage'))
     const lateToSend = p => !!p.delivery_date && deadlinePassed(p, dayOnly(p.delivery_date), now)
     // Late ones first, then the soonest deliveries (the list comes soonest first).
     const ordered = [...toSend.filter(lateToSend), ...toSend.filter(p => !lateToSend(p))]
@@ -323,7 +325,7 @@ const SOURCES = {
       ...(s.date === s.today ? due : []).slice(0, 10).map(d => ({
         key: 'order_due:' + d.supplier_id + ':' + d.delivery_date, area: 'purchasing', kind: 'order_due', compliance: false,
         title: 'Order from ' + d.supplier_name,
-        detail: 'for delivery ' + shortDate(d.delivery_date) + (d.draft ? ' · started, not sent yet' : ''),
+        detail: 'For ' + shortDate(d.delivery_date) + (d.draft ? '. Begun, not finished' : ''),
         due: d.by, group: groupFor(d.by, s.now),
         action: { path: '/purchasing', label: 'Order' },
       })),
@@ -334,9 +336,9 @@ const SOURCES = {
         return {
           key: 'po_send:' + p.id, area: 'purchasing', kind: 'po_to_send', compliance: false,
           title: (unsure ? 'Check the order reached ' : 'Send the order to ') + p.supplier_name,
-          detail: poNumberLabel(p.number) + (day ? ' · delivery ' + shortDate(day) : '') +
-            (late ? (day < s.date ? ' · the delivery day has passed' : ' · past the order deadline') : '') +
-            (unsure ? ' · the email may or may not have gone' : p.email_status === 'late' ? ' · its email hasn\'t gone yet' : p.send_error ? ' · last try failed' : ''),
+          detail: orderNo(p.number) + (day ? ', for ' + shortDate(day) : '') +
+            (late ? (day < s.date ? '. The delivery day has passed' : '. It is past the time to order by') : '') +
+            (unsure ? '. The email may or may not have gone' : p.email_status === 'late' ? '. Its email hasn\'t gone yet' : p.send_error ? '. Its email didn\'t go' : ''),
           due: null, group: late ? 'late' : 'now',
           action: { path: '/purchasing?po=' + p.id, label: unsure || p.email_status === 'late' ? 'Open it' : 'Send it' },
         }
@@ -344,16 +346,16 @@ const SOURCES = {
       ...sent.filter(p => dayOnly(p.delivery_date) === s.date).slice(0, 10).map(p => ({
         key: 'delivery:' + p.id, area: 'purchasing', kind: 'delivery_due', compliance: false,
         title: 'Book in the delivery from ' + p.supplier_name,
-        detail: poNumberLabel(p.number) + ' · due today',
+        detail: orderNo(p.number) + ', due today',
         due: null, group: 'now',
-        action: { path: '/purchasing?po=' + p.id, label: 'Book it in' },
+        action: { path: '/purchasing?po=' + p.id + (mayBook ? '&book=1' : ''), label: 'Book it in' },
       })),
       ...unbooked.slice(0, 10).map(p => ({
         key: 'delivery:' + p.id, area: 'purchasing', kind: 'delivery_not_booked', compliance: false,
         title: 'Book in the delivery from ' + p.supplier_name,
-        detail: poNumberLabel(p.number) + ' · was due ' + shortDate(dayOnly(p.delivery_date)) + ', not booked in',
+        detail: orderNo(p.number) + ', was due ' + shortDate(dayOnly(p.delivery_date)) + ', not booked in',
         due: null, group: 'late',
-        action: { path: '/purchasing?po=' + p.id, label: 'Book it in' },
+        action: { path: '/purchasing?po=' + p.id + (mayBook ? '&book=1' : ''), label: 'Book it in' },
       })),
     ]
     // Credit notes expected and not received CREDIT_OVERDUE_DAYS after the goods went back (inventory

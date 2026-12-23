@@ -114,7 +114,7 @@ export function NoOrderSupplierModal({ venueId, onPick, onClose }) {
         <Rows data-testid="no-order-suppliers">
           {shown.map(s => (
             <RowBtn key={s.id} onClick={() => onPick(s)} data-testid="no-order-supplier" data-id={s.id} title={s.name}
-              hint={s.prices ? count(s.prices, 'product') + ' in the price list' : 'Nothing in the price list: add things as they came packed'} />
+              hint={s.prices ? count(s.prices, 'item') + ' in the price list' : 'Nothing in the price list: add things as they came packed'} />
           ))}
         </Rows>
       )}

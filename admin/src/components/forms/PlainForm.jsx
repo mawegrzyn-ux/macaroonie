@@ -33,7 +33,7 @@ import { useFormFill, FilledMark, filledClass } from './fill'
 import { issuesByField, stopsSaving } from './plainWords'
 import { photoCapture } from '../../lib/officeApp'
 import {
-  NUMBER_TYPES, controlOf, layoutOf, startOf, problemOf, bodyOf, savedLine,
+  NUMBER_TYPES, controlOf, layoutOf, selectOptions, startOf, problemOf, bodyOf, savedLine,
 } from '@shared/plainForm.js'
 
 const withVenue = (path, venueId) => path.replace(':venue', venueId || '')
@@ -49,9 +49,8 @@ function FieldInput({ field, value, onChange, options, disabled, filled }) {
       onChange={v => onChange(value === v && !field.required ? '' : v)} />
   }
   if (control === 'select') {
-    const list = field.options ? options || [] : field.choices
     return <Pick label={field.label} value={value ?? ''} disabled={disabled} onChange={onChange} className={cn('w-full', filled)} {...test}
-      options={[{ value: '', label: field.required ? 'Pick one' : 'None' }, ...list]} />
+      options={selectOptions(field, options, value)} />
   }
   if (control === 'date') {
     return (

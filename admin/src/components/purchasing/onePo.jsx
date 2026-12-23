@@ -34,7 +34,7 @@ import { ReceiveForm, NoOrderBadge, NotOrderedBadge, NewLineBadge, addedAsLine, 
 import { OrdersHead } from './head'
 import { RowBtn, Rows, Spinner } from './deliveryParts'
 import { checkSays, count, itsNo, lineCame, nearTime, nextStep, orderNo, orderNoIn, orderSays, packWords, when } from './deliveryWords'
-import { dropKept, readKept, sameDelivery } from './receiveKeep'
+import { dropKept, keptFor, readKept, sameDelivery } from './receiveKeep'
 
 // Returns to the supplier and their credit notes (inventory phase 9b): their own file, loaded when shown.
 const PoReturns = lazy(() => import('@/components/purchasing/returns').then(m => ({ default: m.PoReturns })))
@@ -69,6 +69,14 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
   // The supplier's order reference being typed (null = not editing).
   const [refEdit, setRefEdit] = useState(null)
   const top = useRef(null)
+  // A window or a question opened from More closes over a row that is gone: the keyboard goes back to More.
+  const moreBtn = useRef(null)
+  const over = !!win || !!ask
+  const wasOver = useRef(false)
+  useEffect(() => {
+    if (wasOver.current && !over && document.activeElement === document.body) moreBtn.current?.focus({ preventScroll: true })
+    wasOver.current = over
+  }, [over])
   // Sending, booking in and moving the day: anyone who orders or approves.
   // Changing what is ordered (quantities, split, cancel): approvers only.
   const canOrder = !!meta?.can_order || !!meta?.can_approve
@@ -92,20 +100,26 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
     if (was.current && !receiving) top.current?.scrollIntoView({ block: 'start' })
     was.current = receiving
   }, [receiving])
-  // What was typed for it on this device and never saved. A save that got there after all, though its answer never came, leaves nothing.
+  // What was typed for it on this device and never saved.
   const [thrown, setThrown] = useState(0)
-  const kept = useMemo(() => {
+  const kept = useMemo(() => (po && !receiving && ['sent', 'received'].includes(po.status) ? keptFor(po) : null), [po, receiving, thrown])
+  // Booked in, or corrected, since: theirs stays, what was typed here goes, and that is said once. A save of our own
+  // that got there after all, though its answer never came, leaves nothing to say.
+  const [passed, setPassed] = useState(null)
+  useEffect(() => {
     const k = po && !receiving ? readKept(poId) : null
-    if (!k) return null
-    if (sameDelivery(po, k.sent?.body)) { dropKept(poId); return null }
-    return ['sent', 'received'].includes(po.status) ? { at: k.at, late: po.status === 'received' && k.status !== 'received' } : null
-  }, [po, poId, receiving, thrown])
+    if (!k || keptFor(po)) return
+    dropKept(poId)
+    if (!sameDelivery(po, k.sent?.body) && po.status === 'received') setPassed({ at: k.at, corrected: String(k.stamp).startsWith('received') })
+  }, [po, poId, receiving])
 
   const done = saved => {
     qc.setQueryData(['purchase-order', poId], saved)
     qc.invalidateQueries({ queryKey: ['purchase-orders'] })
   }
-  const send = useMutation({ mutationFn: () => api.post(`/purchasing/pos/${poId}/send`), onSuccess: done, onError: () => qc.invalidateQueries({ queryKey: ['purchase-order', poId] }) })
+  // Not waited for: what went wrong is said at once, also with no connection.
+  const readAgain = () => { qc.invalidateQueries({ queryKey: ['purchase-order', poId] }) }
+  const send = useMutation({ mutationFn: () => api.post(`/purchasing/pos/${poId}/send`), onSuccess: done, onError: readAgain })
   const cancel = useMutation({ mutationFn: () => api.post(`/purchasing/pos/${poId}/cancel`), onSuccess: saved => { done(saved); setAsk(null) } })
   const patch = useMutation({ mutationFn: body => api.patch(`/purchasing/pos/${poId}`, body), onSuccess: saved => { done(saved); setDateAsk(null) } })
   const saveRef = useMutation({
@@ -179,13 +193,16 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
     ...added.map(x => ({ price: x.quote.price, vat_rate: x.quote.vat_rate, qty: fitQty(x.qty, x.quote) })),
   ], po.delivery_charge) : null
   const shown = draft || po
+  // An item that came without being ordered is shown as it came, at what the invoice charges.
+  const shownAs = l => (l.added_on_receipt ? addedAsLine(l) : l)
+  const packName = l => packWords(l.pack_label).split(',')[0].toLowerCase()
 
   // The next step, and the other way when there are two (deliveryWords.js).
   const step = canOrder && !editing ? nextStep(po) : {}
   const stepBtn = (what, main) => {
     if (!what) return null
     const at = { kind: main ? 'main' : 'plain', className: cn(phone && 'w-full') }
-    if (what === 'book') return <Btn {...at} onClick={book} data-testid="po-book"><PackageCheck className="w-4 h-4" />{kept && !kept.late ? 'Carry on booking in' : 'Book it in'}</Btn>
+    if (what === 'book') return <Btn {...at} onClick={book} data-testid="po-book"><PackageCheck className="w-4 h-4" />{kept ? 'Carry on booking in' : 'Book it in'}</Btn>
     if (what === 'email') {
       return (
         <Btn {...at} busy={send.isPending} onClick={() => (step.ask ? setAsk('again') : send.mutate())} data-testid="po-email-it">
@@ -229,7 +246,7 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
     <div className={cn('space-y-4 scroll-mt-4', phone && 'p-3')} data-testid="po-page" ref={top}>
       <OrdersHead title={po.supplier_name + ', ' + itsNo(po)} says={orderSays(po, now)}>
         {back}
-        {!editing && <Btn onClick={() => setWin('more')} data-testid="po-menu"><MoreHorizontal className="w-4 h-4" />More</Btn>}
+        {!editing && <Btn ref={moreBtn} onClick={() => setWin('more')} data-testid="po-menu"><MoreHorizontal className="w-4 h-4" />More</Btn>}
         {stepBtn(step.other, false)}
         {stepBtn(step.main, true)}
       </OrdersHead>
@@ -250,14 +267,18 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
       <ErrorNote error={send.error || fileErr} />
       {busy && <p className="text-sm text-muted-foreground flex items-center gap-2" role="status"><Loader2 className="w-4 h-4 animate-spin" />{busy === 'html' ? 'Getting it ready to print' : 'Making the file'}</p>}
       {(po.email?.status !== 'sent' || (po.status === 'sent' && po.sent_via === 'email')) && <EmailState po={po} />}
+      {passed && (
+        <Note tone="late" testid="po-passed">
+          {passed.corrected ? 'It was corrected' : 'It was booked in'} after it was typed here, {nearTime(passed.at, now, po.timezone)}. What was typed here isn&apos;t saved: this is what {po.received_by || 'somebody else'} booked in.
+        </Note>
+      )}
       {kept && canOrder && (
-        <Note tone={kept.late ? 'late' : 'info'} testid="po-kept">
+        <Note tone="info" testid="po-kept">
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex-1 min-w-[14rem]">
-              {kept.late ? `Somebody booked this in while it was being typed here, ${nearTime(kept.at, now, po.timezone)}. What was typed here wasn't saved.`
-                : `${po.status === 'received' ? 'A correction' : 'Booking it in'} was started on this device ${nearTime(kept.at, now, po.timezone)}, and is still here.`}
+              {`${po.status === 'received' ? 'A correction' : 'Booking it in'} was started on this device ${nearTime(kept.at, now, po.timezone)}, and is still here.`}
             </span>
-            {(kept.late || po.status === 'received') && <Btn className="text-foreground" onClick={book}>{kept.late ? 'Look at it' : 'Carry on'}</Btn>}
+            {po.status === 'received' && <Btn className="text-foreground" onClick={book}>Carry on</Btn>}
             <ConfirmDelete text="Throw away" label="Throw away" confirmLabel="Yes, throw it away" onConfirm={() => { dropKept(poId); setThrown(n => n + 1) }} />
           </div>
         </Note>
@@ -317,7 +338,7 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
       </div>
 
       <Section title={po.no_order ? 'What came' : 'What was ordered'} bodyClass="p-0 space-y-0"
-        hint={editing ? `Set a line to 0 to take it off. Add items brings in other products from ${po.supplier_name}.` : null}
+        hint={editing ? `Set an item to 0 to take it off. Add items brings in other products from ${po.supplier_name}.` : null}
         actions={editing ? <Btn disabled={saveQty.isPending} onClick={() => setWin('add')} data-testid="po-add-more"><Plus className="w-4 h-4" />Add items</Btn>
           : linesSaved && <span role="status"><Chip tone="done">Saved</Chip></span>}>
         <div className="divide-y">
@@ -327,6 +348,7 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
                 <p className="text-sm font-semibold">{l.item_name} <StorageBadge storage={l.storage} />{l.added_on_receipt && <NotOrderedBadge />}</p>
                 {l.product_name && l.product_name !== l.item_name && <p className="text-[13px]">{l.product_name}</p>}
                 <p className="text-[13px] text-muted-foreground">{packWords(l.pack_label)} <CodeTag code={l.supplier_code} /></p>
+                {!editing && <p className="text-sm tabular-nums" data-testid="po-line-qty"><strong className="text-base">{fmtNum(shownAs(l).qty)}</strong> × {prices && l.price != null ? money(shownAs(l).price) : packName(l)}</p>}
                 {open && !l.added_on_receipt && outOfStock(l, po.delivery_date) && (
                   <p className="mt-0.5" data-testid="po-line-stock"><StockBadge quote={l} date={po.delivery_date} /></p>
                 )}
@@ -341,15 +363,13 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
                   </p>
                 )}
               </div>
-              {editing ? (
+              {editing && (
                 <QtyStepper value={editQty[l.id] ?? l.qty} onChange={v => setEditQty(e => ({ ...e, [l.id]: v }))} label={l.item_name} disabled={saveQty.isPending}
                   step={l.order_multiple || 1} min={l.min_qty || 0} />
-              ) : (
-                <span className="text-base tabular-nums font-bold">{fmtNum(l.added_on_receipt ? l.received_qty ?? 0 : l.qty)}</span>
               )}
               {prices && l.price != null && (
-                <span className="w-24 text-right text-sm tabular-nums">
-                  {money(lineAmounts(l.added_on_receipt ? addedAsLine(l) : editing ? { ...l, qty: editedQty(l) } : l).net)}
+                <span className="w-24 text-right text-sm font-semibold tabular-nums">
+                  {money(lineAmounts(editing && !l.added_on_receipt ? { ...l, qty: editedQty(l) } : shownAs(l)).net)}
                 </span>
               )}
               {editing && added.length > 0 && <span className="hidden sm:block w-12 shrink-0" aria-hidden="true" />}
@@ -412,7 +432,7 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
       {meta?.can_setup && po.status === 'received' && po.price_list?.length > 0 && (
         <Note testid="po-price-list">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex-1 min-w-[200px]">The invoice differs from the price list on {count(po.price_list.length, 'line')}.</span>
+            <span className="flex-1 min-w-[200px]">The invoice differs from the price list on {count(po.price_list.length, 'item')}.</span>
             <Btn className="text-foreground" onClick={() => setWin('prices')}>Update the price list</Btn>
           </div>
         </Note>
@@ -454,12 +474,12 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
       }} />}
       {canApprove && win === 'move' && (
         <Suspense fallback={null}>
-          <MoveSupplierModal po={po} DayCheck={DayCheck} dayBlocked={dayBlocked} agreedBody={agreedBody} onClose={() => setWin(null)}
+          <MoveSupplierModal po={po} DayCheck={DayCheck} dayBlocked={dayBlocked} agreedBody={agreedBody} onChanged={readAgain} onClose={() => { setWin(null); readAgain() }}
             onMoved={res => { setWin(null); done(res.po); setSplitDone(res) }} />
         </Suspense>
       )}
       {canApprove && win === 'split' && (
-        <SplitPoModal po={po} onClose={() => setWin(null)}
+        <SplitPoModal po={po} onChanged={readAgain} onClose={() => { setWin(null); readAgain() }}
           onSplit={res => { setWin(null); done(res.po); setSplitDone(res) }} />
       )}
       {win === 'add' && editing && (

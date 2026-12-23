@@ -37,7 +37,7 @@ export function Section() {
           ['inv_preferred', 'Chosen quote per item: venue_id null = company default, else per venue. Partial unique indexes.'],
           ['order_lists / order_list_venues / order_list_items / order_list_pars', 'Mixed-supplier lists, the venues on each, items in order, par per venue in BASE units (so a pack change keeps it).'],
           ['supply_orders / supply_order_lines', 'A venue filling in a list: draft, requested (waiting for approval, migration 180) or submitted. requested_by / requested_at, requested_lines ({ item_id: { qty, quote_id } }: what was asked for), supplier_options ({ supplier_id: { delivery_date, notes } } wanted), returned_by / returned_at / return_note (last sent back), split_from, added_to_po_ids uuid[] (open purchase orders its lines were added to when placed, migration 233). Lines keep qty in packs of quote_id (null = the resolved choice).'],
-          ['purchase_orders', 'One per supplier per submitted order. number (per tenant, PO-00012), status to_send | sent | received | cancelled, delivery_date, totals, sent_at/by/via/to, send_error, received_at/by, is_generated; requested_by (who asked, when it went through approval), amended_at / amended_by (changed after sending: a split), split_from (migration 180); supplier_ref (the supplier\'s own order reference, migration 233, indexed on lower()); sent_via email | print | excel | pdf | phone | website | other.'],
+          ['purchase_orders', 'One per supplier per submitted order. number (per tenant: order 12 on a screen, by orderNo() / orderNoIn() / itsName() / itsNo(); PO-00012 on paper, emails and files, by poNumberLabel(); all in shared/procurement.js), status to_send | sent | received | cancelled, delivery_date, totals, sent_at/by/via/to, send_error, received_at/by, is_generated; requested_by (who asked, when it went through approval), amended_at / amended_by (changed after sending: a split), split_from (migration 180); supplier_ref (the supplier\'s own order reference, migration 233, indexed on lower()); sent_via email | print | excel | pdf | phone | website | other.'],
           ['purchase_order_lines', 'Copies of name, category, storage, product_name, pack label, pack_base_qty, price, VAT at ordering time; qty; received_qty, receive_status, receive_note. Migration 197: invoice_id, invoice_name, invoice_code, invoice_pack, invoice_price (per pack ex VAT), invoice_vat_rate (what the invoice said); added_on_receipt (arrived but not ordered: qty 0, the qty CHECK allows 0 only for these); pack_spec { name, count, qty, unit } (the pack as invoiced, for adding it to the price list).'],
           ['purchasing_settings', 'One row per tenant (migration 238, forced RLS; no row = defaults): receive_without_order off | anyone | approvers, place_up_to (migration 408), updated_by / updated_at.'],
           ['purchase_order_emails', 'One row for each time an order was asked to be emailed (migration 408, forced RLS): status waiting | sending | sent | failed | unsure | dropped, asked_by / _at, claimed_at, finished_at, sent_to, error.'],
@@ -125,12 +125,14 @@ export function Section() {
         <Mono>PUT /orders/:id/lines</Mono> (autosave, changed lines only; leaving <Mono>quote_id</Mono>{' '}
         out keeps the stored one). The form&apos;s <Mono>useOrderSaver()</Mono> sends one save at a time, keeps the
         lines of one that failed, and its <Mono>flush()</Mono> says whether all is saved: Review, Suggest, a
-        basket and splitting stop on false, since the server reads the saved lines. <Mono>POST /orders/:id/submit</Mono> groups the lines with a quantity
+        basket and splitting stop on false, since the server reads the saved lines.
+        Submit and <Mono>/request</Mono> also take <Mono>{'lines: [{ item_id, qty, quote_id }]'}</Mono>, what the review showed: 409{' '}
+        <Mono>order_changed</Mono> when the order holds something else. <Mono>POST /orders/:id/submit</Mono> groups the lines with a quantity
         by their supplier, rounds each up with <Mono>fitQty()</Mono> (minimum and step), and creates one
         purchase order per supplier via <Mono>createPurchaseOrder()</Mono> (number from{' '}
         <Mono>nextPoNumber()</Mono> under an advisory lock) for the delivery date sent, else{' '}
         <Mono>nextDeliveryDate()</Mono>: at or past the cutoff counts as ordering tomorrow, then lead days,
-        then the next delivery day (venue override first). The Place order window offers the next four
+        then the next delivery day (venue override first). The review offers the next four
         delivery days as one-tap choices (<Mono>deliveryDateChoices()</Mono> in{' '}
         <Mono>shared/procurement.js</Mono>, starting from <Mono>next_delivery</Mono>) next to the date
         button for any other date from today on. Suppliers
@@ -194,7 +196,8 @@ export function Section() {
         <Mono>supplier_options</Mono> date, else <Mono>next_delivery</Mono>). Refuses moving more than a
         line holds or the whole order, and (<Mono>splitProblem()</Mono>, 422 code{' '}
         <Mono>split_qty</Mono>) a move that would leave either part of a line below the quote's minimum
-        or between its steps. The new days go through <Mono>checkDeliveryDay()</Mono>. The moved
+        or between its steps. Each line of either split may carry <Mono>of</Mono>, the quantity the page showed: 409{' '}
+        <Mono>changed_meanwhile</Mono> when the order has another now. The new days go through <Mono>checkDeliveryDay()</Mono>. The moved
         quantities become a new <Mono>requested</Mono> order
         (same list, notes, <Mono>requested_by</Mono> / <Mono>_at</Mono>, <Mono>split_from</Mono>); both
         orders' <Mono>requested_lines</Mono> are split the same way. <Mono>POST /pos/:id/split</Mono>{' '}
@@ -298,7 +301,7 @@ export function Section() {
         <strong>Notes.</strong> On submit a supplier whose options (the request's, then the body's) have no{' '}
         <Mono>notes</Mono> key gets the venue's <Mono>driver_instructions</Mono>; a key set to empty stays
         empty. <Mono>/request</Mono> stores the key only when the body sends it, so a cleared note survives
-        approval. The admin's Place order window starts the note the same way (<Mono>noteFor()</Mono>).
+        approval. The admin's review starts the note the same way (<Mono>noteFor()</Mono> in <Mono>orderReview.jsx</Mono>).
       </P>
       <P>
         <strong>Duplicate guard.</strong> Per supplier, after <Mono>checkDeliveryDay()</Mono>,{' '}
@@ -326,18 +329,18 @@ export function Section() {
         when over 5 minutes ahead, older than <Mono>SENT_AT_DAYS</Mono> 14, or before the minute the order
         was made); <Mono>via</Mono> may be <Mono>website</Mono>. <Mono>PATCH /pos/:id</Mono> sets or clears{' '}
         <Mono>supplier_ref</Mono> on any status but cancelled. <Mono>GET /pos?q=</Mono> finds POs by part of
-        the reference (case-insensitive) or the PO number (PO-00012 or 12); <Mono>order=asc</Mono> lists
+        the reference (case-insensitive) or the number (order 12, PO-00012 or 12); <Mono>order=asc</Mono> lists
         soonest delivery first. <Mono>poList()</Mono> rows carry <Mono>venue_timezone</Mono>,{' '}
         <Mono>supplier_ref</Mono>, <Mono>ref_required</Mono> and the effective <Mono>cutoff_time</Mono> /{' '}
         <Mono>lead_days</Mono> / <Mono>delivery_days</Mono> at the venue, so the admin's{' '}
-        <Mono>poLateness()</Mono> marks a card Past their cutoff (<Mono>to_send</Mono> and{' '}
+        <Mono>poLateness()</Mono> marks a card Past their cut-off (<Mono>to_send</Mono> and{' '}
         <Mono>deadlinePassed()</Mono>, the same rule as the <Mono>late</Mono> day problem) or Not booked in
         (<Mono>sent</Mono>, delivery day before the venue's today).
       </P>
       <P>
-        Admin: Suppliers page <Mono>VenuesCard</Mono> (days' notice Same / Own, delivery phone, slot with{' '}
-        <Mono>OptionalTime</Mono> selects, driver instructions; Save waits while a slot ends before it
-        starts) and the <Mono>ref_required</Mono> switch in <Mono>OrderingCard</Mono>;{' '}
+        Admin: <Mono>items/SupplierDrawer.jsx</Mono>, whose Venues part has a window for each venue (notice as the rest or
+        its own, delivery phone, slot with <Mono>OptionalTime</Mono> selects, driver instructions; Save waits while a slot
+        ends before it starts) and whose Orders part has the <Mono>ref_required</Mono> tick;{' '}
         <Mono>ReviewModal</Mono> (<Mono>DeliveryDetails</Mono>, <Mono>OpenPoChoice</Mono>),{' '}
         <Mono>PlacedView</Mono> (added to), <Mono>PoDetail</Mono> (<Mono>PoDeliveryDetails</Mono>,{' '}
         <Mono>SupplierRefRow</Mono> with its own Save, <Mono>CheckoutCopyModal</Mono> with Copy all and a
@@ -394,7 +397,7 @@ export function Section() {
         <Mono>GET /pos/:id/file?format=csv</Mono> (<Mono>poFile()</Mono>) is that CSV of the PO's lines (not{' '}
         <Mono>added_on_receipt</Mono> ones, as on every supplier's copy; name = product name, else the item's).
         Quantities are packs as ordered. Admin: <Mono>QuickOrderModal</Mono> in{' '}
-        <Mono>components/purchasing/ordering.jsx</Mono> (groups per supplier, On one line / One a line in
+        <Mono>components/purchasing/sendPo.jsx</Mono> (groups per supplier, On one line / One on each line in
         localStorage <Mono>maca_quick_order_sep</Mono>, Copy via <Mono>copyText()</Mono>, CSV from the file
         route on the PO page or <Mono>saveBlob()</Mono> on the order form, the lines without a code), opened by
         Codes for quick order on <Mono>PoDetail</Mono> and Codes for their website on <Mono>OrderForm</Mono>, behind More (its
@@ -537,7 +540,7 @@ export function Section() {
         (<Mono>likelySupplier()</Mono>); suppliers without codes can't be picked; a file (up to 2.9 MB) or pasted
         text; the Take off toggle; See what would change (dry run, <Mono>basket-result</Mono> scrolled into view), Make n changes,
         Change the basket. A code not found offers Add it to people with Supplier orders setup
-        (<Mono>meta.can_setup</Mono>): <Mono>AddCodeModal</Mono> picks the inventory item
+        (<Mono>meta.can_setup</Mono>): <Mono>AddCodeModal</Mono> picks the item
         (<Mono>ItemPickModal</Mono>), then gives one of the supplier's prices for it the code
         (<Mono>PATCH /inventory/quotes/:id</Mono>) or makes a new price (<Mono>POST /inventory/items/:id/quotes</Mono>{' '}
         with <Mono>PackFields</Mono>), and checks again. Pepper: <Mono>import_supplier_basket</Mono> (rows up to
@@ -572,7 +575,7 @@ export function Section() {
         head={['Screen', 'Judged against']}
         rows={[
           ['Order form lines, Add an item', 'The supplier\'s next delivery (order.suppliers[id].next_delivery), else today'],
-          ['Place order (StockNote review-stock)', 'The date picked for that supplier'],
+          ['The review (StockNote review-stock)', 'The date picked for that supplier'],
           ['Splitting a request or a purchase order (split-stock)', 'The second order\'s day'],
           ['Purchase order lines, Add items', 'The order\'s delivery_date'],
           ['The Items and prices table and an open item', 'Today'],
@@ -636,7 +639,14 @@ export function Section() {
         venue's <Mono>fs_delivery_checks</Mono> row by <Mono>purchase_order_id</Mono>: vendor, items
         (name, qty received, pack, category, ordered, status, temp_c by storage),{' '}
         <Mono>product_temp_c</Mono> = chilled else frozen, <Mono>temp_ok</Mono>, and a notes summary, so
-        the Food safety page, the H&S status tiles and the AI tools see it like any other delivery.
+        the Food safety page, the H&S status tiles and the AI tools see it like any other delivery. A correction changes the
+        check&apos;s answers only: its <Mono>delivery_date</Mono>, <Mono>recorded_at</Mono> and <Mono>recorded_by</Mono> stay the
+        first booking in&apos;s.
+      </P>
+      <P>
+        <Mono>GET /pos/:id</Mono> gives <Mono>stamp</Mono> (<Mono>bookedStamp()</Mono>: open, or a hash of what is booked in), and the
+        page&apos;s form sends it back: 409 <Mono>booked_in</Mono> <Mono>{'{ corrected, by, at }'}</Mono> when somebody else booked the
+        delivery in or corrected it since (<Mono>assertAsOpened()</Mono>), so theirs stays. Left out (Pepper), nothing is compared.
       </P>
       <H3>Invoices on receiving (migration 197)</H3>
       <P>
@@ -919,6 +929,15 @@ export function Section() {
         there, since posting <Mono>add[]</Mono> or a delivery without an order twice would book it in twice. When the device can&apos;t
         keep anything, leaving the page asks instead.
       </P>
+      <P>
+        Only lines somebody ticked or changed are kept, with how many were ordered then and the order&apos;s <Mono>stamp</Mono>. Once
+        somebody else has booked it in or corrected it, <Mono>keptFor()</Mono> gives nothing and the order&apos;s page says so once; an
+        order only changed since keeps what was typed, and its changed lines are to be ticked again. The form and the windows that take
+        part of an order (<Mono>SplitPoModal</Mono>, <Mono>SplitRequestModal</Mono>, <Mono>MoveSupplierModal</Mono>,{' '}
+        <Mono>StartReturnModal</Mono>) work on the order as it was when they opened, which is where <Mono>stamp</Mono> and{' '}
+        <Mono>of</Mono> come from. After a 409 the order is read again and the only way on is to close them
+        (<Mono>ChangedMeanwhile</Mono>, <Mono>deliveryParts.jsx</Mono>).
+      </P>
       <H3>Returns and credit notes (inventory phase 9b, migration 321)</H3>
       <P>
         Goods sent back to the supplier from a delivery that was booked in (a purchase order <Mono>received</Mono>,
@@ -939,7 +958,7 @@ export function Section() {
         head={['Route', 'What it does']}
         rows={[
           ['GET /pos/:id/returns', 'Any purchasing view. The delivery\'s returns (returnView()s) and, once received, its returnable lines (returnableLines(): received_qty over 0, an item still, returned_qty from returns not cancelled, left), each with returnPrefill() (a damaged line as damaged, a substituted one as wrong_item, all that is left, the receive note) and the price paid with prices; can_start, can_approve, show_prices.'],
-          ['POST /pos/:id/returns', 'Supplier orders Use or Order approval Manage (canStart). StartBody { lines: [{ po_line_id, qty, reason, note }], note, returned_at? }. Locks the purchase order FOR UPDATE; 409 not_received unless received; 422 returned_at (returnedAtProblem()), 422 lines (returnLinesProblem(): a line of this delivery once, qty above 0 and no more than left, a reason, Other with a note). Number under an advisory lock (nextReturnNumber()). 201 with the view, sent after the transaction commits.'],
+          ['POST /pos/:id/returns', 'Supplier orders Use or Order approval Manage (canStart). StartBody { lines: [{ po_line_id, qty, reason, note, of? }], note, returned_at? }; of is how many the page showed could go back (409 changed_meanwhile when it is another number now). Locks the purchase order FOR UPDATE; 409 not_received unless received; 422 returned_at (returnedAtProblem()), 422 lines (returnLinesProblem(): a line of this delivery once, qty above 0 and no more than left, a reason, Other with a note). Number under an advisory lock (nextReturnNumber()). 201 with the view, sent after the transaction commits.'],
           ['GET /returns', 'Any purchasing view. ?venue_id (another group\'s venue is refused by the venue middleware) &supplier_id &po_id &status (csv) &owed=1 (open or sent) &overdue=1 (owed and returned_at at least CREDIT_OVERDUE_DAYS 14 before `at`, default now) &at &limit (500). { returns, can_start, can_approve, show_prices, overdue_days }.'],
           ['GET /returns/:id, GET /returns/:id/file?format=pdf | html', 'Any purchasing view. The file is the supplier\'s copy (returnPdf() through pdfDoc.js, returnHtml()): it always carries the prices, as a purchase order\'s file does, and the name the group trades under with suppliers at the top (supplierDocumentName(): the Legal business name, else the Brand name, else the Account name).'],
           ['POST /returns/:id/send', 'Order approval Manage. Checked in one transaction (can_email: open or sent), then emailReturn() after it commits: the venue\'s email provider, the supplier\'s email and cc list, the PDF attached; an open return becomes sent (sent_via email); a failure keeps send_error and answers 422 email_failed; no email address 422 no_email.'],

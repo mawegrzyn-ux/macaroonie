@@ -48,6 +48,7 @@
 // Restaurant staff see prices only with purchasing_setup view. Every query
 // filters tenant_id itself.
 
+import { createHash } from 'node:crypto'
 import { z }          from 'zod'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
@@ -57,7 +58,7 @@ import { httpError }  from '../middleware/error.js'
 import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
-  fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, arrivedQty, deliveryTempOk, poNumberLabel, fmtNum,
+  fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, arrivedQty, asShown, deliveryTempOk, orderNo, orderNoIn, fmtNum,
   DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty, leftProblem,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
   PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
@@ -221,7 +222,7 @@ async function ownPo(tx, tenantId, id, { lock = false } = {}) {
   const [po] = lock
     ? await tx`SELECT * FROM purchase_orders WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`
     : await tx`SELECT * FROM purchase_orders WHERE id = ${id} AND tenant_id = ${tenantId}`
-  if (!po) throw httpError(404, 'Purchase order not found')
+  if (!po) throw httpError(404, 'This order isn\'t here any more')
   return po
 }
 
@@ -621,7 +622,7 @@ async function orderLines(tx, tenantId, order, venue) {
   }
   const problems = [
     gone.length && `The price picked for ${gone.join(', ')} is no longer offered: pick another (tap the pack) or take ${gone.length === 1 ? 'it' : 'them'} off`,
-    off.length && `${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} switched off in the inventory: take ${off.length === 1 ? 'it' : 'them'} off the order`,
+    off.length && `${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} switched off on Items and prices: take ${off.length === 1 ? 'it' : 'them'} off the order`,
     missing.length && `No active supplier for: ${missing.join(', ')}`,
   ].filter(Boolean)
   if (problems.length) {
@@ -693,7 +694,7 @@ async function poList(tx, tenantId, f) {
        ${f.supplyOrderId ? tx`AND (po.supply_order_id = ${f.supplyOrderId} OR po.id = ANY(
            SELECT unnest(o.added_to_po_ids) FROM supply_orders o WHERE o.id = ${f.supplyOrderId} AND o.tenant_id = ${tenantId}))` : tx``}
        ${f.ids ? tx`AND po.id = ANY(${f.ids}::uuid[])` : tx``}
-       ${f.q ? tx`AND (lower(po.supplier_ref) LIKE ${'%' + f.q.toLowerCase() + '%'} OR po.number::text = ${f.q.replace(/^po-?0*/i, '')}
+       ${f.q ? tx`AND (lower(po.supplier_ref) LIKE ${'%' + f.q.toLowerCase() + '%'} OR po.number::text = ${f.q.replace(/^((order|delivery)\s+|po-?)0*/i, '')}
            OR EXISTS (SELECT 1 FROM purchase_order_lines l2 WHERE l2.po_id = po.id AND l2.tenant_id = ${tenantId}
                        AND lower(l2.supplier_code) = ${f.q.toLowerCase()}))` : tx``}
      ${f.asc ? tx`ORDER BY po.delivery_date, po.number` : tx`ORDER BY po.delivery_date DESC, po.number DESC`}
@@ -701,14 +702,59 @@ async function poList(tx, tenantId, f) {
   `
 }
 
-async function poDetail(tx, tenantId, id, prices) {
-  const po = await loadPo(tx, tenantId, id)
-  const lines = await loadPoLines(tx, tenantId, id)
+/** A purchase order's food safety delivery check, or null. */
+async function loadPoCheck(tx, tenantId, id) {
   const [check] = await tx`
     SELECT id, delivery_date::text AS delivery_date, packaging_ok, damage_ok, quality_ok, temp_ok,
            product_temp_c::float8 AS product_temp_c, items, accepted, corrective_action, notes, recorded_by, recorded_at
       FROM fs_delivery_checks WHERE purchase_order_id = ${id} AND tenant_id = ${tenantId}
   `
+  return check || null
+}
+
+/**
+ * What a delivery is booked in on, in one word: the booking-in form sends back the one it was opened on, and
+ * assertAsOpened() refuses when the order was booked in, corrected or changed since. Made from what is saved,
+ * not from a time: a reference typed on the order meanwhile is no reason to refuse.
+ */
+function bookedStamp(po, lines, check) {
+  const booked = po.status === 'received'
+  const facts = [
+    lines.map(l => [l.id, Number(l.qty), ...(booked ? [Number(l.received_qty ?? 0), l.receive_status || '', l.receive_note || ''] : [])]).sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    ...(booked ? [po.receive_notes || '', check && [check.packaging_ok, check.damage_ok, check.quality_ok, check.accepted, check.corrective_action || '', (check.items || []).map(i => i.temp_c ?? null)]] : []),
+  ]
+  return (booked ? 'received:' : 'open:') + createHash('sha256').update(JSON.stringify(facts)).digest('hex').slice(0, 32)
+}
+
+/** Under the order's lock: refuses a booking in from a form opened before somebody else booked it in, corrected it or changed the order. Theirs stays. */
+async function assertAsOpened(tx, tenantId, po, stamp) {
+  if (!stamp || stamp === bookedStamp(po, await loadPoLines(tx, tenantId, po.id), await loadPoCheck(tx, tenantId, po.id))) return
+  const who = po.received_by ? `, by ${po.received_by}` : ''
+  if (po.status !== 'received') throw httpError(409, 'This order was changed while you had it open. What you typed isn\'t saved: look at the order again, then book it in.', { code: 'changed_meanwhile' })
+  const corrected = stamp.startsWith('received:')
+  throw httpError(409, corrected
+    ? `This delivery was corrected while you had it open${who}. What you typed isn't saved: look at what is there now.`
+    : `This delivery was booked in while you had it open${who}. What you typed isn't saved: look at what is there now.`,
+  { code: 'booked_in', corrected, by: po.received_by, at: corrected ? po.updated_at : po.received_at })
+}
+
+/** Refuses an order that isn't what its review showed (shown: SubmitBody's lines; left out, anything goes). lines: orderLines()'s. */
+function assertAsShown(shown, lines) {
+  if (!asShown(shown, lines.map(l => ({ item_id: l.item_id, qty: l.qty, quote_id: l.quote.id })))) {
+    throw httpError(409, 'This order changed while you had it open, so nothing was ordered. Look at what is on it now, then order it.', { code: 'order_changed' })
+  }
+}
+
+/** Refuses to move or return part of a line whose figure isn't the one the page showed (of; left out, anything goes): a second go after a lost answer, or somebody else's. */
+function assertStill(of, now, name) {
+  if (of == null || Math.abs(Number(of) - Number(now)) < 0.0005) return
+  throw httpError(409, `${name} is ${fmtNum(now)} now, not ${fmtNum(of)}: the order changed while you had it open, or your last try did get there. Look at it again first.`, { code: 'changed_meanwhile' })
+}
+
+async function poDetail(tx, tenantId, id, prices) {
+  const po = await loadPo(tx, tenantId, id)
+  const lines = await loadPoLines(tx, tenantId, id)
+  const check = await loadPoCheck(tx, tenantId, id)
   const strip = l => {
     if (prices) return l
     const { price, invoice_price, ...rest } = l
@@ -748,7 +794,9 @@ async function poDetail(tx, tenantId, id, prices) {
     split_from_po: splits.find(x => x.id === po.split_from) || null,
     split_into: splits.filter(x => x.id !== po.split_from),
     lines: lines.map(strip),
-    delivery_check: check || null,
+    delivery_check: check,
+    // For the booking-in form to send back (ReceiveBody's stamp).
+    stamp: bookedStamp(po, lines, check),
     invoices: (await tx`
       SELECT *, invoice_date::text AS invoice_date FROM purchase_invoices
        WHERE po_id = ${id} AND tenant_id = ${tenantId} AND applied_at IS NOT NULL
@@ -837,7 +885,7 @@ async function openPoFor(tx, tenantId, venueId, supplierId, day) {
  */
 async function addToPo(tx, tenantId, po, venue, lines, note) {
   const [now] = await tx`SELECT status FROM purchase_orders WHERE id = ${po.id} AND tenant_id = ${tenantId} FOR UPDATE`
-  if (now.status !== 'to_send') throw httpError(409, `${poNumberLabel(po.number)} has just gone to the supplier: place a separate order instead`, { code: 'po_sent', po_id: po.id })
+  if (now.status !== 'to_send') throw httpError(409, `${orderNo(po.number)} has just gone to the supplier: make a separate order instead`, { code: 'po_sent', po_id: po.id })
   await assertNotSending(tx, tenantId, po.id)
   const onOrder = new Map((await tx`
     SELECT id, quote_id, qty::float8 AS qty FROM purchase_order_lines
@@ -882,7 +930,9 @@ function movesOf(given, lineBy) {
   const moves = new Map()
   for (const m of given) {
     const l = lineBy.get(m.id)
+    if (!l && m.of != null) throw httpError(409, 'A line you picked isn\'t on this order any more: it changed while you had it open, or your last try did get there. Look at it again first.', { code: 'changed_meanwhile' })
     if (!l) throw httpError(404, 'Line not found')
+    assertStill(m.of, l.qty, l.item_name)
     const total = (moves.get(m.id) || 0) + m.qty
     if (total > l.qty + 1e-9) throw httpError(422, `Only ${fmtNum(l.qty)} of ${l.item_name} can move`)
     moves.set(m.id, total)
@@ -971,7 +1021,10 @@ export const SuggestBody = z.object({
 // existing: what to do when the venue already has an open purchase order
 // from that supplier for the same day (409 po_exists): add these lines to
 // it (only while it hasn't been sent), or place a separate order anyway.
+// lines: what the review showed (assertAsShown()); left out by callers that show none.
+const ShownLines = z.array(z.object({ item_id: uuid, qty: qtyNum, quote_id: uuid.nullable().optional() })).max(2000).optional()
 const SubmitBody = z.object({
+  lines: ShownLines,
   suppliers: z.record(uuid, z.object({
     delivery_date: date.optional(),
     notes:         optText(2000),
@@ -989,17 +1042,19 @@ const MarkSentBody = z.object({
   sent_at:      z.string().datetime({ offset: true }).optional(),
 })
 const RequestBody = z.object({
+  lines:     ShownLines,
   suppliers: z.record(uuid, z.object({ delivery_date: date.nullable().optional(), notes: optText(2000) })).optional(),
   note:      optText(2000),
 })
 
+// of: the quantity the page showed on the line (assertStill()).
 const SplitOrderBody = z.object({
-  lines:     z.array(z.object({ item_id: uuid, qty: qtyNum.positive() })).min(1).max(2000),
+  lines:     z.array(z.object({ item_id: uuid, qty: qtyNum.positive(), of: qtyNum.optional() })).min(1).max(2000),
   suppliers: z.record(uuid, z.object({ delivery_date: date, notes: optText(2000), agreed: z.boolean().optional(), agreed_with: optText(200) })),
 })
 
 const SplitPoBody = z.object({
-  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive() })).min(1).max(2000),
+  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive(), of: qtyNum.optional() })).min(1).max(2000),
   delivery_date: date,
   notes:         optText(2000),
   agreed:        z.boolean().optional(),
@@ -1008,7 +1063,7 @@ const SplitPoBody = z.object({
 
 const MovePoBody = z.object({
   supplier_id:   uuid,
-  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive() })).min(1).max(2000),
+  lines:         z.array(z.object({ id: uuid, qty: qtyNum.positive(), of: qtyNum.optional() })).min(1).max(2000),
   delivery_date: date,
   notes:         optText(2000),
   agreed:        z.boolean().optional(),
@@ -1068,6 +1123,8 @@ const ReceiveCheck = z.object({
 })
 
 const ReceiveBody = z.object({
+  // What the form was opened on (poDetail()'s stamp): 409 booked_in when somebody else booked it in or corrected it since.
+  stamp:         z.string().max(80).optional(),
   received_date: date.optional(),
   notes:         optText(2000),
   invoice_id:    uuid.nullable().optional(),
@@ -1120,7 +1177,7 @@ const SettingsBody = z.object({
  * order's totals are what arrived at the invoice's prices where read.
  */
 async function receiveInto(tx, req, po, b, prices) {
-  if (!['to_send', 'sent', 'received'].includes(po.status)) throw httpError(409, 'A cancelled order cannot be received')
+  if (!['to_send', 'sent', 'received'].includes(po.status)) throw httpError(409, 'This order was cancelled, so it can\'t be booked in')
   const noOrder = !!po.no_order
   if (noOrder && [...b.lines, ...(b.add || [])].some(l => l.status && !['ok', 'damaged'].includes(l.status))) {
     throw httpError(422, 'Nothing was ordered, so a line is OK or damaged')
@@ -1296,14 +1353,13 @@ async function receiveInto(tx, req, po, b, prices) {
   const extra = kept.filter(l => l.added_on_receipt)
   const summary = [
     noOrder
-      ? `${poNumberLabel(po.number)}: booked in without an order, ${kept.length} line${kept.length === 1 ? '' : 's'}`
-      : `${poNumberLabel(po.number)}: ${ordered.filter(l => l.received_qty > 0).length} of ${ordered.length} line${ordered.length === 1 ? '' : 's'} delivered`,
+      ? `Delivery ${po.number}: booked in without an order, ${kept.length} item${kept.length === 1 ? '' : 's'}`
+      : `${orderNo(po.number)}: ${ordered.filter(l => l.received_qty > 0).length} of ${ordered.length} item${ordered.length === 1 ? '' : 's'} came`,
     ...problems.map(l => `${l.item_name}: ${RECEIVE_STATUSES.find(s => s.key === l.receive_status)?.label ?? l.receive_status}${l.receive_note ? ` (${l.receive_note})` : ''}`),
     ...extra.map(l => `Not ordered, arrived: ${fmtNum(l.received_qty)} × ${l.item_name}${l.receive_note ? ` (${l.receive_note})` : ''}`),
     b.notes || null,
   ].filter(Boolean).join('\n')
-  const check = {
-    delivery_date: b.received_date || (noOrder ? poDay : venueNow(venue).date),
+  const answers = {
     vendor_name: supplier.name,
     packaging_ok: c.packaging_ok, damage_ok: c.damage_ok, quality_ok: c.quality_ok, temp_ok: tempOk,
     product_temp_c: chilled ?? frozen ?? null,
@@ -1311,13 +1367,17 @@ async function receiveInto(tx, req, po, b, prices) {
     accepted: c.accepted,
     corrective_action: c.corrective_action ?? null,
     notes: summary.slice(0, 2000),
-    recorded_by: by(req),
   }
   const [existing] = await tx`SELECT id FROM fs_delivery_checks WHERE purchase_order_id = ${po.id} AND tenant_id = ${req.tenantId}`
   if (existing) {
-    await tx`UPDATE fs_delivery_checks SET ${tx(check)}, recorded_at = now() WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
+    // A correction changes the answers. The check stays the one of the day the goods came, by whoever took them in:
+    // moved to today, that day would have none. Only a day the caller gives moves it (a delivery without an order).
+    const moved = b.received_date ? { ...answers, delivery_date: b.received_date } : answers
+    await tx`UPDATE fs_delivery_checks SET ${tx(moved)} WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
   } else {
-    await tx`INSERT INTO fs_delivery_checks ${tx({ ...check, tenant_id: req.tenantId, venue_id: po.venue_id, purchase_order_id: po.id })}`
+    // Taken off on the Food safety page meanwhile: written again for the day it was booked in.
+    const day = b.received_date || (noOrder ? poDay : po.received_at ? nowAt(venue.timezone, new Date(po.received_at)).date : venueNow(venue).date)
+    await tx`INSERT INTO fs_delivery_checks ${tx({ ...answers, delivery_date: day, recorded_by: by(req), tenant_id: req.tenantId, venue_id: po.venue_id, purchase_order_id: po.id })}`
   }
   // A product substituted on receiving (or a line no longer marked so, on correcting the delivery): the
   // allergen checks of the dishes using the item (the recipes area's, inventory phase 8b). What came may
@@ -1937,6 +1997,7 @@ export default async function purchasingRoutes(app) {
       draftOnly(o)
       const venue = await loadVenue(tx, req.tenantId, o.venue_id)
       const { lines, groups } = await orderLines(tx, req.tenantId, o, venue)
+      assertAsShown(b.lines, lines)
       const now = venueNow(venue)
       const today = now.date
       const suppliers = await loadSuppliersForVenue(tx, req.tenantId, venue, [...groups.keys()])
@@ -2018,7 +2079,7 @@ export default async function purchasingRoutes(app) {
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
-      if (o.status !== 'requested') throw httpError(409, 'Only an order waiting for approval can be split here. A placed order is split from its purchase order.')
+      if (o.status !== 'requested') throw httpError(409, 'Only an order waiting for approval can be split here. One already ordered is split on its own page, under More.')
       const venue = await loadVenue(tx, req.tenantId, o.venue_id)
       const { lines } = await orderLines(tx, req.tenantId, o, venue)
       const lineBy = new Map(lines.map(l => [l.item_id, l]))
@@ -2026,6 +2087,7 @@ export default async function purchasingRoutes(app) {
       for (const m of b.lines) {
         const l = lineBy.get(m.item_id)
         if (!l) throw httpError(422, 'That item is not on this order')
+        assertStill(m.of, l.qty, l.name)
         const total = (moves.get(m.item_id) || 0) + m.qty
         if (total > l.qty + 1e-9) throw httpError(422, `Only ${fmtNum(l.qty)} of ${l.name} can move`)
         moves.set(m.item_id, total)
@@ -2113,6 +2175,7 @@ export default async function purchasingRoutes(app) {
       if (!who.approve && (o.status !== 'draft' || !who.manage || limit == null)) throw httpError(403, NOT_APPROVER)
       const venue = await loadVenue(tx, req.tenantId, o.venue_id)
       const { lines: all, groups } = await orderLines(tx, req.tenantId, o, venue)
+      assertAsShown(b.lines, all)
       const overLimit = extra => !who.approve && !mayPlace(who, { limit, total: orderValue(all, venue.id) + extra })
       const tooMuch = () => httpError(403, 'This order is over the value you can place yourself. Send it for approval instead.', { code: 'needs_approval' })
       if (overLimit(0)) throw tooMuch()
@@ -2150,7 +2213,7 @@ export default async function purchasingRoutes(app) {
         }
         if (open && sent.existing === 'add') {
           if (open.status !== 'to_send') {
-            throw httpError(422, `${poNumberLabel(open.number)} has already gone to ${s.name}: place a separate order instead`,
+            throw httpError(422, `${orderNo(open.number)} has already gone to ${s.name}: make a separate order instead`,
               { code: 'po_sent', supplier_id: sid, po_id: open.id })
           }
           await addToPo(tx, req.tenantId, open, venue, lines, notes)
@@ -2170,8 +2233,8 @@ export default async function purchasingRoutes(app) {
         pos.push({ id: po.id, supplier: s, subtotal: Number(po.subtotal) })
       }
       if (conflicts.length) {
-        const said = conflicts.map(c => `${suppliers[c.supplier_id].name} already has ${poNumberLabel(c.po_number)} for that day (${c.po_status === 'to_send' ? 'not sent yet' : 'sent'})`)
-        throw httpError(409, `${said.join('. ')}. Add to it, or place a separate order.`, { code: 'po_exists', conflicts })
+        const said = conflicts.map(c => `${suppliers[c.supplier_id].name} already has ${orderNoIn(c.po_number)} for that day (${c.po_status === 'to_send' ? 'not sent yet' : 'sent'})`)
+        throw httpError(409, `${said.join('. ')}. Add to it, or make a separate order.`, { code: 'po_exists', conflicts })
       }
       // What went on the purchase orders for each line, after minimums and steps: what a suggestion is judged by.
       for (const l of [...groups.values()].flat()) {
@@ -2206,7 +2269,7 @@ export default async function purchasingRoutes(app) {
   function firePlaced(req, p, timezone) {
     fireRulesLater(app, req.tenantId, {
       trigger: 'supplier_order', key: p.id, day: nowAt(timezone).date,
-      venue_id: p.venue_id, venue: p.venue_name, supplier: p.supplier_name, number: poNumberLabel(p.number),
+      venue_id: p.venue_id, venue: p.venue_name, supplier: p.supplier_name, number: String(p.number),
       total: Number(p.total) || 0, delivery_date: p.delivery_date,
     }, req.log)
   }
@@ -2313,7 +2376,7 @@ export default async function purchasingRoutes(app) {
           const q = quotes.find(x => x.id === a.quote_id)
           if (!q || q.supplier_id !== po.supplier_id) throw httpError(422, 'That product is not from this supplier')
           const item = items.get(q.item_id)
-          if (!item.is_active) throw httpError(422, `${item.name} is switched off in the inventory`)
+          if (!item.is_active) throw httpError(422, `${item.name} is switched off on Items and prices`)
           const line = onOrder.get(q.id)
           if (line) {
             line.qty = fitQty(line.qty + a.qty, q)
@@ -2334,7 +2397,7 @@ export default async function purchasingRoutes(app) {
         }
       }
       const [{ c }] = await tx`SELECT count(*)::int AS c FROM purchase_order_lines WHERE po_id = ${po.id} AND tenant_id = ${req.tenantId}`
-      if (!c) throw httpError(422, 'An order needs at least one line. Cancel it instead.')
+      if (!c) throw httpError(422, 'An order needs at least one item. Cancel it instead.')
       await recalcPo(tx, req.tenantId, po.id)
       return poDetail(tx, req.tenantId, po.id, prices)
     })
@@ -2423,7 +2486,7 @@ export default async function purchasingRoutes(app) {
     const prices = await showPrices(req)
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
-      if (!['to_send', 'sent'].includes(po.status)) throw httpError(409, 'A received or cancelled order cannot be cancelled')
+      if (!['to_send', 'sent'].includes(po.status)) throw httpError(409, po.status === 'received' ? 'This order is booked in, so it can\'t be cancelled' : 'This order is cancelled already')
       await dropPoEmails(tx, req.tenantId, po.id, 'The order was cancelled')
       await tx`
         UPDATE purchase_orders SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${who}, send_error = NULL, updated_at = now()
@@ -2561,7 +2624,7 @@ export default async function purchasingRoutes(app) {
       }
       const open = await openPoFor(tx, req.tenantId, venue.id, supplier.id, b.delivery_date)
       if (open && !b.separate) {
-        throw httpError(409, `${supplier.name} already has ${poNumberLabel(open.number)} for that day. Add to that order instead, or place a separate one.`,
+        throw httpError(409, `${supplier.name} already has ${orderNoIn(open.number)} for that day. Add to that order instead, or make a separate one.`,
           { code: 'po_exists', conflicts: [{ supplier_id: supplier.id, po_id: open.id, po_number: open.number, po_status: open.status, delivery_date: b.delivery_date }] })
       }
       const items = new Map((await tx`
@@ -2629,6 +2692,7 @@ export default async function purchasingRoutes(app) {
     const prices = await showPrices(req)
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
+      await assertAsOpened(tx, req.tenantId, po, b.stamp)
       await receiveInto(tx, req, po, b, prices)
       return poDetail(tx, req.tenantId, po.id, prices)
     })
@@ -2724,7 +2788,7 @@ export default async function purchasingRoutes(app) {
           continue
         }
         // add
-        if (!l.item_id) throw httpError(422, `${l.item_name} isn't linked to an inventory item`)
+        if (!l.item_id) throw httpError(422, `${l.item_name} isn't one of your items on Items and prices`)
         const [item] = await tx`SELECT id, name, base_unit, is_active FROM inv_items WHERE id = ${l.item_id} AND tenant_id = ${req.tenantId}`
         if (!item) throw httpError(404, 'Item not found')
         let spec = ch.pack || l.pack_spec

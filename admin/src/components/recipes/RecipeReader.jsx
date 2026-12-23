@@ -339,7 +339,7 @@ export default function RecipeReader({ onClose, onOpen }) {
       {(read.items_total > read.items_listed || read.preps_total > read.preps_listed) && (
         <p className="text-sm text-muted-foreground" data-testid="reader-listed">
           {ASSISTANT_NAME} was shown the first {[
-            read.items_total > read.items_listed ? read.items_listed + ' of your ' + read.items_total + ' inventory items' : null,
+            read.items_total > read.items_listed ? read.items_listed + ' of your ' + read.items_total + ' items' : null,
             read.preps_total > read.preps_listed ? read.preps_listed + ' of your ' + read.preps_total + ' prep recipes' : null,
           ].filter(Boolean).join(' and ')}. Lines for the others were matched by their code or name here.
         </p>
@@ -416,7 +416,7 @@ function ReadRecipe({ r, draft, pickers, canAddItem, tap, onChange, onLine, onNe
   )
 }
 
-const HOW_WORD = { pepper: 'Matched by ' + ASSISTANT_NAME + '.', code: 'Matched by its code.', name: 'Matched by its name.', picked: 'You picked it.', added: 'Added to the inventory.' }
+const HOW_WORD = { pepper: 'Matched by ' + ASSISTANT_NAME + '.', code: 'Matched by its code.', name: 'Matched by its name.', picked: 'You picked it.', added: 'Added to Items and prices.' }
 
 function ReadLine({ l, own, pickers, canAddItem, tap, onChange, onNewItem }) {
   const [picking, setPicking] = useState(false)
@@ -453,7 +453,7 @@ function ReadLine({ l, own, pickers, canAddItem, tap, onChange, onNewItem }) {
     <>
       <Btn kind={done ? 'quiet' : 'plain'} onClick={tap(() => { setPicking(p => !p); setAdding(false) })} aria-expanded={picking} data-testid="reader-pick">{done ? 'Change' : 'Pick one'}</Btn>
       {!done && canAddItem && (
-        <Btn onClick={tap(() => { setAdding(a => !a); setPicking(false) })} aria-expanded={adding} data-testid="reader-add-item"><Plus className="w-4 h-4" /> Add to the inventory</Btn>
+        <Btn onClick={tap(() => { setAdding(a => !a); setPicking(false) })} aria-expanded={adding} data-testid="reader-add-item"><Plus className="w-4 h-4" /> Add to Items and prices</Btn>
       )}
       <Btn kind="quiet" onClick={tap(() => onChange({ out: true }))} data-testid="reader-leave-out">Leave out</Btn>
     </>
@@ -491,7 +491,7 @@ function ReadLine({ l, own, pickers, canAddItem, tap, onChange, onNewItem }) {
         {change}
       </div>}
       {!done && !canAddItem && (
-        <p className="text-sm text-muted-foreground" data-testid="reader-ask">Not in the inventory? Ask someone with Supplier orders setup to add it, then pick it here, or leave the line out.</p>
+        <p className="text-sm text-muted-foreground" data-testid="reader-ask">Not on Items and prices? Ask someone with Supplier orders setup to add it, then pick it here, or leave the line out.</p>
       )}
       {picking && (
         <PickThing items={items} preps={preps} own={own} start={l.what} onPick={x => tap(() => pick(x))()} onCancel={() => setPicking(false)} />
@@ -564,7 +564,7 @@ function AddItem({ what, unit, onAdded, onCancel }) {
   return (
     <div className="rounded-xl bg-muted p-3 space-y-3" data-testid="reader-add-form">
       <div className="flex flex-wrap items-end gap-3">
-        <Field label="Its name in the inventory" className="flex-1 min-w-[12rem]">
+        <Field label="Its name on Items and prices" className="flex-1 min-w-[12rem]">
           <input className={inputCls} value={name} maxLength={200} onChange={e => setName(e.target.value)} data-testid="reader-add-name" />
         </Field>
         <Field label="Counted in" group>
@@ -572,7 +572,7 @@ function AddItem({ what, unit, onAdded, onCancel }) {
         </Field>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Btn kind="next" busy={saving} onClick={save} disabled={!name.trim()} data-testid="reader-add-save">Add to the inventory</Btn>
+        <Btn kind="next" busy={saving} onClick={save} disabled={!name.trim()} data-testid="reader-add-save">Add to Items and prices</Btn>
         <Btn kind="quiet" onClick={onCancel}>Cancel</Btn>
       </div>
       <p className="text-sm text-muted-foreground">Its supplier prices are added on the Items and prices page. Until then the line has no cost.</p>

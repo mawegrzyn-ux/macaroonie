@@ -13,7 +13,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, PackageCheck, PackagePlus, Tr
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useVenues } from '@/components/staff/shared'
-import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, Section } from '@/components/kit'
+import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, Note, Section } from '@/components/kit'
 import { PoStatusBadge, money, useOpenOrders } from '@/components/purchasing/shared'
 import { nowAt } from '@shared/procurement.js'
 import { NoOrderSupplierModal, PurchasingSettingsButton, noOrderPo } from './noOrder'
@@ -22,7 +22,7 @@ import { OrdersHead } from './head'
 import { ReceiveForm, NoOrderBadge } from './receive'
 import { FindBox, Spinner } from './deliveryParts'
 import { cardWords, deliveriesSays, deliveryGroups, nearTime, poLateness, when } from './deliveryWords'
-import { dropKept, keptNew, readKept } from './receiveKeep'
+import { beforeAgain, dropKept, keptNew, readKept } from './receiveKeep'
 
 export { when }
 
@@ -88,6 +88,21 @@ export function Deliveries({ venueId, meta, onOpen, onOrder, phone = false }) {
   const [picking, setPicking] = useState(false)
   const [supplier, setSupplier] = useState(null)
   const [kept, setKept] = useState(() => keptNew(venueId))
+  // One of them was sent and no answer came: whether it is booked in after all is looked up, not left to be typed again.
+  const [arrived, setArrived] = useState(null)   // { id, name }
+  useEffect(() => {
+    if (newFor) return undefined
+    let here = true
+    for (const k of keptNew(venueId).filter(x => x.sent)) {
+      beforeAgain(api, { venue_id: venueId, supplier_id: k.supplier.id }, k.sent).then(made => {
+        if (!made) return
+        dropKept(k.key)
+        qc.invalidateQueries({ queryKey: ['purchase-orders'] })
+        if (here) { setKept(keptNew(venueId)); setArrived({ id: made.id, name: k.supplier.name }) }
+      }, () => { /* no connection: it stays, and Carry on looks again */ })
+    }
+    return () => { here = false }
+  }, [venueId, newFor]) // eslint-disable-line react-hooks/exhaustive-deps
   // Find an order by the supplier's reference, our number or a product code, whatever its state.
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
@@ -156,6 +171,12 @@ export function Deliveries({ venueId, meta, onOpen, onOrder, phone = false }) {
         {!phone && <><PurchasingSettingsButton meta={meta} />{noOrder}</>}
       </OrdersHead>
       {picking && <NoOrderSupplierModal venueId={venueId} onClose={() => setPicking(false)} onPick={start} />}
+      {arrived && (
+        <Note tone="done" className="flex flex-wrap items-center gap-2" testid="no-order-arrived">
+          <span className="flex-1 min-w-[14rem]">The delivery from {arrived.name} got there after all: it is booked in.</span>
+          <Btn className="text-foreground" onClick={() => onOpen(arrived.id)}>Open it</Btn>
+        </Note>
+      )}
       {kept.length > 0 && meta?.can_receive_without_order && (
         <Section title="Not saved yet" hint="Started on this device, and still here." bodyClass="p-0" testid="no-order-kept">
           <div className="divide-y">
@@ -164,9 +185,10 @@ export function Deliveries({ venueId, meta, onOpen, onOrder, phone = false }) {
                 <span className="flex-1 min-w-[12rem]">
                   <span className="block text-base font-semibold">{k.supplier.name}</span>
                   <span className="block text-sm text-muted-foreground">A delivery with no order, last typed in {nearTime(k.at, now, zone)}</span>
+                  {k.sent && <span className="block text-sm text-amber-800">It was sent, and no answer came. Carry on: it is never booked in twice.</span>}
                 </span>
                 <Btn kind="next" onClick={() => start(k.supplier)} data-testid="no-order-carry-on">Carry on</Btn>
-                <ConfirmDelete text="Throw away" label="Throw away" confirmLabel="Yes, throw it away" onConfirm={() => { dropKept(k.key); setKept(keptNew(venueId)) }} />
+                <ConfirmDelete text="Throw away" label="Throw away" confirmLabel="Yes, throw it away" message={k.sent ? 'It may be booked in already: look under Past orders first.' : undefined} onConfirm={() => { dropKept(k.key); setKept(keptNew(venueId)) }} />
               </div>
             ))}
           </div>

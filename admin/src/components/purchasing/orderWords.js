@@ -21,16 +21,16 @@ export const orderName = o => o?.list_name || OTHER_ITEMS
 
 /**
  * What a quantity or price box keeps of what was typed, and the number it is: { text, value }, value
- * null while there is no number yet. Null in place of it all for a key the box doesn't take. Read as
- * every amount is (shared/amounts.js: "12,50" is 12.5 and "1,250" is 1250), but for a part of one:
- * "0,125" kg is an eighth, never 125.
+ * null while there is no number yet. Null in place of it all for a key the box doesn't take. One comma
+ * is the decimal point, whatever follows it: "2,345" kg off a scale is 2.345, never 2,345. Anything
+ * else is read as every amount is (shared/amounts.js: "1,240.50" is 1240.5).
  */
 export function numberFrom(typed, { minus = false } = {}) {
   const text = amountKeys(typed, { minus })
   if (!text) return String(typed ?? '').trim() ? null : { text: '', value: null }
   if (!/\d/.test(text)) return /^-?[.,]?$/.test(text) ? { text, value: null } : null
   if (!isAmount(text)) return null
-  return { text, value: /^-?0*,\d+$/.test(text) ? Number(text.replace(',', '.')) : readAmount(text) }
+  return { text, value: /^-?\d*,\d*$/.test(text) ? Number(text.replace(',', '.')) : readAmount(text) }
 }
 
 // ── What waits ───────────────────────────────────────────────
@@ -160,13 +160,14 @@ export function filledWords(n, mode) {
   return 'Filled in ' + count(n, 'item') + (mode === 'up_to' ? ' with what is missing up to the usual amount.' : ' with the usual amount.') + ' Change what you need.'
 }
 
-/** What Suggest filled in and why, once. note: { supplier, arrives, after, same, none }; waiting: how many still wait for OK. */
+/** What Suggest filled in and why, once. note: { supplier, arrives, after, same, enough, none }; waiting: how many still wait for OK. */
 export function suggestWords(note, waiting) {
   const what = 'to arrive ' + dayText(note.arrives) + ' and last until ' + dayText(note.after)
   return [
     waiting ? 'Suggested ' + count(waiting, 'amount') + ' from ' + note.supplier + ', ' + what + ': what sales should use until then, less what is here and on its way. ' + (waiting === 1 ? 'Check it, then OK it.' : 'Check them, then OK them.') + ' Nothing is saved until you do.'
       : 'Suggested from ' + note.supplier + ', ' + what + '.',
     note.same > 0 && count(note.same, 'item was', 'items were') + ' already right.',
+    note.enough > 0 && count(note.enough, 'item needs', 'items need') + ' none.',
     note.none.length > 0 && 'Nothing suggested for ' + names(note.none, 6) + ': no sales use in four weeks and no usual amount.',
   ].filter(Boolean).join(' ')
 }

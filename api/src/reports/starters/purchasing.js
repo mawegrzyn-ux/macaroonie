@@ -49,7 +49,7 @@ export const starters = [
   starter({
     key: 'purchasing_spend_by_category',
     name: 'Spend by category',
-    about: 'What was ordered by inventory category: lines, packs, goods and spend with VAT (delivery charges are on the orders, not the lines), with each category\'s share. Lines on cancelled orders are left out.',
+    about: 'What was ordered by category: lines, packs, goods and spend with VAT (delivery charges are on the orders, not the lines), with each category\'s share. Lines on cancelled orders are left out.',
     period: 'last_month',
     spec: {
       subject: 'purchasing.order_lines',
@@ -82,7 +82,7 @@ export const starters = [
   starter({
     key: 'purchasing_orders_sent_late',
     name: 'Orders sent late',
-    about: 'Each supplier\'s orders for delivery in the period and how many went after the order deadline for their delivery day (the supplier\'s cutoff and days\' notice for the venue), judged when each order first went. Orders the supplier agreed to take late count as late; cancelled orders and deliveries booked in without an order are left out.',
+    about: 'Each supplier\'s orders for delivery in the period and how many went after the order deadline for their delivery day (the supplier\'s cut-off and days\' notice for the venue), judged when each order first went. Orders the supplier agreed to take late count as late; cancelled orders and deliveries booked in without an order are left out.',
     period: 'last_month',
     spec: {
       subject: 'purchasing.orders',

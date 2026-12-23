@@ -142,7 +142,7 @@ export const subjects = [
     one: 'recipe line',
     area: 'recipes',
     module: 'recipes',
-    about: 'What goes into each recipe: an inventory item or a prep recipe, how much in which unit, and a yield of the line\'s own where it trims harder than usual.',
+    about: 'What goes into each recipe: an item or a prep recipe, how much in which unit, and a yield of the line\'s own where it trims harder than usual.',
     from: 'recipe_lines',
     open: 'recipe',
     fields: {
@@ -489,7 +489,7 @@ export const subjects = [
     one: 'cost alert',
     area: 'recipes',
     module: COSTING,
-    about: 'Each time a change (a supplier price typed in, edited, switched off or deleted, an inventory import, a supplier\'s price list, an invoice\'s prices applied, a usual supplier switched, a recipe saved; on a paid basis a delivery booked in or a credit note) took a dish on a live menu over its cost target or its limit at a venue, or back under it: the dish at its worst order type, its cost % before and after at today\'s menu price, the % it crossed, what moved (the ingredients whose cost went up or down, in words), where the change came from and who made it, and who marked it seen on the Menu margins page.',
+    about: 'Each time a change (a supplier price typed in, edited, switched off or deleted, an import on Items and prices, a supplier\'s price list, an invoice\'s prices applied, a usual supplier switched, a recipe saved; on a paid basis a delivery booked in or a credit note) took a dish on a live menu over its cost target or its limit at a venue, or back under it: the dish at its worst order type, its cost % before and after at today\'s menu price, the % it crossed, what moved (the ingredients whose cost went up or down, in words), where the change came from and who made it, and who marked it seen on the Menu margins page.',
     from: 'cost_alerts',
     venue: 'venue_id',
     name: 'dish',

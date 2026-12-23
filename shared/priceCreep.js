@@ -52,7 +52,7 @@ const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 /** Where a price change came from, in words. */
 export const CREEP_SOURCES = {
   manual: 'A supplier price typed in or edited',
-  import: 'An inventory import',
+  import: 'An import of items and prices',
   price_update: 'A supplier price list',
   invoice: 'An invoice\'s prices applied',
   // inventory.cost-alerts-more (23 Dec 2026, migration 402)

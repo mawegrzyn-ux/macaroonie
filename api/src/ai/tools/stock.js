@@ -77,7 +77,7 @@ function pickItem(items, text) {
   const scan = raw.replace(/\s+/g, '')
   const byBarcode = /^[0-9]{8,14}$/.test(scan) ? items.filter(i => i.barcode === scan || (i.quote_barcodes || []).includes(scan)) : []
   if (byBarcode.length === 1) return byBarcode[0]
-  return pickByName(items, raw, i => i.name, 'inventory item', 'The inventory is empty. Add items with add_inventory_item or import_price_list.')
+  return pickByName(items, raw, i => i.name, 'item', 'There are no items yet. Add them with add_inventory_item or import_price_list.')
 }
 
 const stockList = async (ctx, venue) => {
@@ -236,7 +236,7 @@ export const tools = [
           ...(r.low ? { low: true } : {}),
         })),
         ...(picked.length > MAX_SHOWN ? { showing: MAX_SHOWN, of: picked.length } : {}),
-        ...(!picked.length ? { message: input.low ? 'Nothing is below its par at ' + venue.name + ' (only counted items with a par can be).' : 'Nothing has been counted or delivered at ' + venue.name + ' yet.' } : {}),
+        ...(!picked.length ? { message: input.low ? 'Nothing is below its usual amount at ' + venue.name + ' (only counted items with one can be).' : 'Nothing has been counted or delivered at ' + venue.name + ' yet.' } : {}),
       }
     },
   },
@@ -397,7 +397,7 @@ export const tools = [
           working: l.words,
         })),
         ...(shown.length > MAX_SHOWN ? { showing: MAX_SHOWN, of: shown.length } : {}),
-        not_suggested: lines.filter(l => l.basis === 'none').map(l => ({ item: l.name, why: 'No sales use in the last four weeks and no par on the venue\'s order lists' })),
+        not_suggested: lines.filter(l => l.basis === 'none').map(l => ({ item: l.name, why: 'No sales use in the last four weeks and no usual amount on the venue\'s order lists' })),
         page: '/purchasing',
         ...(!lines.length ? { message: supplier.name + ' sells ' + venue.name + ' nothing on its order lists, and sales used none of what it sells lately.' } : {}),
       }

@@ -2,12 +2,13 @@
 //
 // What the Deliveries side of Supplier orders is drawn with besides the kit: a row
 // that is one tap target (to open something, or to pick one of a list), a box that
-// finds, the bar a long form ends with, and whether there is a connection.
+// finds, the bar a long form ends with, what a window says once the order changed
+// under it, and whether there is a connection.
 
 import { useSyncExternalStore } from 'react'
 import { Check, ChevronRight, Loader2, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Btn, IconBtn, inputCls, pickedCls } from '@/components/kit'
+import { Btn, ErrorNote, IconBtn, Modal, inputCls, pickedCls } from '@/components/kit'
 
 export const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-6" aria-label="Loading" />
 
@@ -52,6 +53,23 @@ export function FindBox({ value, onChange, placeholder, label = placeholder, tes
         className={cn(inputCls, 'pl-9 pr-12 [&::-webkit-search-cancel-button]:hidden')} />
       {value && <IconBtn icon={X} label="Clear" onClick={() => onChange('')} className="absolute right-0 top-1/2 -translate-y-1/2" />}
     </div>
+  )
+}
+
+/**
+ * The windows that take part of an order (another day, another supplier, sent back) work on the order as it was
+ * when they opened, and say how many there were of each line then (`of`). Once that isn't so any more nothing is
+ * done (409 changed_meanwhile): somebody else changed the order, or this window's own first try got there though
+ * its answer never came. Then the window has nothing left to send: this takes its place, and closing it shows the
+ * order as it is now.
+ */
+export const changedMeanwhile = error => error?.body?.code === 'changed_meanwhile'
+
+export function ChangedMeanwhile({ title, error, see = 'See the order now', onClose }) {
+  return (
+    <Modal title={title} onClose={onClose} dirty={false} testid="changed-meanwhile" footer={<Btn kind="main" onClick={onClose} data-testid="changed-see">{see}</Btn>}>
+      <ErrorNote error={error} />
+    </Modal>
   )
 }
 

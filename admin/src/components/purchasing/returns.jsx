@@ -29,7 +29,7 @@ import { money, fmtDate, QtyStepper, CodeTag, printHtml } from '@/components/pur
 import { fmtNum, nowAt } from '@shared/procurement.js'
 import { RETURN_REASONS, RETURN_SENT_VIA, CREDIT_OVERDUE_DAYS, returnTotals, returnLinesProblem } from '@shared/returns.js'
 import { OrdersHead } from './head'
-import { Spinner } from './deliveryParts'
+import { ChangedMeanwhile, Spinner, changedMeanwhile } from './deliveryParts'
 import { count, orderNoIn, packWords, returnSays, returnsSays, when } from './deliveryWords'
 
 const TONES = { open: 'due', sent: 'info', credited: 'done', refused: 'late', cancelled: 'plain' }
@@ -106,7 +106,7 @@ export function PoReturns({ po }) {
         )}
       </div>
       {starting && (
-        <StartReturnModal po={po} data={data} prefill={starting} onClose={() => setStarting(null)}
+        <StartReturnModal po={po} data={data} onChanged={changed} prefill={starting} onClose={() => { setStarting(null); changed() }}
           onSaved={saved => { setStarting(null); changed(); setOpenId(saved.id) }} />
       )}
       {openId && <ReturnModal id={openId} onClose={() => setOpenId(null)} onChanged={changed} />}
@@ -115,26 +115,29 @@ export function PoReturns({ po }) {
 }
 
 /**
- * Return items: the delivery's lines that can still go back, each ticked
+ * Return items: the delivery's items that can still go back, each ticked
  * with its packs (no more than what is left), why and a note; a note for the
  * supplier; and whether the goods go back now or went back with the
  * delivery. prefill: { po_line_id: { qty, reason, note } } to start ticked.
+ * data: the returns as they were when this opened, kept, so `of` (how many
+ * could still go back) is what the person saw (ChangedMeanwhile, deliveryParts.jsx).
  */
-function StartReturnModal({ po, data, prefill = {}, onClose, onSaved }) {
+function StartReturnModal({ po, data: live, prefill = {}, onClose, onSaved, onChanged }) {
   const api = useApi()
+  const [data] = useState(live)
   const lines = data.lines.filter(l => l.left > 0)
   const [rows, setRows] = useState(() => Object.fromEntries(Object.entries(prefill).map(([id, p]) => [id, { qty: p.qty, reason: p.reason, note: p.note || '' }])))
   const [note, setNote] = useState('')
   const [whenBack, setWhenBack] = useState('now')
   const picked = lines.filter(l => rows[l.id])
   const body = {
-    lines: picked.map(l => ({ po_line_id: l.id, qty: rows[l.id].qty, reason: rows[l.id].reason, note: rows[l.id].note.trim() || null })),
+    lines: picked.map(l => ({ po_line_id: l.id, qty: rows[l.id].qty, of: l.left, reason: rows[l.id].reason, note: rows[l.id].note.trim() || null })),
     note: note.trim() || null,
     ...(whenBack === 'delivery' && data.received_at ? { returned_at: new Date(data.received_at).toISOString() } : {}),
   }
   const problem = returnLinesProblem(body.lines, lines)
   const totals = data.show_prices ? returnTotals(picked.map(l => ({ qty: rows[l.id].qty, price: l.price, vat_rate: l.vat_rate }))) : null
-  const save = useMutation({ mutationFn: () => api.post(`/purchasing/pos/${po.id}/returns`, body), onSuccess: onSaved })
+  const save = useMutation({ mutationFn: () => api.post(`/purchasing/pos/${po.id}/returns`, body), onSuccess: onSaved, onError: onChanged })
   const toggle = l => setRows(r => {
     const next = { ...r }
     if (next[l.id]) delete next[l.id]
@@ -142,10 +145,12 @@ function StartReturnModal({ po, data, prefill = {}, onClose, onSaved }) {
     return next
   })
   const set = (id, patch) => setRows(r => ({ ...r, [id]: { ...r[id], ...patch } }))
+  const title = 'Return items to ' + po.supplier_name
+  if (changedMeanwhile(save.error)) return <ChangedMeanwhile title={title} error={save.error} see="See the returns now" onClose={onClose} />
   return (
-    <Modal title={'Return items to ' + po.supplier_name} onClose={onClose} testid="return-window"
+    <Modal title={title} onClose={onClose} testid="return-window"
       footer={<>
-        <Btn kind="main" busy={save.isPending} disabled={!!problem} onClick={() => save.mutate()} data-testid="return-save">{picked.length ? 'Return ' + count(picked.length, 'line') : 'Return items'}</Btn>
+        <Btn kind="main" busy={save.isPending} disabled={!!problem} onClick={() => save.mutate()} data-testid="return-save">{picked.length ? 'Return ' + count(picked.length, 'item') : 'Return items'}</Btn>
         <Btn onClick={onClose}>Cancel</Btn>
         {save.error && <div className="basis-full"><ErrorNote error={save.error} /></div>}
       </>}>
@@ -376,7 +381,7 @@ export function ReturnsTab({ venueId, openId, onOpen, onClose }) {
   })
   const returns = data?.returns || []
   const seen = returns.some(r => r.show_prices)
-  const how = 'To send something back, open the delivery it came with under Deliveries, then tap Return items.'
+  const how = 'To send something back, open the delivery it came with under Deliveries, Past orders, then tap Return items.'
   return (
     <div className="space-y-4" data-testid="returns-tab">
       <OrdersHead says={returnsSays(data?.returns, show === 'all', seen ? money : null)} />

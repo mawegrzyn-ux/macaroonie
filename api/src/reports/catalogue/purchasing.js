@@ -115,7 +115,7 @@ export const subjects = [
       day_agreed_at: moment('day_agreed_at', { label: 'Day agreed at' }),
       received_late: yesno({ sql: RECEIVED_LATE }, { label: 'Booked in after its day' }),
       first_sent_at: moment('first_sent_at', { label: 'First sent at', about: 'When the order first went to the supplier; a resend after a change doesn\'t move it.' }),
-      deadline_at: moment('deadline_at', { label: 'Order deadline', about: 'When the order deadline for its delivery day passed, with the supplier\'s cutoff and days\' notice for the venue when the order first went: the cutoff on the deadline day, else the end of that day.' }),
+      deadline_at: moment('deadline_at', { label: 'Order deadline', about: 'When the order deadline for its delivery day passed, with the supplier\'s cut-off and days\' notice for the venue when the order first went: the cut-off on the deadline day, else the end of that day.' }),
       sent_late: yesno('sent_late', { label: 'Sent after the deadline', about: 'The order first went to the supplier after the order deadline for its delivery day. Empty for an order never sent and a delivery booked in without an order.' }),
       late_by: duration({ sql: 'CASE WHEN {t}.sent_late THEN ' + LATE_BY + ' END' }, { label: 'How late', about: 'How long after its order deadline the order first went; empty for an order sent in time.' }),
       goods_value: pounds('subtotal', { label: 'Goods' }),
@@ -528,7 +528,7 @@ export const subjects = [
     one: 'category',
     area: 'purchasing',
     module: 'purchasing_setup',
-    about: 'The categories your inventory items are grouped in.',
+    about: 'The categories your items are grouped in, on Items and prices.',
     from: 'inv_categories',
     name: 'name',
     fields: {

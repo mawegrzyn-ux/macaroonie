@@ -18,6 +18,7 @@ import {
 } from '@shared/procurement.js'
 import { StockBadge, StockNote } from '@/components/purchasing/stock'
 import { PoCard } from './deliveries'
+import { ChangedMeanwhile, changedMeanwhile } from './deliveryParts'
 import { orderNo, orderNoIn, packWords } from './deliveryWords'
 import { OrdersHead } from './head'
 import { whileEmailing, EmailState } from './orderEmail'
@@ -224,20 +225,21 @@ export function ReviewModal({ order, groups, prices, mode = 'place', answers = {
     return open && !(pick === 'separate' || (pick === 'add' && open.status === 'to_send'))
   })
   const waits = reviewWaits({ blocked: blocked.map(g => g.supplier.name), unanswered: unanswered.map(g => g.supplier.name) })
+  // What is on the screen goes with it: somebody else's change since is refused, and shown (order_changed).
+  const shown = groups.flatMap(g => g.lines.map(l => ({ item_id: l.it.item_id, qty: l.raw, quote_id: l.q.id })))
   const send = useMutation({
     mutationFn: () => (request
-      ? api.post(`/purchasing/orders/${order.id}/request`, { suppliers, note })
-      : api.post(`/purchasing/orders/${order.id}/submit`, { suppliers })),
+      ? api.post(`/purchasing/orders/${order.id}/request`, { suppliers, note, lines: shown })
+      : api.post(`/purchasing/orders/${order.id}/submit`, { suppliers, lines: shown })),
     onSuccess: r => (request ? onRequested(r) : onPlaced(r)),
-    // Someone made or sent an order for the same day meanwhile: the order's
-    // open purchase orders are read again so the question shows. Refused (a
-    // PIN switch on a shared device to someone who may only ask): the order
-    // and what the person may do are read again, so this offers Send for approval.
+    // Whatever stopped it, the order is read again: someone made or sent an order for the same day (the
+    // question shows), changed this one or switched a price off (the line says so), it did go though its
+    // answer never came (the page says Ordered), or a PIN switch on a shared device to someone who may
+    // only ask: then what the person may do is read too, and this offers Send for approval.
     onError: e => {
       if (e?.body?.code === 'needs_approval' && order.can_request) setOverValue(true)
-      if (['po_exists', 'po_sent', 'needs_approval'].includes(e?.body?.code) || e?.status === 403) {
-        qc.invalidateQueries({ queryKey: ['supply-order', order.id] })
-      }
+      if (e?.body?.code === 'order_changed') shownAt.current = Date.now()
+      qc.invalidateQueries({ queryKey: ['supply-order', order.id] })
       if (e?.status === 403) qc.invalidateQueries({ queryKey: ['purchasing-meta'] })
     },
   })
@@ -339,10 +341,12 @@ export function ReviewModal({ order, groups, prices, mode = 'place', answers = {
 
 /**
  * Splitting a request waiting for approval: how much of each line moves to
- * a second request, and that request's delivery day per supplier.
+ * a second request, and that request's delivery day per supplier. order, groups:
+ * as they were when this opened, kept (as SplitPoModal, changePo.jsx).
  */
-export function SplitRequestModal({ order, groups, onClose, onSplit }) {
+export function SplitRequestModal({ order: live, groups: liveGroups, onClose, onSplit, onChanged }) {
   const api = useApi()
+  const [{ order, groups }] = useState({ order: live, groups: liveGroups })
   const asked = order.supplier_options || {}
   const firstDay = s => asked[s.id]?.delivery_date || s.next_delivery
   const [move, setMove] = useState({})
@@ -353,6 +357,7 @@ export function SplitRequestModal({ order, groups, onClose, onSplit }) {
   const [agreed, setAgreed] = useState({})
   const now = nowAt(order.timezone)
   const moved = l => Number(move[l.it.item_id]) || 0
+  const setMoved = (l, qty) => setMove(m => ({ ...m, [l.it.item_id]: qty }))
   const moving = groups.filter(g => g.lines.some(l => moved(l) > 0))
   const everything = groups.every(g => g.lines.every(l => moved(l) >= l.raw))
   const sameDay = moving.filter(g => days[g.supplier.id] === firstDay(g.supplier))
@@ -367,14 +372,16 @@ export function SplitRequestModal({ order, groups, onClose, onSplit }) {
           : reviewWaits({ blocked: badDay.map(g => g.supplier.name) })
   const split = useMutation({
     mutationFn: () => api.post(`/purchasing/orders/${order.id}/split`, {
-      lines: groups.flatMap(g => g.lines.filter(l => moved(l) > 0).map(l => ({ item_id: l.it.item_id, qty: moved(l) }))),
+      lines: groups.flatMap(g => g.lines.filter(l => moved(l) > 0).map(l => ({ item_id: l.it.item_id, qty: moved(l), of: l.raw }))),
       suppliers: Object.fromEntries(moving.map(g => [g.supplier.id, {
         delivery_date: days[g.supplier.id],
         ...agreedBody(agreed[g.supplier.id], deliveryDayProblem(g.supplier, days[g.supplier.id], now)),
       }])),
     }),
+    onError: onChanged,
     onSuccess: res => onSplit(res, [...new Set(moving.map(g => days[g.supplier.id]))].sort()),
   })
+  if (changedMeanwhile(split.error)) return <ChangedMeanwhile title="Split for another day" error={split.error} onClose={onClose} />
   return (
     <Modal title="Split for another day" onClose={onClose} wide dirty={moving.length > 0} testid="order-split-window"
       footer={<>
@@ -402,8 +409,8 @@ export function SplitRequestModal({ order, groups, onClose, onSplit }) {
                   </span>
                   <span className="text-sm text-muted-foreground">Move</span>
                   <QtyStepper value={moved(l)} step={l.q.order_multiple || 1} max={l.raw} label={l.it.name}
-                    onChange={v => setMove(m => ({ ...m, [l.it.item_id]: Math.min(v, l.raw) }))} />
-                  <Btn className="h-12 min-w-[4.5rem]" onClick={() => setMove(m => ({ ...m, [l.it.item_id]: moved(l) >= l.raw ? 0 : l.raw }))}>
+                    onChange={v => setMoved(l, Math.min(v, l.raw))} />
+                  <Btn className="h-12 min-w-[4.5rem]" onClick={() => setMoved(l, moved(l) >= l.raw ? 0 : l.raw)}>
                     {moved(l) >= l.raw ? 'None' : 'All'}
                   </Btn>
                 </div>
@@ -466,6 +473,8 @@ export function PlacedView({ result, prices, phone, embedded = false, onDone, on
   })
   const now = Object.fromEntries(queued.map((p, i) => [p.id, reads[i].data]).filter(([, d]) => d))
   const says = placedSays(result, now)
+  // Its email didn't go, or may not have: the next step is on its own page.
+  const stuck = result.purchase_orders.filter(p => of(p.id).error || (['failed', 'unsure'].includes(now[p.id]?.email?.status) && now[p.id].send_error))
   return (
     <div className={cn('space-y-4 max-w-3xl', phone && 'p-3')} data-testid="order-placed">
       <OrdersHead title="Ordered" says={<span data-testid="placed-summary">{says}</span>} />
@@ -482,13 +491,14 @@ export function PlacedView({ result, prices, phone, embedded = false, onDone, on
                 Added to {orderNoIn(p.number)}, already open for {fmtDate(p.delivery_date)}.
               </p>
             )}
-            {r.error && <p className="text-sm text-red-700 px-1" role="alert">Not emailed: {r.error}. Open it to send it another way.</p>}
+            {r.error && <p className="text-sm text-red-700 px-1" role="alert">Not emailed: {r.error}.</p>}
+            {stuck.includes(p) && <Btn kind={p === stuck[0] ? 'main' : 'next'} onClick={() => onOpenPo(p.id)} data-testid="placed-open">Open it to send it</Btn>}
             {!r.queued && !r.error && p.status === 'to_send' && <p className="text-sm text-amber-800 px-1">Open it to print or download it, then mark it as sent.</p>}
             {r.below_minimum && <p className="text-sm text-amber-800 px-1">It is under the supplier&apos;s minimum order.</p>}
           </div>
         )
       })}
-      <Btn kind="main" onClick={onDone} data-testid="placed-done">{embedded ? 'Done' : 'Go to Deliveries'}</Btn>
+      <Btn kind={stuck.length ? 'plain' : 'main'} onClick={onDone} data-testid="placed-done">{embedded ? 'Done' : 'Go to Deliveries'}</Btn>
     </div>
   )
 }

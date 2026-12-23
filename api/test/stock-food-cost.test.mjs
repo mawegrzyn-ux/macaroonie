@@ -394,10 +394,10 @@ test('Today: the dishes over their cost target (the Menu margins figure, at the 
   assert.ok(!JSON.stringify(opGaps).includes('Chicken wrap'))
   assert.deepEqual((await ok(operator.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps, [])
   // "No price" as the cost engine prices: a switched-off supplier price is none (rice's, for a moment).
-  assert.match((await ok(owner.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps.find(g => g.key === 'items_no_price').reason, /^1 inventory item used/)
+  assert.match((await ok(owner.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps.find(g => g.key === 'items_no_price').reason, /^1 item used/)
   await ok(owner.patch('/api/inventory/quotes/' + rice.quote.id, { is_active: false }))
   try {
-    assert.match((await ok(owner.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps.find(g => g.key === 'items_no_price').reason, /^2 inventory items used/)
+    assert.match((await ok(owner.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps.find(g => g.key === 'items_no_price').reason, /^2 items used/)
   } finally {
     await ok(owner.patch('/api/inventory/quotes/' + rice.quote.id, { is_active: true }))
   }

@@ -29,7 +29,7 @@ export function onHandSays(data) {
   const under = items.filter(i => i.on_hand < 0).length
   if (never === items.length) return count(items.length, 'item') + ', none of them counted yet. Start with a full count.'
   return count(items.length, 'item') + (data.total_value ? ', worth ' + pounds(data.total_value) : '') + '. '
-    + ([under && under + ' ' + is(under) + ' below zero.', low && low + ' ' + is(low) + ' below par.'].filter(Boolean).join(' ') || 'Nothing is below par.')
+    + ([under && under + ' ' + is(under) + ' below zero.', low && low + ' ' + is(low) + ' below the usual amount.'].filter(Boolean).join(' ') || 'Nothing is below its usual amount.')
 }
 
 /** What moved an item since its last count, a part each: ["2 kg delivered", "1 kg wasted"]. */
@@ -54,7 +54,7 @@ export function movedWords(i) {
 export function stockToDo({ counts = [], transfers, items = [], can = false }) {
   const out = []
   const some = (which, key, more = '') => which.length && out.push({
-    key, text: count(which.length, 'item') + ' ' + is(which.length) + (key === 'zero' ? ' below zero' : ' below par'),
+    key, text: count(which.length, 'item') + ' ' + is(which.length) + (key === 'zero' ? ' below zero' : ' below the usual amount'),
     more: names(which.map(i => i.name)) + more, button: 'Show ' + (which.length === 1 ? 'it' : 'them'), show: key,
   })
   some(items.filter(i => i.on_hand < 0), 'zero', '. A delivery not booked in, or a recipe that takes too much.')
