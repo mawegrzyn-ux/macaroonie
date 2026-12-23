@@ -15,7 +15,7 @@ export const pages = [
     path: '/website', label: 'Website', icon: 'Globe', module: 'website',
     section: 'Brand & web', order: 20, catalogOrder: 560,
     keywords: 'website site settings pages publish staging domain seo banner header footer gallery opening hours',
-    description: "The website's settings: header, footer, domain, SEO, opening hours, gallery, banner and publishing.",
+    description: "Your website: how it stands, its header, footer and web address, each venue's part, and publishing it.",
   },
   {
     path: '/website/builder', label: 'Page builder', icon: 'Blocks', module: 'website',

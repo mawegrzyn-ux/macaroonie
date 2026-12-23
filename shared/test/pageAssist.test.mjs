@@ -412,7 +412,7 @@ test('a block Pepper adds keeps only its items that pass, never its template\'s'
   assert.deepEqual(hero.data.ctas, [{ text: 'See the menu', link: '/menu', style: 'primary' }])
   const faq = r.blocks.find(b => b.type === 'faq')
   assert.deepEqual(faq.data.items.map(i => i.q), ['Can I park?'], 'the template\'s question is gone too')
-  assert.ok(r.notes.some(t => /^The new Hero block's buttons: the button "Elsewhere" was left out/.test(t)))
+  assert.ok(r.notes.some(t => /^The new Welcome banner block's buttons: the button "Elsewhere" was left out/.test(t)))
 })
 
 test('lists: items past the most are cut first; each item is checked against its own words', () => {
@@ -469,5 +469,5 @@ test('rich text: a paragraph that only starts like a heading, a line or a list s
 
 test('a block type not offered on this page is said so', () => {
   const r = run(page(), [op({ do: 'add', type: 'image' })], { ctx: { hidden: ['image'] } })
-  assert.ok(r.notes.some(t => /can't add an Image block: it isn't offered on this page/.test(t)), r.notes.join(' | '))
+  assert.ok(r.notes.some(t => /can't add an? Picture block: it isn't offered on this page/.test(t)), r.notes.join(' | '))
 })

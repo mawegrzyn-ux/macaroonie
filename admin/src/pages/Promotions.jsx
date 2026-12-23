@@ -448,7 +448,7 @@ function PromoEditor({ promo, copyOf, catalog, onClose, onSaved }) {
           </Field>
         )}
         {d.apply_mode === 'code' ? (
-          <p className="text-sm text-muted-foreground">An offer with a code isn&apos;t shown in the promo box on the ordering page, so the code stays private. Use a Promo block on your website to advertise one.</p>
+          <p className="text-sm text-muted-foreground">An offer with a code isn&apos;t shown in the promo box on the ordering page, so the code stays private. Use a Promotion block on your website to advertise one.</p>
         ) : (
           <>
             <Check checked={d.show_in_box} onChange={show_in_box => set({ show_in_box })} label="Show in the promo box on the ordering page"
@@ -551,7 +551,7 @@ function Promotions() {
               <SortableRows items={promos} locked={!canManage} onReorder={ids => reorder.mutate(ids)} renderItem={row} />
               <ErrorNote error={reorder.error} />
               <p className="text-sm text-muted-foreground">
-                The one at the top comes off first, and each one after it takes its discount off what is left.{canManage && ' Drag to change the order.'} To advertise a promotion on your website, add a Promo block.
+                The one at the top comes off first, and each one after it takes its discount off what is left.{canManage && ' Drag to change the order.'} To advertise a promotion on your website, add a Promotion block.
               </p>
             </>
           )}

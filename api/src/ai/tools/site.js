@@ -121,12 +121,12 @@ export const promptLines = [
     'list_reviews / latest_reviews / record_reviews / moderate_review, screens_status / reload_screen, email_log, ' +
     'report_issue, list_issues, request_feature.',
 ]
-// The page editor has its own Build with Pepper (docs/WEBSITE_BUILDER.md, Pepper in
+// The page builder has its own Ask Pepper (docs/WEBSITE_BUILDER.md, Pepper in
 // the page editor): the chat sends people there rather than changing pages.
 export const promptNotes = [
   'Website pages: building or changing a page of the website (adding, moving or taking out sections, writing their ' +
-    'words, pictures, colours, fonts or spacing, or making a new page) is done in the website\'s page editor, where ' +
-    ASSISTANT_NAME + ' helps on the page itself: tell the person to open the page in Website, Page builder, and press Build with ' +
+    'words, pictures, colours, fonts or spacing, or making a new page) is done in the website\'s page builder, where ' +
+    ASSISTANT_NAME + ' helps on the page itself: tell the person to open the page in Website, Page builder, and press Ask ' +
     ASSISTANT_NAME + '; for a new page, Page builder, All pages, New page, with what the page is for under Build it with ' + ASSISTANT_NAME + '. ' +
     'It needs Manage on Website: someone without it asks a person who has it. ' +
     'Give them the link with open_page. Your website tools don\'t change pages, their blocks or the theme.',

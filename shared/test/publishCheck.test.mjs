@@ -159,7 +159,7 @@ test('empty data blocks, by the rule each partial draws with', () => {
   assert.equal(emptyBlock(blk('m', 'menu_inline', { menu_id: 'x' }), { menus_by_id: { x: {} } }), null)
   assert.equal(emptyBlock(blk('r', 'reviews_band', { items: [{ text: 'Good' }] }), {}), null)
   assert.match(emptyBlock(blk('r', 'reviews_band', { source: 'db', items: [{ text: 'Good' }] }), {}), /no reviews/)
-  assert.equal(emptyBlock(blk('s', 'cta_strip', {}), {}), null, 'a new CTA strip draws its starter words')
+  assert.equal(emptyBlock(blk('s', 'cta_strip', {}), {}), null, 'a new banner with buttons draws its starter words')
   assert.match(emptyBlock(blk('s', 'cta_strip', { heading: '', subheading: '', ctas: [{ text: '' }] }), {}), /no heading, text or button words/)
   assert.equal(emptyBlock(blk('t', 'text', {}), {}), null)
 })

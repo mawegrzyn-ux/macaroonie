@@ -60,3 +60,23 @@ test('a PDF menu goes in, sent with its kind before the file', async () => {
   assert.equal(pdf.status < 300, true, JSON.stringify(pdf.json))
   assert.equal(pdf.json.kind, 'menus')
 })
+
+test('reviews from a file: commas and line breaks inside a review stay, the day comes first, and what is not kept is counted', async () => {
+  const csv = 'Reviewer name,Rating,Review text,Date\r\n'
+    + '"Priya, S.",5,"Lovely food, warm welcome.\nWe will be back",03/04/2026\r\n'
+    + 'Aled,4,Good,2026-12-01\r\n'
+    + 'Nobody,9,Not a rating,\r\n'
+  const out = await send('/api/reviews/import-csv?platform=google&venue_id=' + V, { name: 'reviews.csv', type: 'text/csv', data: Buffer.from(csv) })
+  assert.deepEqual([out.status, out.json.imported, out.json.skipped], [200, 2, 1], JSON.stringify(out.json))
+  const list = await ok(owner.get('/api/reviews?venue_id=' + V))
+  const rows = Array.isArray(list) ? list : list.reviews || list.items || list.rows
+  const priya = rows.find(r => r.reviewer_name === 'Priya, S.')
+  assert.equal(priya.review_text, 'Lovely food, warm welcome.\nWe will be back')
+  assert.equal(String(priya.review_date).slice(0, 10), '2026-04-03')
+})
+
+test('a link that is not a web address is refused', async () => {
+  const save = url => owner.patch('/api/website/config?venue_id=' + V, { online_ordering_links: [{ name: 'Order', url }] })
+  assert.equal((await save('https://example.com/order')).status, 200)
+  assert.equal((await save('mailto:someone@example.com')).status, 400)
+})

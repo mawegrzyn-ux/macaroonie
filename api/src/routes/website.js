@@ -118,15 +118,17 @@ const SocialLinksSchema = z.record(z.string(), z.string().max(500).transform((v,
 const SiteLinkSchema = z.string().max(500)
   .refine(v => !v.trim() || !!siteLink(v), 'Use a web address, a page (/menu), an anchor (#menu), mailto: or tel:')
 
+const WebAddress = z.string().max(2000).refine(v => !!webLink(v), 'Use a web address, such as https://example.com')
+
 const OrderingLink = z.object({
   name:     z.string().min(1).max(100),
-  url:      z.string().url(),
+  url:      WebAddress,
   logo_key: z.string().optional(),
 })
 
 const DeliveryLink = z.object({
   provider: z.enum(['deliveroo', 'justeat', 'ubereats', 'gogetters', 'foodhub', 'other']),
-  url:      z.string().url(),
+  url:      WebAddress,
   label:    z.string().optional(),
 })
 
@@ -1199,7 +1201,7 @@ export default async function websiteRoutes(app) {
 
   app.post('/tenant-site/staging-link', { preHandler: PERM.view }, async (req) => {
     const { url, access } = await stagingInfo(req.tenantId)
-    if (!url) throw httpError(422, 'Set a subdomain in Domain to get a staging address.')
+    if (!url) throw httpError(422, 'Give the website an address first (Web address) to get a preview.')
     if (!access) return { url, protected: false }
     return { url: url + '?staging_key=' + previewKey(req.tenantId, access.password_hash), protected: true }
   })

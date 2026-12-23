@@ -7,6 +7,7 @@ import { z }          from 'zod'
 import { createHash } from 'node:crypto'
 import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
+import { parseCsv } from '../../../shared/deliveroo.js'
 import { httpError }  from '../middleware/error.js'
 import { env }        from '../config/env.js'
 import { reviewScrapeQueue } from '../jobs/queues.js'
@@ -445,15 +446,16 @@ export default async function reviewsRoutes(app) {
     }
 
     const text = (await file.toBuffer()).toString('utf-8')
-    const lines = text.split(/\r?\n/).filter(Boolean)
-    if (lines.length < 2) throw httpError(400, 'CSV must have a header row and at least one data row')
+    // Quoted cells hold commas and line breaks: a review is mostly both.
+    const lines = parseCsv(text).cells.filter(r => r.some(c => c.trim()))
+    if (lines.length < 2) throw httpError(400, 'The file needs a row of column names and at least one review under it')
 
-    // Parse header
-    const rawHeaders = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/[^a-z_]/g, ''))
+    // Column names as people write them: "Review text" is review_text.
+    const rawHeaders = lines[0].map(h => h.trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z_]/g, ''))
     const getCol = (row, ...names) => {
       for (const name of names) {
         const idx = rawHeaders.indexOf(name)
-        if (idx >= 0 && row[idx]) return row[idx].trim().replace(/^"|"$/g, '')
+        if (idx >= 0 && row[idx]?.trim()) return row[idx].trim()
       }
       return null
     }
@@ -462,8 +464,7 @@ export default async function reviewsRoutes(app) {
     let skipped   = 0
 
     for (let i = 1; i < lines.length; i++) {
-      // Naive CSV split (no quoted-comma support needed for reviews)
-      const cols = lines[i].split(',')
+      const cols = lines[i]
       const rating = parseInt(getCol(cols, 'rating', 'stars') ?? '0', 10)
       if (!rating || rating < 1 || rating > 5) { skipped++; continue }
 
@@ -472,19 +473,22 @@ export default async function reviewsRoutes(app) {
       const rawDate      = getCol(cols, 'review_date', 'date', 'published_at') ?? null
       let   reviewDate   = null
       if (rawDate) {
-        const d = new Date(rawDate)
+        // 3/4/2026 is 3 April: the day first, as it is written here.
+        const uk = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(rawDate)
+        const d = new Date(uk ? `${uk[3]}-${uk[2].padStart(2, '0')}-${uk[1].padStart(2, '0')}` : rawDate)
         if (!isNaN(d.getTime())) reviewDate = d.toISOString()
       }
 
-      await withTenant(req.tenantId, tx => tx`
+      const kept = await withTenant(req.tenantId, tx => tx`
         INSERT INTO reviews
           (tenant_id, venue_id, platform, reviewer_name, rating, review_text, review_date, is_approved, source)
         VALUES
           (${req.tenantId}, ${venue_id ?? null}, ${platform},
            ${reviewerName}, ${rating}, ${reviewText}, ${reviewDate ?? null},
            false, 'csv')
-      `).catch(() => { skipped++ })
-      imported++
+      `).then(() => true, err => { req.log.warn({ err: err?.message }, 'A review in the file wasn\'t kept'); return false })
+      if (kept) imported++
+      else skipped++
     }
 
     return { imported, skipped }

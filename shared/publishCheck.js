@@ -170,7 +170,7 @@ export function brokenLink(href, unit, site) {
   if (!v || !(v.startsWith('/') || v.startsWith('#')) || v.startsWith('//')) return null
   const anchors = blocks => anchorsOf(blocks).map(a => a.id)
   const missingOn = (blocks, a, where) =>
-    (a && !anchors(blocks).includes(a)) ? 'goes to #' + a + ', which no block on ' + where + ' has (change the link, or give a block that anchor on its Advanced tab)' : null
+    (a && !anchors(blocks).includes(a)) ? 'goes to #' + a + ', which no block on ' + where + ' has (change the link, or give a block that anchor, under More in its settings)' : null
 
   if (v.startsWith('#modal/')) {
     const [slug, a] = v.slice('#modal/'.length).split(':')
@@ -430,7 +430,7 @@ export function checkSite(site) {
     const seen = new Map()
     for (const a of anchorsOf(unit.blocks)) {
       if (seen.has(a.id) && seen.get(a.id) !== a.block.id) {
-        add('warning', 'duplicate_anchor', 'asks for the anchor #' + a.id + ', which an earlier block on this page has: links go to the first. Give one of them another anchor (Advanced tab)', unit, a.block)
+        add('warning', 'duplicate_anchor', 'asks for the anchor #' + a.id + ', which an earlier block on this page has: links go to the first. Give one of them another anchor (under More in its settings)', unit, a.block)
       } else if (!seen.has(a.id)) seen.set(a.id, a.block.id)
     }
 
@@ -473,7 +473,7 @@ export function checkSite(site) {
         const colours = unit.ctx && unit.ctx.colours
         for (const c of designContrasts(d.design, colours, block.type)) {
           if (c.ratio < MIN_CONTRAST) {
-            add('warning', 'contrast', 'has ' + c.what + ' that are hard to read (' + c.ratio.toFixed(1) + ' to 1, aim for ' + MIN_CONTRAST + ' or more): change its colours on the Design tab', unit, block)
+            add('warning', 'contrast', 'has ' + c.what + ' that are hard to read (' + c.ratio.toFixed(1) + ' to 1, aim for ' + MIN_CONTRAST + ' or more): change its colours under Look in its settings', unit, block)
           }
         }
       }
