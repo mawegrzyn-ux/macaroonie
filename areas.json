@@ -1360,6 +1360,7 @@
     "shared/test/reportTable.test.mjs"
    ],
    "public": [
+    "admin/src/routes/lib/LoadingPage.jsx",
     "admin/src/components/menus/shared.jsx",
     "admin/src/components/reports/ReportChart.jsx",
     "admin/src/components/reports/shared.jsx",
