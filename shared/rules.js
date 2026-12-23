@@ -31,6 +31,8 @@
 //   ruleProblem(rule) what is wrong with a rule's shape, or null (the API also
 //                     checks the tool's class and the person's access)
 //   matches(rule, event)   do the conditions hold for this event
+//   eventFor(rule, event)  the event as this rule reads it: {item} is the item its
+//                     condition is about, else the biggest (WASTE_SOURCES: how waste came)
 //   fillInput(rule, event, { prices })  the action's input for this event
 //                     (templates filled, the venue added); prices: false puts
 //                     MONEY_HIDDEN where a money field was (and drops its £)
@@ -42,6 +44,11 @@
 //   ruleLines(rule, { venueName })  the rule in words, for a card and the list
 
 import { TASK_AREAS } from './todayTasks.js'
+
+/** How waste came to be told (waste_logged): an undo and a reversal only to a rule that asks for one. */
+export const WASTE_SOURCES = {
+  logged: 'Logged by a person', till_void: 'Voided on the till', undone: 'Undone the same day', reversed: 'Taken back later',
+}
 
 export const TRIGGERS = {
   fridge_reading: {
@@ -105,9 +112,11 @@ export const TRIGGERS = {
       venue_band:       { type: 'yesno', label: 'Unexplained over the venue\'s band' },
       pounds_over:      { type: 'number', label: 'Unexplained loss over (£)', money: true },
       flagged_at_least: { type: 'number', label: 'Flagged items at least' },
+      // One item (inventory.rule-triggers-items): flagged by the item rule, or, with an amount, its own loss over it.
+      item:             { type: 'text', label: 'One item: its name has' },
     },
-    fields: ['venue', 'period', 'flagged', 'unexplained', 'unexplained_pts', 'band_pts', 'top_item'],
-    money: ['unexplained', 'unexplained_pts'],
+    fields: ['venue', 'period', 'flagged', 'unexplained', 'unexplained_pts', 'band_pts', 'top_item', 'item', 'item_unexplained'],
+    money: ['unexplained', 'unexplained_pts', 'item_unexplained'],
     needs: ['stock'],
     money_needs: ['costing', 'pos_reports'],
   },
@@ -117,9 +126,12 @@ export const TRIGGERS = {
       over:   { type: 'number', label: 'Worth over (£)', money: true },
       reason: { type: 'text', label: 'Reason has' },
       what:   { type: 'text', label: 'What was wasted has' },
+      // One item in it (inventory.rule-triggers-items): the chicken in a wasted curry; `over` is then that item's worth.
+      item:   { type: 'text', label: 'One item in it: its name has' },
+      source: { type: 'choice', label: 'How it came', choices: WASTE_SOURCES, any: 'Logged or voided' },
     },
-    fields: ['venue', 'what', 'quantity', 'reason', 'value', 'by'],
-    money: ['value'],
+    fields: ['venue', 'what', 'quantity', 'reason', 'value', 'by', 'item', 'item_value', 'how'],
+    money: ['value', 'item_value'],
     needs: ['stock'],
     money_needs: ['costing'],
   },
@@ -212,6 +224,30 @@ export function ruleProblem(rule) {
 
 const lower = v => String(v ?? '').toLowerCase()
 
+const biggest = list => [...(list || [])].sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0))[0] || null
+
+/**
+ * The item a rule about one item found in an event (variance_over_band,
+ * waste_logged), the biggest of those its name fits: worth more than the
+ * rule's amount when it has one, else flagged (variance) or there (waste).
+ */
+function itemHit(rule, event) {
+  const c = rule.conditions || {}
+  const over = rule.trigger === 'variance_over_band' ? c.pounds_over : c.over
+  return biggest((event.items || []).filter(i => lower(i.name).includes(lower(c.item)) &&
+    (over != null ? i.value != null && i.value > over : rule.trigger !== 'variance_over_band' || i.flagged)))
+}
+
+/** The event with the words that depend on the rule: item and its amount (the rule's own, else the biggest), how waste came. */
+export function eventFor(rule, event) {
+  if (rule?.trigger !== 'variance_over_band' && rule?.trigger !== 'waste_logged') return event
+  const hit = rule.conditions?.item ? itemHit(rule, event) : biggest(event.items)
+  const amount = hit?.words ?? ''
+  return rule.trigger === 'waste_logged'
+    ? { ...event, item: hit?.name ?? '', item_value: amount, how: (WASTE_SOURCES[event.source || 'logged'] || '').toLowerCase() }
+    : { ...event, item: hit?.name ?? '', item_unexplained: amount }
+}
+
 /** Do the rule's conditions (and its venue, when it has one) hold for this event? */
 export function matches(rule, event) {
   if (!rule || !event || rule.trigger !== event.trigger) return false
@@ -252,6 +288,13 @@ export function matches(rule, event) {
       return true
     }
     case 'variance_over_band':
+      if (c.item) {
+        if (c.venue_band != null && c.venue_band !== !!event.over_band) return false
+        if (c.flagged_at_least != null && !(event.flagged >= c.flagged_at_least)) return false
+        return !!itemHit(rule, event)
+      }
+      // Without an item of its own: only a period over the band or with flagged items.
+      if (event.over === false) return false
       if (c.venue_band != null && c.venue_band !== !!event.over_band) return false
       if (c.pounds_over != null && !(event.unexplained_value != null && event.unexplained_value > c.pounds_over)) return false
       if (c.flagged_at_least != null && !(event.flagged >= c.flagged_at_least)) return false
@@ -260,11 +303,15 @@ export function matches(rule, event) {
       if (c.dish && !lower(event.dish).includes(lower(c.dish))) return false
       if (c.menu && !lower(event.menu).includes(lower(c.menu))) return false
       return true
-    case 'waste_logged':
-      if (c.over != null && !(event.value_num != null && event.value_num > c.over)) return false
+    case 'waste_logged': {
+      const source = event.source || 'logged'
+      if (c.source ? c.source !== source : source === 'undone' || source === 'reversed') return false
+      if (c.item && !itemHit(rule, event)) return false
+      if (!c.item && c.over != null && !(event.value_num != null && event.value_num > c.over)) return false
       if (c.reason && !lower(event.reason).includes(lower(c.reason))) return false
       if (c.what && !lower(event.what).includes(lower(c.what))) return false
       return true
+    }
     default:
       return false
   }
@@ -300,7 +347,8 @@ export function ruleNeeds(rule) {
  * prices: false fills a money field with MONEY_HIDDEN (and drops the currency sign before it),
  * for people who can't see purchasing prices.
  */
-export function fillInput(rule, event, { prices = true } = {}) {
+export function fillInput(rule, given, { prices = true } = {}) {
+  const event = eventFor(rule, given)
   const a = RULE_ACTIONS[rule.action_tool]
   const money = moneyOf(rule)
   const out = {}
@@ -325,6 +373,19 @@ export function editableRule(rule) {
 
 const num = v => (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100))
 
+/** A condition's label as this rule reads it: with an item named, an amount is that item's own. */
+export function conditionLabel(rule, key) {
+  const d = TRIGGERS[rule?.trigger]?.conditions[key]
+  return d ? (d.money && rule.conditions?.item ? 'That item\'s: ' + d.label.replace(/^./, c => c.toLowerCase()) : d.label) : key
+}
+
+/** When a rule runs, in words after "When": a rule on one item hears of any period closing, over the band or not. */
+export function triggerWords(rule) {
+  if (rule?.trigger === 'variance_over_band' && rule.conditions?.item) return 'a stock period closes'
+  const t = TRIGGERS[rule?.trigger]
+  return t ? t.label.replace(/^./, c => c.toLowerCase()) : String(rule?.trigger ?? '')
+}
+
 /** The rule in words: [when, if..., then, at most]. */
 export function ruleLines(rule, { venueName = null } = {}) {
   const t = TRIGGERS[rule.trigger]
@@ -335,11 +396,11 @@ export function ruleLines(rule, { venueName = null } = {}) {
     if (!d) return k
     if (d.type === 'yesno') return d.label.replace(/^./, c => c.toLowerCase()) + ': ' + (v ? 'yes' : 'no')
     if (d.type === 'choice') return d.label.replace(/^./, c => c.toLowerCase()) + ': ' + (d.choices[v] || v)
-    return d.label.replace(/^./, c => c.toLowerCase()) + ' ' + (d.type === 'number' ? num(v) : '"' + v + '"')
+    return conditionLabel(rule, k).replace(/^./, c => c.toLowerCase()) + ' ' + (d.type === 'number' ? num(v) : '"' + v + '"')
   })
   const what = Object.entries(rule.action_input || {}).map(([k, v]) => (a?.fields[k]?.label || k) + ': ' + v)
   return [
-    'When ' + (t ? t.label.replace(/^./, c => c.toLowerCase()) : rule.trigger) + (venueName ? ' at ' + venueName : rule.venue_id ? '' : ' at any venue'),
+    'When ' + triggerWords(rule) + (venueName ? ' at ' + venueName : rule.venue_id ? '' : ' at any venue'),
     ...ifs.map(x => 'If ' + x),
     'Then: ' + (a ? a.label.replace(/^./, c => c.toLowerCase()) : rule.action_tool) + (what.length ? ' (' + what.join('; ') + ')' : ''),
     'At most ' + (rule.per_day ?? DEFAULT_PER_DAY) + ' times a day',

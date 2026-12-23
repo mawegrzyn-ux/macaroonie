@@ -1266,6 +1266,11 @@ export default async function menusRoutes(app) {
     app.addHook('preHandler', requireAuth)
     // Open tills show these menus: tell them to reload (services/posNotify.js).
     app.addHook('onResponse', notifyTillsOnWrite)
+    // A menu saved, restored or deleted, or an option group changed, changes what its dishes take off
+    // stock (their options, a meal deal's steps, their type, a section that holds drinks): usage from
+    // sales works the open days out again (inventory.usage-marks-more).
+    const { marksUsageOnChange } = await import('../services/stockUsageSvc.js')
+    marksUsageOnChange(app, { only: ['PATCH /:id', 'DELETE /:id', 'POST /:id/releases/:releaseId/restore', 'PATCH /variant-groups/:id', 'DELETE /variant-groups/:id'] })
 
   // ════════════════════════════════════════════════════════════
   //   MENUS — list / get / create / patch / delete

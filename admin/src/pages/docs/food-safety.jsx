@@ -75,6 +75,17 @@ export function Section() {
         till/POS buttons (fixed height, tighter width, distinct <Mono>bg-muted/60</Mono> fill)
         since this is used mid-service on a tablet, not a form to fill in at a desk.
       </InfoBox>
+      <H3>In range or not</H3>
+      <P>
+        <Mono>withinRange(temp, min, max)</Mono> (<Mono>services/readingRange.js</Mono>) is the
+        one check for fridge, freezer and hold readings: the routes, the test data and the old
+        workbook's import call it. It makes both sides numbers, because Postgres sends a numeric
+        column as text. The answer is stored on the row (<Mono>is_within_range</Mono>) when the
+        reading is logged. <Mono>PATCH /temp-logs/:id</Mono> and <Mono>PATCH /holds/:id</Mono>{' '}
+        judge it again only when they send <Mono>temperature_c</Mono>; an action or a note leaves
+        the mark as it was, also when the unit's limits have changed since. A cooking check is in
+        range from 75°C.
+      </P>
       <H3>Reading pre-fill + touch keypad</H3>
       <P>
         <Mono>TempCell</Mono> / <Mono>HoldCell</Mono> initialise their local <Mono>value</Mono>{' '}

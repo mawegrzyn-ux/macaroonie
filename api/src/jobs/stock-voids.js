@@ -23,15 +23,20 @@ export const queue = new Queue(name, { connection, prefix })
 // recipe its dish uses and kept (stock_void_waste), so a dish leaving every
 // menu, or a recipe changed, later never takes past waste out of on hand,
 // the ledger or the Waste report. A read of stock keeps them too; this makes
-// it happen within minutes of the void, whenever stock is read. System mode,
+// it happen within minutes of the void, whenever stock is read. Each void kept
+// is then told once to the group's rules on waste (inventory.rule-triggers-items,
+// services/stockWasteEvents.js tellVoidWaste()). System mode,
 // each group in its own transaction, every query filtered by that group.
 // Idempotent.
 
-export function start(log) {
+export function start(log, { app } = {}) {
   const worker = new Worker(name, async () => {
     const { sweepVoidWaste } = await import('../services/stockSvc.js')
     const r = await sweepVoidWaste(log)
     if (r.voids) log.info(r, 'Till voids kept as waste')
+    const { tellVoidWaste } = await import('../services/stockWasteEvents.js')
+    const t = await tellVoidWaste(app, log)
+    if (t.fired) log.info(t, 'Till voids told to the rules')
   }, { connection, prefix })
 
   worker.on('failed', (job, err) => {

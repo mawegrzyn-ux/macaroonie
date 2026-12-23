@@ -16,6 +16,7 @@ import { httpError } from '../middleware/error.js'
 import { ITEM_SOURCES, loadCookingPicker } from '../services/cookingItems.js'
 import { loadMenuVersions } from '../services/menuReleases.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
+import { withinRange } from '../services/readingRange.js'
 
 const EQUIPMENT_TYPES = ['fridge', 'freezer', 'hot_hold', 'cold_hold', 'other']
 
@@ -25,13 +26,6 @@ const DEFAULT_TEMPS = {
   hot_hold:  { target: 63,  min: 63,  max: 100 },
   cold_hold: { target: 5,   min: -2,  max: 8 },
   other:     { target: null, min: null, max: null },
-}
-
-function withinRange(temp, min, max) {
-  if (temp == null) return null
-  if (min != null && temp < min) return false
-  if (max != null && temp > max) return false
-  return true
 }
 
 const EquipmentBody = z.object({
@@ -465,14 +459,16 @@ export default async function foodSafetyRoutes(app) {
     if (!fields.length) throw httpError(400, 'No fields to update')
 
     const [existing] = await withTenant(req.tenantId, tx => tx`
-      SELECT l.temperature_c, e.min_temp_c, e.max_temp_c
+      SELECT e.min_temp_c, e.max_temp_c
         FROM fs_temp_logs l JOIN fs_equipment e ON e.id = l.equipment_id
        WHERE l.id = ${req.params.id} AND l.tenant_id = ${req.tenantId}
     `)
     if (!existing) throw httpError(404, 'Temp log not found')
 
-    const temp = body.temperature_c ?? existing.temperature_c
-    const updates = { ...body, is_within_range: withinRange(temp, existing.min_temp_c, existing.max_temp_c) }
+    // Judged again only when the temperature is put right: writing what was done, or a note, leaves
+    // the mark the reading was given (its limits may have changed since).
+    const updates = body.temperature_c === undefined ? body
+      : { ...body, is_within_range: withinRange(body.temperature_c, existing.min_temp_c, existing.max_temp_c) }
     const updateFields = Object.keys(updates)
 
     const [row] = await withTenant(req.tenantId, tx => tx`
@@ -805,14 +801,16 @@ export default async function foodSafetyRoutes(app) {
     if (!fields.length) throw httpError(400, 'No fields to update')
 
     const [existing] = await withTenant(req.tenantId, tx => tx`
-      SELECT h.temperature_c, s.min_temp_c, s.max_temp_c
+      SELECT s.min_temp_c, s.max_temp_c
         FROM fs_hold_checks h JOIN fs_hold_stations s ON s.id = h.station_id
        WHERE h.id = ${req.params.id} AND h.tenant_id = ${req.tenantId}
     `)
     if (!existing) throw httpError(404, 'Hold check not found')
 
-    const temp = body.temperature_c ?? existing.temperature_c
-    const updates = { ...body, is_within_range: withinRange(temp, existing.min_temp_c, existing.max_temp_c) }
+    // Judged again only when the temperature is put right: writing what was done, or a note, leaves
+    // the mark the reading was given (its limits may have changed since).
+    const updates = body.temperature_c === undefined ? body
+      : { ...body, is_within_range: withinRange(body.temperature_c, existing.min_temp_c, existing.max_temp_c) }
     const updateFields = Object.keys(updates)
 
     const [row] = await withTenant(req.tenantId, tx => tx`
