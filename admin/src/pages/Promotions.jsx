@@ -1,36 +1,39 @@
 // src/pages/Promotions.jsx
 //
-// Promotions for online ordering (/promotions, module 'promotions',
-// migration 131). The list order is priority (drag to reorder): the first
-// promotion applies first, and an exclusive one is never combined with
-// another. The discount rules are shared/promotions.js, the API
+// Promotions for online ordering and the till (/promotions, module
+// 'promotions', migration 131). The list order is priority (drag to reorder):
+// the first promotion applies first, and an exclusive one is never combined
+// with another. The discount rules are shared/promotions.js, the API
 // routes/promotions.js; the ordering page and the server both apply them.
+// What the page says about an offer is components/orders/promotionWords.js.
 
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { BadgePercent, Plus, Loader2, ArrowLeft, Copy } from 'lucide-react'
+import { BadgePercent, Plus, Loader2, Copy, ChevronRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useMe } from '@/components/staff/rota'
-import { SortableRows, ConfirmDelete } from '@/components/staff/shared'
+import { usePermission } from '@/hooks/usePermission'
+import { inRole } from '@/components/InRole'
 import { PriceInput } from '@/components/menus/shared'
 import { ScheduleEditor } from '@/components/orders/ScheduleEditor'
-import { promoSummary, promoTerms } from '@shared/promotions.js'
+import { howWords, promoStatus, promoWords, promosSentence, usesWords } from '@/components/orders/promotionWords'
+import { promoSummary, promoTerms, venueNow } from '@shared/promotions.js'
 import { DishPicker } from '@/components/menus/DishPicker'
 import { ThemeColourPicker, resolveRole } from '@/components/website-builder/ThemeColourPicker'
 import { ImageField } from '@/components/website-builder/shared'
-import { isScheduled, scheduleLabel } from '@shared/menuSchedule.js'
-
-const money = p => '£' + ((Number(p) || 0) / 100).toFixed(2)
+import { isScheduled } from '@shared/menuSchedule.js'
+import {
+  Ask, Btn, Check, Chip, ConfirmDelete, Drawer, EmptyPage, ErrorNote, Field, IconBtn, NumberBox, PageHeader, Pick, Section,
+  Segmented, SortableRows, Switch, ViewOnly, inputCls,
+} from '@/components/kit'
 
 const KINDS = [
-  { key: 'basket', label: 'Order discount', hint: 'Money or % off the whole order' },
-  { key: 'item', label: 'Dish discount', hint: 'Money or % off chosen dishes' },
-  { key: 'bogo', label: 'Buy X get Y', hint: 'e.g. buy 1 get 1 free, 3 for 2' },
-  { key: 'free_item', label: 'Free dish', hint: 'A dish free once the order qualifies' },
-  { key: 'bundle', label: 'Meal deal', hint: 'e.g. starter + main + drink for £15' },
-  { key: 'tiered', label: 'Spend more, save more', hint: 'e.g. £20 gets 10%, £40 gets 15%' },
+  { key: 'basket', label: 'Order discount', hint: 'A % or an amount off the whole order' },
+  { key: 'item', label: 'Dish discount', hint: 'A % or an amount off the dishes you pick' },
+  { key: 'bogo', label: 'Buy X get Y', hint: 'Buy 1 get 1 free, 3 for 2' },
+  { key: 'free_item', label: 'Free dish', hint: 'A dish free once they spend enough' },
+  { key: 'bundle', label: 'Meal deal', hint: 'Starter, main and drink for £15' },
+  { key: 'tiered', label: 'Spend more, save more', hint: '£20 gets 10%, £40 gets 15%' },
 ]
 // Offer types that pick dishes with the dish picker (Every dish allowed).
 const PICKS_DISHES = new Set(['item', 'bogo', 'free_item'])
@@ -41,10 +44,11 @@ const DEFAULT_BUNDLE = [
   { label: 'Drink', item_ids: [], section_ids: [], qty: 1 },
 ]
 const MODES = [
-  { key: 'auto', label: 'Automatic', hint: 'Taken off as soon as the order qualifies' },
-  { key: 'manual', label: 'Tap to apply', hint: 'Shown in the basket; the guest taps Apply' },
+  { key: 'auto', label: 'Automatic', hint: 'Everyone: it comes off by itself' },
+  { key: 'manual', label: 'Tap to apply', hint: 'Whoever taps Apply in the basket' },
   { key: 'code', label: 'Promo code', hint: 'Only with the code you give out' },
 ]
+const NO_TIMES = { from: null, until: null, times: [] }
 
 const EMPTY = {
   name: '', description: '', badge_text: '', is_active: true,
@@ -57,90 +61,60 @@ const EMPTY = {
   show_in_box: false, box_bg: '', box_text: '', box_image_url: null,
 }
 
-function todayLocal() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
+// Now, by this computer's clock: each venue's own clock decides when an order is placed.
+const nowHere = () => venueNow(undefined)
 
-/** Active / Scheduled / Ended / Used up / Off, from today's date. */
-export function promoStatus(p, today = todayLocal()) {
-  if (!p.is_active) return { key: 'off', label: 'Off', cls: 'bg-muted text-muted-foreground' }
-  if (p.max_uses && p.uses >= p.max_uses) return { key: 'used', label: 'Used up', cls: 'bg-amber-100 text-amber-800' }
-  if (p.schedule?.until && p.schedule.until < today) return { key: 'ended', label: 'Ended', cls: 'bg-muted text-muted-foreground' }
-  if (p.schedule?.from && p.schedule.from > today) return { key: 'scheduled', label: 'Scheduled', cls: 'bg-sky-100 text-sky-800' }
-  return { key: 'active', label: 'Active', cls: 'bg-emerald-100 text-emerald-800' }
-}
+// ── Small parts ─────────────────────────────────────────────
 
-function modeLabel(p) {
-  if (p.apply_mode === 'code') return `Code ${p.code}`
-  return p.apply_mode === 'manual' ? 'Tap to apply' : 'Automatic'
-}
-
-// ── Small inputs ────────────────────────────────────────────
-
-function Row({ label, hint, children }) {
+/** A few choices, each with a line saying what it is. */
+function Choice({ options, value, onChange, label }) {
   return (
-    <div className="space-y-1">
-      <div className="text-sm font-medium">{label}</div>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
-  )
-}
-
-const inputCls = 'w-full border rounded-md px-3 min-h-[44px] bg-background text-sm'
-
-function IntInput({ value, onChange, min = 0, max, allowEmpty, className, placeholder, ...rest }) {
-  const [text, setText] = useState(null)
-  const shown = text ?? (value == null ? '' : String(value))
-  return (
-    <input {...rest} type="text" inputMode="numeric" value={shown} placeholder={placeholder}
-      onFocus={() => setText(value == null ? '' : String(value))}
-      onChange={e => setText(e.target.value.replace(/[^\d]/g, ''))}
-      onBlur={() => {
-        const n = text === '' || text == null ? null : Number(text)
-        setText(null)
-        if (n == null) onChange(allowEmpty ? null : min)
-        else onChange(Math.max(min, max != null ? Math.min(max, n) : n))
-      }}
-      className={cn('border rounded-md px-3 min-h-[44px] bg-background text-sm touch-manipulation', className)} />
-  )
-}
-
-function Choice({ options, value, onChange }) {
-  return (
-    <div className="grid sm:grid-cols-3 gap-2">
+    <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label={label}>
       {options.map(o => (
+        // kit-ok: a choice with a line under its name
         <button key={o.key} type="button" onClick={() => onChange(o.key)} aria-pressed={value === o.key}
-          className={cn('text-left rounded-lg border p-3 min-h-[56px] touch-manipulation',
-            value === o.key ? 'border-primary ring-2 ring-primary/30 bg-primary/5' : 'bg-background hover:bg-muted/50')}>
-          <div className="text-sm font-medium">{o.label}</div>
-          <div className="text-xs text-muted-foreground">{o.hint}</div>
+          className={cn('text-left rounded-lg border-2 bg-background px-3 py-2.5 min-h-[64px] touch-manipulation',
+            value === o.key ? 'border-foreground' : 'border-transparent hover:border-foreground/20')}>
+          <span className="block text-sm font-semibold">{o.label}</span>
+          <span className="block text-sm text-muted-foreground">{o.hint}</span>
         </button>
       ))}
     </div>
   )
 }
 
-function Switch({ checked, onChange, label }) {
+/** A whole number in a sentence. Emptied, it is the least it can be. */
+const Count = ({ value, onChange, min = 1, max = 20, label, className }) => (
+  <NumberBox value={value} onChange={v => onChange(v ?? min)} min={min} max={max} ariaLabel={label} className={cn('w-20', className)} />
+)
+
+/** On or off, several at once: where it works, which venues. */
+function Pills({ options, on, onToggle, label }) {
   return (
-    <button type="button" role="switch" aria-checked={!!checked} aria-label={label} onClick={() => onChange(!checked)}
-      className="w-14 h-12 shrink-0 flex items-center justify-center touch-manipulation">
-      <span className={cn('relative w-11 h-6 rounded-full transition-colors', checked ? 'bg-primary' : 'bg-muted-foreground/30')}>
-        <span className={cn('absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all', checked ? 'left-[22px]' : 'left-0.5')} />
-      </span>
-    </button>
+    <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
+      {options.map(([key, words]) => (
+        <Btn key={key} aria-pressed={on(key)} onClick={() => onToggle(key)}
+          className={cn('rounded-full', on(key) && 'bg-foreground text-background border-foreground hover:bg-foreground office:hover:bg-foreground')}>{words}</Btn>
+      ))}
+    </div>
   )
 }
 
-function Check({ checked, onChange, children, hint }) {
+/** "free" or "% off", for the dishes that come cheaper. */
+function FreeOrPercent({ value, onChange }) {
   return (
-    <label className="flex items-start gap-3 min-h-[44px] cursor-pointer touch-manipulation">
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} className="w-5 h-5 mt-0.5 shrink-0" />
-      <span className="text-sm">{children}{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</span>
-    </label>
+    <>
+      <Pick label="Free or part of the price off" value={value === 100 ? '100' : 'pct'} onChange={v => onChange(v === '100' ? 100 : 50)}
+        options={[{ value: '100', label: 'free' }, { value: 'pct', label: '% off' }]} />
+      {value !== 100 && <><Count value={value} onChange={onChange} max={99} label="Percent off" /><span>% off</span></>}
+    </>
   )
 }
+
+const PercentOrMoney = ({ value, onChange }) => (
+  <Segmented label="A percentage or an amount" value={value} onChange={onChange} options={[{ value: 'percent', label: '%' }, { value: 'amount', label: '£' }]} />
+)
+const line = 'flex flex-wrap items-center gap-2 text-sm'
 
 // ── Meal deal parts and spend levels ────────────────────────
 
@@ -148,25 +122,22 @@ function Check({ checked, onChange, children, hint }) {
 function BundleEditor({ parts, onChange, catalog }) {
   const setPart = (i, patch) => onChange(parts.map((c, j) => (j === i ? { ...c, ...patch } : c)))
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {parts.map((c, i) => (
-        <div key={i} className="rounded-lg border p-2 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <IntInput value={c.qty} onChange={v => setPart(i, { qty: v })} min={1} max={10} className="w-14" aria-label="How many" />
-            <span className="text-sm">x</span>
+        <div key={i} className="rounded-xl border bg-background p-3 space-y-3">
+          <div className={line}>
+            <Count value={c.qty} onChange={v => setPart(i, { qty: v })} max={10} label="How many" className="w-16" />
+            <span>x</span>
             <input value={c.label} onChange={e => setPart(i, { label: e.target.value.slice(0, 40) })} placeholder="e.g. Starter"
               className={cn(inputCls, 'flex-1 min-w-[120px] w-auto')} aria-label="Part name" />
-            <ConfirmDelete onConfirm={() => onChange(parts.filter((_, j) => j !== i))} label="Remove part" confirmLabel="Remove" />
+            <ConfirmDelete onConfirm={() => onChange(parts.filter((_, j) => j !== i))} label="Remove part" confirmLabel="Yes, remove" />
           </div>
           <DishPicker catalog={catalog} allowSections itemIds={c.item_ids || []} sectionIds={c.section_ids || []}
             title={'Dishes for ' + (String(c.label || '').trim() || 'this part')}
             onChange={v => setPart(i, v)} />
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...parts, { label: '', item_ids: [], section_ids: [], qty: 1 }])}
-        className="inline-flex items-center gap-1 min-h-[44px] px-3 border rounded-md text-sm touch-manipulation">
-        <Plus className="w-4 h-4" /> Add a part
-      </button>
+      <Btn onClick={() => onChange([...parts, { label: '', item_ids: [], section_ids: [], qty: 1 }])}><Plus className="w-4 h-4" /> Add a part</Btn>
     </div>
   )
 }
@@ -177,21 +148,20 @@ function TierEditor({ tiers, type, onChange }) {
   return (
     <div className="space-y-2">
       {tiers.map((t, i) => (
-        <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
+        <div key={i} className={line}>
           <span>Spend</span>
           <PriceInput pence={t.min_pence} onChange={v => setTier(i, { min_pence: v || 0 })} className="w-28" aria-label="Spend at least" />
           <span>get</span>
           {type === 'percent'
-            ? <><IntInput value={t.value} onChange={v => setTier(i, { value: v })} min={1} max={100} className="w-20" aria-label="Percent off" /><span>% off</span></>
+            ? <><Count value={t.value} onChange={v => setTier(i, { value: v })} max={100} label="Percent off" /><span>% off</span></>
             : <><PriceInput pence={t.value} onChange={v => setTier(i, { value: v || 0 })} className="w-28" aria-label="Amount off" /><span>off</span></>}
-          {tiers.length > 1 && <ConfirmDelete onConfirm={() => onChange(tiers.filter((_, j) => j !== i))} label="Remove level" confirmLabel="Remove" />}
+          {tiers.length > 1 && <ConfirmDelete onConfirm={() => onChange(tiers.filter((_, j) => j !== i))} label="Remove level" confirmLabel="Yes, remove" />}
         </div>
       ))}
-      <button type="button" onClick={() => { const last = tiers[tiers.length - 1]; onChange([...tiers, { min_pence: (last?.min_pence || 0) + 2000, value: last?.value || (type === 'percent' ? 10 : 300) }]) }}
-        className="inline-flex items-center gap-1 min-h-[44px] px-3 border rounded-md text-sm touch-manipulation">
+      <Btn onClick={() => { const last = tiers[tiers.length - 1]; onChange([...tiers, { min_pence: (last?.min_pence || 0) + 2000, value: last?.value || (type === 'percent' ? 10 : 300) }]) }}>
         <Plus className="w-4 h-4" /> Add a level
-      </button>
-      <p className="text-xs text-muted-foreground">The highest level the order reaches is taken off the whole order. Guests see how much more to spend for the next one.</p>
+      </Btn>
+      <p className="text-sm text-muted-foreground">The highest level the order reaches is taken off the whole order. Guests see how much more to spend for the next one.</p>
     </div>
   )
 }
@@ -227,20 +197,19 @@ function PromoBoxFields({ d, set }) {
   const text = d.description?.trim() || promoSummary(d)
   const terms = promoTerms(d)
   return (
-    <div className="space-y-3">
-      <Row label="Background colour" hint="Used behind the image too, while it loads.">
+    <div className="space-y-4">
+      <Field group label="Background colour" hint="Used behind the picture too, while it loads.">
         <ThemeColourPicker value={d.box_bg || ''} onChange={v => set({ box_bg: v })} noneLabel="Primary" />
-      </Row>
-      <Row label="Background image (optional)" hint="Covers the card, with a dark shade so the text stays readable.">
+      </Field>
+      <Field group label="Background picture (optional)" hint="Covers the card, with a dark shade so the words stay readable.">
         <ImageField url={d.box_image_url} onChange={url => set({ box_image_url: url || null })} scope="promotions" />
-      </Row>
-      <Row label="Text colour" hint="Automatic: white, or your text colour on a light background.">
+      </Field>
+      <Field group label="Text colour" hint="Automatic: white, or your text colour on a light background.">
         <ThemeColourPicker value={d.box_text || ''} onChange={v => set({ box_text: v })} noneLabel="Automatic" />
-      </Row>
-      <div>
-        <p className="text-xs text-muted-foreground mb-1">Preview</p>
+      </Field>
+      <Field group label="How it looks">
         <div className="rounded-2xl p-5 min-h-[150px] flex flex-col gap-1.5 max-w-sm shadow-sm" style={style}>
-          <div className="text-[11px] font-bold tracking-[0.14em] uppercase opacity-85">{d.badge_text?.trim() || 'Offer'}</div>
+          <div className="text-xs font-bold tracking-[0.14em] uppercase opacity-85">{d.badge_text?.trim() || 'Offer'}</div>
           <div className="text-xl font-bold leading-tight">{d.name?.trim() || 'Promotion name'}</div>
           {text && <div className="text-sm opacity-90">{text}</div>}
           {terms && <div className="text-xs opacity-80">{terms}</div>}
@@ -251,7 +220,7 @@ function PromoBoxFields({ d, set }) {
             </span>
           </div>
         </div>
-      </div>
+      </Field>
     </div>
   )
 }
@@ -279,6 +248,23 @@ function randomCode() {
   return Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
 }
 
+/** What stops a save, in words, or null. */
+function problemOf(d, everyDish) {
+  if (!d.name.trim()) return 'Give the promotion a name.'
+  if (d.apply_mode === 'code' && d.code.trim().length < 3) return 'Type a code of at least 3 letters or numbers.'
+  if ((d.kind === 'basket' || d.kind === 'item') && !d.discount_value) return 'Say how much it takes off.'
+  if (PICKS_DISHES.has(d.kind) && !d.item_ids.length && !d.section_ids.length && !everyDish) return 'Choose the dishes it covers, or tick Every dish.'
+  if (d.kind === 'bundle') {
+    if (!d.bundle.length) return 'Add the parts of the meal deal.'
+    if (d.bundle.some(c => !String(c.label || '').trim())) return 'Give each part of the meal deal a name.'
+    if (d.bundle.some(c => !c.item_ids?.length && !c.section_ids?.length)) return 'Choose the dishes for each part of the meal deal.'
+    if (d.bundle_price_pence == null) return 'Type the price of the meal deal.'
+  }
+  if (d.kind === 'tiered' && !d.tiers.length) return 'Add at least one spend level.'
+  if (!d.channels.length) return 'Choose online ordering, the till or both.'
+  return null
+}
+
 function PromoEditor({ promo, copyOf, catalog, onClose, onSaved }) {
   const api = useApi()
   const [d, setD] = useState(() => {
@@ -288,29 +274,22 @@ function PromoEditor({ promo, copyOf, catalog, onClose, onSaved }) {
   })
   const [error, setError] = useState(null)
   const [confirmAll, setConfirmAll] = useState(() => !!(promo || copyOf) && PICKS_DISHES.has((promo || copyOf).kind) && !(promo || copyOf).item_ids?.length && !(promo || copyOf).section_ids?.length)
-  const set = patch => setD(x => ({ ...x, ...patch }))
-  const venues = catalog?.venues || []
+  const [first] = useState(() => JSON.stringify([d, confirmAll]))
+  const [timed, setTimed] = useState(() => isScheduled(d.schedule))
+  const [rules, setRules] = useState(() => !!d.max_discount_pence || d.required_item_ids.length > 0)
+  const set = patch => { setError(null); setD(x => ({ ...x, ...patch })) }
+  const venues = catalog.data?.venues || []
 
   const save = useMutation({
     mutationFn: body => (promo ? api.put(`/promotions/${promo.id}`, body) : api.post('/promotions', body)),
     onSuccess: () => { onSaved(); onClose() },
-    onError: e => setError(e?.message || 'Could not save'),
+    onError: e => setError(e),
   })
 
   function submit() {
-    setError(null)
-    if (!d.name.trim()) return setError('Give the promotion a name')
-    if (d.apply_mode === 'code' && d.code.trim().length < 3) return setError('Enter a promo code of at least 3 characters')
-    if ((d.kind === 'basket' || d.kind === 'item') && !d.discount_value) return setError('Enter how much the promotion takes off')
-    if (PICKS_DISHES.has(d.kind) && !d.item_ids.length && !d.section_ids.length && !confirmAll) return setError('Choose the dishes it covers, or tick "Every dish"')
-    if (d.kind === 'bundle') {
-      if (!d.bundle.length) return setError('Add the parts of the meal deal')
-      if (d.bundle.some(c => !String(c.label || '').trim())) return setError('Give each part of the meal deal a name')
-      if (d.bundle.some(c => !c.item_ids?.length && !c.section_ids?.length)) return setError('Choose the dishes for each part of the meal deal')
-      if (d.bundle_price_pence == null) return setError('Enter the meal deal price')
-    }
-    if (d.kind === 'tiered' && !d.tiers.length) return setError('Add at least one spend level')
-    if (!d.channels.length) return setError('Choose online ordering, the till or both')
+    const problem = problemOf(d, confirmAll)
+    setError(problem)
+    if (problem) return
     save.mutate({
       ...d,
       name: d.name.trim(),
@@ -331,233 +310,210 @@ function PromoEditor({ promo, copyOf, catalog, onClose, onSaved }) {
     if (kind === 'tiered' && !d.tiers.length) patch.tiers = DEFAULT_TIERS[d.discount_type] || DEFAULT_TIERS.percent
     set(patch)
   }
-  const summary = promoSummary({ ...d })
+  const toggle = (key, id) => set({ [key]: d[key].includes(id) ? d[key].filter(x => x !== id) : [...d[key], id] })
+  // The dishes' names come with the menus: until they do, a chosen dish has none to show.
+  const dishes = picker => (catalog.data ? picker : catalog.error ? <ErrorNote error={catalog.error} /> : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading the menus" />)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label={promo ? 'Edit promotion' : 'New promotion'}>
-      <div className="w-full sm:max-w-2xl bg-background rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col max-h-[85vh]">
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b">
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold truncate">{promo ? 'Edit promotion' : 'New promotion'}</h2>
-            <p className="text-xs text-muted-foreground truncate">{summary}</p>
+    <Drawer wide title={promo ? 'Change this promotion' : copyOf ? 'Copy of a promotion' : 'New promotion'} onClose={onClose} dirty={JSON.stringify([d, confirmAll]) !== first}
+      footer={<>
+        <div className="basis-full space-y-2">
+          <p className="text-sm font-semibold" data-testid="promo-words">{promoWords(d, nowHere().date)}{!d.is_active && ' Switched off for now.'}</p>
+          <ErrorNote error={error} />
+        </div>
+        <Btn kind="main" busy={save.isPending} onClick={submit}>{promo ? 'Save changes' : 'Add promotion'}</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>}>
+      <Section title="What the guest gets">
+        <Field label="Name" hint="Guests see this in the basket and on their receipt.">
+          <input value={d.name} onChange={e => set({ name: e.target.value })} maxLength={120} placeholder="e.g. 10% off lunch" className={inputCls} />
+        </Field>
+        <Choice label="Kind of promotion" options={KINDS} value={d.kind} onChange={setKind} />
+        {(d.kind === 'basket' || d.kind === 'item') && (
+          <div className={line}>
+            <PercentOrMoney value={d.discount_type} onChange={k => set({ discount_type: k, discount_value: k === 'percent' ? 10 : 200 })} />
+            {d.discount_type === 'percent'
+              ? <><Count value={d.discount_value} onChange={v => set({ discount_value: v })} max={100} label="Percent off" /><span>% off {d.kind === 'item' ? 'each dish' : 'the order'}</span></>
+              : <><PriceInput pence={d.discount_value} onChange={v => set({ discount_value: v || 0 })} className="w-28" aria-label="Amount off" /><span>off {d.kind === 'item' ? 'each dish' : 'the order'}</span></>}
           </div>
-          <button type="button" onClick={onClose} className="h-11 px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation">Close</button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-6">
-          <section className="space-y-3">
-            <Row label="Name" hint="Guests see this in the basket and on their receipt.">
-              <input value={d.name} onChange={e => set({ name: e.target.value })} maxLength={120} placeholder="e.g. 10% off lunch" className={inputCls} />
-            </Row>
-            <Row label="Description (optional)" hint="A line of detail for guests, e.g. terms.">
-              <input value={d.description} onChange={e => set({ description: e.target.value })} maxLength={500} className={inputCls} />
-            </Row>
-          </section>
-
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">What it takes off</h3>
-            <Choice options={KINDS} value={d.kind} onChange={setKind} />
-            {d.kind === 'tiered' ? (
-              <div className="space-y-2">
-                <div className="inline-flex rounded-md border overflow-hidden">
-                  {[['percent', '%'], ['amount', '£']].map(([k, l]) => (
-                    <button key={k} type="button" onClick={() => set({ discount_type: k, tiers: DEFAULT_TIERS[k] })}
-                      className={cn('w-12 min-h-[44px] text-sm font-semibold touch-manipulation', d.discount_type === k ? 'bg-primary text-primary-foreground' : 'bg-background')}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-                <TierEditor tiers={d.tiers} type={d.discount_type} onChange={tiers => set({ tiers })} />
-              </div>
-            ) : d.kind === 'bundle' ? (
-              <div className="space-y-3">
-                <BundleEditor parts={d.bundle} catalog={catalog} onChange={bundle => set({ bundle })} />
-                <Row label="Meal deal price" hint="Each complete deal in the basket costs this. The dearest dishes that fit are used, so guests save the most; anything extra is at full price.">
-                  <PriceInput pence={d.bundle_price_pence} onChange={v => set({ bundle_price_pence: v })} className="w-32" aria-label="Meal deal price" />
-                </Row>
-              </div>
-            ) : d.kind === 'free_item' ? (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <IntInput value={d.get_qty} onChange={v => set({ get_qty: v })} min={1} max={20} className="w-16" aria-label="How many" />
-                <span>{d.get_qty === 1 ? 'dish' : 'dishes'}</span>
-                <select value={d.get_percent === 100 ? '100' : 'pct'} onChange={e => set({ get_percent: e.target.value === '100' ? 100 : 50 })}
-                  className="border rounded-md px-3 min-h-[44px] bg-background">
-                  <option value="100">free</option>
-                  <option value="pct">% off</option>
-                </select>
-                {d.get_percent !== 100 && <><IntInput value={d.get_percent} onChange={v => set({ get_percent: v })} min={1} max={99} className="w-16" aria-label="Percent off" /><span>% off</span></>}
-                <p className="w-full text-xs text-muted-foreground">Once the order qualifies, the guest adds one of the dishes below and the cheapest is free. The basket reminds them to add it. The free dish doesn't count towards the minimum spend.</p>
-              </div>
-            ) : d.kind !== 'bogo' ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-md border overflow-hidden">
-                  {[['percent', '%'], ['amount', '£']].map(([k, l]) => (
-                    <button key={k} type="button" onClick={() => set({ discount_type: k, discount_value: k === 'percent' ? 10 : 200 })}
-                      className={cn('w-12 min-h-[44px] text-sm font-semibold touch-manipulation', d.discount_type === k ? 'bg-primary text-primary-foreground' : 'bg-background')}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-                {d.discount_type === 'percent'
-                  ? <><IntInput value={d.discount_value} onChange={v => set({ discount_value: v })} min={1} max={100} className="w-24" aria-label="Percent off" /><span className="text-sm">% off{d.kind === 'item' ? ' each dish' : ''}</span></>
-                  : <><PriceInput pence={d.discount_value} onChange={v => set({ discount_value: v || 0 })} className="w-28" aria-label="Amount off" /><span className="text-sm">off{d.kind === 'item' ? ' each dish' : ' the order'}</span></>}
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span>Buy</span>
-                <IntInput value={d.buy_qty} onChange={v => set({ buy_qty: v })} min={1} max={20} className="w-16" aria-label="Buy" />
-                <span>get</span>
-                <IntInput value={d.get_qty} onChange={v => set({ get_qty: v })} min={1} max={20} className="w-16" aria-label="Get" />
-                <select value={d.get_percent === 100 ? '100' : 'pct'} onChange={e => set({ get_percent: e.target.value === '100' ? 100 : 50 })}
-                  className="border rounded-md px-3 min-h-[44px] bg-background">
-                  <option value="100">free</option>
-                  <option value="pct">% off</option>
-                </select>
-                {d.get_percent !== 100 && <><IntInput value={d.get_percent} onChange={v => set({ get_percent: v })} min={1} max={99} className="w-16" aria-label="Percent off" /><span>% off</span></>}
-                <p className="w-full text-xs text-muted-foreground">The cheapest dishes in each group are the ones that are free (or reduced).</p>
-              </div>
+        )}
+        {d.kind === 'tiered' && (
+          <>
+            <PercentOrMoney value={d.discount_type} onChange={k => set({ discount_type: k, tiers: DEFAULT_TIERS[k] })} />
+            <TierEditor tiers={d.tiers} type={d.discount_type} onChange={tiers => set({ tiers })} />
+          </>
+        )}
+        {d.kind === 'bundle' && (
+          <>
+            {dishes(<BundleEditor parts={d.bundle} catalog={catalog.data} onChange={bundle => set({ bundle })} />)}
+            <Field label="Meal deal price" hint="Each complete deal in the basket costs this. The dearest dishes that fit are used, so guests save the most. Anything extra is at full price.">
+              <PriceInput pence={d.bundle_price_pence} onChange={v => set({ bundle_price_pence: v })} className="w-32" aria-label="Meal deal price" />
+            </Field>
+          </>
+        )}
+        {d.kind === 'free_item' && (
+          <>
+            <div className={line}>
+              <Count value={d.get_qty} onChange={v => set({ get_qty: v })} label="How many" />
+              <span>{d.get_qty === 1 ? 'dish' : 'dishes'}</span>
+              <FreeOrPercent value={d.get_percent} onChange={v => set({ get_percent: v })} />
+            </div>
+            <p className="text-sm text-muted-foreground">Once the order qualifies, the guest adds one of the dishes below and the cheapest is free. The basket reminds them to add it. The free dish doesn&apos;t count towards the minimum spend.</p>
+          </>
+        )}
+        {d.kind === 'bogo' && (
+          <>
+            <div className={line}>
+              <span>Buy</span>
+              <Count value={d.buy_qty} onChange={v => set({ buy_qty: v })} label="Buy" />
+              <span>get</span>
+              <Count value={d.get_qty} onChange={v => set({ get_qty: v })} label="Get" />
+              <FreeOrPercent value={d.get_percent} onChange={v => set({ get_percent: v })} />
+            </div>
+            <p className="text-sm text-muted-foreground">The cheapest dishes in each group are the ones that are free (or reduced).</p>
+          </>
+        )}
+        {covers && (
+          <Field group label={d.kind === 'bogo' ? 'Dishes that count' : d.kind === 'free_item' ? 'Dishes that can be the free one' : 'Dishes it covers'}>
+            <Check checked={confirmAll} onChange={v => { setConfirmAll(v); set(v ? { item_ids: [], section_ids: [] } : {}) }} label="Every dish" />
+            {!confirmAll && dishes(
+              <DishPicker catalog={catalog.data} allowSections itemIds={d.item_ids} sectionIds={d.section_ids}
+                title={d.kind === 'free_item' ? 'Dishes that can be the free one' : 'Dishes it covers'}
+                onChange={v => set(v)} />
             )}
-            {covers && (
-              <Row label={d.kind === 'bogo' ? 'Dishes that count' : d.kind === 'free_item' ? 'Dishes that can be the free one' : 'Dishes it covers'}>
-                <Check checked={confirmAll} onChange={v => { setConfirmAll(v); if (v) set({ item_ids: [], section_ids: [] }) }}>Every dish</Check>
-                {!confirmAll && (
-                  <DishPicker catalog={catalog} allowSections itemIds={d.item_ids} sectionIds={d.section_ids}
-                    title={d.kind === 'free_item' ? 'Dishes that can be the free one' : 'Dishes it covers'}
-                    onChange={v => set(v)} />
-                )}
-              </Row>
-            )}
-            {(covers || d.kind === 'bundle') && (
-              <Row label="Dish label (optional)" hint="A small badge on the dishes it covers, e.g. 2 FOR 1.">
-                <input value={d.badge_text} onChange={e => set({ badge_text: e.target.value })} maxLength={30} className={inputCls} />
-              </Row>
-            )}
-            <Row label="Most it can take off (optional)" hint="Leave empty for no limit.">
+          </Field>
+        )}
+        {d.kind !== 'tiered' && (
+          <Field label="Minimum spend" hint={'Dishes in the basket, before any discount. 0 for no minimum.' + (d.kind === 'free_item' ? " The free dish itself doesn't count." : '')}>
+            <PriceInput pence={d.min_subtotal_pence} onChange={v => set({ min_subtotal_pence: v || 0 })} className="w-32" />
+          </Field>
+        )}
+        {rules ? (
+          <>
+            <Field label="Most it can take off (optional)" hint="Leave empty for no limit.">
               <PriceInput pence={d.max_discount_pence} onChange={v => set({ max_discount_pence: v || null })} className="w-32" placeholder="No limit" />
-            </Row>
-          </section>
+            </Field>
+            <Field group label="Needs one of these dishes in the basket (optional)">
+              {dishes(<DishPicker catalog={catalog.data} itemIds={d.required_item_ids} title="Dishes the basket needs" emptyLabel="Add dishes"
+                onChange={v => set({ required_item_ids: v.item_ids })} />)}
+            </Field>
+          </>
+        ) : <Btn kind="quiet" className="-ml-3" onClick={() => setRules(true)}>Set a limit, or a dish they must buy</Btn>}
+      </Section>
 
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">Conditions</h3>
-            {d.kind !== 'tiered' && (
-              <Row label="Minimum spend" hint={'Dishes in the basket, before any discount. 0 = none.' + (d.kind === 'free_item' ? " The free dish itself doesn't count." : '')}>
-                <PriceInput pence={d.min_subtotal_pence} onChange={v => set({ min_subtotal_pence: v || 0 })} className="w-32" />
-              </Row>
-            )}
-            <Row label="Needs one of these dishes in the basket (optional)">
-              <DishPicker catalog={catalog} itemIds={d.required_item_ids} title="Dishes the basket needs" emptyLabel="Add dishes"
-                onChange={v => set({ required_item_ids: v.item_ids })} />
-            </Row>
-          </section>
+      <Section title="When it runs">
+        <Check checked={d.is_active} onChange={is_active => set({ is_active })} label="Switched on" hint="While it is off nobody gets it, whatever the times say." />
+        <Segmented label="When it runs" value={timed} onChange={v => { setTimed(v); if (!v) set({ schedule: NO_TIMES }) }}
+          options={[{ value: false, label: 'Any time' }, { value: true, label: 'On days or dates I pick' }]} />
+        {timed && (
+          <ScheduleEditor alwaysOpen value={d.schedule} onChange={sc => set({ schedule: sc || NO_TIMES })} resetLabel={null} />
+        )}
+        <p className="text-sm text-muted-foreground">Times are checked when the guest places the order, on the venue&apos;s clock.</p>
+      </Section>
 
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">How guests get it</h3>
-            <Choice options={MODES} value={d.apply_mode} onChange={apply_mode => set({ apply_mode, code: apply_mode === 'code' && !d.code ? randomCode() : d.code })} />
-            {d.apply_mode === 'code' && (
-              <Row label="Promo code" hint="Letters, numbers, - and _. Guests can type it in any case.">
-                <div className="flex gap-2">
-                  <input value={d.code} onChange={e => set({ code: e.target.value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) })}
-                    className={cn(inputCls, 'font-mono uppercase max-w-xs')} />
-                  <button type="button" onClick={() => set({ code: randomCode() })}
-                    className="min-h-[44px] px-3 border rounded-md text-sm touch-manipulation">Generate</button>
-                </div>
-              </Row>
-            )}
-            <Row label="Number of uses (optional)" hint="Across all guests. Cancelled and rejected orders give their use back. Empty = unlimited.">
-              <IntInput value={d.max_uses} onChange={v => set({ max_uses: v })} min={1} allowEmpty placeholder="Unlimited" className="w-32" />
-            </Row>
-          </section>
+      <Section title="Who can use it">
+        <Choice label="How guests get it" options={MODES} value={d.apply_mode} onChange={apply_mode => set({ apply_mode, code: apply_mode === 'code' && !d.code ? randomCode() : d.code })} />
+        {d.apply_mode === 'code' && (
+          <Field group label="Promo code" hint="Letters, numbers, - and _. Guests can type it in any case.">
+            <div className="flex flex-wrap gap-2">
+              <input value={d.code} onChange={e => set({ code: e.target.value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) })} aria-label="Code"
+                className={cn(inputCls, 'font-mono uppercase w-56')} />
+              <Btn onClick={() => set({ code: randomCode() })}>Make one up</Btn>
+            </div>
+          </Field>
+        )}
+        <Field group label="Where it works" hint="On the till, staff use tapped and code offers from the check's Offers button. The rest come off by themselves.">
+          <Pills label="Where it works" options={[['online', 'Online ordering'], ['pos', 'Till']]} on={k => d.channels.includes(k)} onToggle={k => toggle('channels', k)} />
+        </Field>
+        {venues.length > 1 && (
+          <Field group label="Venues">
+            <Pills label="Venues" options={[['', 'Every venue'], ...venues.map(v => [v.id, v.name])]} on={id => (id ? d.venue_ids.includes(id) : !d.venue_ids.length)}
+              onToggle={id => (id ? toggle('venue_ids', id) : set({ venue_ids: [] }))} />
+          </Field>
+        )}
+        <Field label="Number of uses (optional)" hint="Across all guests. Cancelled and rejected orders give their use back. Empty for no limit.">
+          <NumberBox value={d.max_uses} onChange={v => set({ max_uses: v })} min={1} placeholder="No limit" className="w-32" />
+        </Field>
+        <Check checked={d.exclusive} onChange={exclusive => set({ exclusive })} label="Can't be combined with other promotions"
+          hint="It counts only when no promotion higher in the list has already taken something off, and then no other one does." />
+      </Section>
 
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">Promo box on the ordering page</h3>
-            {d.apply_mode === 'code' ? (
-              <p className="text-xs text-muted-foreground">Code promotions aren't shown in the promo box, so the code stays private. Use a Promo block on your website to advertise one.</p>
-            ) : (
-              <>
-                <Check checked={d.show_in_box} onChange={show_in_box => set({ show_in_box })}
-                  hint="A card above the basket on desktop and under the title on phones, while the promotion is on. The Online ordering block can switch the box off.">
-                  Show in the promo box
-                </Check>
-                {d.show_in_box && <PromoBoxFields d={d} set={set} />}
-              </>
-            )}
-          </section>
-
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">When and where</h3>
-            <ScheduleEditor value={d.schedule} onChange={sc => set({ schedule: sc || { from: null, until: null, times: [] } })}
-              alwaysLabel="Any time the venue takes orders" resetLabel="Make it available any time" datesLabel="Dates" />
-            <p className="text-xs text-muted-foreground">Times are checked when the guest places the order, in the venue's time zone.</p>
-            <Row label="Where" hint="On the till, staff apply tap-to-apply and code offers from the check's Offers button; automatic ones apply by themselves.">
-              <div className="flex flex-wrap gap-2">
-                {[['online', 'Online ordering'], ['pos', 'Till']].map(([k, label]) => {
-                  const on = d.channels.includes(k)
-                  return (
-                    <button key={k} type="button" aria-pressed={on}
-                      onClick={() => set({ channels: on ? d.channels.filter(x => x !== k) : [...d.channels, k] })}
-                      className={cn('min-h-[44px] px-3 rounded-full border text-sm touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                      {label}
-                    </button>
-                  )
-                })}
-              </div>
-            </Row>
-            {venues.length > 1 && (
-              <Row label="Venues">
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => set({ venue_ids: [] })} aria-pressed={!d.venue_ids.length}
-                    className={cn('min-h-[44px] px-3 rounded-full border text-sm touch-manipulation', !d.venue_ids.length ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                    All venues
-                  </button>
-                  {venues.map(v => {
-                    const on = d.venue_ids.includes(v.id)
-                    return (
-                      <button key={v.id} type="button" aria-pressed={on}
-                        onClick={() => set({ venue_ids: on ? d.venue_ids.filter(x => x !== v.id) : [...d.venue_ids, v.id] })}
-                        className={cn('min-h-[44px] px-3 rounded-full border text-sm touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                        {v.name}
-                      </button>
-                    )
-                  })}
-                </div>
-              </Row>
-            )}
-          </section>
-
-          <section className="space-y-2">
-            <h3 className="text-sm font-semibold">Combining</h3>
-            <Check checked={d.exclusive} onChange={exclusive => set({ exclusive })}
-              hint="Applies only when no promotion higher in the list already has, and then no other promotion applies. Order of the list = priority.">
-              Can't be combined with other promotions
-            </Check>
-            <Check checked={d.is_active} onChange={is_active => set({ is_active })}>Switched on</Check>
-          </section>
-
-          {error && <p className="text-sm text-destructive">{error}</p>}
-        </div>
-
-        <div className="px-4 py-3 border-t flex flex-wrap gap-2 justify-end">
-          <button type="button" onClick={onClose} className="min-h-[48px] px-4 border rounded-lg text-sm touch-manipulation">Cancel</button>
-          <button type="button" onClick={submit} disabled={save.isPending}
-            className="min-h-[48px] px-5 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 inline-flex items-center gap-2">
-            {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-          </button>
-        </div>
-      </div>
-    </div>
+      <Section title="What guests see" hint="All of this is optional.">
+        <Field label="Description" hint="A line of detail, for example its terms.">
+          <input value={d.description} onChange={e => set({ description: e.target.value })} maxLength={500} className={inputCls} />
+        </Field>
+        {(covers || d.kind === 'bundle') && (
+          <Field label="Dish label" hint="A small badge on the dishes it covers, for example 2 FOR 1.">
+            <input value={d.badge_text} onChange={e => set({ badge_text: e.target.value })} maxLength={30} className={inputCls} />
+          </Field>
+        )}
+        {d.apply_mode === 'code' ? (
+          <p className="text-sm text-muted-foreground">An offer with a code isn&apos;t shown in the promo box on the ordering page, so the code stays private. Use a Promo block on your website to advertise one.</p>
+        ) : (
+          <>
+            <Check checked={d.show_in_box} onChange={show_in_box => set({ show_in_box })} label="Show in the promo box on the ordering page"
+              hint="A card above the basket on a computer and under the title on phones, while the promotion is on. The Online ordering block can switch the box off." />
+            {d.show_in_box && <PromoBoxFields d={d} set={set} />}
+          </>
+        )}
+      </Section>
+    </Drawer>
   )
 }
 
 // ── Page ────────────────────────────────────────────────────
 
-export default function Promotions() {
+/** One promotion in the list: the offer in words, whether it is on now, and what it has given. */
+function PromoRow({ p, at, venueNames, canManage, onOpen, onCopy, onToggle, onRemove, busy, error }) {
+  const [asking, setAsking] = useState(false)
+  const st = promoStatus(p, at)
+  const text = (
+    <span className="block min-w-0 flex-1">
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold">{p.name}</span>
+        <Chip tone={st.tone}>{st.label}</Chip>
+      </span>
+      <span className="block text-sm mt-0.5">{promoWords(p, at.date)}</span>
+      <span className="block text-sm text-muted-foreground">{howWords(p, venueNames)} {usesWords(p)}</span>
+    </span>
+  )
+  return (
+    <div className="py-1" data-testid="promo-row" data-state={st.key}>
+      <div className="flex flex-wrap items-center gap-1">
+        {canManage ? (
+          // kit-ok: a whole row that opens a promotion
+          <button type="button" onClick={onOpen} className="flex-1 min-w-[16rem] flex items-center gap-2 text-left min-h-[56px] rounded-lg px-2 py-1 hover:bg-muted touch-manipulation">
+            {text}<ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+          </button>
+        ) : <div className="flex-1 px-2 py-2">{text}</div>}
+        {canManage && (
+          <span className="inline-flex items-center shrink-0">
+            <Switch checked={p.is_active} disabled={busy} label={`Switch ${p.name} ${p.is_active ? 'off' : 'on'}`} onChange={() => setAsking(true)} />
+            <IconBtn icon={Copy} label={`Copy ${p.name}`} onClick={onCopy} />
+            <ConfirmDelete onConfirm={onRemove} label={`Delete ${p.name}`} disabled={busy} />
+          </span>
+        )}
+      </div>
+      {asking && (
+        <Ask className="my-2" title={(p.is_active ? 'Switch off ' : 'Switch on ') + p.name + '?'} danger={p.is_active} busy={busy}
+          text={p.is_active ? 'Guests stop getting it straight away. You can switch it on again.' : 'Guests get it on its days and times from now on.'}
+          yes={p.is_active ? 'Yes, switch it off' : 'Yes, switch it on'} onNo={() => setAsking(false)}
+          onYes={() => { setAsking(false); onToggle(!p.is_active) }} />
+      )}
+      <ErrorNote error={error} />
+    </div>
+  )
+}
+
+function Promotions() {
   const api = useApi()
   const qc = useQueryClient()
-  const { data: me } = useMe()
-  const canManage = me?.is_platform_admin || me?.permissions?.promotions === 'manage'
+  const perm = usePermission('promotions')
+  const canManage = perm.canManage
   const [editing, setEditing] = useState(null)   // null | { promo?, copyOf? }
   const list = useQuery({ queryKey: ['promotions'], queryFn: () => api.get('/promotions') })
   const catalog = useQuery({ queryKey: ['promotions-catalog'], queryFn: () => api.get('/promotions/catalog'), enabled: !!editing })
+  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const refresh = () => qc.invalidateQueries({ queryKey: ['promotions'] })
 
   const reorder = useMutation({ mutationFn: ids => api.patch('/promotions/reorder', { ids }), onSettled: refresh })
@@ -565,86 +521,49 @@ export default function Promotions() {
   const remove = useMutation({ mutationFn: id => api.delete(`/promotions/${id}`), onSettled: refresh })
 
   const promos = list.data || []
-  const today = todayLocal()
-
-  function renderRow(p) {
-    const st = promoStatus(p, today)
-    return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
-        <button type="button" onClick={() => canManage && setEditing({ promo: p })} disabled={!canManage}
-          className="flex-1 min-w-[200px] text-left min-h-[48px] touch-manipulation">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{p.name}</span>
-            <span className={cn('text-[11px] font-semibold px-2 py-0.5 rounded-full', st.cls)}>{st.label}</span>
-            {p.exclusive && <span className="text-[11px] px-2 py-0.5 rounded-full border">Not combined</span>}
-            {(p.channels || ['online']).includes('pos') && (
-              <span className="text-[11px] px-2 py-0.5 rounded-full border">{(p.channels || []).includes('online') ? 'Online and till' : 'Till only'}</span>
-            )}
-          </div>
-          <div className="text-xs text-muted-foreground">
-            {promoSummary(p)}
-            {p.min_subtotal_pence > 0 && ` · min spend ${money(p.min_subtotal_pence)}`}
-            {' · '}{modeLabel(p)}
-            {isScheduled(p.schedule) && ` · ${scheduleLabel(p.schedule)}`}
-          </div>
-        </button>
-        <div className="text-xs text-muted-foreground text-right w-28">
-          <div>{p.uses}{p.max_uses ? ` / ${p.max_uses}` : ''} used</div>
-          <div>{money(p.discount_given_pence)} off</div>
-        </div>
-        {canManage && (
-          <div className="flex items-center">
-            <Switch checked={p.is_active} label={`Switch ${p.name} ${p.is_active ? 'off' : 'on'}`} onChange={v => toggle.mutate({ id: p.id, is_active: v })} />
-            <button type="button" onClick={() => setEditing({ copyOf: p })} aria-label={`Copy ${p.name}`} title="Copy"
-              className="w-11 h-11 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
-              <Copy className="w-4 h-4" />
-            </button>
-            <ConfirmDelete onConfirm={() => remove.mutate(p.id)} label={`Delete ${p.name}`} />
-          </div>
-        )}
-      </div>
-    )
-  }
+  const at = nowHere()
+  const venueNames = Object.fromEntries(venues.map(v => [v.id, v.name]))
+  const row = p => (
+    <PromoRow p={p} at={at} venueNames={venueNames} canManage={canManage}
+      onOpen={() => setEditing({ promo: p })} onCopy={() => setEditing({ copyOf: p })}
+      onToggle={is_active => toggle.mutate({ id: p.id, is_active })} onRemove={() => remove.mutate(p.id)}
+      busy={(toggle.isPending && toggle.variables.id === p.id) || (remove.isPending && remove.variables === p.id)}
+      error={(toggle.variables?.id === p.id && toggle.error) || (remove.variables === p.id && remove.error) || null} />
+  )
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <Link to="/orders" className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back to online orders">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <BadgePercent className="w-6 h-6 text-primary shrink-0" />
-            <h1 className="text-xl font-semibold truncate">Promotions</h1>
-          </div>
-          {canManage && (
-            <button type="button" onClick={() => setEditing({})}
-              className="inline-flex items-center gap-2 min-h-[48px] px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation">
-              <Plus className="w-4 h-4" /> New promotion
-            </button>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Promotions" says={list.data ? promosSentence(promos, at) : ' '}>
+        <ViewOnly perm={perm} />
+        {canManage && promos.length > 0 && <Btn kind="main" onClick={() => setEditing({})}><Plus className="w-4 h-4" /> New promotion</Btn>}
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          {list.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+          <ErrorNote error={list.error} />
+          {list.data && !promos.length && (
+            <EmptyPage icon={BadgePercent} title="No promotions yet" text="10% off lunch, a free drink over £30, two for one on Tuesdays: set one up and it comes off by itself.">
+              {canManage && <Btn kind="main" onClick={() => setEditing({})}><Plus className="w-4 h-4" /> Make a promotion</Btn>}
+            </EmptyPage>
+          )}
+          {promos.length > 0 && (
+            <>
+              <SortableRows items={promos} locked={!canManage} onReorder={ids => reorder.mutate(ids)} renderItem={row} />
+              <ErrorNote error={reorder.error} />
+              <p className="text-sm text-muted-foreground">
+                The one at the top comes off first, and each one after it takes its discount off what is left.{canManage && ' Drag to change the order.'} To advertise a promotion on your website, add a Promo block.
+              </p>
+            </>
           )}
         </div>
-        <p className="text-sm text-muted-foreground">
-          Discounts for online ordering. The list order is the priority: the promotion at the top is applied first, and each
-          one after it takes its discount off what is left. Drag to reorder. Put a promotion on your website with the Promo block.
-        </p>
-
-        {list.isLoading && <Loader2 className="w-5 h-5 animate-spin" />}
-        {list.isError && <p className="text-sm text-destructive">Could not load promotions.</p>}
-        {!list.isLoading && !promos.length && (
-          <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-            No promotions yet.
-          </div>
-        )}
-        {promos.length > 0 && (canManage
-          ? <SortableRows items={promos} onReorder={ids => reorder.mutate(ids)} renderItem={renderRow} />
-          : <div className="rounded-xl border divide-y px-3">{promos.map(p => <div key={p.id}>{renderRow(p)}</div>)}</div>)}
       </div>
 
       {editing && (
-        <PromoEditor promo={editing.promo} copyOf={editing.copyOf} catalog={catalog.data}
+        <PromoEditor promo={editing.promo} copyOf={editing.copyOf} catalog={catalog}
           onClose={() => setEditing(null)} onSaved={refresh} />
       )}
     </div>
   )
 }
+
+export default inRole('promotions', 'Promotions', Promotions)
