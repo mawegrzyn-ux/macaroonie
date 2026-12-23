@@ -16,7 +16,7 @@ import { requireAuth, requireRole, requirePermission } from '../middleware/auth.
 import { httpError } from '../middleware/error.js'
 import { notificationQueue } from '../jobs/queues.js'
 import { broadcastBooking, withoutToken } from '../services/broadcastSvc.js'
-import { linkCustomer } from './customers.js'
+import { linkCustomer, relinkByPhone } from './customers.js'
 import {
   assertAllocationFree, assertPlaceAtVenue, ensureUnallocatedTable, combinationIsFree, tableIsFree, canWidgetDisplace, planDisplaceCombo, tryDisplaceCombo,
   planMoves, carryOutMoves,
@@ -113,9 +113,10 @@ const ListQuery = z.object({
   venue_id: z.string().uuid().optional(),
   date:     Day.optional(),
   status:   z.enum(['pending_payment', 'unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated', 'checked_out', 'cancelled', 'no_show']).optional(),
-  limit:    z.coerce.number().int().min(1).max(200).default(100),
+  // One venue's one day comes whole (a hundred bookings was a Saturday cut short); anything wider in hundreds.
+  limit:    z.coerce.number().int().min(1).max(200).optional(),
   offset:   z.coerce.number().int().min(0).default(0),
-})
+}).transform(q => ({ ...q, limit: q.limit ?? (q.venue_id && q.date ? 2000 : 100) }))
 
 // What a staff change email is about: the start, end, covers, place or the
 // guest's details moved (R6: the modification email goes only then).
@@ -776,7 +777,7 @@ export default async function bookingsRoutes(app) {
   // Edit guest name, email, phone, covers (only these columns are written).
   // A new email links the booking to that email's customer (made when there
   // is none: R8); a cleared email keeps the link; a new phone on a booking
-  // with no customer and no email links by phone. `send_confirmation` with a
+  // with no email links it by that number (relinkByPhone()). `send_confirmation` with a
   // new email on an open booking still ahead sends the booking confirmation
   // to it (and no modification); `notify` emails the new details (R6).
   // A new name, email or phone makes a test booking (is_generated, migration
@@ -813,9 +814,9 @@ export default async function bookingsRoutes(app) {
       if (set.guest_email && lower(set.guest_email) !== lower(before.guest_email)) {
         customerId = await linkCustomer(tx, req.tenantId, {
           name: set.guest_name ?? before.guest_name, email: set.guest_email, phone,
-        }, { relink: true })
-      } else if ('guest_phone' in set && set.guest_phone !== before.guest_phone && !before.customer_id && !email) {
-        customerId = await linkCustomer(tx, req.tenantId, { name: set.guest_name ?? before.guest_name, email: null, phone })
+        }, { relink: true, own: before.customer_id })
+      } else if ('guest_phone' in set && set.guest_phone !== before.guest_phone && !email) {
+        customerId = await relinkByPhone(tx, req.tenantId, before, { name: set.guest_name ?? before.guest_name, phone })
       }
       const newGuest = ['guest_name', 'guest_email', 'guest_phone']
         .some(k => k in set && (set[k] ?? null) !== (before[k] ?? null))
@@ -884,10 +885,10 @@ export default async function bookingsRoutes(app) {
     const body = z.object({
       table_id:       z.string().uuid().optional(),
       combination_id: z.string().uuid().nullable().optional(),
-      table_ids:      z.array(z.string().uuid()).min(1).optional(),
+      table_ids:      z.array(z.string().uuid()).optional(),
       notify:         Notify,
     }).refine(
-      d => d.table_id || d.combination_id || (d.table_ids && d.table_ids.length > 0),
+      d => d.table_id || d.combination_id || d.table_ids,
       'Provide table_id, combination_id, or table_ids'
     ).parse(req.body)
 
@@ -905,6 +906,9 @@ export default async function bookingsRoutes(app) {
         const combo = await comboForTables(tx, req.tenantId, current.venue_id, ids)
         comboId = combo.combinationId
         tableId = combo.tableId
+      } else if (ids && !ids.length) {
+        // No table yet: the venue's Unallocated row (made if it has none).
+        tableId = await ensureUnallocatedTable(tx, current.venue_id, req.tenantId)
       } else if (ids || (body.table_id && !body.combination_id)) {
         const single = ids ? ids[0] : body.table_id
         const [own] = await tx`

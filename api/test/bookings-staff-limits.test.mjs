@@ -382,7 +382,7 @@ test('7: Pepper refuses past a limit and books it with override_limits; change_b
   assert.deepEqual(yes.card.warnings, ['12:30 is blocked in the schedule'])
   // A free table at the time: the card names the table the hold takes, never the Unallocated row.
   const placeLine = card => card.lines.find(l => l.startsWith('Table: '))
-  const unallocLine = card => card.lines.some(l => /Unallocated/.test(l))
+  const unallocLine = card => card.lines.some(l => /No table yet/.test(l))
   assert.ok(placeLine(yes.card) && !unallocLine(yes.card), yes.card.lines.join(' | '))
   await confirm(yes.card.id)
   const [blocked] = await sql`SELECT b.*, t.label FROM bookings b JOIN tables t ON t.id = b.table_id WHERE b.venue_id = ${BL.id} AND b.guest_name = 'Zql Pepper Blocked'`

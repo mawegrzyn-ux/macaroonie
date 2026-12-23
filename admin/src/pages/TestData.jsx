@@ -24,7 +24,7 @@ const STATUS_OPTIONS = [
   { value: 'reconfirmed', label: 'Reconfirmed' },
   { value: 'arrived',     label: 'Arrived' },
   { value: 'seated',      label: 'Seated' },
-  { value: 'checked_out', label: 'Checked out' },
+  { value: 'checked_out', label: 'Left' },
 ]
 
 function todayStr() { return new Date().toISOString().slice(0, 10) }

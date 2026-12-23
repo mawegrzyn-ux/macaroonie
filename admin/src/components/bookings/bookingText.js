@@ -22,7 +22,7 @@ export function allergyIn(booking) {
  * name is whatever was typed on the Tables page and may not say which.
  */
 export function tableText(b, tables) {
-  if (b.table_is_unallocated) return 'Unallocated'
+  if (b.table_is_unallocated) return 'No table yet'
   const ids = tableIdsOf(b)
   if (ids.length > 1 && tables?.length) {
     const labels = ids.map(id => tables.find(t => t.id === id)?.label).filter(Boolean)
@@ -41,11 +41,20 @@ export function placeText(b, tables) {
 /**
  * Where a booking a table save moved went (/relocate's displaced): its table,
  * or its tables once the day's list (`bookings`) has it on the combination it
- * was moved to.
+ * was moved to. '' when it was left with no table.
  */
 export function movedPlace(d, tables, bookings) {
   const t = tables?.find(x => x.id === d.table_id)
-  if (t?.is_unallocated) return 'Unallocated'
+  if (t?.is_unallocated) return ''
   const now = d.combination_id && bookings?.find(b => b.id === d.id && b.combination_id === d.combination_id)
   return (now && tableText(now, tables)) || t?.label || ''
 }
+
+/** "Moved: Omar Haddad to T3", said after a table save that moved others. */
+export function movedLine(d, tables, bookings) {
+  const to = movedPlace(d, tables, bookings)
+  return to ? 'Moved: ' + d.guest_name + ' to ' + to : d.guest_name + ' has no table now: give them one'
+}
+
+/** A place as the API names it in a move ("T3", "Unallocated"), in the page's words. */
+export const placeWord = place => (place === 'Unallocated' ? 'no table' : place)

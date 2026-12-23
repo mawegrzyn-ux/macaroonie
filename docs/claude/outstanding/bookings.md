@@ -249,7 +249,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **747. A guest who books by phone with no email never becomes a customer** *(done 23 Dec 2026, Counter steps 4 and 5; noted the same day, the office UX deep dive)*
 - ~~A staff booking with a phone and no email made no customer.~~ It makes one, or joins the one customer who has the number (`linkCustomer()`); not for a walk-in or one still to be confirmed. The search finds a number by its digits, and View only is said on the page.
-- Left: bookings made before this keep no customer until their guest details are saved again. When two customers share a number nobody is linked, and there is no way to merge two customers.
+- Left: a booking made before this keeps no customer until its phone or email is changed. When two customers share a number the one with the same name is linked, else nobody, and there is no way to merge two customers.
 
 **754. Booking rules shows nothing after Save on four of its five buttons** *(done 23 Dec 2026, Counter step 2; noted the same day, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
 - ~~`admin/src/pages/Rules.jsx`: four of the five sections give no sign that Save worked.~~ Each section's Save is the kit's `SaveRow`: Not saved yet, Saved, or why not. The words of the rules themselves are still the system's (their page's step).

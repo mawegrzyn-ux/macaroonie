@@ -15,7 +15,7 @@
 // What a change goes past is named before saving (LimitsBox.jsx, BK2 R1), and
 // the ticks email the guest (R6). Times are the venue's clock (venueTime.js).
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, Minus, Plus, TriangleAlert, UserSearch } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -23,11 +23,11 @@ import { cn } from '@/lib/utils'
 import { Btn, DateButton, Field, IconBtn, Note, Segmented, inputCls } from '@/components/kit'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { tableIdsOf } from '@/components/bookings/tableRuns'
-import { tableText } from '@/components/bookings/bookingText'
+import { placeWord, tableText } from '@/components/bookings/bookingText'
 import { venueClock, venueDay, venueInstantIso, venueTime } from '@/components/bookings/venueTime'
 import { useLimits, LimitsBox, EmailTick, RULE_TITLE } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
-import TablePicker, { useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
+import TablePicker, { useNearbyBookings, busyTables, togglePicked, UNALLOCATED } from '@/components/bookings/TablePicker'
 import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
 import { addDays } from '@shared/localInfo.js'
 
@@ -75,6 +75,8 @@ export function useEditing(booking) {
     editing, at: editing + ':' + seeded,
     open: key => { mark(); setEditing(key) },
     close: () => setEditing(null),
+    // A change made from here while an editor is open (the status, Keep it on this table) is not another device's.
+    mine: row => { if (row?.updated_at) setOpenedAt(o => o && row.updated_at) },
     stale: !!editing && !!openedAt && !!booking.updated_at && changedAt(booking) !== Date.parse(openedAt),
     loadLatest: () => { mark(); setSeeded(n => n + 1) },
   }
@@ -109,17 +111,27 @@ function useEditorSave() {
   return { pending, problem, run }
 }
 
+/** What was typed, once the typing has stopped for a moment: a search asks the server then, not at every letter. */
+export function useSettled(text, ms = 300) {
+  const [settled, setSettled] = useState(text)
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(text), ms)
+    return () => clearTimeout(t)
+  }, [text, ms])
+  return settled
+}
+
 /** The people the restaurant knows by what was just typed; a tap fills them in. */
 export function KnownGuests({ typed, onPick }) {
   const api = useApi()
-  const q = typed.trim()
+  const q = useSettled(typed.trim())
   const { data = [] } = useQuery({
     queryKey: ['customers-search', q],
     queryFn: () => api.get(`/customers?q=${encodeURIComponent(q)}&limit=4`),
     enabled: q.length >= 2,
     staleTime: 10_000,
   })
-  if (!data.length) return null
+  if (!data.length || !typed.trim()) return null
   return (
     <div className="rounded-lg border bg-background overflow-hidden" data-testid="known-guests">
       <p className="px-3 pt-2 text-xs text-muted-foreground flex items-center gap-1.5"><UserSearch className="w-4 h-4" /> Been here before?</p>
@@ -248,6 +260,8 @@ export function TimeEditor({ booking, tz, tables, onSaved, onCancel, office = fa
     run(async () => {
       if (!moveIt && !endIt) { onSaved(await api.patch(`/bookings/${booking.id}/guest`, { covers, ...tell })); return }
       try {
+        // The end alone doesn't place the booking again, so it can be changed on a table that is out of use.
+        if (!moveIt && !coversIt) { onSaved(await api.patch(`/bookings/${booking.id}/duration`, { ends_at: new Date(endIso).toISOString(), ...tell })); return }
         onSaved(await api.patch(`/bookings/${booking.id}/move`, {
           table_id: booking.table_id, starts_at: new Date(startIso).toISOString(),
           ...(endIt ? { ends_at: new Date(endIso).toISOString() } : {}), ...(coversIt ? { covers } : {}), ...tell,
@@ -350,7 +364,7 @@ export function EndsEditor({ booking, tz, onSaved, onCancel }) {
  * goes when the table is too small for it alone, before Save; Save sends the
  * box's list (expect_displaced), so it moves only those or is refused (409)
  * and the box is checked again. Two or more are joined with PATCH /tables;
- * Unallocated goes to PATCH /tables too.
+ * No table yet goes to PATCH /tables with none (the API finds or makes its row).
  */
 export function TableEditor({ booking, tz, tables = [], onSaved, onCancel, office = false }) {
   const api = useApi()
@@ -358,7 +372,7 @@ export function TableEditor({ booking, tz, tables = [], onSaved, onCancel, offic
   const [notify, setNotify] = useState(false)
   // In the office a tap moves the booking; joining is the deliberate act. The phone's taps always join.
   const [joining, setJoining] = useState(!office)
-  const unalloc = tables.find(t => t.is_unallocated)
+  const noTable = tables.find(t => t.is_unallocated)?.id ?? UNALLOCATED
   const [seed] = useState(() => tableIdsOf(booking))
   const [picked, setPicked] = useState(() => new Set(seed))
   const { pending, problem, run } = useEditorSave()
@@ -367,7 +381,7 @@ export function TableEditor({ booking, tz, tables = [], onSaved, onCancel, offic
   const busy = useMemo(() => busyTables(near.bookings, booking.starts_at, booking.ends_at, booking.id),
     [near.bookings, booking.id, booking.starts_at, booking.ends_at])
   const ids = [...picked]
-  const toUnalloc = !!unalloc && ids.length === 1 && ids[0] === unalloc.id
+  const toUnalloc = ids.length === 1 && ids[0] === noTable
   const same = ids.length === seed.length && ids.every(id => seed.includes(id))
   const offerNotify = canEmailGuest(booking)
   // One table: what the move would do, before Save (nothing is changed).
@@ -391,7 +405,7 @@ export function TableEditor({ booking, tz, tables = [], onSaved, onCancel, offic
     const tell = offerNotify && notify ? { notify: true } : {}
     run(async () => {
       if (toUnalloc) {
-        onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids, ...tell }))
+        onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: [], ...tell }))
       } else if (ids.length === 1) {
         // Save moves only who the box listed: when that has changed the
         // server answers 409 moves_changed, and the box is checked again.
@@ -414,7 +428,7 @@ export function TableEditor({ booking, tz, tables = [], onSaved, onCancel, offic
     })
   }
   const moves = dry.data?.displaced ?? []
-  const tap = t => setPicked(p => (joining ? togglePicked(p, t.id, unalloc?.id ?? null) : new Set([t.id])))
+  const tap = t => setPicked(p => (joining ? togglePicked(p, t.id, noTable) : new Set([t.id])))
   return (
     <EditorFrame title={office ? null : 'Table'} testid="mbk-edit-table" canSave={ids.length > 0 && !(oneTable && dry.isLoading)} dirty={office && !same}
       saveLabel={lines.length ? (office ? 'Save anyway' : 'Save past the limits') : ids.length > 1 ? 'Join tables' : office && oneTable ? 'Move to ' + (goesTo ?? pickedLabel) : 'Save'}
@@ -430,7 +444,7 @@ export function TableEditor({ booking, tz, tables = [], onSaved, onCancel, offic
                   {moves.length ? (
                     <div className="space-y-0.5 text-amber-900">
                       <p className="font-medium">Saving moves:</p>
-                      {moves.map(d => <p key={d.id}>{d.guest_name} ({d.covers}) {d.from} to {d.to}</p>)}
+                      {moves.map(d => <p key={d.id}>{d.guest_name} ({d.covers}) {placeWord(d.from)} to {placeWord(d.to)}</p>)}
                     </div>
                   ) : <p className="text-muted-foreground">No one else moves.</p>}
                 </div>
@@ -446,7 +460,7 @@ export function TableEditor({ booking, tz, tables = [], onSaved, onCancel, offic
           options={[{ value: 'one', label: 'One table' }, { value: 'join', label: 'Join tables' }]}
           onChange={v => { setJoining(v === 'join'); if (v === 'one' && ids.length > 1) setPicked(new Set(seed)) }} />
       )}
-      <TablePicker tables={tables} picked={picked} busy={busy} tz={tz} unallocatedId={unalloc?.id ?? null} seats={office} onTap={tap} />
+      <TablePicker tables={tables} picked={picked} busy={busy} tz={tz} unallocatedId={noTable} seats={office} onTap={tap} />
     </EditorFrame>
   )
 }

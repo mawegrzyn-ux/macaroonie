@@ -100,26 +100,51 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone, marketi
 //                      refreshed; a booking with no phone keeps the stored one
 //   email, relink      the customer with that email linked and left unchanged
 //                      (the booking's name may be TBC or Walk In); none: made
+//   an email nobody    goes to the customer this guest already is by phone, when
+//   has                they have no email: `own` (the booking's own customer) or
+//                      the one with the number and the same name. Otherwise a
+//                      guest who gave a number first would be two customers
 //   no email           a phone of 7 digits or more links the one customer with
 //                      the same phone key (its last 10 digits, shared/phone.js),
 //                      left unchanged; none has it: made, under the name on the
 //                      booking (23 Dec 2026, outstanding 747: a regular who books
 //                      by phone can have a note, and their details can be erased);
-//                      several have it: none, as nothing says which
+//                      several have it: the one with the same name, else none
 // upsertCustomer() itself is unchanged (orders, loyalty, vouchers and the
 // widget call it; no guest booking is linked by phone).
 // What stands where a name would be: a walk-in with none (WALK_IN_NAME), a hold still being typed.
 const NOT_A_NAME = new Set(['walk in', 'walk-in', 'tbc'])
 
-export async function linkCustomer(tx, tenantId, { name, email, phone }, { relink = false } = {}) {
+/** The customers with a phone number, one booking at a time: two taken together make one customer. */
+async function withNumber(tx, tenantId, key) {
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${tenantId + ':phone:' + key}, 0))`
+  return tx`
+    SELECT id, name, email FROM customers
+     WHERE tenant_id = ${tenantId} AND is_anonymised = false AND phone IS NOT NULL
+       AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${key}
+     ORDER BY created_at
+  `
+}
+const sameName = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase()
+/** The only one in a list that passes, or undefined. */
+const onlyOne = (list, test) => { const hit = list.filter(test); return hit.length === 1 ? hit[0] : undefined }
+
+export async function linkCustomer(tx, tenantId, { name, email, phone }, { relink = false, own = null } = {}) {
   if (email) {
-    if (!relink) return upsertCustomer(tx, tenantId, { name, email, phone: phone || undefined })
     const [existing] = await tx`
       SELECT id FROM customers
        WHERE tenant_id = ${tenantId} AND lower(email) = lower(${email}) AND is_anonymised = false
        ORDER BY created_at LIMIT 1
     `
-    if (existing) return existing.id
+    if (existing) return relink ? existing.id : upsertCustomer(tx, tenantId, { name, email, phone: phone || undefined })
+    const numberKey = phoneKey(phone)
+    const mine = numberKey ? (await withNumber(tx, tenantId, numberKey)).filter(c => !c.email) : []
+    const known = mine.find(c => c.id === own) ?? onlyOne(mine, c => sameName(c.name, name))
+    if (known) {
+      await tx`UPDATE customers SET email = ${email}, updated_at = now() WHERE id = ${known.id} AND tenant_id = ${tenantId}`
+      return known.id
+    }
+    if (!relink) return upsertCustomer(tx, tenantId, { name, email, phone: phone || undefined })
     const [created] = await tx`
       INSERT INTO customers (tenant_id, name, email, phone)
       VALUES (${tenantId}, ${name}, ${email}, ${phone || null})
@@ -129,21 +154,37 @@ export async function linkCustomer(tx, tenantId, { name, email, phone }, { relin
   }
   const key = phoneKey(phone)
   if (!key) return null
-  // One at a time for a number: two bookings taken together make one customer.
-  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${tenantId + ':phone:' + key}, 0))`
-  const found = await tx`
-    SELECT id FROM customers
-     WHERE tenant_id = ${tenantId} AND is_anonymised = false AND phone IS NOT NULL
-       AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${key}
-     LIMIT 2
-  `
-  if (found.length) return found.length === 1 ? found[0].id : null
+  const found = await withNumber(tx, tenantId, key)
+  if (found.length) return (found.length === 1 ? found[0] : onlyOne(found, c => sameName(c.name, name)))?.id ?? null
   const who = String(name ?? '').trim()
   if (!who || NOT_A_NAME.has(who.toLowerCase())) return null
   const [created] = await tx`
     INSERT INTO customers (tenant_id, name, phone) VALUES (${tenantId}, ${who}, ${phone}) RETURNING id
   `
   return created.id
+}
+
+/**
+ * The customer of a booking with no email whose phone was changed (PATCH
+ * /:id/guest). A mistyped number made its own customer when the booking was
+ * taken: nobody else has the right number, so that customer is given it.
+ * Otherwise the booking goes to whoever has the new number, or to a new
+ * customer. A number taken off keeps the link.
+ */
+export async function relinkByPhone(tx, tenantId, booking, { name, phone }) {
+  const key = phoneKey(phone)
+  if (!key || (booking.customer_id && key === phoneKey(booking.guest_phone))) return booking.customer_id
+  if (booking.customer_id && !(await withNumber(tx, tenantId, key)).length) {
+    const [fixed] = await tx`
+      UPDATE customers c SET phone = ${phone}, updated_at = now()
+       WHERE c.id = ${booking.customer_id} AND c.tenant_id = ${tenantId} AND c.is_anonymised = false
+         AND c.email IS NULL AND c.created_at >= ${booking.created_at}
+         AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.customer_id = c.id AND b.tenant_id = ${tenantId} AND b.id <> ${booking.id})
+      RETURNING c.id
+    `
+    if (fixed) return fixed.id
+  }
+  return linkCustomer(tx, tenantId, { name, email: null, phone })
 }
 
 // ── Route plugin ───────────────────────────────────────────────────────────────

@@ -9,6 +9,8 @@
 //   POST /bookings/holds   with move_others: moved: [{ booking_id, guest_name, covers, to }]
 //                          ([] when the time had come free since it was listed)
 
+import { placeWord } from './bookingText.js'
+
 /** A row with a place: a table or a combination free then. */
 export const hasPlace = s => !!(s?.table_id || s?.combination_id)
 
@@ -45,7 +47,7 @@ export function staffTimes(rows, { date, today, now = Date.now() }) {
 
 /** Who a moves time moves: "Smith (4) T4 to T6, Lee (2) T5 to T7". */
 export function movesText(moves) {
-  return (moves?.bookings ?? []).map(b => `${b.guest_name} (${b.covers}) ${b.from} to ${b.to}`).join(', ')
+  return (moves?.bookings ?? []).map(b => `${b.guest_name} (${b.covers}) ${placeWord(b.from)} to ${placeWord(b.to)}`).join(', ')
 }
 
 /**
@@ -54,6 +56,6 @@ export function movesText(moves) {
  */
 export function movedText(moved) {
   if (!Array.isArray(moved) || !moved.length) return ''
-  return 'Moved for this time: ' + moved.map(m => `${m.guest_name} (${m.covers}) to ${m.to}`).join(', ')
+  return 'Moved for this time: ' + moved.map(m => `${m.guest_name} (${m.covers}) to ${placeWord(m.to)}`).join(', ')
     + '. They stay moved if you cancel.'
 }

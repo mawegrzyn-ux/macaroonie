@@ -4,10 +4,14 @@
 
 const digits = v => String(v ?? '').replace(/\D/g, '')
 
-/** What makes two numbers the same: the last ten digits, or '' when there are fewer than seven. */
+/**
+ * What makes two numbers the same: the last ten digits. '' when there are
+ * fewer than seven, or all are one digit (0000000 typed to get past the box is
+ * nobody's number).
+ */
 export function phoneKey(v) {
   const d = digits(v)
-  return d.length < 7 ? '' : d.slice(-10)
+  return d.length < 7 || /^(\d)\1+$/.test(d) ? '' : d.slice(-10)
 }
 
 /**

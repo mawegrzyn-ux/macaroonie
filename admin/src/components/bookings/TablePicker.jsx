@@ -169,7 +169,7 @@ export default function TablePicker({ tables, picked, onTap, busy = null, tz, as
       ))}
       {unallocatedId && (
         <div className="grid grid-cols-3 gap-2">
-          <TableChip label="Unallocated" on={picked.has(unallocatedId)} seats={seats} onTap={() => onTap({ id: unallocatedId, label: 'Unallocated', is_unallocated: true })} />
+          <TableChip label="No table yet" on={picked.has(unallocatedId)} seats={seats} onTap={() => onTap({ id: unallocatedId, label: 'No table yet', is_unallocated: true })} />
         </div>
       )}
       {joinText && <p className="text-xs text-muted-foreground" data-testid="table-picker-join">Join tables: {joinText}</p>}

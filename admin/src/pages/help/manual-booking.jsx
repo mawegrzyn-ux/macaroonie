@@ -24,7 +24,7 @@ export function Section() {
         head={['At the top', 'Use it for', 'How it works']}
         rows={[
           ['Free times', 'Most bookings', 'Pick the day and how many guests (1 to 8, or type a bigger number), then one of the times. Macaroonie picks the table. The time is kept for a few minutes while you add the guest, and let go if you close the window.'],
-          ['Choose the table', 'A certain table, or a day or time guests can\'t book', 'Type any time and tap the table, or several to join them. Each says how many it seats and whether it is free, or who has it. A table someone has asks for a second tap. Unallocated books them with no table yet.'],
+          ['Choose the table', 'A certain table, or a day or time guests can\'t book', 'Type any time and tap the table, or several to join them. Each says how many it seats and whether it is free, or who has it. A table someone has asks for a second tap. No table yet books them with no table yet.'],
           ['Walk-in now', 'Someone at the door', 'Tap how many and where they sit: free tables come first. They are marked as seated straight away. A name and phone are optional.'],
         ]}
       />

@@ -14,7 +14,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { dayOffAsk, exceptionDayAsk } from '@/components/bookings/scheduleAsk'
 import {
-  WEEK, byDate, datesText, hhmm, hoursSentence, sittingBody, sittingForm, sittingProblem, sittingText, takenText,
+  WEEK, byDate, datesText, dayText, hhmm, hoursSentence, sittingBody, sittingForm, sittingProblem, sittingText, takenText,
 } from '@/components/bookings/scheduleWords'
 import { venueToday } from '@/components/bookings/venueTime'
 import { cn, DAYS, INTERVALS } from '@/lib/utils'
@@ -74,7 +74,7 @@ function SittingForm({ sitting = null, mutation, onSave, onCancel }) {
         <Field label="Doors close" className="w-32" hint="If earlier">
           <input type="time" step="900" value={f.doors_close_time} onChange={e => set('doors_close_time', e.target.value)} className={inputCls} />
         </Field>
-        <Field label="Name" className="flex-1 min-w-[10rem]" hint="Shown to staff, and in the counts on the Timeline">
+        <Field label="Name" className="flex-1 min-w-[10rem]" hint="Shown to staff, as the heading on Bookings">
           <input type="text" value={f.name} maxLength={100} placeholder="Lunch, Dinner, Brunch" onChange={e => set('name', e.target.value)} className={inputCls} />
         </Field>
       </div>
@@ -185,6 +185,14 @@ function Sittings({ sittings, routes, queryKey, venueId, canManage, when, limits
   )
 }
 
+// What a button in the page's head opened, wherever the page was scrolled to:
+// brought into view, with the keyboard in it.
+function intoView(el) {
+  if (!el) return
+  el.scrollIntoView({ block: 'center' })
+  el.focus({ preventScroll: true })
+}
+
 // ── A day of the usual week ───────────────────────────────────────────
 function DayCard({ dow, template, venueId, exceptions, today, canManage }) {
   const api = useApi()
@@ -193,8 +201,10 @@ function DayCard({ dow, template, venueId, exceptions, today, canManage }) {
   const isOpen = template?.is_open ?? false
   const [asking, setAsking] = useState(false)     // switching the day off asks first; on saves at the tap
   const [copying, setCopying] = useState(false)
+  const [copyFrom, setCopyFrom] = useState('')    // the day picked: asked about before its hours take this day's place
+  const stopCopying = () => { setCopying(false); setCopyFrom('') }
   const base = `/venues/${venueId}/schedule`
-  const done = () => { refreshSchedule(qc, 'schedule', venueId); setCopying(false) }
+  const done = () => { refreshSchedule(qc, 'schedule', venueId); stopCopying() }
   const save = useMutation({
     mutationFn: next => api.put(`${base}/template/${dow}`, { is_open: isOpen, slot_interval_mins: template?.slot_interval_mins ?? 15, ...next }),
     onSuccess: done,
@@ -223,13 +233,18 @@ function DayCard({ dow, template, venueId, exceptions, today, canManage }) {
           </label>
         ) : <span className="text-sm text-muted-foreground">A time every {every} minutes</span>)}
         {canManage && (copying ? (
-          <Pick value="" label={'Copy to ' + day + ' from'} disabled={copy.isPending} onChange={v => v && copy.mutate(v)}>
+          <Pick value={copyFrom} label={'Copy to ' + day + ' from'} disabled={copy.isPending} onChange={setCopyFrom} autoFocus>
             <option value="">Copy from which day?</option>
             {WEEK.filter(d => d !== dow).map(d => <option key={d} value={d}>{DAYS[d]}</option>)}
           </Pick>
         ) : <IconBtn icon={Copy} label={'Copy another day to ' + day} onClick={() => { copy.reset(); setCopying(true) }} />)}
       </div>
       <ErrorNote error={save.error || copy.error} />
+      {copying && copyFrom !== '' && (
+        <Ask title={(template?.sittings ?? []).length ? 'Replace ' + day + '\'s times with ' + DAYS[copyFrom] + '\'s?' : 'Copy ' + DAYS[copyFrom] + '\'s times to ' + day + '?'}
+          text={'Every ' + day + ' from now on. Bookings already taken stay.'} danger={false} yes={(template?.sittings ?? []).length ? 'Yes, replace them' : 'Yes, copy them'} no={'Keep ' + day + '\'s'}
+          busy={copy.isPending} testid={'copy-day-ask-' + dow} onYes={() => copy.mutate(copyFrom)} onNo={stopCopying} />
+      )}
       {asking && offAsk && (
         <Ask title={offAsk.title} text={offAsk.text} yes={offAsk.yes} no={offAsk.no} testid={'day-off-ask-' + dow}
           onYes={() => { setAsking(false); save.mutate({ is_open: false }) }} onNo={() => setAsking(false)} />
@@ -253,7 +268,7 @@ function SpecialDays({ exceptions, today, venueId, canManage, adding, setAdding 
       {/* The plain form drawn from the route's schema, the same one Pepper's
           open_form opens (Pepper-first 8A3). */}
       {adding && (
-        <div className="rounded-xl bg-background p-4" data-testid="exception-new">
+        <div ref={intoView} tabIndex={-1} className="rounded-xl bg-background p-4 outline-none" data-testid="exception-new">
           <PlainForm formKey="closure" venueId={venueId} onSaved={() => setAdding(false)} onCancel={() => setAdding(false)} />
         </div>
       )}
@@ -261,7 +276,7 @@ function SpecialDays({ exceptions, today, venueId, canManage, adding, setAdding 
       {!ahead.length && !adding && <p className="text-sm text-muted-foreground">None coming up. The usual week applies every day.</p>}
       {over.length > 0 && (
         <Btn kind="quiet" onClick={() => setPast(v => !v)} aria-expanded={past}>
-          {past ? 'Hide the ones that are over' : over.length + (over.length === 1 ? ' is over' : ' are over')}
+          {past ? 'Hide past dates' : 'Show ' + over.length + (over.length === 1 ? ' past date' : ' past dates')}
           {past ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </Btn>
       )}
@@ -278,7 +293,7 @@ function SpecialDay({ exc, venueId, today, canManage }) {
     mutationFn: () => api.delete(`/venues/${venueId}/schedule/exceptions/${exc.id}`),
     onSuccess: () => refreshSchedule(qc, 'exceptions', venueId),
   })
-  const taken = takenText(exc.taken, today)
+  const taken = takenText(exc.taken)
   const own = (exc.day_templates ?? []).length
   return (
     <div className="rounded-xl bg-background p-3 pl-4 space-y-2" data-testid="special-day" data-closed={exc.is_closed ? '1' : '0'}>
@@ -297,9 +312,13 @@ function SpecialDay({ exc, venueId, today, canManage }) {
       {taken && (
         <Note tone="late" testid="closure-taken">
           <p>{taken}</p>
-          <Link to={pageLink('/bookings', { venue: venueId, date: exc.taken.first_day })} className={btnCls('plain', 'mt-2 text-foreground')}>
-            See {exc.taken.bookings === 1 ? 'it' : 'them'} in Bookings
-          </Link>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(exc.taken.days ?? []).map(d => (
+              <Link key={d.day} to={pageLink('/bookings', { venue: venueId, date: d.day })} className={btnCls('plain', 'text-foreground')}>
+                {dayText(d.day, today)}: {d.bookings} {d.bookings === 1 ? 'booking' : 'bookings'}
+              </Link>
+            ))}
+          </div>
         </Note>
       )}
       {!exc.is_closed && (
@@ -402,7 +421,7 @@ export default function Schedule() {
         {!canManage && <ReadOnlyNotice what="when guests can book" />}
         {copying && (
           <Note tone="due" testid="copy-venue">
-            <p className="mb-2">Copies another venue&apos;s usual week here. The hours below are replaced; closed days and special hours stay.</p>
+            <p ref={intoView} tabIndex={-1} className="mb-2 outline-none">Copies another venue&apos;s usual week here. The hours below are replaced; closed days and special hours stay.</p>
             <div className="flex flex-wrap items-center gap-2 text-foreground">
               <Pick value={from} label="Copy from which venue" onChange={setFrom}>
                 <option value="">Which venue?</option>

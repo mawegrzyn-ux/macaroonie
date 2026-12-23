@@ -10,6 +10,8 @@
 //   7  747: a guest who books by phone is a customer, once, and is found however the number is typed
 //   8  a customer's visits, in the list
 //   9  740: a big party moved to a small table finds the join, also when its tables have no section
+//   10 a phone guest stays one customer: an email added later, a mistyped number put right, a made-up number
+//   11 a day comes whole, a copied day keeps its names, and a booking can be left with no table
 //
 // Clock rule: the pure rules take their "now"; server days are counted from the
 // venue's today when the file starts.
@@ -21,7 +23,7 @@ import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
 import * as words from '../../admin/src/components/bookings/scheduleWords.js'
 import * as day from '../../admin/src/components/bookings/dayList.js'
-import { allergyIn, guestsText, movedPlace, placeText } from '../../admin/src/components/bookings/bookingText.js'
+import { allergyIn, guestsText, movedLine, movedPlace, placeText } from '../../admin/src/components/bookings/bookingText.js'
 import { nextStatus, STATUS_ACTIONS } from '../../admin/src/components/bookings/statuses.js'
 import { staffTimes } from '../../admin/src/components/bookings/staffGrid.js'
 import { nextQuarter, walkInNow } from '../../admin/src/components/bookings/venueTime.js'
@@ -69,9 +71,9 @@ test('1: Booking hours says when guests can book, what is closed and who is stil
   assert.deepEqual([words.byDate(list, '2026-12-23').ahead.map(e => e.id), words.byDate(list, '2026-12-23').over.map(e => e.id)], [[3, 1], [2]], 'its last day is not over')
   assert.equal(words.datesText('2026-12-25', '2026-12-26', '2026-12-23'), 'Fri 25 Dec to Sat 26 Dec')
   assert.equal(words.datesText('2027-01-01', '2027-01-01', '2026-12-23'), 'Fri 1 Jan 2027')
-  assert.equal(words.takenText(null, '2026-12-23'), null)
-  assert.match(words.takenText({ bookings: 1, guests: 2, first_day: '2026-12-25' }, '2026-12-23'), /^1 booking is still on these dates \(2 guests\), on Fri 25 Dec\./)
-  assert.match(words.takenText({ bookings: 3, guests: 1, first_day: '2026-12-25' }, '2026-12-23'), /^3 bookings are still on these dates \(1 guest\), the first on Fri 25 Dec\./)
+  assert.equal(words.takenText(null), null)
+  assert.match(words.takenText({ bookings: 1, guests: 2 }), /^1 booking is still on these dates \(2 guests\)\. Closing a day/)
+  assert.match(words.takenText({ bookings: 3, guests: 1 }), /^3 bookings are still on these dates \(1 guest\)\. /)
   assert.equal(words.closedDayText(null, '2026-12-25'), null)
   assert.equal(words.closedDayText({ by: 'exception', name: 'Christmas' }, '2026-12-25'), "Closed: Christmas. Guests can't book this day.")
   assert.match(words.closedDayText({ by: 'week' }, '2026-12-28'), /on Mondays/)
@@ -116,6 +118,8 @@ test('3: a booking in words, and the status that comes next', () => {
   assert.equal(placeText({ table_id: '1', table_label: 'Table 9' }), 'Table 9', 'not Table Table 9')
   assert.equal(placeText({ table_id: 'u', table_is_unallocated: true }, tables), 'No table yet')
   assert.equal(movedPlace({ id: 'b', table_id: '2' }, tables), '5')
+  assert.equal(movedLine({ id: 'b', guest_name: 'Ann', table_id: '2' }, tables), 'Moved: Ann to 5')
+  assert.equal(movedLine({ id: 'b', guest_name: 'Ann', table_id: 'u' }, tables), 'Ann has no table now: give them one')
   assert.ok(allergyIn({ guest_notes: 'Nut allergy' }))
   assert.ok(!allergyIn({ guest_notes: 'Birthday' }))
   const rules = { enable_arrived_status: true }
@@ -147,6 +151,8 @@ test('5: a pasted list of customers', () => {
   assert.deepEqual(parseCustomers('Name,Phone,Email\nJo,0770,jo@x.co').map(r => [r.email, r.phone]), [['jo@x.co', '0770']], 'phone before email')
   assert.deepEqual(parseCustomers('Ann,ann@x.co,0770').map(r => [r.name, r.visit_count]), [['Ann', 0]], 'no heading')
   assert.deepEqual(parseCustomers('name,email,phone,notes,visits,Birthday\nAnn,ann@x.co,0770,vip,2,1 May')[0].custom, { Birthday: '1 May' })
+  assert.deepEqual(parseCustomers('Name,Mobile,E-mail address\nJo,07700 900123,jo@x.co\nBo,,bo@x.co').map(r => [r.email, r.phone]), [['jo@x.co', '07700 900123'], ['bo@x.co', null]], 'whatever the headings say')
+  assert.deepEqual(parseCustomers('Cy,cy at x.co,0770\nDi,di@,0771,vip').map(r => [r.email, r.phone, r.notes]), [[null, '0770', 'cy at x.co'], [null, '0771', 'vip. di@']], 'an address that is none is kept in the note')
   assert.deepEqual(parseCustomers(''), [])
 })
 
@@ -178,7 +184,7 @@ test('6: 745: a closed day says why, a closure says who is still booked, and ope
     await waitFor(() => got.filter(m => m.type === 'booking.hours').length > before, 'the push for the closure')
     assert.deepEqual(await hours(D), { sittings: [], closed: { by: 'exception', name: 'Zop Party' } })
     const [x] = await ok(owner.get(`${S}/exceptions`), 'exceptions')
-    assert.deepEqual(x.taken, { bookings: 1, guests: 3, first_day: D }, 'the cancelled one is not counted')
+    assert.deepEqual(x.taken, { bookings: 1, guests: 3, first_day: D, days: [{ day: D, bookings: 1 }] }, 'the cancelled one is not counted')
     // Reading tells nobody, and a refusal neither.
     const n = got.filter(m => m.type === 'booking.hours').length
     await hours(D)
@@ -269,4 +275,82 @@ test('9: 740: a big party moved to a small table takes its join, with or without
   const no = await move(two, c)
   assert.equal(no.status, 422, no.body)
   assert.match(no.json.error, /too small for them.*Tables that join/)
+})
+
+test('10: a phone guest stays one customer: an email added, a number put right, a made-up number', async () => {
+  const D = plus(today, 28)
+  const of = async b => (await sql`SELECT c.id, c.name, c.phone, c.email FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE b.id = ${b.id}`)[0]
+  const linked = b => waitFor(() => of(b), 'the customer of ' + b.guest_name)
+  const guest = (b, patch) => ok(owner.patch(`/api/bookings/${b.id}/guest`, patch), 'guest details')
+  const having = async key => (await sql`SELECT id FROM customers WHERE tenant_id = ${ids.a} AND right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) = ${key}`).map(c => c.id)
+  let hour = 11
+  const take = (name, extra) => { hour += 2; return book(D, hour + ':00', name, extra) }
+
+  // An email given later goes to the customer they already are, on this booking and on the next one.
+  const one = await take('Zop Mail', { guest_phone: '07700 900551' })
+  const id = (await linked(one)).id
+  await guest(one, { guest_email: 'zop.mail@x.co' })
+  assert.deepEqual([(await of(one)).id, (await of(one)).email], [id, 'zop.mail@x.co'])
+  assert.deepEqual(await having('7700900551'), [id])
+  const ann = await take('Zop Ann', { guest_phone: '07700 900552' })
+  const annId = (await linked(ann)).id
+  const again = await take('Zop Ann', { guest_phone: '07700900552', guest_email: 'zop.ann@x.co' })
+  assert.equal((await linked(again)).id, annId, 'the same name and number')
+  // Someone else on the same phone is not her: two customers, and each is found by name.
+  const son = await take('Zop Ben', { guest_phone: '07700900552', guest_email: 'zop.ben@x.co', table_ids: [T2.id] })
+  assert.notEqual((await linked(son)).id, annId)
+  hour = 12
+  const next = await take('zop ann', { guest_phone: '07700900552', table_ids: [T2.id] })
+  assert.equal((await linked(next)).id, annId)
+
+  // A number typed wrong and put right: the customer it made is given the right one.
+  const typo = await take('Zop Typo', { guest_phone: '07700 900561', table_ids: [T2.id] })
+  const typoId = (await linked(typo)).id
+  await guest(typo, { guest_phone: '07700 900562' })
+  assert.deepEqual([(await of(typo)).id, (await of(typo)).phone], [typoId, '07700 900562'])
+  assert.deepEqual([await having('7700900561'), await having('7700900562')], [[], [typoId]])
+  // It was someone else's number: the booking leaves them, and they keep theirs.
+  const real = await ok(owner.post('/api/customers', { name: 'Zop Real', phone: '07700 900563' }), 'someone else')
+  hour = 13
+  const mixed = await take('Zop Mixed', { guest_phone: '07700900563', table_ids: [T2.id] })
+  assert.equal((await linked(mixed)).id, real.id)
+  await guest(mixed, { guest_phone: '07700 900564' })
+  assert.notEqual((await of(mixed)).id, real.id)
+  assert.deepEqual(await having('7700900563'), [real.id])
+  // Its number taken off, the booking stays with them.
+  const was = (await of(mixed)).id
+  await guest(mixed, { guest_phone: null })
+  assert.equal((await of(mixed)).id, was)
+
+  // Noughts typed to get past the box are nobody's number.
+  const E = plus(today, 29)
+  const nought = [await book(E, '12:00', 'Zop Nought', { guest_phone: '00000000000' }), await book(E, '15:00', 'Zop Nil', { guest_phone: '0000000000' })]
+  await new Promise(r => setTimeout(r, 400))
+  for (const b of nought) assert.equal(await of(b), undefined)
+})
+
+test('11: a day comes whole, a copied day keeps its names, and a booking can be left with no table', async () => {
+  const D = plus(today, 40)
+  const rows = Array.from({ length: 120 }, (_, i) => ({
+    venue_id: V.id, tenant_id: ids.a, table_id: T1.id, starts_at: new Date(Date.parse(D + 'T09:00:00Z') + i * 60_000), ends_at: new Date(Date.parse(D + 'T09:00:30Z') + i * 60_000),
+    covers: 2, guest_name: 'Zop ' + i, status: 'confirmed',
+  }))
+  await sql`INSERT INTO bookings ${sql(rows)}`
+  const list = q => ok(owner.get('/api/bookings?' + q), 'the list')
+  assert.equal((await list(`venue_id=${V.id}&date=${D}`)).length, 120)
+  assert.equal((await list(`venue_id=${V.id}&date=${D}&limit=50`)).length, 50, 'as many as asked for')
+  assert.equal((await list(`venue_id=${V.id}`)).length, 100, 'wider than a day, by the hundred')
+
+  await ok(owner.put(`${S}/template/2`, { is_open: true, slot_interval_mins: 15 }), 'open')
+  await ok(owner.post(`${S}/template/2/sittings`, { opens_at: '12:00', closes_at: '14:00', name: 'Zop Lunch' }), 'sitting')
+  await ok(owner.post(`${S}/copy-day`, { source_dow: 2, target_dow: 3 }), 'copy')
+  const week = await ok(owner.get(S), 'the week')
+  assert.deepEqual(week.find(t => t.day_of_week === 3).sittings.map(x => x.name), ['Zop Lunch'])
+
+  // The venue has never had a booking without a table: its row is made.
+  const b = await book(plus(today, 41), '12:00', 'Zop Later')
+  await ok(owner.patch(`/api/bookings/${b.id}/tables`, { table_ids: [] }), 'no table yet')
+  const now = await ok(owner.get('/api/bookings/' + b.id), 'the booking')
+  assert.equal(now.table_is_unallocated, true)
+  assert.equal((await owner.patch(`/api/bookings/${b.id}/tables`, {})).status, 400, 'nothing said is still refused')
 })
