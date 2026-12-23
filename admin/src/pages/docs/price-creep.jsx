@@ -92,9 +92,9 @@ export function Section() {
           ['GET /api/cost-alerts/why ?dish_id &venue_id &order_type_id &since', 'Costing view', 'whyCostChanged(): a live dish at the start of since (30 days back when left out; refused after today) against now, on the recipes as they were then (recipe_versions; one made since at its first version) and the menu live then: cost_then, cost_now, change, change_pct, from_recipes and from_prices (changeSplit()), cost_pct_then at the menu price then (price_then_pence, on_menu_then) and cost_pct_now at today\'s, items (itemMoves(), on today\'s recipe), no_history, recipes_changed (with changes, versionChanges()), recipes_no_history, uncosted, alerts. A meal deal: the cost, items and cost % at the picks with its highest cost % on each side (picks_then / picks_now, the dishes\' names), the price history of every dish it can hold.'],
         ]}
       />
-      <H3>Today, Pepper, reports</H3>
+      <H3>Home, Pepper, reports</H3>
       <P>
-        Today (<Mono>services/opsToday.js</Mono>, shell&apos;s): the <Mono>costing</Mono> source&apos;s{' '}
+        Home (<Mono>services/opsToday.js</Mono>, shell&apos;s): the <Mono>costing</Mono> source&apos;s{' '}
         <Mono>dishes_over_target</Mono> card also reads <Mono>/api/cost-alerts/summary</Mono> as the person: with unseen
         alerts its detail ends with their words, its action is <Mono>/menu-margins?venue=&amp;alerts=1</Mono>, and its
         key carries the newest alert&apos;s id seen or not (<Mono>latest_id</Mono>: a new crossing brings a skipped or
@@ -107,9 +107,9 @@ export function Section() {
       </P>
       <P>
         Admin: <Mono>components/recipes/CostAlerts.jsx</Mono> (lazy from <Mono>pages/MenuMargins.jsx</Mono>, across every
-        tab): the banner (<Mono>cost-alerts-banner</Mono>, Mark as seen with Costing manage) and the drawer of the last 90
+        tab, but not while a scenario or the targets are open): the line (<Mono>cost-alerts-banner</Mono>, Mark as seen with Costing manage, which asks: <Mono>cost-alerts-seen-ask</Mono>) and the drawer of the last 90
         days, or back to the summary&apos;s <Mono>since</Mono> when the oldest unseen alert is older (<Mono>?alerts=1</Mono>,{' '}
-        <Mono>&amp;alert=</Mono> marks one; its Mark as seen, like the banner&apos;s, posts <Mono>{'{'} venue_id {'}'}</Mono>:
+        <Mono>&amp;alert=</Mono> marks one; its Mark as seen, like the line&apos;s, posts <Mono>{'{'} venue_id {'}'}</Mono>:
         every unseen alert there; test ids <Mono>cost-alerts-*</Mono>, <Mono>cost-alert</Mono>). Rules: <Mono>shared/priceCreep.js</Mono> (<Mono>pricesAt()</Mono>,{' '}
         <Mono>dishesUsing()</Mono>, <Mono>dealsHolding()</Mono>, <Mono>itemMoves()</Mono>, <Mono>dishMoves()</Mono>,{' '}
         <Mono>priceCrossings()</Mono>, <Mono>crossingMoves()</Mono>, <Mono>moveWords()</Mono>, <Mono>causeWords()</Mono>,{' '}
@@ -126,7 +126,7 @@ export function Section() {
         <Mono>invoice</Mono>, <Mono>usual_supplier</Mono>, <Mono>price_off</Mono>) on standard only;{' '}
         <Mono>delivery</Mono> and <Mono>credit_note</Mono> on a paid basis only; <Mono>recipe</Mono> on every basis.{' '}
         <Mono>priceCreep()</Mono> costs at that basis (on a paid one, <Mono>loadPaidMany()</Mono> of{' '}
-        <Mono>services/costingSvc.js</Mono>: each venue&apos;s stock ledger), and the hourly sweep and Today&apos;s
+        <Mono>services/costingSvc.js</Mono>: each venue&apos;s stock ledger), and the hourly sweep and Home&apos;s
         dishes over target (<Mono>venueOverTarget()</Mono> in stock&apos;s <Mono>stockFoodCostSvc.js</Mono>) judge on it
         too, so <Mono>cost_target_states</Mono> never flap between bases.
       </P>
@@ -153,7 +153,7 @@ export function Section() {
         <Mono>POST /api/cost-alerts/:alertId/snooze</Mono> <Mono>{'{'} until {'}'}</Mono> (a day after today, up to{' '}
         <Mono>SNOOZE_MAX_DAYS</Mono> 90; null wakes it) and <Mono>PUT /api/cost-alerts/:alertId/note</Mono>{' '}
         <Mono>{'{'} note {'}'}</Mono>. <Mono>loadCostAlerts(..., {'{'} unseen {'}'})</Mono> leaves out alerts snoozed past
-        today, so the banner and Today skip them. Test: <Mono>api/test/margins-prices.test.mjs</Mono>; shared{' '}
+        today, so the line and Home skip them. Test: <Mono>api/test/margins-prices.test.mjs</Mono>; shared{' '}
         <Mono>shared/test/marginsPrices.test.mjs</Mono>.
       </P>
     </section>

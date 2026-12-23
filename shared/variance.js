@@ -295,9 +295,9 @@ export const COST_WORDS = { food: SALE_KINDS.food + ' cost', drink: SALE_KINDS.d
 /** The kinds of evidence, in the order they are listed, with the words of their fix. */
 export const EVIDENCE_KINDS = {
   not_counted: { label: 'Not counted at the end', fix: 'Count it (a key-item count is enough) to see its variance.', page: '/stock?tab=counts' },
-  opening_unknown: { label: 'No opening figure', fix: 'It had stock moves before the period but no count: count it so the next period has an opening figure.', page: '/stock?tab=counts' },
+  opening_unknown: { label: 'Not counted at the start', fix: 'It had stock moves before the period but no count: count it so the next period has a figure to start from.', page: '/stock?tab=counts' },
   uncosted_dishes: { label: 'Sold without a recipe', fix: 'Link the dishes to their recipes (or fix what their recipe is missing) on the Recipes page, so their sales take it off.', page: '/recipes?tab=dishes' },
-  no_price: { label: 'No price', fix: 'Add a supplier price, or book a delivery in, so its variance has pounds.', page: '/inventory' },
+  no_price: { label: 'No price', fix: 'Add a supplier price, or book a delivery in, so what its variance is worth is known.', page: '/inventory' },
   corrected_deliveries: { label: 'Deliveries changed after the count', fix: 'Check each delivery against its invoice and what was on the shelf at the count.', page: '/purchasing' },
   negative: { label: 'On hand went below zero', fix: 'A delivery not booked in, or a recipe taking too much off: look at its history.', page: '/stock' },
   unit_changed: { label: 'A unit changed', fix: 'Check its units and yield on the Inventory page: counts and recipes in the old size read differently.', page: '/inventory' },
@@ -305,10 +305,10 @@ export const EVIDENCE_KINDS = {
   waste: { label: 'Waste logged', fix: 'Waste is explained loss; see what it was on the Waste tab.', page: '/stock?tab=waste' },
   adjusted: { label: 'Adjustments', fix: 'Adjustments explain their part: check their reasons on the Adjustments tab.', page: '/stock?tab=adjustments' },
   in_transit: { label: 'Transfers not received', fix: 'A transfer sent and not received yet has left the sender: receive it at the other venue.', page: '/stock?tab=transfers' },
-  returned: { label: 'Returned to the supplier', fix: 'What went back is taken out of actual usage, so it isn\'t loss: check the return and its credit note on the Purchasing page.', page: '/purchasing?tab=returns' },
-  lost_in_transit: { label: 'Lost in transit', fix: 'What didn\'t arrive is on the transfer; it isn\'t in this variance.', page: '/stock?tab=transfers' },
+  returned: { label: 'Returned to the supplier', fix: 'What went back is taken out of what was used, so it isn\'t loss: check the return and its credit note on the Purchasing page.', page: '/purchasing?tab=returns' },
+  lost_in_transit: { label: 'Lost on the way', fix: 'What didn\'t arrive is on the transfer; it isn\'t in this variance.', page: '/stock?tab=transfers' },
   late_sales: { label: 'Late sales from a closed period', fix: 'Sales that reached a closed period late count here: they make this period look better, the closed one worse.', page: '/stock?tab=usage' },
-  remakes: { label: 'Remakes', fix: 'The kitchen logs remakes by dish name, so they aren\'t taken off as usage yet (a known gap): they show as loss.', page: null },
+  remakes: { label: 'Remakes', fix: 'The kitchen logs remakes by dish name, so what they used isn\'t taken off yet: it shows as loss.', page: null },
 }
 
 const fmt = (n, unit) => {
@@ -356,14 +356,14 @@ export function explainVariance(facts = {}) {
     const k = EVIDENCE_KINDS[kind]
     out.push({ kind, label: k.label, text, fix: k.fix, page: k.page })
   }
-  if (row.counted === false) add('not_counted', (item.name || 'It') + ' hasn\'t been counted since the period began, so its actual usage isn\'t known.')
-  if (row.opening_known === false) add('opening_unknown', (item.name || 'It') + ' wasn\'t counted at the opening count, so actual usage starts from nothing known.')
+  if (row.counted === false) add('not_counted', (item.name || 'It') + ' hasn\'t been counted since the period began, so what was used isn\'t known.')
+  if (row.opening_known === false) add('opening_unknown', (item.name || 'It') + ' wasn\'t in the count the period starts from, so what was used starts from nothing known.')
   const unc = facts.uncosted || []
   if (unc.length) {
     const names = unc.slice(0, 5).map(d => d.name + ' (' + Math.round(num(d.qty)) + ' sold' + (d.why ? ': ' + d.why : '') + ')')
-    add('uncosted_dishes', plural(unc.length, 'dish', 'dishes') + ' sold in the period without a full recipe may use ' + (item.name || 'it') + ': ' + names.join('; ') + (unc.length > 5 ? '; and ' + (unc.length - 5) + ' more' : '') + '. What they used isn\'t in theoretical usage, so it shows as loss.')
+    add('uncosted_dishes', plural(unc.length, 'dish', 'dishes') + ' sold in the period without a full recipe may use ' + (item.name || 'it') + ': ' + names.join('; ') + (unc.length > 5 ? '; and ' + (unc.length - 5) + ' more' : '') + '. What they used isn\'t in what sales took, so it shows as loss.')
   }
-  if (row.price == null && row.unexplained != null) add('no_price', (item.name || 'It') + ' has no price at the venue, so its variance has no pounds and it can\'t be flagged.')
+  if (row.price == null && row.unexplained != null) add('no_price', (item.name || 'It') + ' has no price at the venue, so what its variance is worth isn\'t known and it can\'t be flagged.')
   const cor = facts.corrected || []
   if (cor.length) add('corrected_deliveries', plural(cor.length, 'delivery', 'deliveries') + ' of ' + (item.name || 'it') + ' booked in the period changed after the count: ' + cor.slice(0, 4).map(c => c.label + ' (booked in ' + dayText(c.received_at) + ', changed ' + dayText(c.changed_at) + ')').join('; ') + '.')
   if (row.lowest && row.lowest.qty < 0) add('negative', 'On hand went down to ' + fmt(row.lowest.qty, unit) + ' on ' + dayText(row.lowest.at) + ': more was taken off than the documents say was there.')
@@ -373,18 +373,18 @@ export function explainVariance(facts = {}) {
   if (num(row.waste) !== 0) {
     const w = facts.waste || {}
     const parts = [num(w.entries) ? plural(num(w.entries), 'entry', 'entries') : null, num(w.voids) ? plural(num(w.voids), 'till void') + ' marked wasted' : null].filter(Boolean)
-    add('waste', fmt(row.waste, unit) + (sv && row.waste_value != null ? ' (' + money(row.waste_value) + ')' : '') + ' was logged as waste' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + ': explained, so it is taken out of the unexplained figure.')
+    add('waste', fmt(row.waste, unit) + (sv && row.waste_value != null ? ' (' + money(row.waste_value) + ')' : '') + ' was logged as waste' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + ': that part is explained.')
   }
   if (num(row.adjusted) !== 0) add('adjusted', 'Adjustments ' + (row.adjusted > 0 ? 'added ' : 'took off ') + fmt(Math.abs(row.adjusted), unit) + ': explained by their reasons.')
   if (num(row.returns) !== 0) {
     const n = num(facts.returns)
-    add('returned', fmt(row.returns, unit) + ' went back to the supplier' + (n ? ' (' + plural(n, 'return') + ')' : '') + ': it is taken out of actual usage, not counted as loss.')
+    add('returned', fmt(row.returns, unit) + ' went back to the supplier' + (n ? ' (' + plural(n, 'return') + ')' : '') + ': it is taken out of what was used, not counted as loss.')
   }
   const transit = facts.in_transit || []
   if (transit.length) add('in_transit', transit.slice(0, 4).map(t => t.label + ' (' + fmt(t.qty_base, unit) + (t.direction === 'in' ? ', on its way here' : ', sent from here') + ')').join('; ') + ' not received yet.')
   if (num(row.lost_in_transit) > 0) add('lost_in_transit', fmt(row.lost_in_transit, unit) + ' sent from here didn\'t arrive at the other venue.')
-  if (num(row.late) !== 0) add('late_sales', fmt(row.late, unit) + ' of theoretical usage came from sales that reached a closed period late.')
-  if (num(facts.remakes) > 0) add('remakes', plural(num(facts.remakes), 'remake') + ' of dishes that use ' + (item.name || 'it') + ' were logged in the period, and remakes aren\'t usage yet.')
+  if (num(row.late) !== 0) add('late_sales', fmt(row.late, unit) + ' of what sales took came from sales that reached a closed period late.')
+  if (num(facts.remakes) > 0) add('remakes', plural(num(facts.remakes), 'remake') + ' of dishes that use ' + (item.name || 'it') + ' were logged in the period, and what remakes use isn\'t taken off yet.')
   return out
 }
 

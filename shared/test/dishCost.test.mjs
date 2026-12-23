@@ -231,7 +231,7 @@ test('an option with no rule follows its group: an addition and a side are gaps,
   const bacon = dishCost('burger-dish', { options: [{ option_id: 'o-bacon' }] }, EATING, ctx())
   close(bacon.cost, 2.26, 'nothing is added until it has a rule')
   assert.equal(bacon.coverage, 'partial')
-  assert.match(bacon.gaps[0].text, /Bacon adds to the dish, but has no rule/)
+  assert.match(bacon.gaps[0].text, /Bacon adds to the dish, but it isn't said what/)
   const slaw = dishCost('burger-dish', { options: [{ option_id: 'o-slaw' }] }, EATING, ctx())
   assert.match(slaw.gaps[0].text, /Slaw is a side with no recipe linked/)
   const plain = dishCost('burger-dish', { options: [{ option_id: 'o-pickles' }] }, EATING, ctx())
@@ -325,7 +325,7 @@ test('menu margins: the menu\'s price net of VAT by order type, cost, GP and cos
   assert.equal(cheese.gp_pence, 43)
   const bacon = burger.options.find(o => o.option_id === 'o-bacon')
   assert.equal(bacon.cost, null, 'an option with no rule has no margin of its own')
-  assert.match(bacon.gaps[0].text, /no rule/)
+  assert.match(bacon.gaps[0].text, /isn't said what/)
   // Take out is zero rated on this menu: the net is the whole price, and the takeaway version is costed.
   const away = menuMargins(menu, { venue_id: V, order_type_id: TAKE }, ctx(), { rates }).find(r => r.dish_id === 'burger-dish')
   assert.equal(away.vat_rate, 0)
@@ -448,7 +448,7 @@ test('one rule for an option with no rule: optionDefault() agrees with dishCost(
   assert.deepEqual([optionDefault(all.get('o-sauce')).state, optionDefault(all.get('o-sauce')).type], ['gap', 'extra'], 'a priced extra with no type')
   assert.match(optionDefault(all.get('o-sauce')).text, /Costs extra/)
   assert.equal(optionDefault(all.get('o-pickles')).state, 'default', 'no type, no charge')
-  assert.deepEqual(optionDefault({ own: true }), { state: 'default', type: 'modification', text: 'Changes nothing until it has a rule' })
+  assert.deepEqual(optionDefault({ own: true }), { state: 'default', type: 'modification', text: 'Changes nothing until it is said what it does' })
 })
 
 test('meal deal picks from the till and from a basket keep their options', () => {

@@ -77,7 +77,7 @@
 import { UNITS, formatBase, packLabel, fmtNum } from './procurement.js'
 
 export const COUNT_KINDS = {
-  full: { label: 'Full count', hint: 'Every item at the venue. What isn\'t counted is confirmed as zero before it is submitted.' },
+  full: { label: 'Full count', hint: 'Every item at the venue. What isn\'t counted is confirmed as none before it is sent in.' },
   key: { label: 'Key items', hint: 'A short list (proteins, cheese, what goes missing). Items not on it keep their figures.' },
 }
 export const COUNT_STATUSES = {
@@ -97,7 +97,7 @@ export const MOVE_KINDS = {
   waste: { label: 'Waste' },
   transfer_out: { label: 'Sent to another venue' },
   transfer_in: { label: 'Received from another venue' },
-  lost_in_transit: { label: 'Lost in transit' },
+  lost_in_transit: { label: 'Lost on the way' },
   // Phase 5 (migration 311): what a trading day's sales took off (below zero), one move per item per day.
   usage: { label: 'Sales' },
   // Phase 9b (migration 321): what went back to the supplier (below zero), at the moment the return was made.
@@ -392,7 +392,7 @@ export function approvalProblem(count, lines, who, { second_person_approves = fa
     const counters = new Set([count.submitted_by, count.submitted_ref, ...(lines || []).flatMap(l => [l.counted_by, l.counted_ref])].filter(Boolean).map(lower))
     const mine = [].concat(who ?? []).filter(Boolean).map(lower)
     if (mine.some(m => counters.has(m))) {
-      return { code: 'second_person', message: 'Someone who didn\'t count or submit it has to approve this count (the second person setting is on)' }
+      return { code: 'second_person', message: 'Someone who didn\'t count it or send it in has to approve this count (the second person setting is on)' }
     }
   }
   return null
@@ -460,6 +460,7 @@ export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
  * confirmed as zero on a full one. (Until 23 Dec 2026 a line that had failed
  * earlier was forgotten by the next flush(), and the count went in with its
  * old figure.)
+ * forget(key) lets go of a line that didn't save or wasn't sent yet.
  *   send(key, body) -> a promise that rejects when the line didn't save
  */
 export function lineSaves(send, { delay = 900, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
@@ -496,6 +497,12 @@ export function lineSaves(send, { delay = 900, setTimer = setTimeout, clearTimer
         await Promise.all([...sending])
       } while (waiting.size)
       return !failed.size
+    },
+    forget(key) {
+      clearTimer(timers.get(key))
+      timers.delete(key)
+      waiting.delete(key)
+      failed.delete(key)
     },
     /** Lines typed and not sent yet, and lines being sent. */
     pending: () => waiting.size + sending.size,
@@ -607,7 +614,7 @@ export function wasteTotals(rows, by = 'reason') {
 // ── Transfers (phase 4b, migration 309; docs/INVENTORY.md 6.4) ──────────
 
 export const TRANSFER_STATUSES = {
-  sent: 'In transit',
+  sent: 'On its way',
   received: 'Received',
   cancelled: 'Cancelled',
 }
@@ -678,10 +685,10 @@ export function transferLineMoves(t, line) {
     if (lost > 0) out.push(move(t.from_venue_id, t.sent_at, 'lost_in_transit', -lost, 'to ' + to + ': didn\'t arrive', t.received_by))
     ins()
   } else {
-    out.push(move(t.from_venue_id, t.sent_at, 'transfer_out', -sent, 'to ' + to + (t.status === 'sent' ? ' (in transit)' : ''), t.sent_by))
+    out.push(move(t.from_venue_id, t.sent_at, 'transfer_out', -sent, 'to ' + to + (t.status === 'sent' ? ' (on its way)' : ''), t.sent_by))
     ins()
     const back = round4(Math.max(0, sent - got))
-    if (t.status === 'cancelled' && back > 0) out.push(move(t.from_venue_id, t.cancelled_at || t.sent_at, 'transfer_in', back, 'cancelled: back from transit', t.cancelled_by))
+    if (t.status === 'cancelled' && back > 0) out.push(move(t.from_venue_id, t.cancelled_at || t.sent_at, 'transfer_in', back, 'cancelled: it came back', t.cancelled_by))
   }
   return out
 }

@@ -1,0 +1,159 @@
+// The Stock page, redrawn (Counter step 12): what it says on each tab, what it
+// puts first, and how a count's progress and review are read
+// (admin/src/components/stock/stockWords.js).
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as w from '../../admin/src/components/stock/stockWords.js'
+
+const when = at => at.slice(0, 10)
+const item = (name, on_hand, low = false) => ({ item_id: name, name, base_unit: 'g', on_hand, low })
+
+test('On hand says how many items, what they are worth and what is below zero or par', () => {
+  assert.equal(w.onHandSays(null), '')
+  assert.equal(w.onHandSays({ items: [] }), 'No items in use yet. Add them on the Inventory page.')
+  assert.equal(w.onHandSays({ items: [item('Rice', null), item('Oil', null)] }), '2 items, none of them counted yet. Start with a full count.')
+  assert.equal(w.onHandSays({ total_value: 12.5, items: [item('Rice', 100, true), item('Oil', 5)] }), '2 items, worth £12.50. 1 is below par.')
+  assert.equal(w.onHandSays({ items: [item('Rice', 100), item('Oil', null)] }), '2 items. Nothing is below par.', 'an item this venue never keeps is no news')
+  assert.equal(w.onHandSays({ items: [item('Rice', -5, true), item('Oil', 5, true), item('Eggs', 9)] }), '3 items. 1 is below zero. 2 are below par.')
+  assert.equal(w.onHandSays({ items: [item('Rice', -5), item('Oil', 5)] }), '2 items. 1 is below zero.', 'below zero is never "Nothing is below par"')
+})
+
+test('what moved an item since its count is said by what moved it', () => {
+  assert.deepEqual(w.movedWords({ base_unit: 'g', received_since: 2000, used_since: -500, wasted_since: -250, transferred_since: -1000, returned_since: 0, adjusted_since: 30 }),
+    ['2 kg delivered', '500 g taken by sales', '250 g wasted', '1 kg sent to other venues', '30 g added by an adjustment'])
+  assert.deepEqual(w.movedWords({ base_unit: 'g', used_since: 40 }), ['40 g given back by refunds'])
+  assert.deepEqual(w.movedWords({ base_unit: 'g' }), [])
+})
+
+test('what needs doing: what is on its way, a count half done or waiting, then what is below par', () => {
+  const todo = w.stockToDo({
+    can: true,
+    counts: [{ id: 'a', kind: 'full', status: 'approved', items: 3 }, { id: 'c1', kind: 'full', status: 'draft', items: 1 }, { id: 'c2', kind: 'key', key_list_name: 'Proteins', status: 'submitted', items: 2, submitted_by: 'Sam' }],
+    transfers: { incoming: [{ id: 't1', from_name: 'Hertford', can_receive: true, transit_late: true, lines: [{ name: 'Rice', qty_base: 3000, base_unit: 'g' }] }] },
+    items: [item('Rice', 1, true), item('Oil', 1, true), item('Eggs', 9)],
+  })
+  assert.deepEqual(todo.map(t => t.key), ['in:t1', 'draft:c1', 'wait:c2', 'low'])
+  assert.deepEqual(todo.map(t => t.button), ['Receive', 'Carry on counting', 'Look at it', 'Show them'])
+  assert.equal(todo[0].text, 'Hertford has sent stock here, and it is late')
+  assert.equal(todo[0].more, '3 kg of Rice')
+  assert.equal(todo[1].more, 'Full count, 1 item counted so far')
+  assert.equal(todo[2].more, 'Key items: Proteins, sent in by Sam')
+  assert.equal(todo[3].text, '2 items are below par')
+  assert.deepEqual(todo[0].go, { tab: 'transfers', transfer: 't1' })
+  assert.equal(todo[3].show, 'low', 'its button narrows the list')
+  assert.deepEqual(w.stockToDo({}), [])
+  assert.equal(w.stockToDo({ counts: [{ id: 'c', kind: 'full', status: 'draft', items: 0 }] })[0].button, 'Look at it', 'View only looks, it does not count')
+})
+
+test('stock below zero comes first of all, with what makes it so', () => {
+  const todo = w.stockToDo({ counts: [{ id: 'c1', kind: 'full', status: 'draft', items: 1 }], items: [item('Rice', -5, true), item('Oil', 0), item('Eggs', null)] })
+  assert.deepEqual(todo.map(t => t.key), ['zero', 'draft:c1', 'low'])
+  assert.deepEqual({ ...todo[0] }, { key: 'zero', text: '1 item is below zero', more: 'Rice. A delivery not booked in, or a recipe that takes too much.', button: 'Show it', show: 'zero' })
+  assert.equal(w.stockToDo({ items: [item('Rice', -5), item('Oil', -1)] })[0].text, '2 items are below zero')
+})
+
+test('the Counts tab says what is going on, else when the last full count was', () => {
+  assert.equal(w.countsSays([], when), 'Nothing has been counted here yet.')
+  assert.equal(w.countsSays([{ status: 'draft', items: 1 }, { status: 'submitted' }], when), 'A count is being taken: 1 item counted so far. 1 count is waiting for approval.')
+  assert.equal(w.countsSays([{ status: 'approved', kind: 'key', counted_at: '2026-12-20T10:00:00Z' }, { status: 'approved', kind: 'full', counted_at: '2026-12-01T10:00:00Z' }], when), 'The last full count was 2026-12-01.')
+  assert.equal(w.countsSays([{ status: 'approved', kind: 'key', counted_at: '2026-12-20T10:00:00Z' }, { status: 'cancelled', kind: 'full', counted_at: '2026-12-21T10:00:00Z' }], when), 'No full count yet. The last count was 2026-12-20.')
+})
+
+const sheet = {
+  kind: 'full', items: { a: { name: 'Rice' }, b: { name: 'Eggs' }, c: { name: 'Oil' } },
+  areas: [{ id: 'dry', name: 'Dry store', item_ids: ['a', 'c'], done: null }, { id: 'cold', name: 'Walk-in', item_ids: ['a'], done: { by: 'Sam' } }], other: ['b'],
+  lines: [{ item_id: 'a', area_id: 'cold', qty_base: 5 }],
+}
+
+test('a count counts an item once however many areas it is in', () => {
+  const p = w.countProgress(sheet)
+  assert.deepEqual([p.done, p.of, p.left], [1, 3, 2])
+  assert.deepEqual(p.areas.dry, { done: 0, of: 2, left: 2 }, 'rice was counted in the walk-in, not here')
+  assert.deepEqual(p.areas.cold, { done: 1, of: 1, left: 0 })
+  assert.equal(w.countProgress({ ...sheet, lines: [{ item_id: 'a', area_id: null }] }).areas.dry.done, 1, 'counted under Everything does for each area')
+  assert.deepEqual(p.other, { done: 0, of: 1, left: 1 })
+  assert.equal(p.allDone, false)
+  assert.equal(w.countProgress({ ...sheet, areas: [] }).allDone, false, 'no areas is not all of them done')
+})
+
+test('after an area comes the next not done, round to the start, then what is in no area', () => {
+  const c = (areas, other = [], lines = []) => ({ areas: areas.map((a, n) => ({ id: n + 1, name: 'A' + (n + 1), item_ids: [], done: a })), other, lines })
+  assert.equal(w.nextArea(c([null, {}, null]), 1).id, 3)
+  assert.equal(w.nextArea(c([null, {}, null]), 3).id, 1)
+  assert.equal(w.nextArea(c([null, {}]), 1), null, 'never the one you are in')
+  assert.deepEqual(w.nextArea(c([null, {}], ['x']), 1), { id: 'other', name: 'Not in an area' })
+  assert.equal(w.nextArea(c([null, {}], ['x'], [{ item_id: 'x', area_id: null }]), 1), null, 'all of those are counted')
+})
+
+test('only a full count asks about what was left out', () => {
+  assert.deepEqual(w.leftOut(sheet, sheet.lines).map(i => i.name), ['Eggs', 'Oil'])
+  assert.deepEqual(w.leftOut({ ...sheet, kind: 'key' }, []), [])
+})
+
+test('a line that did not save is said before anything else', () => {
+  assert.equal(w.savesSay({ busy: 1, failed: 2, saved: 9 }).text, '2 lines not saved')
+  assert.equal(w.savesSay({ busy: 1, saved: 9 }).text, 'Saving')
+  assert.equal(w.savesSay({ saved: 1 }).text, 'Everything is saved')
+  assert.equal(w.savesSay({}).text, 'Each line saves by itself')
+})
+
+test('a review puts the biggest difference first, in pounds, then by how much of it is out', () => {
+  const r = (name, expected, counted, value) => ({ name, expected, counted, diff: expected == null ? null : counted - expected, value })
+  const rows = [r('Same', 10, 10, 0), r('Small', 100, 99, -1), r('New', null, 4, null), r('Big', 10, 20, 12), r('Half', 10, 5, null), r('Little', 1000, 990, null)]
+  const p = w.reviewParts(rows)
+  assert.deepEqual(p.off.map(x => x.name), ['Big', 'Small', 'Half', 'Little'])
+  assert.deepEqual(p.fresh.map(x => x.name), ['New'])
+  assert.deepEqual(p.same.map(x => x.name), ['Same'])
+  assert.equal(w.reviewSays({ status: 'submitted', review: { rows } }), '4 of 5 items differ from what was expected. Waiting for approval.')
+  assert.equal(w.reviewSays({ status: 'approved', review: { rows: [rows[0]] } }), 'Everything counted is what was expected.')
+  assert.equal(w.reviewSays({ status: 'approved', review: { rows: [rows[2]] } }), 'These items had no figure before this count.')
+  assert.equal(w.reviewSays({ status: 'cancelled', review: null }), 'This count was cancelled. It changed nothing.')
+})
+
+test('waste is said without what was undone or taken back', () => {
+  const day = { from: '2026-12-23', today: '2026-12-23', value: 0, entries: [{ undone_at: 'x' }, { reversed: true }, { reverses_id: 'y' }] }
+  assert.equal(w.wasteSays(day), 'Nothing wasted today so far.')
+  assert.equal(w.wasteSays({ ...day, value: 4.5, entries: [...day.entries, {}] }), '1 thing wasted today, worth £4.50.')
+  assert.equal(w.wasteSays({ ...day, today: '2026-12-24', entries: [] }), 'Nothing wasted on Wed 23 Dec.')
+  assert.equal(w.wasteAmount({ what: 'recipe', qty: 2, unit: 'l' }), '2 l of the batch')
+})
+
+test('transfers say what is on its way here first, then what nobody has received', () => {
+  assert.equal(w.transfersSays({ incoming: [], outgoing: [] }), 'Nothing is on its way here, and nothing you sent is waiting.')
+  assert.equal(w.transfersSays({ incoming: [{}], outgoing: [{ transit_late: true }, {}] }), "1 transfer is on its way here. 2 transfers you sent haven't been received yet, 1 of them late.")
+  assert.equal(w.transfersSays({ incoming: [], outgoing: [{ transit_late: true }] }), "1 transfer you sent hasn't been received yet, late.")
+  assert.equal(w.sinceSent(0), '1 hour')
+  assert.equal(w.sinceSent(47), '47 hours')
+  assert.equal(w.sinceSent(75), '3 days')
+  assert.deepEqual(w.transferStory({ status: 'cancelled', sent_at: '2026-12-01', sent_by: 'Sam', receipts: [], cancelled_at: '2026-12-02', cancel_mistake: true }, when), ['Sent 2026-12-01 by Sam.', 'Cancelled as a mistake, it never left, 2026-12-02.'])
+  assert.deepEqual(w.transferStory({ status: 'received', sent_at: '2026-12-01', receipts: [{ received_at: '2026-12-02' }, { received_at: '2026-12-03' }], received_at: '2026-12-03', received_by: 'Ann' }, when), ['Sent 2026-12-01.', 'Arrived in 2 parts: 2026-12-02, 2026-12-03.', 'Received 2026-12-03 by Ann.'])
+})
+
+test('usage and variance say the figure and what to look at first', () => {
+  const use = { from: '2026-12-17', to: '2026-12-23', today: '2026-12-23', items: [{}], uncosted: [{}, {}] }
+  assert.equal(w.usageSays(use), 'From Thu 17 Dec to Wed 23 Dec, sales took 1 item off stock. 2 dishes sold without a full recipe.')
+  assert.equal(w.usageSays({ ...use, from: use.to, items: [], uncosted: [] }), 'Today, sales took nothing off stock.')
+  const row = (name, flagged, reviewed = null, unexplained = 5) => ({ name, flagged, reviewed, unexplained })
+  assert.equal(w.varianceSays({ rows: [row('Chicken', true), row('Rice', true), row('Oil', false)] }), '2 items to look at. Start with Chicken.')
+  assert.equal(w.varianceSays({ rows: [row('Chicken', true, {}), row('Rice', true)] }), '1 of 2 flagged items to look at. Start with Rice.')
+  assert.equal(w.varianceSays({ rows: [row('Chicken', true, {})] }), 'Every flagged item has been reviewed.')
+  assert.equal(w.varianceSays({ rows: [row('Chicken', false)] }), 'Nothing is over your limits in this period.')
+  assert.match(w.varianceSays({ period: { current: true }, rows: [row('Chicken', false, null, null)] }), /isn't known yet/)
+  assert.equal(w.varianceSays({ period: { current: false }, rows: [row('Chicken', false, null, null)] }), 'Nothing was counted at the start and the end of this period.')
+  // Many small gaps: no item over its limits, the venue over its own (the figure below says so in red).
+  assert.equal(w.varianceSays({ band: { over: true, unexplained_pct: 2.314 }, rows: [row('Chicken', false)] }), 'No single item is over your limits, but together they are: 2.31% of sales can\'t be explained.')
+  assert.equal(w.varianceSays({ band: { over: true, unexplained_pct: -1.5 }, rows: [row('Chicken', false)] }), 'No single item is over your limits, but together they are: 1.50% of sales can\'t be explained.')
+  assert.equal(w.varianceSays({ band: { over: true, unexplained_pct: 2.3 }, rows: [row('Chicken', true)] }), '1 item to look at. Start with Chicken.', 'an item over its limits is said first')
+})
+
+test('a period says where it stands, and why it was opened again', () => {
+  assert.equal(w.periodState({ current: true }, when).label, 'Running')
+  assert.match(w.periodState({ status: 'closed', closed_at: '2026-12-01', closed_by: 'Sam' }, when).text, /^Closed 2026-12-01 by Sam\./)
+  assert.match(w.periodState({ status: 'open', reopened_at: '2026-12-02', reopen_note: 'Booked in late' }, when).text, /Opened again 2026-12-02: Booked in late\.$/)
+  assert.equal(w.periodName({ words: 'Mon 1 Dec to Mon 8 Dec', status: 'closed' }, when), 'Mon 1 Dec to Mon 8 Dec, closed')
+})
+
+test('adjustments leave out what was reversed', () => {
+  assert.equal(w.adjustmentsSays([{}, { reversed: true }, { reverses_id: 'x' }]), '1 figure put right here.')
+  assert.match(w.adjustmentsSays([]), /^For stock/)
+})

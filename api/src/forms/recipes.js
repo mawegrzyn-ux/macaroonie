@@ -27,7 +27,7 @@ export const forms = {
       photo_url: 'A photo comes from the media library, on the recipe\'s page',
       variant_of: 'Whether it is a variation of another recipe: set on the recipe\'s page',
       is_active: 'A new recipe is in use',
-      lines: 'What goes into it: added on the recipe\'s page (or by Pepper\'s make_recipe)',
+      lines: 'Its ingredients: added on the recipe\'s page (or by Pepper\'s make_recipe)',
     },
   },
 }

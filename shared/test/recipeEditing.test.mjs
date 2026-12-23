@@ -79,7 +79,7 @@ test('coverage by picks: an unruled extra counts only on the sales that picked i
   assert.equal(soldState(sold({ picked: ['o-well'] }), c).state, 'costed', 'well done is no addition: no rule needed')
   const withCheese = soldState(sold({ picked: ['o-cheese'] }), c)
   assert.equal(withCheese.state, 'uncosted')
-  assert.match(withCheese.fixes[0].text, /Cheese needs a rule/)
+  assert.match(withCheese.fixes[0].text, /^Cheese \(Extras\) adds something, but what isn't said yet\./)
   // An online order's picks by their words.
   assert.equal(soldState(sold({ channel: 'online', picked_labels: [{ group: 'Extras', label: 'Cheese' }] }), c).state, 'uncosted')
   assert.equal(soldState(sold({ channel: 'online', picked_labels: [] }), c).state, 'costed')

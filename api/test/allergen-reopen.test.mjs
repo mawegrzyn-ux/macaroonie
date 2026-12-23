@@ -128,7 +128,7 @@ test('a product\'s allergens saved opens the check, says what changed, and puts 
   const card = await todayCard(owner, soho)
   assert.ok(card, 'on Today')
   assert.equal(card.title, 'Allergen checks to review')
-  assert.match(card.detail, /1 dish' allergens to look at again: Pad thai/)
+  assert.match(card.detail, /1 dish's allergens to look at again: Pad thai/)
   assert.equal(card.action.path, '/recipes?tab=allergens&changed=1')
   assert.ok(await todayCard(owner, leeds), 'a dish on a menu for every venue is on each venue\'s Today')
   // Not for someone who can look but not decide.

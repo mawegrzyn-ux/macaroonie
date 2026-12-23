@@ -124,3 +124,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **The kept run may be this morning's**: bookings made since move the suggestion the next morning (or when Pepper's figures are made again on the Forecast page).
 - **A transfer in has no expected day**, so one on the road always counts, however old.
 - **The report** counts what an order added to another one's purchase order up to what was added to the line and is still there; when two orders added to the same line and it is then cut down, each still counts in full up to that.
+
+**767. Stock: what its redraw left** *(noted 23 Dec 2026, Counter step 12)*
+- **A line typed with no signal is kept in memory only**: closing the app or reloading the page loses it (the browser asks first). Keeping it on the device would need a store of its own (`components/stock/countLines.js`).
+- **Not counted on On hand counts every item in use in the group**, also those the venue never keeps: a full count covers only what the venue has (`countScope()`), so the figure never reaches none there.
+- **The estimate on the food cost card** (`weekEstimate()`) carries the last counts' losses on by the day: two full counts minutes apart (a test, a second try) make it thousands of percent. A shortest period, or a cap, is the API's.
+- **Some server words still say submitted, lost in transit, theoretical and unexplained**: Pepper's tools (`api/src/ai/tools/stock.js`), `shared/foodCost.js`, the refusals in `routes/stockCounts.js` and `routes/stockTransfers.js`, and the report catalogue's labels with the starter Transfers in transit. The pages, Home and Why it may be say sent in, on its way, by the recipes and not explained.
+
+**769. A part of a transfer received again after a lost answer counts twice** *(noted 23 Dec 2026, Counter step 12; there before the redraw)*
+- `POST /stock/transfers/:id/receive` with `final: false` adds to what arrived. A double tap no longer sends it twice (`busy` on More is still coming), but a tap after "No answer" does. The orders' way fits: send what the page showed as arrived so far, and refuse when it has changed (`of`, item in `docs/claude/areas/purchasing.md`, "What a page showed goes with what it asks for").

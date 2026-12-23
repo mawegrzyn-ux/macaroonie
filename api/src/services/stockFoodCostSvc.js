@@ -339,9 +339,9 @@ export async function setupGaps(tx, tenantId, venueId, { modules = GAP_MODULES }
   const missing = top.filter(d => d.no_recipe)
   if (missing.length) {
     const names = missing.slice(0, 3).map(d => d.name).join(', ')
-    // The Recipes page opens on coverage by sales: the dishes not costed, by sales value, with how to fix each.
+    // What to fix on the Recipes page (its tab key 'fix', shared/nav/recipes.js): the dishes not costed, most sold first, with how to fix each.
     gaps.push({
-      key: 'top_sellers_no_recipe:' + venueId, module: 'recipes', path: '/recipes',
+      key: 'top_sellers_no_recipe:' + venueId, module: 'recipes', path: '/recipes', tab: 'fix',
       reason: missing.length + ' of the ' + top.length + ' best sellers' + at + ' have no recipe (' + names + (missing.length > 3 ? ' and more' : '') + '), so their cost isn\'t known',
     })
   }

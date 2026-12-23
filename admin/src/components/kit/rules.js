@@ -43,10 +43,16 @@ export function outsideAction({ dirty, typed, picked, form }) {
   return (dirty ?? (typed || (picked && form))) ? 'ask' : 'close'
 }
 
-/** The next control for Tab inside the window: the first after the last, the last before the first. */
-export function wrapFocus(items, active, back) {
+/**
+ * The next control for Tab inside the window: the first after the last, the last
+ * before the first. `place`: something in the window that isn't a control has the
+ * keyboard (a question's box), and how many controls come before it: Tab goes on
+ * from there, to the question's own Yes, not back to the window's Close.
+ */
+export function wrapFocus(items, active, back, place = null) {
   if (!items.length) return null
   const i = items.indexOf(active)
+  if (i === -1 && place != null) return items[(back ? place - 1 + items.length : place) % items.length]
   if (back && i <= 0) return items[items.length - 1]
   if (!back && (i === -1 || i === items.length - 1)) return items[0]
   return null
@@ -108,3 +114,17 @@ export const FRESH_COPY_MS = 2000
 /** A question answers nothing in its first moments, so a double tap on what asked it doesn't. */
 export const ANSWER_AFTER_MS = 400
 export const answersNow = (openedAt, now) => now - openedAt >= ANSWER_AFTER_MS
+
+/**
+ * The control that asked a question, once the question is gone: itself while
+ * it is on the page, else the one drawn again in its place (a question often
+ * takes the place of its button): the only one near it with the same test id
+ * and the same words. null when there is none, or it can't be told which.
+ */
+export function askerAgain(asker, near = []) {
+  if (!asker) return null
+  if (asker.isConnected) return asker
+  const words = el => el.getAttribute('aria-label') || (el.textContent || '').trim()
+  const same = near.filter(el => el.tagName === asker.tagName && el.getAttribute('data-testid') === asker.getAttribute('data-testid') && words(el) === words(asker))
+  return same.length === 1 ? same[0] : null
+}

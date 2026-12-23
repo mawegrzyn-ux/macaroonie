@@ -307,7 +307,11 @@ test('copies and variations; switched off; delete refused while used inside anot
   // Switched off it leaves the list unless asked for.
   await ok(owner.patch(`/api/recipes/${copy.id}/active`, { is_active: false }))
   assert.ok(!(await ok(owner.get('/api/recipes'))).recipes.some(r => r.id === copy.id))
-  assert.ok((await ok(owner.get('/api/recipes?active=off'))).recipes.some(r => r.id === copy.id))
+  const off = await ok(owner.get('/api/recipes?active=off'))
+  assert.ok(off.recipes.some(r => r.id === copy.id))
+  // How many are switched off comes with either list: with every one off, the page still offers the choice.
+  assert.equal(off.switched_off, off.recipes.length)
+  assert.equal((await ok(owner.get('/api/recipes'))).switched_off, off.recipes.length)
   // The sauce is inside the burgers: not deleted.
   const del = await owner.delete('/api/recipes/' + sauce.id)
   assert.equal(del.status, 409)

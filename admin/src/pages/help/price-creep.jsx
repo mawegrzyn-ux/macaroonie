@@ -1,7 +1,7 @@
 // src/pages/help/price-creep.jsx
 // The Help page's "Price creep and cost alerts" section (inventory phase 7b,
 // 27 Nov 2026): the dishes a supplier price change took over their cost
-// target or limit, on Menu margins, Today, rules, Pepper's why_cost_changed
+// target or limit, on Menu margins, Home, rules, Pepper's why_cost_changed
 // and the reports. Help.jsx gathers every file in this folder (except
 // parts.jsx) and shows them by order, then id.
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
@@ -44,24 +44,23 @@ export function Section() {
         went up are named first.
       </P>
       <InfoBox>
-        A change of usual supplier, a supplier price switched off, a recipe change or a new menu price isn&apos;t a price
-        change: those are picked up within the hour by the regular look at dishes over their cost target (Today and your
-        rules still hear about them), but they make no cost alert.
+        A new menu price makes no alert, though it can take a dish over its target: that is picked up within the hour by the
+        regular look at dishes over their cost target, so Home and your rules still hear about it.
       </InfoBox>
       <H3>On Menu margins</H3>
       <P>
-        When dishes crossed and nobody has looked yet, a banner across the top of <strong>Menu margins</strong> says so,
+        When dishes crossed and nobody has looked yet, a line across the top of <strong>Menu margins</strong> says so,
         for the venue picked (or every venue on the group&apos;s prices): &quot;4 dishes crossed 35% since 1 Dec:
-        Chicken thighs up 12%&quot;. <strong>See them</strong> opens the list of the last 90 days (further back when an
-        alert nobody has seen yet is older): each dish at its venue and order type, its cost % before and after, the %
-        it crossed, what moved (each ingredient&apos;s cost per kg, litre or each before and after, and what that did
-        to one serving), where the change came from and who made it. With Costing manage, <strong>Mark as seen</strong>{' '}
-        (on the banner, or at the foot of the list) clears every one at the venue for everyone; the list keeps who saw
-        each one.
+        Chicken thighs up 12%&quot;. <strong>See them</strong> opens <strong>What price changes did</strong>, the last 90 days
+        (further back when an alert nobody has seen yet is older): each dish with a sentence (&quot;Its cost went from 33.0% to
+        36.2%, over its 35% limit&quot;), its venue and order type, what moved (each ingredient&apos;s cost per kg, litre or each
+        before and after, and what that did to one serving), where the change came from and who made it. With Costing manage,{' '}
+        <strong>Mark as seen</strong> on the line (it asks first) or at the foot of the list clears every one at the venue for
+        everyone; the list keeps who saw each one.
       </P>
-      <H3>Today, rules and Pepper</H3>
+      <H3>Home, rules and Pepper</H3>
       <P>
-        Today&apos;s <strong>dishes over the cost target</strong> card adds the same line and opens the list. If a new
+        Home&apos;s <strong>dishes over the cost target</strong> card adds the same line and opens the list. If a new
         dish crosses after you skipped or finished the card, it comes back; marking the alerts seen doesn&apos;t bring
         it back. A rule such as &quot;when a dish goes over
         35%, tell the owner&quot; now tells at the moment of the price change instead of within the hour, and still only
@@ -79,25 +78,25 @@ export function Section() {
       </P>
       <H3>Which prices the alerts follow</H3>
       <P>
-        On Menu margins, the <strong>Cost targets</strong> card has <strong>Price alerts follow</strong>. List prices
-        (the default) alerts when a supplier&apos;s price changes: the price each venue orders on. Last paid or average
+        On Menu margins, <strong>Cost targets</strong> has <strong>Price alerts</strong>. <strong>The list prices each venue
+        orders at</strong> (the default) alerts when a supplier&apos;s price changes. The last price paid or the average price
         paid alerts on what you actually paid: a delivery booked in dearer than before, or a credit note or a refused
         return that changes what the stock cost. On a paid basis a supplier&apos;s price list alone makes no alert
-        (nothing was paid yet). Today&apos;s dishes over target and rules about dishes over target follow the same
+        (nothing was paid yet). Home&apos;s dishes over target and rules about dishes over target follow the same
         prices, so they agree with the alerts.
       </P>
       <H3>More changes make an alert, and good news too</H3>
       <P>
         Besides a price typed in or a price list, an alert also comes from switching the usual supplier, switching a
         supplier price off or on or deleting it, and saving a recipe (more chicken in the platter). When a change takes
-        a dish back under the line it had crossed, that is an alert too, marked <strong>back under</strong> with a
-        green arrow; the banner counts those apart (&quot;1 dish back under&quot;).
+        a dish back under the line it had crossed, that is an alert too: its sentence says <strong>back under</strong>, and the
+        line counts those apart (&quot;2 dishes back under&quot;).
       </P>
       <H3>Snooze and notes</H3>
       <P>
-        In the list, each alert has <strong>Snooze to</strong> tomorrow, a week or a month: it leaves the banner and
-        Today until that day (Wake it brings it back). <strong>Add a note</strong> keeps what you found out (&quot;the
-        supplier says it falls in January&quot;) with your name. Both need Costing manage, and both are for the whole
+        In the list, <strong>Remind me later</strong> on an alert takes it off the line and Home until tomorrow, for a week or
+        for a month (<strong>Show it again now</strong> brings it back). <strong>Add a note</strong> keeps what you found out
+        (&quot;the supplier says it falls in January&quot;) with your name. Both need Costing manage, and both are for the whole
         group.
       </P>
       <H3>Reports and who sees what</H3>

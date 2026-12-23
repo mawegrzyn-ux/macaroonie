@@ -450,7 +450,7 @@ export default async function recipeRoutes(app) {
       const counts = { full: 0, partial: 0, none: 0 }
       for (const r of rows) counts[r.coverage]++
       return {
-        recipes: rows, counts,
+        recipes: rows, counts, switched_off: [...all.values()].filter(r => !r.is_active).length,
         venue: venue ? { id: venue.id, name: venue.name } : null,
         basis: ctx.basis, can: { manage: a.manage, costs: a.costs, prices: a.prices },
       }

@@ -1,67 +1,106 @@
 // src/components/recipes/shared.jsx
 //
 // What the Recipes page's parts share (inventory phase 1): money and units in
-// words, the coverage badge, the editor's pickers and the save body. The
-// costs themselves come from the API (shared/costing.js on the server); the
-// page never works a cost out (rule 12).
+// words, the coverage badge, the editor's pickers and the save body, and how
+// a view of the page is drawn (Frame, Fold). The costs themselves come from
+// the API (shared/costing.js on the server); the page never works a cost out
+// (rule 12). The page's sentences are recipeWords.js.
 
-import { useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, CircleDashed, AlertTriangle } from 'lucide-react'
+import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Field, inputCls, Segmented, useVenues } from '@/components/staff/shared'
-import { UNITS, fmtNum } from '@shared/procurement.js'
+import { useVenues } from '@/components/staff/shared'
+import { Btn, Chip, PageHeader, Pick, inputCls } from '@/components/kit'
 import { COVERAGE, BASES, perWord, pounds } from '@shared/costing.js'
+import { madeText, makesText, unitLabel } from './recipeWords'
 
 // pounds(): £0.26, £12.50; below a penny to four places (shared/costing.js, rule 12).
 export { COVERAGE, BASES, pounds }
 
-export const unitLabel = u => (u === 'portion' ? 'portion' : UNITS[u]?.label ?? u ?? '')
+export { madeText, makesText, unitLabel }
 
 /** "a portion", "a litre", "each" (perWord() in shared/costing.js). */
 export const perLabel = unit => (unit ? perWord(unit) : '')
 
-/** What a recipe makes, in words: "2 portions", "1.5 l". */
-export function makesText(r) {
-  if (!r) return ''
-  if (r.kind === 'prep') return r.yield_qty ? fmtNum(r.yield_qty) + ' ' + unitLabel(r.yield_unit) : 'Not set'
-  const p = Number(r.portions || 1)
-  return fmtNum(p) + (p === 1 ? ' portion' : ' portions')
-}
-
-/** What a cost is divided by, as the cost came back (after cooking's loss): "2 portions", "1.5 l". */
-export function madeText(makes, unit) {
-  if (makes == null || !unit) return ''
-  const m = Number(makes)
-  return unit === 'portion' ? fmtNum(m) + (m === 1 ? ' portion' : ' portions') : fmtNum(m) + ' ' + unitLabel(unit)
-}
-
-const COVERAGE_LOOK = {
-  full: { icon: CheckCircle2, cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  partial: { icon: AlertTriangle, cls: 'bg-amber-50 text-amber-900 border-amber-200' },
-  none: { icon: CircleDashed, cls: 'bg-muted text-muted-foreground border-border' },
-}
+const COVERAGE_TONE = { full: 'done', partial: 'due', none: 'plain' }
 
 export function CoverageBadge({ coverage, className }) {
-  const look = COVERAGE_LOOK[coverage] || COVERAGE_LOOK.none
-  const Icon = look.icon
   return (
-    <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap', look.cls, className)}
-      data-coverage={coverage}>
-      <Icon className="w-3.5 h-3.5" />{COVERAGE[coverage] || COVERAGE.none}
+    <span className={cn('inline-flex', className)} data-coverage={coverage}>
+      <Chip tone={COVERAGE_TONE[coverage] || 'plain'}>{COVERAGE[coverage] || COVERAGE.none}</Chip>
     </span>
   )
 }
 
 export function KindBadge({ kind }) {
+  return <Chip tone={kind === 'prep' ? 'info' : 'plain'}>{kind === 'prep' ? 'Prep' : 'Dish'}</Chip>
+}
+
+// ── How a view of the Recipes page is drawn ───────────────────
+
+/**
+ * One view of the page: its name, its sentence, its tools, then what it holds.
+ * `foot` stays on screen under it (the reader's Add).
+ */
+export function Frame({ title, says, tools, foot, wide = false, testid, children }) {
   return (
-    <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
-      kind === 'prep' ? 'bg-sky-50 text-sky-800' : 'bg-violet-50 text-violet-800')}>
-      {kind === 'prep' ? 'Prep' : 'Dish'}
-    </span>
+    <div className="h-full flex flex-col overflow-hidden" data-testid="recipes-page">
+      <PageHeader title={title} says={says || ' '}>{tools}</PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className={cn('space-y-4', wide ? 'max-w-6xl' : 'max-w-4xl')} data-testid={testid}>{children}</div>
+      </div>
+      {foot && <div className="shrink-0 border-t bg-background px-4 sm:px-6 py-3">{foot}</div>}
+    </div>
   )
 }
+
+export const Waiting = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
+
+export const HeadContext = createContext(null)
+/**
+ * For a part drawn inside the page's own header (Dishes, Options, Allergens,
+ * a dish's or an option's page): what the header says while it is on screen.
+ * title is words; says a sentence. Either may be left out.
+ */
+export function usePageHead({ title = null, says = null }) {
+  const set = useContext(HeadContext)
+  useEffect(() => {
+    if (!set) return undefined
+    set({ title, says })
+    return () => set({})
+  }, [set, title, says])
+}
+
+const opened = new Set()
+/**
+ * Something rarely needed: its name and what it holds or is set to, folded
+ * until tapped. Open once, it stays open on the next recipe for as long as
+ * the page is. `alert` is said on it while it is closed (not saved yet).
+ */
+export function Fold({ id, title, says, alert, onOpen, testid, className, children }) {
+  const [open, setOpen] = useState(() => opened.has(id))
+  const toggle = () => { if (open) opened.delete(id); else { opened.add(id); onOpen?.() } setOpen(!open) }
+  return (
+    <section className={cn('rounded-xl bg-muted', className)} data-testid={testid}>
+      {/* kit-ok: the whole row is one tap target */}
+      <button type="button" aria-expanded={open} onClick={toggle} data-testid={testid && testid + '-open'}
+        className="w-full flex items-center gap-2 px-4 py-2 min-h-[56px] text-left rounded-xl touch-manipulation hover:bg-accent">
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm font-extrabold">{title}</span>
+          {!open && alert && <span className="block text-sm text-amber-800">{alert}</span>}
+          {!open && !alert && says && <span className="block text-sm text-muted-foreground break-words">{says}</span>}
+        </span>
+        {open ? <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" /> : <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
+      </button>
+      {open && <div className="px-4 pb-4 pt-1 space-y-4">{children}</div>}
+    </section>
+  )
+}
+
+/** A row of a list that opens something, the whole of it to tap: drawn inside a list with divide-y. */
+export const rowCls = 'w-full text-left px-4 py-2 min-h-[56px] flex items-center gap-3 bg-background hover:bg-muted touch-manipulation disabled:hover:bg-background'
 
 /** Items (names and units, no prices) and prep recipes for the line pickers. */
 export function usePickers() {
@@ -116,24 +155,8 @@ export const sameObj = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 export const penceText = p => (p == null ? '' : (p < 0 ? '-£' : '£') + (Math.abs(p) / 100).toFixed(2))
 export const pctText = p => (p == null ? '' : Number(p).toFixed(1) + '%')
 
-const BAND_LOOK = {
-  good: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  watch: 'bg-amber-50 text-amber-900 border-amber-200',
-  over: 'bg-red-50 text-red-800 border-red-200',
-}
-export const bandCls = band => BAND_LOOK[band] || 'bg-muted text-muted-foreground border-border'
 const BAND_WORDS = { good: 'On target', watch: 'Over target', over: 'Over the limit' }
 export const bandWord = band => BAND_WORDS[band] || ''
-
-/** A cost % coloured against the targets: on target, over target, over the limit (BANDS in shared/costing.js). */
-export function BandBadge({ band, pct, className }) {
-  return (
-    <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums whitespace-nowrap', bandCls(band), className)}
-      data-band={band || 'none'}>
-      {pct == null ? '-' : pctText(pct)}<span className="sr-only"> {bandWord(band)}</span>
-    </span>
-  )
-}
 
 /**
  * A search box over a list, each match a 48 px row to tap (design rule 1):
@@ -147,25 +170,26 @@ export function SearchPick({ options, value, onChange, placeholder = 'Search', t
   return (
     <div className="space-y-1" data-testid={testid}>
       {picked && (
-        <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 min-h-[48px]">
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/40 pl-3 min-h-[48px]">
           <span className="flex-1 text-sm font-medium">{picked.name}</span>
-          {!disabled && <button type="button" onClick={() => onChange(null)} className="h-12 px-3 text-xs rounded-lg hover:bg-muted touch-manipulation">Change</button>}
+          {!disabled && <Btn kind="quiet" onClick={() => onChange(null)}>Change</Btn>}
         </div>
       )}
       {!picked && !disabled && (
         <>
-          <input className={cn(inputCls, 'h-12')} value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+          <input className={inputCls} value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
           {hits.length > 0 && (
             <div className="rounded-lg border divide-y overflow-hidden">
               {hits.map(o => (
-                <button key={o.id} type="button" onClick={() => { onChange(o.id); setQ('') }}
-                  className="w-full text-left px-3 min-h-[48px] flex items-center gap-2 hover:bg-muted touch-manipulation">
+                // kit-ok: the whole row is one tap target
+                <button key={o.id} type="button" onClick={() => { onChange(o.id); setQ('') }} className={rowCls}>
                   <span className="flex-1 text-sm">{o.name}</span>
-                  {o.hint && <span className="text-xs text-muted-foreground">{o.hint}</span>}
+                  {o.hint && <span className="text-sm text-muted-foreground">{o.hint}</span>}
                 </button>
               ))}
             </div>
           )}
+          {words.length > 0 && !hits.length && <p className="text-sm text-muted-foreground px-1">Nothing matches.</p>}
         </>
       )}
     </div>
@@ -175,20 +199,19 @@ export function SearchPick({ options, value, onChange, placeholder = 'Search', t
 /** "Soho, take out": a matrix cell's row and column in words. */
 export const cellWords = (row, col) => (row?.kind === 'stream' ? row.name + ' (' + row.venue_name + ')' : row?.name || '') + ', ' + String(col?.name || '').toLowerCase()
 
-/** The venue whose prices costs are at, and on which basis (Costing view only). */
-export function CostAt({ venueId, basis, onVenue, onBasis, testid = 'recipe-cost-at' }) {
+/** Every venue (the group's prices), or one. */
+export function VenuePick({ venueId, onVenue, className, testid = 'recipe-venue' }) {
   const { data: venues = [] } = useVenues()
   return (
-    <div className="flex flex-wrap items-end gap-3" data-testid={testid}>
-      <Field label="Costs at">
-        <select className={cn(inputCls, 'h-12 w-56')} value={venueId} onChange={e => onVenue(e.target.value)} data-testid="recipe-venue">
-          <option value="">The group's prices</option>
-          {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select>
-      </Field>
-      <Field label="Priced by" group>
-        <Segmented value={basis} onChange={onBasis} options={BASES.map(b => ({ value: b.key, label: b.label }))} className="[&>button]:h-12" testid="recipe-basis" />
-      </Field>
-    </div>
+    <Pick value={venueId} onChange={onVenue} label="Venue" className={className} data-testid={testid}
+      options={[{ value: '', label: 'Every venue' }, ...venues.map(v => ({ value: v.id, label: v.name }))]} />
+  )
+}
+
+/** Which price costs are worked out at (Costing view only): standard, last paid, average paid. */
+export function BasisPick({ basis, onBasis, className }) {
+  return (
+    <Pick value={basis} onChange={onBasis} label="Priced by" className={className} data-testid="recipe-basis"
+      options={BASES.map(b => ({ value: b.key, label: b.key === 'standard' ? 'Standard prices' : b.label }))} />
   )
 }

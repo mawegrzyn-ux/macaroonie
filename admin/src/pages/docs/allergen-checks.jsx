@@ -184,7 +184,9 @@ export function Section() {
       <P>
         Admin: <Mono>components/purchasing/allergens.jsx</Mono> (<Mono>QuoteAllergensModal</Mono>, lazy from{' '}
         <Mono>pages/Inventory.jsx</Mono>), <Mono>components/recipes/Allergens.jsx</Mono> (the tab, lazy at{' '}
-        <Mono>?tab=allergens&amp;check=</Mono>; <Mono>RecipeSuggestion</Mono>, lazy in the recipe editor). Pepper (
+        <Mono>?tab=allergens&amp;check=</Mono>; <Mono>RecipeSuggestion</Mono>, lazy in the recipe editor; its sentences are <Mono>marginWords.js</Mono>:{' '}
+        <Mono>differencesSay()</Mono>, <Mono>checkTodo()</Mono>, <Mono>acceptSays()</Mono>, and a test holds that none of them calls
+        a dish safe or free from anything). Pepper (
         <Mono>api/src/ai/tools/recipes.js</Mono>): <Mono>allergen_check</Mono> (read, Recipes view) and{' '}
         <Mono>read_product_allergens</Mono> (consequential, the card pins the reading; <Mono>modules: [&apos;purchasing_setup&apos;]</Mono>, so
         the connector, the supplier price record and <Mono>what_can_i_do</Mono> offer it on Purchasing setup manage, what its run
@@ -197,8 +199,8 @@ export function Section() {
         <Mono>shared/test/allergenCheck.test.mjs</Mono>, <Mono>api/test/allergen-checks.test.mjs</Mono>.
       </P>
       <P>
-        Phase 8b: the tab&apos;s <Mono>CaloriesCard</Mono> (keyed by its fingerprint), the Changed and Calories filters
-        (<Mono>&amp;changed=1</Mono>, Today&apos;s link), <Mono>RecipeCalories</Mono> in the editor&apos;s card, and purchasing&apos;s{' '}
+        Phase 8b: the tab&apos;s <Mono>CaloriesCard</Mono> (keyed by its fingerprint), the Changed and Calories picks of{' '}
+        <Mono>allergen-filter</Mono> (<Mono>&amp;changed=1</Mono>, Home&apos;s link), <Mono>RecipeCalories</Mono> in the editor&apos;s card, and purchasing&apos;s{' '}
         <Mono>EnergyForm</Mono> in <Mono>components/purchasing/units.jsx</Mono>. Reports: subject{' '}
         <Mono>recipes.calorie_checks</Mono>, Allergen checks&apos; <Mono>change</Mono> / <Mono>changed_at</Mono>, the energy
         fields on <Mono>purchasing.items</Mono>, starters <Mono>dishes_with_calorie_differences</Mono> and{' '}

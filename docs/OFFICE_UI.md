@@ -190,7 +190,7 @@ old names, so a page written before the kit has its look; new code imports from 
 | `PageHeader` | How a page opens (5.3) | `title`, `says` (the sentence), tools as children |
 | `Section` | Things that belong together | Heading, `hint`, `actions`; a tile |
 | `PageLink`, `EmptyPage` | The way to another page; nothing here yet | An empty page says what it is for and gives the first step as a button |
-| `Modal`, `Drawer` | Something to finish before going on | Escape and a tap beside it close it; once something was typed, chosen or added in it, they ask first. A window that knows whether it holds work says so with `dirty` (false for one that saves as it goes). The keyboard stays inside; it scrolls within 85% of the height |
+| `Modal`, `Drawer` | Something to finish before going on | Escape and a tap beside it close it; once something was typed, chosen or added in it, they ask first. A window that knows whether it holds work says so with `dirty` (false for one that saves as it goes). The keyboard stays inside; it scrolls within 85% of the height `saving` while its save is on its way: nothing closes it then, so a refusal is always seen. |
 | `SaveRow` | A section's Save | Says Not saved yet, Saved, or Not saved and why, beside the button. Give it `dirty` and leaving the page while something isn't saved asks first. `mine={false}` where sections share one save |
 | `Ask`, `ConfirmDelete` | A question before something that can't be undone | In the page; "Yes, ..." names the act. A double tap never answers it |
 | `Note`, `Chip`, `ErrorNote` | A line to read, a status, what went wrong | `tone`: late, due, done, info. A status always has its word |
@@ -314,7 +314,8 @@ hand-drawn controls from coming back while other sessions keep building.
 | 9 | Home, the dashboards and Reports with the report builder, Local info, and the plain forms (`FormSheet`) | Built 23 Dec 2026 |
 | 10 | Brand & web: the Website page by parts, publishing, the web address, the page builder, Brand & theme, Media, Reviews and the Booking widget | Built 23 Dec 2026 |
 | 11 | Store tech: tills and their set-up, devices, printing, the kitchen, order flows, kiosks, menu screens, receipts and the designers | Built 23 Dec 2026 |
-| 12 | Recipes, Menu margins and Stock; then, once the ordering pages are quiet, Purchasing as Supplier orders and Inventory as Items and prices | |
+| 12 | Recipes, Menu margins and Stock | Built 23 Dec 2026 |
+| 13 | Once the ordering pages are quiet: Purchasing as Supplier orders and Inventory as Items and prices | |
 
 **Budgets every step keeps:** the admin's main bundle under 6,291,456 bytes (the typeface is served as
 files, not bundled; heavy parts load lazily); no side scroll at 1015 px; every page still opens for

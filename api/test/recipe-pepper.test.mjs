@@ -86,7 +86,7 @@ test('read_recipes from pasted text: a card of what was read, drafts only on Con
   }
   const { card, conversation } = await call(owner, 'read_recipes', { text: 'Burger sauce\n600 ml mayonnaise\n1 tbsp yuzu kosho' }, [reader])
   assert.ok(card, 'a card to confirm')
-  assert.match(card.title, /Make 1 draft recipe/)
+  assert.match(card.title, /Add 1 draft recipe/)
   assert.ok(card.lines.some(l => /Burger sauce \(prep, makes 1 l\): 600 ml Mayonnaise/.test(l)))
   assert.ok(card.lines.some(l => /not matched, kept in its notes: 1 tbsp yuzu kosho/.test(l)))
   assert.ok(card.lines.some(l => /partly costed \(not checked yet\)/.test(l)))

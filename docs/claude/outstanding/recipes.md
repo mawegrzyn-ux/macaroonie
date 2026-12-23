@@ -144,3 +144,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **The menu editor's Make a recipe** works on a dish already saved on a menu (the editor's ids are made in the browser before saving); the editor says so. Link a dish for one venue sets that venue's any-order-type cell only.
 - This wave changed other areas' files: `api/src/routes/inventory.js`, `api/src/routes/purchasing.js`, `api/src/routes/purchaseReturns.js` (purchasing: the hook calls), `api/src/services/stockFoodCostSvc.js` and `api/test/support/fixtures/stock.mjs` (stock: the sweep's basis, the settings body), `api/src/services/recipeCoverageSvc.js` (`loadPickMix()`'s venues), `admin/src/pages/Menus.jsx` (menus: `DishRecipeLinks`), the report catalogue, work and starter files (`catalogue/recipes.js`, `work/recipes.js`, `starters/recipes.js`) (reports), `api/src/ai/tools/recipes.js` (pepper: `menu_margins` and `save_scenario` take a basis), and the shared `areas.json` (the new test file). Name them in the pull request's title.
 
+**766. Recipes and margins: what the redraw left** *(noted 23 Dec 2026, Counter step 12)*
+- `GET /recipe-links/dishes/:id/cost` takes no basis, so a dish's own steps are always at the standard prices, whichever prices Menu margins is worked out at. The window says so; the route needs `?basis=`.
+

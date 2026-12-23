@@ -172,6 +172,6 @@ test('variance: the returns term is the return moves, so actual leaves them out 
   const ev = explainVariance({ item: { name: 'Chicken', base_unit: 'g' }, row: r, returns: 1 })
   const ret = ev.find(e => e.kind === 'returned')
   assert.ok(ret, 'listed')
-  assert.match(ret.text, /^10 kg went back to the supplier \(1 return\): it is taken out of actual usage/)
+  assert.match(ret.text, /^10 kg went back to the supplier \(1 return\): it is taken out of what was used/)
   assert.equal(ret.page, '/purchasing?tab=returns')
 })

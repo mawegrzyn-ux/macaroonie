@@ -26,41 +26,47 @@ export function Section() {
         <strong>Stock</strong> (main menu, under Stock) shows what you have at each venue and is where you count it.
         Nothing on it is typed in as a stock level: what is on hand is worked out from what happened, the last
         approved count plus every delivery booked in, adjustment, waste and transfer since, less what sales took
-        off. Pick the venue at the top; the page has eight tabs: On hand, Usage, Variance, Counts, Waste, Transfers,
-        Adjustments and Settings.
+        off. The venue is the one in the bar at the top. The page has eight tabs: On hand, Usage, Variance, Counts, Waste,
+        Transfers, Adjustments and Settings, and the line under its name says how each stands (<em>42 items. 3 are below
+        par.</em>). How a figure is worked out is behind <strong>How this is worked out</strong> at the foot of a tab.
       </P>
       <InfoBox type="info">
         Sales are taken off by their recipes. Every few minutes Macaroonie works out what each dish sold on the
         till, the kiosks, online and on another till (Loyverse, Square) used, by the recipe it uses there (the
         takeaway version for a takeaway, the venue&apos;s own where it has one), with its options and a meal
-        deal&apos;s picks. So today&apos;s sales are taken off <strong>up to the last run</strong>: the On hand and
-        Usage tabs say when that was (<em>up to the last run at 14:05</em>). A dish with no recipe takes nothing off,
+        deal&apos;s picks. So today&apos;s sales are taken off <strong>up to the last run</strong>: How this is worked out, on the On hand and
+        Usage tabs, says when that was (<em>up to the last run at 14:05</em>). A dish with no recipe takes nothing off,
         and the Usage tab lists it.
       </InfoBox>
       <H3>On hand and an item&apos;s history</H3>
       <P>
-        <strong>On hand</strong> lists every item in use at the venue: what is on hand, what came in since the last
-        count (deliveries, adjustments, waste, transfers and what was sold), when it was last counted, which storage areas it is kept in, and <strong>Below par</strong> when it is
-        under the venue&apos;s par from its order lists. An item never counted here says <em>Not counted</em>. With
+        <strong>On hand</strong> opens with <strong>To do first</strong>: what is below zero, stock another venue has sent
+        here (Receive), a count half done (Carry on counting), a count waiting for approval, and what is below par (Show them).
+        There can&apos;t be less than nothing on a shelf, so an item <strong>below zero</strong> has a delivery not booked in, or a
+        recipe that takes too much: open its history to see which. Under To do first is
+        every item in use at the venue with what is on hand, the storage areas it is kept in, and{' '}
+        <strong>Below zero</strong>, or <strong>Below par</strong> when it is under the venue&apos;s par from its order lists.
+        All items, Below zero, Below par and Not counted narrow the list. An item never counted here says <em>Not counted</em>. With
         Costing view you also see what the stock is worth, at the average the venue paid for what it holds: each
         delivery or transfer in weighs against what was already on hand, and what went back to a supplier leaves at
         what was credited for it. Search by name, code or barcode; in the Macaroonie Office app
         the scan button reads a barcode.
       </P>
       <P>
-        Tap an item for its <strong>history</strong>: every delivery, approved count, adjustment, waste, transfer and
-        day of sales, newest first, each with what it changed and the balance after it. A day&apos;s sales are one line
+        Tap an item for the rest: its last count, what moved it since (deliveries, sales, waste, transfers, adjustments),
+        its par, and its <strong>history</strong>, every delivery, approved count, adjustment, waste, transfer and
+        day of sales, newest first, each with what it changed and what was left after it. A day&apos;s sales are one line
         (<em>Sales on Fri 27 Nov</em>) with how much went through the till, online and other tills. A count shows what it found against what was expected
-        then (for example <em>-2.1 kg on expected</em>). The balance starts at the item&apos;s first count.
+        then (for example <em>-2.1 kg on what was expected</em>). What was left starts at the item&apos;s first count.
       </P>
       <H3>Usage from sales</H3>
       <P>
         The <strong>Usage</strong> tab shows what sales took off at the venue over the days you pick (up to 31; the
-        last 7 to start with): each item with how much was used, how much of it went through the till, the kiosks,
-        online orders and other tills, and with Costing view what it was worth at what you paid for it. <strong>By
-        day</strong> shows each day on its own. Under them, <strong>Sold without a full recipe</strong> lists the
-        dishes that took nothing off (or not all they should), with why and how to fix each: no recipe linked, an
-        option with no rule, an online order&apos;s option renamed since, a unit with no size, a draft Pepper read
+        last 7 to start with). First comes what <strong>To fix</strong>: the dishes sold without a full recipe. Under
+        it, <strong>What sales took off</strong> is each item with how much was used, how much of it went through the till,
+        the kiosks, online orders and other tills, and with Costing view what it was worth at what you paid for it;
+        <strong> By day</strong> shows each day on its own. To fix lists the dishes that took nothing off (or not all they should), with why and how to fix each: no recipe linked, an
+        option that doesn&apos;t say what it adds, an online order&apos;s option renamed since, a unit with no size, a draft Pepper read
         in that nobody has checked (its items are taken off, but marked), an item with no price (its items are taken
         off, the cost isn&apos;t known). <strong>Left out</strong> lists open items typed in on the till, services,
         which need no recipe, and dishes no longer on any menu whose recipe isn&apos;t known. A dish taken off the
@@ -76,83 +82,91 @@ export function Section() {
       <P>
         A day is worked out again by itself when its sales change (a till that syncs late, an order cancelled,
         another till&apos;s line mapped), and every open day of the last two weeks is worked out again when a recipe,
-        a dish&apos;s link or an option rule is saved, when an inventory item&apos;s yield or the size of one of its
-        units changes, and when a menu is saved. Someone with Stock manage can press <strong>Recompute these
-        days</strong> (asked first) to work the days picked out again now, for example after fixing a recipe for an
+        a dish&apos;s link or what an option does is saved, when an inventory item&apos;s yield or the size of one of its
+        units changes, and when a menu is saved. Someone with Stock manage can press <strong>Work these days out again</strong> (under How this is worked out; it
+        asks first) to work the days picked out again now, for example after fixing a recipe for an
         older day. A day&apos;s sales are taken off at its last sale; a count taken in the middle of trading splits them
         (Counting while the restaurant is open).
       </P>
       <H3>Storage areas</H3>
       <P>
-        On the <strong>Settings</strong> tab, add the venue&apos;s storage areas (Walk-in, Dry store, Bar) and drag
-        them into the order you walk round in. Tap <strong>Items</strong> on an area to put its items in shelf
-        order (search to add one, drag to order, the cross to take one off, then Save). An item can be in two areas,
+        On the <strong>Settings</strong> tab, <strong>Storage areas</strong>, add the venue&apos;s areas (Walk-in, Dry store, Bar) and drag
+        them into the order you walk round in. Tap <strong>Add items</strong> on an area (or how many it has) to put its items in shelf
+        order (search to add one, drag to order, the cross to take one off, then Save changes). An item can be in two areas,
         for example chicken in the walk-in and in the line fridge: you count it in both and the count adds them up.
         Areas only order the count sheet; the stock is the venue&apos;s, so moving a box from one area to another is
         never recorded. An area can&apos;t be deleted while a count being taken has lines in it.
       </P>
       <H3>Counting</H3>
       <P>
-        On the <strong>Counts</strong> tab tap <strong>Start counting</strong>. A <strong>full count</strong> covers
+        Tap <strong>Count stock</strong> on the On hand tab, or open the <strong>Counts</strong> tab, and tap <strong>Start
+        counting</strong>. A <strong>full count</strong> covers
         every item at the venue (the ones in its areas and anything counted, delivered or adjusted there before). A
         <strong> key items</strong> count covers a short list you keep on the Settings tab (proteins, cheese, what
         goes missing) and leaves every other item&apos;s figure alone. Only one count can be taken at a venue at a
-        time, so everyone counting adds to the same sheet.
+        time, so everyone counting adds to the same sheet: while one is going, <strong>Carry on counting</strong> opens it.
       </P>
       <P>
-        The sheet goes area by area. Type what is on the shelf for each item, in whatever units it is easiest to
+        The sheet goes area by area, one item a row with a big box and its unit beside it. The bar at the top says how far
+        you are (<em>12 of 46 counted</em>) and whether everything is saved. Type what is on the shelf for each item, in whatever units it is easiest to
         count in: the item&apos;s standard units (kg or g, l or ml, each), its own units (a tray, a portion) or the
         supplier&apos;s packs (a case of 4 x 2.5 kg). Tap <strong>Another unit</strong> to count one item in
-        several, for example 2 cases, 3 trays and 400 g on one line; the total shows underneath. Each line saves
+        several, for example 2 cases, 3 trays and 400 g on one line; the total shows beside it. Each line saves
         by itself a moment after you type it (it says <em>Saved</em>), so there is no Save button on a count and
         nothing is lost if the phone goes to sleep. Two people can count two areas of the same count at the same
-        time. Tap <strong>Walk-in done</strong> when an area is finished; the tabs show how many of each area&apos;s
-        items are counted. Found something that isn&apos;t on the sheet? Search for it: it is counted in the area you
+        time. When an area is finished tap <strong>Done, next</strong>: it goes on to the next one nobody has done, and last to
+        what is kept in no area. Each area shows how many of its items are counted in it; an item kept in two areas is
+        counted in both, and its row says what was counted in the other. Found something that isn&apos;t on the sheet? Search for it: it is counted in the area you
         are in.
       </P>
       <P>
-        When everything is counted tap <strong>Submit the count</strong>. It first waits for every line still
-        saving (on a slow connection in the walk-in that can take a moment); if a line didn&apos;t save, it is
-        tried again, and if it still doesn&apos;t save the count isn&apos;t sent: the page names the line and its
-        area. Check the connection, or type the line again, then submit. In a full count, any item nobody
-        counted is listed: confirm them all as zero, or go back and count them. A count that was started by mistake
-        can be cancelled (asked twice). Someone with Stock view can open a count being taken to look, read only.
+        No signal in the walk-in? A line that didn&apos;t get through says <em>Not saved</em>, and so does the bar at the
+        top. It is sent again by itself when the connection is back, or tap <strong>Try again</strong>. What you typed
+        stays on the sheet, also when you leave the page and come back to it, or when the count was sent in from
+        another device meanwhile and is put back to counting. It goes when the app is closed or loaded again.
       </P>
       <P>
-        A count can be dated up to 14 days back. If an approved count at the venue is later than it, the sheet
-        says so: what that later count counted keeps its figures (on hand starts from each item&apos;s last count),
-        so this one only changes items the later one didn&apos;t count.
+        When everything is counted tap <strong>Send in the count</strong>. It first waits for every line still
+        saving; if one didn&apos;t save, it says so and the count isn&apos;t sent until it has. A line that can&apos;t be
+        saved as it is (its item was switched off, say) is named with the reason: put it right, or tap{' '}
+        <strong>Leave it out</strong>. In a full count, any item
+        nobody counted is listed: <strong>There is none of these. Send it in</strong> counts them as zero, or go back and
+        count them. A count that was started by mistake can be cancelled at the foot of the sheet (it asks first). Someone with Stock view can open a count being taken to look, read only.
+      </P>
+      <P>
+        A count is as at the moment it was started. If another count at the venue, for a later moment, is already approved
+        (a few items counted with Pepper meanwhile, say), the sheet says so: what that later count counted keeps its figures
+        (on hand starts from each item&apos;s last count), so this one only changes items the later one didn&apos;t count.
       </P>
       <H3>Counting on the phone</H3>
       <P>
         On the phone, open <strong>Stock count</strong> on the home screen: it shows the count being taken at your
         venue (or lets you start one), one column, area by area, with the scanner in the Macaroonie Office app to
-        find the line. Today&apos;s <em>Stock count due</em> and <em>Stock count to approve</em> cards open it at
-        that venue and count; a submitted count shows its review there, with Approve for whoever may.
+        find the line. Today&apos;s <em>Stock count due</em> and <em>Stock count to approve</em> cards open it at that venue and count; a count that was sent in shows its review there, with Approve for whoever may.
       </P>
       <H3>Expected against counted, and approval</H3>
       <P>
-        A submitted count shows, for each item, what was <strong>expected</strong> at the moment of the count (the
+        A count that was sent in opens with <strong>what differs</strong>, the biggest first: for each item what was <strong>expected</strong> at the moment of the count (the
         last approved count, plus deliveries and transfers in since, less waste, transfers out and what sales used by
         their recipes, with adjustments either way), what was <strong>counted</strong> and the
-        <strong> difference</strong>, biggest first; with Costing view the value of each difference and the total
-        missing, found and net. On hand doesn&apos;t change until the count is <strong>approved</strong>; then the
+        <strong> difference</strong>; with Costing view the value of each difference and the total missing, found and all
+        together. Items counted for the first time come after, and what matches is behind a button. On hand doesn&apos;t change until the count is <strong>approved</strong>; then the
         counted figures are the new starting point. An approved count is never changed: if it was wrong, count
-        again and the newer count replaces it. <strong>Back to counting</strong> sends a submitted count back to be
+        again and the newer count replaces it. <strong>Back to counting</strong> puts a count that was sent in back to be
         corrected.
       </P>
       <DataTable
         head={['Who', 'Can']}
         rows={[
           ['Stock view', 'See on hand, counts, the history and the settings. No values (those need Costing view as well; a delivery\'s value is its supplier\'s price, so it needs purchasing prices too).'],
-          ['Stock use', 'Start a count, count, submit it, cancel a count being taken.'],
-          ['Stock manage', 'Approve counts, send them back, adjust stock, and set up areas, key-item lists and the settings.'],
+          ['Stock use', 'Start a count, count, send it in, cancel a count being taken; log waste; send and receive transfers.'],
+          ['Stock manage', 'Approve counts, put them back to counting, adjust stock, and set up areas, key-item lists and the settings.'],
         ]}
       />
       <H3>Undoing an approval</H3>
       <P>
         Approved a count by mistake (the walk-in wasn&apos;t counted, the wrong venue)? Someone with Stock manage opens
-        it on the Counts tab and taps <strong>Undo the approval</strong>, says why and confirms. The count waits for
+        it on the Counts tab, taps <strong>Undo the approval</strong> and says why. The count waits for
         approval again, on hand goes back to what it was without it, and the stock periods it started or ended join up
         again. Fix it with <strong>Back to counting</strong>, or approve it again. Each undo is kept on the count with
         who and why. While a closed stock period starts or ends with the count, reopen that period on the Variance tab
@@ -160,13 +174,12 @@ export function Section() {
       </P>
       <H3>A second person and blind counts</H3>
       <P>
-        Two settings on the Settings tab, for the whole group. <strong>A second person approves</strong>: whoever
-        approves a count must be someone who neither counted a line of it nor submitted it. On a shared tablet the
+        Two settings under Settings, <strong>Counting rules</strong>, for the whole group. <strong>A second person approves</strong>: whoever
+        approves a count must be someone who neither counted a line of it nor sent it in. On a shared tablet the
         person is whoever switched in with their PIN, not the account the tablet is signed in as, so a manager who
         counted there can&apos;t approve the count from their own login, and another manager can approve it on the
         tablet. <strong>Blind counts</strong>: what is expected stays hidden while counting, on the count sheet and
-        on Pepper&apos;s count card, so people count what is really there rather than what the screen says; it shows
-        once the count is submitted.
+        on Pepper&apos;s count card, so people count what is really there rather than what the screen says; it shows once the count is sent in.
       </P>
       <InfoBox type="info">
         Blind counts hide the count&apos;s expected figure only. The On hand tab, an item&apos;s history and asking
@@ -175,27 +188,25 @@ export function Section() {
       </InfoBox>
       <H3>The count day</H3>
       <P>
-        On the Settings tab, <strong>Count days and pars</strong> sets the venue&apos;s count rota: for each day of
+        Under Settings, <strong>Count days</strong> is the venue&apos;s count rota: for each day of
         the week, no count, a full count, or a key-item list&apos;s count (Monday a full count, Thursday the proteins).
-        On a count day Home and the phone&apos;s Today show <em>Stock count due</em> until that day&apos;s count is
-        submitted: a full count, or for a key items day a count of its list (a full count does too). A few items
-        counted on their own, or told to Pepper, don&apos;t count as the day&apos;s count. A submitted count shows
+        On a count day Home and the phone&apos;s Today show <em>Stock count due</em> until that day&apos;s count is sent in: a full count, or for a key items day a count of its list (a full count does too). A few items
+        counted on their own, or told to Pepper, don&apos;t count as the day&apos;s count. A count that was sent in shows
         <em> Stock count to approve</em> to whoever may approve it.
       </P>
       <P>
         A count day nobody counted doesn&apos;t disappear at midnight: the next days show <em>Stock count
-        missed</em>, in the late group, until a count that covers it is submitted (a full count covers any day, a key
-        items count its own list&apos;s). Today looks back a week.
+        missed</em>, in the late group, until a count that covers it is sent in (a full count covers any day, a key
+        items count its own list&apos;s). Home and the phone&apos;s Today look back a week.
       </P>
       <P>
-        A key-item list is the group&apos;s, counted at any venue, or one venue&apos;s own: open a list and switch
-        on <strong>Only for</strong> this venue. Another venue doesn&apos;t see a venue&apos;s own list, can&apos;t
+        A key-item list is the group&apos;s, counted at any venue, or one venue&apos;s own: open a list and tick <strong>Only for</strong> this venue. Another venue doesn&apos;t see a venue&apos;s own list, can&apos;t
         count it, and its count days that used it are taken off. A key items count keeps its list as it was when the
         count started: an item added to the list while counting waits for the next count.
       </P>
       <H3>Counting while the restaurant is open</H3>
       <P>
-        A count is for its moment (when it was started, or the time you give). Two things used to be counted twice
+        A count is for the moment it was started. Two things used to be counted twice
         when that moment fell in the middle of a busy day, and no longer are:
       </P>
       <DataTable
@@ -211,10 +222,10 @@ export function Section() {
       </P>
       <H3>Who counted</H3>
       <P>
-        A count keeps the person who started it, counted each item, submitted and approved it, not only their sign-in
+        A count keeps the person who started it, counted each item, sent it in and approved it, not only their sign-in
         email: someone whose email changes is still the one who counted, so with the second person setting on they still
         can&apos;t approve their own count. On a shared tablet, staff with a <strong>till PIN</strong> can now count:
-        start a count, count items, finish an area and submit it. Approving it still needs an office PIN (Stock manage).
+        start a count, count items, finish an area and send it in. Approving it still needs an office PIN (Stock manage).
       </P>
       <P>
         A count told to Pepper in its chat takes only the numbers you said in that message, in digits (&ldquo;3 kg of
@@ -223,11 +234,12 @@ export function Section() {
       </P>
       <H3>Ordering up to par</H3>
       <P>
-        The same card (<strong>Count days and pars</strong>) says how the venue&apos;s order lists read their pars.
-        <strong> Order up to par</strong>: Fill to par and each line&apos;s Par button order the par less what is on hand
-        and what is on its way in time (orders and transfers in that arrive before the delivery after this one), in whole packs. What comes later is shown but not taken off. <strong>Order the
-        par</strong>: the par is ordered as it is. Left on its own it is up to par once the venue has an approved count,
-        and the par as it is before. On the order form each line shows on hand, on its way and what sales used in the
+        Settings, <strong>Limits and orders</strong>, <strong>Pars on order lists</strong> says what the venue&apos;s order lists
+        order when you fill them to par. <strong>Up to the par</strong>: Fill to par and each line&apos;s Par button order the par
+        less what is on hand and what is on its way in time (orders and transfers in that arrive before the delivery after this
+        one), in whole packs. What comes later is shown but not taken off. <strong>The whole par</strong>: the par is ordered as
+        it is, whatever is on the shelf. Until someone picks one it is the whole par until stock is counted at the venue, and up
+        to the par from then on; the setting says which it is now. On the order form each line shows on hand, on its way and what sales used in the
         last 7 days, and the form says which way its pars read. Up to par needs <strong>Stock view</strong>, since it
         uses what is on hand: for someone without it the order form, and Pepper, order the par as it is, and the form
         says so.
@@ -235,8 +247,9 @@ export function Section() {
       <H3>Adjustments</H3>
       <P>
         The <strong>Adjustments</strong> tab (Stock manage) is for what fits nothing else, such as stock found in
-        another venue&apos;s delivery or a correction. Find the item, choose <strong>Take off</strong> or
-        <strong> Add</strong>, the quantity in one of its units and a reason (needed), then Save. An adjustment is
+        another area, food used for the staff or a correction. Tap <strong>Put a figure right</strong>, find the item, choose
+        <strong> Take off</strong> or <strong>Add</strong>, how much in one of its units and why (needed). It says what on
+        hand becomes before you save, and when that is below zero it asks you to check the amount and its unit. An adjustment is
         never edited or deleted: <strong>Reverse</strong> adds the same quantity the other way, dated at the
         adjustment it reverses (the list says when it was reversed), so the two cancel out as if neither had been
         made. A count since the adjustment keeps its figure: it counted what was really there. Wasted stock goes on the
@@ -244,11 +257,11 @@ export function Section() {
       </P>
       <H3>Waste</H3>
       <P>
-        The <strong>Waste</strong> tab is where you log what was thrown away, and see each day&apos;s waste. Under
-        <strong> Log waste</strong> choose what it was: <strong>An item</strong> (a tray of chicken thighs, 6 limes),
-        <strong> A prep batch</strong> (half a kilo of curry paste) or <strong>A dish</strong> (2 burgers). Find it by
-        name (an item also by code or barcode), say how much in any of its units, tap the reason, and add a note or a
-        photo if it helps. Before you save, the form shows what it takes off stock and, with Costing view, what it was
+        The <strong>Waste</strong> tab is where you log what was thrown away, and see each day&apos;s waste. It takes three
+        steps: what, how much and why. Under <strong>Log waste</strong> choose what it was: <strong>An item</strong> (a tray of chicken thighs, 6 limes),
+        <strong> A prep batch</strong> (half a kilo of curry paste) or <strong>A dish</strong> (2 burgers). Tap it if it was wasted this
+        week already, or find it by name (an item also by code or barcode). Say how much in any of its units, tap the
+        reason, and add a photo or a note if it helps. Before you save, the form shows what it takes off stock and, with Costing view, what it was
         worth: a batch or a dish is broken into its ingredients by its recipe, so 2 burgers take off 2 patties, 2 buns
         and the sauce in them. A dish taken away or delivered can have a recipe of its own: pick the order type and the
         right recipe is used. Tap <strong>Log waste</strong>. Logging waste needs Stock use.
@@ -266,12 +279,11 @@ export function Section() {
       </InfoBox>
       <P>
         The day&apos;s list (pick another day with the date button or the arrows) shows every entry with its reason,
-        its kind, who logged it and when, what it took off and its value, and the day&apos;s total by kind. Made a
-        mistake? <strong>Undo</strong> takes an entry back on the same trading day (asked twice), for whoever logged
+        its kind, who logged it and when, what it took off and its value, and the line at the top adds the day up. Made a mistake? <strong>Undo</strong> takes an entry back on the same trading day (it asks first), for whoever logged
         it or someone with Stock manage; it stays on the list marked <em>Undone</em>. Once the trading day is over,
         someone with Stock manage can <strong>Reverse</strong> it instead: a second entry the other way, dated with the
         first, so a count since keeps its figure (added up, the mistake and its reversal count as nothing). Under the
-        list, <strong>The last seven days</strong> adds waste up by reason, kind, item or person. When some of what
+        list, <strong>Seven days</strong> adds waste up by reason, kind, item or person. When some of what
         an entry took off has no price paid at the venue yet, its value covers the rest and the line says so. On a
         shared tablet waste is logged, undone and photographed only for the tablet&apos;s own venue.
       </P>
@@ -280,15 +292,15 @@ export function Section() {
         Every reason is one of the three kinds WRAP uses for food waste in hospitality: <strong>spoilage</strong> (gone
         off or out of date before it was used), <strong>preparation</strong> (lost in the kitchen: trim, made too much,
         dropped, burnt, a dish made and not served) and <strong>plate</strong> (what guests leave or send back). The
-        group starts with nine reasons. On the <strong>Settings</strong> tab (Stock manage) add your own with their
-        kind, change one or switch one off (the pencil, then <strong>Save</strong>), or drag them into the order the
+        group starts with nine reasons. Under Settings, <strong>Waste reasons</strong> (Stock manage), add your own with their
+        kind, change one or stop offering one (the pencil, then <strong>Save changes</strong>), or drag them into the order the
         waste form shows them. A reason already used is switched off rather than deleted, so past waste keeps its
         reason.
       </P>
       <H3>Dishes voided on the till as wasted</H3>
       <P>
         When a dish is voided on the till after it was made and marked as wasted, it is waste already: it shows on the
-        Waste tab by itself, marked <em>Till void</em> with its check number and the void&apos;s reason, broken into its
+        Waste tab by itself, marked <em>Voided on the till</em> with its check number and the void&apos;s reason, broken into its
         ingredients by its recipe and taken off stock. Don&apos;t log it again, and it can&apos;t be undone here: the
         till keeps its record. A void&apos;s reason counts under your waste reason of the same name (so
         <em> Sent back by a guest</em> is plate waste); any other reason counts as preparation. Test sales made on the
@@ -299,15 +311,16 @@ export function Section() {
       </P>
       <H3>Transfers between venues</H3>
       <P>
-        The <strong>Transfers</strong> tab moves stock from one of your venues to another in two steps. Under
-        <strong> Send stock</strong> pick the venue it goes to, add the items with how much of each in any of their
+        The <strong>Transfers</strong> tab moves stock from one of your venues to another in two steps. Tap
+        <strong> Send stock</strong>, pick the venue it goes to, add the items with how much of each in any of their
         units, and tap <strong>Send</strong>: it leaves this venue&apos;s stock at once and shows under
         <em> Sent from here, on its way</em>. At the other venue it shows under <em>On its way here</em>, and on
         Home and the phone&apos;s Today as <em>Transfer to receive</em>. Tap <strong>Receive</strong>, say what
-        actually arrived of each item (it starts as what was sent) and tap <strong>Receive it</strong>. If less
-        arrived, the difference is kept on the transfer as <em>lost in transit</em>: the sending venue lost it, and
+        actually arrived of each item (it starts as what was sent) and tap <strong>Receive it all</strong>. If less
+        arrived the button says <strong>Receive it, the rest is lost</strong>, and the difference is kept on the transfer
+        as <em>lost on the way</em>: the sending venue lost it, and
         the receiving venue gets only what came. A transfer still on its way can be cancelled at the venue that sent
-        it (asked twice): the stock comes back there. Sending, receiving and cancelling need Stock use.
+        it (it asks first): the stock comes back there. Sending, receiving and cancelling need Stock use.
       </P>
       <P>
         A transfer is valued at the sending venue&apos;s average paid when it is sent (what came to it by transfer
@@ -317,16 +330,16 @@ export function Section() {
       </P>
       <H3>A transfer that arrives in parts, changed or sent by mistake</H3>
       <P>
-        When only part of a transfer has arrived, type in what came and tap <strong>Part arrived: the rest is still
+        When only part of a transfer has arrived, type in what came and tap <strong>More is still
         coming</strong>: what came is in this venue&apos;s stock at once, and the transfer stays on its way with what
-        is still to come beside each item. When the rest arrives, open it again and tap <strong>Receive it: nothing
-        more is coming</strong>; whatever never came is then lost in transit at the sending venue.
+        is still to come beside each item. When the rest arrives, open it again and receive it;
+        whatever never came is then lost on the way, at the sending venue.
       </P>
       <P>
         Until anything of it has arrived, the sending venue can <strong>Change it</strong>: where it goes, the items
         and how much. It keeps its number and the time it was sent. <strong>Cancel the transfer</strong> asks which:
-        <em> the stock comes back here</em> (it went and came back: it is back from the moment you cancel), or
-        <em> it was a mistake: it never left</em>, which takes it off both venues&apos; stock as if it was never
+        <em> it comes back here</em> (it went and came back: it is back from the moment you cancel), or
+        <em> it was a mistake</em> (it never left), which takes it off both venues&apos; stock as if it was never
         entered, so a count at the sending venue in between keeps its figure. Once part of it has arrived, cancelling
         brings back only what hadn&apos;t.
       </P>
@@ -340,7 +353,8 @@ export function Section() {
       <H3>Waste on the phone</H3>
       <P>
         In the Macaroonie Office app or on the phone, the <strong>Waste</strong> tile opens the same form in one
-        column, with <strong>Add a photo</strong> taking a picture with the camera, and today&apos;s waste at the
+        column, with <strong>Add a photo</strong> taking a picture with the camera (if a photo doesn&apos;t get
+        through, the entry is logged without it and says so), and today&apos;s waste at the
         venue under it with Undo for what you logged.
       </P>
       <H3>Pepper and reports</H3>
@@ -362,8 +376,8 @@ export function Section() {
         manage reverses it). Ask <em>what did we waste this week?</em> for waste by reason, kind, item or person. Pepper
         can send stock to another venue (<em>send 2 trays of chicken to Leeds</em>) and receive a transfer (<em>the
         rice from Soho came, but 2 limes short</em>), each confirmed first. Reports have <strong>Waste</strong> (each
-        item of each entry, till voids marked wasted included) and <strong>Stock transfers</strong> (sent, received,
-        lost in transit), with the starters <strong>Waste by reason this week</strong> and <strong>Transfers in
+        item of each entry, till voids marked wasted included) and <strong>Stock transfers</strong> (sent, received
+        and what was lost on the way, which the report calls Lost in transit), with the starters <strong>Waste by reason this week</strong> and <strong>Transfers in
         transit</strong>. A row of the Waste report opens the Waste tab on its trading day with that entry picked
         out.
       </P>
@@ -386,55 +400,56 @@ export function Section() {
       <DataTable
         head={['Figure', 'What it is']}
         rows={[
-          ['Actual usage', 'The opening count, plus what was received and sent here from another venue, less what was sent away (and lost on the way), less what went back to the supplier on a return, less the closing count.'],
-          ['Theoretical', 'What sales took off by their recipes in the period (the Usage tab). Late sales from a closed period that landed here are marked.'],
-          ['Waste', 'Waste logged, and dishes voided on the till as wasted.'],
-          ['Variance', 'Actual less theoretical: above zero, more was used than sales explain.'],
-          ['Unexplained', 'The variance less waste and adjustments (an adjustment says why, so it explains its part). This is what the counts found against what the documents say.'],
+          ['Used', 'The opening count, plus what was received and sent here from another venue, less what was sent away (and lost on the way), less what went back to the supplier on a return, less the closing count.'],
+          ['Sales took', 'What sales took off by their recipes in the period (the Usage tab). Late sales from a closed period that landed here are marked.'],
+          ['Wasted', 'Waste logged, and dishes voided on the till as wasted.'],
+          ['Variance', 'What was used less what sales took: above zero, more was used than sales explain.'],
+          ['Not explained', 'The variance less waste and adjustments (an adjustment says why, so it explains its part). This is what the counts found against what the documents say.'],
         ]}
       />
       <P>
-        Items are listed by pounds of unexplained loss, biggest first, each with its share of the venue&apos;s food and drink
-        sales (<em>0.8 pts of food and drink sales</em>), and the ones over the band are marked <strong>Flagged</strong>
-        (<strong>Over</strong> when more was found than expected). <strong>Only flagged</strong> narrows the list. At
-        the top, <strong>Food cost</strong> shows the actual food cost % (what was used, over net food sales) beside
-        the theoretical (what sales took), the gap between them in points, and whether the unexplained loss is over
-        the venue band. <strong>Drink cost</strong> has a row of its own when drinks were sold or used (Food cost and
+        The items are a table, what is missing most in pounds first: what was used, what sales took, what was wasted, what
+        isn&apos;t explained (<em>1.2 kg missing</em>, or <em>over</em> when more was found than expected) and what that is
+        worth. The ones over your limits are marked <strong>Too much missing</strong> or <strong>Too much over</strong>, and
+        <strong> Flagged</strong> shows only those. At the top is what isn&apos;t explained as a share of food and drink sales,
+        and whether it is over your limit (the line under the page&apos;s name says so too when no single item is flagged), then
+        <strong> Food cost, what was used</strong> as a share of net food sales, beside{' '}
+        <strong>Food cost by the recipes</strong> (what sales took) and the gap between them in points. Books and reports call
+        the two actual and theoretical food cost. <strong>Drink cost</strong> has a row of its own when drinks were sold or used (Food cost and
         drink cost apart, below).
         Pounds need Costing view; the food cost % and shares of sales need Till reports view as well, in reports
         too (an item&apos;s share of food sales needs both, and whether a period was over the band needs Till
         reports view).
       </P>
       <P>
-        In the period running since the last full count, an item has actual usage only once it is counted again: a
-        key-item count of the item is enough. The actual food cost % and the gap are shown only when every item
-        sales used has actual usage (both sides then cover the same items), so in that period they wait for the next
-        full count: the tile says <em>not known yet</em> and how many items aren&apos;t counted; the theoretical food
-        cost shows all the time. <strong>Key items</strong> shows what each key-item count found
+        In the period running since the last full count, what an item used is known only once it is counted again: a
+        key-item count of the item is enough. The food cost of what was used and the gap are shown only when that is known for every item
+        sales took (both sides then cover the same items), so in that period they wait for the next
+        full count: it says <em>Not known yet</em> and how many items aren&apos;t counted. The food cost by the recipes
+        shows all the time. <strong>Key items</strong> shows what each key-item count found
         against the documents since the count before it, for the last two weeks, so a daily count of proteins gives
         a daily figure. <strong>By venue</strong> shows one item at every venue (<em>which site loses most on
         chicken</em>), at each venue&apos;s latest period or since its last full count.
       </P>
       <H3>Why an item is out</H3>
       <P>
-        Tap an item for its figures and <strong>Why it may be</strong>: what the documents say about it in the
+        Tap an item for what isn&apos;t explained, <strong>Why it may be</strong> and its figures: what the documents say about it in the
         period, each with where to put it right. Dishes sold without a recipe that may use it (by their names),
         deliveries changed after the count, on hand going below zero (a delivery not booked in, or a recipe taking
         too much off), a unit that changed, waste logged, adjustments, transfers not received yet, goods returned to
-        the supplier (taken out of actual usage, so not loss), late sales from a closed period, and remakes the kitchen
-        logged (they aren&apos;t taken off as usage yet). <strong>Between its
+        the supplier (taken out of what was used, so not loss), late sales from a closed period, and remakes the kitchen
+        logged (what they used isn&apos;t taken off yet). <strong>Between its
         counts</strong> shows the item&apos;s figures between each pair of its counts in the period.
       </P>
       <H3>Closing and reopening a period</H3>
       <P>
-        Someone with Stock manage closes a period with <strong>Close the period</strong> (asked first). Closing
+        Someone with Stock manage closes a period with <strong>Close the period</strong> (it asks first). Closing
         freezes its figures, like a Z on the till: they stay as they were, whatever changes later. Its trading days
         are closed too, so usage from sales never works them out again: a sale that reaches a closed day late (a
-        till or hub that synced the next morning) counts in the next open period instead, marked <em>late sales in
-        it</em>, which makes that period look a little better and the closed one a little worse.
+        till or hub that synced the next morning) counts in the next open period instead, marked <em>Has late sales in it</em>, which makes that period look a little better and the closed one a little worse.
         Only the sales that came late are in it: a recipe changed since the period was closed is not. They are also in the day&apos;s own
         dish figures (the Sold tab on Menu margins, the Dish sales report and the week&apos;s food cost).
-        <strong> Reopen</strong> needs a note saying why; it works the period&apos;s days out again from the sales,
+        <strong> Open it again</strong> needs a note saying why; it works the period&apos;s days out again from the sales,
         late ones in them, and its figures follow the documents until it is closed again. A period can&apos;t be
         reopened while a later period at the venue is closed: reopen that one first. While usage from sales is being
         worked out for the venue (every few minutes, for a moment), closing and reopening say so: try again in a
@@ -448,19 +463,19 @@ export function Section() {
       </InfoBox>
       <H3>Reviewing flagged items</H3>
       <P>
-        When a closed period has flagged items nobody has looked at, Today shows <strong>Variance to review</strong>
-        to people with Stock manage. Open the item, see why it may be, and tap <strong>Mark as reviewed</strong>
-        (with what you found, if you like). Once every flagged item is reviewed it leaves Today.{' '}
+        When a closed period has flagged items nobody has looked at, Home and the phone&apos;s Today show <strong>Variance to review</strong>{' '}
+        to people with Stock manage. Open the item, see why it may be, and tap <strong>Mark as reviewed</strong>{' '}
+        (with what you found, if you like). Once every flagged item is reviewed it goes from there.{' '}
         <strong>Not reviewed after all</strong> asks first, as it takes the review and its note away. Without Stock
         manage the tab is view only (it says so): the figures show, but closing, reopening and reviewing don&apos;t.
         <strong> By venue</strong> shows a closed period&apos;s items as they were flagged when it was closed.
       </P>
       <H3>The variance band</H3>
       <P>
-        Settings has the <strong>Variance band</strong> (Stock manage): a venue is over the band when its
-        unexplained loss in a period is more than a number of points of its net food and drink sales (1 by default), and an
-        item is flagged when its unexplained loss, or gain, is over a share of what sales took (3%) and over a sum in
-        pounds (£50).
+        Settings, <strong>Limits and orders</strong> has the limits, also called the band (Stock manage): a venue is flagged when
+        more than a share of its net food and drink sales in a period can&apos;t be explained (1% by default), and an
+        item when what isn&apos;t explained, missing or over, is more than a share of what sales took (3%) and more than a sum
+        in pounds (£50).
       </P>
       <P>
         Ask Pepper <em>what was our food cost last week against theoretical?</em> or <em>where are we losing
@@ -478,8 +493,8 @@ export function Section() {
         same for drinks. Retail goods are in neither, on either side: not their sales, nor the stock they took. A
         dish counts as a drink when it sits in a menu section that holds drinks. The first guess comes from the
         section&apos;s name (<em>Wine</em>, <em>Hot drinks</em>, <em>Cocktails</em>), else its menu&apos;s name.
-        Someone with Costing manage puts it right at the bottom of <strong>Menu margins</strong>, in the{' '}
-        <strong>Drinks</strong> card: tick the sections that are drinks and press <strong>Save</strong>. The last two
+        Someone with Costing manage puts it right on <strong>Menu margins</strong>, <strong>Cost targets</strong>, under{' '}
+        <strong>Drinks</strong> at its foot: tick the sections that are drinks and press <strong>Save</strong>. The last two
         weeks are worked out again within minutes; a closed period keeps what it was closed with.
       </P>
       <P>
@@ -490,21 +505,21 @@ export function Section() {
       <H3>Food cost week by week</H3>
       <P>
         The <strong>Food cost</strong> card on a dashboard (Add a card, Stock and costing) shows it a week at a time
-        (for people with Costing view and Till reports view). Cash-up shows the cash only, not food cost. <strong>Theoretical, this week</strong> is what the week&apos;s sales should have used
+        (for people with Costing view and Till reports view). Cash-up shows the cash only, not food cost. <strong>By the recipes, this week</strong> is what the week&apos;s sales should have used
         by their recipes, as a share of its net food sales; dishes sold without a full recipe make it read low, and so
-        do open items and dishes no longer on a menu (their sales count, with nothing to cost them by): the card says
-        how many of each. <strong>Counted</strong> needs a full count at both ends, and a week rarely starts and
+        do open items and dishes no longer on a menu (their sales count, with nothing to cost them by): <strong>How this is worked out</strong> on the card says
+        how many of each. <strong>Counted</strong> needs a full count at the start and the end, and a week rarely starts and
         ends on a count: the card shows the actual of the stock period
         that covers the whole week (and says it is the period&apos;s figure, not the week&apos;s), else the latest
-        closed period, named with its dates. With neither, it says it needs a full count at both ends. Drinks have
+        closed period, named with its dates. With neither, it says it needs a full count at the start and the end. Drinks have
         the same figures under food.
       </P>
       <H3>A week between counts: the estimate</H3>
       <P>
         Most weeks fall between counts, so the card also gives an <strong>Estimate, this week</strong>, in a dashed
-        box and with <em>about</em> before the figure: it is never a counted figure. It starts from the week&apos;s theoretical cost,
+        box and with <em>about</em> before the figure: it is never a counted figure. It starts from the week&apos;s cost by the recipes,
         adds waste and takes off stock adjustments, and adds the week&apos;s part of the losses your counts found,
-        spread evenly over the days between them. The line under it says each part in pounds and what it rests on:
+        spread evenly over the days between them. How this is worked out says each part in pounds and what it rests on:
       </P>
       <DataTable
         head={['It rests on', 'When', 'How firm it is']}
@@ -536,24 +551,24 @@ export function Section() {
         start on a Monday that is still last week, and each card names its week.
       </P>
       <P>
-        Home shows the week&apos;s theoretical food cost (and drinks) among the day&apos;s figures at the top, to people with
-        Costing view and Till reports view. It opens the Sold tab.
+        Home shows the week&apos;s food cost by the recipes (and drinks) among the day&apos;s figures at the top, to people with
+        Costing view and Till reports view. It opens Menu margins at Sold.
       </P>
       <P>
         The Overview has a <strong>Stock</strong> card (Change the layout, Add a card): each venue in a line with what
         waits (counts to approve, transfers to receive, flagged items to review), when it was last fully counted and,
-        with Costing view and Till reports view, this week&apos;s theoretical food cost and the latest actual.
+        with Costing view and Till reports view, this week&apos;s food cost by the recipes and the latest counted one.
         This week is the venue&apos;s trading week: a trading day runs from the till&apos;s day start (04:00 when
         the venue has no till settings) to the next, so between midnight and the day start on a Monday the card
         still shows last week, which that night&apos;s sales and waste belong to.
       </P>
       <H3>Dishes over their cost target, and set-up gaps</H3>
       <P>
-        Today shows <strong>Dishes over the cost target</strong> to people with Costing view when dishes on a
+        Home and the phone&apos;s Today show <strong>Dishes over the cost target</strong> to people with Costing view when dishes on a
         venue&apos;s live menus cost more than the target on Menu margins (at today&apos;s supplier prices, at the order
         type where each is worst): the dearest first, and how many are over the limit. It opens Menu margins at the
         venue. Home suggests the set-up still missing to whoever manages it: no storage areas at a venue (Stock, opening
-        Stock&apos;s Settings), best sellers with no recipe (Recipes, opening the Recipes page on what isn&apos;t costed),
+        Stock&apos;s Settings), best sellers with no recipe (Recipes, opening What to fix on the Recipes page),
         and inventory items used in recipes with no supplier price (Purchasing setup, opening Inventory). An item counts
         as having no price when it has no supplier price that is switched on from a supplier that is switched on, and
         no delivery booked in: the same test Menu margins costs by. Someone who manages Purchasing setup is offered it
@@ -606,7 +621,7 @@ export function Section() {
       <DataTable
         head={['Where', 'What']}
         rows={[
-          ['Stock, Settings, Suggested orders', 'The buffer: a share of the forecast added on top (10% unless you change it). Stock manage.'],
+          ['Stock, Settings, Limits and orders', 'Suggested orders: how much more than the forecast to order, to be safe (the buffer; 10% unless you change it). Stock manage.'],
           ['Reports, Suggested orders', 'Every suggestion beside what was placed with the supplier (as the purchase orders stand, after any change, split or cancellation) and what arrived, and, once its days have passed, what was really used against the forecast. The starter How good are the suggested orders sums it up by item (add the supplier as a column with Purchasing view). Stock view shows the suggestions and the forecast; what the restaurant order did with them (its supplier, what was placed and received, who and when) needs Purchasing view as well, as on Restaurant orders.'],
           ['Pepper', 'Ask "what should we order from Brakes?": suggested_order gives each item\'s packs and why. It orders nothing; ask it to fill the order with those quantities, then check and place it.'],
         ]}
@@ -619,9 +634,9 @@ export function Section() {
       <P>
         A return to the supplier (Purchasing, a delivery&apos;s <strong>Return items</strong>: see Purchasing, Returns to
         the supplier and credit notes) takes the goods off stock at the venue the moment it is made, or at the
-        delivery&apos;s time when they went back with the driver. On hand says <em>returned</em> beside the item, its
-        history shows the return (valued at what was paid, for people who see purchasing prices), a count&apos;s expected
-        figure leaves it out, and variance takes it out of actual usage. Cancelling a return puts the stock back as it
+        delivery&apos;s time when they went back with the driver. The item&apos;s page on On hand says what was <em>returned to
+        suppliers</em> since its count, its history shows the return (valued at what was paid, for people who see purchasing prices), a count&apos;s expected
+        figure leaves it out, and variance takes it out of what was used. Cancelling a return puts the stock back as it
         was; a refused one stays off (the goods went).
       </P>
     </section>
