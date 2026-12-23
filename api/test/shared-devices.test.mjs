@@ -209,7 +209,7 @@ test('a supervisor switched in on an approver\'s device sends the order for appr
 
   const place = await owner.post(`/api/purchasing/orders/${draft.id}/submit`, {}, h)
   assert.equal(place.status, 403, 'placing with the supervisor\'s PIN is refused')
-  assert.equal(place.json.error, 'Your role doesn\'t have access to Purchasing approval.')
+  assert.equal(place.json.error, 'Only someone with Purchasing approval can do that. Send the order for approval instead.')
 
   const asked = await ok(owner.post(`/api/purchasing/orders/${draft.id}/request`, {}, h), 'sent for approval')
   assert.equal(asked.requested_by, SUP + '@test.local', 'the person who gave the PIN, not the device account')

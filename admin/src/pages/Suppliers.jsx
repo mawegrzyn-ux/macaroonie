@@ -379,7 +379,7 @@ function OptionalTime({ value, onChange, disabled, label }) {
   const list = v && !opts.includes(v) ? [v, ...opts] : opts
   return (
     <select value={v} disabled={disabled} aria-label={label} onChange={e => onChange(e.target.value || null)}
-      className="h-11 rounded-lg border bg-background px-2 text-sm tabular-nums touch-manipulation disabled:opacity-50">
+      className="h-12 rounded-lg border bg-background px-2 text-sm tabular-nums touch-manipulation disabled:opacity-50">
       <option value="">Any</option>
       {list.map(t => <option key={t} value={t}>{t}</option>)}
     </select>

@@ -134,7 +134,7 @@ export function StockControl({ quote, today, canMark, onChanged, className }) {
             <DateButton value={date} min={tomorrow} onChange={setDate} label="First day it can be delivered again" />
             {quick.map(([label, d]) => (
               <button key={label} type="button" onClick={() => setDate(d)} data-testid="stock-quick"
-                className={cn('h-11 px-3 rounded-lg border text-sm touch-manipulation', date === d ? 'bg-primary/10 border-primary' : 'hover:bg-muted')}>
+                className={cn('h-12 px-3 rounded-lg border text-sm touch-manipulation', date === d ? 'bg-primary/10 border-primary' : 'hover:bg-muted')}>
                 {label}
               </button>
             ))}

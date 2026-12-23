@@ -20,6 +20,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { as, ok, closeApp, sql } from './support/app.mjs'
+import { sendPoEmails } from './support/poEmails.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { runner, rowsOf } from './support/reports.mjs'
@@ -56,7 +57,9 @@ async function placed(item, supplierId, date, qty = 1) {
   const list = await listOf('Late list ' + Math.random().toString(36).slice(2, 8), [item])
   const o = await ok(owner.post('/api/purchasing/orders', { venue_id: V, list_id: list.id }), 'draft')
   await ok(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: [{ item_id: item.id, qty }] }), 'lines')
-  return (await ok(owner.post(`/api/purchasing/orders/${o.id}/submit`, { suppliers: { [supplierId]: { delivery_date: date } } }), 'placed')).purchase_orders[0]
+  const po = (await ok(owner.post(`/api/purchasing/orders/${o.id}/submit`, { suppliers: { [supplierId]: { delivery_date: date } } }), 'placed')).purchase_orders[0]
+  await sendPoEmails(ids.a)
+  return po
 }
 /** Moves an order to another day (a past one, say), made long enough ago for an earlier send time. */
 const setDay = (po, date) => sql`
@@ -153,11 +156,14 @@ test('emailed: judged when it goes, not when the email fails; emailing it again 
   let r = await judged(po.id)
   assert.equal(r.status, 'to_send')
   assert.deepEqual([r.first_sent_at, r.deadline_at, r.sent_late], [null, null, null])
-  assert.equal((await owner.post(`/api/purchasing/pos/${po.id}/send`)).status, 422, 'Email again: still down')
+  await ok(owner.post(`/api/purchasing/pos/${po.id}/send`), 'asked again')
+  assert.equal((await sendPoEmails(ids.a)).failed, 1, 'Email again: still down')
+  assert.equal((await judged(po.id)).status, 'to_send')
   assert.equal((await judged(po.id)).sent_late, null, 'a failed email judges nothing')
 
   failMail = false
   await ok(owner.post(`/api/purchasing/pos/${po.id}/send`), 'emailed')
+  await sendPoEmails(ids.a)
   r = await judged(po.id)
   assert.equal(r.status, 'sent')
   assert.equal(r.sent_late, false)
@@ -167,6 +173,7 @@ test('emailed: judged when it goes, not when the email fails; emailing it again 
   // Its day put back in the past, then emailed again: the first send stands.
   await sql`UPDATE purchase_orders SET delivery_date = ${day(-3)}::date WHERE id = ${po.id}`
   await ok(owner.post(`/api/purchasing/pos/${po.id}/send`), 'emailed again')
+  await sendPoEmails(ids.a)
   const again = await judged(po.id)
   assert.equal(again.sent_late, false)
   assert.equal(ms(again.first_sent_at), ms(r.first_sent_at))
@@ -181,6 +188,7 @@ test('emailed: judged when it goes, not when the email fails; emailing it again 
   failMail = false
   await sql`UPDATE purchase_orders SET delivery_date = ${day(-1)}::date WHERE id = ${lateOne.id}`
   await ok(owner.post(`/api/purchasing/pos/${lateOne.id}/send`), 'emailed late')
+  await sendPoEmails(ids.a)
   const l = await judged(lateOne.id)
   assert.equal(l.sent_late, true)
   assert.equal(ms(l.deadline_at), ms(at(day(-1), '00:00')))

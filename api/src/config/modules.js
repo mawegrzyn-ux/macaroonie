@@ -327,7 +327,7 @@ export const MODULES = [
     // 29 Nov 2026 (the owner's decision) Use also fills in orders and sends them for approval, and takes
     // back the person's own request; placing stays Purchasing approval, and sending purchase orders,
     // booking deliveries in and the rest of the purchase-order side stay Manage.
-    use: 'Fill in orders and send them for approval, and return goods from a booked-in delivery. Sending purchase orders and booking deliveries in need Manage. Placing an order, sending a return and recording its credit note need Purchasing approval.',
+    use: 'Fill in orders and send them for approval, and return goods from a booked-in delivery. Sending purchase orders and booking deliveries in need Manage. Placing an order (Manage may place small ones when Purchasing settings give an amount), sending a return and recording its credit note need Purchasing approval.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'view' },
   },
   {
@@ -341,7 +341,7 @@ export const MODULES = [
     key:    'purchasing_approve',
     label:  'Purchasing approval',
     group:  'purchasing',
-    description: 'Manage: change and place orders, change, split or cancel purchase orders, and send returns to the supplier and record their credit notes. People who can order but not approve send their orders for approval.',
+    description: 'Manage: change and place orders, change, split or cancel purchase orders, and send returns to the supplier and record their credit notes. People who can order but not approve send their orders for approval, or only those over the amount in Purchasing settings.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'none' },
   },
   // Recipes and costing (inventory phase 1, migration 299): recipes are a
