@@ -3,7 +3,7 @@
 // Returns to the supplier and their credit notes (inventory phase 9b,
 // migration 321; docs/INVENTORY.md 6.4): loading them, what of a delivery can
 // still go back, the supplier's copy (HTML for print, a PDF through
-// pdfDoc.js) and emailing it, as a purchase order is emailed (emailPo() in
+// pdfDoc.js) and emailing it, as a purchase order is emailed (sendPoEmail() in
 // purchasingSvc.js: after the transaction that checks it, the error kept on
 // the return when the email fails). The rules are shared/returns.js; the
 // routes are routes/purchaseReturns.js; the stock move each line makes is the

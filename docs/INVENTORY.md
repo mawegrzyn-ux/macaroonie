@@ -1058,7 +1058,10 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   for more, closed days are no history, waste and transfers out are added. Covers scale a day only without a figure.
 - **On its way** (`loadIncoming()`, once `onOrderBefore()`) counts orders and transfers in that arrive in time, for Suggest
   and up to par alike.
-- Limits: `docs/claude/outstanding/stock.md` item 538, `purchasing.md` item 539.
+- **Second part, migration 408**: order emails in the background (`purchase_order_emails`, claimed once so never sent
+  twice), placing without approval up to the group's value, notices to approvers and the person who asked, part of an order to
+  another supplier, files without prices for those who don't see them, what was sent kept (`sent_details`).
+- Limits: `docs/claude/outstanding/stock.md` item 538, `purchasing.md` items 539 and 540.
 
 ### Phase 9b as built (27 Nov 2026)
 
@@ -1074,7 +1077,7 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   (`returnActions()`), owed and overdue (`creditOverdue()`, 14 days).
 - **The API** `routes/purchaseReturns.js` (`/api/purchasing`): a delivery's returns and what can go back, start (Purchasing
   Use, or approval), the list (owed, overdue, `at`), one, the file (PDF through `pdfDoc.js`, HTML), email (after the
-  transaction, as `emailPo()`), mark sent, the credit note (its amount only from someone who sees prices), refused, cancel;
+  transaction), mark sent, the credit note (its amount only from someone who sees prices), refused, cancel;
   `services/purchaseReturnsSvc.js`. Correct the delivery can't book in fewer than went back. The `purchasing` module gains a
   **Use** level (starting returns); sending, the credit note and refused are Purchasing approval's.
 - **The ledger** (the stock area): a `return` move source (`returnMoves`, `MOVE_KINDS.return`, valued at the price paid and
