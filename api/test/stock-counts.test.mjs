@@ -70,8 +70,8 @@ test('the shared rules: moves to on hand and a running balance, units on a line,
   assert.equal(approvalProblem(sub, [{ counted_by: 'kim@x' }], 'kim@x', {}), null)
   assert.equal(approvalProblem(sub, [{ counted_by: 'lee@x' }], 'Kim@x', { second_person_approves: true }).code, 'second_person')
   assert.equal(approvalProblem(sub, [{ counted_by: 'lee@x' }], 'max@x', { second_person_approves: true }), null)
-  assert.equal(countDueOn({ count_weekday: 1 }, 1), true)
-  assert.equal(countDueOn({ count_weekday: null }, 1), false)
+  assert.equal(countDueOn({ rota: [{ weekday: 1, kind: 'full', key_list_id: null }] }, 1).kind, 'full')
+  assert.equal(countDueOn({ rota: [] }, 1), null)
 })
 
 test('storage areas and key-item lists: set up by Manage, an item in two areas, drag order', async () => {
@@ -84,11 +84,11 @@ test('storage areas and key-item lists: set up by Manage, an item in two areas, 
   await ok(owner.put(`/api/stock/areas/${dry.id}/items`, { item_ids: [rice.id, chicken.id] }))
   const areas = await ok(viewer.get(`/api/stock/venues/${V}/areas`))
   assert.deepEqual(areas.map(a => [a.name, a.items.map(i => i.name)]), [['Dry store', ['Jasmine rice', 'Chicken thighs']], ['Walk-in', ['Chicken thighs']]])
-  list = await ok(owner.post('/api/stock/key-lists', { name: 'Proteins', item_ids: [chicken.id] }))
+  list = await ok(owner.post('/api/stock/key-lists', { name: 'Proteins', item_ids: [chicken.id], venue_id: null }))
   assert.deepEqual(list.items.map(i => i.name), ['Chicken thighs'])
   // Use and View can't set up.
   assert.equal((await operator.post(`/api/stock/venues/${V}/areas`, { name: 'Bar' })).status, 403)
-  assert.equal((await operator.post('/api/stock/key-lists', { name: 'X', item_ids: [] })).status, 403)
+  assert.equal((await operator.post('/api/stock/key-lists', { name: 'X', item_ids: [], venue_id: null })).status, 403)
   assert.equal((await viewer.put('/api/stock/settings', { second_person_approves: true, blind_count: true, refunds_return_stock: false })).status, 403)
 })
 
@@ -269,8 +269,8 @@ test('counts from before phase 4a become approved full counts (migration 306)', 
 
 test('Today: a count due on the count day, and a count to approve for whoever may approve it', async () => {
   // 23 Nov 2026 is a Monday; the venue counts on Mondays.
-  await ok(owner.put(`/api/stock/venues/${V}/settings`, { count_weekday: 1, count_kind: 'full', key_list_id: null, par_mode: null }))
-  assert.equal((await owner.put(`/api/stock/venues/${V}/settings`, { count_weekday: 1, count_kind: 'key', key_list_id: null, par_mode: null })).status, 422)
+  await ok(owner.put(`/api/stock/venues/${V}/settings`, { rota: [{ weekday: 1, kind: 'full', key_list_id: null }], par_mode: null }))
+  assert.equal((await owner.put(`/api/stock/venues/${V}/settings`, { rota: [{ weekday: 1, kind: 'key', key_list_id: null }], par_mode: null })).status, 422)
   const feed = await ok(operator.get(`/api/ops/today?venue_id=${V}&date=2026-11-23&time=10:00`))
   const due = feed.tasks.find(t => t.kind === 'stock_count_due')
   assert.ok(due, feed.tasks.map(t => t.kind).join(', '))
@@ -283,7 +283,7 @@ test('Today: a count due on the count day, and a count to approve for whoever ma
   assert.ok(mine.tasks.some(t => t.kind === 'stock_count_to_approve' && t.action.path.endsWith('count=' + c.id)))
   assert.ok(!(await ok(operator.get(`/api/ops/today?venue_id=${V}&date=2026-11-23&time=10:00`))).tasks.some(t => t.kind === 'stock_count_to_approve'))
   await ok(owner.post(`/api/stock/counts/${c.id}/approve`, {}))
-  await ok(owner.put(`/api/stock/venues/${V}/settings`, { count_weekday: null, count_kind: 'full', key_list_id: null, par_mode: null }))
+  await ok(owner.put(`/api/stock/venues/${V}/settings`, { rota: [], par_mode: null }))
 })
 
 test('Today: only the venue\'s own kind of count clears its count day, never a quick count of a few items', async () => {
@@ -292,13 +292,13 @@ test('Today: only the venue\'s own kind of count clears its count day, never a q
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
   const weekday = new Date(today + 'T12:00:00Z').getUTCDay()
   const due = async () => (await ok(operator.get(`/api/stock/venues/${V}/today?date=${today}`))).count_due
-  await ok(owner.put(`/api/stock/venues/${V}/settings`, { count_weekday: weekday, count_kind: 'full', key_list_id: null, par_mode: null }))
+  await ok(owner.put(`/api/stock/venues/${V}/settings`, { rota: [{ weekday: weekday, kind: 'full', key_list_id: null }], par_mode: null }))
   assert.equal(await due(), true)
   // Pepper's count_stock and a quick count are a key count with no list: never the day's count.
   const quick = await ok(operator.post(`/api/stock/venues/${V}/counts`, { lines: [{ item_id: rice.id, qty: 1, unit: 'kg' }], counted_at: at }))
   assert.equal(quick.status, 'submitted')
   assert.equal(await due(), true, 'one item counted isn\'t the weekly full count')
-  await ok(owner.put(`/api/stock/venues/${V}/settings`, { count_weekday: weekday, count_kind: 'key', key_list_id: list.id, par_mode: null }))
+  await ok(owner.put(`/api/stock/venues/${V}/settings`, { rota: [{ weekday: weekday, kind: 'key', key_list_id: list.id }], par_mode: null }))
   assert.equal(await due(), true, 'nor the key-item list\'s count')
   const k = await ok(operator.post(`/api/stock/venues/${V}/counts`, { kind: 'key', key_list_id: list.id, counted_at: at }))
   await ok(operator.put(`/api/stock/counts/${k.id}/lines`, { item_id: chicken.id, area_id: null, entries: [{ qty: 1, unit: 'kg' }] }))
@@ -306,7 +306,7 @@ test('Today: only the venue\'s own kind of count clears its count day, never a q
   assert.equal(await due(), false, 'the list\'s own count, submitted, is the day\'s count')
   for (const id of [quick.id, k.id]) await ok(owner.post(`/api/stock/counts/${id}/cancel`, {}))
   assert.equal(await due(), true, 'a cancelled count isn\'t')
-  await ok(owner.put(`/api/stock/venues/${V}/settings`, { count_weekday: null, count_kind: 'full', key_list_id: null, par_mode: null }))
+  await ok(owner.put(`/api/stock/venues/${V}/settings`, { rota: [], par_mode: null }))
 })
 
 test('the report subjects: on hand, moves, counts, count lines with their value, adjustments; the starter', async () => {
@@ -353,13 +353,13 @@ test('cross-tenant: venue, item, area, key list, count, line and adjustment ids 
     await bOwner.patch('/api/stock/areas/' + walkIn.id, { name: 'Mine' }),
     await bOwner.put(`/api/stock/areas/${walkIn.id}/items`, { item_ids: [] }),
     await bOwner.delete('/api/stock/areas/' + walkIn.id),
-    await bOwner.put('/api/stock/key-lists/' + list.id, { name: 'Mine', item_ids: [] }),
+    await bOwner.put('/api/stock/key-lists/' + list.id, { name: 'Mine', item_ids: [], venue_id: null }),
     await bOwner.delete('/api/stock/key-lists/' + list.id),
     await bOwner.post(`/api/stock/venues/${VB}/counts`, { kind: 'key', key_list_id: list.id }),
     await bOwner.post(`/api/stock/adjustments/${adj.id}/reverse`, {}),
     await bOwner.post(`/api/stock/venues/${VB}/adjustments`, { item_id: chicken.id, qty: 1, unit: 'g', reason: 'x' }),
     await bOwner.put(`/api/stock/areas/${bArea.id}/items`, { item_ids: [chicken.id] }),
-    await bOwner.put(`/api/stock/venues/${VB}/settings`, { count_weekday: 1, count_kind: 'key', key_list_id: list.id, par_mode: null }),
+    await bOwner.put(`/api/stock/venues/${VB}/settings`, { rota: [{ weekday: 1, kind: 'key', key_list_id: list.id }], par_mode: null }),
   ]
   assert.deepEqual(refusals.map(r => r.status), refusals.map(() => 404), refusals.map(r => r.status + ' ' + r.body.slice(0, 80)).join(' | '))
   // B's own count can't take A's item or A's area.

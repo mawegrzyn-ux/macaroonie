@@ -157,9 +157,32 @@ export async function venueToday(tx, tenantId, venueId, now = new Date()) {
  * the sold lines): per channel the lines, their quantity and the last change;
  * other tills' lines with how they are mapped, GloriaFood's orders. Map day -> text.
  */
+/**
+ * Wave 6 (inventory.count-moment): the moments of the venue's counts (any but cancelled) around
+ * these trading days, earliest first. A day's sales are split at the first of them that falls
+ * between its first and last sale (workDays()), so a count taken mid-trading has what sold
+ * before it inside it and the rest after it.
+ */
+export async function countMoments(tx, tenantId, venueId, from, to) {
+  const rows = await tx`
+    SELECT counted_at FROM stock_counts
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status <> 'cancelled'
+       AND counted_at >= ${from}::date - 1 AND counted_at < ${to}::date + 3
+     ORDER BY counted_at`
+  return rows.map(r => new Date(r.counted_at))
+}
+
+// The moments that can fall inside a trading day: from its calendar day's start less 14 hours to
+// the next day's start plus 14 (every time zone and day start), for its fingerprint.
+const aroundDay = (moments, day) => {
+  const a = new Date(day + 'T00:00:00Z').getTime() - 14 * 3600000
+  const b = new Date(day + 'T00:00:00Z').getTime() + 38 * 3600000
+  return moments.filter(m => m.getTime() >= a && m.getTime() < b).map(m => m.getTime())
+}
+
 export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds = false } = {}) {
   const v = [venueId]
-  const [till, online, imported, gloria] = await Promise.all([
+  const [till, online, imported, gloria, moments] = await Promise.all([
     tx`SELECT d.business_date::text AS day, count(*)::int AS n, sum(l.qty)::float8 AS q, max(c.updated_at) AS t
        ${SOLD_FROM.till(tx, tenantId, v, from, to)} GROUP BY 1`,
     tx`SELECT o.service_date::text AS day, count(*)::int AS n, sum(i.qty)::float8 AS q, max(o.updated_at) AS t
@@ -169,6 +192,7 @@ export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds
                      FROM ext_line_parts p WHERE p.line_id = l.id AND p.tenant_id = l.tenant_id))::text AS h
        ${SOLD_FROM.imported(tx, tenantId, v, from, to, { refunds })} GROUP BY 1`,
     gloriaDayRows(tx, tenantId, venueId, from, to),
+    countMoments(tx, tenantId, venueId, from, to),
   ])
   const by = new Map()
   const put = (day, k, val) => { if (!by.has(day)) by.set(day, {}); by.get(day)[k] = val }
@@ -182,6 +206,12 @@ export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds
     g.set(r.day, [e[0] + 1, Math.max(e[1], ms(r.updated_at))])
   }
   for (const [day, val] of g) put(day, 'gloriafood', val)
+  // Wave 6: a count around the day splits its sales, so a count made, moved or cancelled works it out again.
+  for (const day of daysBetween(from, to)) {
+    const near = aroundDay(moments, day)
+    // A day with sales only: one with none has nothing to split.
+    if (near.length && by.get(day)) put(day, 'counts', near)
+  }
   const out = new Map()
   for (const day of daysBetween(from, to)) out.set(day, JSON.stringify({ refunds: !!refunds, ...(by.get(day) || {}) }))
   return out
@@ -273,11 +303,27 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
   const want = new Set(days)
   const from = days.reduce((a, b) => (a < b ? a : b))
   const to = days.reduce((a, b) => (a > b ? a : b))
-  const [sold, { ctxFor }] = await Promise.all([
+  const [sold, { ctxFor }, moments] = await Promise.all([
     loadSoldLines(tx, tenantId, { venueId, from, to, refunds: set.refunds }),
     coverageCtx(tx, tenantId),
+    countMoments(tx, tenantId, venueId, from, to),
   ])
   const lines = sold.filter(l => want.has(l.day))
+  // Wave 6 (inventory.count-moment): each day's split, the first count moment strictly after its
+  // first sale and before its last. A sale at the count's very moment is inside the count.
+  const span = new Map()
+  for (const l of lines) {
+    const t = (l.at ? new Date(l.at) : now).getTime()
+    const sp = span.get(l.day) || span.set(l.day, { first: t, last: t }).get(l.day)
+    sp.first = Math.min(sp.first, t)
+    sp.last = Math.max(sp.last, t)
+  }
+  const splitOf = new Map()
+  for (const [day, sp] of span) {
+    const m = moments.find(x => x.getTime() >= sp.first && x.getTime() < sp.last)
+    if (m) splitOf.set(day, m.getTime())
+  }
+  const beforeAt = new Map() // day -> the last sale at or before its split
   const menuCtx = ctxFor(venueId)
   // A dish taken off every menu since it sold still takes its sales off when its day is worked out again.
   const onMenu = menuCtx.dishes
@@ -320,10 +366,14 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
       else if (!onMenu.has(l.dish_id) && !u.recipe) { leftOut = 'gone'; gaps = [NO_DISH.gone] }
     }
     if (gaps.length && !leftOut) c.uncosted++
+    const split = splitOf.get(l.day)
+    const before = split != null && t.getTime() <= split
+    if (before && (!beforeAt.has(l.day) || t > beforeAt.get(l.day))) beforeAt.set(l.day, t)
     for (const i of u?.items || []) {
       const k = l.day + '|' + i.item_id
-      const row = usage.get(k) || usage.set(k, { day: l.day, item_id: i.item_id, qty: 0, channels: {} }).get(k)
+      const row = usage.get(k) || usage.set(k, { day: l.day, item_id: i.item_id, qty: 0, before: 0, channels: {} }).get(k)
       row.qty += i.qty_base
+      if (before) row.before += i.qty_base
       row.channels[l.channel] = round4((row.channels[l.channel] || 0) + i.qty_base)
     }
     const dish = l.dish_id ? ctx.dishes.get(l.dish_id) : null
@@ -368,6 +418,9 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
     return {
       tenant_id: tenantId, venue_id: venueId, day: r.day, item_id: r.item_id, qty_base: r.qty,
       cost_per_base: c?.per_base ?? null, cost_how: c?.how ?? null, channels: r.channels, at: lastAt.get(r.day) || now,
+      // Wave 6: what sold before a count taken mid-trading, at the last sale before it (null: no split).
+      before_qty: splitOf.has(r.day) && round4(r.before) !== 0 ? round4(r.before) : null,
+      before_at: splitOf.has(r.day) && round4(r.before) !== 0 ? beforeAt.get(r.day) : null,
     }
   })
   const dishRows = [...dishes.values()].map(d => {
@@ -417,7 +470,7 @@ export async function computeDays(tx, tenantId, venueId, days, { fingerprints = 
   await tx`DELETE FROM dish_cost_days WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ANY(${days}::date[])`
   for (let i = 0; i < usageRows.length; i += 500) {
     const chunk = usageRows.slice(i, i + 500).map(r => ({ ...r, channels: tx.json(r.channels) }))
-    await tx`INSERT INTO stock_usage_days ${tx(chunk, 'tenant_id', 'venue_id', 'day', 'item_id', 'qty_base', 'cost_per_base', 'cost_how', 'channels', 'at')}`
+    await tx`INSERT INTO stock_usage_days ${tx(chunk, 'tenant_id', 'venue_id', 'day', 'item_id', 'qty_base', 'cost_per_base', 'cost_how', 'channels', 'at', 'before_qty', 'before_at')}`
   }
   for (let i = 0; i < dishRows.length; i += 500) {
     const chunk = dishRows.slice(i, i + 500).map(r => ({ ...r, gaps: tx.json(r.gaps) }))

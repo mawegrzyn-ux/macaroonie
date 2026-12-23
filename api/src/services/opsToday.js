@@ -53,6 +53,8 @@ const num = v => (v === null || v === undefined || v === '') ? null : Number(v)
 const fmtTemp = t => (t === null || t === undefined) ? '' : Number(t).toFixed(1) + '°C'
 const dayOnly = d => (d ? String(d).slice(0, 10) : null)
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+// How long a transfer has been in transit, in words: "30 hours", "3 days".
+const transitText = h => (h < 48 ? plural(h, 'hour') : plural(Math.floor(h / 24), 'day'))
 const addDays = (date, n) => { const d = new Date(date + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 const weekday = date => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' }).format(new Date(date + 'T12:00:00Z'))
 
@@ -578,13 +580,25 @@ const SOURCES = {
     const t = await callApi(ctx, 'GET', `/api/stock/venues/${v.id}/today?date=${s.date}`)
     const tasks = []
     if (t.count_due && !s.closed && t.can_count) {
-      const key = t.settings.count_kind === 'key'
+      const key = t.due?.kind === 'key'
       tasks.push({
         key: 'stock_count:' + v.id + ':' + s.date, area: 'stock', kind: 'stock_count_due', compliance: false,
-        title: key ? 'Key items count due' : 'Stock count due',
+        title: key ? 'Key items count due' + (t.due.key_list_name ? ': ' + t.due.key_list_name : '') : 'Stock count due',
         detail: t.draft ? 'Started: carry on counting, then submit it' : weekday(s.date) + ' is the count day',
         due: null, group: 'now',
         action: { path: '/stock?tab=counts&venue=' + v.id + (t.draft ? '&count=' + t.draft.id : ''), label: t.draft ? 'Carry on' : 'Start the count' },
+      })
+    }
+    // Wave 6 (inventory.count-lists-rota): a count the rota asked for on an earlier day and nobody
+    // took is chased, late, until a count that clears it is submitted (also on a closed day).
+    if (t.missed && t.can_count) {
+      const m = t.missed
+      tasks.push({
+        key: 'stock_count_missed:' + v.id + ':' + m.day, area: 'stock', kind: 'stock_count_missed', compliance: false,
+        title: (m.kind === 'key' ? 'Key items count missed' + (m.key_list_name ? ': ' + m.key_list_name : '') : 'Stock count missed'),
+        detail: weekday(m.day) + '\'s count wasn\'t done' + (m.days_ago > 1 ? ' (' + m.days_ago + ' days ago)' : '') + ': count now',
+        due: null, group: 'late',
+        action: { path: '/stock?tab=counts&venue=' + v.id + (t.draft ? '&count=' + t.draft.id : ''), label: t.draft ? 'Carry on' : 'Count now' },
       })
     }
     for (const c of t.waiting.filter(x => x.can_approve)) {
@@ -606,13 +620,36 @@ const SOURCES = {
         action: { path: '/stock?tab=variance&venue=' + v.id + '&period=' + p.id, label: 'Review it' },
       })
     }
+    // Wave 6 (inventory.transfer-notices): part of it taken in already; late once in transit past a day.
     for (const x of t.can_count ? t.incoming || [] : []) {
       tasks.push({
         key: 'stock_transfer:' + x.id, area: 'stock', kind: 'stock_transfer_to_receive', compliance: false,
-        title: 'Transfer to receive from ' + x.from_name,
-        detail: 'Transfer ' + x.number + ' · ' + x.lines + (x.lines === 1 ? ' item' : ' items') + ' · sent ' + shortDate(localParts(x.sent_at, v.timezone).date) + (x.sent_by ? ' by ' + x.sent_by : ''),
-        due: null, group: 'now',
+        title: (x.part ? 'Rest of a transfer to receive from ' : 'Transfer to receive from ') + x.from_name,
+        detail: 'Transfer ' + x.number + ' · ' + x.lines + (x.lines === 1 ? ' item' : ' items') + ' · sent ' + shortDate(localParts(x.sent_at, v.timezone).date) + (x.sent_by ? ' by ' + x.sent_by : '')
+          + (x.late ? ' · in transit for ' + transitText(x.transit_hours) : ''),
+        due: null, group: x.late ? 'late' : 'now',
         action: { path: '/stock?tab=transfers&venue=' + v.id + '&transfer=' + x.id, label: 'Receive it' },
+      })
+    }
+    // Wave 6: chased at the sender too, once it has been in transit past a day.
+    for (const x of t.can_count ? t.outgoing_late || [] : []) {
+      tasks.push({
+        key: 'stock_transfer_late:' + x.id, area: 'stock', kind: 'stock_transfer_in_transit', compliance: false,
+        title: 'Transfer to ' + x.to_name + ' not received yet',
+        detail: 'Transfer ' + x.number + ' · in transit for ' + transitText(x.transit_hours) + ' · ask ' + x.to_name + ' to receive it, or cancel it',
+        due: null, group: 'late',
+        action: { path: '/stock?tab=transfers&venue=' + v.id + '&transfer=' + x.id, label: 'Look at it' },
+      })
+    }
+    // Wave 6: the sender is told a transfer arrived (and whether any of it didn't), for two days.
+    for (const x of t.can_count ? t.arrived || [] : []) {
+      tasks.push({
+        key: 'stock_transfer_arrived:' + x.id, area: 'stock', kind: 'stock_transfer_arrived', compliance: false,
+        title: 'Transfer ' + x.number + ' arrived at ' + x.to_name,
+        detail: (x.short_lines ? plural(x.short_lines, 'item') + ' short: lost in transit' : 'All of it arrived')
+          + ' · received ' + shortDate(localParts(x.received_at, v.timezone).date) + (x.received_by ? ' by ' + x.received_by : ''),
+        due: null, group: 'later',
+        action: { path: '/stock?tab=transfers&venue=' + v.id + '&transfer=' + x.id, label: 'Look at it' },
       })
     }
     return tasks

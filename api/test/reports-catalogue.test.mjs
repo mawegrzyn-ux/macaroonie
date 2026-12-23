@@ -72,7 +72,7 @@ test('every table in the database has one decision, and every decision names a t
 
   // The tables report subjects read are the ones the catalogue says it reads.
   const read = catalogueTables(CATALOGUE)
-  assert.deepEqual(read.get('pos_check_lines'), ['till.lines', 'till.voids', 'sales.dishes', 'stock.on_hand', 'stock.moves', 'stock.count_lines', 'stock.waste', 'stock.variance', 'stock.food_cost', 'recipes.coverage'])
+  assert.deepEqual(read.get('pos_check_lines'), ['till.lines', 'till.voids', 'sales.dishes', 'stock.on_hand', 'stock.moves', 'stock.count_lines', 'stock.adjustments', 'stock.waste', 'stock.variance', 'stock.food_cost', 'recipes.coverage'])
   assert.deepEqual(read.get('cash_staff'), ['till.takers', 'rota.staff_weeks', 'rota.weeks', 'rota.pot_weeks', 'rota.tip_shares', 'staff.people'])
   assert.deepEqual(read.get('gloriafood_orders'), ['online.sales'])
   assert.deepEqual(read.get('kds_log'), ['kitchen.tickets', 'kitchen.remakes'])
@@ -140,7 +140,7 @@ test('a table nobody has decided on, one decided twice and a stale name are each
 
 test('every id column of a table a subject reads is linked, offered or left out on purpose', t => {
   const cover = tableCoverage(CATALOGUE, columns)
-  assert.deepEqual(cover.derived, ['till.takers', 'sales.checks', 'sales.dishes', 'sales.tenders', 'online.sales', 'cash.days', 'cash.weeks', 'rota.staff_weeks', 'rota.weeks', 'rota.days', 'rota.pot_weeks', 'rota.tip_shares', 'rota.tip_moves', 'vouchers.balances', 'stock.on_hand', 'stock.moves', 'stock.count_lines', 'stock.waste', 'stock.transfers', 'stock.variance', 'stock.food_cost', 'stock.suggestions', 'recipes.costs', 'recipes.cost_history', 'recipes.coverage', 'recipes.margins', 'recipes.engineering', 'recipes.allergen_venues', 'recipes.allergen_gaps', 'safety.days', 'local.weather', 'local.weather_hours'])
+  assert.deepEqual(cover.derived, ['till.takers', 'sales.checks', 'sales.dishes', 'sales.tenders', 'online.sales', 'cash.days', 'cash.weeks', 'rota.staff_weeks', 'rota.weeks', 'rota.days', 'rota.pot_weeks', 'rota.tip_shares', 'rota.tip_moves', 'vouchers.balances', 'stock.on_hand', 'stock.moves', 'stock.count_lines', 'stock.adjustments', 'stock.waste', 'stock.transfers', 'stock.variance', 'stock.food_cost', 'stock.suggestions', 'recipes.costs', 'recipes.cost_history', 'recipes.coverage', 'recipes.margins', 'recipes.engineering', 'recipes.allergen_venues', 'recipes.allergen_gaps', 'safety.days', 'local.weather', 'local.weather_hours'])
   // Every table a subject reads as it is, is a table of the database.
   assert.deepEqual(cover.tables.map(x => x.table).filter(x => !tables.includes(x)), [])
 

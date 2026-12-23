@@ -106,9 +106,9 @@ test('notCounted, approvalProblem and countDueOn', () => {
   assert.equal(approvalProblem(c, [{ counted_by: 'auth0|jo' }], ['jo@x', 'auth0|jo'], { second_person_approves: true }).code, 'second_person')
   assert.equal(approvalProblem(c, [{ counted_by: 'jo@x' }], ['max@x', 'auth0|max'], { second_person_approves: true }), null)
   assert.equal(approvalProblem(c, [{ counted_by: 'jo@x' }], [], { second_person_approves: true }), null, 'nobody named: nothing to compare')
-  assert.equal(countDueOn({ count_weekday: 0 }, 0), true)
-  assert.equal(countDueOn({ count_weekday: '3' }, 3), true)
-  assert.equal(countDueOn({}, 3), false)
+  assert.deepEqual(countDueOn({ rota: [{ weekday: 0, kind: 'full' }] }, 0), { weekday: 0, kind: 'full' })
+  assert.equal(countDueOn({ rota: [{ weekday: '3', kind: 'full' }] }, 3).kind, 'full')
+  assert.equal(countDueOn({}, 3), null)
   assert.deepEqual([signedBase(2500, 'g'), signedBase(-500, 'g'), signedBase(0, 'each')], ['+2.5 kg', '-500 g', '0 each'])
 })
 
