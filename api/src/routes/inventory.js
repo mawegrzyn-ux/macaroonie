@@ -343,8 +343,9 @@ const HEADERS = {
   itembarcode: 'item_barcode', itemgtin: 'item_barcode', itemean: 'item_barcode',
   // inventory.item-sizes-in-bulk: the item's yield (usable %) and energy (kcal per 100 g / 100 ml, or each).
   yield: 'yield_pct', yieldpct: 'yield_pct', usable: 'yield_pct', usablepct: 'yield_pct', yieldusable: 'yield_pct',
-  energy: 'kcal', kcal: 'kcal', calories: 'kcal', energykcal: 'kcal', kcalper100g: 'kcal', kcalper100ml: 'kcal', kcaleach: 'kcal',
-  energykcalper100gml: 'kcal', kcalper100: 'kcal',
+  // Only a heading that says kcal: a bare Energy column is often kJ, about four times as much.
+  kcal: 'kcal', energykcal: 'kcal', kcalper100g: 'kcal', kcalper100ml: 'kcal', kcaleach: 'kcal',
+  energykcalper100gml: 'kcal', kcalper100: 'kcal', caloricskcal: 'kcal', calorieskcal: 'kcal',
 }
 
 const UNIT_ALIASES = {

@@ -107,7 +107,14 @@ export function sortFiles(list) {
       }
       const sheets = readSheets(f.data).map(s => ({ ...s, text: sheetText(s.rows) })).filter(s => s.text.trim())
       if (!sheets.length) throw httpError(422, label + ' is empty.')
-      for (const s of sheets) texts.push({ kind: 'sheet', name: sheets.length > 1 ? label + ', sheet ' + s.name : label, text: s.text })
+      // Every sheet, within what one file may send: the rest are left out, and the reader says so.
+      let room = MAX_TEXT * 2
+      for (const s of sheets) {
+        if (room <= 0) throw httpError(413, label + ' is too long to read in one go: its first sheets are, but not ' + s.name + ' and after. Send the other sheets as a file of their own.')
+        const text = s.text.slice(0, room)
+        room -= text.length
+        texts.push({ kind: 'sheet', name: sheets.length > 1 ? label + ', sheet ' + s.name : label, text })
+      }
       return
     }
     const kind = photoOrPdf(buffer)

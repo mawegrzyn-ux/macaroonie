@@ -95,7 +95,7 @@ export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) 
   return (
     <Modal title={`Allergens · ${supplier}${quote.product_name ? ': ' + quote.product_name : ''}`} onClose={onClose}
       footer={canEdit ? <>
-        <button type="button" className={btn.primary} disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="quote-allergens-save">
+        <button type="button" className={btn.primary} disabled={!(dirty || (energy?.fits && energyUse)) || save.isPending} onClick={() => save.mutate()} data-testid="quote-allergens-save">
           {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
         </button>
         <button type="button" className={btn.outline} onClick={onClose}>Cancel</button>

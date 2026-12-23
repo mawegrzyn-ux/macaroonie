@@ -66,7 +66,14 @@ export function specFiles(list) {
       }
       const sheets = readSheets(f.data).map(s => ({ ...s, text: sheetText(s.rows) })).filter(s => s.text.trim())
       if (!sheets.length) throw httpError(422, label + ' is empty.')
-      for (const s of sheets) texts.push({ kind: 'sheet', name: sheets.length > 1 ? label + ', sheet ' + s.name : label, text: s.text.slice(0, MAX_TEXT) })
+      // Every sheet, within what one spec sheet may send.
+      let room = MAX_TEXT
+      for (const s of sheets) {
+        if (room <= 0) break
+        const text = s.text.slice(0, room)
+        room -= text.length
+        texts.push({ kind: 'sheet', name: sheets.length > 1 ? label + ', sheet ' + s.name : label, text })
+      }
       return
     }
     const kind = photoOrPdf(buffer)

@@ -141,12 +141,6 @@ export function unitNameProblem(name, item, { except = null } = {}) {
 }
 
 /**
- * A quantity in a unit as the item's base unit. A standard unit of the same
- * kind converts by its factor (2 kg = 2000 g); otherwise the item's own unit
- * of that name (1 slice = 20 g; "each" for an item kept in grams). Anything
- * else is refused by name: "Cheddar has no size for a slice".
- */
-/**
  * The units recipe lines use that their item has no size for (inventory.item-sizes-in-bulk), each
  * item and unit once: [{ item_id, item, base_unit, unit, recipes: [names], lines }], the most lines
  * first. recipes: Map or object of recipes with lines; items: Map or object id -> item with units.
@@ -173,6 +167,12 @@ export function missingSizes(recipes, items) {
   return [...out.values()].sort((a, b) => b.lines - a.lines || a.item.localeCompare(b.item) || a.unit.localeCompare(b.unit))
 }
 
+/**
+ * A quantity in a unit as the item's base unit. A standard unit of the same
+ * kind converts by its factor (2 kg = 2000 g); otherwise the item's own unit
+ * of that name (1 slice = 20 g; "each" for an item kept in grams). Anything
+ * else is refused by name: "Cheddar has no size for a slice".
+ */
 export function toBase(qty, unit, item) {
   const q = Number(qty)
   const name = item?.name || 'This item'
@@ -1894,7 +1894,11 @@ export function soldState(sold, ctx = {}) {
  */
 export function pickedOf(sold, dish) {
   if (Array.isArray(sold?.picked)) return new Set(sold.picked)
-  if (Array.isArray(sold?.picked_labels)) return new Set(matchOptions(dish, sold.picked_labels).options.map(o => o.option_id))
+  if (Array.isArray(sold?.picked_labels)) {
+    // An option whose words match nothing now (renamed, taken off): not known, so every offered option counts.
+    const m = matchOptions(dish, sold.picked_labels)
+    return m.unmatched.length ? null : new Set(m.options.map(o => o.option_id))
+  }
   return null
 }
 // What a sale's picks are, in a key: sales that picked the same are judged once.

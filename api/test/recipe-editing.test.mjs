@@ -17,7 +17,7 @@ const { default: sharp } = await import('sharp')
 const { default: XLSX } = await import('xlsx')
 const { sortFiles } = await import('../src/routes/recipeRead.js')
 const { specFiles } = await import('../src/routes/allergenRead.js')
-const { toRecipes } = await import('../src/services/recipeReadAi.js')
+const { toRecipes, leftOutLines, notesWithout, wordsLine } = await import('../src/services/recipeReadAi.js')
 const { toEnergy } = await import('../src/services/allergenReadAi.js')
 
 let ids, owner, soho, leeds, garlic, oil, dressing
@@ -169,4 +169,15 @@ test('the inventory import reads Yield and Energy columns, and the units recipes
   assert.deepEqual(clove.recipes, ['Garlic dressing'])
   await ok(owner.post('/api/inventory/items/' + garlic.id + '/units', { name: 'clove', base_qty: 5 }))
   assert.ok(!(await ok(owner.get('/api/recipes/missing-sizes'))).units.some(u => u.item_id === garlic.id && u.unit === 'clove'))
+})
+
+test('the notes\' lines: the words that didn\'t fit are never a line, and a sized count offers no quantity', () => {
+  const n = 'Keep cold.\n\nRead but not matched (add them): 200 g tamarind paste; and 2 more that didn\'t fit here: add them from the recipe card.'
+  assert.deepEqual(leftOutLines(n), ['200 g tamarind paste'])
+  const left = notesWithout(n, ['200 g tamarind paste'])
+  assert.match(left, /2 lines that didn't fit here/)
+  assert.deepEqual(leftOutLines(left), [], 'what didn\'t fit is not a line to add')
+  assert.equal(wordsLine('2 x 400g tins tomatoes').qty, null)
+  assert.equal(wordsLine('1 1/2 cups flour').qty, null)
+  assert.deepEqual(wordsLine('2 tbsp fish sauce'), { qty: 2, unit: 'tbsp', what: 'fish sauce' })
 })

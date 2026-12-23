@@ -327,7 +327,7 @@ export function leftOutLines(notes) {
   const t = String(notes || '')
   const at = t.indexOf(LEFT_OUT_START)
   if (at < 0) return []
-  const rest = t.slice(at + LEFT_OUT_START.length).replace(/;?\s*(and \d+ more(?: lines?)?|\d+ lines?) that didn't fit here:.*$/s, '')
+  const rest = t.slice(at + LEFT_OUT_START.length).replace(/(?:^|;?\s*)(and \d+ more(?: lines?)?|\d+ more|\d+ lines?) that didn't fit here:.*$/s, '')
   return rest.split('; ').map(w => w.trim()).filter(Boolean)
 }
 
@@ -338,10 +338,13 @@ export function notesWithout(notes, words = []) {
   if (at < 0) return t || null
   const gone = new Set(words.map(w => String(w).trim()))
   const tail = t.slice(at + LEFT_OUT_START.length)
-  const more = /(;?\s*(and \d+ more(?: lines?)?|\d+ lines?) that didn't fit here:.*)$/s.exec(tail)
+  const more = /((?:^|;?\s*)(and \d+ more(?: lines?)?|\d+ more|\d+ lines?) that didn't fit here:.*)$/s.exec(tail)
   const kept = leftOutLines(t).filter(w => !gone.has(w))
   const head = t.slice(0, at).replace(/\s+$/, '')
-  const list = kept.length ? LEFT_OUT_START + kept.join('; ') + (more ? more[1] : '') : (more ? LEFT_OUT_START.trim() + ' ' + more[1].replace(/^;?\s*and /, '').trim() : '')
+  // With none of the listed lines left, the ones that didn't fit are said as so many lines.
+  const rest = more ? Number(/(\d+)/.exec(more[2])?.[1] || 0) : 0
+  const list = kept.length ? LEFT_OUT_START + kept.join('; ') + (more ? more[1] : '')
+    : rest ? LEFT_OUT_START + rest + (rest === 1 ? ' line' : ' lines') + " that didn't fit here: add " + (rest === 1 ? 'it' : 'them') + ' from the recipe card.' : ''
   const out = [head, list].filter(Boolean).join('\n\n').trim()
   return out || null
 }
@@ -357,6 +360,8 @@ export function wordsLine(words) {
   const lead = new RegExp('^' + NUM + '\\s*([a-zA-Z]+\\.?)?\\s+(?:of\\s+)?(.+)$').exec(t)
   const tail = new RegExp('^(.+?)\\s+' + NUM + '\\s*([a-zA-Z]+\\.?)?$').exec(t)
   const known = u => !u || UNITS[unitWord(u)] || UNIT_WORDS[String(u).toLowerCase().replace(/\.$/, '')] || ['tbsp', 'tsp', 'portion', 'slice', 'clove', 'bunch', 'sprig', 'leaf', 'pinch'].includes(unitWord(u))
+  // "2 x 400g tins", "1 1/2 cups flour": a count of something sized, or a unit the app doesn't know: no quantity offered.
+  if (lead && (/^(x|cups?|tins?|cans?|jars?)$/i.test(lead[2] || '') || /^\d/.test(lead[3]))) return { qty: null, unit: 'each', what: t }
   if (lead && known(lead[2])) return { qty: qtyOf(lead[1]), unit: unitWord(lead[2] || ''), what: lead[3].trim() }
   if (lead) return { qty: qtyOf(lead[1]), unit: 'each', what: (lead[2] + ' ' + lead[3]).trim() }
   if (tail && known(tail[3])) return { qty: qtyOf(tail[2]), unit: unitWord(tail[3] || ''), what: tail[1].trim() }

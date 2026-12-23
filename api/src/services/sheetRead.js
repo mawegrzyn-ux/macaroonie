@@ -83,7 +83,9 @@ export function docxText(data) {
   let entry
   try { entry = zipEntry(CFB.read(buf, { type: 'buffer' }), 'word/document.xml') } catch { return null }
   if (!entry?.content) return null
+  // Tracked deletions and field codes are no part of what the document says.
   const xml = Buffer.from(entry.content).toString('utf8')
+    .replace(/<w:delText[^>]*>[\s\S]*?<\/w:delText>/g, '').replace(/<w:instrText[^>]*>[\s\S]*?<\/w:instrText>/g, '')
   const text = xml
     // A table cell's paragraphs stay on one line, so a row reads as its cells by tabs.
     .replace(/<w:tc[ >][\s\S]*?<\/w:tc>/g, cell => cell.replace(/<\/w:p>/g, ' '))

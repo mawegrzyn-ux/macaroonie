@@ -135,7 +135,8 @@ export function RecipeEditor({ id, venueId, basis, onVenue, onBasis, onOpen, onC
             error={save.variables?.part === 'details' ? save.error : null} />
           {/* inventory.recipe-notes-lines: lines a draft's notes hold as read but not matched, added in one tap each. */}
           {edit && String(server.notes || '').includes('Read but not matched') && (
-            <LeftOutCard recipe={server} query={query} onSaved={saved => { qc.setQueryData(key, saved); qc.invalidateQueries({ queryKey: ['recipes'] }) }} />
+            <LeftOutCard recipe={server} query={query} blocked={linesDirty || detailsDirty}
+              onSaved={saved => { qc.setQueryData(key, saved); qc.invalidateQueries({ queryKey: ['recipes'] }) }} />
           )}
           <MethodCard value={method} onChange={setMethod} edit={edit} dirty={methodDirty} saving={saving('method')}
             onSave={() => save.mutate({ part: 'method', parts: { method } })}
@@ -490,7 +491,7 @@ function AddLine({ pickers, recipeId, onAdd }) {
  * notes (POST /api/recipes/:id/left-out). A line nothing matches is added on
  * the lines card by hand, then taken out of the notes there.
  */
-function LeftOutCard({ recipe, query, onSaved }) {
+function LeftOutCard({ recipe, query, blocked, onSaved }) {
   const api = useApi()
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['recipe-left-out', recipe.id, recipe.updated_at],
@@ -514,6 +515,8 @@ function LeftOutCard({ recipe, query, onSaved }) {
     <Card title="Read but not matched" bodyClass="p-4 space-y-3">
       <div data-testid="recipe-left-out" className="space-y-3">
         <p className="text-xs text-muted-foreground">These lines were read but not matched, so they are in the notes. Add each as the item it is, in one tap.</p>
+        {/* Add saves the lines and the notes: with changes not saved above, it would be lost by their Save (rule 13). */}
+        {blocked && <p className="text-xs text-amber-800" data-testid="recipe-left-out-blocked">Save or undo your changes to the lines and details first.</p>}
         {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
         <ErrorNote error={error || add.error} />
         {lines.map(l => (
@@ -523,7 +526,7 @@ function LeftOutCard({ recipe, query, onSaved }) {
             {l.unit_problem && <p className="text-xs text-amber-800">{l.unit_problem}</p>}
             <div className="flex flex-wrap gap-2">
               {Number(l.qty) > 0 && picks(l).map(p => (
-                <button key={(p.item_id || p.sub_recipe_id)} type="button" className={cn(btn.outline, 'h-12')} disabled={add.isPending}
+                <button key={(p.item_id || p.sub_recipe_id)} type="button" className={cn(btn.outline, 'h-12')} disabled={add.isPending || blocked}
                   onClick={() => add.mutate({ line: l, pick: p })} data-testid="recipe-left-out-add">
                   {add.isPending && add.variables?.line.words === l.words ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                   Add {l.qty} {unitLabel(l.unit)} {p.name}{p.state === 'matched' ? '' : '?'}

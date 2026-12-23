@@ -85,6 +85,7 @@ test('coverage by picks: an unruled extra counts only on the sales that picked i
   assert.equal(soldState(sold({ channel: 'online', picked_labels: [] }), c).state, 'costed')
   assert.deepEqual([...pickedOf({ picked_labels: [{ group: 'Extras', label: 'Cheese' }] }, c.dishes.get('d-cheesy'))], ['o-cheese'])
   assert.equal(pickedOf({ channel: 'imported' }, c.dishes.get('d-cheesy')), null, 'another till: not known')
+  assert.equal(pickedOf({ picked_labels: [{ group: 'Extras', label: 'Smoked cheese' }] }, c.dishes.get('d-cheesy')), null, 'words that match nothing now: not known, so what is offered counts')
   // Sales of the same dish with different picks are judged apart.
   const cov = salesCoverage([sold({ picked: [] }), sold({ picked: ['o-cheese'], sales_pence: 500 })], () => c)
   assert.equal(cov.costed_pence, 1000)

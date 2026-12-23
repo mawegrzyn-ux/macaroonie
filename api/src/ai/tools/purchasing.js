@@ -77,6 +77,7 @@ import {
   deliveryDayProblem, deadlineText, slotText, deadlinePassed, quickOrder, outOfStock,
 } from '../../../../shared/procurement.js'
 import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor } from './util.js'
+import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 import { barcodeProblem } from '../../../../shared/catalogue.js'
 import { returnLinesProblem, returnTotals, RETURN_REASONS, RETURN_REASON_KEYS } from '../../../../shared/returns.js'
 
@@ -3005,7 +3006,8 @@ async function itemChangePlan(ctx, input) {
     const now = each ? item.kcal_each : item.kcal_per_100g
     if ((now == null ? null : Number(now)) !== input.kcal) {
       body[each ? 'kcal_each' : 'kcal_per_100g'] = input.kcal
-      if (input.kcal_source !== undefined) body.kcal_source = input.kcal_source.trim() || null
+      // A new figure never keeps the old one's source: what Pepper was told, or Pepper's.
+      body.kcal_source = (input.kcal_source?.trim() || 'Told to ' + ASSISTANT_NAME).slice(0, 200)
       const per = each ? ' each' : item.base_unit === 'ml' ? ' per 100 ml' : ' per 100 g'
       lines.push('Energy: ' + (now == null ? 'not known' : now + ' kcal' + per) + ' to ' + (input.kcal == null ? 'not known' : input.kcal + ' kcal' + per))
     }

@@ -76,7 +76,7 @@ export default function Recipes() {
   if (loaded && !canView) {
     return <div className="h-full overflow-y-auto bg-page p-6 text-sm text-muted-foreground">Your role can't see recipes.</div>
   }
-  if (byName && canView) return <OpenByName name={byName} onFound={id => set({ name: '', recipe: id })} onSearch={() => set({ name: '', q: byName })} />
+  if (byName && canView) return <OpenByName name={byName} onFound={id => set({ name: '', recipe: id })} onSearch={q => set({ name: '', q })} />
   return (
     <div className="h-full overflow-y-auto bg-page" data-testid="recipes-page">
       <PageHeader icon={ChefHat} title="Recipes">
@@ -245,14 +245,14 @@ function OpenByName({ name, onFound, onSearch }) {
   const want = name.trim().toLowerCase()
   const { data, error } = useQuery({
     queryKey: ['recipes-by-name', want],
-    queryFn: () => api.get('/recipes?active=all&q=' + encodeURIComponent(name.trim())),
+    queryFn: () => api.get('/recipes?active=all&q=' + encodeURIComponent(name.trim().slice(0, 100))),
   })
   useEffect(() => {
-    if (error) { onSearch(); return }
+    if (error) { onSearch(name.trim().slice(0, 100)); return }
     if (!data) return
     const hits = (data.recipes || data.rows || []).filter(r => String(r.name || '').trim().toLowerCase() === want)
     if (hits.length === 1) onFound(hits[0].id)
-    else onSearch()
+    else onSearch(name.trim().slice(0, 100))
   }, [data, error]) // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="h-full overflow-y-auto bg-page py-16 flex justify-center" data-testid="recipe-by-name"><Loader2 className="w-5 h-5 animate-spin" /></div>
 }
