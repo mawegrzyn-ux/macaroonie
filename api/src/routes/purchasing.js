@@ -57,7 +57,7 @@ import { httpError }  from '../middleware/error.js'
 import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
-  fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, deliveryTempOk, poNumberLabel, fmtNum,
+  fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, arrivedQty, deliveryTempOk, poNumberLabel, fmtNum,
   DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty, leftProblem,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
   PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
@@ -1229,8 +1229,7 @@ async function receiveInto(tx, req, po, b, prices) {
   const addedBy = new Map(added.map(x => [x.id, x.given]))
   const received = all.map(l => {
     const g = given.get(l.id) || addedBy.get(l.id)
-    // Not delivered is none of it, whatever quantity came with it: the stock ledger adds received_qty.
-    const qty = g ? (g.status === 'missing' ? 0 : g.received_qty) : (l.added_on_receipt ? Number(l.received_qty ?? 0) : Number(l.qty))
+    const qty = g ? arrivedQty(g.received_qty, g.status) : (l.added_on_receipt ? Number(l.received_qty ?? 0) : Number(l.qty))
     const status = g?.status || (noOrder ? (g ? 'ok' : l.receive_status || 'ok') : receiveStatusFor(l.qty, qty))
     return { ...l, received_qty: qty, receive_status: status, receive_note: g?.note ?? (g ? null : l.receive_note ?? null), g }
   })

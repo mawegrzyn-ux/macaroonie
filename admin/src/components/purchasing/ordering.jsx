@@ -57,7 +57,7 @@ import {
   fmtDateLong, printHtml, IS_TOUCH, CodeTag,
 } from '@/components/purchasing/shared'
 import {
-  fitQty, qtyProblem, packsToPar, orderTotals, lineAmounts, fmtNum, poNumberLabel, receiveStatusFor,
+  fitQty, qtyProblem, packsToPar, orderTotals, lineAmounts, fmtNum, poNumberLabel, receiveStatusFor, arrivedQty, withArrived,
   deliveryTempOk, RECEIVE_STATUSES, DELIVERY_TEMP_MAX, deliveryDateChoices, addDays,
   convertQty, similarOrders, splitProblem, deliveryDayProblem, bankHolidayNote, orderDay, deadlineText, nowAt, formatBase, slotText, checkoutText,
   deadlinePassed, quickOrder, quickOrderCsv, outOfStock, parStock, PAR_MODES,
@@ -2856,7 +2856,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
   const [adding, setAdding] = useState(false)
   const manualKey = useRef(0)
   const [rows, setRows] = useState(() => Object.fromEntries(po.lines.map(l => [l.id, {
-    received_qty: l.received_qty ?? (l.added_on_receipt ? 0 : l.qty), status: l.receive_status || null, note: l.receive_note || '',
+    received_qty: arrivedQty(l.received_qty, l.receive_status) ?? (l.added_on_receipt ? 0 : l.qty), status: l.receive_status || null, note: l.receive_note || '',
   }])))
   const [chk, setChk] = useState(() => ({
     packaging_ok: prev?.packaging_ok ?? true, damage_ok: prev?.damage_ok ?? true, quality_ok: prev?.quality_ok ?? true,
@@ -2873,7 +2873,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
   const [missing, setMissing] = useState([])
   // A line the form hasn't seen (the order reloaded with lines added on
   // receipt while the form closes) reads as what was saved for it.
-  const rowOf = l => rows[l.id] || { received_qty: l.received_qty ?? 0, status: l.receive_status || null, note: l.receive_note || '' }
+  const rowOf = l => rows[l.id] || { received_qty: arrivedQty(l.received_qty, l.receive_status) ?? 0, status: l.receive_status || null, note: l.receive_note || '' }
   const setRow = (id, k, v) => setRows(r => ({ ...r, [id]: { ...r[id], [k]: v } }))
   // Not delivered: none came. Another word after it: the ordered quantity is back, to put right if need be.
   const setStatus = (l, key) => setRows(all => {
@@ -3046,7 +3046,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
                         <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5"><CodeTag code={l.supplier_code} />{l.pack_label}{!noOrder && <> · ordered {fmtNum(l.qty)}</>}</p>
                         {noOrder && !(Number(r.received_qty) > 0) && <p className="text-xs text-red-700">Comes off the delivery when you save</p>}
                       </div>
-                      <QtyStepper value={r.received_qty} onChange={v => setRow(l.id, 'received_qty', v)} label={l.item_name} />
+                      <QtyStepper value={r.received_qty} onChange={v => setRows(all => ({ ...all, [l.id]: withArrived(all[l.id] || rowOf(l), v) }))} label={l.item_name} />
                     </div>
                     {lineInv[l.id] && (
                       <InvoiceLineNote inv={lineInv[l.id]} line={l} prices={prices}

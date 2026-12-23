@@ -17,6 +17,7 @@ import {
   qtyProblem, fitQty, splitProblem, convertQty, nextDeliveryDate, orderDeadline, deadlineText, deliveryDayProblem, bankHolidayNote, orderDay, deliveryDateChoices,
   dayText, nowAt, addDays, supplierForVenue, slotText, checkoutText, deadlinePassed, quickOrder, quickOrderCsv,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, outOfStock, outOfStockText, packsToPar, parModeOf, parStock, orderDue, similarOrders, leftProblem,
+  arrivedQty, withArrived,
 } from '../procurement.js'
 
 test('qtyProblem keeps its words', () => {
@@ -496,4 +497,14 @@ test('leftProblem: only what stays with the first supplier is judged by its mini
   assert.equal(leftProblem(12, 3, { order_multiple: 2 }), "9 left wouldn't be in steps of 2")
   assert.equal(leftProblem(12, 12, { min_qty: 10 }), null, 'the whole line')
   assert.equal(leftProblem(12, 0, { min_qty: 20 }), null)
+})
+
+test('a delivery line: Not delivered is none of it, and a quantity typed on it means some came', () => {
+  assert.equal(arrivedQty(4, 'missing'), 0)
+  assert.equal(arrivedQty(4, 'damaged'), 4)
+  assert.equal(arrivedQty(null, null), null)
+  const gone = { received_qty: 0, status: 'missing', note: 'Rang them' }
+  assert.deepEqual(withArrived(gone, 4), { received_qty: 4, status: null, note: 'Rang them' })
+  assert.deepEqual(withArrived(gone, 0), gone, 'still none')
+  assert.equal(withArrived({ received_qty: 4, status: 'damaged' }, 3).status, 'damaged', 'another word stays')
 })
