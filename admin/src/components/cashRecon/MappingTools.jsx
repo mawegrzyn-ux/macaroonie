@@ -19,7 +19,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/staff/shared'
 import { Card } from '@/components/cashRecon/reconShared'
-import { Btn, inputCls } from '@/components/kit'
+import { Btn, Segmented, inputCls } from '@/components/kit'
 
 export const pence = p => (p < 0 ? '-' : '') + '£' + (Math.abs(Number(p) || 0) / 100).toFixed(2)
 const pct = s => Math.round((Number(s) || 0) * 100) + '%'
@@ -35,11 +35,10 @@ export function useRefreshMapping() {
 
 function Tick({ on, onClick, disabled, label }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on} aria-label={label} data-testid="proposal-tick"
-      className={cn('h-12 w-12 shrink-0 rounded-xl border flex items-center justify-center touch-manipulation',
-        on ? 'bg-primary border-primary text-primary-foreground' : 'bg-background hover:bg-muted')}>
-      {on && <Check className="w-5 h-5" />}
-    </button>
+    <label className="h-12 w-12 shrink-0 flex items-center justify-center cursor-pointer touch-manipulation">
+      {/* kit-ok: the box itself */}
+      <input type="checkbox" checked={!!on} disabled={disabled} onChange={onClick} aria-label={label} data-testid="proposal-tick" className="w-5 h-5" />
+    </label>
   )
 }
 
@@ -224,7 +223,6 @@ export const patternWords = (r, categories = []) => {
   return (m ? m.label : 'Matches') + ' ' + (r.pattern_field === 'category' ? cat(r.pattern_value) : '"' + r.pattern_value + '"')
 }
 
-const field = 'h-12 w-full rounded-xl border bg-background px-3 text-base touch-manipulation'
 
 /**
  * A pattern rule (code, name or category -> one of our dishes) or a bucket
@@ -273,7 +271,7 @@ export function PatternEditor({ draft, data, menu, connectionId, venueId, canMan
       {r.id && !confirmDelete && <Btn onClick={() => setConfirmDelete(true)} disabled={busy}>Delete</Btn>}
       {r.id && confirmDelete && (
         <>
-          <Btn onClick={remove} disabled={busy}>Yes, delete this rule</Btn>
+          <Btn kind="danger" onClick={remove} disabled={busy}>Yes, delete this rule</Btn>
           <Btn onClick={() => setConfirmDelete(false)} disabled={busy}>Keep it</Btn>
         </>
       )}
@@ -281,15 +279,8 @@ export function PatternEditor({ draft, data, menu, connectionId, venueId, canMan
   ) : null
   return (
     <Modal title={r.kind === 'bucket' ? 'Category to a section' : 'Pattern rule'} onClose={onClose} footer={footer}>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Kind">
-        {[{ key: 'pattern', label: 'Map to a dish' }, { key: 'bucket', label: 'Count under a section' }].map(k => (
-          <button key={k.key} type="button" disabled={ro || !!r.id} aria-pressed={r.kind === k.key}
-            onClick={() => set(k.key === 'bucket' ? { kind: 'bucket', pattern_field: 'category', pattern_op: 'equals', pattern_value: '' } : { kind: 'pattern' })}
-            className={cn('min-h-[48px] px-3 rounded-xl border text-sm touch-manipulation', r.kind === k.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-            {k.label}
-          </button>
-        ))}
-      </div>
+      <Segmented label="What it does" value={r.kind} disabled={ro || !!r.id} options={[{ value: 'pattern', label: 'Map to a dish' }, { value: 'bucket', label: 'Count under a section' }]}
+        onChange={k => set(k === 'bucket' ? { kind: 'bucket', pattern_field: 'category', pattern_op: 'equals', pattern_value: '' } : { kind: 'pattern' })} />
       <p className="text-xs text-muted-foreground">
         {r.kind === 'bucket'
           ? 'Lines in this category that no other rule maps are counted under one of your menu sections in reports, not as a dish.'

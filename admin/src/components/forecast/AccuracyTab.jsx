@@ -27,7 +27,6 @@ import { format, parseISO } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Segmented, ErrorNote } from '@/components/staff/shared'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { PepperDay } from './PepperDay'
 import { DayMark, markWords } from './DayMark'
 import { moneyWords } from '@shared/channelSales.js'
@@ -56,7 +55,6 @@ export function AccuracyTab({ venueId, canManage }) {
         <Segmented value={weeks} options={PERIODS} onChange={setWeeks} testid="fc-acc-weeks" />
         {data && <span className="text-sm text-muted-foreground">{format(parseISO(data.from), 'd MMM')} to {format(parseISO(data.to), 'd MMM yyyy')}</span>}
       </div>
-      {!canManage && <ReadOnlyNotice what="the accuracy and the day marks" />}
       {q.isError && <ErrorNote error={q.error} />}
       {q.isLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
       {data && <Body data={data} canManage={canManage} onOpen={setOpen} />}

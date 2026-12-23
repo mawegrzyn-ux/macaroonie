@@ -222,7 +222,7 @@ function HubFirstLine({ m, hubFirst }) {
   return (
     <>
       <p data-testid="hub-first-state" className="text-foreground">Hub first: takes the venue&apos;s events · {parts.join(' · ')}</p>
-      {m.conflicts > 0 && <p className="text-red-700" data-testid="hub-first-conflicts">{m.conflicts} change{m.conflicts === 1 ? '' : 's'} the cloud refused. A till lists its own under Not saved; Till reports, Refused changes lists the tills&apos; and a kitchen screen&apos;s switch of the kitchen flow.</p>}
+      {m.conflicts > 0 && <p className="text-red-700" data-testid="hub-first-conflicts">{m.conflicts} change{m.conflicts === 1 ? '' : 's'} the cloud refused. A till lists its own under Not saved; Till reports, Not saved lists the tills&apos; and a kitchen screen&apos;s switch of the kitchen flow.</p>}
       {m.error && <p className="text-amber-700">Last problem: {m.error}</p>}
     </>
   )

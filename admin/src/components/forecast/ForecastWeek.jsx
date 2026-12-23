@@ -48,7 +48,6 @@ import { format, parseISO } from 'date-fns'
 import { Save, RotateCcw, Settings as SettingsIcon, Sparkles, ArrowDownToLine } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Segmented, ErrorNote } from '@/components/staff/shared'
 import { moneyWords, placeKey, cellKey, partKey, REST_PART, FORECAST_LEVELS } from '@shared/channelSales.js'
 import { PepperDay } from './PepperDay'
@@ -569,7 +568,6 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
 
   return (
     <div className="space-y-4">
-      {!canUse && <ReadOnlyNotice what="the forecast" />}
       <Card>
         <div className="section-head px-4 py-2 flex flex-wrap items-center gap-2 rounded-t-xl">
           <h2 className="text-sm font-semibold mr-auto">

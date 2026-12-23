@@ -592,7 +592,7 @@ export function Section() {
       <P>
         <strong>Paid orders waiting to be sent</strong> (<Mono>shared/pos/orderOutbox.js</Mono>, 23 Dec 2026):{' '}
         <Mono>orderOutcome(events, results)</Mono> says what the answers to an order mean: <Mono>taken</Mono>,{' '}
-        <Mono>refused</Mono> (for good: it leaves the list and is in Refused changes) or <Mono>wait</Mono> (an event
+        <Mono>refused</Mono> (for good: it leaves the list and is in Not saved) or <Mono>wait</Mono> (an event
         with no answer, or refused with <Mono>retry: true</Mono>, also beside one refused for good: the payment may be
         the one waiting). <Mono>createOrderOutbox()</Mono> keeps the list: every pass goes through all of it, an order
         that waits never holds up the next, one added during a pass isn&apos;t lost, and passes that get nothing

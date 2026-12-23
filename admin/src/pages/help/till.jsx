@@ -229,7 +229,7 @@ export function Section() {
           ['How to tell it is working', 'The till\'s dot at the top says Live · venue hub, or Venue hub · internet down (still green). The kitchen screen\'s bar says the same. On the till, Settings shows the hub\'s address. In Store tech, the hub\'s row says how many devices use it and whether everything has gone to Macaroonie.'],
           ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, gift vouchers (selling one, paying with one, a dish voucher, and refunding an order that sold one), receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
           ['Switching the kitchen flow', 'Works through the hub with the internet down: a kitchen screen in the app switches at once for the whole kitchen on the venue network, and the hub sends the switch up later (Kitchen screens → Switching the kitchen flow). A switch made in Store tech reaches the hub within a few seconds once it can reach Macaroonie.'],
-          ['A change Macaroonie refused', 'Rare: two tills changed the same order at once, one through the hub, one straight to Macaroonie. The hub\'s row in Store tech counts them; the till that made the change lists it under Not saved, as for a till that was offline, and Till reports, Refused changes lists it too (with a kitchen screen\'s switch of the kitchen flow that wasn\'t kept).'],
+          ['A change Macaroonie refused', 'Rare: two tills changed the same order at once, one through the hub, one straight to Macaroonie. The hub\'s row in Store tech counts them; the till that made the change lists it under Not saved, as for a till that was offline, and Till reports, Not saved lists it too (with a kitchen screen\'s switch of the kitchen flow that wasn\'t kept).'],
           ['Refused for a moment on a busy night', 'A card machine payment, a loyalty reward or a gift voucher goes through the hub to Macaroonie, once the hub has sent that order\'s own changes (other orders never hold it up). If a change to the same order is still on its way, the till says The venue hub is still sending this order: try again in a moment. Nothing is lost: try again a few seconds later. A kiosk tries again by itself: the kitchen has the order at once, and the till shows it as not paid until the payment is through (Kiosks, What guests see). Gift vouchers need the internet (or the card or loyalty words) means the hub couldn\'t reach Macaroonie: take cash or card, or take one of your own vouchers as Other voucher with its number (V and 8 digits) or the last 4 characters of its code and adjust it in Gift vouchers afterwards (Gift vouchers at the till below). Other voucher is also for another company\'s vouchers.'],
           ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: its row in Store tech says so, and says why. A hub older than version 1.4.0 has hub first off, because it can\'t check gift vouchers with Macaroonie (also with gift vouchers switched off: vouchers already sold still come back to the till). With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
         ]}
@@ -1103,7 +1103,7 @@ export function Section() {
         A table joined to a party can&apos;t take another order until it is split off, and a table with an open
         order can&apos;t be joined until that order is merged in: the till asks, and the server refuses it from a
         till that didn&apos;t know (a change made offline says <strong>Not saved</strong> and is listed in Till
-        reports → Refused changes). An order&apos;s
+        reports → Not saved). An order&apos;s
         own table can still take a second check (<strong>Another check on this table</strong>, for a split
         bill). Guests are whatever you set: combining two tables that both had orders adds their guests up,
         joining a free table changes nothing. Counter orders, tabs and kiosk orders have no tables to combine. A
@@ -1116,7 +1116,7 @@ export function Section() {
         A till that can't reach the internet keeps going, and shows it at the top. Two tills that can't
         reach each other may change the same check: when they catch up, a change that no longer fits
         (e.g. an item added to a check another till had already closed) isn't saved. The till that made
-        it says <strong>Not saved</strong>, and it's listed in <strong>Till reports → Refused changes</strong>{' '}
+        it says <strong>Not saved</strong>, and it's listed in <strong>Till reports → Not saved</strong>{' '}
         for a manager to sort out and mark dealt with.
       </P>
       <P>
@@ -1176,8 +1176,8 @@ export function Section() {
         rows={[
           ['Days', 'Each trading day: sales, payments, cash expected and counted, gift vouchers (sold, taken and the dishes they covered, when there were any), revenue streams, order types, VAT, staff, discounts and comps, charges by name (with how often each was taken off and what that came to), voids, cancelled orders (with their reason and what they were worth), refunds, best sellers, open checks. The open day is shown as it stands now.'],
           ['Checks', 'Every check of a day with its items, totals and full history: who did what, when, and who approved it.'],
-          ['Refused changes', 'Changes a till made offline that couldn\'t be applied when it caught up. Note what was done and mark them dealt with.'],
-          ['Print queue', 'Tickets and other jobs, waiting or printed, with the reason when one didn\'t print.'],
+          ['Not saved', 'Changes a till made offline that couldn\'t be applied when it caught up. Note what was done and mark them dealt with.'],
+          ['Printing', 'Tickets and other jobs, waiting or printed, with the reason when one didn\'t print.'],
           ['Kitchen', 'Speed of service from the kitchen screens: per station, tickets, dishes, average, middle and slowest times, how many were on time and late, the average by hour, and every remake with its reason. Flow timers (set on the kitchen flow) show how many dishes or tickets they counted, the average, middle, 9 in 10 and slowest times (with its order) and the share on time against their target. Download CSV for every bump and remake.'],
         ]}
       />

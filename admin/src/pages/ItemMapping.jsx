@@ -25,28 +25,17 @@ import { useState, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { ArrowLeft, Loader2, Plus, Search, Check, Trash2, Eye, Pencil, Shuffle, Layers, X, Wand2 } from 'lucide-react'
+import { ArrowLeft, Loader2, Plus, Search, Check, Trash2, Eye, Pencil, Layers, X, Wand2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { Modal } from '@/components/staff/shared'
-import { Card, inputCls, btnOutline } from '@/components/cashRecon/reconShared'
 import { Suggestions, PepperProposals, PatternEditor, patternWords, CreateMissing, CopyFromVenue } from '@/components/cashRecon/MappingTools'
-import { Btn, IconBtn } from '@/components/kit'
+import { Ask, Btn, Chip, DateButton, EmptyPage, ErrorNote, IconBtn, Modal, PageHeader, Pick, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
 
 const pence = p => (p < 0 ? '-' : '') + '£' + (Math.abs(Number(p) || 0) / 100).toFixed(2)
 const dayLabel = d => (d ? format(new Date(d + 'T12:00:00'), 'd MMM yyyy') : '')
 
-const STATE_STYLE = {
-  mapped:   'bg-green-100 text-green-800',
-  kept:     'bg-sky-100 text-sky-800',
-  ignored:  'bg-muted text-muted-foreground',
-  note:     'bg-muted text-muted-foreground',
-  in_combo: 'bg-violet-100 text-violet-800',
-  bucket:   'bg-violet-100 text-violet-800',
-  unmapped: 'bg-amber-100 text-amber-800',
-}
+const STATE_TONE = { mapped: 'done', kept: 'info', ignored: 'plain', note: 'plain', in_combo: 'done', bucket: 'info', unmapped: 'due' }
 const KINDS = [
   { key: 'exact', label: 'Map to a dish', short: 'Map' },
   { key: 'combination', label: 'Combination', short: 'Combination' },
@@ -56,11 +45,10 @@ const KINDS = [
   { key: 'pattern', label: 'Pattern', short: 'Pattern' },
   { key: 'bucket', label: 'Category to a section', short: 'Section' },
 ]
-const kindLabel = k => KINDS.find(x => x.key === k)?.label || k
 
 function StateBadge({ s }) {
   if (!s) return null
-  return <span className={cn('text-[11px] font-semibold rounded-full px-2 py-0.5 whitespace-nowrap', STATE_STYLE[s.state] || '')}>{s.label}</span>
+  return <Chip tone={STATE_TONE[s.state] || 'plain'}>{s.label}</Chip>
 }
 
 export default function ItemMapping() {
@@ -108,41 +96,33 @@ export default function ItemMapping() {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-page">
-      <div className="bg-background border-b px-4 py-4">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-3">
-          <Link to="/integrations" className={cn(btnOutline, 'px-3')} aria-label="Back to Sales imports"><ArrowLeft className="w-4 h-4" /></Link>
-          <Shuffle className="w-5 h-5 text-muted-foreground" />
-          <h1 className="text-xl font-bold flex-1 min-w-[10rem]">Item mapping</h1>
-          {connections.length > 1 && (
-            <select value={connectionId} onChange={e => setParam('connection', e.target.value)} className={cn(inputCls, 'w-auto')} aria-label="Connection">
-              {connections.map(c => <option key={c.id} value={c.id}>{c.system_label}: {c.name}</option>)}
-            </select>
-          )}
-          {data && (
-            <select value={venueId} onChange={e => setParam('venue', e.target.value)} className={cn(inputCls, 'w-auto')} aria-label="Venue">
-              <option value="">Every venue on the connection</option>
-              {data.venues.map(v => <option key={v.venue_id} value={v.venue_id}>{v.venue_name}</option>)}
-            </select>
-          )}
-        </div>
-      </div>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title={<span className="inline-flex items-center gap-1">
+        <Link to="/integrations" aria-label="Back to Sales imports" title="Back to Sales imports" className={btnCls('quiet', 'w-12 px-0 -ml-3')}><ArrowLeft className="w-5 h-5" /></Link>
+        Item mapping
+      </span>} says="What the other till's items are on your menus, so its sales count as your dishes. It never changes the money.">
+        <ViewOnly perm={perm} />
+        {connections.length > 1 && (
+          <Pick label="Connection" value={connectionId} onChange={v => setParam('connection', v)}
+            options={connections.map(c => ({ value: c.id, label: c.system_label + ': ' + c.name }))} />
+        )}
+        {data && (
+          <Pick label="Venue" value={venueId} onChange={v => setParam('venue', v)}
+            options={[{ value: '', label: 'Every venue on the connection' }, ...data.venues.map(v => ({ value: v.venue_id, label: v.venue_name }))]} />
+        )}
+      </PageHeader>
 
-      <div className="max-w-6xl mx-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10"><div className="max-w-6xl space-y-4">
         {perm.loaded && !perm.canView && (
-          <p className="text-sm text-muted-foreground">Your role doesn&apos;t have access to Cash-up, which these connections belong to.</p>
+          <EmptyPage title="Item mapping is part of Cash-up" text="Your role doesn't have access to Cash-up. Ask an owner or admin." />
         )}
-        {perm.loaded && perm.canView && !perm.canManage && <ReadOnlyNotice what="the item mapping" />}
         {conns && !connections.length && (
-          <Card title="No tills connected"><p className="text-sm text-muted-foreground">Connect a till on the Sales imports page first.</p></Card>
+          <EmptyPage title="No other till is connected" text="Connect one on Sales imports, then say here what its items are.">
+            <Link to="/integrations" className={btnCls('main')}>Open Sales imports</Link>
+          </EmptyPage>
         )}
-        <p className="text-sm text-muted-foreground leading-relaxed">
-          Say what the other till&apos;s items are on your menus, so its sales count as your dishes and options. A rule
-          never changes money: each receipt keeps the till&apos;s amounts, shared out over the dish and its options by
-          your list prices. Saved rules apply to the stored sales in the background.
-        </p>
         {(view.isLoading || menu.isLoading) && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
-        {view.error && <p className="text-sm text-destructive">{view.error.message}</p>}
+        <ErrorNote error={view.error} />
 
         {data && (
           <>
@@ -164,7 +144,7 @@ export default function ItemMapping() {
             </div>
           </>
         )}
-      </div>
+      </div></div>
 
       {editing && data && menu.data && (editing.kind === 'pattern' || editing.kind === 'bucket'
         ? <PatternEditor key={editing.id || 'new'} draft={editing} data={data} menu={menu.data} connectionId={connectionId}
@@ -182,8 +162,8 @@ function Coverage({ cov, pending, onPick }) {
   if (!cov) return null
   const rows = cov.venues
   return (
-    <Card title={'Coverage, last ' + cov.days + ' days'}
-      action={pending && <span className="text-xs flex items-center gap-1"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Applying rules to stored sales</span>}>
+    <Section bodyClass="p-4 space-y-3" title="How much is mapped" hint={'Item sales in the last ' + cov.days + ' days, refunds and ignored items left out.'}
+      actions={pending && <span className="text-xs flex items-center gap-1"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Applying rules to stored sales</span>}>
       {!rows.length && <p className="text-sm text-muted-foreground">No sales in the last {cov.days} days yet.</p>}
       {rows.map(v => (
         <div key={v.venue_id} className="space-y-1" data-testid="coverage-venue">
@@ -208,7 +188,7 @@ function Coverage({ cov, pending, onPick }) {
       ))}
       {cov.unmapped.length > 0 && (
         <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Not mapped yet, biggest first</p>
+          <p className="text-sm font-semibold">Not mapped yet, biggest first</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {cov.unmapped.slice(0, 10).map(u => (
               <button key={(u.item_ref || '') + ':' + (u.variant_ref || '')} type="button" onClick={() => onPick(u)}
@@ -223,11 +203,7 @@ function Coverage({ cov, pending, onPick }) {
           </div>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        Coverage is the share of item sales (each item line with its modifiers, refunds and cancelled sales left out)
-        that is mapped or kept as sold, of everything not ignored.
-      </p>
-    </Card>
+    </Section>
   )
 }
 
@@ -264,7 +240,7 @@ function Catalogue({ data, filter, setFilter, search, setSearch, onEdit }) {
   const mods = data.modifiers.map(m => ({ ...m, options: m.options.filter(o => shows(o.state) && (!t || o.name.toLowerCase().includes(t) || m.name.toLowerCase().includes(t))) }))
     .filter(m => m.options.length)
   return (
-    <Card title={data.connection.name + ': catalogue'}>
+    <Section bodyClass="p-4 space-y-3" title={data.connection.name + ': catalogue'}>
       <div className="flex flex-wrap gap-2">
         <label className="relative flex-1 min-w-[12rem]">
           <Search className="w-4 h-4 absolute left-3 top-4 text-muted-foreground" />
@@ -281,7 +257,7 @@ function Catalogue({ data, filter, setFilter, search, setSearch, onEdit }) {
       <p className="text-xs text-muted-foreground">Sales are the last {data.days} days{data.venue_id ? ' at this venue' : ''}. Tap anything to map it.</p>
       {byCategory.map(g => (
         <div key={g.name} className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.name}</p>
+          <p className="text-sm font-semibold">{g.name}</p>
           {g.items.map(i => (
             <div key={i.ref} className="space-y-1.5">
               <Row name={i.name} sub={i.axes.length ? 'Variants by ' + i.axes.join(', ') : 'Every variant'} state={i.state} sales={i.sales}
@@ -294,7 +270,7 @@ function Catalogue({ data, filter, setFilter, search, setSearch, onEdit }) {
           ))}
         </div>
       ))}
-      {mods.length > 0 && <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground pt-2">Modifiers</p>}
+      {mods.length > 0 && <p className="text-sm font-semibold pt-2">Modifiers</p>}
       {mods.map(m => (
         <div key={m.ref} className="space-y-1.5">
           <p className="text-sm font-medium">{m.name}</p>
@@ -305,7 +281,7 @@ function Catalogue({ data, filter, setFilter, search, setSearch, onEdit }) {
         </div>
       ))}
       {!byCategory.length && !mods.length && <p className="text-sm text-muted-foreground">Nothing matches.</p>}
-    </Card>
+    </Section>
   )
 }
 
@@ -334,7 +310,7 @@ function Rules({ data, canManage, venueId, onEdit, onNew }) {
   const venueName = id => data.venues.find(v => v.venue_id === id)?.venue_name || 'a venue'
   const rules = data.rules.filter(r => !venueId || !r.venue_id || r.venue_id === venueId)
   return (
-    <Card title={'Rules (' + rules.length + ')'}>
+    <Section bodyClass="p-4 space-y-3" title={'Rules (' + rules.length + ')'}>
       {canManage && (
         <div className="flex flex-wrap gap-2">
           <Btn onClick={() => onNew('combination')}><Plus className="w-4 h-4" /> Combination</Btn>
@@ -359,24 +335,11 @@ function Rules({ data, canManage, venueId, onEdit, onNew }) {
           </button>
         ))}
       </div>
-    </Card>
+    </Section>
   )
 }
 
 // ── The rule editor ──────────────────────────────────────────────────────────
-
-function Segmented({ value, options, onChange, disabled }) {
-  return (
-    <div className="flex flex-wrap gap-2" role="group">
-      {options.map(o => (
-        <button key={o.key} type="button" disabled={disabled} onClick={() => onChange(o.key)} aria-pressed={value === o.key}
-          className={cn('min-h-[48px] px-3 rounded-xl border text-sm touch-manipulation', value === o.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
-}
 
 function DishPicker({ dishes, value, onPick, placeholder = 'Search dishes', disabled }) {
   const [q, setQ] = useState('')
@@ -539,33 +502,22 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
 
   return (
     <Modal title={(r.id ? (ro ? 'Rule' : 'Change rule') : 'New rule') + (thingName ? ': ' + thingName : '')} onClose={onClose}
-      footer={<>
+      footer={confirmDelete ? (
+        <Ask className="flex-1" title="Delete this rule?" yes="Yes, delete" no="Keep it" testid="rule-delete" busy={busy === 'delete'} onYes={remove} onNo={() => setConfirmDelete(false)}
+          text="What it mapped goes back to whatever the other rules say, for the stored sales too." />
+      ) : <>
+        {canManage && <Btn kind="main" busy={busy === 'save'} onClick={save} disabled={!!busy} data-testid="rule-save">Save rule</Btn>}
         <Btn busy={busy === 'preview'} onClick={runPreview} disabled={!!busy}>
-          {!(busy === 'preview') && <Eye className="w-4 h-4" />} Preview
+          {busy !== 'preview' && <Eye className="w-4 h-4" />} See what changes
         </Btn>
-        {canManage && <Btn kind="main" busy={busy === 'save'} onClick={save} disabled={!!busy} data-testid="rule-save">
-           Save rule
-        </Btn>}
-        {canManage && r.id && !confirmDelete && (
-          <Btn onClick={() => setConfirmDelete(true)} disabled={!!busy} className="ml-auto">
-            <Trash2 className="w-4 h-4" /> Delete
-          </Btn>
-        )}
-        {confirmDelete && (
-          <span className="ml-auto flex flex-wrap items-center gap-2">
-            <span className="text-sm">Delete this rule?</span>
-            <Btn onClick={() => setConfirmDelete(false)}>Keep it</Btn>
-            <Btn kind="danger" busy={busy === 'delete'} onClick={remove} disabled={!!busy} data-testid="rule-delete-confirm">
-               Yes, delete
-            </Btn>
-          </span>
+        {canManage && r.id && (
+          <Btn onClick={() => setConfirmDelete(true)} disabled={!!busy} className="ml-auto"><Trash2 className="w-4 h-4" /> Delete</Btn>
         )}
       </>}>
-      {ro && <ReadOnlyNotice what="the rules" />}
       <div className="space-y-1">
         <p className="text-xs font-medium text-muted-foreground">What happens to it</p>
         <Segmented value={r.kind} disabled={ro || (!!r.id && ['combination', 'axis'].includes(r.kind))}
-          options={r.id && ['combination', 'axis'].includes(r.kind) ? KINDS.filter(k => k.key === r.kind) : (fixedThing || r.id ? kinds.filter(k => !['combination', 'axis'].includes(k.key)) : kinds)}
+          options={(r.id && ['combination', 'axis'].includes(r.kind) ? KINDS.filter(k => k.key === r.kind) : (fixedThing || r.id ? kinds.filter(k => !['combination', 'axis'].includes(k.key)) : kinds)).map(k => ({ value: k.key, label: k.label }))}
           onChange={kind => set({ kind, axis_kind: kind === 'axis' ? (r.axis_kind || 'variant') : r.axis_kind })} />
         <p className="text-xs text-muted-foreground">
           {r.kind === 'exact' && (r.option_ref ? 'The modifier becomes one of your options, or a dish of its own (a side sold as a modifier).' : 'The item (or this variant) becomes your dish, with options and more dishes if it is a bundle, or a combo.')}
@@ -610,7 +562,7 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
       {r.kind === 'axis' && (
         <div className="space-y-2">
           <Segmented value={r.axis_kind} disabled={ro || !!r.id} onChange={k => set({ axis_kind: k, axis_values: [] })}
-            options={[{ key: 'variant', label: 'A variant option' }, { key: 'modifier', label: 'A modifier group' }]} />
+            options={[{ value: 'variant', label: 'A variant option' }, { value: 'modifier', label: 'A modifier group' }]} />
           {r.axis_kind === 'variant' ? (
             <select value={r.axis_name || ''} disabled={ro} onChange={e => set({ axis_name: e.target.value || null, axis_values: [] })} className={inputCls} aria-label="Variant option">
               <option value="">Choose the variant option</option>
@@ -648,13 +600,13 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
         <div className="space-y-3">
           {!r.option_ref && (
             <Segmented value={r.target_combo_id != null || r.as_combo ? 'combo' : 'dish'} disabled={ro}
-              options={[{ key: 'dish', label: 'A dish' }, { key: 'combo', label: 'A combo' }]}
+              options={[{ value: 'dish', label: 'A dish' }, { value: 'combo', label: 'A combo' }]}
               onChange={k => set(k === 'combo' ? { as_combo: true, target_item_id: null, target_option_ids: [], target_item_ids: [] } : { as_combo: false, target_combo_id: null })} />
           )}
           {r.option_ref ? (
             <>
               <Segmented value={r.target_item_id || r.as_dish ? 'dish' : 'option'} disabled={ro}
-                options={[{ key: 'option', label: 'One of your options' }, { key: 'dish', label: 'A dish of its own' }]}
+                options={[{ value: 'option', label: 'One of your options' }, { value: 'dish', label: 'A dish of its own' }]}
                 onChange={k => set(k === 'dish' ? { as_dish: true, target_option_ids: [] } : { as_dish: false, target_item_id: null })} />
               {r.target_item_id || r.as_dish
                 ? <DishPicker dishes={plain} value={r.target_item_id} onPick={id => set({ target_item_id: id })} disabled={ro} />
@@ -699,16 +651,15 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
         </label>
         <div className="space-y-1">
           <span className="block text-xs font-medium text-muted-foreground">From</span>
-          <div className="relative">
-            <div className={cn(inputCls, 'flex items-center')}>{r.effective_from ? dayLabel(r.effective_from) : 'The start of stored sales'}</div>
-            <input type="date" value={r.effective_from || ''} disabled={ro} onChange={e => set({ effective_from: e.target.value || null })}
-              className="absolute inset-0 opacity-0 w-full h-full cursor-pointer touch-manipulation" aria-label="Effective from" />
+          <div className="flex flex-wrap items-center gap-2">
+            {ro ? <span className="text-sm">{r.effective_from ? dayLabel(r.effective_from) : 'The start of stored sales'}</span>
+              : <DateButton label="Effective from" value={r.effective_from || ''} text={r.effective_from ? dayLabel(r.effective_from) : 'The start of stored sales'} onChange={v => set({ effective_from: v || null })} />}
+            {r.effective_from && !ro && <Btn kind="quiet" onClick={() => set({ effective_from: null })}>From the start</Btn>}
           </div>
-          {r.effective_from && !ro && <button type="button" className="text-xs underline min-h-[48px] touch-manipulation" onClick={() => set({ effective_from: null })}>From the start of stored sales</button>}
         </div>
       </div>
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <ErrorNote error={error} />
       {preview && <PreviewResult p={preview} />}
     </Modal>
   )

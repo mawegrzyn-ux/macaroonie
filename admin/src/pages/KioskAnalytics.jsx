@@ -17,16 +17,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, Loader2, CalendarDays, ChevronLeft, Play, Pause, SkipBack, SkipForward, AlertTriangle, MousePointerClick,
-  Hand, ScrollText, ShoppingBag, Clock, Info,
+  Activity, Loader2, ChevronLeft, Play, Pause, SkipBack, SkipForward, AlertTriangle, MousePointerClick, Hand,
+  ScrollText, ShoppingBag, Clock,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn, openPicker } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import {
   frameAt, journeySteps, journeyLength, OUTCOME_LABELS, SCREEN_LABELS, OUTCOMES,
 } from '@shared/kioskJourney.js'
-import { PageHeader, usePosVenue, ErrorNote, Btn, Segmented, money } from '@/components/pos/shared'
-import { inputCls, Check } from '@/components/kit'
+import { usePosVenue, money } from '@/components/pos/shared'
+import { kioskSentence } from '@/components/pos/reportWords'
+import { Btn, Check, Chip, DateButton, EmptyPage, ErrorNote, Note, PageHeader, Pick, Section, Segmented, Tabs } from '@/components/kit'
 
 const isoDate = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -45,49 +46,19 @@ const clock = ms => {
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
 }
 
-const OUTCOME_TONE = {
-  ordered: 'bg-emerald-100 text-emerald-800',
-  started_again: 'bg-amber-100 text-amber-900',
-  timed_out: 'bg-red-100 text-red-800',
-  left: 'bg-slate-200 text-slate-800',
-  interrupted: 'bg-slate-100 text-slate-700',
-}
+const OUTCOME_TONE = { ordered: 'done', started_again: 'due', timed_out: 'late', left: 'plain', interrupted: 'plain' }
 
-function OutcomeBadge({ outcome }) {
-  return <span className={cn('inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold', OUTCOME_TONE[outcome])} data-outcome={outcome}>{OUTCOME_LABELS[outcome] || outcome}</span>
-}
+const OutcomeBadge = ({ outcome }) => <span data-outcome={outcome}><Chip tone={OUTCOME_TONE[outcome] || 'plain'}>{OUTCOME_LABELS[outcome] || outcome}</Chip></span>
 
-function Card({ title, children, actions, className }) {
-  return (
-    <section className={cn('rounded-xl border bg-background overflow-hidden', className)}>
-      <div className="px-4 py-3 section-head flex items-center gap-3">
-        <h2 className="text-sm font-semibold flex-1">{title}</h2>
-        {actions}
-      </div>
-      <div className="p-4">{children}</div>
-    </section>
-  )
-}
+const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-10" aria-label="Loading" />
 
 function Tile({ label, value, sub, testId }) {
   return (
-    <div className="rounded-xl border bg-background p-4" data-testid={testId}>
-      <div className="text-xs text-muted-foreground font-medium">{label}</div>
+    <div className="rounded-xl border bg-background p-4 office:border-0 office:bg-muted" data-testid={testId}>
+      <div className="text-xs text-muted-foreground font-medium office:text-sm">{label}</div>
       <div className="text-2xl font-semibold tabular-nums mt-1">{value}</div>
       {sub && <div className="text-xs text-muted-foreground mt-1">{sub}</div>}
     </div>
-  )
-}
-
-function DateBox({ label, value, onChange }) {
-  return (
-    <label className="relative inline-flex items-center gap-2 h-11 px-3 rounded-lg border bg-background text-sm touch-manipulation cursor-pointer">
-      <CalendarDays className="w-4 h-4 text-muted-foreground" />
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium">{dayLabel(value)}</span>
-      <input type="date" value={value} onChange={e => e.target.value && onChange(e.target.value)} onClick={openPicker}
-        className="absolute inset-0 opacity-0 cursor-pointer" aria-label={label} />
-    </label>
   )
 }
 
@@ -96,7 +67,6 @@ const RANGES = [
   { value: '7', label: '7 days' },
   { value: '30', label: '30 days' },
 ]
-const selectCls = 'h-11 rounded-lg border bg-background px-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40'
 
 // ── Overview ─────────────────────────────────────────────────────
 
@@ -128,11 +98,8 @@ function Overview({ data }) {
   const devices = new Map((data.devices || []).map(d => [d.id, d]))
   if (!o.sessions) {
     return (
-      <Card title="No visits yet">
-        <p className="text-sm text-muted-foreground" data-testid="ka-empty">
-          No guest used this venue's kiosks in these days. Kiosks record each visit as it happens (the design's Record guests' visits switch, on unless turned off) and send it once the kiosk is back on its start screen.
-        </p>
-      </Card>
+      <EmptyPage icon={Activity} testid="ka-empty" title="No visits on these days"
+        text="Nobody used this venue's kiosks. A visit shows here once the kiosk is back on its start screen. Expecting some? Check that Record guests' visits is on in the kiosk's design." />
     )
   }
   const top = o.funnel[0]?.sessions || 1
@@ -156,7 +123,7 @@ function Overview({ data }) {
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
-        <Card title="How far guests got">
+        <Section title="How far guests got">
           <div className="space-y-2" data-testid="ka-funnel">
             {o.funnel.map((f, i) => {
               const prev = i ? o.funnel[i - 1].sessions : f.sessions
@@ -171,8 +138,8 @@ function Overview({ data }) {
               )
             })}
           </div>
-        </Card>
-        <Card title="How visits ended">
+        </Section>
+        <Section title="How visits ended">
           <div className="space-y-2" data-testid="ka-outcomes">
             {OUTCOMES.filter(k => o.outcomes[k]).map(k => (
               <div key={k} className="flex items-center gap-3 text-sm">
@@ -196,11 +163,11 @@ function Overview({ data }) {
               </div>
             </>
           )}
-        </Card>
+        </Section>
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
-        <Card title="Time on each screen">
+        <Section title="Time on each screen">
           <table className="w-full text-sm" data-testid="ka-screens">
             <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1.5 pr-2">Screen</th><th className="py-1.5 pr-2 text-right">Visits</th><th className="py-1.5 pr-2">Average</th><th className="py-1.5 text-right">In all</th></tr></thead>
             <tbody className="divide-y">
@@ -214,18 +181,18 @@ function Overview({ data }) {
               ))}
             </tbody>
           </table>
-        </Card>
-        <Card title="Changes of mind">
+        </Section>
+        <Section title="Changes of mind">
           <dl className="divide-y text-sm" data-testid="ka-cancels">
             {CANCEL_ROWS.filter(([k]) => o.cancels[k]).map(([k, label]) => (
               <div key={k} className="flex justify-between gap-3 py-1.5" data-cancel={k}><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums font-semibold">{o.cancels[k]}</dd></div>
             ))}
             {!CANCEL_ROWS.some(([k]) => o.cancels[k]) && <p className="text-muted-foreground">None.</p>}
           </dl>
-        </Card>
+        </Section>
       </div>
 
-      <Card title="Dishes" actions={o.items.length > 15 && <button type="button" className="text-xs font-medium underline touch-manipulation" onClick={() => setAllDishes(v => !v)}>{allDishes ? 'Show fewer' : 'Show all ' + o.items.length}</button>}>
+      <Section title="Dishes" actions={o.items.length > 15 && <Btn kind="quiet" onClick={() => setAllDishes(v => !v)}>{allDishes ? 'Show fewer' : 'Show all ' + o.items.length}</Btn>}>
         {!o.items.length ? <p className="text-sm text-muted-foreground">No dish was opened or added.</p> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[560px]" data-testid="ka-dishes">
@@ -251,10 +218,10 @@ function Overview({ data }) {
           </div>
         )}
         <p className="text-xs text-muted-foreground mt-3">Opened: the dish's own page (a dish added straight from the menu with + isn't opened). Time looking: the average time its page stayed open.</p>
-      </Card>
+      </Section>
 
       <div className="grid lg:grid-cols-2 gap-4">
-        <Card title="By hour">
+        <Section title="By hour">
           <div className="flex items-end gap-1 h-32" data-testid="ka-hours">
             {o.by_hour.filter(h => h.hour >= firstHour && h.hour <= lastHour).map(h => (
               <div key={h.hour} className="flex-1 min-w-[14px] flex flex-col items-center justify-end h-full" title={`${h.hour}:00 · ${h.sessions} visits · ${h.ordered} ordered`}>
@@ -267,8 +234,8 @@ function Overview({ data }) {
             ))}
           </div>
           <p className="text-xs text-muted-foreground mt-2">Visits by the hour they started (venue time); the darker part ordered.</p>
-        </Card>
-        <Card title="By kiosk">
+        </Section>
+        <Section title="By kiosk">
           <table className="w-full text-sm" data-testid="ka-kiosks">
             <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1.5 pr-2">Kiosk</th><th className="py-1.5 pr-2 text-right">Visits</th><th className="py-1.5 pr-2 text-right">Ordered</th><th className="py-1.5 pr-2 text-right">Orders</th><th className="py-1.5 text-right">Average visit</th></tr></thead>
             <tbody className="divide-y">
@@ -283,7 +250,7 @@ function Overview({ data }) {
               ))}
             </tbody>
           </table>
-        </Card>
+        </Section>
       </div>
     </div>
   )
@@ -305,17 +272,16 @@ function Visits({ venueId, query, onOpen }) {
   return (
     <div className="space-y-3" data-testid="ka-visits-list">
       <div className="flex flex-wrap items-center gap-2">
-        <select value={outcome} onChange={e => { setOutcome(e.target.value); setPages(1) }} className={cn(inputCls, 'w-auto')} aria-label="How the visit ended" data-testid="ka-outcome-filter">
-          <option value="">Every visit</option>
-          {OUTCOMES.map(k => <option key={k} value={k}>{OUTCOME_LABELS[k]}</option>)}
-        </select>
+        <Pick label="How the visit ended" value={outcome} onChange={v => { setOutcome(v); setPages(1) }} data-testid="ka-outcome-filter"
+          options={[{ value: '', label: 'Every visit' }, ...OUTCOMES.map(k => ({ value: k, label: OUTCOME_LABELS[k] }))]} />
         {data && <span className="text-sm text-muted-foreground">{data.total} {data.total === 1 ? 'visit' : 'visits'}</span>}
       </div>
       <ErrorNote error={error} />
-      {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />}
-      {data && !rows.length && <p className="text-sm text-muted-foreground">No visits in these days.</p>}
-      <div className="rounded-xl border bg-background divide-y overflow-hidden">
+      {isLoading && <Spinner />}
+      {data && !rows.length && <EmptyPage icon={Activity} title="No visits like that on these days" text="Pick other days, or Every visit." />}
+      {rows.length > 0 && <div className="rounded-xl border bg-background divide-y overflow-hidden">
         {rows.map(r => (
+          // kit-ok: a whole row that opens a visit
           <button key={r.id} type="button" onClick={() => onOpen(r.id)} data-testid="ka-visit" data-id={r.id}
             className="w-full text-left px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-1 hover:bg-muted/50 touch-manipulation min-h-[56px]">
             <span className="w-36 shrink-0 text-sm font-medium tabular-nums">{when(r.started_at)}</span>
@@ -328,10 +294,10 @@ function Visits({ venueId, query, onOpen }) {
                 : r.basket_value_pence ? money(r.basket_value_pence) + ' in the basket, last on ' + (SCREEN_LABELS[r.last_screen] || r.last_screen) : 'Last on ' + (SCREEN_LABELS[r.last_screen] || r.last_screen)}
             </span>
             <span className="text-xs text-muted-foreground tabular-nums">{r.taps} touches{r.dead_taps ? ', ' + r.dead_taps + ' on nothing' : ''}</span>
-            {!r.has_events && <span className="text-xs text-muted-foreground">(summary only)</span>}
+            {!r.has_events && <span className="text-xs text-muted-foreground">(can't be played back)</span>}
           </button>
         ))}
-      </div>
+      </div>}
       {data && rows.length < data.total && limit < 200 && <Btn onClick={() => setPages(p => p + 1)}>Show more</Btn>}
     </div>
   )
@@ -363,14 +329,14 @@ export function VisitPlayer({ id, onBack }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ['kiosk-visit', id], queryFn: () => api.get(`/pos/kiosk-analytics/sessions/${id}`),
   })
-  if (isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />
+  if (isLoading) return <Spinner />
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Btn onClick={onBack} data-testid="ka-back"><ChevronLeft className="w-4 h-4" /> Visits</Btn>
+        <Btn onClick={onBack} data-testid="ka-back"><ChevronLeft className="w-4 h-4" /> All visits</Btn>
         {data && (
-          <h2 className="text-base font-semibold flex-1 min-w-[200px] flex flex-wrap items-center gap-2">
-            {when(data.session.started_at)} · {data.session.device_name || 'A removed kiosk'}
+          <h2 className="text-lg font-extrabold flex-1 min-w-[200px] flex flex-wrap items-center gap-2 px-1">
+            {when(data.session.started_at)}, {data.session.device_name || 'a removed kiosk'}
             <OutcomeBadge outcome={data.session.outcome} />
           </h2>
         )}
@@ -432,9 +398,7 @@ function Player({ data }) {
     <div className="grid lg:grid-cols-[minmax(0,1fr)_380px] gap-4 items-start">
       <div className="space-y-3 min-w-0">
         {data.notes?.length > 0 && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm p-3 space-y-1" data-testid="ka-notes">
-            {data.notes.map((n, i) => <p key={i} className="flex gap-2"><Info className="w-4 h-4 shrink-0 mt-0.5" />{n}</p>)}
-          </div>
+          <Note testid="ka-notes">{data.notes.map((n, i) => <p key={i}>{n}</p>)}</Note>
         )}
         {data.replay?.as_seen && (
           <p className="text-sm text-muted-foreground" data-testid="ka-as-seen">
@@ -447,13 +411,14 @@ function Player({ data }) {
         <div className="rounded-xl border bg-background p-3 space-y-3" data-testid="ka-controls">
           <div className="flex items-center gap-3">
             <span className="text-sm tabular-nums w-12" data-testid="ka-time">{clock(time)}</span>
+            {/* kit-ok: the visit's time line, a slider */}
             <input type="range" min={0} max={Math.max(1, length)} step="any" value={time} onChange={e => seek(Number(e.target.value))}
               className="flex-1 accent-[hsl(var(--primary))] h-11 touch-manipulation" aria-label="Time in the visit" data-testid="ka-scrub" />
             <span className="text-sm tabular-nums w-12 text-right text-muted-foreground">{clock(length)}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Btn onClick={() => { setPlaying(false); seek(steps[Math.max(0, current - 1)]?.t ?? 0) }} title="Step before" data-testid="ka-prev"><SkipBack className="w-4 h-4" /></Btn>
-            <Btn variant="primary" onClick={playPause} data-testid="ka-play" className="min-w-[110px]">
+            <Btn kind="main" onClick={playPause} data-testid="ka-play" className="min-w-[110px]">
               {playing ? <><Pause className="w-4 h-4" /> Pause</> : <><Play className="w-4 h-4" /> Play</>}
             </Btn>
             <Btn onClick={() => { setPlaying(false); seek(steps[Math.min(steps.length - 1, current + 1)]?.t ?? length) }} title="Next step" data-testid="ka-next"><SkipForward className="w-4 h-4" /></Btn>
@@ -463,10 +428,10 @@ function Player({ data }) {
         </div>
       </div>
       <div className="space-y-3">
-        <Card title={'Steps (' + steps.length + ')'}>
+        <Section title={'Steps (' + steps.length + ')'}>
           <StepList steps={steps} current={current} onPick={t => { setPlaying(false); seek(t) }} />
-        </Card>
-        <Card title="This visit">
+        </Section>
+        <Section title="This visit">
           <dl className="divide-y text-sm" data-testid="ka-visit-summary">
             {[
               ['Ended', OUTCOME_LABELS[data.summary.outcome]],
@@ -483,7 +448,7 @@ function Player({ data }) {
               <div key={k} className="flex justify-between gap-3 py-1.5"><dt className="text-muted-foreground">{k}</dt><dd className="text-right">{v}</dd></div>
             ))}
           </dl>
-        </Card>
+        </Section>
       </div>
     </div>
   )
@@ -501,8 +466,9 @@ function StepList({ steps, current, onPick }) {
         const Icon = STEP_ICONS[s.kind] || (s.kind === 'end' ? Clock : s.dead ? AlertTriangle : null)
         return (
           <li key={i}>
+            {/* kit-ok: a whole row that plays the visit from this step */}
             <button type="button" onClick={() => onPick(s.t)} data-current={i === current ? '1' : undefined} aria-current={i === current ? 'step' : undefined} data-kind={s.kind} data-dead={s.dead ? '1' : undefined}
-              className={cn('w-full text-left flex items-start gap-2 px-2 py-2 rounded-lg touch-manipulation min-h-[44px]',
+              className={cn('w-full text-left flex items-start gap-2 px-2 py-2 rounded-lg touch-manipulation min-h-[48px]',
                 i === current ? 'bg-primary/10 ring-1 ring-primary/40' : 'hover:bg-muted/60')}>
               <span className="text-xs tabular-nums text-muted-foreground w-10 shrink-0 pt-0.5">{clock(s.t)}</span>
               <span className={cn('flex-1 text-sm', s.dead && 'text-red-700')}>
@@ -640,35 +606,30 @@ export default function KioskAnalytics() {
   const close = () => setParams(p => { const n = new URLSearchParams(p); n.delete('visit'); return n })
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={Activity} title="Kiosk reports">
-      </PageHeader>
+      <PageHeader title="Kiosk reports" says={visit ? 'One guest\'s visit, played back.' : data ? kioskSentence(data.overview, { from, to, today: isoDate(new Date()), dayLabel, money }) : 'How guests use your kiosks, and where they give up.'} />
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-6xl mx-auto p-4 space-y-4">
-          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />}
-          {!isLoading && !venues.length && <p className="text-sm text-muted-foreground">Add a venue first.</p>}
+        <div className="max-w-6xl px-4 sm:px-6 pt-1 pb-10 space-y-4">
+          {isLoading && <Spinner />}
+          {!isLoading && !venues.length && <EmptyPage icon={Activity} title="Add a venue first" text="Kiosk reports are for one venue at a time." />}
           {visit && <VisitPlayer key={visit} id={visit} onBack={close} />}
           {venueId && !visit && (
             <>
+              <Tabs value={tab} tabs={[{ key: 'overview', label: 'Overview' }, { key: 'visits', label: 'Visits' }]} onChange={setTab} label="Kiosk reports" />
               <div className="flex flex-wrap items-center gap-2" data-testid="ka-filters">
-                <Segmented value={tab} options={[{ value: 'overview', label: 'Overview' }, { value: 'visits', label: 'Visits' }]} onChange={setTab} />
-                <Segmented value={range} options={RANGES} onChange={pickRange} />
-                <DateBox label="From" value={from} onChange={v => { setRange(''); setFrom(v); if (v > to) setTo(v) }} />
-                <DateBox label="To" value={to} onChange={v => { setRange(''); setTo(v); if (v < from) setFrom(v) }} />
+                <Segmented value={range} options={RANGES} onChange={pickRange} label="How many days" />
+                <DateButton label="From" text={'From ' + dayLabel(from)} value={from} onChange={v => { if (!v) return; setRange(''); setFrom(v); if (v > to) setTo(v) }} />
+                <DateButton label="To" text={'To ' + dayLabel(to)} value={to} onChange={v => { if (!v) return; setRange(''); setTo(v); if (v < from) setFrom(v) }} />
                 {(data?.devices?.length || 0) > 1 && (
-                  <select value={deviceId} onChange={e => setDeviceId(e.target.value)} className={cn(inputCls, 'w-auto')} aria-label="Kiosk" data-testid="ka-device-filter">
-                    <option value="">Every kiosk</option>
-                    {data.devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
+                  <Pick label="Kiosk" value={deviceId} onChange={setDeviceId} data-testid="ka-device-filter"
+                    options={[{ value: '', label: 'Every kiosk' }, ...data.devices.map(d => ({ value: d.id, label: d.name }))]} />
                 )}
                 {(data?.designs?.length || 0) > 1 && (
-                  <select value={designId} onChange={e => setDesignId(e.target.value)} className={cn(inputCls, 'w-auto')} aria-label="Design" data-testid="ka-design-filter">
-                    <option value="">Every design</option>
-                    {data.designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
+                  <Pick label="Design" value={designId} onChange={setDesignId} data-testid="ka-design-filter"
+                    options={[{ value: '', label: 'Every design' }, ...data.designs.map(d => ({ value: d.id, label: d.name }))]} />
                 )}
               </div>
               <ErrorNote error={error} />
-              {tab === 'overview' && loading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />}
+              {tab === 'overview' && loading && <Spinner />}
               {tab === 'overview' && data && <Overview data={data} />}
               {tab === 'visits' && <Visits venueId={venueId} query={query} onOpen={open} />}
             </>

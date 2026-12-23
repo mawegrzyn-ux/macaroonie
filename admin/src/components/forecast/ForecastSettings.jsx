@@ -23,7 +23,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Save, Copy } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Segmented, SortableRows, TimeSelect, ConfirmDelete, ErrorNote, inputCls } from '@/components/staff/shared'
 import { FORECAST_LEVELS, STARTING_PARTS, partsProblem } from '@shared/channelSales.js'
 import { Btn } from '@/components/kit'
@@ -42,7 +42,6 @@ export function ForecastSettings({ venueId, venues, canManage }) {
   const others = venues.filter(v => v.id !== venueId)
   return (
     <div className="space-y-4 max-w-3xl" data-testid="fc-settings">
-      {!canManage && <ReadOnlyNotice what="the forecast settings" />}
       <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
         <LevelSection key={'l' + venueId + data.settings.level} venueId={venueId} data={data} canManage={canManage} />
         <PartsSection key={'p' + venueId + data.parts.map(p => p.id).join()} venueId={venueId} data={data} canManage={canManage} />

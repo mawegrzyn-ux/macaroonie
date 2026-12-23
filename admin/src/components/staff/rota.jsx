@@ -459,7 +459,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
       ) : mode === 'day_parts' && shifts.length === 0 ? (
         <p className="text-sm text-muted-foreground py-6 text-center">No shifts yet. Add them on the Rota setup page.</p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border">
+        <div className="overflow-x-auto rounded-xl border w-fit max-w-full">
           <table className="border-collapse text-sm">
             <thead>
               <tr className="bg-muted">
