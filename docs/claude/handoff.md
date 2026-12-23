@@ -121,6 +121,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
   recorded item 503 (date overrides send the same shape). Bookings item 501 (`Schedule.jsx`'s v4
   `invalidateQueries([...])`) was fixed by #673. Core item 500 (what the Rules
   check doesn't do): say whether to build any of it.
+- **Found on #668's CI**: reports item 602, the sold-out test in `reports-extras` fails when a CI
+  run crosses the venue's midnight (it did on #668; the re-run passed). Say whether to fix.
 - **Nested pages left** (`docs/claude/outstanding/website.md` 504 to 513, `shell.md` 514): nesting
   by drag, links not rewritten when a page moves, a renamed page's own old address going nowhere,
   a published page under an unpublished one, the link picker's filter, the open page kept on
@@ -136,8 +138,6 @@ Questions put to the owner with no answer yet, and the work that stops until the
   - the Stripe test-mode run of the deposits (`bookings.deposit-test-mode`): the 10 steps are in
     #675's description; first add `setup_intent.succeeded` to the platform's Connect webhook;
   - a real SMTP send of the booking emails (`bookings.smtp-real-send`);
-  - 580: relocate's chain move is gone (a booking in the way now goes to Unallocated); say if it
-    should come back on the one engine;
   - 581: a dragged booking is placed over its own times, not its buffer after;
   - 601: before a group's first Publish the manage page shows no logo (emails use the draft look);
   - what is left of the deposits in 590 and 591, and items 570, 582 and 600.
