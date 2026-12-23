@@ -747,7 +747,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       )}
 
       {showing && (
-        <Modal title="Show on each line" onClose={() => setShowing(false)}>
+        <Modal title="Show on each line" onClose={() => setShowing(false)} dirty={false}>
           <div className="space-y-3">
             {showOptions.map(o => (
               <div key={o.key}>

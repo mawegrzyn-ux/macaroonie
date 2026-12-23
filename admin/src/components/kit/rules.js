@@ -10,8 +10,15 @@ export function losesWork(target) {
   return !/^(search|find|filter)\b/i.test(words)
 }
 
-/** A tap that chooses: one of a few choices, or a switch. A page's tabs only move about. */
-export const picksSomething = target => !!target?.closest?.('[aria-pressed], [role="switch"], [role="radio"]')
+/**
+ * A tap in a window's body that changes what it holds: any button there (a
+ * period added, a plus or a minus, one of a few choices, a switch), but for one
+ * that only moves about (a tab, something folded open).
+ */
+export function picksSomething(target) {
+  const hit = target?.closest?.('button, [aria-pressed], [role="switch"], [role="radio"], [role="checkbox"], [role="option"]')
+  return !!hit && !hit.closest('[role="tab"], [aria-expanded]')
+}
 
 /** The windows open now, the last one on top: only that one hears Escape. */
 export function windowStack() {
@@ -24,8 +31,15 @@ export function windowStack() {
   }
 }
 
-/** What a tap beside the window or Escape does: 'close', or 'ask' when something was typed. */
-export const outsideAction = ({ typed }) => (typed ? 'ask' : 'close')
+/**
+ * What a tap beside the window or Escape does: 'close', or 'ask' when it holds
+ * work. The window's own word (`dirty`) goes first. With none it is a guess:
+ * something typed, or a button tapped in a window that has a main button to
+ * finish with (`form`); a window that only shows things has nothing to lose.
+ */
+export function outsideAction({ dirty, typed, picked, form }) {
+  return (dirty ?? (typed || (picked && form))) ? 'ask' : 'close'
+}
 
 /** The next control for Tab inside the window: the first after the last, the last before the first. */
 export function wrapFocus(items, active, back) {

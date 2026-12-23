@@ -204,7 +204,7 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
                 <button type="button" className={btn.ghost} onClick={() => { if (fileRef.current) fileRef.current.value = ''; setPhoto(null) }}><X className="w-4 h-4" />Remove the photo</button>
               </div>
             ) : (
-              <button type="button" className={btn.outline + ' h-12'} onClick={() => fileRef.current?.click()} data-testid="waste-photo"><Camera className="w-4 h-4" />Add a photo</button>
+              <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => fileRef.current?.click()} data-testid="waste-photo"><Camera className="w-4 h-4" />Add a photo</button>
             )}
           </div>
           {body && (
@@ -223,7 +223,7 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
               ) : <ErrorNote error={preview.error} />}
             </div>
           )}
-          <button type="button" className={btn.primary + ' h-12' + (phone ? ' w-full' : '')} disabled={!body || save.isPending} onClick={() => save.mutate()} data-testid="waste-save">
+          <button type="button" className={cn(btn.primary, 'h-12', phone && 'w-full')} disabled={!body || save.isPending} onClick={() => save.mutate()} data-testid="waste-save">
             {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Log waste
           </button>
         </>

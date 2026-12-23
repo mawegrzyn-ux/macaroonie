@@ -19,6 +19,7 @@ import { VenuePicker, useVenues, useVenueChoice } from '@/components/staff/share
 import { btn } from '@/components/purchasing/shared'
 import { useCounts, StartCount } from '@/components/stock/Counts'
 import { CountStatus, when, COUNT_KINDS } from '@/components/stock/shared'
+import { cn } from '@/lib/utils'
 
 const CountSheet = lazy(() => import('@/components/stock/CountSheet'))
 
@@ -46,7 +47,7 @@ export default function MobileStockCount() {
       {venues.length > 1 && <VenuePicker venues={venues} venueId={venueId} onChange={id => { setVenueId(id); setOpenId(null) }} />}
       {isLoading ? wait : shown ? (
         <>
-          {openId && openId !== draft?.id && <button type="button" className={btn.ghost + ' h-12'} onClick={() => setOpenId(null)}>Back</button>}
+          {openId && openId !== draft?.id && <button type="button" className={cn(btn.ghost, 'h-12')} onClick={() => setOpenId(null)}>Back</button>}
           <Suspense fallback={wait}>
             <CountSheet key={shown} countId={shown} venueId={venueId} phone onClose={() => setOpenId(null)} />
           </Suspense>

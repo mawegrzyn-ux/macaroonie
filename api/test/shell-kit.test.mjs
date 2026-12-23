@@ -8,11 +8,22 @@ import { fileURLToPath } from 'node:url'
 import { losesWork, picksSomething, windowStack, outsideAction, wrapFocus, saveState, answersNow, ANSWER_AFTER_MS } from '../../admin/src/components/kit/rules.js'
 import { handDrawn, countsOf, rises, lowered, isOffice } from '../../scripts/check-kit.mjs'
 
-const el = (tagName, attrs = {}) => ({ tagName, type: attrs.type, getAttribute: k => attrs[k] ?? null, closest: sel => (attrs.matches?.includes(sel) || (attrs.pressed && sel.includes('[aria-pressed]')) ? {} : null) })
+// `is` holds the simple selectors the element answers to, as its closest() would.
+const el = (tagName, attrs = {}) => {
+  const node = { tagName, type: attrs.type, getAttribute: k => attrs[k] ?? null }
+  node.closest = sel => (sel.split(', ').some(s => (attrs.is || []).includes(s)) ? node : null)
+  return node
+}
 
-test('a window closes on Escape or a tap beside it only when nothing was typed or chosen in it', () => {
-  assert.equal(outsideAction({ typed: false }), 'close')
+test('a window closes on Escape or a tap beside it only when it holds no work', () => {
+  assert.equal(outsideAction({}), 'close')
   assert.equal(outsideAction({ typed: true }), 'ask')
+  // A button tapped counts where there is something to finish with, not in a window that only shows things.
+  assert.equal(outsideAction({ picked: true, form: true }), 'ask')
+  assert.equal(outsideAction({ picked: true, form: false }), 'close')
+  // The window's own word goes first, either way.
+  assert.equal(outsideAction({ dirty: false, typed: true, picked: true, form: true }), 'close')
+  assert.equal(outsideAction({ dirty: true }), 'ask')
   assert.equal(losesWork(el('INPUT', { placeholder: 'e.g. Front till' })), true)
   assert.equal(losesWork(el('TEXTAREA')), true)
   assert.equal(losesWork(el('SELECT')), true)
@@ -21,8 +32,11 @@ test('a window closes on Escape or a tap beside it only when nothing was typed o
   assert.equal(losesWork(el('INPUT', { 'aria-label': 'Find a report' })), false)
   assert.equal(losesWork(el('INPUT', { type: 'search' })), false)
   assert.equal(losesWork(el('DIV')), false)
-  assert.equal(picksSomething(el('BUTTON', { pressed: true })), true)
-  assert.equal(picksSomething(el('BUTTON')), false)
+  assert.equal(picksSomething(el('BUTTON', { is: ['button'] })), true, 'Add period, a plus or a minus')
+  assert.equal(picksSomething(el('DIV', { is: ['[role="checkbox"]'] })), true)
+  assert.equal(picksSomething(el('BUTTON', { is: ['button', '[role="tab"]'] })), false, 'a tab only moves about')
+  assert.equal(picksSomething(el('BUTTON', { is: ['button', '[aria-expanded]'] })), false, 'so does something folded open')
+  assert.equal(picksSomething(el('P')), false)
 })
 
 test('with several windows open only the one on top hears Escape', () => {
@@ -87,6 +101,16 @@ export const Toggle = ({ value, ...props }) => <Switch checked={value} {...props
 
 test('the check counts what is drawn by hand, and not what takes the kit', () => {
   assert.deepEqual(countsOf(handDrawn(PAGE)), { title: 1, button: 1, field: 1, window: 1, part: 1 })
+})
+
+test('the check reads what is drawn: not a comment, not a list called Tabs, and both orders of a window\'s classes', () => {
+  const kinds = src => countsOf(handDrawn(src))
+  assert.deepEqual(kinds('// a <button> and an <h1>\n/* <input> */\n{/* <select> */}\nconst x = 1 // <button>'), {})
+  assert.deepEqual(kinds('<input type="file" accept="image/*" />\n<button>Go</button>\n/* end */'), { button: 1 }, 'the /* of accept is no comment')
+  assert.deepEqual(kinds('const Tabs = [\'one\', \'two\']\nconst Drawer = lazy(() => import(\'./x\'))\n'), {})
+  assert.deepEqual(kinds('function Card({ title }) {\n  return (\n    <Section title={title} />\n  )\n}\n'), {}, 'the kit under another name')
+  assert.deepEqual(kinds('const Card = ({ title }) => (\n  <div className="border">{title}</div>\n)\n'), { part: 1 })
+  assert.deepEqual(kinds('<div className="inset-0 z-50 fixed" />\n<div className="fixed z-40 inset-0" />\n<p className="absolute inset-0" />'), { window: 2 })
 })
 
 test('a count may fall and never rise, and a new file starts at none', () => {

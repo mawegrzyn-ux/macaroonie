@@ -54,7 +54,8 @@ export function useReconLinkPerms() {
 // The plain parts are the office kit's (components/kit): new code imports them from there.
 export { inputCls } from '@/components/kit'
 export const Card = ({ action, ...props }) => <Section actions={action} {...props} />
-export const btn = btnCls('quiet', 'px-4')
+// No colour of its own, under the pointer either: callers give it one.
+export const btn = btnCls('quiet', 'px-4 hover:bg-transparent office:hover:bg-transparent')
 export const btnPrimary = btnCls('main')
 export const btnOutline = btnCls('plain')
 export const btnDanger = btnCls('danger')

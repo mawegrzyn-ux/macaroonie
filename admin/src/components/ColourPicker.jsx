@@ -158,10 +158,11 @@ export function ColourMenuButton({ title = 'Text colour', onPick, onClear, clear
   useEffect(() => {
     if (!open) return
     const down = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
-    const key = e => { if (e.key === 'Escape') setOpen(false) }
+    // First, and as answered: a window it sits in stays open.
+    const key = e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setOpen(false) } }
     document.addEventListener('pointerdown', down)
-    document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+    document.addEventListener('keydown', key, true)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true) }
   }, [open])
   const pick = hex => { onPick(hex); setOpen(false) }
   return (
