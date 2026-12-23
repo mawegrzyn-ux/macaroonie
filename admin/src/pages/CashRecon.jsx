@@ -39,6 +39,7 @@ import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { photoCapture } from '../lib/officeApp'
 import { usePageVenue } from '@/components/layout/venue'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -700,6 +701,9 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
   const [editVal,       setEditVal]       = useState('')
   const [saving,        setSaving]        = useState({})      // { date: bool }
   const [notSaved,      setNotSaved]      = useState({})      // { date: why its last save was refused }
+  const held = Object.keys(notSaved).some(d => notSaved[d] && overrides[d])
+  useUnsavedWork(held)
+  const leave = useLeaveQuestion() // for the ways out of the grid that empty it
 
   useEffect(() => { setOverrides({}); setEditCell(null); setNotSaved({}) }, [weekStart])
 
@@ -773,22 +777,32 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
       qc.invalidateQueries({ queryKey: ['cash-recon-daily', venueId, date] })
       // What Submit week would send (WeekSubmitButton reads the week route).
       qc.invalidateQueries({ queryKey: ['cash-recon-week', venueId, weekStart] })
-    } catch (e) { why = saveFailedWords(e) }
+    } catch (e) {
+      why = saveFailedWords(e)
+      // Submitted meanwhile: the figure can't be kept, so the grid shows what is there.
+      if (e?.status === 422) {
+        setOverrides(p => ({ ...p, [date]: undefined }))
+        qc.invalidateQueries({ queryKey: ['cash-recon-week-detail', venueId, weekStart] })
+      }
+    }
     setSaving(p => ({ ...p, [date]: false }))
     setNotSaved(p => ({ ...p, [date]: why }))
     return why
   }
 
+  const openDay = date => leave(() => onSelectDay(date))
+
   // Before the week is submitted (WeekSubmitButton): save the cells edited
   // here and not saved yet, each day's whole payload as saveDay() builds it.
   // One that can't be saved stops it, or the week would go without the figure.
   async function flushOverrides() {
-    for (const date of Object.keys(overrides)) {
+    for (const date of Object.keys(overrides).filter(d => overrides[d])) {
       if (detail?.days?.[date]?.status === 'submitted') continue
       const why = await saveDay(date, overrides)
       if (why) throw new Error(format(parseISO(date), 'EEE d MMM') + ': ' + why)
     }
     setOverrides({})
+    setNotSaved({})
   }
 
   // ── Cell renderers ────────────────────────────────────────────────────────
@@ -879,22 +893,22 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
       {!hideHeader && (
         <div className="sticky top-0 z-20 bg-background border-b px-4 py-2 flex items-center gap-2 shrink-0">
           <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setWeekStart(getMonday(subWeeks(parseISO(weekStart), 1)))}
+            <button type="button" onClick={() => leave(() => setWeekStart(getMonday(subWeeks(parseISO(weekStart), 1))))}
               className="flex items-center justify-center w-8 h-8 rounded-lg touch-manipulation hover:bg-muted"><ChevronLeft className="w-4 h-4" /></button>
             <span className="text-sm font-medium px-1 whitespace-nowrap">
               {format(parseISO(weekStart), 'd MMM')}–{format(addDays(parseISO(weekStart), 6), 'd MMM yyyy')}
             </span>
-            <button type="button" onClick={() => setWeekStart(getMonday(addWeeks(parseISO(weekStart), 1)))}
+            <button type="button" onClick={() => leave(() => setWeekStart(getMonday(addWeeks(parseISO(weekStart), 1))))}
               className="flex items-center justify-center w-8 h-8 rounded-lg touch-manipulation hover:bg-muted"><ChevronRight className="w-4 h-4" /></button>
           </div>
           <div className="ml-auto flex items-center gap-1.5">
-            <RetrieveButton compact venueId={venueId} dates={isoWeekDates(weekStart)} onApplied={() => setOverrides({})} />
+            <RetrieveButton compact venueId={venueId} dates={isoWeekDates(weekStart)} onApplied={() => { setOverrides({}); setNotSaved({}) }} />
             <WeekSubmitButton compact venueId={venueId} weekStart={weekStart} beforeSubmit={flushOverrides} />
-            <button type="button" onClick={onToggleMode} title="Card view"
+            <button type="button" onClick={() => leave(onToggleMode)} title="Card view"
               className="flex items-center justify-center w-9 h-9 rounded-xl touch-manipulation hover:bg-muted">
               <ChevronDown className="w-4 h-4 rotate-0" />
             </button>
-            <button type="button" onClick={onSettings} title="Settings" aria-label="Cash Recon settings"
+            <button type="button" onClick={() => leave(onSettings)} title="Settings" aria-label="Cash Recon settings"
               className="flex items-center justify-center w-9 h-9 rounded-xl touch-manipulation hover:bg-muted">
               <Settings className="w-4 h-4" />
             </button>
@@ -920,10 +934,10 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
                 const isToday = date === todayStr()
                 return (
                   <th key={date}
-                    onClick={() => onSelectDay(date)}
+                    onClick={() => openDay(date)}
                     role="button"
                     tabIndex={0}
-                    onKeyDown={e => e.key === 'Enter' && onSelectDay(date)}
+                    onKeyDown={e => e.key === 'Enter' && openDay(date)}
                     className={cn(
                       'px-2 py-2.5 text-center border-r border-b border-border w-[86px] min-w-[86px]',
                       'cursor-pointer select-none touch-manipulation transition-colors',
@@ -1037,7 +1051,7 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
               </td>
               {visibleDates.map(d => (
                 <td key={d}
-                  onClick={() => onSelectDay(d)}
+                  onClick={() => openDay(d)}
                   className="px-2 py-1 text-xs text-right border-r border-border/60 w-[86px] min-w-[86px] tabular-nums cursor-pointer hover:bg-muted/60">
                   {dayExpenses(d) !== 0 ? fmt(dayExpenses(d)) : '—'}
                 </td>
@@ -1051,7 +1065,7 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
                 </td>
                 {visibleDates.map(d => (
                   <td key={d}
-                    onClick={() => onSelectDay(d)}
+                    onClick={() => openDay(d)}
                     className="px-2 py-1 text-xs text-right border-r border-border/60 w-[86px] min-w-[86px] tabular-nums cursor-pointer hover:bg-muted/60">
                     {dayCardExpenses(d) !== 0 ? fmt(dayCardExpenses(d)) : '—'}
                   </td>
@@ -1266,6 +1280,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   const [saving, setSaving]   = useState(false)
   const [saved,  setSaved]    = useState(false)
   const [saveErr, setSaveErr] = useState(false) // or why the last save was refused, saveFailedWords()
+  const leave = useLeaveQuestion()
   const saveTimerRef = useRef(null)
 
   const { data: config, isLoading: configLoading } = useQuery({
@@ -1278,6 +1293,9 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
     queryKey: ['cash-recon-daily', venueId, date],
     queryFn:  () => api.get(`/venues/${venueId}/cash-recon/daily/${date}`),
     enabled:  !!venueId && !!date,
+    // Never the copy from the last time the day was open: the form fills from
+    // it and saves every box, so figures saved since would be wiped.
+    gcTime:   0,
   })
 
   // Cash wages paid out of the till on this day (same query as the week grid).
@@ -1461,6 +1479,8 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   // The API refuses changes to a submitted day: its boxes are read-only, with
   // a line saying why and what to do.
   const isSubmitted = currentStatus === 'submitted'
+  // What the last save refused is on the screen and nowhere else.
+  useUnsavedWork(!!saveErr && !isSubmitted)
   // A venue that submits once a week (migration 259): the day is saved, and
   // submitted with its week (the week grid, the phone's Cash Up list, Pepper).
   const weekly = config?.venue_settings?.submit_mode === 'weekly'
@@ -1501,7 +1521,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
       {/* Header */}
       {!hideHeader && (
         <div className="sticky top-0 z-10 bg-background border-b px-4 py-3 flex items-center gap-3">
-          <IconBtn onClick={onBack} title="Back to week"><ArrowLeft className="w-5 h-5" /></IconBtn>
+          <IconBtn onClick={() => leave(onBack)} title="Back to week"><ArrowLeft className="w-5 h-5" /></IconBtn>
           <div>
             <div className="text-sm font-semibold">{format(parseISO(date), 'EEEE d MMMM yyyy')}</div>
             <div className="flex items-center gap-2 mt-0.5">

@@ -9,6 +9,12 @@ export const LEAVE_QUESTION = Object.freeze({
   leave: 'Leave without saving',
 })
 
+/** What the question says when nothing on the page is at stake, only work kept from before: `names` as "The rota". */
+export const keptText = names => names.join(' and ') + (names.length > 1 ? ' have' : ' has') + ' changes that aren\'t saved, from a week you looked at before. If you leave now, they\'re lost.'
+
+/** Taps in the question's first moments are the second half of the double tap that opened it (AskFirst.jsx, the kit's Ask). */
+export const ANSWER_AFTER_MS = 400
+
 /** A page's beforeunload listener while it holds work not saved: it cancels, and nothing else (shared/signIn.js, leaveGuarded()). */
 export function holdLeave(e) {
   e.preventDefault()

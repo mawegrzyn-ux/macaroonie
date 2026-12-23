@@ -886,7 +886,7 @@ export default function Timeline() {
   })
 
   const undoMutation = useMutation({
-    mutationFn: change => undoMove(api.patch, change),
+    mutationFn: change => undoMove(api, change),
     onSuccess: (_, change) => sayMoved(change, true),
     onError: err => sayRefused(`Could not put everything back as it was: ${err?.message ?? 'try again'}`),
   })

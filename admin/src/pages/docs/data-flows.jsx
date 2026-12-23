@@ -107,7 +107,7 @@ comboSpanMap:
         <li><Mono>dragMinutes()</Mono>: the time is kept until the pointer itself has moved 16 px sideways, whatever the grid scrolled; after that it follows the pointer and the scroll, in steps of 15 minutes.</li>
         <li><Mono>sideScroll()</Mono>: the grid scrolls sideways only after 48 px of travel towards an edge, within 48 px of it, at a steady speed. dnd-kit&apos;s own sideways auto-scroll is off (<Mono>DRAG_AUTO_SCROLL</Mono>); up and down is dnd-kit&apos;s.</li>
         <li><Mono>restrictToWindowEdges</Mono> is on the <Mono>DragOverlay</Mono> only: on the <Mono>DndContext</Mono> it also changes the drag&apos;s <Mono>delta</Mono>.</li>
-        <li><Mono>undoMove()</Mono>: Undo is <Mono>/move</Mono> back to the old table and start, <Mono>/tables</Mono> for the exact join, then <Mono>/tables</Mono> for each booking that made room. When some did, it asks <Mono>/relocate</Mono> with <Mono>dry_run</Mono> first and sends <Mono>expect_displaced</Mono>, so it never moves anyone else.</li>
+        <li><Mono>undoMove()</Mono>: it reads the booking and everyone who made room first, and puts nothing back when one of them has another table, join or time since. Undo is <Mono>/move</Mono> back to the old table and start, <Mono>/tables</Mono> for the exact join, then <Mono>/tables</Mono> for each booking that made room. When some did, it asks <Mono>/relocate</Mono> with <Mono>dry_run</Mono> first and sends <Mono>expect_displaced</Mono>, so it never moves anyone else.</li>
       </ul>
 
       <H3>Smart relocation — drag-to-table flow</H3>

@@ -101,6 +101,7 @@ test('5: the line after a move and after its Undo', () => {
 // ── Undo against the API ───────────────────────────────────────
 let ids, owner, V, T, combo
 const patch = (path, body) => ok(owner.patch('/api' + path, body), path)
+const get = path => ok(owner.get('/api' + path), path)
 const list = () => ok(owner.get(`/api/bookings?venue_id=${V}&date=${DAY}`), 'the day')
 const place = async () => Object.fromEntries((await list()).map(b => [b.guest_name, [b.table_id, b.combination_id, b.starts_at, b.ends_at].join()]))
 async function book(guest_name, time, covers, on) {
@@ -114,7 +115,7 @@ async function drag(name, onto, shift = 0) {
   const d = dropOf({ booking: day.find(b => b.guest_name === name), row: { tableId: T[onto] }, mins: shift })
   if (!d.newTable) return { before: d.booking, after: await patch(`/bookings/${d.booking.id}/move`, { table_id: d.booking.table_id, starts_at: d.startsAt }), displaced: [] }
   const res = await patch(`/bookings/${d.booking.id}/relocate`, { target_table_id: d.tableIds[0], starts_at: d.startsAt })
-  return { before: d.booking, after: res.moved, displaced: res.displaced.map(o => day.find(b => b.id === o.id)) }
+  return { before: d.booking, after: res.moved, others: res.displaced, displaced: res.displaced.map(o => day.find(b => b.id === o.id)) }
 }
 
 before(async () => {
@@ -137,7 +138,7 @@ test('6a: Undo puts back a new table, a new time, and both', async () => {
     const was = await place()
     const change = await drag('Zqdr Alice', onto, shift)
     assert.notDeepEqual(await place(), was, 'moved')
-    await undoMove(patch, change)
+    await undoMove({ get, patch }, change)
     assert.deepEqual(await place(), was, onto + ' ' + shift)
   }
   // Dragged out of the Unallocated row: back to it.
@@ -146,7 +147,7 @@ test('6a: Undo puts back a new table, a new time, and both', async () => {
   const was = await place()
   const change = await drag('Zqdr Alice', 'T3')
   assert.equal(change.before.table_is_unallocated, true)
-  await undoMove(patch, change)
+  await undoMove({ get, patch }, change)
   assert.deepEqual(await place(), was, 'Unallocated')
 })
 
@@ -155,7 +156,7 @@ test('6b: a join is put back as the join, and a single table as the single table
   await book('Zqdr Alice', '19:00', 4, ['T1', 'T2'])
   let was = await place()
   assert.ok(was['Zqdr Alice'].includes(combo.id))
-  await undoMove(patch, await drag('Zqdr Alice', 'T3', 30))
+  await undoMove({ get, patch }, await drag('Zqdr Alice', 'T3', 30))
   assert.deepEqual(await place(), was)
   // Five on T3 and dropped on T2 become T1 + T2.
   await clear()
@@ -163,7 +164,7 @@ test('6b: a join is put back as the join, and a single table as the single table
   was = await place()
   const change = await drag('Zqdr Alice', 'T2', 15)
   assert.equal(change.after.combination_id, combo.id)
-  await undoMove(patch, change)
+  await undoMove({ get, patch }, change)
   assert.deepEqual(await place(), was)
 })
 
@@ -176,7 +177,7 @@ test('6c: whoever was moved to make room goes back too, also from the old table'
   const change = await drag('Zqdr Alice', 'T3')
   assert.deepEqual(change.displaced.map(b => b.guest_name), ['Zqdr Bob'])
   assert.ok((await place())['Zqdr Bob'].startsWith(T.T2))
-  await undoMove(patch, change)
+  await undoMove({ get, patch }, change)
   assert.deepEqual(await place(), was)
 })
 
@@ -187,18 +188,50 @@ test('6d: an Undo never takes a table someone else has now', async () => {
   await book('Zqdr New', '19:00', 4, ['T2'])
   let now = await place()
   const refused = (path, body) => owner.patch('/api' + path, body).then(r => { if (r.status >= 400) throw new Error(r.json.error); return r.json })
-  await assert.rejects(undoMove(refused, change), /table is occupied/)
+  await assert.rejects(undoMove({ get, patch: refused }, change), /table is occupied/)
   assert.deepEqual(await place(), now, 'nothing changed')
 
-  // The same when someone had been moved to make room.
+  // The same when someone had been moved to make room: Dan, later on Alice's
+  // old table, leaves Bob only T4.
+  await clear()
+  await book('Zqdr Alice', '18:00', 4, ['T2'])
+  await book('Zqdr Bob', '19:00', 4, ['T3'])
+  await book('Zqdr Dan', '20:00', 4, ['T2'])
+  change = await drag('Zqdr Alice', 'T3')
+  assert.deepEqual(change.others.map(b => [b.guest_name, b.table_id]), [['Zqdr Bob', T.T4]])
+  await book('Zqdr New', '18:00', 4, ['T2'])
+  now = await place()
+  await assert.rejects(undoMove({ get, patch: refused }, change), /Another booking has the old table now/)
+  assert.deepEqual(await place(), now, 'nothing changed')
+})
+
+test('6e: a booking changed since the drag is left alone, and so is everyone else', async () => {
+  // Another screen gave it a new time.
+  await clear()
+  await book('Zqdr Alice', '19:00', 4, ['T2'])
+  let change = await drag('Zqdr Alice', 'T3')
+  await patch(`/bookings/${change.after.id}/move`, { table_id: T.T3, starts_at: new Date(new Date(change.after.starts_at).getTime() + 90 * 60_000).toISOString() })
+  let now = await place()
+  await assert.rejects(undoMove({ get, patch }, change), /Zqdr Alice has been changed since/)
+  assert.deepEqual(await place(), now)
+  // Someone who made room was given another table.
   await clear()
   await book('Zqdr Alice', '19:00', 4, ['T2'])
   await book('Zqdr Bob', '19:00', 4, ['T3'])
+  await book('Zqdr Cat', '19:00', 4, ['T4'])
   change = await drag('Zqdr Alice', 'T3')
-  const bob = (await list()).find(b => b.guest_name === 'Zqdr Bob')
-  if (bob.table_id === T.T2) await patch(`/bookings/${bob.id}/tables`, { table_id: T.T4 })
-  await book('Zqdr New', '19:00', 4, ['T2'])
+  const cat = (await list()).find(b => b.guest_name === 'Zqdr Cat')
+  await owner.delete('/api/bookings/' + cat.id)
+  await patch(`/bookings/${change.others[0].id}/tables`, { table_id: T.T4 })
   now = await place()
-  await assert.rejects(undoMove(refused, change), /Another booking has the old table now/)
-  assert.deepEqual(await place(), now, 'nothing changed')
+  await assert.rejects(undoMove({ get, patch }, change), /Zqdr Bob has been changed since/)
+  assert.deepEqual(await place(), now)
+  // A new note or status is no new place.
+  await clear()
+  await book('Zqdr Alice', '19:00', 4, ['T2'])
+  const was = await place()
+  change = await drag('Zqdr Alice', 'T3')
+  await patch(`/bookings/${change.after.id}/status`, { status: 'arrived' })
+  await undoMove({ get, patch }, change)
+  assert.deepEqual(await place(), was)
 })

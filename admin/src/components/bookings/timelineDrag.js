@@ -103,16 +103,24 @@ export function movedWords({ booking, others = [], back = false }, tables, clock
     + (others.length ? ` To make room: ${others.map(o => `${o.guest_name} moved to ${at(o)}`).join(', ')}.` : '')
 }
 
+const samePlace = (a, b) => a.table_id === b.table_id && (a.combination_id ?? null) === (b.combination_id ?? null)
+  && +new Date(a.starts_at) === +new Date(b.starts_at) && +new Date(a.ends_at) === +new Date(b.ends_at)
+
 /**
  * Put a move back: the booking on its old tables at its old time, then
  * everyone who was moved to make room. Every step is a route that checks the
  * place is free, so an Undo never double-books: it stops with the API's
- * message. `patch(path, body)` is the API client's; `before` is the booking
- * as it was, `after` the row the move answered, `displaced` the others as
- * they were.
+ * message. `get(path)` and `patch(path, body)` are the API client's; `before`
+ * is the booking as it was, `after` the row the move answered, `displaced` the
+ * others as they were and `others` as the move left them. Any of them changed
+ * since, here or on another screen, and nothing is put back.
  */
-export async function undoMove(patch, { before, after, displaced = [] }) {
+export async function undoMove({ get, patch }, { before, after, displaced = [], others = [] }) {
   const path = (b, what) => `/bookings/${b.id}/${what}`
+  const left = [after, ...others]
+  const now = await Promise.all(left.map(b => get(`/bookings/${b.id}`)))
+  const moved = left.find((b, i) => !samePlace(b, now[i]))
+  if (moved) throw new Error(`${moved.guest_name || 'the booking'} has been changed since`)
   const place = b => (b.combination_id ? { combination_id: b.combination_id } : { table_id: b.table_id })
   const starts_at = new Date(before.starts_at).toISOString()
   let exact = (before.combination_id ?? null) === (after.combination_id ?? null)

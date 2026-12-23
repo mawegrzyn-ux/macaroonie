@@ -451,7 +451,8 @@ export default function Bookings() {
           )}
         </div>
 
-        {canManage && (
+        {/* Not over an open status menu: it would sit on the question's buttons. */}
+        {canManage && !statusDropdownId && (
           <button
             onClick={() => setShowNew(true)}
             className="absolute bottom-6 right-6 z-30 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center hover:bg-primary/90 active:scale-95 touch-manipulation transition-transform"

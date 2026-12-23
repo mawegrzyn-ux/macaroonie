@@ -36,7 +36,7 @@ import { restrictToVerticalAxis, restrictToParentElement } from '@dnd-kit/modifi
 import { CSS } from '@dnd-kit/utilities'
 import { useApi } from '@/lib/api'
 import { useLinked } from '@/lib/linked'
-import { useUnsavedWork, useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { useUnsavedWork, useLeaveQuestion, useShellLeave } from '@/components/layout/leaveGuard'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
@@ -2128,6 +2128,7 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
 // ── Callouts ─────────────────────────────────────────────────
 
 function CalloutsPanel({ callouts, onChange }) {
+  const leave = useShellLeave()
   const readOnly = useContext(MenuReadOnly)
   const add = () => onChange([...callouts, { id: crypto.randomUUID(), kind: 'custom', title: 'New callout', body: '' }])
   const set = (i, patch) => {
@@ -2176,7 +2177,7 @@ function CalloutsPanel({ callouts, onChange }) {
                   // Prints the tenant's allergen notice (migration 147), not its own words.
                   <p className="text-xs text-muted-foreground">
                     Prints the allergen notice and its key. Its words and which allergens and dietary tags it lists are set in{' '}
-                    <Link to="/menus/dietary-tags" className="text-primary underline">Allergens &amp; dietary</Link>.
+                    <Link to="/menus/dietary-tags" onClick={leave.link('/menus/dietary-tags')} className="text-primary underline">Allergens &amp; dietary</Link>.
                   </p>
                 ) : (
                   <TextArea value={c.body || ''} onChange={e => set(i, { body: e.target.value })}
