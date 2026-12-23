@@ -25,9 +25,9 @@ const AUTOSAVE_DEBOUNCE_MS = 600
 
 /**
  * One dish's reading. It saves by itself like the fridge readings: the first
- * change makes the check, each one after corrects that same check, and
- * closing saves what the box shows, so a dish at 75 is two taps. Until then
- * it says it isn't logged, and Don't log it leaves without a record.
+ * change makes the check and each one after corrects that same check. A dish
+ * at 75 is two taps: the dish, then Log it. Closing without touching the
+ * temperature leaves no record: 75 is where the box starts, not a reading.
  *   target   { itemId, itemName, kind } a dish | { custom } one not on the list
  *            | { itemName, existingCheck } one logged already | with `proposed`,
  *            Pepper's reading: marked, saved only on OK or a change
@@ -37,7 +37,9 @@ function CookingEntryModal({ target, row, venueId, date, sessions, defaultSessio
   const proposed = target.proposed ?? null
   const [pepperPending, setPepperPending] = useState(!!proposed)
   const pendingRef = useRef(!!proposed)
-  const touch = () => { pendingRef.current = false; setPepperPending(false) }
+  // Whether somebody gave this temperature: the 75 a new check starts at isn't one.
+  const given = useRef(!!target.existingCheck)
+  const touch = () => { given.current = true; pendingRef.current = false; setPepperPending(false) }
   const [temp, setTemp] = useState(() =>
     target.existingCheck ? boxValue(target.existingCheck.core_temp_c) : proposed ? String(proposed.temp) : '75')
   const [note, setNote] = useState(() => target.existingCheck?.corrective_action ?? proposed?.action ?? '')
@@ -58,7 +60,7 @@ function CookingEntryModal({ target, row, venueId, date, sessions, defaultSessio
   const creatingRef = useRef(false)
   const leaving = useRef(false)
   function persist(rawTemp, rawNote) {
-    if (pendingRef.current || creatingRef.current || leaving.current) return
+    if (!given.current || pendingRef.current || creatingRef.current || leaving.current) return
     if (rawTemp === '') return
     const coreTemp = Number(rawTemp)
     if (Number.isNaN(coreTemp)) return
@@ -110,57 +112,46 @@ function CookingEntryModal({ target, row, venueId, date, sessions, defaultSessio
     log: checkId && kept ? { ...kept, temperature_c: kept.core_temp_c } : null, value: temp, saving: isSaving, failed: unsaved,
   })
   const unnamed = !!target.custom && !checkId && !customName.trim()
-  // Closing saves the reading, as Done does, so until it is logged a stray tap
-  // beside the window or Escape does nothing: only its own buttons close it.
-  const stay = !checkId
-  useEffect(() => {
-    if (!stay) return
-    const hold = e => { if (e.key === 'Escape' && !document.querySelector('[data-testid="temp-keypad"]')) e.preventDefault() }
-    document.addEventListener('keydown', hold, true)
-    return () => document.removeEventListener('keydown', hold, true)
-  }, [stay])
   return (
-    <div onClickCapture={e => { if (stay && e.target.dataset?.testid === 'cooking-entry') e.stopPropagation() }}>
-      <Modal title={target.custom ? 'A dish not on the list' : target.itemName} onClose={close} dirty={false} testid="cooking-entry"
-        footer={<>
-          <Btn kind="main" disabled={isSaving || unnamed} onClick={finish}>{isSaving ? 'Saving' : checkId ? 'Done' : 'Log it'}</Btn>
-          {!checkId && !isSaving && <Btn onMouseDown={e => e.preventDefault()} onClick={leave}>Don&apos;t log it</Btn>}
-          {checkId && onDelete && <span className="ml-auto"><ConfirmDelete big label="Delete this reading" text="Delete this reading" onConfirm={() => onDelete(checkId)} disabled={isDeleting} /></span>}
-        </>}>
-        {sessions.length > 0 && (
-          <Field group label="Session">
-            <div className="overflow-x-auto">
-              <Segmented label="Session" value={sessionId} onChange={pickSession} options={sessions.map(s => ({ value: s.id, label: s.label }))} />
-            </div>
-            {target.existingCheck && !target.existingCheck.session_id && !sessionId && <span className="block text-[13px] text-muted-foreground mt-1">No session yet</span>}
-          </Field>
-        )}
-        {target.custom && (
-          <Field label="Dish">
-            <input value={customName} onChange={e => setCustomName(e.target.value)} onBlur={() => { if (!checkId) persist(temp, note) }}
-              autoFocus maxLength={200} placeholder="e.g. Fish of the day" className={inputCls} />
-          </Field>
-        )}
-        <Field group label="Temperature in the middle" hint="75°C or hotter for 30 seconds, or a time and temperature the FSA counts as the same.">
-          <div className="flex flex-col items-center gap-1 py-1">
-            <div className="flex items-center gap-2">
-              <IconBtn icon={Minus} label="Decrease temperature" className="border text-foreground h-14 w-14" onClick={() => bump(-1)} />
-              <TempBox value={temp} state={state} label="Temperature" testid="cooking-temp" className={cn('w-28 h-14 text-lg', pepperPending && FILLED_CLASS)}
-                onType={v => { touch(); setTemp(v); scheduleSave(v, note) }} onBlur={flushSave}
-                onSet={v => { touch(); setTemp(v); stopTimer(); persist(v, note) }} />
-              <IconBtn icon={Plus} label="Increase temperature" className="border text-foreground h-14 w-14" onClick={() => bump(1)} />
-            </div>
-            {pepperPending ? <PepperMark k="checks" onAccept={() => { touch(); persist(temp, note) }} /> : <StateWord state={state}>{state.key === 'out' ? 'Too cold' : undefined}</StateWord>}
+    <Modal title={target.custom ? 'A dish not on the list' : target.itemName} onClose={close} dirty={false} testid="cooking-entry"
+      footer={<>
+        <Btn kind="main" disabled={isSaving || unnamed} onClick={finish}>{isSaving ? 'Saving' : checkId ? 'Done' : 'Log it'}</Btn>
+        {!checkId && !isSaving && <Btn onMouseDown={e => e.preventDefault()} onClick={leave}>Don&apos;t log it</Btn>}
+        {checkId && onDelete && <span className="ml-auto"><ConfirmDelete big label="Delete this reading" text="Delete this reading" onConfirm={() => onDelete(checkId)} disabled={isDeleting} /></span>}
+      </>}>
+      {sessions.length > 0 && (
+        <Field group label="Session">
+          <div className="overflow-x-auto">
+            <Segmented label="Session" value={sessionId} onChange={pickSession} options={sessions.map(s => ({ value: s.id, label: s.label }))} />
           </div>
+          {target.existingCheck && !target.existingCheck.session_id && !sessionId && <span className="block text-[13px] text-muted-foreground mt-1">No session yet</span>}
         </Field>
-        <Field label="What did you do about it?" hint="Only if it was too cold.">
-          <textarea value={note} rows={2} maxLength={2000} placeholder="e.g. Back on the heat for 5 minutes, then 78°C"
-            onChange={e => { touch(); setNote(e.target.value); scheduleSave(temp, e.target.value) }} onBlur={flushSave}
-            className={cn(inputCls, 'h-auto py-2 resize-y')} />
+      )}
+      {target.custom && (
+        <Field label="Dish">
+          <input value={customName} onChange={e => setCustomName(e.target.value)} onBlur={() => { if (!checkId) persist(temp, note) }}
+            autoFocus maxLength={200} placeholder="e.g. Fish of the day" className={inputCls} />
         </Field>
-        <ErrorNote error={error} />
-      </Modal>
-    </div>
+      )}
+      <Field group label="Temperature in the middle" hint="75°C or hotter for 30 seconds, or a time and temperature the FSA counts as the same.">
+        <div className="flex flex-col items-center gap-1 py-1">
+          <div className="flex items-center gap-2">
+            <IconBtn icon={Minus} label="Decrease temperature" className="border text-foreground h-14 w-14" onClick={() => bump(-1)} />
+            <TempBox value={temp} state={state} label="Temperature" testid="cooking-temp" className={cn('w-28 h-14 text-lg', pepperPending && FILLED_CLASS)}
+              onType={v => { touch(); setTemp(v); scheduleSave(v, note) }} onBlur={flushSave}
+              onSet={v => { touch(); setTemp(v); stopTimer(); persist(v, note) }} />
+            <IconBtn icon={Plus} label="Increase temperature" className="border text-foreground h-14 w-14" onClick={() => bump(1)} />
+          </div>
+          {pepperPending ? <PepperMark k="checks" onAccept={() => { touch(); persist(temp, note) }} /> : <StateWord state={state}>{state.key === 'out' ? 'Too cold' : undefined}</StateWord>}
+        </div>
+      </Field>
+      <Field label="What did you do about it?" hint="Only if it was too cold.">
+        <textarea value={note} rows={2} maxLength={2000} placeholder="e.g. Back on the heat for 5 minutes, then 78°C"
+          onChange={e => { setNote(e.target.value); if (checkId) touch(); scheduleSave(temp, e.target.value) }} onBlur={flushSave}
+          className={cn(inputCls, 'h-auto py-2 resize-y')} />
+      </Field>
+      <ErrorNote error={error} />
+    </Modal>
   )
 }
 

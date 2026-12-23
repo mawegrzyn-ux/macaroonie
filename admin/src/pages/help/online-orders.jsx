@@ -19,7 +19,7 @@ export function Section() {
       </P>
       <H3>Setting it up</H3>
       <P>
-        Open <strong>Online orders → Setup</strong> (or Online ordering setup in the menu) and pick
+        Open <strong>Online ordering setup</strong> (in the menu, or at the foot of Online orders) and pick
         the venue. Nothing changes on your website until you tick{' '}
         <strong>Take online orders for collection</strong> and press Save.
       </P>
@@ -85,7 +85,7 @@ export function Section() {
           ['Order ahead', "How many days ahead guests can order. 0 = today only."],
           ['Minimum order, tips', "A minimum basket value, and optional tip choices at checkout."],
           ['Collection orders are / Count online sales under', "The order type online collection orders count as (Collection to start with): it decides each dish's tax (Menus, Tax rates) and how the order shows in the kitchen. Optionally, the revenue stream online sales count under (Store tech), for reports and tax exceptions that name it."],
-          ['Accept automatically', "Off: each new order waits on the board until someone taps Accept. On: it goes straight to In progress."],
+          ['Accept automatically', "Off: each new order waits on the board until someone taps Accept. On: it goes straight to Being made."],
           ['Payment methods', "Pay at the counter, Card (Stripe) once your Stripe account is connected (see Card payments with Stripe below), and Test payment for trying the flow before going live: no money moves, so turn it off before real orders."],
           ['Messages', "Collection instructions (on the ordering page, and in the order confirmed and order ready emails) and a note for the order confirmed email. Each is left out of an email while it is empty. The links under them open each order email on the Emails page."],
         ]}
@@ -266,17 +266,19 @@ export function Section() {
       <DataTable
         head={['To', 'Do this']}
         rows={[
-          ['See new orders', "The board updates by itself when an order comes in or changes, when orders are paused or resumed and when a dish is sold out, on every tablet and phone showing it, for everyone whose role has Online orders at View or above. It also checks every 30 seconds."],
-          ['Hear new orders', "Tap Sound on once when you open the board (browsers only play sound after a tap)."],
-          ['Accept', "Tap Accept on the card, or open it and pick a ready time: Accept now, or 10 to 45 minutes."],
-          ['Move it along', "Preparing, then Ready to collect (the guest gets an email), then Collected."],
-          ['Push the time back', "Open the order and tap +10m, +15m or +30m. The guest sees the new time on their order page."],
+          ['See how it stands', "The line under the page's name says it: how many new orders to accept, how many are being made and how many of those are late, and how many are ready. The Orders tab carries the number of new ones, also while you look at the Report or another day."],
+          ['See new orders', "A new order is an amber card under New. The board updates by itself when an order comes in or changes, when orders are paused or resumed and when a dish is sold out, on every tablet and phone showing it, for everyone whose role has Online orders at View or above. It also checks every 30 seconds. If it can't be reached, the orders it has stay on screen and a red line says new ones may be missing."],
+          ['Hear new orders', "Tap Turn the sound on once when you open the board (browsers only play sound after a tap). It then says Sound is on. On the phone it is the speaker button."],
+          ['Accept', "Tap Accept on the card. Need longer? Open it and tap Accept, 10 min, up to 45 min: the ready time moves only if that is later than the guest's."],
+          ['Move it along', "Each card has one filled button, the next step: Ready (the guest gets an email), then Collected. To mark one as Preparing first, open it."],
+          ['See what is late', "Each card says how far off its time is: in 12 minutes, or 4 minutes late in red. A ready order past its time says 4 minutes ago: the guest is late, not the kitchen."],
+          ['Push the time back', "Open the order and tap +10 min, +15 min or +30 min. The guest sees the new time on their order page."],
           ['Record payment at the counter', "Paid cash or Paid card on an unpaid order."],
-          ['Refund', "Refund, enter the amount, then Yes. Online payments go back to the card; cash or card-terminal payments are only recorded, so hand the money back."],
-          ['Reject or cancel', "Reject (new orders) or Cancel order, with an optional reason for the guest. Anything paid online is refunded automatically."],
-          ['Print a ticket', "The printer icon in the order prints an 80mm ticket through the browser."],
-          ['Run out of a dish', "Sold out on the board: Today (back on at midnight) or Until back on. The till and the menu screens show it too (and the till can set it: hold a dish down)."],
-          ['Stop orders for a while', "Pause orders, with an optional message. Guests can still see the menu. Resume orders when you are ready."],
+          ['Refund', "Open the order, tap Refund, say how much to give back (at most what was paid), then Yes, refund. Online payments go back to the card; cash or card-terminal payments are only recorded, so hand the money back."],
+          ['Reject or cancel', "Open the order and tap Reject this order (a new one) or Cancel this order. Say why if you like (the guest is told), then Yes. Anything paid online is refunded automatically. If that refund doesn't go through, the order says so in red beside Refund: tap Refund to try again."],
+          ['Print a ticket', "Open the order and tap Print ticket: an 80mm ticket, through the browser."],
+          ['Run out of a dish', "Sold out at the top of the page, then Today (back on at midnight) or Until back on beside the dish. Back on puts it back. Each tap is saved at once. The till and the menu screens show it too (and the till can set it: hold a dish down)."],
+          ['Stop orders for a while', "Pause orders, with an optional message. The box holds the message guests saw last time: change it or clear it. Guests can still see the menu. Tap Resume orders when you are ready."],
           ['Take orders later tonight', "Hours today (the clock on the phone): pick a time, or type one, and Take orders until. Guests can choose collection times up to then, today only: tomorrow goes back to the usual hours. On a day with no ordering hours it opens online ordering from now. Back to the usual hours undoes it. Menus with set times still follow them."],
         ]}
       />
@@ -290,8 +292,8 @@ export function Section() {
         Each email links to their order page, which updates by itself. You change their words
         and layout on the Emails page (see Order emails below). An unpaid online order is
         released after 30 minutes. The{' '}
-        <strong>Report</strong> tab shows orders, sales, average order, tips, refunds, money
-        taken by payment method, your top dishes, discounts given and how often each promotion was used.
+        <strong>Report</strong> tab shows orders, sales, average order, tips, refunds, how
+        it was paid, your top dishes, discounts given and how often each promotion was used.
       </P>
       <H3>Gift vouchers at checkout</H3>
       <P>
@@ -356,11 +358,11 @@ export function Section() {
         A line whose field is empty for an order, such as no allergy note or no refund, is left out.
         Each email sent is listed under Sent emails on the Emails page.
       </P>
-      <H3>Transactions: every online sale with its tender</H3>
+      <H3>Transactions: every online sale and how it was paid</H3>
       <P>
         The <strong>Transactions</strong> tab lists every online order of the venue over the days you
-        pick, your own online orders and GloriaFood orders together, each with its tender (how it
-        was paid): Cash, Card at the counter, Card by phone, Paid online, Not marked paid yet, or
+        pick, your own online orders and GloriaFood orders together, each with how it
+        was paid: Cash, Card at the counter, Card by phone, Paid online, Not marked paid yet, or
         the wording GloriaFood&apos;s export used for imported orders. Pick Today, 7, 30 or 90 days,
         or <strong>Choose days</strong> for any range up to a year.
       </P>
@@ -368,18 +370,19 @@ export function Section() {
         head={['Part', 'What it shows']}
         rows={[
           ['Totals', 'Counted orders, sales (tips included, discounts taken off), refunded, net (sales less refunds), tips and the average order.'],
-          ['By tender', 'Net and number of orders per tender, split between your own online ordering and GloriaFood, and what was refunded.'],
-          ['By source', 'The same for your own online ordering and GloriaFood.'],
-          ['Transactions', 'Each order, newest first: day and time, number, where it came from, status, tender, total, refunded and net. Tap a row for its type, ready time, tips, discounts, delivery and fees, and VAT.'],
+          ['How it was paid', 'Net and number of orders for each way of paying, split between your own online ordering and GloriaFood, and what was refunded.'],
+          ['Where they came from', 'The same for your own online ordering and GloriaFood.'],
+          ['Every order', 'Each order, newest first: day and time, number, where it came from, status, how it was paid, total, refunded and net. Tap a row for its type, ready time, tips, discounts, delivery and fees, and VAT.'],
         ]}
       />
       <P>
-        Filter by source, by tender, or <strong>Counted only</strong>. Rejected and cancelled orders,
+        Narrow it to one place orders come from, to one way of paying (Paid any way shows them all), or
+        tick <strong>Only orders that count as sales</strong>. Rejected and cancelled orders,
         and GloriaFood test orders, are listed with a <strong>Not counted</strong> label and left out
         of the totals; online orders still waiting for their online payment aren&apos;t listed. The
-        list shows 100 at a time (Show more); <strong>Download CSV</strong> saves every row of the
-        current view, with money in pounds, for a spreadsheet or your accountant. Guest names and
-        contact details are never in the report or the CSV.
+        list shows 100 at a time (Show more); <strong>Download as a spreadsheet</strong> saves every row of the
+        current view as a CSV file, with money in pounds, for you or your accountant. Guest names and
+        contact details are never in the report or the file.
       </P>
       <InfoBox type="info">
         GloriaFood orders are on the same day Cash-up puts them: by fulfil time (or accepted
@@ -393,11 +396,11 @@ export function Section() {
         GloriaFood, switch on <strong>Show GloriaFood orders on the Online orders board</strong> there.
         They then appear on this board (and on the phone) next to your own online orders, with an
         orange <strong>GloriaFood</strong> label, their type (pickup, delivery...) and how they were
-        paid. They arrive already accepted, so they start under In progress and chime like new orders.
+        paid. They arrive already accepted, so they start under Being made and chime like new orders.
       </P>
       <P>
         Tap one to see the dishes, notes, delivery address and totals, print a ticket, or move it to
-        Preparing, Ready and Collected (Sent for deliveries). Those moves only change this board:
+        Preparing, Ready and Collected (Sent for deliveries), or Back to Being made. Those moves only change this board:
         GloriaFood isn&apos;t told, and payments and refunds stay in GloriaFood. An order cancelled in
         GloriaFood shows as Cancelled. GloriaFood orders aren&apos;t in the Report tab; they are in
         the Transactions tab.
@@ -418,32 +421,39 @@ export function Section() {
       </P>
       <H3>Promotions</H3>
       <P>
-        Discounts for online ordering live in <strong>Online orders → Promotions</strong>.
-        Tap <strong>New promotion</strong>, fill it in and press Save. Each one can be switched
-        on and off from the list, copied, or deleted (tap the bin, then Yes, delete; orders
-        that used it keep their discount).
+        Discounts for online ordering and the till live on <strong>Promotions</strong> (under Menus, or at
+        the foot of Online orders). Each one says in words what it gives and when, for example
+        &quot;20% off orders of £30 or more, Mon to Thu, until 31 Jan&quot;, and whether it is on:
+        On now, Next on (and when), Starts (and when), Ended, Used up or Switched off.
+      </P>
+      <P>
+        Tap <strong>New promotion</strong>, fill it in and press <strong>Add promotion</strong>. The line above
+        that button says the offer in words as you make it. Tap one in the list to change it, then{' '}
+        <strong>Save changes</strong>. The switch in the list turns one on or off (it asks first), the two
+        sheets copy it, and the bin deletes it (then Yes, delete; orders that used it keep their discount).
       </P>
       <DataTable
         head={['Setting', 'What it does']}
         rows={[
-          ['Name, description', "What guests see in the basket, on the order page and on their receipt email."],
+          ['Name, Description', "What guests see in the basket, on the order page and on their receipt email."],
           ['Order discount', "A % or an amount off the whole order."],
           ['Dish discount', "A % or an amount off each of the dishes you pick. Tap Choose dishes to open the menu: tick single dishes, or Whole section so dishes added to that section later count too, then Done (Cancel drops the ticks). What you picked shows as tags you can remove with the x. Every dish covers the whole menu."],
           ['Buy X get Y', "For every X + Y of the chosen dishes, the Y cheapest are free (or a % off). Buy 1 get 1 free, 3 for 2 (buy 2 get 1), half-price second dish."],
-          ['Free dish', "Once the order qualifies (for example a minimum spend), one of the dishes you pick is free, or a % off. Pick a whole section such as Desserts to let guests choose. The basket tells guests they have earned it, with a Choose button that takes them to the dishes. The free dish doesn't count towards the minimum spend. More than one free, or the cheapest of several: set How many."],
+          ['Free dish', "Once the order qualifies (for example a minimum spend), one of the dishes you pick is free, or a % off. Pick a whole section such as Desserts to let guests choose. The basket tells guests they have earned it, with a Choose button that takes them to the dishes. The free dish doesn't count towards the minimum spend. More than one free, or the cheapest of several: set how many."],
           ['Meal deal', "Parts, each with a name, how many and which dishes count (for example Starter from the Starters section, Main from Mains, Drink from Soft drinks), and a price. Every complete set in the basket costs the deal price; the dearest dishes that fit are used so guests save the most, and anything extra is at full price. A guest with part of a deal sees 'Add Drink to get Lunch deal' with a button to the drinks."],
           ['Spend more, save more', "Spend levels, each with its own % or £ off the whole order: for example spend £20 get 10% off, spend £40 get 15% off. The highest level reached applies. Guests see how much more to spend for the next level."],
           ['Dish label', "A small badge (for example 2 FOR 1) on the dishes a dish or Buy X get Y offer covers."],
-          ['Most it can take off', "A cap on the discount, for example 20% off up to £10."],
+          ['Most it can take off', "Under Set a limit, or a dish they must buy. A cap on the discount, for example 20% off up to £10."],
           ['Minimum spend', "The basket (before any discount) must reach this. Guests who are close see 'Spend £x more to get ...'."],
-          ['Needs one of these dishes', "Only applies when at least one of these dishes is in the basket."],
+          ['Needs one of these dishes in the basket', "Under Set a limit, or a dish they must buy. Only applies when at least one of these dishes is in the basket."],
           ['Automatic', "Taken off as soon as the basket qualifies."],
           ['Tap to apply', "Shown in the basket with the saving and an Apply button; the guest chooses it."],
-          ['Promo code', "Only applies when the guest types the code (any capitals). Generate makes a random one. Codes are never shown on your site unless you put them in a Promo block."],
-          ['Number of uses', "How many orders can use it in total. Cancelled, rejected and unpaid-then-expired orders give their use back. The list shows uses so far and the total discount given."],
-          ['Dates and times', "When it runs, the same way as menu times: From / Until dates and days with hours (happy hour, lunch deal). Checked when the guest places the order."],
-          ['Venues', "All venues, or only the ones you pick. Only your own restaurant group's venues are listed."],
-          ["Can't be combined", "It only applies if no promotion above it in the list already has, and then nothing below it applies."],
+          ['Promo code', "Only applies when the guest types the code (any capitals). Make one up gives you a random one. Codes are never shown on your site unless you put them in a Promo block."],
+          ['Number of uses', "How many orders can use it in total. Cancelled, rejected and unpaid-then-expired orders give their use back. The list says how often it has been used and how much it has taken off."],
+          ['When it runs', "Any time, or On days or dates I pick, the same way as menu times: days with hours (happy hour, lunch deal) and From and Until dates. Untick Switched on to keep one ready without giving it. Checked when the guest places the order."],
+          ['Where it works', "Online ordering, the till or both. On the till, staff use tapped and code offers from the check's Offers button; the rest come off by themselves."],
+          ['Venues', "Every venue, or only the ones you pick. Only your own restaurant group's venues are listed."],
+          ["Can't be combined with other promotions", "It only applies if no promotion above it in the list already has, and then nothing below it applies."],
         ]}
       />
       <P>
@@ -462,11 +472,11 @@ export function Section() {
       </P>
       <H3>Promo box on the ordering page</H3>
       <P>
-        Tick <strong>Show in the promo box</strong> on a promotion (Promotions → edit → Promo box on the
-        ordering page) to give it a card on your ordering page: above the basket on desktop, under the title
-        on phones. Choose its background colour from your theme, an optional background image (a dark shade
+        Tick <strong>Show in the promo box</strong> on a promotion (open it, What guests see)
+        to give it a card on your ordering page: above the basket on desktop, under the title
+        on phones. Choose its background colour from your theme, an optional background picture (a dark shade
         is added so the text stays readable) and a text colour (Automatic picks dark or white text to suit the
-        background); the editor shows a preview. The card shows the dish label (or OFFER), the name, the
+        background); How it looks shows it as you choose. The card shows the dish label (or OFFER), the name, the
         description (or what it takes off) and the small print, with <strong>Apply offer</strong> for a
         tap-to-apply promotion, <strong>See dishes</strong> / <strong>Start your deal</strong> for dish offers
         and meal deals, and <em>Applied −£x</em> once it counts. Several promotions share one box: guests swipe

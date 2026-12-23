@@ -376,7 +376,18 @@ export function Section() {
         <Mono>optionPriceText()</Mono>, the till's <Mono>priceChoices()</Mono> and the menu screens'{' '}
         <Mono>dishPriceText()</Mono>).
         <Mono> components/orders/ScheduleEditor.jsx</Mono> (date range + times of day) is shared by
-        Online ordering setup and Promotions.
+        Menu times, Promotions and the menu screens&apos; playlists.
+      </P>
+      <P>
+        What the board says is <Mono>components/orders/orderWords.js</Mono>, with no React in it (
+        <Mono>api/test/ordering-office-pages.test.mjs</Mono> reads it): <Mono>boardSentence()</Mono> under the
+        page&apos;s name, <Mono>dueWords()</Mono> (how far off an order is; late only while it is still to be
+        made), <Mono>hoursWords()</Mono>, <Mono>daySales()</Mono>, <Mono>stillDue()</Mono>,{' '}
+        <Mono>refundAmount()</Mono> (never more than is left) and <Mono>eventWords()</Mono>. The page also reads
+        today&apos;s board whatever day is shown, so a new order is said on every tab. When a refetch fails the
+        board keeps its last answer under a note (<Mono>orders-stale</Mono>). POST /:id/status answers 200 with{' '}
+        <Mono>refund.error</Mono> when an order was rejected or cancelled but its money didn&apos;t go back:
+        OrderDetailModal says it (<Mono>order-not-refunded</Mono>).
       </P>
       <P>
         GloriaFood orders (migration 159) join the board list when the venue&apos;s GloriaFood link has{' '}
@@ -422,6 +433,14 @@ export function Section() {
         route) and the guest page (served as <Mono>/order-api/promotions.js</Mono>, which imports{' '}
         <Mono>/order-api/menuSchedule.js</Mono>) take off exactly the same amounts.
       </P>
+      <P>
+        The page&apos;s words are <Mono>components/orders/promotionWords.js</Mono>: <Mono>offerWords()</Mono> and{' '}
+        <Mono>promoWords()</Mono> (the offer, and with when it runs), <Mono>howWords()</Mono>,{' '}
+        <Mono>usesWords()</Mono>, <Mono>promoStatus(p, at)</Mono> (off, used, ended, scheduled, waiting, active,
+        by the browser&apos;s clock: each venue&apos;s own decides when an order is placed) and{' '}
+        <Mono>scheduleWords()</Mono>, which ScheduleEditor hands on to Menu times. Guests&apos; words stay{' '}
+        <Mono>promoSummary()</Mono> and <Mono>promoTerms()</Mono> in the shared file.
+      </P>
       <DataTable
         head={['Table / column', 'Notes']}
         rows={[
@@ -442,7 +461,7 @@ export function Section() {
           ['Maths', "basket: % of the remaining total, or min(amount, remaining), spread over lines by allocate() (largest remainder, whole pence). item: per covered line, % of remaining or amount x qty. bogo: covered units sorted dearest first, in each group of buy + get the get cheapest are get_percent off. max_discount_pence scales the lines down with allocate()."],
           ['Guest feedback', "offers (manual ones that would apply, with saving_pence), notices (min_subtotal with short_pence, bogo_qty with more, required_item, no_items, not_now, not_combinable). Automatic ones only produce min_subtotal / bogo_qty notices. noticeText() words them."],
           ['Tenant scoping', "Every promotions query filters tenant_id itself (as well as RLS, forced since migration 176): listPromotions(tx, tenantId), venuePromotions(tx, venue, today) (uses venue.tenant_id), lockUses(tx, tenantId, ids), codeTaken(tx, tenantId, ...), and /catalog's menus, sections, dishes and venues. Update, switch, reorder and delete add AND tenant_id, so another tenant's id is a 404. orders.js venueOf() checks the venue belongs to the tenant (current_setting('app.tenant_id'))."],
-          ['Dish picker (admin)', "DishPicker shows the chosen dishes and sections as removable chips plus a Choose / Change dishes button; the menu tree is DishPickerModal (z-[60], above the editor), which edits a copy: Done writes it back, Cancel drops it. Names come from the catalog; ids no longer on a menu show as Removed dish / Removed section."],
+          ['Dish picker (admin)', "DishPicker shows the chosen dishes and sections as removable chips plus a Choose dishes / Change the dishes button; the menu tree is DishPickerModal (the kit\'s Modal, above the editor), which edits a copy: Done writes it back, Cancel drops it. Names come from the catalog; ids no longer on a menu show as Removed dish / Removed section."],
           ['Uses', "Orders not rejected / cancelled / expired (promoSvc FREE_STATUSES). venuePromotions() drops used-up and ended ones; createOrder() calls lockUses() (FOR UPDATE on limited promotions, then a count) inside its transaction and returns 422 code promo_invalid when one has just run out. An unknown code is also 422 promo_invalid."],
         ]}
       />

@@ -198,7 +198,7 @@ export function BuiltInNote({ systemKey }) {
         Your loyalty page, where guests join, sign in and see their card. It always lives at
         <span className="font-mono"> /loyalty</span>, the address on receipts, kiosks and wallet cards. Keep
         the Loyalty card block on it; add anything you like around it. It shows only while loyalty and its
-        web app are switched on (Loyalty, Programme).
+        web app are switched on (Loyalty, Settings).
       </p>
     )
   }

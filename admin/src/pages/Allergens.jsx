@@ -43,7 +43,7 @@ function PickTile({ tag, mode, onTap }) {
 
 /** One dish: its name and what is recorded on it, in words. Tapping one with a description opens it. */
 function DishRow({ item, tags, why, tone, section, open, onOpen }) {
-  const words = recordedWords(item.levels, tags)
+  const words = recordedWords(item.levels, tags, item.combo)
   const none = nothingRecorded(item.levels, tags)
   const Tag = item.description ? 'button' : 'div'
   return (
@@ -53,7 +53,7 @@ function DishRow({ item, tags, why, tone, section, open, onOpen }) {
       <span className="flex-1 min-w-0">
         <span className="block text-sm font-semibold">{item.name}{item.native_name && <span className="font-normal text-muted-foreground"> {item.native_name}</span>}</span>
         {why && <span className={cn('block text-sm font-semibold', tone === 'late' ? 'text-red-700' : 'text-amber-800')}>{why}</span>}
-        <span className={cn('block text-sm', none && !why ? 'text-amber-800 font-medium' : 'text-muted-foreground')}>{[!(why && none) && words.allergens, words.diets].filter(Boolean).join(' ')}</span>
+        <span className={cn('block text-sm', (none || item.combo?.gaps) && !why ? 'text-amber-800 font-medium' : 'text-muted-foreground')}>{[!(why && none) && words.allergens, words.diets].filter(Boolean).join(' ')}</span>
         {open && item.description && <span className="block text-sm mt-1">{item.description}</span>}
       </span>
       {section && <span className="text-sm text-muted-foreground shrink-0">{section}</span>}
@@ -81,7 +81,7 @@ function Allergens() {
   const q = search.trim().toLowerCase()
   // Sections hidden everywhere aren't on the menu any more (Allergens by dish still shows them).
   const sections = useMemo(() => (data?.sections || []).filter(s => s.visibility !== 'hidden' && s.items.length), [data])
-  const fits = useMemo(() => sections.flatMap(s => s.items.map(item => ({ item, section: s.title, fit: dishFit(item.levels, tags, picks) }))), [sections, tags, picks]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fits = useMemo(() => sections.flatMap(s => s.items.map(item => ({ item, section: s.title, fit: dishFit(item.levels, tags, picks, item.combo) }))), [sections, tags, picks]) // eslint-disable-line react-hooks/exhaustive-deps
   const counts = {}
   for (const f of fits) counts[f.fit.key] = (counts[f.fit.key] || 0) + 1
   const found = fits.filter(f => matchesDish(f.item, q))

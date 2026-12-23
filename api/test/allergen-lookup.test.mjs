@@ -104,3 +104,31 @@ test('Pepper: find_dishes is listed and answers from live menus with the Allerge
   const getMenu = audienceTools('staff').find(t => t.name === 'get_menu')
   assert.ok(!toolAllowed(getMenu, { allergens: 'view', menus: 'none' }), 'other menu tools still need Menus')
 })
+
+test('a combo is looked up by the dishes it can hold, and says when one of them has nothing recorded', async () => {
+  const m = await ok(owner.post('/api/menus', { name: 'Deals', slug: 'deals-al' }))
+  const id = n => '00000000-0000-4000-8000-00000000000' + n
+  const step = (n, name, ...options) => ({ id: id(n), name, min: 1, max: 1, options })
+  const pick = (n, item) => ({ id: id(n), type: 'item', item_id: id(item), price_pence: 0 })
+  await ok(owner.patch(`/api/menus/${m.id}`, {
+    ...menuSaveBody(await ok(owner.get(`/api/menus/${m.id}`))),
+    sections: [{ title: 'Mains', items: [
+      { id: id(1), name: 'Satay', price_pence: 900 }, { id: id(2), name: 'Greens', price_pence: 700 }, { id: id(3), name: 'Rice', price_pence: 300 },
+      { id: id(4), name: 'Sure deal', price_pence: 1200, kind: 'combo', combo: { mode: 'manual', steps: [step(5, 'Main', pick(6, 1), pick(7, 2))] } },
+      { id: id(8), name: 'Rice deal', price_pence: 1100, kind: 'combo', combo: { mode: 'manual', steps: [step(9, 'Main', pick(0, 2)), { ...step(1, 'Side', { ...pick(2, 3), id: '10000000-0000-4000-8000-000000000001' }), id: '10000000-0000-4000-8000-000000000002' }] } },
+    ] }],
+  }))
+  const { tags } = await ok(owner.get(`/api/menus/${m.id}/allergens`))
+  const tag = key => tags.find(t => t.standard_key === key).id
+  await ok(owner.put(`/api/menus/${m.id}/allergens`, { items: [
+    { item_id: id(1), levels: { [tag('peanuts')]: 'contains', [tag('milk')]: 'may_contain' } },
+    { item_id: id(2), levels: { [tag('milk')]: 'contains' } }] }))
+  await ok(owner.post(`/api/menus/${m.id}/publish`, {}))
+  const live = await ok(host.get(`/api/menus/${m.id}/allergens?version=live`))
+  const row = name => live.sections[0].items.find(i => i.name === name)
+  assert.deepEqual(row('Sure deal').levels, { [tag('peanuts')]: 'contains', [tag('milk')]: 'contains' })
+  assert.deepEqual(row('Sure deal').combo, { gaps: false })
+  assert.deepEqual(row('Rice deal').levels, { [tag('milk')]: 'contains' })
+  assert.deepEqual(row('Rice deal').combo, { gaps: true }, 'nothing is recorded on the rice')
+  assert.equal(row('Satay').combo, undefined)
+})

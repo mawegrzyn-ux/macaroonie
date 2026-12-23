@@ -57,7 +57,7 @@ selection.combo = { [stepId]: [{ option_id, item_id, choices }] }   // item_id n
       <H3>A dish&apos;s options in a deal</H3>
       <P>
         A dish or section choice can change what its dish asks inside the deal, one option group at a
-        time (Edit steps &rarr; Options in this deal). The choice keeps <Mono>item_id</Mono> /{' '}
+        time (Change the steps &rarr; Its options in this combo). The choice keeps <Mono>item_id</Mono> /{' '}
         <Mono>section_id</Mono>, so routing, stock, allergens, photos and sold out still follow the menu
         dish; only the dish&apos;s choice list changes. No migration: <Mono>groups</Mono> lives in the
         combo jsonb, stored only when set (never on a custom choice), so a plain save publishes nothing.

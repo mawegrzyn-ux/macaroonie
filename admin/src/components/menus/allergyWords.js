@@ -23,16 +23,21 @@ export const matchesDish = (item, q) => !q || norm(item.name).includes(q) || nor
  */
 export const nothingRecorded = (levels, tags) => !tags.some(t => isAllergen(t) && (levels || {})[t.id])
 
-/** What is recorded on a dish, one sentence each: contains, may contain, can be made without, its diets. */
-export function recordedWords(levels, tags) {
+/**
+ * What is recorded on a dish, one sentence each: contains, may contain, can be
+ * made without, its diets. combo: null for a dish, else { gaps }, and the
+ * levels are those of every dish it can hold.
+ */
+export function recordedWords(levels, tags, combo = null) {
   const at = level => tags.filter(t => isAllergen(t) && (levels || {})[t.id] === level).map(name)
   const contains = at('contains'), may = at('may_contain'), without = at('removable')
   const diets = tags.filter(t => !isAllergen(t) && (levels || {})[t.id]).map(t => t.label)
   return {
     allergens: [
-      contains.length && 'Contains ' + list(contains) + '.',
-      may.length && 'May contain ' + list(may) + '.',
-      without.length && 'Contains ' + list(without) + ', which can be left out.',
+      contains.length && (combo ? 'Some of its dishes contain ' : 'Contains ') + list(contains) + '.',
+      may.length && (combo ? 'Some may contain ' : 'May contain ') + list(may) + '.',
+      without.length && (combo ? 'Some contain ' : 'Contains ') + list(without) + ', which can be left out.',
+      combo?.gaps && 'Some of its dishes have nothing recorded: check them.',
     ].filter(Boolean).join(' ') || 'No allergens recorded: check before you serve it.',
     diets: diets.length ? 'Marked ' + list(diets) + '.' : '',
   }
@@ -46,8 +51,10 @@ export function recordedWords(levels, tags) {
  *   ask      only if the kitchen leaves something out
  *   unknown  no allergen recorded on it at all, so there is nothing to go by
  *   clear    allergens are recorded on it, and theirs isn't one of them
+ * A combo ({ gaps }) goes by every dish it can hold: one of them with it is
+ * enough for no, and one with nothing recorded is enough to check first.
  */
-export function dishFit(levels, tags, picks) {
+export function dishFit(levels, tags, picks, combo = null) {
   const has = levels || {}
   const picked = tags.filter(t => picks[t.id])
   const cant = picked.filter(t => isAllergen(t) && picks[t.id] === 'not')
@@ -56,13 +63,15 @@ export function dishFit(levels, tags, picks) {
   const lacks = picked.filter(t => picks[t.id] === 'has' && !has[t.id]).map(t => t.label)
   const marked = picked.filter(t => !isAllergen(t) && picks[t.id] === 'not' && has[t.id]).map(t => t.label)
   const why = [
-    contains.length && 'Contains ' + list(contains) + '.',
-    may.length && 'May contain ' + list(may) + '.',
-    lacks.length && 'Not marked ' + list(lacks, 'or') + '.',
+    contains.length && (combo ? 'Some of its dishes contain ' : 'Contains ') + list(contains) + '.',
+    may.length && (combo ? 'Some may contain ' : 'May contain ') + list(may) + '.',
+    !combo && lacks.length && 'Not marked ' + list(lacks, 'or') + '.',
     marked.length && 'Marked ' + list(marked) + '.',
   ].filter(Boolean)
   if (why.length) return { key: 'no', why: [...why, without.length && 'Contains ' + list(without) + ', which can be left out.'].filter(Boolean).join(' ') }
   if (without.length) return { key: 'ask', why: 'Ask for it without ' + list(without) + '.' }
+  if (combo && lacks.length) return { key: 'unknown', why: 'Check each dish in it is marked ' + list(lacks) + '.' }
+  if (combo?.gaps && cant.length) return { key: 'unknown', why: 'Some of its dishes have nothing recorded.' }
   if (cant.length && nothingRecorded(has, tags)) return { key: 'unknown', why: 'No allergens recorded on it.' }
   return { key: 'clear', why: '' }
 }
@@ -85,7 +94,7 @@ export function fitGroups(tags, picks) {
     { key: 'clear', tone: 'done', title: clear.charAt(0).toUpperCase() + clear.slice(1),
       hint: cant ? 'Other allergens are recorded on these dishes, but not this. It is only as good as what was recorded.' : 'Going by the diets marked on each dish.' },
     { key: 'ask', tone: 'due', title: 'Only if the kitchen leaves something out', hint: 'Tell the kitchen, and ask if they can.' },
-    { key: 'unknown', tone: 'due', title: 'Nothing recorded: check first', hint: 'No allergens are recorded on these dishes. They may have none, or nobody has filled them in. For a meal deal, check each dish in it.' },
+    { key: 'unknown', tone: 'due', title: 'Nothing recorded: check first', hint: 'No allergens are recorded on these dishes. They may have none, or nobody has filled them in. For a combo, check each dish in it.' },
     { key: 'no', tone: 'late', title: 'Not for this guest', hint: '' },
   ]
 }

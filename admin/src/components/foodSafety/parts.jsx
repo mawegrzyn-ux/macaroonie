@@ -106,10 +106,11 @@ export function ReadingShown({ state, value }) {
 
 /**
  * A box for a temperature. Typed on a keyboard it gives onType() for each
- * change and onBlur() on leaving; on a touch screen a tap opens the keypad,
- * and its answer comes through onSet().
+ * change, onBlur() on leaving and onEnter() for Enter (it leaves the box when
+ * there is none); on a touch screen a tap opens the keypad, and its answer
+ * comes through onSet().
  */
-export function TempBox({ value, state, onType, onBlur, onSet, label, className, testid, disabled }) {
+export function TempBox({ value, state, onType, onBlur, onEnter, onSet, label, className, testid, disabled }) {
   const [open, setOpen] = useState(false)
   const look = state ? LOOKS[state.key] : ''
   if (IS_TOUCH) {
@@ -127,7 +128,7 @@ export function TempBox({ value, state, onType, onBlur, onSet, label, className,
   return (
     <input type="number" step="0.1" inputMode="decimal" value={value} aria-label={label + ' in °C'} data-testid={testid} disabled={disabled}
       onChange={e => onType(e.target.value)} onBlur={onBlur}
-      onKeyDown={e => { if (e.key === 'Enter' && onBlur) { e.preventDefault(); e.currentTarget.blur() } }}
+      onKeyDown={e => { if (e.key === 'Enter' && (onEnter || onBlur)) { e.preventDefault(); if (onEnter) onEnter(); else e.currentTarget.blur() } }}
       className={cn(inputCls, 'px-1 h-12 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', look, className)} />
   )
 }

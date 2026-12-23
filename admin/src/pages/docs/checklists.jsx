@@ -30,7 +30,8 @@ export function Section() {
       <H3>API</H3>
       <P>
         Mounted at <Mono>/api/checklists</Mono>, gated by <Mono>requirePermission('checklists', …)</Mono>.
-        <Mono> GET /due</Mono> returns every template due for a venue/date. <Mono>GET
+        <Mono> GET /due</Mono> returns every active template of a venue, each with the state of the day, week or month a
+        date falls in (a weekly one is there all week: <Mono>due_day_of_week</Mono> is only a reminder). <Mono>GET
         /instance</Mono> + <Mono>PUT /instance</Mono> load/save the tick state for one
         template on one date — the instance row is created lazily on first PUT. There is
         no complete action: <Mono>PUT /instance</Mono> sets status{' '}
@@ -58,7 +59,7 @@ export function Section() {
           ['GET/PATCH /api/hs-settings', 'routes/hsSettings.js. GET ?venue_id=&date= returns { follow_opening_days, closed } (view on any of food_safety, checklists, hs_dashboard, dashboard); PATCH { follow_opening_days } is owner/admin.'],
           ['GET /api/checklists/due', 'Each row gains not_required: true for daily templates when the venue is closed that day. Weekly and monthly rows are never not_required.'],
           ['GET /api/dashboard-tiles/hs-status', 'computeHsStatus() drops daily checklists and fridge/hold/cooking from expected (and completed) on a closed venue-day; unresolved out-of-range readings still count. Venue-days and days gain closed; status is \'closed\' when nothing is expected or unresolved, future days included. Checklist breakdown rows carry not_required.'],
-          ['Admin', 'components/hs/HsSettings.jsx: HsSettingsButton({ venueId, section, label }) opens the H&S settings window (General = this switch, owner/admin; the food safety setup sections from HsSetup.jsx need food_safety manage) on the page\'s venue. Used by Food safety, Checklists and the H&S Dashboard header (config.HeaderExtra, now passed venueId). ClosedDayNotice (those pages, config.Notice, MobileHSDashboard). Checklists Today groups not_required rows; Dashboard.jsx has a closed status style.'],
+          ['Admin', 'components/hs/HsSettings.jsx: HsSettingsButton({ venueId, section, label }) opens the H&S settings window (General = this switch, "No checks on days a venue is closed", owner/admin; the set-up sections from HsSetup.jsx need food_safety manage) on the page\'s venue. Used by Food safety, Checklists and the H&S Dashboard header (config.HeaderExtra). ClosedDayNotice: those pages and the phone\'s dashboard. Checklists puts not_required rows last on To do; Dashboard.jsx has a closed status style.'],
         ]}
       />
       <H3>Key files</H3>
@@ -66,7 +67,8 @@ export function Section() {
         head={['File', 'Purpose']}
         rows={[
           ['api/src/routes/checklists.js', 'All checklist routes.'],
-          ['admin/src/pages/Checklists.jsx', 'Two tabs: Today (tick off what\'s due) and Checklists (the template builder).'],
+          ['admin/src/pages/Checklists.jsx', 'Two tabs: To do (the day\'s checklists, each opened in a window to tick) and Set up (Manage: the checklists and their tasks, in a drawer; a pasted list adds many tasks at once).'],
+          ['admin/src/components/checklists/checklistWords.js', 'The page in words, no React (api/test/hs-office-pages.test.mjs): runState() (Done, 3 left, Not started, No tasks yet), dueSentence(), whenWords().'],
           ['admin/src/components/checklists/shared.jsx', 'ChecklistRunPanel — the tick-list UI, reused as-is by both Checklists.jsx and the H&S Dashboard\'s checklist widget, with a Tick all button. Accepts a hideHeader + onStateChange mode ({ isCompleted, isPending, hasItems, tickAll, untickAll }) so the host renders ChecklistHeaderAction (Tick all, then an All done badge that offers a confirmed Untick all) in its own header.'],
         ]}
       />

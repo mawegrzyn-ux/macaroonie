@@ -976,7 +976,7 @@ export function Section() {
         <Mono>useFormFill()</Mono> (null outside a filled sheet, so the pages are unchanged), <Mono>FilledMark</Mono>{' '}
         / <Mono>PepperMark</Mono> (<Mono>pepper-filled</Mono>, OK <Mono>pepper-filled-ok</Mono>), <Mono>filledClass()</Mono>.
         The panels that take values: <Mono>TempChecksTable</Mono> / <Mono>HoldChecksTable</Mono> (a cell&apos;s{' '}
-        <Mono>proposed</Mono> reading saves only on OK or a change), <Mono>DeliveryModal</Mono>,{' '}
+        <Mono>proposed</Mono> reading saves only on OK or a change), <Mono>DeliveryChecksPanel</Mono>&apos;s window,{' '}
         <Mono>ExpenseModal</Mono> (category by name), <Mono>CorrectiveActionsPanel</Mono>, the H&amp;S action
         log&apos;s <Mono>EntryModal</Mono>, <Mono>OrderForm</Mono> (<Mono>matchOrderItems()</Mono>; placing waits
         while a quantity is marked) and <Mono>NewBookingModal</Mono>. Save goes through each page&apos;s own route.

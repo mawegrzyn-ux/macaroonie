@@ -107,7 +107,7 @@ export function Section() {
         <Mono>{'{ src, scale, tiles }'}</Mono> and <Mono>CornerPicks</Mono> sets <Mono>data-tiles</Mono>, which kiosk.css
         keys on. Admin: <Mono>GroupLooks</Mono> in <Mono>KioskDesigner.jsx</Mono> (Choices: add a group, a select per
         part whose empty choice names the default, Group: or Design:), <Mono>LookRow</Mono> and the Recipe and
-        stock box in <Mono>VariantGroupsManager.jsx</Mono>. Tests: <Mono>shared/test/kiosk.test.mjs</Mono>,{' '}
+        stock part in <Mono>VariantGroupsManager.jsx</Mono>. Tests: <Mono>shared/test/kiosk.test.mjs</Mono>,{' '}
         <Mono>api/test/option-group-look.test.mjs</Mono>.
       </P>
       <H3>Copying dishes, sections and option groups</H3>
@@ -186,7 +186,8 @@ export function Section() {
         points at the copy. <Mono>menu_translations</Mono> rows for the options (<Mono>option:&lt;id&gt;:label</Mono>,{' '}
         <Mono>:description</Mono>) and the scale words (<Mono>group:&lt;id&gt;:scale_low</Mono> / <Mono>scale_high</Mono>)
         are copied to the new ids; the name's isn't (the name changed). No dish is attached. The Dish options page
-        opens the copy in its editor (<Mono>VariantGroupsManager.jsx</Mono>). Tests:{' '}
+        opens the copy in its editor (<Mono>OptionGroupEditor</Mono> in <Mono>VariantGroupsManager.jsx</Mono>, whose{' '}
+        <Mono>groupProblem()</Mono> in <Mono>optionWords.js</Mono> says what stops a save). Tests:{' '}
         <Mono>api/test/variant-group-copy.test.mjs</Mono>; the sweep's fixtures copy a group.
       </P>
       <P>
@@ -217,7 +218,7 @@ export function Section() {
           ['publishMenu()', 'Snapshot the draft. at empty or within 30 seconds = now; at most 400 days ahead. 422 when the hash equals the live one. Immediate publishes set announced_at and the route calls announceMenus().'],
           ['announceDueReleases()', 'Run every minute by the hold sweep (jobs/hold-sweep.js): marks releases that went live since the last run as announced and calls announceMenus(): tillsMayNeedConfig() plus a menus.live broadcast on the menus:<tenantId> room for screens.'],
           ['Routes', 'GET /api/menus?status=1 (publish per menu: live_at, scheduled_at, scheduled_count, changed); GET /:id?version=live; GET /:id/publish (live, scheduled, in_sync, changes, history); POST /:id/publish { at?, note? } (manage); DELETE /:id/releases/:releaseId (cancel a future one, manage); POST /:id/releases/:releaseId/restore (copy a release into the draft with restorableBody() + writeMenu(), manage); POST /:id/preview-link { release_id? }; GET /:id/allergens?version=live.'],
-          ['Admin (components/menus/MenuPublish.jsx)', 'PublishButton, beside Save in the menu editor\'s top bar: a badge with the number of changes in GET /:id/publish (a dot when there is no live version, a clock when one is scheduled), filled while changes wait and the editor is saved; it opens PublishWindow (portal into document.body: the bar\'s backdrop blur would make a fixed window fixed to the bar), whose PublishContent is the old card: changes, Publish now / Schedule / Preview print / Discard changes, scheduled publishes, history. Both read the query [\'menu-publish\', id], which the editor\'s Save invalidates. PublishBadges on the Menus list.'],
+          ['Admin (components/menus/MenuPublish.jsx)', 'PublishButton, beside Save in the menu editor\'s top bar: a badge with the number of changes in GET /:id/publish (New when there is no live version, a clock when one is set to go live). It opens the Publish window (the kit\'s Modal): what is live, what changes for guests, Publish now or later, See it printed, Undo these changes, earlier versions; with changes not saved it offers Save changes first. Both read the query [\'menu-publish\', id], which the editor\'s Save invalidates. MenuChips (menuState() in menuWords.js) on the Menus list.'],
         ]}
       />
       <DataTable
@@ -299,10 +300,11 @@ export function Section() {
       </P>
       <P>
         <strong>Admin</strong>: <Mono>MenuTimes.jsx</Mono> keeps the whole venue as a draft (the venue is the
-        office&apos;s, <Mono>usePageVenue()</Mono>), a table from md (<Mono>mt-table</Mono>) and cards below
-        (<Mono>mt-cards</Mono>), a select per cell (<Mono>mt-cell</Mono>, Own times opening the times window,
+        office&apos;s, <Mono>usePageVenue()</Mono>), a tile per menu at every width (<Mono>mt-row</Mono> in{' '}
+        <Mono>mt-table</Mono>), a list per place (<Mono>mt-cell</Mono>, Own times opening the times window,
         which is <Mono>ScheduleEditor</Mono> with <Mono>alwaysOpen</Mono>), problems that disable Save and notes
-        that don&apos;t, and one Save for the table. Online ordering setup&apos;s Menus card only lists{' '}
+        that don&apos;t, and one Save for the page (<Mono>mt-save-bar</Mono>). What is on now, in words, is{' '}
+        <Mono>menuTimesSentence()</Mono> in <Mono>components/menus/menuTimesWords.js</Mono>. Online ordering setup&apos;s Menus card only lists{' '}
         <Mono>online_menus</Mono> with a link to Menu times.
       </P>
       <H3>Schema (relevant to this section)</H3>
@@ -679,7 +681,7 @@ export function Section() {
           ['Filling', 'dishValues(): delivery_price = priceRule(dishPrice(dish), pct, round, mode); dishPrice() = price_pence, else the cheapest base-mode option or ad-hoc variant. tax_rate = dish.vat, worked out by the API with taxFor() for the settings\' order_type_id (default: the tenant\'s type named Delivery) and revenue_stream_id (deliveroo_settings, migration 170). allergens = the mapped codes of the dish\'s allergen tags (May contain / Can be removed per settings); an allergen tag with no code is an error, so the CSV can\'t silently drop it. buildRow(): override, then keep, then the menu value; an empty menu value never blanks Deliveroo\'s; columns outside FILL_FIELDS are never touched.'],
           ['Checks', 'rowProblems(): errors = what Deliveroo would refuse (no item_id or one Excel turned into 1.23E+15, delivery price not a positive amount with up to 2 decimals, VAT not 0/5/12.5/20, calories not a whole number, no_allergens with others, booleans not true/false); warnings = price change over 30%, unknown allergen or dietary code. The CSV download is disabled while any error is left.'],
           ['Routes (/api/deliveroo)', 'POST /read { file_name, data base64 } (menus view; CSV decoded as UTF-8, else Windows-1252; .xlsx/.xls via xlsx with formatted text; 8 MB file limit, bodyLimit 12 MB; 5000 rows). GET /venues/:venueId (view; settings with defaults, links, menus, menu_ids_used, dishes with dietary, allergen_levels, variant_groups, variants, vat and vat_name for the settings\' order type and stream, order_types, revenue_streams, tags). PUT /venues/:venueId/settings and PUT /venues/:venueId/links (menus manage; links upsert the items sent, delete the ones sent with nothing to remember, leave others alone; menu ids and dish ids are checked to be the tenant\'s). POST /xlsx { columns, rows, file_name } (view; every cell a text cell so Excel keeps ids and prices as typed). Every query filters tenant_id.'],
-          ['Page', 'Settings draft applies to the review live and is saved with Save settings (menus picked only change the dish list after saving). Save matches sends only rows whose effective link (auto matches included, so they become stable) differs from the saved one. CSV is built in the browser with toCsv() using the file\'s own eol / trailing newline; the API test checks a file read and written back unchanged is byte for byte the same. api.postBlob() (lib/api.js) downloads the .xlsx.'],
+          ['Page', 'pages/MenuDeliveroo.jsx, words in components/menus/deliverooWords.js. The rules (How it is filled in) are open until the venue has saved some or a file is open, then one line. Their draft applies to the review live and is saved with their Save (menus picked only change the dish list after saving). Save the matches sends only rows whose effective link (auto matches included, so they become stable) differs from the saved one; the leave question asks only for what was picked by hand (touched). CSV is built in the browser with toCsv() using the file\'s own eol / trailing newline; the API test checks a file read and written back unchanged is byte for byte the same. api.postBlob() (lib/api.js) downloads the .xlsx.'],
         ]}
       />
       <P>
@@ -692,8 +694,11 @@ export function Section() {
       </P>
       <H3>The Allergens page (migration 258)</H3>
       <P>
-        <Mono>pages/Allergens.jsx</Mono> (<Mono>/allergens</Mono>): <Mono>AllergenLookup</Mono> as a page, for the{' '}
-        <Mono>allergens</Mono> module (see RBAC: Allergy check). The live read (<Mono>?version=live</Mono>) takes
+        <Mono>pages/Allergens.jsx</Mono> (<Mono>/allergens</Mono>), for the{' '}
+        <Mono>allergens</Mono> module (see RBAC: Allergy check): tiles for what the guest can&apos;t have, and
+        the live menu&apos;s dishes grouped by <Mono>dishFit()</Mono> in{' '}
+        <Mono>components/menus/allergyWords.js</Mono> (clear, ask, unknown: no allergen recorded at all, no).
+        The small lookup on the dashboards and the phone stays <Mono>AllergenLookup</Mono>. The live read (<Mono>?version=live</Mono>) takes
         Menus or Allergy check; the draft and every write stay Menus. Search words in{' '}
         <Mono>NAV_KEYWORDS</Mono> include allergy and free from.
       </P>

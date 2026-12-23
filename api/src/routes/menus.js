@@ -44,11 +44,11 @@ import { cleanTax } from '../../../shared/tax.js'
 import { menuSaveBody } from '../../../shared/menuSave.js'
 import { ITEM_TYPES, cleanItemType, itemType, resolveItemTypes, needsAllergens, cleanSku, cleanBarcode, codeProblems, WORD_SETTINGS } from '../../../shared/catalogue.js'
 import { comboMenuPrice, variantOptionId } from '../../../shared/orderPricing.js'
-import { PICK_SCALE_MIN, PICK_SCALE_MAX, DEAL_USES, DEAL_PRICE_MAX, normaliseDealGroups } from '../../../shared/combos.js'
+import { PICK_SCALE_MIN, PICK_SCALE_MAX, DEAL_USES, DEAL_PRICE_MAX, normaliseDealGroups, comboItemIds, menuCtx } from '../../../shared/combos.js'
 import { taxLookups, checkTaxSetting } from '../services/taxSvc.js'
 import { translationSources, saveTranslations, aiTranslate, checkLang, AI_BATCH } from '../services/translationSvc.js'
 import { chatConfigured } from '../ai/apiKey.js'
-import { KIOSK_LANGUAGES, ALLERGEN_NAMES, TK, normaliseDesign, uiText, TILE_STYLES, ENTRANCE_KEYS } from '../../../shared/kiosk.js'
+import { KIOSK_LANGUAGES, ALLERGEN_NAMES, TK, dishLevels, mergeLevels, normaliseDesign, uiText, TILE_STYLES, ENTRANCE_KEYS } from '../../../shared/kiosk.js'
 import { VARIATION_TYPE_KEYS } from '../../../shared/procurement.js'
 // The recipes area's: a copied menu's dishes keep their recipe links (inventory phase 2).
 import { copyRecipeLinks } from '../services/dishCostSvc.js'
@@ -586,20 +586,34 @@ async function liveAllergenMatrix(tx, menuId, tenantId) {
   const tags = await tx`SELECT id, code, label, glyph, colour, sort_order, kind, standard_key, show_on_menu FROM menu_dietary_tags
                          WHERE tenant_id = ${tenantId} ORDER BY kind, sort_order, label`
   const idByCode = Object.fromEntries(tags.map(t => [t.code, t.id]))
+  const levelsOf = i => {
+    const levels = {}
+    for (const [code, level] of Object.entries(dishLevels(i))) if (idByCode[code]) levels[idByCode[code]] = level
+    return levels
+  }
+  // A combo has nothing recorded on itself: its allergens are those of every
+  // dish it can hold, and `gaps` says some of them have none recorded (or a
+  // choice was typed in). A diet of one dish says nothing about the others.
+  const allergens = new Set(tags.filter(t => t.kind === 'allergen').map(t => t.id))
+  const ctx = menuCtx(full)
+  const comboLevels = i => {
+    const parts = comboItemIds(i, ctx).map(id => levelsOf(ctx.itemsById[id]))
+      .map(l => Object.fromEntries(Object.entries(l).filter(([id]) => allergens.has(id))))
+    const own = levelsOf(i)
+    const typed = (i.combo?.steps || []).some(s => (s.options || []).some(o => o.type === 'custom'))
+    const told = Object.keys(own).some(id => allergens.has(id))
+    return { levels: mergeLevels([own, ...parts]), combo: { gaps: !told && (typed || !parts.length || parts.some(l => !Object.keys(l).length)) } }
+  }
   return {
     menu: { id: full.id, name: full.name, updated_at: meta?.updated_at ?? null, venue_name: meta?.venue_name ?? null,
             version: 'live', goes_live_at: full.release_goes_live_at },
     tags,
     sections: (full.sections || []).map(s => ({
       id: s.id, title: s.title, visibility: s.visibility || 'show',
-      items: (s.items || []).map(i => {
-        const levels = {}
-        for (const code of i.dietary || []) {
-          const id = idByCode[code]
-          if (id) levels[id] = (i.allergen_levels || {})[code] || 'contains'
-        }
-        return { id: i.id, name: i.name, native_name: i.native_name, description: i.description, levels }
-      }),
+      items: (s.items || []).map(i => ({
+        id: i.id, name: i.name, native_name: i.native_name, description: i.description,
+        ...(i.kind === 'combo' ? comboLevels(i) : { levels: levelsOf(i) }),
+      })),
     })),
   }
 }

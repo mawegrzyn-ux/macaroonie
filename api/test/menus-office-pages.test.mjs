@@ -77,6 +77,13 @@ test('4: the check goes by what was recorded, and says so', () => {
   assert.equal(fit({}), 'unknown')
   assert.equal(fit({ vegan: 'contains' }), 'unknown')   // a diet tag says nothing about allergens
   assert.equal(fit({ milk: 'contains' }, { vegan: 'has' }), 'no')
+  // A combo goes by every dish it can hold.
+  const combo = (levels, gaps, picks = { nut: 'not' }) => allergy.dishFit(levels, tags, picks, { gaps })
+  assert.deepEqual(combo({ nut: 'contains' }, true), { key: 'no', why: 'Some of its dishes contain peanuts.' })
+  assert.deepEqual(combo({ milk: 'contains' }, true), { key: 'unknown', why: 'Some of its dishes have nothing recorded.' })
+  assert.equal(combo({ milk: 'contains' }, false).key, 'clear')
+  assert.equal(combo({ milk: 'contains' }, false, { vegan: 'has' }).key, 'unknown')
+  assert.equal(allergy.recordedWords({ milk: 'contains' }, tags, { gaps: true }).allergens, 'Some of its dishes contain milk. Some of its dishes have nothing recorded: check them.')
   const said = JSON.stringify([allergy.fitGroups(tags, { nut: 'not' }), allergy.allergySentence(tags, { nut: 'not' }, { clear: 2, unknown: 1, no: 3 }), allergy.recordedWords({}, tags)])
   assert.doesNotMatch(said, /\bsafe\b/i)
   assert.equal(allergy.allergySentence(tags, { nut: 'not' }, { clear: 2, ask: 0, unknown: 1, no: 3 }), '2 dishes with no peanuts recorded, 1 with nothing recorded, 3 to avoid.')

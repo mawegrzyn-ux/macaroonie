@@ -55,8 +55,10 @@ export function useReadings(kind, venueId, date) {
 // One place at one check time. It starts at the low end of the safe range
 // before a reading is taken, so the steppers have somewhere to start: only
 // for show, and it looks not logged until it is. Typing or a step saves by
-// itself a moment later, and leaving the box saves at once, an out of range
-// reading like any other: what was done about it is asked for by the review
+// itself a moment later, leaving the box saves that at once, and Enter logs
+// the figure as it stands. Looking into a box and out again logs nothing: a
+// record says somebody read the thermometer. An out of range reading saves
+// like any other: what was done about it is asked for by the review
 // (review.jsx), never here.
 // In a form sheet Pepper filled (components/forms/fill.jsx), `proposed` is
 // the reading the person said: shown marked, saved only when they press OK or
@@ -98,7 +100,7 @@ function ReadingCell({ place, name, log, onSave, work, readOnly, proposed, fill,
   // Leaving the page or the day within that moment saves the step rather than losing it.
   useEffect(() => () => { const save = waiting.current; drop(); save?.() }, [])
 
-  function flushSave() { drop(); attemptSave(value) }
+  function flushSave() { const save = waiting.current; drop(); save?.() }
   function bump(delta) {
     const from = value === '' ? Number(place.target_temp_c ?? 0) : Number(value)
     const next = String(Math.round((from + delta) * 10) / 10)
@@ -117,6 +119,7 @@ function ReadingCell({ place, name, log, onSave, work, readOnly, proposed, fill,
         <IconBtn icon={Minus} label={`Decrease ${name} temperature`} className="border bg-background text-foreground" onClick={() => bump(-0.5)} />
         <TempBox value={value} state={state} label={name} className={cn('w-20', pending && FILLED_CLASS)}
           onType={v => { setValue(v); scheduleSave(v) }} onBlur={flushSave}
+          onEnter={() => { drop(); attemptSave(value) }}
           onSet={v => { setValue(v); drop(); attemptSave(v) }} />
         <IconBtn icon={Plus} label={`Increase ${name} temperature`} className="border bg-background text-foreground" onClick={() => bump(0.5)} />
       </div>
@@ -149,8 +152,22 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
     else delete rest[keyOf(body)]
     return rest
   })
+  // With no check times the day has one reading for each place, and the server
+  // keeps every one it is sent: a second save corrects the first, and waits for
+  // it to come back, so a pause between two steps isn't a reading of its own.
+  const once = useRef(new Map())   // key -> the save before it, giving the reading's id
+  function saveOnce(body) {
+    const key = keyOf(body)
+    const turn = (once.current.get(key) ?? Promise.resolve(null)).catch(() => null).then(async id => {
+      const kept = id ?? readingFor(logs, k.place, body[k.place], null)?.id
+      const { temperature_c, corrective_action, notes } = body
+      return (kept ? await api.patch(k.logs[1] + '/' + kept, { temperature_c, corrective_action, notes }) : await api.post(k.logs[1], body)).id
+    })
+    once.current.set(key, turn)
+    return turn
+  }
   const log = useMutation({
-    mutationFn: body => api.post(k.logs[1], body),
+    mutationFn: body => (body.capture_time_id ? api.post(k.logs[1], body) : saveOnce(body)),
     onMutate: body => setWork(w => ({ ...w, [keyOf(body)]: { body } })),
     onSuccess: async (_, body) => {
       const place = places.find(p => p.id === body[k.place])

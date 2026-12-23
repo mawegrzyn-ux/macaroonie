@@ -24,7 +24,7 @@ import { plural, untilLine, valueLine, voucherFigures, whoseLine } from './vouch
 
 // never_sold: cancelled before it was ever sold (neverSold()); Cancelled then lists vouchers that were sold (web merge fixes).
 const STATUS_FILTERS = ['active', 'frozen', 'used', 'expired', 'cancelled', 'pending', 'inactive', 'never_sold']
-const FILTER_WORDS = { ...STATUS_WORDS, pending: 'Not paid yet', never_sold: NEVER_SOLD_WORDS }
+const FILTER_WORDS = { ...STATUS_WORDS, pending: 'Waiting', never_sold: NEVER_SOLD_WORDS }
 const any = (label, rows) => [{ value: '', label }, ...rows]
 const PAGE = 50
 const MAX_ROWS = 200
