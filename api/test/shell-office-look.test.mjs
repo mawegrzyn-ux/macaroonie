@@ -1,4 +1,4 @@
-// The office's look for the group (migration 401): PUT /api/office-look, read
+// The office's look for the group (migration 402): PUT /api/office-look, read
 // with GET /api/me by everyone in the group.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'

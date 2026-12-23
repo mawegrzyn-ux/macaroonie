@@ -1,10 +1,14 @@
 // The bar above every office page (docs/OFFICE_UI.md 5.2): which venue the
-// page is about, and the way to any other page or to Pepper.
+// page is about, what is late there, and the way to any other page or to
+// Pepper.
 
+import { Link, useLocation } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { Building2, ChevronDown, Search, Sparkles, Store } from 'lucide-react'
+import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useAsk } from '@/components/layout/AskBar'
-import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion, useShellLeave } from '@/components/layout/leaveGuard'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { useOfficeVenue } from './venue'
 
@@ -43,12 +47,35 @@ function Where() {
   )
 }
 
+// What is late at this venue, on every page but Home, which lists it. The feed
+// is Home's own (['ops-today', venueId]), read every five minutes from here.
+function Late() {
+  const api = useApi()
+  const { pathname } = useLocation()
+  const { venueId, venue } = useOfficeVenue()
+  const leave = useShellLeave()
+  const away = pathname !== '/'
+  const { data } = useQuery({
+    queryKey: ['ops-today', venueId], queryFn: () => api.get('/ops/today?venue_id=' + venueId),
+    enabled: away && !!venueId, staleTime: 120_000, refetchInterval: 300_000, retry: false,
+  })
+  const late = (data?.tasks || []).filter(t => t.group === 'late').length
+  if (!away || !late) return null
+  return (
+    <Link to="/" onClick={leave.link('/')} data-testid="where-late" title={late + ' late at ' + (venue?.name || 'this venue')}
+      className="h-12 px-4 shrink-0 rounded-full bg-red-100 text-red-800 text-sm font-bold flex items-center touch-manipulation hover:bg-red-200">
+      {late} late
+    </Link>
+  )
+}
+
 export default function WhereBar({ onAskPepper }) {
   const ask = useAsk()
   return (
     <div className="shrink-0 h-[72px] flex items-center gap-3 pl-5 pr-6" data-testid="where-bar">
       <Where />
       <span className="flex-1" />
+      <Late />
       <button type="button" onClick={ask?.openBar} data-testid="ask-open"
         className={cn(pill, 'w-[340px] min-w-[3rem] shrink text-left text-muted-foreground hover:bg-accent')}>
         <Search className="w-5 h-5 shrink-0" />

@@ -351,7 +351,7 @@ export default function Settings() {
         {/* ── Rules made from a sentence (migration 286, Pepper-first step 8B2) ── */}
         <Suspense fallback={null}><RuleSettings /></Suspense>
 
-        {/* ── The group's look (migration 401), then this browser's own colours ── */}
+        {/* ── The group's look (migration 402), then this browser's own colours ── */}
         <Suspense fallback={null}><OfficeLook /></Suspense>
 
         <SectionCard title="The Timeline's colours">

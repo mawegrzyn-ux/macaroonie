@@ -7,6 +7,7 @@ export const pages = [
   {
     path: '/purchasing', label: 'Purchasing', icon: 'ShoppingCart', module: 'purchasing',
     section: 'Stock', order: 10, catalogOrder: 140,
+    asks: ['order', 'order food', 'orders to suppliers', 'buy stock', 'delivery', 'invoice', 'goods in', 'place an order'],
     keywords: 'purchasing stock ordering suppliers purchase orders deliveries receive book in goods order form approve returns return to supplier credit note credit notes refund from supplier',
     description: 'Order stock from suppliers: fill in an order list, send purchase orders, book deliveries in against them, and return goods with their credit notes.',
     // Inventory phase 9b: the Returns tab (?tab=returns), beside Order and Deliveries.
@@ -27,6 +28,7 @@ export const pages = [
   {
     path: '/suppliers', label: 'Suppliers', icon: 'Truck', module: 'purchasing_setup',
     section: 'Stock', parent: '/purchasing', order: 30, catalogOrder: 170,
+    asks: ['add a supplier'],
     keywords: 'suppliers vendors delivery days cutoff lead time notice account numbers contacts',
     description: "Suppliers and how they deliver: contacts, how orders are sent, cut-off times, delivery days and each venue's account.",
   },

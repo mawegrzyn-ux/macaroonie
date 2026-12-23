@@ -6,8 +6,9 @@ import assert from 'node:assert/strict'
 import {
   searchTerms, searchWords, searchNavTree, scoreLink, matchLink, navDescription, exactRoutes, placeText,
   NAV_KEYWORDS, NAV_DESCRIPTIONS, NAV_SECTION_DESCRIPTIONS, DESCRIPTION_MAX, SEARCH_WEIGHTS, STOP_WORDS,
-  wordForms, FORM_PENALTY, recentPages, RECENT_SHOWN,
+  wordForms, FORM_PENALTY, recentPages, RECENT_SHOWN, askHit, ASK_SCORE,
 } from '../navSearch.js'
+import { DEFAULT_NAV_TREE } from '../nav/index.js'
 
 // A small tree in /api/me's nav_tree shape: sections with links, a link
 // with children, a custom label over a catalogue route, a duplicate.
@@ -390,4 +391,45 @@ test('recentPages: each page is named and drawn from the person\'s own menu link
   ])
   // A link with no icon: none (the bar draws its default).
   assert.deepEqual(recentPages({ tab: ['/x'], links: [{ route: '/x', label: 'X' }] }), [{ route: '/x', label: 'X', icon: null }])
+})
+
+// The standard menu as /api/me sends it.
+const asSent = n => ({ ...n, kind: n.route ? 'link' : 'section', children: (n.children || []).map(asSent) })
+const MENU = DEFAULT_NAV_TREE.map(asSent)
+const first = q => searchNavTree(MENU, q)?.[0]?.route
+
+test('the words of the job find its page first', () => {
+  assert.equal(first('new booking'), '/bookings')
+  assert.equal(first('booking new'), '/bookings')
+  assert.equal(first('Phone bookings'), '/bookings')
+  assert.equal(first('close a day'), '/schedule')
+  assert.equal(first('how do I close the restaurant'), '/schedule')
+  assert.equal(first('add user'), '/team')
+  assert.equal(first('who can see what'), '/access')
+  assert.equal(first('new starter'), '/staff')
+  assert.equal(first('price'), '/menus')
+  assert.equal(first('cash up'), '/cash-recon')
+  // While it is being typed.
+  assert.equal(first('new boo'), '/bookings')
+  assert.equal(first('new start'), '/staff')
+})
+
+test('a page named by the words still comes before the start of another page\'s ask', () => {
+  assert.equal(first('schedule'), '/schedule')
+  assert.equal(first('rota'), '/rota')
+  assert.equal(first('tables'), '/tables')
+  assert.equal(first('customers'), '/customers')
+})
+
+test('an ask is the whole query or its start, never a word of it', () => {
+  const asks = ['new booking', 'close a day']
+  assert.equal(askHit(searchTerms('new booking'), asks), 2)
+  assert.equal(askHit(searchTerms('close day'), asks), 2)
+  assert.equal(askHit(searchTerms('new bookin'), asks), 1)
+  assert.equal(askHit(searchTerms('clo'), asks), 1)
+  assert.equal(askHit(searchTerms('ne'), asks), 0)
+  assert.equal(askHit(searchTerms('day'), asks), 0)
+  assert.equal(askHit(searchTerms('new booking email'), asks), 0)
+  assert.equal(askHit(searchTerms('new booking'), undefined), 0)
+  assert.ok(ASK_SCORE > 50 * SEARCH_WEIGHTS.label)
 })

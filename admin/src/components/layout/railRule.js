@@ -2,8 +2,6 @@
 // api/test/shell-rail.test.mjs): which of the menu's sections get a key,
 // which one the person is in, and a section's icon.
 
-import { SECTIONS } from '@shared/nav/sections.js'
-
 /** A key and the space under it, and what the rail keeps for the mark, More and the person. */
 export const KEY_PX = 66
 const KEPT_PX = 74 + KEY_PX * 2
@@ -40,9 +38,11 @@ export function linkAt(sections, path) {
   return best
 }
 
-const STANDARD = Object.fromEntries(SECTIONS.map(s => [s.label, s.icon]))
-/** A section's icon: the group's own pick, the standard one by its name, else its first page's. */
-export const sectionIcon = s => s.node.icon || STANDARD[String(s.label || '').trim()] || s.links[0]?.icon || 'Circle'
+/**
+ * A section's icon: the group's own pick, the standard menu's by its name
+ * (`standard`: shared/nav/sections.js), else its first page's.
+ */
+export const sectionIcon = (s, standard) => s.node.icon || standard.find(x => x.label === String(s.label || '').trim())?.icon || s.links[0]?.icon || 'Circle'
 
 /** Two letters for a group with no logo: "Thai House" is TH, "Nando" is Na. */
 export function initials(name) {

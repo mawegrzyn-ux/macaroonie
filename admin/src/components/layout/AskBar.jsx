@@ -3,9 +3,8 @@
 // on Enter", docs/PEPPER_FIRST.md 4.1). It replaced the sidebar's menu search
 // (NavSearch.jsx, 8 Nov 2026) and its Pepper picks (POST /api/ai/nav-search).
 //
-// One box, at the top of Home and over any other page (AppShell's overlay:
-// the sidebar's Search or ask button, the rail's search button, Ctrl or Cmd+K,
-// or / when no box has the cursor). As the person types, the results come from
+// One box, in a window over the page (AppShell's overlay): the bar's Find a
+// page (WhereBar.jsx), Ctrl or Cmd+K, or / when no box has the cursor. As the person types, the results come from
 // the browser with no model call: the pages of their own menu (the nav_tree
 // /api/me sends, already pruned to what their role can open, plus the
 // platform pages for platform admins), matched by the menu search's one
@@ -22,8 +21,7 @@
 // (lib/usage.js): the words and how many pages matched, whether they were
 // handed to Pepper, and what was opened (a menu page or a saved report).
 //
-// Recent (12 Dec 2026): in the window over a page (never Home's own bar, and
-// never on a shared device), an empty box shows up to RECENT_SHOWN chips of
+// Recent (12 Dec 2026; never on a shared device): an empty box shows up to RECENT_SHOWN chips of
 // the pages the person opened lately: this tab's (pagesThisTab()) before their
 // own record's (GET /api/usage/recent), merged by recentPages()
 // (shared/navSearch.js) over the same menu the bar searches. The arrow keys
@@ -54,10 +52,9 @@ const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 
 export const PAGES_SHOWN = 8
 
 /**
- * What AppShell lends the bar: openBar() (the overlay, or the bar on Home
- * when it is on screen), askPepper(words) (the words into Pepper's remembered chat),
- * canAskAi, and registerInline(focus) for the bar on Home. null outside the
- * office shell.
+ * What AppShell lends its parts and the pages: openBar() (the search window),
+ * askPepper(words) (the words into Pepper's remembered chat) and canAskAi.
+ * null outside the office shell.
  */
 export const AskContext = createContext(null)
 export const useAsk = () => useContext(AskContext)
@@ -98,13 +95,11 @@ function useRecentPages(tree, enabled) {
 }
 
 /**
- * The bar. `autoFocus` (the overlay), `onDone` (called after anything is
- * opened or handed over, and on Escape with an empty box: the overlay
- * closes), `inline` (Home: registers itself so Ctrl+K focuses it, and shows
- * `suggestions`, asks to tap, while the box is empty). Not inline, an empty
- * box shows the Recent chips (useRecentPages()).
+ * The bar. `onDone` is called after anything is opened or handed over, and on
+ * Escape with an empty box: the window closes. An empty box shows the Recent
+ * chips (useRecentPages()).
  */
-export default function AskBar({ autoFocus = false, onDone, inline = false, suggestions = [] }) {
+export default function AskBar({ onDone }) {
   const api = useApi()
   const navigate = useNavigate()
   const leave = useShellLeave()
@@ -119,7 +114,7 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
   const reports = useReportMatches(query, (me?.permissions?.reports ?? 'none') !== 'none')
   const text = query.trim()
   const { device } = useSharedDevice()
-  const recent = useRecentPages(tree, !inline && !device && !text)
+  const recent = useRecentPages(tree, !device && !text)
 
   const rows = useMemo(() => {
     if (!text) return recent.map(r => ({ kind: 'recent', key: 'recent:' + r.route, route: r.route, label: r.label, icon: r.icon }))
@@ -135,20 +130,16 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
   useEffect(() => { setCur(-1) }, [query])
 
   const focus = useCallback(() => inputRef.current?.focus(), [])
-  useEffect(() => {
-    if (!inline || !ask?.registerInline) return undefined
-    return ask.registerInline(focus)
-  }, [inline, ask, focus])
-  useEffect(() => { if (autoFocus) focus() }, [autoFocus, focus])
+  useEffect(() => { focus() }, [focus])
 
   function finish() {
     setQuery('')
     onDone?.()
   }
-  function handToPepper(words = text) {
-    if (!canAskAi || !words) return
+  function handToPepper() {
+    if (!canAskAi || !text) return
     searchUse.askedPepper()
-    ask.askPepper(words)
+    ask.askPepper(text)
     finish()
   }
   function openRow(row) {
@@ -213,7 +204,7 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
   }
 
   return (
-    <div className="space-y-2" data-testid={inline ? 'ask-bar-home' : 'ask-bar'}>
+    <div className="space-y-2" data-testid="ask-bar">
       <div className="relative">
         <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
         <input
@@ -224,16 +215,14 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
           value={query}
           onChange={e => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={canAskAi ? 'Search or ask ' + ASSISTANT_NAME : 'Search for a page'}
-          aria-label={canAskAi ? 'Search or ask ' + ASSISTANT_NAME : 'Search for a page'}
+          placeholder={canAskAi ? 'Find a page or ask ' + ASSISTANT_NAME : 'Find a page'}
+          aria-label={canAskAi ? 'Find a page or ask ' + ASSISTANT_NAME : 'Find a page'}
           role="combobox"
           aria-expanded={!!text || recentRows.length > 0}
           aria-controls={text ? 'ask-results' : 'ask-recent'}
           aria-activedescendant={cur >= 0 ? 'ask-row-' + cur : undefined}
           data-testid="ask-input"
-          className={cn('w-full pl-11 rounded-lg bg-background text-base touch-manipulation placeholder:text-muted-foreground/80',
-            // On Home it stands out: taller, an accent border and a ring when it has the cursor.
-            inline ? 'h-14 border-2 border-primary/40 shadow-sm focus:outline-none focus:border-primary focus:ring-4 focus:ring-primary/15' : 'h-12 border sm:text-sm',
+          className={cn('w-full h-14 pl-11 rounded-lg border bg-background text-base touch-manipulation placeholder:text-muted-foreground/80',
             canAskAi ? 'pr-[6.5rem]' : 'pr-14')}
         />
         <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
@@ -252,17 +241,6 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
           )}
         </div>
       </div>
-
-      {!text && inline && canAskAi && suggestions.length > 0 && (
-        <div className="flex flex-wrap gap-2" data-testid="ask-suggestions">
-          {suggestions.map(s => (
-            <button key={s} type="button" onClick={() => handToPepper(s)} data-testid="ask-suggestion"
-              className="inline-flex items-center gap-1.5 min-h-[48px] rounded-full border bg-background px-4 text-sm hover:bg-accent touch-manipulation">
-              <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" /> {s}
-            </button>
-          ))}
-        </div>
-      )}
 
       {!text && recentRows.length > 0 && (
         <div data-testid="ask-recent">
@@ -342,9 +320,9 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
 export function AskOverlay({ onClose }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center p-3 sm:pt-[10vh]" onMouseDown={onClose} data-testid="ask-overlay">
-      <div role="dialog" aria-modal="true" aria-label={'Search or ask ' + ASSISTANT_NAME}
+      <div role="dialog" aria-modal="true" aria-label="Find a page"
         className="w-full max-w-2xl bg-page rounded-xl shadow-xl p-3 max-h-[85vh] overflow-y-auto" onMouseDown={e => e.stopPropagation()}>
-        <AskBar autoFocus onDone={onClose} />
+        <AskBar onDone={onClose} />
       </div>
     </div>
   )

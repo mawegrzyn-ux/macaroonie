@@ -6,11 +6,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NavLink, Link, useLocation } from 'react-router-dom'
-import { ArrowLeft, ChevronRight, ExternalLink, LayoutGrid, LogOut, Repeat } from 'lucide-react'
+import { ArrowLeft, ChevronRight, ExternalLink, LayoutGrid, LifeBuoy, LogOut, Repeat } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { privacyHref, deleteAccountHref } from '@/lib/hosts'
 import { useShellLeave } from '@/components/layout/leaveGuard'
 import { Chip } from '@/components/kit'
+import { SECTIONS } from '@shared/nav/index.js'
 import { navDescription, exactRoutes } from '@shared/navSearch.js'
 import { resolveIcon } from './icons'
 import { initials, keysThatFit, linkAt, railSections, sectionIcon } from './railRule.js'
@@ -136,7 +137,7 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
         <KeyIcon s={s} /><span className="line-clamp-2 break-words max-w-full">{s.label}</span>
       </NavLink>
     ) : (
-      <Key key={s.id} icon={resolveIcon(sectionIcon(s))} label={s.label} on={here?.section.id === s.id} held={open?.what === s.id}
+      <Key key={s.id} icon={resolveIcon(sectionIcon(s, SECTIONS))} label={s.label} on={here?.section.id === s.id} held={open?.what === s.id}
         onClick={show(s.id)} aria-expanded={open?.what === s.id} aria-haspopup="dialog" data-testid="rail-key" data-section={s.label} />
     ))
 
@@ -169,7 +170,7 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
       {open?.what === 'more' && (
         <Panel title="More" onClose={close}>
           {rest.map(s => {
-            const Icon = resolveIcon(sectionIcon(s))
+            const Icon = resolveIcon(sectionIcon(s, SECTIONS))
             return s.links.length === 1 ? <PageRow key={s.id} node={s.links[0]} exact={exact} /> : (
               <button key={s.id} type="button" onClick={show(s.id, 'more')} className={cn(rowCls, 'items-start py-2.5')} data-testid="rail-more-section" data-section={s.label}>
                 <Icon className="w-5 h-5 mt-0.5 shrink-0" />
@@ -188,6 +189,9 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
           <div className="px-3 pb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>{group}</span>{role && <Chip>{role}</Chip>}
           </div>
+          {sections.some(s => s.links.some(l => l.route === '/help')) && (
+          <NavLink to="/help" onClick={leave.link('/help')} className={rowCls}><LifeBuoy className="w-5 h-5" />Help</NavLink>
+          )}
           {onSwitch && <button type="button" onClick={() => { close(); onSwitch() }} className={rowCls} data-testid="rail-switch"><Repeat className="w-5 h-5" />Switch restaurant</button>}
           <a href={privacyHref()} target="_blank" rel="noopener noreferrer" className={rowCls} data-testid="shell-privacy-link"><ExternalLink className="w-5 h-5" />Privacy policy</a>
           <a href={deleteAccountHref()} target="_blank" rel="noopener noreferrer" className={rowCls} data-testid="shell-delete-account-link"><ExternalLink className="w-5 h-5" />Delete your account</a>
@@ -199,6 +203,6 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
 }
 
 function KeyIcon({ s }) {
-  const Icon = resolveIcon(sectionIcon(s))
+  const Icon = resolveIcon(sectionIcon(s, SECTIONS))
   return <Icon className="w-6 h-6 shrink-0" strokeWidth={2} />
 }

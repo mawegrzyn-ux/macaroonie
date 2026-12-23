@@ -5,7 +5,7 @@
 // page and Pepper (WhereBar.jsx), the page on its white sheet, and what every
 // page shares: Pepper's drawer, the search window, Leave without saving?, the
 // shared device's person.
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQuery } from '@tanstack/react-query'
@@ -64,11 +64,7 @@ export default function AppShell() {
   // (pepperAsk, AssistantDrawer's ask).
   const [barOpen, setBarOpen] = useState(false)
   const [pepperAsk, setPepperAsk] = useState(null)
-  const inlineBar = useRef(null)
-  const openBar = useCallback(() => {
-    if (inlineBar.current) inlineBar.current()
-    else setBarOpen(true)
-  }, [])
+  const openBar = useCallback(() => setBarOpen(true), [])
   // opts.files: chat files to send with the words; opts.fresh: in a new chat
   // (a capture opened from For review, migration 281).
   const askPepper = useCallback((words, opts = {}) => {
@@ -76,11 +72,7 @@ export default function AppShell() {
     setPepperAsk({ text: words, id: Date.now(), files: opts.files || null, fresh: !!opts.fresh })
     setAiOpen(true)
   }, [])
-  const registerInline = useCallback(focus => {
-    inlineBar.current = focus
-    return () => { if (inlineBar.current === focus) inlineBar.current = null }
-  }, [])
-  const ask = useMemo(() => ({ openBar, askPepper, canAskAi, registerInline }), [openBar, askPepper, canAskAi, registerInline])
+  const ask = useMemo(() => ({ openBar, askPepper, canAskAi }), [openBar, askPepper, canAskAi])
   useEffect(() => {
     const onKey = e => { if (isAskShortcut(e)) { e.preventDefault(); openBar() } }
     window.addEventListener('keydown', onKey)

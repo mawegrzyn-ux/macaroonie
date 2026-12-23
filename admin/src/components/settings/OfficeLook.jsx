@@ -1,4 +1,4 @@
-// Settings, Appearance: the office's look for the whole group (migration 401,
+// Settings, Appearance: the office's look for the whole group (migration 402,
 // api/src/routes/officeLook.js): its colour, and whether the menu down the
 // left takes that colour or is dark. What is picked is tried on at once, here
 // only; Save gives it to everyone, and leaving without saving puts it back.

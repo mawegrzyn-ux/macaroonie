@@ -1,6 +1,6 @@
 // src/contexts/SettingsContext.jsx
 // The office's settings that every page draws with. The theme colour and the
-// rail are the group's (GET /api/me office_look, migration 401): each shell
+// rail are the group's (GET /api/me office_look, migration 402): each shell
 // hands them on with useGroupLook(me), and the last ones seen are kept in this
 // browser only so the first paint has them. The status and timeline colours
 // are this browser's own (localStorage).

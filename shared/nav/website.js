@@ -7,6 +7,7 @@ export const pages = [
   {
     path: '/brand', label: 'Brand & theme', icon: 'Palette', module: 'website',
     section: 'Brand & web', order: 10, catalogOrder: 550,
+    asks: ['color', 'colour', 'logo'],
     keywords: 'brand theme colours fonts logo identity look palette tagline theme maker brand name',
     description: 'Your brand: its name, shown on the website, and the logo, colours and fonts every designer offers, with a theme maker.',
   },

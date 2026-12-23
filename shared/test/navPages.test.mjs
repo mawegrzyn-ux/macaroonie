@@ -11,7 +11,7 @@ import {
   NAV_KEYWORDS, NAV_DESCRIPTIONS, EXTRA_SEARCH_ROUTES, NAV_SECTION_DESCRIPTIONS,
 } from '../nav/index.js'
 import * as navSearch from '../navSearch.js'
-import { searchWords, DESCRIPTION_MAX } from '../navSearch.js'
+import { searchTerms, searchWords, DESCRIPTION_MAX } from '../navSearch.js'
 
 const NAV_DIR = new URL('../nav/', import.meta.url)
 const ROUTES_DIR = new URL('../../admin/src/routes/', import.meta.url)
@@ -19,7 +19,7 @@ const AREAS_DIR = new URL('../../docs/claude/areas/', import.meta.url)
 const AREAS = fs.readdirSync(AREAS_DIR).filter(f => f.endsWith('.md')).map(f => f.slice(0, -3))
 
 const FIELDS = new Set(['path', 'label', 'menuLabel', 'icon', 'module', 'section', 'parent', 'order',
-  'catalogOrder', 'keywords', 'description', 'searchOnly', 'accepts', 'tabs'])
+  'catalogOrder', 'keywords', 'asks', 'description', 'searchOnly', 'accepts', 'tabs'])
 const listed = NAV_PAGES.filter(p => !p.searchOnly)
 const links = nodes => nodes.flatMap(n => [...(n.route ? [n] : []), ...links(n.children || [])])
 
@@ -52,6 +52,20 @@ test('every page has search words and a description', () => {
   }
   assert.deepEqual(Object.keys(NAV_KEYWORDS).sort(), NAV_PAGES.map(p => p.path).sort())
   assert.deepEqual(Object.keys(NAV_DESCRIPTIONS).sort(), NAV_PAGES.map(p => p.path).sort())
+})
+
+test('an ask belongs to one page, in lower case', () => {
+  const whose = new Map()
+  for (const p of NAV_PAGES.filter(x => x.asks)) {
+    assert.ok(Array.isArray(p.asks) && p.asks.length, p.path + ': asks is a list')
+    for (const ask of p.asks) {
+      assert.equal(ask, ask.trim().toLowerCase(), p.path + ': ' + ask)
+      // The same words in another order, or without the filler, are the same ask.
+      const key = searchTerms(ask).slice().sort().join(' ')
+      assert.ok(!whose.has(key) || whose.get(key) === p.path, ask + ' is asked of ' + whose.get(key) + ' and ' + p.path)
+      whose.set(key, p.path)
+    }
+  }
 })
 
 test('a listed page has its name, icon and place in the standard menu; a search-only page has none', () => {

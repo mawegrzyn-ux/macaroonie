@@ -222,7 +222,7 @@ export default async function platformRoutes(app) {
       if (ts) siteTheme = themeColours(ts.theme, ts.primary_colour, ts.secondary_colour)
     }
 
-    // The office's own look for the group (migration 401, routes/officeLook.js).
+    // The office's own look for the group (migration 402, routes/officeLook.js).
     const [officeLook] = req.tenantId
       ? await sql`SELECT office_colour AS colour, office_rail AS rail FROM tenants WHERE id = ${req.tenantId}`
       : []

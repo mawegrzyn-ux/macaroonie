@@ -24,6 +24,10 @@
 //   catalogOrder  its place in ROUTE_CATALOG and the search words, spaced by 10
 //   keywords      what people might type to reach it, beyond its name:
 //                 lowercase nouns and doing-words, not sentences
+//   asks          whole things people type when they want exactly this page
+//                 ('new booking', 'close a day'), optional: the page comes
+//                 first for one (shared/navSearch.js). A page's own words
+//                 are found without it; an ask belongs to one page only
 //   description   the page in a sentence (DESCRIPTION_MAX characters at most,
 //                 shared/navSearch.js): shown under its name in the search
 //                 results and the Navigation designer, and searched
@@ -112,6 +116,7 @@ export const DEFAULT_NAV_TREE = SECTIONS.slice().sort(bySection)
   .map(s => ({ label: s.label, children: menuLinks(s.label, null) }))
 
 export const NAV_KEYWORDS = Object.fromEntries(byCatalog.map(p => [p.path, p.keywords]))
+export const NAV_ASKS = Object.fromEntries(byCatalog.filter(p => p.asks).map(p => [p.path, p.asks]))
 export const NAV_DESCRIPTIONS = Object.fromEntries(byCatalog.map(p => [p.path, p.description]))
 
 // Platform-admin pages live outside ROUTE_CATALOG (they are never offered

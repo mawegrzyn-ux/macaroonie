@@ -1,6 +1,6 @@
 // src/routes/officeLook.js
 //
-// The office's look for the whole group (migration 401, docs/OFFICE_UI.md 9),
+// The office's look for the whole group (migration 402, docs/OFFICE_UI.md 9),
 // mounted at /api/office-look. It is read with GET /api/me (office_look), as
 // every page needs it.
 //
