@@ -22,9 +22,8 @@ import { useState, useEffect, useMemo, createContext, useContext } from 'react'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  BookOpen, Plus, Trash2, Loader2, X, ChevronDown, ChevronRight,
-  Sparkles, Printer, Image as ImageIcon, Layers, GripVertical, Copy,
-  Settings as SettingsIcon, LayoutTemplate, Leaf, EyeOff, List,
+  ArrowLeft, ArrowUpDown, Pencil, Plus, Trash2, Loader2, X, ChevronDown, ChevronRight, Printer, Image as ImageIcon, Layers, GripVertical,
+  Copy, Settings as SettingsIcon, LayoutTemplate, Leaf, EyeOff, List,
 } from 'lucide-react'
 import {
   DndContext, closestCenter, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors,
@@ -38,31 +37,29 @@ import { useApi } from '@/lib/api'
 import { useLinked } from '@/lib/linked'
 import { useUnsavedWork, useLeaveQuestion, useShellLeave } from '@/components/layout/leaveGuard'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { FileDropArea } from '@/components/FileDropArea'
 import { uploadMedia } from '@/lib/fileDrop'
 import { RichTextEditor } from '@/components/RichTextEditor'
-import { Card, Field, Input, TextArea, Btn, formatPrice, PriceInput } from '@/components/menus/shared'
+import { Card, Field, Input, TextArea, formatPrice, PriceInput } from '@/components/menus/shared'
 import { dishAsk, sectionAsk, noteAsk, groupAsk, WHEN } from '@/components/menus/removeAsk'
 import { levelOf, LEVEL_LABELS } from '@shared/menuTags.js'
 import { LevelChip } from '@/components/menus/AllergenMatrix'
 import { SectionTillFields, ItemTillFields, useTillCourses } from '@/components/menus/TillFields'
 import { ComboBox, comboPayload } from '@/components/menus/ComboEditor'
-import { PublishButton, PublishBadges, useOpenPreview } from '@/components/menus/MenuPublish'
+import { PublishButton, useOpenPreview } from '@/components/menus/MenuPublish'
 import { TaxBox, useTaxLookups, taxSettingProblems } from '@/components/menus/TaxBox'
 import { ItemTypePicker, ItemTypeBadge } from '@/components/menus/ItemTypePicker'
-import { itemType, cleanItemType, needsAllergens, typeSwitches, codeProblems, cleanSku, cleanBarcode, barcodeProblem, menuWord, groupWord } from '@shared/catalogue.js'
-import { MenuImportModal } from '@/components/menus/MenuImport'
+import { itemType, cleanItemType, needsAllergens, typeSwitches, codeProblems, cleanSku, cleanBarcode, barcodeProblem, menuWord } from '@shared/catalogue.js'
+import { MenuList, MenuChips } from '@/components/menus/MenuList'
+import { inRole } from '@/components/InRole'
+import { Fold } from '@/components/menus/Fold'
+import { Btn, Check, Chip, EmptyPage, IconBtn, Modal, Note, Pick, Segmented, SortableRows, ViewOnly, WorkBar, errorText, inputCls } from '@/components/kit'
 import { normTax, cleanTax } from '@shared/tax.js'
 import { moveDealGroup } from '@shared/combos.js'
 import { variantOptionId } from '@shared/orderPricing.js'
-
-const SEEDS = [
-  { slug: 'onethai-dinner', label: 'One Thai Dinner sample' },
-  { slug: 'onethai-lunch',  label: 'One Thai Lunch sample'  },
-]
 
 // ════════════════════════════════════════════════════════════
 //  Top-level page
@@ -72,7 +69,7 @@ const SEEDS = [
 // added, moved, changed or saved (the API refuses it too).
 const MenuReadOnly = createContext(false)
 
-export default function Menus() {
+function Menus() {
   // ?edit=<id> opens a menu (the menu designer links back here with it);
   // &section=<id> or &dish=<id> opens that section's or dish's panel too (a
   // report's row links here: lib/linked.js).
@@ -87,253 +84,7 @@ export default function Menus() {
   return <MenuList onEdit={setEditingId} />
 }
 
-// ── List view ───────────────────────────────────────────────
-
-function MenuList({ onEdit }) {
-  const api = useApi()
-  const qc  = useQueryClient()
-  const { canManage } = usePermission('menus')
-  const [creating, setCreating] = useState(false)
-  const [importing, setImporting] = useState(false)
-
-  // ?status=1: live / changes waiting / scheduled per menu (migration 165).
-  const { data: menus = [], isLoading } = useQuery({
-    queryKey: ['menus', 'status'],
-    queryFn:  () => api.get('/menus?status=1'),
-  })
-  const { data: venues = [] } = useQuery({
-    queryKey: ['venues'],
-    queryFn:  () => api.get('/venues'),
-  })
-  // What the group calls its menus (migration 269): its setting, else from the menus' types.
-  const { data: words } = useQuery({
-    queryKey: ['menus', 'word'],
-    queryFn:  () => api.get('/menus/word'),
-  })
-  const word = words?.word || groupWord(menus.map(m => m.item_type))
-  const saveWord = useMutation({
-    mutationFn: (setting) => api.put('/menus/word', { setting }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['menus', 'word'] }); qc.invalidateQueries({ queryKey: ['me'] }) },
-  })
-  const openPreview = useOpenPreview()
-  const [deleting, setDeleting] = useState(null)
-
-  const seed = useMutation({
-    mutationFn: ({ slug, venue_id }) => api.post(`/menus/seed/${slug}`, { venue_id: venue_id || null }),
-    onSuccess: (m) => {
-      qc.invalidateQueries({ queryKey: ['menus'] })
-      onEdit(m.id)
-    },
-  })
-  const del = useMutation({
-    mutationFn: (id) => api.delete(`/menus/${id}`),
-    onSuccess: () => { setDeleting(null); qc.invalidateQueries({ queryKey: ['menus'] }) },
-  })
-  const duplicate = useMutation({
-    mutationFn: (id) => api.post(`/menus/${id}/duplicate`),
-    onSuccess: (m) => {
-      qc.invalidateQueries({ queryKey: ['menus'] })
-      onEdit(m.id)
-    },
-  })
-
-  return (
-    <div className="h-full overflow-y-auto">
-    <div className="p-6 max-w-5xl mx-auto space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold" data-testid="menus-word">{word}</h1>
-          <p className="text-sm text-muted-foreground">
-            Structured menus — sections, dishes, variants, allergens. Render on the website inline or print as PDF.
-          </p>
-        </div>
-        {canManage && <div className="flex flex-wrap gap-2 justify-end">
-          <Btn variant="secondary" onClick={() => setImporting(true)} data-testid="menus-import">
-            <Sparkles className="w-4 h-4" /> From a photo or PDF
-          </Btn>
-          <Btn variant="secondary" onClick={() => setCreating(true)}>
-            <Plus className="w-4 h-4" /> New menu
-          </Btn>
-        </div>}
-      </div>
-
-      {!canManage && <ReadOnlyNotice what="the menus" />}
-      {canManage && <Card title="Sample menus"
-        description="Seed a starter menu in your tenant — edit afterwards. Both samples include sections, dishes, variants, and dietary tags pre-populated.">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {SEEDS.map(s => (
-            <Btn key={s.slug} variant="secondary" disabled={seed.isPending}
-              onClick={() => seed.mutate({ slug: s.slug })}>
-              {seed.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              {s.label}
-            </Btn>
-          ))}
-        </div>
-      </Card>}
-
-      <Card title={'Your ' + word.toLowerCase()}
-        description={`${menus.length} on this tenant.`}
-        action={canManage ? (
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            Call them
-            <select value={words?.setting || ''} disabled={saveWord.isPending} data-testid="menus-word-setting"
-              onChange={e => saveWord.mutate(e.target.value || null)}
-              className="min-h-[44px] rounded-md border bg-background px-2 text-sm text-foreground touch-manipulation">
-              <option value="">{'By what they sell (' + groupWord(menus.map(m => m.item_type)) + ')'}</option>
-              <option value="menus">Menus</option>
-              <option value="catalogues">Catalogues</option>
-              <option value="menus_and_catalogues">Menus &amp; catalogues</option>
-            </select>
-          </label>
-        ) : null}>
-        {isLoading ? (
-          <div className="flex items-center justify-center py-8 text-muted-foreground">
-            <Loader2 className="w-5 h-5 animate-spin" />
-          </div>
-        ) : menus.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-6">
-            No menus yet. Click <strong>New menu</strong> or import a sample above.
-          </p>
-        ) : (
-          <div className="divide-y">
-            {menus.map(m => {
-              const venue = m.venue_name || (m.venue_id ? '— unknown —' : 'All venues (tenant)')
-              const liveUrl = `/api/menus/${m.id}/print`
-              // Print shows the live version; a menu never published prints its draft.
-              const isLive = !!m.publish?.live_at
-              const printLink = (view, children, title) => isLive
-                ? <a href={view ? `${liveUrl}?view=${view}` : liveUrl} target="_blank" rel="noopener" title={title}
-                    className="text-xs inline-flex items-center gap-1 text-muted-foreground hover:text-foreground px-2 min-h-[44px] touch-manipulation">{children}</a>
-                : <button type="button" onClick={() => openPreview(m.id, { view })} title={(title ? title + ' ' : '') + '(draft: not published yet)'}
-                    className="text-xs inline-flex items-center gap-1 text-muted-foreground hover:text-foreground px-2 min-h-[44px] touch-manipulation">{children}</button>
-              return (
-                <div key={m.id} className="py-3 first:pt-0 space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <BookOpen className="w-4 h-4 text-primary shrink-0" />
-                      <p className="text-sm font-medium truncate">{m.name}
-                        {!needsAllergens(m.item_type) && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 align-middle">{menuWord(m.item_type)}</span>}
-                      </p>
-                      <PublishBadges menu={m} />
-                      {m.print_design_id && <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-medium">DESIGNED PRINT</span>}
-                    </div>
-                    <p className="text-xs text-muted-foreground truncate">
-                      <code>/menus/{m.slug}</code> · {venue}
-                      {m.tagline && <> · {m.tagline}</>}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {printLink(null, <><Printer className="w-3.5 h-3.5" /> Print</>)}
-                    {printLink('dietary', <><Leaf className="w-3.5 h-3.5" /> Dietary list</>, 'Print a list of dishes with their dietary icons')}
-                    <button onClick={() => onEdit(m.id)}
-                      className="text-xs text-primary hover:underline px-2 py-1.5">{canManage ? 'Edit' : 'Open'}</button>
-                    {canManage && <>
-                    <button onClick={() => duplicate.mutate(m.id)} disabled={duplicate.isPending}
-                      title="Duplicate menu"
-                      className="text-muted-foreground hover:text-foreground hover:bg-accent p-1.5 rounded disabled:opacity-50">
-                      {duplicate.isPending && duplicate.variables === m.id
-                        ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        : <Copy className="w-3.5 h-3.5" />}
-                    </button>
-                    <button onClick={() => setDeleting(m.id)} title="Delete menu"
-                      className="text-destructive hover:bg-destructive/10 p-1.5 rounded min-h-[44px] min-w-[44px] inline-flex items-center justify-center touch-manipulation">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                    </>}
-                  </div>
-                </div>
-                {deleting === m.id && (
-                  <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 flex flex-wrap items-center gap-2">
-                    <p className="text-sm flex-1 min-w-[12rem]">
-                      Delete {m.name}? It comes off the website, online ordering and the till straight away, with its publish history.
-                    </p>
-                    <button type="button" onClick={() => del.mutate(m.id)} disabled={del.isPending}
-                      className="rounded-md px-4 min-h-[44px] text-sm font-medium bg-destructive text-white touch-manipulation disabled:opacity-50">
-                      {del.isPending ? 'Deleting...' : 'Yes, delete'}
-                    </button>
-                    <button type="button" onClick={() => setDeleting(null)}
-                      className="rounded-md px-4 min-h-[44px] text-sm border bg-background touch-manipulation">Cancel</button>
-                  </div>
-                )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </Card>
-
-      {creating && (
-        <NewMenuModal venues={venues} onClose={() => setCreating(false)}
-          onCreated={(m) => { setCreating(false); onEdit(m.id) }} />
-      )}
-      {importing && (
-        <MenuImportModal venues={venues} onClose={() => setImporting(false)}
-          onCreated={r => { setImporting(false); onEdit(r.menu_id) }} />
-      )}
-    </div>
-    </div>
-  )
-}
-
-function NewMenuModal({ venues, onClose, onCreated }) {
-  const api = useApi()
-  const qc  = useQueryClient()
-  const [form, setForm] = useState({
-    name: '', slug: '', tagline: '', venue_id: '',
-    is_published: true, sort_order: 0, print_columns: 4,
-  })
-  const set = (k, v) => setForm(s => ({ ...s, [k]: v }))
-  const create = useMutation({
-    mutationFn: () => api.post('/menus', { ...form, venue_id: form.venue_id || null }),
-    onSuccess: (m) => {
-      qc.invalidateQueries({ queryKey: ['menus'] })
-      onCreated(m)
-    },
-  })
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
-        <div className="px-5 h-14 border-b flex items-center justify-between">
-          <h2 className="font-semibold text-sm">New menu</h2>
-          <button onClick={onClose} className="p-1 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        <div className="p-5 space-y-3">
-          <Field label="Name">
-            <Input value={form.name} onChange={e => set('name', e.target.value)}
-              placeholder="Dinner Menu" autoFocus />
-          </Field>
-          <Field label="URL slug" hint="Lowercase letters, digits, hyphens. Will appear at /menus/{slug}.">
-            <Input value={form.slug} onChange={e => set('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))}
-              placeholder="dinner" />
-          </Field>
-          <Field label="Tagline (optional)">
-            <Input value={form.tagline} onChange={e => set('tagline', e.target.value)}
-              placeholder="classics, curries & everything in between" />
-          </Field>
-          <Field label="Scope">
-            <select value={form.venue_id} onChange={e => set('venue_id', e.target.value)}
-              className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
-              <option value="">All venues (tenant-wide)</option>
-              {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
-          </Field>
-          {create.isError && (
-            <p className="text-xs text-destructive">{create.error?.body?.error || 'Create failed'}</p>
-          )}
-        </div>
-        <div className="px-5 py-3 border-t flex items-center justify-end gap-2">
-          <Btn variant="secondary" onClick={onClose}>Cancel</Btn>
-          <Btn disabled={!form.name || !form.slug || create.isPending}
-            onClick={() => create.mutate()}>
-            {create.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            Create menu
-          </Btn>
-        </div>
-      </div>
-    </div>
-  )
-}
+export default inRole('menus', 'Menus', Menus)
 
 // ════════════════════════════════════════════════════════════
 //  Edit view
@@ -442,7 +193,7 @@ function withOwnOptionsAsGroup(sections, sectionId, itemId, groupId, overrides, 
 }
 
 // A top bar button: icon and words from sm up, the icon alone (44 px) below.
-const TOP_BTN = 'inline-flex items-center justify-center gap-1.5 text-sm px-2.5 sm:px-3 min-h-[44px] min-w-[44px] touch-manipulation'
+
 
 // The dish and section panels: beside the list from md up, a full-screen
 // sheet below (no room beside the list on a phone).
@@ -453,7 +204,8 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
   const api = useApi()
   const navigate = useNavigate()
   const qc  = useQueryClient()
-  const { canManage } = usePermission('menus')
+  const perm = usePermission('menus')
+  const { canManage } = perm
 
   const { data: menu, isLoading } = useQuery({
     queryKey: ['menu', id],
@@ -659,95 +411,38 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
   }
 
   return (
-    <div className="h-full overflow-y-auto">
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-5 pb-24">
-      {/* Top bar — sticks to the scroll container, not the viewport. On a
-          phone the buttons wrap under the name and show only their icons. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sticky top-0 z-10 bg-background/95 backdrop-blur py-2 sm:py-3 -mx-4 sm:-mx-6 px-4 sm:px-6 border-b" data-testid="menu-top-bar">
-        <div className="flex items-center gap-3 min-w-0 flex-1 basis-[13rem]">
-          <button onClick={() => leave(onBack)} data-testid="menu-all-menus" className="text-sm text-muted-foreground hover:text-foreground shrink-0 min-h-[44px] touch-manipulation">
-            ← All menus
-          </button>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold truncate">{draft.name}</p>
-            <p className="text-xs text-muted-foreground truncate">/menus/{draft.slug}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-x-1 sm:gap-x-2 gap-y-1 ml-auto">
-          {canManage && <button onClick={() => setDetailsOpen(true)} aria-label="Settings" title={menuWord(draft.item_type) + " settings"}
-            className={TOP_BTN + ' text-muted-foreground hover:text-foreground'}>
-            <SettingsIcon className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Settings</span>
-          </button>}
-          {!canManage ? null : dirty ? (
-            <span title="Save your changes first — the designer shows the saved menu." aria-label="Design print (save first)"
-              className={TOP_BTN + ' text-muted-foreground/50 cursor-not-allowed select-none'}>
-              <LayoutTemplate className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Design print</span>
-            </span>
-          ) : (
-            <button onClick={() => navigate(`/menus/print-designs/${id}`, { state: { from: 'menu' } })} aria-label="Design print" title="Design the printed menu"
-              className={TOP_BTN + ' text-muted-foreground hover:text-foreground'}>
-              <LayoutTemplate className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Design print</span>
-              {draft.design_count > 0 && <span className="text-[10px] px-1 rounded bg-blue-100 text-blue-700">{draft.design_count}</span>}
-            </button>
-          )}
-          {dirty ? (
-            <>
-              <span title="Save your changes first — the print page shows what's saved, not this draft." aria-label="Print (save first)"
-                className={TOP_BTN + ' text-muted-foreground/50 cursor-not-allowed select-none'}>
-                <Printer className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Print</span>
-              </span>
-              <span title="Save your changes first — the dietary list shows what's saved, not this draft." aria-label="Dietary list (save first)"
-                className={TOP_BTN + ' text-muted-foreground/50 cursor-not-allowed select-none'}>
-                <Leaf className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Dietary list</span>
-              </span>
-            </>
-          ) : (
-            <>
-              {/* The saved menu (draft), so changes can be checked before publishing. */}
-              <button type="button" onClick={() => openPreview(id)} title="Print this menu as saved (may differ from the live menu)" aria-label="Print"
-                className={TOP_BTN + ' text-muted-foreground hover:text-foreground'}>
-                <Printer className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Print</span>
-              </button>
-              <button type="button" onClick={() => openPreview(id, { view: 'dietary' })} aria-label="Dietary list"
-                title="Print a list of dishes with their dietary icons, as saved"
-                className={TOP_BTN + ' text-muted-foreground hover:text-foreground'}>
-                <Leaf className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Dietary list</span>
-              </button>
-            </>
-          )}
-          {/* On a phone the Save bar at the bottom is the Save button (it shows while there are changes). */}
-          {canManage && <span className="hidden sm:contents"><Btn disabled={!dirty || save.isPending || taxIssues.length > 0 || codeIssues.length > 0} onClick={() => save.mutate()}>
-            {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-            {dirty ? 'Save changes' : 'Saved'}
-          </Btn></span>}
+    <div className="h-full flex flex-col overflow-hidden">
+      <div data-testid="menu-top-bar" className="shrink-0">
+        <WorkBar className="flex-wrap" title={<span className="inline-flex items-center gap-1">
+          <IconBtn icon={ArrowLeft} label="All menus" onClick={() => leave(onBack)} data-testid="menu-all-menus" className="-ml-3" />
+          <span className="truncate max-w-[14rem] lg:max-w-[20rem]">{draft.name}</span>
+        </span>}>
+          <span className="hidden md:inline-flex flex-wrap gap-1.5">{dirty && canManage ? <Chip tone="due">Not saved yet</Chip> : <EditorChips id={id} />}</span>
+          <ViewOnly perm={perm} />
+          <span className="flex-1" />
+          {/* Printing shows what is saved, so it waits for Save. */}
+          <Btn kind="quiet" disabled={!!dirty} onClick={() => openPreview(id)} title={dirty ? 'Save first: it prints what is saved' : 'Print this menu as saved'} aria-label="Print"><Printer className="w-4 h-4" /> <span className="hidden xl:inline">Print</span></Btn>
+          <Btn kind="quiet" disabled={!!dirty} onClick={() => openPreview(id, { view: 'dietary' })} title={dirty ? 'Save first: it prints what is saved' : 'Print the dishes with their allergens and diets'} aria-label="Print allergens"><Leaf className="w-4 h-4" /> <span className="hidden xl:inline">Allergens</span></Btn>
+          {canManage && <>
+            <Btn kind="quiet" disabled={!!dirty} onClick={() => navigate(`/menus/print-designs/${id}`, { state: { from: 'menu' } })} title={dirty ? 'Save first: the designer shows what is saved' : 'Design the printed menu'} aria-label="Design the print"><LayoutTemplate className="w-4 h-4" /> <span className="hidden xl:inline">Design the print</span></Btn>
+            <Btn kind="quiet" onClick={() => setDetailsOpen(true)} aria-label="Settings" title={menuWord(draft.item_type) + ' settings'}><SettingsIcon className="w-4 h-4" /> <span className="hidden xl:inline">Settings</span></Btn>
+            <Btn kind={dirty ? 'main' : 'plain'} busy={save.isPending} disabled={!dirty || taxIssues.length > 0 || codeIssues.length > 0} onClick={() => save.mutate()} data-testid="menu-save">{dirty ? 'Save changes' : 'Saved'}</Btn>
+          </>}
           {/* Save, then publish: the saved draft goes live from here (MenuPublish.jsx). */}
-          <PublishButton menuId={id} dirty={!!dirty} canManage={canManage} />
-        </div>
+          <PublishButton menuId={id} dirty={!!dirty} canManage={canManage} onSave={() => save.mutateAsync()} canSave={!taxIssues.length && !codeIssues.length} />
+        </WorkBar>
       </div>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10"><div className="max-w-6xl space-y-5">
 
-      {canManage && codeIssues.length > 0 && (
-        <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3" data-testid="code-issues">
-          <strong>Fix the codes before saving:</strong> {codeIssues[0]}
-        </div>
-      )}
-      {canManage && taxIssues.length > 0 && (
-        <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3" data-testid="tax-issues">
-          <strong>Fix the tax settings before saving:</strong> {taxIssues[0]}
-        </div>
-      )}
-      {save.isError && (
-        <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3">
-          <strong>Save failed:</strong> {save.error?.body?.error || save.error?.message || 'Unknown error'}
-        </div>
-      )}
+      {canManage && codeIssues.length > 0 && <Note tone="late" testid="code-issues"><strong>Put the codes right before you save.</strong> {codeIssues[0]}</Note>}
+      {canManage && taxIssues.length > 0 && <Note tone="late" testid="tax-issues"><strong>Put the tax right before you save.</strong> {taxIssues[0]}</Note>}
+      {save.isError && <Note tone="late" testid="menu-save-error"><strong>Not saved.</strong> {errorText(save.error)}</Note>}
 
-      {!canManage && <ReadOnlyNotice what="this menu" />}
       {linkGone && (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-4 py-2 text-sm" data-testid="link-not-found">
+        <Note testid="link-not-found"><span className="flex flex-wrap items-center gap-3">
           <span className="flex-1 min-w-[12rem]">That {linkGone} isn't on this menu any more.</span>
-          <button onClick={() => (linkGone === 'dish' ? setSelectedItemId(null) : setSelectedSectionId(null))}
-            className="min-h-[48px] min-w-[48px] px-3 rounded-md border bg-background text-sm touch-manipulation">OK</button>
-        </div>
+          <Btn onClick={() => (linkGone === 'dish' ? setSelectedItemId(null) : setSelectedSectionId(null))}>OK</Btn>
+        </span></Note>
       )}
       <MenuReadOnly.Provider value={!canManage}>
       {/* Sections + dish list, with a right-hand drawer for the selected dish or section */}
@@ -798,25 +493,21 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
         onChange={(callouts) => set('callouts', callouts)} />
       </MenuReadOnly.Provider>
 
-      {/* Sticky bottom save bar (mirror of top, easier to reach when long) */}
-      {canManage && dirty && (
-        <div className="fixed bottom-0 left-0 right-0 bg-background border-t shadow-lg z-20">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-end gap-2">
-            <span className="text-xs text-muted-foreground">Unsaved changes.</span>
-            <Btn disabled={save.isPending || taxIssues.length > 0 || codeIssues.length > 0} onClick={() => save.mutate()}>
-              {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Save changes
-            </Btn>
-          </div>
-        </div>
-      )}
-    </div>
+      </div></div>
 
     {detailsOpen && (
       <MenuDetailsModal draft={draft} venues={venues} onChange={set} onClose={() => setDetailsOpen(false)} />
     )}
     </div>
   )
+}
+
+/** Whether the saved menu is live, from the list the Menus page reads. */
+function EditorChips({ id }) {
+  const api = useApi()
+  const { data = [] } = useQuery({ queryKey: ['menus', 'status'], queryFn: () => api.get('/menus?status=1') })
+  const menu = data.find(m => m.id === id)
+  return menu ? <MenuChips menu={menu} /> : null
 }
 
 // ── Menu details modal (name, slug, scope, print settings…) ─
@@ -1004,44 +695,44 @@ function SectionsPanel({ sections, selectedItemId, onSelectItem, selectedSection
     onChange([...sections, section])
     onSelectSection(section.id)
   }
-  const moveSection = (i, dir) => {
-    const j = i + dir; if (j < 0 || j >= sections.length) return
-    const next = sections.slice();[next[i], next[j]] = [next[j], next[i]]
-    onChange(next)
-  }
-  const copySection = (i) => {
-    const copy = copyOfSection(sections[i])
-    onChange([...sections.slice(0, i + 1), copy, ...sections.slice(i + 1)])
-    onSelectSection(copy.id)
-  }
+  const [ordering, setOrdering] = useState(false)
 
   const readOnly = useContext(MenuReadOnly)
   return (
-    <Card title="Sections" description="Group dishes into sections (Starters, Soups, Curries…)."
-      action={readOnly ? null : <Btn variant="secondary" onClick={addSection}><Plus className="w-3.5 h-3.5" /> Add section</Btn>}>
-      {sections.length === 0
-        ? <p className="text-sm text-muted-foreground text-center py-4">No sections yet.</p>
-        : (
-          <div className="space-y-3">
-            {sections.map((s, i) => (
-              <SectionEditor key={s.id} section={s}
-                index={i} total={sections.length}
-                selectedItemId={selectedItemId}
-                onSelectItem={onSelectItem}
-                selected={s.id === selectedSectionId}
-                onSelect={() => onSelectSection(s.id)}
-                onMoveUp={() => moveSection(i, -1)}
-                onMoveDown={() => moveSection(i, 1)}
-                onCopy={() => copySection(i)}
-                onItemsChange={(items) => setItems(i, items)} />
-            ))}
-          </div>
-        )}
-    </Card>
+    <div className="space-y-5">
+      {!sections.length && (
+        <EmptyPage icon={List} title="No dishes yet" text="Start with a section, such as Starters, then add its dishes.">
+          {!readOnly && <Btn kind="main" onClick={addSection}><Plus className="w-4 h-4" /> Add a section</Btn>}
+        </EmptyPage>
+      )}
+      {sections.map((s, i) => (
+        <SectionEditor key={s.id} section={s}
+          selectedItemId={selectedItemId}
+          onSelectItem={onSelectItem}
+          selected={s.id === selectedSectionId}
+          onSelect={() => onSelectSection(s.id)}
+          onItemsChange={(items) => setItems(i, items)} />
+      ))}
+      {!readOnly && sections.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <Btn onClick={addSection} data-testid="add-section"><Plus className="w-4 h-4" /> Add a section</Btn>
+          {sections.length > 1 && <Btn kind="quiet" onClick={() => setOrdering(true)} data-testid="order-sections"><ArrowUpDown className="w-4 h-4" /> Change their order</Btn>}
+        </div>
+      )}
+      {ordering && (
+        <Modal title="The order of the sections" onClose={() => setOrdering(false)} dirty={false} footer={<Btn kind="main" onClick={() => setOrdering(false)}>Done</Btn>}>
+          <p className="text-sm text-muted-foreground">Drag them into the order guests see. Save the menu afterwards.</p>
+          <SortableRows items={sections} onReorder={ids => onChange(ids.map(id => sections.find(x => x.id === id)))}
+            renderItem={x => <span className="block py-2 text-sm font-semibold">{x.title || 'No name yet'} <span className="font-normal text-muted-foreground">{dishes(x.items)}</span></span>} />
+        </Modal>
+      )}
+    </div>
   )
 }
 
-function SectionEditor({ section, index, total, selectedItemId, onSelectItem, selected, onSelect, onMoveUp, onMoveDown, onCopy, onItemsChange }) {
+const dishes = items => { const n = (items || []).length; return n + (n === 1 ? ' dish' : ' dishes') }
+
+function SectionEditor({ section, selectedItemId, onSelectItem, selected, onSelect, onItemsChange }) {
   const readOnly = useContext(MenuReadOnly)
   const [open, setOpen] = useState(true)
   const items = section.items || []
@@ -1060,21 +751,6 @@ function SectionEditor({ section, index, total, selectedItemId, onSelectItem, se
     onItemsChange([...items, item])
     onSelectItem(item.id)
   }
-  const removeItem = (i) => {
-    const removed = items[i]
-    onItemsChange(items.filter((_, j) => j !== i))
-    if (removed && removed.id === selectedItemId) onSelectItem(null)
-  }
-  const copyItem = (i) => {
-    const copy = copyOfDish(items[i])
-    onItemsChange([...items.slice(0, i + 1), copy, ...items.slice(i + 1)])
-    onSelectItem(copy.id)
-  }
-  const moveItem = (i, dir) => {
-    const j = i + dir; if (j < 0 || j >= items.length) return
-    const next = items.slice();[next[i], next[j]] = [next[j], next[i]]
-    onItemsChange(next)
-  }
   // Drag to reorder. Each section has its own DndContext, so a dish can
   // only be dropped among the dishes of its own section.
   const sensors = useSensors(
@@ -1090,84 +766,42 @@ function SectionEditor({ section, index, total, selectedItemId, onSelectItem, se
     onItemsChange(arrayMove(items, from, to))
   }
 
+  const notes = [
+    section.visibility === 'hidden' && ['Hidden', 'due'], section.visibility === 'website_hidden' && ['Print only', 'due'],
+    section.highlight && ['Stands out'], vat && ['Tax: ' + vat], breakLabel && [breakLabel + ' in print'],
+  ].filter(Boolean)
   return (
-    <div className={cn('border rounded-lg overflow-hidden bg-sky-50',
-      selected ? 'border-primary ring-1 ring-primary/30' : 'border-sky-200')}>
-      {/* Section header: tap anywhere on it to edit the section in the side panel.
-          The title keeps at least 8rem: on a narrow screen the badges and
-          buttons wrap onto a second line instead. */}
-      <div onClick={onSelect} data-testid="section-head"
-        className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 cursor-pointer touch-manipulation min-h-[52px]',
-          selected ? 'bg-primary/10' : 'bg-sky-100 hover:bg-sky-200/60')}>
-        <button type="button" onClick={e => { e.stopPropagation(); setOpen(o => !o) }}
-          className="p-1 min-w-[32px] min-h-[32px] flex items-center justify-center touch-manipulation"
-          title={open ? 'Collapse' : 'Expand'}>
-          {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+    <section className={cn('rounded-2xl bg-muted p-2', selected && 'ring-2 ring-primary/60')}>
+      <div className="flex items-center gap-1">
+        <IconBtn icon={open ? ChevronDown : ChevronRight} label={(open ? 'Fold ' : 'Open ') + (section.title || 'section')} aria-expanded={open} onClick={() => setOpen(o => !o)} />
+        {/* kit-ok: the section's whole heading opens it */}
+        <button type="button" onClick={onSelect} data-testid="section-head" className="flex-1 min-w-0 min-h-[52px] flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5 rounded-xl text-left hover:bg-background/60 touch-manipulation">
+          {section.image_url && <img src={section.image_url} alt="" className="w-9 h-9 rounded-lg object-cover shrink-0" />}
+          <span className="flex-1 min-w-[8rem]">
+            <span className="block text-base font-extrabold" data-testid="section-title">{section.title || 'No name yet'}</span>
+            {section.subtitle && <span className="block text-sm text-muted-foreground">{section.subtitle}</span>}
+          </span>
+          <ItemTypeBadge type={cleanItemType(section.item_type)} />
+          {notes.map(([words, tone]) => <Chip key={words} tone={tone}>{words}</Chip>)}
+          <span className="text-sm text-muted-foreground shrink-0">{dishes(items)}</span>
+          {!readOnly && <Pencil className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />}
         </button>
-        <div className="w-9 h-9 rounded-md border overflow-hidden bg-white flex items-center justify-center shrink-0">
-          {section.image_url
-            ? <img src={section.image_url} alt="" className="w-full h-full object-cover" />
-            : <ImageIcon className="w-4 h-4 text-muted-foreground" />}
-        </div>
-        <div className="flex-1 min-w-[8rem]">
-          <p className="text-sm font-semibold truncate" data-testid="section-title">{section.title || 'Untitled section'}</p>
-          {section.subtitle && <p className="text-xs text-muted-foreground truncate">{section.subtitle}</p>}
-        </div>
-        <div className="flex items-center gap-2 shrink-0 ml-auto">
-          <div className="hidden sm:flex items-center gap-1 shrink-0">
-            {section.highlight && <Badge>Highlight</Badge>}
-            <ItemTypeBadge type={cleanItemType(section.item_type)} />
-            {vat && <Badge title="Section tax (used by dishes without their own)">Tax {vat}</Badge>}
-            {breakLabel && <Badge title="Print">{breakLabel}</Badge>}
-            {section.print_keep_together && <Badge title="Print">Keep together</Badge>}
-          </div>
-          {section.visibility === 'hidden' && <Badge title="Not printed, not on the website, not orderable">Hidden</Badge>}
-          {section.visibility === 'website_hidden' && <Badge title="Printed menus only: not on the website or online ordering">Print only</Badge>}
-          <span className="text-[11px] text-muted-foreground shrink-0">{items.length} dish{items.length === 1 ? '' : 'es'}</span>
-          {!readOnly && <div className="flex items-center gap-0.5 shrink-0" onClick={e => e.stopPropagation()}>
-            <button onClick={onMoveUp}   disabled={index === 0}        className="text-xs px-2 min-h-[32px] disabled:opacity-30">↑</button>
-            <button onClick={onMoveDown} disabled={index === total - 1} className="text-xs px-2 min-h-[32px] disabled:opacity-30">↓</button>
-            <button onClick={onCopy} aria-label={'Copy section ' + (section.title || '')} title="Copy this section with all its dishes"
-              className="text-muted-foreground hover:text-foreground hover:bg-white/70 px-2 min-h-[32px] rounded">
-              <Copy className="w-3.5 h-3.5" />
-            </button>
-          </div>}
-        </div>
       </div>
       {open && (
-        <div className="p-2 space-y-1">
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}
-            modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
-            <SortableContext items={items.map(it => it.id)} strategy={verticalListSortingStrategy}>
-              <div className="space-y-1">
-                {items.map((it, i) => (
-                  <ItemRow key={it.id} item={it}
-                    index={i} total={items.length}
-                    selected={it.id === selectedItemId}
-                    onSelect={() => onSelectItem(it.id)}
-                    onRemove={() => removeItem(i)}
-                    onCopy={() => copyItem(i)}
-                    onMoveUp={() => moveItem(i, -1)}
-                    onMoveDown={() => moveItem(i, 1)} />
-                ))}
-              </div>
-            </SortableContext>
-          </DndContext>
-          {!readOnly && <button onClick={addItem}
-            className="w-full text-xs border-2 border-dashed border-amber-300 rounded-md py-2 text-amber-800/70 hover:bg-amber-100 hover:text-amber-900 bg-amber-50/40">
-            + Add dish
-          </button>}
+        <div className="space-y-2 mt-1">
+          {items.length > 0 && (
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
+              <SortableContext items={items.map(it => it.id)} strategy={verticalListSortingStrategy}>
+                <div className="rounded-xl border bg-background divide-y">
+                  {items.map(it => <ItemRow key={it.id} item={it} selected={it.id === selectedItemId} onSelect={() => onSelectItem(it.id)} />)}
+                </div>
+              </SortableContext>
+            </DndContext>
+          )}
+          {!readOnly && <Btn kind="quiet" onClick={addItem} data-testid="add-dish"><Plus className="w-4 h-4" /> Add a dish</Btn>}
         </div>
       )}
-    </div>
-  )
-}
-
-function Badge({ children, title }) {
-  return (
-    <span title={title} className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/80 border border-sky-200 text-sky-900 whitespace-nowrap">
-      {children}
-    </span>
+    </section>
   )
 }
 
@@ -1222,8 +856,8 @@ function MinQtyInput({ value, onChange }) {
 
 const SECTION_VISIBILITY = [
   { key: 'show',           label: 'Everywhere',        hint: 'Printed menus, the website and online ordering.' },
-  { key: 'website_hidden', label: 'Hide on website',   hint: 'Printed menus only. Left out of the website and online ordering.' },
-  { key: 'hidden',         label: 'Hide everywhere',   hint: 'Not printed, not on the website, not orderable. It stays here so you can show it again.' },
+  { key: 'website_hidden', label: 'Print only',   hint: 'Printed menus only. Left out of the website and online ordering.' },
+  { key: 'hidden',         label: 'Hidden',   hint: 'Not printed, not on the website, not orderable. It stays here so you can show it again.' },
 ]
 
 function SectionDrawer({ section, menuTax, menuType = 'food', courses, onChange, onCopy, onRemove, onClose }) {
@@ -1231,174 +865,81 @@ function SectionDrawer({ section, menuTax, menuType = 'food', courses, onChange,
   const [asking, setAsking] = useState(false)
   return (
     <aside className={SIDE_PANEL} data-testid="section-panel">
-      <div className="flex items-center gap-2 px-4 py-3 border-b shrink-0">
-        <p className="text-sm font-semibold flex-1 truncate">{readOnly ? 'Section' : 'Edit section'}</p>
-        {!readOnly && <button onClick={onCopy} data-testid="section-copy"
-          className="inline-flex items-center gap-1 text-xs px-2 min-h-[32px] rounded border text-muted-foreground hover:text-foreground hover:bg-accent touch-manipulation"
-          title="Copy this section with all its dishes: the copy goes just after it">
-          <Copy className="w-3.5 h-3.5" /> Copy
-        </button>}
-        {!readOnly && <button onClick={() => setAsking(true)} className="text-destructive hover:bg-destructive/10 p-1.5 rounded" title="Delete section">
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>}
-        <button onClick={onClose} aria-label="Close" data-testid="section-panel-close" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
-          <X className="w-4 h-4" />
-        </button>
+      <div className="flex items-center gap-2 pl-4 pr-1 py-1 border-b shrink-0">
+        <p className="text-base font-extrabold flex-1 truncate">{section.title || 'No name yet'}</p>
+        <IconBtn icon={X} label="Close" onClick={onClose} data-testid="section-panel-close" />
       </div>
-      {asking && (
-        <RemoveAsk ask={sectionAsk(section)} testId="section-ask" className="px-4 py-3 border-b shrink-0"
-          onYes={onRemove} onNo={() => setAsking(false)} />
-      )}
       <div className="flex-1 min-h-0 overflow-y-auto">
       <ReadOnlyFieldset disabled={readOnly} className="px-4 pt-4 pb-24 space-y-4">
-        <div className="flex items-start gap-3">
-          <SectionImagePicker url={section.image_url || null} onChange={(image_url) => onChange({ image_url })} disabled={readOnly} />
-          <div className="flex-1 space-y-2">
-            <Input value={section.title} onChange={e => onChange({ title: e.target.value })}
-              placeholder="Section title (e.g. Starters)" className="font-medium" />
-            <Input value={section.subtitle || ''} onChange={e => onChange({ subtitle: e.target.value })}
-              placeholder="Subtitle (optional)" />
+        <Field label="Name"><Input value={section.title} onChange={e => onChange({ title: e.target.value })} placeholder="e.g. Starters" /></Field>
+        <Field label="A line under it"><Input value={section.subtitle || ''} onChange={e => onChange({ subtitle: e.target.value })} placeholder="e.g. All served with rice" /></Field>
+        <Field label="Picture" hint="Small, beside the name.">
+          <SectionImagePicker url={section.image_url || null} onChange={image_url => onChange({ image_url })} disabled={readOnly} />
+        </Field>
+        <Field label="Where it shows" hint={SECTION_VISIBILITY.find(o => o.key === (section.visibility || 'show')).hint}>
+          <Segmented value={section.visibility || 'show'} onChange={visibility => onChange({ visibility })} disabled={readOnly} label="Where it shows" options={SECTION_VISIBILITY.map(o => ({ value: o.key, label: o.label }))} />
+        </Field>
+        <Check checked={!!section.highlight} onChange={v => onChange({ highlight: v })} label="Make it stand out" hint="A tinted background on the printed menu and the website." />
+        <Fold title="Printing" says={[{ column: 'Starts in a new column', page: 'Starts on a new page' }[section.print_break_before] || 'Follows the section before', section.print_keep_together && 'kept in one piece'].filter(Boolean).join(', ')}>
+          <Field label="Where it starts">
+            <Pick label="Where it starts" value={section.print_break_before || 'none'} onChange={v => onChange({ print_break_before: v })} className="w-full"
+              options={[{ value: 'none', label: 'After the section before it' }, { value: 'column', label: 'In a new column' }, { value: 'page', label: 'On a new page' }]} />
+          </Field>
+          <Check checked={!!section.print_keep_together} onChange={v => onChange({ print_keep_together: v })} label="Keep it in one piece" hint="Not split across columns or pages." />
+        </Fold>
+        <Fold title="Till and tax" says="What it sells, tax and the till">
+          <ItemTypePicker value={section.item_type} onChange={item_type => onChange({ item_type })} inherit={menuType} inheritLabel="Same as the menu" readOnly={readOnly} title="What it sells (a dish's own setting wins)" />
+          <TaxBox value={section.tax} onChange={tax => onChange({ tax })} under={t => [null, t, menuTax]} inheritLabel="Same as the menu" readOnly={readOnly} title="Tax (a dish's own setting wins)" />
+          <SectionTillFields section={section} courses={courses} onChange={onChange} />
+        </Fold>
+        {!readOnly && (
+          <div className="flex flex-wrap gap-2 border-t pt-4">
+            <Btn onClick={onCopy} data-testid="section-copy"><Copy className="w-4 h-4" /> Make a copy</Btn>
+            <Btn onClick={() => setAsking(true)} data-testid="section-delete"><Trash2 className="w-4 h-4" /> Delete</Btn>
           </div>
-        </div>
-        <p className="text-[11px] text-muted-foreground -mt-2">
-          The small image shows next to the section heading, never bigger than the heading text.
-        </p>
-
-        <label className="inline-flex items-center gap-2 text-sm min-h-[36px]">
-          <input type="checkbox" checked={!!section.highlight}
-            onChange={e => onChange({ highlight: e.target.checked })} />
-          Highlight this section
-        </label>
-
-        <div className="rounded-md border p-3 space-y-2">
-          <p className="text-xs font-medium">Where it shows</p>
-          <div className="grid grid-cols-3 gap-1.5">
-            {SECTION_VISIBILITY.map(o => (
-              <button key={o.key} type="button" onClick={() => onChange({ visibility: o.key })}
-                aria-pressed={(section.visibility || 'show') === o.key}
-                className={cn('text-xs rounded-md border px-2 min-h-[44px] touch-manipulation leading-tight',
-                  (section.visibility || 'show') === o.key
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'bg-background hover:bg-accent')}>
-                {o.label}
-              </button>
-            ))}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            {SECTION_VISIBILITY.find(o => o.key === (section.visibility || 'show')).hint}
-          </p>
-        </div>
-
-        <div className="rounded-md border p-3 space-y-2">
-          <p className="text-xs font-medium">Print</p>
-          <select value={section.print_break_before || 'none'}
-            onChange={e => onChange({ print_break_before: e.target.value })}
-            className="w-full text-sm border rounded-md px-2 bg-background min-h-[44px] touch-manipulation">
-            <option value="none">Continue after the previous section</option>
-            <option value="column">Start in a new column</option>
-            <option value="page">Start on a new page</option>
-          </select>
-          <label className="flex items-center gap-2 text-sm min-h-[40px] touch-manipulation">
-            <input type="checkbox" checked={!!section.print_keep_together}
-              onChange={e => onChange({ print_keep_together: e.target.checked })} />
-            Keep in one piece (don&apos;t split across columns or pages)
-          </label>
-        </div>
-
-        <ItemTypePicker value={section.item_type} onChange={item_type => onChange({ item_type })}
-          inherit={menuType} inheritLabel="Same as the menu" readOnly={readOnly}
-          title="What this section sells (a dish's own setting wins)" />
-
-        <TaxBox value={section.tax} onChange={tax => onChange({ tax })} under={t => [null, t, menuTax]}
-          inheritLabel="Same as the menu" readOnly={readOnly}
-          title="Tax for the dishes in this section (a dish's own setting wins)" />
-
-        <SectionTillFields section={section} courses={courses} onChange={onChange} />
+        )}
+        {asking && (
+          <RemoveAsk ask={sectionAsk(section)} testId="section-ask" className="p-3 rounded-xl border border-destructive/40" onYes={onRemove} onNo={() => setAsking(false)} />
+        )}
       </ReadOnlyFieldset>
       </div>
     </aside>
   )
 }
 
-// Compact row — name, price, attached-group + dietary badges. Click
-// anywhere on the row to open it in the drawer; drag the grip to reorder
-// within the section. The name never gets less than min-w-[7rem]: where the
-// row is narrower (a phone, a tablet with the side panel open) the badges,
-// price and buttons wrap onto a second line instead of squeezing it away.
-function ItemRow({ item, index, total, selected, onSelect, onRemove, onCopy, onMoveUp, onMoveDown }) {
-  const groupCount = (item.variant_groups || []).length
-  const ownCount = (item.variants || []).length
+// A dish's row: tap it to open the dish beside the list (its copy and delete
+// are there), drag the grip to move it within the section.
+function ItemRow({ item, selected, onSelect }) {
   const readOnly = useContext(MenuReadOnly)
-  const [asking, setAsking] = useState(false)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: readOnly })
+  const groups = (item.variant_groups || []).length, own = (item.variants || []).length, tags = (item.dietary || []).length
+  const says = [
+    groups + own > 0 && (groups ? groups + (groups === 1 ? ' option group' : ' option groups') : own + ' options'),
+    tags > 0 && tags + (tags === 1 ? ' allergen or diet tag' : ' allergen and diet tags'),
+    item.min_order_qty > 1 && 'at least ' + item.min_order_qty + ' online',
+  ].filter(Boolean).join(', ')
   return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
-      onClick={onSelect}
-      data-testid="dish-row"
-      className={cn(
-        'relative flex flex-wrap items-center gap-x-2 pr-2.5 py-1 rounded-md border cursor-pointer bg-white hover:border-primary/50',
-        selected ? 'border-primary ring-1 ring-primary/30 bg-primary/5' : 'border-amber-200',
-        isDragging && 'z-10 shadow-lg opacity-90',
-      )}>
-      {readOnly ? <span className="w-2 shrink-0" /> : (
-        <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
-          onClick={e => e.stopPropagation()}
-          aria-label={`Drag to reorder ${item.name || 'dish'}`}
-          className="w-10 min-h-[44px] flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none text-muted-foreground hover:text-foreground">
+    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} data-testid="dish-row"
+      className={cn('relative flex items-stretch bg-background first:rounded-t-xl last:rounded-b-xl', selected && 'bg-primary/10', isDragging && 'z-10 shadow-lg opacity-90')}>
+      {!readOnly && (
+        // kit-ok: the grip to drag a dish by
+        <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Drag to move ${item.name || 'dish'}`}
+          className="w-12 shrink-0 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none text-muted-foreground hover:text-foreground">
           <GripVertical className="w-4 h-4" />
         </button>
       )}
-      {item.image_url
-        ? <img src={item.image_url} alt="" className="w-7 h-7 rounded object-cover shrink-0" />
-        : <ImageIcon className="w-3.5 h-3.5 text-muted-foreground shrink-0" />}
-      <span className="text-sm font-medium truncate flex-1 min-w-[7rem]" data-testid="dish-name">{item.name || 'Untitled dish'}</span>
-      <div className="flex flex-wrap items-center justify-end gap-x-2 ml-auto">
-      {groupCount > 0 && (
-        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 inline-flex items-center gap-1 shrink-0"
-          title={`${groupCount} option group${groupCount === 1 ? '' : 's'}`}>
-          <Layers className="w-2.5 h-2.5" /> {groupCount}
+      {/* kit-ok: the whole row opens the dish */}
+      <button type="button" onClick={onSelect} aria-pressed={selected} className={cn('flex-1 min-w-0 min-h-[56px] flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-4 text-left hover:bg-muted touch-manipulation', readOnly && 'pl-4')}>
+        {item.image_url && <img src={item.image_url} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />}
+        <span className="flex-1 min-w-[8rem]">
+          <span className="block text-sm font-semibold" data-testid="dish-name">{item.name || 'No name yet'}</span>
+          {says && <span className="block text-sm text-muted-foreground">{says}</span>}
         </span>
-      )}
-      {ownCount > 0 && (
-        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 inline-flex items-center gap-1 shrink-0"
-          title={`${ownCount} option${ownCount === 1 ? '' : 's'} on this dish only`} data-testid="dish-own-options">
-          <List className="w-2.5 h-2.5" /> {ownCount}
-        </span>
-      )}
-      <ItemTypeBadge type={cleanItemType(item.item_type)} />
-      {item.min_order_qty > 1 && (
-        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 shrink-0" title="Minimum order quantity (online ordering)">Min {item.min_order_qty}</span>
-      )}
-      {item.kind === 'combo' && (
-        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 shrink-0" title={item.combo?.mode === 'auto' ? 'Combo, also applied by itself to separate dishes' : 'Combo'}>
-          Combo{item.combo?.mode === 'auto' ? ' · auto' : ''}
-        </span>
-      )}
-      {(item.dietary || []).length > 0 && (
-        <span className="text-[10px] text-muted-foreground shrink-0">{item.dietary.length} tag{item.dietary.length === 1 ? '' : 's'}</span>
-      )}
-      <span className="text-xs font-mono text-muted-foreground shrink-0 w-16 text-right">{formatPrice(item.price_pence)}</span>
-      {!readOnly && <div className="flex items-center gap-0.5 shrink-0" onClick={e => e.stopPropagation()}>
-        <button onClick={onMoveUp}   disabled={index === 0}        className="text-xs px-1.5 min-h-[32px] disabled:opacity-30">↑</button>
-        <button onClick={onMoveDown} disabled={index === total - 1} className="text-xs px-1.5 min-h-[32px] disabled:opacity-30">↓</button>
-        <button onClick={onCopy} aria-label={'Copy ' + (item.name || 'dish')} title="Copy dish"
-          className="text-muted-foreground hover:text-foreground hover:bg-accent p-1 min-h-[32px] rounded">
-          <Copy className="w-3 h-3" />
-        </button>
-        {/* 48 px to tap, 8 px clear of Copy; the negative margins keep the row's height and edge. */}
-        <button onClick={() => setAsking(true)} aria-label={'Delete ' + (item.name || 'dish')} title="Delete dish"
-          className="w-12 h-12 -my-0.5 ml-1.5 -mr-2.5 inline-flex items-center justify-center text-destructive hover:bg-destructive/10 rounded touch-manipulation">
-          <Trash2 className="w-3 h-3" />
-        </button>
-      </div>}
-      </div>
-      {asking && (
-        <RemoveAsk ask={dishAsk(item)} testId="dish-ask"
-          className="basis-full min-w-0 ml-2.5 my-1 px-3 py-2 rounded-md border border-destructive/40"
-          onYes={onRemove} onNo={() => setAsking(false)} />
-      )}
+        <ItemTypeBadge type={cleanItemType(item.item_type)} />
+        {item.is_orderable === false && <Chip>Not sold online</Chip>}
+        {item.kind === 'combo' && <Chip tone="info">{item.combo?.mode === 'auto' ? 'Combo, found by itself' : 'Combo'}</Chip>}
+        <span className="text-sm font-semibold tabular-nums shrink-0 w-16 text-right">{formatPrice(item.price_pence)}</span>
+      </button>
     </div>
   )
 }
@@ -1957,150 +1498,79 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
 
   return (
     <aside className={SIDE_PANEL} data-testid="dish-panel">
-      <div className="flex items-center gap-2 px-4 py-3 border-b shrink-0">
-        <p className="text-sm font-semibold flex-1 truncate">{readOnly ? 'Dish' : 'Edit dish'}</p>
-        {!readOnly && <button onClick={onCopy} data-testid="dish-copy"
-          className="inline-flex items-center gap-1 text-xs px-2 min-h-[32px] rounded border text-muted-foreground hover:text-foreground hover:bg-accent touch-manipulation"
-          title="Copy this dish: the copy goes just after it">
-          <Copy className="w-3.5 h-3.5" /> Copy
-        </button>}
-        <button onClick={() => setAsking(true)} hidden={readOnly} className="text-destructive hover:bg-destructive/10 p-1.5 rounded" title="Delete dish">
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-        <button onClick={onClose} aria-label="Close" data-testid="dish-panel-close" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
-          <X className="w-4 h-4" />
-        </button>
+      <div className="flex items-center gap-2 pl-4 pr-1 py-1 border-b shrink-0">
+        <p className="text-base font-extrabold flex-1 truncate">{item.name || 'No name yet'}</p>
+        <IconBtn icon={X} label="Close" onClick={onClose} data-testid="dish-panel-close" />
       </div>
-      {asking && (
-        <RemoveAsk ask={dishAsk(item)} testId="dish-panel-ask" className="px-4 py-3 border-b shrink-0"
-          onYes={onRemove} onNo={() => setAsking(false)} />
-      )}
       <div className="flex-1 min-h-0 overflow-y-auto">
       <ReadOnlyFieldset disabled={readOnly} className="px-4 pt-4 pb-24 space-y-4">
         <div className="flex items-start gap-3">
           <ItemImagePicker url={item.image_url || null} onChange={(image_url) => onChange({ image_url })} disabled={readOnly} />
-          <div className="flex-1 space-y-2">
-            <Input value={item.name} onChange={e => onChange({ name: e.target.value })} placeholder="Dish name" className="font-medium" />
-            <Input value={item.native_name || ''} onChange={e => onChange({ native_name: e.target.value })} placeholder="Native script (optional)" />
+          <div className="flex-1 min-w-0 space-y-3">
+            <Field label="Name"><Input value={item.name} onChange={e => onChange({ name: e.target.value })} placeholder="e.g. Pad Thai" /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Price"><PriceInput pence={item.price_pence} onChange={pence => onChange({ price_pence: pence })} placeholder="£0.00" /></Field>
+              {isFood && <Field label="Calories">
+                <Input inputMode="numeric" value={item.calories ?? ''} placeholder="kcal" onChange={e => { const n = e.target.value.replace(/[^0-9]/g, ''); onChange({ calories: n === '' ? null : Math.min(99999, Number(n)) }) }} />
+              </Field>}
+            </div>
           </div>
         </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Price">
-            <PriceInput
-              pence={item.price_pence}
-              onChange={(pence) => onChange({ price_pence: pence })}
-              placeholder="£0.00" className="font-mono" />
-          </Field>
-          {isFood && <Field label="Calories" hint="kcal, optional">
-            <Input type="number" min="0" step="1" inputMode="numeric"
-              value={item.calories ?? ''}
-              onChange={e => onChange({ calories: e.target.value === '' ? null : Math.max(0, parseInt(e.target.value, 10) || 0) })}
-              placeholder="e.g. 420" className="font-mono" />
-          </Field>}
-        </div>
-
-        <Field label="Description">
-          <TextArea value={item.description || ''} onChange={e => onChange({ description: e.target.value })} rows={3} />
-        </Field>
-
-        <ComboBox item={item} section={section} sections={sections} variantGroups={variantGroups} readOnly={readOnly} onChange={onChange} />
-
-        {isFood && item.kind !== 'combo' && <DishRecipeLinks item={item} />}
-
-        <Field label="Notes" hint="e.g. 'pp'. For an online ordering minimum, use Minimum order quantity below.">
-          <Input value={item.notes || ''} onChange={e => onChange({ notes: e.target.value })} />
-        </Field>
-
-        <label className="inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={!!item.is_featured}
-            onChange={e => onChange({ is_featured: e.target.checked })} />
-          House favourite
-        </label>
-
-        <div className="rounded-md border p-3 space-y-2">
-          <p className="text-xs font-medium">Online ordering</p>
-          <label className="flex items-center gap-2 text-sm min-h-[36px]">
-            <input type="checkbox" checked={item.is_orderable !== false}
-              onChange={e => onChange({ is_orderable: e.target.checked })} />
-            Can be ordered online
-          </label>
-          <Field label="Minimum order quantity" hint="Guests must order at least this many (all options together). Leave empty for no minimum. Shown on the ordering page.">
-            <MinQtyInput value={item.min_order_qty ?? null} onChange={v => onChange({ min_order_qty: v })} />
-          </Field>
-        </div>
-
-        <TaxBox value={item.tax} onChange={tax => onChange({ tax })} under={t => [t, section?.tax, menuTax]}
-          inheritLabel="Same as the section" readOnly={readOnly}
-          title="Tax (till, online ordering, Deliveroo)" />
-
-        <ItemTypePicker value={item.item_type} onChange={item_type => onChange({ item_type })}
-          inherit={itemType(null, section, { item_type: menuType })} inheritLabel="Same as the section" readOnly={readOnly}
-          title="What this is" />
-
-        <ItemCodes item={item} groups={(item.variant_groups || []).map(g => mergeAttachedGroup(g, variantGroups))}
-          perOption={typeSwitches(itemType(item, section, { item_type: menuType })).codes === 'yes' || (item.option_codes || []).length > 0}
-          readOnly={readOnly} onChange={onChange} />
+        <Field label="Description"><TextArea value={item.description || ''} onChange={e => onChange({ description: e.target.value })} rows={3} /></Field>
 
         {isFood ? <>
-        <div>
-          <p className="text-xs font-medium mb-1.5">Dietary tags</p>
-          <div className="flex flex-wrap gap-1.5">
-            {plainTags.length === 0 && (
-              <p className="text-[11px] text-muted-foreground">No dietary tags yet — add some on Menus &gt; Allergen and diet tags.</p>
-            )}
-            {plainTags.map(t => {
-              const active = (item.dietary || []).includes(t.code)
-              return (
-                <button key={t.id} type="button" onClick={() => toggleDietary(t.code)}
-                  title={t.show_on_menu === false ? `${t.label} (not shown on menus)` : t.label}
-                  className={cn(
-                    'text-[11px] px-2 py-1 rounded-full font-bold border inline-flex items-center gap-1',
-                    active ? 'border-transparent text-white' : 'border-muted text-muted-foreground hover:border-primary bg-white',
-                  )}
-                  style={active ? { background: t.colour } : {}}>
-                  {t.glyph}
-                  {t.show_on_menu === false && <EyeOff className="w-3 h-3" />}
-                </button>
-              )
-            })}
+          <AllergenPicker tags={allergenTags} item={item} onSet={setAllergen} />
+          <div>
+            <p className="text-sm font-semibold mb-1.5">Diet</p>
+            {!plainTags.length && <p className="text-sm text-muted-foreground">No diet tags yet. Add Vegan, Halal and others on Allergen and diet tags.</p>}
+            <div className="flex flex-wrap gap-2">
+              {plainTags.map(t => {
+                const on = (item.dietary || []).includes(t.code)
+                return (
+                  // kit-ok: a tag in its own colour, on or off
+                  <button key={t.id} type="button" onClick={() => toggleDietary(t.code)} aria-pressed={on} title={t.show_on_menu === false ? t.label + ' (not shown on menus)' : t.label}
+                    className={cn('min-h-[48px] px-3 rounded-lg border text-sm font-medium inline-flex items-center gap-2 touch-manipulation', on ? 'border-transparent text-white' : 'bg-background hover:bg-muted')} style={on ? { background: t.colour } : {}}>
+                    {t.label}{t.show_on_menu === false && <EyeOff className="w-4 h-4" aria-label="not shown on menus" />}
+                  </button>
+                )
+              })}
+            </div>
           </div>
-        </div>
+        </> : <p className="text-sm text-muted-foreground" data-testid="no-allergens-note">Allergens, diet tags and calories are for food and drink. Anything already set is kept if you switch back.</p>}
 
-        <AllergenPicker tags={allergenTags} item={item} onSet={setAllergen} />
-        </> : (
-          <p className="text-[11px] text-muted-foreground rounded-md border border-dashed p-2" data-testid="no-allergens-note">
-            Allergens, diet tags and calories are for food and drink. Anything already set is kept if you switch back.
-          </p>
-        )}
-
-        <ItemTillFields item={item} section={section} courses={courses} onChange={onChange} />
-
-        {/* Attached variant groups — the only source of variants. Every
-            option is predefined in the group (managed on Menus > Variant
-            groups); only its price can be overridden here, per item. */}
-        <div className="border-t pt-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide">
-              Dish options
-            </span>
-            {availableGroups.length > 0 && (
-              <select
-                value=""
-                onChange={e => { attachGroup(e.target.value); e.target.value = '' }}
-                className="text-xs border rounded-md px-2 py-1 bg-background min-h-[28px]">
-                <option value="">Attach group…</option>
-                {availableGroups.map(g => (
-                  <option key={g.id} value={g.id}>{g.name}</option>
-                ))}
-              </select>
-            )}
+        <div className="border-t pt-4 space-y-3">
+          <div>
+            <p className="text-base font-extrabold">Options</p>
+            <p className="text-sm text-muted-foreground">What guests choose, such as a size or an extra{attached.length > 1 ? ', asked in this order' : ''}.</p>
           </div>
-          {optionSources.length > 0 && (
+          {(item.variants || []).length > 0 && (
+            <OwnOptionsCard item={item} variantGroups={variantGroups} attachedIds={attachedIds}
+              onToGroup={(group, overrides, optionIds) => {
+                onOwnOptionsToGroup(group, overrides, optionIds)
+                setOpenGroups(s => new Set(s).add(group.id))
+              }}
+              onRemove={() => onChange({ variants: [] })} />
+          )}
+          {attached.length === 0 && !(item.variants || []).length && (
+            !variantGroups.length && <p className="text-sm text-muted-foreground">There are no options to add yet. Make some on Dish options.</p>
+          )}
+          {attached.length > 0 && (
+            <>
+              <AttachedGroups attached={attached} variantGroups={variantGroups}
+                openIds={openGroups} onToggle={toggleGroup}
+                onReorder={(next) => onChange({ variant_groups: next })}
+                onDetach={detachGroup} onOverride={setOverride} />
+            </>
+          )}
+          {!readOnly && availableGroups.length > 0 && (
+            <Pick label="Add options" value="" onChange={attachGroup} className="w-full" data-testid="attach-group" options={[{ value: '', label: 'Add a group of options' }, ...availableGroups.map(g => ({ value: g.id, label: g.name }))]} />
+          )}
+          {!readOnly && optionSources.length > 0 && (
+            // kit-ok: a list in groups, which Pick doesn't draw
             <select value="" data-testid="copy-options-from" aria-label="Copy options from another dish"
               onChange={e => { copyOptionsFrom(e.target.value); e.target.value = '' }}
-              className="w-full text-xs border rounded-md px-2 py-1 bg-background min-h-[36px]">
-              <option value="">Copy options from another dish…</option>
+              className={inputCls}>
+              <option value="">Copy the options of another dish</option>
               {optionSources.map(sec => (
                 <optgroup key={sec.id} label={sec.title}>
                   {sec.items.map(it => (
@@ -2113,35 +1583,36 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
               ))}
             </select>
           )}
-          {(item.variants || []).length > 0 && (
-            <OwnOptionsCard item={item} variantGroups={variantGroups} attachedIds={attachedIds}
-              onToGroup={(group, overrides, optionIds) => {
-                onOwnOptionsToGroup(group, overrides, optionIds)
-                setOpenGroups(s => new Set(s).add(group.id))
-              }}
-              onRemove={() => onChange({ variants: [] })} />
-          )}
-          {attached.length === 0 && !(item.variants || []).length && (
-            <p className="text-[11px] text-muted-foreground">
-              {variantGroups.length
-                ? 'No groups on this dish yet — attach Protein / Size from the dropdown above.'
-                : 'No option groups exist yet — create one under Menus > Dish options, then attach it here.'}
-            </p>
-          )}
-          {attached.length > 0 && (
-            <>
-              <AttachedGroups attached={attached} variantGroups={variantGroups}
-                openIds={openGroups} onToggle={toggleGroup}
-                onReorder={(next) => onChange({ variant_groups: next })}
-                onDetach={detachGroup} onOverride={setOverride} />
-              {attached.length > 1 && !readOnly && (
-                <p className="text-[11px] text-muted-foreground">
-                  Asked in this order on the till, kiosks and online: drag a group by its grip to move it.
-                </p>
-              )}
-            </>
-          )}
         </div>
+
+        <ComboBox item={item} section={section} sections={sections} variantGroups={variantGroups} readOnly={readOnly} onChange={onChange} />
+        {isFood && item.kind !== 'combo' && <DishRecipeLinks item={item} />}
+
+        <Fold title="Ordering" says={[item.is_orderable === false ? 'Not sold online' : 'Sold online', item.min_order_qty > 1 && 'at least ' + item.min_order_qty, item.is_featured && 'house favourite'].filter(Boolean).join(', ')} testid="fold-ordering">
+          <Check checked={item.is_orderable !== false} onChange={v => onChange({ is_orderable: v })} label="Guests can order it online" />
+          <Field label="The fewest they can order" hint="All options together. For online orders.">
+            <MinQtyInput value={item.min_order_qty ?? null} onChange={v => onChange({ min_order_qty: v })} />
+          </Field>
+          <Check checked={!!item.is_featured} onChange={v => onChange({ is_featured: v })} label="House favourite" hint="Marked as one on the menu." />
+          <ItemTillFields item={item} section={section} courses={courses} onChange={onChange} />
+        </Fold>
+        <Fold title="More details" says="Its name in another script, a note, tax, codes" testid="fold-details">
+          <Field label="Name in another script"><Input value={item.native_name || ''} onChange={e => onChange({ native_name: e.target.value })} /></Field>
+          <Field label="A note after the price" hint="e.g. pp"><Input value={item.notes || ''} onChange={e => onChange({ notes: e.target.value })} /></Field>
+          <TaxBox value={item.tax} onChange={tax => onChange({ tax })} under={t => [t, section?.tax, menuTax]} inheritLabel="Same as the section" readOnly={readOnly} title="Tax" />
+          <ItemTypePicker value={item.item_type} onChange={item_type => onChange({ item_type })} inherit={itemType(null, section, { item_type: menuType })} inheritLabel="Same as the section" readOnly={readOnly} title="What this is" />
+          <ItemCodes item={item} groups={(item.variant_groups || []).map(g => mergeAttachedGroup(g, variantGroups))}
+            perOption={typeSwitches(itemType(item, section, { item_type: menuType })).codes === 'yes' || (item.option_codes || []).length > 0} readOnly={readOnly} onChange={onChange} />
+        </Fold>
+        {!readOnly && (
+          <div className="flex flex-wrap gap-2 border-t pt-4">
+            <Btn onClick={onCopy} data-testid="dish-copy"><Copy className="w-4 h-4" /> Make a copy</Btn>
+            <Btn onClick={() => setAsking(true)} data-testid="dish-delete"><Trash2 className="w-4 h-4" /> Delete</Btn>
+          </div>
+        )}
+        {asking && (
+          <RemoveAsk ask={dishAsk(item)} testId="dish-panel-ask" className="p-3 rounded-xl border border-destructive/40" onYes={onRemove} onNo={() => setAsking(false)} />
+        )}
       </ReadOnlyFieldset>
       </div>
     </aside>
@@ -2153,63 +1624,45 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
 function CalloutsPanel({ callouts, onChange }) {
   const leave = useShellLeave()
   const readOnly = useContext(MenuReadOnly)
-  const add = () => onChange([...callouts, { id: crypto.randomUUID(), kind: 'custom', title: 'New callout', body: '' }])
+  const add = () => onChange([...callouts, { id: crypto.randomUUID(), kind: 'custom', title: '', body: '' }])
   const set = (i, patch) => {
     const next = callouts.slice(); next[i] = { ...next[i], ...patch }; onChange(next)
   }
   const [asking, setAsking] = useState(null) // the note's id
   const remove = (i) => { setAsking(null); onChange(callouts.filter((_, j) => j !== i)) }
   const KINDS = [
-    { value: 'allergens',  label: 'Allergies & Diet' },
+    { value: 'allergens',  label: 'Allergy notice' },
     { value: 'go_large',   label: 'Go Large' },
     { value: 'thai_hot',   label: 'Make It Thai Hot' },
     { value: 'order_book', label: 'Order & Book' },
-    { value: 'custom',     label: 'Custom' },
+    { value: 'custom',     label: 'Your own words' },
   ]
   return (
     <ReadOnlyFieldset disabled={readOnly}>
-    <Card title="Footer callouts"
-      description="Notes shown at the bottom of the printable menu (allergy notice, Go Large upgrade, ordering info)."
-      action={readOnly ? null : <Btn variant="secondary" onClick={add}><Plus className="w-3.5 h-3.5" /> Add callout</Btn>}>
-      {callouts.length === 0
-        ? <p className="text-sm text-muted-foreground text-center py-4">No callouts yet.</p>
-        : (
-          <div className="space-y-2">
-            {callouts.map((c, i) => (
-              <div key={i} className="border rounded-md p-3 space-y-2">
-                <div className="flex items-center gap-2">
-                  <select value={c.kind || 'custom'}
-                    onChange={e => set(i, { kind: e.target.value, ...(e.target.value === 'allergens' && !(c.title || '').trim() ? { title: 'Allergies & Diet' } : {}) })}
-                    className="text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px] w-44">
-                    {KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
-                  </select>
-                  {c.kind === 'allergens'
-                    ? <span className="flex-1 text-sm font-medium">Allergen notice</span>
-                    : <Input value={c.title} onChange={e => set(i, { title: e.target.value })}
-                        placeholder="Title" className="flex-1 font-medium" />}
-                  <button onClick={() => setAsking(c.id)} aria-label="Delete note"
-                    className="text-destructive hover:bg-destructive/10 p-1.5 rounded">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {asking === c.id && (
-                  <RemoveAsk ask={noteAsk(c)} testId="note-ask" className="px-3 py-2 rounded-md border border-destructive/40"
-                    onYes={() => remove(i)} onNo={() => setAsking(null)} />
-                )}
-                {c.kind === 'allergens' ? (
-                  // Prints the tenant's allergen notice (migration 147), not its own words.
-                  <p className="text-xs text-muted-foreground">
-                    Prints the allergen notice and its key. Its words and which allergens and dietary tags it lists are set in{' '}
-                    <Link to="/menus/dietary-tags" onClick={leave.link('/menus/dietary-tags')} className="text-primary underline">Allergen and diet tags</Link>.
-                  </p>
-                ) : (
-                  <TextArea value={c.body || ''} onChange={e => set(i, { body: e.target.value })}
-                    rows={2} placeholder="Body" />
-                )}
-              </div>
-            ))}
+    <Card title="Notes at the foot" description="Printed under the menu: the allergy notice, how to order, an offer.">
+      {callouts.map((c, i) => (
+        <div key={c.id} className="rounded-xl border bg-background p-3 space-y-3" data-testid="foot-note">
+          <div className="flex items-end gap-3">
+            <Field label="Kind">
+              <Pick label="Kind" value={c.kind || 'custom'} options={KINDS} disabled={readOnly}
+                onChange={v => set(i, { kind: v, ...(v === 'allergens' && !(c.title || '').trim() ? { title: 'Allergies & Diet' } : {}) })} />
+            </Field>
+            {c.kind !== 'allergens' && <div className="flex-1"><Field label="Heading"><Input value={c.title} onChange={e => set(i, { title: e.target.value })} /></Field></div>}
+            {c.kind === 'allergens' && <span className="flex-1" />}
+            {!readOnly && <IconBtn icon={Trash2} label="Delete this note" onClick={() => setAsking(c.id)} />}
           </div>
-        )}
+          {asking === c.id && <RemoveAsk ask={noteAsk(c)} testId="note-ask" className="px-3 py-2 rounded-xl border border-destructive/40" onYes={() => remove(i)} onNo={() => setAsking(null)} />}
+          {c.kind === 'allergens' ? (
+            // Prints the tenant's allergen notice (migration 147), not its own words.
+            <p className="text-sm text-muted-foreground">
+              Prints your allergen notice and what each sign means. Change its words on{' '}
+              <Link to="/menus/dietary-tags" onClick={leave.link('/menus/dietary-tags')} className="text-primary underline">Allergen and diet tags</Link>.
+            </p>
+          ) : <Field label="Words"><TextArea value={c.body || ''} onChange={e => set(i, { body: e.target.value })} rows={2} /></Field>}
+        </div>
+      ))}
+      {!readOnly && <Btn onClick={add} data-testid="add-note"><Plus className="w-4 h-4" /> Add a note</Btn>}
+      {readOnly && !callouts.length && <p className="text-sm text-muted-foreground">None.</p>}
     </Card>
     </ReadOnlyFieldset>
   )

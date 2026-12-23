@@ -36,7 +36,7 @@ export function parsePrice(str) {
 // resets the DOM input's content mid-edit, which snaps the caret to the
 // end — you can't backspace or type in the middle without it jumping.
 // Instead this keeps its own raw text buffer while focused (no reformatting
-// as you type) and only parses to pence + reformats on blur.
+// as you type) and reformats on blur; the pence go up as they are typed.
 export function PriceInput({ pence, onChange, className, ...props }) {
   const [text, setText] = useState(pence == null ? '' : (pence / 100).toFixed(2))
   const focused = useRef(false)
@@ -52,12 +52,13 @@ export function PriceInput({ pence, onChange, className, ...props }) {
       inputMode="decimal"
       value={text}
       onFocus={(e) => { focused.current = true; props.onFocus?.(e) }}
-      onChange={(e) => setText(e.target.value)}
+      // It counts as it is typed, so Save and Publish never miss the last price (outstanding 757).
+      onChange={(e) => { setText(e.target.value); const n = parsePrice(e.target.value); if (n !== pence) onChange(n) }}
       onBlur={(e) => {
         focused.current = false
         const parsed = parsePrice(e.target.value)
         setText(parsed == null ? '' : (parsed / 100).toFixed(2))
-        onChange(parsed)
+        if (parsed !== pence) onChange(parsed)
         props.onBlur?.(e)
       }}
       className={className}
