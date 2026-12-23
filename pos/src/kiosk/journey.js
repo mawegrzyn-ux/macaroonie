@@ -17,6 +17,12 @@
 // as cut short the next time the kiosk opens). The design can switch it off
 // (behaviour.record_journeys). Previews never record.
 //
+// What the guest saw is kept by name, not copied: the config's `copies` (the
+// design's copy and the menu releases it was made from, kioskConfig() in the
+// API, migration 396) as the visit starts, and in the view the menus on at the
+// time and the dishes sold out. A playback loads the same ones. The config
+// changing once the guest is past the start screen is noted (copies_changed).
+//
 // Replay: the kiosk opened with &replay=1 (store.js bootReplay()) takes the
 // player's kiosk.replay messages: the view goes into the store
 // (replayView()), screens' own state comes back through useJourneyState(),
@@ -27,7 +33,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ulid } from '@shared/pos/ids.js'
 import { diffView } from '@shared/kioskJourney.js'
 import { basketCheck, KIOSK_LANGUAGES, kioskBox } from '@shared/kiosk.js'
-import { configItem } from '@shared/pos/offers.js'
+import { configItem, soldOutMap } from '@shared/pos/offers.js'
 import { APP_VERSION } from '../lib/transport.js'
 import { getState, subscribeKiosk, kioskApi, kioskSections, replayView, orderEntries, orderCharges } from './store.js'
 
@@ -126,6 +132,9 @@ export function viewOf(s) {
     // Order flows (migration 236): what the guest took off, the prompt showing.
     flowsOff: Object.keys(s.flowsOff || {}),
     prompt: s.prompt ? { ids: [...s.prompt.ids], added: { ...s.prompt.added }, paused: !!s.prompt.paused } : null,
+    // The menus on for this guest (null = every menu) and what is sold out.
+    menus: s.menuIds ? [...s.menuIds] : null,
+    off: [...soldOutMap(s.config).keys()].sort(),
   }
   for (const [k, v] of Object.entries(ui)) view['ui:' + k] = v
   return view
@@ -174,9 +183,23 @@ function open(s) {
       stream_id: s.config?.stream?.id || null,
       config_version: s.config?.version ? String(s.config.version).slice(0, 80) : null,
       app_version: APP_VERSION,
+      copies: s.config?.copies || null,
+      copies_changed: false,
     },
   }
   addNames(rec, view, s)
+  saveSoon()
+}
+
+// The design or a menu changed on the kiosk since the visit opened. Still on
+// the start screen, the guest goes on with the new ones; further in, the visit
+// plays back with those it started with, and says so.
+function noteCopies(s) {
+  const now = s.config?.copies || null
+  const was = rec.meta.copies
+  if (rec.meta.copies_changed || now === was || JSON.stringify(now) === JSON.stringify(was)) return
+  if (rec.view.screen === 'start') rec.meta.copies = now
+  else rec.meta.copies_changed = true
   saveSoon()
 }
 
@@ -194,6 +217,7 @@ function push(ev) {
 
 function note() {
   const s = getState()
+  noteCopies(s)
   const view = viewOf(s)
   const diff = diffView(rec.view, view)
   if (!diff) return
@@ -359,10 +383,25 @@ function onScroll(e) {
 }
 
 // The window and the kiosk's box in it (viewport.js: bars when the screen
-// isn't the design's shape), so a replay draws both as they were.
+// isn't the design's shape), so a replay draws both as they were; and what
+// the screen really is: its own pixels (p) and the zoom the page has (z).
 function vpEvent(t) {
   const b = kioskBox(window.innerWidth, window.innerHeight, getState().config?.design?.screen)
-  return { t, k: 'vp', w: window.innerWidth, h: window.innerHeight, b: [b.x, b.y, b.w, b.h] }
+  return { t, k: 'vp', w: window.innerWidth, h: window.innerHeight, b: [b.x, b.y, b.w, b.h], ...screenFacts() }
+}
+
+/**
+ * The device's screen in its own pixels, turned the way the page is, and the
+ * zoom the page really has: what the browser says, not what viewport.js asks
+ * for, which a computer's browser ignores. Left off where it can't be told.
+ */
+export function screenFacts(w = window) {
+  const dpr = Number(w.devicePixelRatio) || 1
+  const side = [w.screen?.width, w.screen?.height].map(n => Math.round((Number(n) || 0) * dpr))
+  // Some tablets give their upright size both ways round.
+  const p = (w.innerWidth > w.innerHeight) === (side[0] > side[1]) ? side : side.reverse()
+  const z = Number(w.visualViewport?.scale) || 0
+  return { ...(p[0] && p[1] ? { p } : {}), ...(z > 0 ? { z: Math.round(z * 1000) / 1000 } : {}) }
 }
 
 function onResize() {

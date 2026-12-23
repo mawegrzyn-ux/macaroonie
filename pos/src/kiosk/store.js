@@ -418,13 +418,14 @@ export function nextMenuAt(config) {
   return nextStart(config.menus || [], venueNow(config.venue?.timezone || 'Europe/London'))
 }
 
-/** No menu is on now (not in a preview): the kiosk doesn't take orders. */
-export const noMenuOn = (s = state) => !s.preview && Array.isArray(s.menuIds) && !s.menuIds.length
+/** No menu is on now (not in a preview; a visit played back: then): the kiosk doesn't take orders. */
+export const noMenuOn = (s = state) => (!s.preview || s.replay) && Array.isArray(s.menuIds) && !s.menuIds.length
 
 // The menus on now, looked at again while nobody is ordering (the start
 // screen): the next guest gets the menus on when they start.
 function refreshMenus() {
-  if (state.screen !== 'start' || !state.config) return
+  // A visit played back keeps the menus the guest had (replayView()).
+  if (state.screen !== 'start' || !state.config || state.replay) return
   const ids = menusOnNowFor(state.config)
   if (JSON.stringify(ids) !== JSON.stringify(state.menuIds)) setState({ menuIds: ids })
 }
@@ -503,14 +504,24 @@ export function restart(why) {
 /**
  * Show a moment of a recorded visit (replay mode): the view the recorder
  * kept (shared/kioskJourney.js). What the guest typed was never kept, only
- * how long it was: it shows as dots.
+ * how long it was: it shows as dots. The menus on for the guest and the
+ * dishes sold out then come with the view (visits from migration 396 on);
+ * without them every menu shows, and what is sold out now.
  */
 export function replayView(v = {}) {
-  const c = state.config
+  let c = state.config
+  if (c && Array.isArray(v.off)) {
+    // The same config object while the list is the same: what the screens work out from it is kept.
+    const off = v.off.join()
+    if (off !== (c.sold_out || []).map(x => x.item_id).join() || (c.sold_out || []).some(x => x.until)) {
+      c = { ...c, sold_out: v.off.map(id => ({ item_id: id, until: null })) }
+    }
+  }
   const dots = n => '\u2022'.repeat(Math.max(0, Math.min(40, Number(n) || 0)))
   const langs = c?.design?.languages
   const r = v.result
   setState({
+    config: c, menuIds: Array.isArray(v.menus) ? v.menus : null,
     screen: v.screen || 'start', section: v.section ?? null, orderType: v.orderType ?? null,
     lang: langs?.enabled?.includes(v.lang) ? v.lang : langs?.source || 'en',
     reach: !!v.reach, prefs: cleanPrefs(v.prefs || {}),

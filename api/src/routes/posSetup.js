@@ -1425,7 +1425,7 @@ export default async function posSetupRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       await checkDesign(tx, req.tenantId, id)
       const [d] = await tx`
-        UPDATE kiosk_designs SET name = ${body.name}, settings = ${tx.json(await ownDesign(tx, req.tenantId, body.settings))}, updated_at = now()
+        UPDATE kiosk_designs SET name = ${body.name}, settings = ${tx.json(await ownDesign(tx, req.tenantId, body.settings))}, updated_at = now(), updated_by = ${by(req)}
          WHERE id = ${id} AND tenant_id = ${req.tenantId}
          RETURNING id, name, settings, created_at, updated_at`
       await kiosksChanged(tx, req.tenantId)

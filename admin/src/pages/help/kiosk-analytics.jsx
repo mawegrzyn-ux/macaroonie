@@ -36,7 +36,8 @@ export function Section() {
       <H3>The analytics overview</H3>
       <P>
         Pick <strong>Today</strong>, <strong>7 days</strong>, <strong>30 days</strong> or your own days (up to 92),
-        and optionally one kiosk or one design. Days follow the venue&apos;s time.
+        and optionally one kiosk or one design. Days follow the venue&apos;s time. Every visit in the days counts,
+        however many there are.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Tiles</strong>: visits, how many ordered (and the share of visits), orders taken and the average order, how long ordering takes, visits that gave up with something in the order (and what was left in it), touches per visit (and the share on things that don&apos;t answer: a button that looks tappable but isn&apos;t), and how many used the allergens screen and the reach button.</li>
@@ -52,14 +53,17 @@ export function Section() {
       <P>
         The <strong>Visits</strong> tab lists visits newest first, with the kiosk, how it ended, how long it took,
         the order (or what was left in it) and the touches; filter by how it ended. Tap a visit to play it back: the
-        kiosk is shown as the guest saw it (with the design and menu), each touch as a ring where the finger landed
+        kiosk is shown as the guest saw it, with the design and the menu it had then, each touch as a ring where the finger landed
         (red: a touch on nothing that answers), scrolling put back where the guest scrolled.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Play</strong> / <strong>Pause</strong>, the slider to jump to any moment, step back and forward, speeds 1x to 8x, and <strong>Skip long pauses</strong> (on unless you untick it: a pause of more than a couple of seconds plays as a short one).</li>
         <li>The <strong>Steps</strong> list says what happened in words (&quot;Opened Wings&quot;, &quot;Touched Lemon pepper&quot;, &quot;Added 2 x Wings&quot;, &quot;Removed Fries&quot;, &quot;Left Burger without adding it&quot;, &quot;Touched nothing that answers&quot;, &quot;Typed on the keyboard&quot;), with the time and how long the guest stayed on each step. Tap a step to jump there.</li>
-        <li><strong>This visit</strong> sums it up: how it ended, the order, dishes added, when the first dish was added, touches, the language.</li>
-        <li>The playback uses the design and the menu as they are now: a note says when the design has changed since the visit (or was deleted: the kiosk&apos;s design now is used). Dishes and prices show as the menu is now: a dish taken off the menu since doesn&apos;t show in the playback (a note under it says so), but the steps still name it.</li>
+        <li><strong>This visit</strong> sums it up: how it ended, the order, dishes added, when the first dish was added, touches, the kiosk&apos;s screen and the language.</li>
+        <li>The playback shows the design, the menus, the dishes, their prices and what was sold out <strong>as the guest saw them</strong>, even if you have changed or deleted the design, or taken a dish off the menu, since. A few things are always as they are now: offers, bags and charges an order flow adds, the ways to pay, and how an option group is laid out. So the total on the playback&apos;s order can differ; what the guest paid or left is under <strong>This visit</strong>. A picture deleted from Media since doesn&apos;t show.</li>
+        <li>If you saved the design or published a menu while the guest was ordering, a note says so: the visit plays back with what they started with. If a whole menu has been deleted since, a note says its dishes don&apos;t show.</li>
+        <li><strong>Screen</strong> (under This visit) is the kiosk&apos;s screen in its own pixels, the size the kiosk was laid out at, and the zoom when it isn&apos;t 100%, for example <em>1200 x 1920 pixels, laid out as 1201 x 1922, shown at 67%</em>. It helps when a kiosk looks too small or has bars at the sides (Kiosk designer, Screen).</li>
+        <li>Visits recorded before the kiosk kept this (up to late December 2026) play back with the design and the menu as they are now, and a note says so: a dish taken off since doesn&apos;t show, but the steps still name it.</li>
         <li>The playback can&apos;t be touched and never sends anything. Visits are played back for 90 days; after that only their summary (in the list and the overview) is kept, for 400 days.</li>
       </ul>
     </section>

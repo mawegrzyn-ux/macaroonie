@@ -223,9 +223,11 @@ export async function loadTillStaff(tx, tenantId, venueId, { signIn = false } = 
  * The menus a venue's till shows, live versions (migration 165): those its
  * revenue streams name, else every menu shown to guests that it can use.
  * version 'draft' is only for kiosk previews (the menu with changes not
- * published yet); tills and kiosks always get 'live'.
+ * published yet); tills and kiosks always get 'live'. releaseIds is only for
+ * a kiosk visit played back: those releases, whatever the streams name now.
  */
-export async function tillMenus(tx, tenantId, venueId, streams, version = 'live') {
+export async function tillMenus(tx, tenantId, venueId, streams, version = 'live', releaseIds = null) {
+  if (releaseIds) return loadMenuVersions(tx, tenantId, { releaseIds })
   const named = [...new Set(streams.flatMap(r => r.menu_ids || []))]
   return named.length
     ? loadMenuVersions(tx, tenantId, { menuIds: named, venueId, version })
@@ -235,7 +237,7 @@ export async function tillMenus(tx, tenantId, venueId, streams, version = 'live'
 /**
  * The menus of these revenue streams as a till or kiosk carries them:
  * { menus: [{ id, name, sections: [{ id, title, ..., item_ids }] }], items: { id: item },
- *   section_items, dietary }. Sections hidden everywhere stay off. Every
+ *   section_items, dietary, release_ids }. Sections hidden everywhere stay off. Every
  * dish carries its menu's option display settings (no price on £0 options,
  * unpriced options left out: variant_rules, read by posChoices() as online
  * ordering reads them), so tills and kiosks show the options the menu does.
@@ -250,9 +252,13 @@ export async function tillMenus(tx, tenantId, venueId, streams, version = 'live'
  * Tax settings travel with each dish (dish, section, menu), trimmed to this
  * venue; the till works the rate out per check (shared/tax.js), since the
  * order type and revenue stream decide it.
+ * releaseIds (a kiosk visit played back): exactly those menu releases; pass
+ * no channel with them, or a menu switched off there since is left out.
+ * release_ids in the answer: the releases the menus were read from.
  */
-export async function tillMenuData(tx, tenantId, venueId, streams, { guest = false, allStreams = streams, version = 'live', channel = null, keepIds = null, pictureIds = null } = {}) {
+export async function tillMenuData(tx, tenantId, venueId, streams, { guest = false, allStreams = streams, version = 'live', channel = null, keepIds = null, pictureIds = null, releaseIds = null } = {}) {
   const menus = []
+  const releases = []
   const items = {}
   const hiddenMenus = {}
   let dietary = []
@@ -261,8 +267,9 @@ export async function tillMenuData(tx, tenantId, venueId, streams, { guest = fal
   // 'kiosk') each menu carries its times there (null = any time) and a menu
   // that is off there is left out.
   const times = channel ? await channelMenuTimes(tx, tenantId, venueId, channel) : {}
-  for (const full of await tillMenus(tx, tenantId, venueId, streams, version)) {
+  for (const full of await tillMenus(tx, tenantId, venueId, streams, version, releaseIds)) {
     if (times[full.id] === false) continue
+    if (full.release_id) releases.push(full.release_id)
     const menuTax = taxForVenue(full.tax, venueId, streamIds)
     const rules = variantRules(full)
     dietary = full.dietary_tags || dietary
@@ -328,7 +335,7 @@ export async function tillMenuData(tx, tenantId, venueId, streams, { guest = fal
     }
   }
   for (const [id, menuIds] of Object.entries(hiddenMenus)) if (items[id]) items[id].hidden_menu_ids = menuIds
-  return { menus, items, section_items: sectionItems, dietary }
+  return { menus, items, section_items: sectionItems, dietary, release_ids: releases }
 }
 
 /**

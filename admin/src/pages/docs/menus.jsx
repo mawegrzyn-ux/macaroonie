@@ -285,7 +285,7 @@ export function Section() {
         in Start.jsx shows the <Mono>k-closed</Mono> card with <Mono>data-why=&quot;menus&quot;</Mono>) and{' '}
         <Mono>nextMenuAt(config)</Mono> says when it opens; words <Mono>no_menu_title</Mono>,{' '}
         <Mono>no_menu_back_at</Mono>, <Mono>no_menu_later</Mono> in the nine languages. A journey&apos;s playback
-        uses <Mono>kioskSections(config, null)</Mono>.
+        shows the menus the visit recorded (its view&apos;s <Mono>menus</Mono>), or every menu for one without them.
       </P>
       <P>
         <strong>Admin</strong>: <Mono>MenuTimes.jsx</Mono> keeps the whole venue as a draft (venue in{' '}
