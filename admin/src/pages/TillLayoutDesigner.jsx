@@ -127,6 +127,7 @@ import {
 import { chargeValueText } from '@shared/pos/charges.js'
 import { timesLabel } from '@shared/menuTimes.js'
 import { heatShare, heatColour, heatInk, TAPS_KEEP_DAYS } from '@shared/pos/tillTaps.js'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 // Screens to preview on: the till's top bar takes 64 px, the layout the rest.
 // A layout made for a phone previews on the phone screens (upright: a
@@ -349,6 +350,9 @@ export default function TillLayoutDesigner() {
     return { sections, items }
   }, [setup])
 
+  const dirty = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify({ name: saved.name, layout: normaliseTillLayout(saved.layout) })
+  useUnsavedWork(canManage && dirty)
+
   if (isLoading || !draft) {
     return (
       <div className="flex flex-col h-full">
@@ -359,7 +363,6 @@ export default function TillLayoutDesigner() {
   }
 
   const layout = draft.layout
-  const dirty = JSON.stringify(draft) !== JSON.stringify({ name: saved.name, layout: normaliseTillLayout(saved.layout) })
   const problems = layoutProblems(layout)
   const warnings = layoutWarnings(layout)
   const sel = layout.zones.find(z => z.id === selId) || null

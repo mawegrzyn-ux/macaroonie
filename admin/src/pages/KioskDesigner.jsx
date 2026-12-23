@@ -59,6 +59,7 @@ import {
 } from '@/components/pos/shared'
 import { kioskDesign } from '@/components/pos/KiosksSection'
 import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const FONTS = [SYSTEM_FONT, ...KIOSK_FONTS]
 // Screens the preview can try the design on (Try on): each upright, in the
@@ -1966,6 +1967,7 @@ export default function KioskDesigner() {
 
   const design = useMemo(() => (draft ? normaliseDesign(draft.settings) : null), [draft?.settings]) // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!draft && keyOf(draft) !== savedKey
+  useUnsavedWork(canManage && dirty)
   // Read only while Pepper writes: its answer replaces the draft (a key typed
   // into a locked box changes nothing).
   const writingNow = useRef(false)

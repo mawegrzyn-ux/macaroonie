@@ -4,10 +4,14 @@
 // (InstallerShell, /install) or 'bare' (no shell). Paths are relative to the
 // shell's own path, as they were in main.jsx.
 
+import { lazy, Suspense } from 'react'
 import KioskAnalytics from '@/pages/KioskAnalytics'
-import KioskDesigner from '@/pages/KioskDesigner'
+import { LoadingPage } from './lib/LoadingPage'
+// Its own chunk, loaded when it opens: the main bundle stays under the service
+// worker's precache limit (vite.config.js maximumFileSizeToCacheInBytes).
+const KioskDesigner = lazy(() => import('@/pages/KioskDesigner'))
 
 export const routes = [
   { path: 'pos/kiosk-analytics', shell: 'office', element: <KioskAnalytics /> },
-  { path: 'pos/kiosk-designs/:id', shell: 'office', element: <KioskDesigner /> },
+  { path: 'pos/kiosk-designs/:id', shell: 'office', element: <Suspense fallback={<LoadingPage />}><KioskDesigner /></Suspense> },
 ]

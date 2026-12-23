@@ -376,7 +376,7 @@ export function Section() {
           ['walkInAsk({ date, time, startMs, today, nowMs }) in walkInAsk.js', 'Walk In for a time more than 30 minutes (WALK_IN_NOW_MINS) from now, either way', 'NewBookingModal: the slot step and Manual allocation'],
           ['statusAsk(booking, next) in statuses.js', 'Cancelled only. PATCH /bookings/:id/status then queues the cancellation email (none with no guest_email), frees the table, cancels an open deposit request and refunds nothing', 'BookingDrawer (the Bookings page, the Timeline, Pepper\'s booking form) and the Bookings list\'s row menu. The phone has its own second tap for Cancelled and No show'],
           ['dayOffAsk({ day, dow, isOpen, exceptions, today }) in scheduleAsk.js', 'Switching a weekday off (PUT /venues/:id/schedule/template/:dow). Names an exception that keeps the day open', 'Schedule: DayCard'],
-          ['exceptionDayOffAsk({ day, isOpen, name }) in scheduleAsk.js', 'Switching an exception\'s day off: a closed exception day does not fall back to the weekly template', 'Schedule: ExceptionDayCard'],
+          ['exceptionDayAsk({ day, template, name }) in scheduleAsk.js', 'Switching an exception\'s open day off (a closed exception day does not fall back to the weekly template), and giving a day that has no template its own (with no sitting yet it has no times). Off with no sitting, or on with sittings, is one tap', 'Schedule: ExceptionDayCard'],
         ]}
       />
       <P>Test: <Mono>api/test/bookings-one-tap.test.mjs</Mono> (the rules, and that their words are what the server does).</P>

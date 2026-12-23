@@ -63,6 +63,7 @@ import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAs
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { wroteWords } from '@shared/screenAssist.js'
 import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const ICONS = {
   heading: Heading, text: Type, menu: ListOrdered, dish: Star, price: PoundSterling,
@@ -293,6 +294,7 @@ export default function ScreenDesigner() {
   // though nothing in it was edited.
   const kitUnsaved = Object.keys(kitOf).some(bid => bid in savedKit && savedKit[bid] !== kitOf[bid])
   const dirty = edited || kitUnsaved
+  useUnsavedWork(canManage && dirty)
   const drawn = b => (b.type === 'tech_status' ? { ...b, opts: { ...(b.opts || {}), kit: kitOf[b.id] === true } } : b)
 
   // Videos show a still frame while you edit and play only after Play is pressed.

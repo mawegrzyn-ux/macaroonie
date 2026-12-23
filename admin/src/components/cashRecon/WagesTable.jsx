@@ -24,17 +24,19 @@
 // Layout follows the space it's given (ResizeObserver): a table row per
 // person from 640px, a card per person below that.
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, subWeeks, parseISO } from 'date-fns'
 import { Check, Loader2, Plus, Trash2, Copy, Star, X, AlertTriangle } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 import { splitPay } from '@shared/payMethod.js'
 import {
   fmt, parseNum, getMonday, isoWeekDates, staffRateLabel, wageEntryForStaff, defaultWageEntries, leftBeforeWeek, PaidDaySelect,
 } from '@/pages/CashRecon'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const WIDE_MIN = 640
 
@@ -197,6 +199,7 @@ export function WeekWagesEditor({
   const weekNotes = notesDraft ?? (wagesData?.notes ?? '')
   const dirty = draft !== null || notesDraft !== null
   const canSave = dirty || (isNew && rows.length > 0)
+  useUnsavedWork(dirty && !readOnly)
   const staffById = useMemo(() => Object.fromEntries((config?.staff ?? []).map(s => [s.id, s])), [config])
 
   const days = isoWeekDates(weekStart)
@@ -208,26 +211,57 @@ export function WeekWagesEditor({
     return { value: wk, label: `w/c ${format(parseISO(wk), 'd MMM yyyy')}${i === 0 ? ' (last week)' : ''}` }
   }), [weekStart])
 
-  function edit(next) { setDraft(next); setNotice(null) }
-  function update(idx, patch) { edit(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r))) }
-
   // Typing a total makes the row a fixed amount (hours x rate no longer apply)
-  // and refills Bank from the person's pay method.
-  function setTotal(idx, v) {
-    const r = rows[idx]
+  // and refills Bank from the person's pay method. Pepper's pay is placed by the same rules.
+  function totalPatch(r, v) {
     const staff = r.staff_id ? staffById[r.staff_id] : null
     const patch = { total: v, entry_type: 'fixed', hours: '', rate: '' }
     if (staff) {
       const { bank } = splitPay(parseNum(v), staff.pay_method, staff.bank_amount)
       patch.bank_amount = bank > 0 ? bank.toFixed(2) : ''
     }
-    update(idx, patch)
+    return patch
   }
-  function setPaid(idx, v) {
-    const r = rows[idx]
-    const paid = parseNum(v) > 0
-    update(idx, { cash_amount: v, paid_date: paid ? (r.paid_date || payDay) : null })
+  function paidPatch(r, v) {
+    return { cash_amount: v, paid_date: parseNum(v) > 0 ? (r.paid_date || payDay) : null }
   }
+
+  // Pepper's pay in a form sheet it filled (open_form's wages values): put into
+  // the unsaved draft once, when the week has loaded, each row marked until
+  // the person changes it or presses OK. Nothing is saved until Save.
+  const fill = useFormFill()
+  const placed = useRef(false)
+  const payKey = r => 'pay:' + r.staff_id
+  const pepperRow = r => !!fill && !!r.staff_id && (fill.values?.pay ?? []).some(p => p.staff_id === r.staff_id) && fill.filled(payKey(r))
+  useEffect(() => {
+    const pay = fill?.values?.pay
+    if (placed.current || readOnly || !pay?.length || wagesData === undefined || !config || draft !== null) return
+    placed.current = true
+    let next = [...baseRows]
+    for (const p of pay) {
+      let idx = next.findIndex(r => r.staff_id === p.staff_id)
+      if (idx < 0) {
+        const member = staffById[p.staff_id]
+        if (!member) continue
+        next = [...next, toRow(wageEntryForStaff(member))]
+        idx = next.length - 1
+      }
+      let r = next[idx]
+      if (p.total != null) r = { ...r, ...totalPatch(r, String(p.total)) }
+      if (p.paid != null) r = { ...r, ...paidPatch(r, String(p.paid)) }
+      next[idx] = r
+    }
+    setDraft(next)
+  }, [fill, readOnly, wagesData, config, draft, baseRows, staffById, payDay])
+
+  function edit(next) { setDraft(next); setNotice(null) }
+  function update(idx, patch) {
+    if (rows[idx] && pepperRow(rows[idx])) fill.clear(payKey(rows[idx]))
+    edit(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)))
+  }
+
+  function setTotal(idx, v) { update(idx, totalPatch(rows[idx], v)) }
+  function setPaid(idx, v) { update(idx, paidPatch(rows[idx], v)) }
   const cashDueStr = r => (cashDueOf(r) > 0 ? cashDueOf(r).toFixed(2) : '')
   function payInFull(idx) {
     const r = rows[idx]
@@ -396,14 +430,16 @@ export function WeekWagesEditor({
 
   function nameCell(r, big = false) {
     const staff = r.staff_id ? staffById[r.staff_id] : null
+    const mine = pepperRow(r)
     return (
-      <span className="min-w-0">
+      <span className={cn('min-w-0 block rounded', filledClass(fill, payKey(r), mine))} data-pepper={mine ? 'yes' : undefined}>
         <span className={cn('block truncate', big ? 'text-base font-semibold' : 'text-sm font-medium')} title={r.name}>{r.name}</span>
         {!r.staff_id && <span className="block text-[10px] text-muted-foreground">one-off</span>}
         {!showBank && parseNum(r.bank_amount) > 0 && (
           <span className="block text-[10px] text-muted-foreground">{fmt(parseNum(r.bank_amount))} by bank</span>
         )}
         {staff && staff.is_active === false && <span className="block text-[10px] text-muted-foreground">inactive</span>}
+        <FilledMark fill={fill} k={payKey(r)} has={mine} />
       </span>
     )
   }

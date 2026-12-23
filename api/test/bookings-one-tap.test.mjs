@@ -22,7 +22,7 @@ import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
 import { walkInAsk, WALK_IN_NOW_MINS } from '../../admin/src/components/bookings/walkInAsk.js'
 import { statusAsk, statusChoices, SELECTABLE_STATUSES } from '../../admin/src/components/bookings/statuses.js'
-import { dayOffAsk, exceptionDayOffAsk, keepsDayOpen } from '../../admin/src/components/bookings/scheduleAsk.js'
+import { dayOffAsk, exceptionDayAsk, keepsDayOpen } from '../../admin/src/components/bookings/scheduleAsk.js'
 
 const { processEmailJob } = await import('../src/jobs/emailWorker.js')
 const { notificationQueue } = await import('../src/jobs/queues.js')
@@ -249,7 +249,17 @@ test('4: 743: what the cancel question says is what cancelling does', async () =
 test('5: 746: a day switched off asks, a day switched on does not', () => {
   // Switching on is one tap, both switches.
   assert.equal(dayOffAsk({ day: 'Monday', dow: 1, isOpen: false }), null)
-  assert.equal(exceptionDayOffAsk({ day: 'Friday', isOpen: false, name: 'Zqx New year' }), null)
+  const lunch = [{ opens_at: '12:00:00' }]
+  assert.equal(exceptionDayAsk({ day: 'Friday', template: { is_open: false, sittings: lunch }, name: 'Zqx New year' }), null, 'back on with its sittings')
+  assert.equal(exceptionDayAsk({ day: 'Friday', template: { is_open: false, sittings: [] }, name: 'Zqx New year' }), null, 'closed before and after')
+  assert.equal(exceptionDayAsk({ day: 'Friday', template: { is_open: true, sittings: [] }, name: 'Zqx New year' }), null, 'with no sitting it was closed already')
+  // A day that used the weekly times is closed until it has a sitting of its own.
+  assert.deepEqual(exceptionDayAsk({ day: 'Friday', template: null, name: 'Zqx New year' }), {
+    title: 'Give Fridays their own times in "Zqx New year"?',
+    text: "They stop using the usual weekly times, and guests can't book Fridays in these dates until you add a sitting. Bookings already made stay as they are.",
+    yes: 'Yes, set their own times',
+    no: 'Keep the weekly times',
+  })
 
   assert.deepEqual(dayOffAsk({ day: 'Monday', dow: 1, isOpen: true }), {
     title: 'Close every Monday?',
@@ -284,7 +294,7 @@ test('5: 746: a day switched off asks, a day switched on does not', () => {
   assert.doesNotMatch(dayOffAsk({ day: 'Monday', dow: 1, isOpen: true, exceptions, today }).text, /except/)
 
   // An exception's own day switch: it closes, it does not go back to the weekly times.
-  assert.deepEqual(exceptionDayOffAsk({ day: 'Friday', isOpen: true, name: 'Zqx New year' }), {
+  assert.deepEqual(exceptionDayAsk({ day: 'Friday', template: { is_open: true, sittings: lunch }, name: 'Zqx New year' }), {
     title: 'Close Fridays in "Zqx New year"?',
     text: "Guests can't book Fridays in these dates, not even at the usual weekly times. Bookings already made stay as they are.",
     yes: 'Yes, close Fridays',
@@ -327,4 +337,14 @@ test('6: 746: what the day switch questions say is what the switches do', async 
   await ok(owner.put(`${S}/template/${dow}`, { is_open: true, slot_interval_mins: 15 }), 'day on')
   assert.equal(await guestTimes(D1), weekly, 'switched back on, the times return')
   assert.equal(await guestTimes(D2), 0, 'the exception\'s closed day does not go back to the weekly times')
+
+  // A day of an exception that uses the weekly times, switched on: closed until it has a sitting, as the question says.
+  await owner.delete(`${S}/exceptions/${ex.id}`)
+  const bare = await ok(owner.post(`${S}/exceptions`, { name: 'Zqo Bare week', date_from: D2, date_to: addDays(D2, 6), is_closed: false }), 'exception')
+  assert.equal(await guestTimes(D2), weekly, 'no times of its own: the weekly ones')
+  assert.match(exceptionDayAsk({ day, template: null, name: 'Zqo Bare week' }).text, /until you add a sitting/)
+  await ok(owner.put(`${S}/exceptions/${bare.id}/template/${dow}`, { is_open: true, slot_interval_mins: 15 }), 'on')
+  assert.equal(await guestTimes(D2), 0, 'closed until a sitting is added')
+  await ok(owner.post(`${S}/exceptions/${bare.id}/template/${dow}/sittings`, { opens_at: '17:00', closes_at: '20:00', name: 'Evening', default_max_covers: 40 }), 'sitting')
+  assert.equal(await guestTimes(D2), own, 'open again with it')
 })

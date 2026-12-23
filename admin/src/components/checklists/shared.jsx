@@ -12,7 +12,7 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
-import { useFormFill } from '@/components/forms/fill'
+import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 
 const NOTES_AUTOSAVE_DEBOUNCE_MS = 800
 
@@ -109,7 +109,17 @@ export function ChecklistRunPanel({ template, date, onClose, hideHeader = false,
     },
   })
 
+  // Pepper's ticks (open_form's checklist values): the task is marked, not
+  // ticked, until the person presses OK or ticks it themselves (both save).
+  const pepperTicks = new Set((fill?.values?.ticked ?? []).map(t => t.id))
+  const pepperTick = id => pepperTicks.has(id) && !checks[id] && fill.filled('ticked:' + id)
+
+  // Pepper's notes show in an empty box, marked, until OK saves them or the person types.
+  const pepperNotes = !readOnly && fill?.values?.notes && fill.filled('notes') && !notes ? fill.values.notes : null
+
   function toggleCheck(itemId, checked) {
+    // Ticking a task Pepper marked is the person's own tick: the mark goes and it saves.
+    if (pepperTick(itemId)) fill.clear('ticked:' + itemId)
     const nextChecks = { ...checks, [itemId]: checked }
     setChecks(nextChecks)
     save.mutate({ checksOverride: nextChecks })
@@ -194,23 +204,36 @@ export function ChecklistRunPanel({ template, date, onClose, hideHeader = false,
           )}
 
           <ul className="border rounded-lg divide-y mb-3">
-            {(data?.items ?? []).map(it => (
-              <li key={it.id}>
-                <label className={cn('flex items-start gap-3 px-3 py-3 touch-manipulation min-h-[48px]', readOnly ? 'cursor-default' : 'cursor-pointer')}>
-                  <input type="checkbox" checked={!!checks[it.id]} disabled={readOnly}
-                    onChange={e => toggleCheck(it.id, e.target.checked)}
-                    className="mt-0.5 w-5 h-5 shrink-0 touch-manipulation" />
-                  <span className="text-sm leading-snug">{it.label}</span>
-                </label>
-              </li>
-            ))}
+            {(data?.items ?? []).map(it => {
+              const mine = !readOnly && pepperTick(it.id)
+              return (
+                <li key={it.id} className={cn('flex flex-wrap items-center gap-x-2', filledClass(fill, 'ticked:' + it.id, mine))}>
+                  <label className={cn('flex-1 flex items-start gap-3 px-3 py-3 touch-manipulation min-h-[48px]', readOnly ? 'cursor-default' : 'cursor-pointer')}>
+                    <input type="checkbox" checked={!!checks[it.id]} disabled={readOnly}
+                      onChange={e => toggleCheck(it.id, e.target.checked)}
+                      className="mt-0.5 w-5 h-5 shrink-0 touch-manipulation" />
+                    <span className="text-sm leading-snug">{it.label}</span>
+                  </label>
+                  <FilledMark fill={fill} k={'ticked:' + it.id} has={mine} className="px-3 pb-2"
+                    onAccept={() => {
+                      const nextChecks = { ...checks, [it.id]: true }
+                      setChecks(nextChecks)
+                      save.mutate({ checksOverride: nextChecks })
+                    }} />
+                </li>
+              )
+            })}
           </ul>
 
-          <label className="block text-xs font-medium mb-1">Notes</label>
-          <textarea value={notes} readOnly={readOnly}
-            onChange={e => handleNotesChange(e.target.value)} onBlur={readOnly ? undefined : flushNotes}
+          <label className="flex flex-wrap items-center gap-2 text-xs font-medium mb-1">Notes
+            <FilledMark fill={fill} k="notes" has={!!pepperNotes}
+              onAccept={() => { setNotes(pepperNotes); save.mutate({ notesOverride: pepperNotes }) }} />
+          </label>
+          <textarea value={pepperNotes ?? notes} readOnly={readOnly}
+            onChange={e => { if (pepperNotes) fill.clear('notes'); handleNotesChange(e.target.value) }}
+            onBlur={readOnly || pepperNotes ? undefined : flushNotes}
             rows={2}
-            className="w-full border rounded px-3 py-2 text-sm bg-background resize-none mb-4" />
+            className={cn('w-full border rounded px-3 py-2 text-sm bg-background resize-none mb-4', filledClass(fill, 'notes', !!pepperNotes))} />
 
           {save.error && (
             <p className="text-sm text-destructive">{save.error.body?.error || save.error.message}</p>

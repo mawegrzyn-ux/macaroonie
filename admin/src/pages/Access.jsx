@@ -103,6 +103,9 @@ export default function Access() {
 // lib/accessAsks.js); switching one on is a single tap.
 // ──────────────────────────────────────────────────────────
 
+// For a question's ref: shown whole as it opens. One function, so it runs once.
+const intoView = el => { el?.scrollIntoView({ block: 'nearest' }) }
+
 function ModulesPanel() {
   const api = useApi()
   const qc  = useQueryClient()
@@ -191,8 +194,9 @@ function ModulesPanel() {
                                 peer-checked:after:translate-x-5`, !isOwner && 'opacity-40')} />
               </label>
             </div>
+            {/* On a row at the foot of the screen the question is brought up from under it. */}
             {ask && (
-              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-switch-ask">
+              <div ref={intoView} className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-switch-ask">
                 <p className="text-sm w-full"><span className="font-medium">{ask.question}</span> {ask.detail}</p>
                 <button type="button" disabled={toggleGroup.isPending} data-testid="access-switch-yes"
                   onClick={() => toggleGroup.mutate({ key: g.key, is_enabled: false })}

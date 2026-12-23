@@ -12,7 +12,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { ConfirmDelete } from '@/components/staff/shared'
 import AskFirst from '@/components/bookings/AskFirst'
-import { dayOffAsk, exceptionDayOffAsk } from '@/components/bookings/scheduleAsk'
+import { dayOffAsk, exceptionDayAsk } from '@/components/bookings/scheduleAsk'
 import { venueToday } from '@/components/bookings/venueTime'
 import { cn, DAYS, INTERVALS } from '@/lib/utils'
 import { usePageVenue } from '@/components/layout/venue'
@@ -744,14 +744,18 @@ function ExceptionDayCard({ exc, dow, template, venueId }) {
       is_open:            !isOpen,
       slot_interval_mins: template?.slot_interval_mins ?? 15,
     }),
-    onSuccess: () => refreshSchedule(qc, 'exceptions', venueId),
+    onSuccess: () => {
+      refreshSchedule(qc, 'exceptions', venueId)
+      // Its own times from now on: the first one is what to fill in next.
+      if (!isOpen && !template?.sittings?.length) setAddingSitting(true)
+    },
   })
-  // Switching the day off asks first, as on the week's cards.
+  // Asked first when the tap closes the day to guests, either way it goes.
   const [asking, setAsking] = useState(false)
-  const offAsk = exceptionDayOffAsk({ day: DAYS[dow], isOpen, name: exc.name })
+  const ask = exceptionDayAsk({ day: DAYS[dow], template, name: exc.name })
   function tapSwitch() {
-    setAsking(!!offAsk)
-    if (!offAsk) toggleMutation.mutate()
+    setAsking(!!ask)
+    if (!ask) toggleMutation.mutate()
   }
 
   const addSittingMutation = useMutation({
@@ -823,8 +827,8 @@ function ExceptionDayCard({ exc, dow, template, venueId }) {
         </div>
       </div>
 
-      {asking && offAsk && (
-        <AskFirst ask={offAsk} testid={'exception-day-off-ask-' + dow} className="m-2"
+      {asking && ask && (
+        <AskFirst ask={ask} testid={'exception-day-ask-' + dow} className="m-2"
           onYes={() => { setAsking(false); toggleMutation.mutate() }} onNo={() => setAsking(false)} />
       )}
 

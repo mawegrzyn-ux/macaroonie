@@ -42,7 +42,7 @@ export function Section() {
         You will see 7 day cards (Monday–Sunday). For each day you want to customise:
       </P>
       <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
-        <li>Toggle the day <strong>Open</strong>.</li>
+        <li>Switch the day on. It asks first: from then on the day has only its own times, so guests can&apos;t book it on these dates until you add a sitting.</li>
         <li>Set the slot interval for that day.</li>
         <li>Add sittings with their own start/end times, cover cap, and doors-close time.</li>
       </ol>

@@ -41,6 +41,7 @@ import { previewHtml, PREVIEW_CSS } from '@shared/pos/ticketHtml.js'
 import { LOGO_WIDTHS, QR_WIDTHS, QR_LEVELS, QR_VALUES, qrValues, fillQrText, qrDensity, qrKeyLike, opBitmap, DOTS_PER_MM } from '@shared/pos/ticketGraphics.js'
 import { jobPrinterProblem } from '@shared/pos/printing.js'
 import { PicturePick } from '@/components/media/PicturePick'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const SIZE_OPTIONS = [{ value: 'normal', label: 'Normal' }, { value: 'tall', label: 'Tall' }, { value: 'big', label: 'Big' }]
 const ALIGN_OPTIONS = [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }]
@@ -86,6 +87,7 @@ export default function PrintDesigner() {
   const companyDirty = !!draft && !!design && JSON.stringify({ name: draft.name, layout: draft.layout }) !== JSON.stringify({ name: design.name, layout: design.layout })
   const venueDirty = !!where && JSON.stringify({ texts: variation.texts, hidden: variation.hidden }) !== JSON.stringify({ texts: savedVariation.texts || {}, hidden: savedVariation.hidden || [] })
   const dirty = companyDirty || venueDirty
+  useUnsavedWork(canManage && dirty)
 
   const save = useMutation({
     mutationFn: () => (where
