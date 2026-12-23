@@ -567,12 +567,17 @@ export default async function schedulesRoutes(app) {
   // ── Schedule exceptions ──────────────────────────────────
   // ══════════════════════════════════════════════════════════
 
+  // The GET, POST and PATCH answers name an exception's columns and return
+  // date_from and date_to as YYYY-MM-DD text, never JS Dates (CLAUDE.md
+  // rule 9; outstanding 499: the cards drew "01T00:00:00.000Z/03/2027").
   // ── GET /venues/:venueId/schedule/exceptions ──────────────
   // Returns all exceptions fully nested: day_templates → sittings → caps.
   app.get('/:venueId/schedule/exceptions', async (req) => {
     return withTenant(req.tenantId, async tx => {
       return tx`
-        SELECT e.*,
+        SELECT e.id, e.venue_id, e.tenant_id, e.name,
+               e.date_from::text AS date_from, e.date_to::text AS date_to,
+               e.is_closed, e.priority, e.created_at, e.updated_at,
                COALESCE(json_agg(
                  json_build_object(
                    'id',                 t.id,
@@ -623,7 +628,9 @@ export default async function schedulesRoutes(app) {
       VALUES
         (${req.params.venueId}, ${req.tenantId},
          ${body.name}, ${body.date_from}, ${body.date_to}, ${body.is_closed}, ${body.priority})
-      RETURNING *
+      RETURNING id, venue_id, tenant_id, name,
+                date_from::text AS date_from, date_to::text AS date_to,
+                is_closed, priority, created_at, updated_at
     `)
     return reply.code(201).send({ ...exc, day_templates: [] })
   })
@@ -640,7 +647,9 @@ export default async function schedulesRoutes(app) {
        WHERE id        = ${req.params.eid}
          AND venue_id  = ${req.params.venueId}
          AND tenant_id = ${req.tenantId}
-      RETURNING *
+      RETURNING id, venue_id, tenant_id, name,
+                date_from::text AS date_from, date_to::text AS date_to,
+                is_closed, priority, created_at, updated_at
     `)
     if (!row) throw httpError(404, 'Exception not found')
     return row
