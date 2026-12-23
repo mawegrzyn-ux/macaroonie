@@ -261,7 +261,7 @@ export function InvoiceLineNote({ inv, line, prices, onPrice, onUnlink }) {
       {prices && (
         <div className="flex flex-wrap items-center gap-2">
           <span>Invoice price per pack</span>
-          <NumInput value={inv.price} onChange={onPrice} className="h-9 w-24 text-xs" aria-label={'Invoice price of ' + line.item_name} />
+          <NumInput value={inv.price} onChange={onPrice} className="h-12 w-24 text-xs" aria-label={'Invoice price of ' + line.item_name} />
           {differs && (
             <span className={cn('px-1.5 py-0.5 rounded font-medium', inv.price > line.price ? 'bg-amber-100 text-amber-900' : 'bg-green-100 text-green-900')}>
               ordered at {money(line.price)} ({inv.price > line.price ? '+' : ''}{Math.round(((inv.price - line.price) / (line.price || 1)) * 100)}%)
@@ -283,11 +283,11 @@ export function PackFields({ value, onChange, baseUnit }) {
   return (
     <div className="space-y-1">
       <div className="grid grid-cols-[1.3fr_0.7fr_auto_0.9fr_auto] gap-2 items-center">
-        <input className={cn(inputCls, 'h-10')} value={v.name || ''} onChange={e => set('name', e.target.value)} aria-label="Pack name" placeholder="Case" />
-        <NumInput value={v.count} onChange={x => set('count', x)} className="h-10" aria-label="How many in the pack" />
+        <input className={cn(inputCls, 'h-12')} value={v.name || ''} onChange={e => set('name', e.target.value)} aria-label="Pack name" placeholder="Case" />
+        <NumInput value={v.count} onChange={x => set('count', x)} className="h-12" aria-label="How many in the pack" />
         <span className="text-sm text-muted-foreground">×</span>
-        <NumInput value={v.qty} onChange={x => set('qty', x)} className="h-10" aria-label="Size of each" placeholder="Size" />
-        <select className={cn(inputCls, 'h-10 w-auto')} value={units.includes(v.unit) ? v.unit : ''} onChange={e => set('unit', e.target.value)} aria-label="Unit">
+        <NumInput value={v.qty} onChange={x => set('qty', x)} className="h-12" aria-label="Size of each" placeholder="Size" />
+        <select className={cn(inputCls, 'h-12 w-auto')} value={units.includes(v.unit) ? v.unit : ''} onChange={e => set('unit', e.target.value)} aria-label="Unit">
           {!units.includes(v.unit) && <option value="">Unit…</option>}
           {units.map(u => <option key={u} value={u}>{UNITS[u].label}</option>)}
         </select>
@@ -354,11 +354,11 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
                   {x.item && !x.quote_id && <PackFields value={x.pack} baseUnit={x.item.base_unit} onChange={pack => set(x.key, { pack })} />}
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm">Arrived</span>
-                    <NumInput value={x.qty} onChange={q => set(x.key, { qty: q })} className="h-10 w-24" aria-label={'How many ' + x.description + ' arrived'} />
+                    <NumInput value={x.qty} onChange={q => set(x.key, { qty: q })} className="h-12 w-24" aria-label={'How many ' + x.description + ' arrived'} />
                     {prices && (
                       <>
                         <span className="text-sm">Price per pack</span>
-                        <NumInput value={x.price} onChange={p => set(x.key, { price: p })} className="h-10 w-24" aria-label={'Invoice price of ' + x.description} />
+                        <NumInput value={x.price} onChange={p => set(x.key, { price: p })} className="h-12 w-24" aria-label={'Invoice price of ' + x.description} />
                       </>
                     )}
                   </div>
@@ -419,7 +419,7 @@ function ManualLine({ x, prices, set, onRemove }) {
         </div>
         <QtyStepper value={x.qty} onChange={q => set({ qty: q })} label={x.item.name} />
         <button type="button" onClick={onRemove} aria-label={`Take ${x.item.name} off`} data-testid="no-order-remove"
-          className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
+          className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -427,7 +427,7 @@ function ManualLine({ x, prices, set, onRemove }) {
       {prices && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm">Price paid per pack</span>
-          <NumInput value={x.price} onChange={p => set({ price: p })} className="h-10 w-24" aria-label={'Price paid for ' + x.item.name} />
+          <NumInput value={x.price} onChange={p => set({ price: p })} className="h-12 w-24" aria-label={'Price paid for ' + x.item.name} />
           {x.quote_price != null && priceTyped(x) && (
             <span className="text-xs text-muted-foreground">price list {money(x.quote_price)}</span>
           )}
@@ -479,13 +479,13 @@ export function ItemPickModal({ po, canSetup, prices, initialName, onPick, onClo
               <div className="p-2 flex flex-wrap gap-1.5">
                 {mine.map(q => (
                   <button key={q.id} type="button" onClick={() => onPick(i, q)}
-                    className="text-left rounded-lg border px-3 py-1.5 min-h-[44px] text-xs hover:bg-muted touch-manipulation">
+                    className="text-left rounded-lg border px-3 py-1.5 min-h-[48px] text-xs hover:bg-muted touch-manipulation">
                     {q.supplier_code && <CodeTag code={q.supplier_code} className="mr-1.5" />}
                     {[q.product_name, q.pack_label].filter(Boolean).join(' · ')}{prices && q.price != null ? ` · ${money(q.price)}` : ''}
                   </button>
                 ))}
                 <button type="button" onClick={() => onPick(i, null)}
-                  className="rounded-lg border border-dashed px-3 py-1.5 min-h-[44px] text-xs hover:bg-muted touch-manipulation">
+                  className="rounded-lg border border-dashed px-3 py-1.5 min-h-[48px] text-xs hover:bg-muted touch-manipulation">
                   {(typeof newLabel === 'function' ? newLabel(mine) : newLabel) || (mine.length ? 'Another pack' : 'Packed as invoiced')}
                 </button>
               </div>
@@ -609,10 +609,10 @@ export function PriceListModal({ po, onClose, onSaved }) {
                 <div className="space-y-2 rounded-lg bg-muted/20 p-2">
                   <div className="grid sm:grid-cols-[1fr_9rem] gap-2">
                     <Field label="Supplier's product name">
-                      <input className={cn(inputCls, 'h-10')} value={d.product_name} onChange={e => setD(r.line_id, { product_name: e.target.value })} placeholder={r.item_name} />
+                      <input className={cn(inputCls, 'h-12')} value={d.product_name} onChange={e => setD(r.line_id, { product_name: e.target.value })} placeholder={r.item_name} />
                     </Field>
                     <Field label="Code">
-                      <input className={cn(inputCls, 'h-10')} value={d.supplier_code} onChange={e => setD(r.line_id, { supplier_code: e.target.value })} />
+                      <input className={cn(inputCls, 'h-12')} value={d.supplier_code} onChange={e => setD(r.line_id, { supplier_code: e.target.value })} />
                     </Field>
                   </div>
                   <Field label="Pack" group><PackFields value={d.pack} onChange={pack => setD(r.line_id, { pack })} /></Field>
@@ -647,7 +647,7 @@ export function InvoiceList({ invoices, prices }) {
           </p>
           <div className="flex flex-wrap gap-2">
             {inv.files.map((f, i) => (
-              <a key={i} href={f.url} target="_blank" rel="noopener noreferrer" className={cn(btn.outline, 'h-9 text-xs')}>
+              <a key={i} href={f.url} target="_blank" rel="noopener noreferrer" className={cn(btn.outline, 'h-12 text-xs')}>
                 <FileText className="w-3.5 h-3.5" />{f.name || `Page ${i + 1}`}
               </a>
             ))}

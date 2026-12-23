@@ -217,7 +217,7 @@ function stockText(q, date) {
 /** Placing needs approval; without it the order goes for approval. */
 async function requirePlace(ctx) {
   if (await staffPermissionLevel(ctx, 'purchasing_approve') !== 'manage') {
-    throw new ToolError('You can\'t place orders yourself: they need approval. Send it for approval with request_order, ' +
+    throw new ToolError('Placing an order from here needs Purchasing approval. Send it for approval with request_order, ' +
       'and a manager places it.', 403)
   }
 }
@@ -858,7 +858,8 @@ function orderView(order, venue, sup, onlyQty) {
     ...requestView(order),
     you_can: [
       order.can_edit && 'change it (update_order)',
-      order.can_place && 'place it (place_order)',
+      // place_order needs Purchasing approval; a small order placed without it is placed on the page.
+      order.can_place && (order.can_request ? 'place it on the Purchasing page (it is within the value they may place without approval)' : 'place it (place_order)'),
       order.can_request && 'send it for approval (request_order)',
       order.can_split && 'split it for another day (split_order)',
       order.can_return && 'send it back (send_back_order)',
@@ -1103,6 +1104,12 @@ async function lateOrders(ctx, q) {
   return out
 }
 
+const EMAIL_WORDS = {
+  waiting: 'being emailed now: don\'t send it again', sending: 'being emailed now: don\'t send it again',
+  late: 'its email hasn\'t gone yet and is still being tried: phone it in and mark it sent if it can\'t wait',
+  failed: 'the last email didn\'t go', unsure: 'nobody can tell whether the email went: ask the supplier before sending it again',
+}
+
 function poRow(p, cur) {
   return {
     po: poNumberLabel(p.number),
@@ -1114,6 +1121,7 @@ function poRow(p, cur) {
     ...(p.line_count != null ? { lines: p.line_count } : {}),
     ...(p.total !== undefined ? { total: money(p.total, cur) } : {}),
     ...(p.status === 'to_send' ? { to_send: p.send_method === 'email' ? (p.has_email === false ? 'by email, but the supplier has no email address' : 'by email') : p.send_method } : {}),
+    ...(EMAIL_WORDS[p.email_status ?? p.email?.status] && (p.send_error || ['waiting', 'sending', 'late'].includes(p.email_status ?? p.email?.status)) ? { email: EMAIL_WORDS[p.email_status ?? p.email?.status] } : {}),
     ...(p.send_error ? { send_error: p.send_error } : {}),
     ...(p.sent_at ? { sent: (p.sent_via || 'sent') + (p.sent_to ? ' to ' + p.sent_to : '') } : {}),
     ...(p.supplier_ref ? { supplier_ref: p.supplier_ref } : {}),
@@ -2410,7 +2418,7 @@ export const purchasingTools = [
               po: poNumberLabel(po.number), po_id: po.id, supplier: po.supplier_name, delivery: longDate(po.delivery_date),
               ...(addedTo.has(po.id) ? { added_to_it: true } : {}),
               ...(po.total !== undefined ? { total: money(po.total, p.venue.currency) } : {}),
-              sent: r.emailed ? 'emailed' : r.error ? 'not sent: ' + r.error : 'waiting in To send (' + po.send_method + ')',
+              sent: r.queued ? 'being emailed now' : r.error ? 'not sent: ' + r.error : 'waiting in To send (' + po.send_method + ')',
             }
           }),
           message: 'Order placed.',
@@ -2605,7 +2613,7 @@ export const purchasingTools = [
             new_po_delivery: longDate(res.new_po.delivery_date),
             ...(res.was_sent ? {
               sending: res.results.map(r => (r.id === res.new_po.id ? poNumberLabel(res.new_po.number) : poNumberLabel(res.po.number)) + ': ' +
-                (r.emailed ? 'emailed' : r.error ? 'not emailed (' + r.error + ')' : 'waiting in To send')),
+                (r.queued ? 'being emailed now' : r.error ? 'not emailed (' + r.error + ')' : 'waiting in To send')),
             } : {}),
             message: 'Split.' + (res.was_sent ? ' The supplier needs both copies: check they went.' : ' Both wait in To send.'),
           }
@@ -2679,7 +2687,7 @@ export const purchasingTools = [
         return {
           po: poNumberLabel(res.number), status: PO_STATUSES[res.status],
           ...(res.supplier_ref ? { supplier_ref: res.supplier_ref } : {}),
-          message: input.how === 'email' ? 'Emailed to ' + d.supplier_email + '.' : 'Marked as sent.',
+          message: input.how === 'email' ? 'On its way by email to ' + d.supplier_email + '. The order says when it has gone, or if it could not be sent.' : 'Marked as sent.',
         }
       })
     },

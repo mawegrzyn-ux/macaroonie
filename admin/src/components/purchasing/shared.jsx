@@ -117,7 +117,7 @@ export function DayPicker({ value, onChange, disabled }) {
             next.has(d) ? next.delete(d) : next.add(d)
             onChange([...next].sort())
           }}
-          className={cn('h-11 w-12 rounded-lg border text-sm font-medium touch-manipulation disabled:opacity-50',
+          className={cn('h-12 w-12 rounded-lg border text-sm font-medium touch-manipulation disabled:opacity-50',
             set.has(d) ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
           {DAY_LABELS[d]}
         </button>
@@ -212,7 +212,8 @@ export const Toggle = ({ label, ...props }) => (label
   // A label: its words work the switch too.
   ? <label className={cn('inline-flex items-center gap-1 touch-manipulation', !props.disabled && 'cursor-pointer')}><Switch label={label} {...props} /><span className="text-sm" aria-hidden="true">{label}</span></label>
   : <Switch {...props} />)
-export const btn = { primary: btnCls('main'), outline: btnCls('plain'), ghost: btnCls('quiet') }
+// 48 px on the phone too, where the kit's --control-h isn't set.
+export const btn = { primary: btnCls('main', 'min-h-[48px]'), outline: btnCls('plain', 'min-h-[48px]'), ghost: btnCls('quiet', 'min-h-[48px]') }
 
 // ── Printing ──────────────────────────────────────────────────
 
