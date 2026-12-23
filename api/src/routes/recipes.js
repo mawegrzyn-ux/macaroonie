@@ -61,7 +61,7 @@
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { marksUsageOnChange } from '../services/stockUsageSvc.js'
-import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { allergensChanged, firesRuleEvents } from '../services/allergenCheckSvc.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
@@ -403,6 +403,8 @@ export async function makeDrafts(tx, tenantId, b, by = null) {
 
 export default async function recipeRoutes(app) {
   app.addHook('preHandler', requireAuth)
+  // An allergen check this route's change opens again tells the group's rules once answered.
+  firesRuleEvents(app)
   // A recipe saved, copied, switched off or deleted: usage from sales works the open days out again (phase 5).
   marksUsageOnChange(app, { skip: ['/preview'] })
 

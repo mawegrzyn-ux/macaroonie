@@ -51,6 +51,9 @@ export default async function venuesRoutes(app) {
 
   // All routes require auth
   app.addHook('preHandler', requireAuth)
+  // An allergen check a new venue opens again tells the group's rules once answered (inventory.allergen-notices).
+  const { firesRuleEvents } = await import('../services/allergenCheckSvc.js')
+  firesRuleEvents(app)
   // The venue in the URL must be the caller's tenant's (middleware/venue.js).
   app.addHook('preHandler', requireOwnVenue('id'))
 
@@ -86,13 +89,17 @@ export default async function venuesRoutes(app) {
     const [venue] = await withTenant(req.tenantId, async tx => {
       const zone = await venueZone(tx, body.timezone)
       if (!zone) throw httpError(422, 'Unknown time zone')
-      return tx`
+      const made = await tx`
         INSERT INTO venues (tenant_id, name, slug, timezone, currency, zero_cap_display, is_active, google_place_id)
         VALUES (${req.tenantId}, ${body.name}, ${body.slug}, ${zone},
                 ${body.currency}, ${body.zero_cap_display}, ${body.is_active},
                 ${body.google_place_id ?? null})
         RETURNING *
       `
+      // Allergen checks with the new venue among their scopes (inventory.allergen-hooks-more).
+      const { venueAdded } = await import('../services/allergenCheckSvc.js')
+      await venueAdded(tx, req, made[0].id)
+      return made
     })
     return reply.code(201).send(venue)
   })

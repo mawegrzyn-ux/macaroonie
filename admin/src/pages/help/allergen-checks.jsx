@@ -110,7 +110,10 @@ export function Section() {
         product&apos;s allergens saved, the usual supplier switched, a supplier switched off or on, a supplier deleted (its
         prices go with it), a product substituted on a delivery, a recipe saved, which recipe a dish uses, or an
         option&apos;s rule. Only the dishes that use what changed are looked at again, through their prep recipes and the
-        options that add it.
+        options that add it. Saving a menu does too, for the dishes the save changed (a dish added, its options, its declared
+        allergens or dietary tags, its calories), whether on the Menus page, the allergen matrix or by Pepper; and so does
+        adding a venue, for the dishes on the menus it sells. A copy of a menu keeps its dishes&apos; accepted and dismissed
+        checks.
       </P>
       <P>
         If that makes a new difference, the check opens (a dismissed or accepted one opens again, its decision kept under{' '}
@@ -122,6 +125,12 @@ export function Section() {
         card brings it back. A change marks only what it can move: a product&apos;s allergens or a supplier price can change
         a dish&apos;s allergens, not its calories; an item&apos;s energy or units can change its calories, not its allergens; a
         recipe or a link can change both.
+      </P>
+      <P>
+        To be told, make a rule (Pepper&apos;s Rules) on <strong>An allergen check opens again</strong>, for a venue and, if
+        you like, a dish or menu name: for example &quot;when an allergen check opens at Soho, send me a notice&quot;. It
+        runs when a change opens a check (for the first time or again) or changes what an open one differs by, once for
+        each dish, venue and change.
       </P>
       <H3>A substitute on a delivery</H3>
       <P>

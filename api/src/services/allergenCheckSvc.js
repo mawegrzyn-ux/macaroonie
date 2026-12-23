@@ -50,7 +50,7 @@ import { loadDishCosting, menusFor } from './dishCostSvc.js'
 import { dishMap } from '../../../shared/costing.js'
 import {
   dishScopes, scopeSuggestion, declaredOf, dishCheck, checkFingerprint, nextCheck, recipeSuggestion, checksDish, gapAt, ALLERGEN_KEYS,
-  dishesToCheck, changeWords, changeMarks, substituteKnown, SUBSTITUTE_DAYS, CHANGE_KIND_KEYS,
+  dishesToCheck, changeWords, changeMarks, substituteKnown, SUBSTITUTE_DAYS, CHANGE_KIND_KEYS, differenceText,
 } from '../../../shared/allergenCheck.js'
 import { dishEnergy, recipeEnergy, calorieCheck, calorieFingerprint, nextCalorieCheck, withinTolerance, calorieMoved } from '../../../shared/calorieCheck.js'
 
@@ -400,7 +400,11 @@ const names = (rows, key = 'name') => [...new Set(rows.map(r => r[key]).filter(B
  */
 export async function allergensChanged(tx, req, change = {}) {
   try {
-    return await tx.savepoint(sp => recheck(sp, req.tenantId, change))
+    const r = await tx.savepoint(sp => recheck(sp, req.tenantId, change))
+    // inventory.allergen-notices: a check this change opened again tells the group's rules
+    // (allergen_check_opened), once the change was answered (firesRuleEvents()).
+    if (r.events?.length) (req.ruleEvents ||= []).push(...r.events)
+    return r
   } catch (err) {
     req.log?.warn?.({ err: err?.message }, 'Allergen checks not worked out again')
     return { worked: [], marked: [], failed: true }
@@ -435,10 +439,52 @@ async function recheck(tx, tenantId, change) {
   const marks = changeMarks(kind)
   const kept = await storeChecks(tx, tenantId, rows, { cause: marks.allergens ? cause : null })
   await storeCalorieChecks(tx, tenantId, kept, { cause: marks.calories ? cause : null })
+  // One rule event per check opened again and venue it is sold at (a group-wide menu: every venue).
+  const day = new Date().toISOString().slice(0, 10)
+  const events = kept.filter(r => r.marked).flatMap(r => {
+    const differences = (r.check?.differences || []).map(d => differenceText(d.allergen, d.kind, d.suggested, d.declared)).join('; ')
+    const venues = r.venue_ids?.length ? r.venue_ids : [null]
+    return venues.map(v => ({
+      trigger: 'allergen_check_opened', key: [r.dish_id, v || 'all', r.changed_at ? new Date(r.changed_at).toISOString() : day].join(':'), day,
+      venue_id: v, venue: v ? bundle.venues.find(x => x.id === v)?.name ?? null : null,
+      dish: r.dish, menu: r.menu, change: r.change ?? cause, differences: differences || 'Not all known',
+    }))
+  })
   return {
     worked: [...dishIds], marked: kept.filter(r => r.marked).map(r => r.dish_id),
-    calories_marked: kept.filter(r => r.cal?.marked).map(r => r.dish_id), cause,
+    calories_marked: kept.filter(r => r.cal?.marked).map(r => r.dish_id), cause, events,
   }
+}
+
+/**
+ * A venue added (inventory.allergen-hooks-more): the dishes of the menus sold there (the group's
+ * menus for every venue and the venue's own) have their checks worked out again with it as one of
+ * their scopes, so a venue whose supplier products differ opens them, in the venue's transaction.
+ */
+export async function venueAdded(tx, req, venueId) {
+  const rows = await tx`
+    SELECT i.id FROM menu_items i
+      JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
+      JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+     WHERE i.tenant_id = ${req.tenantId} AND (m.venue_id IS NULL OR m.venue_id = ${venueId})`
+  if (!rows.length) return { worked: [], marked: [] }
+  return allergensChanged(tx, req, { kind: 'venue', dishIds: rows.map(r => r.id), venueIds: [venueId] })
+}
+
+/**
+ * Once per route plugin that calls allergensChanged(): the request's rule events (req.ruleEvents)
+ * go to the group's rules after a successful answer, never before the change is committed, and
+ * never for a refused one. A plugin that registers price creep's firesCostAlerts() has them fired
+ * there too, so it needs nothing more.
+ */
+export function firesRuleEvents(app) {
+  app.addHook('onResponse', async (req, reply) => {
+    const events = req.ruleEvents || []
+    req.ruleEvents = null
+    if (!events.length || reply.statusCode >= 400 || !req.tenantId) return
+    const { fireRulesLater } = await import('../ai/ruleRunner.js')
+    for (const e of events) fireRulesLater(app, req.tenantId, e, req.log)
+  })
 }
 
 /**

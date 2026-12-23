@@ -14,7 +14,7 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError }  from '../middleware/error.js'
 import { openOrderVenues } from '../services/purchasingSvc.js'
-import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { allergensChanged, firesRuleEvents } from '../services/allergenCheckSvc.js'
 import { CustomInput, customValues, writeCustom } from '../services/customFields.js'
 
 const uuid = z.string().uuid()
@@ -108,6 +108,8 @@ function clean(b) {
 
 export default async function supplierRoutes(app) {
   app.addHook('preHandler', requireAuth)
+  // An allergen check this route's change opens again tells the group's rules once answered.
+  firesRuleEvents(app)
 
   app.get('/', { preHandler: canView }, async req => withTenant(req.tenantId, tx => tx`
     SELECT ${SUPPLIER_COLS(tx)},

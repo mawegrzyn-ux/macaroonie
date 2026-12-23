@@ -21,7 +21,7 @@
 //                                     with all of the above
 //   menusFor(tx, tenantId, version)   every menu, live (what tills sell) or draft
 //   dishIdsOnMenus(tx, tenantId)      every dish on a menu, draft or live
-//   copyRecipeLinks(tx, tenantId, newId, by)   a duplicated menu's links, dish rules
+//   copyRecipeLinks(tx, tenantId, newId, by, { menu })   a duplicated menu's links, dish rules
 //                                     and section targets, onto the copy's ids
 //                                     (public: routes/menus.js /duplicate calls it)
 //   sweepRecipeLinks(log)             the nightly job (jobs/recipe-links.js): system
@@ -147,7 +147,7 @@ export async function dishIdsOnMenus(tx, tenantId) {
  * targets onto the copy's ids. newId: old id -> new id (sections and dishes).
  * Rows already there for a new id are left as they are.
  */
-export async function copyRecipeLinks(tx, tenantId, newId, by = null) {
+export async function copyRecipeLinks(tx, tenantId, newId, by = null, { menu = null } = {}) {
   const olds = Object.keys(newId || {})
   if (!olds.length) return { links: 0, rules: 0, sections: 0 }
   const links = await tx`
@@ -178,7 +178,34 @@ export async function copyRecipeLinks(tx, tenantId, newId, by = null) {
   if (fresh.length) {
     await tx`UPDATE costing_settings SET sections = ${tx.json([...sections, ...fresh])}, updated_at = now() WHERE tenant_id = ${tenantId}`
   }
-  return { links: copied, rules: ruled, sections: fresh.length }
+  // The copies keep their dishes' allergen and calorie check decisions (inventory.allergen-checks-wider):
+  // a dismissal or an accept holds on the copy while its differences are the same (fingerprint), as on
+  // the original; the next working out fills in the copy's menu. Never over a check the copy already has.
+  const pairs = olds.map(o => ({ old: o, new: newId[o] })).filter(p => p.new)
+  let checks = 0
+  if (pairs.length) {
+    const map = tx.json(Object.fromEntries(pairs.map(p => [p.old, p.new])))
+    const a = await tx`
+      INSERT INTO allergen_checks (tenant_id, dish_id, menu_id, dish, menu, section, status, differences, fingerprint, suggested, declared,
+                                   scopes, gaps, complete, decided_by, decided_at, note, history, venue_ids)
+      SELECT tenant_id, (${map}::jsonb ->> dish_id::text)::uuid, ${menu?.id ?? null}::uuid, dish, COALESCE(${menu?.name ?? null}::text, menu), section, status, differences, fingerprint, suggested, declared,
+             scopes, gaps, complete, decided_by, decided_at, note, history, venue_ids
+        FROM allergen_checks
+       WHERE tenant_id = ${tenantId} AND dish_id = ANY(${pairs.map(p => p.old)}::uuid[]) AND status <> 'open'
+      ON CONFLICT (tenant_id, dish_id) DO NOTHING
+      RETURNING id`
+    const c = await tx`
+      INSERT INTO calorie_checks (tenant_id, dish_id, menu_id, dish, menu, section, venue_ids, status, kind, suggested_kcal, min_kcal, max_kcal,
+                                  declared_kcal, fingerprint, complete, gaps, scopes, decided_kcal, decided_by, decided_at, note, history)
+      SELECT tenant_id, (${map}::jsonb ->> dish_id::text)::uuid, ${menu?.id ?? null}::uuid, dish, COALESCE(${menu?.name ?? null}::text, menu), section, venue_ids, status, kind, suggested_kcal, min_kcal, max_kcal,
+             declared_kcal, fingerprint, complete, gaps, scopes, decided_kcal, decided_by, decided_at, note, history
+        FROM calorie_checks
+       WHERE tenant_id = ${tenantId} AND dish_id = ANY(${pairs.map(p => p.old)}::uuid[]) AND status <> 'open'
+      ON CONFLICT (tenant_id, dish_id) DO NOTHING
+      RETURNING id`
+    checks = a.length + c.length
+  }
+  return { links: copied, rules: ruled, sections: fresh.length, checks }
 }
 
 /**

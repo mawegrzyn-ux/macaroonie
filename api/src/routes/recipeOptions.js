@@ -27,7 +27,7 @@
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { marksUsageOnChange } from '../services/stockUsageSvc.js'
-import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { allergensChanged, firesRuleEvents } from '../services/allergenCheckSvc.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { loadRecipes, loadCostItems } from '../services/costingSvc.js'
@@ -83,6 +83,8 @@ function ruleValues(b) {
 
 export default async function recipeOptionRoutes(app) {
   app.addHook('preHandler', requireAuth)
+  // An allergen check this route's change opens again tells the group's rules once answered.
+  firesRuleEvents(app)
   // An option rule saved or deleted: usage from sales works the open days out again (phase 5).
   marksUsageOnChange(app)
 

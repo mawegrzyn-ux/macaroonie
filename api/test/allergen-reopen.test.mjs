@@ -384,3 +384,71 @@ test('who may: Today\'s card and the summary need Recipes view; deciding needs R
     assert.equal(s.can_decide, false)
   })
 })
+
+// ── inventory.allergen-hooks-more, allergen-notices, one-dish-calories, allergen-checks-wider (duplicated menus) ──
+
+async function waitFor(fn, what) {
+  for (let i = 0; i < 100; i++) {
+    const v = await fn()
+    if (v) return v
+    await new Promise(r => setTimeout(r, 50))
+  }
+  throw new Error('Waited too long for ' + what)
+}
+
+test('a menu save that drops a declared allergen opens the check, and the rule allergen_check_opened fires once', async () => {
+  await decide(padthai)
+  await decide(plain)
+  const rule = await ok(owner.post('/api/ai/rules', { rule: {
+    name: 'Allergen checks at Soho', trigger: 'allergen_check_opened', conditions: { dish: 'pad' }, venue_id: soho, per_day: 20,
+    action_tool: 'send_notice', action_input: { to: 'owner', title: 'Check {dish}: {change}' },
+  } }))
+  // The Menus page (and Pepper's menu tools, through the same route) saves Pad thai without soya.
+  const full = await ok(owner.get('/api/menus/' + menu.id))
+  full.sections[0].items.find(i => i.id === padthai).dietary = ['molluscs']
+  await ok(owner.patch('/api/menus/' + menu.id, menuSaveBody(full)))
+  const m = await marks(padthai)
+  assert.equal(m.status, 'open')
+  assert.match(m.change, /The menu Dinner was saved/)
+  assert.ok(!(await marks(plain))?.changed_at, 'a dish the save didn\'t change is not marked')
+  const fired = await waitFor(async () => (await sql`SELECT status, event_key FROM pepper_rule_firings WHERE rule_id = ${rule.id}`)[0], 'the rule')
+  assert.match(fired.event_key, new RegExp('^allergen_check_opened:' + padthai + ':' + soho))
+  // Saving the same again changes nothing and fires nothing more.
+  await ok(owner.patch('/api/menus/' + menu.id, menuSaveBody(await ok(owner.get('/api/menus/' + menu.id)))))
+  await new Promise(r => setTimeout(r, 300))
+  assert.equal((await sql`SELECT count(*)::int AS n FROM pepper_rule_firings WHERE rule_id = ${rule.id}`)[0].n, 1)
+  // Put soya back: the check agrees again.
+  const back = await ok(owner.get('/api/menus/' + menu.id))
+  back.sections[0].items.find(i => i.id === padthai).dietary = ['molluscs', 'soya']
+  await ok(owner.patch('/api/menus/' + menu.id, menuSaveBody(back)))
+  await ok(owner.delete('/api/ai/rules/' + rule.id))
+})
+
+test('one dish\'s calories saved alone; the rest of the draft stands; another group\'s dish refused', async () => {
+  const before = await ok(owner.get('/api/menus/' + menu.id))
+  const r = await ok(owner.put(`/api/menus/${menu.id}/items/${plain}/calories`, { calories: 420 }))
+  assert.equal(r.calories, 420)
+  const after = await ok(owner.get('/api/menus/' + menu.id))
+  const strip = m => JSON.stringify(m.sections.map(s => s.items.map(i => ({ ...i, calories: null }))))
+  assert.equal(strip(after), strip(before), 'nothing else on the draft changed')
+  assert.equal(after.sections[0].items.find(i => i.id === plain).calories, 420)
+  assert.equal((await bOwner.put(`/api/menus/${menu.id}/items/${plain}/calories`, { calories: 1 })).status, 404)
+  assert.equal((await owner.put(`/api/menus/${menu.id}/items/${randomUUID()}/calories`, { calories: 1 })).status, 404)
+  await ok(owner.put(`/api/menus/${menu.id}/items/${plain}/calories`, { calories: null }))
+})
+
+test('a new venue is one of the checks\' scopes at once; a duplicated menu keeps its dishes\' decisions', async () => {
+  // Pad thai differs (sesame in the oyster sauce), so its check is kept.
+  await setAllergens(q(oyster, brakes.id), ['molluscs', 'soya', 'sesame'])
+  const york = (await ok(owner.post('/api/venues', { name: 'York', slug: 'york-re', timezone: 'Europe/London', currency: 'GBP' }))).id
+  const [row] = await sql`SELECT venue_ids FROM allergen_checks WHERE tenant_id = ${ids.a} AND dish_id = ${padthai}`
+  assert.ok(row.venue_ids.includes(york), 'York is among the venues the check was worked out for')
+  const d = await decide(padthai)
+  assert.notEqual(d.state, 'open')
+  const copy = await ok(owner.post(`/api/menus/${menu.id}/duplicate`, {}))
+  const copied = await ok(owner.get('/api/menus/' + (copy.id || copy.menu?.id)))
+  const twin = copied.sections[0].items.find(i => i.name === 'Pad thai').id
+  const [kept] = await sql`SELECT status, decided_by FROM allergen_checks WHERE tenant_id = ${ids.a} AND dish_id = ${twin}`
+  assert.ok(kept, 'the copy has a check')
+  assert.equal(kept.status, (await sql`SELECT status FROM allergen_checks WHERE tenant_id = ${ids.a} AND dish_id = ${padthai}`)[0].status)
+})

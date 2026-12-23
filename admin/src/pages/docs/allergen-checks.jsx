@@ -103,6 +103,20 @@ export function Section() {
         supplier products aren&apos;t in the calories). A decision clears it. Today (<Mono>checksToReview()</Mono>,{' '}
         <Mono>caloriesToReview()</Mono>) lists only dishes still on a menu&apos;s draft.
       </P>
+      <P>
+        More hooks (inventory.allergen-hooks-more, 23 Dec 2026): kinds <Mono>menu</Mono> and <Mono>venue</Mono>. Menus&apos;{' '}
+        <Mono>PATCH /api/menus/:id</Mono> and a release restored (<Mono>savedWithChecks()</Mono>: the dishes whose{' '}
+        <Mono>menuDishKeys()</Mono> differ before and after, <Mono>changedDishes()</Mono>), <Mono>PUT /api/menus/:id/allergens</Mono>{' '}
+        (the dishes sent; <Mono>recheck: false</Mono> from an Accept, which records its own decision) and the new{' '}
+        <Mono>PUT /api/menus/:id/items/:itemId/calories</Mono> (one dish&apos;s calories, inventory.one-dish-calories: Accept on a
+        calorie check uses it, never the whole-tree save). <Mono>venueAdded(tx, req, venueId)</Mono> from{' '}
+        <Mono>POST /api/venues</Mono> and a store opening&apos;s create. Pepper&apos;s menu tools save through the menus routes.
+        Rule events (inventory.allergen-notices, migration 380): <Mono>recheck()</Mono> returns one event per marked check and
+        venue (<Mono>allergen_check_opened</Mono>: venue, dish, menu, change, differences), kept on{' '}
+        <Mono>req.ruleEvents</Mono> and fired after a successful answer by <Mono>firesRuleEvents(app)</Mono> (price creep&apos;s{' '}
+        <Mono>firesCostAlerts()</Mono> fires them too where it is registered). A duplicated menu&apos;s dishes get copies of the
+        decided (not open) allergen and calorie checks (<Mono>copyRecipeLinks()</Mono>).
+      </P>
       <DataTable
         head={['Kind', 'Called from']}
         rows={[
