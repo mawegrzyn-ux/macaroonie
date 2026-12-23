@@ -3,7 +3,8 @@
 // slip never loses any. Whether it does is guessed (outsideAction() in
 // rules.js); a window that knows says so with `dirty`, and its Close asks then too, and one whose changes
 // are saved as they are made gives false, or whether a box still holds
-// something not added. The keyboard stays inside while it is open and goes
+// something not added. While it is `saving` nothing closes it: a refusal would
+// never be seen, and what was typed would be gone. The keyboard stays inside while it is open and goes
 // back where it was after.
 
 import { useEffect, useId, useRef, useState } from 'react'
@@ -18,7 +19,7 @@ const REACH = 'a[href], button:not([disabled]), input:not([disabled]):not([type=
 const MAIN = 'button[type="submit"], button.bg-primary'
 const OTHER_LAYER = '[role="dialog"], [role="alertdialog"], aside'
 
-function useWindow(onClose, dirty) {
+function useWindow(onClose, dirty, saving) {
   const id = useId()
   const box = useRef(null)
   const body = useRef(null)
@@ -33,6 +34,7 @@ function useWindow(onClose, dirty) {
   const [before] = useState(() => document.activeElement)
   const first = useRef(null)   // that box: React's development double run gives the keyboard back once in between
   function leave() {
+    if (saving) return
     const form = !!box.current?.querySelector(MAIN)
     if (outsideAction({ dirty, typed: typed.current, picked: picked.current, form }) === 'ask') setAsking(true)
     else close.current()
@@ -52,7 +54,9 @@ function useWindow(onClose, dirty) {
       const layer = document.activeElement?.closest?.(OTHER_LAYER)
       if (layer && !layer.contains(box.current) && !box.current.contains(layer)) return
       const items = [...box.current.querySelectorAll(REACH)].filter(el => el.getClientRects().length)
-      const to = wrapFocus(items, document.activeElement, e.shiftKey)
+      const at = document.activeElement
+      const place = at !== box.current && box.current.contains(at) ? items.filter(el => at.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING).length : null
+      const to = wrapFocus(items, at, e.shiftKey, place)
       if (to) { e.preventDefault(); to.focus() }
     }
     document.addEventListener('keydown', onKey)
@@ -63,9 +67,9 @@ function useWindow(onClose, dirty) {
     }
   }, [id, before])
   return {
-    asking, leave, body,
+    asking: asking && !saving, leave, body,
     // Its Close and its X: a window that knows it holds work asks there too.
-    shut: () => { if (dirty) setAsking(true); else close.current() },
+    shut: () => { if (saving) return; if (dirty) setAsking(true); else close.current() },
     keep: () => setAsking(false),
     discard: () => close.current(),
     boxProps: {
@@ -98,11 +102,11 @@ function LeaveStrip({ w, losing }) {
 
 /**
  * A window over the page. `footer` holds its buttons; `wide` for a table or a
- * preview; `dirty` when the window knows whether it holds work. `losing`: what
- * goes when it isn't work that isn't saved (a key that is shown once).
+ * preview; `dirty` when the window knows whether it holds work; `saving` while its
+ * save is on its way. `losing`: what goes when it isn't work that isn't saved (a key that is shown once).
  */
-export function Modal({ title, onClose, children, footer, wide = false, dirty, losing, testid }) {
-  const w = useWindow(onClose, dirty)
+export function Modal({ title, onClose, children, footer, wide = false, dirty, saving, losing, testid }) {
+  const w = useWindow(onClose, dirty, saving)
   return (
     <div className="fixed inset-0 !m-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" {...w.besideProps}
       role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} data-testid={testid}>
@@ -120,9 +124,9 @@ export function Modal({ title, onClose, children, footer, wide = false, dirty, l
   )
 }
 
-/** A panel from the right (full width on a phone), scrollable. `dirty` as Modal's. */
-export function Drawer({ title, subtitle, onClose, children, footer, wide, dirty }) {
-  const w = useWindow(onClose, dirty)
+/** A panel from the right (full width on a phone), scrollable. `dirty` and `saving` as Modal's. */
+export function Drawer({ title, subtitle, onClose, children, footer, wide, dirty, saving }) {
+  const w = useWindow(onClose, dirty, saving)
   return (
     <div className="fixed inset-0 !m-0 z-40 flex justify-end bg-black/30" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} {...w.besideProps}>
       <div {...w.boxProps} className={cn('h-full w-full bg-page shadow-2xl flex flex-col outline-none', wide ? 'sm:w-[720px]' : 'sm:w-[560px]')}>

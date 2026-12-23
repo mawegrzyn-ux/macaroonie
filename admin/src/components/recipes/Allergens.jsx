@@ -47,7 +47,7 @@ import { STANDARD_ALLERGENS } from '@shared/menuTags.js'
 import { evidenceWords, checkState, pickedDifferences, isUnknownSubstitute, CHECK_STATES, DIFFERENCE_KINDS, NOTE_MAX, DEAL_RULE } from '@shared/allergenCheck.js'
 import { CALORIE_KINDS, CALORIE_TOLERANCE } from '@shared/calorieCheck.js'
 import { Fold, Waiting, rowCls, usePageHead } from './shared'
-import { acceptDoes, acceptSays, allergenWords, allergensSays, checkTodo, differencesSay, placesWords } from './marginWords'
+import { acceptDoes, acceptSays, allergenWords, allergensSays, atVenue, checkTodo, differencesSay, placesWords } from './marginWords'
 
 const LABEL = Object.fromEntries(STANDARD_ALLERGENS.map(a => [a.key, a.label]))
 const STATUS_TONE = { open: 'due', incomplete: 'due', dismissed: 'plain', accepted: 'done', agree: 'done', not_checkable: 'plain' }
@@ -119,13 +119,14 @@ export default function AllergenChecks({ canManage, openId, venueId, onVenue, on
   const api = useApi()
   const [filter, setFilter] = useState(startChanged ? 'changed' : 'open')
   const [q, setQ] = useState(startQ)
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, isPlaceholderData } = useQuery({
     queryKey: ['allergen-checks', venueId],
     queryFn: () => api.get('/allergen-checks' + (venueId ? '?venue_id=' + venueId : '')),
     placeholderData: prev => prev,
   })
   const open = openId ? data?.rows.find(r => r.dish_id === openId) : null
-  usePageHead(!data ? {} : openId ? (open ? { title: open.dish, says: 'What the menu says about its allergens, against what its recipes say.' } : {}) : { says: allergensSays(data) })
+  const venue = data?.venues.find(v => v.id === venueId)?.name || ''
+  usePageHead(!data ? {} : openId ? (open ? { title: open.dish, says: 'What the menu says about its allergens, against what its recipes say.' } : {}) : { says: isPlaceholderData ? ' ' : allergensSays(data, venue) })
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const rows = useMemo(() => (data?.rows || [])
     .filter(r => filter === 'all' || words.length > 0 || (filter === 'changed' ? isChanged(r) : filter === 'calories' ? caloriesOpen(r) : stateOf(r) === filter))
@@ -139,6 +140,8 @@ export default function AllergenChecks({ canManage, openId, venueId, onVenue, on
       ? <CheckDetail key={open.dish_id + '|' + open.fingerprint} row={open} venueId={venueId} canManage={canManage} canDecide={canManage && data.can_decide} onClose={onClose} />
       : <><div><Btn onClick={onClose}><ArrowLeft className="w-4 h-4" />All dishes</Btn></div><p className="text-sm">That dish isn&apos;t on one of your menus as food any more.</p></>
   }
+  // Another venue was picked and its answer isn't in: the venue before's is never said to be this one's.
+  if (isPlaceholderData) return <Waiting />
   const counts = data.counts
   const count = f => (f === 'all' ? data.rows.length : f === 'changed' ? data.rows.filter(isChanged).length : f === 'calories' ? data.rows.filter(caloriesOpen).length : counts[f])
   return (
@@ -155,13 +158,13 @@ export default function AllergenChecks({ canManage, openId, venueId, onVenue, on
       </div>
       {!rows.length ? (
         <p className="text-sm py-2" data-testid="allergen-none">
-          {words.length ? 'No dish matches.'
+          {atVenue(venue, words.length ? 'No dish matches.'
             : filter === 'changed' ? 'No check is open because of a change: anything a change opened has been decided.'
             : filter === 'calories' ? 'No dish\'s declared calories differ from its recipe, among those whose ingredients\' energy is known.'
             : filter !== 'open' ? 'No dishes here.'
             : counts.incomplete ? 'Nothing open: no dish\'s known ingredients differ from what it declares. ' + (counts.incomplete === 1 ? '1 dish has' : counts.incomplete + ' dishes have')
               + ' ingredients whose allergens aren\'t known yet, so it can\'t be confirmed: see Not all known.'
-              : 'Nothing open: every dish that can be checked agrees with its recipes, or has been decided.'}
+              : 'Nothing open: every dish that can be checked agrees with its recipes, or has been decided.')}
         </p>
       ) : (
         <ul className="rounded-xl border divide-y overflow-hidden">

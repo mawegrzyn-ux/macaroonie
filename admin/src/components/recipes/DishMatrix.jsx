@@ -25,7 +25,7 @@ import { cn } from '@/lib/utils'
 import { Btn, Chip, ConfirmDelete, ErrorNote, Field, Modal, Pick, Section, inputCls } from '@/components/kit'
 import { NumInput } from '@/components/purchasing/shared'
 import { pounds, penceText, pctText, cellWords, usePickers, usePageHead, BASES, Waiting, rowCls } from './shared'
-import { cellWhy, dishSays, matrixPlaces, optionSays, placeWords, sameAs } from './marginWords'
+import { cellWhy, dishSays, matrixPlaces, optionSays, placeChoice, placeWords, sameAs } from './marginWords'
 import { RuleModal, StateBadge } from './OptionRules'
 import { fmtNum } from '@shared/procurement.js'
 
@@ -218,10 +218,9 @@ function CellPicker({ dish, at, data, edit, onClose, onOpenRecipe }) {
   const cell = data.cells[key]
   const row = data.rows.find(r => r.key === key.split('|')[0])
   const col = data.cols.find(c => c.key === key.split('|')[1])
-  const startOf = c => ({ recipeId: c.set?.recipe_id || c.recipe?.id || null, portions: c.set?.portions ?? c.portions ?? 1 })
-  const [{ recipeId, portions }, setD] = useState(() => startOf(cell))
-  const start = startOf(cell)
-  const go = k => { setKey(k); setD(startOf(data.cells[k])) }
+  // What the person chose here, kept when they pick another place after it: the rest is the place's own.
+  const [mine, setMine] = useState({})
+  const { recipeId, portions, changed, dirty } = placeChoice(cell, mine, adding)
   const [q, setQ] = useState('')
   const dishes = useMemo(() => (pickers?.dishes || []).filter(r => r.is_active || r.id === recipeId), [pickers, recipeId])
   // The family of the recipe in effect (or the dish's default): its head and its variations.
@@ -238,12 +237,11 @@ function CellPicker({ dish, at, data, edit, onClose, onOpenRecipe }) {
     onSuccess: () => { after(); onClose() },
   })
   const clear = useMutation({ mutationFn: () => api.delete('/recipe-links/links/' + cell.set.link_id), onSuccess: () => { after(); onClose() } })
-  const changed = recipeId && (recipeId !== cell.set?.recipe_id || Number(portions) !== Number(cell.set?.portions ?? NaN))
   const nowhere = adding && key === 'all|any'
   const place = placeWords(row, col)
   const option = r => (
     // kit-ok: the whole row is one tap target
-    <button key={r.id} type="button" disabled={!edit} onClick={() => setD(d => ({ ...d, recipeId: r.id }))} aria-pressed={recipeId === r.id} data-testid="cell-recipe" data-name={r.name}
+    <button key={r.id} type="button" disabled={!edit} onClick={() => setMine(m => ({ ...m, recipeId: r.id }))} aria-pressed={recipeId === r.id} data-testid="cell-recipe" data-name={r.name}
       className={cn(rowCls, recipeId === r.id && 'bg-foreground text-background hover:bg-foreground')}>
       <span className="flex-1 text-sm font-medium">{r.name}</span>
       {r.status === 'draft' && <Chip>Draft</Chip>}
@@ -251,19 +249,19 @@ function CellPicker({ dish, at, data, edit, onClose, onOpenRecipe }) {
   )
   return (
     <Modal title={adding ? 'Use another recipe somewhere' : dish.name + ': ' + (place === 'Every venue' ? 'every venue' : place)} onClose={onClose}
-      dirty={edit && (recipeId !== start.recipeId || Number(portions) !== Number(start.portions))}
+      dirty={edit && dirty} saving={save.isPending || clear.isPending}
       footer={edit ? (
         <>
           <Btn kind="main" busy={save.isPending} disabled={nowhere || !changed} onClick={() => save.mutate()} data-testid="cell-save">Use this recipe here</Btn>
-          <Btn onClick={onClose}>Cancel</Btn>
+          <Btn disabled={save.isPending} onClick={onClose}>Cancel</Btn>
           {nowhere && <span className="self-center text-sm text-amber-800">Say where first.</span>}
         </>
       ) : null}>
       {adding && (
         <div className="flex flex-wrap gap-3">
-          <Field label="Where"><Pick value={row.key} label="Where" onChange={k => go(k + '|' + col.key)} data-testid="cell-where"
+          <Field label="Where"><Pick value={row.key} label="Where" onChange={k => setKey(k + '|' + col.key)} data-testid="cell-where"
             options={data.rows.map(r => ({ value: r.key, label: placeWords(r, null) }))} /></Field>
-          <Field label="Order type"><Pick value={col.key} label="Order type" onChange={k => go(row.key + '|' + k)} data-testid="cell-type"
+          <Field label="Order type"><Pick value={col.key} label="Order type" onChange={k => setKey(row.key + '|' + k)} data-testid="cell-type"
             options={data.cols.map(c => ({ value: c.key, label: c.name }))} /></Field>
         </div>
       )}
@@ -287,7 +285,7 @@ function CellPicker({ dish, at, data, edit, onClose, onOpenRecipe }) {
             {others.length > 30 && <p className="text-sm text-muted-foreground mt-1">{others.length - 30} more: search for them.</p>}
           </Field>
           <Field label="How many portions of it" hint="A dish that is two portions of the recipe (a double): 2.">
-            <NumInput value={portions} onChange={v => setD(d => ({ ...d, portions: v }))} className="w-32" aria-label="Portions" data-testid="cell-portions" />
+            <NumInput value={portions} onChange={v => setMine(m => ({ ...m, portions: v }))} className="w-32" aria-label="Portions" data-testid="cell-portions" />
           </Field>
           {cell.set && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted px-4 py-2" data-testid="cell-clear">

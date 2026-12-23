@@ -29,8 +29,8 @@ import { answersNow } from '@/components/kit/rules'
 import { Ask, Btn, ErrorNote, Modal, Note, pickedCls } from '@/components/kit'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { EntriesEditor, FindBox, LaterCountNote, Spinner, StockHead, matchItem, qty, useStockList, when } from '@/components/stock/shared'
-import { NO_AREA, count, countName, countProgress, countsIn, leftOut, nextArea, savesSay, sheetItems } from '@/components/stock/stockWords'
-import { keyOf, linesLeftOut, useLineSaver } from '@/components/stock/lineSaver'
+import { NO_AREA, count, countName, countProgress, countsIn, leftOut, nextArea, notSaved, savesSay, sheetItems } from '@/components/stock/stockWords'
+import { keyOf, useLineSaver, useLinesLeftOut } from '@/components/stock/lineSaver'
 
 const CountReview = lazy(() => import('@/components/stock/CountReview'))
 const REFRESH_MS = 8000
@@ -40,15 +40,15 @@ export default function CountSheet({ countId, venueId, phone = false, onClose, b
   const qc = useQueryClient()
   const { data: c, isLoading, error } = useQuery({
     queryKey: ['stock', 'count', countId], queryFn: () => api.get('/stock/counts/' + countId),
-    refetchInterval: q => (q.state.data?.status === 'draft' ? REFRESH_MS : false),
+    // Sent in, it may be put back to counting or approved on another device: this one says so by itself.
+    refetchInterval: q => (['draft', 'submitted'].includes(q.state.data?.status) ? REFRESH_MS : false),
   })
   // A fetch that failed once there is a sheet (no signal) leaves the sheet up: what was typed is on it.
   if (!c) return <><StockHead>{back}</StockHead>{isLoading ? <Spinner /> : <ErrorNote error={error} />}</>
   if (c.status !== 'draft') {
-    const lost = c.status === 'cancelled' ? 0 : linesLeftOut(countId)
     return (
       <Suspense fallback={<Spinner />}>
-        {lost > 0 && <Note tone="late" className="mb-3" testid="stock-count-left-out">{count(lost, 'line')} you typed here didn&apos;t get into this count before it was sent in. Ask someone with Manage on Stock to put it back to counting, and {lost === 1 ? 'it is' : 'they are'} still here to save.</Note>}
+        {c.status !== 'cancelled' && <LeftOut countId={countId} />}
         <CountReview count={c} phone={phone} back={back} onClose={onClose} onChanged={() => qc.invalidateQueries({ queryKey: ['stock'] })} />
       </Suspense>
     )
@@ -56,15 +56,22 @@ export default function CountSheet({ countId, venueId, phone = false, onClose, b
   return <Counting key={c.id} c={c} venueId={venueId} phone={phone} onClose={onClose} back={back} />
 }
 
+/** Lines typed here that never got into the count before it was sent in from another device. */
+function LeftOut({ countId }) {
+  const lost = useLinesLeftOut(countId)
+  if (!lost) return null
+  return <Note tone="late" className="mb-3" testid="stock-count-left-out">{count(lost, 'line')} you typed here didn&apos;t get into this count before it was sent in. Ask someone with Manage on Stock to put it back to counting, and {lost === 1 ? 'it is' : 'they are'} still here to save.</Note>
+}
+
 /** What a line's save says: nothing until something is typed or counted on it. */
 function LineState({ st, line }) {
-  const says = st === 'waiting' || st === 'saving' ? <span className="text-muted-foreground">Saving</span>
+  const says = st === 'waiting' || st === 'saving' || st === 'slow' ? <span className="text-muted-foreground">Saving</span>
     : !st?.error && line ? <span className="text-emerald-700 inline-flex items-center gap-1"><Check className="w-4 h-4" />Saved</span> : null
   return <span className="shrink-0 text-[13px] min-w-[3.5rem] text-right" data-testid="stock-line-state" data-state={typeof st === 'string' ? st : st ? 'error' : ''}>{says}</span>
 }
 
 /** One item to count: its name and what is known about it, the box and its unit, and whether it is saved. */
-function Line({ item, line, entries, st, expected, others, has, areaName, onEntries, onRetry, disabled, off }) {
+function Line({ item, line, entries, st, expected, others, has, areaName, onEntries, onRetry, onDrop, disabled, off }) {
   const facts = [off && 'not on this sheet', item.code, expected != null && 'expected ' + qty(expected, item.base_unit), !st && line?.counted_by && 'counted by ' + line.counted_by].filter(Boolean).join(', ')
   return (
     <div className="px-3 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-start gap-x-4 gap-y-2" data-testid="stock-count-line" data-item={item.name}>
@@ -82,6 +89,7 @@ function Line({ item, line, entries, st, expected, others, has, areaName, onEntr
             <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-red-700">
               <span role="alert">Not saved. {st.error}</span>
               <Btn kind="quiet" className="h-12 font-semibold" onClick={onRetry}>Try again</Btn>
+              {st.refused && <Btn kind="quiet" className="h-12" onClick={onDrop} data-testid="stock-line-drop">Leave it out</Btn>}
             </div>
           )}
         </div>
@@ -109,9 +117,10 @@ function Counting({ c, venueId, phone, onClose, back }) {
   const top = useRef(null)
   const chips = useRef(null)
   const canCount = !!c.can_count
-  // A line that never got to the server is only here: leaving the page asks first.
-  useUnsavedWork(saver.failed > 0)
-  useEffect(() => { if (!saver.failed) setStopped(false) }, [saver.failed])
+  const lost = saver.failed.length
+  // A line the server doesn't have is only here, one with no answer yet too: leaving the page asks first.
+  useUnsavedWork(lost > 0 || saver.slow)
+  useEffect(() => { if (!lost) setStopped(false) }, [lost])
   // On a phone the areas run off the side: the one being counted is always in sight.
   useEffect(() => { chips.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }, [areaId])
   const stockList = useStockList(venueId, !!search.trim())
@@ -126,12 +135,17 @@ function Counting({ c, venueId, phone, onClose, back }) {
     ? (stockList.data?.items || []).filter(i => matchItem(i, search)).slice(0, 10).map(i => ({ ...i, id: i.item_id }))
     : []
   const areaName = id => c.areas.find(a => a.id === id)?.name || 'another area'
-  const goTo = id => { setAreaId(id); setSearch(''); top.current?.scrollIntoView({ block: 'start' }) }
+  // The buttons at the foot change places with the area, under the finger that tapped one of them.
+  const movedAt = useRef(0)
+  const goTo = (id, find = '') => { movedAt.current = Date.now(); setAreaId(id); setSearch(find); top.current?.scrollIntoView({ block: 'start' }) }
+  // Where a line that didn't save is: its area, or the part of the sheet its item is on.
+  const showLine = about => goTo(about.area_id ? (c.areas.some(a => a.id === about.area_id) ? about.area_id : 'all') : c.other.includes(about.item_id) ? 'other' : 'all', about.name)
 
   const areaDone = useMutation({
     mutationFn: ({ id, done }) => api.post(`/stock/counts/${c.id}/areas/${id}`, { done }),
     onSuccess: async (out, { id, done }) => {
       await qc.cancelQueries({ queryKey: cacheKey })
+      movedAt.current = Date.now()
       qc.setQueryData(cacheKey, x => x && { ...x, areas: x.areas.map(a => ({ ...a, done: out?.areas_done?.[a.id] || null })) })
       const next = done && nextArea(qc.getQueryData(cacheKey) || c, id)
       if (next) goTo(next.id)
@@ -161,6 +175,8 @@ function Counting({ c, venueId, phone, onClose, back }) {
   // A full count asks about what nobody counted before it is sent (the API refuses with the same list,
   // 422 not_counted), by the same rule, notCounted(), over the lines as they are once saved.
   const sendIn = async () => {
+    // The second tap of a double tap on the last area's done, which this button takes the place of.
+    if (areaDone.isPending || !answersNow(movedAt.current, Date.now())) return
     if (!(await linesSaved())) return
     const left = leftOut(c, (qc.getQueryData(cacheKey) || c).lines)
     if (left.length) askAbout(left)
@@ -172,7 +188,8 @@ function Counting({ c, venueId, phone, onClose, back }) {
     submit.mutate({ all_zero: true })
   }
   const sending = submit.isPending || flushing
-  const saves = savesSay({ busy: saver.busy, failed: saver.failed, saved: c.lines.length })
+  const saves = savesSay({ busy: saver.busy, failed: lost, saved: c.lines.length })
+  const left = notSaved(saver.failed, areaName)
   const next = area && nextArea(c, area.id)
   // One filled button: the next area while there is one, then sending the count in.
   const lastStep = !area || (!next && !!area.done)
@@ -201,7 +218,7 @@ function Counting({ c, venueId, phone, onClose, back }) {
               {saves.tone === 'done' && <Check className="w-4 h-4" />}{saves.text}
             </span>
           )}
-          {saver.failed > 0 && <Btn className="h-12" onClick={() => saver.flush()} data-testid="stock-count-retry">Try again</Btn>}
+          {lost > 0 && <Btn className="h-12" onClick={() => saver.flush()} data-testid="stock-count-retry">Try again</Btn>}
         </div>
         <div className="h-2 rounded-full bg-foreground/10 overflow-hidden" aria-hidden="true">
           <div className="h-full rounded-full bg-emerald-600 transition-[width]" style={{ width: (progress.of ? Math.round(100 * progress.done / progress.of) : 0) + '%' }} />
@@ -227,7 +244,7 @@ function Counting({ c, venueId, phone, onClose, back }) {
               entries={saver.typed[k] ?? (line?.entries?.length ? line.entries.map(e => ({ qty: e.qty, unit: e.unit })) : null)}
               expected={c.blind ? null : c.expected?.[item.id]}
               others={others} has={!!line || others.some(l => countsIn(l, lineArea))}
-              onEntries={e => { if (canCount) saver.save(item.id, lineArea, e) }} onRetry={() => saver.flush()} />
+              onEntries={e => { if (canCount) saver.save(item, lineArea, e) }} onRetry={() => saver.flush()} onDrop={() => saver.drop(k)} />
           )
         })}
         {!shown.length && !elsewhere.length && (
@@ -239,7 +256,18 @@ function Counting({ c, venueId, phone, onClose, back }) {
         <>
           <div className={cn('bg-background border-t flex flex-wrap items-center gap-2 z-20', phone ? 'fixed bottom-0 inset-x-0 px-3 pt-3' : 'sticky -bottom-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3')}
             style={phone ? { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' } : undefined}>
-            {stopped && saver.failed > 0 && <p className="w-full text-sm text-red-700" role="alert" data-testid="stock-count-unsaved">Not sent in: {count(saver.failed, 'line')} didn&apos;t save. Check the connection and try again.</p>}
+            {stopped && lost > 0 && (
+              <div className="w-full max-h-[40vh] overflow-y-auto text-sm text-red-700" data-testid="stock-count-unsaved">
+                <p role="alert">{left.says}</p>
+                {left.refused.map(x => (
+                  <div key={x.key} className="flex flex-wrap items-center gap-x-2" data-testid="stock-count-refused">
+                    <span className="flex-1 min-w-[12rem]">{x.text}</span>
+                    <Btn kind="quiet" className="h-12 font-semibold" onClick={() => showLine(x.about)}>Show it</Btn>
+                    <Btn kind="quiet" className="h-12" onClick={() => saver.drop(x.key)}>Leave it out</Btn>
+                  </div>
+                ))}
+              </div>
+            )}
             {submit.error && submit.error.body?.code !== 'not_counted' && <div className="w-full"><ErrorNote error={submit.error} /></div>}
             {areaDone.error && <div className="w-full"><ErrorNote error={areaDone.error} /></div>}
             {area && (

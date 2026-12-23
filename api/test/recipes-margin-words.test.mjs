@@ -161,3 +161,27 @@ test('the words about allergens never call a dish safe or free from anything', (
   assert.match(w.allergensSays({ rows, counts }), /^2 dishes need a decision\. 1 dish has ingredients whose allergens aren't known\. 1 dish can't be checked yet\.$/)
   assert.equal(said.at(-1), 'Eggs (may contain), milk, nuts (can be left out)')
 })
+
+test('for one venue the allergens sentence says which: another venue\'s dish may still need a decision', () => {
+  const none = { open: 0, incomplete: 0, not_checkable: 0 }
+  assert.equal(w.allergensSays({ rows: [check({})], counts: none }, 'Soho'), 'At Soho, no dish is waiting for a decision.')
+  assert.equal(w.allergensSays({ rows: [check({})], counts: { ...none, open: 2, incomplete: 1 } }, 'Soho'), 'At Soho, 2 dishes need a decision. 1 dish has ingredients whose allergens aren\'t known.')
+  assert.equal(w.allergensSays({ rows: [], counts: none }, 'Soho'), 'At Soho, no dishes to check yet.')
+  assert.equal(w.allergensSays({ rows: [check({})], counts: none }, ''), 'No dish is waiting for a decision.')
+  assert.equal(w.atVenue('Soho', 'Nothing open: every dish agrees.'), 'At Soho, nothing open: every dish agrees.')
+})
+
+test('another recipe somewhere: what was chosen stays when the place is picked after it, and what the place uses is no choice', () => {
+  const soho = { set: null, recipe: { id: 'curry' }, portions: 2 }
+  const camden = { set: { recipe_id: 'stew', portions: 3 }, recipe: { id: 'stew' }, portions: 3 }
+  // Only a place picked: it shows what is used there, with nothing to save or to lose.
+  assert.deepEqual(w.placeChoice(soho, {}, true), { recipeId: 'curry', portions: 2, changed: false, dirty: false })
+  // A recipe picked first, then the place: the recipe stays, the portions are the place's.
+  assert.deepEqual(w.placeChoice(soho, { recipeId: 'pie' }, true), { recipeId: 'pie', portions: 2, changed: true, dirty: true })
+  assert.deepEqual(w.placeChoice(camden, { recipeId: 'pie' }, true), { recipeId: 'pie', portions: 3, changed: true, dirty: true })
+  assert.deepEqual(w.placeChoice(camden, { recipeId: 'pie', portions: 1 }, true), { recipeId: 'pie', portions: 1, changed: true, dirty: true })
+  assert.deepEqual(w.placeChoice(camden, { recipeId: 'stew' }, true), { recipeId: 'stew', portions: 3, changed: false, dirty: false }, 'the same as its own')
+  // A place opened by itself: the recipe it takes from elsewhere can be made its own.
+  assert.deepEqual(w.placeChoice(soho, {}, false), { recipeId: 'curry', portions: 2, changed: true, dirty: false })
+  assert.equal(w.placeChoice({ set: null, recipe: null }, { portions: 2 }, true).changed, false, 'no recipe, nothing to save')
+})

@@ -460,6 +460,7 @@ export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
  * confirmed as zero on a full one. (Until 23 Dec 2026 a line that had failed
  * earlier was forgotten by the next flush(), and the count went in with its
  * old figure.)
+ * forget(key) lets go of a line that didn't save or wasn't sent yet.
  *   send(key, body) -> a promise that rejects when the line didn't save
  */
 export function lineSaves(send, { delay = 900, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
@@ -496,6 +497,12 @@ export function lineSaves(send, { delay = 900, setTimer = setTimeout, clearTimer
         await Promise.all([...sending])
       } while (waiting.size)
       return !failed.size
+    },
+    forget(key) {
+      clearTimer(timers.get(key))
+      timers.delete(key)
+      waiting.delete(key)
+      failed.delete(key)
     },
     /** Lines typed and not sent yet, and lines being sent. */
     pending: () => waiting.size + sending.size,

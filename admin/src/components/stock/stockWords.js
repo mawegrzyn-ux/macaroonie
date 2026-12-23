@@ -148,6 +148,22 @@ export function savesSay({ busy = 0, failed = 0, saved = 0 }) {
 }
 
 /**
+ * Why a count wasn't sent in: { says, refused }. `says` is the sentence, `refused`
+ * the lines the server said no to, each with its item, where it was counted and why
+ * ({ key, text, about }): trying again doesn't help those. failed: lineSaver.js's.
+ */
+export function notSaved(failed, areaName) {
+  const refused = failed.filter(x => x.refused)
+  const away = failed.length - refused.length
+  return {
+    says: 'Not sent in: ' + count(failed.length, 'line') + " didn't save."
+      + (away ? (refused.length ? ' For ' + away + ' of them, check' : ' Check') + ' the connection and try again.' : '')
+      + (refused.length ? (away ? ' The rest have' : failed.length === 1 ? ' It has' : ' They have') + ' to be put right, or left out:' : ''),
+    refused: refused.map(x => ({ key: x.key, about: x.about, text: (x.about?.name || 'An item') + (x.about?.area_id ? ' in ' + areaName(x.about.area_id) : '') + ': ' + x.error })),
+  }
+}
+
+/**
  * A review's rows, those that differ first and the biggest first: in pounds
  * where that is known (the API's order), then by how much of what was
  * expected; then what wasn't expected at all (no count before this one), then

@@ -68,7 +68,7 @@ function ItemsEditor({ title, subtitle, venueId, initial, name, own, ownLabel, o
   const rows = useMemo(() => ids.map(id => ({ id, name: byId.get(id)?.name || (data ? 'An item no longer in use' : ' ') })), [ids, byId, data])
   const dirty = ids.join() !== initial.join() || (label !== null && label !== name) || (ownLabel ? mine !== !!own : false)
   return (
-    <Drawer title={title} subtitle={subtitle} onClose={onClose} dirty={dirty && !saving}
+    <Drawer title={title} subtitle={subtitle} onClose={onClose} dirty={dirty} saving={saving}
       footer={canManage && <>
         <Btn kind="main" busy={saving} disabled={!dirty || (label !== null && !label.trim())} data-testid="stock-items-save"
           onClick={() => onSave({ item_ids: ids, ...(label !== null ? { name: label.trim() } : {}), ...(ownLabel ? { own: mine } : {}) })}>{name === '' ? 'Make the list' : 'Save changes'}</Btn>
@@ -319,7 +319,7 @@ function ReasonEditor({ reason, onClose }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['stock'] }); onClose() },
   })
   return (
-    <Modal title={'Change ' + reason.name} onClose={onClose} dirty={dirty && !save.isPending}
+    <Modal title={'Change ' + reason.name} onClose={onClose} dirty={dirty} saving={save.isPending}
       footer={<><Btn kind="main" busy={save.isPending} disabled={!dirty || !r.name.trim()} onClick={() => save.mutate()} data-testid="waste-reason-save">Save changes</Btn><Btn onClick={onClose}>Cancel</Btn></>}>
       <Field label="Reason"><input value={r.name} onChange={e => setR({ ...r, name: e.target.value })} maxLength={60} className={inputCls} /></Field>
       <Field label="Kind" group hint={WASTE_KINDS[r.kind].hint}><Segmented value={r.kind} onChange={v => setR({ ...r, kind: v })} options={KINDS} label="Kind" /></Field>

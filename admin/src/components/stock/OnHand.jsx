@@ -15,7 +15,7 @@
 
 import { lazy, Suspense, useState } from 'react'
 import { ArrowRight, Boxes, ChevronRight, ClipboardList } from 'lucide-react'
-import { Btn, Chip, EmptyPage, ErrorNote, Section, Segmented } from '@/components/kit'
+import { Btn, Chip, EmptyPage, ErrorNote, Note, Section, Segmented, errorText } from '@/components/kit'
 import { FindBox, HowItWorks, Spinner, StockHead, matchItem, pounds, qty, useCounts, useStockList, useStockMeta, useTransfers } from '@/components/stock/shared'
 import { onHandSays, stockToDo } from '@/components/stock/stockWords'
 
@@ -67,11 +67,13 @@ const FILTERS = { zero: i => i.on_hand < 0, low: i => i.low, never: i => i.on_ha
 
 export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
   const { data, isLoading, error } = useStockList(venueId)
-  const { data: meta } = useStockMeta()
-  const { data: counts } = useCounts(venueId)
-  const { data: transfers } = useTransfers(venueId)
+  const { data: meta, error: noMeta } = useStockMeta()
+  const { data: counts, error: noCounts } = useCounts(venueId)
+  const { data: transfers, error: noTransfers } = useTransfers(venueId)
   const [search, setSearch] = useState('')
   const [only, setOnly] = useState('all')
+  const unread = !meta && noMeta ? { what: 'The counts', why: noMeta } : !counts && noCounts ? { what: 'The counts', why: noCounts }
+    : !transfers && noTransfers ? { what: 'The transfers', why: noTransfers } : null
   const items = data?.items || []
   const n = { zero: items.filter(FILTERS.zero).length, low: items.filter(FILTERS.low).length, never: items.filter(FILTERS.never).length }
   // The last one below zero or par was put right while only those were shown: everything again, never an empty list.
@@ -93,6 +95,8 @@ export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
         )}
       </StockHead>
       <ErrorNote error={error} />
+      {/* Without these, Count stock and part of what needs doing would just not be there. */}
+      {!error && data && unread && <Note tone="late" testid="stock-part-missing">{unread.what} couldn&apos;t be read, so what needs doing may be missing here. {errorText(unread.why)}</Note>}
       {isLoading ? <Spinner /> : data && !items.length ? (
         <EmptyPage icon={Boxes} title="No items yet" text="Stock is kept for the items on the Inventory page. Add what you buy there, then count it here." />
       ) : data && (

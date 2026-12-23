@@ -122,11 +122,14 @@ export function Section() {
       <P>
         No signal in the walk-in? A line that didn&apos;t get through says <em>Not saved</em>, and so does the bar at the
         top. It is sent again by itself when the connection is back, or tap <strong>Try again</strong>. What you typed
-        stays on the sheet, also when you leave the page and come back to it in the same app.
+        stays on the sheet, also when you leave the page and come back to it, or when the count was sent in from
+        another device meanwhile and is put back to counting. It goes when the app is closed or loaded again.
       </P>
       <P>
         When everything is counted tap <strong>Send in the count</strong>. It first waits for every line still
-        saving; if one didn&apos;t save, it says so and the count isn&apos;t sent until it has. In a full count, any item
+        saving; if one didn&apos;t save, it says so and the count isn&apos;t sent until it has. A line that can&apos;t be
+        saved as it is (its item was switched off, say) is named with the reason: put it right, or tap{' '}
+        <strong>Leave it out</strong>. In a full count, any item
         nobody counted is listed: <strong>There is none of these. Send it in</strong> counts them as zero, or go back and
         count them. A count that was started by mistake can be cancelled at the foot of the sheet (it asks first). Someone with Stock view can open a count being taken to look, read only.
       </P>

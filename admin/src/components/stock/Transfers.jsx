@@ -60,7 +60,7 @@ function SendTransfer({ venueId, editing = null, onDone }) {
   const toName = others.find(v => v.id === toId)?.name
   const nowhere = venues.length > 0 && !others.length
   return (
-    <Modal title={editing ? 'Change ' + editing.label : 'Send stock to another venue'} onClose={onDone} dirty={touched && !send.isPending} testid="transfer-send"
+    <Modal title={editing ? 'Change ' + editing.label : 'Send stock to another venue'} onClose={onDone} dirty={touched} saving={send.isPending} testid="transfer-send"
       footer={nowhere ? <Btn onClick={onDone}>Close</Btn> : <>
         <Btn kind="main" busy={send.isPending} disabled={!ready} onClick={() => send.mutate()} data-testid="transfer-send-save">
           <Truck className="w-4 h-4" />{editing ? 'Save changes' : lines.length ? 'Send ' + count(lines.length, 'item') : 'Send'}
@@ -140,12 +140,12 @@ function Receive({ transfer, onDone }) {
   })
   const short = lines.some(x => x.short > 0)
   return (
-    <Modal title={'Receive ' + transfer.label + ' from ' + transfer.from_name} onClose={onDone} dirty={!receive.isPending && (Object.keys(typed).length > 0 || !!note.trim())} testid="transfer-receive"
+    <Modal title={'Receive ' + transfer.label + ' from ' + transfer.from_name} onClose={onDone} dirty={Object.keys(typed).length > 0 || !!note.trim()} saving={receive.isPending} testid="transfer-receive"
       footer={<>
-        <Btn kind="main" busy={receive.isPending} disabled={!t || t.status !== 'sent' || lines.some(x => x.g.qty == null)} onClick={() => receive.mutate(true)} data-testid="transfer-receive-save">
+        <Btn kind="main" busy={receive.isPending && receive.variables !== false} disabled={receive.isPending || !t || t.status !== 'sent' || lines.some(x => x.g.qty == null)} onClick={() => receive.mutate(true)} data-testid="transfer-receive-save">
           {short ? 'Receive it, the rest is lost' : 'Receive it all'}
         </Btn>
-        <Btn disabled={receive.isPending || !t || t.status !== 'sent' || !lines.some(x => Number(x.g.qty) > 0)} onClick={() => receive.mutate(false)} data-testid="transfer-receive-part">More is still coming</Btn>
+        <Btn busy={receive.isPending && receive.variables === false} disabled={receive.isPending || !t || t.status !== 'sent' || !lines.some(x => Number(x.g.qty) > 0)} onClick={() => receive.mutate(false)} data-testid="transfer-receive-part">More is still coming</Btn>
       </>}>
       <ErrorNote error={error} />
       {!t ? (!error && <Spinner />) : t.status !== 'sent' ? <p className="text-sm">This transfer has been {t.status} already.</p> : (
