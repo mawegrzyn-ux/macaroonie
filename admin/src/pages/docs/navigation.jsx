@@ -136,7 +136,7 @@ export function Section() {
           ['Screen playlists', '/screens/playlists', 'screens', 'The Playlists tab of Menu screens', 'pages/Screens.jsx page="playlists"'],
           ['Screen walls', '/screens/walls', 'screens', 'The Walls tab of Menu screens', 'pages/Screens.jsx page="walls"'],
           ['Menu print designer', '/menus/print-designs (a menu: /menus/print-designs/:menuId, ?design=<id>)', 'menus', 'The Design print button in the menu editor (still there)', 'pages/MenuPrintDesigns.jsx (the list); pages/MenuDesigner.jsx'],
-          ['Page builder', '/website/builder', 'website', 'The Home and Pages & modals sections of Website', 'pages/Website.jsx with the builder prop (BUILD_TENANT_NAV / BUILD_VENUE_NAV / BUILD_SINGLE_NAV, BUILDER_SECTIONS)'],
+          ['Page builder', '/website/builder', 'website', 'The Home and Pages & modals sections of Website (its own menu now has Pages and Modals: Home, All pages and each page, All modals and each modal)', 'pages/Website.jsx with the builder prop (BUILD_TENANT_NAV / BUILD_VENUE_NAV / BUILD_SINGLE_NAV name its sections; isBuilderKey() in components/website-builder/pages/shell.js; its menu is PagesRail)'],
           ['Reservations widget', '/website/reservations-widget', 'website', 'A page that was only linked from Website', 'pages/ReservationsWidget.jsx'],
         ]}
       />

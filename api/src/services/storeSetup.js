@@ -28,6 +28,7 @@ import { httpError } from '../middleware/error.js'
 import { ensureSettings } from './posSvc.js'
 import { hoursText } from '../../../shared/storeOpening.js'
 import { websiteThemeFromKit } from '../../../shared/themeKit.js'
+import { MAX_PAGE_DEPTH } from '../../../shared/pageTree.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 
 /** The plan's menus that are the tenant's own and this venue can use. */
@@ -646,7 +647,15 @@ const AREAS = {
       const gallery = await copyTable(s, 'website_gallery_images', { parentCol: 'website_config_id', parents, need: ['website_config_id'] })
       await copyTable(s, 'website_menu_documents', { parentCol: 'website_config_id', parents, need: ['website_config_id'] })
       await copyTable(s, 'website_allergen_info', { parentCol: 'website_config_id', parents, need: ['website_config_id'] })
-      const pages = await copyTable(s, 'website_pages', { where: r => !r.system_key })
+      // A page can sit inside another (parent_id, migration 378): its pages
+      // go in a level at a time, so each one's parent is in (and its id
+      // known in s.ids) before the pages inside it; the table works the
+      // paths out again.
+      const pages = []
+      const depth = r => r.path.split('/').length
+      for (let d = 1; d <= MAX_PAGE_DEPTH; d++) {
+        pages.push(...await copyTable(s, 'website_pages', { where: r => !r.system_key && depth(r) === d }))
+      }
       const look = await ownLook(s, plan)
       return ['Location page with the same layout' + (gallery.length ? ', ' + plural(gallery.length, 'gallery picture') : '') + ' and this location\'s address', pages.length ? plural(pages.length, 'page') + ' of its own' : null, look].filter(Boolean)
     }

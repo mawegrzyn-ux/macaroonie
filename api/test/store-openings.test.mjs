@@ -211,6 +211,15 @@ test('busy: a second step while Pepper works on one is refused', async () => {
 })
 
 test('create: the location is copied whole, pointing only at its own rows', async () => {
+  // Ware's own pages, one inside another (migration 378), the top one placed
+  // after a sibling so it sorts after the pages inside it: a copy puts
+  // each level in before the next.
+  const pageIn = (slug, parent_id) => ok(owner.post('/api/website/pages?venue_id=' + ware, { slug, title: slug, kind: 'page', parent_id, blocks: [] }))
+  const pa = await pageIn('zso-a', null)
+  const pz = await pageIn('zso-z', null)
+  const pb = await pageIn('zso-b', pa.id)
+  await pageIn('zso-c', pb.id)
+  await ok(owner.patch('/api/website/pages/reorder?venue_id=' + ware, { kind: 'page', parent_id: null, ids: [pz.id, pa.id] }))
   const res = await owner.post(`${BASE}/${opening.id}/create`, {})
   assert.equal(res.status, 200, res.body)
   const o = res.json
@@ -270,6 +279,18 @@ test('create: the location is copied whole, pointing only at its own rows', asyn
   assert.equal(par.mine, par.theirs * 1.5, 'pars scaled')
   const [web] = await sql`SELECT address_line1, city, postcode FROM website_config WHERE venue_id = ${V}`
   assert.deepEqual({ ...web }, { address_line1: '1 Briggate', city: 'Leeds', postcode: 'LS1 6HD' })
+  // Its pages keep their places inside each other, inside its own pages.
+  const treeOf = async v => (await sql`
+    SELECT p.slug, p.path, q.slug AS inside, q.venue_id = p.venue_id AS own FROM website_pages p
+      LEFT JOIN website_pages q ON q.id = p.parent_id
+     WHERE p.venue_id = ${v} AND p.slug LIKE 'zso-%' ORDER BY p.path`).map(r => ({ ...r }))
+  assert.deepEqual(await treeOf(V), [
+    { slug: 'zso-a', path: 'zso-a', inside: null, own: null },
+    { slug: 'zso-b', path: 'zso-a/zso-b', inside: 'zso-a', own: true },
+    { slug: 'zso-c', path: 'zso-a/zso-b/zso-c', inside: 'zso-b', own: true },
+    { slug: 'zso-z', path: 'zso-z', inside: null, own: null },
+  ])
+  assert.deepEqual(await treeOf(V), await treeOf(ware))
   const [staff] = await sql`SELECT s.name, r.name AS role FROM cash_staff s LEFT JOIN staff_roles r ON r.id = s.role_id WHERE s.venue_id = ${V}`
   assert.deepEqual({ ...staff }, { name: 'Ann Lee', role: 'Zqx Chef' })
 

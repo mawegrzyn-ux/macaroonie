@@ -12,7 +12,9 @@
 //
 // Pages are the draft the Pages & modals page edits; the live site shows the
 // pages as they were last published. A page's address is worked out the way
-// the site works it out (shared/sitePages.js pagePath()).
+// the site works it out (shared/sitePages.js pagePath() and
+// locationPagePath()): /p/ and its path, the slugs of the pages it sits
+// inside and its own (migration 378, the table's trigger keeps it).
 
 import { subject, text, number, yesno, choice, moment, count, avg, ratio, sum, one, many } from './define.js'
 import { SYSTEM_PAGES } from '../../../../shared/sitePages.js'
@@ -29,8 +31,8 @@ const SYSTEM_PATH = '(CASE {t}.system_key ' + Object.entries(SYSTEM_PAGES)
   .map(([key, p]) => "WHEN '" + key + "' THEN '" + p.path + "'").join(' ') + ' END)'
 const ADDRESS = `(CASE WHEN {t}.kind = 'modal' THEN '#modal/' || {t}.slug
    WHEN {t}.system_key IS NOT NULL THEN ${SYSTEM_PATH}
-   WHEN {t}.venue_id IS NOT NULL THEN '/locations/' || (SELECT v.slug FROM venues v WHERE v.id = {t}.venue_id AND v.tenant_id = {t}.tenant_id) || '/p/' || {t}.slug
-   ELSE '/p/' || {t}.slug END)`
+   WHEN {t}.venue_id IS NOT NULL THEN '/locations/' || (SELECT v.slug FROM venues v WHERE v.id = {t}.venue_id AND v.tenant_id = {t}.tenant_id) || '/p/' || {t}.path
+   ELSE '/p/' || {t}.path END)`
 const BUILT_IN = Object.fromEntries(Object.entries(SYSTEM_PAGES).map(([key, p]) => [key, p.title]))
 
 const KIND_OF_FILE = `(CASE WHEN {t}.mimetype LIKE 'image/%' THEN 'picture'
@@ -117,7 +119,7 @@ export const subjects = [
     fields: {
       title: text('title', { label: 'Title' }),
       slug: text('slug', { label: 'Web address name' }),
-      address: text({ sql: ADDRESS }, { label: 'Address', about: 'Where it is on the site: /p/ and its name, a location\'s pages under /locations/, the built-in pages at their own address, and a modal opened by #modal/ and its name.' }),
+      address: text({ sql: ADDRESS }, { label: 'Address', about: 'Where it is on the site: /p/ and its name, after the names of the pages it sits inside (/p/menus/lunch), a location\'s pages under /locations/, the built-in pages at their own address, and a modal opened by #modal/ and its name.' }),
       kind: choice('kind', { page: 'Standalone page', modal: 'Modal overlay' }, { label: 'Opens as' }),
       built_in: choice('system_key', BUILT_IN, { label: 'Built-in page', empty: 'Your own' }),
       published: yesno('is_published', { label: 'Published' }),
@@ -134,9 +136,14 @@ export const subjects = [
       modals: count({ label: 'Modals', where: "{t}.kind = 'modal'" }),
       published_pages: count({ label: 'Published', where: '{t}.is_published' }),
     },
+    links: {
+      // The page it sits inside (migration 378); none at the top level.
+      inside: one('website.pages', 'parent_id', { label: 'Inside' }),
+    },
     list: ['title', 'address', 'kind', 'published', 'changed_at'],
     sort: [{ by: 'title', dir: 'asc' }],
-    // The old text-only page body and the place on the Pages list.
+    // The old text-only page body and the place on the Pages list. (Its
+    // path is read by the Address field.)
     skip: ['content', 'sort_order'],
   }),
 
