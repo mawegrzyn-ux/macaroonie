@@ -330,6 +330,42 @@ export function Section() {
         <Mono>recipes_no_history</Mono>. Admin: <Mono>components/recipes/History.jsx</Mono> (lazy, loaded on a tap; test
         ids <Mono>recipe-history*</Mono>, <Mono>recipe-version*</Mono>).
       </P>
+      <P>
+        Inventory wave 4, recipe editing and reading (23 Dec 2026, migration 400): the matrix
+        (<Mono>GET /api/recipe-links/dishes/:id</Mono>) lists only the venue that sells a menu with a{' '}
+        <Mono>venue_id</Mono>, and any venue a link names (inventory.matrix-own-venues). <Mono>/recipes?name=</Mono> opens
+        the recipe of that exact name, else the list searched for it (<Mono>OpenByName</Mono> in <Mono>pages/Recipes.jsx</Mono>);
+        Pepper&apos;s <Mono>recipe</Mono> and <Mono>make_recipe</Mono> links use it. <Mono>POST /api/media/items/upload</Mono>{' '}
+        takes Recipes manage as well (<Mono>PERM.upload</Mono>): without any Media module at manage the scope is forced to{' '}
+        <Mono>recipes</Mono> and no category. <Mono>itemCost()</Mono> gives <Mono>old_unit</Mono> (with{' '}
+        <Mono>old_units</Mono>) on Last and Average paid when deliveries exist only in another base unit:{' '}
+        <Mono>loadReceipts()</Mono> returns <Mono>old_units</Mono> (inventory.recipe-page-tidy). <Mono>inv_items.yield_source</Mono>{' '}
+        (<Mono>&apos;pepper&apos;</Mono> or null; a <Mono>yield_pct</Mono> moved without it is a person&apos;s own) and the Units
+        and yield card&apos;s note (inventory.yield-from-pepper-marked). Coverage by picks: <Mono>loadSold()</Mono> gives a till
+        row&apos;s <Mono>picked</Mono> (its lines&apos; modifiers&apos; option ids) and an online row&apos;s{' '}
+        <Mono>picked_labels</Mono>; <Mono>soldState()</Mono> counts an unruled library option only when{' '}
+        <Mono>pickedOf()</Mono> has it (own options and other tills still by what is offered), and{' '}
+        <Mono>salesCoverage()</Mono> keys a judgement by the picks too (inventory.coverage-by-picks). The reader:{' '}
+        <Mono>sortFiles()</Mono> reads a .docx with <Mono>docxText()</Mono> and every sheet with <Mono>readSheets()</Mono>{' '}
+        (both in purchasing&apos;s <Mono>services/sheetRead.js</Mono>), <Mono>MAX_ITEMS</Mono> 1,500 and{' '}
+        <Mono>MAX_PREPS</Mono> 500, and <Mono>toRecipes()</Mono> matches a line with no ref to a prep recipe of the same
+        answer by its name (<Mono>how: &apos;name&apos;</Mono>) (inventory.recipe-reader-more). The notes&apos; lines:{' '}
+        <Mono>leftOutLines()</Mono>, <Mono>notesWithout()</Mono>, <Mono>wordsLine()</Mono>, <Mono>matchLeftOut()</Mono> and{' '}
+        <Mono>LEFT_OUT_START</Mono> in <Mono>services/recipeReadAi.js</Mono>; <Mono>GET /api/recipes/:id/left-out</Mono>{' '}
+        (Recipes view) and <Mono>POST /api/recipes/:id/left-out</Mono> (Recipes manage, <Mono>{'{ words, item_id | sub_recipe_id, qty, unit }'}</Mono>:
+        the line added and the words taken out of the notes in one transaction; 409 <Mono>changed</Mono> when the words are
+        gone), the editor&apos;s <Mono>LeftOutCard</Mono> (inventory.recipe-notes-lines). Units without a size:{' '}
+        <Mono>missingSizes()</Mono> in <Mono>shared/costing.js</Mono>, <Mono>GET /api/recipes/missing-sizes</Mono>,{' '}
+        <Mono>components/recipes/MissingSizes.jsx</Mono> (saves through <Mono>POST /api/inventory/items/:id/units</Mono>); the
+        inventory import&apos;s <Mono>Yield %</Mono> and <Mono>Energy kcal</Mono> columns (<Mono>itemSizes()</Mono>,{' '}
+        <Mono>sizesToSet()</Mono>, <Mono>sizes_set</Mono>; energy changed calls <Mono>allergensChanged()</Mono> kind item);
+        Pepper&apos;s <Mono>update_inventory_item</Mono> takes <Mono>kcal</Mono>, <Mono>kcal_source</Mono> and{' '}
+        <Mono>yield_pct</Mono> (inventory.item-sizes-in-bulk). The spec reader (<Mono>specFiles()</Mono> in{' '}
+        <Mono>routes/allergenRead.js</Mono>) takes Word files and spreadsheets as text, and <Mono>SPEC_SCHEMA</Mono> has{' '}
+        <Mono>energy</Mono> (<Mono>toEnergy()</Mono>: kcal per 100g, 100ml or each); <Mono>QuoteAllergensModal</Mono> offers
+        to save it on the item when it fits the base unit (inventory.spec-reader-more). Tests:{' '}
+        <Mono>shared/test/recipeEditing.test.mjs</Mono>, <Mono>api/test/recipe-editing.test.mjs</Mono>.
+      </P>
       <InfoBox type="info">
         Phase 5 (27 Nov 2026) built usage from sales on the same walk: <Mono>usageOf()</Mono>, <Mono>recipeUsage()</Mono>,
         <Mono>matchOptions()</Mono>, <Mono>typicalPicks()</Mono>, <Mono>pickMix()</Mono> and <Mono>soldMargins()</Mono> in{' '}

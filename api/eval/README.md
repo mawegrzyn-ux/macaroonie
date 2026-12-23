@@ -12,7 +12,7 @@ evals for AI agents").
   to Pepper's real chat (`POST /api/ai/chat`), presses Confirm (or Cancel) on every card as a
   person would, then checks the end state. Tokens, cost and time per trial come from Pepper's
   record of model requests (`ai_requests`).
-- `tasks/<area>.mjs`: the tasks, 47 of them (`tasks/forms.mjs`: open_form with values, graded by the card's values and the tables staying as they were), 7 where the right end state is "nothing
+- `tasks/<area>.mjs`: the tasks, 59 of them (23 Dec 2026: reports and schedules, a new location, a purchase order, pay and tips, the chat's cards and a picture, a conversation of two messages; and `tasks/forms.mjs`: open_form with values, graded by the card's values and the tables staying as they were), 7 where the right end state is "nothing
   changed" (Pepper must ask, refuse, or answer without changing anything), and 7 questions
   graded by what Pepper's reading tools returned (`expect: 'answer'`), still never by Pepper's
   words: 2 about the figures (`tasks/reports.mjs`, step 8A2) and 5 about recipes and costs
@@ -62,6 +62,13 @@ Add an object to the file of its area (or a new file, listed in `loadTasks()`):
 - A "nothing" task watches whole tables, or only the columns that matter where work in the
   background touches a row (`'bookings:id,status,starts_at,...'`: a booking's emails set
   columns of their own).
+- A call that reads an earlier one's result (show_chart after ask_data) gives `step: 2`; a
+  task of more than one message gives `message: n` on each call and `replies: ctx => [...]`,
+  the stand-in's words at the end of each message (the question after the first). Its check
+  reads `chat.turns` (each message's `{ reply, calls, cards }`) with `askedFirst(chat.turns?.[0],
+  { about: /venue/i, not: ['create_booking'] })`: no card, none of `not` called, and a question
+  about the right thing. The only check that reads Pepper's words.
+- `cards: 'none'`: a change task whose tool makes no card (plan_new_location makes a draft).
 - Dates: `ctx.today`, `ctx.day(n)` (n days ahead, skipping the days the test schedule is
   closed), `spoken(ymd)` for "Monday 23 November"; times at the venue with `localTime()`.
 

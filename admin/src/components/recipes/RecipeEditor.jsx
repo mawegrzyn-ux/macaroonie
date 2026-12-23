@@ -133,6 +133,11 @@ export function RecipeEditor({ id, venueId, basis, onVenue, onBasis, onOpen, onC
           <DetailsCard value={details} onChange={setDetails} recipe={server} edit={edit} dirty={detailsDirty} pickers={pickers}
             saving={saving('details')} onSave={() => save.mutate({ part: 'details', parts: { details } })}
             error={save.variables?.part === 'details' ? save.error : null} />
+          {/* inventory.recipe-notes-lines: lines a draft's notes hold as read but not matched, added in one tap each. */}
+          {edit && String(server.notes || '').includes('Read but not matched') && (
+            <LeftOutCard recipe={server} query={query} blocked={linesDirty || detailsDirty}
+              onSaved={saved => { qc.setQueryData(key, saved); qc.invalidateQueries({ queryKey: ['recipes'] }) }} />
+          )}
           <MethodCard value={method} onChange={setMethod} edit={edit} dirty={methodDirty} saving={saving('method')}
             onSave={() => save.mutate({ part: 'method', parts: { method } })}
             error={save.variables?.part === 'method' ? save.error : null} />
@@ -433,7 +438,7 @@ function LineRow({ line, live, item, prep, costs, edit, onChange, onRemove }) {
 }
 
 const problemWords = p => ({
-  no_price: 'no supplier price', no_receipts: 'nothing booked in here yet', no_recent: 'nothing booked in here in the last ' + AVERAGE_DAYS + ' days',
+  no_price: 'no supplier price', no_receipts: 'nothing booked in here yet', no_recent: 'nothing booked in here in the last ' + AVERAGE_DAYS + ' days', old_unit: 'booked in only in its old unit',
   no_unit: 'no size for that unit',
   missing: 'it is gone', empty: 'it has nothing in it', no_yield: 'it doesn\'t say what it makes', sub_partial: 'only partly costed',
   cycle: 'it is inside itself', too_deep: 'nested too deep',
@@ -478,6 +483,63 @@ function AddLine({ pickers, recipeId, onAdd }) {
 }
 
 // ── Method and photo ──────────────────────────────────────────
+
+/**
+ * The lines a draft's notes hold as read but not matched (inventory.recipe-notes-lines;
+ * GET /api/recipes/:id/left-out): each with what it was matched to, or a few
+ * suggestions, and Add, which saves it as a line and takes it out of the
+ * notes (POST /api/recipes/:id/left-out). A line nothing matches is added on
+ * the lines card by hand, then taken out of the notes there.
+ */
+function LeftOutCard({ recipe, query, blocked, onSaved }) {
+  const api = useApi()
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['recipe-left-out', recipe.id, recipe.updated_at],
+    queryFn: () => api.get('/recipes/' + recipe.id + '/left-out'),
+  })
+  const add = useMutation({
+    mutationFn: ({ line, pick }) => api.post('/recipes/' + recipe.id + '/left-out' + (query ? '?' + query : ''), {
+      words: line.words, qty: Number(line.qty), unit: line.unit,
+      ...(pick.kind === 'item' ? { item_id: pick.item_id } : { sub_recipe_id: pick.sub_recipe_id }),
+    }),
+    onSuccess: saved => { onSaved(saved); refetch() },
+  })
+  const lines = data?.lines || []
+  if (!isLoading && !lines.length && !error) return null
+  const picks = l => {
+    const m = l.match
+    if (m?.state === 'matched' && (m.kind === 'item' || m.kind === 'recipe')) return [m]
+    return (l.candidates || []).filter(c => c.kind === 'item' || c.kind === 'recipe').slice(0, 3)
+  }
+  return (
+    <Card title="Read but not matched" bodyClass="p-4 space-y-3">
+      <div data-testid="recipe-left-out" className="space-y-3">
+        <p className="text-xs text-muted-foreground">These lines were read but not matched, so they are in the notes. Add each as the item it is, in one tap.</p>
+        {/* Add saves the lines and the notes: with changes not saved above, it would be lost by their Save (rule 13). */}
+        {blocked && <p className="text-xs text-amber-800" data-testid="recipe-left-out-blocked">Save or undo your changes to the lines and details first.</p>}
+        {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+        <ErrorNote error={error || add.error} />
+        {lines.map(l => (
+          <div key={l.words} className="rounded-lg border p-3 space-y-2" data-testid="recipe-left-out-line">
+            <p className="text-sm font-medium break-words">{l.words}</p>
+            {!(Number(l.qty) > 0) && <p className="text-xs text-amber-800">No quantity in the words: add it on the lines card instead.</p>}
+            {l.unit_problem && <p className="text-xs text-amber-800">{l.unit_problem}</p>}
+            <div className="flex flex-wrap gap-2">
+              {Number(l.qty) > 0 && picks(l).map(p => (
+                <button key={(p.item_id || p.sub_recipe_id)} type="button" className={cn(btn.outline, 'h-12')} disabled={add.isPending || blocked}
+                  onClick={() => add.mutate({ line: l, pick: p })} data-testid="recipe-left-out-add">
+                  {add.isPending && add.variables?.line.words === l.words ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                  Add {l.qty} {unitLabel(l.unit)} {p.name}{p.state === 'matched' ? '' : '?'}
+                </button>
+              ))}
+              {Number(l.qty) > 0 && !picks(l).length && <span className="text-xs text-muted-foreground">Nothing in the inventory matches: add the item, then the line on the lines card.</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
 
 function MethodCard({ value: m, onChange, edit, dirty, saving, onSave, error }) {
   return (

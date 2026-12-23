@@ -69,7 +69,9 @@ import { loadVenue } from '../services/purchasingSvc.js'
 import { loadRecipes, loadCosting, loadCostItems, recipeView } from '../services/costingSvc.js'
 import { salesCoverageFor } from '../services/recipeCoverageSvc.js'
 import { recipeHistory } from '../services/recipeHistorySvc.js'
-import { recipeCost, nestingProblem, needsCheck, BASIS_KEYS, YIELD_UNITS, unitChoices, recipeUnitChoices } from '../../../shared/costing.js'
+import { LEFT_OUT_START, leftOutLines, notesWithout, matchLeftOut } from '../services/recipeReadAi.js'
+import { readerLists } from './recipeRead.js'
+import { recipeCost, nestingProblem, needsCheck, BASIS_KEYS, YIELD_UNITS, unitChoices, recipeUnitChoices, missingSizes } from '../../../shared/costing.js'
 import { PRICES_MODULE, seesPurchasingPrices, UNITS } from '../../../shared/procurement.js'
 import { webLink } from '../../../shared/links.js'
 
@@ -128,6 +130,15 @@ const PreviewBody = z.object({ id: uuid.nullable().optional(), ...Object.fromEnt
 
 // Drafts Pepper wrote (phase 3): a line is an item, a prep recipe, or a prep
 // recipe made in the same request (new_key: that recipe's key).
+// inventory.recipe-notes-lines: one line of the notes' read-but-not-matched list, added as what it is.
+const LeftOutAdd = z.object({
+  words:         z.string().trim().min(1).max(300),
+  item_id:       uuid.nullable().optional(),
+  sub_recipe_id: uuid.nullable().optional(),
+  qty:           z.number().positive().max(10000000),
+  unit:          z.string().trim().min(1).max(30),
+}).strict().refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Pick an inventory item or a prep recipe')
+
 const DraftLine = z.object({
   item_id:       uuid.nullable().optional(),
   sub_recipe_id: uuid.nullable().optional(),
@@ -330,7 +341,7 @@ export function draftNotes(notes, leftOut = []) {
   if (!leftOut.length) return own.slice(0, NOTES_MAX) || null
   // The words saying how many didn't fit take at most this much.
   const RESERVE = 80
-  const start = (own ? own.slice(0, NOTES_MAX - 200) + '\n\n' : '') + 'Read but not matched (add them): '
+  const start = (own ? own.slice(0, NOTES_MAX - 200) + '\n\n' : '') + LEFT_OUT_START
   let text = start
   let kept = 0
   for (const w of leftOut) {
@@ -545,6 +556,15 @@ export default async function recipeRoutes(app) {
     })
   })
 
+  // inventory.item-sizes-in-bulk: every unit recipe lines use that their item has no size for, to give
+  // each a size in one place (the own unit is saved through the Inventory page's route).
+  app.get('/missing-sizes', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => {
+    const recipes = await loadRecipes(tx, req.tenantId)
+    const itemIds = [...new Set([...recipes.values()].flatMap(r => r.lines.map(l => l.item_id).filter(Boolean)))]
+    const items = itemIds.length ? await loadCostItems(tx, req.tenantId, itemIds) : new Map()
+    return { units: missingSizes(recipes, items) }
+  }))
+
   app.get('/:recipeId', { preHandler: canView }, async req => {
     const q = OneQuery.parse(req.query || {})
     return withTenant(req.tenantId, tx => oneView(tx, req, req.params.recipeId, { venueId: q.venue_id, basis: q.basis }))
@@ -577,6 +597,37 @@ export default async function recipeRoutes(app) {
       await tx`UPDATE recipes SET ${tx(recipeValues(b))}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
       await writeLines(tx, req.tenantId, r.id, b.lines)
       // Its lines (or whether it is a checked draft) changed: the allergen and calorie checks of the dishes using it (phase 8b).
+      await allergensChanged(tx, req, { kind: 'recipe', recipeIds: [r.id] })
+      return oneView(tx, req, r.id, { venueId: q.venue_id, basis: q.basis })
+    })
+  })
+
+  // inventory.recipe-notes-lines: the lines a draft's notes hold as read but not matched, each matched as
+  // the reader matches a line (nothing saved), and one added as a line in one tap (taken out of the notes).
+  app.get('/:recipeId/left-out', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => {
+    const r = await ownRecipe(tx, req.tenantId, req.params.recipeId)
+    const [row] = await tx`SELECT notes FROM recipes WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
+    const words = leftOutLines(row?.notes)
+    if (!words.length) return { lines: [] }
+    const lists = await readerLists(tx, req.tenantId)
+    return { lines: matchLeftOut(words, { items: lists.items, preps: lists.preps.filter(p => p.id !== r.id) }) }
+  }))
+
+  app.post('/:recipeId/left-out', { preHandler: canManage }, async req => {
+    const b = LeftOutAdd.parse(req.body || {})
+    const q = OneQuery.parse(req.query || {})
+    return withTenant(req.tenantId, async tx => {
+      const r = await ownRecipe(tx, req.tenantId, req.params.recipeId)
+      await lockRecipes(tx, req.tenantId)
+      const all = await loadRecipes(tx, req.tenantId)
+      const recipe = all.get(r.id)
+      const [row] = await tx`SELECT notes FROM recipes WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
+      if (!leftOutLines(row?.notes).includes(b.words)) throw httpError(409, 'That line isn\'t in the notes any more: reload the recipe', { code: 'changed' })
+      const line = { item_id: b.item_id ?? null, sub_recipe_id: b.sub_recipe_id ?? null, qty: b.qty, unit: b.unit, yield_pct: null, note: null }
+      const lines = [...recipe.lines.map(l => ({ item_id: l.item_id, sub_recipe_id: l.sub_recipe_id, qty: l.qty, unit: l.unit, yield_pct: l.yield_pct, note: l.note })), line]
+      await checkRecipe(tx, req.tenantId, r.id, { ...recipe, lines }, all)
+      await tx`UPDATE recipes SET notes = ${notesWithout(row.notes, [b.words])}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
+      await writeLines(tx, req.tenantId, r.id, lines)
       await allergensChanged(tx, req, { kind: 'recipe', recipeIds: [r.id] })
       return oneView(tx, req, r.id, { venueId: q.venue_id, basis: q.basis })
     })

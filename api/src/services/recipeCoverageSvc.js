@@ -131,16 +131,25 @@ export async function loadSold(tx, tenantId, { venueIds = null, from, to, byDay 
     tx`
       SELECT (CASE WHEN k.id IS NOT NULL THEN 'kiosk' ELSE 'till' END) AS channel, l.item_id AS dish_id, min(l.name) AS name,
              c.venue_id, COALESCE(l.revenue_stream_id, c.revenue_stream_id) AS revenue_stream_id, c.order_type_id,
-             NULL::text AS mapping, sum(l.qty)::float8 AS qty, sum(l.net)::bigint AS sales_pence, ${day(tx`d.business_date`)} AS day
+             NULL::text AS mapping, sum(l.qty)::float8 AS qty, sum(l.net)::bigint AS sales_pence, ${day(tx`d.business_date`)} AS day,
+             -- inventory.coverage-by-picks: what was picked with each line (its modifiers' option ids, sorted, from the
+             -- check's own record): lines with the same picks are summed together, apart from the rest.
+             ARRAY(SELECT DISTINCT m->>'option_id' FROM jsonb_array_elements(COALESCE(
+               (SELECT j->'modifiers' FROM jsonb_array_elements(c.state->'lines') j WHERE j->>'id' = l.id LIMIT 1), '[]'::jsonb)) m
+              WHERE m->>'option_id' IS NOT NULL ORDER BY 1) AS picked
       ${SOLD_FROM.till(tx, tenantId, venues, from, to)}
-       GROUP BY 1, 2, 4, 5, 6, 10`,
+       GROUP BY 1, 2, 4, 5, 6, 10, 11`,
     tx`
       SELECT 'online'::text AS channel, i.menu_item_id AS dish_id, min(i.name) AS name,
              o.venue_id, o.revenue_stream_id, o.order_type_id,
              NULL::text AS mapping, sum(i.qty)::float8 AS qty, sum(i.line_total_pence - i.discount_pence)::bigint AS sales_pence,
-             ${day(tx`o.service_date`)} AS day
+             ${day(tx`o.service_date`)} AS day,
+             -- Each line's options by their words (group, then label, by a unit separator), sorted.
+             ARRAY(SELECT DISTINCT COALESCE(x->>'group', '') || chr(31) || (x->>'label')
+                     FROM jsonb_array_elements(CASE WHEN jsonb_typeof(i.options) = 'array' THEN i.options ELSE '[]'::jsonb END) x
+                    WHERE x->>'label' IS NOT NULL ORDER BY 1) AS picked_words
       ${SOLD_FROM.online(tx, tenantId, venues, from, to)}
-       GROUP BY 2, 4, 5, 6, 10`,
+       GROUP BY 2, 4, 5, 6, 10, 11`,
     tx`
       SELECT 'imported'::text AS channel, COALESCE(p.item_id, p.combo_id) AS dish_id, min(l.name) AS name,
              e.venue_id, NULL::uuid AS revenue_stream_id, NULL::uuid AS order_type_id,
@@ -155,7 +164,11 @@ export async function loadSold(tx, tenantId, { venueIds = null, from, to, byDay 
       ${SOLD_FROM.imported(tx, tenantId, venues, from, to, { main: 'none' })}
        GROUP BY 3, 4, 7, 10`,
   ])
-  return [...till, ...online, ...mapped, ...unmapped].map(r => ({ ...r, sales_pence: Number(r.sales_pence) || 0, qty: Number(r.qty) || 0 }))
+  return [
+    ...till.map(r => ({ ...r, picked: (r.picked || []).map(String) })),
+    ...online.map(({ picked_words, ...r }) => ({ ...r, picked_labels: (picked_words || []).map(w => { const [group, label] = String(w).split('\u001f'); return { group: group || null, label } }) })),
+    ...mapped, ...unmapped,
+  ].map(r => ({ ...r, sales_pence: Number(r.sales_pence) || 0, qty: Number(r.qty) || 0 }))
 }
 
 /**

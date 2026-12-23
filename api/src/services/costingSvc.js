@@ -123,7 +123,20 @@ export async function loadReceipts(tx, tenantId, itemIds, venueId = null) {
     SELECT * FROM got WHERE at >= ${since}::timestamptz OR id IN (SELECT id FROM latest)
      ORDER BY at DESC`
   for (const r of rows) (out[r.item_id] ||= []).push(r)
-  return { receipts: out, since }
+  // inventory.recipe-page-tidy: the units deliveries were booked in before an item's base unit changed,
+  // so a recipe line can say why there is no paid price (itemCost()'s 'old_unit').
+  const old = await tx`
+    SELECT DISTINCT pl.item_id, pl.base_unit
+      FROM purchase_order_lines pl
+      JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
+      JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
+     WHERE pl.tenant_id = ${tenantId} AND pl.item_id = ANY(${itemIds}::uuid[])
+       AND pl.received_qty > 0 AND pl.base_unit IS NOT NULL AND pl.base_unit <> i.base_unit
+       AND po.received_at IS NOT NULL AND po.status <> 'cancelled' ${venueCut}
+     ORDER BY pl.item_id, pl.base_unit`
+  const oldUnits = new Map()
+  for (const r of old) (oldUnits.get(r.item_id) || oldUnits.set(r.item_id, []).get(r.item_id)).push(r.base_unit)
+  return { receipts: out, since, old_units: oldUnits }
 }
 
 /**
@@ -163,7 +176,7 @@ export async function loadCosting(tx, tenantId, venueId = null, { basis = 'stand
     venueId ? loadPaid(tx, tenantId, venueId, itemIds) : null,
   ])
   return {
-    items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since, ...(paid ? { paid } : {}),
+    items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since, old_units: got.old_units, ...(paid ? { paid } : {}),
     venueId: venueId ?? null, basis: BASIS_KEYS.includes(basis) ? basis : 'standard',
   }
 }
