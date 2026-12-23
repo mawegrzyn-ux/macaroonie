@@ -1,83 +1,36 @@
 // src/components/vouchers/VouchersTab.jsx
 //
-// The Gift vouchers page's Vouchers tab (gift vouchers step V2): the record
-// of every voucher. Totals (outstanding, sold and redeemed this month,
-// expiring in 30 days; GET /api/vouchers/summary), a search (number, last 4
-// characters, a name or a whole email: a code typed or scanned, whole or with
-// a character wrong, is searched by its last 4 only, searchText(), so it
-// never goes into an address), filters,
-// the list (GET /api/vouchers, the code's last 4 only) and, for an owner or
-// admin with Manage, Issue vouchers (components/vouchers/IssueModal.jsx).
-// A row opens the voucher's drawer (components/vouchers/VoucherDrawer.jsx,
-// ?voucher=<id>).
+// The Gift vouchers page's Vouchers tab (gift vouchers step V2): find a
+// voucher, and see at once what is left on it and how it stands. The find
+// box comes first (number, last 4 characters, a name or a whole email: a
+// code typed or scanned, whole or with a character wrong, is searched by its
+// last 4 only, searchText(), so it never goes into an address; that is why
+// it looks when asked and not as someone types). Then the figures (GET
+// /api/vouchers/summary, put away while someone is looking for one), the
+// filters behind one button, and the list (GET /api/vouchers, the code's last
+// 4 only). A row opens the voucher's drawer (VoucherDrawer.jsx,
+// ?voucher=<id>). Issue vouchers is the page's own button (pages/Vouchers.jsx).
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { Search, Plus, Loader2, Wallet, TrendingUp, TrendingDown, CalendarClock, ChevronRight, X } from 'lucide-react'
+import { Search, SlidersHorizontal, Ticket, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { ErrorNote, inputCls } from '@/components/staff/shared'
-import { searchText, leftWords, neverSold, NEVER_SOLD_WORDS, STATUS_WORDS, KIND_WORDS, SELL_WORDS, dayWords } from '@shared/vouchers.js'
-import { Card, StatusChip, Note, btn, primaryBtn, pounds } from './parts'
-import IssueModal from './IssueModal'
+import { Btn, EmptyPage, ErrorNote, IconBtn, Note, Pick, inputCls } from '@/components/kit'
+import { searchText, NEVER_SOLD_WORDS, STATUS_WORDS, KIND_WORDS, SELL_WORDS } from '@shared/vouchers.js'
+import { RowArrow, Spinner, StateChip, listCls, rowCls } from './parts'
+import { plural, untilLine, valueLine, voucherFigures, whoseLine } from './voucherWords'
 
-export const STATE_TONE = { active: 'green', frozen: 'amber', pending: 'blue', inactive: 'muted', used: 'muted', expired: 'muted', cancelled: 'muted' }
 // never_sold: cancelled before it was ever sold (neverSold()); Cancelled then lists vouchers that were sold (web merge fixes).
 const STATUS_FILTERS = ['active', 'frozen', 'used', 'expired', 'cancelled', 'pending', 'inactive', 'never_sold']
-const FILTER_WORDS = { ...STATUS_WORDS, never_sold: NEVER_SOLD_WORDS }
-/** The states whose expiry date means something: until when it can be spent, or when it lapsed. */
-export const LIVE = ['active', 'frozen', 'expired']
+const FILTER_WORDS = { ...STATUS_WORDS, pending: 'Not paid yet', never_sold: NEVER_SOLD_WORDS }
+const any = (label, rows) => [{ value: '', label }, ...rows]
 const PAGE = 50
 const MAX_ROWS = 200
 
-/**
- * What is left on a voucher, in a line: "£30 left of £50", "£30 left (sold
- * for £25)" once an adjust added more than it sold for (leftWords(), the
- * drawer's rule too), "Unused, £45", "Used". An item voucher cancelled or
- * expired shows its value only: nothing on the row says whether it was used
- * before, and its status says what happened. A sale not paid yet (pending:
- * a till's, V6) has nothing on it: "£25 when paid", never "£0 left of £25"
- * (wave 3 merge fixes). One cancelled before it was ever sold (neverSold():
- * a website purchase given up, a till's sale taken off, a printed card
- * cancelled with its batch) is "Never sold", whatever its form (website
- * steps' merge fixes: a given-up website purchase read "£0 left of £50").
- */
-export function valueLine(v) {
-  // A printed card not sold yet (V4): nothing on it; its batch's value, if it has one, comes with the sale.
-  if (v.status === 'inactive') return v.kind !== 'item' && v.face_value_pence ? pounds(v.face_value_pence) + ' when sold' : 'Not sold yet'
-  // Being sold: the value goes on when the sale is paid (a card with no value printed has none until then).
-  if (v.status === 'pending') return v.face_value_pence ? pounds(v.face_value_pence) + ' when paid' : 'Not paid yet'
-  if (neverSold(v)) return NEVER_SOLD_WORDS
-  if (v.kind === 'item') {
-    if (Number(v.uses_left) > 0) return 'Unused, ' + pounds(v.face_value_pence)
-    return v.state === 'used' ? 'Used' : pounds(v.face_value_pence)
-  }
-  return pounds(v.balance_pence) + ' ' + leftWords(v.balance_pence, v.face_value_pence)
-}
-
-/** Where it was sold: "Office", "Till at Ware", "Website". */
-export function soldLine(v) {
-  if (!v.sold_channel) return 'Not sold yet'
-  return SELL_WORDS[v.sold_channel] + (v.sold_venue_name ? ' at ' + v.sold_venue_name : '')
-}
-
-function Total({ icon: Icon, label, pence, sub, testId, onClick, active }) {
-  const Tag = onClick ? 'button' : 'div'
-  return (
-    <Tag type={onClick ? 'button' : undefined} onClick={onClick} data-testid={testId}
-      className={cn('rounded-xl border bg-background p-3 text-left min-h-[88px] flex flex-col gap-1',
-        onClick && 'touch-manipulation hover:bg-muted/60', active && 'ring-2 ring-primary')}>
-      <span className="text-xs text-muted-foreground inline-flex items-center gap-1.5"><Icon className="w-4 h-4" /> {label}</span>
-      <span className="text-xl font-semibold tabular-nums" data-testid={testId && testId + '-value'}>{pounds(pence)}</span>
-      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
-    </Tag>
-  )
-}
-
-const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
-
-export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdmin, onOpen }) {
+/** issued: a number that changes when vouchers were issued, so the list shows everything again with them at the top. */
+export default function VouchersTab({ designs, settings, totals, canIssue, issued, onIssue, onSettings, onOpen }) {
   const api = useApi()
   const [typed, setTyped] = useState('')
   const [q, setQ] = useState('')
@@ -86,17 +39,16 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
   const [design, setDesign] = useState('')
   const [kind, setKind] = useState('')
   const [channel, setChannel] = useState('')
+  const [more, setMore] = useState(false)
   // ?expiring=7 (Today's expiring vouchers card, gift vouchers step P2) opens the list on the
   // vouchers expiring in the next 7 days; the total's tap shows the next 30. 0: off.
   const [params] = useSearchParams()
   const [expiring, setExpiring] = useState(() => (Number(params.get('expiring')) === 7 ? 7 : 0))
   const [limit, setLimit] = useState(PAGE)
-  const [issuing, setIssuing] = useState(false)
 
   const filters = { q, status, design, kind, channel, expiring: expiring || '', limit }
   const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])).toString()
   const list = useQuery({ queryKey: ['vouchers', 'list', filters], queryFn: () => api.get('/vouchers' + (qs ? '?' + qs : '')), placeholderData: p => p })
-  const totals = useQuery({ queryKey: ['vouchers', 'summary'], queryFn: () => api.get('/vouchers/summary') })
 
   const search = e => {
     e?.preventDefault?.()
@@ -110,109 +62,101 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
     setLimit(PAGE)
   }
   const clear = () => { setTyped(''); setQ(''); setCodeNote(null); setLimit(PAGE) }
+  const noFilters = () => { setStatus(''); setDesign(''); setKind(''); setChannel(''); setExpiring(0); setLimit(PAGE) }
   // After an issue the list shows everything again, so the new vouchers are at the top.
-  const showAll = () => { clear(); setStatus(''); setDesign(''); setKind(''); setChannel(''); setExpiring(0) }
+  useEffect(() => { if (issued) { clear(); noFilters() } }, [issued]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = fn => v => { fn(v); setLimit(PAGE) }
-  const t = totals.data
   const rows = list.data?.rows || []
-  const filtered = q || status || design || kind || channel || expiring
-  const canIssue = canManage && isOwnerOrAdmin
+  const picked = [status, design, kind, channel].filter(Boolean).length
+  const looking = q || picked || expiring
+  const found = list.data && (list.data.more ? 'The newest ' + rows.length + ' vouchers' : plural(rows.length, 'voucher'))
+    + (q ? (rows.length === 1 ? ' matches "' : ' match "') + q + '"' : '') + (expiring ? (rows.length === 1 ? ' runs' : ' run') + ' out in the next ' + expiring + ' days' : '')
 
   return (
     <div className="space-y-4" data-testid="vch-vouchers">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="vch-totals">
-        <Total icon={Wallet} label="Outstanding" pence={t?.outstanding.gross} testId="vch-total-outstanding"
-          sub={t ? plural(t.outstanding.count, 'voucher', 'vouchers') + (t.outstanding.spv_vat ? ', ' + pounds(t.outstanding.spv_vat) + ' VAT paid on item vouchers' : '') : ' '} />
-        <Total icon={TrendingUp} label="Sold this month" pence={t?.sold.pence} testId="vch-total-sold"
-          sub={t ? plural(t.sold.count, 'voucher', 'vouchers') : ' '} />
-        <Total icon={TrendingDown} label="Redeemed this month" pence={t?.redeemed.pence} testId="vch-total-redeemed"
-          sub={t ? plural(t.redeemed.count, 'time', 'times') : ' '} />
-        <Total icon={CalendarClock} label="Expiring in 30 days" pence={t?.expiring.pence} testId="vch-total-expiring"
-          sub={t ? plural(t.expiring.count, 'voucher', 'vouchers') + (expiring === 30 ? ', shown below' : expiring === 7 ? ', the next 7 days shown below' : ', tap to see them') : ' '}
-          onClick={() => set(setExpiring)(expiring ? 0 : 30)} active={!!expiring} />
-      </div>
-      <ErrorNote error={totals.error} />
-
-      <Card title="Vouchers" icon={Wallet} testId="vch-list-card"
-        actions={canIssue && (
-          <button type="button" className={btn} onClick={() => setIssuing(true)} data-testid="vch-issue-open">
-            <Plus className="w-4 h-4" /> Issue vouchers
-          </button>
-        )}>
-        <form onSubmit={search} className="flex flex-wrap gap-2" role="search">
-          <label className="relative flex-1 min-w-[14rem]">
-            <span className="sr-only">Search vouchers</span>
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-            <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Voucher number, last 4 characters, name or email"
-              className={cn(inputCls, 'h-12 pl-9')} data-testid="vch-search" autoComplete="off" spellCheck={false} />
-          </label>
-          <button type="submit" className={primaryBtn} data-testid="vch-search-go">Search</button>
-          {q && <button type="button" className={btn} onClick={clear} data-testid="vch-search-clear"><X className="w-4 h-4" /> Clear</button>}
-        </form>
-        {codeNote && (
-          <Note tone="blue" testId="vch-code-note">
-            {codeNote.whole ? 'That was a whole code.' : 'That looks like a code with a character wrong, missing or extra.'}{' '}
-            A code is never searched for, so it can&apos;t end up in a log: showing vouchers ending ...{codeNote.hint}.
-            {!codeNote.whole && ' If the voucher isn\'t here, check the code and type its last 4 characters.'}
-          </Note>
-        )}
-        <div className="grid gap-2 grid-cols-2 md:grid-cols-4">
-          <select value={status} onChange={e => set(setStatus)(e.target.value)} aria-label="Status" data-testid="vch-filter-status"
-            className="h-12 rounded-lg border bg-background px-3 text-sm touch-manipulation min-w-0">
-            <option value="">Any status</option>
-            {STATUS_FILTERS.map(s => <option key={s} value={s}>{FILTER_WORDS[s]}</option>)}
-          </select>
-          <select value={design} onChange={e => set(setDesign)(e.target.value)} aria-label="Design" data-testid="vch-filter-design"
-            className="h-12 rounded-lg border bg-background px-3 text-sm touch-manipulation min-w-0">
-            <option value="">Any design</option>
-            {(designs || []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-          <select value={kind} onChange={e => set(setKind)(e.target.value)} aria-label="Kind" data-testid="vch-filter-kind"
-            className="h-12 rounded-lg border bg-background px-3 text-sm touch-manipulation min-w-0">
-            <option value="">Money and item</option>
-            {Object.entries(KIND_WORDS).map(([k, w]) => <option key={k} value={k}>{w} vouchers</option>)}
-          </select>
-          <select value={channel} onChange={e => set(setChannel)(e.target.value)} aria-label="Sold" data-testid="vch-filter-channel"
-            className="h-12 rounded-lg border bg-background px-3 text-sm touch-manipulation min-w-0">
-            <option value="">Sold anywhere</option>
-            {Object.entries(SELL_WORDS).map(([k, w]) => <option key={k} value={k}>Sold: {w}</option>)}
-          </select>
+      <form onSubmit={search} className="flex flex-wrap items-center gap-2" role="search">
+        <div className="relative flex-1 min-w-[18rem]">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground pointer-events-none" />
+          <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Voucher number, last 4 characters, name or email" aria-label="Find a voucher"
+            className={cn(inputCls, 'h-14 pl-12 pr-14 text-base')} data-testid="vch-search" autoComplete="off" spellCheck={false} />
+          {(typed || q) && <IconBtn icon={X} label="Clear" onClick={clear} className="absolute right-1 top-1" data-testid="vch-search-clear" />}
         </div>
-        <ErrorNote error={list.error} />
-        {list.isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-6" /> : !rows.length ? (
-          <p className="text-sm text-muted-foreground py-6 text-center" data-testid="vch-list-empty">
-            {filtered ? 'No vouchers match.' : settings?.enabled
-              ? 'No vouchers yet.' + (canIssue ? ' Issue one from the office with Issue vouchers.' : '')
-              : 'No vouchers yet. Switch gift vouchers on in Settings first.'}
+        <Btn type="submit" kind={list.data && !rows.length && !looking ? 'plain' : 'main'} className="h-14 px-6" data-testid="vch-search-go">Find</Btn>
+        <Btn className="h-14" onClick={() => setMore(v => !v)} aria-expanded={more} data-testid="vch-filters"><SlidersHorizontal className="w-4 h-4" /> Filter{picked ? ' (' + picked + ')' : ''}</Btn>
+      </form>
+      {more && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted p-3">
+          <Pick value={status} onChange={set(setStatus)} label="Status" data-testid="vch-filter-status" options={any('Any status', STATUS_FILTERS.map(s => ({ value: s, label: FILTER_WORDS[s] })))} />
+          <Pick value={design} onChange={set(setDesign)} label="Design" data-testid="vch-filter-design" className="max-w-[16rem]" options={any('Any design', (designs || []).map(d => ({ value: d.id, label: d.name })))} />
+          <Pick value={kind} onChange={set(setKind)} label="Kind" data-testid="vch-filter-kind" options={any('Money and item', Object.entries(KIND_WORDS).map(([k, w]) => ({ value: k, label: w + ' vouchers' })))} />
+          <Pick value={channel} onChange={set(setChannel)} label="Sold" data-testid="vch-filter-channel" options={any('Sold anywhere', Object.entries(SELL_WORDS).map(([k, w]) => ({ value: k, label: 'Sold: ' + w })))} />
+          {picked > 0 && <Btn onClick={noFilters}>Clear the filters</Btn>}
+        </div>
+      )}
+      {codeNote && (
+        <Note tone="info" testid="vch-code-note">
+          {codeNote.whole ? 'That was a whole code.' : 'That looks like a code with a character wrong, missing or extra.'}{' '}
+          Codes are kept secret, so these are the vouchers whose code ends in {codeNote.hint}.
+          {!codeNote.whole && ' If yours isn\'t here, check the code and type its last 4 characters.'}
+        </Note>
+      )}
+      <ErrorNote error={totals.error} />
+      {totals.data && !q && !picked && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="vch-totals">
+          {voucherFigures(totals.data).map(t => (
+            <div key={t.key} className="rounded-xl bg-muted p-4 flex flex-col items-start gap-1" data-testid={'vch-total-' + t.key}>
+              <p className="text-xl font-extrabold tabular-nums leading-tight" data-testid={'vch-total-' + t.key + '-value'}>{t.value}</p>
+              <p className="text-sm text-muted-foreground">{t.label}{t.more ? '. ' + t.more : ''}</p>
+              {t.key === 'expiring' && (totals.data.expiring.count > 0 || expiring > 0) && (
+                <Btn className="mt-1" onClick={() => set(setExpiring)(expiring ? 0 : 30)} aria-pressed={!!expiring} data-testid="vch-expiring-see">{expiring ? 'Show every voucher' : totals.data.expiring.count === 1 ? 'See it' : 'See them'}</Btn>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <ErrorNote error={list.error} />
+      {list.isLoading ? <Spinner /> : !list.data ? null : !rows.length ? (
+        looking ? (
+          <p className="text-base" data-testid="vch-list-empty">
+            {q ? <>No voucher matches &quot;{q}&quot;{picked ? ' with these filters' : ''}. Try its number, the last 4 characters of its code, or a whole email address.</>
+              : expiring && !picked ? 'No vouchers run out in the next ' + expiring + ' days.' : 'No vouchers match these filters.'}
           </p>
+        ) : settings?.enabled ? (
+          <EmptyPage icon={Ticket} title="No vouchers yet" text="Every voucher sold on your website, at the till or from the office is here, with what is left on it." testid="vch-list-empty">
+            {canIssue && <Btn kind="main" onClick={onIssue}>Issue vouchers</Btn>}
+          </EmptyPage>
         ) : (
-          <div className="rounded-xl border divide-y overflow-hidden" data-testid="vch-list">
+          <EmptyPage icon={Ticket} title="No vouchers yet" text="Gift vouchers are switched off. Say what you sell in Designs, then switch them on in Settings." testid="vch-list-empty">
+            <Btn kind="main" onClick={onSettings}>Open Settings</Btn>
+          </EmptyPage>
+        )
+      ) : (
+        <>
+          {looking ? <p className="text-sm text-muted-foreground" role="status" data-testid="vch-found">{found}</p> : <h2 className="text-base font-extrabold pt-1">The newest vouchers</h2>}
+          <div className={listCls} data-testid="vch-list">
             {rows.map(v => (
-              <button key={v.id} type="button" onClick={() => onOpen(v.id)} data-testid={'vch-row-' + v.id}
-                className="w-full min-h-[56px] flex items-center gap-3 text-left px-3 py-2 hover:bg-muted/60 touch-manipulation">
+              // kit-ok: the whole row opens the voucher
+              <button key={v.id} type="button" onClick={() => onOpen(v.id)} data-testid={'vch-row-' + v.id} className={rowCls}>
                 <span className="flex-1 min-w-0">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-mono text-sm font-medium">{v.voucher_no}</span>
-                    <span className="font-mono text-xs text-muted-foreground">...{v.code_hint}</span>
-                    <StatusChip tone={STATE_TONE[v.state]} testId={'vch-row-state-' + v.id}>{STATUS_WORDS[v.state]}</StatusChip>
-                    <span className="text-sm tabular-nums" data-testid={'vch-row-value-' + v.id}>{valueLine(v)}</span>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-base font-semibold tabular-nums" data-testid={'vch-row-value-' + v.id}>{valueLine(v)}</span>
+                    <StateChip v={v} testid={'vch-row-state-' + v.id} />
                   </span>
-                  <span className="block text-xs text-muted-foreground mt-0.5 truncate">
-                    {[v.design_name, soldLine(v), v.recipient_name ? 'for ' + v.recipient_name : null,
-                      v.expires_on && LIVE.includes(v.state) ? (v.state === 'expired' ? 'expired ' : 'until ') + dayWords(v.expires_on) : null].filter(Boolean).join(' · ')}
-                  </span>
+                  <span className="block text-sm text-muted-foreground break-words">{whoseLine(v)}</span>
                 </span>
-                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                <span className="shrink-0 text-right">
+                  <span className="block text-sm font-medium tabular-nums">{v.voucher_no}, ends {v.code_hint}</span>
+                  <span className="block text-sm text-muted-foreground">{untilLine(v)}</span>
+                </span>
+                <RowArrow />
               </button>
             ))}
           </div>
-        )}
-        {list.data?.more && (limit < MAX_ROWS
-          ? <button type="button" className={btn} onClick={() => setLimit(l => Math.min(MAX_ROWS, l + PAGE))} data-testid="vch-more">Show more</button>
-          : <p className="text-xs text-muted-foreground">Showing the newest {MAX_ROWS}: search or filter to find older vouchers.</p>)}
-      </Card>
-
-      {issuing && <IssueModal designs={designs || []} settings={settings} onClose={() => setIssuing(false)} onIssued={showAll} />}
+          {list.data.more && (limit < MAX_ROWS
+            ? <Btn onClick={() => setLimit(l => Math.min(MAX_ROWS, l + PAGE))} data-testid="vch-more">Show more</Btn>
+            : <p className="text-sm text-muted-foreground">These are the newest {MAX_ROWS}. Find or filter to see older vouchers.</p>)}
+        </>
+      )}
     </div>
   )
 }

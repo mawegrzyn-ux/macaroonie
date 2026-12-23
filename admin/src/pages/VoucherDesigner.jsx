@@ -52,10 +52,9 @@
 //
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT
-// /api/vouchers/designs/:designId. Back asks before leaving changes, and Back
-// and Discard changes go to the design on the Designs tab
-// (/vouchers?tab=designs&design=<id>). The menu and the search
-// ask too (components/layout/leaveGuard.jsx); the browser's Back leaves
+// /api/vouchers/designs/:designId. Back, the menu and the search ask before
+// leaving changes (components/layout/leaveGuard.jsx), and Back goes to the
+// design on the Designs tab (/vouchers?tab=designs&design=<id>); the browser's Back leaves
 // without asking (an app-wide limit: no router blocker). Without
 // Gift vouchers manage the card can be looked at but not changed: every
 // change goes through mutate(), which does nothing then, and no block has a
@@ -64,11 +63,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, Minus, Plus, Maximize2, Save, Settings as SettingsIcon, Eye, LayoutTemplate } from 'lucide-react'
+import { ArrowLeft, Loader2, Minus, Plus, Maximize2, Settings as SettingsIcon, Eye, LayoutTemplate } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
+import { inRole } from '@/components/InRole'
+import { Btn, EmptyPage, ErrorNote, IconBtn, Note, ViewOnly } from '@/components/kit'
 import { useCardStyles, useCardFonts, useVoucherBrand } from '@/components/vouchers/CardFace'
 import {
   Tray, BlockInspector, FacePanel, PageSetupModal, PreviewModal, SampleAmounts, Choice,
@@ -121,14 +122,16 @@ const PLACEHOLDER = {
   item: 'What it buys: on item vouchers',
 }
 
-export default function VoucherDesigner() {
+function VoucherDesigner() {
   const { id } = useParams()
   // The group's own fonts (brand fonts): their @font-face rules on the page, for the canvas and the font lists.
   useBrandFonts()
   const navigate = useNavigate()
   const api = useApi()
   const qc = useQueryClient()
-  const { canManage, loaded } = usePermission('vouchers')
+  const perm = usePermission('vouchers')
+  const { canManage } = perm
+  const leave = useLeaveQuestion()
 
   const design = useQuery({ queryKey: ['vouchers', 'design', id], queryFn: () => api.get('/vouchers/designs/' + id) })
   const brand = useVoucherBrand()
@@ -144,7 +147,6 @@ export default function VoucherDesigner() {
   const [setupOpen, setSetupOpen] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [amount, setAmount] = useState(null)
-  const [leaving, setLeaving] = useState(false)
   const [brandNote, setBrandNote] = useState(null)
   const [fontsTick, setFontsTick] = useState(0)
   // Whether each block's words fit it at its size (DesignBlock measures; the value at every amount the design sells).
@@ -172,13 +174,7 @@ export default function VoucherDesigner() {
   useCardFonts(layout, () => setFontsTick(t => t + 1))
 
   const dirty = layout !== null && JSON.stringify(layout) !== savedJson
-  // A reload or a closed tab asks too.
-  useEffect(() => {
-    if (!dirty) return
-    const warn = e => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useUnsavedWork(dirty)
 
   const geo = useMemo(() => (layout ? cardGeometry(layout) : null), [layout])
   const site = useMemo(() => ({ ...(brand.data || {}), venues: catalog.data?.venues || [] }), [brand.data, catalog.data])
@@ -213,7 +209,6 @@ export default function VoucherDesigner() {
       setLayout(l)
       setSavedJson(JSON.stringify(l))
       setBrandNote(null)
-      setLeaving(false)
     },
   })
 
@@ -285,7 +280,7 @@ export default function VoucherDesigner() {
       font_heading: b.fonts?.heading || l.font_heading,
       font_body: b.fonts?.body || l.font_body,
     }))
-    setBrandNote('Your brand\'s colours' + (b.fonts?.heading || b.fonts?.body ? ' and fonts' : '') + ' are on the card. Press Save to keep them.')
+    setBrandNote('Your brand\'s colours' + (b.fonts?.heading || b.fonts?.body ? ' and fonts' : '') + ' are on the card. Save the card to keep them.')
   }
   const switchFace = f => { setFace(f); setSel(null) }
 
@@ -391,19 +386,20 @@ export default function VoucherDesigner() {
   })
 
   // ── Render ──────────────────────────────────────────────────────────────
-  // Back and Discard go to the design on the Designs tab (tab=designs), so
-  // closing the design afterwards lands on the Designs list, not Vouchers.
-  const toDesign = () => navigate('/vouchers?tab=designs&design=' + id)
-  const back = () => (dirty && !leaving ? setLeaving(true) : toDesign())
-  if (design.isLoading || !loaded) {
-    return <div className="h-full flex items-center justify-center text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /></div>
+  // Back goes to the design on the Designs tab (tab=designs), so closing the
+  // design afterwards lands on the Designs list, not Vouchers.
+  const back = () => leave(() => navigate('/vouchers?tab=designs&design=' + id))
+  if (design.isLoading) {
+    return <div className="h-full p-6 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" aria-label="Loading" /></div>
   }
   if (design.isError || !design.data) {
     return (
-      <div className="h-full overflow-y-auto p-6 space-y-3">
-        <button type="button" onClick={() => navigate('/vouchers?tab=designs')} data-testid="vd-not-found-back"
-          className="inline-flex items-center gap-1.5 text-sm min-h-[48px] px-2 touch-manipulation"><ArrowLeft className="w-4 h-4" /> Gift voucher designs</button>
-        <p className="text-sm text-destructive" data-testid="vd-not-found">{design.error?.body?.error || 'Design not found.'}</p>
+      <div className="h-full overflow-y-auto p-6">
+        <div className="max-w-3xl">
+          <EmptyPage title="This card can't be opened" text={design.error?.body?.error || 'Design not found.'} testid="vd-not-found">
+            <Btn kind="main" onClick={() => navigate('/vouchers?tab=designs')} data-testid="vd-not-found-back"><ArrowLeft className="w-4 h-4" /> All designs</Btn>
+          </EmptyPage>
+        </div>
       </div>
     )
   }
@@ -417,67 +413,45 @@ export default function VoucherDesigner() {
   return (
     <div className="h-full flex flex-col bg-ground" data-testid="voucher-designer">
       {/* Top bar */}
-      <div className="shrink-0 h-16 border-b bg-background flex items-center gap-2 px-3">
-        <button type="button" onClick={back} data-testid="vd-back"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[48px] px-2 touch-manipulation">
-          <ArrowLeft className="w-4 h-4" /> Design
-        </button>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold truncate" data-testid="vd-title">Card design · {d.name}</p>
-          <p className="text-[11px] text-muted-foreground truncate" data-testid="vd-subtitle">
-            {layout.size === 'card' ? 'Card' : layout.size} {layout.orientation} · {layout.back ? 'front and back' : 'front only'} · grid {geo.cols} x {geo.rows}{layout.bleed_mm ? ' · ' + layout.bleed_mm + ' mm bleed' : ''}
+      <div className="shrink-0 min-h-16 border-b bg-background flex items-center gap-2 px-4 py-1">
+        <Btn onClick={back} data-testid="vd-back"><ArrowLeft className="w-4 h-4" /> The design</Btn>
+        <div className="min-w-0 flex-1 pl-2">
+          {/* kit-ok: a designer's one-row bar, with what the card is under its name */}
+          <h1 className="text-lg font-extrabold truncate leading-tight" data-testid="vd-title">{d.name}</h1>
+          <p className="text-sm text-muted-foreground truncate" data-testid="vd-subtitle">
+            {layout.size === 'card' ? 'Card' : layout.size}, {layout.orientation}, {layout.back ? 'front and back' : 'front only'}{layout.bleed_mm ? ', ' + layout.bleed_mm + ' mm bleed' : ''}
           </p>
         </div>
-        <div className="hidden md:flex items-center border rounded-md" data-testid="vd-zoom">
-          <button type="button" onClick={() => setZoom(Math.max(0.4, +(scale - 0.25).toFixed(2)))} className="w-12 h-12 flex items-center justify-center touch-manipulation" aria-label="Zoom out"><Minus className="w-4 h-4" /></button>
-          <span className="text-xs w-12 text-center tabular-nums">{Math.round(scale * 100)}%</span>
-          <button type="button" onClick={() => setZoom(Math.min(5, +(scale + 0.25).toFixed(2)))} className="w-12 h-12 flex items-center justify-center touch-manipulation" aria-label="Zoom in"><Plus className="w-4 h-4" /></button>
-          <button type="button" onClick={() => setZoom(null)} className={cn('w-12 h-12 flex items-center justify-center touch-manipulation', zoom === null && 'text-primary')} aria-label="Fit the card"><Maximize2 className="w-4 h-4" /></button>
+        <div className="hidden md:flex items-center border rounded-lg" data-testid="vd-zoom">
+          <IconBtn icon={Minus} label="Zoom out" onClick={() => setZoom(Math.max(0.4, +(scale - 0.25).toFixed(2)))} />
+          <span className="text-sm w-12 text-center tabular-nums">{Math.round(scale * 100)}%</span>
+          <IconBtn icon={Plus} label="Zoom in" onClick={() => setZoom(Math.min(5, +(scale + 0.25).toFixed(2)))} />
+          <IconBtn icon={Maximize2} label="Fit the card" onClick={() => setZoom(null)} aria-pressed={zoom === null} className={cn(zoom === null && 'text-foreground')} />
         </div>
-        <button type="button" onClick={() => setSetupOpen(true)} aria-label="Page setup" data-testid="vd-setup-open" disabled={!canManage}
-          className="inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[48px] min-w-[48px] justify-center touch-manipulation hover:bg-accent disabled:opacity-50">
-          <SettingsIcon className="w-4 h-4" /> <span className="hidden lg:inline">Page setup</span>
-        </button>
-        <button type="button" onClick={() => setPreviewOpen(true)} aria-label="Preview" data-testid="vd-preview-open"
-          className="inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[48px] min-w-[48px] justify-center touch-manipulation hover:bg-accent">
-          <Eye className="w-4 h-4" /> <span className="hidden lg:inline">Preview</span>
-        </button>
-        {canManage ? (
-          <button type="button" disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="vd-save"
-            className="inline-flex items-center gap-1.5 rounded-md px-4 min-h-[48px] text-sm font-medium bg-primary text-primary-foreground disabled:opacity-50 touch-manipulation">
-            {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            {dirty ? 'Save' : 'Saved'}
-          </button>
-        ) : (
-          <span className="text-xs text-muted-foreground px-2" data-testid="vd-view-only">View only</span>
-        )}
+        <Btn onClick={() => setSetupOpen(true)} aria-label="Page setup" data-testid="vd-setup-open" disabled={!canManage}><SettingsIcon className="w-4 h-4" /> <span className="hidden lg:inline">Page setup</span></Btn>
+        <Btn onClick={() => setPreviewOpen(true)} aria-label="Preview" data-testid="vd-preview-open"><Eye className="w-4 h-4" /> <span className="hidden lg:inline">Preview</span></Btn>
+        {canManage
+          ? <Btn kind="main" busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()} data-testid="vd-save">{dirty ? 'Save the card' : 'Saved'}</Btn>
+          : <span data-testid="vd-view-only"><ViewOnly perm={perm} /></span>}
       </div>
-      {leaving && dirty && (
-        <div className="shrink-0 border-b bg-amber-50 text-amber-900 px-4 py-2 flex flex-wrap items-center gap-2 text-sm" data-testid="vd-leave">
-          <span className="flex-1 min-w-0">Leave without saving? Your changes to the card aren&apos;t saved yet.</span>
-          <button type="button" onClick={toDesign} className="border rounded-md px-3 min-h-[48px] bg-background touch-manipulation">Discard changes</button>
-          <button type="button" onClick={() => setLeaving(false)} className="border rounded-md px-3 min-h-[48px] bg-background touch-manipulation">Keep editing</button>
-        </div>
-      )}
       {save.isError && (
-        <div className="shrink-0 bg-destructive/10 text-destructive text-sm px-4 py-2 border-b" data-testid="vd-save-error">
-          Save failed: {save.error?.body?.error || save.error?.message || 'Unknown error'}
-          {problems?.length > 1 && <ul className="list-disc pl-5 text-xs mt-1">{problems.slice(1, 6).map(p => <li key={p}>{p}</li>)}</ul>}
+        <div className="shrink-0 px-4 py-2 border-b bg-background space-y-1" data-testid="vd-save-error">
+          <ErrorNote error={'Not saved. ' + (save.error?.body?.error || save.error?.message || 'Try again.')} />
+          {problems?.length > 1 && <ul className="list-disc pl-6 text-sm text-red-700">{problems.slice(1, 6).map(p => <li key={p}>{p}</li>)}</ul>}
         </div>
       )}
-      {!canManage && <div className="shrink-0 px-4 pt-3"><ReadOnlyNotice what="the card" /></div>}
       {d.missing_pictures > 0 && (
-        <div className="shrink-0 bg-amber-50 text-amber-900 text-sm px-4 py-2 border-b" data-testid="vd-missing-pictures">
-          {d.missing_pictures === 1 ? 'A picture on this card was' : d.missing_pictures + ' pictures on this card were'} deleted from your Media
-          library, so the card leaves {d.missing_pictures === 1 ? 'it' : 'them'} out. {canManage ? 'Pick another and press Save.' : ''}
+        <div className="shrink-0 px-4 py-2 border-b bg-background">
+          <Note testid="vd-missing-pictures">
+            {d.missing_pictures === 1 ? 'A picture on this card was' : d.missing_pictures + ' pictures on this card were'} deleted from your Media
+            library, so the card leaves {d.missing_pictures === 1 ? 'it' : 'them'} out. {canManage ? 'Pick another, then save the card.' : ''}
+          </Note>
         </div>
       )}
 
       {/* Face switch and the sample */}
       <div className="shrink-0 border-b bg-background px-3 py-2 flex flex-wrap items-center gap-3">
-        <div className="w-56">
-          <Choice value={face} options={[['front', 'Front'], ['back', 'Back']]} onChange={switchFace} testId="vd-face" />
-        </div>
+        <Choice value={face} label="Which side" options={[['front', 'Front'], ['back', 'Back']]} onChange={switchFace} testId="vd-face" />
         <SampleAmounts amounts={amounts} value={amount} onChange={setAmount} kind={d.kind} shows={showsValue(layout)} />
       </div>
 
@@ -491,16 +465,10 @@ export default function VoucherDesigner() {
               canManage={canManage} contentRef={contentRef} onBlockPointerDown={onBlockPointerDown} onResizePointerDown={onResizePointerDown} />
           ) : (
             <div className="h-full flex items-center justify-center">
-              <div className="max-w-sm bg-background border rounded-xl p-6 space-y-3 text-center" data-testid="vd-no-back">
-                <LayoutTemplate className="w-8 h-8 text-primary mx-auto" />
-                <p className="font-semibold">This card has no back</p>
-                <p className="text-sm text-muted-foreground">Add one for your terms, where it can be used and its number. It starts with those blocks.</p>
-                {canManage && (
-                  <button type="button" onClick={addBack} data-testid="vd-add-back"
-                    className="inline-flex items-center gap-1.5 rounded-md px-5 min-h-[48px] text-sm font-medium bg-primary text-primary-foreground touch-manipulation">
-                    <Plus className="w-4 h-4" /> Add a back
-                  </button>
-                )}
+              <div className="max-w-md">
+                <EmptyPage icon={LayoutTemplate} title="This card has no back" text="Add one for your terms, where it can be used and its number. It starts with those on it." testid="vd-no-back">
+                  {canManage && <Btn onClick={addBack} data-testid="vd-add-back"><Plus className="w-4 h-4" /> Add a back</Btn>}
+                </EmptyPage>
               </div>
             </div>
           )}
@@ -524,9 +492,9 @@ export default function VoucherDesigner() {
       </div>
 
       {drag?.kind === 'new' && drag.px != null && (
-        <div className="fixed z-[60] pointer-events-none px-3 py-1.5 rounded-md bg-blue-600 text-white text-xs font-medium shadow-lg"
+        <div className="fixed z-[60] pointer-events-none px-3 py-1.5 rounded-md bg-blue-600 text-white text-sm font-medium shadow-lg"
           style={{ left: drag.px + 12, top: drag.py + 12 }}>
-          {drag.label}{drag.x == null ? ' · drop on the card' : ''}
+          {drag.label}{drag.x == null ? ': drop it on the card' : ''}
         </div>
       )}
       {setupOpen && (
@@ -688,3 +656,5 @@ function DesignBlock({ block, layout, ctx, amounts = [], others = [], onFit, sel
     </div>
   )
 }
+
+export default inRole('vouchers', 'Gift vouchers', VoucherDesigner)

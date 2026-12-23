@@ -6,11 +6,14 @@
 // its history (GET /api/vouchers/:id/history), oldest first with the balance
 // after each row. The code is never shown here: its last 4 only. What is
 // left reads as the list does (leftWords(): "left of £50", or "left (sold
-// for £25)" above its face value). Drawn into document.body (createPortal),
-// so it covers the window and the shell's menu button.
+// for £25)" above its face value). The kit's Drawer: while a new code shows,
+// closing asks the drawer's own question; while something typed waits in a
+// panel, the kit's.
 //
 // Actions, each in its own panel with a second tap to confirm (design rule
-// 6), and the typed word for cancel and forget:
+// 6), and the typed word for cancel and forget. The everyday ones (send
+// again, print, extend, change recipient) are always out; the rest are
+// behind Put something right:
 //   Manage           extend (a later day; an expired voucher gets back what
 //                    expired and hasn't been spent since), change the
 //                    recipient, a new code (shown once: it stays on screen
@@ -50,32 +53,27 @@
 // never paid, never "£0 left of £50" or "Paid"; a website sale is Paid only
 // once it was (PAID_SALES), with its state (website steps' merge fixes).
 
-import { useCallback, useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin, Printer, FileText, Mail, Send, Eye, Receipt,
+  CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, Printer, FileText, Send, Receipt, ChevronDown, ChevronUp,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Field, ErrorNote, DateButton, inputCls } from '@/components/staff/shared'
+import { Ask, Btn, Check, DateButton, Drawer, ErrorNote, Field, Note, Pick, Section, Segmented, inputCls } from '@/components/kit'
 import { PriceInput } from '@/components/menus/shared'
 import {
-  STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
+  HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
   actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords, leftWords,
-  resendProblem, holderRole, reissueRole, signedMoney, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD, SALE_STATUS_WORDS,
+  resendProblem, holderRole, reissueRole, signedMoney, EMAIL_KIND_WORDS, RESENDS_A_DAY,
   neverSold, PAID_SALES,
 } from '@shared/vouchers.js'
-import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
-import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
+import { AskFirst, Spinner, StateChip } from './parts'
+import { LIVE, emailState, plural, pounds, saleState, soldLine, valueLine, when } from './voucherWords'
 
 // An amount with its sign as the guest's page writes it too (+£50, a true minus for −£25).
 const signed = signedMoney
-const when = at => {
-  try {
-    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
-  } catch { return String(at) }
-}
+
 /**
  * Print a page from a hidden frame (the page itself stays as it is), once
  * its fonts and pictures, all inside it as data, are ready.
@@ -97,8 +95,6 @@ function printPage(html) {
   })
 }
 
-const dangerBtn = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-40'
-
 function Row({ label, children, testId }) {
   return (
     <div className="flex gap-3 text-sm py-1" data-testid={testId}>
@@ -111,55 +107,36 @@ function Row({ label, children, testId }) {
 function Reason({ value, onChange, testId, label = 'Reason' }) {
   return (
     <Field label={label} hint="Kept in the voucher's history.">
-      <textarea value={value} maxLength={REASON_MAX} rows={2} onChange={e => onChange(e.target.value)} className={textareaCls} data-testid={testId} />
+      <textarea value={value} maxLength={REASON_MAX} rows={2} onChange={e => onChange(e.target.value)} className={cn(inputCls, 'h-auto py-2')} data-testid={testId} />
     </Field>
   )
 }
 
-/** The second tap: "Are you sure?" with what will happen, then Yes or Back. */
-function Confirm({ asking, onAsk, onYes, onBack, ready, busy, label, question, yes, danger, testId }) {
-  if (!asking) {
-    return (
-      <button type="button" className={danger ? dangerBtn : primaryBtn} onClick={onAsk} disabled={!ready || busy} data-testid={testId}>
-        {label}
-      </button>
-    )
-  }
+// Said once an action is done; send again and a new code say their own.
+const DONE_WORDS = {
+  extend: 'Extended.', recipient: 'The recipient is saved.', adjust: 'Adjusted.', freeze: 'It is on hold now.', unfreeze: 'It can be spent again.',
+  cancel: 'Cancelled.', forget: 'Their details are cleared.',
+}
+
+/** What one action needs before it is done, under its name. */
+function Panel({ title, children, testId }) {
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2" data-testid={testId + '-ask'}>
-      <p className="text-sm text-amber-900">{question}</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={danger ? dangerBtn : primaryBtn} onClick={onYes} disabled={busy} data-testid={testId + '-yes'}>
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} {yes}
-        </button>
-        <button type="button" className={btn} onClick={onBack} data-testid={testId + '-back'}>Back</button>
-      </div>
-    </div>
+    <section className="rounded-xl border-2 border-foreground bg-background p-4 space-y-4" data-testid={testId}>
+      <h3 className="text-base font-extrabold">{title}</h3>
+      {children}
+    </section>
   )
 }
 
 /** One email's line: what it is, to whom (a hint), and where it is up to. */
 function EmailRow({ e }) {
-  const to = e.to_hint || 'an address since cleared'
-  const what = EMAIL_KIND_WORDS[e.kind] || e.kind
-  // Held back while the voucher is on hold (the job's EMAIL_HELD): it goes once it is taken off hold.
-  const held = e.state === 'due' && e.last_error === EMAIL_HELD
-  const state = e.state === 'sent' ? 'Sent ' + when(e.sent_at)
-    : e.state === 'failed' ? 'Not sent'
-    : held ? 'Not sent yet'
-    : e.tries > 0 ? 'Not sent yet: tries again ' + when(e.due_at)
-    : new Date(e.due_at) > new Date(Date.now() + 60_000) ? 'Goes ' + when(e.due_at) : 'Going now'
+  const s = emailState(e, new Date())
   return (
-    <li className="py-2" data-testid={'vch-email-' + e.state}>
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="text-sm font-medium">{what}</span>
-        <span className="text-sm text-muted-foreground break-all">to {to}</span>
-      </div>
-      <p className={cn('text-xs', e.state === 'failed' ? 'text-red-700' : 'text-muted-foreground')}>
-        {state}{e.created_by ? ' · asked by ' + e.created_by : ''}
-      </p>
+    <li className="py-2 first:pt-0 last:pb-0" data-testid={'vch-email-' + e.state}>
+      <p className="text-sm"><span className="font-medium">{EMAIL_KIND_WORDS[e.kind] || e.kind}</span> <span className="text-muted-foreground break-all">to {e.to_hint || 'an address since cleared'}</span></p>
+      <p className={cn('text-sm', s.tone === 'late' ? 'text-red-700' : 'text-muted-foreground')}>{s.words}{e.created_by ? ', asked by ' + e.created_by : ''}</p>
       {e.last_error && e.state !== 'sent' && (
-        <p className={cn('text-xs break-words', held ? 'text-amber-800' : 'text-red-700')} data-testid={held ? 'vch-email-held' : 'vch-email-error'}>{e.last_error}</p>
+        <p className={cn('text-sm break-words', s.held ? 'text-amber-800' : 'text-red-700')} data-testid={s.held ? 'vch-email-held' : 'vch-email-error'}>{e.last_error}</p>
       )}
     </li>
   )
@@ -173,6 +150,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   const emails = useQuery({ queryKey: ['vouchers', 'emails', id], queryFn: () => api.get('/vouchers/' + id + '/emails') })
   const [panel, setPanel] = useState(null)
   const [asking, setAsking] = useState(false)
+  const [more, setMore] = useState(false)
   const [reason, setReason] = useState('')
   const [expiresOn, setExpiresOn] = useState('')
   const [direction, setDirection] = useState('off')
@@ -183,7 +161,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   const [recipient, setRecipient] = useState({ name: '', email: '' })
   const [newCode, setNewCode] = useState(null)
   const [emailedTo, setEmailedTo] = useState(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState(null)   // null | 'yes' | 'no'
   // While a new code shows, leaving asks first: 'close' (the backdrop, Escape, Close) or 'sale' (Its sale).
   const [leaving, setLeaving] = useState(false)
   const [paper, setPaper] = useState('a4')
@@ -196,14 +174,9 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
 
   const v = one.data
   // A new code is shown only once: closing (the backdrop, Escape, Close) asks first while it shows.
-  const tryClose = useCallback(() => { if (newCode) setLeaving('close'); else onClose() }, [newCode, onClose])
+  const tryClose = () => { if (newCode) setLeaving('close'); else onClose() }
   const toSale = () => onOpenSale(v.sale.id)
   const trySale = () => { if (newCode) setLeaving('sale'); else toSale() }
-  useEffect(() => {
-    const k = e => { if (e.key === 'Escape') tryClose() }
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
-  }, [tryClose])
 
   const refresh = row => {
     if (row?.id) qc.setQueryData(['vouchers', 'one', id], row)
@@ -232,11 +205,12 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
     onSuccess: (res, vars) => {
       // A new code goes to the holder by email; only with no address on file is it shown here, once.
       if (vars.path === 'reissue') {
-        setNewCode(res.code || null); setCopied(false); setEmailedTo(res.emailed || null); refresh(res.voucher)
+        setNewCode(res.code || null); setCopied(null); setEmailedTo(res.emailed || null); refresh(res.voucher)
       } else if (vars.path === 'resend') {
         setEmailedTo(res.email ? { to_hint: res.email.to_hint, due_at: res.email.due_at } : null); refresh(res.voucher)
       } else refresh(res)
       setPanel(null)
+      setMore(false)
       setAsking(false)
     },
     onError: () => setAsking(false),
@@ -274,46 +248,26 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
     }
   }
 
-  // Drawn into document.body: inside the page's space-y-4 column the fixed
-  // layers took its 16 px margin-top, and the shell's floating menu button
-  // (fixed z-40, later in the DOM) stayed tappable above the backdrop.
-  const drawer = (body) => createPortal(
-    <>
-      <div className="fixed inset-0 z-40 bg-black/30" onClick={tryClose} aria-hidden="true" />
-      <aside className="fixed inset-y-0 right-0 z-50 w-full sm:max-w-md bg-background shadow-xl border-l flex flex-col" role="dialog" aria-modal="true"
-        aria-label={v ? 'Voucher ' + v.voucher_no : 'Voucher'} data-testid="vch-drawer">
-        <div className="flex items-center gap-2 px-4 py-3 border-b min-h-[56px]">
-          <div className="flex-1 min-w-0">
-            {v ? (
-              <span className="flex flex-wrap items-center gap-2">
-                <span className="font-mono font-semibold" data-testid="vch-drawer-no">{v.voucher_no}</span>
-                <span className="font-mono text-xs text-muted-foreground">...{v.code_hint}</span>
-                <StatusChip tone={STATE_TONE[v.state]} testId="vch-drawer-state">{STATUS_WORDS[v.state]}</StatusChip>
-              </span>
-            ) : <span className="text-sm">Voucher</span>}
-          </div>
-          <button type="button" onClick={tryClose} className="h-12 min-w-[48px] px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation inline-flex items-center gap-1" data-testid="vch-drawer-close">
-            <X className="w-4 h-4" /> Close
-          </button>
-        </div>
+  // Something typed for an action not done yet. A new code on show asks its own question instead.
+  const holds = !newCode && !!({
+    recipient: recipient.email || recipient.remove || recipient.name !== (v?.recipient_name || ''),
+    adjust: reason.trim() || amount != null || paymentId, cancel: reason.trim() || typed, forget: typed,
+  }[panel] ?? (panel && reason.trim()))
+  const drawer = body => (
+    <Drawer title={v ? 'Voucher ' + v.voucher_no : 'Voucher'} subtitle={v ? 'Its code ends in ' + v.code_hint : undefined} onClose={tryClose} dirty={holds}>
+      <div className="space-y-4" data-testid="vch-drawer">
         {leaving && (
-          <div className="px-4 py-3 border-b bg-amber-50 space-y-2" data-testid="vch-drawer-leave-ask">
-            <p className="text-sm text-amber-900">Close without the new code? It isn&apos;t shown again: you would need another new code.</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={primaryBtn} onClick={() => setLeaving(false)} data-testid="vch-drawer-leave-back">Keep it showing</button>
-              <button type="button" className={btn} onClick={leaving === 'sale' ? toSale : onClose} data-testid="vch-drawer-leave-yes">
-                {leaving === 'sale' ? 'Yes, open its sale' : 'Yes, close'}
-              </button>
-            </div>
+          <div data-testid="vch-drawer-leave-ask">
+            <Ask title="Close without the new code?" text="It isn't shown again: you would need another new code."
+              yes={leaving === 'sale' ? 'Yes, open its sale' : 'Yes, close'} no="Keep it showing" onYes={leaving === 'sale' ? toSale : onClose} onNo={() => setLeaving(false)} testid="vch-drawer-leave" />
           </div>
         )}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">{body}</div>
-      </aside>
-    </>,
-    document.body,
+        {body}
+      </div>
+    </Drawer>
   )
 
-  if (one.isLoading) return drawer(<Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />)
+  if (one.isLoading) return drawer(<Spinner />)
   if (one.error) return drawer(<ErrorNote error={one.error} />)
 
   const tz = v.time_zone
@@ -358,11 +312,14 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   const holder = holderRole(v)
   const holderHint = holder === 'recipient' ? v.recipient_email_hint : holder === 'buyer' ? v.buyer_email_hint : null
   const resendWhy = resendProblem(v)
+  // The everyday ones, then those that put something right.
   const actions = [
-    canManage && allowed('print') && { key: 'print', label: 'Print', icon: Printer },
     canUse && !resendWhy && { key: 'resend', label: 'Send again', icon: Send },
+    canManage && allowed('print') && { key: 'print', label: 'Print', icon: Printer },
     canManage && allowed('extend') && { key: 'extend', label: 'Extend', icon: CalendarClock },
     canManage && allowed('recipient') && { key: 'recipient', label: 'Change recipient', icon: UserRound },
+  ].filter(Boolean)
+  const rare = [
     canManage && allowed('reissue') && { key: 'reissue', label: 'New code', icon: KeyRound },
     canManage && isOwnerOrAdmin && allowed('adjust') && { key: 'adjust', label: 'Adjust', icon: Scale },
     canManage && isOwnerOrAdmin && allowed('freeze') && { key: 'freeze', label: 'Put on hold', icon: Snowflake },
@@ -370,273 +327,230 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
     canManage && isOwnerOrAdmin && allowed('cancel') && { key: 'cancel', label: 'Cancel voucher', icon: Ban },
     canManage && isOwnerOrAdmin && { key: 'forget', label: 'Forget a person', icon: Eraser },
   ].filter(Boolean)
+  const actButton = a => (
+    <Btn key={a.key} kind={panel === a.key ? 'next' : 'plain'} onClick={() => open(a.key)} aria-pressed={panel === a.key} data-testid={'vch-act-' + a.key}>
+      <a.icon className="w-4 h-4" /> {a.label}
+    </Btn>
+  )
+  const said = act.isSuccess && !panel && DONE_WORDS[act.variables.path]
+  // Open while one of them is, and from the start when there is nothing else to do.
+  const showRare = more || !actions.length || rare.some(a => a.key === panel)
+  const ask = { asking, onAsk: () => setAsking(true), onBack: () => setAsking(false), busy }
+  const notRecorded = <span className="text-muted-foreground">Not recorded</span>
 
   return drawer(
     <>
-      <section className="space-y-1" data-testid="vch-drawer-value">
-        <p className="text-2xl font-semibold tabular-nums" data-testid="vch-drawer-big">{v.kind === 'item' && !never ? (rules.item?.label || v.design_name) : unsoldCard || selling || never ? valueLine(v) : pounds(v.balance_pence)}</p>
+      <section className="rounded-xl bg-muted p-4 space-y-1" data-testid="vch-drawer-value">
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-2xl font-extrabold tabular-nums" data-testid="vch-drawer-big">{v.kind === 'item' && !never ? (rules.item?.label || v.design_name) : unsoldCard || selling || never ? valueLine(v) : pounds(v.balance_pence)}</p>
+          <StateChip v={v} testid="vch-drawer-state" />
+        </div>
         <p className="text-sm text-muted-foreground" data-testid="vch-drawer-sub">
-          {[...valueWords, KIND_WORDS[v.kind] + ' voucher',
-            v.kind === 'item' && rules.item?.label === v.design_name ? null : v.design_name].filter(Boolean).join(' · ')}
+          {[...valueWords, KIND_WORDS[v.kind].toLowerCase() + ' voucher',
+            v.kind === 'item' && rules.item?.label === v.design_name ? null : v.design_name].filter(Boolean).join(', ')}
         </p>
         {v.expires_on && LIVE.includes(v.state) && (
-          <p className={cn('text-sm', v.state === 'expired' ? 'text-amber-800' : '')} data-testid="vch-drawer-expiry">
-            {v.state === 'expired' ? 'Expired on ' : 'Can be spent until '}{dayWords(v.expires_on)}
+          <p className={cn('text-sm font-medium', v.state === 'expired' && 'text-amber-800')} data-testid="vch-drawer-expiry">
+            {v.state === 'expired' ? 'Ran out on ' : 'Can be spent until '}{dayWords(v.expires_on)}
           </p>
         )}
         {v.state === 'used' && v.ended_at && <p className="text-sm" data-testid="vch-drawer-ended">Used up on {dayWords(v.ended_at, tz)}</p>}
-        {v.state === 'frozen' && <Note testId="vch-drawer-frozen">On hold: it can&apos;t be spent until it is taken off hold.</Note>}
-        {v.cancel_reason && <p className="text-sm text-muted-foreground">Cancelled: {v.cancel_reason}</p>}
+        {v.cancel_reason && <p className="text-sm">Cancelled: {v.cancel_reason}</p>}
       </section>
+      {v.state === 'frozen' && <Note testid="vch-drawer-frozen">On hold: it can&apos;t be spent until it is taken off hold.</Note>}
 
-      <section className="rounded-xl border p-3" data-testid="vch-drawer-facts">
-        <Row label="Spent at"><span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {where}</span>{spendOn ? ' · ' + spendOn : ''}</Row>
-        <Row label={selling ? 'Being sold' : never ? 'Never sold' : 'Sold'} testId="vch-drawer-sold"><span className="inline-flex items-center gap-1"><Store className="w-3.5 h-3.5" /> {never && !v.sold_channel ? 'Cancelled before a sale' : soldLine(v)}</span>{v.activated_at ? ', ' + dayWords(v.activated_at, tz) : ''}{v.sold_by ? ' by ' + v.sold_by : ''}{selling ? ': not paid yet' : never && v.sold_channel ? ': never paid' : ''}</Row>
-        {v.sale && v.sale.channel === 'office' && (
-          <Row label="Paid" testId="vch-drawer-paid">{PAID_BY_WORDS[v.sale.paid_by] || 'Outside Macaroonie'}{v.sale.reference ? ', ' + v.sale.reference : ''}</Row>
-        )}
-        {/* W1: a website sale, paid by card; its refunds and disputes are on the Sales tab. */}
-        {v.sale && v.sale.channel === 'web' && (
-          <Row label={webPaid ? 'Paid' : 'Payment'} testId="vch-drawer-paid">
-            {webPaid ? 'Card, on the website' : 'By card on the website'}{v.sale.status === 'paid' ? '' : ': ' + (SALE_STATUS_WORDS[v.sale.status] || v.sale.status).toLowerCase()}
-          </Row>
-        )}
-        <Row label="Bought by" testId="vch-drawer-buyer">{[v.buyer_name, v.buyer_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
-        {v.from_name && <Row label="From">{v.from_name}</Row>}
-        <Row label="For" testId="vch-drawer-recipient">{[v.recipient_name, v.recipient_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
-        {v.deliver_on && (
-          <Row label="Send date" testId="vch-drawer-deliver">
-            {dayWords(v.deliver_on)}{v.delivered_at ? ', delivered ' + when(v.delivered_at) : ''}
-          </Row>
-        )}
-        {v.message && <Row label="Message">{v.message}</Row>}
-        {v.vat_kind === 'spv' && <Row label="VAT">{v.vat_rate}%, paid when it was sold</Row>}
-        {v.batch && <Row label="Printed card" testId="vch-drawer-batch">Batch {v.batch.name}{v.batch.status === 'cancelled' ? ' (cancelled)' : ''}</Row>}
-        {/* W1 review fixes: the way to its sale (its refunds and card disputes), unless that sale is open under the drawer. */}
-        {v.sale && onOpenSale && v.sale.id !== saleOpen && (
-          <button type="button" className={cn(btn, 'mt-2')} onClick={trySale} data-testid="vch-drawer-sale">
-            <Receipt className="w-4 h-4" /> Open its sale
-          </button>
-        )}
-      </section>
-
+      {said && <Note tone="done" testid="vch-done"><span role="status">{said}</span></Note>}
       {emailedTo && (
-        <section className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-2" data-testid="vch-emailed-box">
-          <p className="text-sm text-emerald-900 inline-flex items-start gap-2">
-            <Mail className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>
-              {new Date(emailedTo.due_at) > new Date(Date.now() + 60_000)
-                ? 'It goes to ' + emailedTo.to_hint + ' on ' + when(emailedTo.due_at) + ', with the code as it is then.'
-                : 'Sending to ' + emailedTo.to_hint + ' now: it is listed under Emails below.'}
-            </span>
-          </p>
-          <button type="button" className={btn} onClick={() => setEmailedTo(null)} data-testid="vch-emailed-ok">OK</button>
-        </section>
+        <Note tone="done" testid="vch-emailed-box" className="flex flex-wrap items-center gap-3">
+          <span className="flex-1 min-w-[12rem]" role="status">
+            {new Date(emailedTo.due_at) > new Date(Date.now() + 60_000)
+              ? 'It goes to ' + emailedTo.to_hint + ' on ' + when(emailedTo.due_at) + ', with the code as it is then.'
+              : 'Sending to ' + emailedTo.to_hint + ' now: it is listed under Emails below.'}
+          </span>
+          <Btn onClick={() => setEmailedTo(null)} data-testid="vch-emailed-ok">OK</Btn>
+        </Note>
       )}
 
       {newCode && (
-        <section className="rounded-xl border border-amber-300 p-3 space-y-3" data-testid="vch-new-code-box">
-          <Note testId="vch-new-code-once">The new code is shown only this once. Give it to the holder now; the old code no longer works.</Note>
-          <p className="font-mono text-lg font-semibold tracking-wider select-all" data-testid="vch-new-code">{newCode}</p>
+        <section className="rounded-xl border-2 border-amber-300 p-4 space-y-3" data-testid="vch-new-code-box">
+          <Note testid="vch-new-code-once">The new code is shown only this once. Give it to the holder now; the old code no longer works.</Note>
+          <p className="font-mono text-lg font-semibold tracking-wider select-all break-all" data-testid="vch-new-code">{newCode}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={btn} data-testid="vch-new-code-copy"
-              onClick={() => navigator.clipboard?.writeText(newCode).then(() => setCopied(true), () => {})}>
-              <Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy code'}
-            </button>
-            <button type="button" className={primaryBtn} onClick={() => { setNewCode(null); setLeaving(false) }} data-testid="vch-new-code-done">
-              I&apos;ve given it to them: hide it
-            </button>
+            <Btn data-testid="vch-new-code-copy" onClick={() => (navigator.clipboard ? navigator.clipboard.writeText(newCode).then(() => setCopied('yes'), () => setCopied('no')) : setCopied('no'))}>
+              <Copy className="w-4 h-4" /> {copied === 'yes' ? 'Copied' : copied === 'no' ? 'Select it to copy' : 'Copy the code'}
+            </Btn>
+            <Btn kind="main" onClick={() => { setNewCode(null); setLeaving(false) }} data-testid="vch-new-code-done">I&apos;ve given it to them: hide it</Btn>
           </div>
         </section>
       )}
 
-      {actions.length > 0 && (
+      {(actions.length > 0 || rare.length > 0) && (
         <section className="space-y-3" data-testid="vch-drawer-actions">
           <div className="flex flex-wrap gap-2">
-            {actions.map(a => (
-              <button key={a.key} type="button" onClick={() => open(a.key)} aria-pressed={panel === a.key} data-testid={'vch-act-' + a.key}
-                className={cn(btn, panel === a.key && 'bg-primary text-primary-foreground hover:bg-primary')}>
-                <a.icon className="w-4 h-4" /> {a.label}
-              </button>
-            ))}
+            {actions.map(actButton)}
+            {rare.length > 0 && actions.length > 0 && (
+              <Btn onClick={() => setMore(m => !m)} aria-expanded={showRare} data-testid="vch-act-more">{showRare ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />} Put something right</Btn>
+            )}
           </div>
-          {canManage && !isOwnerOrAdmin && (
-            <p className="text-xs text-muted-foreground">Owners and admins can also adjust, hold, cancel and forget a person.</p>
+          {showRare && <div className="flex flex-wrap gap-2 rounded-xl bg-muted p-3">{rare.map(actButton)}</div>}
+          {showRare && canManage && !isOwnerOrAdmin && (
+            <p className="text-sm text-muted-foreground">Owners and admins can also adjust, hold, cancel and forget a person.</p>
           )}
 
           {panel === 'print' && (
-            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-print">
+            <Panel title="Print it" testId="vch-panel-print">
               <p className="text-sm">
                 The printout shows the voucher&apos;s code, so whoever has it can spend the voucher: hand it only to its holder.
                 Each print is kept in the voucher&apos;s history.
               </p>
-              <Field label="Paper" group>
-                <Segmented value={paper} onChange={setPaper} testid="vch-print-paper"
+              <Field label="Paper" group hint="Each side on its own page, with marks to cut along. Print at actual size.">
+                <Segmented value={paper} onChange={setPaper} testid="vch-print-paper" label="Paper"
                   options={[{ value: 'a4', label: 'A4' }, { value: 'a6', label: 'A6' }]} />
               </Field>
-              <p className="text-xs text-muted-foreground">Each side on its own page, with marks to cut along. Print at actual size.</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={primaryBtn} onClick={() => print('html')} disabled={!!printing} data-testid="vch-print-go">
-                  {printing === 'html' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />} Print
-                </button>
-                <button type="button" className={btn} onClick={() => print('pdf')} disabled={!!printing} data-testid="vch-print-pdf">
-                  {printing === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Download PDF
-                </button>
+                <Btn kind="main" busy={printing === 'html'} onClick={() => print('html')} disabled={!!printing} data-testid="vch-print-go">{printing !== 'html' && <Printer className="w-4 h-4" />} Print</Btn>
+                <Btn busy={printing === 'pdf'} onClick={() => print('pdf')} disabled={!!printing} data-testid="vch-print-pdf">{printing !== 'pdf' && <FileText className="w-4 h-4" />} Download a PDF</Btn>
               </div>
               <ErrorNote error={printError} />
-            </div>
+            </Panel>
           )}
 
           {panel === 'resend' && (
-            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-resend">
+            <Panel title="Send it again" testId="vch-panel-resend">
               <p className="text-sm">
                 Sends the voucher, with its code, to {holderHint} again now: the address on file. To send it somewhere
                 else, change the recipient first. {RESENDS_A_DAY} times in 24 hours at most.
               </p>
-              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
-                label="Send again" yes="Yes, send it" testId="vch-resend"
+              <AskFirst {...ask} label="Send again" yes="Yes, send it" testId="vch-resend"
                 question={'Send the voucher to ' + holderHint + ' again now?'}
                 onYes={() => act.mutate({ path: 'resend', body: {} })} />
-            </div>
+            </Panel>
           )}
 
           {panel === 'extend' && (
-            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-extend">
-              <Field label="Can be spent until">
-                <DateButton value={expiresOn} onChange={setExpiresOn} label="New expiry date" className="h-12" />
+            <Panel title="Extend it" testId="vch-panel-extend">
+              <Field label="Can be spent until" group error={extendWhy && <span data-testid="vch-extend-problem">{extendWhy}</span>}>
+                <DateButton value={expiresOn} onChange={d => { setExpiresOn(d); setAsking(false) }} label="New expiry date" />
               </Field>
-              {v.status === 'expired' && (
+              {v.status === 'expired' && history.data && (
                 <p className="text-sm" data-testid="vch-extend-back">
-                  It expired: extending puts back {v.kind === 'item'
+                  It ran out: extending puts back {v.kind === 'item'
                     ? (lapsed?.uses ? 'its use' : 'nothing, as it was used')
-                    : pounds(lapsed?.amount || 0)}, what was left on it when it expired less any spend recorded since.
+                    : pounds(lapsed?.amount || 0)}, what was left on it then less any spend recorded since.
                 </p>
               )}
               {v.status === 'used' && <p className="text-sm">It has been used and its expiry has passed: extend it first if you are putting value back on it.</p>}
-              {extendWhy && <p className="text-xs text-amber-800" data-testid="vch-extend-problem">{extendWhy}</p>}
               <Reason value={reason} onChange={setReason} testId="vch-extend-reason" />
-              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy}
-                ready={!extendWhy && !needReason} label="Extend" yes="Yes, extend" testId="vch-extend"
+              <AskFirst {...ask} ready={!extendWhy && !needReason} label="Extend" yes="Yes, extend it" testId="vch-extend"
                 question={'Extend it so it can be spent until ' + (expiresOn ? dayWords(expiresOn) : '') + '?'}
                 onYes={() => act.mutate({ path: 'extend', body: { expires_on: expiresOn, reason } })} />
-            </div>
+            </Panel>
           )}
 
           {panel === 'recipient' && (
-            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-recipient">
+            <Panel title="Change the recipient" testId="vch-panel-recipient">
               <Field label="Name">
-                <input value={recipient.name} maxLength={120} onChange={e => setRecipient(r => ({ ...r, name: e.target.value }))} className={cn(inputCls, 'h-12')} data-testid="vch-recipient-name" />
+                <input value={recipient.name} maxLength={120} onChange={e => setRecipient(r => ({ ...r, name: e.target.value }))} className={inputCls} data-testid="vch-recipient-name" />
               </Field>
               <Field label={v.recipient_email_hint ? 'A new email' : 'Email'} hint={v.recipient_email_hint ? 'Now ' + v.recipient_email_hint + '. Leave it empty to keep it.' : 'Optional: for checking the balance later.'}>
                 <input type="email" inputMode="email" value={recipient.email} maxLength={200} disabled={recipient.remove}
-                  onChange={e => setRecipient(r => ({ ...r, email: e.target.value }))} className={cn(inputCls, 'h-12')} data-testid="vch-recipient-email" />
+                  onChange={e => setRecipient(r => ({ ...r, email: e.target.value }))} className={inputCls} data-testid="vch-recipient-email" />
               </Field>
               {v.recipient_email_hint && (
-                <Check checked={!!recipient.remove} onChange={on => setRecipient(r => ({ ...r, remove: on, email: on ? '' : r.email }))} testId="vch-recipient-remove">
-                  Take their email off
-                </Check>
+                <Check checked={!!recipient.remove} onChange={on => setRecipient(r => ({ ...r, remove: on, email: on ? '' : r.email }))} testid="vch-recipient-remove" label="Take their email off" />
               )}
-              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
-                label="Save recipient" yes="Yes, save" testId="vch-recipient-save" danger={!!recipient.remove}
+              <AskFirst {...ask} label="Save the recipient" yes="Yes, save" testId="vch-recipient-save" danger={!!recipient.remove}
                 question={(recipient.name.trim() ? 'Save ' + recipient.name.trim() + ' as the recipient' : 'Save the recipient with no name')
                   + (recipient.remove ? ' and take their email off? It can\'t be put back from here, and a guest account holding it is unlinked.'
                     : recipient.email.trim() ? ' with the new email? A guest account holding the old one is unlinked.' : '?')}
                 onYes={() => act.mutate({ method: 'patch', path: 'recipient', body: {
                   name: recipient.name, ...(recipient.remove ? { email: null } : recipient.email.trim() ? { email: recipient.email.trim() } : {}),
                 } })} />
-            </div>
+            </Panel>
           )}
 
           {panel === 'reissue' && (
-            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-reissue">
-              <p className="text-sm">For a lost or exposed code: the voucher gets a new code and the old one stops working at once{v.form === 'card' ? ', so the printed card no longer works' : ''}. What is left on it stays.</p>
+            <Panel title="A new code" testId="vch-panel-reissue">
+              <p className="text-sm">For a code that was lost or seen by someone else. The old one stops working at once{v.form === 'card' ? ', so the printed card no longer works' : ''}. What is left on it stays.</p>
               <p className="text-sm" data-testid="vch-reissue-where">
                 {holderHint && reissueRole(v)
                   ? 'The new code is emailed to ' + holderHint + ', with a new link to the voucher\'s page: you won\'t see it here.'
                   : holderHint
-                    ? 'It has expired, so nothing is emailed: the new code is shown here, once, to give to them. To have it emailed to ' + holderHint + ' instead, extend the voucher first.'
+                    ? 'It has run out, so nothing is emailed: the new code is shown here, once, to give to them. To have it emailed to ' + holderHint + ' instead, extend the voucher first.'
                   : v.sent_to_recipient
                     ? 'It went to its recipient, whose email isn\'t on file any more (never to the buyer), so the new code is shown here, once, to give to them.'
                     : 'There is no email address on file, so the new code is shown here, once, to give to them.'}
               </p>
-              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
-                label="Make a new code" yes="Yes, new code" testId="vch-reissue"
+              <AskFirst {...ask} label="Make a new code" yes="Yes, a new code" testId="vch-reissue"
                 question={newCode ? 'Make another new code? The one on show stops working too.' : 'Make a new code? The old one stops working now.'}
                 onYes={() => act.mutate({ path: 'reissue', body: {} })} />
-            </div>
+            </Panel>
           )}
 
           {panel === 'adjust' && (
-            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-adjust">
-              <p className="text-sm text-muted-foreground">For a spend the till couldn&apos;t record (taken as Other voucher while offline) or a correction.</p>
+            <Panel title="Adjust what is on it" testId="vch-panel-adjust">
+              <p className="text-sm text-muted-foreground">For a spend the till couldn&apos;t record (taken as Other voucher while offline), or to put a mistake right.</p>
               <Field label="Settles a till's Other voucher payment" hint="Optional. Its amount is taken off, once.">
-                <select value={paymentId} onChange={e => { setPaymentId(e.target.value); setAsking(false) }} data-testid="vch-adjust-payment"
-                  className="h-12 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation">
-                  <option value="">None</option>
-                  {(payments.data || []).map(p => (
-                    <option key={p.id} value={p.id}>{p.venue_name}, {when(p.at)}{p.check_number ? ', check ' + p.check_number : ''}: {pounds(p.amount)}</option>
-                  ))}
-                </select>
+                <Pick label="Settles a till's Other voucher payment" value={paymentId} onChange={x => { setPaymentId(x); setAsking(false) }} data-testid="vch-adjust-payment" className="w-full"
+                  options={[{ value: '', label: 'None' }, ...(payments.data || []).map(p => ({ value: p.id, label: p.venue_name + ', ' + when(p.at) + (p.check_number ? ', check ' + p.check_number : '') + ': ' + pounds(p.amount) }))]} />
               </Field>
+              <ErrorNote error={payments.error} />
               {v.kind === 'item' ? (
                 <p className="text-sm">An item voucher is used whole: this marks it used ({pounds(v.face_value_pence)}).</p>
               ) : !payment && (
-                <div className="flex flex-wrap items-end gap-3">
-                  <Segmented value={direction} onChange={d => { setDirection(d); setAsking(false) }} testid="vch-adjust-direction"
+                <div className="flex flex-wrap items-center gap-3">
+                  <Segmented value={direction} onChange={d => { setDirection(d); setAsking(false) }} testid="vch-adjust-direction" label="Take off or add"
                     options={[{ value: 'off', label: 'Take off' }, { value: 'on', label: 'Add' }]} />
                   <PriceInput pence={amount} onChange={x => { setAmount(x); setAsking(false) }} placeholder="0.00" aria-label="Amount"
-                    className="h-12 w-32 touch-manipulation" data-testid="vch-adjust-amount" />
+                    className={cn(inputCls, 'w-32')} data-testid="vch-adjust-amount" />
                 </div>
               )}
               {split && !adjustWhy && (
-                <p className="text-sm" data-testid="vch-adjust-preview">
-                  {split.amount ? signed(split.amount) + (split.back ? ', out of what was left on it when it expired' : ', leaving ' + pounds(split.after)) + '.' : 'Nothing is left to take.'}
+                <p className="text-sm font-medium" data-testid="vch-adjust-preview">
+                  {split.amount ? signed(split.amount) + (split.back ? ', out of what was left on it when it ran out' : ', leaving ' + pounds(split.after)) + '.' : 'Nothing is left to take.'}
                   {split.back > 0 && v.kind !== 'item' && ' Extending it later puts back what is left of that, ' + pounds(Math.max(0, (lapsed?.amount || 0) - split.back)) + '.'}
                   {split.lost > 0 && ' ' + pounds(split.lost) + ' more couldn\'t be taken: it is recorded as lost.'}
                 </p>
               )}
-              {adjustWhy && adjustAmount != null && <p className="text-xs text-amber-800" data-testid="vch-adjust-problem">{adjustWhy}</p>}
+              {adjustWhy && adjustAmount != null && <p className="text-sm text-amber-800" data-testid="vch-adjust-problem">{adjustWhy}</p>}
               <Reason value={reason} onChange={setReason} testId="vch-adjust-reason" />
-              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy}
-                ready={!adjustWhy && !needReason} label="Adjust" yes="Yes, adjust" testId="vch-adjust"
+              <AskFirst {...ask} ready={!adjustWhy && !needReason} label="Adjust" yes="Yes, adjust it" testId="vch-adjust"
                 question={split ? (split.amount ? signed(split.amount) + ' on this voucher' : 'Record ' + pounds(split.lost) + ' as lost') + (split.lost && split.amount ? ', and ' + pounds(split.lost) + ' as lost' : '') + '?' : ''}
                 onYes={() => act.mutate({ path: 'adjust', body: { reason, ...(payment ? { payment_id: payment.id } : { amount_pence: adjustAmount }) } })} />
-            </div>
+            </Panel>
           )}
 
           {(panel === 'freeze' || panel === 'unfreeze') && (
-            <div className="rounded-xl border p-3 space-y-3" data-testid={'vch-panel-' + panel}>
+            <Panel title={panel === 'freeze' ? 'Put it on hold' : 'Take it off hold'} testId={'vch-panel-' + panel}>
               <p className="text-sm">{panel === 'freeze' ? 'On hold, it can\'t be spent anywhere until it is taken off hold.' : 'Taken off hold, it can be spent again.'}</p>
               <Reason value={reason} onChange={setReason} testId={'vch-' + panel + '-reason'} />
-              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready={!needReason}
-                label={panel === 'freeze' ? 'Put on hold' : 'Take off hold'} yes={panel === 'freeze' ? 'Yes, put on hold' : 'Yes, take off hold'}
+              <AskFirst {...ask} ready={!needReason}
+                label={panel === 'freeze' ? 'Put on hold' : 'Take off hold'} yes={panel === 'freeze' ? 'Yes, put it on hold' : 'Yes, take it off hold'}
                 testId={'vch-' + panel} question={panel === 'freeze' ? 'Put this voucher on hold?' : 'Take this voucher off hold?'}
                 onYes={() => act.mutate({ path: panel, body: { reason } })} />
-            </div>
+            </Panel>
           )}
 
           {panel === 'cancel' && (
-            <div className="rounded-xl border border-red-200 p-3 space-y-3" data-testid="vch-panel-cancel">
+            <Panel title="Cancel this voucher" testId="vch-panel-cancel">
               {!v.activated_at && v.status === 'pending' ? (
                 <p className="text-sm" data-testid="vch-cancel-unpaid">Nobody has paid for it yet, so nothing is on it. Cancelling it also clears the names, emails and message typed for it now, and a website payment that still comes in is refunded. It can&apos;t be undone.</p>
               ) : (
-                <p className="text-sm">Cancelling takes what is left off it ({v.kind === 'item' ? valueLine(v) : pounds(v.balance_pence)}) for good. It can&apos;t be undone.</p>
+                <p className="text-sm">Cancelling takes what is left off it ({v.kind === 'item' ? valueLine(v) : pounds(v.balance_pence)}) for good. The buyer gets no money back{webPaid && v.sale.channel === 'web' ? ': to give it back, refund its sale instead' : ''}. It can&apos;t be undone.</p>
               )}
               <Reason value={reason} onChange={setReason} testId="vch-cancel-reason" />
               <Field label={'Type ' + CANCEL_WORD + ' to confirm'}>
-                <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" className={cn(inputCls, 'h-12 font-mono')} data-testid="vch-cancel-typed" />
+                <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" className={inputCls} data-testid="vch-cancel-typed" />
               </Field>
-              <button type="button" className={dangerBtn} disabled={busy || needReason || typed !== CANCEL_WORD} data-testid="vch-cancel-go"
-                onClick={() => act.mutate({ path: 'cancel', body: { reason, confirm: CANCEL_WORD } })}>
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />} Cancel this voucher
-              </button>
-            </div>
+              <Btn kind="danger" busy={busy} disabled={needReason || typed !== CANCEL_WORD} data-testid="vch-cancel-go"
+                onClick={() => act.mutate({ path: 'cancel', body: { reason, confirm: CANCEL_WORD } })}>Cancel this voucher</Btn>
+            </Panel>
           )}
 
           {panel === 'forget' && (
-            <div className="rounded-xl border border-red-200 p-3 space-y-3" data-testid="vch-panel-forget">
+            <Panel title="Forget a person" testId="vch-panel-forget">
               <Field label="Whose details" group>
-                <Segmented value={forgetRole} onChange={setForgetRole} testid="vch-forget-role"
+                <Segmented value={forgetRole} onChange={setForgetRole} testid="vch-forget-role" label="Whose details"
                   options={[{ value: 'buyer', label: 'The buyer' }, { value: 'recipient', label: 'The recipient' }]} />
               </Field>
               <p className="text-sm" data-testid="vch-forget-words">
@@ -649,68 +563,91 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
                 {' '}The voucher keeps working. Reasons written in the history are cleared too. It can&apos;t be undone.
               </p>
               <Field label={'Type ' + FORGET_WORD + ' to confirm'}>
-                <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" className={cn(inputCls, 'h-12 font-mono')} data-testid="vch-forget-typed" />
+                <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" className={inputCls} data-testid="vch-forget-typed" />
               </Field>
-              <button type="button" className={dangerBtn} disabled={busy || typed !== FORGET_WORD} data-testid="vch-forget-go"
-                onClick={() => act.mutate({ path: 'forget', body: { role: forgetRole, confirm: FORGET_WORD } })}>
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />} Forget {forgetRole === 'buyer' ? 'the buyer' : 'the recipient'}
-              </button>
-            </div>
+              <Btn kind="danger" busy={busy} disabled={typed !== FORGET_WORD} data-testid="vch-forget-go"
+                onClick={() => act.mutate({ path: 'forget', body: { role: forgetRole, confirm: FORGET_WORD } })}>Forget {forgetRole === 'buyer' ? 'the buyer' : 'the recipient'}</Btn>
+            </Panel>
           )}
           <ErrorNote error={act.error} />
         </section>
       )}
 
-      <section className="space-y-2" data-testid="vch-emails">
-        <h3 className="text-sm font-semibold inline-flex items-center gap-2"><Mail className="w-4 h-4" /> Emails</h3>
+      <Section title="About it" testid="vch-drawer-facts" bodyClass="space-y-0">
+        <Row label="For" testId="vch-drawer-recipient">{[v.recipient_name, v.recipient_email_hint].filter(Boolean).join(', ') || notRecorded}</Row>
+        <Row label="Bought by" testId="vch-drawer-buyer">{[v.buyer_name, v.buyer_email_hint].filter(Boolean).join(', ') || notRecorded}</Row>
+        {v.from_name && <Row label="From">{v.from_name}</Row>}
+        {v.message && <Row label="Message">{v.message}</Row>}
+        {v.deliver_on && (
+          <Row label="Send date" testId="vch-drawer-deliver">
+            {dayWords(v.deliver_on)}{v.delivered_at ? ', delivered ' + when(v.delivered_at) : ''}
+          </Row>
+        )}
+        <Row label="Spent at">{where}{spendOn ? ': ' + spendOn : ''}</Row>
+        <Row label={selling ? 'Being sold' : never ? 'Never sold' : 'Sold'} testId="vch-drawer-sold">{never && !v.sold_channel ? 'Cancelled before a sale' : soldLine(v)}{v.activated_at ? ', ' + dayWords(v.activated_at, tz) : ''}{v.sold_by ? ' by ' + v.sold_by : ''}{selling ? ': not paid yet' : never && v.sold_channel ? ': never paid' : ''}</Row>
+        {v.sale && v.sale.channel === 'office' && (
+          <Row label="Paid" testId="vch-drawer-paid">{PAID_BY_WORDS[v.sale.paid_by] || 'Outside Macaroonie'}{v.sale.reference ? ', ' + v.sale.reference : ''}</Row>
+        )}
+        {/* W1: a website sale, paid by card; its refunds and disputes are on the Sales tab. */}
+        {v.sale && v.sale.channel === 'web' && (
+          <Row label={webPaid ? 'Paid' : 'Payment'} testId="vch-drawer-paid">
+            {webPaid ? 'Card, on the website' : 'By card on the website'}{v.sale.status === 'paid' ? '' : ': ' + saleState(v.sale.status).toLowerCase()}
+          </Row>
+        )}
+        {v.vat_kind === 'spv' && <Row label="VAT">{v.vat_rate}%, paid when it was sold</Row>}
+        {v.batch && <Row label="Printed card" testId="vch-drawer-batch">Batch {v.batch.name}{v.batch.status === 'cancelled' ? ' (cancelled)' : ''}</Row>}
+        {/* W1 review fixes: the way to its sale (its refunds and card disputes), unless that sale is open under the drawer. */}
+        {v.sale && onOpenSale && v.sale.id !== saleOpen && (
+          <div className="pt-3"><Btn onClick={trySale} data-testid="vch-drawer-sale"><Receipt className="w-4 h-4" /> Open its sale</Btn></div>
+        )}
+      </Section>
+
+      <Section title="Emails" testid="vch-emails">
         {/* A voucher never sold was never emailed, so it has no page anyone could open (website steps' merge fixes). */}
         {!never && (
-          <p className="text-xs text-muted-foreground flex items-center gap-1.5" data-testid="vch-opened">
-            <Eye className="w-3.5 h-3.5 shrink-0" />
+          <p className="text-sm text-muted-foreground" data-testid="vch-opened">
             {v.first_viewed_at
-              ? 'Its page was opened (approximate): first ' + when(v.first_viewed_at) + ', ' + v.views + (v.views === 1 ? ' time' : ' times')
-              : 'Its page hasn\'t been opened yet (approximate)'}
+              ? 'Its page was opened ' + plural(v.views, 'time') + ', first on ' + when(v.first_viewed_at) + ' (a mail app can open it too).'
+              : 'Its page hasn\'t been opened yet, as far as we can tell.'}
           </p>
         )}
         <ErrorNote error={emails.error} />
         {(emails.data || []).length ? (
-          <ul className="divide-y rounded-xl border px-3" data-testid="vch-email-list">{emails.data.map(e => <EmailRow key={e.id} e={e} />)}</ul>
+          <ul className="divide-y" data-testid="vch-email-list">{emails.data.map(e => <EmailRow key={e.id} e={e} />)}</ul>
         ) : emails.data && (
-          <p className="text-sm text-muted-foreground" data-testid="vch-emails-none">
+          <p className="text-sm" data-testid="vch-emails-none">
             {never ? 'None: it was never sold.' : holderHint ? 'No emails yet.' : 'No emails: there is no email address on file for it.'}
           </p>
         )}
         {canUse && resendWhy && (holderHint || v.sent_to_recipient) && LIVE.includes(v.state) && (
-          <p className="text-xs text-muted-foreground" data-testid="vch-resend-why">{resendWhy}</p>
+          <p className="text-sm text-muted-foreground" data-testid="vch-resend-why">{resendWhy}</p>
         )}
-      </section>
+      </Section>
 
-      <section className="space-y-2" data-testid="vch-history">
-        <h3 className="text-sm font-semibold inline-flex items-center gap-2"><History className="w-4 h-4" /> History</h3>
+      <Section title="History" testid="vch-history">
         <ErrorNote error={history.error} />
         {history.data && !history.data.length && (
-          <p className="text-sm text-muted-foreground" data-testid="vch-history-none">
+          <p className="text-sm" data-testid="vch-history-none">
             {selling ? 'Nothing yet: its history starts when the sale is paid.' : 'Nothing has happened to it yet.'}
           </p>
         )}
-        <ol className="relative border-l pl-4 space-y-3 ml-2">
+        <ol className="divide-y">
           {(history.data || []).map(h => (
-            <li key={h.id} className="relative" data-testid={'vch-history-' + h.kind}>
-              <span className="absolute -left-[21px] top-1.5 w-2.5 h-2.5 rounded-full bg-primary" aria-hidden="true" />
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="text-sm font-medium">{HISTORY_WORDS[h.kind] || h.kind}</span>
-                {h.amount_pence !== 0 && <span className="text-sm tabular-nums">{signed(h.amount_pence)}</span>}
-                {h.lost_pence > 0 && <span className="text-sm tabular-nums text-amber-800">{pounds(h.lost_pence)} lost</span>}
-                <span className="text-xs text-muted-foreground ml-auto tabular-nums">left {pounds(h.balance_after)}</span>
+            <li key={h.id} className="py-2 first:pt-0 last:pb-0" data-testid={'vch-history-' + h.kind}>
+              <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                <span className="font-semibold">{HISTORY_WORDS[h.kind] || h.kind}</span>
+                {h.amount_pence !== 0 && <span className="tabular-nums">{signed(h.amount_pence)}</span>}
+                {h.lost_pence > 0 && <span className="tabular-nums text-amber-800">{pounds(h.lost_pence)} lost</span>}
+                <span className="text-muted-foreground ml-auto tabular-nums">{pounds(h.balance_after)} left</span>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {[when(h.created_at), h.venue_name, h.channel && h.channel !== 'office' && h.channel !== 'web' ? h.channel : null, h.created_by].filter(Boolean).join(' · ')}
+              <p className="text-sm text-muted-foreground">
+                {[when(h.created_at), h.venue_name, h.channel && h.channel !== 'office' && h.channel !== 'web' ? h.channel : null, h.created_by].filter(Boolean).join(', ')}
               </p>
-              {h.note && <p className="text-xs mt-0.5 break-words">{h.note}</p>}
+              {h.note && <p className="text-sm break-words">{h.note}</p>}
             </li>
           ))}
         </ol>
-      </section>
+      </Section>
     </>
   )
 }
