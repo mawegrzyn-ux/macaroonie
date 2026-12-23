@@ -1,338 +1,353 @@
 // src/pages/OrderingSettings.jsx
 //
-// Ordering setup (/orders/settings, web_ordering_setup module): per venue,
-// turn online ordering on, choose the menus, the ordering hours and
-// collection slots, payment methods, tips and the guest-facing notes.
-// One Save for the whole form (PUT /api/orders/settings/:venueId).
+// Online ordering setup (/orders/settings, module web_ordering_setup), at the
+// venue in the bar above. It opens on whether guests can order here and what
+// still stops them (components/orders/setupWords.js), then four parts
+// (?part=): Taking orders, Menus and times, Payment, Messages. One Save for
+// all of them, in sight on each (PUT /api/orders/settings/:venueId).
+//
+// The whole settings row is saved, and staff pause or take orders later from
+// the orders board while this page is open: Save reads the row again and
+// sends it with only what was changed here (keepChanges()).
+//
+// Back from Stripe's own sign-up the address carries ?stripe=, which the
+// Stripe account card reads: the page opens on Payment then.
 
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Settings2, Plus, Trash2, ExternalLink, Loader2, ArrowLeft, Clock, Mail } from 'lucide-react'
+import { ExternalLink, Loader2, Mail, Plus, ShoppingBag, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
+import { usePermission } from '@/hooks/usePermission'
+import { inRole } from '@/components/InRole'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import StripeAccountCard, { useStripeAccount } from '@/components/orders/StripeAccountCard'
 import { usePageVenue } from '@/components/layout/venue'
-import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { PriceInput } from '@/components/menus/shared'
+import {
+  DAY_NAMES, DAY_ORDER, keepChanges, MOST_WINDOWS, setupProblem, setupSentence, tipsOf, whatStops, windowsOf, withDay,
+} from '@/components/orders/setupWords'
+import {
+  Btn, Check, Chip, EmptyPage, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, SaveRow, Section, SortableRows, Switch, Tabs, ViewOnly, inputCls,
+} from '@/components/kit'
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
+const PARTS = [
+  { key: 'orders', label: 'Taking orders' }, { key: 'hours', label: 'Menus and times' }, { key: 'payment', label: 'Payment' }, { key: 'messages', label: 'Messages' },
+]
 
-function Section({ title, children, hint }) {
+/** An on or off with its words; it waits for Save. */
+function SwitchRow({ title, hint, children, ...rest }) {
   return (
-    <section className="rounded-xl border bg-background overflow-hidden">
-      <div className="px-4 md:px-5 py-3 section-head">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}
+    <div className="py-3 space-y-2">
+      <div className="flex items-center gap-4">
+        <div className="flex-1 min-w-0">
+          <p className="text-base font-semibold">{title}</p>
+          <p className="text-sm text-muted-foreground">{hint}</p>
+        </div>
+        <Switch label={title} words {...rest} />
       </div>
-      <div className="p-4 md:p-5 space-y-4">{children}</div>
-    </section>
+      {children}
+    </div>
   )
 }
 
-function Toggle({ label, hint, checked, onChange }) {
-  return (
-    <label className="flex items-start gap-3 min-h-[44px] cursor-pointer touch-manipulation">
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} className="w-5 h-5 mt-0.5" />
-      <span className="text-sm"><span className="font-medium">{label}</span>{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</span>
-    </label>
-  )
-}
+/** A setting said as a sentence with a blank in it. */
+const Sentence = ({ children, hint }) => (
+  <div className="py-3">
+    <div className="flex flex-wrap items-center gap-2 text-base">{children}</div>
+    {hint && <p className="text-sm text-muted-foreground mt-1">{hint}</p>}
+  </div>
+)
 
-function Num({ label, value, onChange, suffix, min = 0, max, allowEmpty, hint }) {
+function DayHours({ day, windows, onChange, canManage }) {
+  const set = (i, patch) => onChange(windows.map((w, j) => (j === i ? { ...w, ...patch } : w)))
   return (
-    <label className="block text-sm">
-      <span className="font-medium">{label}</span>
-      <div className="flex items-center gap-2 mt-1">
-        <input type="number" inputMode="numeric" min={min} max={max} value={value ?? ''}
-          onChange={e => onChange(e.target.value === '' ? (allowEmpty ? null : min) : Number(e.target.value))}
-          className="w-28 border rounded-md px-3 min-h-[44px] bg-background" />
-        {suffix && <span className="text-muted-foreground">{suffix}</span>}
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-2 py-3" data-testid={'ordering-day-' + day}>
+      <span className="w-28 shrink-0 text-base font-semibold leading-[48px]">{DAY_NAMES[day]}</span>
+      <div className="flex-1 min-w-[19rem] space-y-2">
+        {!windows.length && <p className="text-base text-muted-foreground leading-[48px]">No orders</p>}
+        {windows.map((w, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <input type="time" value={w.open} aria-label={DAY_NAMES[day] + ' from'} onChange={e => set(i, { open: e.target.value })} className={cn(inputCls, 'w-36')} />
+            <span>to</span>
+            <input type="time" value={w.close} aria-label={DAY_NAMES[day] + ' until'} onChange={e => set(i, { close: e.target.value })} className={cn(inputCls, 'w-36')} />
+            {canManage && <IconBtn icon={Trash2} label={'Take off ' + DAY_NAMES[day] + ' ' + w.open + ' to ' + w.close} onClick={() => onChange(windows.filter((_, j) => j !== i))} />}
+          </div>
+        ))}
       </div>
-      {hint && <span className="block text-xs text-muted-foreground mt-1">{hint}</span>}
-    </label>
+      {canManage && windows.length < MOST_WINDOWS && (
+        <Btn onClick={() => onChange([...windows, { open: '17:00', close: '21:30' }])} aria-label={'Add times on ' + DAY_NAMES[day]}><Plus className="w-4 h-4" /> Add times</Btn>
+      )}
+    </div>
   )
 }
 
-export default function OrderingSettings() {
+/** The tips offered, kept as typed until the box is left: a comma just typed stays. */
+function TipsBox({ value, onChange }) {
+  const [text, setText] = useState(value.join(', '))
+  const [typing, setTyping] = useState(false)
+  useEffect(() => { if (!typing) setText(value.join(', ')) }, [value, typing])
+  return (
+    <input value={text} inputMode="text" onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} data-testid="ordering-tips"
+      onChange={e => { setText(e.target.value); onChange(tipsOf(e.target.value)) }} className={cn(inputCls, 'max-w-xs block')} />
+  )
+}
+
+function OrderingSettings() {
   const api = useApi()
   const qc = useQueryClient()
-  const { canManage } = usePermission('web_ordering_setup')
+  const navigate = useNavigate()
+  const leave = useLeaveQuestion()
+  const [params, setParams] = useSearchParams()
+  const perm = usePermission('web_ordering_setup')
+  const { canManage } = perm
   const { canView: canSeeEmails } = usePermission('email_templates')
-  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const { data: venues = [], isSuccess: venuesIn } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const [venueId] = usePageVenue(venues)
+  const venue = venues.find(v => v.id === venueId)
 
-  const q = useQuery({
-    queryKey: ['ordering-settings', venueId],
-    queryFn: () => api.get(`/orders/settings/${venueId}`),
-    enabled: !!venueId,
-  })
+  const settingsPath = '/orders/settings/' + venueId
+  const q = useQuery({ queryKey: ['ordering-settings', venueId], queryFn: () => api.get(settingsPath), enabled: !!venueId })
   const { data: site } = useQuery({ queryKey: ['tenant-site'], queryFn: () => api.get('/website/tenant-site').catch(() => null) })
+  const { data: stripe } = useStripeAccount()
 
-  const [f, setF] = useState(null)
-  // Empty until this venue's own are in: one venue's settings never sit under another's name.
-  useEffect(() => { setF(q.data ? structuredClone(q.data.settings) : null) }, [q.data])
-  const set = (k, v) => setF(s => ({ ...s, [k]: v }))
+  // What is being changed, at the venue it belongs to: `base` is the settings it started from.
+  const [form, setForm] = useState(null)
+  useEffect(() => {
+    if (!q.data) return
+    const now = q.data.settings
+    setForm(x => (x?.venueId === venueId ? { venueId, base: now, f: keepChanges(x.base, x.f, now) } : { venueId, base: now, f: now }))
+  }, [q.data, venueId])
+  const mine = form?.venueId === venueId && q.data ? form : null
+  const f = mine?.f
+  const setF = fn => setForm(x => ({ ...x, f: fn(x.f) }))
+  const set = (k, v) => { setTried(false); setF(s => ({ ...s, [k]: v })) }
+  const dirty = !!f && JSON.stringify(f) !== JSON.stringify(mine.base)
 
+  const [tried, setTried] = useState(false)   // Save was pressed with something to put right
   const save = useMutation({
-    mutationFn: body => api.put(`/orders/settings/${venueId}`, body),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['ordering-settings', venueId] })
-      qc.invalidateQueries({ queryKey: ['orders', venueId] })
+    mutationFn: async ({ path, before, f: changed }) => api.put(path, keepChanges(before, changed, (await api.get(path)).settings)),
+    onSuccess: (row, v) => {
+      setForm(x => (x?.venueId === v.venueId ? { ...x, base: v.f } : x))
+      qc.invalidateQueries({ queryKey: ['ordering-settings', v.venueId] })
+      qc.invalidateQueries({ queryKey: ['orders', v.venueId] })
     },
   })
+  const problem = f ? setupProblem(f) : null
+  const asked = params.get('part')
+  const part = PARTS.some(p => p.key === asked) ? asked : params.has('stripe') ? 'payment' : 'orders'
+  // ?stripe= is spent by then: kept in the address, the Stripe card would act on it again.
+  const setPart = p => setParams(old => { const n = new URLSearchParams(old); n.delete('stripe'); if (p === 'orders') n.delete('part'); else n.set('part', p); return n }, { replace: true })
+  const onSave = () => {
+    if (problem) { setTried(true); setPart(problem.part); return }
+    save.mutate({ path: settingsPath, venueId, before: mine.base, f })
+  }
+  const go = to => leave(() => navigate(to))
 
-  const venue = venues.find(v => v.id === venueId)
-  const dirty = f && q.data && JSON.stringify(f) !== JSON.stringify(q.data.settings)
-  useUnsavedWork(canManage && !!dirty)
   const siteHost = site?.custom_domain && site?.custom_domain_verified ? site.custom_domain
     : site?.subdomain_slug ? `${site.subdomain_slug}.macaroonie.com` : null
   const orderUrl = siteHost && venue ? `https://${siteHost}/${venues.length > 1 ? `locations/${venue.slug}/order` : 'order'}` : null
-
-  const setDay = (day, windows) => set('hours', DAY_ORDER.map(d => {
-    const cur = (f.hours || []).find(h => h.day === d) || { day: d, windows: [] }
-    return d === day ? { day: d, windows } : cur
-  }))
-  const windowsOf = day => ((f?.hours || []).find(h => h.day === day)?.windows) || []
-
-  const gateways = q.data?.gateways || []
-  const { data: stripe } = useStripeAccount()
-  const orderTypes = (q.data?.order_types || []).filter(t => t.is_active || Object.values(f?.order_type_ids || {}).includes(t.id))
-  const streams = (q.data?.revenue_streams || []).filter(r => r.is_active || r.id === f?.revenue_stream_id)
+  const facts = s => ({ settings: s, menus: q.data?.online_menus || [], site, stripeReady: stripe ? !!stripe.ready : null })
+  const saved = q.data?.settings
+  const stops = f ? whatStops(facts(f)) : []
+  const status = !saved ? null : !saved.is_enabled ? ['plain', 'Off'] : saved.is_paused ? ['due', 'Paused'] : ['done', 'On']
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="p-4 md:p-6 max-w-3xl mx-auto">
-        <Link to="/orders" className="inline-flex items-center gap-1 text-sm text-muted-foreground min-h-[44px] touch-manipulation"><ArrowLeft className="w-4 h-4" /> Online orders</Link>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <h1 className="text-2xl font-bold flex items-center gap-2"><Settings2 className="w-6 h-6 text-primary" /> Online ordering setup</h1>
-        </div>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Online ordering setup" says={saved && venue ? setupSentence({ venue: venue.name, settings: saved, stops: whatStops(facts(saved)) }) : ' '}>
+        <ViewOnly perm={perm} />
+        {status && <Chip tone={status[0]} testid="ordering-status">{status[1]}</Chip>}
+        <Btn onClick={() => go('/orders')}>Online orders</Btn>
+      </PageHeader>
 
-        {(q.isLoading || !f) && <Loader2 className="w-5 h-5 animate-spin" />}
-        {q.error && <p className="text-sm text-destructive">{q.error.message}</p>}
-
-        {f && q.data && (
-          <div className="space-y-4">
-            {!canManage && <ReadOnlyNotice what="online ordering setup" />}
-            <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
-              <Section title="Online ordering">
-                <Toggle label="Take online orders for collection" checked={f.is_enabled} onChange={v => set('is_enabled', v)}
-                  hint="Guests order on your website at /order. Nothing changes on the site until this is on." />
-                {orderUrl && f.is_enabled && (
-                  <a href={orderUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-primary underline">
-                    {orderUrl} <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
-                <Toggle label="Paused" checked={f.is_paused} onChange={v => set('is_paused', v)}
-                  hint="Guests can see the menu but can't order. Staff can also pause from the orders board." />
-                {f.is_paused && (
-                  <input value={f.pause_message || ''} onChange={e => set('pause_message', e.target.value || null)} placeholder="Message for guests while paused"
-                    className="w-full border rounded-md px-3 min-h-[44px] text-sm bg-background" />
-                )}
-                <Toggle label="Accept orders automatically" checked={f.auto_accept} onChange={v => set('auto_accept', v)}
-                  hint="Off: every new order waits on the board until someone taps Accept." />
-              </Section>
-
-              <Section title="Menus" hint="The menus guests can order from, and when each is on, are set on Menus > Menu times, together with the kiosks and tills. Dishes switched off for ordering (Menus page, dish settings) or without a price are left out.">
-                {!(q.data.online_menus || []).length && (
-                  <p className="text-sm text-muted-foreground" data-testid="ordering-no-menus">No menu is on the website at this location yet.</p>
-                )}
-                {(q.data.online_menus || []).length > 0 && (
-                  <ul className="divide-y rounded-md border" data-testid="ordering-menus">
-                    {q.data.online_menus.map(m => (
-                      <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 min-h-[44px] text-sm">
-                        <span className="font-medium flex-1 min-w-[8rem]">{m.name}</span>
-                        <span className="inline-flex items-center gap-1 text-muted-foreground"><Clock className="w-3.5 h-3.5" /> {m.times || 'Any time'}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <Link to="/menus/times" className="inline-flex items-center gap-1 min-h-[44px] text-sm text-primary underline underline-offset-2 touch-manipulation" data-testid="ordering-menu-times">
-                  <Clock className="w-4 h-4" /> Choose menus and their times on Menu times
-                </Link>
-              </Section>
-
-              <Section title="Ordering hours" hint="When guests can collect. Filled from your opening hours the first time; each day can have several windows (e.g. lunch and dinner).">
-                {DAY_ORDER.map(day => {
-                  const ws = windowsOf(day)
-                  return (
-                    <div key={day} className="flex flex-wrap items-start gap-3 py-2 border-b last:border-0">
-                      <div className="w-28 text-sm font-medium pt-3">{DAYS[day]}</div>
-                      <div className="flex-1 space-y-2">
-                        {!ws.length && <p className="text-sm text-muted-foreground pt-3">Closed</p>}
-                        {ws.map((w, i) => (
-                          <div key={i} className="flex items-center gap-2">
-                            <input type="time" value={w.open} onChange={e => setDay(day, ws.map((x, j) => j === i ? { ...x, open: e.target.value } : x))}
-                              className="border rounded-md px-2 min-h-[44px] bg-background" />
-                            <span>to</span>
-                            <input type="time" value={w.close} onChange={e => setDay(day, ws.map((x, j) => j === i ? { ...x, close: e.target.value } : x))}
-                              className="border rounded-md px-2 min-h-[44px] bg-background" />
-                            <button onClick={() => setDay(day, ws.filter((_, j) => j !== i))} className="w-11 h-11 flex items-center justify-center rounded-md hover:bg-accent touch-manipulation" aria-label="Remove">
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          <ErrorNote error={q.error} />
+          {venuesIn && !venues.length && <EmptyPage icon={ShoppingBag} title="Add a venue first" text="Each venue takes its own online orders." />}
+          {q.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+          {f && (
+            <>
+              {stops.length > 0 && (
+                <Section title={f.is_enabled ? 'What stops guests from ordering' : 'To do before you switch it on'} bodyClass="px-4 py-0 space-y-0 divide-y" testid="ordering-stops">
+                  {stops.map(s => (
+                    <div key={s.key} className="flex flex-wrap items-center gap-3 py-3" data-testid={'ordering-stop-' + s.key}>
+                      <p className="flex-1 min-w-[14rem] text-base">{s.text}</p>
+                      {(s.to || s.part !== part) && <Btn onClick={() => (s.to ? go(s.to) : setPart(s.part))}>{s.go}</Btn>}
+                    </div>
+                  ))}
+                </Section>
+              )}
+              <Tabs value={part} tabs={PARTS} onChange={setPart} label="Online ordering setup" testid="ordering-parts" />
+              {part === 'hours' && (
+                <Section title="Menus" hint="A dish with no price, or switched off for ordering on its own page, is left out."
+                  actions={<Btn onClick={() => go('/menus/times')} data-testid="ordering-menu-times">Change on Menu times</Btn>}>
+                  {!q.data.online_menus.length
+                    ? <p className="text-base" data-testid="ordering-no-menus">No menu is on the website at this venue yet.</p>
+                    : (
+                      <ul className="divide-y" data-testid="ordering-menus">
+                        {q.data.online_menus.map(m => (
+                          <li key={m.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5 text-base">
+                            <span className="font-semibold flex-1 min-w-[8rem]">{m.name}</span>
+                            <span className="text-sm text-muted-foreground">{m.times || 'At any time'}</span>
+                          </li>
                         ))}
+                      </ul>
+                    )}
+                </Section>
+              )}
+              <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
+                {part === 'orders' && (
+                  <Section title="Taking orders" bodyClass="px-4 py-1 space-y-0 divide-y">
+                    <SwitchRow title="Take online orders for collection" checked={f.is_enabled} onChange={v => set('is_enabled', v)} testid="ordering-on"
+                      hint="Guests order on your website. Nothing changes there until this is on.">
+                      {orderUrl && f.is_enabled && (
+                        <a href={orderUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 min-h-[48px] text-base underline underline-offset-2 break-all touch-manipulation">
+                          {orderUrl} <ExternalLink className="w-4 h-4 shrink-0" />
+                        </a>
+                      )}
+                    </SwitchRow>
+                    <SwitchRow title="Pause for now" checked={f.is_paused} onChange={v => set('is_paused', v)} testid="ordering-paused"
+                      hint="Guests still see the menu but can't order. Staff can pause from Online orders too.">
+                      {f.is_paused && (
+                        <Field label="What guests read while it is paused (optional)">
+                          <input value={f.pause_message || ''} maxLength={300} onChange={e => set('pause_message', e.target.value || null)} placeholder="e.g. We are very busy. Try again in half an hour." className={inputCls} />
+                        </Field>
+                      )}
+                    </SwitchRow>
+                    <SwitchRow title="Accept new orders without asking" checked={f.auto_accept} onChange={v => set('auto_accept', v)} testid="ordering-auto"
+                      hint="When this is off, a new order waits on Online orders until someone accepts it." />
+                  </Section>
+                )}
+
+                {part === 'hours' && (
+                  <>
+                    <Section title="When guests can collect" hint="Filled in from your opening hours the first time. A day can have more than one time: lunch and dinner, say." bodyClass="px-4 py-1 space-y-0 divide-y">
+                      {DAY_ORDER.map(day => <DayHours key={day} day={day} windows={windowsOf(f, day)} canManage={canManage} onChange={ws => set('hours', withDay(f, day, ws))} />)}
+                    </Section>
+                    <Section title="Choosing a time" bodyClass="px-4 py-1 space-y-0 divide-y">
+                      <Sentence hint="How long the kitchen needs.">
+                        An order is ready <NumberBox value={f.lead_time_mins} max={240} ariaLabel="Minutes to make an order" onChange={v => set('lead_time_mins', v ?? 0)} /> minutes after it comes in, at the earliest.
+                      </Sentence>
+                      <Sentence>
+                        Guests choose a time every <Pick value={f.slot_interval_mins} label="Minutes between times" onChange={v => set('slot_interval_mins', Number(v))} options={[5, 10, 15, 20, 30, 60].map(n => ({ value: n, label: String(n) }))} /> minutes.
+                      </Sentence>
+                      <Sentence hint="Empty: no limit. Guests can't pick a time that is full.">
+                        Take at most <NumberBox value={f.max_orders_per_slot} min={1} max={500} ariaLabel="Orders for each time" placeholder="any" onChange={v => set('max_orders_per_slot', v)} /> orders for each time.
+                      </Sentence>
+                      <Sentence hint="0: today only.">
+                        Guests can order <NumberBox value={f.max_days_ahead} max={14} ariaLabel="Days ahead" onChange={v => set('max_days_ahead', v ?? 0)} /> days ahead.
+                      </Sentence>
+                      <Check checked={f.allow_asap} onChange={v => set('allow_asap', v)} label="Guests can ask for it as soon as possible" className="py-3" />
+                    </Section>
+                  </>
+                )}
+
+                {part === 'payment' && (
+                  <>
+                    <Section title="How guests pay">
+                      <div className="space-y-1">
+                        {(q.data.gateways || []).map(g => {
+                          const on = f.payment_methods.includes(g.key)
+                          return (
+                            <div key={g.key}>
+                              <Check checked={on} label={g.adminLabel} hint={g.description} testid={'ordering-pay-' + g.key}
+                                onChange={v => set('payment_methods', v ? [...f.payment_methods, g.key] : f.payment_methods.filter(k => k !== g.key))} />
+                              {g.key === 'demo' && on && <Note className="ml-8">Test payments take no money. Turn this off before you take real orders.</Note>}
+                              {g.key === 'stripe' && on && stripe && !stripe.ready && (
+                                <Note className="ml-8" testid="stripe-not-ready">Guests won&apos;t see this until your Stripe account, below, can take payments.</Note>
+                              )}
+                            </div>
+                          )
+                        })}
                       </div>
-                      <button onClick={() => setDay(day, [...ws, { open: '17:00', close: '21:30' }])}
-                        className="inline-flex items-center gap-1 min-h-[44px] px-3 border rounded-md text-sm touch-manipulation">
-                        <Plus className="w-4 h-4" /> Window
-                      </button>
-                    </div>
-                  )
-                })}
-              </Section>
-
-              <Section title="Collection times">
-                <Toggle label="Offer 'as soon as possible'" checked={f.allow_asap} onChange={v => set('allow_asap', v)} />
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <Num label="Preparation time" suffix="minutes" value={f.lead_time_mins} max={240} onChange={v => set('lead_time_mins', v)}
-                    hint="The earliest a new order can be ready." />
-                  <label className="block text-sm">
-                    <span className="font-medium">Time slots every</span>
-                    <select value={f.slot_interval_mins} onChange={e => set('slot_interval_mins', Number(e.target.value))}
-                      className="block mt-1 border rounded-md px-3 min-h-[44px] bg-background">
-                      {[5, 10, 15, 20, 30, 60].map(n => <option key={n} value={n}>{n} minutes</option>)}
-                    </select>
-                  </label>
-                  <Num label="Orders per time slot" suffix="max" allowEmpty min={1} value={f.max_orders_per_slot} onChange={v => set('max_orders_per_slot', v)}
-                    hint="Leave empty for no limit. Full slots are greyed out for guests." />
-                  <Num label="Order ahead" suffix="days" max={14} value={f.max_days_ahead} onChange={v => set('max_days_ahead', v)}
-                    hint="0 = today only." />
-                </div>
-              </Section>
-
-              <Section title="Money">
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <label className="block text-sm">
-                    <span className="font-medium">Minimum order</span>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span>£</span>
-                      <input type="number" inputMode="decimal" min="0" step="0.5" value={(f.min_order_pence / 100).toString()}
-                        onChange={e => set('min_order_pence', Math.max(0, Math.round(Number(e.target.value || 0) * 100)))}
-                        className="w-28 border rounded-md px-3 min-h-[44px] bg-background" />
-                    </div>
-                  </label>
-                </div>
-                <div className="grid sm:grid-cols-2 gap-4" data-testid="ordering-tax">
-                  <label className="block text-sm">
-                    <span className="font-medium">Collection orders are</span>
-                    <select value={f.order_type_ids?.collection || ''} aria-label="Order type for collection"
-                      onChange={e => set('order_type_ids', { ...(f.order_type_ids || {}), collection: e.target.value || null })}
-                      className="block mt-1 w-full border rounded-md px-3 min-h-[44px] bg-background">
-                      {!f.order_type_ids?.collection && <option value="">No order type</option>}
-                      {orderTypes.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    </select>
-                    <span className="block text-xs text-muted-foreground mt-1">Decides the tax (Menus, Tax rates) and how the order shows in the kitchen.</span>
-                  </label>
-                  {streams.length > 0 && (
-                    <label className="block text-sm">
-                      <span className="font-medium">Count online sales under</span>
-                      <select value={f.revenue_stream_id || ''} aria-label="Revenue stream for online orders"
-                        onChange={e => set('revenue_stream_id', e.target.value || null)}
-                        className="block mt-1 w-full border rounded-md px-3 min-h-[44px] bg-background">
-                        <option value="">No revenue stream</option>
-                        {streams.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                      </select>
-                      <span className="block text-xs text-muted-foreground mt-1">A revenue stream from Store tech, for reports and stream tax exceptions.</span>
-                    </label>
-                  )}
-                </div>
-                <Toggle label="Ask guests for a tip" checked={f.tips_enabled} onChange={v => set('tips_enabled', v)} />
-                {f.tips_enabled && (
-                  <label className="block text-sm">
-                    <span className="font-medium">Tip choices (%)</span>
-                    <input value={f.tip_percents.join(', ')} onChange={e => set('tip_percents', e.target.value.split(/[ ,]+/).map(Number).filter(n => n > 0 && n <= 50).slice(0, 5))}
-                      className="block mt-1 w-48 border rounded-md px-3 min-h-[44px] bg-background" />
-                  </label>
-                )}
-              </Section>
-
-              <Section title="Payment methods" hint="What guests can choose at checkout, in this order.">
-                {gateways.map(g => {
-                  const on = f.payment_methods.includes(g.key)
-                  return (
-                    <div key={g.key}>
-                      <Toggle label={g.adminLabel} hint={g.description} checked={on}
-                        onChange={v => set('payment_methods', v ? [...f.payment_methods, g.key] : f.payment_methods.filter(k => k !== g.key))} />
-                      {g.key === 'demo' && on && (
-                        <p className="ml-8 text-xs font-medium text-amber-700">Test payments take no money. Turn this off before taking real orders.</p>
+                      {f.payment_methods.length > 1 && (
+                        <Field group label="In which order guests see them">
+                          <PayOrder keys={f.payment_methods} gateways={q.data.gateways || []} locked={!canManage} onChange={keys => set('payment_methods', keys)} />
+                        </Field>
                       )}
-                      {g.key === 'stripe' && on && stripe && !stripe.ready && (
-                        <p className="ml-8 text-xs font-medium text-amber-700" data-testid="stripe-not-ready">
-                          Guests won't see this at checkout until your Stripe account below can take payments.
-                        </p>
-                      )}
-                    </div>
-                  )
-                })}
-                {gateways.some(g => g.key === 'stripe') && (
-                  <div className="pt-1">
-                    <p className="text-sm font-medium mb-2">Your Stripe account</p>
-                    <StripeAccountCard module="web_ordering_setup" purpose="ordering" />
-                  </div>
+                    </Section>
+                    {(q.data.gateways || []).some(g => g.key === 'stripe') && (
+                      <Section title="Your Stripe account" hint="For the whole group. It saves by itself."><StripeAccountCard module="web_ordering_setup" purpose="ordering" /></Section>
+                    )}
+                    <Section title="Smallest order and tips" bodyClass="px-4 py-1 space-y-0 divide-y">
+                      <Sentence hint="£0.00: no smallest order.">
+                        Guests order for £ <PriceInput pence={f.min_order_pence} aria-label="Smallest order" onChange={v => set('min_order_pence', Math.max(0, v ?? 0))} className={cn(inputCls, 'w-28')} /> or more.
+                      </Sentence>
+                      <SwitchRow title="Ask guests for a tip" checked={f.tips_enabled} onChange={v => set('tips_enabled', v)} hint="Shown at checkout. A guest can always say no.">
+                        {f.tips_enabled && (
+                          <Field label="Tips to offer, in %" hint="Up to five whole numbers, with a comma between them.">
+                            <TipsBox value={f.tip_percents} onChange={v => set('tip_percents', v)} />
+                          </Field>
+                        )}
+                      </SwitchRow>
+                    </Section>
+                    <Section title="Tax and reports" testid="ordering-tax">
+                      <div className="grid sm:grid-cols-2 gap-4">
+                        <Field label="Collection orders are" hint="It decides the tax (Menus, Tax rates) and how the order shows in the kitchen.">
+                          <Pick value={f.order_type_ids?.collection || ''} label="Order type for collection" className="w-full" onChange={v => set('order_type_ids', { ...(f.order_type_ids || {}), collection: v || null })}
+                            options={[...(f.order_type_ids?.collection ? [] : [{ value: '', label: 'No order type' }]), ...(q.data.order_types || []).filter(t => t.is_active || Object.values(f.order_type_ids || {}).includes(t.id)).map(t => ({ value: t.id, label: t.name }))]} />
+                        </Field>
+                        <StreamPick f={f} set={set} streams={q.data.revenue_streams || []} />
+                      </div>
+                    </Section>
+                  </>
                 )}
-              </Section>
 
-              <Section title="Messages for guests">
-                <label className="block text-sm">
-                  <span className="font-medium">Collection instructions</span>
-                  <textarea value={f.collection_instructions || ''} onChange={e => set('collection_instructions', e.target.value || null)} rows={2}
-                    placeholder="e.g. Come to the takeaway window on Church Street."
-                    className="block mt-1 w-full border rounded-md px-3 py-2 bg-background" />
-                  <span className="text-xs text-muted-foreground">
-                    Shown on the ordering page, and in the order confirmed and order ready emails where their design has the {'{collection_instructions}'} field.
-                  </span>
-                </label>
-                <label className="block text-sm">
-                  <span className="font-medium">Confirmation email note</span>
-                  <textarea value={f.confirmation_note || ''} onChange={e => set('confirmation_note', e.target.value || null)} rows={2}
-                    className="block mt-1 w-full border rounded-md px-3 py-2 bg-background" />
-                  <span className="text-xs text-muted-foreground">
-                    In the order confirmed email where its design has the {'{confirmation_note}'} field. Left empty, its line is left out.
-                  </span>
-                </label>
-                {canSeeEmails && (
-                  <div className="text-sm" data-testid="ordering-email-links">
-                    <p className="text-muted-foreground">
-                      Guests get three emails about an order. Change their words and layout on the Emails page{dirty ? ' (save your changes here first)' : ''}:
-                    </p>
-                    {/* Leaving with changes not saved would lose them: the links wait for Save. */}
-                    <div className="flex flex-wrap gap-x-4">
-                      {[['order.confirmation', 'Order confirmed'], ['order.ready', 'Order ready'], ['order.cancelled', 'Order cancelled']].map(([kind, label]) => (dirty
-                        ? (
-                          <span key={kind} className="inline-flex items-center gap-1 min-h-[48px] text-muted-foreground" data-testid="ordering-email-link-waiting">
-                            <Mail className="w-4 h-4" /> {label}
-                          </span>
-                        )
-                        : (
-                          <Link key={kind} to={`/email-templates?kind=${kind}&venue=${venueId}`}
-                            className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
-                            <Mail className="w-4 h-4" /> {label}
-                          </Link>
-                        )))}
-                    </div>
-                  </div>
+                {part === 'messages' && (
+                  <Section title="What guests read">
+                    <Field label="Collection instructions" hint="On the ordering page, and in the Order confirmed and Order ready emails if their design has the Collection instructions field.">
+                      <textarea value={f.collection_instructions || ''} onChange={e => set('collection_instructions', e.target.value || null)} rows={3} maxLength={1000}
+                        placeholder="e.g. Come to the takeaway window on Church Street." className={cn(inputCls, 'h-auto py-2')} />
+                    </Field>
+                    <Field label="Confirmation email note" hint="In the Order confirmed email if its design has the Confirmation email note field. Left empty, its line is left out.">
+                      <textarea value={f.confirmation_note || ''} onChange={e => set('confirmation_note', e.target.value || null)} rows={3} maxLength={1000} className={cn(inputCls, 'h-auto py-2')} />
+                    </Field>
+                  </Section>
                 )}
-              </Section>
-            </ReadOnlyFieldset>
+              </ReadOnlyFieldset>
 
-            {canManage && (
-              <div className="sticky bottom-0 z-30 bg-background/95 border-t -mx-4 md:mx-0 p-3 flex items-center justify-end gap-3">
-                {save.error && <span className="text-sm text-destructive">{save.error.message}</span>}
-                {save.isSuccess && !dirty && <span className="text-sm text-emerald-700">Saved</span>}
-                <button onClick={() => setF(structuredClone(q.data.settings))} disabled={!dirty}
-                  className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation disabled:opacity-40">Discard</button>
-                <button onClick={() => save.mutate(f)} disabled={!dirty || save.isPending || (f.is_enabled && !f.payment_methods.length)}
-                  className={cn('min-h-[48px] px-6 rounded-md bg-primary text-primary-foreground text-sm font-semibold touch-manipulation disabled:opacity-40')}>
-                  {save.isPending ? 'Saving…' : 'Save'}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+              {part === 'messages' && canSeeEmails && (
+                <Section title="The emails about an order" hint="Change their words and how they look on the Emails page.">
+                  <div className="flex flex-wrap items-center gap-3" data-testid="ordering-email-links">
+                    {[['order.confirmation', 'Order confirmed'], ['order.ready', 'Order ready'], ['order.cancelled', 'Order cancelled']].map(([kind, label]) => (
+                      <Btn key={kind} onClick={() => go(`/email-templates?kind=${kind}&venue=${venueId}`)}><Mail className="w-4 h-4" /> {label}</Btn>
+                    ))}
+                  </div>
+                </Section>
+              )}
+              {canManage && (
+                <div className="sticky -bottom-10 z-10 bg-page py-3 border-t" data-testid="ordering-save-row">
+                  <SaveRow dirty={dirty} mutation={save} mine={save.variables?.venueId === venueId && !(save.isSuccess && dirty)} onSave={onSave} label="Save changes"
+                    refused={tried && problem && <span className="text-red-700" data-testid="ordering-refused">Not saved. {problem.text}</span>}>
+                    {dirty && <Btn disabled={save.isPending} onClick={() => { setTried(false); save.reset(); setF(() => mine.base) }}>Undo changes</Btn>}
+                  </SaveRow>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   )
 }
+
+function StreamPick({ f, set, streams }) {
+  const shown = streams.filter(r => r.is_active || r.id === f.revenue_stream_id)
+  if (!shown.length) return null
+  return (
+    <Field label="Count online sales under" hint="A revenue stream from Store tech, for reports and for tax that differs by stream.">
+      <Pick value={f.revenue_stream_id || ''} label="Revenue stream for online orders" className="w-full" onChange={v => set('revenue_stream_id', v || null)}
+        options={[{ value: '', label: 'No revenue stream' }, ...shown.map(r => ({ value: r.id, label: r.name }))]} />
+    </Field>
+  )
+}
+
+function PayOrder({ keys, gateways, locked, onChange }) {
+  const [items, setItems] = useState([])
+  useEffect(() => { setItems(keys.map(k => ({ id: k, name: gateways.find(g => g.key === k)?.label || k }))) }, [keys, gateways])
+  return <SortableRows items={items} locked={locked} onReorder={onChange} renderItem={g => <span className="text-base flex items-center min-h-[48px]">{g.name}</span>} />
+}
+
+export default inRole('web_ordering_setup', 'Online ordering setup', OrderingSettings)

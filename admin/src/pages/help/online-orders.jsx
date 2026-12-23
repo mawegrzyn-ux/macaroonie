@@ -19,9 +19,13 @@ export function Section() {
       </P>
       <H3>Setting it up</H3>
       <P>
-        Open <strong>Online ordering setup</strong> (in the menu, or at the foot of Online orders) and pick
-        the venue. Nothing changes on your website until you tick{' '}
-        <strong>Take online orders for collection</strong> and press Save.
+        Open <strong>Online ordering setup</strong> (in the menu, or at the foot of Online orders), at
+        the venue in the bar at the top. It says whether guests can order there and lists what still stops them,
+        each with a button to where it is put right: no menu online, no hours, no way to pay, or your website
+        switched off. The settings are in four parts, <strong>Taking orders</strong>,{' '}
+        <strong>Menus and times</strong>, <strong>Payment</strong> and <strong>Messages</strong>, with one{' '}
+        <strong>Save changes</strong> for all of them. Nothing changes on your website until you switch on{' '}
+        <strong>Take online orders for collection</strong> and save.
       </P>
       <P>
         This is not the <strong>Online ordering</strong> section of the Website builder. That
@@ -78,18 +82,22 @@ export function Section() {
       <DataTable
         head={['Setting', 'What it does']}
         rows={[
-          ['Menus', "The menus guests can order from at this location, with their times. Which menus are online, and when each is on, are set on Menus > Menu times (the Website column), together with the kiosks and tills: Choose menus and their times on Menu times opens it. Dishes you switch off for ordering, or dishes without a price, are left out."],
-          ['Ordering hours', "When guests can collect, per day. Filled in from your opening hours the first time. A day can have several windows, such as lunch and dinner. No window = closed."],
-          ['Preparation time', "The earliest a new order can be ready. ASAP orders are promised this many minutes from now."],
-          ['Time slots / orders per slot', "Guests pick a collection time from these slots. Set a maximum per slot and full slots are greyed out."],
-          ['Order ahead', "How many days ahead guests can order. 0 = today only."],
-          ['Minimum order, tips', "A minimum basket value, and optional tip choices at checkout."],
+          ['Menus', "The menus guests can order from at this location, with their times. Which menus are online, and when each is on, are set on Menus > Menu times (the Website column), together with the kiosks and tills: Change on Menu times opens it. Dishes you switch off for ordering, or dishes without a price, are left out."],
+          ['When guests can collect', "For each day. Filled in from your opening hours the first time. Add times gives a day more than one, such as lunch and dinner. A day with none takes no orders. For a night that runs past midnight, end it at 23:59 and start the next day at 00:00."],
+          ['An order is ready ... minutes after it comes in', "The earliest a new order can be ready. An order for as soon as possible is promised this many minutes from now."],
+          ['Guests choose a time every ... minutes, at most ... orders for each', "Guests pick a collection time from these. A time that is full can't be picked; leave the number empty for no limit."],
+          ['Guests can order ... days ahead', "0 is today only."],
+          ['Smallest order and tips', "The least a basket can come to, and the tips offered at checkout: up to five whole numbers, with a comma between them."],
           ['Collection orders are / Count online sales under', "The order type online collection orders count as (Collection to start with): it decides each dish's tax (Menus, Tax rates) and how the order shows in the kitchen. Optionally, the revenue stream online sales count under (Store tech), for reports and tax exceptions that name it."],
-          ['Accept automatically', "Off: each new order waits on the board until someone taps Accept. On: it goes straight to Being made."],
-          ['Payment methods', "Pay at the counter, Card (Stripe) once your Stripe account is connected (see Card payments with Stripe below), and Test payment for trying the flow before going live: no money moves, so turn it off before real orders."],
-          ['Messages', "Collection instructions (on the ordering page, and in the order confirmed and order ready emails) and a note for the order confirmed email. Each is left out of an email while it is empty. The links under them open each order email on the Emails page."],
+          ['Accept new orders without asking', "Off: each new order waits on the board until someone taps Accept. On: it goes straight to Being made."],
+          ['How guests pay', "Pay at the counter, Card (Stripe) once your Stripe account is connected (see Card payments with Stripe below), and Test payment for trying the flow before going live: no money moves, so turn it off before real orders. With more than one, drag them into the order guests see."],
+          ['Messages', "Collection instructions (on the ordering page, and in the order confirmed and order ready emails) and a note for the order confirmed email. Each is left out of an email while it is empty. The buttons under them open each order email on the Emails page."],
         ]}
       />
+      <P>
+        Staff can pause orders, or take them later today, from Online orders while you have the setup open:
+        your save keeps what they did, and changes only what you changed.
+      </P>
       <P>
         On your website, the ordering page is <Mono>/order</Mono> (with several venues, guests
         pick a location first). Link to it from any button: the link picker lists{' '}
@@ -103,13 +111,13 @@ export function Section() {
         fee for online orders, if it has one, is taken from each payment by Stripe.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Online orders → <strong>Online ordering setup</strong> → Payment methods → <strong>Your Stripe account</strong> →{' '}
+        <li>Online orders → <strong>Online ordering setup</strong> → Payment → <strong>Your Stripe account</strong> →{' '}
           <strong>Connect Stripe</strong> (an owner or admin). Stripe&apos;s own page asks for your business details and
           bank account, then sends you back here.</li>
         <li>Back here the card says how it went: <strong>Your Stripe sign-up isn&apos;t finished</strong> (tap{' '}
-          <strong>Continue on Stripe</strong>), <strong>Stripe is checking your details</strong> (Stripe emails you if it
+          <strong>Carry on at Stripe</strong>), <strong>Stripe is checking your details</strong> (Stripe emails you if it
           needs anything; tap <strong>Check again</strong> later), or <strong>Stripe is connected and can take payments</strong>.</li>
-        <li>Switch on <strong>Card (Stripe)</strong> in the payment methods and Save. Until Stripe says your account can
+        <li>Tick <strong>Card (Stripe)</strong> under How guests pay and save. Until Stripe says your account can
           take payments, guests don&apos;t see it.</li>
       </ol>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -121,9 +129,9 @@ export function Section() {
           through Stripe, with the platform&apos;s fee on that amount. Rejecting or cancelling a paid order refunds it.</li>
         <li>Apple Pay and Google Pay are set up for your website&apos;s address when the account is ready (the card lists
           each address). A custom domain added later is added the next time you tap <strong>Check again</strong>.</li>
-        <li><strong>Unlink</strong> (asks first) takes Card (Stripe) off checkout and stops Stripe card machines on the
+        <li><strong>Disconnect</strong> (asks first) takes Card (Stripe) off checkout and stops Stripe card machines on the
           account. The account and its payments stay at Stripe, still linked to the platform there, so orders, deposits
-          and voucher sales paid on it are still refunded from here onto it, after Unlink and after you connect another
+          and voucher sales paid on it are still refunded from here onto it, after you disconnect it and after you connect another
           account. Only Stripe itself can refuse that (if the account was closed or cut off from the platform), in its
           own words.</li>
         <li>The same account can run your Stripe card machines on tills and kiosks (Card machines, below).</li>
@@ -164,7 +172,7 @@ export function Section() {
           says which.</li>
         <li>No platform fee is taken on payments to your own account: Stripe allows one only through Connect, so
           orders and gift voucher sales record a fee of 0.</li>
-        <li><strong>Change keys</strong> after rolling a key in Stripe: the new keys are checked and the notices set up
+        <li><strong>Change the keys</strong> after rolling a key in Stripe: the new keys are checked and the notices set up
           again, and the old notices endpoint is taken off your account (with the new key when the old one was rolled
           and Stripe no longer takes it). Until you add the new key, refunds and payments say{' '}
           <strong>Stripe doesn&apos;t accept your group&apos;s saved secret key any more</strong>: add your keys again
@@ -172,7 +180,7 @@ export function Section() {
           the card says <strong>Stripe doesn&apos;t accept your saved secret key</strong>, and card payments online,
           deposits, gift voucher sales and Stripe card machines stay off until the keys are added again (test keys
           too). That is about the key, not the account: it never says to finish activating.{' '}
-          <strong>Remove keys</strong> (asks first) stops card payments until keys are added again.</li>
+          <strong>Remove the keys</strong> (asks first) stops card payments until keys are added again.</li>
         <li>Each payment is refunded on the account it was paid to, in the mode it was paid in. If the platform later
           moves your group back to Connect (or you add keys of another account), payments taken before can&apos;t be
           refunded here any more: the order or sale says so, and you refund them in that account&apos;s Stripe
@@ -337,9 +345,9 @@ export function Section() {
       <P>
         The three order emails, <strong>Order confirmed</strong>, <strong>Order ready</strong>{' '}
         and <strong>Order cancelled</strong>, are designed on the <strong>Emails</strong> page (Guest
-        emails explains the designer), like the booking emails: open one from the links under Messages for guests in Online ordering setup, or
-        pick it on the Emails page under Online orders. Each location can have its own design, or
-        use the group's; until you save one, the built-in design is sent. Change the subject and
+        emails explains the designer), like the booking emails: open one from the buttons under Messages in Online ordering setup, or
+        tap it on the Emails page under Online orders. Each venue can have words of its own, or
+        send the group's; until you save any, guests get the standard ones. Change the subject and
         the words, add pictures and buttons, and move the order's details block (its dishes, options,
         meal deal parts, notes and totals; untick Show the VAT included in the block to leave the VAT
         lines out).
@@ -356,7 +364,7 @@ export function Section() {
         (the card part refunded to the guest&apos;s account and the gift voucher part put back on the
         voucher, each said on its own).
         A line whose field is empty for an order, such as no allergy note or no refund, is left out.
-        Each email sent is listed under Sent emails on the Emails page.
+        Each email sent is listed on Emails sent.
       </P>
       <H3>Transactions: every online sale and how it was paid</H3>
       <P>

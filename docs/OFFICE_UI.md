@@ -310,7 +310,8 @@ hand-drawn controls from coming back while other sessions keep building.
 | 5 | Service: Timeline, Bookings, Customers, Booking hours, Tables, Booking rules | Built 23 Dec 2026 |
 | 6 | Money and People: Cash-up, Sales imports, Item mapping, Till reports, Forecast, Kiosk reports, Staff, Job roles, Rota, Rota setup | Built 23 Dec 2026 |
 | 7 | Menus and Health & safety: the menus and all their pages, Checklists, the action log, Food safety, H&S settings; with Loyalty, Gift vouchers, Online orders, Promotions, Menu times and the Allergy check | Built 23 Dec 2026 |
-| 8 to 11 | The other pages by hand, in order of use: Venues and Admin; Home, the dashboards and Reports, with the plain forms (`FormSheet`); Brand & web; Store tech; then Recipes, Purchasing, Stock and Margins | |
+| 8 | Venues and Admin: Venues, New venue, Logins, Roles and access, Settings by parts, Emails and Emails sent, the Side menu, Pepper with For review and Done by Pepper, Rules, Online ordering setup, Report a problem, Ask for a feature, What's new, Test data, Import old records and the platform's pages | Built 23 Dec 2026 |
+| 9 to 11 | The other pages by hand, in order of use: Home, the dashboards and Reports, with the plain forms (`FormSheet`); Brand & web; Store tech; then Recipes, Purchasing, Stock and Margins | |
 
 **Budgets every step keeps:** the admin's main bundle under 6,291,456 bytes (the typeface is served as
 files, not bundled; heavy parts load lazily); no side scroll at 1015 px; every page still opens for

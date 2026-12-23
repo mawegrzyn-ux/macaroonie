@@ -1,433 +1,301 @@
-// src/pages/EmailMonitoring.jsx
+// src/pages/EmailMonitoring.jsx (emails)
 //
-// SendGrid + local email_log monitoring.
+// Emails sent (/email-monitoring): did they arrive, and which didn't and why.
+//   Didn't arrive   what failed in the days picked, once for each email,
+//                   with why in words (sentWords.js) and what the service said
+//   Every email     the log, newest first, a page at a time (Show more asks
+//                   for the rows before the last one shown)
+//   What SendGrid says, Addresses that get nothing   a venue with its own
+//                   SendGrid key: its account's figures and blocked addresses
 //
-// Two columns: "What went out" (sends + delivery stats) and "What's in"
-// (bounces / blocks / spam reports / invalid emails — the things SendGrid
-// blocks at the gateway).
+// One venue (the bar's) or every venue. A venue's log and totals are its own
+// emails: a row's venue is its booking's, else its online order's (GET
+// /api/email-monitoring/log). Every venue is the whole group, test emails
+// included, with no SendGrid part: SendGrid is asked only with a venue's own
+// key, never the platform's, and its figures and lists are that key's whole
+// SendGrid account (a key shared by several venues shows the same at each).
 //
-// One venue (the first until another is picked) or Every venue. A venue's
-// send log and totals are its own emails: a row's venue is its booking's,
-// else its online order's (GET /api/email-monitoring/log). Every venue is
-// the whole group, test emails included, with no SendGrid part: SendGrid
-// is asked only with a venue's own key, never the platform's, and its
-// figures and lists are that key's whole SendGrid account (a key shared by
-// several venues shows the same at each). The log reads a page at a time
-// (Show more asks for the rows before the last one shown).
-//
-// RBAC: admin/owner can view; only owner can remove suppressions.
+// Guest emails View reads; only an owner with Manage unblocks an address.
 
-import { useState, useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  Activity, Mail, AlertTriangle, ShieldAlert, MailX, Ban,
-  Loader2, RefreshCw, Send, CheckCircle2, XCircle, Trash2,
-} from 'lucide-react'
+import { CheckCircle2, Loader2, RefreshCw, Send } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { inRole } from '@/components/InRole'
+import { useOfficeVenue, usePageVenue } from '@/components/layout/venue'
+import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Pick, Section, Segmented, ViewOnly } from '@/components/kit'
+import { SentRows, whenWords } from '@/components/emails/SentRows'
+import { BLOCKED, PROVIDER_NAMES, failures, pct, sentSentence, theySaid, typeWords, whyFailed } from '@/components/emails/sentWords'
 
-const SUPPRESSION_META = {
-  bounces:        { label: 'Bounces',         icon: MailX,        color: 'text-amber-700 bg-amber-50',  description: 'Recipient mailbox rejected the message.' },
-  blocks:         { label: 'Blocks',          icon: Ban,          color: 'text-rose-700 bg-rose-50',    description: 'ISP blocked our IP or content.' },
-  spam_reports:   { label: 'Spam reports',    icon: ShieldAlert,  color: 'text-purple-700 bg-purple-50', description: 'Recipient marked the email as spam.' },
-  invalid_emails: { label: 'Invalid emails',  icon: XCircle,      color: 'text-gray-700 bg-gray-100',   description: 'Address malformed at SendGrid validation.' },
-}
-
-const STATUS_DOT = {
-  sent:    'bg-emerald-500',
-  failed:  'bg-rose-500',
-  bounced: 'bg-amber-500',
-  retry:   'bg-amber-400',
-}
-
-// Rows of the send log asked for at a time (Show more asks for the next).
+// Rows of the log asked for at a time (Show more asks for the next).
 const LOG_PAGE = 100
+const DAYS = [7, 30, 90].map(n => ({ value: n, label: 'Last ' + n + ' days' }))
 
-export default function EmailMonitoring() {
+// While the page is about one venue the bar offers the choice; for every venue it says so.
+function FollowsVenue({ venues }) {
+  usePageVenue(venues)
+  return null
+}
+
+function EmailMonitoring() {
   const api = useApi()
-  const qc  = useQueryClient()
-  // null: not picked yet (the first venue); '': Every venue; else a venue's id.
-  const [picked, setPicked] = useState(null)
-  const [days,    setDays]    = useState(30)
+  const qc = useQueryClient()
+  const office = useOfficeVenue()
+  const perm = usePermission('email_templates')
+  const [every, setEvery] = useState(false)
+  const [days, setDays] = useState(30)
 
-  const { data: venues = [], isFetched: venuesFetched } = useQuery({
-    queryKey: ['venues'],
-    queryFn:  () => api.get('/venues'),
-  })
-
-  const venueId = picked ?? (venues[0]?.id || '')
+  const { data: venues = [], isFetched: venuesFetched, error: venuesError } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const venue = every ? null : venues.find(v => v.id === office?.venueId) || venues[0] || null
+  const venueId = venue?.id || ''
   // Wait for the venues before the first venue is known, so the group's
   // figures aren't asked for on the way.
-  const ready   = picked !== null || venuesFetched
+  const ready = every || venuesFetched
   const venueQs = venueId ? `venue_id=${venueId}&` : ''
-  // Removing a suppression: owner with Emails manage (the API's rule).
-  const emailPerm = usePermission('email_templates')
-  const canRemove = emailPerm.canManage && emailPerm.isOwner
+  // Unblocking an address: owner with Emails manage (the API's rule).
+  const canUnblock = perm.canManage && perm.isOwner
 
-  const { data: summary, isLoading: summaryLoading, isFetching: summaryFetching, refetch: refetchSummary } = useQuery({
+  const { data: summary, error, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['email-monitoring', 'summary', venueId, days],
-    queryFn:  () => api.get(`/email-monitoring/summary?${venueQs}days=${days}`),
-    enabled:  ready,
+    queryFn: () => api.get(`/email-monitoring/summary?${venueQs}days=${days}`),
+    enabled: ready,
     staleTime: 30_000,
   })
-
   const logQuery = useInfiniteQuery({
     queryKey: ['email-monitoring', 'log', venueId],
-    queryFn:  ({ pageParam }) => api.get(`/email-monitoring/log?${venueQs}limit=${LOG_PAGE}` + (pageParam ? `&before=${pageParam}` : '')),
+    queryFn: ({ pageParam }) => api.get(`/email-monitoring/log?${venueQs}limit=${LOG_PAGE}` + (pageParam ? `&before=${pageParam}` : '')),
     initialPageParam: null,
     // A full page may have more behind it: the next starts after its last row.
     getNextPageParam: last => (last.length === LOG_PAGE ? last[last.length - 1].id : undefined),
-    enabled:  ready,
+    enabled: ready,
     staleTime: 30_000,
   })
   const log = useMemo(() => logQuery.data?.pages.flat() ?? [], [logQuery.data])
-  // Every venue: the group's figures, which have no SendGrid part.
-  const isGroup = !!summary && !summary.venue_id
+  const since = useMemo(() => Date.now() - days * 24 * 60 * 60 * 1000, [days, logQuery.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const bad = useMemo(() => failures(log, since), [log, since])
 
-  const removeSuppression = useMutation({
-    mutationFn: ({ type, email }) => api.delete(`/email-monitoring/suppressions/${type}/${encodeURIComponent(email)}?venue_id=${venueId}`),
+  const local = summary?.local || {}
+  // The rows read so far may not reach back as far as the days picked.
+  const badRows = (local.failed ?? 0) + (local.bounced ?? 0)
+  const seen = bad.reduce((n, b) => n + b.tries, 0)
+  const further = badRows > seen && logQuery.hasNextPage
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      {!every && <FollowsVenue venues={venues} />}
+      <PageHeader title="Emails sent" says={summary ? sentSentence({ local, days, venue: venue?.name }) : ' '}>
+        <ViewOnly perm={perm} />
+        {venues.length > 0 && (
+          <Segmented value={every ? 'every' : 'one'} onChange={v => setEvery(v === 'every')} label="Venue" testid="em-venue"
+            options={[{ value: 'one', label: <span className="truncate max-w-[12rem]">{venue?.name || office?.venue?.name || venues[0].name}</span> }, { value: 'every', label: 'Every venue' }]} />
+        )}
+        <Pick value={days} label="Days" onChange={v => setDays(Number(v))} options={DAYS} data-testid="em-days" />
+        <IconBtn icon={RefreshCw} label="Look again" onClick={() => { refetch(); logQuery.refetch() }}
+          className={cn('border', (isFetching || (logQuery.isFetching && !logQuery.isFetchingNextPage)) && '[&>svg]:animate-spin')} />
+      </PageHeader>
+
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          <ErrorNote error={venuesError || error} />
+          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+
+          {summary && <Figures local={local} />}
+
+          {summary && (bad.length > 0 || badRows > 0) && (
+            <Section title="Didn't arrive" testid="email-failed" bodyClass="p-2 space-y-2">
+              {bad.length > 0 && (
+                <ul className="divide-y rounded-lg border bg-background">
+                  {bad.map(b => <Failed key={b.row.id} b={b} everyVenue={every} />)}
+                </ul>
+              )}
+              {further && (
+                <div className="flex flex-wrap items-center gap-3 px-2 py-1">
+                  <span className="text-sm flex-1 min-w-[14rem]">{bad.length ? 'There are more, further back.' : 'They are further back than the emails read so far.'}</span>
+                  <Btn busy={logQuery.isFetchingNextPage} onClick={() => logQuery.fetchNextPage()} data-testid="email-failed-more">Look further back</Btn>
+                </div>
+              )}
+            </Section>
+          )}
+
+          <Section title="Every email" testid="email-log" bodyClass="p-2 space-y-2"
+            hint={every ? 'The whole group, test emails included. Newest first.' : "This venue's bookings and online orders, newest first. Test emails are under Every venue."}
+            actions={<span className="text-sm text-muted-foreground tabular-nums" data-testid="email-log-count">{log.length ? log.length + ' shown' : ''}</span>}>
+            <ErrorNote error={logQuery.error} />
+            {logQuery.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground m-2" aria-label="Loading" />}
+            {logQuery.isSuccess && !log.length && <EmptyPage icon={Send} title="Nothing sent yet" text="Emails show here as they go out: a booking confirmed, an order ready." />}
+            {log.length > 0 && <SentRows rows={log} everyVenue={every} />}
+            {logQuery.hasNextPage && <Btn busy={logQuery.isFetchingNextPage} onClick={() => logQuery.fetchNextPage()} data-testid="email-log-more" className="w-full">Show more</Btn>}
+          </Section>
+
+          {summary && venue && <FromSendGrid summary={summary} venue={venue} canUnblock={canUnblock} qc={qc} />}
+          {summary && every && (
+            <p className="text-sm text-muted-foreground">Whether guests opened them, and the addresses a service has blocked, are kept for each venue. Pick one above to see them.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Figure({ label, value, about, tone, testid }) {
+  return (
+    <div className="rounded-xl bg-muted px-4 py-3 min-w-0" data-testid={testid}>
+      <p className={cn('text-[1.75rem] leading-tight font-extrabold tabular-nums', tone)}>{value}</p>
+      <p className="text-sm font-semibold">{label}</p>
+      {about && <p className="text-xs text-muted-foreground">{about}</p>}
+    </div>
+  )
+}
+
+/** The log's own counts for the days picked. */
+function Figures({ local }) {
+  const failed = local.failed ?? 0, bounced = local.bounced ?? 0
+  const rest = [
+    bounced > 0 && { key: 'bounced', label: 'Bounced', value: bounced, tone: 'text-red-700', about: 'The mailbox sent them back' },
+    (local.queued ?? 0) > 0 && { key: 'queued', label: 'Waiting', value: local.queued, about: 'Not gone yet' },
+    (local.skipped ?? 0) > 0 && { key: 'skipped', label: 'Not sent', value: local.skipped, about: 'No longer needed: the guest was there' },
+  ].filter(Boolean)
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-testid="email-figures">
+      <Figure label="Sent" value={(local.sent ?? 0) + (local.retry ?? 0)} testid="email-sent" />
+      <Figure label="Failed" value={failed} tone={failed > 0 ? 'text-red-700' : undefined} about={failed > 0 ? 'Every try counts' : undefined} testid="email-failed-count" />
+      {rest.map(({ key, ...r }) => <Figure key={key} {...r} />)}
+    </div>
+  )
+}
+
+function Failed({ b, everyVenue }) {
+  const { row, tries, sentAfter } = b
+  const said = theySaid(row)
+  return (
+    <li className="px-4 py-3 space-y-1" data-testid="email-failed-row">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-base font-semibold flex-1 min-w-[14rem]">{typeWords(row.template_type)} to <span className="break-all">{row.guest_name ? row.guest_name + ', ' + row.recipient : row.recipient}</span></span>
+        {sentAfter ? <Chip tone="done">Sent on a later try</Chip> : <Chip tone="late">{row.status === 'bounced' ? 'Bounced' : 'Failed'}</Chip>}
+        <span className="text-sm text-muted-foreground tabular-nums">{whenWords(row.created_at)}</span>
+      </div>
+      <p className="text-sm">{whyFailed(row)}</p>
+      <p className="text-xs text-muted-foreground break-words">
+        {[everyVenue && (row.venue_name || 'No venue') + '.', tries > 1 && 'Tried ' + tries + ' times.', said && (PROVIDER_NAMES[row.provider] && row.provider !== 'smtp' ? PROVIDER_NAMES[row.provider] : 'The mail server') + ' said: ' + said].filter(Boolean).join(' ')}
+      </p>
+    </li>
+  )
+}
+
+/** A venue's own SendGrid account: its figures, day by day behind a button, and the addresses it blocks. */
+function FromSendGrid({ summary, venue, canUnblock, qc }) {
+  const api = useApi()
+  const [byDay, setByDay] = useState(false)
+  const unblock = useMutation({
+    mutationFn: ({ type, email }) => api.delete(`/email-monitoring/suppressions/${type}/${encodeURIComponent(email)}?venue_id=${venue.id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['email-monitoring', 'summary'] }),
   })
+  const settings = <Link to="/email-templates?tab=settings" className="underline font-semibold">Emails, Settings</Link>
 
-  const sg = summary?.sendgrid
-  const totals = sg?.totals
-  const local  = summary?.local || {}
-  const supp   = summary?.suppressions
+  if (summary.provider !== 'sendgrid') {
+    return <Note tone="info" testid="email-other-service">{venue.name} sends through {PROVIDER_NAMES[summary.provider] || summary.provider}. Whether guests opened an email, and any address it blocks, are in {summary.provider === 'smtp' ? 'its own records' : 'your account there'}.</Note>
+  }
+  if (!summary.sendgrid) {
+    return <Note tone="info" testid="email-no-key">{venue.name}&apos;s emails go out through Macaroonie&apos;s account, so whether guests opened them isn&apos;t shown here. With a SendGrid key of your own, added in {settings}, it is.</Note>
+  }
+  if (!summary.configured) {
+    return <Note tone="late" testid="email-bad-key">SendGrid didn&apos;t accept {venue.name}&apos;s key, so its figures can&apos;t be shown and its emails may not go out. Put the key right in {settings}.</Note>
+  }
 
-  const totalSent  = (local.sent ?? 0) + (local.retry ?? 0)
-  const totalFail  = (local.failed ?? 0)
-  const deliveryRate = totals && totals.requests > 0
-    ? ((totals.delivered / totals.requests) * 100).toFixed(1)
-    : null
-  const openRate = totals && totals.delivered > 0
-    ? ((totals.unique_opens / totals.delivered) * 100).toFixed(1)
-    : null
-  const bounceRate = totals && totals.requests > 0
-    ? ((totals.bounces / totals.requests) * 100).toFixed(1)
-    : null
-
+  const t = summary.sendgrid.totals
+  const series = summary.sendgrid.series || []
+  const blocked = BLOCKED.map(b => ({ ...b, items: summary.suppressions?.[b.type] || [] }))
+  const how = blocked.reduce((n, b) => n + b.items.length, 0)
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between gap-3 px-6 h-14 border-b shrink-0 bg-background">
-        <div>
-          <h1 className="font-semibold flex items-center gap-2">
-            <Activity className="w-4 h-4" /> Emails sent
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            The send log of a venue or every venue, and a venue&apos;s SendGrid stats and suppressions.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select value={venueId} onChange={e => setPicked(e.target.value)} aria-label="Venue" data-testid="em-venue"
-            className="text-sm border rounded-md px-3 py-2 bg-background min-h-[48px] touch-manipulation">
-            <option value="">Every venue</option>
-            {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
-          <select value={days} onChange={e => setDays(Number(e.target.value))} aria-label="Days"
-            className="text-sm border rounded-md px-3 py-2 bg-background min-h-[48px] touch-manipulation">
-            <option value={7}>Last 7 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={90}>Last 90 days</option>
-          </select>
-          <button onClick={() => { refetchSummary(); logQuery.refetch() }}
-            className="p-2 rounded-md border hover:bg-accent touch-manipulation min-h-[48px] min-w-[48px] inline-flex items-center justify-center"
-            title="Refresh" aria-label="Refresh">
-            <RefreshCw className={cn('w-4 h-4', (summaryFetching || (logQuery.isFetching && !logQuery.isFetchingNextPage)) && 'animate-spin')} />
-          </button>
-        </div>
-      </div>
+    <>
+      <Section title="What SendGrid says" testid="email-sendgrid"
+        hint={<span data-testid="em-sendgrid-scope">Everything sent with {venue.name}&apos;s SendGrid key, test emails too. Venues that share a key show the same figures.</span>}
+        actions={series.length > 0 && <Btn onClick={() => setByDay(o => !o)} aria-expanded={byDay}>{byDay ? 'Hide the days' : 'Day by day'}</Btn>}>
+        {summary.sendgrid.statsError && <ErrorNote error={'SendGrid gave no figures just now. It said: ' + summary.sendgrid.statsError} />}
+        {t && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3">
+            {[
+              ['Asked to send', t.requests],
+              ['Arrived', t.delivered, pct(t.delivered, t.requests), 'text-emerald-700'],
+              ['Opened', t.unique_opens, pct(t.unique_opens, t.delivered)],
+              ['Tapped a link', t.unique_clicks],
+              ['Bounced', t.bounces, pct(t.bounces, t.requests), t.bounces > 0 && 'text-red-700'],
+              ['Marked as spam', t.spam_reports, null, t.spam_reports > 0 && 'text-red-700'],
+            ].map(([label, value, share, tone]) => (
+              <div key={label}>
+                <p className={cn('text-xl font-extrabold tabular-nums', tone)}>{value ?? 0}{share && <span className="text-sm font-medium text-muted-foreground"> {share}</span>}</p>
+                <p className="text-sm">{label}</p>
+              </div>
+            ))}
+          </div>
+        )}
+        {byDay && (
+          <div className="overflow-x-auto rounded-lg bg-background">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-right">
+                  <th className="px-3 py-2 text-left font-semibold">Day</th>
+                  {['Asked to send', 'Arrived', 'Opened', 'Tapped', 'Bounced', 'Spam'].map(h => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {[...series].reverse().map(d => (
+                  <tr key={d.date} className="border-b last:border-0 text-right">
+                    <td className="px-3 py-2 text-left whitespace-nowrap">{new Date(d.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+                    {[d.requests, d.delivered, d.unique_opens, d.unique_clicks, d.bounces, d.spam_reports].map((v, i) => <td key={i} className="px-3 py-2">{v || 0}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
 
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-6xl mx-auto p-6 space-y-6">
+      <Section title="Addresses that get nothing" testid="email-blocked" bodyClass="p-2 space-y-2"
+        hint="SendGrid stops sending to an address after an email to it goes wrong. Venues that share a key share this list.">
+        {unblock.error && <ErrorNote error={unblock.variables?.email + ' is still blocked. ' + unblockWords(unblock.error)} />}
+        {how === 0
+          ? <p className="flex items-center gap-2 px-2 py-1 text-sm"><CheckCircle2 className="w-5 h-5 text-emerald-700" />None. Every address gets its emails.</p>
+          : blocked.filter(b => b.items.length).map(b => (
+            <BlockedList key={b.type} b={b} busy={unblock.isPending ? unblock.variables?.email : null}
+              onUnblock={canUnblock ? email => unblock.mutate({ type: b.type, email }) : null} />
+          ))}
+        {how > 0 && !canUnblock && <p className="px-2 text-sm text-muted-foreground">An owner can unblock an address.</p>}
+      </Section>
+    </>
+  )
+}
 
-          {summaryLoading && (
-            <div className="flex justify-center py-12">
-              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-            </div>
-          )}
+// The API passes on SendGrid's own answer: "SendGrid DELETE /suppression/... failed: <what it said>".
+const unblockWords = e => {
+  const said = String(e?.body?.error || e?.message || '').split(' failed: ')
+  return said.length > 1 ? 'SendGrid said: ' + said.slice(1).join(' failed: ') : said[0] || 'Try again.'
+}
 
-          {isGroup && (
-            <Banner type="info">
-              <strong>Every venue</strong>: the whole group&apos;s send log, with test emails and any
-              email that belongs to no venue. SendGrid&apos;s figures and suppressions are read
-              with a venue&apos;s own SendGrid key: pick a venue to see them.
-            </Banner>
-          )}
-
-          {summary && !isGroup && summary.provider !== 'sendgrid' && (
-            <Banner type="info">
-              This venue is using <strong>{summary.provider}</strong>, not SendGrid. Monitoring
-              currently supports SendGrid only — switch the provider in Email Templates →
-              Settings to see delivery data here.
-            </Banner>
-          )}
-
-          {summary && !isGroup && summary.provider === 'sendgrid' && !summary.configured && (
-            <Banner type="warn">
-              This venue has no SendGrid API key of its own (or the key is invalid), so there
-              are no SendGrid figures or suppressions here. Its emails still go out, through
-              Macaroonie&apos;s own account, which isn&apos;t shown. Add the venue&apos;s key in{' '}
-              <strong>Email Templates → Settings</strong>. The local send log is still shown below.
-            </Banner>
-          )}
-
-          {summary && (
-            <>
-              {/* ── What went out ─────────────────────────── */}
-              <Section icon={Send} title="What went out">
-                {!isGroup && (
-                  <>
-                    <p className="text-xs text-muted-foreground mb-2" data-testid="em-sendgrid-scope">
-                      SendGrid account (this venue&apos;s key): Requested, Delivered, Opened, Clicked,
-                      Bounces, Spam reports and the daily breakdown are everything sent with that key.
-                      A key entered at several venues shows the same figures at each, and they include
-                      test emails, which the send log lists only under Every venue.
-                    </p>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-                      <Stat label="Requested" value={totals?.requests ?? '—'} sub="SendGrid account" />
-                      <Stat label="Delivered" value={totals?.delivered ?? '—'}
-                            sub={deliveryRate ? `${deliveryRate}% rate` : 'SendGrid account'}
-                            valueClass="text-emerald-700" />
-                      <Stat label="Opened (unique)" value={totals?.unique_opens ?? '—'}
-                            sub={openRate ? `${openRate}% of delivered` : 'SendGrid account'} />
-                      <Stat label="Clicked (unique)" value={totals?.unique_clicks ?? '—'} sub="SendGrid account" />
-                    </div>
-                  </>
-                )}
-
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <Stat label="Sent (local log)" value={totalSent} sub={isGroup ? 'our DB, every venue' : 'our DB, this venue'} />
-                  <Stat label="Failed (local log)" value={totalFail} sub={isGroup ? 'our DB, every venue' : 'our DB, this venue'}
-                        valueClass={totalFail > 0 ? 'text-rose-700' : ''} />
-                  {!isGroup && (
-                    <>
-                      <Stat label="Bounces" value={totals?.bounces ?? '—'}
-                            sub={bounceRate ? `${bounceRate}% rate` : 'SendGrid account'}
-                            valueClass={(totals?.bounces ?? 0) > 0 ? 'text-amber-700' : ''} />
-                      <Stat label="Spam reports" value={totals?.spam_reports ?? '—'} sub="SendGrid account"
-                            valueClass={(totals?.spam_reports ?? 0) > 0 ? 'text-rose-700' : ''} />
-                    </>
-                  )}
-                </div>
-
-                {/* Daily breakdown table */}
-                {sg?.series?.length > 0 && (
-                  <div className="mt-4 border rounded-xl overflow-hidden bg-background">
-                    <div className="px-4 py-2 section-head text-xs font-semibold">
-                      Daily breakdown, SendGrid account (this venue&apos;s key)
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
-                        <thead className="bg-muted/20">
-                          <tr className="text-left text-muted-foreground">
-                            <th className="px-3 py-2">Date</th>
-                            <th className="px-3 py-2 text-right">Requested</th>
-                            <th className="px-3 py-2 text-right">Delivered</th>
-                            <th className="px-3 py-2 text-right">Opens</th>
-                            <th className="px-3 py-2 text-right">Clicks</th>
-                            <th className="px-3 py-2 text-right">Bounces</th>
-                            <th className="px-3 py-2 text-right">Spam</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {[...sg.series].reverse().map(d => (
-                            <tr key={d.date} className="border-t">
-                              <td className="px-3 py-1.5 font-mono">{d.date}</td>
-                              <td className="px-3 py-1.5 text-right">{d.requests || 0}</td>
-                              <td className="px-3 py-1.5 text-right text-emerald-700">{d.delivered || 0}</td>
-                              <td className="px-3 py-1.5 text-right">{d.unique_opens || 0}</td>
-                              <td className="px-3 py-1.5 text-right">{d.unique_clicks || 0}</td>
-                              <td className="px-3 py-1.5 text-right text-amber-700">{d.bounces || 0}</td>
-                              <td className="px-3 py-1.5 text-right text-rose-700">{d.spam_reports || 0}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* Local email_log, a page at a time */}
-                <div className="mt-4 border rounded-xl overflow-hidden bg-background" data-testid="email-log">
-                  <div className="px-4 py-2 section-head text-xs font-semibold flex items-center justify-between gap-3">
-                    <span>Recent sends (local log)</span>
-                    <span className="text-muted-foreground font-normal" data-testid="email-log-count">
-                      {log.length} shown, newest first
-                    </span>
-                  </div>
-                  <p className="px-4 pt-2 text-[11px] text-muted-foreground">
-                    {isGroup
-                      ? 'Every email the group sent, with the venue it belongs to: its booking\'s, or its online order\'s. Test emails belong to no venue.'
-                      : 'This venue\'s emails: those for its bookings and its online orders. Test emails belong to no venue, so they are only under Every venue.'}
-                  </p>
-                  <div className="max-h-96 overflow-y-auto">
-                    {log.length === 0 ? (
-                      <p className="text-sm text-muted-foreground text-center py-6">
-                        {logQuery.isLoading ? 'Loading…' : isGroup ? 'No sends yet.' : 'No sends for this venue yet.'}
-                      </p>
-                    ) : (
-                      <table className="w-full text-xs">
-                        <thead className="bg-muted/20 sticky top-0">
-                          <tr className="text-left text-muted-foreground">
-                            <th className="px-3 py-2">Status</th>
-                            <th className="px-3 py-2">When</th>
-                            {isGroup && <th className="px-3 py-2">Venue</th>}
-                            <th className="px-3 py-2">Type</th>
-                            <th className="px-3 py-2">Recipient</th>
-                            <th className="px-3 py-2">Subject</th>
-                            <th className="px-3 py-2">Provider</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {log.map(row => (
-                            <tr key={row.id} className="border-t hover:bg-accent/30">
-                              <td className="px-3 py-1.5">
-                                <span className={cn('inline-block w-2 h-2 rounded-full mr-1', STATUS_DOT[row.status] || 'bg-gray-400')} />
-                                {row.status}
-                              </td>
-                              <td className="px-3 py-1.5 text-muted-foreground">
-                                {new Date(row.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                              </td>
-                              {isGroup && (
-                                <td className="px-3 py-1.5 truncate max-w-[10rem]">
-                                  {row.venue_name || <span className="italic text-muted-foreground">No venue</span>}
-                                </td>
-                              )}
-                              <td className="px-3 py-1.5 font-mono text-[11px]">{row.template_type}</td>
-                              <td className="px-3 py-1.5 truncate max-w-xs">{row.recipient}</td>
-                              <td className="px-3 py-1.5 truncate max-w-xs text-muted-foreground">{row.subject}</td>
-                              <td className="px-3 py-1.5 text-[11px]">{row.provider}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                  {logQuery.hasNextPage && (
-                    <button onClick={() => logQuery.fetchNextPage()} disabled={logQuery.isFetchingNextPage} data-testid="email-log-more"
-                      className="w-full min-h-[48px] border-t text-sm font-medium hover:bg-accent touch-manipulation inline-flex items-center justify-center gap-2 disabled:opacity-60">
-                      {logQuery.isFetchingNextPage && <Loader2 className="w-4 h-4 animate-spin" />}
-                      Show more
-                    </button>
-                  )}
-                  {logQuery.isError && (
-                    <p className="px-4 py-2 border-t text-xs text-rose-700">
-                      The send log could not be read: {logQuery.error?.message || 'try Refresh'}.
-                    </p>
-                  )}
-                </div>
-              </Section>
-
-              {/* ── What's in (suppressions) ──────────────── */}
-              {!isGroup && (
-              <Section icon={AlertTriangle} title="What's in (suppressions)">
-                <p className="text-xs text-muted-foreground mb-3">
-                  Addresses the SendGrid account of this venue&apos;s key is currently NOT delivering
-                  to. The lists are the whole account&apos;s: every venue that uses the same key shows
-                  them, and removing an entry lets mail through from each. Click an entry to copy the
-                  email; owners can remove individual entries to retry sending.
-                </p>
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  {Object.entries(SUPPRESSION_META).map(([type, meta]) => (
-                    <SuppressionCard key={type}
-                      type={type}
-                      meta={meta}
-                      items={supp?.[type] ?? []}
-                      onRemove={canRemove ? (email) => removeSuppression.mutate({ type, email }) : null}
-                      pending={removeSuppression.isPending && removeSuppression.variables?.email}
-                    />
-                  ))}
-                </div>
-              </Section>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+function BlockedList({ b, onUnblock, busy }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? b.items : b.items.slice(0, 5)
+  return (
+    <div className="rounded-lg border bg-background" data-testid={'email-blocked-' + b.type}>
+      <p className="px-4 pt-3 text-base font-semibold">{b.label}, {b.items.length}</p>
+      <p className="px-4 pb-2 text-sm text-muted-foreground">{b.about}</p>
+      <ul className="divide-y border-t">
+        {shown.map(s => (
+          <li key={s.email} className="px-4 py-1.5 min-h-[52px] flex flex-wrap items-center gap-3">
+            <span className="flex-1 min-w-[14rem]">
+              <span className="block text-sm font-semibold break-all">{s.email}</span>
+              {s.reason && <span className="block text-xs text-muted-foreground break-words">{s.reason}</span>}
+            </span>
+            {onUnblock && <ConfirmDelete text="Unblock" label={'Unblock ' + s.email} confirmLabel="Yes, send to it again" disabled={busy === s.email} onConfirm={() => onUnblock(s.email)} />}
+          </li>
+        ))}
+      </ul>
+      {b.items.length > 5 && <Btn kind="quiet" className="m-1" onClick={() => setAll(x => !x)}>{all ? 'Show fewer' : 'Show ' + (b.items.length - 5) + ' more'}</Btn>}
     </div>
   )
 }
 
-// ──────────────────────────────────────────────────────────
-
-function Section({ icon: Icon, title, children }) {
-  return (
-    <section>
-      <h2 className="text-sm font-semibold mb-3 flex items-center gap-2">
-        <Icon className="w-4 h-4" /> {title}
-      </h2>
-      {children}
-    </section>
-  )
-}
-
-function Stat({ label, value, sub, valueClass }) {
-  return (
-    <div className="border rounded-xl p-4 bg-background">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn('text-2xl font-bold mt-1', valueClass)}>{value}</p>
-      {sub && <p className="text-[11px] text-muted-foreground mt-0.5">{sub}</p>}
-    </div>
-  )
-}
-
-function Banner({ type, children }) {
-  const colour = type === 'warn' ? 'border-amber-300 bg-amber-50 text-amber-900'
-              : type === 'error' ? 'border-rose-300 bg-rose-50 text-rose-900'
-              :                    'border-blue-300 bg-blue-50 text-blue-900'
-  return (
-    <div className={cn('border rounded-xl px-5 py-3 text-sm', colour)}>
-      {children}
-    </div>
-  )
-}
-
-function SuppressionCard({ type, meta, items, onRemove, pending }) {
-  const Icon = meta.icon
-  const [expanded, setExpanded] = useState(false)
-  const visible = expanded ? items : items.slice(0, 5)
-
-  return (
-    <div className="border rounded-xl bg-background overflow-hidden">
-      <div className={cn('px-4 py-2 border-b flex items-center justify-between', meta.color)}>
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <Icon className="w-4 h-4" /> {meta.label}
-        </div>
-        <span className="text-2xl font-bold tabular-nums">{items.length}</span>
-      </div>
-      <p className="text-[11px] text-muted-foreground px-4 pt-2">{meta.description}</p>
-      <div className="p-2 space-y-1 max-h-72 overflow-y-auto">
-        {items.length === 0
-          ? <p className="text-xs text-muted-foreground text-center py-3 italic">none</p>
-          : (
-            <>
-              {visible.map(s => (
-                <div key={s.email} className="flex items-start gap-2 px-2 py-1.5 rounded hover:bg-accent/40 group">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-mono truncate">{s.email}</p>
-                    {s.reason && <p className="text-[10px] text-muted-foreground truncate">{s.reason}</p>}
-                  </div>
-                  {onRemove && (
-                    <button onClick={() => onRemove(s.email)}
-                      disabled={pending === s.email}
-                      title="Remove suppression"
-                      className="p-1 rounded text-muted-foreground hover:text-destructive touch-manipulation disabled:opacity-50">
-                      {pending === s.email ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-                    </button>
-                  )}
-                </div>
-              ))}
-              {items.length > 5 && (
-                <button onClick={() => setExpanded(x => !x)}
-                  className="w-full text-[11px] text-muted-foreground hover:text-foreground py-1.5">
-                  {expanded ? 'Show less' : `Show ${items.length - 5} more…`}
-                </button>
-              )}
-            </>
-          )
-        }
-      </div>
-    </div>
-  )
-}
+export default inRole('email_templates', 'Emails sent', EmailMonitoring)

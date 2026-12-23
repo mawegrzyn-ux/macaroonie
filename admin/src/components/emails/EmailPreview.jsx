@@ -11,9 +11,9 @@
 //
 // The HTML is shown in an <iframe srcDoc sandbox> that runs no scripts
 // (allow-same-origin only, to measure its height; links can't open from it).
-// Switches: Desktop (600 px) or Phone (375 px), Dark (the dark rules always
+// Choices: Computer (600 px) or Phone (375 px), Dark (the dark rules always
 // on, as Apple Mail draws them; else the preview is light, also on a device
-// in dark mode, never 'auto') and Plain text (the email's text part). The
+// in dark mode, never 'auto') and Words only (the email's text part). The
 // inbox line shows the subject, the preheader and the size against Gmail's
 // 102 KB clip. At a narrow width the frame is scaled to fit.
 
@@ -21,8 +21,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Loader2, Monitor, Smartphone } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { Check, ErrorNote, Note, Segmented } from '@/components/kit'
 import { Problems } from './FieldPicker'
-import { Segmented, ToggleRow } from './BlockInspector'
 
 const WIDTHS = { desktop: 600, phone: 375 }
 const WAIT_MS = 500
@@ -37,8 +37,9 @@ function framed(html) {
  * @param body     the draft: { venue_id, kind, subject, preheader, design, look }
  * @param blocked  the draft has errors: keep the last good preview
  * @param problems the draft's problems (shown while blocked)
+ * @param about    a line above it, when what is shown needs saying
  */
-export function EmailPreview({ body, blocked, problems }) {
+export function EmailPreview({ body, blocked, problems, about = null }) {
   const api = useApi()
   const [device, setDevice] = useState('desktop')
   const [dark, setDark] = useState(false)
@@ -76,7 +77,7 @@ export function EmailPreview({ body, blocked, problems }) {
     setBusy(false)
     if (out) { setResult(out); setRefused(null); setFailed(null) }
     else if (err?.status === 422 && Array.isArray(err.body?.problems)) setRefused(err.body.problems)
-    else setFailed(err?.body?.error || err?.message || 'The preview could not be drawn.')
+    else setFailed(err?.body?.error || err?.message || 'The email could not be drawn. Change something to try again.')
   }
 
   useEffect(() => {
@@ -91,44 +92,43 @@ export function EmailPreview({ body, blocked, problems }) {
   const drawn = (result?.problems || []).filter(p => p.code === 'size')
 
   return (
-    <div className="space-y-3" data-testid="email-preview">
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmented value={device} onChange={setDevice} testId="email-preview-device"
-          options={[{ value: 'desktop', label: 'Desktop', icon: Monitor, text: true }, { value: 'phone', label: 'Phone', icon: Smartphone, text: true }]} />
-        <div className="w-28"><ToggleRow label="Dark" value={dark} onChange={setDark} testId="email-preview-dark" /></div>
-        <div className="w-36"><ToggleRow label="Plain text" value={plain} onChange={setPlain} testId="email-preview-plain" /></div>
-        {busy && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" aria-label="Drawing the preview" />}
+    <div className="space-y-3 max-w-[640px] mx-auto" data-testid="email-preview">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+        <Segmented value={device} onChange={setDevice} testid="email-preview-device" label="Shown on"
+          options={[{ value: 'desktop', label: 'Computer', icon: Monitor }, { value: 'phone', label: 'Phone', icon: Smartphone }]} />
+        <Check label="Dark" checked={dark} onChange={setDark} testid="email-preview-dark" />
+        <Check label="Words only" checked={plain} onChange={setPlain} testid="email-preview-plain" />
+        {busy && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Drawing it again" />}
       </div>
+      {about && <p className="text-sm text-muted-foreground">{about}</p>}
 
       {result && (
-        <div className="rounded-md border bg-background px-3 py-2" data-testid="email-inbox-line">
-          <p className="text-sm font-semibold truncate">{result.subject || '(no subject)'}</p>
-          <p className="text-xs text-muted-foreground truncate">{result.preheader || '(no inbox line)'}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5" data-testid="email-size">{kb} KB of Gmail's 102</p>
+        <div className="rounded-xl bg-background px-4 py-3" data-testid="email-inbox-line">
+          <p className="text-base font-semibold truncate">{result.subject || 'No subject'}</p>
+          <p className="text-sm text-muted-foreground truncate">{result.preheader || 'No inbox line'}</p>
           {drawn.length > 0 && <Problems list={drawn} className="mt-1" />}
         </div>
       )}
 
       {shown?.length > 0 && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
-          <p className="text-xs font-medium">{result ? 'The preview shows the last version without errors. Put these right:' : 'Put these right to see the preview:'}</p>
+        <Note tone="late">
+          <p className="font-semibold">{result ? 'This is the email before the last change. To see it as it is now, put this right:' : 'To see the email, put this right:'}</p>
           <Problems list={shown.filter(p => p.level === 'error')} />
-        </div>
+        </Note>
       )}
-      {failed && <p className="text-xs text-destructive">{failed}</p>}
+      {failed && <ErrorNote error={failed} />}
 
-      {dark && <p className="text-xs text-muted-foreground">Apple Mail shows this. Gmail and Outlook apps may darken it their own way.</p>}
+      {dark && <p className="text-sm text-muted-foreground">As Apple Mail shows it on a phone set to dark. Gmail and Outlook may darken it their own way.</p>}
 
       {!result && !shown?.length && !failed && (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">
-          <Loader2 className="w-4 h-4 animate-spin" />Drawing the preview...
-        </div>
+        <p className="flex items-center gap-2 text-sm text-muted-foreground py-8"><Loader2 className="w-5 h-5 animate-spin" />Drawing the email...</p>
       )}
 
       {result && (plain
         ? <pre data-testid="email-plain-text"
-            className="whitespace-pre-wrap break-words text-xs font-mono bg-background border rounded-md p-3 max-w-[600px]">{result.text}</pre>
+            className="whitespace-pre-wrap break-words text-sm font-mono bg-background rounded-xl p-4">{result.text}</pre>
         : <Frame html={result.html} width={WIDTHS[device]} dark={dark} />)}
+      {result && <p className="text-xs text-muted-foreground" data-testid="email-size">{kb} KB. Gmail cuts an email short at 102 KB.</p>}
     </div>
   )
 }

@@ -1,518 +1,347 @@
-// src/pages/NavDesigner.jsx
+// src/pages/NavDesigner.jsx (shell)
 //
-// Navigation designer: one shared nav tree per tenant, arbitrary depth,
-// per-role visibility toggles. (The tenant-wide Sidebar / Launcher switch went
-// with Pepper-first step 2d: the menu is the only menu, and each person's
-// pins on Home took the launcher tiles' place.) Outline-editor UI (indent/outdent/move up/down) rather
-// than free-form drag-and-drop reparenting — see nav.js for why.
+// Side menu (/nav-designer): the group's one menu, which the rail and its
+// panels are drawn from (components/layout/Rail.jsx, docs/OFFICE_UI.md 5.1).
+// On the left its sections, in the order of the keys, the ones that don't fit
+// this screen under More; on the right the section picked, as its panel shows
+// it. A section or a page is dragged into order, and a page onto another
+// section to go in it, or onto a page's row to take its place. A move is kept
+// at once, and the rail beside the page changes with it.
+//
+// Names, words, pictures and who doesn't see an entry are set in its window
+// (components/side-menu/EntryWindow.jsx). An entry with no description of its
+// own shows its page's standard one (navDescription() in shared/navSearch.js).
+// Where a dropped row lands, and the page's words, are sideMenuWords.js.
 //
 // Gated on the nav_designer module (owner-only by default, migration 091).
-//
-// Descriptions (migration 241): every entry has a very brief description
-// (DESCRIPTION_MAX characters at most) that the menu search shows under its
-// name and searches. An entry with none of its own uses its page's standard
-// one (navDescription() in shared/navSearch.js), shown here as the
-// placeholder, so the rows always say what a page is for.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import * as LucideIcons from 'lucide-react'
 import {
-  Compass, Plus, Trash2, Pencil, ChevronUp, ChevronDown, ChevronRight, ChevronLeft,
-  Loader2, X, RotateCcw, FolderPlus, Link2,
-} from 'lucide-react'
+  DndContext, DragOverlay, closestCenter, pointerWithin, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors,
+} from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import { FileText, GripVertical, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { navDescription, DESCRIPTION_MAX } from '@shared/navSearch.js'
+import { usePermission } from '@/hooks/usePermission'
+import { inRole } from '@/components/InRole'
+import { navDescription } from '@shared/navSearch.js'
+import { SECTIONS } from '@shared/nav/index.js'
+import { resolveIcon } from '@/components/layout/icons'
+import { keysThatFit, railSections, sectionIcon } from '@/components/layout/railRule.js'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, PageHeader, Section, ViewOnly, inputCls } from '@/components/kit'
 import { TeamSuggestionsCard } from '@/components/home/TeamSuggestions'
+import { EntryWindow } from '@/components/side-menu/EntryWindow'
+import { hiddenWords, menuSentence, moveTo, moved, pagesIn, removeWords, rowsIn, shownIds, treeOf } from '@/components/side-menu/sideMenuWords'
 
-function resolveIcon(name) {
-  return LucideIcons[name] || LucideIcons.Circle
+const ITEMS = ['nav-items']
+const iconOf = node => resolveIcon(node.route ? node.icon : sectionIcon(railSections([node])[0] || { node, label: node.label, links: [] }, SECTIONS))
+
+/** The arrow keys, with a row picked up: the next row of the same list. */
+function step(event, { context: { active, over, droppableContainers, droppableRects } }) {
+  const by = { ArrowDown: 1, ArrowUp: -1 }[event.code]
+  if (!by || !active) return undefined
+  event.preventDefault()
+  const part = active.data.current?.part
+  const rows = droppableContainers.getEnabled().filter(c => c.data.current?.part === part)
+    .map(c => ({ id: c.id, rect: droppableRects.get(c.id) })).filter(c => c.rect).sort((a, b) => a.rect.top - b.rect.top)
+  const to = rows[rows.findIndex(c => c.id === (over?.id ?? active.id)) + by]
+  return to && { x: to.rect.left, y: to.rect.top }
 }
 
-function buildTree(items, parentId = null) {
-  return items
-    .filter(i => i.parent_id === parentId)
-    .sort((a, b) => a.sort_order - b.sort_order)
-    .map(i => ({ ...i, children: buildTree(items, i.id) }))
+/** The height of the screen, which is how many keys the rail has room for. */
+function useScreenHeight() {
+  const [height, setHeight] = useState(() => window.innerHeight)
+  useEffect(() => {
+    const read = () => setHeight(window.innerHeight)
+    window.addEventListener('resize', read)
+    return () => window.removeEventListener('resize', read)
+  }, [])
+  return height
 }
 
-export default function NavDesigner() {
+function Grip({ sortable, label, className }) {
+  return (
+    // kit-ok: a row's grip
+    <button type="button" {...sortable.attributes} {...sortable.listeners} aria-label={'Drag to move ' + label}
+      className={cn('w-12 h-12 shrink-0 flex items-center justify-center cursor-grab touch-none text-muted-foreground', className)}>
+      <GripVertical className="w-4 h-4" />
+    </button>
+  )
+}
+
+/** A first-level entry: a key, as the rail has them. */
+function SectionRow({ node, on, onOpen, canManage, hidden, empty, dragging }) {
+  const sortable = useSortable({ id: 's:' + node.id, data: { part: 'section', id: node.id }, disabled: !canManage })
+  const Icon = iconOf(node)
+  // A page held over it goes in.
+  const into = sortable.isOver && dragging?.part === 'page' && node.kind === 'section'
+  const pages = pagesIn(node)
+  return (
+    <div ref={sortable.setNodeRef} style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition, opacity: sortable.isDragging ? 0.4 : 1 }}
+      className={cn('flex items-center rounded-xl', on ? 'bg-foreground text-background' : 'hover:bg-accent', into && 'outline outline-[3px] outline-foreground')}
+      data-testid="nav-row" data-section={node.label} data-route={node.route || undefined}>
+      {canManage && <Grip sortable={sortable} label={node.label} className={on ? 'text-background' : undefined} />}
+      {/* kit-ok: the whole row opens the section */}
+      <button type="button" onClick={onOpen} aria-pressed={on} data-testid="nav-section-open" className={cn('flex-1 min-w-0 flex items-center gap-3 min-h-[56px] py-2 pr-3 text-left touch-manipulation', !canManage && 'pl-3')}>
+        <Icon className="w-6 h-6 shrink-0" />
+        <span className="min-w-0">
+          <span className="block text-base font-bold leading-tight break-words">{node.label}</span>
+          <span className={cn('block text-xs', !on && 'text-muted-foreground')}>
+            {[empty ? 'No pages, so not shown' : node.kind === 'section' ? pages + (pages === 1 ? ' page' : ' pages') : 'A page on its own', hidden].filter(Boolean).join('. ')}
+          </span>
+        </span>
+      </button>
+    </div>
+  )
+}
+
+/** A page of the section open, as the menu's panel has it. */
+function PageRow({ node, depth, canManage, hidden, onEdit, onRemove, asking }) {
+  const sortable = useSortable({ id: 'p:' + node.id, data: { part: 'page', id: node.id }, disabled: !canManage })
+  const Icon = iconOf(node)
+  const about = navDescription(node)
+  return (
+    <div ref={sortable.setNodeRef} style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition, opacity: sortable.isDragging ? 0.4 : 1, marginLeft: depth * 28 }}
+      data-testid="nav-row" data-route={node.route || undefined} className="rounded-xl bg-background">
+      <div className="flex items-start gap-1 py-1">
+        {canManage ? <Grip sortable={sortable} label={node.label} /> : <span className="w-3" />}
+        <Icon className="w-5 h-5 mt-3.5 shrink-0" />
+        <div className="flex-1 min-w-0 px-2 py-2.5">
+          <p className="text-base font-bold leading-tight flex flex-wrap items-center gap-2">
+            {node.label}
+            {node.kind === 'section' && <Chip>A section: only its pages show</Chip>}
+            {hidden && <Chip tone="due">{hidden}</Chip>}
+          </p>
+          {about && <p className="text-sm text-muted-foreground leading-snug mt-0.5 line-clamp-2" data-testid="nav-row-description" data-own={node.description ? '1' : undefined}>{about}</p>}
+        </div>
+        {canManage && (
+          <span className="flex shrink-0">
+            <IconBtn icon={Pencil} label={'Change ' + node.label} onClick={onEdit} data-testid="nav-row-edit" />
+            <IconBtn icon={Trash2} label={'Take ' + node.label + ' off the menu'} danger onClick={onRemove} data-testid="nav-row-remove" />
+          </span>
+        )}
+      </div>
+      {asking}
+    </div>
+  )
+}
+
+/** Puts the standard menu back in place of the group's: typed out first, it can't be undone. */
+function StandardMenu({ onReset, busy, error }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const close = () => { setOpen(false); setText('') }
+  const box = useRef(null)
+  useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [open])
+  if (!open) return <Btn onClick={() => setOpen(true)} data-testid="nav-reset"><RotateCcw className="w-4 h-4" /> Put the standard menu back</Btn>
+  return (
+    <div ref={box}><Section title="Put the standard menu back?" testid="nav-reset-ask">
+      <p className="text-sm">Every section and page is set as Macaroonie ships it. The names, the order and what you hid are lost, for everyone in the group. This can&apos;t be undone.</p>
+      <Field label="Type RESET to go on">
+        <input value={text} onChange={e => setText(e.target.value)} autoComplete="off" autoCapitalize="characters" className={cn(inputCls, 'max-w-[12rem]')} data-testid="nav-reset-text" />
+      </Field>
+      <ErrorNote error={error} />
+      <div className="flex flex-wrap gap-2">
+        <Btn kind="danger" busy={busy} disabled={text.trim().toUpperCase() !== 'RESET'} onClick={() => onReset(close)} data-testid="nav-reset-yes">Put it back</Btn>
+        <Btn disabled={busy} onClick={close}>Keep my menu</Btn>
+      </div>
+    </Section></div>
+  )
+}
+
+function NavDesigner() {
   const api = useApi()
-  const qc  = useQueryClient()
+  const qc = useQueryClient()
+  const perm = usePermission('nav_designer')
+  const { canManage } = perm
+  const height = useScreenHeight()
 
-  const [editorState, setEditorState] = useState(null) // { mode: 'add'|'edit', node, parentNode }
-  const [resetConfirm, setResetConfirm] = useState(false)
-  const [resetText, setResetText] = useState('')
+  const { data: items = [], isLoading, error } = useQuery({ queryKey: ITEMS, queryFn: () => api.get('/nav/items') })
+  const { data: routeCatalog = [], error: catalogError } = useQuery({ queryKey: ['nav-route-catalog'], queryFn: () => api.get('/nav/route-catalog') })
+  const { data: roles = [], error: rolesError } = useQuery({ queryKey: ['access-roles'], queryFn: () => api.get('/access/roles') })
+  const { data: modules = [], error: modulesError } = useQuery({ queryKey: ['access-modules'], queryFn: () => api.get('/access/modules') })
 
-  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
-  const canManage = me?.permissions?.nav_designer === 'manage' || me?.is_platform_admin
+  const tree = useMemo(() => treeOf(items), [items])
+  const shown = useMemo(() => shownIds(tree), [tree])
+  const keys = keysThatFit(height, shown.size)
 
-  const { data: items = [], isLoading } = useQuery({ queryKey: ['nav-items'], queryFn: () => api.get('/nav/items') })
-  const { data: routeCatalog = [] } = useQuery({ queryKey: ['nav-route-catalog'], queryFn: () => api.get('/nav/route-catalog') })
-  const { data: roles = [] } = useQuery({ queryKey: ['access-roles'], queryFn: () => api.get('/access/roles') })
-  const { data: modules = [] } = useQuery({ queryKey: ['access-modules'], queryFn: () => api.get('/access/modules') })
+  const [openId, setOpenId] = useState(null)     // the section on the right: the first until one is picked
+  const [editing, setEditing] = useState(null)   // { node } to change one, { kind, parentId } to add one
+  const [asking, setAsking] = useState(null)     // the entry about to come off the menu
+  const [dragging, setDragging] = useState(null) // { id, part }
+  const open = tree.find(t => t.id === openId) || tree[0] || null
+  const rows = open ? (open.kind === 'section' ? rowsIn(open) : [{ node: open, depth: 0 }, ...rowsIn(open, 1)]) : []
 
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ['nav-items'] })
+  // A section opened from far down the list has its top out of sight: back up to it.
+  const panel = useRef(null)
+  useEffect(() => {
+    const box = panel.current, view = box?.closest('.overflow-y-auto')
+    if (openId && view && box.getBoundingClientRect().top < view.getBoundingClientRect().top - 4) box.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }, [openId])
+
+  // One change at a time, in the order they were made; the server's copy is
+  // read again when the last of them is in, so it never undoes a later one.
+  const lane = { mutationKey: ['nav-menu'], scope: { id: 'nav-menu' } }
+  const settled = () => {
+    if (qc.isMutating({ mutationKey: ['nav-menu'] }) > 1) return
+    qc.invalidateQueries({ queryKey: ITEMS })
     qc.invalidateQueries({ queryKey: ['me'] })
   }
+  const move = useMutation({
+    ...lane,
+    mutationFn: m => (m.ids ? api.patch('/nav/items/reorder', m) : api.patch(`/nav/items/${m.id}/reparent`, { parent_id: m.parent_id, index: m.index })),
+    onMutate: async m => {
+      await qc.cancelQueries({ queryKey: ITEMS })
+      qc.setQueryData(ITEMS, now => moved(now || [], m))
+    },
+    onSettled: settled,
+  })
+  const remove = useMutation({ ...lane, mutationFn: id => api.delete(`/nav/items/${id}`), onSuccess: () => setAsking(null), onSettled: settled })
+  const reset = useMutation({ ...lane, mutationFn: () => api.post('/nav/reset'), onSettled: settled })
+  const save = useMutation({
+    ...lane,
+    mutationFn: async ({ node, body, parent_id }) => {
+      if (!node) return api.post('/nav/items', { ...body, parent_id })
+      await api.patch(`/nav/items/${node.id}`, body)
+      if ((node.parent_id ?? null) !== parent_id) {
+        await api.patch(`/nav/items/${node.id}/reparent`, { parent_id, index: items.filter(i => (i.parent_id ?? null) === parent_id).length })
+      }
+      return { ...node, parent_id }
+    },
+    onSuccess: saved => {
+      // The section it is in now is the one shown.
+      let at = saved
+      while (at?.parent_id) { const up = at.parent_id; at = items.find(i => i.id === up) }
+      if (at) setOpenId(at.id)
+      setEditing(null)
+    },
+    onSettled: settled,
+  })
+  const startEdit = what => { save.reset(); setEditing(what) }
+  const startRemove = node => { remove.reset(); setAsking(node.id) }
 
-  const createItem = useMutation({
-    mutationFn: (body) => api.post('/nav/items', body),
-    onSuccess:  () => { invalidate(); setEditorState(null) },
-  })
-  const patchItem = useMutation({
-    mutationFn: ({ id, body }) => api.patch(`/nav/items/${id}`, body),
-    onSuccess:  () => { invalidate(); setEditorState(null) },
-  })
-  const deleteItem = useMutation({
-    mutationFn: (id) => api.delete(`/nav/items/${id}`),
-    onSuccess:  invalidate,
-  })
-  const reorder = useMutation({
-    mutationFn: (body) => api.patch('/nav/items/reorder', body),
-    onSuccess:  invalidate,
-  })
-  const reparent = useMutation({
-    mutationFn: ({ id, parent_id, index }) => api.patch(`/nav/items/${id}/reparent`, { parent_id, index }),
-    onSuccess:  invalidate,
-  })
-  const resetNav = useMutation({
-    mutationFn: () => api.post('/nav/reset'),
-    onSuccess:  () => { invalidate(); setResetConfirm(false); setResetText('') },
-  })
-
-  const tree = useMemo(() => buildTree(items), [items])
-  const mutations = { reorder, reparent, delete: deleteItem }
-
-  function openAdd(parentNode) {
-    setEditorState({ mode: 'add', node: null, parentNode: parentNode || null })
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: step }),
+  )
+  // A section moves among the sections. A page goes in the section it is held over, else among the pages shown.
+  function collide(args) {
+    const only = part => ({ ...args, droppableContainers: args.droppableContainers.filter(c => c.data.current?.part === part) })
+    if (args.active.data.current?.part === 'section') return closestCenter(only('section'))
+    const over = args.pointerCoordinates ? pointerWithin(only('section')) : []
+    return over.length ? over : closestCenter(only('page'))
   }
-  function openEdit(node) {
-    const parentNode = node.parent_id ? items.find(i => i.id === node.parent_id) : null
-    setEditorState({ mode: 'edit', node, parentNode })
-  }
-  function handleSave(body) {
-    if (editorState.mode === 'add') {
-      createItem.mutate({ ...body, parent_id: editorState.parentNode?.id || null })
-    } else {
-      patchItem.mutate({ id: editorState.node.id, body })
-    }
+  function onDragEnd({ active, over }) {
+    setDragging(null)
+    const from = active.data.current, to = over?.data.current
+    if (!from || !to) return
+    const into = from.part === 'page' && to.part === 'section'
+    if (into && items.find(i => i.id === to.id)?.kind !== 'section') return
+    const m = moveTo(items, from.id, to.id, { into, rows: rows.map(r => r.node.id) })
+    if (m) move.mutate(m)
   }
 
-  if (isLoading) {
-    return <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-  }
+  const askRemove = node => asking === node.id && (
+    <div className="p-2">
+      <Ask {...removeWords(node)} busy={remove.isPending} error={remove.error} onYes={() => remove.mutate(node.id)} onNo={() => setAsking(null)} testid="nav-remove" />
+    </div>
+  )
+  const held = dragging && items.find(i => i.id === dragging.id)
+  // Counted along the first level: the entries with a key, then More.
+  let count = 0
+  const firstLevel = tree.map(node => ({ node, more: shown.has(node.id) && ++count > keys }))
+  const firstMore = firstLevel.find(r => r.more)?.node.id
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
-        <div>
-          <h1 className="font-semibold flex items-center gap-2"><Compass className="w-4 h-4" /> Side menu</h1>
-          <p className="text-xs text-muted-foreground">The main menu for everyone in the group</p>
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto p-6 space-y-4">
-          <p className="text-sm text-muted-foreground">
-            This is the menu down the left for everyone in the group: the first sections have a key each, the rest are under More. Each person adds their own shortcuts
-            as pins on Home.
-          </p>
-
-          {canManage && (
-            <div className="flex items-center gap-2">
-              <button onClick={() => openAdd(null)}
-                className="inline-flex items-center gap-1.5 text-sm font-medium border rounded-md px-3 py-2 min-h-[40px] touch-manipulation hover:bg-accent">
-                <FolderPlus className="w-4 h-4" /> Add section
-              </button>
-              <button onClick={() => openAdd(null)}
-                className="inline-flex items-center gap-1.5 text-sm font-medium border rounded-md px-3 py-2 min-h-[40px] touch-manipulation hover:bg-accent">
-                <Link2 className="w-4 h-4" /> Add link
-              </button>
-            </div>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Side menu" says={isLoading ? ' ' : menuSentence(tree, keys)}>
+        <ViewOnly perm={perm} />
+        {canManage && !isLoading && (
+          <>
+            <Btn onClick={() => startEdit({ kind: 'section', parentId: null })} data-testid="nav-add-section"><Plus className="w-4 h-4" /> Add a section</Btn>
+            <Btn kind="main" onClick={() => startEdit({ kind: 'link', parentId: open?.kind === 'section' ? open.id : null })} data-testid="nav-add-page"><Plus className="w-4 h-4" /> Add a page</Btn>
+          </>
+        )}
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-5xl space-y-6">
+          <ErrorNote error={error || catalogError || rolesError || modulesError} />
+          {move.error && <ErrorNote error={'That move wasn\'t kept: ' + (move.error?.body?.error || move.error?.message) + '. Try it again.'} />}
+          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+          {!isLoading && !error && !tree.length && (
+            <EmptyPage icon={FileText} title="The menu is empty" text="Add a section, then the pages in it. Or put the standard menu back, at the foot of this page." />
           )}
 
-          <div className="border rounded-xl overflow-hidden bg-background">
-            {tree.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-10">No nav items yet.</p>
-            ) : (
-              tree.map((node, i) => (
-                <NavRow key={node.id} node={node} depth={0} siblings={tree} index={i} parent={null}
-                  onEdit={openEdit} onAddChild={openAdd} mutations={mutations} canManage={canManage} />
-              ))
-            )}
-          </div>
+          {open && (
+            <>
+              <p className="text-sm max-w-3xl">
+                {canManage ? 'Drag a section or a page to where it belongs. The menu on the left changes as you go, for everyone in the group.' : 'This is the menu on the left, for everyone in the group.'}
+                {' '}Each person only sees the pages their role can open, and keeps shortcuts of their own on Home.
+              </p>
+              <DndContext sensors={sensors} collisionDetection={collide}
+                onDragStart={({ active }) => { setAsking(null); setDragging(active.data.current) }} onDragCancel={() => setDragging(null)} onDragEnd={onDragEnd}>
+                <div className="flex items-start gap-4 max-[820px]:flex-wrap">
+                  <Section title="Sections" className="w-[290px] shrink-0 max-[820px]:w-full" bodyClass="p-2 space-y-1" testid="nav-sections">
+                    <SortableContext items={tree.map(t => 's:' + t.id)} strategy={verticalListSortingStrategy}>
+                      {firstLevel.map(({ node }) => (
+                        <div key={node.id}>
+                          {node.id === firstMore && <p className="px-3 pt-3 pb-1 text-sm font-semibold text-muted-foreground" data-testid="nav-under-more">Under More</p>}
+                          <SectionRow node={node} on={node.id === open.id} onOpen={() => { setAsking(null); setOpenId(node.id) }} canManage={canManage}
+                            hidden={hiddenWords(node, roles)} empty={!shown.has(node.id)} dragging={dragging} />
+                        </div>
+                      ))}
+                    </SortableContext>
+                  </Section>
+
+                  <div ref={panel} className="flex-1 min-w-0 min-[820px]:sticky top-0">
+                  <Section title={open.label} bodyClass="p-2 space-y-1" testid="nav-open"
+                    hint={open.kind === 'section' ? <span data-testid="nav-row-description" data-own={open.description ? '1' : undefined}>{navDescription(open) || 'Nothing says what this section is for yet.'}</span> : 'A page on its own: its key goes straight there. Drag it onto a section to put it in.'}
+                    actions={open.kind === 'section' && canManage && (
+                      <span className="flex">
+                        <IconBtn icon={Pencil} label={'Change ' + open.label} onClick={() => startEdit({ node: open })} data-testid="nav-row-edit" />
+                        <IconBtn icon={Trash2} label={'Take ' + open.label + ' off the menu'} danger onClick={() => startRemove(open)} data-testid="nav-row-remove" />
+                      </span>
+                    )}>
+                    {open.kind === 'section' && askRemove(open)}
+                    <SortableContext items={rows.map(r => 'p:' + r.node.id)} strategy={verticalListSortingStrategy}>
+                      {rows.map(({ node, depth }) => (
+                        <PageRow key={node.id} node={node} depth={depth} canManage={canManage} hidden={hiddenWords(node, roles)}
+                          onEdit={() => startEdit({ node })} onRemove={() => startRemove(node)} asking={askRemove(node)} />
+                      ))}
+                    </SortableContext>
+                    {!rows.length && (
+                      <EmptyPage icon={FileText} title="No pages in it yet" text={'Until it has one, ' + open.label + ' isn\'t on the menu.' + (canManage ? ' Add a page, or drag one here from another section.' : '')}>
+                        {canManage && <Btn onClick={() => startEdit({ kind: 'link', parentId: open.id })}><Plus className="w-4 h-4" /> Add a page here</Btn>}
+                      </EmptyPage>
+                    )}
+                  </Section>
+                  </div>
+                </div>
+                <DragOverlay dropAnimation={null}>
+                  {held && <div className="inline-flex items-center gap-2 rounded-xl bg-foreground text-background px-4 h-12 text-base font-bold shadow-xl"><GripVertical className="w-4 h-4" />{held.label}</div>}
+                </DragOverlay>
+              </DndContext>
+            </>
+          )}
 
           {/* The Team signal (Pepper-first step 7b): pages suggested to a role, shown on their Home. */}
           <TeamSuggestionsCard />
 
-          {canManage && (
-            <div className="border rounded-xl bg-muted/30 p-4">
-              {!resetConfirm ? (
-                <button onClick={() => setResetConfirm(true)}
-                  className="inline-flex items-center gap-1.5 text-sm text-destructive font-medium touch-manipulation min-h-[40px] px-2">
-                  <RotateCcw className="w-4 h-4" /> Reset to defaults
-                </button>
-              ) : (
-                <div className="space-y-2">
-                  <p className="text-sm text-destructive font-medium">
-                    This deletes every nav item for this tenant and restores the shipped default tree. This cannot be undone.
-                  </p>
-                  <p className="text-xs text-muted-foreground">Type RESET to confirm.</p>
-                  <div className="flex items-center gap-2">
-                    <input value={resetText} onChange={e => setResetText(e.target.value)}
-                      className="border rounded-md px-3 py-2 text-sm min-h-[40px] touch-manipulation w-40 focus:outline-none focus:ring-1 focus:ring-destructive" />
-                    <button disabled={resetText !== 'RESET' || resetNav.isPending} onClick={() => resetNav.mutate()}
-                      className="bg-destructive text-white text-sm font-medium rounded-md px-4 py-2 min-h-[40px] disabled:opacity-40 touch-manipulation inline-flex items-center gap-2">
-                      {resetNav.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      Confirm reset
-                    </button>
-                    <button onClick={() => { setResetConfirm(false); setResetText('') }}
-                      className="text-sm text-muted-foreground px-3 py-2 touch-manipulation min-h-[40px]">
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          {canManage && !isLoading && <StandardMenu busy={reset.isPending} error={reset.error} onReset={done => reset.mutate(undefined, { onSuccess: () => { setOpenId(null); done() } })} />}
         </div>
       </div>
 
-      {editorState && (
-        <ItemEditor
-          mode={editorState.mode}
-          node={editorState.node}
-          parentNode={editorState.parentNode}
-          roles={roles}
-          modules={modules}
-          routeCatalog={routeCatalog}
-          onClose={() => setEditorState(null)}
-          onSave={handleSave}
-          saving={createItem.isPending || patchItem.isPending}
-          error={createItem.error?.body?.error || patchItem.error?.body?.error}
-        />
+      {editing && (
+        <EntryWindow node={editing.node || null} kind={editing.node?.kind || editing.kind} parentId={editing.parentId ?? null} tree={tree}
+          roles={roles} modules={modules} routeCatalog={routeCatalog} onClose={() => setEditing(null)}
+          onSave={({ body, parent_id }) => save.mutate({ node: editing.node, body, parent_id })} saving={save.isPending} error={save.error} />
       )}
     </div>
   )
 }
 
-// ──────────────────────────────────────────────────────────
-// One tree row + its rendered children. `parent` describes this
-// node's own position: { node: parentNode, index: parentIndex,
-// siblings: parentSiblingsArray } or null at the root — that's exactly
-// the information outdent needs (new parent = parent.node's own
-// parent_id, new index = parent.index + 1 within `siblings`).
-// ──────────────────────────────────────────────────────────
-
-function NavRow({ node, depth, siblings, index, parent, onEdit, onAddChild, mutations, canManage }) {
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const Icon = resolveIcon(node.icon)
-  // The entry's own description, else its page's (or section's) standard one.
-  const about = navDescription(node)
-  const isFirst = index === 0
-  const isLast  = index === siblings.length - 1
-
-  function moveBy(delta) {
-    const ids = siblings.map(s => s.id)
-    const j = index + delta
-    ;[ids[index], ids[j]] = [ids[j], ids[index]]
-    mutations.reorder.mutate({ parent_id: node.parent_id, ids })
-  }
-
-  function indent() {
-    const prev = siblings[index - 1]
-    if (!prev) return
-    mutations.reparent.mutate({ id: node.id, parent_id: prev.id, index: prev.children.length })
-  }
-
-  function outdent() {
-    if (!parent) return
-    const newParentId = parent.node ? parent.node.parent_id : null
-    mutations.reparent.mutate({ id: node.id, parent_id: newParentId, index: parent.index + 1 })
-  }
-
-  return (
-    <div>
-      <div
-        className="flex items-center gap-2 py-1.5 pr-2 border-b last:border-b-0 hover:bg-accent/40"
-        style={{ paddingLeft: 12 + depth * 24 }}
-        data-testid="nav-row"
-        data-route={node.route || undefined}
-      >
-        <Icon className="w-4 h-4 text-muted-foreground shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-medium truncate">{node.label}</span>
-            {node.kind === 'section' && (
-              <span className="text-[10px] rounded bg-muted px-1.5 py-0.5 text-muted-foreground">section</span>
-            )}
-            {node.hidden_role_ids?.length > 0 && (
-              <span className="text-[10px] rounded bg-amber-100 text-amber-700 px-1.5 py-0.5">
-                hidden for {node.hidden_role_ids.length} role{node.hidden_role_ids.length > 1 ? 's' : ''}
-              </span>
-            )}
-          </div>
-          {node.route && <p className="text-[11px] text-muted-foreground truncate font-mono">{node.route}</p>}
-          {!!about && (
-            <p className="text-[11px] text-muted-foreground leading-snug mt-0.5 line-clamp-2" data-testid="nav-row-description"
-              data-own={node.description ? '1' : undefined}>
-              {about}
-            </p>
-          )}
-        </div>
-        {canManage && (
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button disabled={isFirst} onClick={() => moveBy(-1)} title="Move up"
-              className="p-1.5 rounded disabled:opacity-30 hover:bg-accent touch-manipulation">
-              <ChevronUp className="w-3.5 h-3.5" />
-            </button>
-            <button disabled={isLast} onClick={() => moveBy(1)} title="Move down"
-              className="p-1.5 rounded disabled:opacity-30 hover:bg-accent touch-manipulation">
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
-            <button disabled={isFirst} onClick={indent} title="Indent — make child of the item above"
-              className="p-1.5 rounded disabled:opacity-30 hover:bg-accent touch-manipulation">
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-            <button disabled={!parent} onClick={outdent} title="Outdent"
-              className="p-1.5 rounded disabled:opacity-30 hover:bg-accent touch-manipulation">
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <button onClick={() => onAddChild(node)} title="Add child item"
-              className="p-1.5 rounded hover:bg-accent touch-manipulation">
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-            <button onClick={() => onEdit(node)} title="Edit" data-testid="nav-row-edit"
-              className="p-1.5 rounded hover:bg-accent touch-manipulation">
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
-            {!confirmDelete ? (
-              <button onClick={() => setConfirmDelete(true)} title="Delete"
-                className="p-1.5 rounded hover:bg-destructive/10 hover:text-destructive touch-manipulation">
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <span className="flex items-center gap-1">
-                <button
-                  onClick={() => { mutations.delete.mutate(node.id); setConfirmDelete(false) }}
-                  className="text-[11px] font-medium text-destructive px-1.5 py-1 rounded hover:bg-destructive/10 touch-manipulation">
-                  Confirm
-                </button>
-                <button onClick={() => setConfirmDelete(false)}
-                  className="text-[11px] text-muted-foreground px-1.5 py-1 touch-manipulation">
-                  Cancel
-                </button>
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-      {node.children.map((child, i) => (
-        <NavRow
-          key={child.id}
-          node={child}
-          depth={depth + 1}
-          siblings={node.children}
-          index={i}
-          parent={{ node, index, siblings }}
-          onEdit={onEdit}
-          onAddChild={onAddChild}
-          mutations={mutations}
-          canManage={canManage}
-        />
-      ))}
-    </div>
-  )
-}
-
-// ──────────────────────────────────────────────────────────
-// Add / edit modal
-// ──────────────────────────────────────────────────────────
-
-function ItemEditor({ mode, node, parentNode, roles, modules, routeCatalog, onClose, onSave, saving, error }) {
-  const [kind, setKind]             = useState(node?.kind || 'link')
-  const [label, setLabel]           = useState(node?.label || '')
-  const [icon, setIcon]             = useState(node?.icon || '')
-  const [route, setRoute]           = useState(node?.route || '')
-  const [moduleKey, setModuleKey]   = useState(node?.module || '')
-  const [hiddenRoleIds, setHiddenRoleIds] = useState(node?.hidden_role_ids || [])
-  // The entry's own description ('' = none: the standard words are used).
-  const [description, setDescription] = useState(node?.description || '')
-
-  const Icon = resolveIcon(icon)
-  // What the entry says while it has no words of its own: its page's
-  // standard description, or the standard menu's for a section of that name.
-  const standard = navDescription({ kind, route: kind === 'section' ? null : route, label })
-  const tooLong = description.trim().length > DESCRIPTION_MAX
-
-  function pickRoute(r) {
-    setRoute(r)
-    const cat = routeCatalog.find(c => c.route === r)
-    if (cat) {
-      if (!label) setLabel(cat.label)
-      if (!icon) setIcon(cat.icon)
-      if (!moduleKey) setModuleKey(cat.module || '')
-    }
-  }
-
-  function toggleRole(id) {
-    setHiddenRoleIds(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
-  }
-
-  function submit() {
-    onSave({
-      kind,
-      label: label.trim(),
-      icon: icon || null,
-      route: kind === 'section' ? null : route,
-      module: moduleKey || null,
-      description: description.trim() || null,
-      hidden_role_ids: hiddenRoleIds,
-    })
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div
-        className="bg-background rounded-xl border w-full max-w-lg max-h-[85vh] overflow-y-auto"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-3 border-b sticky top-0 bg-background">
-          <h2 className="text-sm font-semibold">
-            {mode === 'add' ? 'Add nav item' : `Edit: ${node.label}`}
-          </h2>
-          <button onClick={onClose} className="p-1.5 rounded hover:bg-accent touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-5 space-y-4">
-          {parentNode && (
-            <p className="text-xs text-muted-foreground">
-              Adding under: <span className="font-medium">{parentNode.label}</span>
-            </p>
-          )}
-          {mode === 'add' && (
-            <div>
-              <label className="text-sm font-medium block mb-1">Type</label>
-              <div className="flex items-center gap-1 rounded-md border p-0.5 w-fit">
-                {['link', 'section'].map(k => (
-                  <button key={k} onClick={() => setKind(k)}
-                    className={cn(
-                      'px-3 py-1.5 text-xs font-medium rounded capitalize touch-manipulation min-h-[36px]',
-                      kind === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent',
-                    )}>
-                    {k}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <div>
-            <label className="text-sm font-medium block mb-1">Label</label>
-            <input value={label} onChange={e => setLabel(e.target.value)} data-testid="nav-item-label"
-              className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary" />
-          </div>
-          <div>
-            <div className="flex items-baseline justify-between gap-2 mb-1">
-              <label className="text-sm font-medium" htmlFor="nav-description">Description</label>
-              <span
-                className={cn('text-[11px] tabular-nums', tooLong ? 'text-destructive font-medium' : 'text-muted-foreground')}
-                data-testid="nav-description-count"
-              >
-                {description.trim().length}/{DESCRIPTION_MAX}
-              </span>
-            </div>
-            <textarea
-              id="nav-description"
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              rows={3}
-              placeholder={standard || 'What this is for, in a sentence.'}
-              data-testid="nav-description"
-              className={cn(
-                'w-full border rounded-md px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary',
-                tooLong && 'border-destructive',
-              )}
-            />
-            <p className="text-[11px] text-muted-foreground mt-1" data-testid="nav-description-hint">
-              {tooLong
-                ? `Keep it to ${DESCRIPTION_MAX} characters.`
-                : description.trim()
-                  ? 'Shown under the name in the menu search, which also searches these words.'
-                  : standard
-                    ? 'Empty: the standard words above are used. The menu search shows them under the name and searches them.'
-                    : 'A sentence on what this is for. The menu search shows it under the name and searches it.'}
-            </p>
-            {!!description.trim() && !!standard && (
-              <button type="button" onClick={() => setDescription('')} data-testid="nav-description-standard"
-                className="mt-1 text-xs text-primary underline underline-offset-2 touch-manipulation min-h-[36px]">
-                Use the standard words
-              </button>
-            )}
-          </div>
-          <div>
-            <label className="text-sm font-medium block mb-1">Icon</label>
-            <div className="flex items-center gap-2">
-              <div className="w-10 h-10 rounded border flex items-center justify-center shrink-0">
-                <Icon className="w-4 h-4" />
-              </div>
-              <input value={icon} onChange={e => setIcon(e.target.value)} list="nav-icon-suggestions"
-                placeholder="e.g. LayoutDashboard"
-                className="flex-1 border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation font-mono focus:outline-none focus:ring-1 focus:ring-primary" />
-              <datalist id="nav-icon-suggestions">
-                {[...new Set(routeCatalog.map(c => c.icon))].map(i => <option key={i} value={i} />)}
-              </datalist>
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-1">Any lucide-react icon name. Unknown names fall back to a dot.</p>
-          </div>
-          {kind === 'link' && (
-            <div>
-              <label className="text-sm font-medium block mb-1">Page</label>
-              <select value={route} onChange={e => pickRoute(e.target.value)}
-                className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary">
-                <option value="">Select a page…</option>
-                {routeCatalog.map(c => <option key={c.route} value={c.route}>{c.label} — {c.route}</option>)}
-              </select>
-            </div>
-          )}
-          <div>
-            <label className="text-sm font-medium block mb-1">Module gate</label>
-            <select value={moduleKey} onChange={e => setModuleKey(e.target.value)}
-              className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary">
-              <option value="">None — always visible (subject to role hiding below)</option>
-              {modules.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
-            </select>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              Hidden automatically when a viewer's role has no access to this module.
-            </p>
-          </div>
-          <div>
-            <label className="text-sm font-medium block mb-1">Hide for specific roles</label>
-            <div className="border rounded-md divide-y">
-              {roles.map(r => (
-                <label key={r.id} className="flex items-center gap-2 px-3 py-2 text-sm touch-manipulation min-h-[44px]">
-                  <input type="checkbox" checked={hiddenRoleIds.includes(r.id)} onChange={() => toggleRole(r.id)} className="w-4 h-4" />
-                  {r.label}
-                </label>
-              ))}
-            </div>
-          </div>
-          {error && <p className="text-xs text-destructive">{error}</p>}
-        </div>
-        <div className="flex justify-end gap-2 px-5 py-3 border-t sticky bottom-0 bg-background">
-          <button onClick={onClose} className="text-sm text-muted-foreground px-4 py-2 touch-manipulation min-h-[40px]">
-            Cancel
-          </button>
-          <button onClick={submit} disabled={!label.trim() || (kind === 'link' && !route) || tooLong || saving} data-testid="nav-item-save"
-            className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation">
-            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {mode === 'add' ? 'Add item' : 'Save changes'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
+export default inRole('nav_designer', 'Side menu', NavDesigner)

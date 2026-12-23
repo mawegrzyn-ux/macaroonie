@@ -52,7 +52,7 @@ export const pages = [
     section: 'Admin', order: 50, catalogOrder: 850,
     asks: ['widget test'],
     keywords: 'widget test booking widget try reservations preview',
-    description: 'Try the booking widget and send a test email without making a real booking.',
+    description: 'Book as a guest would, on the page guests see, and send yourself a test email.',
   },
   {
     path: '/test-data', label: 'Test data', icon: 'FlaskConical', module: 'test_data',

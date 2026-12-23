@@ -60,10 +60,10 @@ test('another role picked asks, naming the person and both roles; the same role 
 
 test('Deactivate asks, naming the person and the group', () => {
   assert.deepEqual(deactivateAsk({ name: 'Zqx Olly', group: 'Thai House' }), {
-    question: 'Deactivate Zqx Olly?',
-    detail: 'They can\'t sign in to Thai House until an owner reactivates them. Nothing they did is deleted.',
-    yes: 'Yes, deactivate',
-    no: 'Keep them active',
+    question: 'Stop Zqx Olly signing in?',
+    detail: 'They can\'t sign in to Thai House until an owner lets them back in. Nothing they did is deleted.',
+    yes: 'Yes, stop them',
+    no: 'Keep their login',
   })
   assert.match(deactivateAsk({ name: 'Zqx Olly' }).detail, /sign in to this group until/)
 })

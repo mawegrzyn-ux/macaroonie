@@ -723,7 +723,7 @@ export function Section() {
         ]}
       />
       <P>
-        Admin: the fourth switch on Pepper → Settings (<Mono>SWITCHES</Mono> in{' '}
+        Admin: the second switch on Pepper → Settings (<Mono>SWITCHES</Mono> in{' '}
         <Mono>AiAssistant.jsx</Mono>, <Mono>ai-switch-web_search</Mono>; disabled while Pepper for
         staff is off, since <Mono>GET /api/ai/status</Mono> reports{' '}
         <Mono>web_search</Mono> only with both), the month&apos;s <strong>Web searches</strong>{' '}
@@ -809,8 +809,10 @@ export function Section() {
         share. The Settings tab (<Mono>AiAssistant.jsx</Mono>) shows the month as a share of the
         allowance, a people card (<Mono>PeopleCard</Mono>: each person&apos;s units this month,
         their share of the month and today against the daily share) and the Fair use and
-        privacy card (<Mono>FairUseCard</Mono>: daily share, how long chats are kept; draft,
-        Save and Discard). Someone without ai_assistant manage sees only their own line.
+        privacy card (<Mono>FairUseCard</Mono>: daily share, how long chats are kept). It and the
+        switches each hold their own draft (<Mono>useSettingsDraft(settings, keys)</Mono>): only their
+        own keys are sent, and what is changed while a save is on its way stays. The page&apos;s tab is{' '}
+        <Mono>?tab=</Mono> (connect, settings, activity). Someone without ai_assistant manage sees only their own line.
       </P>
       <H3>Erasure and retention (migration 174)</H3>
       <P>
@@ -885,7 +887,9 @@ export function Section() {
         with code <Mono>conversation_gone</Mono> makes ChatView treat it as a new chat, the first
         message starting one, also when that message was sent before the check came back), <Mono>pages/AiAssistant.jsx</Mono> (/ai, the
         Pepper page: Chat, Connect, Settings, Activity), <Mono>pages/mobile/MobileAssistant.jsx</Mono>,{' '}
-        <Mono>components/platform/AiLimitsPanel.jsx</Mono> with <Mono>AiKeyCard.jsx</Mono>. Website block{' '}
+        <Mono>components/platform/AiLimitsPanel.jsx</Mono> with <Mono>AiKeyCard.jsx</Mono> (a key&apos;s row, box, check
+        and remove are <Mono>KeyTile</Mono> in <Mono>platform/parts.jsx</Mono>, also for the weather key and the Android
+        app). Website block{' '}
         <Mono>ai_chat</Mono>: <Mono>views/site/blocks/ai_chat.eta</Mono> (vanilla JS, hides
         itself unless /ai-api status is enabled, <Mono>maca_ai_chat_[tenantId]</Mono>), editor{' '}
         <Mono>AiChatEditor.jsx</Mono>, canvas <Mono>AiChatCanvas</Mono> (the partial in a live preview
@@ -1194,8 +1198,10 @@ export function Section() {
       <P>
         Done by Pepper: <Mono>GET /api/ai/done</Mono> in <Mono>routes/ai.js</Mono>, the page{' '}
         <Mono>pages/PepperDone.jsx</Mono> at <Mono>/pepper/done</Mono> (lazy, <Mono>routes/pepper.jsx</Mono>; menu record
-        in <Mono>shared/nav/pepper.js</Mono>; migration 277 adds the link after Pepper in existing menus). Tests:{' '}
-        <Mono>api/test/pepper-actions.test.mjs</Mono>.
+        in <Mono>shared/nav/pepper.js</Mono>; migration 277 adds the link after Pepper in existing menus). An Undo
+        that couldn&apos;t put a change back answers 200 with <Mono>undo_error</Mono> on the card, so the page reads the
+        card and shows it on the row. Its words are <Mono>components/ai/pepperWords.js</Mono> (no React). Tests:{' '}
+        <Mono>api/test/pepper-actions.test.mjs</Mono>, <Mono>pepper-pages-words.test.mjs</Mono>.
       </P>
       <P>
         Before and after on more cards (23 Dec 2026): <Mono>change_prices</Mono> (each dish&apos;s prices and option
@@ -1242,8 +1248,12 @@ export function Section() {
         read from a photo aren&apos;t kept as drafts, so they aren&apos;t listed. The page:{' '}
         <Mono>pages/Review.jsx</Mono> at <Mono>/review</Mono> (lazy, <Mono>routes/pepper.jsx</Mono>; record in{' '}
         <Mono>shared/nav/pepper.js</Mono>, module <Mono>ai_assistant</Mono>; migration 279 adds the link after Pepper),
-        tabs Waiting and Done by Pepper (<Mono>PepperDone</Mono> with <Mono>embedded</Mono>). Approve all for two or more
-        reversible cards of one tool: one confirm call each, after an inline Are you sure. Home&apos;s slot:{' '}
+        tabs Waiting and Done by Pepper (<Mono>PepperDone</Mono> with <Mono>embedded</Mono>; the second only with View on
+        Pepper: the page itself isn&apos;t behind <Mono>inRole()</Mono>, as an approver of supplier orders may have no
+        Pepper). Approve all for two or more reversible cards of one tool: one confirm call each, after a question that
+        lists them. A Confirm whose tool failed answers 200 with the card <Mono>failed</Mono>, and the list no longer has
+        it, so <Mono>Waiting</Mono> keeps each answered item in its place with how it went (<Mono>outcomeOf()</Mono> in{' '}
+        <Mono>components/ai/pepperWords.js</Mono>; <Mono>review-outcome</Mono> <Mono>data-ok</Mono>). Home&apos;s slot:{' '}
         <Mono>components/ai/ReviewSlot.jsx</Mono>. Tests: <Mono>api/test/pepper-review.test.mjs</Mono>.
       </P>
       <H3>Today&apos;s tasks for Pepper (step 5e)</H3>
@@ -1487,7 +1497,7 @@ export function Section() {
           ['Prices in a notice', 'TRIGGERS.supplier_order.money = [\'total\']; usesMoney(rule) and fillInput(rule, event, { prices: false }) (MONEY_HIDDEN, the currency sign dropped). fireOne() sets ctx.withoutPrices; send_notice sends that version to each person whose PRICES_MODULE level fails seesPurchasingPrices() (shared/procurement.js, the purchasing routes\' showPrices() rule), read with levelsForUser() (middleware/auth.js).'],
           ['Firing', 'fireRulesLater() / fireRules() (ai/ruleRunner.js) after POST /api/food-safety/temp-logs, POST /api/purchasing/orders/:id/submit (each new PO), POST /api/reviews and /reviews/record, and in the task notices sweep (late tasks). Claimed in pepper_rule_firings under an advisory lock per rule; over per_day on the event\'s day it is capped; the tool\'s run() as the creator (Bearer internal-as), ctx.rule named in audit() (actor "Rule: name", rule_id).'],
           ['Notices', 'send_notice (tools/rules.js, reversible): a role or a person\'s push devices through sendToDevices() (services/notices.js).'],
-          ['Admin', 'components/ai/RuleSettings.jsx in Settings (lazy): the list (rule-row, rule-last-run, switch, rule-delete / rule-delete-yes), the edit panel RuleEditor (rule-edit, rule-editor, rule-edit-name, rule-edit-venue, rule-edit-per-day, rule-edit-save; ruleProblem() checked as typed) and the sentence box (rule-sentence, rule-read, rule-card, rule-confirm). ReadOnlyNotice for View.'],
+          ['Admin', 'components/ai/RuleSettings.jsx in Settings (lazy): the list (rule-row, rule-last-run, switch, rule-delete / rule-delete-yes), the window RuleEditor (rule-edit, rule-editor, rule-edit-name, rule-edit-venue, rule-edit-per-day, rule-edit-save; ruleProblem() checked as typed) and the sentence box (rule-sentence, rule-read, rule-card, rule-confirm). The switch asks first. View only sees the list.'],
         ]}
       />
       <P>
@@ -1511,7 +1521,7 @@ export function Section() {
           ['Calling them', 'api/src/services/imageMakers.js: makePicture({ provider, apiKey, model, prompt, shape, references }) returns { buffer, mimetype, model, revised_prompt }; checkMakerKey() for Check and save. OpenAI POST /v1/images/generations (b64_json, size from the shape); Gemini POST /v1beta/models/{model}:generateContent with responseModalities IMAGE and imageConfig.aspectRatio (x-goog-api-key); xAI /v1/images/generations with response_format b64_json, the shape in the words. MakerError maps a key turned down to 401, too many requests 429, a refusal 422, an unknown model 502, a timeout 504 (150 s to make, 15 s to check). pictureType() checks the bytes are PNG, JPEG or WebP. env AI_IMAGE_BASE_URL (tests only) sends every call to one address.'],
           ['Making one', 'POST /api/ai/images (routes/aiImages.js; Media manage (PICTURE_MODULES) and Pepper View, Pepper switched on): picks the maker (409 none, 422 the one asked for has no key), counts ai_images against the group\'s settings (ai_settings.pictures_per_person in PICTURE_WINDOW_MINUTES 10 by user_sub, default 10, 1 to 100; pictures_per_day in the last 24 hours, default 100, 1 to 1,000; migration 396, PATCH /api/ai/settings, Settings > Fair use and privacy; 429 before the maker is asked: the route\'s rate limit lets Pepper\'s in-process calls through, so the count is the real limit), unseals the key, makes the picture, counts it with addUsage(tenant, \'pictures\', { pictures: 1, pictureUsd: pictureCost(provider, model, shape) }) as soon as the maker has answered (ai_usage channel pictures: ai_usage.pictures and units = the cost at $4 per million units, pictureUnits(); its own channel, so never in chat_units or a person\'s daily share; shared/imageMakers.js prices per model, notSquare 1.5 for ChatGPT), stores it with getStorage().put, upserts the PICTURES_CATEGORY category, inserts media_items (scope shared, alt text) and ai_images; 201 { item, provider, provider_label, model, category, ms }. A maker failure is logged with ok false; a key the maker turns down is a 409 for the group; another 403 (an account problem) is a 502 with the maker\'s words. A save that fails after the maker answered is logged, its stored file deleted, and answered 502.'],
           ['The group\'s makers', 'GET /api/ai/images/makers (enabled makers and shapes); GET /api/ai/status adds image_makers.'],
-          ['Platform', 'GET /api/ai/images/platform/:tenantId (the view: each maker with has_key, key_hint, model, enabled, is_default, and this month\'s made and failed), PUT /platform/:tenantId/:provider { api_key?, model?, enabled?, is_default? } (a new key is checked first; the first key becomes the default; is_default clears the others), POST /platform/:tenantId/:provider/test, DELETE /platform/:tenantId/:provider. requirePlatformAdmin, system mode by the tenant in the URL. GET /api/ai/platform/tenants adds image_keys and pictures. Admin: components/platform/ImageKeysCard.jsx, opened from each row of AiLimitsPanel.jsx.'],
+          ['Platform', 'GET /api/ai/images/platform/:tenantId (the view: each maker with has_key, key_hint, model, enabled, is_default, and this month\'s made and failed), PUT /platform/:tenantId/:provider { api_key?, model?, enabled?, is_default? } (a new key is checked first; the first key becomes the default; is_default clears the others), POST /platform/:tenantId/:provider/test, DELETE /platform/:tenantId/:provider. requirePlatformAdmin, system mode by the tenant in the URL. GET /api/ai/platform/tenants adds image_keys and pictures. Admin: components/platform/ImageKeysCard.jsx, opened from each row of AiLimitsPanel.jsx: a row for each maker, changed in a window.'],
           ['Pepper', 'make_picture (tools/artifacts.js, consequential, confirm): describe() checks Media manage and finds the maker through GET /makers, and pins it (pin.maker), so a first choice changed while the card waits doesn\'t move it; editable prompt (note) and alt_text; run() posts to /api/ai/images through callApi and returns the message for the model plus _card (url, item, file name, size, alt text, maker, category, link /media?item=&category=). display() turns the result into a picture item under the done card.'],
           ['Media library at one picture', 'pages/Media.jsx reads ?item= and ?category= (UUIDs only) and passes openItem / openCategory to MediaLibrary.jsx, which starts on that category and selects and scrolls to the item once loaded (data-media-item on each tile).'],
         ]}

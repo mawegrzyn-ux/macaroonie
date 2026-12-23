@@ -1,232 +1,128 @@
 // src/pages/Venues.jsx
-// List + create + edit venues.
-// Inline edit panel slides in on row click.
+//
+// Venues (/venues): every venue of the group, and one venue's own details in
+// a window. A new one is made with New venue (/new-location). The words are
+// components/venues/venueWords.js.
 
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
-import { Plus, Building2, ChevronRight, Globe, Check, X, Sparkles } from 'lucide-react'
+import { Building2, CalendarClock, Grid2x2, Loader2, Pencil, Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { cn } from '@/lib/utils'
-
-const VenueSchema = z.object({
-  name:             z.string().min(1, 'Required'),
-  slug:             z.string().min(1).regex(/^[a-z0-9-]+$/, 'Lowercase letters, numbers and hyphens only'),
-  timezone:         z.string().min(1, 'Required'),
-  currency:         z.string().length(3, 'Must be 3 characters'),
-  zero_cap_display: z.enum(['hidden', 'unavailable']),
-  is_active:        z.boolean(),
-  google_place_id:  z.string().max(500).nullable().optional(),
-})
+import { inRole } from '@/components/InRole'
+import { useOfficeVenue } from '@/components/layout/venue'
+import {
+  Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, PageHeader, Pick, Segmented, Switch, ViewOnly, btnCls, inputCls,
+} from '@/components/kit'
+import { venueLine, venueProblem, venuesSentence, zoneName } from '@/components/venues/venueWords'
 
 const TIMEZONES = [
-  'Europe/London', 'Europe/Warsaw', 'Europe/Paris', 'Europe/Berlin',
+  'Europe/London', 'Europe/Dublin', 'Europe/Warsaw', 'Europe/Paris', 'Europe/Berlin',
   'Europe/Madrid', 'Europe/Rome', 'America/New_York', 'America/Chicago',
   'America/Los_Angeles', 'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney',
 ]
+const FIELDS = ['name', 'slug', 'timezone', 'currency', 'zero_cap_display', 'is_active', 'google_place_id']
 
-function VenueForm({ venue, onSave, onCancel }) {
+function VenueWindow({ venue, onClose }) {
   const api = useApi()
-  const qc  = useQueryClient()
-
-  const { register, handleSubmit, formState: { errors } } = useForm({
-    resolver: zodResolver(VenueSchema),
-    defaultValues: venue ?? {
-      timezone:         'Europe/London',
-      currency:         'GBP',
-      zero_cap_display: 'hidden',
-      is_active:        true,
-    },
+  const qc = useQueryClient()
+  const start = Object.fromEntries(FIELDS.map(f => [f, venue[f] ?? (f === 'google_place_id' ? '' : venue[f])]))
+  const [form, setForm] = useState(start)
+  const [asking, setAsking] = useState(false)
+  const set = patch => setForm(f => ({ ...f, ...patch }))
+  const changed = FIELDS.filter(f => form[f] !== start[f])
+  const problem = venueProblem(form)
+  const save = useMutation({
+    mutationFn: () => api.patch('/venues/' + venue.id, Object.fromEntries(changed.map(f => [f, f === 'google_place_id' ? form[f].trim() || null : f === 'name' ? form[f].trim() : form[f]]))),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['venues'] }); onClose() },
+    onError: () => setAsking(false),
   })
-
-  const mutation = useMutation({
-    mutationFn: (data) => venue
-      ? api.patch(`/venues/${venue.id}`, data)
-      : api.post('/venues', data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['venues'] })
-      onSave()
-    },
-  })
-
-  function Field({ label, error, children }) {
-    return (
-      <div>
-        <label className="text-xs font-medium text-muted-foreground block mb-1">{label}</label>
-        {children}
-        {error && <p className="text-xs text-destructive mt-0.5">{error}</p>}
-      </div>
-    )
-  }
-
-  const inp = 'w-full border rounded-md px-2.5 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary'
-
+  const hiding = start.is_active && !form.is_active
   return (
-    <form onSubmit={handleSubmit(d => mutation.mutate(d))} className="space-y-3">
-      <Field label="Venue name" error={errors.name?.message}>
-        <input {...register('name')} className={inp} placeholder="The Grand Bistro" />
+    <Modal title={venue.name} onClose={onClose} dirty={changed.length > 0} testid="venue-window"
+      footer={<>
+        <Btn kind="main" busy={save.isPending} disabled={!changed.length || !!problem || asking} onClick={() => (hiding ? setAsking(true) : save.mutate())} data-testid="venue-save">Save</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+        {changed.length > 0 && problem && <span className="self-center text-sm text-amber-800">{problem}</span>}
+      </>}>
+      <Field label="Name, as guests see it">
+        <input value={form.name} onChange={e => set({ name: e.target.value })} maxLength={200} className={inputCls} />
       </Field>
-
-      <Field label="URL slug" error={errors.slug?.message}>
-        <input {...register('slug')} className={inp} placeholder="grand-bistro" />
+      <div className="flex items-center gap-3">
+        <div className="flex-1">
+          <p className="text-sm font-medium">Open to guests</p>
+          <p className="text-sm text-muted-foreground">{form.is_active ? 'Guests can find it, book and order.' : 'Hidden: guests can\'t find it, book or order.'}</p>
+        </div>
+        <Switch words checked={form.is_active} label="Open to guests" onChange={v => set({ is_active: v })} testid="venue-active" />
+      </div>
+      <Field group label="A time with no table left" hint="On your website and the booking widget.">
+        <Segmented value={form.zero_cap_display} label="A time with no table left" onChange={v => set({ zero_cap_display: v })}
+          options={[{ value: 'hidden', label: 'Leave it out' }, { value: 'unavailable', label: 'Show it as full' }]} />
       </Field>
-
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Timezone" error={errors.timezone?.message}>
-          <select {...register('timezone')} className={inp}>
-            {TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
-          </select>
+      <div className="flex flex-wrap gap-4">
+        <Field label="Time zone">
+          <Pick value={form.timezone} label="Time zone" onChange={v => set({ timezone: v })}
+            options={[...new Set([form.timezone, ...TIMEZONES])].filter(Boolean).map(tz => ({ value: tz, label: zoneName(tz) }))} />
         </Field>
-        <Field label="Currency" error={errors.currency?.message}>
-          <input {...register('currency')} className={inp} maxLength={3} placeholder="GBP" />
+        <Field label="Currency">
+          <input value={form.currency} onChange={e => set({ currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) })} className={inputCls + ' w-28'} />
         </Field>
       </div>
-
-      <Field label="Zero-cap slot display">
-        <select {...register('zero_cap_display')} className={inp}>
-          <option value="hidden">Hidden from widget</option>
-          <option value="unavailable">Shown as unavailable</option>
-        </select>
+      <Field label="Its part of web addresses" hint="Lower case letters, numbers and hyphens, such as covent-garden.">
+        <input value={form.slug} onChange={e => set({ slug: e.target.value.toLowerCase().replace(/\s+/g, '-') })} maxLength={100} className={inputCls} data-testid="venue-slug" />
       </Field>
-
-      <Field label="Google Place ID (for review scraper)">
-        <input {...register('google_place_id')} className={inp} placeholder="ChIJxxxxxxxx… or Google Maps URL" />
-        <p className="text-xs text-muted-foreground mt-0.5">Find it by searching the venue on Google Maps → Share → copy the link, or use the Place ID Finder at developers.google.com/maps/documentation/javascript/examples/places-placeid-finder</p>
+      {form.slug !== start.slug && <Note>Links to the old address stop working: change it on anything you have printed or shared.</Note>}
+      <Field label="On Google, for its reviews" hint="Find the venue on Google Maps, tap Share and paste the link here. Empty if you don't collect its reviews.">
+        <input value={form.google_place_id} onChange={e => set({ google_place_id: e.target.value })} maxLength={500} placeholder="A Google Maps link" className={inputCls} />
       </Field>
-
-      <label className="flex items-center gap-2 text-sm cursor-pointer">
-        <input type="checkbox" {...register('is_active')} className="w-4 h-4 rounded" />
-        Active (visible to guests)
-      </label>
-
-      <div className="flex items-center gap-2 pt-1">
-        <button
-          type="submit"
-          disabled={mutation.isPending}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground rounded-md text-sm disabled:opacity-50"
-        >
-          <Check className="w-3.5 h-3.5" />
-          {mutation.isPending ? 'Saving…' : venue ? 'Save changes' : 'Create venue'}
-        </button>
-        <button type="button" onClick={onCancel}
-          className="flex items-center gap-1.5 px-3 py-1.5 border rounded-md text-sm hover:bg-accent">
-          <X className="w-3.5 h-3.5" /> Cancel
-        </button>
-      </div>
-
-      {mutation.isError && (
-        <p className="text-xs text-destructive">{mutation.error.message}</p>
+      {asking && (
+        <Ask title={'Hide ' + venue.name + ' from guests?'} text="It leaves your website and guests can't book or order there until you open it again. Bookings already made stay." yes="Yes, hide it"
+          busy={save.isPending} onYes={() => save.mutate()} onNo={() => setAsking(false)} testid="venue-hide" />
       )}
-    </form>
+      <ErrorNote error={save.error} />
+    </Modal>
   )
 }
 
-export default function Venues() {
+function Venues() {
   const api = useApi()
-  // Venues = View: the list can be read; adding and editing need Manage.
-  const { canManage } = usePermission('venues')
-  const [editing,  setEditing]  = useState(null)   // venue object or 'new'
-  const [expanded, setExpanded] = useState(null)   // venue id for detail
-
-  const { data: venues = [], isLoading } = useQuery({
-    queryKey: ['venues'],
-    queryFn:  () => api.get('/venues'),
-  })
-
+  // Venues = View: the list can be read; adding and changing need Manage.
+  const perm = usePermission('venues')
+  const { canManage } = perm
+  const tables = usePermission('tables'), hours = usePermission('schedule')
+  const office = useOfficeVenue()
+  const [open, setOpen] = useState(null)
+  const q = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const venues = q.data ?? []
+  const add = canManage && <Link to="/new-location" className={btnCls('main')} data-testid="venues-new-location"><Plus className="w-4 h-4" /> New venue</Link>
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
-        <h1 className="font-semibold">Venues</h1>
-        {canManage && (
-          <div className="flex items-center gap-2">
-            <Link to="/new-location" className="flex items-center gap-1.5 text-sm px-3 min-h-[40px] bg-primary text-primary-foreground rounded-lg touch-manipulation" data-testid="venues-new-location">
-              <Plus className="w-4 h-4" /> New venue
-            </Link>
-          </div>
-        )}
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-2xl space-y-3">
-
-          {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : venues.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No venues yet. {canManage && <Link to="/new-location" className="text-primary underline">Set up your first venue</Link>}
-            </p>
-          ) : (
-            venues.map(venue => (
-              <div key={venue.id} className="border rounded-lg overflow-hidden">
-                {/* Venue row */}
-                <div
-                  className="flex items-center gap-4 px-4 py-3 cursor-pointer hover:bg-muted/30 transition-colors"
-                  onClick={() => setExpanded(expanded === venue.id ? null : venue.id)}
-                >
-                  <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                    <Building2 className="w-4 h-4 text-primary" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <p className="font-medium text-sm">{venue.name}</p>
-                      {!venue.is_active && (
-                        <span className="text-xs px-1.5 py-0.5 bg-muted rounded text-muted-foreground">Inactive</span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 mt-0.5">
-                      <span className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Globe className="w-3 h-3" /> {venue.timezone}
-                      </span>
-                      <span className="text-xs text-muted-foreground">{venue.currency}</span>
-                      <span className="text-xs text-muted-foreground">{venue.table_count} tables</span>
-                    </div>
-                  </div>
-                  <ChevronRight className={cn(
-                    'w-4 h-4 text-muted-foreground transition-transform',
-                    expanded === venue.id && 'rotate-90'
-                  )} />
-                </div>
-
-                {/* Edit panel */}
-                {expanded === venue.id && (
-                  <div className="border-t px-4 py-4 bg-muted/10">
-                    {editing === venue.id ? (
-                      <VenueForm
-                        venue={venue}
-                        onSave={() => { setEditing(null); setExpanded(null) }}
-                        onCancel={() => setEditing(null)}
-                      />
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        {canManage && (
-                          <button
-                            onClick={() => setEditing(venue.id)}
-                            className="text-sm px-3 py-1.5 border rounded-md hover:bg-accent"
-                          >
-                            Edit venue
-                          </button>
-                        )}
-                        <a
-                          href={`/tables?venue=${venue.id}`}
-                          className="text-sm px-3 py-1.5 border rounded-md hover:bg-accent"
-                        >
-                          Manage tables →
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                )}
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Venues" says={q.data ? venuesSentence(venues) : ' '}><ViewOnly perm={perm} />{venues.length > 0 && add}</PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          <ErrorNote error={q.error} />
+          {q.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />}
+          {q.data && !venues.length && <EmptyPage icon={Building2} title="No venues yet" text="A venue is one place you run: its tables, hours, menus and tills belong to it. Setting one up takes a few steps, and you can stop and come back.">{add}</EmptyPage>}
+          {venues.map(v => (
+            <section key={v.id} className="rounded-xl border bg-background px-4 py-4 flex flex-wrap items-center gap-x-4 gap-y-3" data-testid="venue-row" data-venue={v.name}>
+              <div className="flex-1 basis-60 min-w-0">
+                <h2 className="text-lg font-extrabold flex flex-wrap items-center gap-2 break-words">{v.name}{!v.is_active && <Chip tone="due">Hidden from guests</Chip>}</h2>
+                <p className="text-sm text-muted-foreground">{venueLine(v)}</p>
               </div>
-            ))
-          )}
+              <div className="flex flex-wrap gap-2">
+                {/* The page opens at this venue: the office's venue is picked first. */}
+                {tables.canView && <Link to="/tables" onClick={() => office?.setVenueId(v.id)} className={btnCls('plain')}><Grid2x2 className="w-4 h-4" /> Tables</Link>}
+                {hours.canView && <Link to="/schedule" onClick={() => office?.setVenueId(v.id)} className={btnCls('plain')}><CalendarClock className="w-4 h-4" /> Booking hours</Link>}
+                {canManage && <Btn onClick={() => setOpen(v)} data-testid="venue-change"><Pencil className="w-4 h-4" /> Change</Btn>}
+              </div>
+            </section>
+          ))}
         </div>
       </div>
+      {open && <VenueWindow venue={open} onClose={() => setOpen(null)} />}
     </div>
   )
 }
+
+export default inRole('venues', 'Venues', Venues)

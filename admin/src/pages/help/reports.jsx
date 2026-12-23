@@ -227,7 +227,7 @@ export function Section() {
         head={['What a report can be about', 'Needs', 'As it is counted']}
         rows={[
           ['Menu publishes, option groups and options, allergens and dietary tags, which dishes carry which, dish option groups and prices, dishes\' own options, tax rates', 'Menus', 'The menus as they are being edited, as the Menus pages show them; guests see the published version, and Menu publishes says when each went live (Live, Earlier, Scheduled or Cancelled). A tax rate shows its usual %: a location or order type may have its own.'],
-          ['Reviews, website pages and modals, Media library files and categories', 'Website CMS', 'Reviews as the Reviews page holds them, on the day written (else the day they reached us), checked or still in the To check inbox; average stars leave out reviews without stars. Pages are as being edited, with their address on the site. A review or page not tied to a location shows only with every venue picked.'],
+          ['Reviews, website pages and modals, Media library files and categories', 'Website', 'Reviews as the Reviews page holds them, on the day written (else the day they reached us), checked or still in the To check inbox; average stars leave out reviews without stars. Pages are as being edited, with their address on the site. A review or page not tied to a location shows only with every venue picked.'],
           ['Local news and events, Local info captures', 'Local info', 'What the captures found and what staff typed in, without what someone hid; weather forecasts are in Weather. A capture says how often it runs, when it last ran and any problem.'],
           ['Menu screens, screen boards, playlists and walls', 'Menu screens', 'What each screen shows (its wall\'s board or playlist when it is in a wall) and whether it talked to us in the last two and a half minutes, as on the Menu screens page.'],
           ['Devices (tills, kitchen screens, kiosks, venue hubs), card machines, printers, print jobs, till roles, floor areas', 'Store tech', 'Store tech\'s own lists; a removed device stays, so its sales keep a name. A print job says when it printed, how long it waited, or that it failed.'],
@@ -248,9 +248,9 @@ export function Section() {
         head={['What a report can be about', 'Needs', 'As it is counted']}
         rows={[
           ['Pepper\'s use by month: requests, units, tokens and web searches, by where (its chat, AI apps on the staff connector, the website chat, guest AI apps)', 'Pepper (AI assistant)', 'As the month\'s figures on the Pepper page\'s Settings tab.'],
-          ['Pepper\'s use by person and day', 'Manage on Pepper (AI assistant)', 'As the people on the Settings tab, by email: requests and the units each person\'s daily share counts. Their name and role come from the team, with Logins access; someone no longer on the team has none.'],
-          ['Pepper\'s changes', 'Manage on Pepper (AI assistant)', 'As the Activity tab: what each change was, where it was made, who asked (A guest for the website chat), whether it went through, and the booking it was about. What was asked and the answer aren\'t reported.'],
-          ['Pepper\'s chats', 'Manage on Pepper (AI assistant)', 'Every chat on the day it started: who started it, which model it ran on, whether it was closed and why, and how many changes it made. Titles and what was said aren\'t reported; chats idle past your retention are deleted, so older days hold fewer.'],
+          ['Pepper\'s use by person and day', 'Manage on Pepper', 'As the people on the Settings tab, by email: requests and the units each person\'s daily share counts. Their name and role come from the team, with Logins access; someone no longer on the team has none.'],
+          ['Pepper\'s changes', 'Manage on Pepper', 'As the Activity tab: what each change was, where it was made, who asked (A guest for the website chat), whether it went through, and the booking it was about. What was asked and the answer aren\'t reported.'],
+          ['Pepper\'s chats', 'Manage on Pepper', 'Every chat on the day it started: who started it, which model it ran on, whether it was closed and why, and how many changes it made. Titles and what was said aren\'t reported; chats idle past your retention are deleted, so older days hold fewer.'],
           ['Logins', 'Logins', 'As the Logins page lists everyone with a sign-in: their role, whether they are active, when they last signed in and who invited them.'],
           ['Roles', 'Reports only', 'The four built-in roles and your own, as the Roles and access page lists them, with who has each. What a role may do isn\'t reported.'],
           ['New locations', 'Venues', 'Every new location planned on the New location page or with Pepper, on the day it was started: how far it got, when the location was made and how many follow-ups are left. What was typed and Pepper\'s plan aren\'t reported.'],
@@ -260,7 +260,7 @@ export function Section() {
       />
       <P>
         A starter report your role can&apos;t run says what it needs: Pepper&apos;s use by person
-        says <strong>Manage on Pepper (AI assistant)</strong> to someone with View.
+        says <strong>Manage on Pepper</strong> to someone with View.
       </P>
       <H3>Downloading a file</H3>
       <P>
@@ -482,13 +482,13 @@ export function Section() {
         days, weeks, expenses and wages, Rota for hours on the rota and time off (Rota pay to see
         pay, Rota tips for tips and tip pots, and Cash-up for the wage list beside
         the rota), Loyalty members for loyalty, Purchasing for supplier orders (and Purchasing
-        setup for prices, price changes and what is out of stock), and Food safety logs,
-        Checklists or the H&amp;S Action Log for theirs (H&amp;S days need Food safety logs, and
+        setup for prices, price changes and what is out of stock), and Food safety,
+        Checklists or the Action log for theirs (H&amp;S days need Food safety, and
         Checklists as well for their colour and anything that counts checklists). The newer
         ones need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
-        menus, Website CMS for reviews, Local info, Till reports for card machine payments,
+        menus, Website for reviews, Local info, Till reports for card machine payments,
         Store tech for printed tickets, Menu screens for screens offline, Logins for team
-        sign-ins, Reported problems for issues, and Pepper (AI assistant) for Pepper&apos;s use by month
+        sign-ins, Reported problems for issues, and Pepper for Pepper&apos;s use by month
         (Manage on it for use by person and for Pepper&apos;s changes). A figure
         your role can't see is left out of the report with a note saying so, and so are the
         figures a starter takes from another area (the weather, bookings, the rota) when your

@@ -20,16 +20,15 @@ export function Section() {
       </P>
       <H3>Marking a device as shared</H3>
       <P>
-        On the device itself, open <strong>Settings</strong> (on the phone pages: <strong>This device</strong>
-        in the three-dot menu), and under <strong>Shared device</strong> pick the venue, give the device a name
-        (Kitchen tablet) and tap <strong>Mark this device as shared</strong>. Owners and admins can do this
-        (Settings, Manage). The same card lists the group&apos;s shared devices and who is on each, with{' '}
-        <strong>Stop</strong>. It works in a browser and in the Macaroonie Office app.
+        On the device itself, open <strong>Settings, Shared devices</strong> (on the phone pages: <strong>This device</strong>
+        in the three-dot menu), pick the venue, give the device a name (Kitchen tablet) and tap <strong>Share this
+        device</strong>. It needs Manage on Settings. <strong>Every shared device</strong>, under it, lists them with who is on
+        each. It works in a browser and in the Macaroonie Office app.
       </P>
       <H3>Stopping a device being shared</H3>
       <P>
-        <strong>Stop sharing this device</strong> (on the device) or <strong>Stop</strong> (on another device&apos;s
-        row) is for owners and admins (Settings, Manage) and for the person who shared it. On the shared device
+        <strong>Stop sharing this device</strong> (on the device) or <strong>Stop sharing</strong> (beside another one in the
+        list) is for people with Manage on Settings and for the person who shared it. It asks first. On the shared device
         itself: if you have an office PIN, it asks <strong>Who is this?</strong> first, so nobody else at the
         device can stop it as you. If you have none (your own phone, say), it stops and the device signs out
         straight after: anyone could have tapped Stop, so getting back in takes your own sign-in. Set an office
@@ -65,7 +64,7 @@ export function Section() {
         head={['PIN', 'What it is', 'What it lets you do on a shared device']}
         rows={[
           ['Till PIN', 'The PIN you sign in to the till with (set in Till setup)', 'Log checks only: fridge, hold, cooking and delivery checks, checklist ticks, corrective actions, and Pepper\'s cards for those'],
-          ['Office PIN', 'Your own PIN, set by you in Settings → Your office PIN (or This device on the phone)', 'Anything your own role may do, and never more than the account signed in on the device'],
+          ['Office PIN', 'Your own PIN, set by you in Settings, Shared devices (or This device on the phone)', 'Anything your own role may do, and never more than the account signed in on the device'],
         ]}
       />
       <P>
@@ -79,7 +78,7 @@ export function Section() {
       </P>
       <H3>Your office PIN</H3>
       <P>
-        Set it on your own phone or computer, not on a shared device: <strong>Settings → Your office PIN</strong>,
+        Set it on your own phone or computer, not on a shared device: <strong>Settings, Shared devices</strong>, Your office PIN,
         4 to 6 digits, typed twice. Easy ones (1234, 1111) are refused. It is kept only as a scramble nobody
         can read back. <strong>Remove my PIN</strong> takes it away; a new PIN ends any switch made with the old one.
       </P>

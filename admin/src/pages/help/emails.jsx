@@ -27,82 +27,100 @@ export function Section() {
         with a plain-text copy for mail apps that don&apos;t show pictures or colours.
       </P>
       <P>
-        The <strong>Email</strong> picker lists the guest emails you can design, under a heading for
-        what they are about (Table bookings first). Each one&apos;s own Help section says when it goes
+        The page opens on a list of them, under a heading for what they are about (Table bookings
+        first). Each one&apos;s own Help section says when it goes
         and which fields it has: for the table booking emails, Managing Bookings &gt; Booking emails.
       </P>
 
-      <H3>Getting started</H3>
+      <H3>Changing what an email says</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Go to <strong>Emails</strong> in the menu (mail icon). The <strong>Designs</strong> tab opens.</li>
         <li>
-          Every email works <strong>out of the box</strong>: until you save a design of your own it
-          uses its built-in design, and it is sent with the platform&apos;s SendGrid key until you set
-          up a provider in <strong>Settings</strong>.
+          Go to <strong>Emails</strong> in the menu (Brand &amp; web). Each email shows how it reads in the
+          inbox, and whether it has <strong>Your own words</strong> or the <strong>Standard words</strong>.
         </li>
         <li>
-          Pick an email, change its blocks, subject or inbox line, watch the preview, then
-          press <strong>Save</strong>. Nothing is saved until you do.
+          Tap one, <strong>Booking confirmed</strong> say. The email is on the right as the guest gets it; what
+          it says is on the left.
         </li>
         <li>
-          <strong>Look (every email)</strong>, at the top of the Email picker, changes the header
-          and footer round every guest email at once.
+          Change its subject, its inbox line or any part of it, and watch it change on the right.
+          Then press <strong>Save changes</strong>. Nothing is saved until you do: the bar says{' '}
+          <strong>Not saved yet</strong>, then <strong>Saved</strong>.
         </li>
         <li>
-          <strong>Send test</strong> sends what is on the screen to your own inbox, so you can see it
+          <strong>Send a test</strong> sends what is on the screen to your own inbox, so you can see it
           in your own mail app before guests do.
         </li>
       </ol>
+      <P>
+        Every email works without any of this: until you save words of your own, guests get the standard
+        ones, sent for you from Macaroonie&apos;s account.
+      </P>
+
+      <H3>What the list tells you</H3>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Whose words</strong>: Standard words, Your own words (every venue sends them), or{' '}
+          <strong>Own words at Soho</strong> when a venue has its own. <strong>Show the words sent at</strong>{' '}
+          shows the list for one venue.
+        </li>
+        <li>
+          <strong>What isn&apos;t going out</strong>: <strong>Not sent at Soho</strong> on the booking reminder where
+          reminders are switched off, and a red line at the top when a venue&apos;s own email service isn&apos;t set up,
+          with <strong>Set it up</strong>. With more than 12 venues, pick one to see this.
+        </li>
+        <li>How many failed in the last 7 days, with the way to Emails sent, which says why.</li>
+        <li>A part of the work that is switched off for your group, such as Gift vouchers, says so.</li>
+        <li>
+          <strong>The look</strong>, at the end, is what goes round every email: your logo at the top, your
+          details at the foot, and the fonts.
+        </li>
+      </ul>
 
       <H3>The 3 tabs</H3>
       <DataTable
         head={['Tab', 'What it does']}
         rows={[
-          ['Designs', 'Design each guest email and the look round them all, per location or for the whole group. Preview it on a computer or a phone, in light or dark, as plain text, and send yourself a test.'],
-          ['Settings', 'Choose the email provider (SendGrid, Postmark, Mailgun, SES, SMTP) for each location, the sender, reminder timing and what guests can do from their booking link. Keys and passwords are stored encrypted and never shown again: a saved one shows as "Saved, ends 1a2b". Leave the box empty to keep it, type a new one to replace it, or press Remove (then Save) to take it off.'],
-          ['Sent emails', 'What was sent, when, to whom, and whether it went or failed (and why). Test emails are listed too.'],
+          ['Emails', 'The list. Tap an email to change it, for the whole group or one venue. See it on a computer or a phone, in light or dark, or as words only, and send yourself a test.'],
+          ['Settings', 'For the venue in the bar at the top: who its emails come from, when the booking reminder goes, and what guests can do from their booking email. The service that sends them and your logo in the inbox are behind one button at the end. Keys and passwords are stored encrypted and never shown again: a saved one shows as "Saved, ends 1a2b". Leave the box empty to keep it, type a new one to replace it, or press Remove (then Save changes) to take it off.'],
+          ['Last 50 sent', 'The newest 50 emails from every venue, tests included. Emails sent, in the menu, has the older ones and says why any failed.'],
         ]}
       />
 
-      <H3>Picking an email and a location</H3>
+      <H3>One venue&apos;s own words</H3>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
-          <strong>Location</strong>: <strong>All locations</strong> edits the group&apos;s design,
-          which every location without one of its own uses. Pick a location to see the design it
-          uses and where it comes from: <strong>This location&apos;s own design</strong>,{' '}
-          <strong>This location uses the group&apos;s design</strong> or{' '}
-          <strong>This location uses the built-in design</strong>.
+          <strong>Whose words</strong>, at the top left of an email, says which it has. With{' '}
+          <strong>Every venue</strong> under Sent at you change your group&apos;s words, which every venue
+          without its own sends. Pick a venue there to see what it sends: its own words, your group&apos;s
+          or the standard ones.
         </li>
         <li>
-          <strong>Make one for this location</strong> copies the design the location uses into the
-          editor. Change it and press Save: it becomes that location&apos;s own, and the other
-          locations keep theirs.
+          <strong>Give Soho its own words</strong> copies what the venue sends into the editor. Change it and
+          press Save changes: they are that venue&apos;s own, and the other venues keep theirs.
+        </li>
+        <li>An email that is the same at every venue has no list of venues, and says so.</li>
+        <li>
+          Tap the email&apos;s name at the top to go straight to another, or the arrow for the list. The address
+          keeps the email and the venue, so a link from another page (or a bookmark) opens that email.
         </li>
         <li>
-          An email that is the same at every location has the Location picker switched off, and says so.
-        </li>
-        <li>
-          <strong>Email</strong>: Look (every email) first, then the emails under their headings.
-          The page keeps the email and location you picked in its address, so a link from another page
-          (or a bookmark) opens that email.
-        </li>
-        <li>
-          With changes not saved, picking another email, another location, the Look or another tab
+          With changes not saved, going to another email, another venue, the list or another page
           asks <strong>Leave without saving?</strong>: <strong>Keep editing</strong> or{' '}
           <strong>Leave without saving</strong>.
         </li>
         <li>
-          From 1015 px wide the blocks are on the left and the preview on the right. On a narrower
-          screen an <strong>Edit</strong> / <strong>Preview</strong> switch shows one at a time.
+          From 1015 px wide the words are on the left and the email on the right. On a narrower
+          screen <strong>Change it</strong> and <strong>See it</strong> show one at a time.
         </li>
       </ul>
 
       <H3>Blocks</H3>
       <P>
-        An email is a list of blocks, top to bottom. Tap a block to open its settings under it. Drag
+        <strong>In the email</strong> lists its blocks, top to bottom. Tap a block to open its settings under it. Drag
         the grip at its left (always shown) to move it, or use <strong>Move to</strong> in its
-        settings. <strong>Add block</strong> at the foot of each list offers the blocks that can go
-        there. <strong>Delete</strong> asks <strong>Are you sure?</strong> first. An email holds up
+        settings. <strong>Add a block</strong> at the foot of each list offers the blocks that can go
+        there. <strong>Delete</strong> asks first. An email holds up
         to 40 blocks, counting those inside sections.
       </P>
       <DataTable
@@ -123,8 +141,8 @@ export function Section() {
       <P>
         A colour is one of your brand&apos;s, from <strong>Brand &amp; theme</strong> (Primary,
         Accent, Text, Muted, Border, Card, Outer), or one of its own. Pick a brand colour and a change
-        in Brand &amp; theme changes every email with it; a location with its own look gets its own
-        colours. The font is Arial, the one every mail app has.
+        in Brand &amp; theme changes every email with it; a venue with its own Brand &amp; theme gets its own
+        colours. The font is Arial, the one every mail app has, unless the look asks for your brand&apos;s.
       </P>
 
       <H3>Text and fields</H3>
@@ -157,10 +175,10 @@ export function Section() {
           ['{year}', 'This year, for a copyright line.'],
           ['{site_link}', 'Your website\'s address (a link field).'],
           ['{privacy_link}', 'Your privacy policy page (a link field).'],
-          ['{venue_name}', 'The location\'s name (emails for one location).'],
-          ['{venue_address}', 'The location\'s address (emails for one location).'],
-          ['{venue_phone}', 'The location\'s phone number (emails for one location).'],
-          ['{venue_email}', 'The location\'s email address (emails for one location).'],
+          ['{venue_name}', 'The venue\'s name (emails about one venue). Listed as Location name.'],
+          ['{venue_address}', 'The venue\'s address (emails about one venue).'],
+          ['{venue_phone}', 'The venue\'s phone number (emails about one venue).'],
+          ['{venue_email}', 'The venue\'s email address (emails about one venue).'],
         ]}
       />
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
@@ -187,12 +205,12 @@ export function Section() {
         that box; a block&apos;s problems show at the top of its settings when you open it, and its row
         in the list carries a red (problem) or amber (warning) mark. The same checks run when you
         save, preview or send a test, so what saves is what guests get. An email over 90 KB is only
-        known once it is drawn: the warning shows under the size in the preview.
+        known once it is drawn: the warning shows above the email, under its inbox line.
       </P>
       <DataTable
         head={['Kind', 'Examples', 'What happens']}
         rows={[
-          ['Problem', 'A field the email doesn\'t have ("{gest_name} isn\'t a field in this email"); a link field where words go, or a words field as a link; a link that isn\'t an address; a picture that isn\'t https, isn\'t PNG, JPEG or GIF, or is another group\'s upload; an empty subject; the Details missing where the email needs it, or two of them; a section in a column; too many blocks.', 'Save stays off until it is put right. The preview keeps the last version without problems.'],
+          ['Problem', 'A field the email doesn\'t have ("{gest_name} isn\'t a field in this email"); a link field where words go, or a words field as a link; a link that isn\'t an address; a picture that isn\'t https, isn\'t PNG, JPEG or GIF, or is another group\'s upload; an empty subject; the Details missing where the email needs it, or two of them; a section in a column; too many blocks.', 'Save changes stays off until it is put right. The email on the right stays as it was before the last change.'],
           ['Warning', 'A picture with no words for it; a button with no link; a logo mail apps can\'t show; an email over 90 KB (Gmail cuts emails over 102 KB short; shown in the preview); a field the email should have, left out (a booking email with no manage link: guests couldn\'t change or cancel).', 'Shown, but the email can be saved.'],
         ]}
       />
@@ -200,7 +218,7 @@ export function Section() {
       <H3>Subject and inbox line</H3>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li><strong>Subject</strong>: up to 200 characters, fields allowed. It arrives as you typed it (&quot;Fish &amp; Chips&quot; stays Fish &amp; Chips).</li>
-        <li><strong>Inbox line (preheader)</strong>: up to 150 characters, shown after the subject in most inboxes. Left empty, the inbox shows the email&apos;s first words instead.</li>
+        <li><strong>Inbox line</strong>: up to 150 characters, the quiet line most inboxes show after the subject. Left empty, the inbox shows the email&apos;s first words instead.</li>
       </ul>
 
       <H3>Writing with Pepper</H3>
@@ -210,7 +228,7 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
-          <strong>Write the email with Pepper</strong>, in the bar at the top, writes the whole email:
+          <strong>Write with Pepper</strong>, in the bar at the top (<strong>Pepper</strong> on a smaller screen), writes the whole email:
           the subject, the inbox line and the words in every heading, text, button and footer. Ask
           for less and Pepper changes less: &quot;only the subject&quot; or &quot;make the heading
           shorter&quot; leaves the rest as it is.
@@ -240,10 +258,10 @@ export function Section() {
         </li>
         <li>
           <strong>Undo Pepper&apos;s words</strong> (<strong>Undo</strong> on a phone) puts your words back. It works until you save,
-          open another email or location, Pepper writes new words again or you close the line with
+          open another email or venue, Pepper writes new words again or you close the line with
           its X (while Pepper writes again the line stays, greyed out). If you
           changed Pepper&apos;s words afterwards, Undo takes those changes out too (the line says
-          so). Only <strong>Save</strong> saves.
+          so). Only <strong>Save changes</strong> saves.
         </li>
       </ul>
       <P>
@@ -286,9 +304,8 @@ export function Section() {
       </P>
       <P>
         There is no Pepper button when Pepper is switched off or not set up for your group (Pepper
-        &gt; Settings), when your role has no Pepper access or only View on Guest emails, on a
-        location that uses the group&apos;s design (press <strong>Make one for this
-        location</strong> first), and on the Look. Each time you press Write it counts towards your
+        &gt; Settings), when your role has no Pepper access or only View on Guest emails, at a
+        venue that sends the group&apos;s or the standard words (give it its own first), and on the look. Each time you press Write it counts towards your
         group&apos;s AI allowance and your own daily share of it; in Reports, Pepper&apos;s model
         requests lists it under What for as Writing a guest email&apos;s words.
       </P>
@@ -296,113 +313,117 @@ export function Section() {
       <H3>The look round every email</H3>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
-          <strong>Look (every email)</strong>, first in the Email picker, is the header and the
-          footer round every guest email: one look for the group. Each is a list of up to 12 blocks,
-          any block but the Details: a logo, a logo beside a line of text in a two-column section, a
-          footer, a divider.
+          <strong>The look</strong>, at the end of the list of emails, is what goes{' '}
+          <strong>At the top</strong> and <strong>At the foot</strong> of every guest email: one look for the group.
+          Each is a list of up to 12 blocks, any block but the Details: a logo, a logo beside a line of text in a
+          two-column section, a footer, a divider.
         </li>
         <li>
-          The built-in look: your logo, centred, at the top; at the foot the location&apos;s name and
-          address (your brand name for an email that is the same at every location), with your legal
+          The standard look: your logo, centred, at the top; at the foot the venue&apos;s name and
+          address (your brand name for an email that is the same at every venue), with your legal
           lines.
         </li>
         <li>
-          The look&apos;s colours follow each location&apos;s Brand &amp; theme. Picking a location
-          while editing the look only changes the preview: the look itself is the group&apos;s.
+          <strong>Fonts</strong>: Arial, or your brand&apos;s fonts, which Apple Mail, iPhones and a few others
+          show. The rest show Arial in their place.
         </li>
-        <li>Save saves the look; <strong>Use the built-in look</strong> goes back to the built-in one.</li>
+        <li>
+          The look&apos;s colours follow each venue&apos;s Brand &amp; theme. <strong>Shown in the colours of</strong>{' '}
+          only changes what you see on the right: the look itself is the group&apos;s.
+        </li>
+        <li>Save changes saves the look; <strong>Go back to the standard look</strong> takes yours off every email, and asks first.</li>
       </ul>
 
-      <H3>The preview</H3>
+      <H3>Seeing it as the guest does</H3>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
-          The preview is the email as it will be sent, drawn by the same code that sends it, from what
+          The email on the right is the email as it will be sent, drawn by the same code that sends it, from what
           is on the screen (saved or not) with example values. It follows your changes half a second
           after you stop typing.
         </li>
         <li>
-          <strong>Desktop</strong> (600 px) or <strong>Phone</strong> (375 px);{' '}
+          <strong>Computer</strong> (600 px wide) or <strong>Phone</strong> (375 px);{' '}
           <strong>Dark</strong> shows it in dark mode as Apple Mail draws it (Gmail and Outlook apps
-          may darken it their own way); <strong>Plain text</strong> shows the copy sent for mail apps
-          that don&apos;t show HTML.
+          may darken it their own way); <strong>Words only</strong> shows the plain copy sent for mail apps
+          that don&apos;t show pictures or colours.
         </li>
         <li>
-          Above it, the inbox line as a guest sees it (subject, inbox line) and the email&apos;s size,
-          for example &quot;15 KB of Gmail&apos;s 102&quot;.
+          Above it, how it shows in the inbox (its subject and inbox line). Under it, its size: Gmail cuts an
+          email short at 102 KB.
         </li>
-        <li>Links in the preview don&apos;t open, so it never leaves the page: send yourself a test to try them.</li>
+        <li>Its links don&apos;t open here, so it never leaves the page: send yourself a test to try them.</li>
       </ul>
 
       <H3>Sending a test</H3>
       <P>
-        <strong>Send test</strong> opens a row with your own email address filled in;{' '}
-        <strong>Send</strong> sends what is on the screen, saved or not, with the example values,
-        through the location&apos;s email settings (for All locations, or an email that is the same at
-        every location, the settings of the location that sends for the group). The subject starts
-        with <strong>[TEST]</strong>, and it is listed in Sent emails. Up to 20 tests an hour for the
-        group, tests sent at the same moment included. On the Look, the test is the look round the
-        first email.
+        <strong>Send a test</strong> opens a window with your own email address filled in;{' '}
+        <strong>Send the test</strong> sends what is on the screen, saved or not, with a made-up guest,
+        through the venue&apos;s email settings (for Every venue, or an email that is the same at
+        every venue, the settings of the venue that sends for the group). The subject starts
+        with <strong>[TEST]</strong>, and it is listed in Last 50 sent. Up to 20 tests an hour for the
+        group, tests sent at the same moment included. On the look, the test is the look round the
+        first email. If it can&apos;t be sent, the window says why.
       </P>
 
       <H3>Saving and going back</H3>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
-        <li><strong>Save</strong> saves the email&apos;s blocks, subject and inbox line together. It is off while there is nothing to save or a problem to put right.</li>
+        <li><strong>Save changes</strong> saves the email&apos;s blocks, subject and inbox line together. It is off while there is nothing to save or a problem to put right.</li>
         <li>
-          <strong>Reset</strong> asks twice (<strong>Are you sure? This can&apos;t be undone.</strong>),
-          then deletes the saved design: <strong>Reset to the built-in design</strong> for All
-          locations, <strong>Use the group&apos;s design</strong> for a location,{' '}
-          <strong>Use the built-in look</strong> for the look. After{' '}
-          <strong>Make one for this location</strong>, before it is saved, Reset is{' '}
-          <strong>Discard it</strong>: nothing saved is deleted, the location goes on using the
-          group&apos;s design (or the built-in).
+          <strong>Go back to the standard words</strong> (or <strong>to your group&apos;s words</strong>, for a venue),
+          under Whose words, asks first, then deletes the words you saved. Before a venue&apos;s own words are saved it
+          is <strong>Drop them</strong>: nothing saved is deleted, and the venue goes on sending what it did.
         </li>
       </ul>
 
       <H3>Who can design emails</H3>
       <P>
         The <strong>Guest emails</strong> permission (the Roles and access page) covers every guest
-        email. <strong>View</strong> opens the page, the designs, the preview and Sent emails, with a
-        View only notice; nothing can be changed. <strong>Manage</strong> saves and resets designs,
-        location designs and the look, sends tests and changes Settings, and adds pictures to the
+        email. <strong>View</strong> opens the page, every email as guests get it and what was sent, marked
+        View only; nothing can be changed. <strong>Manage</strong> changes the emails, a venue&apos;s own
+        words and the look, sends tests and changes Settings, and adds pictures to the
         Media library for the Picture and Logo blocks; with Pepper access as well, it has Pepper
         write the words (Writing with Pepper). Online ordering, Gift vouchers or Loyalty
         permission gives nothing here.
       </P>
 
-      <H3>Email providers</H3>
+      <H3>The service that sends them</H3>
       <P>
-        Each venue can use a different email provider. Configure it in the
-        <strong> Settings</strong> tab.
+        Most venues leave this as it is: Macaroonie&apos;s own account sends their emails. A venue with an
+        email account of its own sets it in <strong>Settings</strong>, behind{' '}
+        <strong>Email service and inbox logo</strong>.
       </P>
       <DataTable
-        head={['Provider', 'Setup']}
+        head={['Sent through', 'What it needs']}
         rows={[
-          ['SendGrid (default)', 'Works out of the box with the platform API key. Optionally add a per-venue key for dedicated sending.'],
-          ['Postmark',           'Recommended for transactional. Paste the Server API token from Postmark → Servers → your server → API Tokens. Strong deliverability, ~$15/10k emails, branded click tracking handled automatically (click.pstmrk.it with valid TLS).'],
-          ['Mailgun',            'Requires an API key + Mailgun domain (e.g. mg.yourdomain.com) per venue. PICK THE REGION (US or EU) — EU accounts silently 401 if you leave it on US.'],
-          ['AWS SES',            'Cheapest at scale. Uses AWS credentials + region. First-time use requires a one-off "production access" form to be approved by AWS (~24h).'],
-          ['SMTP',               'Any SMTP server — Gmail, Outlook, self-hosted. Enter host, port, username, password.'],
+          ['SendGrid', 'Nothing: with no key of its own, a venue\'s emails go out from Macaroonie\'s account. Add its own key to send from its own.'],
+          ['Postmark', 'The Server token, from Postmark > Servers > your server > API Tokens. Good at getting booking emails into the inbox.'],
+          ['Mailgun', 'A key and a Mailgun domain (e.g. mg.yourdomain.com) for each venue, and where the account is: one made in Europe only works with Europe chosen.'],
+          ['Amazon SES', 'An access key, its secret and a region. The cheapest for a lot of emails. Amazon asks you to apply before the first one (about a day).'],
+          ['Your own mail server', 'Any mail account: its server name, port, user name and password. Secure connection is on for port 465 and off for port 587.'],
         ]}
       />
-
-      <H3>Sender identity</H3>
       <P>
-        Set the <strong>From name</strong> (e.g. "Wingstop Covent Garden"),
-        <strong> From email</strong> (must be verified with your provider), and an
-        optional <strong>Reply-to</strong> address where guest replies land.
+        Until a service has what it needs, nothing goes out from that venue: the page says so in red, here and on the list.
+      </P>
+
+      <H3>Who they come from</H3>
+      <P>
+        In Settings: the <strong>Name guests see</strong> (e.g. &quot;Wingstop Covent Garden&quot;), the{' '}
+        <strong>Address they come from</strong> (one your email service has approved), and where{' '}
+        <strong>Replies go to</strong>.
       </P>
       <InfoBox type="warn">
-        If From email is not verified with your email provider, emails may be rejected
-        or land in spam. Check your provider's domain verification docs.
+        If your email service hasn&apos;t approved the address, emails may be refused
+        or land in spam. Its own help says how to approve a domain.
       </InfoBox>
 
       <H3>Reminders</H3>
       <P>
-        Reminders are sent automatically before each booking. Configure in Settings:
+        Reminders go by themselves before each booking. In Settings, for each venue:
       </P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
-        <li><strong>Enabled / disabled</strong> — toggle per venue.</li>
-        <li><strong>Hours before</strong> — slider from 1 to 72 hours (default 24h = 1 day before).</li>
+        <li><strong>Remind guests before their booking</strong>, on or off. Where it is off, the list says Not sent at that venue.</li>
+        <li><strong>Send it 24 hours before</strong>: from 1 to 72 hours. 24 is the day before.</li>
         <li>Each booking gets at most one reminder for each start time (tracked by <Mono>reminder_sent_at</Mono>).</li>
         <li>When the booking moves (staff change the time or day, or the guest does on the manage page), the reminder moves with it. One already sent goes again before the new time; one whose moment has already passed for the new time is not sent, since the change itself is the latest news.</li>
         <li>A booking made after its time has begun (staff can book a time that has started) gets no reminder.</li>
@@ -411,31 +432,30 @@ export function Section() {
         <li>If a booking is cancelled (or marked no-show) before the reminder fires, no reminder is sent. Only the cancellation email goes. If it is set back to confirmed before then, the reminder still goes.</li>
       </ul>
 
-      <H3>Guest permissions</H3>
-      <P>Control what guests can do from their manage page. Set in Settings:</P>
+      <H3>What guests can do from their booking email</H3>
+      <P>From the link in it, on their booking&apos;s own page. In Settings, for each venue:</P>
       <DataTable
-        head={['Setting', 'Default', 'What it does']}
+        head={['Setting', 'To begin with', 'What it does']}
         rows={[
-          ['Allow guests to modify', 'On',  'Guests can change date, time, or covers.'],
-          ['Allow guests to cancel', 'On',  'Guests can cancel their booking.'],
-          ['Cancel cutoff (hours)',  '2h',   'Guests cannot cancel within this many hours of the booking. E.g. 2h = can\'t cancel less than 2 hours before.'],
+          ['Change their booking', 'On', 'Guests can change the day, the time or how many they are.'],
+          ['Cancel their booking', 'On', 'Guests can cancel it.'],
+          ['They can cancel up to 2 hours before', '2', 'After that they have to ring you. 0 lets them cancel right up to the booking.'],
         ]}
       />
 
-      <H3>Sent emails log</H3>
+      <H3>Last 50 sent</H3>
       <P>
-        The <strong>Sent emails</strong> tab shows the last 50 deliveries with:
-        time, type, recipient, subject, and status. Test emails are there too, their type ending
-        in <Mono>_test</Mono>. Statuses:
+        The newest 50 emails: what each was, who to, when, and how it went. Test emails are there too, marked a test.
+        The words are the same on <strong>Emails sent</strong>:
       </P>
       <DataTable
-        head={['Status', 'Meaning']}
+        head={['It says', 'Meaning']}
         rows={[
-          ['Sent',    'Email delivered to the provider successfully.'],
-          ['Queued',  'In the queue, waiting to be processed.'],
-          ['Failed',  'Delivery failed — check the error message. The system will retry.'],
-          ['Bounced', 'Email bounced (invalid address, full inbox, etc).'],
-          ['Skipped', 'Not sent on purpose, the reason as the subject: a confirmation or change email for a booking that had started, or whose guest had arrived or was seated, when it was due (Not sent: guest is seated).'],
+          ['Sent',     'Handed to the email service, which delivers it.'],
+          ['Waiting',  'About to go.'],
+          ['Failed',   'It didn\'t go, with why under it. It is tried again by itself.'],
+          ['Bounced',  'The guest\'s mailbox sent it back: a wrong address, or a full mailbox.'],
+          ['Not sent', 'No longer needed, and why: a confirmation or change email for a booking that had started, or whose guest had arrived or was seated, when it was due (Not sent: guest is seated).'],
         ]}
       />
 
@@ -444,18 +464,18 @@ export function Section() {
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">Guests aren't receiving emails</p>
           <p className="text-sm text-muted-foreground">
-            Check the <strong>Sent emails</strong> tab for failed deliveries. Common causes:
-            invalid SendGrid API key, unverified sender domain, or the guest's email is
-            incorrect. A booking with no email (a walk-in, or one booked without one) gets no
+            Look at <strong>Emails sent</strong>, in the menu: Didn&apos;t arrive says which failed and why.
+            Usually the email service didn&apos;t accept its key, it hasn&apos;t approved the address your emails
+            come from, or the guest&apos;s address is misspelt. A booking with no email (a walk-in, or one booked without one) gets no
             emails at all; its booking shows <strong>No email</strong>.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
-          <p className="text-sm font-semibold">Save is greyed out</p>
+          <p className="text-sm font-semibold">Save changes is greyed out</p>
           <p className="text-sm text-muted-foreground">
             Either nothing has changed since the last save, or the email has a problem: it is shown
             in red under the subject or inbox line, or at the top of a block&apos;s settings (its row
-            is marked), and above the preview. A field name with a typo is the usual one: pick the
+            is marked), and above the email. A field name with a typo is the usual one: pick the
             field from the Field picker instead of typing it.
           </p>
         </div>
@@ -463,7 +483,7 @@ export function Section() {
           <p className="text-sm font-semibold">The email looks different in my mail app</p>
           <p className="text-sm text-muted-foreground">
             Mail apps draw emails their own way, dark mode most of all: Gmail and Outlook darken
-            an email by their own rules, Apple Mail as the Dark preview shows. Send yourself a test
+            an email by their own rules, Apple Mail as Dark shows. Send yourself a test
             and look at it in the apps your guests use. Gmail with a non-Google account puts two
             columns one above the other at every width.
           </p>
@@ -471,18 +491,16 @@ export function Section() {
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">Reminder didn't send</p>
           <p className="text-sm text-muted-foreground">
-            Check that <strong>Reminders</strong> are enabled in Settings for this venue.
-            Also verify Redis is running — reminders use BullMQ delayed jobs. If the booking
-            was created less than the reminder window ago, the reminder hasn't fired yet. A booking
-            made or moved inside the reminder window gets no reminder at all.
+            Check that <strong>Remind guests before their booking</strong> is on in Settings for this venue: where it
+            is off, the list of emails says so. A booking made or moved closer than that many hours before gets no
+            reminder at all, and one further off hasn&apos;t had its turn yet.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">Guest can't modify or cancel from the email link</p>
           <p className="text-sm text-muted-foreground">
-            Check <strong>Settings → Guest self-service</strong>. If "Allow guests to modify" or
-            "Allow guests to cancel" is off, those buttons won't appear on the manage page.
-            Also check the cancel cutoff (guests can't cancel within the cutoff window), and that
+            In Settings, look under <strong>What guests can do from their booking email</strong>. With one of them
+            off, its button isn&apos;t on the guest&apos;s page. Check how long before they can still cancel, and that
             the email still has its manage link: a button or a link to the manage link field.
           </p>
         </div>
@@ -490,17 +508,17 @@ export function Section() {
           <p className="text-sm font-semibold">Emails going to spam</p>
           <p className="text-sm text-muted-foreground">
             Make sure your sending domain has SPF, DKIM, and DMARC records configured with
-            your email provider. Use a professional From email (not a free Gmail/Yahoo address).
-            Check your provider's domain authentication docs.
+            your email service. Send from an address of your own (not a free Gmail or Yahoo one).
+            Your email service&apos;s own help says how.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">Logo next to the sender in Gmail / Apple Mail</p>
           <p className="text-sm text-muted-foreground">
             Inbox avatars use <strong>BIMI</strong>, not an image inside the email.
-            Go to <strong>Emails → Settings → Inbox logo</strong>, upload a square SVG
-            (solid background), then add the TXT record it shows at the DNS host for your
-            From domain. You also need DMARC at <Mono>p=quarantine</Mono> or <Mono>p=reject</Mono>.
+            In Emails, Settings, open <strong>Email service and inbox logo</strong> and choose a square SVG
+            (plain background). Then add the TXT record it shows at the DNS host for the domain your emails
+            come from. You also need DMARC at <Mono>p=quarantine</Mono> or <Mono>p=reject</Mono>.
             Gmail and Apple Mail additionally require a Verified Mark Certificate (VMC)
             from DigiCert or Entrust. Yahoo and Fastmail show the logo without a VMC.
           </p>

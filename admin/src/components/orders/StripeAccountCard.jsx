@@ -24,9 +24,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, AlertTriangle, ExternalLink, Loader2, RefreshCw, Unlink, KeyRound, Trash2 } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, ExternalLink, Loader2, RefreshCw, Unlink, KeyRound } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { Ask, Btn, Chip, ErrorNote, Field, Note, btnCls, inputCls } from '@/components/kit'
 
 const STALE_MS = 5 * 60_000
 
@@ -99,24 +101,24 @@ export default function StripeAccountCard({ module = 'web_ordering_setup', purpo
   const error = refresh.error || connect.error || unlink.error
   const what = WHAT[purpose] || WHAT.ordering
 
-  if (q.isLoading) return <div className="rounded-lg border p-4"><Loader2 className="w-4 h-4 animate-spin" /></div>
-  if (q.error) return <p className="text-sm text-destructive">{q.error.message}</p>
+  if (q.isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
+  if (q.error) return <ErrorNote error={q.error} />
 
   if (own) {
     return <OwnAccount s={s} what={what} purpose={purpose} canChange={canChange} refresh={refresh} setData={setData} />
   }
 
   return (
-    <div className="rounded-lg border p-4 space-y-3" data-testid="stripe-account" data-mode="connect">
+    <div className="rounded-lg border bg-background p-4 space-y-3" data-testid="stripe-account" data-mode="connect">
       <div className="flex items-start gap-3">
         <StatusIcon ready={s.ready} partly={s.connected} />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold" data-testid="stripe-account-state">{headline(s)}</p>
-          <p className="text-xs text-muted-foreground mt-0.5">{explain(s, what)}</p>
+          <p className="text-sm text-muted-foreground mt-0.5">{explain(s, what)}</p>
           {s.connected && (
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="text-sm text-muted-foreground mt-1">
               {s.account_name ? <span className="font-medium text-foreground">{s.account_name}</span> : null}
-              {s.account_name ? ' · ' : ''}<span className="font-mono break-all">{s.account_id}</span>
+              {s.account_name ? ', ' : ''}<span className="font-mono break-all">{s.account_id}</span>
               {s.mode === 'test' && <TestBadge />}
             </p>
           )}
@@ -124,57 +126,38 @@ export default function StripeAccountCard({ module = 'web_ordering_setup', purpo
       </div>
 
       {!s.platform_ready && (
-        <p className="text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2" data-testid="stripe-platform-off">
+        <Note testid="stripe-platform-off">
           Stripe isn't switched on for this platform yet: a platform admin adds Stripe's keys on the{' '}
           <Link to="/platform?tab=payments" className="underline">Platform page, Payments</Link>.
-        </p>
+        </Note>
       )}
 
       {s.connected && s.charges_enabled && purpose !== 'terminal' && s.fee_percent > 0 && (
-        <p className="text-xs text-muted-foreground" data-testid="stripe-fee">
+        <p className="text-sm text-muted-foreground" data-testid="stripe-fee">
           The platform fee ({s.fee_percent}% of each {purpose === 'vouchers' ? 'voucher sale' : 'online order, not of tips'}) is taken from each payment by Stripe; refunds give it back.
         </p>
       )}
 
       <Domains s={s} purpose={purpose} />
 
-      {error && <p className="text-sm text-destructive" data-testid="stripe-error">{error.message}</p>}
+      {error && <div data-testid="stripe-error"><ErrorNote error={error} /></div>}
 
       <div className="flex flex-wrap gap-2">
         {canChange && s.platform_ready && (!s.connected || !s.charges_enabled || !s.details_submitted) && (
-          <button type="button" onClick={() => connect.mutate()} disabled={busy} data-testid="stripe-connect"
-            className="min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-semibold touch-manipulation disabled:opacity-40">
-            {connect.isPending ? 'Opening Stripe…' : s.connected ? 'Continue on Stripe' : 'Connect Stripe'}
-          </button>
+          <Btn kind="main" onClick={() => connect.mutate()} busy={connect.isPending} disabled={busy} data-testid="stripe-connect">{s.connected ? 'Carry on at Stripe' : 'Connect Stripe'}</Btn>
         )}
         {s.connected && (
-          <button type="button" onClick={() => refresh.mutate()} disabled={busy} data-testid="stripe-refresh"
-            className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-40">
-            <RefreshCw className={'w-4 h-4' + (refresh.isPending ? ' animate-spin' : '')} /> Check again
-          </button>
+          <Btn onClick={() => refresh.mutate()} busy={refresh.isPending} disabled={busy} data-testid="stripe-refresh"><RefreshCw className="w-4 h-4" /> Check again</Btn>
         )}
         {s.connected && s.charges_enabled && <DashboardLink s={s} />}
         {canChange && s.connected && !confirmUnlink && (
-          <button type="button" onClick={() => setConfirmUnlink(true)} disabled={busy} data-testid="stripe-unlink"
-            className="min-h-[48px] px-3 rounded-md border text-sm text-destructive inline-flex items-center gap-1.5 touch-manipulation">
-            <Unlink className="w-4 h-4" /> Unlink
-          </button>
+          <Btn onClick={() => { unlink.reset(); setConfirmUnlink(true) }} disabled={busy} data-testid="stripe-unlink"><Unlink className="w-4 h-4" /> Disconnect</Btn>
         )}
       </div>
 
       {confirmUnlink && (
-        <div className="rounded-md border border-destructive/40 bg-red-50 p-3 space-y-2" data-testid="stripe-unlink-confirm">
-          <p className="text-sm">
-            Unlink this Stripe account? Card (Stripe) disappears from checkout and Stripe card machines on this account stop working.
-            The account itself, and its payments, stay at Stripe.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => unlink.mutate()} disabled={busy} data-testid="stripe-unlink-yes"
-              className="min-h-[48px] px-4 rounded-md bg-destructive text-white text-sm font-semibold touch-manipulation">Yes, unlink</button>
-            <button type="button" onClick={() => setConfirmUnlink(false)}
-              className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation">Keep it</button>
-          </div>
-        </div>
+        <Ask title="Disconnect this Stripe account?" text="Paying by card goes from checkout, and Stripe card machines on this account stop working. The account and its payments stay at Stripe."
+          yes="Yes, disconnect it" no="Keep it" busy={unlink.isPending} onYes={() => unlink.mutate()} onNo={() => setConfirmUnlink(false)} testid="stripe-unlink" />
       )}
     </div>
   )
@@ -214,7 +197,7 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
   const waitingForStripe = !s.ready && o.saved && !keyRefused && o.charges_off && o.mode === 'live'
 
   return (
-    <div className="rounded-lg border p-4 space-y-3" data-testid="stripe-account" data-mode="own">
+    <div className="rounded-lg border bg-background p-4 space-y-3" data-testid="stripe-account" data-mode="own">
       <div className="flex items-start gap-3">
         <StatusIcon ready={s.ready} partly={o.saved} />
         <div className="min-w-0 flex-1">
@@ -224,15 +207,15 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
               : waitingForStripe ? 'Stripe can\'t take payments on your account yet'
               : o.saved ? 'Your Stripe account needs its keys again' : 'Add your own Stripe account'}
           </p>
-          <p className="text-xs text-muted-foreground mt-0.5" data-testid="stripe-own-note">
+          <p className="text-sm text-muted-foreground mt-0.5" data-testid="stripe-own-note">
             The platform has set your group to take card payments on its own Stripe account, not through Macaroonie.
             {' '}Payments, refunds, payouts and disputes are all in your own Stripe dashboard, and no platform fee is taken.
             {!o.saved && <> Add your account&apos;s keys to turn on {what}.</>}
           </p>
           {o.saved && (
-            <p className="text-xs text-muted-foreground mt-1" data-testid="stripe-own-account">
+            <p className="text-sm text-muted-foreground mt-1" data-testid="stripe-own-account">
               {o.account_name ? <span className="font-medium text-foreground">{o.account_name}</span> : null}
-              {o.account_name ? ' · ' : ''}<span className="font-mono break-all">{o.account_id}</span>
+              {o.account_name ? ', ' : ''}<span className="font-mono break-all">{o.account_id}</span>
               {o.mode === 'test' && <TestBadge />}
             </p>
           )}
@@ -240,18 +223,18 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
       </div>
 
       {keyRefused && (
-        <p className="text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2" data-testid="stripe-own-key-refused">
+        <Note testid="stripe-own-key-refused">
           Stripe doesn&apos;t accept your group&apos;s saved secret key any more (it may have been rolled in your Stripe dashboard), so {what} stay off.
-          {' '}Add your keys again: <strong>Change keys</strong>{canChange ? '' : ' (an owner or admin)'}, with the new secret key from Developers, API keys.
-        </p>
+          {' '}Add your keys again: <strong>Change the keys</strong>{canChange ? '' : ' (an owner or admin)'}, with the new secret key from Developers, API keys.
+        </Note>
       )}
 
       {o.saved && o.charges_off && !keyRefused && (
-        <p className="text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2" data-testid="stripe-own-charges-off">
+        <Note testid="stripe-own-charges-off">
           {o.mode === 'live'
             ? <>Stripe says this account can&apos;t take payments yet, so {what} stay off. Finish activating it in your Stripe dashboard (business details, bank account), then press Check again.</>
             : <>Test payments work. Stripe hasn&apos;t activated this account for real payments yet: finish that in your Stripe dashboard before you change to live keys.</>}
-        </p>
+        </Note>
       )}
 
       {o.saved && (
@@ -272,76 +255,46 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
       <Domains s={s} purpose={purpose} />
 
       {showForm && (
-        <form className="space-y-3 rounded-md border bg-muted/30 p-3" data-testid="stripe-own-form"
+        <form className="space-y-4 rounded-lg bg-muted p-4" data-testid="stripe-own-form"
           onSubmit={e => { e.preventDefault(); if (secret.trim() && publishable.trim()) save.mutate() }}>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             In your Stripe dashboard: Developers, API keys. Use live keys to take real payments (test keys for trying it out); both must be from the same account.
             {' '}A restricted key works too: give it Account read, and write for PaymentIntents, Refunds, Webhook endpoints, Payment method domains and, for card machines, Terminal.
             {' '}We check the keys with Stripe and set up payment notices on your account. The keys are stored locked and never shown again.
           </p>
-          <label className="block">
-            <span className="text-sm font-medium">Secret key</span>
+          <Field label="Secret key">
             <input type="password" autoComplete="off" spellCheck={false} value={secret} onChange={e => setSecret(e.target.value)}
-              placeholder="sk_live_… or rk_live_…" data-testid="stripe-own-secret"
-              className="mt-1 w-full h-12 rounded-md border bg-background px-3 text-sm font-mono touch-manipulation" />
-          </label>
-          <label className="block">
-            <span className="text-sm font-medium">Publishable key</span>
+              placeholder="sk_live_ or rk_live_" data-testid="stripe-own-secret" className={cn(inputCls, 'font-mono')} />
+          </Field>
+          <Field label="Publishable key">
             <input type="text" autoComplete="off" spellCheck={false} value={publishable} onChange={e => setPublishable(e.target.value)}
-              placeholder="pk_live_…" data-testid="stripe-own-publishable"
-              className="mt-1 w-full h-12 rounded-md border bg-background px-3 text-sm font-mono touch-manipulation" />
-          </label>
+              placeholder="pk_live_" data-testid="stripe-own-publishable" className={cn(inputCls, 'font-mono')} />
+          </Field>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || !secret.trim() || !publishable.trim()} data-testid="stripe-own-save"
-              className="min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-semibold inline-flex items-center gap-2 touch-manipulation disabled:opacity-40">
-              {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-              {save.isPending ? 'Checking with Stripe…' : 'Check and save keys'}
-            </button>
-            {editing && (
-              <button type="button" onClick={() => { setEditing(false); setSecret(''); setPublishable(''); save.reset() }}
-                className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation">Cancel</button>
-            )}
+            <Btn kind="main" type="submit" busy={save.isPending} disabled={busy || !secret.trim() || !publishable.trim()} data-testid="stripe-own-save"><KeyRound className="w-4 h-4" /> Check and save the keys</Btn>
+            {editing && <Btn onClick={() => { setEditing(false); setSecret(''); setPublishable(''); save.reset() }}>Cancel</Btn>}
           </div>
         </form>
       )}
 
-      {error && <p className="text-sm text-destructive" data-testid="stripe-error">{error.message}</p>}
+      {error && <div data-testid="stripe-error"><ErrorNote error={error} /></div>}
 
       {o.saved && !editing && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => refresh.mutate()} disabled={busy} data-testid="stripe-refresh"
-            className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-40">
-            <RefreshCw className={'w-4 h-4' + (refresh.isPending ? ' animate-spin' : '')} /> Check again
-          </button>
+          <Btn onClick={() => refresh.mutate()} busy={refresh.isPending} disabled={busy} data-testid="stripe-refresh"><RefreshCw className="w-4 h-4" /> Check again</Btn>
           <DashboardLink s={s} />
           {canChange && (
-            <button type="button" onClick={() => { setEditing(true); setConfirmRemove(false) }} disabled={busy} data-testid="stripe-own-change"
-              className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 touch-manipulation">
-              <KeyRound className="w-4 h-4" /> Change keys
-            </button>
+            <Btn onClick={() => { setEditing(true); setConfirmRemove(false) }} disabled={busy} data-testid="stripe-own-change"><KeyRound className="w-4 h-4" /> Change the keys</Btn>
           )}
           {canChange && !confirmRemove && (
-            <button type="button" onClick={() => setConfirmRemove(true)} disabled={busy} data-testid="stripe-own-remove"
-              className="min-h-[48px] px-3 rounded-md border text-sm text-destructive inline-flex items-center gap-1.5 touch-manipulation">
-              <Trash2 className="w-4 h-4" /> Remove keys
-            </button>
+            <Btn kind="quiet" onClick={() => { remove.reset(); setConfirmRemove(true) }} disabled={busy} data-testid="stripe-own-remove">Remove the keys</Btn>
           )}
         </div>
       )}
 
       {confirmRemove && (
-        <div className="rounded-md border border-destructive/40 bg-red-50 p-3 space-y-2" data-testid="stripe-own-remove-confirm">
-          <p className="text-sm">
-            Remove your Stripe keys? Card payments online, deposits, gift voucher sales and Stripe card machines stop until keys are added again.
-            Payments already taken stay in your Stripe account.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => remove.mutate()} disabled={busy} data-testid="stripe-own-remove-yes"
-              className="min-h-[48px] px-4 rounded-md bg-destructive text-white text-sm font-semibold touch-manipulation">Yes, remove them</button>
-            <button type="button" onClick={() => setConfirmRemove(false)}
-              className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation">Keep them</button>
-          </div>
-        </div>
+        <Ask title="Remove your Stripe keys?" text="Card payments online, deposits, gift voucher sales and Stripe card machines stop until keys are added again. Payments already taken stay in your Stripe account."
+          yes="Yes, remove them" no="Keep them" busy={remove.isPending} onYes={() => remove.mutate()} onNo={() => setConfirmRemove(false)} testid="stripe-own-remove" />
       )}
     </div>
   )
@@ -350,10 +303,10 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
 function Domains({ s, purpose }) {
   if (purpose === 'terminal' || !s.ready || !s.domains?.length) return null
   return (
-    <ul className="text-xs text-muted-foreground space-y-0.5" data-testid="stripe-domains">
+    <ul className="text-sm text-muted-foreground space-y-0.5" data-testid="stripe-domains">
       {s.domains.map(d => (
         <li key={d.domain}>
-          Apple Pay / Google Pay on <span className="font-mono">{d.domain}</span>: {d.ok ? 'ready' : 'not set up (' + (d.error || 'refused') + ')'}
+          Apple Pay and Google Pay on <span className="font-mono">{d.domain}</span>: {d.ok ? 'ready' : 'not set up (' + (d.error || 'refused') + ')'}
         </li>
       ))}
     </ul>
@@ -362,15 +315,12 @@ function Domains({ s, purpose }) {
 
 function DashboardLink({ s }) {
   return (
-    <a href={s.dashboard_url} target="_blank" rel="noreferrer"
-      className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 touch-manipulation">
-      Stripe dashboard <ExternalLink className="w-3.5 h-3.5" />
-    </a>
+    <a href={s.dashboard_url} target="_blank" rel="noreferrer" className={btnCls()}>Stripe dashboard <ExternalLink className="w-4 h-4" /></a>
   )
 }
 
 function TestBadge() {
-  return <span className="ml-2 rounded bg-amber-100 text-amber-800 px-1.5 py-0.5 text-[11px] font-medium">Test mode</span>
+  return <Chip tone="due" className="ml-2">Test mode</Chip>
 }
 
 function StatusIcon({ ready, partly }) {

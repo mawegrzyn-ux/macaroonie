@@ -1776,13 +1776,13 @@ function TenantLegalSection({ tenantSite }) {
         {names && (
           <div className="pt-2 border-t space-y-1 text-xs" data-testid="legal-names">
             <p><span className="text-muted-foreground">Legal name on these pages: </span><strong>{names.legal.name}</strong></p>
-            {legalUsing && <p className="text-muted-foreground">{legalUsing}. Add your company's own name in <Link to="/settings" className="underline">Settings, Your business</Link>.</p>}
+            {legalUsing && <p className="text-muted-foreground">{legalUsing}. Add your company's own name in <Link to="/settings?tab=business" className="underline">Settings, Your business</Link>.</p>}
             <p className="text-muted-foreground">
               The pages say {'{legal_name}'} and {'{brand}'} where the names go, filled in each time they are shown, so a name change shows without making them again.
             </p>
             {!names.details?.privacy_email && (
               <p className="text-amber-700" data-testid="legal-no-email">
-                Your Privacy page has no address to write to. Add a privacy contact email in <Link to="/settings" className="underline">Settings, Your business</Link>, then make fresh copies.
+                Your Privacy page has no address to write to. Add a privacy contact email in <Link to="/settings?tab=business" className="underline">Settings, Your business</Link>, then make fresh copies.
               </p>
             )}
           </div>

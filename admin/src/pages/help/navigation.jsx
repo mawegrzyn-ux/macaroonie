@@ -94,8 +94,8 @@ export function Section() {
       <P>
         Each page comes with standard words. To write your own (your group&apos;s name for a
         job, a note on who uses the page), open <strong>Side menu</strong>, tap the pencil on a
-        row and type in <strong>Description</strong>. The counter shows how much room is left,
-        and Save waits while the text is over 260 characters. Leave the box empty, or tap{' '}
+        row and type in <strong>What it is for</strong>. The counter shows how much room is left,
+        and Save changes waits while the text is over 260 characters. Leave the box empty, or tap{' '}
         <strong>Use the standard words</strong>, to go back to the standard description.
         A section can have a description as well; it shows at the top of the section&apos;s panel and under it in More, and
         the search doesn&apos;t look in it (it would match every page in the section).
@@ -128,7 +128,7 @@ export function Section() {
         same permission as the page it came out of (Store tech, Menu screens, Menus, Website).
         A group whose menu had been changed got each new entry straight after the page it
         belongs with; if that page had been taken out of your menu, add the entry on the
-        Side menu page with <strong>Add link</strong>.
+        Side menu page with <strong>Add a page</strong>.
       </P>
       <H3>Links that open a page at a venue, day or week</H3>
       <P>
@@ -199,26 +199,51 @@ export function Section() {
         The standard menu replaced every group&apos;s menu once, in October 2026 (changes made on this page
         before then went, and the menu went back to the side). In October 2026 the Store tech section
         replaced the Till setup link (whose tabs are now its pages) and took Menu screens from Menus; other
-        changes made here were kept. <strong>Reset to defaults</strong> on this page brings the standard menu
-        back at any time.
+        changes made here were kept. <strong>Put the standard menu back</strong>, at the foot of this page, does that
+        at any time: type RESET first, as your group&apos;s own names, order and what you hid are lost.
       </P>
       <H3>Arranging the menu</H3>
       <P>
-        The Side menu page shows the current menu as an outline: sections and links,
-        nested as deep as you like. Use the arrow buttons on each row to move an item up or
-        down, indent it under the item above, or outdent it back out. <strong>Add section</strong>
-        and <strong>Add link</strong> create new items. The first sections have the keys on the rail, up to eight
-        on a tall screen; the rest are under More, so put the ones used every day first. When you add a link, picking its page from the list
-        also fills in a sensible icon and permission automatically.
+        <strong>Side menu</strong> (More, then Admin) has your sections on the left, in the order of the keys, and the
+        section you tap on the right, as its panel shows it. Everything you do here changes the menu for everyone in the
+        group straight away: watch the keys at the left of the screen.
       </P>
-      <H3>Per-item controls</H3>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Put them in order</strong>: drag a section or a page by the dots at its left. The first sections have a
+          key, up to eight on a tall screen, and the rest are under More: put the ones used every day first.
+        </li>
+        <li>
+          <strong>Move a page to another section</strong>: drag it onto the section&apos;s name. To put a page under another
+          page, tap its pencil and choose the page in <strong>Where it goes</strong>.
+        </li>
+        <li>
+          <strong>Rename one</strong>: tap its pencil and change <strong>Name on the menu</strong>. The search still finds it
+          by its old words.
+        </li>
+        <li>
+          <strong>Hide one</strong>: tap its pencil and tick the roles under <strong>Hide it from</strong>. Its row then says{' '}
+          <strong>Hidden from Host</strong>. That only takes it off their menu; what a role may open is set in Roles and access.
+        </li>
+        <li>
+          <strong>Add a page</strong> puts a page on the menu (the ones not on it yet come first in the list), with its
+          usual name, picture and words. <strong>Add a section</strong> makes a new section; it shows once it has a page in it.
+        </li>
+        <li>
+          <strong>Take one off</strong> with the bin. Nobody finds the page on the menu or by searching any more, until you add
+          it again. Taking a section off takes its pages with it: the question names them.
+        </li>
+      </ul>
+      <H3>What you can set on each</H3>
       <DataTable
-        head={['Control', 'Effect']}
+        head={['Setting', 'What it does']}
         rows={[
-          ['Icon', 'On the key of a section, and beside a page. A section left without one has the standard icon for its name.'],
-          ['Description', 'What the entry is for, 260 characters at most. Shown under its name in the menu and the search, and searched. Empty uses the page\'s standard words.'],
-          ['Module gate', 'Ties the item to an existing module permission — hidden automatically for any role without access, same as today.'],
-          ['Hide for specific roles', 'An extra hide on top of the module gate — hide an otherwise-permitted item from just one or two roles without touching their permissions.'],
+          ['Name on the menu', 'What it is called on the menu, the key and in the search.'],
+          ['Where it goes', 'Its section, a page to be under, or on its own with a key.'],
+          ['What it is for', '260 characters at most. Shown under its name in the menu and the search, and searched. Empty uses the page\'s standard words.'],
+          ['Hide it from', 'Roles that don\'t see it, though they could open it.'],
+          ['Picture', 'On the key of a section, and beside a page. Choose one, or find one by a word: pizza, truck. A section without one has the standard picture for its name.'],
+          ['Shown to people who can use', 'Someone whose role can\'t open that part of the app doesn\'t see the entry. Choosing a page sets this for you.'],
         ]}
       />
     </section>

@@ -39,7 +39,7 @@ import { officeOrigin } from '../../services/platformHost.js'
 import { navTreeFor, navLinksOf } from '../../services/navTree.js'
 import { searchHelp } from '../helpIndex.js'
 import { DateStr, VenueText, venueFor, mondayOf, shortDate } from './util.js'
-import { findObjects } from '../../../../shared/registry/index.js'
+import { findObjects, listLink } from '../../../../shared/registry/index.js'
 import { FORMS } from '../../../../shared/forms.js'
 import { CUSTOM_OBJECTS, TYPE_LABELS } from '../../../../shared/customFields.js'
 import { withTenant } from '../../config/db.js'
@@ -364,7 +364,7 @@ export const generalTools = [
       }
       const out = {
         object: o.label,
-        ...(page && has(page.module ? [page.module] : [], 'view') ? { page: page.label, ...link(page.label, o.page) } : {}),
+        ...(page && has(page.module ? [page.module] : [], 'view') ? { page: page.label, ...link(page.label, listLink(o)) } : {}),
         ...(o.open ? { opens_one: 'open_page opens its page at a ' + o.open.with.join(', ') } : {}),
         ...(can.length ? { you_can: can } : {}),
         ...(cant.length ? { you_cant: cant } : {}),

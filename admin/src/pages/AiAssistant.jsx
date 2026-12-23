@@ -1,64 +1,68 @@
 // src/pages/AiAssistant.jsx
 //
-// AI assistant (/ai, module ai_assistant, migration 148). Tabs:
+// Pepper (/ai, module ai_assistant, migration 148). Tabs, in the address
+// (?tab=):
 //   Chat      the staff assistant, with earlier chats (ChatView)
 //   Connect   MCP addresses for AI apps, and the person's access tokens
-//   Settings  which AI features are on, this month's usage and each person's,
-//             each person's daily share, how long chats are kept (manage)
-//   Activity  every booking change made through AI (manage)
+//   Settings  this month's use, which AI features are on, each person's daily
+//             share, how long chats are kept, who uses it (manage)
+//   Activity  every change made through AI, guests' too (manage)
+// The page's words are components/ai/pepperWords.js.
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import {
-  Sparkles, Plus, Copy, Check, Loader2, KeyRound, Trash2, CircleAlert, History, Mail,
-} from 'lucide-react'
+import { Sparkles, Plus, Copy, Check as Tick, Loader2, History, Mail, ListChecks, Zap, ChevronDown, ChevronRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
+import { inRole } from '@/components/InRole'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import ChatView, { useAiStatus } from '@/components/ai/ChatView'
 import { ConversationList, useRememberedConversation } from '@/components/ai/AssistantDrawer'
+import { fromWords, noChat, pepperSentence, plural, startsAgain, usedPct } from '@/components/ai/pepperWords'
+import { venueClock } from '@/components/bookings/venueTime'
+import {
+  Btn, Check, Chip, ConfirmDelete, EmptyPage, ErrorNote, Field, Modal, Note, PageHeader, PageLink, Pick, SaveRow, Section, Switch, Tabs,
+  btnCls, inputCls,
+} from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { CHANNEL_LABELS, ACTION_LABELS as TOOL_LABELS } from '@shared/pepperActions.js'
+import { ACTION_LABELS as TOOL_LABELS } from '@shared/pepperActions.js'
 import { PICTURE_WINDOW_MINUTES, PICTURES_PER_PERSON_MAX, PICTURES_PER_DAY_MAX } from '@shared/imageMakers.js'
 
-export default function AiAssistant() {
+const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
+
+function AiAssistant() {
   const api = useApi()
-  const [tab, setTab] = useState('chat')
+  const leave = useLeaveQuestion()
+  const [params, setParams] = useSearchParams()
   const { data: status } = useAiStatus()
-  const { data: info } = useQuery({ queryKey: ['ai-settings'], queryFn: () => api.get('/ai/settings') })
+  const { data: info, error } = useQuery({ queryKey: ['ai-settings'], queryFn: () => api.get('/ai/settings') })
   const canManage = !!info?.can_manage
   const tabs = [
-    ['chat', 'Chat'],
-    ['connect', 'Connect'],
-    ...(canManage ? [['settings', 'Settings'], ['activity', 'Activity']] : []),
+    { key: 'chat', label: 'Chat' },
+    { key: 'connect', label: 'Connect' },
+    ...(canManage ? [{ key: 'settings', label: 'Settings' }, { key: 'activity', label: 'Activity' }] : []),
   ]
+  const tab = tabs.some(t => t.key === params.get('tab')) ? params.get('tab') : 'chat'
+  // Settings may hold changes not saved: the office's question asks first.
+  const setTab = t => leave(() => setParams(t === 'chat' ? {} : { tab: t }, { replace: true }))
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 h-14 border-b shrink-0 bg-background">
-        <div className="min-w-0">
-          <h1 className="font-semibold flex items-center gap-2"><Sparkles className="w-4 h-4" /> {ASSISTANT_NAME}</h1>
-          <p className="text-xs text-muted-foreground truncate">Your assistant for every part of the app, here, on your phone and in AI apps</p>
-        </div>
-        <div className="flex items-center gap-1 rounded-md border p-0.5 overflow-x-auto">
-          {tabs.map(([k, label]) => (
-            <button key={k} type="button" onClick={() => setTab(k)}
-              className={cn('px-3 py-1.5 text-sm font-medium rounded touch-manipulation min-h-[40px] whitespace-nowrap',
-                tab === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {tab === 'chat' && <ChatTab status={status} />}
-      {tab !== 'chat' && (
-        <div className="flex-1 overflow-y-auto">
-          <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-4">
-            {tab === 'connect'  && <ConnectTab info={info} />}
-            {tab === 'settings' && canManage && <SettingsTab info={info} />}
-            {tab === 'activity' && canManage && <ActivityTab />}
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title={ASSISTANT_NAME} says={pepperSentence(status, info, { chat: tab === 'chat' })}>
+        <Tabs value={tab} tabs={tabs} onChange={setTab} />
+      </PageHeader>
+      {tab === 'chat' ? <ChatTab status={status} onSettings={canManage ? () => setTab('settings') : null} /> : (
+        <div key={tab} className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+          <div className="max-w-4xl space-y-4">
+            {!info ? (error ? <ErrorNote error={error} /> : <Spinner />) : (
+              <>
+                {tab === 'connect' && <ConnectTab info={info} />}
+                {tab === 'settings' && <SettingsTab info={info} />}
+                {tab === 'activity' && <ActivityTab />}
+              </>
+            )}
           </div>
         </div>
       )}
@@ -66,64 +70,38 @@ export default function AiAssistant() {
   )
 }
 
-function Card({ title, children, className }) {
-  return (
-    <section className={cn('rounded-lg border bg-background overflow-hidden', className)}>
-      <div className="px-4 py-3 section-head font-semibold text-sm">{title}</div>
-      <div className="p-4 space-y-3">{children}</div>
-    </section>
-  )
-}
-
 // ── Chat ────────────────────────────────────────────────
 
-function ChatTab({ status }) {
+function ChatTab({ status, onSettings }) {
   const [conversationId, setConversationId, chatKey] = useRememberedConversation()
   const [showList, setShowList] = useState(false)
-
-  if (status && !status.can_chat) {
+  const none = noChat(status)
+  if (none) {
     return (
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-xl mx-auto rounded-lg border bg-background p-6 text-center space-y-2">
-          <Sparkles className="w-8 h-8 mx-auto text-muted-foreground" />
-          <p className="font-medium">The assistant isn't available</p>
-          <p className="text-sm text-muted-foreground">
-            {!status.configured
-              ? 'The AI chat isn\'t set up on this server yet.'
-              : !status.enabled
-                ? 'An owner has switched the staff assistant off in Settings.'
-                : 'You don\'t have access to ' + ASSISTANT_NAME + '. Ask an owner.'}
-          </p>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-3xl">
+          <EmptyPage icon={Sparkles} title={none.title} text={none.text} testid="ai-no-chat">
+            {none.settings && onSettings && <Btn kind="main" onClick={onSettings}>Open Settings</Btn>}
+          </EmptyPage>
         </div>
       </div>
     )
   }
-
+  const fresh = () => { setConversationId(null); setShowList(false) }
   return (
-    <div className="flex-1 flex min-h-0">
+    <div className="flex-1 flex min-h-0 border-t">
       <div className={cn('w-72 shrink-0 border-r bg-background flex-col', showList ? 'flex' : 'hidden md:flex')}>
-        <div className="p-2 border-b">
-          <button type="button" onClick={() => { setConversationId(null); setShowList(false) }}
-            className="w-full min-h-[44px] rounded-md border flex items-center justify-center gap-2 text-sm font-medium hover:bg-accent touch-manipulation">
-            <Plus className="w-4 h-4" /> New chat
-          </button>
-        </div>
+        <div className="p-2 border-b"><Btn className="w-full" onClick={fresh}><Plus className="w-4 h-4" /> New chat</Btn></div>
         <div className="flex-1 overflow-y-auto">
           <ConversationList activeId={conversationId} onPick={id => { setConversationId(id); setShowList(false) }} />
         </div>
       </div>
       <div className={cn('flex-1 min-w-0 flex-col bg-background', showList ? 'hidden md:flex' : 'flex')}>
-        <div className="md:hidden flex items-center gap-2 px-2 py-1 border-b">
-          <button type="button" onClick={() => setShowList(true)}
-            className="min-h-[44px] px-3 rounded-md flex items-center gap-2 text-sm hover:bg-accent touch-manipulation">
-            <History className="w-4 h-4" /> Earlier chats
-          </button>
-          <button type="button" onClick={() => setConversationId(null)}
-            className="min-h-[44px] px-3 rounded-md flex items-center gap-2 text-sm hover:bg-accent touch-manipulation ml-auto">
-            <Plus className="w-4 h-4" /> New
-          </button>
+        <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1 border-b">
+          <Btn kind="quiet" onClick={() => setShowList(true)}><History className="w-4 h-4" /> Earlier chats</Btn>
+          <Btn kind="quiet" onClick={fresh}><Plus className="w-4 h-4" /> New chat</Btn>
         </div>
-        <div className="flex-1 min-h-0 max-w-3xl w-full mx-auto flex flex-col">
+        <div className="flex-1 min-h-0 max-w-3xl w-full flex flex-col">
           <ChatView key={chatKey} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" />
         </div>
       </div>
@@ -133,296 +111,264 @@ function ChatTab({ status }) {
 
 // ── Connect ─────────────────────────────────────────────
 
+/** Something to copy into another app. */
 function CopyField({ value, label }) {
-  const [copied, setCopied] = useState(false)
+  const [said, setSaid] = useState(null)      // 'copied' | 'no'
+  const copy = () => {
+    const done = how => { setSaid(how); setTimeout(() => setSaid(null), 2500) }
+    if (!navigator.clipboard) return done('no')
+    navigator.clipboard.writeText(value).then(() => done('copied'), () => done('no'))
+  }
   return (
     <div>
-      {label && <div className="text-xs text-muted-foreground mb-1">{label}</div>}
-      <div className="flex items-stretch gap-2">
-        <code className="flex-1 min-w-0 rounded-md border bg-muted/40 px-3 py-2.5 text-xs sm:text-sm break-all">{value}</code>
-        <button type="button"
-          onClick={() => { navigator.clipboard?.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }) }}
-          className="w-12 shrink-0 rounded-md border flex items-center justify-center hover:bg-accent touch-manipulation"
-          aria-label="Copy">
-          {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-        </button>
+      {label && <p className="text-sm font-medium mb-1">{label}</p>}
+      <div className="flex flex-wrap items-stretch gap-2">
+        <code className="flex-1 min-w-[14rem] rounded-lg border bg-background px-3 py-3 text-sm break-all">{value}</code>
+        <Btn onClick={copy}>{said === 'copied' ? <><Tick className="w-4 h-4" /> Copied</> : <><Copy className="w-4 h-4" /> Copy</>}</Btn>
       </div>
+      {said === 'no' && <p className="text-sm text-red-700 mt-1" role="alert">It couldn&apos;t be copied here. Select it and copy it by hand.</p>}
     </div>
   )
 }
 
 function ConnectTab({ info }) {
   const { canView: canSeeEmails } = usePermission('email_templates')
-  if (!info) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto" />
+  const guests = info.settings.guest_mcp_enabled
   return (
     <>
-      <Card title="Your own AI app">
-        <p className="text-sm text-muted-foreground">
-          Connect the AI app you already use (Claude, Cursor and other apps that take an MCP server) to this restaurant
-          group: bookings, customers, the rota and staff, cash up, orders and the till, H&amp;S, menus, purchasing and the website. It can do what {ASSISTANT_NAME} does, with your own permissions.
-        </p>
-        <CopyField label="MCP server address" value={info.staff_mcp_url} />
-        <p className="text-sm font-medium">Claude (claude.ai and the Claude apps), ChatGPT and other apps that sign in</p>
-        <ol className="list-decimal pl-5 text-sm space-y-1">
-          <li>In your AI app, add a custom connector with the address above. Leave any OAuth client ID and secret empty.</li>
-          <li>Connect it: a Macaroonie page opens. Sign in if asked, choose Read only and how long it works, and tap Allow.</li>
-          <li>The app shows here under Access tokens as a connected app; revoke it there to disconnect it.</li>
+      <Section title="Your own AI app" hint={'Use ' + ASSISTANT_NAME + ' from Claude, ChatGPT, Cursor and other AI apps. It can do there what your role can do here.'}>
+        {!info.settings.staff_enabled && <Note>{ASSISTANT_NAME} is switched off, so AI apps can&apos;t connect to it either.</Note>}
+        <CopyField label="The address to give the app (it may ask for an MCP server)" value={info.staff_mcp_url} />
+        <ol className="list-decimal pl-5 text-sm space-y-2">
+          <li>Copy the address. In your AI app, add a custom connector and paste it there. Leave any client ID and secret empty.</li>
+          <li>Connect it. A Macaroonie page opens: choose if it may only look things up and how long it works, then tap Allow.</li>
+          <li>Ask it anything. What it changes is done as you, straight away, and is listed under Done by {ASSISTANT_NAME}.</li>
         </ol>
-        <p className="text-sm font-medium">Claude Code, Cursor and other apps that send a header</p>
-        <ol className="list-decimal pl-5 text-sm space-y-1">
-          <li>Make an access token below. Copy it: it is shown once.</li>
-          <li>Add the address above as an MCP server and send the token as a header:
-            <code className="text-xs bg-muted/60 rounded px-1 ml-1">Authorization: Bearer mcp_...</code></li>
-        </ol>
-        <p className="text-sm text-muted-foreground">
-          Then ask it about anything you can do in this app, from tonight's bookings to the rota and cash up. Changes are made as you, and listed in Activity.
-        </p>
-        {!info.settings.staff_enabled && (
-          <p className="text-sm text-amber-700 flex items-center gap-2"><CircleAlert className="w-4 h-4" /> {ASSISTANT_NAME} is switched off, so this connector is off too.</p>
-        )}
-      </Card>
+      </Section>
       <TokensCard />
-      <Card title="Guests' AI apps">
-        <p className="text-sm text-muted-foreground">
-          Guests can book, change and cancel tables at your restaurants from their own AI app through Macaroonie's public
-          connector. Changing or cancelling needs a code we email to the guest.
-          {info.settings.guest_mcp_enabled ? ' This is on for your restaurants.' : ' This is off for your restaurants.'}
-        </p>
-        <CopyField label="Public booking connector" value={info.guest_mcp_url} />
+      <Section title="Guests&apos; AI apps" actions={<Chip tone={guests ? 'done' : 'plain'}>{guests ? 'On' : 'Off'}</Chip>}
+        hint="Guests can book, change and cancel a table at your restaurants from their own AI app. To change or cancel, they need a code we email them.">
+        <CopyField label="The address guests give their app" value={info.guest_mcp_url} />
         {canSeeEmails && (
-          <p className="text-sm text-muted-foreground" data-testid="ai-code-email-link">
-            The code email is designed on the Emails page, for each location or the whole group:{' '}
-            <Link to="/email-templates?kind=pepper.booking_code"
-              className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
-              <Mail className="w-4 h-4" /> Booking change code
-            </Link>
+          <p data-testid="ai-code-email-link">
+            <Link to="/email-templates?kind=pepper.booking_code" className={btnCls('plain')}><Mail className="w-4 h-4" /> Change the email with the code</Link>
           </p>
         )}
-      </Card>
+      </Section>
     </>
   )
 }
 
+const DAYS = [30, 90, 180, 365].map(d => ({ value: d, label: d === 365 ? 'A year' : d + ' days' }))
+const day = v => format(new Date(v), 'd MMM yyyy')
+
+/** What can act as the person from outside: the AI apps they connected, and access tokens for apps that ask for one. */
 function TokensCard() {
   const api = useApi()
   const qc  = useQueryClient()
-  const [name, setName] = useState('')
-  // Every token expires; a read-only one offers only the tools that read (migration 179).
-  const [days, setDays] = useState(90)
-  const [readOnly, setReadOnly] = useState(false)
+  const [making, setMaking] = useState(false)
   const [created, setCreated] = useState(null)
-  const [confirmId, setConfirmId] = useState(null)
-  const { data: tokens = [] } = useQuery({ queryKey: ['ai-tokens'], queryFn: () => api.get('/ai/tokens') })
-  const create = useMutation({
-    mutationFn: () => api.post('/ai/tokens', { name: name.trim(), expires_in_days: days, read_only: readOnly }),
-    // The next token starts from the defaults again.
-    onSuccess: row => { setCreated(row); setName(''); setDays(90); setReadOnly(false); qc.invalidateQueries({ queryKey: ['ai-tokens'] }) },
-  })
+  const [showOver, setShowOver] = useState(false)
+  const { data: tokens = [], isLoading, error } = useQuery({ queryKey: ['ai-tokens'], queryFn: () => api.get('/ai/tokens') })
   const revoke = useMutation({
     mutationFn: id => api.delete('/ai/tokens/' + id),
-    onSuccess: () => { setConfirmId(null); qc.invalidateQueries({ queryKey: ['ai-tokens'] }) },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['ai-tokens'] }),
   })
-
+  const works = tokens.filter(t => !t.revoked_at && !t.expired), over = tokens.filter(t => t.revoked_at || t.expired)
+  const row = t => (
+    <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 min-h-[64px]">
+      <div className="flex-1 min-w-[14rem]">
+        <p className="text-sm font-semibold break-words">{t.name}</p>
+        <p className="text-sm text-muted-foreground">
+          {t.mine ? '' : t.user_email + '. '}Made {day(t.created_at)}, {t.last_used_at ? 'last used ' + format(new Date(t.last_used_at), 'd MMM, HH:mm') : 'not used yet'}.
+          {!t.revoked_at && !t.expired && t.expires_at ? ' Works until ' + day(t.expires_at) + '.' : ''} Starts {t.token_prefix}
+        </p>
+      </div>
+      {t.read_only && <Chip>Read only</Chip>}
+      {t.revoked_at ? <Chip>Disconnected</Chip> : t.expired ? <Chip tone="due">Expired</Chip>
+        : <ConfirmDelete label={'Disconnect ' + t.name} text="Disconnect" confirmLabel="Yes, disconnect" disabled={revoke.isPending} onConfirm={() => revoke.mutate(t.id)} />}
+    </li>
+  )
   return (
-    <Card title="Access tokens">
-      <form className="space-y-2" onSubmit={e => { e.preventDefault(); if (name.trim()) create.mutate() }}>
-        <div className="flex gap-2">
-          <input value={name} onChange={e => setName(e.target.value)} maxLength={80} aria-label="Token name"
-            placeholder="Name, e.g. Claude on my laptop"
-            className="flex-1 min-w-0 rounded-md border bg-background px-3 min-h-[44px] text-sm" />
-          <button type="submit" disabled={!name.trim() || create.isPending}
-            className="min-h-[44px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium flex items-center gap-2 disabled:opacity-40 touch-manipulation">
-            {create.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />} Make token
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <label className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Works for</span>
-            <select value={days} onChange={e => setDays(Number(e.target.value))} aria-label="Works for"
-              className="rounded-md border bg-background px-2 min-h-[44px] text-sm touch-manipulation">
-              {[30, 90, 180, 365].map(d => <option key={d} value={d}>{d === 365 ? 'a year' : d + ' days'}</option>)}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm min-h-[44px] cursor-pointer touch-manipulation">
-            <input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} className="w-5 h-5" />
-            <span>Read only <span className="text-muted-foreground">(can look things up, can't change anything)</span></span>
-          </label>
-        </div>
-      </form>
-      {create.error && <p className="text-sm text-destructive">{create.error.message}</p>}
+    <Section title="Connected apps and access tokens" bodyClass="space-y-3" hint="An app you connect as above shows here by itself. An app that asks for a token (Claude Code, Cursor) needs one made here."
+      actions={<Btn onClick={() => { setCreated(null); setMaking(true) }}>Make a token</Btn>}>
       {created && (
-        <div className="rounded-md border border-emerald-300 bg-emerald-50 p-3 space-y-2">
-          <p className="text-sm font-medium">Copy your token now. You won't see it again.</p>
-          <CopyField value={created.token} />
-          <button type="button" onClick={() => setCreated(null)} className="text-sm underline min-h-[40px]">Done</button>
-        </div>
+        <Note tone="done">
+          <div className="space-y-3">
+            <p className="font-semibold">Copy the token for {created.name} now. It isn&apos;t shown again.</p>
+            <CopyField value={created.token} />
+            <p>Add the address above to the app, and send this with it as a header: <code>Authorization: Bearer</code> and the token.</p>
+            <Btn className="text-foreground" onClick={() => setCreated(null)}>I have copied it</Btn>
+          </div>
+        </Note>
       )}
-      {tokens.length > 0 && (
-        <ul className="divide-y border rounded-md">
-          {tokens.map(t => (
-            <li key={t.id} className="flex items-center gap-3 px-3 py-2 min-h-[52px]">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className={cn('text-sm font-medium truncate', (t.revoked_at || t.expired) && 'line-through text-muted-foreground')}>{t.name}</span>
-                  {t.read_only && <span className="text-[11px] px-1.5 py-0.5 rounded border shrink-0">Read only</span>}
-                </div>
-                <div className="text-xs text-muted-foreground truncate">
-                  {t.token_prefix}... {!t.mine && <>· {t.user_email} </>}· made {format(new Date(t.created_at), 'd MMM yyyy')}
-                  {t.last_used_at ? ' · last used ' + format(new Date(t.last_used_at), 'd MMM, HH:mm') : ' · not used yet'}
-                  {!t.revoked_at && !t.expired && t.expires_at && ' · works until ' + format(new Date(t.expires_at), 'd MMM yyyy')}
-                </div>
-              </div>
-              {t.revoked_at ? (
-                <span className="text-xs text-muted-foreground">Revoked</span>
-              ) : t.expired ? (
-                <span className="text-xs text-muted-foreground">Expired</span>
-              ) : confirmId === t.id ? (
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => revoke.mutate(t.id)}
-                    className="min-h-[40px] px-3 rounded-md bg-destructive text-destructive-foreground text-xs touch-manipulation">Revoke</button>
-                  <button type="button" onClick={() => setConfirmId(null)}
-                    className="min-h-[40px] px-3 rounded-md border text-xs touch-manipulation">Keep</button>
-                </div>
-              ) : (
-                <button type="button" onClick={() => setConfirmId(t.id)}
-                  className="w-11 h-11 flex items-center justify-center text-muted-foreground hover:text-destructive touch-manipulation"
-                  aria-label="Revoke token">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+      <ErrorNote error={error || revoke.error} />
+      {isLoading ? <Spinner /> : !works.length ? !error && <p className="text-sm">Nothing is connected.</p>
+        : <ul className="rounded-lg bg-background divide-y">{works.map(row)}</ul>}
+      {over.length > 0 && (
+        <>
+          <Btn kind="quiet" className="-ml-3" onClick={() => setShowOver(v => !v)} aria-expanded={showOver}>
+            {showOver ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />} {over.length === 1 ? 'One that no longer works' : over.length + ' that no longer work'}
+          </Btn>
+          {showOver && <ul className="rounded-lg bg-background divide-y">{over.map(row)}</ul>}
+        </>
       )}
-    </Card>
+      {making && <NewToken onClose={() => setMaking(false)} onMade={r => { setMaking(false); setCreated(r); qc.invalidateQueries({ queryKey: ['ai-tokens'] }) }} />}
+    </Section>
+  )
+}
+
+// Every token expires; a read-only one offers only the tools that read (migration 179).
+function NewToken({ onClose, onMade }) {
+  const api = useApi()
+  const [name, setName] = useState('')
+  const [days, setDays] = useState(90)
+  const [readOnly, setReadOnly] = useState(false)
+  const create = useMutation({
+    mutationFn: () => api.post('/ai/tokens', { name: name.trim(), expires_in_days: days, read_only: readOnly }),
+    onSuccess: onMade,
+  })
+  return (
+    <Modal title="Make an access token" onClose={onClose}
+      footer={<><Btn kind="main" busy={create.isPending} disabled={!name.trim()} onClick={() => create.mutate()}>Make token</Btn><Btn disabled={create.isPending} onClick={onClose}>Cancel</Btn></>}>
+      <Field label="What is it for?" hint="So you know which one to disconnect later.">
+        <input value={name} onChange={e => setName(e.target.value)} maxLength={80} autoFocus placeholder="e.g. Claude Code on my laptop" className={inputCls} />
+      </Field>
+      <Field label="How long does it work?"><Pick label="How long does it work?" value={days} onChange={v => setDays(Number(v))} options={DAYS} /></Field>
+      <Check checked={readOnly} onChange={setReadOnly} label="Read only" hint="It can look things up and can't change anything." />
+      <ErrorNote error={create.error} />
+    </Modal>
   )
 }
 
 // ── Settings ────────────────────────────────────────────
 
-function Switch({ checked, onChange, label, disabled = false, testId }) {
-  return (
-    <button type="button" role="switch" aria-checked={!!checked} aria-label={label} disabled={disabled} data-testid={testId}
-      onClick={() => onChange(!checked)}
-      className="w-14 h-12 shrink-0 flex items-center justify-center touch-manipulation disabled:opacity-40">
-      <span className={cn('relative w-11 h-6 rounded-full transition-colors', checked ? 'bg-primary' : 'bg-muted-foreground/30')}>
-        <span className={cn('absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all', checked ? 'left-[22px]' : 'left-0.5')} />
-      </span>
-    </button>
-  )
-}
-
 // [key, label, hint, the switch it needs on (it does nothing without it)]
 const SWITCHES = [
-  ['staff_enabled', ASSISTANT_NAME + ' (staff assistant)', 'Ask ' + ASSISTANT_NAME + ' in this app and on the phone, and the staff connector for AI apps.'],
-  ['web_search', 'Web search in ' + ASSISTANT_NAME + '\'s chat',
-    ASSISTANT_NAME + ' can look things up on the web for staff (a supplier\'s site, official guidance, a food recall, a local event) ' +
-    'and lists the pages it used under its answer. Each search uses 2,500 units of the allowance (about a penny), at most 5 for one ' +
-    'message, and the pages it reads count like the rest of the chat. What it searches for leaves the app, so it is told never to ' +
-    'search for a guest\'s or a staff member\'s details. Off, it answers from this app and what it knows.',
-    'staff_enabled'],
+  ['staff_enabled', ASSISTANT_NAME + ' for your staff', 'The chat here and on the phone, and your own AI apps. Who sees it is set in Roles and access.'],
+  ['web_search', 'Look things up on the web',
+    'A supplier\'s site, official guidance, a food recall. It lists the pages it used. A search costs about a penny of the allowance, at most 5 for one message. ' +
+    'It is told never to search for a guest\'s or a staff member\'s details.', 'staff_enabled'],
   ['voice_confirm', 'Confirm checks by voice',
-    'In talk mode on the phone, ' + ASSISTANT_NAME + ' reads a check back (a fridge, hold or cooking reading, a checklist tick) and a spoken "yes" ' +
-    'saves it, so busy hands needn\'t tap. Only checks: money, orders, bookings, the rota and anything deleted always need a tap. ' +
-    'Off, every card needs a tap.',
-    'staff_enabled'],
-  ['guest_mcp_enabled', 'Guests book through their AI apps', 'Your restaurants can be found and booked through Macaroonie\'s public connector.'],
-  ['guest_chat_enabled', 'Chat on your website', 'The AI chat block on your website answers guests and takes bookings. Add the block in the website builder.'],
+    'When talking to it on the phone, a spoken "yes" saves a fridge, hold or cooking reading, or a checklist tick. Everything else always needs a tap.', 'staff_enabled'],
+  ['guest_mcp_enabled', 'Guests book through their AI apps', 'Their app can find your restaurants and book a table.'],
+  ['guest_chat_enabled', 'Chat on your website', 'It answers guests and takes bookings. Add the AI chat block in Page builder to show it.'],
 ]
+const SWITCH_KEYS = SWITCHES.map(([k]) => k)
 
-function SettingsTab({ info }) {
+/**
+ * One tile of the settings: its own draft, its own Save, only its own keys
+ * sent. What is changed while a save is on its way stays, still not saved.
+ */
+function useSettingsDraft(settings, keys) {
   const api = useApi()
   const qc  = useQueryClient()
-  const [draft, setDraft] = useState(null)
-  const current = draft ?? info?.settings
-  const dirty = draft && SWITCHES.some(([k]) => draft[k] !== info.settings[k])
+  const [draft, setDraft] = useState({})
+  const current = { ...settings, ...draft }
+  const dirty = keys.some(k => current[k] !== settings[k])
   const save = useMutation({
-    mutationFn: () => api.patch('/ai/settings', Object.fromEntries(SWITCHES.map(([k]) => [k, draft[k]]))),
-    onSuccess: res => {
+    mutationFn: sent => api.patch('/ai/settings', Object.fromEntries(keys.map(k => [k, sent[k]]))),
+    onSuccess: (res, sent) => {
       // Show what was saved at once: the refetch below takes a moment, and
       // the switches would flick back to their old places until it lands.
       if (res?.settings) qc.setQueryData(['ai-settings'], old => (old ? { ...old, settings: res.settings } : old))
-      setDraft(null)
+      setDraft(d => Object.fromEntries(Object.entries(d).filter(([k, v]) => v !== sent[k])))
       qc.invalidateQueries({ queryKey: ['ai-settings'] })
       qc.invalidateQueries({ queryKey: ['ai-status'] })
     },
   })
-  if (!info) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto" />
-  const u = info.usage
-  const limit = info.settings.monthly_token_limit
-  const pct = limit ? Math.min(100, Math.round((u.chat_units / limit) * 100)) : 100
-  const mcpCalls = (u.channels.staff_mcp?.requests || 0) + (u.channels.guest_mcp?.requests || 0)
-  // Web searches: shown once the group has web search on, or has made any.
-  const showSearches = !!info.settings.web_search || (u.web_searches || 0) > 0
-  // Pictures from image makers: shown once the group has made any this month.
-  const showPictures = (u.pictures || 0) > 0
+  return {
+    current, set: (k, v) => setDraft(d => ({ ...d, [k]: v })),
+    row: (
+      // mine: a change made while the save was on its way was never not dirty, so SaveRow would say Saved.
+      <SaveRow dirty={dirty} mutation={save} mine={!(save.isSuccess && dirty)} onSave={() => save.mutate(current)} label="Save changes">
+        {dirty && <Btn disabled={save.isPending} onClick={() => setDraft({})}>Discard</Btn>}
+      </SaveRow>
+    ),
+  }
+}
 
+/** A setting: what it is on the left, its control on the right. */
+const Setting = ({ label, hint, children, off }) => (
+  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+    <div className={cn('flex-1 min-w-[15rem]', off && 'opacity-60')}>
+      <p className="text-sm font-semibold">{label}</p>
+      <p className="text-sm text-muted-foreground">{hint}</p>
+    </div>
+    {children}
+  </div>
+)
+
+function SettingsTab({ info }) {
+  const { canView: seesRules } = usePermission('settings')
+  const { current, set, row } = useSettingsDraft(info.settings, SWITCH_KEYS)
   return (
     <>
-      {!info.chat_configured && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 flex items-center gap-2">
-          <CircleAlert className="w-4 h-4 shrink-0" /> The AI chats aren't set up on this server yet. The connectors for AI apps still work.
+      {!info.chat_configured && <Note>The chats aren&apos;t set up yet: ask Macaroonie support. AI apps can still connect.</Note>}
+      <MonthCard info={info} />
+      <Section title="What is switched on">
+        <div className="rounded-lg bg-background divide-y">
+          {SWITCHES.map(([k, label, hint, needs]) => {
+            const off = !!needs && !current[needs]
+            return (
+              <Setting key={k} label={label} hint={hint} off={off}>
+                <Switch checked={current[k] && !off} label={label} testid={'ai-switch-' + k} disabled={off} onChange={v => set(k, v)} words />
+              </Setting>
+            )
+          })}
         </div>
-      )}
-      <Card title="What's switched on">
-        <div className="divide-y -my-1">
-          {SWITCHES.map(([k, label, hint, needs]) => (
-            <div key={k} className="flex items-center gap-3 py-1">
-              <div className={cn('flex-1', needs && !current[needs] && 'opacity-60')}>
-                <div className="text-sm font-medium">{label}</div>
-                <div className="text-xs text-muted-foreground">{hint}</div>
-              </div>
-              <Switch checked={current[k] && (!needs || current[needs])} label={label} testId={'ai-switch-' + k}
-                disabled={!!needs && !current[needs]} onChange={v => setDraft({ ...current, [k]: v })} />
-            </div>
-          ))}
-        </div>
-        <div className="flex items-center justify-end gap-2 pt-2">
-          {save.error && <span className="text-sm text-destructive mr-auto">{save.error.message}</span>}
-          {dirty && <button type="button" onClick={() => setDraft(null)} className="min-h-[44px] px-4 rounded-md border text-sm touch-manipulation">Discard</button>}
-          <button type="button" disabled={!dirty || save.isPending} onClick={() => save.mutate()}
-            className="min-h-[44px] px-5 rounded-md bg-primary text-primary-foreground text-sm font-medium disabled:opacity-40 flex items-center gap-2 touch-manipulation">
-            {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-          </button>
-        </div>
-      </Card>
-      <Card title={'This month (' + format(new Date(u.month + 'T12:00:00'), 'MMMM yyyy') + ')'}>
-        <div>
-          <div className="flex justify-between text-sm mb-1">
-            <span>Chat allowance used</span>
-            <span className="font-medium">{pct}% ({u.chat_units.toLocaleString()} of {limit.toLocaleString()})</span>
-          </div>
-          <div className="h-2.5 rounded-full bg-muted overflow-hidden">
-            <div className={cn('h-full', pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-amber-500' : 'bg-primary')} style={{ width: pct + '%' }} />
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            The staff assistant and the website chat share this allowance. When it runs out they pause until next month;
-            the connectors keep working. It counts what each reply costs: what the assistant writes counts five times,
-            the earlier part of a chat it reads again a tenth or less, and a web search 2,500 units.
-          </p>
-        </div>
-        <div className={cn('grid grid-cols-2 gap-2 text-sm', ['sm:grid-cols-4', 'sm:grid-cols-5', 'sm:grid-cols-3 lg:grid-cols-6'][Number(showSearches) + Number(showPictures)])}>
-          <Stat label="Staff chat replies" value={u.channels.staff_chat?.requests || 0} />
-          <Stat label="Website chat replies" value={u.channels.guest_chat?.requests || 0} />
-          <Stat label="Staff app calls" value={u.channels.staff_mcp?.requests || 0} />
-          <Stat label="Guest app calls" value={u.channels.guest_mcp?.requests || 0} />
-          {showSearches && <Stat label="Web searches" value={u.web_searches || 0} testId="ai-web-searches" />}
-          {showPictures && (
-            <Stat label="Pictures" value={u.pictures} testId="ai-pictures"
-              note={'About $' + (u.picture_cost || 0).toFixed(2) + ' this month'} />
-          )}
-        </div>
-        {showPictures && (
-          <p className="text-xs text-muted-foreground">
-            Pictures are paid for by your group&apos;s own account with each image maker, so they don&apos;t use the chat allowance.
-            Their cost is an estimate at the makers&apos; list prices; the maker&apos;s own bill has the real figure.
-          </p>
-        )}
-        {mcpCalls === 0 && <p className="text-xs text-muted-foreground">No calls from AI apps yet this month.</p>}
-      </Card>
-      <PeopleCard people={info.people || []} limit={limit} share={info.daily_share} />
-      <FairUseCard settings={info.settings} canManage={info.can_manage} />
+        {row}
+      </Section>
+      <FairUseCard settings={info.settings} />
+      <PeopleCard people={info.people || []} limit={info.settings.monthly_token_limit} share={info.daily_share} />
+      {seesRules && <PageLink to="/settings?tab=rules" icon={Zap} title="Rules" label="Open Rules">Things the app does by itself when something happens, made from a sentence.</PageLink>}
     </>
+  )
+}
+
+const Bar = ({ pct, thin }) => (
+  <div className={cn('rounded-full bg-background overflow-hidden', thin ? 'h-2' : 'h-3')}>
+    <div className={cn('h-full', pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-amber-500' : 'bg-foreground')} style={{ width: pct + '%' }} />
+  </div>
+)
+
+function MonthCard({ info }) {
+  const u = info.usage
+  const limit = info.settings.monthly_token_limit
+  const pct = usedPct(u.chat_units, limit)
+  const n = channel => u.channels[channel]?.requests || 0
+  const figures = [
+    { label: 'answers to your staff', value: n('staff_chat') },
+    { label: 'answers on your website', value: n('guest_chat') },
+    { label: 'requests from staff AI apps', value: n('staff_mcp') },
+    { label: 'requests from guests\' AI apps', value: n('guest_mcp') },
+    // Once the group has web search on, or has made any.
+    ...(info.settings.web_search || (u.web_searches || 0) > 0 ? [{ label: 'web searches', value: u.web_searches || 0, testid: 'ai-web-searches' }] : []),
+    // Pictures from image makers: once the group has made any this month.
+    ...((u.pictures || 0) > 0 ? [{ label: 'pictures, about $' + (u.picture_cost || 0).toFixed(2), value: u.pictures, testid: 'ai-pictures' }] : []),
+  ]
+  return (
+    <Section title={'This month, ' + format(new Date(u.month + 'T12:00:00'), 'MMMM yyyy')}>
+      <div className="space-y-2">
+        <p className="text-sm"><span className="text-2xl font-extrabold tabular-nums">{pct}%</span> of the chat allowance is used. It starts again on {startsAgain(u.month)}.</p>
+        <Bar pct={pct} />
+        <p className="text-sm text-muted-foreground">
+          The staff chat and the website chat share it, and pause if it runs out. AI apps carry on. What it writes counts most, so long answers use more.
+        </p>
+      </div>
+      <dl className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {figures.map(f => (
+          <div key={f.label} className="rounded-lg bg-background px-4 py-3 flex flex-col-reverse" data-testid={f.testid}>
+            <dt className="text-sm text-muted-foreground">{f.label}</dt>
+            <dd className="text-xl font-extrabold tabular-nums">{Number(f.value).toLocaleString('en-GB')}</dd>
+          </div>
+        ))}
+      </dl>
+      {(u.pictures || 0) > 0 && (
+        <p className="text-sm text-muted-foreground">Pictures are charged to your group&apos;s own account with each image maker, not to the allowance. The cost here is an estimate: the maker&apos;s bill has the real figure.</p>
+      )}
+      <p className="text-sm text-muted-foreground tabular-nums">Counted in units: {u.chat_units.toLocaleString('en-GB')} of {limit.toLocaleString('en-GB')}. A web search is 2,500.</p>
+    </Section>
   )
 }
 
@@ -431,33 +377,27 @@ function PeopleCard({ people, limit, share }) {
   if (!people.length) return null
   const ofMonth = units => (limit ? Math.round((units / limit) * 1000) / 10 : 0)
   return (
-    <Card title="Who uses it this month">
-      <ul className="divide-y -my-1">
+    <Section title="Who uses it this month" bodyClass="p-0">
+      <ul className="divide-y">
         {people.map(p => {
           const todayPct = share ? Math.min(100, Math.round((p.today / share) * 100)) : null
           return (
-            <li key={p.user_sub} className="py-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-              <div className="flex-1 min-w-[160px]">
-                <div className="text-sm font-medium truncate">{p.name}</div>
-                <div className="text-xs text-muted-foreground">
-                  {p.requests.toLocaleString()} {p.requests === 1 ? 'reply' : 'replies'} · {ofMonth(p.units)}% of the month's allowance
-                </div>
+            <li key={p.user_sub} className="px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+              <div className="flex-1 min-w-[14rem]">
+                <p className="text-sm font-semibold break-words">{p.name}</p>
+                <p className="text-sm text-muted-foreground">{plural(p.requests, 'answer')}, {ofMonth(p.units)}% of the month&apos;s allowance</p>
               </div>
               {todayPct !== null && (
-                <div className="w-40 shrink-0">
-                  <div className="flex justify-between text-xs text-muted-foreground mb-0.5">
-                    <span>Today</span><span>{todayPct}% of their share</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                    <div className={cn('h-full', todayPct >= 100 ? 'bg-destructive' : todayPct >= 70 ? 'bg-amber-500' : 'bg-primary')} style={{ width: todayPct + '%' }} />
-                  </div>
+                <div className="w-56 shrink-0 space-y-1">
+                  <p className="text-sm text-muted-foreground">{todayPct}% of today&apos;s share used</p>
+                  <Bar pct={todayPct} thin />
                 </div>
               )}
             </li>
           )
         })}
       </ul>
-    </Card>
+    </Section>
   )
 }
 
@@ -472,101 +412,40 @@ const FAIR_USE = ['person_daily_pct', 'chat_retention_days', 'pictures_per_perso
 
 /** Each person's daily share of the allowance, how many pictures one person
  *  and the group may ask the image makers for, and how long chats are kept. */
-function FairUseCard({ settings, canManage }) {
-  const api = useApi()
-  const qc  = useQueryClient()
-  const [draft, setDraft] = useState(null)
-  const current = draft ?? settings
-  const dirty = !!draft && FAIR_USE.some(k => draft[k] !== settings[k])
-  const save = useMutation({
-    mutationFn: () => api.patch('/ai/settings', Object.fromEntries(FAIR_USE.map(k => [k, draft[k]]))),
-    onSuccess: res => {
-      if (res?.settings) qc.setQueryData(['ai-settings'], old => (old ? { ...old, settings: res.settings } : old))
-      setDraft(null)
-      qc.invalidateQueries({ queryKey: ['ai-settings'] })
-      qc.invalidateQueries({ queryKey: ['ai-status'] })
-    },
-  })
-  // A share set some other way than these choices still shows.
+function FairUseCard({ settings }) {
+  const { current, set, row } = useSettingsDraft(settings, FAIR_USE)
+  // A share or a time set some other way than these choices still shows.
   const shares = SHARE_CHOICES.some(([v]) => v === current.person_daily_pct)
     ? SHARE_CHOICES : [...SHARE_CHOICES, [current.person_daily_pct, current.person_daily_pct + '% a day']]
-  const select = 'w-full sm:w-48 rounded-md border bg-background px-3 min-h-[48px] text-sm touch-manipulation disabled:opacity-60'
-  return (
-    <Card title="Fair use and privacy">
-      <label className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-        <span className="flex-1">
-          <span className="block text-sm font-medium">Each person&apos;s daily share</span>
-          <span className="block text-xs text-muted-foreground">
-            How much of the month&apos;s allowance one person can use in a day, so one busy day can&apos;t stop the assistant for everyone else.
-          </span>
-        </span>
-        <select className={select} disabled={!canManage} value={current.person_daily_pct ?? ''}
-          onChange={e => setDraft({ ...current, person_daily_pct: e.target.value === '' ? null : Number(e.target.value) })}>
-          {shares.map(([v, label]) => <option key={String(v)} value={v ?? ''}>{label}</option>)}
-        </select>
-      </label>
-      <label className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-        <span className="flex-1">
-          <span className="block text-sm font-medium">Keep chats for</span>
-          <span className="block text-xs text-muted-foreground">
-            Chats nobody has used for this long are deleted, with their files. Chats can hold guests&apos; details, so keep them no longer than you need.
-          </span>
-        </span>
-        <select className={select} disabled={!canManage} value={current.chat_retention_days}
-          onChange={e => setDraft({ ...current, chat_retention_days: Number(e.target.value) })}>
-          {KEEP_CHOICES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-        </select>
-      </label>
-      <label className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-        <span className="flex-1">
-          <span className="block text-sm font-medium">Pictures each person can ask for</span>
-          <span className="block text-xs text-muted-foreground">
-            In any {PICTURE_WINDOW_MINUTES} minutes, from your image makers. Each picture is charged to your group&apos;s own account with the maker.
-          </span>
-        </span>
-        <select className={select} disabled={!canManage} value={current.pictures_per_person} data-testid="ai-pictures-per-person"
-          onChange={e => setDraft({ ...current, pictures_per_person: Number(e.target.value) })}>
-          {withOwn(PERSON_PICTURE_CHOICES, current.pictures_per_person).map(v => <option key={v} value={v}>{v} in {PICTURE_WINDOW_MINUTES} minutes</option>)}
-        </select>
-      </label>
-      <label className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-        <span className="flex-1">
-          <span className="block text-sm font-medium">Pictures for the whole group</span>
-          <span className="block text-xs text-muted-foreground">
-            In any 24 hours, everyone together. Once it is reached, nobody can ask for a picture until earlier ones are a day old.
-          </span>
-        </span>
-        <select className={select} disabled={!canManage} value={current.pictures_per_day} data-testid="ai-pictures-per-day"
-          onChange={e => setDraft({ ...current, pictures_per_day: Number(e.target.value) })}>
-          {withOwn(DAY_PICTURE_CHOICES, current.pictures_per_day).map(v => <option key={v} value={v}>{v.toLocaleString()} a day</option>)}
-        </select>
-      </label>
-      {canManage && (
-        <div className="flex items-center justify-end gap-2 pt-1">
-          {save.error && <span className="text-sm text-destructive mr-auto">{save.error.message}</span>}
-          {dirty && <button type="button" onClick={() => setDraft(null)} className="min-h-[44px] px-4 rounded-md border text-sm touch-manipulation">Discard</button>}
-          <button type="button" disabled={!dirty || save.isPending} onClick={() => save.mutate()}
-            className="min-h-[44px] px-5 rounded-md bg-primary text-primary-foreground text-sm font-medium disabled:opacity-40 flex items-center gap-2 touch-manipulation">
-            {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-          </button>
-        </div>
-      )}
-    </Card>
+  const keeps = KEEP_CHOICES.some(([v]) => v === current.chat_retention_days)
+    ? KEEP_CHOICES : [...KEEP_CHOICES, [current.chat_retention_days, current.chat_retention_days + ' days']]
+  const pick = (k, label, options, testid) => (
+    <Pick label={label} value={current[k] ?? ''} data-testid={testid} className="w-full sm:w-52" onChange={v => set(k, v === '' ? null : Number(v))}
+      options={options.map(([value, words]) => ({ value: value ?? '', label: words }))} />
   )
-}
-
-function Stat({ label, value, testId, note = null }) {
   return (
-    <div className="rounded-md border px-3 py-2" data-testid={testId}>
-      <div className="text-lg font-semibold">{Number(value).toLocaleString()}</div>
-      <div className="text-xs text-muted-foreground">{label}</div>
-      {note && <div className="text-xs text-muted-foreground">{note}</div>}
-    </div>
+    <Section title="Fair use and privacy">
+      <div className="rounded-lg bg-background divide-y">
+        <Setting label="Each person's daily share" hint="How much of the month's allowance one person can use in a day, so one busy day can't stop it for everyone.">
+          {pick('person_daily_pct', 'Each person\'s daily share', shares)}
+        </Setting>
+        <Setting label="Keep chats for" hint="A chat nobody has used for this long is deleted, with its files. Chats can hold guests' details, so keep them no longer than you need.">
+          {pick('chat_retention_days', 'Keep chats for', keeps)}
+        </Setting>
+        <Setting label="Pictures each person can ask for" hint={'In any ' + PICTURE_WINDOW_MINUTES + ' minutes. Each one is charged to your group\'s own account with the image maker.'}>
+          {pick('pictures_per_person', 'Pictures each person can ask for', withOwn(PERSON_PICTURE_CHOICES, current.pictures_per_person).map(v => [v, v + ' in ' + PICTURE_WINDOW_MINUTES + ' minutes']), 'ai-pictures-per-person')}
+        </Setting>
+        <Setting label="Pictures for the whole group" hint="In any 24 hours, everyone together.">
+          {pick('pictures_per_day', 'Pictures for the whole group', withOwn(DAY_PICTURE_CHOICES, current.pictures_per_day).map(v => [v, v.toLocaleString('en-GB') + ' a day']), 'ai-pictures-per-day')}
+        </Setting>
+      </div>
+      {row}
+    </Section>
   )
 }
 
 // ── Activity ────────────────────────────────────────────
-// What each change and channel is called: shared/pepperActions.js (reports use the same words).
+// What each change is called: shared/pepperActions.js (reports use the same words).
 
 /** What an H&S, purchasing or menu change was about, from its stored result. */
 function changeDetail(r) {
@@ -664,37 +543,45 @@ function changeDetail(r) {
   }
 }
 
+/** A booking's own time, on its venue's clock. */
+function bookedFor(r) {
+  const c = venueClock(r.starts_at, r.timezone)
+  return format(new Date(c.date + 'T12:00:00'), 'EEE d MMM') + ' at ' + c.time + (r.venue_name ? ', ' + r.venue_name : '')
+}
+
 function ActivityTab() {
   const api = useApi()
-  const { data: rows = [], isLoading } = useQuery({ queryKey: ['ai-activity'], queryFn: () => api.get('/ai/activity') })
-  if (isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto" />
+  const { data: rows = [], isLoading, error } = useQuery({ queryKey: ['ai-activity'], queryFn: () => api.get('/ai/activity') })
+  if (isLoading) return <Spinner />
+  if (error) return <ErrorNote error={error} />
   return (
-    <Card title="Changes made through AI">
-      {!rows.length && <p className="text-sm text-muted-foreground">Nothing yet.</p>}
-      {rows.length > 0 && (
-        <ul className="divide-y -my-2">
-          {rows.map(r => (
-            <li key={r.id} className="py-2 flex items-start gap-3">
-              <span className={cn('mt-1.5 w-2 h-2 rounded-full shrink-0', r.ok ? 'bg-emerald-500' : 'bg-destructive')} />
-              <div className="flex-1 min-w-0 text-sm">
-                <div>
-                  <span className="font-medium">{TOOL_LABELS[r.tool] || r.tool}</span>
-                  {!r.ok && <span className="text-destructive"> (didn't go through)</span>}
-                  {r.guest_name && <span> · {r.guest_name}</span>}
-                  {r.ok && changeDetail(r) && <span> · {changeDetail(r)}</span>}
-                  {r.result?.overridden_limits?.length > 0 && <span className="text-amber-700"> · past the usual limits</span>}
-                  {r.starts_at && <span className="text-muted-foreground"> · {format(new Date(r.starts_at), 'EEE d MMM, HH:mm')}{r.venue_name ? ', ' + r.venue_name : ''}</span>}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {format(new Date(r.created_at), 'd MMM yyyy, HH:mm')} · {CHANNEL_LABELS[r.channel] || r.channel}
-                  {r.actor && r.actor !== 'guest' ? ' · ' + r.actor : ''}
-                  {!r.ok && r.result?.error ? ' · ' + r.result.error : ''}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
+    <>
+      <Section title="Every change made through AI" bodyClass="p-0"
+        hint={'By staff and guests, in the chats and from AI apps, newest first' + (rows.length >= 100 ? ': the last 100.' : '.')}>
+        {!rows.length ? <p className="px-4 pb-4 text-sm">Nothing yet.</p> : (
+          <ul className="divide-y">
+            {rows.map(r => {
+              const what = [r.guest_name, r.ok && changeDetail(r), r.starts_at && bookedFor(r)].filter(Boolean).join(', ')
+              return (
+                <li key={r.id} className="px-4 py-3 flex flex-wrap items-start gap-x-3 gap-y-1">
+                  <div className="flex-1 min-w-[15rem] text-sm">
+                    <p><span className="font-semibold">{TOOL_LABELS[r.tool] || r.tool}</span>{what && ': ' + what}</p>
+                    <p className="text-muted-foreground">
+                      {format(new Date(r.created_at), 'd MMM yyyy, HH:mm')}. {r.actor === 'guest' ? 'A guest' : r.actor || 'Someone'}, from {fromWords(r.channel)}.
+                    </p>
+                    {!r.ok && r.result?.error && <p className="text-red-700">{r.result.error}</p>}
+                  </div>
+                  {r.result?.overridden_limits?.length > 0 && <Chip tone="due">Broke a booking rule</Chip>}
+                  {!r.ok && <Chip tone="late">Didn&apos;t go through</Chip>}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Section>
+      <PageLink to="/pepper/done" icon={ListChecks} title={'Done by ' + ASSISTANT_NAME} label="Open it">Your staff&apos;s changes with what they were before and after, and Undo while it is open.</PageLink>
+    </>
   )
 }
+
+export default inRole('ai_assistant', ASSISTANT_NAME, AiAssistant)

@@ -23,10 +23,23 @@ export function Section() {
         Steps (<Mono>STEPS</Mono> in <Mono>NewLocation.jsx</Mono>, current step in <Mono>?step=</Mono>): venue,
         brand, menu, hours, tables, rest, check; each step is a component in{' '}
         <Mono>components/venueSetup/steps.jsx</Mono> with its own Save (a PATCH of the opening). A step registers{' '}
-        <Mono>{'{ dirty, save }'}</Mono> through <Mono>useGuard()</Mono>; moving to another step while dirty shows the
-        pending bar (Save and go / Don&apos;t save / Stay here). Pepper's questions render with{' '}
-        <Mono>QuestionsCard</Mono> (<Mono>questions.jsx</Mono>); shared buttons and <Mono>ModePick</Mono> are in{' '}
-        <Mono>ui.jsx</Mono>.
+        <Mono>{'{ dirty, save }'}</Mono> through <Mono>useGuard()</Mono>; moving to another step while dirty opens
+        a window (Save and go / Don&apos;t save / Stay here), and leaving the page asks through{' '}
+        <Mono>useUnsavedWork()</Mono>. What a step holds is <Mono>useStepDraft(o, read)</Mono>: when the opening
+        changes under it (another part&apos;s PATCH, a colleague, Pepper) a field the person hasn&apos;t touched takes
+        the new value and one they have keeps theirs, so a step is never remounted by <Mono>updated_at</Mono>.{' '}
+        <Mono>useStepSave(patch, onNext, problem)</Mono> sends nothing while there is a <Mono>problem</Mono> and says
+        it beside the button. Pepper's questions render with{' '}
+        <Mono>QuestionsCard</Mono> (<Mono>questions.jsx</Mono>), hidden and not unmounted while Pepper reads the
+        answers; <Mono>ModePick</Mono>, <Mono>Working</Mono> and the time zones and currencies are in <Mono>ui.jsx</Mono>.
+      </P>
+      <P>
+        <Mono>setupWords.js</Mono> (no React; <Mono>api/test/pepper-new-venue-words.test.mjs</Mono>) says how far a
+        setup has got: <Mono>stepStates(o)</Mono> gives each step done, later or todo from what is kept, never from
+        which steps were opened, <Mono>carryOnAt()</Mono> is where a setup opened with no <Mono>?step=</Mono> starts,
+        and <Mono>hoursProblem()</Mono>, <Mono>tablesProblem()</Mono> and <Mono>rulesProblem()</Mono> say what{' '}
+        <Mono>normalisePlan()</Mono> would otherwise drop without a word (a sitting that ends before it starts, a
+        second table with the same name, one without seats).
       </P>
       <DataTable
         head={['Piece', 'What it does']}
@@ -44,7 +57,7 @@ export function Section() {
       <DataTable
         head={['File', 'What it holds']}
         rows={[
-          ['shared/storeOpening.js', 'OPENING_AREAS (key, label, icon, modules needed with Manage, admin flag, the ways allowed: copy / new / skip), planName(raw, overrides) (the venue\'s name: the person\'s, else Pepper\'s, else Pepper\'s title; \'\' when none), normalisePlan(raw, overrides, { templates, today }) (never throws; the name is planName() or New location; the person\'s overrides win; copy without a location to copy from becomes new where allowed, else skip; new with nothing to set up becomes skip, except that New the person or Pepper picked for food_safety or checklists takes NEW_STARTERS (Fridge 1 and Freezer 1 with checks at 09:00 and 16:00; daily Opening and Closing lists; never for a copy that fell back to new) and lists the key in plan.starters, which previewPlan() follows with a starting-set note), newNeeds(key, plan) (why New can\'t be picked yet: hours, tables, devices, staff with nothing written down; the view sends it as areas[].new_needs while the area is skip, and the area card disables New and shows it), planProblems(), previewPlan(plan, templateSummary) (one line per area), buildFollowups() (the Still to do list), AREA_LINKS, hoursText(), slugify(), MAX_ROUNDS (3).'],
+          ['shared/storeOpening.js', 'OPENING_AREAS (key, label, icon, modules needed with Manage, admin flag, the ways allowed: copy / new / skip), planName(raw, overrides) (the venue\'s name: the person\'s, else Pepper\'s, else Pepper\'s title; \'\' when none), normalisePlan(raw, overrides, { templates, today }) (never throws; the name is planName() or New location, and the page won\'t create one still called that; the person\'s overrides win; copy without a location to copy from becomes new where allowed, else skip; new with nothing to set up becomes skip, except that New the person or Pepper picked for food_safety or checklists takes NEW_STARTERS (Fridge 1 and Freezer 1 with checks at 09:00 and 16:00; daily Opening and Closing lists; never for a copy that fell back to new) and lists the key in plan.starters, which previewPlan() follows with a starting-set note), newNeeds(key, plan) (why New can\'t be picked yet: hours, tables, devices, staff with nothing written down; the view sends it as areas[].new_needs while the area is skip, and the area card disables New and shows it), planProblems(), previewPlan(plan, templateSummary) (one line per area), buildFollowups() (the Still to do list), AREA_LINKS, hoursText(), slugify(), MAX_ROUNDS (3).'],
           ['services/storeSetup.js', 'venueSummary() (what a location has, area by area: counts and words, used for the preview and for Pepper), tenantContext() (every location\'s summary and the company-wide lists Pepper reads; company is the group\'s Brand name from loadBusinessNames(), the names rule, never the account\'s name), freeSlug(), createStore(tx, { tenantId, plan, by, allowed, allowedModule, today }).'],
           ['services/storeOpeningAi.js', 'askPepper(): one model call per step (AI_MODEL, output_config.format json_schema ANSWER_SCHEMA, streamed, cached system prompt and context block); the answer\'s questions trimmed and numbered r<round>-<id>; on a 400 about the schema it asks again for the same JSON as text. Counted in the AI allowance and the person\'s daily share (addUsage staff_chat).'],
           ['routes/storeOpenings.js', '/api/ai/store-openings (under /api/ai for the 5-minute proxy timeout). Reads need venues view; steps venues manage + ai_assistant view + Pepper on for the tenant; creating venues manage.'],

@@ -194,7 +194,7 @@ export const subjects = [
       impact: choice('impact', LEVELS, { label: 'Impact' }),
       urgency: choice('urgency', LEVELS, { label: 'Urgency' }),
       priority: choice('priority', { p1: 'P1', p2: 'P2', p3: 'P3', p4: 'P4' }, { label: 'Priority' }),
-      status: choice('status', { new: 'New', acknowledged: 'Acknowledged', in_progress: 'In progress', resolved: 'Resolved', closed: 'Closed' }, { label: 'Status' }),
+      status: choice('status', { new: 'New', acknowledged: 'Seen', in_progress: 'In progress', resolved: 'Sorted', closed: 'Closed' }, { label: 'Status' }),
       still_open: yesno({ sql: '(' + ISSUE_OPEN + ')' }, { label: 'Open' }),
       resolution: text('resolution_notes', { label: 'Resolution' }),
       logged: moment('created_at', { label: 'Logged' }),
@@ -227,7 +227,7 @@ export const subjects = [
     fields: {
       title: text('title'),
       description: text('description'),
-      status: choice('status', { submitted: 'Submitted', under_review: 'Under review', planned: 'Planned', in_progress: 'In progress', shipped: 'Shipped', declined: 'Declined' }, { label: 'Status' }),
+      status: choice('status', { submitted: 'New', under_review: 'Being looked at', planned: 'Planned', in_progress: 'In progress', shipped: 'Built', declined: 'Not going ahead' }, { label: 'Status' }),
       votes: number('upvotes', { label: 'Votes', adds: true }),
       reply: text('admin_notes', { label: 'Reply from Macaroonie' }),
       asked: moment('created_at', { label: 'Asked' }),

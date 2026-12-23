@@ -9,43 +9,24 @@
 
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bell, BellOff, Loader2, Send, Smartphone, Monitor } from 'lucide-react'
+import { Bell, BellOff, Loader2, Monitor, Send, Smartphone } from 'lucide-react'
 import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { ConfirmDelete } from '@/components/staff/shared'
+import { Btn, Check, ConfirmDelete, ErrorNote, Field, Note, SaveRow, Section, Switch, errorText, inputCls } from '@/components/kit'
 import { pushSupport, turnOnHere, turnOffHere } from '@/lib/push'
 
 const DEVICE_KEY = 'maca_push_device'
 const readDevice = () => { try { return localStorage.getItem(DEVICE_KEY) } catch { return null } }
 const keepDevice = id => { try { id ? localStorage.setItem(DEVICE_KEY, id) : localStorage.removeItem(DEVICE_KEY) } catch { /* private mode */ } }
-const errText = e => e?.body?.error || e?.message || 'Something went wrong'
+const errText = errorText
 
-const btn = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50'
-const btnPrimary = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold touch-manipulation disabled:opacity-50'
-const chip = on => cn('min-h-[44px] px-3 rounded-full border text-sm touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted')
-
-function Card({ title, children }) {
+function Row({ checked, onChange, label, hint, testId }) {
   return (
-    <div className="rounded-xl border bg-background overflow-hidden">
-      <div className="section-head px-4 py-2.5 text-sm font-semibold">{title}</div>
-      <div className="p-4 space-y-3">{children}</div>
+    <div className="flex items-center gap-4">
+      <div className="flex-1"><p className="text-sm font-medium">{label}</p><p className="text-sm text-muted-foreground">{hint}</p></div>
+      <Switch words checked={checked} onChange={onChange} label={label} testid={testId} />
     </div>
-  )
-}
-
-function Switch({ checked, onChange, label, hint, testId }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} data-testid={testId}
-      className="w-full flex items-start gap-3 text-left min-h-[48px] touch-manipulation">
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="block text-xs text-muted-foreground mt-0.5">{hint}</span>}
-      </span>
-      <span className={cn('relative w-11 h-6 mt-0.5 rounded-full transition-colors shrink-0', checked ? 'bg-primary' : 'bg-muted-foreground/30')}>
-        <span className={cn('absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all', checked ? 'left-[22px]' : 'left-0.5')} />
-      </span>
-    </button>
   )
 }
 
@@ -80,119 +61,80 @@ export default function NoticeSettings() {
     onError: e => setMessage({ ok: false, text: errText(e) }),
   })
   const save = useMutation({
-    mutationFn: () => api.put('/notices/settings', draft),
-    onSuccess: r => { setDraft(r.settings); setMessage({ ok: true, text: 'Saved.' }); refresh() },
-    onError: e => setMessage({ ok: false, text: errText(e) }),
+    mutationFn: body => api.put('/notices/settings', body),
+    // What was changed while it saved stays.
+    onSuccess: (r, sent) => { setDraft(d => (JSON.stringify(d) === JSON.stringify(sent) ? r.settings : d)); refresh() },
   })
   const remove = useMutation({
     mutationFn: id => api.delete('/notices/devices/' + id),
     onSuccess: (_, id) => { if (id === hereId) { keepDevice(null); setHereId(null) } refresh() },
   })
 
-  if (isLoading || !draft) {
-    return error
-      ? <p className="text-sm text-destructive">{errText(error)}</p>
-      : <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-  }
+  if (isLoading || !draft) return error ? <ErrorNote error={error} /> : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
   const dirty = JSON.stringify(draft) !== JSON.stringify(data.settings)
   const set = patch => setDraft(d => ({ ...d, ...patch }))
   const toggleIn = (key, value) => set({ [key]: draft[key].includes(value) ? draft[key].filter(x => x !== value) : [...draft[key], value] })
 
   return (
     <div className="space-y-4" data-testid="notice-settings">
-      <Card title="This device">
-        <p className="text-sm text-muted-foreground">
-          A notice when one of today&apos;s tasks is due soon and when it goes late, each sent once, for tasks you can do.
-        </p>
+      <Section title="This device" hint="A notice when one of today's tasks is due soon and when it goes late, once each, for tasks you can do.">
         {!support ? (
-          <p className="text-sm text-amber-700" data-testid="notice-unsupported">
-            This browser can&apos;t show notices. On a phone, add the app to the home screen first, or use the Macaroonie Office app.
-          </p>
+          <Note testid="notice-unsupported">This browser can&apos;t show notices. On a phone, add the app to the home screen first, or use the Macaroonie Office app.</Note>
         ) : here ? (
-          <div className="flex flex-wrap gap-2">
-            <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700 min-h-[48px]" data-testid="notice-here-on">
-              <Bell className="w-4 h-4" /> On for this device
-            </span>
-            <button type="button" className={btn} onClick={() => test.mutate()} disabled={test.isPending} data-testid="notice-test">
-              {test.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Send a test
-            </button>
-            <button type="button" className={btn} onClick={() => off.mutate()} disabled={off.isPending} data-testid="notice-off">
-              <BellOff className="w-4 h-4" /> Turn off here
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 min-h-[48px] mr-2" data-testid="notice-here-on"><Bell className="w-4 h-4" /> On for this device</span>
+            <Btn onClick={() => test.mutate()} busy={test.isPending} data-testid="notice-test"><Send className="w-4 h-4" /> Send a test</Btn>
+            <Btn onClick={() => off.mutate()} busy={off.isPending} data-testid="notice-off"><BellOff className="w-4 h-4" /> Turn off here</Btn>
           </div>
         ) : (
-          <button type="button" className={btnPrimary} onClick={() => on.mutate()} disabled={on.isPending} data-testid="notice-on">
-            {on.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bell className="w-4 h-4" />} Turn on notices here
-          </button>
+          <Btn kind="main" onClick={() => on.mutate()} busy={on.isPending} data-testid="notice-on"><Bell className="w-4 h-4" /> Turn on notices here</Btn>
         )}
-        {message && <p className={cn('text-sm', message.ok ? 'text-green-700' : 'text-destructive')} data-testid="notice-message">{message.text}</p>}
-      </Card>
+        {message && <Note tone={message.ok ? 'done' : 'late'} testid="notice-message">{message.text}</Note>}
+      </Section>
 
-      <Card title="What to send">
-        <Switch checked={draft.enabled} onChange={v => set({ enabled: v })} label="Notices" testId="notice-enabled"
-          hint="Off: nothing is sent to any of your devices." />
-        <Switch checked={draft.due_soon} onChange={v => set({ due_soon: v })} label="Due soon" testId="notice-due-soon"
-          hint="Half an hour before a task with a time (a fridge check, a hold check)." />
-        <Switch checked={draft.late} onChange={v => set({ late: v })} label="Late" testId="notice-late"
-          hint="When a task goes late (a check missed, yesterday's cash-up not done)." />
-        <div>
-          <p className="text-sm font-medium mb-1.5">Venues</p>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Venues">
-            <button type="button" className={chip(!draft.venue_ids.length)} onClick={() => set({ venue_ids: [] })} aria-pressed={!draft.venue_ids.length}>Every venue</button>
-            {venues.map(v => (
-              <button key={v.id} type="button" className={chip(draft.venue_ids.includes(v.id))} aria-pressed={draft.venue_ids.includes(v.id)}
-                onClick={() => toggleIn('venue_ids', v.id)}>{v.name}</button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <p className="text-sm font-medium mb-1.5">Areas</p>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Areas">
-            <button type="button" className={chip(!draft.areas.length)} onClick={() => set({ areas: [] })} aria-pressed={!draft.areas.length}>Everything</button>
-            {data.areas.map(a => (
-              <button key={a.key} type="button" className={chip(draft.areas.includes(a.key))} aria-pressed={draft.areas.includes(a.key)}
-                onClick={() => toggleIn('areas', a.key)} data-testid={'notice-area-' + a.key}>{a.label}</button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <p className="text-sm font-medium mb-1.5">Quiet hours <span className="font-normal text-muted-foreground">(venue time: nothing is sent)</span></p>
-          <div className="flex flex-wrap items-center gap-2">
+      <Section title="What to send">
+        <Row checked={draft.enabled} onChange={v => set({ enabled: v })} label="Notices" testId="notice-enabled" hint="Off: nothing is sent to any of your devices." />
+        <Row checked={draft.due_soon} onChange={v => set({ due_soon: v })} label="Due soon" testId="notice-due-soon" hint="Half an hour before a task with a time, such as a fridge check." />
+        <Row checked={draft.late} onChange={v => set({ late: v })} label="Late" testId="notice-late" hint="A check missed, or yesterday's cash-up not done." />
+        <Field group label="Venues" hint={draft.venue_ids.length ? null : 'None ticked: every venue.'}>
+          <div className="grid sm:grid-cols-2 gap-x-6">{venues.map(v => <Check key={v.id} checked={draft.venue_ids.includes(v.id)} onChange={() => toggleIn('venue_ids', v.id)} label={v.name} />)}</div>
+        </Field>
+        <Field group label="About" hint={draft.areas.length ? null : 'None ticked: everything.'}>
+          <div className="grid sm:grid-cols-2 gap-x-6">{data.areas.map(a => <Check key={a.key} checked={draft.areas.includes(a.key)} onChange={() => toggleIn('areas', a.key)} label={a.label} testid={'notice-area-' + a.key} />)}</div>
+        </Field>
+        <Field group label="Quiet hours" hint="In the venue's time. Nothing is sent between them.">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
             <input type="time" value={draft.quiet_from || ''} onChange={e => set({ quiet_from: e.target.value || null, quiet_to: draft.quiet_to || (e.target.value ? '07:00' : null) })}
-              aria-label="Quiet from" data-testid="notice-quiet-from" className="min-h-[48px] border rounded-lg px-3 text-sm bg-background touch-manipulation" />
-            <span className="text-sm">to</span>
+              aria-label="Quiet from" data-testid="notice-quiet-from" className={cn(inputCls, 'w-auto')} />
+            to
             <input type="time" value={draft.quiet_to || ''} onChange={e => set({ quiet_to: e.target.value || null, quiet_from: draft.quiet_from || (e.target.value ? '22:00' : null) })}
-              aria-label="Quiet to" data-testid="notice-quiet-to" className="min-h-[48px] border rounded-lg px-3 text-sm bg-background touch-manipulation" />
-            {(draft.quiet_from || draft.quiet_to) && (
-              <button type="button" className={btn} onClick={() => set({ quiet_from: null, quiet_to: null })}>No quiet hours</button>
-            )}
+              aria-label="Quiet to" data-testid="notice-quiet-to" className={cn(inputCls, 'w-auto')} />
+            {(draft.quiet_from || draft.quiet_to) && <Btn kind="quiet" onClick={() => set({ quiet_from: null, quiet_to: null })}>No quiet hours</Btn>}
           </div>
-        </div>
-        <div className="flex justify-end gap-2 pt-1">
-          {dirty && <button type="button" className={btn} onClick={() => setDraft(data.settings)}>Discard</button>}
-          <button type="button" className={btnPrimary} onClick={() => save.mutate()} disabled={!dirty || save.isPending} data-testid="notice-save">
-            {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
-          </button>
-        </div>
-      </Card>
+        </Field>
+        <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(draft)} testid="notice-save">
+          {dirty && <Btn onClick={() => setDraft(data.settings)}>Undo the changes</Btn>}
+        </SaveRow>
+      </Section>
 
-      <Card title="Your devices">
+      <Section title="Your devices" bodyClass={data.devices.length ? 'p-0' : undefined}>
         {!data.devices.length && <p className="text-sm text-muted-foreground">None yet. Turn notices on above, on each device you want them on.</p>}
-        <ul className="divide-y" data-testid="notice-devices">
+        <ul className="divide-y bg-background empty:hidden" data-testid="notice-devices">
           {data.devices.map(d => (
-            <li key={d.id} className="flex items-center gap-3 py-2">
-              {d.kind === 'app' ? <Smartphone className="w-4 h-4 shrink-0 text-muted-foreground" /> : <Monitor className="w-4 h-4 shrink-0 text-muted-foreground" />}
+            <li key={d.id} className="flex items-center gap-3 px-4 py-2">
+              {d.kind === 'app' ? <Smartphone className="w-5 h-5 shrink-0 text-muted-foreground" /> : <Monitor className="w-5 h-5 shrink-0 text-muted-foreground" />}
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{d.label || (d.kind === 'app' ? 'Macaroonie Office app' : 'Browser')}{d.id === hereId ? ' (this device)' : ''}</p>
-                <p className={cn('text-xs', d.last_error ? 'text-amber-700' : 'text-muted-foreground')}>
-                  {d.last_error ? 'Last notice not delivered: ' + d.last_error : 'Added ' + format(new Date(d.created_at), 'd MMM yyyy')}
+                <p className="text-sm font-semibold break-words">{d.label || (d.kind === 'app' ? 'Macaroonie Office app' : 'Browser')}{d.id === hereId ? ', this device' : ''}</p>
+                <p className={cn('text-sm', d.last_error ? 'text-amber-800' : 'text-muted-foreground')}>
+                  {d.last_error ? 'The last notice didn\'t arrive: ' + d.last_error : 'Added ' + format(new Date(d.created_at), 'd MMM yyyy')}
                 </p>
               </div>
-              <ConfirmDelete label="Remove this device" confirmLabel="Yes, remove" onConfirm={() => remove.mutate(d.id)} />
+              <ConfirmDelete label="Remove this device" confirmLabel="Yes, remove it" onConfirm={() => remove.mutate(d.id)} />
             </li>
           ))}
         </ul>
-      </Card>
+        <ErrorNote error={remove.error} />
+      </Section>
     </div>
   )
 }

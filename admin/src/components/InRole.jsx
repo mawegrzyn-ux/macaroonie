@@ -21,7 +21,7 @@ export function inRole(module, title, Page) {
         <PageHeader title={title} />
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
           <div className="max-w-3xl">
-            <EmptyPage icon={Lock} title={title + " isn't in your role"} text="Ask an owner or admin if you need it." testid="not-in-role" />
+            <EmptyPage icon={Lock} title="This page isn't in your role" text="Ask an owner or admin if you need it." testid="not-in-role" />
           </div>
         </div>
       </div>

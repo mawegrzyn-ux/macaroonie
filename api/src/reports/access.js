@@ -92,7 +92,7 @@ export function runsFor(subjectKey, levels) {
   if (!s || s.hidden) return { runs: false, needs: null }
   if (canReportOn(s, levels)) return { runs: true, needs: null }
   const label = MODULE_LABELS[s.module] || null
-  // "Manage on Pepper (AI assistant)": a subject that asks for more than View says so.
+  // "Manage on Pepper": a subject that asks for more than View says so.
   if (!label || s.level === 'view') return { runs: false, needs: label }
   return { runs: false, needs: (s.level === 'manage' ? 'Manage' : 'Use') + ' on ' + label }
 }

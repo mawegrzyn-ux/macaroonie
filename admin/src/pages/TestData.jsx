@@ -1,828 +1,440 @@
 // src/pages/TestData.jsx
 //
-// Pre-prod QA tooling: generate dummy bookings across a date range at a
-// target occupancy level, and clear the ones the generator made (by range
-// or all; real bookings and any with a card payment are kept, migration
-// 370) when a test run needs a clean slate; past till sales (migration 245, the
-// report builder's test data: TillSalesSection asks for a long range a few
-// weeks at a time) and past H&S logs, each with its own Clear. Destructive
-// actions require the typed confirmation "DELETE" on top of the
-// reveal-to-confirm pattern used elsewhere (e.g. Customers.jsx GDPR anonymise).
+// Test data (/test-data, module test_data): made-up records at the venue in
+// the bar above, for trying things out before a venue trades. Three tabs,
+// each with what it adds and what it takes away again:
+//   Bookings              a range of days filled to about a share of the
+//                         tables; clearing removes only the ones made here
+//                         (bookings.is_generated, migration 370), never one
+//                         with a card payment
+//   Till sales            past trading days (migration 245), a few weeks a
+//                         request for a long range (tillChunks())
+//   Food safety and checklists   past logs (migration 139)
+// Nothing is added before the page has said what, and a delete counts first
+// and wants the word DELETE. The words and the checks are
+// components/bookings/testDataWords.js.
 
 import { useState, useEffect, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { FlaskConical, Sparkles, Trash2, Loader2, CheckCircle2, Square } from 'lucide-react'
+import { FlaskConical, Loader2, Square } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { inRole } from '@/components/InRole'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { usePageVenue } from '@/components/layout/venue'
+import { Days, TypedAsk } from '@/components/bookings/testDataParts'
+import {
+  addDays, addSums, BOOKING_STATUSES, clearProblem, countTotal, countWords, dayAt, HS_KINDS, hsProblem, NO_SUMS, plural, rangeWords, seededWords, seedProblem,
+  tillChunks, tillLines, tillProblem,
+} from '@/components/bookings/testDataWords'
+import { Ask, Btn, Check, EmptyPage, ErrorNote, Field, Note, NumberBox, PageHeader, Pick, Section, Segmented, Tabs, ViewOnly } from '@/components/kit'
 
-const STATUS_OPTIONS = [
-  { value: 'confirmed',   label: 'Confirmed' },
-  { value: 'unconfirmed', label: 'Unconfirmed' },
-  { value: 'reconfirmed', label: 'Reconfirmed' },
-  { value: 'arrived',     label: 'Arrived' },
-  { value: 'seated',      label: 'Seated' },
-  { value: 'checked_out', label: 'Left' },
-]
+const TABS = [{ key: 'bookings', label: 'Bookings' }, { key: 'till', label: 'Till sales' }, { key: 'hs', label: 'Food safety and checklists' }]
+const Wrong = ({ children, testid }) => (children ? <p className="text-sm text-red-700" role="alert" data-testid={testid}>{children}</p> : null)
+const Counting = () => <p className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Counting</p>
 
-function todayStr() { return new Date().toISOString().slice(0, 10) }
-function addDays(dateStr, days) {
-  const d = new Date(dateStr + 'T00:00:00Z')
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
-export default function TestData() {
+function TestData() {
   const api = useApi()
-  const { canManage } = usePermission('test_data')
-
-  const { data: venues = [] } = useQuery({
-    queryKey: ['venues'],
-    queryFn:  () => api.get('/venues'),
-  })
+  const perm = usePermission('test_data')
+  const [tab, setTab] = useState('bookings')
+  const { data: venues = [], isSuccess } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const [venueId] = usePageVenue(venues)
+  const venue = venues.find(v => v.id === venueId)
+  // The venue's own day; each part starts again at another venue.
+  const at = venue && { venueId, name: venue.name, today: dayAt(venue.timezone) }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 min-h-14 py-2 border-b shrink-0 bg-background">
-        <div className="min-w-0">
-          <h1 className="font-semibold flex items-center gap-2">
-            <FlaskConical className="w-4 h-4" /> Test data
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            Generate dummy bookings, past till sales and past H&amp;S logs for QA, or clear what the generators made. Pre-prod only.
-          </p>
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 max-w-2xl">
-        {venueId ? (
-          <>
-            {!canManage && <ReadOnlyNotice what="the test data tools" />}
-            <ReadOnlyFieldset disabled={!canManage} className="space-y-6">
-              <SeedSection api={api} venueId={venueId} />
-              <ClearSection api={api} venueId={venueId} />
-              <TillSalesSection api={api} venueId={venueId} />
-              <TillClearSection api={api} venueId={venueId} />
-              <HsSection api={api} venueId={venueId} />
-              <HsClearSection api={api} venueId={venueId} />
-            </ReadOnlyFieldset>
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">Pick a venue to continue.</p>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function SectionCard({ title, description, children }) {
-  return (
-    <div className="rounded-xl border bg-background overflow-hidden">
-      <div className="px-4 py-3 section-head">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-      </div>
-      <div className="p-4 space-y-3">{children}</div>
-    </div>
-  )
-}
-
-function FormRow({ label, children }) {
-  return (
-    <div>
-      <label className="text-xs text-muted-foreground block mb-1">{label}</label>
-      {children}
-    </div>
-  )
-}
-
-const inputCls = 'w-full text-sm border rounded-md px-3 py-2 bg-background min-h-[48px] touch-manipulation'
-
-function SeedSection({ api, venueId }) {
-  const [dateFrom, setDateFrom] = useState(todayStr())
-  const [dateTo,   setDateTo]   = useState(addDays(todayStr(), 29))
-  const [occupancy, setOccupancy] = useState(60)
-  const [status, setStatus] = useState('confirmed')
-
-  const seed = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/test-data/seed`, {
-      date_from: dateFrom,
-      date_to:   dateTo,
-      occupancy_pct: Number(occupancy),
-      status,
-    }),
-  })
-
-  return (
-    <SectionCard
-      title="Generate dummy bookings"
-      description="Fills a date range with synthetic bookings ('Test Guest N') targeting the occupancy level below. Skips days the venue is closed. Each one is marked as a test booking, so Clear test bookings can remove it."
-    >
-      <div className="grid grid-cols-2 gap-3">
-        <FormRow label="From">
-          <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className={inputCls} />
-        </FormRow>
-        <FormRow label="To">
-          <input type="date" value={dateTo} min={dateFrom} onChange={e => setDateTo(e.target.value)} className={inputCls} />
-        </FormRow>
-      </div>
-
-      <FormRow label={`Occupancy target — ${occupancy}% of tables per sitting`}>
-        <input type="number" inputMode="numeric" min={1} max={100} step={5}
-          value={occupancy} onChange={e => setOccupancy(e.target.value)} className={inputCls} />
-      </FormRow>
-
-      <FormRow label="Booking status">
-        <select value={status} onChange={e => setStatus(e.target.value)} className={inputCls}>
-          {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      </FormRow>
-
-      <button
-        onClick={() => seed.mutate()}
-        disabled={seed.isPending}
-        className="flex items-center justify-center gap-2 w-full min-h-[48px] rounded-lg bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
-        data-testid="bookings-seed"
-      >
-        {seed.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-        {seed.isPending ? 'Generating…' : 'Generate bookings'}
-      </button>
-
-      {seed.isError && (
-        <p className="text-xs text-destructive">{seed.error?.message ?? 'Failed to generate bookings'}</p>
-      )}
-      {seed.isSuccess && (
-        <p className="text-xs text-emerald-700 flex items-center gap-1.5" data-testid="bookings-seeded">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          Created {seed.data.created} bookings across {seed.data.daysOpen} of {seed.data.daysTotal} days
-          {seed.data.daysOpen < seed.data.daysTotal && ' (remaining days are closed)'}.
-        </p>
-      )}
-    </SectionCard>
-  )
-}
-
-function ClearSection({ api, venueId }) {
-  const qc = useQueryClient()
-  const [mode, setMode] = useState('range')
-  const [dateFrom, setDateFrom] = useState(todayStr())
-  const [dateTo,   setDateTo]   = useState(addDays(todayStr(), 29))
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const [typedConfirm, setTypedConfirm] = useState('')
-  const bad = mode === 'range' && (!dateFrom || !dateTo || dateTo < dateFrom)
-
-  const preview = useQuery({
-    queryKey: ['test-data-clear-preview', venueId, mode, dateFrom, dateTo],
-    queryFn:  () => api.post(`/venues/${venueId}/test-data/clear`, {
-      mode, date_from: dateFrom, date_to: dateTo, dry_run: true,
-    }),
-    enabled: confirmOpen && !bad,
-    staleTime: 0, gcTime: 0,
-  })
-
-  // The delete carries the count the person confirmed: when the test
-  // bookings changed since (someone generated more), the API deletes nothing
-  // and answers 409 count_changed, and the count is taken again.
-  const clear = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/test-data/clear`, {
-      mode, date_from: dateFrom, date_to: dateTo, dry_run: false, confirm: true,
-      expected_count: preview.data.count,
-    }),
-    onSuccess: () => { setConfirmOpen(false); setTypedConfirm(''); qc.invalidateQueries() },
-    onError: err => {
-      if (err?.body?.code === 'count_changed') { setTypedConfirm(''); preview.refetch() }
-    },
-  })
-
-  useEffect(() => { setConfirmOpen(false); setTypedConfirm('') }, [mode, dateFrom, dateTo, venueId])
-
-  return (
-    <SectionCard
-      title="Clear test bookings"
-      description="Deletes only the bookings made by the generator above. Real bookings are never touched, and a test booking with a card payment is kept."
-    >
-      <div className="flex flex-wrap gap-x-6">
-        <label className="flex items-center gap-2 min-h-[48px] text-sm cursor-pointer touch-manipulation">
-          <input type="radio" checked={mode === 'range'} onChange={() => setMode('range')} className="w-4 h-4" data-testid="bookings-clear-range" />
-          Date range
-        </label>
-        <label className="flex items-center gap-2 min-h-[48px] text-sm cursor-pointer touch-manipulation">
-          <input type="radio" checked={mode === 'all'} onChange={() => setMode('all')} className="w-4 h-4" data-testid="bookings-clear-all" />
-          Every test booking of this venue
-        </label>
-      </div>
-
-      {mode === 'range' && (
-        <div className="grid grid-cols-2 gap-3">
-          <FormRow label="From">
-            <input type="date" value={dateFrom} max={dateTo} onChange={e => setDateFrom(e.target.value)} className={inputCls} data-testid="bookings-clear-from" />
-          </FormRow>
-          <FormRow label="To">
-            <input type="date" value={dateTo} min={dateFrom} onChange={e => setDateTo(e.target.value)} className={inputCls} data-testid="bookings-clear-to" />
-          </FormRow>
-        </div>
-      )}
-
-      {!confirmOpen ? (
-        <button
-          onClick={() => setConfirmOpen(true)}
-          disabled={bad}
-          className="flex items-center gap-2 min-h-[48px] text-sm text-destructive hover:text-destructive/80 disabled:opacity-50 touch-manipulation"
-          data-testid="bookings-clear-open"
-        >
-          <Trash2 className="w-4 h-4" />
-          Clear test bookings…
-        </button>
-      ) : (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-3">
-          <p className="text-sm font-medium text-destructive">
-            {mode === 'all' ? 'Delete every test booking of this venue?' : `Delete the test bookings from ${dateFrom} to ${dateTo}?`}
-          </p>
-          <div className="text-xs text-muted-foreground space-y-1" data-testid="bookings-clear-count">
-            {preview.isLoading || !preview.data
-              ? <p>{preview.isError ? preview.error?.message : 'Counting…'}</p>
-              : <>
-                  <p>This will permanently delete {plural(preview.data.count, 'test booking')}. Cannot be undone.</p>
-                  <KeptLines data={preview.data} future />
-                </>}
-          </div>
-
-          <FormRow label='Type "DELETE" to confirm'>
-            <input value={typedConfirm} onChange={e => setTypedConfirm(e.target.value)} className={inputCls} placeholder="DELETE" data-testid="bookings-clear-typed" />
-          </FormRow>
-
-          <div className="flex gap-2">
-            <button
-              onClick={() => clear.mutate()}
-              disabled={typedConfirm !== 'DELETE' || clear.isPending || preview.isFetching || !preview.data || preview.data.count === 0}
-              className="flex-1 min-h-[48px] rounded-lg bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
-              data-testid="bookings-clear-yes"
-            >
-              {clear.isPending ? 'Deleting…' : 'Yes, delete ' + plural(preview.data?.count || 0, 'test booking')}
-            </button>
-            <button
-              onClick={() => { setConfirmOpen(false); setTypedConfirm('') }}
-              disabled={clear.isPending}
-              className="flex-1 min-h-[48px] rounded-lg border text-sm touch-manipulation"
-              data-testid="bookings-clear-cancel"
-            >
-              Cancel
-            </button>
-          </div>
-
-          {clear.isError && (
-            <p className="text-xs text-destructive">{clear.error?.message ?? 'Failed to clear bookings'}</p>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Test data" says={venue ? 'Made-up records for ' + venue.name + ', to try things out before it opens.' : 'Made-up records, to try things out before a venue opens.'}>
+        <ViewOnly perm={perm} />
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          {isSuccess && !venues.length && <EmptyPage icon={FlaskConical} title="Add a venue first" text="Test records belong to a venue." />}
+          {at && (
+            <>
+              <Note testid="test-data-warning">
+                <span className="flex items-start gap-3"><FlaskConical className="w-5 h-5 shrink-0 mt-0.5" />
+                  <span><strong>Not for a venue that is trading.</strong> What you add here sits among {venue.name}&apos;s real records, on its pages and in its reports, until you delete it here. Deleting only ever takes away what was made here.</span></span>
+              </Note>
+              <Tabs value={tab} tabs={TABS} onChange={setTab} label="Test data" testid="test-data-tabs" />
+              <ReadOnlyFieldset disabled={!perm.canManage}>
+                {/* Kept while another tab is open: till sales may still be being made. */}
+                {[['bookings', AddBookings, ClearBookings], ['till', AddTillSales, ClearTillSales], ['hs', AddLogs, ClearLogs]].map(([key, Add, Clear]) => (
+                  <Part key={key + venueId} hidden={tab !== key} Add={Add} Clear={Clear} at={at} />
+                ))}
+              </ReadOnlyFieldset>
+            </>
           )}
         </div>
-      )}
-
-      {clear.isSuccess && !confirmOpen && (
-        <div className="text-xs space-y-1" data-testid="bookings-cleared">
-          <p className="text-emerald-700 flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Deleted {plural(clear.data.deleted, 'test booking')}.
-          </p>
-          <div className="text-muted-foreground"><KeptLines data={clear.data} /></div>
-        </div>
-      )}
-    </SectionCard>
+      </div>
+    </div>
   )
 }
 
-// What Clear test bookings leaves: test bookings with a card payment, and
-// bookings the generator didn't make. future: the dry run's words.
-function KeptLines({ data, future }) {
+export default inRole('test_data', 'Test data', TestData)
+
+/** What is added and what is deleted again. "Added 28 ..." goes once a delete has run. */
+function Part({ hidden, Add, Clear, at }) {
+  const [clearedAt, setClearedAt] = useState(0)
+  return (
+    <div hidden={hidden} className="space-y-4">
+      <Add at={at} clearedAt={clearedAt} />
+      <Clear at={at} onCleared={() => setClearedAt(Date.now())} />
+    </div>
+  )
+}
+
+// ── Bookings ─────────────────────────────────────────────────
+
+function AddBookings({ at, clearedAt }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [from, setFrom] = useState(at.today)
+  const [to, setTo] = useState(addDays(at.today, 29))
+  const [pct, setPct] = useState(60)
+  const [status, setStatus] = useState('confirmed')
+  const [asking, setAsking] = useState(false)
+  const seed = useMutation({
+    mutationFn: () => api.post(`/venues/${at.venueId}/test-data/seed`, { date_from: from, date_to: to, occupancy_pct: pct, status }),
+    onSuccess: () => { setAsking(false); qc.invalidateQueries() },
+  })
+  const change = fn => v => { fn(v); setAsking(false); seed.reset() }
+  const wrong = seedProblem({ from, to, pct })
+  return (
+    <Section title="Add test bookings" hint="Guests called Test Guest 1, Test Guest 2 and so on. No deposit is taken.">
+      <Days from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} />
+      <div className="flex flex-wrap items-center gap-2 text-base">
+        Fill about <NumberBox value={pct} max={100} ariaLabel="How full, in %" onChange={change(setPct)} /> % of the tables at each sitting, with bookings that are
+        <Pick value={status} onChange={change(setStatus)} options={BOOKING_STATUSES} label="Booking status" />
+      </div>
+      <Wrong>{wrong}</Wrong>
+      {asking ? (
+        <Ask danger={false} title={'Add test bookings to ' + at.name + ' ' + rangeWords(from, to) + '?'}
+          text={'About ' + pct + '% of the tables at each sitting are taken, so guests can\'t book those tables. Days the venue is closed are left empty.'}
+          yes="Yes, add them" busy={seed.isPending} error={seed.error} onYes={() => seed.mutate()} onNo={() => { seed.reset(); setAsking(false) }} testid="bookings-seed-ask" />
+      ) : <Btn kind="main" disabled={!!wrong} onClick={() => { seed.reset(); setAsking(true) }} data-testid="bookings-seed">Add test bookings</Btn>}
+      {seed.data && seed.submittedAt > clearedAt && <Note tone="done" testid="bookings-seeded">{seededWords(seed.data)}</Note>}
+    </Section>
+  )
+}
+
+function ClearBookings({ at, onCleared }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [all, setAll] = useState(false)
+  const [from, setFrom] = useState(at.today)
+  const [to, setTo] = useState(addDays(at.today, 29))
+  const [asking, setAsking] = useState(false)
+  const [round, setRound] = useState(0)
+  const wrong = clearProblem({ all, from, to })
+  const path = `/venues/${at.venueId}/test-data/clear`
+  const body = { mode: all ? 'all' : 'range', date_from: from, date_to: to }
+  const preview = useQuery({
+    queryKey: ['test-data-clear-preview', at.venueId, body.mode, from, to],
+    queryFn: () => api.post(path, { ...body, dry_run: true }),
+    enabled: asking && !wrong, staleTime: 0, gcTime: 0,
+  })
+  // The delete carries the count the person confirmed: when the test
+  // bookings changed since (someone made more), the API deletes nothing and
+  // answers 409 count_changed; the count is taken again and DELETE typed again.
+  const clear = useMutation({
+    mutationFn: () => api.post(path, { ...body, dry_run: false, confirm: true, expected_count: preview.data.count }),
+    onSuccess: () => { setAsking(false); onCleared(); qc.invalidateQueries() },
+    onError: err => { if (err?.body?.code === 'count_changed') { setRound(r => r + 1); preview.refetch() } },
+  })
+  const change = fn => v => { fn(v); setAsking(false); clear.reset() }
+  const n = preview.data?.count || 0
+  return (
+    <Section title="Delete test bookings" hint="Only the ones made here. Real bookings are never touched, and a test booking with a card payment is kept.">
+      <Segmented value={all ? 'all' : 'range'} label="Which test bookings" onChange={v => change(setAll)(v === 'all')}
+        options={[{ value: 'range', label: 'Between two days', testid: 'bookings-clear-range' }, { value: 'all', label: 'Every test booking here', testid: 'bookings-clear-all' }]} />
+      {!all && <Days from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} ids={['bookings-clear-from', 'bookings-clear-to']} />}
+      <Wrong>{wrong}</Wrong>
+      {asking ? (
+        <TypedAsk key={round} testid="bookings-clear" title={all ? 'Delete every test booking at ' + at.name + '?' : 'Delete the test bookings at ' + at.name + ' ' + rangeWords(from, to) + '?'}
+          yes={'Yes, delete ' + plural(n, 'test booking')} ready={!!preview.data && !preview.isFetching && n > 0} busy={clear.isPending} error={clear.error}
+          onYes={() => clear.mutate()} onNo={() => { setAsking(false); clear.reset() }}>
+          {preview.error ? <ErrorNote error={preview.error} /> : preview.isFetching || !preview.data ? <Counting /> : (
+            <><p>{n ? plural(n, 'test booking') + (n === 1 ? ' goes' : ' go') + ' for good.' : 'There are no test bookings to delete.'}</p><Kept data={preview.data} future /></>
+          )}
+        </TypedAsk>
+      ) : <Btn disabled={!!wrong} onClick={() => { clear.reset(); setAsking(true) }} data-testid="bookings-clear-open">Delete test bookings</Btn>}
+      {clear.data && !asking && (
+        <Note tone="done" testid="bookings-cleared"><p>Deleted {plural(clear.data.deleted, 'test booking')}.</p><Kept data={clear.data} /></Note>
+      )}
+    </Section>
+  )
+}
+
+/** What a delete leaves: test bookings with a card payment, and bookings not made here. future: before it happens. */
+function Kept({ data, future }) {
   return (
     <>
       {data.skipped > 0 && (
-        <p data-testid="bookings-clear-skipped">
-          {future
-            ? plural(data.skipped, 'test booking') + ' with a card payment will be kept: a payment is never deleted here.'
-            : 'Kept ' + plural(data.skipped, 'test booking') + ' with a card payment.'}
-        </p>
+        <p data-testid="bookings-clear-skipped">{future
+          ? plural(data.skipped, 'test booking') + ' with a card payment will be kept: a payment is never deleted here.'
+          : 'Kept ' + plural(data.skipped, 'test booking') + ' with a card payment.'}</p>
       )}
       {data.others > 0 && (
-        <p data-testid="bookings-clear-others">
-          {future
-            ? plural(data.others, 'other booking') + ' not made by the generator will be kept.'
-            : 'Kept ' + plural(data.others, 'other booking') + ' not made by the generator.'}
-        </p>
+        <p data-testid="bookings-clear-others">{future ? plural(data.others, 'other booking') + ' not made here will be kept.' : 'Kept ' + plural(data.others, 'other booking') + ' not made here.'}</p>
       )}
     </>
   )
 }
 
-// ── Health & safety logs for past dates ─────────────────────
+// ── Till sales (migration 245) ───────────────────────────────
 
-const HS_KINDS = [
-  { key: 'temps',      label: 'Fridge & freezer temperatures', hint: 'One reading per unit per check time' },
-  { key: 'holds',      label: 'Hot & cold hold checks',        hint: 'One reading per station per hold check time' },
-  { key: 'cooking',    label: 'Cooking checks',                hint: 'Each session\'s required checks, random dishes from published menus' },
-  { key: 'orders',     label: 'Past purchase orders',          hint: 'From the venue\'s order lists, on each supplier\'s delivery days, around the pars' },
-  { key: 'deliveries', label: 'Delivery checks',               hint: 'Books the purchase orders in: supplier, its items, temperature by storage' },
-  { key: 'checklists', label: 'Checklists & audits',           hint: 'Marked complete with every task ticked' },
-]
-
-const COUNT_LABELS = {
-  temps: 'fridge/freezer readings', holds: 'hold checks', cooking: 'cooking checks',
-  orders: 'purchase orders', deliveries: 'delivery checks', checklists: 'checklists',
-}
-
-function yesterdayStr() { return addDays(todayStr(), -1) }
-
-function KindPicker({ kinds, setKinds, withHints }) {
-  const toggle = key => setKinds(kinds.includes(key) ? kinds.filter(k => k !== key) : [...kinds, key])
-  return (
-    <div className="space-y-1">
-      {HS_KINDS.map(k => (
-        <label key={k.key} className="flex items-start gap-3 min-h-[48px] py-2 px-2 rounded-md hover:bg-accent cursor-pointer touch-manipulation">
-          <input type="checkbox" checked={kinds.includes(k.key)} onChange={() => toggle(k.key)} className="mt-1 w-4 h-4" />
-          <span>
-            <span className="text-sm block">{k.label}</span>
-            {withHints && <span className="text-xs text-muted-foreground">{k.hint}</span>}
-          </span>
-        </label>
-      ))}
-    </div>
-  )
-}
-
-function CountList({ data }) {
-  const parts = Object.keys(COUNT_LABELS)
-    .filter(k => data[k] > 0)
-    .map(k => `${data[k]} ${COUNT_LABELS[k]}`)
-  return parts.length ? parts.join(', ') : 'nothing'
-}
-
-function HsSection({ api, venueId }) {
+function AddTillSales({ at, clearedAt }) {
+  const api = useApi()
   const qc = useQueryClient()
-  const [dateFrom, setDateFrom] = useState(addDays(todayStr(), -30))
-  const [dateTo,   setDateTo]   = useState(yesterdayStr())
-  const [kinds, setKinds] = useState(HS_KINDS.map(k => k.key))
-  const [issuePct, setIssuePct] = useState('3')
-  const [skipClosed, setSkipClosed] = useState(true)
-  const [checklistIds, setChecklistIds] = useState(null) // null = all
-
-  const { data: templates = [] } = useQuery({
-    queryKey: ['checklist-templates', venueId],
-    queryFn:  () => api.get(`/checklists/templates?venue_id=${venueId}`),
-  })
-
-  useEffect(() => { setChecklistIds(null) }, [venueId])
-
-  const payload = dryRun => ({
-    date_from: dateFrom, date_to: dateTo, kinds,
-    issue_pct: Math.max(0, Math.min(30, Number(issuePct) || 0)),
-    skip_closed: skipClosed,
-    checklist_template_ids: checklistIds,
-    dry_run: dryRun,
-  })
-
-  const preview = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/test-data/hs/generate`, payload(true)),
-  })
-  const generate = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/test-data/hs/generate`, payload(false)),
-    onSuccess: () => { preview.reset(); qc.invalidateQueries() },
-  })
-
-  // Any change makes an earlier preview stale.
-  useEffect(() => { preview.reset(); generate.reset() }, // eslint-disable-line react-hooks/exhaustive-deps
-    [venueId, dateFrom, dateTo, kinds, issuePct, skipClosed, checklistIds])
-
-  const chosen = checklistIds ?? templates.map(t => t.id)
-  const toggleChecklist = id => {
-    const next = chosen.includes(id) ? chosen.filter(x => x !== id) : [...chosen, id]
-    setChecklistIds(next.length === templates.length ? null : next)
-  }
-
-  const busy = preview.isPending || generate.isPending
-  const tooLate = dateTo > todayStr()
-
-  return (
-    <SectionCard
-      title="Generate past health & safety logs"
-      description="Fills past dates with believable records: readings inside each unit's limits, random dishes for cooking checks, delivery checks for received purchase orders, and checklists ticked off. Days that already have a reading are left alone. Everything made here is marked as generated, so it can be cleared below."
-    >
-      <div className="grid grid-cols-2 gap-3">
-        <FormRow label="From">
-          <input type="date" value={dateFrom} max={dateTo} onChange={e => setDateFrom(e.target.value)} className={inputCls} />
-        </FormRow>
-        <FormRow label="To">
-          <input type="date" value={dateTo} min={dateFrom} max={todayStr()} onChange={e => setDateTo(e.target.value)} className={inputCls} />
-        </FormRow>
-      </div>
-      {tooLate && <p className="text-xs text-destructive">Only past dates (up to today) can be filled.</p>}
-
-      <KindPicker kinds={kinds} setKinds={setKinds} withHints />
-
-      {kinds.includes('checklists') && templates.length > 0 && (
-        <FormRow label="Checklists to complete">
-          <div className="flex flex-wrap gap-2">
-            {templates.map(t => {
-              const on = chosen.includes(t.id)
-              return (
-                <button key={t.id} type="button" onClick={() => toggleChecklist(t.id)}
-                  className={`min-h-[48px] px-3 rounded-full border text-sm touch-manipulation ${on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background'}`}>
-                  {t.name} <span className="opacity-70 text-xs">({t.frequency})</span>
-                </button>
-              )
-            })}
-          </div>
-        </FormRow>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <FormRow label="Readings out of range (%)">
-          <input type="number" inputMode="numeric" min={0} max={30}
-            value={issuePct} onChange={e => setIssuePct(e.target.value)} className={inputCls} />
-        </FormRow>
-        <label className="flex items-center gap-3 min-h-[48px] mt-5 text-sm cursor-pointer touch-manipulation">
-          <input type="checkbox" checked={skipClosed} onChange={e => setSkipClosed(e.target.checked)} className="w-4 h-4" />
-          Skip days the venue is closed
-        </label>
-      </div>
-      <p className="text-xs text-muted-foreground -mt-1">
-        Out-of-range readings get a corrective action, as a real log would. 0 keeps every reading in range.
-      </p>
-
-      <div className="flex gap-2">
-        <button
-          onClick={() => preview.mutate()}
-          disabled={busy || !kinds.length || tooLate}
-          className="flex-1 min-h-[44px] rounded-lg border text-sm font-medium disabled:opacity-50 touch-manipulation"
-        >
-          {preview.isPending ? 'Counting…' : 'Preview'}
-        </button>
-        <button
-          onClick={() => generate.mutate()}
-          disabled={busy || !kinds.length || tooLate}
-          className="flex-1 flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
-        >
-          {generate.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          {generate.isPending ? 'Generating…' : 'Generate'}
-        </button>
-      </div>
-
-      {(preview.isError || generate.isError) && (
-        <p className="text-xs text-destructive">{(preview.error ?? generate.error)?.message ?? 'Failed'}</p>
-      )}
-      {(preview.data || generate.data) && (
-        <HsResult data={generate.data ?? preview.data} done={!!generate.data} />
-      )}
-    </SectionCard>
-  )
-}
-
-function HsResult({ data, done }) {
-  return (
-    <div className={`rounded-lg border p-3 text-xs space-y-1 ${done ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'bg-muted/40'}`}>
-      <p className="flex items-center gap-1.5 font-medium">
-        {done && <CheckCircle2 className="w-3.5 h-3.5" />}
-        {done ? 'Created' : 'Would create about'} <CountList data={data} />
-        {' '}over {data.days_filled} of {data.days_total} days.
-      </p>
-      {data.checklists_completed_existing > 0 && (
-        <p>{done ? 'Completed' : 'Would complete'} {data.checklists_completed_existing} checklist(s) that had been started (they are kept by Clear).</p>
-      )}
-      {data.out_of_range > 0 && <p>{data.out_of_range} reading(s) out of range, each with a corrective action.</p>}
-      {data.notes?.map(n => <p key={n} className="text-amber-700">{n}</p>)}
-    </div>
-  )
-}
-
-function HsClearSection({ api, venueId }) {
-  const [dateFrom, setDateFrom] = useState(addDays(todayStr(), -30))
-  const [dateTo,   setDateTo]   = useState(todayStr())
-  const [kinds, setKinds] = useState(HS_KINDS.map(k => k.key))
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const [typedConfirm, setTypedConfirm] = useState('')
-  const qc = useQueryClient()
-
-  const preview = useQuery({
-    queryKey: ['test-data-hs-clear-preview', venueId, dateFrom, dateTo, kinds],
-    queryFn:  () => api.post(`/venues/${venueId}/test-data/hs/clear`, {
-      date_from: dateFrom, date_to: dateTo, kinds, dry_run: true,
-    }),
-    enabled: confirmOpen && kinds.length > 0,
-  })
-  const total = preview.data ? Object.values(preview.data).reduce((a, b) => a + b, 0) : 0
-
-  const clear = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/test-data/hs/clear`, {
-      date_from: dateFrom, date_to: dateTo, kinds, confirm: true,
-    }),
-    onSuccess: () => { setConfirmOpen(false); setTypedConfirm(''); qc.invalidateQueries() },
-  })
-
-  useEffect(() => { setConfirmOpen(false); setTypedConfirm('') }, [dateFrom, dateTo, kinds, venueId])
-
-  return (
-    <SectionCard
-      title="Clear generated health & safety logs"
-      description="Deletes only records made by the generator above. Readings and checklists people entered are never touched."
-    >
-      <div className="grid grid-cols-2 gap-3">
-        <FormRow label="From">
-          <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className={inputCls} />
-        </FormRow>
-        <FormRow label="To">
-          <input type="date" value={dateTo} min={dateFrom} onChange={e => setDateTo(e.target.value)} className={inputCls} />
-        </FormRow>
-      </div>
-
-      <KindPicker kinds={kinds} setKinds={setKinds} />
-
-      {!confirmOpen ? (
-        <button
-          onClick={() => setConfirmOpen(true)}
-          disabled={!kinds.length}
-          className="flex items-center gap-2 min-h-[44px] text-sm text-destructive hover:text-destructive/80 disabled:opacity-50 touch-manipulation"
-        >
-          <Trash2 className="w-4 h-4" />
-          Clear generated logs…
-        </button>
-      ) : (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-3">
-          <p className="text-sm font-medium text-destructive">Delete generated logs from {dateFrom} to {dateTo}?</p>
-          <p className="text-xs text-muted-foreground">
-            {preview.isLoading
-              ? 'Counting…'
-              : <>This will permanently delete <CountList data={preview.data ?? {}} />. Cannot be undone.</>}
-          </p>
-
-          <FormRow label='Type "DELETE" to confirm'>
-            <input value={typedConfirm} onChange={e => setTypedConfirm(e.target.value)} className={inputCls} placeholder="DELETE" />
-          </FormRow>
-
-          <div className="flex gap-2">
-            <button
-              onClick={() => clear.mutate()}
-              disabled={typedConfirm !== 'DELETE' || clear.isPending || preview.isLoading || total === 0}
-              className="flex-1 min-h-[44px] rounded-lg bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
-            >
-              {clear.isPending ? 'Deleting…' : `Yes, delete ${total} record(s)`}
-            </button>
-            <button
-              onClick={() => { setConfirmOpen(false); setTypedConfirm('') }}
-              disabled={clear.isPending}
-              className="flex-1 min-h-[44px] rounded-lg border text-sm touch-manipulation"
-            >
-              Cancel
-            </button>
-          </div>
-
-          {clear.isError && <p className="text-xs text-destructive">{clear.error?.message ?? 'Failed to clear'}</p>}
-        </div>
-      )}
-
-      {clear.isSuccess && !confirmOpen && (
-        <p className="text-xs text-emerald-700 flex items-center gap-1.5">
-          <CheckCircle2 className="w-3.5 h-3.5" /> Deleted <CountList data={clear.data} />.
-        </p>
-      )}
-    </SectionCard>
-  )
-}
-
-// ── Till sales for past dates (migration 245) ──────────────
-
-// The API makes at most 31 days and 10,000 orders a request; a busy day can
-// be about 1.7 times the average (Saturdays, December), so a long range goes
-// a few weeks at a time, one request after another.
-const TILL_REQ_DAYS = 31
-const TILL_REQ_ORDERS = 8000
-const TILL_MAX_BACK = 1100
-
-function daysBetween(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) }
-
-export function tillChunks(from, to, perDay) {
-  const size = Math.max(1, Math.min(TILL_REQ_DAYS, Math.floor(TILL_REQ_ORDERS / (Math.max(1, perDay) * 1.75))))
-  const out = []
-  for (let d = from; d <= to; d = addDays(d, size)) {
-    const end = addDays(d, size - 1)
-    out.push([d, end < to ? end : to])
-  }
-  return out
-}
-
-const nf = n => Number(n || 0).toLocaleString('en-GB')
-const plural = (n, one, many = one + 's') => nf(n) + ' ' + (n === 1 ? one : many)
-
-function TillSalesSection({ api, venueId }) {
-  const qc = useQueryClient()
-  const [dateFrom, setDateFrom] = useState(addDays(todayStr(), -28))
-  const [dateTo, setDateTo] = useState(yesterdayStr())
-  const [perDay, setPerDay] = useState('120')
+  const navigate = useNavigate()
+  const [from, setFrom] = useState(addDays(at.today, -28))
+  const [to, setTo] = useState(addDays(at.today, -1))
+  const [perDay, setPerDay] = useState(120)
   const [skipClosed, setSkipClosed] = useState(true)
   const [run, setRun] = useState(null)
   // null, 'user' (Stop: say so after the request it is on) or 'reset'.
   const stop = useRef(null)
+  // Another choice: an earlier answer no longer applies. Leaving the page or
+  // the venue stops a run after the request it is on, so nothing is made unseen.
+  const change = fn => v => { fn(v); stop.current = 'reset'; setRun(null) }
+  useEffect(() => () => { stop.current = 'reset' }, [])
 
-  // Another venue, other dates or another number: an earlier result no longer
-  // applies, and a run in progress stops after the request it is on.
-  useEffect(() => { stop.current = 'reset'; setRun(null) }, [venueId, dateFrom, dateTo, perDay, skipClosed])
-
-  const n = Math.round(Number(perDay))
-  const problem = !dateFrom || !dateTo ? 'Pick the first and last day'
-    : dateTo < dateFrom ? 'The last day must be on or after the first'
-    : dateTo >= todayStr() ? 'Only days before today can be filled'
-    : daysBetween(dateFrom, todayStr()) > TILL_MAX_BACK ? 'At most about three years back'
-    : !(n >= 1 && n <= 1000) ? 'Orders a day: 1 to 1,000'
-    : null
+  const wrong = tillProblem({ from, to, perDay, today: at.today })
   const busy = run?.phase === 'running'
 
   async function go(dry) {
-    const parts = tillChunks(dateFrom, dateTo, n)
+    const parts = tillChunks(from, to, perDay)
     stop.current = null
-    let sums = { days: 0, orders: 0, left_out: 0, refused_count: 0, refused: [], closed_days: 0, real_days: [], replaced_days: 0, replaced_checks: 0 }
-    setRun({ phase: 'running', dry, done: 0, total: parts.length, sums })
+    let sums = NO_SUMS
+    const say = (phase, done, more) => setRun({ phase, dry, done, total: parts.length, sums, at: Date.now(), ...more })
+    say('running', 0)
     for (let i = 0; i < parts.length; i++) {
       if (stop.current) {
-        if (stop.current === 'user') setRun({ phase: 'stopped', dry, done: i, total: parts.length, sums })
+        if (stop.current === 'user') say('stopped', i)
+        if (!dry && i) qc.invalidateQueries()
         return
       }
       try {
-        const res = await api.post(`/venues/${venueId}/test-data/till/generate`, {
-          date_from: parts[i][0], date_to: parts[i][1], per_day: n, skip_closed: skipClosed, dry_run: dry,
-        })
-        sums = {
-          days: sums.days + res.days, orders: sums.orders + res.orders,
-          left_out: sums.left_out + (res.left_out || 0), refused_count: sums.refused_count + (res.refused_count || 0),
-          refused: [...sums.refused, ...(res.refused || [])].slice(0, 5),
-          closed_days: sums.closed_days + res.closed_days, real_days: [...sums.real_days, ...res.real_days],
-          replaced_days: sums.replaced_days + (res.replaced?.days || 0), replaced_checks: sums.replaced_checks + (res.replaced?.checks || 0),
-        }
-        if (stop.current === 'reset') return
-        setRun({ phase: 'running', dry, done: i + 1, total: parts.length, sums })
+        sums = addSums(sums, await api.post(`/venues/${at.venueId}/test-data/till/generate`, {
+          date_from: parts[i][0], date_to: parts[i][1], per_day: perDay, skip_closed: skipClosed, dry_run: dry,
+        }))
+        if (stop.current === 'reset') { if (!dry) qc.invalidateQueries(); return }
+        say('running', i + 1)
       } catch (err) {
-        if (stop.current !== 'reset') setRun({ phase: 'error', dry, done: i, total: parts.length, sums, error: err?.message || 'Failed' })
+        if (stop.current !== 'reset') say('error', i, { error: err?.message || 'That didn\'t work.' })
         if (!dry && i) qc.invalidateQueries()
         return
       }
     }
-    setRun({ phase: 'done', dry, done: parts.length, total: parts.length, sums })
+    say('done', parts.length)
     if (!dry) qc.invalidateQueries()
   }
 
   return (
-    <SectionCard
-      title="Generate past till sales"
-      description="Fills past trading days with till sales as this venue's tills and kiosks would have taken them: tables and counter orders through the day, with its menus, prices, order types, charges, discounts and promotions, and now and then a void, a comp, a refund or a cancelled order. Days with real till sales are left alone; test days made here before are made again. Till reports and the report builder read them like real sales, marked as test days. Nothing reaches the tills, the kitchen or Cash-up."
-    >
-      <div className="grid grid-cols-2 gap-3">
-        <FormRow label="From">
-          <input type="date" value={dateFrom} max={dateTo} onChange={e => setDateFrom(e.target.value)} className={inputCls} data-testid="till-from" />
-        </FormRow>
-        <FormRow label="To">
-          <input type="date" value={dateTo} min={dateFrom} max={yesterdayStr()} onChange={e => setDateTo(e.target.value)} className={inputCls} data-testid="till-to" />
-        </FormRow>
+    <Section title="Add past till sales" hint="Whole days as this venue's tills and kiosks would have taken them, with its menus, prices and staff. Nothing reaches the tills, the kitchen or Cash-up.">
+      <Days from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} max={addDays(at.today, -1)} ids={['till-from', 'till-to']} />
+      <div>
+        <div className="flex flex-wrap items-center gap-2 text-base">
+          Make about <span data-testid="till-per-day"><NumberBox value={perDay} max={1000} ariaLabel="Orders a day" onChange={change(setPerDay)} /></span> orders a day.
+        </div>
+        <p className="text-sm text-muted-foreground mt-1">More on Fridays, Saturdays and in December, fewer on Mondays. Lunch and dinner are the busy times.</p>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <FormRow label="Orders a day, on average">
-          <input type="number" inputMode="numeric" min={1} max={1000} value={perDay} onChange={e => setPerDay(e.target.value)} className={inputCls} data-testid="till-per-day" />
-        </FormRow>
-        <label className="flex items-center gap-3 min-h-[48px] mt-5 text-sm cursor-pointer touch-manipulation">
-          <input type="checkbox" checked={skipClosed} onChange={e => setSkipClosed(e.target.checked)} className="w-4 h-4" data-testid="till-skip-closed" />
-          Skip days the venue is closed
-        </label>
-      </div>
-      <p className="text-xs text-muted-foreground -mt-1">
-        Fridays and Saturdays get more orders than Mondays, December a few more than the summer. Lunch and dinner are the busy times.
-      </p>
-      {problem && <p className="text-xs text-destructive" data-testid="till-problem">{problem}.</p>}
-
-      <div className="flex gap-2">
-        <button onClick={() => go(true)} disabled={busy || !!problem}
-          className="flex-1 min-h-[48px] rounded-lg border text-sm font-medium disabled:opacity-50 touch-manipulation" data-testid="till-preview">
-          {busy && run.dry ? 'Counting…' : 'Preview'}
-        </button>
-        {busy && !run.dry ? (
-          <button onClick={() => { stop.current = 'user' }} className="flex-1 flex items-center justify-center gap-2 min-h-[48px] rounded-lg border border-destructive/40 text-destructive text-sm font-medium touch-manipulation" data-testid="till-stop">
-            <Square className="w-4 h-4" /> Stop after these days
-          </button>
-        ) : (
-          <button onClick={() => go(false)} disabled={busy || !!problem}
-            className="flex-1 flex items-center justify-center gap-2 min-h-[48px] rounded-lg bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 touch-manipulation" data-testid="till-generate">
-            <Sparkles className="w-4 h-4" /> Generate
-          </button>
-        )}
-      </div>
-      {run && <TillResult run={run} />}
-    </SectionCard>
+      <Check checked={skipClosed} onChange={change(setSkipClosed)} label="Leave out days the venue is closed" testid="till-skip-closed" />
+      <Wrong testid="till-problem">{wrong}</Wrong>
+      {!(busy && !run.dry) && <Btn kind={run?.dry && run.phase === 'done' ? 'plain' : 'main'} busy={busy} disabled={!!wrong} onClick={() => go(true)} data-testid="till-preview">See what it would add</Btn>}
+      {run && (busy || run.dry || run.at > clearedAt) && (
+        <TillResult run={run}>
+          {run.phase === 'done' && run.dry && run.sums.orders > 0 && <Btn kind="main" onClick={() => go(false)} data-testid="till-generate">Add them to {at.name}</Btn>}
+          {busy && !run.dry && <Btn onClick={() => { stop.current = 'user' }} data-testid="till-stop"><Square className="w-4 h-4" /> Stop after these days</Btn>}
+          {run.phase === 'done' && !run.dry && <><Btn onClick={() => navigate('/pos/reports')}>See them in Till reports</Btn><Btn onClick={() => navigate('/reports')}>Open Reports</Btn></>}
+        </TillResult>
+      )}
+    </Section>
   )
 }
 
-function TillResult({ run }) {
+function TillResult({ run, children }) {
   const { sums: x, dry, phase } = run
-  const done = phase === 'done' && !dry
+  const tone = phase === 'error' ? 'late' : phase === 'done' && !dry ? 'done' : 'info'
   return (
-    <div className={`rounded-lg border p-3 text-xs space-y-1 ${done ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : phase === 'error' ? 'border-destructive/40 bg-destructive/5' : 'bg-muted/40'}`} data-testid="till-result" data-phase={phase}>
-      {phase === 'running' && (
-        <p className="flex items-center gap-1.5 font-medium">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" /> {dry ? 'Counting' : 'Making the days'}: {nf(run.done)} of {nf(run.total)} parts done
-        </p>
-      )}
-      <p className={phase === 'running' ? '' : 'flex items-center gap-1.5 font-medium'} data-testid="till-made">
-        {done && <CheckCircle2 className="w-3.5 h-3.5" />}
-        {dry ? 'Would make about ' : phase === 'running' ? 'So far: ' : 'Made '}{plural(x.orders, 'order')} over {plural(x.days, 'day')}.
-      </p>
-      {phase === 'stopped' && <p>Stopped. The days made so far are kept: generate again from where it stopped, or clear them below.</p>}
-      {phase === 'error' && <p className="text-destructive" data-testid="till-error">{run.error}{run.done ? '. The days made before this are kept.' : '.'}</p>}
-      {x.closed_days > 0 && <p>{plural(x.closed_days, 'day')} the venue is closed {x.closed_days === 1 ? 'is' : 'are'} left out.</p>}
-      {x.real_days.length > 0 && <p>{plural(x.real_days.length, 'day')} with real till sales {x.real_days.length === 1 ? 'is' : 'are'} left alone ({x.real_days.slice(0, 5).join(', ')}{x.real_days.length > 5 ? ' …' : ''}).</p>}
-      {x.replaced_days > 0 && <p>{dry ? 'Would make again' : 'Made again'} {plural(x.replaced_days, 'test day')} made before ({plural(x.replaced_checks, 'check')}).</p>}
-      {x.left_out > 0 && <p className="text-amber-700">{plural(x.left_out, 'order')} left out: nothing on the menu could be priced.</p>}
-      {x.refused_count > 0 && <p className="text-amber-700" data-testid="till-refused">{plural(x.refused_count, 'order')} couldn't be made: {x.refused[0]?.error}</p>}
-      {done && (
-        <p className="pt-1 flex flex-wrap gap-x-4">
-          <Link to="/pos/reports" className="underline min-h-[44px] inline-flex items-center">See them in Till reports</Link>
-          <Link to="/reports" className="underline min-h-[44px] inline-flex items-center">Reports</Link>
-        </p>
-      )}
+    <div data-testid="till-result" data-phase={phase}>
+      <Note tone={tone}>
+        <div className="space-y-1">
+          {phase === 'running' && (
+            <p className="flex items-center gap-2 font-semibold"><Loader2 className="w-4 h-4 animate-spin" /> {dry ? 'Working it out' : 'Making the days'}: {run.done} of {plural(run.total, 'part')} done.{!dry && ' Keep this page open, at this venue, until it is finished.'}</p>
+          )}
+          <p className={cn(phase !== 'running' && 'text-base font-bold')} data-testid="till-made">
+            {dry ? 'It would add about ' : phase === 'running' ? 'So far: ' : 'Added '}{plural(x.orders, 'order')} over {plural(x.days, 'day')}.
+          </p>
+          {phase === 'stopped' && <p>Stopped. The days made so far are kept: carry on from where it stopped, or delete them below.</p>}
+          {phase === 'error' && <p data-testid="till-error">{String(run.error).replace(/\.$/, '')}.{!dry && run.done ? ' The days made before this are kept.' : ''}</p>}
+          {tillLines(run).map(l => <p key={l}>{l}</p>)}
+          {x.left_out > 0 && <p>{plural(x.left_out, 'order')} left out: nothing on the menu had a price.</p>}
+          {x.refused_count > 0 && <p data-testid="till-refused">{plural(x.refused_count, 'order')} couldn&apos;t be made: {x.refused[0]?.error}</p>}
+          {children && <div className="flex flex-wrap gap-2 pt-2 empty:hidden text-foreground">{children}</div>}
+        </div>
+      </Note>
     </div>
   )
 }
 
-function TillClearSection({ api, venueId }) {
+function ClearTillSales({ at, onCleared }) {
+  const api = useApi()
   const qc = useQueryClient()
   const [all, setAll] = useState(false)
-  const [dateFrom, setDateFrom] = useState(addDays(todayStr(), -28))
-  const [dateTo, setDateTo] = useState(yesterdayStr())
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const [typed, setTyped] = useState('')
-  const body = all ? { all: true } : { date_from: dateFrom, date_to: dateTo }
-
+  const [from, setFrom] = useState(addDays(at.today, -28))
+  const [to, setTo] = useState(addDays(at.today, -1))
+  const [asking, setAsking] = useState(false)
+  const wrong = clearProblem({ all, from, to })
+  const path = `/venues/${at.venueId}/test-data/till/clear`
+  const body = all ? { all: true } : { date_from: from, date_to: to }
   const preview = useQuery({
-    queryKey: ['test-data-till-clear', venueId, all, dateFrom, dateTo],
-    queryFn: () => api.post(`/venues/${venueId}/test-data/till/clear`, { ...body, dry_run: true }),
-    enabled: confirmOpen && (all || (!!dateFrom && !!dateTo && dateTo >= dateFrom)),
-    staleTime: 0, gcTime: 0,
+    queryKey: ['test-data-till-clear', at.venueId, all, from, to], queryFn: () => api.post(path, { ...body, dry_run: true }),
+    enabled: asking && !wrong, staleTime: 0, gcTime: 0,
   })
-  const clear = useMutation({
-    mutationFn: () => api.post(`/venues/${venueId}/test-data/till/clear`, { ...body, confirm: true }),
-    onSuccess: () => { setConfirmOpen(false); setTyped(''); qc.invalidateQueries() },
-  })
-  useEffect(() => { setConfirmOpen(false); setTyped('') }, [venueId, all, dateFrom, dateTo])
-  const bad = !all && (!dateFrom || !dateTo || dateTo < dateFrom)
-
+  const clear = useMutation({ mutationFn: () => api.post(path, { ...body, confirm: true }), onSuccess: () => { setAsking(false); onCleared(); qc.invalidateQueries() } })
+  const change = fn => v => { fn(v); setAsking(false); clear.reset() }
+  const n = preview.data?.days || 0
   return (
-    <SectionCard
-      title="Clear test till sales"
-      description="Deletes only the trading days made by the generator above, with their checks. Real till sales are never touched."
-    >
-      <label className="flex items-center gap-3 min-h-[48px] text-sm cursor-pointer touch-manipulation">
-        <input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} className="w-4 h-4" data-testid="till-clear-all" />
-        Every test day of this venue
-      </label>
-      {!all && (
-        <div className="grid grid-cols-2 gap-3">
-          <FormRow label="From">
-            <input type="date" value={dateFrom} max={dateTo} onChange={e => setDateFrom(e.target.value)} className={inputCls} data-testid="till-clear-from" />
-          </FormRow>
-          <FormRow label="To">
-            <input type="date" value={dateTo} min={dateFrom} onChange={e => setDateTo(e.target.value)} className={inputCls} data-testid="till-clear-to" />
-          </FormRow>
-        </div>
-      )}
+    <Section title="Delete test till sales" hint="Only the days made here, with their checks. Real till sales are never touched.">
+      <Segmented value={all ? 'all' : 'range'} label="Which test days" onChange={v => change(setAll)(v === 'all')}
+        options={[{ value: 'range', label: 'Between two days', testid: 'till-clear-range' }, { value: 'all', label: 'Every test day here', testid: 'till-clear-all' }]} />
+      {!all && <Days from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} ids={['till-clear-from', 'till-clear-to']} />}
+      <Wrong>{wrong}</Wrong>
+      {asking ? (
+        <TypedAsk testid="till-clear" title={all ? 'Delete every test day of till sales at ' + at.name + '?' : 'Delete the test till sales at ' + at.name + ' ' + rangeWords(from, to) + '?'}
+          yes={'Yes, delete ' + plural(n, 'test day')} ready={!!preview.data && !preview.isFetching && n > 0} busy={clear.isPending} error={clear.error}
+          onYes={() => clear.mutate()} onNo={() => { setAsking(false); clear.reset() }}>
+          {preview.error ? <ErrorNote error={preview.error} /> : preview.isFetching || !preview.data ? <Counting />
+            : <p>{n ? plural(n, 'test day') + ' with ' + plural(preview.data.checks, 'check') + (n === 1 ? ' goes' : ' go') + ' for good.' : 'There are no test days to delete.'}</p>}
+        </TypedAsk>
+      ) : <Btn disabled={!!wrong} onClick={() => { clear.reset(); setAsking(true) }} data-testid="till-clear-open">Delete test till sales</Btn>}
+      {clear.data && !asking && <Note tone="done" testid="till-cleared">Deleted {plural(clear.data.days, 'test day')} with {plural(clear.data.checks, 'check')}.</Note>}
+    </Section>
+  )
+}
 
-      {!confirmOpen ? (
-        <button onClick={() => setConfirmOpen(true)} disabled={bad}
-          className="flex items-center gap-2 min-h-[48px] text-sm text-destructive hover:text-destructive/80 disabled:opacity-50 touch-manipulation" data-testid="till-clear-open">
-          <Trash2 className="w-4 h-4" /> Clear test till sales…
-        </button>
-      ) : (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-3">
-          <p className="text-sm font-medium text-destructive">Delete the test till sales {all ? 'of every day' : 'from ' + dateFrom + ' to ' + dateTo}?</p>
-          <p className="text-xs text-muted-foreground" data-testid="till-clear-count">
-            {preview.isLoading || !preview.data
-              ? (preview.isError ? preview.error?.message : 'Counting…')
-              : <>This will permanently delete {plural(preview.data.days, 'test day')} with {plural(preview.data.checks, 'check')}. Cannot be undone.</>}
-          </p>
-          <FormRow label='Type "DELETE" to confirm'>
-            <input value={typed} onChange={e => setTyped(e.target.value)} className={inputCls} placeholder="DELETE" data-testid="till-clear-typed" />
-          </FormRow>
-          <div className="flex gap-2">
-            <button onClick={() => clear.mutate()}
-              disabled={typed !== 'DELETE' || clear.isPending || !preview.data || preview.data.days === 0}
-              className="flex-1 min-h-[48px] rounded-lg bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation" data-testid="till-clear-yes">
-              {clear.isPending ? 'Deleting…' : 'Yes, delete ' + plural(preview.data?.days || 0, 'test day')}
-            </button>
-            <button onClick={() => { setConfirmOpen(false); setTyped('') }} disabled={clear.isPending}
-              className="flex-1 min-h-[48px] rounded-lg border text-sm touch-manipulation" data-testid="till-clear-cancel">
-              Cancel
-            </button>
+// ── Food safety and checklists (migration 139) ───────────────
+
+const EVERY_KIND = HS_KINDS.map(k => k.key)
+
+function Kinds({ kinds, onChange, withHints }) {
+  return (
+    <Field group label={withHints ? 'What to make' : 'What to delete'}>
+      <div className="grid sm:grid-cols-2 gap-x-6">
+        {HS_KINDS.map(k => (
+          <Check key={k.key} checked={kinds.includes(k.key)} label={k.label} hint={withHints ? k.hint : undefined}
+            onChange={on => onChange(on ? [...kinds, k.key] : kinds.filter(x => x !== k.key))} />
+        ))}
+      </div>
+    </Field>
+  )
+}
+
+function AddLogs({ at, clearedAt }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [from, setFrom] = useState(addDays(at.today, -30))
+  const [to, setTo] = useState(addDays(at.today, -1))
+  const [kinds, setKinds] = useState(EVERY_KIND)
+  const [issuePct, setIssuePct] = useState(3)
+  const [skipClosed, setSkipClosed] = useState(true)
+  const [lists, setLists] = useState(null)   // the checklists to finish; null is all of them
+  const { data: templates = [] } = useQuery({ queryKey: ['checklist-templates', at.venueId], queryFn: () => api.get(`/checklists/templates?venue_id=${at.venueId}`) })
+
+  const send = dry => api.post(`/venues/${at.venueId}/test-data/hs/generate`, {
+    date_from: from, date_to: to, kinds, issue_pct: Math.max(0, Math.min(30, Number(issuePct) || 0)), skip_closed: skipClosed, checklist_template_ids: lists, dry_run: dry,
+  })
+  const preview = useMutation({ mutationFn: () => send(true) })
+  const make = useMutation({ mutationFn: () => send(false), onSuccess: () => { preview.reset(); qc.invalidateQueries() } })
+  // Any change makes an earlier answer stale.
+  const change = fn => v => { fn(v); preview.reset(); make.reset() }
+  const chosen = lists ?? templates.map(t => t.id)
+  const wrong = hsProblem({ from, to, kinds, today: at.today })
+  const seen = preview.data && !make.data
+  return (
+    <Section title="Add past food safety logs and checklists" hint="Believable records for days gone by, signed with the venue's staff names. A day that already has a reading is left alone.">
+      <Days from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} max={at.today} />
+      <Kinds kinds={kinds} onChange={change(setKinds)} withHints />
+      {kinds.includes('checklists') && templates.length > 0 && (
+        <Field group label="Which checklists">
+          <div className="grid sm:grid-cols-2 gap-x-6">
+            {templates.map(t => (
+              <Check key={t.id} checked={chosen.includes(t.id)} label={t.name} hint={{ daily: 'Every day', weekly: 'Every week', monthly: 'Every month' }[t.frequency] || t.frequency}
+                onChange={on => { const next = on ? [...chosen, t.id] : chosen.filter(x => x !== t.id); change(setLists)(next.length === templates.length ? null : next) }} />
+            ))}
           </div>
-          {clear.isError && <p className="text-xs text-destructive">{clear.error?.message ?? 'Failed to clear'}</p>}
+        </Field>
+      )}
+      <div>
+        <div className="flex flex-wrap items-center gap-2 text-base">
+          Put about <NumberBox value={issuePct} max={30} ariaLabel="Readings out of range, in %" onChange={change(setIssuePct)} /> % of the readings out of range.
         </div>
+        <p className="text-sm text-muted-foreground mt-1">Each of those gets a corrective action, as a real one would. 0 keeps them all in range.</p>
+      </div>
+      <Check checked={skipClosed} onChange={change(setSkipClosed)} label="Leave out days the venue is closed" />
+      <Wrong>{wrong}</Wrong>
+      <Btn kind={seen ? 'plain' : 'main'} busy={preview.isPending} disabled={!!wrong || make.isPending} onClick={() => { make.reset(); preview.mutate() }} data-testid="hs-preview">See what it would add</Btn>
+      <ErrorNote error={preview.error || make.error} />
+      {((make.data && make.submittedAt > clearedAt) || preview.data) && (
+        <LogsResult data={make.data ?? preview.data} done={!!make.data}>
+          {seen && countTotal(preview.data) + (preview.data.checklists_completed_existing || 0) > 0 && <Btn kind="main" busy={make.isPending} onClick={() => make.mutate()} data-testid="hs-generate">Add them to {at.name}</Btn>}
+        </LogsResult>
       )}
-      {clear.isSuccess && !confirmOpen && (
-        <p className="text-xs text-emerald-700 flex items-center gap-1.5" data-testid="till-cleared">
-          <CheckCircle2 className="w-3.5 h-3.5" /> Deleted {plural(clear.data.days, 'test day')} with {plural(clear.data.checks, 'check')}.
-        </p>
-      )}
-    </SectionCard>
+    </Section>
+  )
+}
+
+function LogsResult({ data, done, children }) {
+  const started = data.checklists_completed_existing || 0
+  return (
+    <Note tone={done ? 'done' : 'info'} testid="hs-result">
+      <div className="space-y-1">
+        <p className="text-base font-bold">{done ? 'Added ' : 'It would add about '}{countWords(data)}, on {data.days_filled} of {plural(data.days_total, 'day')}.</p>
+        {started > 0 && <p>{done ? 'Finished ' : 'It would also finish '}{plural(started, 'checklist')} someone had started. Those stay finished when you delete.</p>}
+        {data.out_of_range > 0 && <p>{plural(data.out_of_range, 'reading')} out of range, {data.out_of_range === 1 ? 'with' : 'each with'} a corrective action.</p>}
+        {data.notes?.map(n => <p key={n}>{n.replace(/\.?$/, '.')}</p>)}
+        <div className="flex flex-wrap gap-2 pt-2 empty:hidden text-foreground">{children}</div>
+      </div>
+    </Note>
+  )
+}
+
+function ClearLogs({ at, onCleared }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [from, setFrom] = useState(addDays(at.today, -30))
+  const [to, setTo] = useState(at.today)
+  const [kinds, setKinds] = useState(EVERY_KIND)
+  const [asking, setAsking] = useState(false)
+  const wrong = clearProblem({ from, to }) || (kinds.length ? null : 'Tick what to delete.')
+  const path = `/venues/${at.venueId}/test-data/hs/clear`
+  const body = { date_from: from, date_to: to, kinds }
+  const preview = useQuery({
+    queryKey: ['test-data-hs-clear-preview', at.venueId, from, to, kinds], queryFn: () => api.post(path, { ...body, dry_run: true }),
+    enabled: asking && !wrong, staleTime: 0, gcTime: 0,
+  })
+  const clear = useMutation({ mutationFn: () => api.post(path, { ...body, confirm: true }), onSuccess: () => { setAsking(false); onCleared(); qc.invalidateQueries() } })
+  const change = fn => v => { fn(v); setAsking(false); clear.reset() }
+  const n = countTotal(preview.data)
+  return (
+    <Section title="Delete test food safety logs and checklists" hint="Only what was made here. Readings and checklists people filled in are never touched.">
+      <Days from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} />
+      <Kinds kinds={kinds} onChange={change(setKinds)} />
+      <Wrong>{wrong}</Wrong>
+      {asking ? (
+        <TypedAsk testid="hs-clear" title={'Delete the test logs at ' + at.name + ' ' + rangeWords(from, to) + '?'}
+          yes={'Yes, delete ' + plural(n, 'record')} ready={!!preview.data && !preview.isFetching && n > 0} busy={clear.isPending} error={clear.error}
+          onYes={() => clear.mutate()} onNo={() => { setAsking(false); clear.reset() }}>
+          {preview.error ? <ErrorNote error={preview.error} /> : preview.isFetching || !preview.data ? <Counting />
+            : <p>{n ? countWords(preview.data) + (n === 1 ? ' goes' : ' go') + ' for good.' : 'There are no test logs to delete.'}</p>}
+        </TypedAsk>
+      ) : <Btn disabled={!!wrong} onClick={() => { clear.reset(); setAsking(true) }} data-testid="hs-clear-open">Delete test logs</Btn>}
+      {clear.data && !asking && <Note tone="done" testid="hs-cleared">Deleted {countWords(clear.data)}.</Note>}
+    </Section>
   )
 }

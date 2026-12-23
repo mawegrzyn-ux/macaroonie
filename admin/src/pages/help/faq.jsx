@@ -127,23 +127,19 @@ export function Section() {
           },
           {
             q: 'How do I change the colour of a specific booking status on the Timeline?',
-            a: 'Go to Settings → Booking status colours. Tap the status tile you want to change (e.g. Confirmed). Choose one of the 12 preset swatches or use the colour picker for a custom shade. Tap Done. To restore all statuses to their defaults at once, tap Reset all.',
-          },
-          {
-            q: 'The Timeline background colour swatch I clicked did not seem to change anything.',
-            a: 'The colour did apply — the swatch selected applies immediately to the Timeline canvas. If the change is hard to see, try a more distinct colour (e.g. a warm cream or pale blue from the swatches). The colour picker circle in Settings also updates to reflect the newly selected swatch.',
+            a: 'Go to Settings, This device. Tap the kind of booking, such as Confirmed, then a colour. It changes at once, on that computer or tablet only. Back to the usual ones undoes them all.',
           },
           {
             q: 'How do I make the Timeline tiles show the phone number and table allocation?',
-            a: 'On the Timeline, tap View at the top right and switch on More on each booking (Detailed tile mode). Each tile will expand to show three lines: name + covers, phone number, and table allocation. You can set Detailed as the default in Settings → Timeline defaults → Default tile mode.',
+            a: 'On the Timeline, tap View at the top right and switch on More on each booking. Each one then shows the name, the phone and its tables. To open it that way every time, pick With details in Settings, This device.',
           },
           {
             q: 'The booking tiles are too small to read on my large monitor.',
-            a: 'Two options: (1) In Settings → Timeline defaults, increase the Compact tile size from S to M or L for larger text and row height while staying in compact mode. (2) Switch on More on each booking under View on the Timeline for the fullest information display. You can also enable Wide time columns in Settings to spread the Timeline out horizontally.',
+            a: 'In Settings, This device, set How small to the largest, or pick With details to show the phone and tables too. Wide hours spreads the Timeline out sideways.',
           },
           {
             q: 'Can I make the hour columns wider so I can see booking times more clearly?',
-            a: 'Yes. Go to Settings → Timeline defaults → Wide time columns and toggle it on. This increases each hour column from 80 px to 120 px. The change applies instantly on the Timeline and persists across sessions.',
+            a: 'Yes. In Settings, This device, switch on Wide hours.',
           },
         ].map(({ q, a }) => (
           <div key={q} className="border rounded-lg p-4">
@@ -155,8 +151,8 @@ export function Section() {
           <p className="text-sm font-semibold">What is the thick coloured line on the Timeline?</p>
           <p className="text-sm text-muted-foreground">
             That is the <strong>opening hour line</strong> — a visual marker at the start of the
-            first sitting for the day. You can change its colour or turn it off entirely in{' '}
-            <strong>Settings → Appearance → Opening hour line</strong>.
+            first sitting for the day. Change its colour or turn it off in{' '}
+            <strong>Settings, This device</strong>.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
@@ -170,8 +166,7 @@ export function Section() {
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">How do I hide the early-morning columns on the Timeline?</p>
           <p className="text-sm text-muted-foreground">
-            Go to <strong>Settings → Timeline defaults → Timeline hours</strong> and change the
-            start hour to match when your day actually begins (e.g. 11:00). The timeline canvas
+            Go to <strong>Settings, This device</strong> and change the first of the <strong>Hours shown</strong> to match when your day actually begins (e.g. 11:00). The timeline canvas
             will only show hours from that point onwards.
           </p>
         </div>

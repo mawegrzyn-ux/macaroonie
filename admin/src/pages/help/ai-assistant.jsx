@@ -258,12 +258,15 @@ export function Section() {
       </P>
       <H3>Done by Pepper</H3>
       <P>
-        <strong>Done by Pepper</strong> (in the menu under Home, after Pepper) lists what Pepper changed: what
-        it was, when, at which venue, how it was confirmed (one tap or a typed word), what the card showed
-        with its before and after, and how it went. Undos show as their own lines. Pick a venue and a day, or
-        Any day. You see your own changes; an owner or anyone who manages Pepper can switch to{' '}
-        <strong>Everyone</strong> to see who confirmed each change. The list is by time only: it never ranks
-        or counts people. Undo is there too while it is still open, on your own changes.
+        <strong>Done by Pepper</strong> (in the menu under Home, after Pepper) opens with how many changes
+        Pepper made for you today and how many didn&apos;t go through. Each one says what it was, when, who
+        asked and at which venue, what the card showed with its before and after, and how it stands:{' '}
+        <strong>Done</strong>, <strong>Undone</strong> or <strong>Didn&apos;t go through</strong>, with why.
+        One that needed a typed word says so. Undos show as their own lines. Pick a venue and a day, or{' '}
+        <strong>Every day</strong>. You see your own changes; an owner or anyone who manages Pepper can switch to{' '}
+        <strong>Everyone&apos;s</strong> to see who asked for each. The list is by time only: it never ranks
+        people. <strong>Undo</strong> is there too for 10 minutes, on your own changes that have one. If it
+        can&apos;t put a change back, the reason shows under it and the change stays.
       </P>
       <P>
         To see how Pepper&apos;s cards are answered, run the report <strong>Pepper&apos;s cards: approved, changed
@@ -274,25 +277,33 @@ export function Section() {
       <H3>For review</H3>
       <P>
         <strong>For review</strong> (in the menu under Home, after Pepper; Home shows how many things wait, with
-        a link) has two tabs. <strong>Waiting</strong> lists what has to be looked at before it takes effect:
-        Pepper&apos;s cards you didn&apos;t answer (they wait 7 days), supplier orders waiting for your approval,
-        and invoices Pepper read for a delivery nobody has booked in yet. Each shows what it is, where it came
-        from (which chat, who asked) and the change, now and after.
+        a link) opens with what waits for you, and has two tabs. <strong>Waiting</strong> lists what has to be
+        looked at before it takes effect: Pepper&apos;s cards you didn&apos;t answer (they wait 7 days, and each
+        says until when), supplier orders waiting for your approval, and invoices Pepper read for a delivery
+        nobody has booked in yet. Each shows what it is, where it came from (which chat, who asked) and the
+        change, now and after. A card also says how careful to be: <strong>Easy to put right</strong>,{' '}
+        <strong>Check it first</strong> or <strong>Can&apos;t be taken back</strong>.
+      </P>
+      <P>
+        What you answer stays in its place and says how it went: approved, with what changed and until when
+        you can undo it, or that it didn&apos;t go through and why. <strong>See what changed</strong> opens Done
+        by Pepper. It goes from the list when you leave the page.
       </P>
       <DataTable
-        head={['Item', 'Approve', 'Edit', 'Reject']}
+        head={['Item', 'To go ahead', 'To change it first', 'To say no']}
         rows={[
-          ['Pepper\'s card', 'Runs it, the same as its Confirm (type its word first for a card that needs one)', 'Opens the chat it came from', 'The same as Cancel: nothing changes'],
-          ['Supplier order', 'Opens it on the Purchasing page to check and approve', 'The same page', 'Send back: say why, and it goes back as a draft'],
-          ['Invoice read', 'Book the delivery in: opens the delivery with the invoice', '', ''],
+          ['Pepper\'s card', 'Approve runs it, the same as its Confirm (type its word first for a card that needs one)', 'Change it in the chat opens the chat it came from', 'Reject asks first: nothing changes'],
+          ['Supplier order', 'Check and approve opens it on the Purchasing page', 'The same page', 'Send back: say why, and it goes back as a draft'],
+          ['Invoice read', 'Book the delivery in opens the delivery with the invoice', '', ''],
           ['Capture', 'Open in Pepper: a new chat with the photo or the words, for Pepper to read', '', 'Dismiss: off the list, nothing else changes'],
         ]}
       />
       <P>
-        Cards of one kind that can be undone (several sold out cards, say) can be approved together with{' '}
-        <strong>Approve all</strong>, after an <strong>Are you sure?</strong>; each still goes through its own
-        Confirm. Nothing about money, pay, allergens or a deletion is ever approved in a group. The second tab
-        is <strong>Done by Pepper</strong>, the same list as its own page.
+        Cards of one kind that are easy to put right (several sold out cards, say) can be approved together with{' '}
+        <strong>Approve all</strong>, which lists them and asks first; each still goes through its own
+        Confirm, and it says how many went through. Nothing about money, pay, allergens or a deletion is ever
+        approved in a group. The second tab is <strong>Done by Pepper</strong>, the same list as its own page.
+        Someone who approves supplier orders and has no Pepper sees the orders here, without that tab.
       </P>
       <H3>Pepper and today&apos;s tasks</H3>
       <P>
@@ -327,7 +338,7 @@ export function Section() {
         Adding a supplier, a staff member, an expense or dates the venue is closed is one simple form,
         the same wherever it opens: from Pepper (<em>&ldquo;add Fresh Co as a supplier, they take orders by
         email&rdquo;</em> with <em>&ldquo;I&apos;ll fill it in&rdquo;</em>), from New supplier on the Suppliers page,
-        Add staff on the Staff page, New exception on the Booking hours page, or the day&apos;s expenses. Its boxes,
+        Add staff on the Staff page, Close a day on the Booking hours page, or the day&apos;s expenses. Its boxes,
         their names and their rules come from what the app accepts when you save, so the form can&apos;t ask for
         something the app would refuse. What Pepper put in is marked <strong>Filled by Pepper</strong> until you
         change it or press OK, and nothing is saved until you press Save.
@@ -668,7 +679,7 @@ export function Section() {
         <strong>Fair use and privacy</strong>, <strong>Pictures each person can ask for</strong>{' '}
         sets how many one person can ask for in any 10 minutes (5, 10, 20 or 50), and{' '}
         <strong>Pictures for the whole group</strong> how many everyone together can ask for in
-        any 24 hours (25 to 1,000). Press <strong>Save</strong>. You need Manage on Pepper to
+        any 24 hours (25 to 1,000). Press <strong>Save changes</strong>. You need Manage on Pepper to
         change them. When someone reaches a limit, Pepper says so and the image maker isn&apos;t
         asked, so nothing is charged.
       </P>
@@ -888,8 +899,8 @@ export function Section() {
         Pepper can search the web when an answer needs something from outside the app, or newer
         than it knows: a supplier&apos;s website, official guidance, a food recall, a local event,
         how something is done. It is off until someone who can manage Pepper switches on{' '}
-        <strong>Web search in Pepper&apos;s chat</strong> under Pepper → Settings (and presses
-        Save). Once it is on, the empty chat says Pepper can look things up on the web. It works in
+        <strong>Look things up on the web</strong> under Pepper → Settings (and presses
+        Save changes). Once it is on, the empty chat says Pepper can look things up on the web. It works in
         Ask Pepper, on the Pepper page and in the phone app. Pepper decides when to search: it
         doesn&apos;t search for things the app itself answers (your bookings, rota, menus), and you
         can ask it to (<em>"look that up"</em>) or not to (<em>"don&apos;t search, just tell me
@@ -957,7 +968,8 @@ export function Section() {
         Ware, add an H&amp;S action for the manager</em>, or <em>When a supplier order is over 500, ask the owner to
         approve</em>. Type the sentence in <strong>Settings</strong> under <strong>Rules</strong> and press{' '}
         <strong>Read it with Pepper</strong>, or say it to Pepper in the chat. Pepper shows the rule as it read it
-        (when, if, then, how often) on a card; nothing is kept until you press <strong>Make rule</strong>.
+        (when, if, then, how often); nothing is kept until you press <strong>Make rule</strong>, and{' '}
+        <strong>Change the sentence</strong> goes back to your words.
       </P>
       <DataTable
         head={['A rule can start from', 'And check']}
@@ -976,14 +988,14 @@ export function Section() {
         or one person). It never changes money, pay, prices, allergens, deletions or anything about a person:
         Pepper says so and makes no rule. It runs as the person who made it, with their access, at most a few
         times a day (five unless the sentence says otherwise), and each run is listed under Done by Pepper as{' '}
-        <em>Rule: its name</em>. The Rules list shows when each one last ran; switch one off with its switch, or
-        delete it with two taps (what it already did stays). Making rules needs Manage on Pepper.
+        <em>Rule: its name</em>. The Rules list shows when each one last ran. Its switch asks before it goes off
+        or on, and <strong>Delete</strong> asks too (what it already did stays). Making rules needs Manage on Pepper.
       </P>
       <H3>Changing or undoing a rule</H3>
       <P>
         Press <strong>Change</strong> on a rule in <strong>Settings</strong> under <strong>Rules</strong> to change its
         name, venue, the numbers and words it checks, the text of its action and how many times a day it may run,
-        then <strong>Save</strong>. It is checked exactly as a new rule is, keeps its record of runs and still runs as
+        in a window, then <strong>Save</strong>. It is checked exactly as a new rule is, keeps its record of runs and still runs as
         the person who made it. To start from something else or do something else, make a new rule. In the chat,
         ask Pepper to change a rule by its name (<em>make the warm fridge rule 10 degrees</em>): the card shows the
         rule before and after. Pepper can also switch a rule off or on, and delete one (you type the word on the card).
@@ -1005,8 +1017,9 @@ export function Section() {
         page opens: sign in if asked, check it names the right app and restaurant group, tick{' '}
         <strong>Read only</strong> if the app should only look things up, pick how long it works for, and
         tap <strong>Allow</strong>. You're taken back to the app, which is now connected. It shows on the
-        Connect tab with your access tokens as "(connected app)": revoke it there to disconnect it, and
-        connect again when it expires. If the page says the connection is for another restaurant group,
+        Connect tab under <strong>Connected apps and access tokens</strong> as "(connected app)":{' '}
+        <strong>Disconnect</strong> there stops it, and connect again when it expires. An AI app makes a
+        change straight away, as you: only the chat in Macaroonie asks first with a card. If the page says the connection is for another restaurant group,
         switch to it there first.
       </P>
       <P>
@@ -1018,14 +1031,15 @@ export function Section() {
       </P>
       <P>
         <strong>Claude Code, Cursor and other apps that send a header:</strong> on the Pepper page, open{' '}
-        <strong>Connect</strong>. Type a name, pick how long it works
-        for (<strong>Works for</strong>: 30, 90 or 180 days, or a year; 90 to start with), tick{' '}
+        <strong>Connect</strong> and press <strong>Make a token</strong>. Say what it is for, pick how long
+        it works (30, 90 or 180 days, or a year; 90 to start with), tick{' '}
         <strong>Read only</strong> if the app should only look things up, and press{' '}
         <strong>Make token</strong>. Copy the token: it is shown once. In your AI app, add a
         custom MCP connector with the address shown and send the token as the header
         {' '}<Mono>Authorization: Bearer mcp_...</Mono>. The list shows until when each token
         works; after that it says <strong>Expired</strong> and the app gets an error asking for
-        a new one. Revoke a token with its bin button when you no longer need it.
+        a new one. Press <strong>Disconnect</strong> beside a token you no longer need. Ones that no longer
+        work are folded away under the list.
       </P>
       <P>
         Make a token or connect an app signed in as yourself. On a shared tablet with someone
@@ -1110,8 +1124,8 @@ export function Section() {
         the guest&apos;s name ({'{guest_name}'}) and the minutes the code works for ({'{minutes}'}). The code itself sits
         in the email&apos;s Details block, which can&apos;t be taken out. The code is not a field, so it
         never goes in the subject or the inbox line. A line holding an empty guest name is left out.
-        Each email shows under Sent emails on the Emails page. With Guest emails View, the Pepper
-        page&apos;s Connect tab links to the design from its Guests&apos; AI apps card.
+        Each email shows on Emails sent. With Guest emails View, the Pepper
+        page&apos;s Connect tab links to the design under Guests&apos; AI apps (Change the email with the code).
       </P>
       <H3>The name Pepper uses for your group</H3>
       <P>
@@ -1130,14 +1144,15 @@ export function Section() {
       <H3>Settings, usage and activity</H3>
       <P>
         People who can manage Pepper (owners and admins, unless your roles say otherwise) see{' '}
-        <strong>Settings</strong> and <strong>Activity</strong> on the Pepper page. Settings has
-        four switches (Pepper for staff, web search in Pepper's chat, guests' AI apps, website
-        chat) with one Save, and this month's usage. Web search needs Pepper for staff switched
-        on: with that off, its switch is greyed out. The chats share a monthly allowance; when it
-        is used up they pause until
-        the next month, and the AI app connectors keep working. Activity lists every change made
-        through Pepper, the website chat and AI apps: what, by whom and where; a booking made
-        past the usual limits is marked.
+        <strong>Settings</strong> and <strong>Activity</strong> on the Pepper page. The line under the
+        page&apos;s name says how much of the month&apos;s allowance is used. Settings opens with this
+        month&apos;s use, then <strong>What is switched on</strong>: Pepper for your staff, looking things up
+        on the web, confirming checks by voice, guests&apos; AI apps and the website chat, with one Save
+        changes. The web and voice switches need Pepper for your staff switched on: with that off they are
+        greyed out. The chats share a monthly allowance; when it is used up they pause until the day it
+        starts again, and the AI app connectors keep working. Activity lists the last 100 changes made
+        through Pepper, the website chat and AI apps: what, by whom and from where; a booking that broke
+        a booking rule is marked. Leaving a tab with a change not saved asks first.
       </P>
       <P>
         Usage counts what each reply costs, not just its length: what Pepper writes counts five
@@ -1146,7 +1161,7 @@ export function Section() {
         faster model uses only a small part of what the same question costs on the most
         capable one. A web search counts 2,500 units on top of what Pepper reads from it.{' '}
         <strong>Who uses it this month</strong>{' '}
-        shows each person&apos;s replies, their part of the month&apos;s allowance, and how much
+        shows each person&apos;s answers from Pepper, their part of the month&apos;s allowance, and how much
         of today&apos;s share they have used.
       </P>
       <DataTable
@@ -1197,7 +1212,7 @@ export function Section() {
         and press <strong>Check and save</strong>. The key is checked with Anthropic before it
         is saved (stored encrypted), and afterwards only its last four characters are shown. The chats use it
         straight away (within a few seconds on every server). <strong>Check the key now</strong>{' '}
-        tests the key in use; <strong>Remove saved key</strong> (asks you to confirm) goes back
+        tests the key in use; <strong>Remove the saved key</strong> (asks you to confirm) goes back
         to the key in the server's settings file, if there is one. If a key stops working, staff
         see "The AI assistant's key isn't working" in the chat until a new one is saved.
       </P>
@@ -1213,8 +1228,8 @@ export function Section() {
       <P>
         Each restaurant group pays for its own pictures, with its own key. On the{' '}
         <strong>Platform</strong> page, <strong>AI usage</strong> tab, open{' '}
-        <strong>Image makers</strong> under the group. There is a form for ChatGPT (OpenAI),
-        Gemini (Google) and Grok (xAI): paste the group&apos;s key and press{' '}
+        <strong>Image makers</strong> under the group. There is a row for ChatGPT (OpenAI),
+        Gemini (Google) and Grok (xAI): press <strong>Add a key</strong>, paste the group&apos;s key and press{' '}
         <strong>Check and save</strong>. The key is checked with the maker first and stored
         encrypted; afterwards only its last four characters show. Leave the model empty to use
         the maker&apos;s usual one. Under each key the form says where to get one: ChatGPT
@@ -1224,8 +1239,8 @@ export function Section() {
       <P>
         <strong>Switched on</strong> lets Pepper use that maker; <strong>Pepper&apos;s first
         choice</strong> is the one it uses unless someone names another. The group&apos;s first
-        key becomes its first choice. <strong>Check the key</strong> tests a saved key,
-        and <strong>Remove</strong> (asks you to confirm) deletes it; pictures already made stay
+        key becomes its first choice. <strong>Change</strong> opens a saved one: <strong>Check the key now</strong> tests it,
+        and <strong>Remove the key</strong> (asks you to confirm) deletes it; pictures already made stay
         in the group&apos;s Media library. The row shows the makers set up and how many pictures
         the group made this month.
       </P>

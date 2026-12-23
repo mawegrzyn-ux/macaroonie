@@ -210,7 +210,7 @@ export function Section() {
           ['DELETE', '/look',                                         'Back to the built-in look.'],
           ['POST',   '/test',                                         'Sends what is on screen, saved or not, with the sample fields, subject "[TEST] ...", through the location\'s sender (a group-only kind or All locations: mailVenue()). 20 an hour per tenant, counted from email_log: under pg_advisory_xact_lock(hashtext(\'email-test:\' || tenant)) the count is read and the test\'s row written queued in one transaction (its place in the count), then marked sent or failed after the send, so tests sent at once can\'t all read the same count.'],
           ['POST',   '/send-test',                                    'The Try the booking widget page: a booking email\'s saved design with sample fields through the venue\'s sender. Body { venue_id, type, to }.'],
-          ['GET',    '/log?limit=',                                   'The Sent emails tab and Pepper\'s email_log tool: the whole group\'s newest rows (limit up to 200, 50 when not given), with the booking\'s guest_name, covers and starts_at. It takes no venue: a venue\'s rows are /api/email-monitoring/log?venue_id.'],
+          ['GET',    '/log?limit=',                                   'The Last 50 sent tab and Pepper\'s email_log tool: the whole group\'s newest rows (limit up to 200, 50 when not given), with the booking\'s guest_name, covers and starts_at. It takes no venue: a venue\'s rows are /api/email-monitoring/log?venue_id.'],
           ['GET',    '/settings/:venueId',                            'Read a venue\'s email settings (keys hidden).'],
           ['POST',   '/settings/:venueId',                            'Upsert a venue\'s email settings (PATCH is the same).'],
           ['GET',    '/api/email-monitoring/summary?venue_id&days',   'One-shot: local (the log\'s totals by status over days, 1 to 90, 30 when not given) and, for a venue, the SendGrid stats and suppression lists of its own key (provider_api_key, never SENDGRID_API_KEY: none of its own gives configured false and sendgrid and suppressions null). venue_id is optional: with it local is that venue\'s (a row\'s venue as in email_log above), while sendgrid and suppressions are the whole SendGrid account the key opens, never narrowed by venue: a key entered at several venues gives the same at each, test emails sent with it included. Without it local is the group\'s, test emails included, and sendgrid and suppressions are null. Returns venue_id (null for the group). 404 for a venue_id that is not one of the tenant\'s venues.'],
@@ -230,22 +230,30 @@ export function Section() {
 
       <H3>The admin</H3>
       <P>
-        <Mono>admin/src/pages/EmailTemplates.jsx</Mono> (lazy, its own chunk) has the Designs, Settings
-        and Sent emails tabs; <Mono>?kind=</Mono> and <Mono>?venue=</Mono> open an email. The designer is{' '}
-        <Mono>admin/src/components/emails/</Mono>: <Mono>EmailDesigner</Mono> (the picker, the Make
-        one for this location and Reset buttons, Save, the leave question), <Mono>BlockList</Mono>{' '}
+        <Mono>admin/src/pages/EmailTemplates.jsx</Mono> (lazy, its own chunk) opens on the list,{' '}
+        <Mono>components/emails/EmailList.jsx</Mono>, with the tabs Settings (<Mono>SenderSettings.jsx</Mono>, at the
+        venue in the bar) and Last 50 sent (<Mono>SentRows.jsx</Mono>); <Mono>?tab=settings</Mono> and{' '}
+        <Mono>?tab=log</Mono> open them, <Mono>?kind=</Mono> (a kind, or <Mono>look</Mono>) and <Mono>?venue=</Mono> open an email
+        in place of the tabs. The list asks each venue for its context and settings, up to 12 venues
+        (<Mono>VENUES_ASKED</Mono>, <Mono>useVenueEmails()</Mono>), so it can say which have words of their own, where
+        reminders are off and whose service has no key (<Mono>notSent()</Mono>, <Mono>serviceNeeds()</Mono>). What the page
+        says is <Mono>emailWords.js</Mono> (pure; <Mono>api/test/emails-page-words.test.mjs</Mono>). The settings form keeps
+        what was typed apart from the saved row, so an answer from the server never puts old words back over it. The
+        designer is <Mono>EmailDesigner</Mono> (the email&apos;s name as a list, the venue and whose words in its first
+        tile, Give it its own words, Go back to the standard words, Save changes; the office&apos;s own leave question
+        since 23 Dec 2026), <Mono>BlockList</Mono>{' '}
         (@dnd-kit, into and out of a section&apos;s columns), <Mono>BlockInspector</Mono>,{' '}
         <Mono>RichText</Mono> (TipTap 2, the field chip, the inline link row),{' '}
         <Mono>FieldPicker</Mono>, <Mono>LookEditor</Mono> and <Mono>EmailPreview</Mono> (the server&apos;s
-        HTML in an iframe sandboxed without scripts or popups: desktop, phone, light, dark, plain text).
+        HTML in an iframe sandboxed without scripts or popups: computer, phone, light, dark, words only).
         The preview asks the server a moment after each change; nothing is drawn in the browser.
       </P>
       <P>
-        Pepper is in the designer (Emails PR 7b): Write the email with
-        Pepper in the header bar and Write this with Pepper under a text or footer block&apos;s words
+        Pepper is in the designer (Emails PR 7b): Write with
+        Pepper in the bar and Write this with Pepper under a text or footer block&apos;s words
         (<Mono>BlockInspector</Mono>, through the block list&apos;s <Mono>ctx.pepper</Mono>; the look
         passes none). Shown for Guest emails Manage on an email that can be edited here (not the look,
-        not a location that uses the group&apos;s design) when <Mono>useAiStatus().can_chat</Mono>.
+        not a venue that sends the group&apos;s or the standard words) when <Mono>useAiStatus().can_chat</Mono>.
         The ask, the row and the strip are Pepper&apos;s, shared by every designer since 17 Dec 2026:{' '}
         <Mono>usePepperProposal()</Mono>, <Mono>AskRow</Mono> and <Mono>PepperStrip</Mono> in{' '}
         <Mono>components/ai/PepperAssist.jsx</Mono> (Docs: Pepper, Write with Pepper in the designers). The
@@ -266,7 +274,7 @@ export function Section() {
         (<Mono>wide</Mono> false) the strip is short: its words full width, the notes folded behind Show N notes (the
         list held to a sixth of the screen when shown) and Show, Undo and Close on one row, so the edit
         pane keeps the room. Undo puts the draft from
-        before the ask back until Save, a load (another email or location, Reset), the next answer put in or
+        before the ask back until Save, a load (another email or venue, going back to the standard words), the next answer put in or
         Close; editing Pepper&apos;s words doesn&apos;t end it (a line says Undo takes the edits out too).
         A failure leaves the draft as it was and shows the server&apos;s words in the note line, or
         the long wait&apos;s for a 502 or 504 without a body or no answer. The client sets no timeout
@@ -413,23 +421,27 @@ export function Section() {
         <Mono>src/services/sendgridSvc.js</Mono> wraps the SendGrid Web API:
         <Mono> getStats</Mono> (daily breakdown), <Mono>getSuppressions</Mono>,
         <Mono> removeSuppression</Mono>, <Mono>pingApiKey</Mono>. <Mono>/email-monitoring</Mono>
-        admin page combines the SendGrid data with the local <Mono>email_log</Mono> table
-        for a complete &ldquo;what went out / what&apos;s in&rdquo; view. Other providers
-        show a graceful banner; local log still works.
+        (Emails sent) puts the local <Mono>email_log</Mono> first: its totals, then Didn&apos;t arrive, the failed and
+        bounced rows once for each email (<Mono>failures()</Mono> in <Mono>components/emails/sentWords.js</Mono>: a sender
+        that tries again writes a row for each try, and a later one that went says so) with why in words
+        (<Mono>whyFailed()</Mono>, from the provider&apos;s message) and what the provider said (<Mono>theySaid()</Mono>), then
+        the log, 100 rows at a time. After them, for a venue with a SendGrid key that works, SendGrid&apos;s figures and
+        the addresses it blocks; with no key, a refused key or another provider, a line says which.
       </P>
       <P>
-        One venue or Every venue (outstanding 270, 18 Dec 2026). The page opens on the first
-        venue and its picker adds <Mono>Every venue</Mono> (no <Mono>venue_id</Mono>): the
-        group&apos;s totals and log, with a Venue column and the rows that belong to no venue,
-        and no SendGrid cards or suppressions, since SendGrid is asked with a venue&apos;s own
+        One venue or Every venue (outstanding 270, 18 Dec 2026). The page is at the bar&apos;s
+        venue, and <Mono>Every venue</Mono> beside it (no <Mono>venue_id</Mono>) is the
+        group&apos;s totals and log, each row with its venue and the rows that belong to no venue,
+        and no SendGrid figures or suppressions, since SendGrid is asked with a venue&apos;s own
         key. <Mono>loadSendgridKey()</Mono> takes only the venue&apos;s sealed{' '}
         <Mono>provider_api_key</Mono>, never the platform&apos;s <Mono>SENDGRID_API_KEY</Mono> that
         sending falls back to (outstanding 383): that account holds every tenant&apos;s sends and
         suppressions. A venue with no key of its own gets <Mono>configured: false</Mono> and the
-        page&apos;s no-key banner. What a key returns is its whole SendGrid account, so the page
-        labels those cards SendGrid account (this venue&apos;s key), apart from the local Sent and
-        Failed cards (this venue&apos;s log rows). The log is read with <Mono>useInfiniteQuery</Mono> in pages of 100: Show more
-        asks with <Mono>before</Mono> set to the last row shown, and Refresh reads the summary
+        page&apos;s no-key line (<Mono>sendgrid: null</Mono>; with a key SendGrid refuses, <Mono>configured: false</Mono>{' '}
+        beside a <Mono>sendgrid</Mono>, and nothing is claimed about its lists). What a key returns is its whole SendGrid
+        account, so the page says so over those figures, apart from the log&apos;s own Sent and
+        Failed at the top (this venue&apos;s rows). The log is read with <Mono>useInfiniteQuery</Mono> in pages of 100: Show more
+        asks with <Mono>before</Mono> set to the last row shown, and Look again reads the summary
         and every page shown again. Today&apos;s failed booking emails
         (<Mono>failed_emails</Mono> in <Mono>api/src/services/opsToday.js</Mono>) read the
         venue&apos;s log and keep the rows with a <Mono>booking_id</Mono>, now that a

@@ -1,22 +1,13 @@
 // src/components/venueSetup/ui.jsx
 //
-// Small parts the venue setup wizard (pages/NewLocation.jsx and
-// components/venueSetup/steps.jsx) shares: card, error line, Pepper at work,
-// button and field classes, the time zones offered.
+// Small parts the venue setup (pages/NewLocation.jsx and
+// components/venueSetup/steps.jsx) shares: Pepper at work, how an area is set
+// up, the time zones and currencies offered. Everything else is the kit's.
 
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Loader2, Sparkles } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { Loader2 } from 'lucide-react'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { Section, btnCls, inputCls } from '@/components/kit'
-
-// The plain parts are the office kit's (components/kit): new code imports them from there.
-// No colour of its own, under the pointer either: callers give it one.
-export const btn = btnCls('quiet', 'px-4 hover:bg-transparent office:hover:bg-transparent')
-export const primary = btnCls('main')
-export const outline = btnCls('plain')
-export const inp = inputCls
-export const Card = ({ extra, bodyClass, ...props }) => <Section actions={extra} bodyClass={cn('space-y-0', bodyClass)} {...props} />
+import { Segmented } from '@/components/kit'
 
 export const TIMEZONES = [
   'Europe/London', 'Europe/Dublin', 'Europe/Warsaw', 'Europe/Paris', 'Europe/Berlin', 'Europe/Madrid', 'Europe/Rome',
@@ -24,22 +15,16 @@ export const TIMEZONES = [
   'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney',
 ]
 
-export function ErrorLine({ error }) {
-  if (!error) return null
-  return (
-    <p className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 text-red-800 px-3 py-2 text-sm" role="alert">
-      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{error.body?.error || error.message || String(error)}
-    </p>
-  )
+// The ones shared/storeOpening.js takes: any other is made GBP without a word, so they are picked, not typed.
+export const CURRENCIES = ['GBP', 'EUR', 'USD', 'PLN', 'AED', 'SGD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'CZK', 'HUF', 'RON', 'SAR',
+  'QAR', 'KWD', 'BHD', 'OMR', 'INR', 'CAD', 'NZD', 'ZAR', 'TRY', 'EGP']
+export function currencyWords(code) {
+  try { return new Intl.DisplayNames('en-GB', { type: 'currency' }).of(code) + ' (' + code + ')' } catch { return code }
 }
 
-const WORKING = [
-  'Reading your venues',
-  'Working out what to copy',
-  'Checking what each area needs',
-  'Thinking about what to ask',
-  'Writing it up',
-]
+export const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
+
+const WORKING = ['Reading your venues', 'Working out what to copy', 'Checking what each part needs', 'Thinking about what to ask', 'Writing it up']
 
 /** Pepper at work: a step takes up to a minute. */
 export function Working({ what }) {
@@ -49,35 +34,27 @@ export function Working({ what }) {
     return () => clearInterval(t)
   }, [])
   return (
-    <div className="rounded-xl border bg-background p-6 flex items-center gap-4" role="status" aria-live="polite" data-testid="nl-working">
-      <span className="relative flex w-12 h-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <Sparkles className="w-6 h-6 animate-pulse" />
-      </span>
+    <div className="rounded-xl bg-muted p-5 flex items-center gap-4" role="status" aria-live="polite" data-testid="nl-working">
+      <Loader2 className="w-6 h-6 animate-spin shrink-0" />
       <div className="min-w-0">
-        <p className="font-medium">{what || ASSISTANT_NAME + ' is working on it'}</p>
-        <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{WORKING[i]}…</p>
-        <p className="text-xs text-muted-foreground mt-1">This can take up to a minute.</p>
+        <p className="font-semibold">{what || ASSISTANT_NAME + ' is working on it'}</p>
+        <p className="text-sm text-muted-foreground">{WORKING[i]}. It can take up to a minute.</p>
       </div>
     </div>
   )
 }
 
-/** Copy / Set up here / Later for one area. */
+/** The ways an area can be set up, as choices. `from`: the venue it is copied from. */
+export const MODE_WORDS = { copy: 'Copy', new: 'Set up', skip: 'Later' }
+
 export function ModePick({ area, template, value, onChange, disabled }) {
   if (!area) return null
-  const label = m => (m === 'copy' ? 'Copy from ' + (template?.name || 'another venue') : m === 'new' ? 'Set up here' : 'Later')
   return (
-    <div className="flex flex-wrap rounded-lg border overflow-hidden w-fit max-w-full" role="radiogroup" aria-label={area.label + ': how to set it up'} data-testid={'mode-' + area.key}>
-      {area.modes.filter(m => m !== 'copy' || template).map(m => {
-        const on = value === m
-        return (
-          <button key={m} type="button" role="radio" aria-checked={on} disabled={disabled || !area.can_set_up} onClick={() => onChange(m)}
-            data-value={m}
-            className={cn('min-h-[44px] px-4 text-sm font-medium touch-manipulation border-l first:border-l-0', on ? 'bg-primary text-primary-foreground' : 'bg-background')}>
-            {label(m)}
-          </button>
-        )
-      })}
+    <div>
+      <Segmented label={area.label + ': how to set it up'} testid={'mode-' + area.key} value={value} onChange={onChange}
+        disabled={disabled || !area.can_set_up}
+        options={area.modes.filter(m => m !== 'copy' || template).map(m => ({ value: m, label: m === 'copy' ? 'Copy from ' + template.name : m === 'new' ? 'Set up here' : MODE_WORDS.skip }))} />
+      {!area.can_set_up && <p className="text-sm text-muted-foreground mt-1">Your role can&apos;t set this up: it goes on the list for someone who can.</p>}
     </div>
   )
 }

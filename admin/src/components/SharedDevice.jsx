@@ -24,11 +24,12 @@
 import { useEffect, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Lock, UserRound, X, Delete, Loader2, Tablet, KeyRound, Check } from 'lucide-react'
+import { Lock, UserRound, X, Delete, Loader2, Tablet } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { inOfficeApp } from '@/lib/officeApp'
+import { Ask, Btn, ErrorNote, Field, Note, Pick, Section, inputCls } from '@/components/kit'
 import {
   useSharedDevice, setWhoHandler, setServerCalls, startPerson, endPerson, personToken, touched,
   keepDevice, forgetDevice, askWho,
@@ -38,7 +39,6 @@ import {
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
 const errText = e => e?.body?.error || e?.message || 'Something went wrong'
 const btn = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50'
-const btnPrimary = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold touch-manipulation disabled:opacity-50'
 
 // ── The layer: Who is this?, the person's pill, Lock ─────────────
 
@@ -248,29 +248,6 @@ function WhoIsThis({ code, onDone, onClose }) {
 
 // ── Settings: this device, and the group's shared devices ────────
 
-function Card({ title, children, testId }) {
-  return (
-    <div className="rounded-xl border bg-background overflow-hidden" data-testid={testId}>
-      <div className="section-head px-4 py-2.5 text-sm font-semibold">{title}</div>
-      <div className="p-4 space-y-3">{children}</div>
-    </div>
-  )
-}
-
-function Confirmed({ label, confirmLabel, onConfirm, disabled, testId }) {
-  const [asking, setAsking] = useState(false)
-  if (asking) {
-    return (
-      <span className="inline-flex flex-wrap gap-2">
-        <button type="button" disabled={disabled} onClick={() => { setAsking(false); onConfirm() }} data-testid={testId + '-yes'}
-          className="min-h-[48px] px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50">{confirmLabel}</button>
-        <button type="button" onClick={() => setAsking(false)} className={btn}>Cancel</button>
-      </span>
-    )
-  }
-  return <button type="button" disabled={disabled} onClick={() => setAsking(true)} className={btn} data-testid={testId}>{label}</button>
-}
-
 export function SharedDeviceSettings() {
   const api = useApi()
   const qc = useQueryClient()
@@ -282,18 +259,21 @@ export function SharedDeviceSettings() {
   const { data: here } = useQuery({ queryKey: ['shared-device-this', device?.id], queryFn: () => api.get('/shared-devices/this'), enabled: !!device })
   const [venueId, setVenueId] = useState('')
   const [name, setName] = useState('')
-  const [message, setMessage] = useState(null)
+  const [message, setMessage] = useState(null)   // what was just done
+  const [asking, setAsking] = useState(null)     // the shared device being stopped
   useEffect(() => { if (!venueId && venues.length) setVenueId(venues[0].id) }, [venues, venueId])
 
   const mark = useMutation({
     mutationFn: () => api.post('/shared-devices', { venue_id: venueId, name: name.trim(), kind: inOfficeApp() ? 'office_app' : 'browser' }),
     onSuccess: r => { keepDevice(r.device, r.token); setName(''); setMessage('This device is now shared for ' + r.device.venue_name + '.'); qc.invalidateQueries({ queryKey: ['shared-devices'] }) },
-    onError: e => setMessage(errText(e)),
+    onMutate: () => setMessage(null),
   })
   const { logout } = useAuth0()
   const stop = useMutation({
     mutationFn: id => api.delete('/shared-devices/' + id),
+    onMutate: () => setMessage(null),
     onSuccess: (r, id) => {
+      setAsking(null)
       if (device?.id === id) { endPerson(); forgetDevice() }
       // Stopped here with nobody's PIN: sign out, so getting back in needs the
       // account's own sign-in (the Office app's logout is its auth.signOut).
@@ -303,67 +283,69 @@ export function SharedDeviceSettings() {
         logout({ logoutParams: { returnTo: window.location.origin } })
         return
       }
-      setMessage('Stopped.')
+      setMessage('Stopped sharing it.')
       qc.invalidateQueries({ queryKey: ['shared-devices'] })
     },
-    onError: e => setMessage(errText(e)),
   })
 
   return (
-    <Card title="Shared device" testId="shared-settings">
-      {device ? (
-        <div className="space-y-2">
-          <p className="text-sm" data-testid="shared-this">
-            This device is shared for <strong>{device.venue_name}</strong> as <strong>{device.name}</strong>. Before
-            any change on it, people say who they are with their PIN, and Lock is always one tap.
-          </p>
-          {(canManage || here?.can_stop) && <Confirmed label="Stop sharing this device" confirmLabel="Yes, stop sharing" testId="shared-stop"
-            disabled={stop.isPending} onConfirm={() => stop.mutate(device.id)} />}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            A tablet in the kitchen or a phone at the pass that several people use: mark it as shared and
-            each change on it is made as the person who typed their PIN, not as you.
-          </p>
-          {canManage ? (
-            <>
-              <label className="block text-sm font-medium">Venue
-                <select value={venueId} onChange={e => setVenueId(e.target.value)} data-testid="shared-venue"
-                  className="mt-1 w-full min-h-[48px] rounded-lg border bg-background px-3 text-sm touch-manipulation">
-                  {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-              </label>
-              <label className="block text-sm font-medium">This device's name
-                <input value={name} onChange={e => setName(e.target.value.slice(0, 60))} placeholder="Kitchen tablet" data-testid="shared-name"
-                  className="mt-1 w-full min-h-[48px] rounded-lg border bg-background px-3 text-sm touch-manipulation" />
-              </label>
-              <button type="button" className={btnPrimary} disabled={!venueId || !name.trim() || mark.isPending}
-                onClick={() => mark.mutate()} data-testid="shared-mark">
-                {mark.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Tablet className="w-4 h-4" />} Mark this device as shared
-              </button>
-            </>
-          ) : <p className="text-sm">An owner or admin (Settings Manage) marks a device as shared.</p>}
-        </div>
-      )}
-      {message && <p className="text-sm" data-testid="shared-message">{message}</p>}
-      {canView && devices.length > 0 && (
-        <div className="border-t pt-3 space-y-2">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">The group's shared devices</p>
-          {devices.map(d => (
-            <div key={d.id} className="flex items-center gap-2 min-h-[48px]" data-testid="shared-device-row">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{d.name}{device?.id === d.id ? ' (this one)' : ''}</p>
-                <p className="text-xs text-muted-foreground truncate">{d.venue_name}{d.person_name ? ' · ' + d.person_name + ' is on it' : ''}</p>
-              </div>
-              {(canManage || d.can_stop) && device?.id !== d.id && (
-                <Confirmed label="Stop" confirmLabel="Yes, stop" testId="shared-device-stop" disabled={stop.isPending} onConfirm={() => stop.mutate(d.id)} />
-              )}
+    <>
+      <Section title="This device" testid="shared-settings">
+        {device ? (
+          <>
+            <p className="text-sm" data-testid="shared-this">
+              Shared for <strong>{device.venue_name}</strong> as <strong>{device.name}</strong>. People say who they are with their PIN before
+              any change on it, and Lock is always one tap.
+            </p>
+            {(canManage || here?.can_stop) && (asking === device.id
+              ? <Ask title={'Stop sharing ' + device.name + '?'} text="People here won't be asked who they are any more. You may be signed out." yes="Yes, stop sharing"
+                  busy={stop.isPending} error={stop.error} onYes={() => stop.mutate(device.id)} onNo={() => setAsking(null)} testid="shared-stop-ask" />
+              : <Btn onClick={() => { stop.reset(); setAsking(device.id) }} data-testid="shared-stop">Stop sharing this device</Btn>)}
+          </>
+        ) : canManage ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              For a tablet in the kitchen or a phone at the pass. Each change on it is made as the person who typed their PIN, not as you.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Venue"><Pick value={venueId} onChange={setVenueId} options={venues.map(v => ({ value: v.id, label: v.name }))} data-testid="shared-venue" /></Field>
+              <Field label="A name for it">
+                <input className={inputCls} value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="Kitchen tablet" data-testid="shared-name" />
+              </Field>
             </div>
-          ))}
-        </div>
+            <ErrorNote error={mark.error} />
+            <Btn kind="main" disabled={!venueId || !name.trim()} busy={mark.isPending} onClick={() => mark.mutate()} data-testid="shared-mark">
+              <Tablet className="w-4 h-4" /> Share this device
+            </Btn>
+          </>
+        ) : <p className="text-sm">This device isn&apos;t shared. Someone with Settings, Manage can share it.</p>}
+        {message && <Note tone="done" testid="shared-message">{message}</Note>}
+      </Section>
+
+      {canView && devices.length > 0 && (
+        <Section title="Every shared device" bodyClass="p-0">
+          <ul className="divide-y bg-background">
+            {devices.map(d => (
+              <li key={d.id} className="px-4 py-2 space-y-2" data-testid="shared-device-row">
+                <div className="flex items-center gap-3 min-h-[48px]">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold break-words">{d.name}{device?.id === d.id ? ', this device' : ''}</p>
+                    <p className="text-sm text-muted-foreground break-words">{d.venue_name}{d.person_name ? '. ' + d.person_name + ' is on it' : ''}</p>
+                  </div>
+                  {(canManage || d.can_stop) && device?.id !== d.id && asking !== d.id && (
+                    <Btn onClick={() => { stop.reset(); setAsking(d.id) }} data-testid="shared-device-stop">Stop sharing</Btn>
+                  )}
+                </div>
+                {asking === d.id && device?.id !== d.id && (
+                  <Ask title={'Stop sharing ' + d.name + '?'} text="People there won't be asked who they are any more." yes="Yes, stop sharing"
+                    busy={stop.isPending} error={stop.error} onYes={() => stop.mutate(d.id)} onNo={() => setAsking(null)} testid="shared-device-stop-ask" />
+                )}
+              </li>
+            ))}
+          </ul>
+        </Section>
       )}
-    </Card>
+    </>
   )
 }
 
@@ -375,52 +357,50 @@ export function OfficePinSettings() {
   const [pin, setPin] = useState('')
   const [again, setAgain] = useState('')
   const [message, setMessage] = useState(null)
+  const [asking, setAsking] = useState(false)
   const save = useMutation({
     mutationFn: () => api.put('/shared-devices/my-pin', { pin }),
+    onMutate: () => setMessage(null),
     onSuccess: () => { setPin(''); setAgain(''); setMessage('Your office PIN is saved.'); qc.invalidateQueries({ queryKey: ['office-pin'] }) },
-    onError: e => setMessage(errText(e)),
   })
   const remove = useMutation({
     mutationFn: () => api.delete('/shared-devices/my-pin'),
-    onSuccess: () => { setMessage('Your office PIN is removed.'); qc.invalidateQueries({ queryKey: ['office-pin'] }) },
-    onError: e => setMessage(errText(e)),
+    onMutate: () => setMessage(null),
+    onSuccess: () => { setAsking(false); setMessage('Your office PIN is removed.'); qc.invalidateQueries({ queryKey: ['office-pin'] }) },
   })
-  const field = 'mt-1 w-full min-h-[48px] rounded-lg border bg-background px-3 text-lg tracking-widest touch-manipulation'
+  const field = cn(inputCls, 'text-lg tracking-widest')
+  const digits = set => e => set(e.target.value.replace(/\D/g, '').slice(0, 6))
   const ok = /^\d{4,6}$/.test(pin) && pin === again
+  const differ = pin.length >= 4 && again.length >= pin.length && pin !== again
 
   return (
-    <Card title="Your office PIN" testId="office-pin">
+    <Section title="Your office PIN" hint="4 to 6 digits. On a shared device you say who you are with it before a change, and it lets you do what your own login may do, never more. A till PIN is enough for logging checks." testid="office-pin">
       {device ? (
         <p className="text-sm">Set your own PIN on your own phone or computer, not on a shared device.</p>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">
-            On a shared device you say who you are with this PIN before a change. It lets you do what your own role
-            may do there, never more. Your till PIN is enough for logging checks only. 4 to 6 digits, kept only as a hash.
-          </p>
-          <p className="text-sm flex items-center gap-2" data-testid="office-pin-state">
-            {data?.set ? <><Check className="w-4 h-4 text-green-600" /> You have an office PIN.</> : <><KeyRound className="w-4 h-4" /> No office PIN yet.</>}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="text-sm font-medium">{data?.set ? 'New PIN' : 'PIN'}
-              <input type="password" inputMode="numeric" autoComplete="new-password" value={pin} data-testid="office-pin-input"
-                onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className={field} />
-            </label>
-            <label className="text-sm font-medium">Again
-              <input type="password" inputMode="numeric" autoComplete="new-password" value={again} data-testid="office-pin-again"
-                onChange={e => setAgain(e.target.value.replace(/\D/g, '').slice(0, 6))} className={field} />
-            </label>
+          <p className="text-sm font-medium" data-testid="office-pin-state">{data?.set ? 'You have an office PIN.' : 'You have no office PIN yet.'}</p>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label={data?.set ? 'A new PIN' : 'PIN'}>
+              <input type="password" inputMode="numeric" autoComplete="new-password" value={pin} data-testid="office-pin-input" onChange={digits(setPin)} className={field} />
+            </Field>
+            <Field label="The same again" error={differ ? 'The two PINs differ.' : null}>
+              <input type="password" inputMode="numeric" autoComplete="new-password" value={again} data-testid="office-pin-again" onChange={digits(setAgain)} className={field} />
+            </Field>
           </div>
-          {pin.length >= 4 && again.length >= pin.length && pin !== again && <p className="text-sm text-destructive">The two PINs differ.</p>}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={btnPrimary} disabled={!ok || save.isPending} onClick={() => save.mutate()} data-testid="office-pin-save">
-              {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save PIN
-            </button>
-            {data?.set && <Confirmed label="Remove my PIN" confirmLabel="Yes, remove it" testId="office-pin-remove" disabled={remove.isPending} onConfirm={() => remove.mutate()} />}
-          </div>
+          <ErrorNote error={save.error} />
+          {asking
+            ? <Ask title="Remove your office PIN?" text="On a shared device you could then only log checks, with your till PIN." yes="Yes, remove it" busy={remove.isPending} error={remove.error}
+                onYes={() => remove.mutate()} onNo={() => setAsking(false)} testid="office-pin-remove-ask" />
+            : (
+              <div className="flex flex-wrap gap-2">
+                <Btn kind="main" disabled={!ok} busy={save.isPending} onClick={() => save.mutate()} data-testid="office-pin-save">Save the PIN</Btn>
+                {data?.set && <Btn onClick={() => { remove.reset(); setAsking(true) }} data-testid="office-pin-remove">Remove my PIN</Btn>}
+              </div>
+            )}
         </>
       )}
-      {message && <p className="text-sm" data-testid="office-pin-message">{message}</p>}
-    </Card>
+      {message && <Note tone="done" testid="office-pin-message">{message}</Note>}
+    </Section>
   )
 }

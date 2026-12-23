@@ -5,362 +5,360 @@
 //
 //   Waiting          everything the person has to look at before it takes
 //                    effect (GET /api/ai/review): Pepper's Confirm cards left
-//                    unanswered (they wait WAIT_DAYS now), supplier orders
-//                    waiting for their approval, invoices Pepper read for a
-//                    delivery not booked in. Each shows what it is, where it
-//                    came from, the change (before and after), and Approve /
-//                    Edit / Reject:
+//                    unanswered (they wait WAIT_DAYS), supplier orders waiting
+//                    for their approval, invoices Pepper read for a delivery
+//                    not booked in. Each shows what it is, where it came from,
+//                    the change (before and after), and its answers:
 //                      a card     Approve = its own Confirm (the typed word
-//                                 for a destructive one), Edit = open its chat,
-//                                 Reject = its Cancel
-//                      an order   Approve and Edit open its approval on the
-//                                 Purchasing page; Reject sends it back with a
-//                                 note (its own route)
-//                      an invoice Open books the delivery in on its page
+//                                 for a destructive one), Change it in the
+//                                 chat, Reject = its Cancel
+//                      an order   Check and approve opens it on the Purchasing
+//                                 page; Send back takes a note (its own route)
+//                      an invoice Book the delivery in opens it on its page
 //                      a capture  a photo, a voice note or a line kept on the
 //                                 phone (migration 281): Open in Pepper (a new
 //                                 chat with it attached), or Dismiss
-//                    Cards of one kind that can be undone (class reversible)
-//                    can be approved together: one Confirm each, never money,
-//                    pay, allergens or a deletion (those are never reversible).
+//                    Cards of one kind of class reversible can be approved
+//                    together: one Confirm each, never money, pay, allergens
+//                    or a deletion (those are never reversible).
 //   Done by Pepper   the existing log (pages/PepperDone.jsx, embedded).
+//
+// What is answered stays in its place and says how it went: the server's list
+// no longer has it, and a change that didn't go through would go without a
+// word (outcomeOf(), components/ai/pepperWords.js).
+//
+// Not behind inRole(): someone who approves supplier orders and has no Pepper
+// has things waiting here too, and each part is gated by the server.
 //
 // Loaded on demand (rule 24): admin/src/routes/pepper.jsx.
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { formatDistanceToNow, parseISO } from 'date-fns'
-import { Inbox, Loader2, Check, X, Pencil, ExternalLink, Sparkles, Truck, FileText, CircleAlert, Camera, Mic, Type } from 'lucide-react'
+import { Inbox, Loader2, Check, X, Pencil, ChevronRight, Sparkles, Truck, FileText, CircleAlert, Camera, Mic, Type } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { usePermission } from '@/hooks/usePermission'
 import { BeforeAfter } from '@/components/ai/ActionCard'
 import { useAsk } from '@/components/layout/AskBar'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
+import { RISK, agoWords, outcomeOf, reviewSentence, togetherWords, waitsWords } from '@/components/ai/pepperWords'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Note, PageHeader, Tabs, btnCls, errorText, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 const PepperDone = React.lazy(() => import('@/pages/PepperDone'))
 
 const CHAT_KEY = 'maca_ai_conversation'   // the chat the Pepper page opens (AssistantDrawer.jsx)
-const BTN = 'inline-flex items-center justify-center gap-1.5 min-h-[48px] px-4 rounded-md text-sm font-medium touch-manipulation disabled:opacity-50'
 const KIND_ICON = { card: Sparkles, supplier_order: Truck, invoice: FileText, capture: Camera }
 const CAPTURE_ICON = { photo: Camera, voice: Mic, text: Type }
-const CLASS_TEXT = {
-  reversible:    { label: 'Can be undone', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  consequential: { label: 'Check before it runs', tone: 'bg-sky-50 text-sky-800 border-sky-200' },
-  destructive:   { label: 'Needs its word typed', tone: 'bg-rose-50 text-rose-800 border-rose-200' },
-}
-const PART_NAMES = { cards: ASSISTANT_NAME + '\'s cards', supplier_orders: 'supplier orders to approve', invoices: 'invoices to book in', captures: 'captures' }
+const PART_NAMES = { cards: ASSISTANT_NAME + '\'s changes', supplier_orders: 'supplier orders to approve', invoices: 'invoices to book in', captures: 'photos and notes' }
+const keyOf = i => i.kind + i.id
+// A row that was just answered got shorter: the second tap of a double tap would land on the next one's button.
+const SETTLE_MS = 400
+
+const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
 
 export default function Review() {
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') === 'done' ? 'done' : 'waiting'
+  const pepper = usePermission('ai_assistant')
+  const tab = params.get('tab') === 'done' && pepper.canView ? 'done' : 'waiting'
   const api = useApi()
+  const leave = useLeaveQuestion()
   const waiting = useQuery({ queryKey: ['ai-review'], queryFn: () => api.get('/ai/review'), refetchInterval: 60_000 })
-  const count = waiting.data?.count ?? 0
-  const pick = t => setParams(t === 'waiting' ? {} : { tab: t }, { replace: true })
+  const pick = t => leave(() => setParams(t === 'waiting' ? {} : { tab: t }, { replace: true }))
+  const named = (key, words) => ({ key, label: <span data-testid={'review-tab-' + key}>{words}</span> })
 
   return (
-    <div className="h-full overflow-y-auto bg-page" data-testid="review">
-      <div className="flex items-center gap-3 px-4 sm:px-6 min-h-14 py-2 border-b bg-background">
-        <Inbox className="w-5 h-5 text-primary shrink-0" />
-        <div className="min-w-0">
-          <h1 className="font-semibold">For review</h1>
-          <p className="text-xs text-muted-foreground truncate">What waits for you before it takes effect, and what {ASSISTANT_NAME} changed</p>
+    <div className="h-full flex flex-col overflow-hidden" data-testid="review">
+      <PageHeader title="For review" says={reviewSentence(waiting.data)} />
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          {pepper.canView && (
+            <Tabs value={tab} onChange={pick} tabs={[{ ...named('waiting', 'Waiting'), count: waiting.data?.count }, named('done', 'Done by ' + ASSISTANT_NAME)]} />
+          )}
+          {tab === 'waiting' ? <Waiting q={waiting} onDone={pepper.canView ? () => pick('done') : null} />
+            : <React.Suspense fallback={<Spinner />}><PepperDone embedded /></React.Suspense>}
         </div>
-      </div>
-      <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-4">
-        <div className="flex gap-1 rounded-lg border bg-background p-1" role="tablist">
-          {[['waiting', 'Waiting' + (count ? ' (' + count + ')' : '')], ['done', 'Done by ' + ASSISTANT_NAME]].map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => pick(k)} data-testid={'review-tab-' + k}
-              className={cn(BTN, 'flex-1', tab === k ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
-              {label}
-            </button>
-          ))}
-        </div>
-        {tab === 'waiting' ? <Waiting q={waiting} /> : (
-          <React.Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading...</div>}>
-            <PepperDone embedded />
-          </React.Suspense>
-        )}
       </div>
     </div>
   )
 }
 
-function Waiting({ q }) {
+function Waiting({ q, onDone }) {
+  const api = useApi()
+  const qc = useQueryClient()
   const d = q.data
-  const items = d?.items || []
+  // What was answered here: { key: { item, at, done, ok, text } }. `done` false: it was refused and still waits.
+  const [answers, setAnswers] = useState({})
+  const [run, setRun] = useState(null)      // Approve all: { tool, label, total, outcomes, busy }
+  const movedAt = useRef(0)
+
+  const items = useMemo(() => {
+    const now = d?.items || []
+    const here = new Set(now.map(keyOf))
+    const settled = a => a && (a.done || !here.has(keyOf(a.item)))
+    const list = now.filter(i => !settled(answers[keyOf(i)]))
+    for (const a of Object.values(answers).filter(settled).sort((x, y) => x.at - y.at)) list.splice(Math.min(a.at, list.length), 0, { ...a.item, outcome: a })
+    return list
+  }, [d, answers])
+  const pending = items.filter(i => !i.outcome)
   // Cards that can be approved together: reversible ones of one kind, two or more.
   const groups = useMemo(() => {
     const by = new Map()
-    for (const i of items) if (i.kind === 'card' && i.together) by.set(i.tool, [...(by.get(i.tool) || []), i])
-    return [...by.values()].filter(g => g.length > 1)
-  }, [items])
-  if (q.isLoading) return <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center"><Loader2 className="w-4 h-4 animate-spin" /> Loading</div>
-  if (q.error) return <p className="rounded-lg border bg-red-50 border-red-300 text-red-900 px-4 py-3 text-sm">Couldn&apos;t load what is waiting: {q.error.message}</p>
+    for (const i of pending) if (i.kind === 'card' && i.together) by.set(i.tool, [...(by.get(i.tool) || []), i])
+    return [...by.values()].filter(g => g.length > 1 && !(run?.busy && run.tool === g[0].tool))
+  }, [items, run])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const refresh = () => { for (const k of ['ai-review', 'ai-review-count', 'pepper-done', 'ai-conversation', 'ops-today']) qc.invalidateQueries({ queryKey: [k] }) }
+  // One answer: sends it and keeps how it went on the row. said: what the server sent back → { ok, text }.
+  async function send(item, path, body, said) {
+    const at = items.findIndex(i => keyOf(i) === keyOf(item))
+    let out, reply = null
+    try {
+      reply = await api.post(path, body || {})
+      out = { done: true, ...said(reply) }
+    } catch (e) {
+      out = { done: false, ok: false, text: errorText(e) }
+    }
+    movedAt.current = Date.now()
+    setAnswers(a => ({ ...a, [keyOf(item)]: { item, at, ...out } }))
+    return { ...out, reply }
+  }
+  async function answer(item, path, body, said) {
+    if (Date.now() - movedAt.current < SETTLE_MS) return null
+    const out = await send(item, path, body, said)
+    refresh()
+    return out
+  }
+  const approve = (item, body = {}) => [item, `/ai/actions/${item.id}/confirm`, body, r => outcomeOf(item.id, r?.items)]
+  async function approveAll(group) {
+    const is = { tool: group[0].tool, label: group[0].label, total: group.length, outcomes: [], busy: true }
+    setRun(is)
+    const outcomes = []
+    for (const item of group) {
+      outcomes.push(await send(...approve(item)))
+      setRun({ ...is, outcomes: [...outcomes] })
+    }
+    setRun({ ...is, outcomes, busy: false })
+    refresh()
+  }
+
+  if (q.isLoading) return <Spinner />
+  if (!d) return <ErrorNote error={q.error} />
+  const answerProps = { onAnswer: answer, approve }
   return (
     <div className="space-y-4" data-testid="review-waiting">
-      {groups.map(g => <Together key={g[0].tool} group={g} />)}
-      <section className="rounded-lg border bg-background overflow-hidden">
-        <div className="section-head px-4 py-2.5 flex items-center gap-2">
-          <Inbox className="w-4 h-4 shrink-0" />
-          <h2 className="font-semibold">Waiting</h2>
-          <span className="text-sm opacity-80">{items.length}</span>
-          <span className="ml-auto text-xs opacity-80 hidden sm:inline">{ASSISTANT_NAME}&apos;s cards wait {d?.wait_days ?? 7} days</span>
-        </div>
-        {!items.length ? (
-          <p className="p-6 text-sm text-muted-foreground flex items-center gap-2" data-testid="review-empty">
-            <Check className="w-4 h-4" /> Nothing waiting for you.
-          </p>
-        ) : (
-          <ul className="divide-y" data-testid="review-list">
-            {items.map(i => <Item key={i.kind + i.id} item={i} />)}
-          </ul>
-        )}
-      </section>
-      {(d?.not_included?.length > 0 || d?.errors?.length > 0) && (
-        <p className="text-xs text-muted-foreground px-1" data-testid="review-not-included">
-          {d.not_included?.length > 0 && <>Not shown, as your role can&apos;t act on them: {d.not_included.map(p => PART_NAMES[p] || p).join(', ')}. </>}
-          {d.errors?.length > 0 && <>Couldn&apos;t load {d.errors.map(e => PART_NAMES[e.part] || e.part).join(', ')} just now.</>}
-        </p>
+      {q.error && <ErrorNote error={{ message: 'This list may be out of date: ' + errorText(q.error) }} />}
+      {run && (
+        <Note tone={run.busy ? 'info' : run.outcomes.some(o => !o.ok) ? 'late' : 'done'} testid="review-together-result">
+          {run.busy ? run.outcomes.length + ' of ' + run.total + ' approved so far.' : togetherWords(run.outcomes)}
+        </Note>
       )}
-      <p className="text-xs text-muted-foreground px-1">
-        Price lists and menus read from a photo aren&apos;t kept as drafts yet: they are checked on their own pages as they are read.
-      </p>
+      {groups.map(g => <Together key={g[0].tool} group={g} busy={!!run?.busy} onYes={() => approveAll(g)} />)}
+      {!items.length ? (
+        <EmptyPage icon={Inbox} title="Nothing is waiting for you" testid="review-empty"
+          text={'Changes ' + ASSISTANT_NAME + ' suggests that you don\'t answer straight away wait here, with supplier orders to approve and deliveries to book in.'} />
+      ) : (
+        <ul className="space-y-3" data-testid="review-list">
+          {items.map(i => (i.outcome
+            ? <Outcome key={keyOf(i)} item={i} onDone={i.kind === 'card' && i.outcome.ok && !i.outcome.quiet ? onDone : null} />
+            : <Item key={keyOf(i)} item={i} first={i === pending[0]} refused={answers[keyOf(i)]?.text} {...answerProps} />))}
+        </ul>
+      )}
+      {d.errors?.length > 0 && (
+        <Note>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex-1 min-w-[14rem]">Couldn&apos;t load {d.errors.map(e => PART_NAMES[e.part] || e.part).join(', ')} just now, so there may be more.</span>
+            <Btn className="text-foreground" busy={q.isFetching} onClick={() => q.refetch()}>Try again</Btn>
+          </div>
+        </Note>
+      )}
+      <div className="text-sm text-muted-foreground space-y-1">
+        {d.not_included?.length > 0 && <p data-testid="review-not-included">Not shown, because your role can&apos;t answer them: {d.not_included.map(p => PART_NAMES[p] || p).join(', ')}.</p>}
+        <p>Menus and price lists read from a photo aren&apos;t here: you check those on their own pages as they are read.</p>
+      </div>
     </div>
   )
 }
 
-/** One Confirm call per card (a card is its own idempotency key); refreshes what depends on it. */
-function useAnswer() {
-  const api = useApi()
-  const qc = useQueryClient()
-  return async (path, body = {}) => {
-    try {
-      return await api.post(path, body)
-    } finally {
-      qc.invalidateQueries({ queryKey: ['ai-review'] })
-      qc.invalidateQueries({ queryKey: ['ai-review-count'] })
-      qc.invalidateQueries({ queryKey: ['pepper-done'] })
-      qc.invalidateQueries({ queryKey: ['ai-conversation'] })
-      qc.invalidateQueries({ queryKey: ['ops-today'] })
-    }
-  }
-}
-
-function Together({ group }) {
-  const answer = useAnswer()
+/** Several of one kind that are easy to put right: one yes for all of them. */
+function Together({ group, busy, onYes }) {
   const [sure, setSure] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState(null)
-  async function approveAll() {
-    setBusy(true)
-    let done = 0
-    const failed = []
-    for (const c of group) {
-      try { await answer(`/ai/actions/${c.id}/confirm`, {}); done++ } catch (e) { failed.push(c.title + ': ' + (e?.message || 'failed')) }
-    }
-    setBusy(false); setSure(false)
-    setResult({ done, failed })
+  const n = group.length
+  if (sure) {
+    return <Ask testid="review-together" danger={false} title={'Approve all ' + n + '?'} text={group.map(g => g.title).join('. ') + '.'} yes={'Yes, approve all ' + n} no="Not yet"
+      onYes={() => { setSure(false); onYes() }} onNo={() => setSure(false)} />
   }
   return (
-    <section className="rounded-lg border bg-background p-4 space-y-2" data-testid="review-together">
-      <p className="text-sm">
-        <span className="font-semibold">{group.length} cards: {group[0].label}.</span>{' '}
-        <span className="text-muted-foreground">Each can be undone, so they can be approved together (one at a time, each through its own Confirm).</span>
-      </p>
-      {!sure ? (
-        <button type="button" onClick={() => setSure(true)} className={cn(BTN, 'border hover:bg-accent')} data-testid="review-together-start">
-          <Check className="w-4 h-4" /> Approve all {group.length}
-        </button>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">Approve all {group.length}?</span>
-          <button type="button" disabled={busy} onClick={approveAll} className={cn(BTN, 'bg-primary text-primary-foreground')} data-testid="review-together-yes">
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />} Yes, approve them
-          </button>
-          <button type="button" disabled={busy} onClick={() => setSure(false)} className={cn(BTN, 'border hover:bg-accent')}>No</button>
-        </div>
-      )}
-      {result && (
-        <p className={cn('text-sm', result.failed.length ? 'text-red-700' : 'text-emerald-700')}>
-          {result.done} approved{result.failed.length ? '. Not done: ' + result.failed.join('; ') : '.'}
-        </p>
-      )}
-    </section>
+    <div className="rounded-xl bg-muted px-4 py-3 flex flex-wrap items-center gap-3" data-testid="review-together">
+      <p className="text-sm flex-1 min-w-[14rem]"><span className="font-semibold">{n} of these are the same: {group[0].label}.</span> They are easy to put right, so you can approve them in one go.</p>
+      <Btn disabled={busy} onClick={() => setSure(true)} data-testid="review-together-start">Approve all {n}</Btn>
+    </div>
   )
 }
 
-function Item({ item }) {
-  const Icon = (item.kind === 'capture' && CAPTURE_ICON[item.capture]) || KIND_ICON[item.kind] || Inbox
-  const cls = item.class && CLASS_TEXT[item.class]
+/** Answered: how it went, in the place it had. */
+function Outcome({ item, onDone }) {
+  const o = item.outcome
   return (
-    <li className="px-4 py-3 space-y-2" data-testid="review-item" data-kind={item.kind}>
-      <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center shrink-0"><Icon className="w-5 h-5" /></div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{item.title}</span>
-            <span className="text-xs rounded-full border px-2 py-0.5 text-muted-foreground">{item.label}</span>
-            {cls && <span className={cn('text-xs rounded-full border px-2 py-0.5', cls.tone)}>{cls.label}</span>}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {item.source}{item.at ? ' · ' + formatDistanceToNow(parseISO(item.at), { addSuffix: true }) : ''}
-          </p>
-        </div>
+    <li className={cn('rounded-xl border px-4 py-3 flex flex-wrap items-start gap-x-3 gap-y-2', o.ok ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50')}
+      role="status" data-testid="review-outcome" data-ok={o.ok ? '1' : '0'}>
+      {o.ok ? <Check className="w-5 h-5 shrink-0 mt-0.5 text-emerald-700" /> : <CircleAlert className="w-5 h-5 shrink-0 mt-0.5 text-red-700" />}
+      <div className="flex-1 min-w-[14rem] text-sm">
+        <p className="font-semibold">{item.title}</p>
+        <p className={o.ok ? 'text-emerald-900' : 'text-red-800'}>{o.text}</p>
       </div>
-      {item.lines?.length > 0 && <div className="text-sm text-muted-foreground space-y-0.5 pl-[3.25rem]">{item.lines.map((l, n) => <div key={n} className="break-words">{l}</div>)}</div>}
-      <BeforeAfter before={item.before} after={item.after} className="pl-[3.25rem]" />
-      {item.warnings?.length > 0 && (
-        <div className="pl-[3.25rem] text-sm text-amber-800 flex gap-1.5"><CircleAlert className="w-4 h-4 shrink-0 mt-0.5" /><div>{item.warnings.join(' ')}</div></div>
-      )}
-      <div className="pl-[3.25rem]">
-        {item.kind === 'card' ? <CardAnswers item={item} /> : item.kind === 'supplier_order' ? <OrderAnswers item={item} />
-          : item.kind === 'capture' ? <CaptureAnswers item={item} /> : (
-          <Link to={item.open} className={cn(BTN, 'bg-primary text-primary-foreground hover:opacity-90')} data-testid="review-open">
-            Book the delivery in <ExternalLink className="w-4 h-4" />
-          </Link>
-        )}
+      {onDone && <Btn onClick={onDone}>See what changed</Btn>}
+    </li>
+  )
+}
+
+function Item({ item, first, refused, onAnswer, approve }) {
+  const Icon = (item.kind === 'capture' && CAPTURE_ICON[item.capture]) || KIND_ICON[item.kind] || Inbox
+  const risk = item.class && RISK[item.class]
+  const parts = { item, first, refused, onAnswer, approve }
+  return (
+    <li className="rounded-xl border bg-background p-4 flex gap-3" data-testid="review-item" data-kind={item.kind}>
+      <span className="w-11 h-11 rounded-lg bg-muted flex items-center justify-center shrink-0"><Icon className="w-5 h-5" /></span>
+      <div className="flex-1 min-w-0 space-y-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="text-base font-bold flex-1 min-w-[12rem]">{item.title}</h2>
+            {risk && <Chip tone={risk.tone}>{risk.label}</Chip>}
+          </div>
+          <p className="text-sm text-muted-foreground">{item.source}{item.at ? ', ' + agoWords(item.at) : ''}. {waitsWords(item)}</p>
+        </div>
+        {item.lines?.length > 0 && <div className="text-sm space-y-0.5">{item.lines.map((l, n) => <p key={n} className="break-words">{l}</p>)}</div>}
+        <BeforeAfter before={item.before} after={item.after} />
+        {item.warnings?.length > 0 && <Note>{item.warnings.map((w, n) => <p key={n}>{w}</p>)}</Note>}
+        {item.kind === 'card' ? <CardAnswers {...parts} /> : item.kind === 'supplier_order' ? <OrderAnswers {...parts} />
+          : item.kind === 'capture' ? <CaptureAnswers {...parts} />
+          : <Link to={item.open} className={btnCls(first ? 'main' : 'next')} data-testid="review-open">Book the delivery in <ChevronRight className="w-4 h-4" /></Link>}
       </div>
     </li>
   )
 }
 
-function CardAnswers({ item }) {
-  const answer = useAnswer()
+function CardAnswers({ item, first, refused, onAnswer, approve }) {
   const navigate = useNavigate()
+  const leave = useLeaveQuestion()
   const [word, setWord] = useState('')
   const [rejecting, setRejecting] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(null)      // 'yes' | 'no'
   const needsWord = item.class === 'destructive'
-  async function go(path, body) {
-    setBusy(true); setError(null)
-    try { await answer(path, body) } catch (e) { setError(e?.message || 'Couldn\'t do that') } finally { setBusy(false) }
+  async function go(which, ...how) {
+    setBusy(which)
+    await onAnswer(...how)
+    setBusy(null)
   }
-  function edit() {
-    try { localStorage.setItem(CHAT_KEY, item.conversation_id) } catch {}
+  const edit = () => leave(() => {
+    try { localStorage.setItem(CHAT_KEY, item.conversation_id) } catch { /* no storage: the chat opens on its list */ }
     navigate('/ai')
+  })
+  if (rejecting) {
+    return <Ask testid="review-reject" title="Reject it?" text="Nothing changes, and it goes from this list." yes="Yes, reject it" no="Keep it"
+      busy={busy === 'no'} error={refused ? { message: refused } : null} onNo={() => setRejecting(false)}
+      onYes={() => go('no', item, `/ai/actions/${item.id}/cancel`, {}, () => ({ ok: true, quiet: true, text: 'Rejected. Nothing changed.' }))} />
   }
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {needsWord && (
-        <label className="block text-sm">
-          Type <span className="font-semibold">{item.confirm_word}</span> to approve this one
-          <input value={word} onChange={e => setWord(e.target.value)} data-testid="review-word" autoComplete="off"
-            className="mt-1 block w-full max-w-xs h-12 rounded-md border bg-background px-3 text-sm touch-manipulation" />
-        </label>
+        <Field label={<>To approve this one, type <span className="font-bold">{item.confirm_word}</span></>}>
+          <input value={word} onChange={e => setWord(e.target.value)} data-testid="review-word" autoComplete="off" autoCapitalize="off" spellCheck={false} className={cn(inputCls, 'max-w-xs')} />
+        </Field>
       )}
+      {refused && <ErrorNote error={{ message: refused }} />}
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy || (needsWord && !word.trim())} onClick={() => go(`/ai/actions/${item.id}/confirm`, needsWord ? { word } : {})}
-          className={cn(BTN, 'bg-primary text-primary-foreground hover:opacity-90')} data-testid="review-approve">
-          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} {item.confirm_label || 'Approve'}
-        </button>
-        <button type="button" onClick={edit} className={cn(BTN, 'border hover:bg-accent')} data-testid="review-edit">
-          <Pencil className="w-4 h-4" /> Edit in the chat
-        </button>
-        {!rejecting ? (
-          <button type="button" onClick={() => setRejecting(true)} className={cn(BTN, 'border hover:bg-accent')} data-testid="review-reject">
-            <X className="w-4 h-4" /> Reject
-          </button>
-        ) : (
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <span className="text-sm">Reject it? Nothing changes.</span>
-            <button type="button" disabled={busy} onClick={() => go(`/ai/actions/${item.id}/cancel`)} className={cn(BTN, 'border border-red-300 text-red-800 hover:bg-red-50')} data-testid="review-reject-yes">Yes, reject</button>
-            <button type="button" onClick={() => setRejecting(false)} className={cn(BTN, 'border hover:bg-accent')}>No</button>
-          </span>
-        )}
+        <Btn kind={needsWord ? 'danger' : first ? 'main' : 'next'} busy={busy === 'yes'} disabled={needsWord && !word.trim()} data-testid="review-approve"
+          onClick={() => go('yes', ...approve(item, needsWord ? { word } : {}))}>
+          {item.confirm_label && item.confirm_label !== 'Confirm' ? item.confirm_label : 'Approve'}
+        </Btn>
+        <Btn disabled={!!busy} onClick={edit} data-testid="review-edit"><Pencil className="w-4 h-4" /> Change it in the chat</Btn>
+        <Btn disabled={!!busy} onClick={() => setRejecting(true)} data-testid="review-reject"><X className="w-4 h-4" /> Reject</Btn>
       </div>
-      {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
     </div>
   )
 }
 
 /** A capture (migration 281): its photo, Open in Pepper (a new chat with it), Dismiss. */
-function CaptureAnswers({ item }) {
+function CaptureAnswers({ item, first, refused, onAnswer }) {
   const api = useApi()
-  const answer = useAnswer()
   const ask = useAsk()
   const navigate = useNavigate()
   const [src, setSrc] = useState(null)
+  const [noPhoto, setNoPhoto] = useState(false)
   const [dismissing, setDismissing] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
   useEffect(() => {
     if (!item.photo) return
     let url = null
-    api.blob(item.photo).then(b => { url = URL.createObjectURL(b); setSrc(url) }).catch(() => {})
+    api.blob(item.photo).then(b => { url = URL.createObjectURL(b); setSrc(url) }).catch(() => setNoPhoto(true))
     return () => { if (url) URL.revokeObjectURL(url) }
   }, [item.photo])   // eslint-disable-line react-hooks/exhaustive-deps
-  async function open() {
-    setBusy(true); setError(null)
-    try {
-      const r = await answer(`/ai/captures/${item.id}/open`)
-      if (ask?.askPepper) ask.askPepper(r.text, { files: r.files, fresh: true })
-      else navigate('/mobile/assistant', { state: { ask: { text: r.text, files: r.files, fresh: true } } })
-    } catch (e) { setError(e?.message || 'Couldn\'t open it') } finally { setBusy(false) }
+  async function go(path, text) {
+    setBusy(true)
+    const out = await onAnswer(item, `/ai/captures/${item.id}/${path}`, {}, () => ({ ok: true, text }))
+    setBusy(false)
+    return out
   }
-  async function dismiss() {
-    setBusy(true); setError(null)
-    try { await answer(`/ai/captures/${item.id}/dismiss`) } catch (e) { setError(e?.message || 'Couldn\'t dismiss it') } finally { setBusy(false) }
+  async function open() {
+    const out = await go('open', 'Opened in ' + ASSISTANT_NAME + ', in a new chat.')
+    const r = out?.done && out.reply
+    if (!r) return
+    if (ask?.askPepper) ask.askPepper(r.text, { files: r.files, fresh: true })
+    else navigate('/mobile/assistant', { state: { ask: { text: r.text, files: r.files, fresh: true } } })
   }
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {item.photo && (src
-        ? <img src={src} alt="The photo kept" className="max-h-56 max-w-full rounded-md border object-contain" data-testid="review-capture-photo" />
-        : <div className="h-24 w-32 rounded-md border bg-muted animate-pulse" />)}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={open} className={cn(BTN, 'bg-primary text-primary-foreground hover:opacity-90')} data-testid="review-capture-open">
-          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} Open in {ASSISTANT_NAME}
-        </button>
-        {!dismissing ? (
-          <button type="button" onClick={() => setDismissing(true)} className={cn(BTN, 'border hover:bg-accent')} data-testid="review-capture-dismiss">
-            <X className="w-4 h-4" /> Dismiss
-          </button>
-        ) : (
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <span className="text-sm">Take it off the list?</span>
-            <button type="button" disabled={busy} onClick={dismiss} className={cn(BTN, 'border border-red-300 text-red-800 hover:bg-red-50')} data-testid="review-capture-dismiss-yes">Yes, dismiss</button>
-            <button type="button" onClick={() => setDismissing(false)} className={cn(BTN, 'border hover:bg-accent')}>No</button>
-          </span>
-        )}
-      </div>
-      {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+        ? <img src={src} alt="The photo kept" className="max-h-56 max-w-full rounded-lg border object-contain" data-testid="review-capture-photo" />
+        : noPhoto ? <p className="text-sm text-red-700">The photo couldn&apos;t be loaded. Reload the page to try again.</p>
+        : <div className="h-24 w-32 rounded-lg bg-muted animate-pulse" />)}
+      {dismissing ? (
+        <Ask testid="review-capture-dismiss" title="Take it off the list?" text="Nobody has to do anything with it after that." yes="Yes, dismiss it" no="Keep it"
+          busy={busy} error={refused ? { message: refused } : null} onYes={() => go('dismiss', 'Taken off the list.')} onNo={() => setDismissing(false)} />
+      ) : (
+        <>
+          {refused && <ErrorNote error={{ message: refused }} />}
+          <div className="flex flex-wrap gap-2">
+            <Btn kind={first ? 'main' : 'next'} busy={busy} onClick={open} data-testid="review-capture-open">Open in {ASSISTANT_NAME}</Btn>
+            <Btn disabled={busy} onClick={() => setDismissing(true)} data-testid="review-capture-dismiss"><X className="w-4 h-4" /> Dismiss</Btn>
+          </div>
+        </>
+      )}
     </div>
   )
 }
 
-function OrderAnswers({ item }) {
-  const answer = useAnswer()
+function OrderAnswers({ item, first, refused, onAnswer }) {
   const [note, setNote] = useState('')
-  const [rejecting, setRejecting] = useState(false)
+  const [returning, setReturning] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
+  useUnsavedWork(returning && !!note.trim())
   async function sendBack() {
-    setBusy(true); setError(null)
-    try { await answer(`/purchasing/orders/${item.id}/return`, { note: note.trim() }) } catch (e) { setError(e?.message || 'Couldn\'t send it back') } finally { setBusy(false) }
+    setBusy(true)
+    await onAnswer(item, `/purchasing/orders/${item.id}/return`, { note: note.trim() }, () => ({ ok: true, text: 'Sent back with your note.' }))
+    setBusy(false)
+  }
+  if (!returning) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        <Link to={item.open} className={btnCls(first ? 'main' : 'next')} data-testid="review-open">Check and approve <ChevronRight className="w-4 h-4" /></Link>
+        <Btn onClick={() => setReturning(true)} data-testid="review-reject">Send back</Btn>
+      </div>
+    )
   }
   return (
-    <div className="space-y-2">
+    <div className="space-y-3 max-w-lg">
+      <Field label="Why is it going back?" hint="Whoever asked for it sees this.">
+        <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={2000} disabled={busy} autoFocus placeholder="e.g. We have two cases of these already"
+          className={cn(inputCls, 'h-auto py-2 resize-y')} data-testid="review-note" />
+      </Field>
+      {refused && <ErrorNote error={{ message: refused }} />}
       <div className="flex flex-wrap gap-2">
-        <Link to={item.open} className={cn(BTN, 'bg-primary text-primary-foreground hover:opacity-90')} data-testid="review-open">
-          <Check className="w-4 h-4" /> Approve on its page
-        </Link>
-        <Link to={item.open} className={cn(BTN, 'border hover:bg-accent')}><Pencil className="w-4 h-4" /> Edit</Link>
-        <button type="button" onClick={() => setRejecting(!rejecting)} className={cn(BTN, 'border hover:bg-accent')} data-testid="review-reject">
-          <X className="w-4 h-4" /> Send back
-        </button>
+        <Btn kind="danger" busy={busy} disabled={!note.trim()} onClick={sendBack} data-testid="review-send-back">Send it back</Btn>
+        <Btn disabled={busy} onClick={() => { setReturning(false); setNote('') }}>Cancel</Btn>
       </div>
-      {rejecting && (
-        <div className="space-y-2 max-w-lg">
-          <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={2000} placeholder="Say why it is going back"
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm touch-manipulation" data-testid="review-note" />
-          <button type="button" disabled={busy || !note.trim()} onClick={sendBack} className={cn(BTN, 'border border-red-300 text-red-800 hover:bg-red-50')} data-testid="review-send-back">
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />} Send it back
-          </button>
-        </div>
-      )}
-      {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
     </div>
   )
 }
