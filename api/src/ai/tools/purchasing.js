@@ -73,7 +73,7 @@ import {
   UNITS, PO_STATUSES, RECEIVE_STATUSES, DAY_LABELS, DELIVERY_TEMP_MAX,
   packBaseQty, packLabel, fmtNum, formatBase, perUnitLabel, unitPrice, quotePrice, chooseQuote,
   fitQty, qtyProblem, packsToPar, parStock, lineAmounts, orderTotals, supplierForVenue, nextDeliveryDate,
-  minutesToCutoff, deliveryTempOk, receiveStatusFor, poNumberLabel, convertQty, splitProblem,
+  minutesToCutoff, deliveryTempOk, receiveStatusFor, arrivedQty, poNumberLabel, convertQty, splitProblem,
   deliveryDayProblem, bankHolidayNote, deadlineText, slotText, deadlinePassed, quickOrder, outOfStock,
 } from '../../../../shared/procurement.js'
 import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor } from './util.js'
@@ -3623,13 +3623,14 @@ async function receivePlan(ctx, input) {
     const line = pickPoLine(poLines, l.item, 'line on ' + poNumberLabel(d.number))
     given.set(line.id, l)
   }
+  // The card says what is saved: a line Not delivered has none received, whatever number was given with it.
   const lines = poLines.map(line => {
     const g = given.get(line.id)
     if (g) {
-      return { line, received: g.received, status: g.status || receiveStatusFor(line.qty, g.received), note: g.note ?? null }
+      return { line, received: arrivedQty(g.received, g.status), status: g.status || receiveStatusFor(line.qty, g.received), note: g.note ?? null }
     }
     // A delivery booked in before keeps what was recorded for lines not mentioned.
-    if (line.received_qty != null) return { line, received: line.received_qty, status: line.receive_status || 'ok', note: line.receive_note ?? null }
+    if (line.received_qty != null) return { line, received: arrivedQty(line.received_qty, line.receive_status), status: line.receive_status || 'ok', note: line.receive_note ?? null }
     return { line, received: line.qty, status: 'ok', note: null }
   })
   const arrived = lines.filter(l => l.received > 0)

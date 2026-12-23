@@ -98,6 +98,12 @@ export function receiveStatusFor(ordered, received) {
   return r + 1e-9 < o ? 'short' : 'ok'
 }
 
+/** What of a delivery line arrived: Not delivered is none of it, whatever quantity came with the word (the stock ledger adds it). */
+export const arrivedQty = (received, status) => (status === 'missing' ? 0 : received)
+
+/** A line of the booking-in form ({ received_qty, status, note }) with another quantity: some of it came, so Not delivered goes. */
+export const withArrived = (row, qty) => ({ ...row, received_qty: qty, status: Number(qty) > 0 && row.status === 'missing' ? null : row.status })
+
 const num = v => (v == null || v === '' ? 0 : Number(v))
 export const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 const round4 = n => Math.round(Number(n) * 10000) / 10000

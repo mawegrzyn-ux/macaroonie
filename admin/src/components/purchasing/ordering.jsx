@@ -50,13 +50,14 @@ import { canScan, scanBarcode, saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { Modal, Field, inputCls, ErrorNote, Segmented, ConfirmDelete } from '@/components/staff/shared'
 import { Ask, Btn } from '@/components/kit'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
 import {
   usePurchasingMeta, QtyStepper, NumInput, DateButton, DeliveryDayPicker, StorageBadge, PoStatusBadge, Toggle, btn, money, fmtDate,
   fmtDateLong, printHtml, IS_TOUCH, CodeTag,
 } from '@/components/purchasing/shared'
 import {
-  fitQty, qtyProblem, packsToPar, orderTotals, lineAmounts, fmtNum, poNumberLabel, receiveStatusFor,
+  fitQty, qtyProblem, packsToPar, orderTotals, lineAmounts, fmtNum, poNumberLabel, receiveStatusFor, arrivedQty, withArrived,
   deliveryTempOk, RECEIVE_STATUSES, DELIVERY_TEMP_MAX, deliveryDateChoices, addDays,
   convertQty, similarOrders, splitProblem, deliveryDayProblem, bankHolidayNote, orderDay, deadlineText, nowAt, formatBase, slotText, checkoutText,
   deadlinePassed, quickOrder, quickOrderCsv, outOfStock, parStock, PAR_MODES,
@@ -296,26 +297,47 @@ function useShowPrefs() {
   return [show, set]
 }
 
+// Order id -> the save still on its way after its page was left: opened again, the order is read after it.
+const LEAVING = new Map()
+
+/**
+ * The quantities, saved a moment after they are typed. One save at a time, so
+ * what was typed last is what the order ends with. A save that didn't work
+ * keeps its lines for the next one. flush() sends what waits and resolves,
+ * once nothing is on its way, to whether everything is saved: Review and
+ * whatever else reads the order on the server stops on false.
+ */
 function useAutosave(orderId) {
   const api = useApi()
+  const apiRef = useRef(api)
+  apiRef.current = api
   const pending = useRef(new Map())
+  const running = useRef(Promise.resolve(true))
   const timer = useRef(null)
   const [state, setState] = useState('saved')
   const [error, setError] = useState(null)
-  const flush = useCallback(async () => {
+  const flush = useCallback(() => {
     clearTimeout(timer.current)
-    if (!pending.current.size) return
-    const lines = [...pending.current.values()]
-    pending.current = new Map()
-    setState('saving')
-    try {
-      await api.put(`/purchasing/orders/${orderId}/lines`, { lines })
-      setState(pending.current.size ? 'pending' : 'saved'); setError(null)
-    } catch (e) {
-      for (const l of lines) if (!pending.current.has(l.item_id)) pending.current.set(l.item_id, l)
-      setState('error'); setError(e)
+    const send = async () => {
+      while (pending.current.size) {
+        const lines = [...pending.current.values()]
+        pending.current = new Map()
+        setState('saving')
+        try {
+          await apiRef.current.put(`/purchasing/orders/${orderId}/lines`, { lines })
+          setError(null)
+        } catch (e) {
+          for (const l of lines) if (!pending.current.has(l.item_id)) pending.current.set(l.item_id, l)
+          setState('error'); setError(e)
+          return false
+        }
+      }
+      setState('saved')
+      return true
     }
-  }, [api, orderId]) // eslint-disable-line react-hooks/exhaustive-deps
+    running.current = running.current.then(send)
+    return running.current
+  }, [orderId])
   const queue = useCallback(line => {
     const prev = pending.current.get(line.item_id) || {}
     pending.current.set(line.item_id, { ...prev, ...line })
@@ -323,7 +345,14 @@ function useAutosave(orderId) {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => flush(), 700)
   }, [flush])
-  useEffect(() => () => { clearTimeout(timer.current) }, [])
+  // Left within that moment, by the menu say: the last amount goes all the same.
+  useEffect(() => () => {
+    clearTimeout(timer.current)
+    if (!pending.current.size) return
+    const last = flush()
+    LEAVING.set(orderId, last)
+    last.finally(() => { if (LEAVING.get(orderId) === last) LEAVING.delete(orderId) })
+  }, [flush, orderId])
   return { queue, flush, state, error }
 }
 
@@ -355,7 +384,12 @@ export function matchOrderItems(items, wanted) {
 function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrder, embedded = false }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { data: order, isLoading, error } = useQuery({ queryKey: ['supply-order', orderId], queryFn: () => api.get(`/purchasing/orders/${orderId}`) })
+  // Never kept once it is closed: the page starts from the first copy it is given, and an old one had the
+  // quantities from before the last changes.
+  const { data: order, isLoading, error } = useQuery({
+    queryKey: ['supply-order', orderId], gcTime: 0,
+    queryFn: async () => { await LEAVING.get(orderId); return api.get(`/purchasing/orders/${orderId}`) },
+  })
   const [lines, setLines] = useState({})
   const [search, setSearch] = useState('')
   const [onlyQty, setOnlyQty] = useState(false)
@@ -373,6 +407,8 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
   const [basket, setBasket] = useState(false)
   const [show, setShow] = useShowPrefs()
   const save = useAutosave(orderId)
+  const leave = useLeaveQuestion()
+  useUnsavedWork(save.state === 'error')
   const fill = useFormFill()
   const [pepper, setPepper] = useState(null)   // { item_id: qty } still waiting for the person
   const [pepperMissing, setPepperMissing] = useState([])
@@ -493,7 +529,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
     setSuggestBusy(supplier.id)
     setSuggestError(null)
     try {
-      await save.flush()
+      if (!(await save.flush())) return
       const r = await api.post(`/purchasing/orders/${orderId}/suggest`, { supplier_id: supplier.id, ...(day ? { delivery_date: day } : {}) })
       const made = {}, info = {}
       for (const l of r.lines) {
@@ -602,7 +638,8 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
   const openReview = async () => {
     setOpening(true)
     try {
-      await save.flush()
+      // Not over amounts that aren't saved: the order is placed from the saved ones.
+      if (!(await save.flush())) return
       if (byValue) await qc.refetchQueries({ queryKey: ['supply-order', orderId] })
       setReviewing(mainAction)
     } finally { setOpening(false) }
@@ -612,7 +649,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
     <div className="flex flex-col min-h-full">
       <div className={cn(!embedded && 'sticky top-0 z-10', 'bg-background border-b', phone ? 'px-3 py-2' : 'px-4 py-2')}>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={async () => { await save.flush(); qc.invalidateQueries({ queryKey: ['supply-orders'] }); onBack() }}
+          <button type="button" onClick={async () => { const go = () => { qc.invalidateQueries({ queryKey: ['supply-orders'] }); onBack() }; if (await save.flush()) go(); else setTimeout(() => leave(go), 50) }}
             className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back">
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -655,7 +692,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
             </button>
           )}
           {editable && (
-            <button type="button" className={btn.outline} onClick={async () => { await save.flush(); setBasket(true) }} data-testid="order-basket">
+            <button type="button" className={btn.outline} onClick={async () => { if (await save.flush()) setBasket(true) }} data-testid="order-basket">
               <ShoppingBasket className="w-4 h-4" />Import basket
             </button>
           )}
@@ -674,8 +711,8 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       </div>
 
       <RequestPanel order={order} phone={phone} busy={withdraw.isPending || decline.isPending}
-        onSplit={async () => { await save.flush(); setSplitting(true) }}
-        onSendBack={async () => { await save.flush(); setSendingBack(true) }}
+        onSplit={async () => { if (await save.flush()) setSplitting(true) }}
+        onSendBack={async () => { if (await save.flush()) setSendingBack(true) }}
         onWithdraw={() => withdraw.mutate()} onDecline={() => decline.mutate()} />
       {splitDone && (
         <div className="mx-4 mt-3 text-sm rounded-lg bg-green-50 border border-green-200 px-3 py-2 flex flex-wrap items-center gap-2">
@@ -752,7 +789,12 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       </div>
 
       {lineCount > 0 && (
-        <div data-bottom-bar={embedded ? undefined : ''} className={cn(!embedded && 'sticky bottom-0 z-20', 'mt-auto border-t bg-background px-4 py-2 flex items-center gap-3')}>
+        <div data-bottom-bar={embedded ? undefined : ''} className={cn(!embedded && 'sticky bottom-0 z-20', 'mt-auto border-t bg-background px-4 py-2 flex flex-wrap items-center gap-3')}>
+          {save.state === 'error' && (
+            <p className="w-full text-sm text-red-700" role="alert" data-testid="order-not-saved">
+              Your last amounts aren&apos;t saved yet, so the order can&apos;t be reviewed. Check the connection, then try again.
+            </p>
+          )}
           <span className="flex-1 min-w-0 text-sm">
             <strong>{lineCount}</strong> line{lineCount === 1 ? '' : 's'} · {bySupplier.length} supplier{bySupplier.length === 1 ? '' : 's'}
             {prices && <> · <strong>{money(grand)}</strong> inc VAT</>}
@@ -2814,7 +2856,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
   const [adding, setAdding] = useState(false)
   const manualKey = useRef(0)
   const [rows, setRows] = useState(() => Object.fromEntries(po.lines.map(l => [l.id, {
-    received_qty: l.received_qty ?? (l.added_on_receipt ? 0 : l.qty), status: l.receive_status || null, note: l.receive_note || '',
+    received_qty: arrivedQty(l.received_qty, l.receive_status) ?? (l.added_on_receipt ? 0 : l.qty), status: l.receive_status || null, note: l.receive_note || '',
   }])))
   const [chk, setChk] = useState(() => ({
     packaging_ok: prev?.packaging_ok ?? true, damage_ok: prev?.damage_ok ?? true, quality_ok: prev?.quality_ok ?? true,
@@ -2831,8 +2873,14 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
   const [missing, setMissing] = useState([])
   // A line the form hasn't seen (the order reloaded with lines added on
   // receipt while the form closes) reads as what was saved for it.
-  const rowOf = l => rows[l.id] || { received_qty: l.received_qty ?? 0, status: l.receive_status || null, note: l.receive_note || '' }
+  const rowOf = l => rows[l.id] || { received_qty: arrivedQty(l.received_qty, l.receive_status) ?? 0, status: l.receive_status || null, note: l.receive_note || '' }
   const setRow = (id, k, v) => setRows(r => ({ ...r, [id]: { ...r[id], [k]: v } }))
+  // Not delivered: none came. Another word after it: the ordered quantity is back, to put right if need be.
+  const setStatus = (l, key) => setRows(all => {
+    const row = all[l.id] || rowOf(l)
+    const received_qty = key === 'missing' ? 0 : Number(row.received_qty) > 0 ? row.received_qty : Number(l.qty) || Number(l.received_qty) || 0
+    return { ...all, [l.id]: { ...row, received_qty, status: key === receiveStatusFor(l.qty, received_qty) ? null : key } }
+  })
   const setC = (k, v) => setChk(c => ({ ...c, [k]: v }))
 
   function applyReading(res) {
@@ -2998,7 +3046,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
                         <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5"><CodeTag code={l.supplier_code} />{l.pack_label}{!noOrder && <> · ordered {fmtNum(l.qty)}</>}</p>
                         {noOrder && !(Number(r.received_qty) > 0) && <p className="text-xs text-red-700">Comes off the delivery when you save</p>}
                       </div>
-                      <QtyStepper value={r.received_qty} onChange={v => setRow(l.id, 'received_qty', v)} label={l.item_name} />
+                      <QtyStepper value={r.received_qty} onChange={v => setRows(all => ({ ...all, [l.id]: withArrived(all[l.id] || rowOf(l), v) }))} label={l.item_name} />
                     </div>
                     {lineInv[l.id] && (
                       <InvoiceLineNote inv={lineInv[l.id]} line={l} prices={prices}
@@ -3010,7 +3058,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
                     )}
                     {!noOrder && <div className="flex flex-wrap gap-1.5">
                       {RECEIVE_STATUSES.map(s => (
-                        <button key={s.key} type="button" onClick={() => setRow(l.id, 'status', s.key === auto ? null : s.key)}
+                        <button key={s.key} type="button" onClick={() => setStatus(l, s.key)}
                           className={cn('h-12 px-3 rounded-full border text-sm touch-manipulation', status === s.key ? (s.key === 'ok' ? 'bg-green-600 text-white border-green-600' : 'bg-amber-500 text-white border-amber-500') : 'hover:bg-muted')}>
                           {s.label}
                         </button>
