@@ -105,7 +105,7 @@ export function Section() {
         Guests use their card on your website&apos;s <strong>Loyalty</strong> page,{' '}
         <Mono>/loyalty</Mono>, and on the loyalty web app at{' '}
         <Mono>loyalty.macaroonie.com/your-web-address</Mono>. Set up your website address first
-        (Website, Domain). The Overview tab shows both links. Guests type their email and get a
+        (Website, Web address). The Overview tab shows both links. Guests type their email and get a
         six-digit code that works for 15 minutes; there is no password. A new guest then gives a
         name (and a phone number, if you ask for one in Settings, <strong>Joining</strong>) and must agree
         to the words in <strong>What guests agree to</strong>. The newsletter box is optional and
@@ -157,7 +157,7 @@ export function Section() {
       </P>
       <P>
         The names are the group&apos;s: your Brand name (Brand &amp; theme), or your account name
-        while it is empty, never a location&apos;s own site name. A change to them shows at once on
+        while it is empty, never the name of a venue with a look of its own. A change to them shows at once on
         the loyalty app, the till&apos;s join form and the online ordering page; it doesn&apos;t
         wait for the website to be published. What a guest agreed to is kept with them as they saw
         it, names and all, so a later change doesn&apos;t change what they agreed to.
@@ -252,10 +252,10 @@ export function Section() {
         number, stamp cards, rewards, wallet buttons, and the History, Vouchers and Settings tabs
         (Vouchers while gift vouchers are switched on: see Gift vouchers on the guest&apos;s card,
         below). It is on the Loyalty page and can go on any other page too. In its settings you can
-        set a heading (blank: the programme&apos;s name, shown until they sign in; a heading of your
+        set a heading (empty: the programme&apos;s name, shown until they sign in; a heading of your
         own shows on the card too), the words above the sign-in, which parts show (How it works,
         Stamp cards, Rewards, Wallet buttons, History tab, Vouchers tab, Settings tab), the width
-        (Narrow, Boxed, Wide), the button and box colours, and the card&apos;s colours (blank: the
+        (Narrow, Normal, Wide), the button and box colours, and the card&apos;s colours (as usual: the
         ones set in Loyalty, Settings, The card). In the builder the block is your site&apos;s own card in a frame (see
         Live blocks in the page builder): tap <strong>Signed out</strong> or{' '}
         <strong>Signed in (sample)</strong> above it to see it as guests first see it, or as a sample

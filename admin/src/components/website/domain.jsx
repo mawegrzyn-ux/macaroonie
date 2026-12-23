@@ -14,16 +14,17 @@
 // form says so, with how many are working, before the save, and how many
 // stopped after it.
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { inWords, refusalText } from '@/components/website-builder/pages/formParts'
+import { refusalText } from '@/components/website-builder/pages/formParts'
 import { whenInWords } from '@/components/website-builder/publishWords'
-import { Btn, Chip, ErrorNote, Field, Modal, Note, SaveRow, Section, Switch, btnCls, inputCls } from '@/components/kit'
+import { Btn, Chip, ErrorNote, Field, Modal, Note, Section, Switch, btnCls, inputCls } from '@/components/kit'
 import { CopyChip, useCopy } from './copy'
-import { cleanHost, dnsMessage, dnsRecords, domainStage, looksLikeSub } from './websiteWords'
+import { SavePart, usePart } from './parts'
+import { cleanHost, dnsMessage, dnsOf, dnsRecords, domainStage, looksLikeSub, recordWanted } from './websiteWords'
 
 const STAGE = {
   none: null,
@@ -86,7 +87,6 @@ function GuideWindow({ host, onClose }) {
 function ServerStage({ stage, domain, dns, isPlatformAdmin }) {
   const state = dns?.server_state
   const httpOnly = dns?.server_status === 'http'
-  if (stage === 'checking') return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
   if (stage === 'opening' || stage === 'waiting' || stage === 'failed') {
     return (
       <Note tone={stage === 'opening' ? 'info' : 'due'} testid="domain-server" className="space-y-2">
@@ -138,8 +138,11 @@ function ServerStage({ stage, domain, dns, isPlatformAdmin }) {
   )
 }
 
-/** The saved address of its own: the steps to connect it, or how it stands. */
-function Connect({ site, dns, isPlatformAdmin, canManage }) {
+/**
+ * The saved address of its own: the steps to connect it, or how it stands.
+ * dns: how it stands (dnsOf()), null until it is read; read: that query.
+ */
+function Connect({ site, dns, read, isPlatformAdmin, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
   const [guide, setGuide] = useState(false)
@@ -160,6 +163,13 @@ function Connect({ site, dns, isPlatformAdmin, canManage }) {
     </Btn>
   )
   const error = verify.error && <ErrorNote error={{ message: 'The check didn\'t run: ' + refusalText(verify.error) }} />
+  // Until how it stands is read: a spinner, or why it couldn't be.
+  const reading = dns ? null : read.isError ? (
+    <div className="space-y-2" data-testid="domain-not-read">
+      <ErrorNote error={{ message: 'Couldn\'t read how it stands: ' + refusalText(read.error) }} />
+      <Btn onClick={() => read.refetch()} busy={read.isFetching}>Try again</Btn>
+    </div>
+  ) : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
 
   if (stage === 'open') {
     return (
@@ -171,6 +181,7 @@ function Connect({ site, dns, isPlatformAdmin, canManage }) {
       </div>
     )
   }
+  if (stage === 'checking') return reading
   if (stage !== 'records') {
     return (
       <div className="space-y-3">
@@ -189,7 +200,7 @@ function Connect({ site, dns, isPlatformAdmin, canManage }) {
             It tells the internet that {domain} is this website. If there is an older record with the same name, replace it.
           </p>
         </div>
-        {!dns ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+        {reading ? reading
           : ipsKnown ? <Records rows={rows} />
             : (
               <p className="text-sm">Add a record of type A, with the name @, and as its value the same number {target} points to. Ask Macaroonie support for it.</p>
@@ -214,7 +225,7 @@ function Connect({ site, dns, isPlatformAdmin, canManage }) {
         {missed && (
           <Note testid="domain-not-yet" className="space-y-1">
             <p className="font-semibold">Not there yet</p>
-            <p>{missed.hint || missed.error}</p>
+            {dns && <p>{recordWanted(domain, dns)}</p>}
             {!!missed.cname_records?.length && <p>The CNAME we found: <span className="font-mono break-all">{missed.cname_records.join(', ')}</span></p>}
             {!!missed.a_records?.length && <p>The A record we found: <span className="font-mono break-all">{missed.a_records.join(', ')}</span></p>}
             {!missed.cname_records?.length && !missed.a_records?.length && <p>We found no record for {domain} at all. If you have only just added it, try again in a while.</p>}
@@ -236,10 +247,27 @@ export function TenantDomainSection({ tenantSite: site }) {
   const api = useApi()
   const qc = useQueryClient()
   const { canManage } = usePermission('website')
-  const saved = { slug: site.subdomain_slug || '', domain: site.custom_domain || '', live: !!site.is_published }
-  const [slug, setSlug] = useState(saved.slug)
-  const [domain, setDomain] = useState(saved.domain)
-  const [live, setLive] = useState(saved.live)
+  const saved = useMemo(() => ({ slug: site.subdomain_slug || '', domain: site.custom_domain || '', live: !!site.is_published }),
+    [site.subdomain_slug, site.custom_domain, site.is_published])
+  const [stopped, setStopped] = useState(0)
+  // Only what changed goes: an address the site already has may be longer
+  // than today's 55 (migration 341) and the API checks any address sent, and
+  // a switch someone else moved meanwhile isn't put back (one nobody touched
+  // here follows theirs, usePart()).
+  const part = usePart({
+    saved,
+    send: v => api.patch('/website/tenant-site', {
+      ...(v.slug !== saved.slug ? { subdomain_slug: v.slug } : {}),
+      ...(cleanHost(v.domain) !== saved.domain ? { custom_domain: cleanHost(v.domain) || null } : {}),
+      ...(v.live !== saved.live ? { is_published: v.live } : {}),
+    }),
+    done: r => {
+      setStopped(r?.stopped_previews || 0)
+      if (r?.id) qc.setQueryData(['tenant-site'], old => (old ? { ...old, ...r } : old))
+      for (const key of ['tenant-site', 'tenant-dns-setup', 'preview-links', 'staging-access']) qc.invalidateQueries({ queryKey: [key] })
+    },
+  })
+  const { slug, domain, live } = part.value
   // Whether a typed address is free: { slug, ok, msg? } from slug-available
   // (msg: the API's reason when it refuses the address, e.g. reserved).
   const [availability, setAvailability] = useState(null)
@@ -247,7 +275,7 @@ export function TenantDomainSection({ tenantSite: site }) {
   // from scripts/nginx-custom-domain.sh): 'https' | 'http' | 'none' | null.
   // server_auto / server_state: it is switched on by itself; while it is,
   // this reads again so the page follows.
-  const { data: dns } = useQuery({
+  const dnsRead = useQuery({
     queryKey: ['tenant-dns-setup'],
     queryFn: () => api.get('/website/tenant-site/dns-setup'),
     enabled: !!site.custom_domain,
@@ -256,6 +284,7 @@ export function TenantDomainSection({ tenantSite: site }) {
       return d?.server_auto && d.custom_domain_verified && d.server_status && d.server_status !== 'https' ? 10_000 : false
     },
   })
+  const dns = dnsOf(site, dnsRead.data)
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
 
   const slugNew = slug !== saved.slug
@@ -272,7 +301,6 @@ export function TenantDomainSection({ tenantSite: site }) {
     staleTime: 30_000,
   })
   const working = (previewData?.links || []).filter(l => l.state === 'live').length
-  const [stopped, setStopped] = useState(0)
 
   // What a new address can't be, worked out as it is typed (the API's
   // SlugSchema refuses the same). Whether it is free asks the API, which also
@@ -309,26 +337,8 @@ export function TenantDomainSection({ tenantSite: site }) {
       ? { ok: availability.ok, msg: availability.msg || (availability.ok ? 'This one is free.' : 'Someone else has this one. Try another.') }
       : null
 
-  // Only what changed goes: an address the site already has may be longer
-  // than today's 55 (migration 341) and the API checks any address sent, and
-  // a switch someone else moved meanwhile isn't put back.
-  const save = useMutation({
-    mutationFn: sent => api.patch('/website/tenant-site', {
-      ...(sent.slug !== saved.slug ? { subdomain_slug: sent.slug } : {}),
-      ...(sent.host !== saved.domain ? { custom_domain: sent.host || null } : {}),
-      ...(sent.live !== saved.live ? { is_published: sent.live } : {}),
-    }),
-    onSuccess: (r, sent) => {
-      setStopped(r?.stopped_previews || 0)
-      setDomain(d => (cleanHost(d) === sent.host ? r?.custom_domain || '' : d))
-      if (r?.id) qc.setQueryData(['tenant-site'], old => (old ? { ...old, ...r } : old))
-      for (const key of ['tenant-site', 'tenant-dns-setup', 'preview-links', 'staging-access']) qc.invalidateQueries({ queryKey: [key] })
-    },
-  })
-  // "Saved" is about what was sent: something typed while it was on its way isn't.
-  const isWhatWasSent = !!save.variables && save.variables.slug === slug && save.variables.host === host && save.variables.live === live
-  const reset = () => { setSlug(saved.slug); setDomain(saved.domain); setLive(saved.live); save.reset() }
-  const stage = STAGE[domainStage(site, dns)]
+  const unread = !dns && dnsRead.isError   // said in words below, with Try again
+  const stage = unread ? null : STAGE[domainStage(site, dns)]
 
   return (
     <div className="space-y-4">
@@ -336,7 +346,7 @@ export function TenantDomainSection({ tenantSite: site }) {
         <Field label="Address" error={slugCheck && !slugCheck.ok ? slugCheck.msg : undefined}>
           <span className="flex items-center gap-2 max-w-lg">
             <input value={slug} aria-label="Address" autoCapitalize="none" spellCheck={false} className={inputCls} data-testid="site-slug"
-              onChange={e => { setStopped(0); setSlug(e.target.value.toLowerCase().trim()) }} />
+              onChange={e => { setStopped(0); part.set({ slug: e.target.value.toLowerCase().trim() }) }} />
             <span className="text-sm text-muted-foreground shrink-0">.macaroonie.com</span>
           </span>
         </Field>
@@ -357,7 +367,7 @@ export function TenantDomainSection({ tenantSite: site }) {
         actions={stage && !domainNew && <Chip tone={stage[0]} testid="domain-stage">{stage[1]}</Chip>}>
         <Field label="Address" hint={saved.domain ? 'Empty the box and save to stop using it.' : 'Buy one from a company such as GoDaddy, 123 Reg or Cloudflare first. Then type it here and save: the next step shows here.'}>
           <input value={domain} aria-label="An address of your own" placeholder="www.thaihouse.co.uk" autoCapitalize="none" spellCheck={false} inputMode="url"
-            className={inputCls + ' max-w-lg'} data-testid="site-domain" onChange={e => setDomain(e.target.value.toLowerCase().trimStart())} />
+            className={inputCls + ' max-w-lg'} data-testid="site-domain" onChange={e => part.set({ domain: e.target.value.toLowerCase().trimStart() })} />
         </Field>
         {domainNew && saved.domain && (
           <Note>{saved.domain} stops working when you save{host ? ', and ' + host + ' has to be connected first' : ''}. The Macaroonie address keeps working.</Note>
@@ -366,7 +376,7 @@ export function TenantDomainSection({ tenantSite: site }) {
           <p className="text-sm text-muted-foreground">www.{host} is the easier one to connect, if you can choose.</p>
         )}
         {!domainNew && saved.domain && (
-          <Connect key={saved.domain} site={site} dns={dns} isPlatformAdmin={!!me?.is_platform_admin} canManage={canManage} />
+          <Connect key={saved.domain} site={site} dns={dns} read={dnsRead} isPlatformAdmin={!!me?.is_platform_admin} canManage={canManage} />
         )}
       </Section>
 
@@ -378,18 +388,11 @@ export function TenantDomainSection({ tenantSite: site }) {
               {live ? 'They see what you published last.' : 'Off: anyone who tries finds a page that says it isn\'t there. You still have the preview.'}
             </p>
           </div>
-          <Switch checked={live} onChange={setLive} label="Guests can open the website" words testid="site-live" />
+          <Switch checked={live} onChange={on => part.set({ live: on })} label="Guests can open the website" words testid="site-live" />
         </div>
       </Section>
 
-      {canManage && (
-        <div className="sticky -bottom-10 z-10 bg-page border-t py-3">
-          <SaveRow dirty={dirty} mutation={{ ...inWords(save), isSuccess: save.isSuccess && isWhatWasSent }} onSave={() => save.mutate({ slug, host, live })} label="Save changes" testid="domain-save"
-            disabled={slugCheck?.ok === false} refused={slugCheck?.ok === false && <span className="text-red-700">{slugCheck.msg}</span>}>
-            {dirty && !save.isPending && <Btn kind="quiet" onClick={reset}>Undo my changes</Btn>}
-          </SaveRow>
-        </div>
-      )}
+      <SavePart part={{ ...part, dirty }} refused={slugCheck?.ok === false && slugCheck.msg} testid="domain-save" />
     </div>
   )
 }

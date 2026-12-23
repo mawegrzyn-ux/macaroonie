@@ -22,7 +22,7 @@
 //            a published page inside a page that isn't published
 // A hidden block (E3) is left out of everything: the site doesn't draw it.
 
-import { resolveBlockAnchor, sanitizeAnchorId, SLOT_FIELD } from './blockAnchors.js'
+import { resolveBlockAnchor, sanitizeAnchorId, SLOT_FIELD, ANCHOR_FALLBACK } from './blockAnchors.js'
 import { SYSTEM_PAGES, pagePath, locationPagePath } from './sitePages.js'
 import { pathSlugs, findPageAt } from './pageTree.js'
 import { findUsContent, contactHasContent } from './placeBlocks.js'
@@ -158,6 +158,16 @@ function pageAt(pages, rest) {
   return findPageAt((pages || []).filter(p => !p.system_key), pathSlugs(rest))
 }
 
+// The blocks a link finds without a name given to them, as the page builder names them.
+const PART_BLOCKS = { reservations_widget: 'Booking widget', opening_hours: 'Opening hours', find_us: 'Find us', contact: 'Contact' }
+const NAMED_IN = 'under More in its settings, Link to this block'
+/** How a link to a part of a page that isn't there is put right. */
+const partFix = a => {
+  const type = Object.keys(ANCHOR_FALLBACK).find(k => ANCHOR_FALLBACK[k] === a)
+  return type ? 'Add the ' + PART_BLOCKS[type] + ' block there, or pick another link'
+    : 'Pick another link, or give a block there that name, ' + NAMED_IN
+}
+
 /**
  * Why a link goes nowhere on the published site, or null when it goes
  * somewhere (or isn't one the check can judge: another site, an email, a
@@ -170,7 +180,7 @@ export function brokenLink(href, unit, site) {
   if (!v || !(v.startsWith('/') || v.startsWith('#')) || v.startsWith('//')) return null
   const anchors = blocks => anchorsOf(blocks).map(a => a.id)
   const missingOn = (blocks, a, where) =>
-    (a && !anchors(blocks).includes(a)) ? 'goes to #' + a + ', which no block on ' + where + ' has (change the link, or give a block that anchor, under More in its settings)' : null
+    (a && !anchors(blocks).includes(a)) ? 'goes to a part of ' + where + ' called ' + a + ', and there isn\'t one. ' + partFix(a) : null
 
   if (v.startsWith('#modal/')) {
     const [slug, a] = v.slice('#modal/'.length).split(':')
@@ -214,9 +224,9 @@ export function brokenLink(href, unit, site) {
   m = path.match(/^\/locations\/([^/]+)(\/.*)?$/)
   if (m) {
     const venue = site.venues.find(x => x.slug === m[1])
-    if (!venue) return 'goes to ' + path + ', a location that isn\'t on the site'
+    if (!venue) return 'goes to ' + path + ', a venue that isn\'t on the site'
     const rest = m[2] || ''
-    if (!rest) return missingOn(site.locationBlocks[venue.slug], a, 'that location page')
+    if (!rest) return missingOn(site.locationBlocks[venue.slug], a, 'that venue\'s page')
     if (rest === '/menu' || rest.startsWith('/menu/') || rest === '/order') return null
     const pm = rest.match(/^\/p\/(.+)$/)
     if (pm) {
@@ -267,11 +277,11 @@ export function emptyBlock(block, ctx) {
     case 'opening_hours':
       return (ctx.opening_hours || []).length ? null
         : (ctx.venue_slug ? 'has no hours to show: set them on the Booking hours page or in Opening hours'
-          : 'shows hours only on a location page (or on the home page of a group with one location)')
+          : 'shows hours only on a venue\'s page (or on the home page when there is one venue)')
     case 'find_us':
       return findUsContent(ctx.config || {}, d).has ? null : 'has no address or map to show'
     case 'contact':
-      return contactHasContent(ctx.config || {}) ? null : 'has no phone, email or social links to show'
+      return contactHasContent(ctx.config || {}) ? null : 'has no phone, email or social pages to show'
     case 'menu_inline':
       if (!d.menu_id) return 'has no menu picked'
       return (ctx.menus_by_id || {})[d.menu_id] ? null : 'shows a menu that no longer exists'
@@ -363,7 +373,7 @@ export function checkSite(site) {
     gone.forEach(u => namedFiles.add(u))
     return gone
   }
-  const missingText = (gone, where) => 'uses ' + filesWords(gone) + ' no longer stored (deleted or replaced in the Media library since)' +
+  const missingText = (gone, where) => 'uses ' + filesWords(gone) + ' no longer stored (deleted or changed in Media since)' +
     where + ': ' + (gone.length === 1 ? 'it shows' : 'they show') + ' blank. Pick ' + (gone.length === 1 ? 'it' : 'them') + ' again'
 
   // The site's own footer: its copyright line takes {year}, {brand} and {legal_name}.
@@ -389,7 +399,7 @@ export function checkSite(site) {
     const legal = (unit.kind === 'page' || unit.kind === 'modal') && isLegalPage(unit)
     if (legal && !(unit.blocks || []).length) {
       const inHtml = misspeltNames(unit.content, WORDING_KEYS)
-      if (inHtml.length) add('warning', 'name_placeholder', nameProblem(inHtml, 'in its HTML', WORDING_KEYS), unit, null)
+      if (inHtml.length) add('warning', 'name_placeholder', nameProblem(inHtml, 'in its text', WORDING_KEYS), unit, null)
     }
 
     // A page's own HTML and sharing picture, gone from storage.
@@ -415,22 +425,22 @@ export function checkSite(site) {
 
     // Test pages about to go live.
     if ((unit.kind === 'page' || unit.kind === 'modal') && (TEST_PAGE_WORDS.test(unit.title || '') || TEST_PAGE_WORDS.test(String(unit.slug || '').replace(/[-_]/g, ' ')))) {
-      add('error', 'test_page', 'looks like a test page and goes live with this publish. Untick Published on it, or rename it if it is meant for guests', unit, null)
+      add('error', 'test_page', 'looks like a test page and goes live with this publish. In its details, untick Goes live when you next publish, or rename it if it is meant for guests', unit, null)
     }
     // No description for search engines.
     if (unit.kind === 'home' && !String(site.siteDescription || '').trim()) {
-      add('warning', 'no_description', 'has no description for search engines: add one in SEO', unit, null)
+      add('warning', 'no_description', 'has no description for Google: add one under On Google', unit, null)
     } else if (unit.kind === 'page' && !String(unit.description || '').trim()) {
       add('warning', 'no_description', String(site.siteDescription || '').trim()
-        ? 'has no description of its own: search engines show the site\'s'
-        : 'has no description for search engines: add one in the page\'s Search and sharing', unit, null)
+        ? 'has no description of its own: Google shows the website\'s'
+        : 'has no description for Google: add one in its details', unit, null)
     }
 
     // Two blocks asking for one anchor: the second gets none.
     const seen = new Map()
     for (const a of anchorsOf(unit.blocks)) {
       if (seen.has(a.id) && seen.get(a.id) !== a.block.id) {
-        add('warning', 'duplicate_anchor', 'asks for the anchor #' + a.id + ', which an earlier block on this page has: links go to the first. Give one of them another anchor (under More in its settings)', unit, a.block)
+        add('warning', 'duplicate_anchor', 'has the same name for links, ' + a.id + ', as an earlier block on this page: links go to the first. Give one of them another name, ' + NAMED_IN, unit, a.block)
       } else if (!seen.has(a.id)) seen.set(a.id, a.block.id)
     }
 
@@ -461,12 +471,12 @@ export function checkSite(site) {
       const d = block.data || {}
       const alt = (unit.ctx && unit.ctx.media_alt) || {}
       if (block.type === 'image' && d.url && !String(d.alt || '').trim() && !String(alt[d.url] || '').trim()) {
-        add('warning', 'missing_alt', 'has a picture with no alt text: add it on the block or in the Media library', unit, block)
+        add('warning', 'missing_alt', 'has a picture with no words for guests who can\'t see it: fill in What the picture shows, in its settings', unit, block)
       }
       if (block.type === 'gallery') {
         const items = ((unit.ctx && unit.ctx.gallery_items_by_block) || {})[block.id] || []
         const without = items.filter(x => !String(x.alt_text || '').trim()).length
-        if (without) add('warning', 'missing_alt', 'has ' + without + ' picture' + (without === 1 ? '' : 's') + ' with no alt text: add it in the Media library', unit, block)
+        if (without) add('warning', 'missing_alt', 'has ' + without + ' picture' + (without === 1 ? '' : 's') + ' with no words for guests who can\'t see ' + (without === 1 ? 'it' : 'them') + ': in Media, fill in What it shows', unit, block)
       }
 
       if (!UNSTYLED_BLOCKS.has(block.type)) {
@@ -481,6 +491,6 @@ export function checkSite(site) {
   }
   const rest = missing.filter(u => !namedFiles.has(u))
   const homeUnit = (site.units || []).find(u => u.kind === 'home')
-  if (rest.length && homeUnit) add('warning', 'missing_file', missingText(rest, ' in the site\'s look (logo, favicon, sharing picture or background)'), homeUnit, null)
+  if (rest.length && homeUnit) add('warning', 'missing_file', missingText(rest, ' in the site\'s look (logo, browser icon, sharing picture or background)'), homeUnit, null)
   return { errors, warnings }
 }

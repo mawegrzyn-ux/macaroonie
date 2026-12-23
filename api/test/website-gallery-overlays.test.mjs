@@ -114,7 +114,7 @@ test('in a category gallery a picture\'s words follow it; the publish check name
   const check = await ok(owner.get('/api/website/tenant-site/publish-check'))
   const broken = check.errors.filter(e => e.code === 'broken_link')
   assert.equal(broken.length, 1, JSON.stringify(check.errors))
-  assert.match(broken[0].text, /#zgo-nowhere/)
+  assert.match(broken[0].text, /a part of this page called zgo-nowhere, and there isn.t one/)
   assert.equal(broken[0].block_id, 'zc')
   assert.doesNotMatch(JSON.stringify(check), /zgo-gone/, 'a picture the gallery doesn\'t show isn\'t checked')
 

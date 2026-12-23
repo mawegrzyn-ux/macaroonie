@@ -26,7 +26,7 @@ export function HeadingEditor({ data, onChange }) {
           </div>
         </Fold>
         <Fold id="heading-colours" title="Colours" says="Of the heading, the lines and the decoration.">
-          <ColourRow label="Heading" none="Primary" value={data.colour || ''} onChange={set('colour')} />
+          <ColourRow label="Heading" none="Main colour" value={data.colour || ''} onChange={set('colour')} />
           <ColourRow label="Line below" none="Quiet" value={data.sub_colour || ''} onChange={set('sub_colour')} />
           <ColourRow label="Small line and decoration" none="Accent" value={data.decoration_colour || ''} onChange={set('decoration_colour')} />
         </Fold>

@@ -47,7 +47,7 @@ import { ExternalLink, Loader2, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Ask, Btn, Check, Chip, EmptyPage, ErrorNote, IconBtn, Note } from '@/components/kit'
 import { answersNow } from '@/components/kit/rules'
-import { changeName, keptName } from '@/components/website/websiteWords'
+import { changeName } from '@/components/website/websiteWords'
 import { useUnsavedCheck } from './leaveGuard'
 import { PublishCheck } from './PublishCheck'
 import { whenLabel, momentWords, publishedBy, restoredFrom } from './publishWords'
@@ -126,7 +126,12 @@ export default function PublishHistory({ onRestored, onShare }) {
     }
   }
 
+  // The question opens under the button, which stays: the second tap of a
+  // double tap doesn't close it again.
+  const askedAt = useRef(0)
   function start(row, action) {
+    if (!answersNow(askedAt.current, Date.now())) return
+    askedAt.current = Date.now()
     setResult(null)
     if (isUnsaved()) { setOpen(null); setUnsavedAt(row.id); return }
     setUnsavedAt(null)
@@ -410,7 +415,7 @@ function VersionConfirm({ row, action, onCancel, onDone }) {
             : 'This version\'s brand and theme differ from ' + brandFrom + '. Left unticked, they stay as they are now.'} />
       )}
 
-      {v?.kept?.length > 0 && <Points title="These stay as they are now:" items={v.kept.map(keptName)} />}
+      {v?.kept?.length > 0 && <Points title="These stay as they are now:" items={v.kept} />}
 
       {drafts.length > 0 && (
         <Points title="Pages this version doesn't have stay as drafts:"

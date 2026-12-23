@@ -64,7 +64,7 @@ function Brand() {
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-6xl space-y-4">
           <Tabs value={part} tabs={tabs} onChange={show} label="Parts of the brand" testid="brand-tabs" />
-          {waiting(status) && (
+          {perm.canManage && waiting(status) && (
             <PageLink to="/website" icon={Globe} title="The website still shows what you last published" label="Go to Publish" testId="brand-publish-note">
               A new name is on it at once. A new logo, colours or fonts show when you publish.
             </PageLink>

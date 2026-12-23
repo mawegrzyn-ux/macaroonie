@@ -111,11 +111,12 @@ export function HoursSection({ config, venueId: given }) {
       <Section title="Opening hours" hint="What guests read on your website and what search engines are told.">
         <Segmented value={source} options={SOURCES} label="Where the hours come from" disabled={!canManage || change.isPending} testid="hours-source"
           onChange={next => { change.reset(); setAsking(next === source ? null : { venueId, source: next }) }} />
+        <p className="text-sm text-muted-foreground">Guests see a change of this once you publish. The hours themselves are always up to date.</p>
         {ask && (
           <Ask danger={false} testid="hours-source-ask"
             title={ask === 'manual' ? "Type the website's hours in here?" : 'Show your booking hours on the website?'}
-            text={ask === 'manual' ? 'They stop following your booking hours: when those change, change these too. What guests can book stays the same.'
-              : 'The hours typed in here are kept, in case you want them back. Anything not saved is lost.'}
+            text={ask === 'manual' ? 'They stop following your booking hours: when those change, change these too. What guests can book stays the same. Guests read the typed hours once you publish.'
+              : 'The hours typed in here are kept, in case you want them back. Anything not saved is lost. Guests read your booking hours once you publish.'}
             yes={ask === 'manual' ? 'Yes, type them in' : 'Yes, show booking hours'} busy={change.isPending} error={change.error}
             onYes={() => change.mutate({ id: venueId, next: ask, shown: rows })} onNo={() => setAsking(null)} />
         )}

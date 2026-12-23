@@ -407,10 +407,10 @@ test('addresses: auth and login are kept for sign-in', async () => {
       // answer as { error: 'Validation error', issues: {} }, with no reason.
       const save = await owner.patch(URL_TS, { subdomain_slug: slug })
       assert.equal(save.status, 400, slug)
-      assert.deepEqual(save.json.issues.subdomain_slug, ['That subdomain is reserved'], slug)
+      assert.deepEqual(save.json.issues.subdomain_slug, ['Macaroonie keeps that address for itself. Try another'], slug)
       const check = await owner.get(URL_TS + '/slug-available?slug=' + slug)
       assert.equal(check.status, 400, slug)
-      assert.equal(check.json.error, 'That subdomain is reserved', slug)
+      assert.equal(check.json.error, 'Macaroonie keeps that address for itself. Try another', slug)
     }
   } finally {
     await sql`UPDATE tenant_site SET subdomain_slug = ${was} WHERE tenant_id = ${ids.a}`
@@ -578,7 +578,7 @@ test('Show changes: one page\'s blocks, live against what Publish would put live
   assert.equal(one.live_path, '/p/zqc-page')
   assert.equal(one.staging_path, '/p/zqc-page')
   const place = await ok(owner.get(URL_TS + '/publish-changes?ref=venue:' + W))
-  assert.match(place.label, /: location page$/)
+  assert.match(place.label, /: its own page$/)
   assert.deepEqual(place.blocks.added.map(b => b.id), ['zqc-v2'])
   const [venue] = await sql`SELECT slug FROM venues WHERE id = ${W}`
   assert.equal(place.live_path, '/locations/' + venue.slug)

@@ -69,11 +69,11 @@ const HEX_COLOUR = /^#(?:[0-9a-fA-F]{3}){1,2}$/
 // part 3, migration 341). An address is at most PREVIEW_SLUG_MAX (55)
 // characters, so its staging- and preview- addresses stay within DNS's 63.
 const SlugSchema = z.string()
-  .min(1).max(PREVIEW_SLUG_MAX, 'An address can be ' + PREVIEW_SLUG_MAX + ' characters at most, so its staging and preview addresses fit')
-  .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, 'Slug must be lowercase alphanumeric with hyphens')
-  .refine(s => !s.startsWith(STAGING_PREFIX), '"staging-" is a reserved prefix')
+  .min(1).max(PREVIEW_SLUG_MAX, 'An address can be ' + PREVIEW_SLUG_MAX + ' characters at most')
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, 'Use small letters, numbers and dashes, with a letter or number at both ends')
+  .refine(s => !s.startsWith(STAGING_PREFIX), 'An address can\'t start with staging-')
   .refine(s => !s.startsWith(PREVIEW_PREFIX), 'Addresses starting preview- are kept for preview links')
-  .refine(s => !RESERVED_SUBDOMAINS.has(s), 'That subdomain is reserved')
+  .refine(s => !RESERVED_SUBDOMAINS.has(s), 'Macaroonie keeps that address for itself. Try another')
 
 const SchedulePublishBody = z.object({
   at: z.coerce.date(),
@@ -880,7 +880,7 @@ export default async function websiteRoutes(app) {
              AND tenant_id     <> ${req.tenantId}
            LIMIT 1
         `
-        if (hit) throw httpError(409, 'Subdomain already taken')
+        if (hit) throw httpError(409, 'Someone else has that address. Try another.')
       }
 
       // Locations' own brand and theme are left alone: they apply only while
@@ -924,7 +924,7 @@ export default async function websiteRoutes(app) {
 
   // ── GET /website/tenant-site/slug-available?slug=foo ────
   // Global uniqueness check. An address SlugSchema refuses answers 400 with
-  // the schema's own reason as `error` ("That subdomain is reserved"), which
+  // the schema's own reason as `error` ("Macaroonie keeps that address for itself..."), which
   // the Domain section shows under the field: thrown as a ZodError, a plain
   // string schema's refusal is a form error, and the error handler sends only
   // field errors, so the reason was lost.
@@ -942,12 +942,16 @@ export default async function websiteRoutes(app) {
   })
 
   // ── POST /website/tenant-site/verify-domain ─────────────
+  // What the DNS says of the address, and whether it is ours. The words, and
+  // which kind of record this address takes (a CNAME can't be on a plain
+  // thaihouse.co.uk), are the page's: dnsRecords() and recordWanted() in
+  // components/website/websiteWords.js.
   app.post('/tenant-site/verify-domain', { preHandler: PERM.manage}, async (req) => {
     const [ts] = await withTenant(req.tenantId, tx => tx`
       SELECT custom_domain, subdomain_slug FROM tenant_site
        WHERE tenant_id = ${req.tenantId}
     `)
-    if (!ts?.custom_domain) throw httpError(422, 'No custom domain configured')
+    if (!ts?.custom_domain) throw httpError(422, 'There is no address of your own to check yet')
 
     const domain = ts.custom_domain
     const expectedCnameSuffix = env.PUBLIC_ROOT_DOMAIN.toLowerCase()
@@ -970,23 +974,12 @@ export default async function websiteRoutes(app) {
 
     // Verified: the sync switches it on (or retries a failed certificate) now.
     if (verified) await kickDomainSync()
-    const server = await domainServerFields(domain)
     return {
       verified, domain,
       a_records:     aRecords,
       cname_records: cnameRecords,
       expected: { cname_suffix: expectedCnameSuffix, ips: expectedIps },
-      ...server,
-      hint: !verified
-        ? `Point ${domain} with a CNAME to ${ts.subdomain_slug ? ts.subdomain_slug + '.' : ''}${expectedCnameSuffix}` +
-          (expectedIps.length ? `, or an A record to ${expectedIps.join(' or ')}.` : '.')
-        : server.server_status === 'https'
-          ? 'Domain verified.'
-          : server.server_auto
-            ? `DNS is right. We're switching ${domain} on now; it usually takes a minute or two.`
-            : server.server_status === 'none'
-              ? `DNS is right. ${domain} still has to be switched on on our server; until then it shows a 404.`
-              : 'Domain verified.',
+      ...(await domainServerFields(domain)),
     }
   })
 
@@ -1267,12 +1260,12 @@ export default async function websiteRoutes(app) {
     const body = BlockPreviewBody.parse(req.body || {})
     const block = { id: body.block.id || 'preview', type: body.block.type, data: body.block.data }
     if (JSON.stringify(block).length > PREVIEW_MAX_BLOCK) {
-      throw httpError(422, 'This block holds too much to preview here. Publish to staging to see it.')
+      throw httpError(422, 'This block holds too much to show here. Save it, then see it in the preview.')
     }
     const [ts] = await withTenant(req.tenantId, tx => tx`
       SELECT subdomain_slug FROM tenant_site WHERE tenant_id = ${req.tenantId}
     `)
-    if (!ts?.subdomain_slug) throw httpError(422, 'Set the website\'s address in Domain to preview this block.')
+    if (!ts?.subdomain_slug) throw httpError(422, 'Give the website an address first (Web address) to see this block here.')
     const token = await blockPreviewToken({
       tenantId: req.tenantId, slug: ts.subdomain_slug,
       venueId: body.venue_id || null, block, sample: !!body.sample,
@@ -1601,7 +1594,7 @@ export default async function websiteRoutes(app) {
       if (cur.system_key) {
         const sys = SYSTEM_PAGES[cur.system_key]
         const What = sys.what.charAt(0).toUpperCase() + sys.what.slice(1)
-        if ('kind' in body && body.kind !== 'page') throw httpError(422, What + ' can\'t be a modal')
+        if ('kind' in body && body.kind !== 'page') throw httpError(422, What + ' can\'t be a pop-up')
         if ('is_published' in body && !body.is_published) {
           throw httpError(422, UNPUBLISH_WORDS[cur.system_key] || What + ' is always published.')
         }

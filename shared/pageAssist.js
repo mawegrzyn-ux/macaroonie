@@ -205,9 +205,12 @@ const TYPES = Object.freeze({
   header: ['Header', 'the site\'s header'],
   footer: ['Footer', 'the site\'s footer'],
   online_ordering: ['Online ordering', 'the online ordering menu and checkout'],
-  promo_cta: ['Promo', 'one online ordering promotion'],
+  promo_cta: ['Promotion', 'one online ordering promotion'],
   guestplan_widget: ['Guestplan booking widget', 'a third-party booking widget'],
 })
+
+/** A block type's name as the page builder shows it ('cta_strip': 'Banner with buttons'), or null for one there isn't. */
+export const blockTypeName = type => (Object.hasOwn(TYPES, type) ? TYPES[type][0] : null)
 
 export const ADDABLE_TYPES = Object.freeze(Object.keys(PAGE_FIELDS).filter(t => t !== 'dish_list' && t !== 'order_options'))
 const ADDABLE = new Set(ADDABLE_TYPES)
@@ -218,7 +221,7 @@ const PINNED = new Set(['header', 'footer'])
 // Field names as the notes say them.
 const FIELD_WORDS = {
   eyebrow_text: 'line above', eyebrow: 'line above', subheading: 'line below', ctas: 'buttons', html: 'text',
-  body_html: 'text', url: 'picture', image_url: 'picture', alt: 'alt text', image_alt: 'alt text',
+  body_html: 'text', url: 'picture', image_url: 'picture', alt: 'words for what the picture shows', image_alt: 'words for what the picture shows',
   items: 'items', accent_text: 'accent words', body_text: 'text', intro: 'intro', button_text: 'button',
   stamp_number: 'stamp', stamp_label: 'stamp words', tabs: 'tab labels', menu_id: 'menu',
 }
@@ -836,7 +839,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
     }
     const pic = input.pictures.get(v)
     if (!pic) {
-      notes.add(where + ': ' + ASSISTANT_NAME + ' named a picture that isn\'t in your Media library, so it was left as it was.')
+      notes.add(where + ': ' + ASSISTANT_NAME + ' named a picture that isn\'t in Media, so it was left as it was.')
       return null
     }
     return { url: pic.url, alt: pic.alt }

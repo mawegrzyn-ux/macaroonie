@@ -95,6 +95,7 @@ export function MenuSection({ config }) {
       <Section title="On the website">
         <OnOff title="Guests can open these PDFs" checked={part.value.on} onChange={on => part.set({ on })}
           hint={part.value.on ? 'They are listed wherever a page has the PDF menus block.' : 'The PDF menus block shows nothing, and this venue\'s menu page is off.'} />
+        <p className="text-sm text-muted-foreground">Guests see this switch change once you publish. A PDF you add or remove above shows at once.</p>
         {part.value.on && <OnPages>Not on your page yet? Add the PDF menus block.</OnPages>}
         <SavePart part={part} loose />
       </Section>

@@ -130,7 +130,8 @@ export function pageHolds(types) {
 
 // ── Sizes in words ──────────────────────────────────────────
 
-const SPACE_WORDS = ['None', 'Very small', 'Small', 'Medium', 'Large', 'Very large']
+/** The spaces' names, by step: 0 none, 1 to 5 the group's own sizes. */
+export const SPACE_WORDS = ['None', 'Very small', 'Small', 'Medium', 'Large', 'Very large']
 const size = s => s.value + (s.unit === '%' ? '%' : ' ' + (s.unit || 'px'))
 
 /**

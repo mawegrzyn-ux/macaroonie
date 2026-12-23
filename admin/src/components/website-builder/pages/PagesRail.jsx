@@ -12,7 +12,7 @@
 // Try again. A venue not set up yet shows no pages and nothing to add: its
 // main area is the card that adds it. Every item and chevron is 48 px.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Loader2, Plus } from 'lucide-react'
 import { Btn, IconBtn } from '@/components/kit'
 import { SideRow, SideTitle } from '@/components/website/PartsList'
@@ -76,6 +76,11 @@ export function PagesRail({ tenant, pages, error = null, retrying = false, onRet
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holdingKey])
 
+  // A page opened from elsewhere may be below the fold of the list.
+  const nav = useRef(null)
+  const read = !!pages
+  useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }) }, [active, read])
+
   // The tree as shown: the pages inside a closed branch are left out.
   const shown = []
   let closedAt = null
@@ -94,7 +99,7 @@ export function PagesRail({ tenant, pages, error = null, retrying = false, onRet
   const canNew = canManage && setUp
 
   return (
-    <nav aria-label="Pages and pop-ups">
+    <nav ref={nav} aria-label="Pages and pop-ups">
       <SideTitle>Pages</SideTitle>
       <SideRow active={active === home} onClick={() => onSelect({ key: home })} testid="rail-home">{tenant ? 'Home' : 'Its own page'}</SideRow>
       {!setUp ? null : failed ? (

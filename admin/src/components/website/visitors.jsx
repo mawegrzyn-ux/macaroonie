@@ -1,26 +1,10 @@
-// Website > Visitor numbers: Google Analytics and the Meta Pixel, and the
-// group's own social pages.
+// Website > Visitor numbers: Google Analytics and the Meta Pixel.
 
 import { useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { ErrorNote, Field, Section, inputCls } from '@/components/kit'
 import { Loading, NONE, SavePart, usePart } from './parts'
-import { SOCIAL_PLATFORMS, socialProblem } from './partsWords'
-
-/** The boxes for the social pages, a venue's or the group's. */
-export function SocialBoxes({ links, onChange }) {
-  return (
-    <div className="grid sm:grid-cols-2 gap-4">
-      {SOCIAL_PLATFORMS.map(p => (
-        <Field key={p.key} label={p.label}>
-          <input inputMode="url" autoCapitalize="none" value={links?.[p.key] || ''} placeholder={p.placeholder}
-            onChange={e => onChange({ ...links, [p.key]: e.target.value })} className={inputCls} />
-        </Field>
-      ))}
-    </div>
-  )
-}
 
 export function BrandAnalyticsSection() {
   const api = useApi()
@@ -29,15 +13,14 @@ export function BrandAnalyticsSection() {
   const saved = useMemo(() => ({
     ga4_measurement_id: brand.ga4_measurement_id ?? '',
     fb_pixel_id: brand.fb_pixel_id ?? '',
-    social_links: brand.social_links ?? {},
   }), [brand])
   const part = usePart({
     saved,
     send: v => {
-      const body = { ...v, ga4_measurement_id: v.ga4_measurement_id.trim() || null, fb_pixel_id: v.fb_pixel_id.trim() || null }
+      const body = { ga4_measurement_id: v.ga4_measurement_id.trim() || null, fb_pixel_id: v.fb_pixel_id.trim() || null }
       return brand.id ? api.patch('/website/brand-defaults', body) : api.post('/website/brand-defaults', body)
     },
-    done: () => qc.invalidateQueries({ queryKey: ['brand-defaults'] }),
+    done: () => { for (const key of ['tenant-site', 'brand-defaults']) qc.invalidateQueries({ queryKey: [key] }) },
   })
   const { value: v, set } = part
   if (isLoading) return <Loading />
@@ -52,10 +35,7 @@ export function BrandAnalyticsSection() {
           <input value={v.fb_pixel_id} onChange={e => set({ fb_pixel_id: e.target.value })} maxLength={50} inputMode="numeric" placeholder="1234567890" className={inputCls} />
         </Field>
       </Section>
-      <Section title="Your social pages" hint="For every venue. A venue with a page of its own has it under Contact, and that one is used there.">
-        <SocialBoxes links={v.social_links} onChange={social_links => set({ social_links })} />
-      </Section>
-      <SavePart part={part} refused={socialProblem(v.social_links)} />
+      <SavePart part={part} />
     </div>
   )
 }

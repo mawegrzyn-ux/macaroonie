@@ -70,7 +70,7 @@ export function addressOf(p, venueSlug) {
 
 /** The address a page would have with this slug inside `parent` (null: the top level). */
 export function addressInside(page, parent, slug, venueSlug) {
-  const s = slug || 'your-slug'
+  const s = slug || 'about-us'
   return addressOf({ ...page, kind: 'page', system_key: null, slug: s, path: childPath(parent, s) }, venueSlug)
 }
 

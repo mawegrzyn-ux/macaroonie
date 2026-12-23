@@ -63,7 +63,7 @@ export function SavePart({ part, refused, label = 'Save changes', loose = false,
     <div className={cn(!loose && 'sticky -bottom-10 z-10 bg-page border-t py-3')}>
       <SaveRow dirty={part.dirty} mutation={mutation} onSave={part.send} label={label} testid={testid}
         disabled={disabled || !!refused} refused={refused && <span className="text-red-700">{refused}</span>}>
-        {part.dirty && !part.save.isPending && <Btn kind="quiet" onClick={part.reset}>Undo my changes</Btn>}
+        {part.dirty && !part.save.isPending && <Btn kind="quiet" onClick={part.reset}>Undo changes</Btn>}
       </SaveRow>
     </div>
   )

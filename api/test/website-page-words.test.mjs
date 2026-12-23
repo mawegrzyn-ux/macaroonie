@@ -10,8 +10,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {
   PARTS, partGroups, partOf, isWholeSite, isNowBlock, siteHost, siteSentence, waitingCount, venuePath, hoursLine, partLine, pagesLine,
-  changeName, keptName, issueText, issuePlace, nextHour, scheduleTime, scheduleRefusal,
-  cleanHost, looksLikeSub, dnsRecords, dnsMessage, domainStage,
+  changeName, issuePlace, nextHour, scheduleTime, scheduleRefusal,
+  cleanHost, looksLikeSub, dnsRecords, dnsMessage, domainStage, dnsOf, recordWanted,
 } from '../../admin/src/components/website/websiteWords.js'
 import { publishedBy, restoredFrom, whenInWords, momentWords, agoLabel } from '../../admin/src/components/website-builder/publishWords.js'
 
@@ -48,10 +48,17 @@ test('the sentence says where the site is, whether guests can see it and what wa
 
 test('an address of its own is said only once guests can open it', () => {
   const own = { ...site, custom_domain: 'www.thaihouse.co.uk', custom_domain_verified: true }
-  assert.equal(siteHost(own, { server_status: 'https' }), 'www.thaihouse.co.uk')
-  assert.equal(siteHost(own, { server_status: null }), 'www.thaihouse.co.uk', 'our server can\'t tell')
-  for (const dns of [null, { server_status: 'none' }, { server_status: 'http' }]) assert.equal(siteHost(own, dns), 'thaihouse.macaroonie.com')
-  assert.equal(siteHost({ ...own, custom_domain_verified: false }, { server_status: 'https' }), 'thaihouse.macaroonie.com')
+  const read = more => ({ custom_domain: own.custom_domain, ...more })
+  assert.equal(siteHost(own, read({ server_status: 'https' })), 'www.thaihouse.co.uk')
+  assert.equal(siteHost(own, read({ server_status: null })), 'www.thaihouse.co.uk', 'our server can\'t tell')
+  for (const dns of [null, read({ server_status: 'none' }), read({ server_status: 'http' })]) assert.equal(siteHost(own, dns), 'thaihouse.macaroonie.com')
+  assert.equal(siteHost({ ...own, custom_domain_verified: false }, read({ server_status: 'https' })), 'thaihouse.macaroonie.com')
+  // Read before the address changed: it says how the old one stands.
+  const old = { custom_domain: 'www.oldname.co.uk', server_status: 'https' }
+  assert.equal(dnsOf(own, old), null)
+  assert.equal(dnsOf({}, { custom_domain: null }).custom_domain, null)
+  assert.equal(siteHost(own, old), 'thaihouse.macaroonie.com')
+  assert.equal(domainStage(own, old), 'checking')
   assert.equal(venuePath({ slug: 'ware' }, true), '/locations/ware')
   assert.equal(venuePath({ slug: 'ware' }, false), '/')
 })
@@ -74,32 +81,50 @@ test('how a part stands: only what is known, and what still needs doing in the d
   assert.equal(line('contact', { config: { phone: '01920 111222', show_contact: false } }).text, '01920 111222')
   assert.equal(line('contact').tone, 'due')
   assert.ok(!/not shown/i.test(line('booking', { config: { show_booking_widget: false } }).text))
-  assert.equal(line('menu', { config: { show_menu: false } }).text, 'Not shown')
-  assert.equal(line('allergens').text, 'Shown')
+  // What there is, not only whether the switch is on.
+  assert.equal(line('menu'), null, 'not read yet')
+  assert.equal(line('menu', { menus: [] }).text, 'None yet')
+  assert.equal(line('menu', { menus: [{}] }).text, '1 PDF')
+  assert.equal(line('menu', { menus: [{}, {}], config: { show_menu: false } }).text, '2 PDFs, not shown')
+  assert.equal(line('allergens'), null, 'not read yet')
+  assert.equal(line('allergens', { allergens: {} }).text, 'None yet')
+  assert.equal(line('allergens', { allergens: { info_type: 'document', document_url: '/uploads/a.pdf' } }).text, 'A PDF')
+  assert.equal(line('allergens', { allergens: { info_type: 'structured', document_url: '/uploads/a.pdf', structured_data: [] } }).text, 'None yet', 'the kind guests see')
+  assert.equal(line('allergens', { allergens: { info_type: 'structured', structured_data: [{}, {}] }, config: { show_allergens: false } }).text, '2 dishes, not shown')
   assert.equal(line('hours'), null)
   assert.equal(line('hours', { hours: [] }).text, 'No hours yet')
   assert.equal(line('tenant-banner', { site: { banner_enabled: true, banner_text: 'Closed on Friday' } }).text, 'On: Closed on Friday')
   assert.equal(line('tenant-domain', { site: { ...site, custom_domain: 'x.co.uk' } }).text, 'x.co.uk isn\'t connected yet')
+  assert.equal(line('tenant-domain', { site: { ...site, custom_domain: 'x.co.uk', custom_domain_verified: true } }).text, 'thaihouse.macaroonie.com', 'how it stands isn\'t read')
+  assert.equal(line('tenant-social').text, 'None yet')
+  assert.equal(line('tenant-social', { site: { social_links: { facebook: 'https://facebook.com/x', instagram: 'https://instagram.com/x', x: ' ' } } }).text, 'Instagram and Facebook')
   assert.equal(line('tenant-legal', { legalPages: [{}, {}, {}], site: { cookies_banner_enabled: true } }).text, '3 pages, cookie notice on')
   assert.equal(line('tenant-analytics', { site: { ga4_measurement_id: 'G-1', fb_pixel_id: '2' } }).text, 'Counted by Google Analytics and Meta')
   assert.equal(pagesLine([{ kind: 'page' }, { kind: 'page' }, { kind: 'modal' }]), 'Home, 2 more pages and 1 pop-up')
   assert.equal(pagesLine([]), 'Home')
 })
 
-test('the server\'s words for a change and for what stays, in the page\'s own names', () => {
+test('the server says a change and what stays in the page\'s own names; the older names in History are shown as them', () => {
+  // The names publishes were kept with before 23 Dec 2026, and today's.
   const said = {
     SEO: 'On Google', Analytics: 'Visitor numbers', 'Legal & cookies': 'Cookie notice', 'Locations index': 'Venues page', 'Site settings': 'Other settings',
     'Ware: location page': 'Ware: its own page', 'Ware: location details': 'Ware: hours, address, contact and links', 'Ware: own brand & theme': 'Ware: its own look',
   }
-  for (const [label, words] of Object.entries(said)) assert.equal(changeName(label), words)
+  for (const [label, words] of Object.entries(said)) {
+    assert.equal(changeName(label), words)
+    assert.equal(changeName(words), words, 'today\'s name is left as it is')
+  }
   assert.equal(changeName('Page "SEO"'), 'Page "SEO"', 'a page\'s own title is left as it is')
   // publishSvc.js reads the database's settings as it loads, so its words are read from its file.
   const svc = fs.readFileSync(new URL('../src/services/publishSvc.js', import.meta.url), 'utf8')
-  for (const label of Object.keys(said)) assert.ok(svc.includes("'" + label.replace('Ware', '') + "'"), 'the server no longer says ' + label)
+  for (const [label, words] of Object.entries(said)) {
+    assert.ok(svc.includes("'" + words.replace('Ware', '') + "'"), 'the server says ' + words)
+    assert.ok(!svc.includes("'" + label.replace('Ware', '') + "'"), 'the server no longer says ' + label)
+  }
   const body = svc.slice(svc.indexOf('export function keptWords('), svc.indexOf('\n}', svc.indexOf('export function keptWords(')))
-  const kept = [...body.matchAll(/'((?:[^'\\]|\\.)+)'/g)].map(m => keptName(m[1].replace(/\\'/g, "'")))
+  const kept = [...body.matchAll(/'((?:[^'\\]|\\.)+)'/g)].map(m => m[1].replace(/\\'/g, "'"))
   assert.ok(kept.length >= 6)
-  for (const words of kept) assert.ok(!/location|staging|emergency|analytics/i.test(words), words)
+  for (const words of kept) assert.ok(!/location|staging|emergency|analytics|favicon|template/i.test(words), words)
 })
 
 test('a problem the check found goes to where it is put right', () => {
@@ -108,7 +133,6 @@ test('a problem the check found goes to where it is put right', () => {
   assert.deepEqual(issuePlace({ code: 'broken_link', block_id: 'b1', place: home }), { section: 'tenant-page', venue: null, page: null, block: 'b1', words: 'Go to the block' })
   assert.deepEqual(issuePlace({ code: 'no_description', place: { section: 'tenant-pages', page_id: 'p1' } }), { section: 'tenant-pages', venue: null, page: 'p1', block: null, words: 'Go to the page' })
   assert.equal(issuePlace({ code: 'moved_link', block_id: 'x', place: { section: 'tenant-footer' } }).words, 'Go to the footer')
-  assert.equal(issueText('has no description for search engines: add one in SEO'), 'has no description for Google: add one under On Google')
 })
 
 test('a publish at a set time', () => {
@@ -141,12 +165,17 @@ test('the record an address of its own takes', () => {
   assert.deepEqual(dnsRecords('book.thaihouse.co.uk', dns).rows, [{ type: 'CNAME', name: 'book', value: 'thaihouse.macaroonie.com' }])
   assert.deepEqual(dnsRecords('thaihouse.co.uk', dns).rows.map(r => r.type + r.name + r.value), ['A@203.0.113.10', 'A@203.0.113.11'])
   assert.equal(dnsRecords('thaihouse.co.uk', { a_records: [] }).ipsKnown, false)
+  // After a check that found nothing: a plain address can't hold a CNAME.
+  assert.equal(recordWanted('thaihouse.co.uk', dns), 'thaihouse.co.uk needs a record of type A with the value 203.0.113.10 or 203.0.113.11.')
+  assert.equal(recordWanted('www.thaihouse.co.uk', dns), 'www.thaihouse.co.uk needs a record of type CNAME with the value thaihouse.macaroonie.com.')
+  assert.equal(recordWanted('thaihouse.co.uk', { cname_target: 'thaihouse.macaroonie.com', a_records: [] }),
+    'thaihouse.co.uk needs a record of type A, with the same number thaihouse.macaroonie.com points to.')
   assert.match(dnsMessage('www.thaihouse.co.uk', dns), /Type: CNAME\nName: www\nValue: thaihouse\.macaroonie\.com/)
 })
 
 test('where connecting it has got to', () => {
   const own = { custom_domain: 'x.co.uk', custom_domain_verified: true }
-  const stage = dns => domainStage(own, dns)
+  const stage = dns => domainStage(own, dns && { custom_domain: own.custom_domain, ...dns })
   assert.equal(domainStage({}, null), 'none')
   assert.equal(domainStage({ custom_domain: 'x.co.uk' }, null), 'records')
   assert.equal(stage(null), 'checking')

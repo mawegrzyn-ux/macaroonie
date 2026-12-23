@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { Field, Section, inputCls } from '@/components/kit'
 import { OnPages, SavePart, usePart } from './parts'
-import { SocialBoxes } from './visitors'
+import { SocialBoxes } from './social'
 import { SOCIAL_PLATFORMS, socialProblem } from './partsWords'
 
 export function ContactSection({ config }) {
@@ -41,7 +41,7 @@ export function ContactSection({ config }) {
           </Field>
         </div>
       </Section>
-      <Section title="This venue's social pages" hint="Only if it has pages of its own. For an empty one, your group's is used, from Visitor numbers.">
+      <Section title="This venue's social pages" hint="Only if it has pages of its own. For an empty one, your group's is used, from Social pages.">
         <SocialBoxes links={v.socials} onChange={socials => set({ socials })} />
       </Section>
       <OnPages>Guests see these wherever a page has the Contact block. The Find us block shows the phone and email too.</OnPages>

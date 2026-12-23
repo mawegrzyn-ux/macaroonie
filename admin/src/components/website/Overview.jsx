@@ -38,7 +38,18 @@ export function Overview({ site, dns, config, venue, several, pages, venuePart, 
     queryFn: () => api.get('/website/opening-hours?venue_id=' + venue.id),
     enabled: !!venue?.id && !!config?.id,
   })
-  const has = { site, config, hours, dns, legalPages: pages?.filter(isLegalPage) }
+  // And the ones PDF menus and Allergens read.
+  const { data: menus } = useQuery({
+    queryKey: ['website-menus', venue?.id],
+    queryFn: () => api.get('/website/menus?venue_id=' + venue.id),
+    enabled: !!venue?.id && !!config?.id,
+  })
+  const { data: allergens } = useQuery({
+    queryKey: ['website-allergens', venue?.id],
+    queryFn: () => api.get('/website/allergens?venue_id=' + venue.id),
+    enabled: !!venue?.id && !!config?.id,
+  })
+  const has = { site, config, hours, menus, allergens, dns, legalPages: pages?.filter(isLegalPage) }
   const [ofVenue, ofSite, once] = partGroups({ venueName: venue?.name, several })
   const rows = g => g.parts.map(p => <Row key={p.key} label={p.label} line={partLine(p.key, has)} onClick={() => onOpen(p.key)} testid={'website-row-' + p.key} />)
   return (

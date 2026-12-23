@@ -77,6 +77,7 @@ export function AllergensSection({ config }) {
       <Section title="Allergens" hint="For a page of allergen information of its own. A menu made on the Menus page already shows each dish's allergens.">
         <OnOff title="Guests can see it" checked={v.show} onChange={show => set({ show })}
           hint={v.show ? 'Wherever a page has the Allergens block.' : 'The Allergens block shows nothing.'} />
+        <p className="text-sm text-muted-foreground">Guests see this switch change once you publish. The PDF and the list below show as soon as you save.</p>
         <Field group label="It is">
           <Segmented value={v.info_type} options={KINDS} onChange={info_type => set({ info_type })} label="A PDF or a list" />
         </Field>

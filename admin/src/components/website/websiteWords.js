@@ -4,14 +4,16 @@
 //   PARTS, partOf(), partGroups()   the Website page's parts, their names and groups
 //   isNowBlock()                    a part that is a block in the page builder now
 //   siteHost(), venuePath()         where guests find the site
+//   dnsOf()                         how the address the site has now stands
 //   siteSentence()                  the sentence under the page's name
 //   partLine()                      how one part stands, for the overview
-//   changeName(), keptName()        the server's words for a change or a thing kept, as this page names them
-//   issueText(), issuePlace()       a problem the check found, and where it is put right
+//   changeName()                    a change's name from the server, older names too, as this page says it
+//   issuePlace()                    where a problem the check found is put right
 //   scheduleTime(), scheduleRefusal(), nextHour()   a publish at a set time
-//   domainStage(), looksLikeSub(), dnsRecords(), dnsMessage()   the group's own web address
+//   domainStage(), looksLikeSub(), dnsRecords(), dnsMessage(), recordWanted()   the group's own web address
 
 import { agoLabel, whenInWords } from '../website-builder/publishWords.js'
+import { SOCIAL_PLATFORMS } from './partsWords.js'
 
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's')
 const listed = xs => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1])
@@ -33,6 +35,7 @@ export const PARTS = [
   { key: 'tenant-banner', label: 'Notice across the site', group: 'site' },
   { key: 'tenant-header', label: 'Header', group: 'site' },
   { key: 'tenant-footer', label: 'Footer', group: 'site' },
+  { key: 'tenant-social', label: 'Social pages', group: 'site' },
   { key: 'tenant-brand', label: 'Look and layout', group: 'site' },
   { key: 'tenant-locations', label: 'Venues page', group: 'site', several: true },
   { key: 'tenant-domain', label: 'Web address', group: 'once' },
@@ -71,13 +74,21 @@ export function partGroups({ venueName, several }) {
 const ROOT = 'macaroonie.com'
 
 /**
+ * GET /website/tenant-site/dns-setup when it is about the address the site has
+ * now, else null: a copy read before the address changed says nothing of the
+ * new one.
+ */
+export const dnsOf = (site, dns) => (dns && (dns.custom_domain || null) === (site?.custom_domain || null) ? dns : null)
+
+/**
  * The site's address for guests: the group's own once guests can open it
  * (checked, and our server serves it; server_status null means it can't be
- * told), else the Macaroonie one, which always works. dns: GET
+ * told), else the Macaroonie one, which always works. read: GET
  * /website/tenant-site/dns-setup, or nothing yet.
  */
-export function siteHost(site, dns = null) {
+export function siteHost(site, read = null) {
   if (!site) return null
+  const dns = dnsOf(site, read)
   if (site.custom_domain && site.custom_domain_verified && dns && (dns.server_status == null || dns.server_status === 'https')) return site.custom_domain
   return site.subdomain_slug ? site.subdomain_slug + '.' + ROOT : null
 }
@@ -122,7 +133,7 @@ const said = text => ({ text, tone: 'plain' })
 
 /**
  * How a part stands: { text, tone: 'plain' | 'due' }, or null while what it
- * reads is on its way. d: { site, config, hours, legalPages, dns, several }.
+ * reads is on its way. d: { site, config, hours, menus, allergens, legalPages, dns }.
  */
 export function partLine(key, d) {
   const { site, config: c } = d
@@ -146,18 +157,34 @@ export function partLine(key, d) {
       const how = [c.phone, c.email].filter(Boolean).join(', ')
       return how ? said(how) : due('No phone or email yet')
     }
-    case 'menu':      return said(c.show_menu !== false ? 'Shown' : 'Not shown')
-    case 'allergens': return said(c.show_allergens !== false ? 'Shown' : 'Not shown')
+    case 'menu': {
+      if (!d.menus) return null
+      if (!d.menus.length) return said('None yet')
+      return said(count(d.menus.length, 'PDF') + (c.show_menu !== false ? '' : ', not shown'))
+    }
+    case 'allergens': {
+      const a = d.allergens
+      if (!a) return null
+      const dishes = a.info_type === 'structured' ? (a.structured_data || []).length : 0
+      if (!dishes && !(a.info_type !== 'structured' && a.document_url)) return said('None yet')
+      return said((dishes ? count(dishes, 'dish', 'dishes') : 'A PDF') + (c.show_allergens !== false ? '' : ', not shown'))
+    }
     case 'booking':   return said('The booking calendar guests use')
     case 'tenant-banner': return site.banner_enabled && site.banner_text ? due('On: ' + site.banner_text) : said('Off')
     case 'tenant-header': return said('At the top of every page')
     case 'tenant-footer': return said('At the foot of every page')
+    case 'tenant-social': {
+      const on = SOCIAL_PLATFORMS.filter(p => String(site.social_links?.[p.key] ?? '').trim()).map(p => p.label)
+      return said(listed(on) || 'None yet')
+    }
     case 'tenant-brand':  return said('Colours, fonts and spacing')
     case 'tenant-locations': return said(site.hide_locations_index ? 'Not shown' : 'Lists every venue')
     case 'tenant-domain': {
       const host = siteHost(site, d.dns)
       if (!host) return due('No address yet')
-      return site.custom_domain && host !== site.custom_domain ? due(site.custom_domain + ' isn\'t connected yet') : said(host)
+      // Checked, and how our server stands isn't known: the address that works, and nothing about the other.
+      if (!site.custom_domain || domainStage(site, d.dns) === 'checking') return said(host)
+      return host !== site.custom_domain ? due(site.custom_domain + ' isn\'t connected yet') : said(host)
     }
     case 'tenant-seo': return site.meta_description ? said(site.meta_title || 'Uses your website\'s name') : due('No description for Google yet')
     case 'tenant-legal': {
@@ -192,7 +219,7 @@ const AREA = {
   'Site settings': 'Other settings',
 }
 
-/** A change's words from the server (publishSvc.js, also kept in old publishes), in this page's names. */
+/** A change's name (publishSvc.js) as this page says it. The server says today's names itself; publishes kept from before 23 Dec 2026 hold the older ones. */
 export function changeName(label) {
   const text = String(label ?? '')
   if (AREA[text]) return AREA[text]
@@ -202,21 +229,7 @@ export function changeName(label) {
     .replace(/: own brand & theme$/, ': its own look')
 }
 
-/** What going back to an earlier version leaves alone, from the server (keptWords()), in this page's names. */
-export const keptName = text => String(text ?? '')
-  .replace('The emergency banner', 'The notice across the site')
-  .replace('The analytics IDs and the booking widget settings, for the site and each location', 'Visitor numbers and the booking widget\'s settings')
-  .replace('The site address, custom domain, staging password and whether the site is live', 'The web addresses, the preview\'s password and whether the website is switched on')
-  .replace(/each location's/i, m => (m[0] === 'E' ? 'Each' : 'each') + ' venue\'s')
-
 // ── The check before publishing ──────────────────────────────
-
-/** A problem's words from the check (shared/publishCheck.js), naming things as this page does. */
-export const issueText = text => String(text ?? '')
-  .replace('no description for search engines: add one in SEO', 'no description for Google: add one under On Google')
-  .replace('no description for search engines: add one in the page\'s Search and sharing', 'no description for Google: add one in its details')
-  .replace('Untick Published on it', 'In its details, untick Goes live when you next publish')
-  .replace('a location that isn\'t', 'a venue that isn\'t')
 
 /**
  * Where a problem is put right: { section, venue, page, block, words } with
@@ -293,6 +306,14 @@ export function dnsMessage(host, dns) {
     '\n\nIf there is an older record with the same name, please replace it. On Cloudflare, set it to DNS only (the grey cloud). Leave the email records as they are.'
 }
 
+/** After a check that didn't find it: the record the address should have. */
+export function recordWanted(host, dns) {
+  const { rows, ipsKnown, target } = dnsRecords(host, dns)
+  if (!ipsKnown) return cleanHost(host) + ' needs a record of type A, with the same number ' + target + ' points to.'
+  const [{ type }] = rows
+  return cleanHost(host) + ' needs a record of type ' + type + ' with the value ' + rows.map(r => r.value).join(' or ') + '.'
+}
+
 /**
  * Where connecting the group's own address has got to:
  *   none      no address of its own
@@ -304,9 +325,10 @@ export function dnsMessage(host, dns) {
  *   manual    the records are right and nobody has switched it on
  *   open      guests can open it
  */
-export function domainStage(site, dns) {
+export function domainStage(site, read) {
   if (!site?.custom_domain) return 'none'
   if (!site.custom_domain_verified) return 'records'
+  const dns = dnsOf(site, read)
   if (!dns) return 'checking'
   const { server_status: s, server_auto: auto, server_state: state } = dns
   if (s == null || s === 'https') return 'open'

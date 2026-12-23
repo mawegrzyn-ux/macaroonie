@@ -30,7 +30,7 @@ export function Section() {
       <H3>Colours and fonts</H3>
       <P>
         <strong>Start from an idea</strong> fills in the colours and fonts: tap a ready-made one, or{' '}
-        <strong>Make it from a picture</strong>, your logo or a photo (see Website Builder, Make a theme from a
+        <strong>Make it from a picture</strong>, your logo or a photo (see Website Builder, Make a look from a
         picture). Then change any of the seven colours: <strong>Main colour</strong> (buttons, headings, links),{' '}
         <strong>Accent</strong>, <strong>Page</strong>, <strong>Cards</strong>, <strong>Text</strong>,{' '}
         <strong>Quiet text</strong> and <strong>Lines</strong>. Tap a colour to pick another, or type its code if

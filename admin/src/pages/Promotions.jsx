@@ -21,7 +21,7 @@ import { howWords, promoStatus, promoWords, promosSentence, usesWords } from '@/
 import { promoSummary, promoTerms, venueNow } from '@shared/promotions.js'
 import { DishPicker } from '@/components/menus/DishPicker'
 import { ThemeColourPicker, resolveRole } from '@/components/website-builder/ThemeColourPicker'
-import { ImageField } from '@/components/website-builder/shared'
+import { ImageField } from '@/components/website-builder/pages/formParts'
 import { isScheduled } from '@shared/menuSchedule.js'
 import {
   Ask, Btn, Check, Chip, ConfirmDelete, Drawer, EmptyPage, ErrorNote, Field, IconBtn, NumberBox, PageHeader, Pick, Section,
@@ -200,7 +200,7 @@ function PromoBoxFields({ d, set }) {
   return (
     <div className="space-y-4">
       <Field group label="Background colour" hint="Used behind the picture too, while it loads.">
-        <ThemeColourPicker value={d.box_bg || ''} onChange={v => set({ box_bg: v })} noneLabel="Primary" />
+        <ThemeColourPicker value={d.box_bg || ''} onChange={v => set({ box_bg: v })} noneLabel="Main colour" />
       </Field>
       <Field group label="Background picture (optional)" hint="Covers the card, with a dark shade so the words stay readable.">
         <ImageField url={d.box_image_url} onChange={url => set({ box_image_url: url || null })} scope="promotions" />

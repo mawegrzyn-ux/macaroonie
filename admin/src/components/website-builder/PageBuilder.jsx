@@ -21,12 +21,14 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { lockedIds as lockedIdsOf, lockedChanges } from '@shared/blockLocks.js'
 import { useGoTo } from './goTo'
+import { LIST_PX, usePagesShell } from './pages/shell'
 import { Outline, tabName } from './Outline'
 import { blockLabel } from './blockLabel'
 import { cn } from '@/lib/utils'
 import { Btn, EmptyPage, IconBtn, Note, Segmented, errorText } from '@/components/kit'
 import { answersNow, saveState } from '@/components/kit/rules'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { siteHost } from '@/components/website/websiteWords'
 import { newBlock, BLOCK_BY_KEY } from './blockRegistry'
 import { deletedSays, lockedSays, pageSays, refusedSays, saveSays } from './builderWords'
 import { BlockPicker, PickTile } from './BlockPicker'
@@ -68,6 +70,10 @@ const PICTURE_PATCH = {
 // A page with no blocks yet: one empty list, so the record reads the same
 // on every render.
 const EMPTY_BLOCKS = []
+const NO_SHELL = {}
+
+// The builder's width from which the settings stand beside the page; narrower, they lie over its right side.
+const BESIDE_PX = 860
 
 // The same page, leaving out a template's look waiting to be saved.
 function samePage(a, b) {
@@ -990,7 +996,7 @@ export function PageBuilder({
     return () => { ro.disconnect(); scroller?.removeEventListener('scroll', onScroll) }
   }, [fullScreen])
   const narrow = size.width < (canAsk ? 1080 : 940)
-  const over = size.width < 860
+  const over = size.width < BESIDE_PX
   const [canvasEl, setCanvasEl] = useState(null)
   const barTop = fullScreen ? 0 : size.bar - size.pad
   const blockBar = useMemo(() => ({ host: canvasEl, top: barTop }), [canvasEl, barTop])
@@ -1001,7 +1007,9 @@ export function PageBuilder({
   // An extra page's name is above the bar already (PageEditor), until it scrolls away.
   const showName = fullScreen || stuck || blocksField !== 'blocks'
   const hiddenCount = flattenBlocks(blocks).filter(b => b.hidden).length
-  const liveUrl = config?.subdomain_slug ? 'https://' + config.subdomain_slug + '.macaroonie.com' : null
+  // The home page's builder: the website itself, at the address that always works.
+  const host = blocksField === 'home_blocks' ? siteHost(config) : null
+  const liveUrl = host ? 'https://' + host : null
   const readyMade = showTemplates && pageKind !== 'modal'
   const askPepper = () => { setPicker(null); setAskOpen(true) }
   // The other ways to start, first in the Add a block window and on an empty page.
@@ -1010,6 +1018,15 @@ export function PageBuilder({
   const firstWay = { key: 'block', icon: Plus, title: 'Add a first block', line: 'One at a time: a welcome banner, your menu, your opening hours.', go: () => setPicker({ nested: false, onPick: k => addTop(k, 0) }) }
   const settingsOpen = inspectorOpen && !!selectedBlock && !readOnly
   const sideOpen = outlineOpen || settingsOpen
+  // No room for the pages, the page and its settings: the list of pages makes
+  // way until they close. Measured as if it were there, so it doesn't come
+  // and go by itself.
+  const { hideList, listAway } = usePagesShell() || NO_SHELL
+  const crowded = sideOpen && !fullScreen && size.width - (listAway ? LIST_PX : 0) < BESIDE_PX
+  useEffect(() => {
+    hideList?.(crowded)
+    return () => hideList?.(false)
+  }, [crowded, hideList])
 
   return (
     <BlockAvailabilityContext.Provider value={availability}>

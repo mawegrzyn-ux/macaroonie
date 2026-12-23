@@ -16,7 +16,7 @@ export function SideRow({ active, onClick, icon: Icon, className, testid, childr
   return (
     // kit-ok: the whole row of a list is one tap target
     <button type="button" {...rest} onClick={onClick} aria-current={active ? 'page' : undefined} data-testid={testid}
-      className={cn('w-full min-h-[48px] px-3 py-1.5 rounded-lg flex items-center gap-2 text-left text-sm touch-manipulation',
+      className={cn('w-full min-h-[48px] scroll-my-12 px-3 py-1.5 rounded-lg flex items-center gap-2 text-left text-sm touch-manipulation',
         active ? 'bg-accent font-semibold' : 'hover:bg-muted', className)}>
       <span className="flex-1 min-w-0 break-words">{children}</span>
       {Icon && <Icon className="w-4 h-4 shrink-0 text-muted-foreground" />}
@@ -44,8 +44,9 @@ export function OtherPages({ builder }) {
 
 export function PartsList({ active, venueName, several, onOpen }) {
   const list = useRef(null)
-  // A part opened from elsewhere may be below the fold of the list.
-  useEffect(() => { list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }) }, [active])
+  // A part opened from elsewhere may be below the fold of the list, and the
+  // rows above it move down once the venues are read.
+  useEffect(() => { list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }) }, [active, venueName, several])
   return (
     <nav ref={list} className={SIDE} aria-label="Parts of the website" data-testid="website-parts">
       <SideRow active={!active} onClick={() => onOpen(null)} testid="website-part-overview">Overview</SideRow>

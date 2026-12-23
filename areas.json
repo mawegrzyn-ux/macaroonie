@@ -2372,6 +2372,8 @@
     "admin/src/pages/docs/business-names.jsx"
    ],
    "public": [
+    "shared/pageAssist.js",
+    "admin/src/components/website-builder/pages/formParts.jsx",
     "admin/src/components/media/mediaWords.js",
     "admin/src/components/website-builder/editors/parts.jsx",
     "admin/src/components/website/brand.jsx",

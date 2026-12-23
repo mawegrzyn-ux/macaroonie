@@ -34,10 +34,20 @@ export function AddReviews({ venues, venueId, onClose, onChanged }) {
     mutationFn: () => api.post('/reviews/scrape', { venue_id: from.id, platform: 'google', max_reviews: many }),
     onSuccess: () => { onChanged(); onClose() },
   })
+  // The files added while this is open: one of them picked again would add every review twice.
+  const [added, setAdded] = useState([])
+  const [again, setAgain] = useState(null)   // its name, when that was tried
+  const done = added.length > 0
   const csv = useMutation({
-    mutationFn: f => api.upload('/reviews/import-csv?' + (venue ? 'venue_id=' + venue + '&' : '') + 'platform=manual', f),
-    onSuccess: onChanged,
+    mutationFn: ({ file: f }) => api.upload('/reviews/import-csv?' + (venue ? 'venue_id=' + venue + '&' : '') + 'platform=manual', f),
+    onSuccess: (r, { mark }) => { if (r.imported) setAdded(a => [...a, mark]); onChanged() },
   })
+  function pickFile(f) {
+    const mark = [f.name, f.size, f.lastModified].join('|')
+    if (added.includes(mark)) { setAgain(f.name); return }
+    setAgain(null)
+    csv.mutate({ file: f, mark })
+  }
   const busy = one.isPending || google.isPending || csv.isPending
   const typed = way === 'one' && !!(form.review_text.trim() || form.reviewer_name.trim())
 
@@ -48,14 +58,19 @@ export function AddReviews({ venues, venueId, onClose, onChanged }) {
     </Field>
   )
   const main = {
-    one: <Btn kind="main" busy={one.isPending} onClick={() => one.mutate()} data-testid="rv-add-save">Add the review</Btn>,
+    one: <Btn kind="main" busy={one.isPending} disabled={!typed} onClick={() => one.mutate()} data-testid="rv-add-save">Add the review</Btn>,
     google: <Btn kind="main" busy={google.isPending} disabled={!from?.google_place_id} onClick={() => google.mutate()}>Fetch the reviews</Btn>,
-    file: <Btn kind="main" busy={csv.isPending} onClick={() => file.current?.click()}><Upload className="w-4 h-4" /> Choose the file</Btn>,
+    file: <Btn kind={done ? 'plain' : 'main'} busy={csv.isPending} onClick={() => file.current?.click()}><Upload className="w-4 h-4" /> {done ? 'Choose another file' : 'Choose the file'}</Btn>,
   }[way]
 
   return (
     <Modal title="Add reviews" onClose={onClose} dirty={typed && !one.isSuccess} testid="rv-add"
-      footer={<>{main}<Btn onClick={onClose} disabled={busy}>{csv.isSuccess ? 'Done' : 'Cancel'}</Btn></>}>
+      footer={<>
+        {/* A file is in: what is left to do is to close. */}
+        {done && way === 'file' && <Btn kind="main" onClick={onClose} disabled={busy} data-testid="rv-file-close">Done</Btn>}
+        {main}
+        {!(done && way === 'file') && <Btn onClick={onClose} disabled={busy}>{done ? 'Close' : 'Cancel'}</Btn>}
+      </>}>
       <Segmented value={way} options={WAYS} onChange={setWay} label="How" disabled={busy} testid="rv-add-way" />
       {way === 'one' && (
         <>
@@ -98,11 +113,12 @@ export function AddReviews({ venues, venueId, onClose, onChanged }) {
           {place(true)}
           <p className="text-sm">A spreadsheet saved as CSV, with these titles in its first row:</p>
           <p className="text-sm font-semibold break-words">reviewer_name, rating, review_text, review_date</p>
-          <p className="text-sm text-muted-foreground">The rating is 1 to 5. A comma inside a review&apos;s words cuts it short there, so take those out first. The reviews wait under To check.</p>
+          <p className="text-sm text-muted-foreground">The rating is 1 to 5. The reviews wait under To check.</p>
           <input ref={file} type="file" accept=".csv,text/csv" className="hidden"
-            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) csv.mutate(f) }} />
+            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) pickFile(f) }} />
           <ErrorNote error={csv.error} />
-          {csv.isSuccess && !csv.isPending && (
+          {again && <Note testid="rv-file-again">{again} is added already. Adding it again would show every review twice.</Note>}
+          {csv.isSuccess && !csv.isPending && !again && (
             <Note tone="done" testid="rv-file-done">
               {csv.data.imported} {csv.data.imported === 1 ? 'review' : 'reviews'} added.{csv.data.skipped ? ' ' + csv.data.skipped + ' left out, with no rating from 1 to 5.' : ''}
             </Note>

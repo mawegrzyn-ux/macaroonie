@@ -15,7 +15,7 @@ import { AlertTriangle, Loader2, XCircle } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Check, ErrorNote, Note } from '@/components/kit'
-import { changeName, issuePlace, issueText } from '@/components/website/websiteWords'
+import { changeName, issuePlace } from '@/components/website/websiteWords'
 import { refusalText } from './pages/formParts'
 import { BLOCK_BY_KEY } from './blockRegistry'
 
@@ -44,7 +44,7 @@ function IssueRow({ issue, onGoTo }) {
       <Icon className={cn('w-5 h-5 shrink-0', issue.level === 'error' ? 'text-red-700' : 'text-amber-700')} aria-label={issue.level === 'error' ? 'To fix' : 'To look at'} />
       <div className="flex-1 basis-56 min-w-0">
         <p className="text-sm font-semibold break-words">{changeName(issue.place?.label)}</p>
-        <p className="text-sm break-words">{subjectOf(issue)} {issueText(issue.text)}.</p>
+        <p className="text-sm break-words">{subjectOf(issue)} {issue.text}.</p>
       </div>
       {onGoTo && <Btn onClick={() => onGoTo(issue)}>{issuePlace(issue).words}</Btn>}
     </li>

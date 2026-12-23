@@ -540,9 +540,9 @@ export function GalleryEditor({ data, onChange }) {
       <Group>
         <Line label="Heading" value={data.heading} onChange={set('heading')} placeholder="None" />
         <Choice label="Which pictures" value={source} onChange={set('source')}
-          options={[['category', 'A whole category'], ['items', 'The ones I pick']]} />
+          options={[['category', 'A whole folder'], ['items', 'The ones I pick']]} />
         {source === 'category' && (
-          <List label="Category in Media" value={categoryId || ''} onChange={v => set('category_id')(v || null)}
+          <List label="Folder in Media" value={categoryId || ''} onChange={v => set('category_id')(v || null)}
             hint={libLoading ? null : resolvedItems.length === 0 ? 'No pictures in it yet: add some on the Media page.' : 'Shows ' + resolvedItems.length + (resolvedItems.length === 1 ? ' picture.' : ' pictures.')}
             options={[['', 'Every picture'], ...categories.map(c => [c.id, c.name])]} />
         )}

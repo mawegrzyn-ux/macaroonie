@@ -20,7 +20,7 @@ import { Btn, Check, Field, IconBtn, Note, NumberBox, Pick, Segmented, SortableR
 import { answersNow } from '@/components/kit/rules'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { plainClick } from '@/components/layout/leaveRule'
-import { ImageField } from '../shared'
+import { ImageField } from '../pages/formParts'
 import { FontChoice } from '../FontChoice'
 import { LinkPicker } from '../LinkPicker'
 import { ThemeColourPicker } from '../ThemeColourPicker'

@@ -1783,7 +1783,7 @@ function BoardPanel({ board, name, setName, canManage, locked = false, onPatch, 
           )}
         </Section>
         {canManage && (
-          <Section title="Theme maker">
+          <Section title="The whole look">
             <ThemeMakerButton target="board" current={board} onApply={kit => onPatch(boardFromKit(kit, {}))} />
             <p className="text-[11px] text-muted-foreground">Background, colours and fonts from your logo or a photo and a few words.</p>
           </Section>

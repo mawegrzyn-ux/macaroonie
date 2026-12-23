@@ -51,8 +51,8 @@ export function TabsEditor({ data, onChange }) {
         options={[['tabs', 'Tabs in a row'], ['accordion', 'Opening sections']]} />
 
       <div>
-        <Fold id="tabs-colour" title="Colour of the open tab" says={data.active_colour ? 'Its own.' : 'Your primary colour.'}>
-          <ColourRow label="Colour" none="Primary" value={data.active_colour || ''} onChange={set('active_colour')} />
+        <Fold id="tabs-colour" title="Colour of the open tab" says={data.active_colour ? 'Its own.' : 'Your main colour.'}>
+          <ColourRow label="Colour" none="Main colour" value={data.active_colour || ''} onChange={set('active_colour')} />
         </Fold>
         <Fold id="tabs-links" title="Links to a tab" says="A name for each tab, so a link can open it.">
           {tabs.map((t, i) => (

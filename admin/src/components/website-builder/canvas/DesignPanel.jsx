@@ -23,7 +23,7 @@ import { Choice, ColourRow, Fold, FontRow, Hint, List, PictureRow, Slide } from 
 const SCHEME_LABELS = {
   light: ['Light', 'The page\'s colours'],
   dark: ['Dark', 'Light words on dark'],
-  brand: ['Brand', 'Your primary colour'],
+  brand: ['Brand', 'Your main colour'],
   accent: ['Accent', 'Your accent colour'],
 }
 const ANGLE_LABELS = { 0: 'Upwards', 45: 'To the top right', 90: 'Left to right', 135: 'To the bottom right',

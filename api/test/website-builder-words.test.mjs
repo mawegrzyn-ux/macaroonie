@@ -7,6 +7,7 @@ import {
   BLOCK_GROUPS, BLOCK_WORDS, WIDTHS, blocks, deletedSays, findBlocks, lockedSays, pageHolds, pageSays, refusedSays, replaceSays, saveSays, spaceChoices,
 } from '../../admin/src/components/website-builder/builderWords.js'
 import { BLOCK_TYPES } from '../../shared/blockDefaults.js'
+import { blockTypeName } from '../../shared/pageAssist.js'
 import { saveState } from '../../admin/src/components/kit/rules.js'
 
 const LIST = Object.entries(BLOCK_WORDS).map(([key, b]) => ({ key, label: b.name, description: b.line, also: b.also }))
@@ -22,6 +23,11 @@ test('every block a page can hold has its words, a name of its own and a group',
     assert.ok(b.line.length <= 90 && b.line.endsWith('.'), key + ': one line')
   }
   for (const g of groups) assert.ok(Object.values(BLOCK_WORDS).some(b => b.group === g), g + ' holds something')
+})
+
+test('Pepper and its publish card call a block what the page builder calls it', () => {
+  for (const [key, b] of Object.entries(BLOCK_WORDS)) assert.equal(blockTypeName(key), b.name, key)
+  assert.equal(blockTypeName('no_such_block'), null)
 })
 
 test('no words of a web builder in the names and lines', () => {

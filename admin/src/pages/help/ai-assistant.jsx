@@ -592,10 +592,10 @@ export function Section() {
       <DataTable
         head={['You can', 'Who', 'Notes']}
         rows={[
-          ['Website status and publishing', 'Website view, manage to publish', 'Whether it is live, when it was last published and by whom, the last three publishes (when, how, who and what changed) and what is waiting to go live. Publishing puts every saved change live now; when nothing has changed, Pepper says the live site already matched and nothing is published. A publish by Pepper shows in History as Pepper, for you. Pepper doesn\'t roll back: it points you to Website, Publish, History, where Copy to staging and Put live now are.'],
-          ['Emergency banner', 'Website manage', 'On every page straight away (no publish needed), with how urgent it is and an optional link; or off.'],
+          ['Website status and publishing', 'Website view, manage to publish', 'Whether it is live, when it was last published and by whom, the last three publishes (when, how, who and what changed) and what is waiting to go live. Publishing puts every saved change live now; when nothing has changed, Pepper says the live site already matched and nothing is published. A publish by Pepper shows in History as Pepper, for you. Pepper doesn\'t go back to an earlier version: it points you to Website, Publish, History, where Bring it back and Put it live now are.'],
+          ['Notice across the site', 'Website manage', 'A strip at the top of every page, there straight away with nothing to publish: news, a change or something urgent, with a link if you like; or off.'],
           ['Promotions', 'Promotions view, manage to switch', 'What each gives, when, uses and discount given; turn one on or off.'],
-          ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; approve one for the website, hide it, feature it, or save a reply. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows into the To check inbox.'],
+          ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; put one on the website, take it off, put it before the others, or save your answer to it. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows: they wait under To check.'],
           ['Menu screens', 'Menu screens view, manage to reload', 'Which screens are online and what they show; reload one that looks stuck.'],
           ['Booking emails', 'Guest emails view', 'Recent confirmations, reminders, changes and cancellations: sent, failed (and why) or waiting.'],
           ['Report an issue or ask for a feature', 'Reported problems, Feature requests', 'Logs it for the platform team: an issue with its impact and urgency, or a feature request others can vote for. Pepper can also list your logged issues.'],
@@ -663,7 +663,7 @@ export function Section() {
       <P>
         The picture shows in the chat with a link, <strong>Open in the Media library</strong>,
         which opens the library at that picture. Every picture goes in the{' '}
-        <strong>Pepper pictures</strong> category, with its alt text, ready for the website,
+        <strong>Pepper pictures</strong> folder, with its alt text, ready for the website,
         menus, screens and vouchers. Tap the picture to see it full size, or{' '}
         <strong>Picture</strong> to download it.
       </P>
@@ -1134,15 +1134,15 @@ export function Section() {
       <H3>The name Pepper uses for your group</H3>
       <P>
         Pepper, the chat on your website and guests&apos; AI apps call your group by its{' '}
-        <strong>Brand name</strong> (Brand &amp; theme → Brand identity). While that box is empty they use your
+        <strong>Brand name</strong> (Brand &amp; theme, Name and logo). While that box is empty they use your
         account name, the one Macaroonie set your account up with. A new chat with Pepper starts with the name
         as it is then; a chat already open keeps the name it started with. Your own AI app gets the new name
         the next time it connects.
       </P>
       <P>
         Guests&apos; AI apps find your restaurants by the venue&apos;s name, your Brand name, the town or the
-        postcode, and by a location&apos;s own Site name while that location has a look of its own (Website →
-        the location → Give a location its own look): they then name it that way, for example &quot;One Thai
+        postcode, and by a venue&apos;s own name while it has a look of its own (Website, Look and layout,
+        Name on its pages): they then name it that way, for example &quot;One Thai
         Soho&quot;. Your account name, once you have a Brand name, is not a word they search by.
       </P>
       <H3>Settings, usage and activity</H3>

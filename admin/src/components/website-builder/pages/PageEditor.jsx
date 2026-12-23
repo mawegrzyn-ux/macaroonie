@@ -14,9 +14,8 @@
 //   screen read only, its last copy, with Go to All pages: the builder is not
 //   taken away under the person. A page just made is not gone: the shell
 //   says so (made) until the list has it.
-// - View on Website: builder.jsx leaves this section out of its read only
-//   fieldset, so Details, Go to and Try again work; the details' fields and
-//   the builder sit in this file's own (disabled for View or once gone).
+// - View on Website: Details opens with its fields read only, and the builder
+//   shows the page and changes nothing (its own View rules).
 // - The scope's pages not read: why, with Try again (refetch()), never a
 //   spinner that doesn't stop.
 // - Opens as keeps Inside while the kind changes: only a modal's save sends
@@ -276,8 +275,8 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
         </Modal>
       )}
 
-      {/* The builder: read only for View and once gone (Details and Go to above stay usable). */}
-      <ReadOnlyFieldset disabled={!canManage || gone}>
+      {/* Once gone nothing in the builder works (Details and Go to above do). */}
+      <ReadOnlyFieldset disabled={gone}>
         <PageBuilder
           config={builderConfig}
           pageKind={page.kind}

@@ -17,6 +17,7 @@ import { useRef, useState } from 'react'
 import { useApi } from '@/lib/api'
 import { Image as ImageIcon, Upload, Loader2 } from 'lucide-react'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
+import { notUploaded } from '@/components/media/mediaWords'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { InlineText }      from './InlineText'
@@ -115,7 +116,7 @@ export function HeroCanvas({ data, onChange, selected }) {
           makes it the background (the Design tab has the focal point and
           the shade). */}
       {selected && (
-        <ImagePicker label="Background image" url={data.design?.bg?.type === 'image' ? data.design.bg.image_url : null}
+        <ImagePicker label="Background picture" url={data.design?.bg?.type === 'image' ? data.design.bg.image_url : null}
           scope="website:hero" position="bottom-right"
           onChange={url => onChange({ ...data, design: withPicture(data.design, url) })} />
       )}
@@ -632,26 +633,35 @@ export function DataPlaceholderCanvas({ data, onChange, blockType }) {
 
 // ── Image picker pieces ──────────────────────────────────────
 
-function ImagePlaceholder({ onChange, scope }) {
+/** One picture chosen on the page itself. What went wrong is shown there, never in a browser pop-up. */
+function useUpload(onChange, scope) {
   const api = useApi()
   const fileRef = useRef(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [uploading, setUploading]   = useState(false)
-  const [uploadError, setUploadError] = useState(null)   // shown on the picker, never a browser pop-up
-
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState(null)
+  // The block as it is when the picture arrives: words typed while a big one uploads stay.
+  const latest = useRef(onChange)
+  latest.current = onChange
+  const take = url => { setUploadError(null); latest.current(url) }
   async function handleFiles(files) {
-    if (!files?.[0]) return
+    if (!files?.[0] || uploading) return
     setUploading(true); setUploadError(null)
     try {
       const res = await api.upload('/website/upload', files[0], { kind: 'images', scope })
-      onChange(res.url)
+      take(res.url)
     } catch (e) {
-      setUploadError(e?.body?.error || e.message || 'Upload failed')
+      setUploadError(notUploaded(e))
     } finally {
       setUploading(false)
       if (fileRef.current) fileRef.current.value = ''
     }
   }
+  return { fileRef, handleFiles, uploading, uploadError, take }
+}
+
+function ImagePlaceholder({ onChange, scope }) {
+  const { fileRef, handleFiles, uploading, uploadError, take } = useUpload(onChange, scope)
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   return (
     <div onClick={(e) => e.stopPropagation()} style={{
@@ -664,44 +674,27 @@ function ImagePlaceholder({ onChange, scope }) {
       color: 'var(--c-muted)',
     }}>
       <ImageIcon size={32} />
-      <p style={{ margin: 0, fontSize: 14 }}>No image yet</p>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <p style={{ margin: 0, fontSize: 14 }}>No picture yet</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => handleFiles(e.target.files)} />
         <button type="button" onClick={() => fileRef.current?.click()}
           style={pickerBtn} disabled={uploading}>
-          {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Upload
+          {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} {uploading ? 'Uploading' : 'Upload a picture'}
         </button>
         <button type="button" onClick={() => setPickerOpen(true)} style={pickerBtn}>
-          <ImageIcon size={14} /> Library
+          <ImageIcon size={14} /> Choose one of yours
         </button>
       </div>
       {uploadError && <p role="alert" style={{ margin: 0, fontSize: 13, color: '#b91c1c' }}>{uploadError}</p>}
       <MediaLibraryModal open={pickerOpen} onClose={() => setPickerOpen(false)}
-        mode="picker" scope={scope} onPick={(picked) => onChange(picked)} />
+        mode="picker" scope={scope} onPick={take} />
     </div>
   )
 }
 
 function ImagePicker({ label, url, onChange, scope, position = 'top-right' }) {
-  const api = useApi()
-  const fileRef = useRef(null)
+  const { fileRef, handleFiles, uploading, uploadError, take } = useUpload(onChange, scope)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [uploading, setUploading]   = useState(false)
-  const [uploadError, setUploadError] = useState(null)   // shown on the picker, never a browser pop-up
-
-  async function handleFiles(files) {
-    if (!files?.[0]) return
-    setUploading(true); setUploadError(null)
-    try {
-      const res = await api.upload('/website/upload', files[0], { kind: 'images', scope })
-      onChange(res.url)
-    } catch (e) {
-      setUploadError(e?.body?.error || e.message || 'Upload failed')
-    } finally {
-      setUploading(false)
-      if (fileRef.current) fileRef.current.value = ''
-    }
-  }
 
   const posStyle =
     position === 'bottom-right' ? { bottom: 16, right: 16 } :
@@ -712,8 +705,8 @@ function ImagePicker({ label, url, onChange, scope, position = 'top-right' }) {
       onClick={(e) => e.stopPropagation()}
       style={{
         position: 'absolute', ...posStyle,
-        zIndex: 18,
-        display: 'flex', alignItems: 'center', gap: 6,
+        zIndex: 18, maxWidth: 'calc(100% - 32px)',
+        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6,
         background: 'rgba(31,41,55,0.92)', color: '#fff',
         padding: '6px 8px', borderRadius: 6,
         fontSize: 12, fontWeight: 500,
@@ -722,25 +715,26 @@ function ImagePicker({ label, url, onChange, scope, position = 'top-right' }) {
       <span style={{ opacity: 0.7 }}>{label}</span>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => handleFiles(e.target.files)} />
       <button type="button" style={floatBtn} onClick={() => fileRef.current?.click()} disabled={uploading}>
-        {uploading ? <Loader2 size={12} /> : <Upload size={12} />} {url ? 'Replace' : 'Upload'}
+        {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} {uploading ? 'Uploading' : url ? 'Upload another' : 'Upload a picture'}
       </button>
       <button type="button" style={floatBtn} onClick={() => setPickerOpen(true)}>
-        <ImageIcon size={12} /> Library
+        <ImageIcon size={12} /> Choose one of yours
       </button>
       {url && (
-        <button type="button" style={{ ...floatBtn, color: '#fca5a5' }} onClick={() => onChange(null)}>
-          Remove
+        <button type="button" style={{ ...floatBtn, color: '#fca5a5' }} onClick={() => take(null)}>
+          Take off
         </button>
       )}
       {uploadError && <span role="alert" style={{ color: '#fca5a5' }}>{uploadError}</span>}
       <MediaLibraryModal open={pickerOpen} onClose={() => setPickerOpen(false)}
-        mode="picker" scope={scope} onPick={(picked) => onChange(picked)} />
+        mode="picker" scope={scope} onPick={take} />
     </div>
   )
 }
 
 const pickerBtn = {
   display: 'inline-flex', alignItems: 'center', gap: 6,
+  minHeight: 48, touchAction: 'manipulation',
   padding: '8px 14px',
   background: '#fff',
   color: '#374151',
@@ -752,7 +746,8 @@ const pickerBtn = {
 
 const floatBtn = {
   display: 'inline-flex', alignItems: 'center', gap: 4,
-  padding: '4px 8px',
+  minHeight: 48, touchAction: 'manipulation',
+  padding: '4px 12px',
   background: 'transparent',
   color: 'inherit',
   border: '1px solid rgba(255,255,255,0.2)',

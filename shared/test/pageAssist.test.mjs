@@ -244,7 +244,7 @@ test('pictures: a library ref goes in, a described one is suggested, an unknown 
   const cta = r.blocks.find(b => b.type === 'cta_strip')
   assert.equal(cta.data.image_url, '/uploads/t/media/b.jpg')
   assert.equal(cta.data.visual, 'image')
-  assert.ok(r.notes.some(t => /isn't in your Media library/.test(t)))
+  assert.ok(r.notes.some(t => /isn't in Media/.test(t)))
   assert.deepEqual(r.blocks[1].data.design.bg, { type: 'image', image_url: '/uploads/t/media/a.jpg', focal: [0.5, 0.5], overlay: { colour: '#000000', opacity: 0.6 } })
   // A picture suggested for a block taken out again in the same answer goes too.
   const r2 = run(page(), [

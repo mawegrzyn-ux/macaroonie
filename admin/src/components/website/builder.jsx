@@ -19,10 +19,9 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { useOfficeVenue } from '@/components/layout/venue'
-import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { PageBuilder } from '@/components/website-builder/PageBuilder'
 import { GoToContext } from '@/components/website-builder/goTo'
-import { isBuilderKey, listKey, ownsReadOnly, pageItemId, PagesShellContext, sectionOf } from '@/components/website-builder/pages/shell'
+import { isBuilderKey, listKey, pageItemId, PagesShellContext, sectionOf } from '@/components/website-builder/pages/shell'
 import { PagesRail } from '@/components/website-builder/pages/PagesRail'
 import { useScopePages } from '@/components/website-builder/pages/pageForm'
 import { refusalText } from '@/components/website-builder/pages/formParts'
@@ -75,6 +74,7 @@ export default function WebsiteBuilder() {
   const [ask, setAsk] = useState(null)
   const [made, setMade] = useState(null)
   const [creating, setCreating] = useState(null)
+  const [listAway, setListAway] = useState(false)
   // Another venue: a new page form asked for the last one isn't opened on this one's list later.
   useEffect(() => { setCreating(null) }, [venueId])
 
@@ -132,6 +132,8 @@ export default function WebsiteBuilder() {
     ask,
     setAsk,
     made,
+    hideList: setListAway,
+    listAway,
   }
   // The header, the opening hours and the widget are on pages of their own.
   function jumpTo(key) {
@@ -196,11 +198,9 @@ export default function WebsiteBuilder() {
     )
   }
 
-  // A page's editor, All pages and All pop-ups keep their own View rules
-  // (ownsReadOnly()); the rest is read only for View here, but for the card
-  // that adds a venue, which offers View nothing.
-  const readOnly = !canManage && !(ownsReadOnly(active) && !setUp)
-
+  // View on Website: every part here keeps to it by itself (the builder shows
+  // the page and its blocks and changes nothing), so what only looks, such as
+  // the page as on a phone, works.
   return (
     <GoToContext.Provider value={goTo}>
       <PagesShellContext.Provider value={shell}>
@@ -211,8 +211,9 @@ export default function WebsiteBuilder() {
           </WorkBar>
           {!ofSite && <VenueInBar onPick={() => openNow('page')} />}
           <div className="flex-1 min-h-0 flex">
-            <div className={cn(SIDE, 'pt-3')} data-testid="website-pages">
-              {several && (
+            <div className={cn(SIDE, 'pt-3', listAway && 'hidden')} data-testid="website-pages">
+              {/* With one venue its own pages open only from a link: then too there is a way back. */}
+              {(several || !ofSite) && (
                 <Segmented value={ofSite ? 'site' : 'venue'} label="Whose pages" className="w-full office:flex-col mb-1"
                   options={[{ value: 'site', label: 'The whole website', testid: 'pages-of-site' }, { value: 'venue', label: venue?.name || 'This venue', testid: 'pages-of-venue' }]}
                   onChange={v => open(v === 'site' ? 'tenant-page' : 'page')} />
@@ -223,9 +224,9 @@ export default function WebsiteBuilder() {
               <OtherPages builder />
             </div>
             <div key={fresh} className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6">
-              <ReadOnlyFieldset disabled={readOnly} className="pt-3 pb-10">
+              <div className="pt-3 pb-10">
                 <Suspense fallback={<Loading />}>{body}</Suspense>
-              </ReadOnlyFieldset>
+              </div>
             </div>
           </div>
           {bar.windows}

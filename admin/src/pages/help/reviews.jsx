@@ -38,7 +38,7 @@ export function Section() {
         rows={[
           ['Type one in', 'For what a guest told you or wrote in a card: the stars, the words, who and when. It is on the website at once unless you untick that.'],
           ['From Google', 'Fetches the newest reviews of a venue, in a minute or two, while you carry on. The venue needs its Google place first, on the Venues page.'],
-          ['From a file', 'A spreadsheet saved as CSV, with the titles reviewer_name, rating, review_text and review_date in its first row. A comma inside a review\'s words cuts it short, so take those out first.'],
+          ['From a file', 'A spreadsheet saved as CSV, with the titles reviewer_name, rating, review_text and review_date in its first row. The reviews wait under To check. Add a file once: a second time, its reviews are in the list twice.'],
           ['Claude in Chrome', 'Connect Claude to Macaroonie (Pepper page, Connect tab), open your venue\'s reviews on Google, TripAdvisor, Deliveroo or Just Eat, and ask Claude to record the latest ones. Reviews you have already are skipped, so asking again is safe.'],
         ]}
       />

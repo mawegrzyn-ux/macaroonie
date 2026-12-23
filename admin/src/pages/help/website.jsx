@@ -64,6 +64,7 @@ export function Section() {
           ['Booking', 'Whether the booking widget is light or dark on this venue\'s pages, with the way to its other settings.'],
           ['Notice across the site', 'A strip at the top of every page, for a closure or a change. Guests see it as soon as you save: it isn\'t part of publishing.'],
           ['Header, Footer', 'The top and the foot of every page.'],
+          ['Social pages', 'Your group\'s Instagram, Facebook and the rest, for the footer and the Contact block.'],
           ['Look and layout', 'The picture shown when someone shares the website, the space around pages, and a venue\'s own look and name.'],
           ['Venues page', 'The page that lists your venues, when you have more than one.'],
           ['Web address', 'Where guests find the website, an address of your own, and whether guests can open it at all.'],
@@ -182,7 +183,7 @@ export function Section() {
       <DataTable
         head={['Part', 'What it does']}
         rows={[
-          ['Colours', 'One tap for the whole block: Light (the page\'s colours), Dark (light words on dark), Brand (your primary colour) or Accent. Words, links and buttons change with it so they read, and blocks inside a Columns or Tabs block follow.'],
+          ['Colours', 'One tap for the whole block: Light (the page\'s colours), Dark (light words on dark), Brand (your main colour) or Accent. Words, links and buttons change with it so they read, and blocks inside a Columns or Tabs block follow.'],
           ['Background', 'A colour, two colours that blend, or a picture. For a picture, tap the part that must always show, and pick a shade so the words read. A note says when words are hard to read on it.'],
           ['Space above and below', 'None to Very large, each with its size. Tap Phones to give phones a space of their own. The sizes are the ones under Website, Look and layout.'],
           ['Colours of each part', 'Headings, words, links, buttons and the boxes inside the block, one by one. A note says when one is hard to read.'],
@@ -193,8 +194,8 @@ export function Section() {
         ]}
       />
       <P>
-        On a tablet beside the menus the settings lie over the right side of the page, so the page keeps its width.
-        Close them with the cross, or use Full screen for more room.
+        On a tablet the list of pages makes room for the settings while they are open, and comes back when you close
+        them with the cross. Full screen gives more room still.
       </P>
 
       <H3>Welcome banner</H3>
@@ -243,7 +244,7 @@ export function Section() {
 
       <H3>Gallery, with words and buttons on the pictures</H3>
       <P>
-        Show a whole category from Media, or the pictures you pick, in the order you tap them. Choose how they are
+        Show a whole folder from Media, or the pictures you pick, in the order you tap them. Choose how they are
         laid out, their shape and the space between them. A tap opens a picture full size, unless you switch that
         off.
       </P>
@@ -385,7 +386,9 @@ export function Section() {
       </P>
       <P>
         Some things aren&apos;t part of publishing. Guests see them as soon as you save: the notice across the
-        site, PDF menus, allergens, opening hours, and the menus you publish on the Menus page.
+        site, the PDFs under PDF menus, what is under Allergens, the opening hours themselves, and the menus you
+        publish on the Menus page. Whether PDF menus and allergens show at all, and whether the website follows your
+        booking hours or a week typed in, wait for Publish.
       </P>
       <P>
         When guests already see everything, the window says so, and publishing again changes nothing. Publish and
@@ -504,123 +507,97 @@ export function Section() {
         save. Make new ones afterwards.
       </InfoBox>
 
-      <H3>Theme manager — how it works</H3>
+      <H3>The look of the whole website</H3>
       <P>
-        The theme (colours and fonts on the <strong>Brand &amp; theme</strong> page, spacing
-        on Website &gt; Look &amp; layout) controls the look &amp; feel of your site
-        regardless of which template you chose. A theme change to Classic instantly
-        applies the same way if you switch to Modern.
+        The website&apos;s colours and fonts are your brand&apos;s: change them on{' '}
+        <strong>Brand &amp; theme</strong>, under <strong>Colours and fonts</strong>, and every page follows once you
+        publish (see Brand &amp; Theme). There are seven colours (<strong>Main colour</strong>,{' '}
+        <strong>Accent</strong>, <strong>Page</strong>, <strong>Cards</strong>, <strong>Text</strong>,{' '}
+        <strong>Quiet text</strong> and <strong>Lines</strong>), three fonts, the size of the text and the size of
+        headings. <strong>Start again from the standard look</strong> brings back the ones you began with. How wide the
+        pages are, and the space round them, is under Website, <strong>Look and layout</strong>.
       </P>
-      <P>You can fine-tune seven areas:</P>
-      <DataTable
-        head={['Group', 'Controls']}
-        rows={[
-          ['Colours',    '7 colours: Primary (brand/CTA), Accent (highlights), Background, Surface (alt-band background), Body text, Muted text, Borders.'],
-          ['Typography', 'Heading, body and accent fonts (Google Fonts loaded for you), base size, heading scale, weights, line-height.'],
-          ['Spacing',    'Container max width, section padding (desktop + mobile), grid gap, and the boxed-inset "Layout" card below (side padding on boxed/wide blocks — see next).'],
-          ['Corners',    'Small / medium / large border-radius.'],
-          ['Logo',       'Header logo height.'],
-          ['Buttons',    'Radius, padding, font weight.'],
-        ]}
-      />
-      <InfoBox type="tip">
-        Start with colours + fonts. Everything else is fine-tuning. <strong>Reset to
-        defaults</strong> is always available if you mess something up.
-      </InfoBox>
 
       <H3>Colours on blocks and in the other builders</H3>
       <P>
-        A block&apos;s colour (a heading, the footer, a promo, the basket, the reservations
-        widget&apos;s buttons) offers the seven theme colours first. A theme colour follows the
-        theme: change Primary on the Theme page and every block using Primary changes with it.
-        The last swatch, the rainbow, is a <strong>custom colour</strong>: tap it for your
-        device&apos;s colour picker, or type a code like #336699 in the box that appears. A
-        custom colour stays as it is when the theme changes. Tap a theme swatch to go back to
-        the theme.
+        Wherever a block asks for a colour, your brand&apos;s seven come first. One of those follows the brand: give
+        the brand another Main colour and every block that uses Main colour changes with it. The last one, the rainbow,
+        is <strong>Another colour</strong>: tap it to pick any colour, or type its code, such as #336699, in the box
+        that appears. A colour of its own stays when the brand&apos;s colours change. Tap a brand colour to go back.
       </P>
       <P>
-        The menu screen designer, the kiosk designer, menu tag colours and the booking email
-        editor&apos;s text colour show the same theme colours as swatches, then a custom colour.
-        The kiosk designer also has a <strong>Website colours</strong> set to start from.
+        The menu screen designer, the kiosk designer, menu tag colours and the text colour in guest emails show the
+        same brand colours, then any other. The kiosk designer also has a set called{' '}
+        <strong>Website colours</strong> to start from.
       </P>
       <P>
-        Background colours can also be <strong>See-through</strong> (the checkered swatch first
-        in the row): nothing is drawn, so what is behind shows. On a menu screen board: the
-        board&apos;s background (the designer shows a checkerboard behind it), a box, a scrolling
-        text&apos;s background and the order board&apos;s Ready and Preparing boxes. On a kiosk
-        design: Cards, Buttons and Highlights (the page and the words always have a colour; the
-        pop-up windows keep the page colour so they stay readable). Text colours have no
-        See-through. A printed menu&apos;s colours are inks on the paper, so they don&apos;t have it either.
+        Background colours can also be <strong>See-through</strong> (the chequered one): nothing is drawn, so what is
+        behind shows. On a menu screen board: the board&apos;s background (the designer shows a chequered pattern
+        behind it), a box, a scrolling text&apos;s background and the order board&apos;s Ready and Preparing boxes. On
+        a kiosk design: Cards, Buttons and Highlights (the page and the words always have a colour, and the pop-up
+        windows keep the page colour so they stay readable). Text colours have no See-through. A printed menu&apos;s
+        colours are inks on the paper, so they don&apos;t have it either.
       </P>
 
-      <H3>Make a theme from a picture</H3>
+      <H3>Make a look from a picture</H3>
       <P>
-        <strong>Make a theme</strong> builds a whole look (colours, fonts, corners and capitals)
-        from a picture and a few words. It is on the Brand &amp; theme page (Theme ideas),
-        in the kiosk designer (Brand), in the menu screen designer (Board &gt; Theme maker) and
-        in the printed menu designer (Page setup &gt; Colours). You need Manage on that page.
+        A whole look (colours, fonts, corners and capitals) can be made from a picture, a few words or both. On{' '}
+        <strong>Brand &amp; theme</strong> tap <strong>Make it from a picture</strong>, beside Start from an idea. The
+        kiosk designer (Brand), the menu screen designer (the board&apos;s settings) and the printed menu designer
+        (Page setup) have <strong>Make a look</strong>. You need Manage on that page.
       </P>
       <DataTable
         head={['Step', 'What to do']}
         rows={[
-          ['1. A picture', 'Upload one, drop it on the box, pick one from Media, or tap Use my logo. A logo, a photo of the restaurant or the food, or anything with the look you want. Its main colours show under it, and three themes made straight from them (light, dark and bold) show at once.'],
-          ['2. The look you want', 'Optional. Say it in your own words ("relaxed Italian, terracotta and olive"), or tap an example. "Make it warmer" works from what you have now.'],
-          ['3. Make themes', 'Pepper makes three themes from the picture and the words (it takes a few seconds). Try again for three more; More like this on a theme for three close to it.'],
-          ['4. Show on', 'See every theme on the website, a kiosk, a menu screen or a printed menu, so one theme can go everywhere.'],
-          ['5. Use this', 'Fills in the page\'s colours and fonts. Nothing changes until you save, as usual: check it, then Save.'],
+          ['Start from a picture', 'Upload a picture, choose one of yours, drop one on the box or tap Use our logo: a logo, a photo of the restaurant or the food, anything with the look you want. Its main colours show under it, and three looks made straight from them (light, dark and bold) show at once.'],
+          ['Say the look you want', 'You can leave this out. Say it in your own words ("relaxed Italian, terracotta and olive") or tap an example. "Make it warmer" works from the look you have now. Then tap Make 3 looks: Pepper makes them from the picture and your words, in a few seconds.'],
+          ['Pick one', 'Make 3 new ones makes three more, and More like this makes three close to the one you tap it on. See them on shows every look on the website, a kiosk, a menu screen or a printed menu, so one look can go everywhere.'],
+          ['Use this', 'Fills in the page\'s colours and fonts. Nothing changes until you save, so check it first.'],
         ]}
       />
       <P>
-        Every theme is checked before you see it: words are made dark or light enough to read on
-        what they sit on, the website&apos;s buttons always carry white words, and a menu screen
-        gets a deep background with light words, which reads from across the room. A printed menu
-        keeps its cream paper and takes the theme&apos;s fonts and inks. The window also lists{' '}
-        <strong>Themes you used</strong> (on this device), so the theme you gave the website can
-        go on the kiosks and screens too.
+        Every look is checked before you see it: words are made dark or light enough to read on what they sit on, the
+        website&apos;s buttons always have white words, and a menu screen gets a deep background with light words, which
+        reads from across the room. A printed menu keeps its cream paper and takes the fonts and inks. The window also
+        shows <strong>Your brand</strong> and <strong>Looks you used before</strong> (on this device), so the look you
+        gave the website can go on the kiosks and screens too.
       </P>
       <InfoBox type="tip">
-        Without Pepper (switched off, or no AI key on the server) the window still makes the three
-        themes from the picture&apos;s colours. Pepper&apos;s themes count towards your AI allowance
-        like a chat; the picture isn&apos;t kept.
+        Without Pepper the window still makes three looks from the picture&apos;s colours. Pepper&apos;s looks count
+        towards your AI allowance like a chat. The picture isn&apos;t kept.
       </InfoBox>
 
       <H3>How wide your pages are</H3>
       <P>
         Under Website, <strong>Look and layout</strong>: how wide everything on a page can be, and the{' '}
-        <strong>space at the sides</strong>, in one of five sizes. <strong>On a phone held upright</strong> picks
+        <strong>space at the sides</strong>, from Very small to Very large. <strong>On a phone held upright</strong> picks
         another size for narrow screens; <em>The same size</em> leaves it as it is. A block can pick a size of its
         own in the Page builder.
       </P>
       <P>
         <strong>Change what the five sizes are</strong> shows each one, in px or as a part of the page&apos;s
-        width, and whether it is different on a phone: size 1 can be 16 px on a computer and 8 px on a phone. A
+        width, and whether it is different on a phone: Very small can be 16 px on a computer and 8 px on a phone. A
         size you change changes every block that uses it. Tap <strong>Save the layout</strong>, then publish:
         guests see the last version you published.
       </P>
 
-      <H3>Give a location its own look</H3>
+      <H3>Give a venue its own look</H3>
       <P>
-        Every location&apos;s page starts on the group&apos;s brand (the logo, colours and fonts on the{' '}
-        <strong>Brand &amp; theme</strong> page) and the website&apos;s layout. If you run more than one
-        venue and want one location&apos;s page to look different (its own logo, colours, even its own
-        name), open Website &gt; <strong>Look &amp; layout</strong> and tap{' '}
-        <strong>Give a location its own look</strong>, then pick the venue. This copies today&apos;s
-        look as a starting point (not the name: the location shows your brand name until you type one in
-        its <strong>Site name</strong> box, and the line under the box says which name it uses) and adds
-        the venue as its own pill: from then on, editing that pill
-        only changes that location, and the group&apos;s brand only changes locations without their own
-        look. A new venue can get its own look while it is set up (New venue &gt; Brand &amp; theme).
+        Every venue&apos;s page starts with the group&apos;s brand and the website&apos;s layout. With several venues
+        you can give one a look of its own: its own logo, colours and fonts, even its own name. Open Website,{' '}
+        <strong>Look and layout</strong>, tap <strong>Give a venue its own look</strong>, pick the venue and tap{' '}
+        <strong>Give it its own look</strong>. It starts as a copy of the group&apos;s brand, without the name: the
+        venue shows your brand name until you type one under <strong>Name on its pages</strong>, and the line under the
+        box says which name is in use.
       </P>
       <P>
-        To go back to the group&apos;s brand, open that venue&apos;s pill and tap{' '}
-        <strong>Remove override</strong> (with an inline confirm). The pills only show once you have more
-        than one venue.
+        The venue then has a tab of its own beside <strong>The whole website</strong>. What you change there shows on
+        that venue&apos;s pages only, and a change to the group&apos;s brand doesn&apos;t reach it. The Page builder
+        shows the venue&apos;s pages with its own look too. A new venue can get its look while you set it up.
       </P>
       <P>
-        The page builder previews every page in the site&apos;s template and brand:
-        the home page, extra pages and modals, and each location page. A location page, and
-        any page belonging to that location, previews with its own look when the
-        location has one. The small label next to "Page builder" shows the template in use.
+        To go back to the group&apos;s brand, open the venue&apos;s tab and tap <strong>Stop its own look</strong>. It
+        asks first. Guests see a new look, or the end of one, once you publish.
       </P>
 
       <H3>An address of your own</H3>
@@ -676,7 +653,7 @@ export function Section() {
       <DataTable
         head={['File type', 'Max size', 'Formats']}
         rows={[
-          ['Pictures (logos, blocks, the sharing picture)', '8 MB each', 'JPG, PNG, WebP, SVG, GIF, and ICO (for the favicon)'],
+          ['Pictures (logos, blocks, the sharing picture)', '8 MB each', 'JPG, PNG, WebP, SVG, GIF, and ICO for the browser icon'],
           ['PDF menus',    '25 MB each', 'PDF'],
           ['Allergen PDF', '25 MB',      'PDF'],
         ]}
@@ -686,7 +663,7 @@ export function Section() {
       <P>
         Every part has one <strong>Save changes</strong> at its foot, which stays in sight. Beside it the page
         says <em>Not saved yet</em>, <em>Saved</em>, or why it can&apos;t be saved, and{' '}
-        <strong>Undo my changes</strong> puts everything back as it was. Going to another part, page or venue
+        <strong>Undo changes</strong> puts everything back as it was. Going to another part, page or venue
         with something not saved asks first.
       </P>
 
@@ -699,6 +676,11 @@ export function Section() {
         name. For a night past midnight type the time you close: 17:00 to 01:00. Going back to booking hours
         keeps the week you typed, in case you want it again.
       </P>
+      <P>
+        Changing from one to the other reaches guests when you publish: until then they read the hours they had.
+        After that the hours are always up to date: a change to the week, here or in your booking hours, shows as
+        soon as you save it.
+      </P>
 
       <H3>Find us and Contact</H3>
       <P>
@@ -706,7 +688,7 @@ export function Section() {
         Google Maps, tap Share, then Embed a map, then Copy HTML, and paste all of it: the page keeps the part it
         needs, and says so when what you pasted is only a link to the map. <strong>Contact</strong> is the phone,
         the email and the venue&apos;s own social pages; for one it doesn&apos;t have, your group&apos;s is used,
-        from Visitor numbers. You can type <Mono>instagram.com/yourname</Mono> without the https:// in front.
+        from <strong>Social pages</strong>. You can type <Mono>instagram.com/yourname</Mono> without the https:// in front.
         Guests see both wherever a page has the Find us or Contact block.
       </P>
 
@@ -715,14 +697,15 @@ export function Section() {
         For a menu you only have as a file, such as a wine list. Say what it is called, then choose the PDF. A
         menu made on the Menus page doesn&apos;t need one: the Menu block shows it, with a PDF of its own. The PDFs
         are listed wherever a page has the PDF menus block; <strong>Guests can open these PDFs</strong> switches
-        them all off for the venue.
+        them all off for the venue. A PDF you add or remove shows at once; the switch waits for Publish.
       </P>
 
       <H3>Allergens on the website</H3>
       <P>
         For a page of allergen information of its own: <strong>a PDF</strong>, or <strong>a list of dishes</strong>{' '}
         where you tick what each one contains and can add a note. Guests see it wherever a page has the Allergens
-        block. A menu made on the Menus page already shows each dish&apos;s allergens.
+        block. The PDF or the list shows as soon as you save it; the switch <strong>Guests can see it</strong> waits
+        for Publish. A menu made on the Menus page already shows each dish&apos;s allergens.
       </P>
 
       <H3>Notice across the site</H3>
@@ -740,6 +723,10 @@ export function Section() {
         parts of it a link can go to: a block gets one from the name in its settings, under Link to this block. A
         web address can be typed without https://. A link your website can&apos;t use is refused with the reason,
         and one to a page that has moved offers the new address.
+      </P>
+      <P>
+        Inside a text, pick the words, tap <strong>Link</strong> above them and type the address under{' '}
+        <strong>Where it goes</strong>. <strong>Take the link off</strong> is in the same window.
       </P>
 
       <H3>Booking widget</H3>
@@ -879,11 +866,11 @@ export function Section() {
       <H3>Alt text for pictures</H3>
       <P>
         Alt text says what a picture shows. Screen readers read it out to people who can&apos;t see the
-        picture, and search engines use it to understand your pages. Add it once in the{' '}
-        <strong>Media library</strong>: pick a picture, type in <strong>Alt text</strong> (for example{' '}
-        <em>Pad Thai with prawns</em>) and tap <strong>Save alt text</strong>. Or tap{' '}
-        <strong>Write it with Pepper</strong>: Pepper looks at the picture and writes its alt text in your
-        site&apos;s language, in the box, for you to change before you save it. Your website then uses it:
+        picture, and search engines use it to understand your pages. Add it once, in{' '}
+        <strong>Media</strong>: tap a picture, fill in <strong>What it shows (alt text)</strong> (for example{' '}
+        <em>Pad Thai with prawns</em>) and tap <strong>Save</strong>. Or tap{' '}
+        <strong>Write it with Pepper</strong>: Pepper looks at the picture and writes the words in your
+        website&apos;s language, in the box, for you to change before you save. Your website then uses them:
       </P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>the <strong>Gallery</strong> block, for each picture, and along its bottom when Show each picture&apos;s description is ticked and the picture has no words of its own (a picture without alt text shows its file name);</li>
@@ -891,8 +878,8 @@ export function Section() {
         <li>the logo in a <strong>Welcome banner</strong> (else the banner&apos;s heading).</li>
       </ul>
       <P>
-        Alt text changes show on your site straight away, without publishing, as new pictures in the Media
-        library do.
+        New words show on your website straight away, without publishing, as new pictures in a gallery&apos;s folder
+        do.
       </P>
 
       <H3>On Google and visitor numbers</H3>
@@ -911,8 +898,11 @@ export function Section() {
         <strong>Visitor numbers</strong> takes your Google Analytics measurement ID (it starts with{' '}
         <Mono>G-</Mono>) and your Meta Pixel. Both count visits to the live website once you publish, never to
         the preview, so your own checks aren&apos;t in the numbers. The law expects you to ask visitors first:
-        switch on the cookie notice under Legal pages and cookies. The same part has your group&apos;s social
-        pages, used at every venue that has none of its own.
+        switch on the cookie notice under Legal pages and cookies.
+      </P>
+      <P>
+        <strong>Social pages</strong> has your group&apos;s Instagram, Facebook and the rest, for the footer and the
+        Contact block. A venue with a page of its own has it under Contact, and that one is used there.
       </P>
 
       <H3>Your name on the site, the footer and legal pages</H3>
@@ -923,7 +913,7 @@ export function Section() {
         pages.
       </P>
       <P>
-        The footer&apos;s <strong>Copyright text</strong> can use <Mono>{'{year}'}</Mono>,{' '}
+        The footer&apos;s <strong>Copyright line</strong> can use <Mono>{'{year}'}</Mono>,{' '}
         <Mono>{'{brand}'}</Mono> and <Mono>{'{legal_name}'}</Mono>; left empty it reads, for example,{' '}
         <em>{'\u00a9 2026 One Thai Restaurants Ltd.'}</em> (your legal business name from Settings, Your
         business). The box shows what guests will see, and a placeholder typed wrong is refused in words.
@@ -975,10 +965,11 @@ export function Section() {
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
-          <p className="text-sm font-semibold">Theme changes didn't apply to my custom pages</p>
+          <p className="text-sm font-semibold">A page still has the old colours</p>
           <p className="text-sm text-muted-foreground">
-            Custom pages inherit the theme automatically — no action needed. If you're
-            still seeing the old style, hard-refresh your browser to bypass the cache.
+            Every page follows the colours and fonts on Brand &amp; theme once you publish. Two things don&apos;t: a
+            block with a colour of its own (its settings, under Look), and a venue with a look of its own. If neither is
+            it, close the page and open it again.
           </p>
         </div>
       </div>

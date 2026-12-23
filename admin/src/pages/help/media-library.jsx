@@ -57,7 +57,7 @@ export function Section() {
       <P>
         <strong>What it shows (alt text)</strong> is a short line such as <em>Pad Thai with prawns and lime</em>. It is
         read out to people who can&apos;t see the picture, search engines read it, and your website&apos;s
-        Gallery, Image block and hero logo use it.
+        Gallery and Picture blocks and the logo in a Welcome banner use it.
       </P>
       <P>
         Or press <strong>Write it with Pepper</strong>. Pepper looks at the picture and puts the words in the box, in

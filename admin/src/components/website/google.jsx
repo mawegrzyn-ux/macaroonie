@@ -10,6 +10,7 @@ import { ImageField } from '@/components/website-builder/pages/formParts'
 import { Field, Pick, Section, inputCls } from '@/components/kit'
 import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE } from '@shared/siteConfig.js'
 import { SavePart, usePart } from './parts'
+import { useSite } from './siteBar'
 import { siteHost } from './websiteWords'
 
 const LANGUAGES = SITE_LANGUAGES.map(l => ({ value: l.code, label: l.name }))
@@ -18,6 +19,7 @@ export function TenantSeoSection({ tenantSite }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: names } = useWebsiteNames()
+  const { dns } = useSite()
   const saved = useMemo(() => ({
     title: tenantSite.meta_title || '',
     desc: tenantSite.meta_description || '',
@@ -49,7 +51,7 @@ export function TenantSeoSection({ tenantSite }) {
         <div>
           <p className="text-sm font-medium mb-1">About how it looks</p>
           <div className="rounded-xl bg-background border px-4 py-3 max-w-xl" data-testid="google-preview">
-            <p className="text-sm text-muted-foreground break-all">{siteHost(tenantSite)}</p>
+            <p className="text-sm text-muted-foreground break-all">{siteHost(tenantSite, dns)}</p>
             <p className="text-lg text-[#1a0dab] break-words">{v.title || name}</p>
             <p className="text-sm text-muted-foreground break-words">{v.desc || 'With no description, Google picks words from the page.'}</p>
           </div>

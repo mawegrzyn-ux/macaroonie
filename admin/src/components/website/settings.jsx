@@ -35,6 +35,7 @@ import { BookingSection } from './booking'
 import { TenantLocationsSection } from './venuesPage'
 import { TenantSeoSection } from './google'
 import { TenantLegalSection } from './legal'
+import { TenantSocialSection } from './social'
 import { BrandAnalyticsSection } from './visitors'
 import { BrandBannerSection } from './notice'
 import { PartsList } from './PartsList'
@@ -76,6 +77,7 @@ function SitePart({ section, site, venues, allConfigs }) {
     case 'tenant-banner':    return <BrandBannerSection />
     case 'tenant-header':    return <BrandHeaderSection />
     case 'tenant-footer':    return <BrandFooterSection />
+    case 'tenant-social':    return <TenantSocialSection tenantSite={site} />
     case 'tenant-brand':     return <BrandSection venues={venues} allConfigs={allConfigs} />
     case 'tenant-locations': return <TenantLocationsSection tenantSite={site} />
     case 'tenant-domain':    return <TenantDomainSection tenantSite={site} />

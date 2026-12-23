@@ -70,7 +70,7 @@ export function FindUsSection({ config }) {
         ) : <Btn kind="quiet" onClick={() => setSpotOpen(true)}>Set the exact spot</Btn>}
       </Section>
       <OnPages>Guests see the address and the map wherever a page has the Find us block.</OnPages>
-      <SavePart part={part} refused={country || spotProblem(v.latitude, v.longitude)} />
+      <SavePart part={part} refused={country || spotProblem(v.latitude, v.longitude) || (map && 'What you pasted for the map isn\'t one. Paste it again, or empty the box.')} />
     </div>
   )
 }

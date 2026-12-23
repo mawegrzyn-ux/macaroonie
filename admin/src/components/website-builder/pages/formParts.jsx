@@ -1,8 +1,8 @@
 // components/website-builder/pages/formParts.jsx
 //
 // What the website's parts and the page builder share that the office kit
-// hasn't: a refusal's own reason (refusalText(), inWords()), one file to
-// upload and the picture field.
+// hasn't: a refusal's own reason (refusalText()), one file to upload and the
+// picture field.
 
 import { useState, useRef } from 'react'
 import { Image as ImageIcon, Loader2, Upload } from 'lucide-react'
@@ -16,17 +16,14 @@ import { notUploaded } from '@/components/media/mediaWords'
 
 // Why a save was refused, in words: the API's Zod check answers
 // { error: 'Validation error', issues: { field: [reason] } }, and ApiError's
-// message is only that error, so a field's own reason ("That subdomain is
-// reserved") is read from the issues first.
+// message is only that error, so a field's own reason ("Macaroonie keeps that
+// address for itself") is read from the issues first.
 export function refusalText(err) {
   const issues = err?.body?.issues
   const reason = issues && typeof issues === 'object'
     ? Object.values(issues).flat().find(m => typeof m === 'string' && m) : null
   return reason || err?.message || 'something went wrong'
 }
-
-/** A mutation for the kit's SaveRow and ErrorNote, with its refusal in words. */
-export const inWords = mutation => (mutation.error ? { ...mutation, error: { message: refusalText(mutation.error) } } : mutation)
 
 // ── A file, and a picture ───────────────────────────────────
 
@@ -76,7 +73,10 @@ export function ImageField({ url, kind = 'images', onChange, hint, scope = 'shar
   const [dropError, setDropError] = useState(null)
   // Take off puts two buttons where it was: the second tap of a double tap opens neither.
   const takenAt = useRef(0)
-  const take = v => { setDropError(null); onChange(v) }
+  // The field as it is when the picture arrives: words typed beside it while a big one uploads stay.
+  const latest = useRef(onChange)
+  latest.current = onChange
+  const take = v => { setDropError(null); latest.current(v) }
   // A picture dropped on the field uploads as Upload a picture does.
   async function onDropFiles(files) {
     setDropping(true); setDropError(null)

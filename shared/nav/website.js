@@ -9,7 +9,7 @@ export const pages = [
     section: 'Brand & web', order: 10, catalogOrder: 550,
     asks: ['color', 'colour', 'logo'],
     keywords: 'brand theme colours fonts logo identity look palette tagline theme maker brand name',
-    description: 'Your brand: its name, shown on the website, and the logo, colours and fonts every designer offers, with a theme maker.',
+    description: 'Your brand: its name, shown on the website, and the logo, colours and fonts every designer offers. A look can be made from a picture.',
   },
   {
     path: '/website', label: 'Website', icon: 'Globe', module: 'website',
@@ -21,7 +21,7 @@ export const pages = [
     path: '/website/builder', label: 'Page builder', icon: 'Blocks', module: 'website',
     section: 'Brand & web', order: 30, catalogOrder: 570,
     keywords: 'page builder website designer page designer pages blocks home page location pages modals pop ups layout',
-    description: "Build website pages from blocks: the home page, extra pages and pop-ups, and each location's page.",
+    description: "Build website pages from blocks: the home page, extra pages and pop-ups, and each venue's own page.",
   },
   {
     path: '/website/reservations-widget', label: 'Booking widget', icon: 'CalendarCheck', module: 'website',

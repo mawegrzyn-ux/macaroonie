@@ -85,7 +85,7 @@ export function Section() {
         (onto an image block, else a new image block at the grid cell), the page builder canvas
         (onto image / hero / story_with_stamp, <Mono>PICTURE_FIELD</Mono> in PageBuilder.jsx, else
         a new Image block after the block dropped on; uploads through <Mono>/website/upload</Mono>),
-        both website <Mono>ImageField</Mono>s, the designers&apos; picture panels and the Menus
+        the website&apos;s <Mono>ImageField</Mono> (<Mono>pages/formParts.jsx</Mono>), the designers&apos; picture panels and the Menus
         page dish / section pictures. In both designers the canvas cancels <Mono>dragstart</Mono>{' '}
         and the blocks are <Mono>user-select: none</Mono> / <Mono>-webkit-touch-callout: none</Mono>:
         the browser&apos;s own picture drag used to start on a mouse press on a picture, cancel the

@@ -24,17 +24,6 @@ export function pageItemId(key) {
   return m ? m[2] : null
 }
 
-/**
- * A page's or modal's own section, All pages or All modals: they keep their
- * own View rules (Open, Details and Go to work; PageEditor disables its
- * fields and builder, PageLists hides New and Delete and locks the drag), so
- * builder.jsx leaves them out of its read only fieldset.
- */
-export function ownsReadOnly(key) {
-  const k = String(key ?? '')
-  return PAGE_ITEM.test(k) || /^(tenant-)?(pages|modals)$/.test(k)
-}
-
 /** A page's or modal's own key: the group's (tenant) or a location's. */
 export const pageItemKey = (tenant, id) => (tenant ? 'tenant-p:' : 'p:') + id
 
@@ -65,6 +54,10 @@ export function sectionOf(section, page) {
  *   ask, setAsk                 { pageId, brief }: a new page's brief for
  *                               Pepper, asked once its builder opens
  *   made                        { id, row, at } of the page just made
+ *   hideList(on), listAway      the list of pages makes way while a block's
+ *                               settings are open and there is no room for
+ *                               both (it is LIST_PX wide)
  */
+export const LIST_PX = 232
 export const PagesShellContext = createContext(null)
 export const usePagesShell = () => useContext(PagesShellContext)

@@ -136,7 +136,7 @@ function summarise(href, pages, currentAnchors, where) {
   const [path, hash] = v.split('#')
   const found = pageAtPath(path, where)
   if (found) return part((found.page.title || found.page.slug) + (found.moved ? ' (old address)' : ''), hash)
-  const own = { '/': 'Home', '/menu': 'Menu', '/locations': 'Locations', '/order': 'Order online' }[path]
+  const own = { '/': 'Home', '/menu': 'Menu', '/locations': 'Venues page', '/order': 'Order online' }[path]
   return own ? part(own, hash) : v
 }
 
@@ -271,7 +271,7 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
   })
   const tenantPages = tenantRead || NONE
   const venuePages = (catalog.venueId && venueRead) || NONE
-  const venueName = venues.find(v => v.id === catalog.venueId)?.name || 'Location'
+  const venueName = venues.find(v => v.id === catalog.venueId)?.name || 'the venue'
 
   const pages = useMemo(() => {
     const seen = new Set()
@@ -391,7 +391,7 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
                   <Row key={'home-' + a.id} label={a.label} hint="part of Home" depth={1} onClick={() => pick('/#' + a.id)} />
                 ))}
                 <Row label="Menu" hint="/menu" onClick={() => pick('/menu')} />
-                <Row label="Locations" hint="/locations" onClick={() => pick('/locations')} />
+                <Row label="Venues page" hint="/locations" onClick={() => pick('/locations')} />
                 {!hasOrderPage && <Row label="Order online" hint="/order" onClick={() => pick('/order')} />}
                 <PageRows tree={tenantTree} venueSlug={catalog.venueSlug} pick={pick} />
               </Group>
