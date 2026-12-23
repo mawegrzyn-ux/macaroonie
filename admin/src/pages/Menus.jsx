@@ -36,6 +36,7 @@ import { restrictToVerticalAxis, restrictToParentElement } from '@dnd-kit/modifi
 import { CSS } from '@dnd-kit/utilities'
 import { useApi } from '@/lib/api'
 import { useLinked } from '@/lib/linked'
+import { useUnsavedWork, useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
@@ -44,6 +45,7 @@ import { FileDropArea } from '@/components/FileDropArea'
 import { uploadMedia } from '@/lib/fileDrop'
 import { RichTextEditor } from '@/components/RichTextEditor'
 import { Card, Field, Input, TextArea, Btn, formatPrice, PriceInput } from '@/components/menus/shared'
+import { dishAsk, sectionAsk, noteAsk, groupAsk, WHEN } from '@/components/menus/removeAsk'
 import { levelOf, LEVEL_LABELS } from '@shared/menuTags.js'
 import { LevelChip } from '@/components/menus/AllergenMatrix'
 import { SectionTillFields, ItemTillFields, useTillCourses } from '@/components/menus/TillFields'
@@ -485,6 +487,9 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
   const dirty = useMemo(() => menu && draft &&
     JSON.stringify(ensureIds(structuredClone(menu))) !== JSON.stringify(draft),
     [menu, draft])
+  // The sidebar, the search and All menus ask before they drop these (components/layout/leaveGuard.jsx).
+  useUnsavedWork(canManage && !!dirty)
+  const leave = useLeaveQuestion()
 
   const save = useMutation({
     mutationFn: () => {
@@ -660,7 +665,7 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
           phone the buttons wrap under the name and show only their icons. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sticky top-0 z-10 bg-background/95 backdrop-blur py-2 sm:py-3 -mx-4 sm:-mx-6 px-4 sm:px-6 max-lg:notouch:pl-14 border-b" data-testid="menu-top-bar">
         <div className="flex items-center gap-3 min-w-0 flex-1 basis-[13rem]">
-          <button onClick={onBack} className="text-sm text-muted-foreground hover:text-foreground shrink-0 min-h-[44px] touch-manipulation">
+          <button onClick={() => leave(onBack)} data-testid="menu-all-menus" className="text-sm text-muted-foreground hover:text-foreground shrink-0 min-h-[44px] touch-manipulation">
             ← All menus
           </button>
           <div className="min-w-0">
@@ -1166,6 +1171,27 @@ function Badge({ children, title }) {
   )
 }
 
+// A removal's question, asked in the page before anything goes. Its words, and
+// which removals ask, are components/menus/removeAsk.js's. It opens under its
+// bin, so it scrolls itself into view, clear of the save bar (scroll-mb-20).
+const intoView = el => el?.scrollIntoView({ block: 'nearest' })
+function RemoveAsk({ ask, onYes, onNo, testId, className }) {
+  return (
+    <div ref={intoView} data-testid={testId} onClick={e => e.stopPropagation()}
+      className={cn('flex flex-wrap items-center gap-2 bg-destructive/5 cursor-default scroll-mb-20', className)}>
+      <p className="text-sm flex-1 min-w-[12rem]"><strong>{ask.question}</strong> {ask.detail}</p>
+      <div className="flex gap-2">
+        <button type="button" onClick={onYes} data-testid="remove-yes"
+          className="text-sm font-medium rounded-md px-3 min-h-[48px] bg-destructive text-destructive-foreground touch-manipulation">
+          {ask.yes}
+        </button>
+        <button type="button" onClick={onNo} data-testid="remove-no"
+          className="text-sm rounded-md px-3 min-h-[48px] border bg-background touch-manipulation">{ask.no}</button>
+      </div>
+    </div>
+  )
+}
+
 // "Zero + 1 exception" style summary of a section's own tax, or null when it
 // uses the menu's.
 function sectionTaxLabel(section, lk) {
@@ -1202,8 +1228,7 @@ const SECTION_VISIBILITY = [
 
 function SectionDrawer({ section, menuTax, menuType = 'food', courses, onChange, onCopy, onRemove, onClose }) {
   const readOnly = useContext(MenuReadOnly)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const count = (section.items || []).length
+  const [asking, setAsking] = useState(false)
   return (
     <aside className={SIDE_PANEL} data-testid="section-panel">
       <div className="flex items-center gap-2 px-4 py-3 border-b shrink-0">
@@ -1213,28 +1238,16 @@ function SectionDrawer({ section, menuTax, menuType = 'food', courses, onChange,
           title="Copy this section with all its dishes: the copy goes just after it">
           <Copy className="w-3.5 h-3.5" /> Copy
         </button>}
-        {!readOnly && <button onClick={() => setConfirmDelete(true)} className="text-destructive hover:bg-destructive/10 p-1.5 rounded" title="Delete section">
+        {!readOnly && <button onClick={() => setAsking(true)} className="text-destructive hover:bg-destructive/10 p-1.5 rounded" title="Delete section">
           <Trash2 className="w-3.5 h-3.5" />
         </button>}
         <button onClick={onClose} aria-label="Close" data-testid="section-panel-close" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
           <X className="w-4 h-4" />
         </button>
       </div>
-      {confirmDelete && (
-        <div className="px-4 py-3 border-b bg-destructive/5 space-y-2">
-          <p className="text-sm">
-            Delete <strong>{section.title || 'this section'}</strong>
-            {count ? ` and its ${count} dish${count === 1 ? '' : 'es'}` : ''}? Nothing is lost until you save the menu.
-          </p>
-          <div className="flex gap-2">
-            <button onClick={onRemove}
-              className="text-sm font-medium rounded-md px-3 min-h-[40px] bg-destructive text-destructive-foreground touch-manipulation">
-              Yes, delete
-            </button>
-            <button onClick={() => setConfirmDelete(false)}
-              className="text-sm rounded-md px-3 min-h-[40px] border touch-manipulation">Cancel</button>
-          </div>
-        </div>
+      {asking && (
+        <RemoveAsk ask={sectionAsk(section)} testId="section-ask" className="px-4 py-3 border-b shrink-0"
+          onYes={onRemove} onNo={() => setAsking(false)} />
       )}
       <div className="flex-1 min-h-0 overflow-y-auto">
       <ReadOnlyFieldset disabled={readOnly} className="px-4 pt-4 pb-24 space-y-4">
@@ -1316,6 +1329,7 @@ function ItemRow({ item, index, total, selected, onSelect, onRemove, onCopy, onM
   const groupCount = (item.variant_groups || []).length
   const ownCount = (item.variants || []).length
   const readOnly = useContext(MenuReadOnly)
+  const [asking, setAsking] = useState(false)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: readOnly })
   return (
     <div
@@ -1340,7 +1354,7 @@ function ItemRow({ item, index, total, selected, onSelect, onRemove, onCopy, onM
         ? <img src={item.image_url} alt="" className="w-7 h-7 rounded object-cover shrink-0" />
         : <ImageIcon className="w-3.5 h-3.5 text-muted-foreground shrink-0" />}
       <span className="text-sm font-medium truncate flex-1 min-w-[7rem]" data-testid="dish-name">{item.name || 'Untitled dish'}</span>
-      <div className="flex items-center gap-2 shrink-0 ml-auto">
+      <div className="flex flex-wrap items-center justify-end gap-x-2 ml-auto">
       {groupCount > 0 && (
         <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-800 inline-flex items-center gap-1 shrink-0"
           title={`${groupCount} option group${groupCount === 1 ? '' : 's'}`}>
@@ -1373,11 +1387,18 @@ function ItemRow({ item, index, total, selected, onSelect, onRemove, onCopy, onM
           className="text-muted-foreground hover:text-foreground hover:bg-accent p-1 min-h-[32px] rounded">
           <Copy className="w-3 h-3" />
         </button>
-        <button onClick={onRemove} aria-label={'Delete ' + (item.name || 'dish')} className="text-destructive hover:bg-destructive/10 p-1 min-h-[32px] rounded">
+        {/* 48 px to tap, 8 px clear of Copy; the negative margins keep the row's height and edge. */}
+        <button onClick={() => setAsking(true)} aria-label={'Delete ' + (item.name || 'dish')} title="Delete dish"
+          className="w-12 h-12 -my-0.5 ml-1.5 -mr-2.5 inline-flex items-center justify-center text-destructive hover:bg-destructive/10 rounded touch-manipulation">
           <Trash2 className="w-3 h-3" />
         </button>
       </div>}
       </div>
+      {asking && (
+        <RemoveAsk ask={dishAsk(item)} testId="dish-ask"
+          className="basis-full min-w-0 ml-2.5 my-1 px-3 py-2 rounded-md border border-destructive/40"
+          onYes={onRemove} onNo={() => setAsking(false)} />
+      )}
     </div>
   )
 }
@@ -1558,6 +1579,9 @@ function AttachedGroupCard({ group: g, open, onToggle, onDetach, onOverride }) {
   const readOnly = useContext(MenuReadOnly)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: g.group_id, disabled: readOnly })
+  const [asking, setAsking] = useState(false)
+  const ask = groupAsk(g)
+  if (asking && !ask) setAsking(false) // the changed prices were reset meanwhile
   const changed = g.options.filter(o => o.overridden).length
   const summary = [
     `${g.options.length} option${g.options.length === 1 ? '' : 's'}`,
@@ -1599,12 +1623,16 @@ function AttachedGroupCard({ group: g, open, onToggle, onDetach, onOverride }) {
           </span>
         </div>
         {!readOnly && (
-          <button type="button" onClick={onDetach}
+          <button type="button" onClick={ask ? () => setAsking(true) : onDetach}
             className="text-[11px] text-destructive hover:underline px-2 min-h-[44px] shrink-0 touch-manipulation">
             Detach
           </button>
         )}
       </div>
+      {asking && ask && (
+        <RemoveAsk ask={ask} testId="dish-group-ask" className="px-3 py-2 border-t border-destructive/40"
+          onYes={onDetach} onNo={() => setAsking(false)} />
+      )}
       {open && (
         <div id={bodyId} className="px-2 pb-2 space-y-1">
           {g.options.map(o => (
@@ -1757,7 +1785,7 @@ function OwnOptionsCard({ item, variantGroups, attachedIds, onToGroup, onRemove 
             {noOwnPrice
               ? ' It has no price of its own yet, so give it one or it can\'t be ordered.'
               : ` Guests then order it at its own price (${formatPrice(item.price_pence)}).`}
-            {' '}Nothing changes until you save the menu.
+            {' '}{WHEN}
           </p>
           <div className="flex gap-2">
             <button type="button" onClick={() => { setConfirmRemove(false); onRemove() }}
@@ -1830,6 +1858,7 @@ function AllergenPicker({ tags, item, onSet }) {
 
 function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], courses, dietaryTags, variantGroups = [], onChange, onOwnOptionsToGroup, onCopy, onRemove, onClose }) {
   const readOnly = useContext(MenuReadOnly)
+  const [asking, setAsking] = useState(false)
   const toggleDietary = (code) => {
     const set = new Set(item.dietary || [])
     if (set.has(code)) set.delete(code); else set.add(code)
@@ -1914,13 +1943,17 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
           title="Copy this dish: the copy goes just after it">
           <Copy className="w-3.5 h-3.5" /> Copy
         </button>}
-        <button onClick={onRemove} hidden={readOnly} className="text-destructive hover:bg-destructive/10 p-1.5 rounded" title="Delete dish">
+        <button onClick={() => setAsking(true)} hidden={readOnly} className="text-destructive hover:bg-destructive/10 p-1.5 rounded" title="Delete dish">
           <Trash2 className="w-3.5 h-3.5" />
         </button>
         <button onClick={onClose} aria-label="Close" data-testid="dish-panel-close" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
           <X className="w-4 h-4" />
         </button>
       </div>
+      {asking && (
+        <RemoveAsk ask={dishAsk(item)} testId="dish-panel-ask" className="px-4 py-3 border-b shrink-0"
+          onYes={onRemove} onNo={() => setAsking(false)} />
+      )}
       <div className="flex-1 min-h-0 overflow-y-auto">
       <ReadOnlyFieldset disabled={readOnly} className="px-4 pt-4 pb-24 space-y-4">
         <div className="flex items-start gap-3">
@@ -2100,7 +2133,8 @@ function CalloutsPanel({ callouts, onChange }) {
   const set = (i, patch) => {
     const next = callouts.slice(); next[i] = { ...next[i], ...patch }; onChange(next)
   }
-  const remove = (i) => onChange(callouts.filter((_, j) => j !== i))
+  const [asking, setAsking] = useState(null) // the note's id
+  const remove = (i) => { setAsking(null); onChange(callouts.filter((_, j) => j !== i)) }
   const KINDS = [
     { value: 'allergens',  label: 'Allergies & Diet' },
     { value: 'go_large',   label: 'Go Large' },
@@ -2129,11 +2163,15 @@ function CalloutsPanel({ callouts, onChange }) {
                     ? <span className="flex-1 text-sm font-medium">Allergen notice</span>
                     : <Input value={c.title} onChange={e => set(i, { title: e.target.value })}
                         placeholder="Title" className="flex-1 font-medium" />}
-                  <button onClick={() => remove(i)}
+                  <button onClick={() => setAsking(c.id)} aria-label="Delete note"
                     className="text-destructive hover:bg-destructive/10 p-1.5 rounded">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                {asking === c.id && (
+                  <RemoveAsk ask={noteAsk(c)} testId="note-ask" className="px-3 py-2 rounded-md border border-destructive/40"
+                    onYes={() => remove(i)} onNo={() => setAsking(null)} />
+                )}
                 {c.kind === 'allergens' ? (
                   // Prints the tenant's allergen notice (migration 147), not its own words.
                   <p className="text-xs text-muted-foreground">

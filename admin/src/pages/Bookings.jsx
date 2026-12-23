@@ -3,7 +3,8 @@
 // Layout: date nav + stats bar + filter bar + time-grouped rows | BookingDrawer panel
 //
 // List row: covers · name · phone · Ends badge · table · section · status pill (clickable)
-// Clicking status pill opens an inline dropdown to change it.
+// Clicking status pill opens an inline dropdown to change it (Cancelled asks
+// first there, statusAsk() in components/bookings/statuses.js).
 // Clicking a row opens BookingDrawer in panel mode on the right.
 // On viewports < 1024px the panel becomes a sliding overlay so the list stays full-width.
 // ?booking=<id> opens that booking on its venue and day (a report's row links
@@ -21,7 +22,8 @@ import { useApi } from '@/lib/api'
 import { cn, STATUS_LABELS, STATUS_COLOURS, openPicker } from '@/lib/utils'
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
-import { SELECTABLE_STATUSES, statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
+import { SELECTABLE_STATUSES, statusChoices, statusAsk, INACTIVE_STATUSES } from '@/components/bookings/statuses'
+import AskFirst from '@/components/bookings/AskFirst'
 import { usePermission } from '@/hooks/usePermission'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { venueToday, venueTime } from '@/components/bookings/venueTime'
@@ -591,21 +593,37 @@ function BookingRow({ booking: b, tz, isSelected, statusDropdownOpen, selectable
         {statusDropdownOpen && (
           <>
             <div className="fixed inset-0 z-10" onClick={onDropdownClose} />
-            <div className="absolute right-0 top-full mt-1 w-44 bg-background rounded-xl border shadow-lg z-20 overflow-hidden py-1">
-              {selectableStatuses.map(s => (
-                <button
-                  key={s}
-                  onClick={() => onStatusSelect(s)}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-sm font-medium text-left hover:bg-muted transition-colors touch-manipulation"
-                >
-                  <span className={cn('w-2 h-2 rounded-full shrink-0', STATUS_DOT[s])} />
-                  {STATUS_LABELS[s]}
-                </button>
-              ))}
-            </div>
+            <StatusMenu booking={b} statuses={selectableStatuses} onSelect={onStatusSelect} onClose={onDropdownClose} />
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+// A row's status menu. A status that asks first (statusAsk()) turns it into the question.
+function StatusMenu({ booking, statuses, onSelect, onClose }) {
+  const [picked, setPicked] = useState(null)
+  const ask = picked ? statusAsk(booking, picked) : null
+  if (ask) {
+    return (
+      <div className="absolute right-0 top-full mt-1 w-80 max-w-[calc(100vw-2rem)] bg-background rounded-lg shadow-lg z-20">
+        <AskFirst ask={ask} onYes={() => onSelect(picked)} onNo={onClose} testid="list-status-ask" />
+      </div>
+    )
+  }
+  return (
+    <div className="absolute right-0 top-full mt-1 w-44 bg-background rounded-xl border shadow-lg z-20 overflow-hidden py-1">
+      {statuses.map(s => (
+        <button
+          key={s}
+          onClick={() => (statusAsk(booking, s) ? setPicked(s) : onSelect(s))}
+          className="w-full flex items-center gap-3 px-4 py-3 text-sm font-medium text-left hover:bg-muted transition-colors touch-manipulation"
+        >
+          <span className={cn('w-2 h-2 rounded-full shrink-0', STATUS_DOT[s])} />
+          {STATUS_LABELS[s]}
+        </button>
+      ))}
     </div>
   )
 }

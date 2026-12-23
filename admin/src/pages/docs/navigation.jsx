@@ -88,6 +88,30 @@ export function Section() {
         Enter in the ask bar now hands the words to Pepper&apos;s chat, whose <Mono>open_page</Mono> finds pages with
         the same <Mono>searchNavTree()</Mono> and answers with a nav card.
       </P>
+      <H3>The leave guard: moves that would drop work not saved</H3>
+      <P>
+        The admin uses <Mono>BrowserRouter</Mono>, so there is no router blocker. The shell asks before its
+        own moves instead (<Mono>components/layout/leaveGuard.jsx</Mono>, public). The app&apos;s one signal
+        for &ldquo;this page holds work not saved&rdquo; is a <Mono>beforeunload</Mono> listener that cancels,
+        read by <Mono>leaveGuarded(window)</Mono> (<Mono>shared/signIn.js</Mono>), which the sign-in renewal
+        reads too.
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['useUnsavedWork(dirty, onLeave)', 'For a page: keeps the listener on while dirty. A reload or a closed tab then asks through the browser, the sign-in renewal stays put, and the shell asks. onLeave runs on Leave without saving, for a draft kept outside the page: RotaGrid drops the week\'s copy in draftCache. Used by MenuEditor (Menus.jsx), RotaGrid (staff/rota.jsx, so also the Rota dashboard and Home\'s rota form) and RoleEditor (Access.jsx). Pages with a listener of their own (ReportBuilder, ReportPageEditor, Vouchers, VoucherDesigner, KitchenDesigner, PageBuilder) need nothing.'],
+          ['useLeaveQuestion()', 'For a page\'s own link that closes its editor: leave(go) runs go at once, or after the question. The menu editor\'s All menus uses it.'],
+          ['useShellLeave()', 'For the shell\'s own moves: link(to) is a sidebar link\'s onClick (NavItem in AppShell.jsx), held(to, go) a pick in the search (openRow() in AskBar.jsx), whose window closes under the question and which is recorded as picked only when it opens.'],
+          ['useLeaveGuardRoot(), LeaveGuardProvider', 'AppShell holds the question and lends it down. It is portalled to the body at z-55: over the sidebar\'s drawer and windows, under Who is this? and the sign-in renewal box. The phone shell lends nothing, so moves there go at once.'],
+          ['leaveRule.js', 'The rules with no React: leavesPage(from, to) (another path, or the same path with another query, as /menus?edit=<id> to /menus closes the editor; not the same address or another #part), plainClick(e), holdLeave(e) and the words. Tests: api/test/shell-leave-guard.test.mjs.'],
+        ]}
+      />
+      <P>
+        Not asked: the browser&apos;s Back and Forward, other links inside a page (Pepper&apos;s answers, Back
+        to the report, the Modules tab on Access) and the Mobile view button. The website builder keeps its
+        own guard for moves inside the Website page; an extra page&apos;s details and the new page form report
+        only to that one.
+      </P>
       <H3>Descriptions</H3>
       <P>
         Every menu entry has a very brief description of what it is for (migration 241, 12 Nov

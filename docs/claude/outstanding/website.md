@@ -70,11 +70,11 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - `menu_pdfs.eta`, `allergens.eta` and the templates' `menu.eta` draw a stored `file_url` / `document_url` as stored, not through `siteLink()`; new values are checked on the way in, values saved before 4 Dec 2026 are not.
 
 **124. Website builder: what E1 left** *(noted 4 Dec 2026)*
-- The leave guard covers the Website page's own links and switches and the browser tab; the app's sidebar, the browser's Back and Ctrl K leave without asking (no router blocker in the app, as the voucher and report designers).
+- The leave guard covers the Website page's own links and switches and the browser tab; since 23 Dec 2026 the app's sidebar and search ask as well while the page builder holds changes (shell item 753). The browser's Back leaves without asking (no router blocker in the app, as the voucher and report designers).
 - The history lives as long as the builder: leaving the page (or switching location or extra page) starts a new one.
 - After a template is saved, undoing back past it brings the old blocks with the new look (the look is saved; only the blocks are in the history).
 - Pages & modals' delete button deletes a page at once, with no confirmation (design rule 6).
-- The "ask before closing the tab" code (beforeunload) is written again in each designer: PageBuilder.jsx, VoucherDesigner.jsx, Vouchers.jsx, ReportBuilder.jsx, ReportPageEditor.jsx. One hook (a shell part) would serve them all, and could hold the router blocker too.
+- The "ask before closing the tab" code (beforeunload) is written again in each designer: PageBuilder.jsx, VoucherDesigner.jsx, Vouchers.jsx, ReportBuilder.jsx, ReportPageEditor.jsx. One hook would serve them all: `useUnsavedWork()` (`components/layout/leaveGuard.jsx`, 23 Dec 2026), which the menu editor, the rota and the role editor use.
 - A page saved elsewhere and loaded while nothing is unsaved here starts a new history (no Undo past it).
 - The keyboard undo stands aside while any dialog is open (`aria-modal`, `role="dialog"`); a dialog that has neither (some older pickers) still lets Ctrl+Z through to the page.
 
