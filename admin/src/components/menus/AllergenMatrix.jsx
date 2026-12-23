@@ -25,7 +25,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { LEVEL_LABELS } from '@shared/menuTags.js'
 import { Btn, Check as Tick, EmptyPage, ErrorNote, IconBtn, Modal, Note, Pick, inputCls } from '@/components/kit'
 import { TagChip } from './DietaryTagsManager'
-import { allergySentence, dishFit, matchesDish, nextPick, pickChip, pickSays, recordedWords } from './allergyWords'
+import { allergySentence, dishFit, matchesDish, missingWords, nextPick, pickChip, pickSays, recordedWords } from './allergyWords'
 
 function readStore(key) {
   try { return localStorage.getItem(key) || '' } catch { return '' }
@@ -554,6 +554,7 @@ export function AllergenLookup({ storeKey = 'maca_allergen_lookup_menu', phone =
                           <div className="text-sm font-medium leading-snug">{i.name}</div>
                           {i.native_name && <div className="text-xs text-muted-foreground">{i.native_name}</div>}
                           {why && <div className="text-sm font-medium text-amber-800" data-testid={key === 'unknown' ? 'lookup-nothing-recorded' : 'lookup-ask'}>{key === 'unknown' && 'Check first. '}{why}</div>}
+                          {!why && missingWords(i) && <div className="text-sm font-medium text-amber-800" data-testid="lookup-missing">{missingWords(i)}</div>}
                           {(open || active.length > 0) && i.options && <div className="text-sm text-muted-foreground">{recordedWords(i, tags).options}</div>}
                         </div>
                         <div className="flex flex-wrap justify-end gap-1 max-w-[60%]">
