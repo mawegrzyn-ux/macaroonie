@@ -14,6 +14,8 @@
 // else the company default, else the cheapest per base unit at that venue
 // (a quote's venue price wins over its company price).
 
+import { bankHolidayOn } from './holidays.js'
+
 // Who sees purchasing prices (quotes, order totals, invoice prices): anyone
 // with at least View on Purchasing setup. The one rule (rule 12): the
 // purchasing routes strip money with it, and a rule's notice leaves an
@@ -343,6 +345,8 @@ export function supplierForVenue(supplier, venueRow) {
     driver_instructions: venueRow?.driver_instructions || null,
     slot_from:     hhmmOf(venueRow?.slot_from),
     slot_to:       hhmmOf(venueRow?.slot_to),
+    closures:         supplier?.closures ?? [],
+    no_bank_holidays: !!supplier?.no_bank_holidays,
   }
 }
 
@@ -638,39 +642,65 @@ export function basketDiff({ basket, quotes, lines, supplierId, removeMissing = 
   return out
 }
 
+// How far ahead a day the supplier delivers is looked for (past any closed weeks).
+const LOOK_AHEAD_DAYS = 120
+
+/**
+ * Why a supplier doesn't deliver on a day whatever its weekly days say
+ * (migration 407): one of its closed days (closures: [{ date_from, date_to,
+ * note }], both ends included), or a bank holiday when it stops for them
+ * (no_bank_holidays). -> { kind: 'closure' | 'bank_holiday', name } or null.
+ */
+export function supplierClosedOn(settings, date) {
+  const c = (settings?.closures || []).find(x => x.date_from <= date && date <= x.date_to)
+  if (c) return { kind: 'closure', name: c.note || null, until: c.date_to }
+  const h = settings?.no_bank_holidays ? bankHolidayOn(date) : null
+  return h ? { kind: 'bank_holiday', name: h.name, until: date } : null
+}
+
+/** Whether the supplier delivers on a day: one of its delivery days (any when it lists none) it isn't closed on. */
+export function deliversOn(settings, date) {
+  const days = (settings?.delivery_days || []).map(Number)
+  return (!days.length || days.includes(weekdayOf(date))) && !supplierClosedOn(settings, date)
+}
+
+/**
+ * A word of warning about a day that has no problem: it is a bank holiday
+ * and nothing says whether this supplier delivers on one. Null otherwise.
+ */
+export function bankHolidayNote(settings, date, name = 'the supplier') {
+  const h = date && !settings?.no_bank_holidays ? bankHolidayOn(date) : null
+  return h ? `${dayText(date)} is a bank holiday (${h.name}): check that ${name} delivers` : null
+}
+
 /**
  * The first delivery date an order placed now can make.
  * now = { date: 'YYYY-MM-DD', time: 'HH:MM' } at the venue.
  * Past the cutoff counts as ordering tomorrow; then lead_days; then the next
- * delivery day (any day when the supplier lists none).
+ * delivery day (any day when the supplier lists none) it isn't closed on.
  */
-export function nextDeliveryDate({ delivery_days, cutoff_time, lead_days = 1 }, now) {
+export function nextDeliveryDate(settings, now) {
+  const { cutoff_time, lead_days = 1 } = settings
   let orderDay = now.date
   const cut = cutoff_time ? String(cutoff_time).slice(0, 5) : null
   if (cut && now.time >= cut) orderDay = addDays(orderDay, 1)   // at the cutoff it has passed (minutesToCutoff() <= 0)
-  let d = addDays(orderDay, num(lead_days))
-  const days = (delivery_days || []).map(Number)
-  if (!days.length) return d
-  for (let i = 0; i < 14; i++) {
-    if (days.includes(weekdayOf(d))) return d
-    d = addDays(d, 1)
-  }
-  return d
+  const first = addDays(orderDay, num(lead_days))
+  for (let i = 0, d = first; i < LOOK_AHEAD_DAYS; i++, d = addDays(d, 1)) if (deliversOn(settings, d)) return d
+  return first
 }
 
 /**
  * The supplier's next few delivery dates, starting from its next possible
  * one (`next_delivery`, already past today's cutoff when that has gone):
  * the quick choices when placing an order. Every day counts when the
- * supplier has no delivery days set.
+ * supplier has no delivery days set, but the ones it is closed on.
  */
-export function deliveryDateChoices({ delivery_days, next_delivery }, count = 4) {
-  if (!next_delivery) return []
-  const days = (delivery_days || []).map(Number)
+export function deliveryDateChoices(settings, count = 4) {
+  let d = settings?.next_delivery
+  if (!d) return []
   const out = []
-  let d = next_delivery
-  for (let i = 0; i < 28 && out.length < count; i++) {
-    if (!days.length || days.includes(weekdayOf(d))) out.push(d)
+  for (let i = 0; i < LOOK_AHEAD_DAYS && out.length < count; i++) {
+    if (deliversOn(settings, d)) out.push(d)
     d = addDays(d, 1)
   }
   return out
@@ -736,14 +766,24 @@ export function deadlineText(settings, date, now) {
  * Whether an order can still be delivered on `date` (now = { date, time }
  * at the venue): null when it can, else { code, message }:
  *   past              before today: never
+ *   closed            one of the supplier's closed days, or a bank holiday it stops for
  *   not_delivery_day  the supplier lists delivery days and this isn't one
  *   late              its order deadline (orderDeadline()) has passed
- * Placing for a not_delivery_day or late day needs the person to say it was
+ * Placing for a closed, not_delivery_day or late day needs the person to say it was
  * agreed with the supplier (the API takes `agreed`); a past day never goes.
  */
 export function deliveryDayProblem(settings = {}, date, now, name = 'The supplier') {
   if (!date) return null
   if (now?.date && date < now.date) return { code: 'past', message: `${dayText(date)} is in the past` }
+  const closed = supplierClosedOn(settings, date)
+  if (closed) {
+    return {
+      code: 'closed',
+      message: closed.kind === 'bank_holiday'
+        ? `${name} doesn't deliver on bank holidays: ${dayText(date)} is ${closed.name}`
+        : `${name} is closed on ${dayText(date)}${closed.name ? ` (${closed.name})` : ''}${closed.until > date ? `, until ${dayText(closed.until)}` : ''}`,
+    }
+  }
   const days = (settings.delivery_days || []).map(Number)
   if (days.length && !days.includes(weekdayOf(date))) {
     const list = [1, 2, 3, 4, 5, 6, 0].filter(d => days.includes(d)).map(d => DAY_LABELS[d]).join(', ')

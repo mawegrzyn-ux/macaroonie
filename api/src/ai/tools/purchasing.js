@@ -74,10 +74,11 @@ import {
   packBaseQty, packLabel, fmtNum, formatBase, perUnitLabel, unitPrice, quotePrice, chooseQuote,
   fitQty, qtyProblem, packsToPar, parStock, lineAmounts, orderTotals, supplierForVenue, nextDeliveryDate,
   minutesToCutoff, deliveryTempOk, receiveStatusFor, poNumberLabel, convertQty, splitProblem,
-  deliveryDayProblem, deadlineText, slotText, deadlinePassed, quickOrder, outOfStock,
+  deliveryDayProblem, bankHolidayNote, deadlineText, slotText, deadlinePassed, quickOrder, outOfStock,
 } from '../../../../shared/procurement.js'
 import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor } from './util.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
+import { CLOSURES_COL } from '../../services/purchasingSvc.js'
 import { barcodeProblem } from '../../../../shared/catalogue.js'
 import { returnLinesProblem, returnTotals, RETURN_REASONS, RETURN_REASON_KEYS } from '../../../../shared/returns.js'
 
@@ -770,7 +771,7 @@ async function supplierInfo(ctx, venue, ids) {
   const rows = await withTenant(ctx.tenantId, tx => tx`
     SELECT s.id, s.name, s.email, s.cc_emails, s.send_method, s.email_attachment, s.ref_required,
            s.min_order::float8 AS min_order, s.cutoff_time::text AS cutoff_time, s.lead_days, s.delivery_days,
-           s.account_ref, sv.account_ref AS v_account, sv.delivery_days AS v_days, sv.cutoff_time::text AS v_cutoff,
+           s.no_bank_holidays, ${CLOSURES_COL(tx)}, s.account_ref, sv.account_ref AS v_account, sv.delivery_days AS v_days, sv.cutoff_time::text AS v_cutoff,
            sv.lead_days AS v_lead, sv.delivery_phone AS v_phone, sv.driver_instructions AS v_instructions,
            sv.slot_from::text AS v_from, sv.slot_to::text AS v_to
       FROM suppliers s
@@ -2358,7 +2359,8 @@ export const purchasingTools = [
           warnings.push(g.s.name + '\'s minimum order is ' + money(g.s.min_order, cur) + '; this is ' + money(g.totals.subtotal, cur) + '.')
         }
         const agreedNote = dayCheck(g.s, g.date, g.now, g.agreed)
-        if (agreedNote) warnings.push(agreedNote)
+        const holiday = agreedNote ? null : bankHolidayNote(g.s, g.date, g.s.name)
+        if (agreedNote || holiday) warnings.push(agreedNote || holiday + '.')
         if (!g.override && g.s.cutoff_time && g.s.minutes_to_cutoff != null && g.s.minutes_to_cutoff <= 0) {
           warnings.push('Today\'s ' + hhmm(g.s.cutoff_time) + ' cutoff for ' + g.s.name + ' has passed, so its first delivery is ' + longDate(g.date) + '.')
         }

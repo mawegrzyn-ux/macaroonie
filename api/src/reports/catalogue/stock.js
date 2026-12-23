@@ -23,8 +23,8 @@
 // variance per item (actual usage against theoretical, waste, the
 // unexplained part: shared/variance.js) and food cost actual and
 // theoretical, a closed period's figures as they were frozen. Phase 9a
-// (migrations 319 and 320): the order form's suggestions (Suggest, kept on
-// each restaurant order line, shared/forecast.js) beside what was ordered,
+// (migrations 319 and 320): the order form's suggestions (Suggest, every one kept,
+// shared/forecast.js; migration 407) beside what was placed and received,
 // and once the days a suggestion was for have passed, what sales took over
 // them against the forecast.
 
@@ -53,30 +53,57 @@ const TYPE_NAME = '(SELECT o.name FROM order_types o WHERE o.id = {t}.order_type
 const STREAM_NAME = '(SELECT r.name FROM pos_revenue_streams r WHERE r.id = {t}.revenue_stream_id AND r.tenant_id = {t}.tenant_id)'
 const DISH_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills', gloriafood: 'GloriaFood' }
 
-// Phase 9a: each restaurant order line Suggest worked out (the latest suggestion on it), with its order's
-// venue and status; what was ordered in the item's base unit (the line's packs at the size of the price it
-// is ordered on, else the one it was suggested on); and what sales took over the days the suggestion was
-// for (from the day it was made, less what sales had taken that day before it, up to the delivery after
-// next), only once the usage job has worked out a day after them.
+// Phase 9a, since 23 Dec 2026 judged against what was placed and received (inventory.suggest-report-placed,
+// migration 407): each suggestion Suggest made for a restaurant order's line (every one; `latest` the last on
+// its line), with its order's venue and status. What was placed is read from the purchase orders the order
+// made (its own, those split off it, and those of a second request split from it), as they stand: a quantity
+// changed there, a split or a cancelled order is followed. What another restaurant order added to one of its lines
+// (added_qty) isn't its own; what this one added to an order already open is its placed_base there, never more
+// than the line has now. Received: the same share of what was booked in, once none of those orders is still to
+// come. And what sales took over the days the suggestion was for (from the day it was made, less what sales had
+// taken that day before it, up to the delivery after next), only once the usage job has worked out a day after them.
 const SUGGESTIONS = `(
-  SELECT l.order_id::text || ':' || l.item_id::text AS id, l.tenant_id, o.venue_id, l.order_id, l.item_id,
-         i.name AS item_name, i.base_unit,
-         l.qty, l.suggested_qty, l.suggested_base, l.suggestion_basis, l.forecast_base, l.window_from, l.window_to,
-         l.suggested_at, l.suggested_by, o.status AS order_status, o.submitted_at,
-         (SELECT s.name FROM inv_quotes q JOIN suppliers s ON s.id = q.supplier_id AND s.tenant_id = q.tenant_id
-           WHERE q.id = l.suggestion_quote_id AND q.tenant_id = l.tenant_id) AS supplier_name,
-         (SELECT q.pack_base_qty FROM inv_quotes q WHERE q.id = COALESCE(l.quote_id, l.suggestion_quote_id) AND q.tenant_id = l.tenant_id) AS pack_base,
-         CASE WHEN EXISTS (SELECT 1 FROM stock_usage_marks m WHERE m.tenant_id = l.tenant_id AND m.venue_id = o.venue_id AND m.day >= l.window_to)
-              THEN COALESCE((SELECT sum(u.qty_base) FROM stock_usage_days u
-                              WHERE u.tenant_id = l.tenant_id AND u.venue_id = o.venue_id AND u.item_id = l.item_id
-                                AND u.day >= l.window_from AND u.day < l.window_to), 0)
-                   - COALESCE((l.suggestion->'days'->0->>'used')::numeric, 0)
-         END AS actual_base
-    FROM supply_order_lines l
-    JOIN supply_orders o ON o.id = l.order_id AND o.tenant_id = l.tenant_id
-    JOIN inv_items i ON i.id = l.item_id AND i.tenant_id = l.tenant_id
-   WHERE l.suggested_at IS NOT NULL
+  SELECT g.id, g.tenant_id, g.venue_id, g.order_id, g.item_id, g.item_name, g.base_unit, g.latest, g.suggested_qty, g.suggested_base,
+         g.suggestion_basis, g.forecast_base, g.window_from, g.window_to, g.delivery_date, g.suggested_at, g.suggested_by, g.order_status,
+         g.submitted_at, g.supplier_name, g.pack_base, g.actual_base,
+         CASE WHEN g.order_status = 'submitted' THEN pl.placed_base END AS placed_base,
+         CASE WHEN g.order_status = 'submitted' AND pl.waiting = 0 THEN pl.received_base END AS received_base
+    FROM (
+      SELECT x.id::text AS id, x.tenant_id, o.venue_id, x.order_id, x.item_id, i.name AS item_name, i.base_unit, x.latest,
+             x.qty AS suggested_qty, x.qty_base AS suggested_base, x.basis AS suggestion_basis, x.forecast_base, x.window_from, x.window_to,
+             x.delivery_date, x.suggested_at, x.suggested_by, o.status AS order_status, o.submitted_at,
+             (SELECT s.name FROM suppliers s WHERE s.id = x.supplier_id AND s.tenant_id = x.tenant_id) AS supplier_name,
+             CASE WHEN x.qty > 0 THEN x.qty_base / x.qty ELSE (x.working->>'pack_base_qty')::numeric END AS pack_base,
+             CASE WHEN EXISTS (SELECT 1 FROM stock_usage_marks m WHERE m.tenant_id = x.tenant_id AND m.venue_id = o.venue_id AND m.day >= x.window_to)
+                  THEN COALESCE((SELECT sum(u.qty_base) FROM stock_usage_days u
+                                  WHERE u.tenant_id = x.tenant_id AND u.venue_id = o.venue_id AND u.item_id = x.item_id
+                                    AND u.day >= x.window_from AND u.day < x.window_to), 0)
+                       - COALESCE((x.working->'days'->0->>'used')::numeric, 0)
+             END AS actual_base
+        FROM supply_order_suggestions x
+        JOIN supply_orders o ON o.id = x.order_id AND o.tenant_id = x.tenant_id
+        JOIN inv_items i ON i.id = x.item_id AND i.tenant_id = x.tenant_id
+    ) g
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(sum(p.part * p.pack_base_qty), 0) AS placed_base,
+             COALESCE(sum(CASE WHEN p.qty > 0 THEN COALESCE(p.received_qty, 0) * p.pack_base_qty * p.part / p.qty END), 0) AS received_base,
+             count(*) FILTER (WHERE p.status <> 'received') AS waiting
+        FROM (
+          SELECT l.qty, l.received_qty, l.pack_base_qty, po.status, GREATEST(l.qty - l.added_qty, 0) AS part
+            FROM purchase_order_lines l JOIN purchase_orders po ON po.id = l.po_id AND po.tenant_id = l.tenant_id
+           WHERE l.tenant_id = g.tenant_id AND l.item_id = g.item_id AND po.status <> 'cancelled'
+             AND po.supply_order_id IN (SELECT so.id FROM supply_orders so WHERE so.tenant_id = g.tenant_id AND (so.id = g.order_id OR so.split_from = g.order_id))
+          UNION ALL
+          SELECT l.qty, l.received_qty, l.pack_base_qty, po.status, LEAST(l.qty, sl.placed_base / l.pack_base_qty) AS part
+            FROM supply_orders so
+            JOIN supply_order_lines sl ON sl.order_id = so.id AND sl.item_id = g.item_id AND sl.tenant_id = so.tenant_id AND sl.placed_base > 0
+            JOIN purchase_orders po ON po.id = ANY(so.added_to_po_ids) AND po.tenant_id = so.tenant_id AND po.status <> 'cancelled'
+            JOIN purchase_order_lines l ON l.po_id = po.id AND l.tenant_id = po.tenant_id AND l.item_id = g.item_id AND l.added_qty > 0
+           WHERE so.tenant_id = g.tenant_id AND (so.id = g.order_id OR so.split_from = g.order_id)
+        ) p
+    ) pl
 )`
+const PLACED_AS_SUGGESTED = 'abs({t}.placed_base - {t}.suggested_base) < 0.001'
 const SUGGEST_BASIS = { forecast: 'From sales', par: 'Up to par (no sales use)' }
 // What the restaurant order did with a suggestion (its supplier, what was ordered, its status, who and when) is
 // purchasing's, as on Restaurant orders: Stock view alone sees the suggestion and the forecast, not the order.
@@ -106,7 +133,7 @@ export const decisions = {
     'what the cost targets sweep last found, so a rule fires once a crossing: Dish margins has the figures': ['cost_target_states'],
   },
   // Phase 9a (migration 319): stock_settings.buffer_pct is a setting (stock_settings is listed above);
-  // migration 320's columns on supply_order_lines are read by Suggested orders.
+  // supply_order_suggestions and supply_order_lines' placed columns (migration 407) are read by Suggested orders.
 }
 
 const itemFields = () => ({
@@ -660,8 +687,8 @@ export const subjects = [
     one: 'suggested order line',
     area: 'stock',
     module: 'stock',
-    about: 'Each restaurant order line the order form\'s Suggest filled (the latest suggestion on it): what was suggested from the forecast until the delivery after next, plus the buffer, less on hand and on order (up to the par for an item with no history), against what the line then ordered and, once those dates have passed, what was really used against the forecast. Quantities are in each item\'s own unit, packs in the price\'s own packs.',
-    from: { sql: SUGGESTIONS, tables: ['supply_order_lines', 'supply_orders'] },
+    about: 'Each suggestion the order form\'s Suggest made for a line (every one: Latest says which is the last on its line): what was suggested from the forecast until the delivery after next, plus the buffer, less on hand and what was on its way (up to the par for an item with no history), against what was then placed with the supplier (as the purchase orders stand: a quantity changed there, a split or a cancelled order counts) and what arrived, and, once those dates have passed, what was really used against the forecast. Quantities are in each item\'s own unit, packs in the packs suggested.',
+    from: { sql: SUGGESTIONS, tables: ['supply_order_suggestions', 'supply_order_lines', 'supply_orders', 'purchase_orders', 'purchase_order_lines'] },
     idType: 'text',
     venue: 'venue_id',
     date: { sql: '{t}.window_from', label: 'Suggested on' },
@@ -675,24 +702,29 @@ export const subjects = [
       suggested_at: moment('suggested_at', { label: 'Suggested at' }),
       suggested_by: text('suggested_by', { label: 'Suggested by', needs: ORDERING }),
       placed_at: moment('submitted_at', { label: 'Placed at', needs: ORDERING }),
+      latest: yesno('latest', { label: 'Latest suggestion', about: 'The last suggestion made for the line; an earlier one was asked again on another day, or came out differently.' }),
+      arrives: date('delivery_date', { label: 'Suggested for', about: 'The delivery day the suggestion was for.' }),
       until: date('window_to', { label: 'To last until', about: 'The delivery after next: the suggestion is for the dates up to it.' }),
       suggested: number('suggested_qty', { label: 'Packs suggested', adds: true, synonyms: ['suggested order', 'suggestion', 'suggested quantity'] }),
-      ordered: number('qty', { label: 'Packs ordered', adds: true, needs: ORDERING }),
+      ordered: number({ sql: '({t}.placed_base / NULLIF({t}.pack_base, 0))' }, { label: 'Packs placed', adds: true, needs: ORDERING, synonyms: ['packs ordered'], about: 'What went on the purchase orders, in the packs suggested; empty until the order is placed.' }),
       suggested_qty: number('suggested_base', { label: 'Suggested', adds: true, about: 'In the item\'s own unit.' }),
-      ordered_qty: number({ sql: '({t}.qty * {t}.pack_base)' }, { label: 'Ordered', adds: true, needs: ORDERING, about: 'In the item\'s own unit, at the size of the pack it is ordered in.' }),
-      difference: number({ sql: '(({t}.qty * {t}.pack_base) - {t}.suggested_base)' }, { label: 'Ordered over suggested', adds: true, needs: ORDERING, about: 'In the item\'s own unit: above zero when more was ordered than suggested.' }),
-      as_suggested: yesno({ sql: '(abs(COALESCE(({t}.qty * {t}.pack_base), 0) - COALESCE({t}.suggested_base, 0)) < 0.001)' }, { label: 'Ordered as suggested', needs: ORDERING }),
+      ordered_qty: number('placed_base', { label: 'Placed', adds: true, needs: ORDERING, synonyms: ['ordered'], about: 'In the item\'s own unit: what went on the purchase orders for this order, as they stand now.' }),
+      received_qty: number('received_base', { label: 'Received', adds: true, needs: ORDERING, about: 'In the item\'s own unit: what was booked in of it, once none of its purchase orders is still to come.' }),
+      difference: number({ sql: '({t}.placed_base - {t}.suggested_base)' }, { label: 'Placed over suggested', adds: true, needs: ORDERING, about: 'In the item\'s own unit: above zero when more was placed than suggested.' }),
+      as_suggested: yesno({ sql: '(' + PLACED_AS_SUGGESTED + ')' }, { label: 'Placed as suggested', needs: ORDERING, about: 'Empty until the order is placed.' }),
       forecast: number('forecast_base', { label: 'Forecast use', adds: true, synonyms: ['forecast', 'expected use'], about: 'The forecast until the delivery after next, before the buffer; empty for an item filled up to its par.' }),
       actual: number('actual_base', { label: 'Really used', adds: true, about: 'What was taken off by what sold over the same dates, once they have passed (empty until then).' }),
       forecast_error: percent({ sql: "(CASE WHEN {t}.forecast_base > 0 AND {t}.actual_base IS NOT NULL THEN ({t}.actual_base - {t}.forecast_base) / {t}.forecast_base END)" }, { unit: 'fraction', label: 'Used over the forecast', about: 'How far what was really used was over (above zero) or under the forecast.' }),
     },
     measures: {
-      suggestions: count({ label: 'Lines suggested', synonyms: ['suggested orders', 'suggestions'] }),
-      placed: count({ label: 'Lines placed', where: "{t}.order_status = 'submitted'", needs: ORDERING }),
-      placed_as_suggested: count({ label: 'Placed as suggested', where: "{t}.order_status = 'submitted' AND abs(COALESCE(({t}.qty * {t}.pack_base), 0) - COALESCE({t}.suggested_base, 0)) < 0.001", needs: ORDERING }),
+      suggestions: count({ label: 'Suggestions', synonyms: ['suggested orders', 'suggestions'] }),
+      lines_suggested: count({ label: 'Lines suggested', where: '{t}.latest' }),
+      placed: count({ label: 'Lines placed', where: "{t}.latest AND {t}.order_status = 'submitted'", needs: ORDERING, about: 'Each line once, by its latest suggestion.' }),
+      placed_as_suggested: count({ label: 'Placed as suggested', where: "{t}.latest AND {t}.order_status = 'submitted' AND " + PLACED_AS_SUGGESTED, needs: ORDERING }),
       as_suggested_share: ratio('placed_as_suggested', 'placed', { type: 'percent', label: 'Share placed as suggested', needs: ORDERING, synonyms: ['suggestion accuracy', 'taken as suggested'] }),
-      suggested_total: sum('suggested_base', { label: 'Suggested', about: 'Added up in each item\'s own unit: only add up items kept in the same unit.' }),
-      ordered_total: sum({ sql: '({t}.qty * {t}.pack_base)' }, { label: 'Ordered', needs: ORDERING, about: 'Added up in each item\'s own unit.' }),
+      suggested_total: sum('suggested_base', { label: 'Suggested', where: '{t}.latest', about: 'Each line\'s latest suggestion, added up in each item\'s own unit: only add up items kept in the same unit.' }),
+      ordered_total: sum('placed_base', { label: 'Placed', where: '{t}.latest', needs: ORDERING, about: 'Added up in each item\'s own unit.' }),
+      received_total: sum('received_base', { label: 'Received', where: '{t}.latest', needs: ORDERING, about: 'Of the orders that have all come, added up in each item\'s own unit.' }),
       forecast_total: sum('forecast_base', { label: 'Forecast use', where: '{t}.actual_base IS NOT NULL', about: 'Of the suggestions whose dates have passed, in each item\'s own unit.' }),
       actual_total: sum('actual_base', { label: 'Really used', where: '{t}.forecast_base IS NOT NULL', about: 'Over the same dates, for the same suggestions.' }),
       forecast_ratio: ratio('actual_total', 'forecast_total', { type: 'percent', label: 'Used against the forecast', synonyms: ['forecast accuracy'], about: 'What was really used as a share of the forecast: 100% is a forecast that was right; over it, more was used.' }),
@@ -701,7 +733,7 @@ export const subjects = [
       item: one('purchasing.items', 'item_id', { label: 'Item' }),
       order: one('purchasing.restaurant_orders', 'order_id', { label: 'Restaurant order', needs: ORDERING }),
     },
-    list: ['date', 'venue.name', 'supplier', 'item_name', 'basis', 'suggested', 'ordered', 'order_status', 'forecast', 'actual'],
+    list: ['date', 'venue.name', 'supplier', 'item_name', 'basis', 'suggested', 'ordered', 'latest', 'order_status', 'forecast', 'actual'],
     sort: [{ by: 'suggested_at', dir: 'desc' }],
   }),
 ]

@@ -352,8 +352,9 @@ export const tools = [
     description:
       'What to order from one supplier for a venue (the order form\'s Suggest, the same rule): for each item the supplier ' +
       'sells the venue that is on its order lists or that sales used lately, the forecast use until the delivery after next ' +
-      '(what sales took on the same weekday over the last four weeks, scaled by the covers booked against the usual by now), ' +
-      'plus the group\'s buffer, less on hand and on order, in whole packs up to the minimum, each with why. An item sales ' +
+      '(what sales took on the same weekdays over the last four weeks, at what the sales forecast says each day will sell, or by ' +
+      'covers booked where it has no figure), plus waste and transfers out, plus the group\'s buffer, less on hand and what is on ' +
+      'its way in time (orders and transfers in), in whole packs up to the minimum, each with why. An item sales ' +
       'never used in those weeks is filled up to its par: here the highest on the venue\'s order lists, where an order ' +
       'form\'s Suggest takes the par on that order\'s own list, so those two can differ. delivery_date: when the order ' +
       'would arrive (YYYY-MM-DD; the supplier\'s next delivery when left out). It orders nothing. For "what should we ' +
@@ -376,10 +377,12 @@ export const tools = [
       if (input.items?.length) lines = [...new Map(input.items.map(t => { const l = pickByName(s.lines, t, x => x.name, 'item from ' + supplier.name); return [l.item_id, l] })).values()]
       const shown = lines.filter(l => l.basis !== 'none')
       const covers = s.covers.filter(c => c.words).map(c => longDate(c.day) + ': ' + c.words)
+      const outlook = s.outlook.filter(c => c.words).map(c => longDate(c.day) + ': ' + c.words)
       return {
         venue: venue.name, supplier: s.supplier_name,
         arrives: longDate(s.next_delivery), lasts_until: longDate(s.after) + ' (the delivery after next)',
         buffer: s.buffer_pct + '%',
+        ...(outlook.length ? { days_ahead: outlook } : {}),
         ...(covers.length ? { covers } : {}),
         lines: shown.slice(0, MAX_SHOWN).map(l => ({
           item: l.name,
@@ -387,6 +390,7 @@ export const tools = [
           basis: SUGGEST_BASES[l.basis]?.label || l.basis,
           ...(l.forecast_base != null ? { forecast: quantityWords(l.forecast_base, l.base_unit) } : {}),
           on_hand: l.on_hand == null ? 'never counted here' : quantityWords(l.on_hand, l.base_unit),
+          ...(l.other_base ? { waste_and_transfers_out: quantityWords(l.other_base, l.base_unit) } : {}),
           ...(l.on_order ? { on_order: quantityWords(l.on_order, l.base_unit) } : {}),
           why: l.summary,
           working: l.words,

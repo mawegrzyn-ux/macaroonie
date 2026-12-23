@@ -63,6 +63,8 @@ export const decisions = {
     // What each venue orders and how; a price at one venue
     'purchasing_settings', 'supplier_venues', 'inv_quote_venue_prices', 'inv_preferred',
     'order_lists', 'order_list_items', 'order_list_pars', 'order_list_venues',
+    // The days a supplier is closed (migration 407).
+    'supplier_closures',
   ],
   // supply_order_lines (filled in until placed, then copied onto the purchase order lines reports read)
   // is read by the stock area's Suggested orders since inventory phase 9a (migration 320).
@@ -103,6 +105,11 @@ export const subjects = [
       amended: yesno({ sql: '({t}.amended_at IS NOT NULL)' }, { label: 'Changed after sending' }),
       amended_at: moment('amended_at', { label: 'Changed at' }),
       amended_by: text('amended_by', { label: 'Changed by' }),
+      day_agreed: yesno({ sql: '({t}.day_agreed_at IS NOT NULL)' }, { label: 'Day agreed with the supplier', synonyms: ['off-day delivery', 'special delivery'], about: 'Placed for a day the supplier doesn\'t normally deliver, is closed or was past its deadline, which someone said the supplier agreed to.' }),
+      day_agreed_by: text('day_agreed_by', { label: 'Day agreed by' }),
+      day_agreed_with: text('day_agreed_with', { label: 'Agreed with, at the supplier' }),
+      day_agreed_for: text('day_agreed_for', { label: 'What was agreed to' }),
+      day_agreed_at: moment('day_agreed_at', { label: 'Day agreed at' }),
       received_late: yesno({ sql: RECEIVED_LATE }, { label: 'Booked in after its day' }),
       first_sent_at: moment('first_sent_at', { label: 'First sent at', about: 'When the order first went to the supplier; a resend after a change doesn\'t move it.' }),
       deadline_at: moment('deadline_at', { label: 'Order deadline', about: 'When the order deadline for its delivery day passed, with the supplier\'s cutoff and days\' notice for the venue when the order first went: the cutoff on the deadline day, else the end of that day.' }),
@@ -212,7 +219,7 @@ export const subjects = [
     },
     list: ['date', 'order.number', 'order.supplier.name', 'item_name', 'pack_label', 'qty', 'received_qty', 'receive_status', 'goods_value'],
     sort: [{ by: 'date', dir: 'desc' }],
-    skip: ['pack_spec', 'sort_order'],
+    skip: ['pack_spec', 'sort_order', 'added_qty'],
   }),
 
   subject({
@@ -446,6 +453,7 @@ export const subjects = [
       delivery_days: text({ sql: DAY_NAMES }, { label: 'Delivery days' }),
       min_order: pounds('min_order', { label: 'Smallest order', adds: false }),
       delivery_charge: pounds('delivery_charge', { label: 'Delivery charge', adds: false }),
+      no_bank_holidays: yesno('no_bank_holidays', { label: 'Stops for bank holidays' }),
       ref_required: yesno('ref_required', { label: 'Needs their reference' }),
       active: yesno('is_active', { label: 'In use' }),
       notes: text('notes'),

@@ -51,13 +51,13 @@ import { cn } from '@/lib/utils'
 import { Modal, Field, inputCls, ErrorNote, Segmented, ConfirmDelete } from '@/components/staff/shared'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
 import {
-  usePurchasingMeta, QtyStepper, NumInput, DateButton, StorageBadge, PoStatusBadge, Toggle, btn, money, fmtDate,
+  usePurchasingMeta, QtyStepper, NumInput, DateButton, DeliveryDayPicker, StorageBadge, PoStatusBadge, Toggle, btn, money, fmtDate,
   fmtDateLong, printHtml, IS_TOUCH, CodeTag,
 } from '@/components/purchasing/shared'
 import {
   fitQty, qtyProblem, packsToPar, orderTotals, lineAmounts, fmtNum, poNumberLabel, receiveStatusFor,
   deliveryTempOk, RECEIVE_STATUSES, DELIVERY_TEMP_MAX, deliveryDateChoices, addDays,
-  convertQty, splitProblem, deliveryDayProblem, deadlineText, nowAt, formatBase, slotText, checkoutText,
+  convertQty, splitProblem, deliveryDayProblem, bankHolidayNote, deadlineText, nowAt, formatBase, slotText, checkoutText,
   deadlinePassed, quickOrder, quickOrderCsv, outOfStock, parStock, PAR_MODES,
 } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
@@ -480,12 +480,12 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
 
   // Suggest for one supplier: the lines' quantities saved first (the server works from them), then
   // each suggestion that differs from its line goes on it marked, unsaved, until OK or a change.
-  const suggestFor = async supplier => {
+  const suggestFor = async (supplier, day = supplier.arrives) => {
     setSuggestBusy(supplier.id)
     setSuggestError(null)
     try {
       await save.flush()
-      const r = await api.post(`/purchasing/orders/${orderId}/suggest`, { supplier_id: supplier.id })
+      const r = await api.post(`/purchasing/orders/${orderId}/suggest`, { supplier_id: supplier.id, ...(day ? { delivery_date: day } : {}) })
       const made = {}, info = {}
       for (const l of r.lines) {
         if (!l.kept) continue
@@ -506,7 +506,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
         return next
       })
       setSuggestNote({
-        supplier: r.supplier_name, after: r.after, changed: Object.keys(made).length,
+        supplier: r.supplier_name, arrives: r.next_delivery, after: r.after, changed: Object.keys(made).length,
         same: Object.keys(info).length - Object.keys(made).length, none: r.lines.filter(l => !l.kept).map(l => l.name),
       })
       setSuggesting(false)
@@ -679,8 +679,8 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
         <div className="mx-4 mt-3 text-sm rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 flex flex-wrap items-center gap-2" data-testid="order-suggest-note">
           <span className="flex-1 min-w-[200px]">
             {suggestWaiting.length > 0
-              ? <>Suggested {suggestWaiting.length} quantit{suggestWaiting.length === 1 ? 'y' : 'ies'} for {suggestNote.supplier}, to last until {fmtDate(suggestNote.after)}: check each, then OK it or change it. Nothing is saved until you do. </>
-              : <>Suggested for {suggestNote.supplier}, to last until {fmtDate(suggestNote.after)}. </>}
+              ? <>Suggested {suggestWaiting.length} quantit{suggestWaiting.length === 1 ? 'y' : 'ies'} for {suggestNote.supplier}, arriving {fmtDate(suggestNote.arrives)} and to last until {fmtDate(suggestNote.after)}: check each, then OK it or change it. Nothing is saved until you do. </>
+              : <>Suggested for {suggestNote.supplier}, arriving {fmtDate(suggestNote.arrives)} and to last until {fmtDate(suggestNote.after)}. </>}
             {suggestNote.same > 0 && <>{suggestNote.same} line{suggestNote.same === 1 ? ' was' : 's were'} already right. </>}
             {suggestNote.none.length > 0 && <>No sales use in four weeks and no par, so nothing suggested: {suggestNote.none.join(', ')}.</>}
           </span>
@@ -770,7 +770,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       )}
       {basket && <BasketModal order={order} meta={meta} onClose={() => setBasket(false)} onApplied={reload} />}
       {suggesting && (
-        <SuggestModal suppliers={suggestSuppliers} busy={suggestBusy} error={suggestError}
+        <SuggestModal suppliers={suggestSuppliers} today={order.today} busy={suggestBusy} error={suggestError}
           onSuggest={suggestFor} onClose={() => setSuggesting(false)} />
       )}
       {switching && (() => {
@@ -906,11 +906,13 @@ function goneWords(gone) {
     : `${q.supplier_name}'s price for ${q.pack_label} has been switched off. Pick another price, or take it off.`
 }
 
-// On hand, on order and what sales used last week beside a line (inventory phase 5), in the item's units.
+// On hand, what is on its way in time (orders and transfers in), what comes later, and what sales used last
+// week beside a line (inventory phase 5), in the item's units.
 function StockLine({ stock, unit }) {
   const parts = [
     stock.on_hand == null ? 'Never counted here' : 'On hand ' + formatBase(stock.on_hand, unit),
-    stock.on_order > 0 && 'on order ' + formatBase(stock.on_order, unit),
+    stock.on_order > 0 && 'on its way ' + formatBase(stock.on_order, unit),
+    stock.on_order_later > 0 && formatBase(stock.on_order_later, unit) + ' more on order for later',
     stock.used_7d > 0 && 'sales used ' + formatBase(stock.used_7d, unit) + ' in 7 days',
   ].filter(Boolean)
   return <p className="text-xs text-muted-foreground" data-testid="order-line-stock-figures">{parts.join(' · ')}</p>
@@ -1156,57 +1158,50 @@ function AddItemModal({ order, prices, onClose, onAdd }) {
 }
 
 /**
- * A delivery day: the date button plus the supplier's next delivery days as
- * chips. `exclude` leaves a day out of the chips (the first order's day when
- * splitting).
- */
-function DeliveryDayPicker({ value, onChange, choices, min, exclude, label }) {
-  const chips = choices.filter(d => d !== exclude)
-  return (
-    <div className="space-y-2">
-      <DateButton value={value} min={min} onChange={onChange} label={label} />
-      {chips.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Their delivery days:</span>
-          {chips.map(d => {
-            const on = value === d
-            return (
-              <button key={d} type="button" aria-pressed={on} onClick={() => onChange(d)}
-                className={cn('h-11 px-3 rounded-lg border text-sm touch-manipulation',
-                  on ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted')}>
-                {fmtDate(d)}
-              </button>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/**
  * Under a picked delivery day: when to order by for it, or why the
  * supplier can't make it (deliveryDayProblem(), the API's rule). A day they
  * don't deliver, or past its cutoff, can still be placed when the person
- * says it was agreed with the supplier (`agree`, a switch); a past day
- * never. In a request (`asking`) it's only a note: the approver decides.
+ * says it was agreed with the supplier (a switch, then who agreed it
+ * there: `agreed` is null or { with }, kept on the order: agreedBody()); a
+ * past day never. A bank holiday nothing is known about is only pointed out. In a request (`asking`) it's only a note: the approver decides.
  */
 function DayCheck({ supplier: s, date, now, agreed, onAgree, asking = false }) {
   const problem = deliveryDayProblem(s, date, now, s.name)
   if (!problem) {
-    return <p className="text-xs text-muted-foreground" data-testid="day-deadline">For {fmtDate(date)}: {deadlineText(s, date, now)}</p>
+    const holiday = bankHolidayNote(s, date, s.name)
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-muted-foreground" data-testid="day-deadline">For {fmtDate(date)}: {deadlineText(s, date, now)}</p>
+        {holiday && <p className="flex items-start gap-1.5 text-sm text-amber-900" data-testid="day-holiday"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{holiday}.</p>}
+      </div>
+    )
   }
   const past = problem.code === 'past'
   return (
-    <div className={cn('rounded-lg border px-3 py-2 text-xs space-y-1', past ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900')}
+    <div className={cn('rounded-lg border px-3 py-2 text-sm space-y-1', past ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900')}
       data-testid="day-problem" data-problem={problem.code}>
       <p className="flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{problem.message}.</p>
       {!past && (asking
         ? <p>The manager agrees it with {s.name}, or picks another day, when placing it.</p>
-        : <Toggle checked={!!agreed} onChange={onAgree} label={`Agreed with ${s.name}`} />)}
+        : <>
+          <Toggle checked={!!agreed} onChange={v => onAgree(v ? { with: '' } : null)} label={`Agreed with ${s.name}`} />
+          {agreed && <AgreedWith value={agreed.with} supplierName={s.name} onChange={v => onAgree({ with: v })} />}
+        </>)}
     </div>
   )
 }
+
+/** Who at the supplier agreed a day they don't normally make (kept on the order with who said so). */
+function AgreedWith({ value, supplierName, onChange }) {
+  return (
+    <Field label={`Who agreed it at ${supplierName}? (optional)`}>
+      <input className={inputCls} value={value} maxLength={200} onChange={e => onChange(e.target.value)} placeholder="e.g. Sam, by phone" data-testid="day-agreed-with" />
+    </Field>
+  )
+}
+
+/** What the API is sent about an agreed day: agreed as DayCheck keeps it, only when the day needs agreeing. */
+const agreedBody = (agreed, problem) => (agreed && problem ? { agreed: true, agreed_with: agreed.with?.trim() || null } : {})
 
 /** Whether a day stops the action: past, or a problem nobody agreed. */
 function dayBlocked(s, date, now, agreed, asking = false) {
@@ -1299,7 +1294,7 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
   // A note never written starts as the venue's driver instructions for the
   // supplier; one a request cleared stays empty (noteFor()).
   const [opts, setOpts] = useState(() => Object.fromEntries(groups.map(g => [g.supplier.id, {
-    delivery_date: asked[g.supplier.id]?.delivery_date || g.supplier.next_delivery || order.today,
+    delivery_date: order.suggested_for?.[g.supplier.id] || asked[g.supplier.id]?.delivery_date || g.supplier.next_delivery || order.today,
     notes: noteFor(asked[g.supplier.id], g.supplier),
   }])))
   const [note, setNote] = useState(order.notes || '')
@@ -1314,7 +1309,7 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
   const openFor = sid => openPoOn(order.open_pos, sid, opts[sid].delivery_date)
   const suppliers = Object.fromEntries(Object.entries(opts).map(([sid, o]) => [sid, {
     delivery_date: o.delivery_date, notes: o.notes,
-    ...(!request && agreed[sid] && deliveryDayProblem(sById[sid], o.delivery_date, now) ? { agreed: true } : {}),
+    ...(!request ? agreedBody(agreed[sid], deliveryDayProblem(sById[sid], o.delivery_date, now)) : {}),
     ...(!request && openFor(sid) && existing[sid] ? { existing: existing[sid] } : {}),
   }]))
   const blocked = groups.some(g => dayBlocked(g.supplier, opts[g.supplier.id].delivery_date, now, agreed[g.supplier.id], request))
@@ -1387,7 +1382,7 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
                 <DeliveryDayPicker value={opts[s.id].delivery_date} min={order.today} choices={deliveryDateChoices(s)}
                   onChange={d => {
                     set(s.id, 'delivery_date', d)
-                    setAgreed(a => ({ ...a, [s.id]: false }))
+                    setAgreed(a => ({ ...a, [s.id]: null }))
                     setExisting(x => ({ ...x, [s.id]: undefined }))
                   }} label={`Delivery date for ${s.name}`} />
               </div>
@@ -1454,7 +1449,7 @@ function SplitRequestModal({ order, groups, onClose, onSplit }) {
       lines: groups.flatMap(g => g.lines.filter(l => moved(l) > 0).map(l => ({ item_id: l.it.item_id, qty: moved(l) }))),
       suppliers: Object.fromEntries(moving.map(g => [g.supplier.id, {
         delivery_date: days[g.supplier.id],
-        ...(agreed[g.supplier.id] && deliveryDayProblem(g.supplier, days[g.supplier.id], now) ? { agreed: true } : {}),
+        ...agreedBody(agreed[g.supplier.id], deliveryDayProblem(g.supplier, days[g.supplier.id], now)),
       }])),
     }),
     onSuccess: res => onSplit(res, [...new Set(moving.map(g => days[g.supplier.id]))].sort()),
@@ -1500,7 +1495,7 @@ function SplitRequestModal({ order, groups, onClose, onSplit }) {
               <div className="border-t pt-2 space-y-1">
                 <p className="text-sm font-medium">Second order from {s.name}</p>
                 <DeliveryDayPicker value={days[s.id]} min={order.today} choices={deliveryDateChoices(s, 8)} exclude={first}
-                  onChange={d => { setDays(x => ({ ...x, [s.id]: d })); setAgreed(a => ({ ...a, [s.id]: false })) }} label={`Second delivery date for ${s.name}`} />
+                  onChange={d => { setDays(x => ({ ...x, [s.id]: d })); setAgreed(a => ({ ...a, [s.id]: null })) }} label={`Second delivery date for ${s.name}`} />
                 {days[s.id] === first
                   ? <p className="text-xs text-amber-800">Pick another day than this order's.</p>
                   : <DayCheck supplier={s} date={days[s.id]} now={now} agreed={agreed[s.id]} onAgree={v => setAgreed(a => ({ ...a, [s.id]: v }))} />}
@@ -1770,7 +1765,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
   const changeDate = d => {
     if (!d || d === po.delivery_date) return
     const problem = deliveryDayProblem(po, d, nowAt(po.timezone), po.supplier_name)
-    if (problem) setDateAsk({ date: d, problem })
+    if (problem) setDateAsk({ date: d, problem, with: '' })
     else patch.mutate({ delivery_date: d })
   }
   const saveQty = useMutation({
@@ -1864,16 +1859,27 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
             dateAsk.problem.code === 'past' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900')}
             data-testid="po-date-problem" data-problem={dateAsk.problem.code}>
             <p className="flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{dateAsk.problem.message}.</p>
+            {dateAsk.problem.code !== 'past' && (
+              <AgreedWith value={dateAsk.with} supplierName={po.supplier_name} onChange={v => setDateAsk(a => ({ ...a, with: v }))} />
+            )}
             <div className="flex flex-wrap gap-2">
               {dateAsk.problem.code !== 'past' && (
                 <button type="button" className={btn.primary} disabled={patch.isPending} data-testid="po-date-agreed"
-                  onClick={() => patch.mutate({ delivery_date: dateAsk.date, agreed: true })}>
+                  onClick={() => patch.mutate({ delivery_date: dateAsk.date, ...agreedBody(dateAsk, dateAsk.problem) })}>
                   {patch.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Agreed with {po.supplier_name}: move it to {fmtDate(dateAsk.date)}
                 </button>
               )}
               <button type="button" className={btn.outline} onClick={() => setDateAsk(null)}>Keep {fmtDate(po.delivery_date)}</button>
             </div>
           </div>
+        )}
+        {!dateAsk && po.day_agreed_at && (
+          <p className="text-sm text-muted-foreground" data-testid="po-day-agreed">
+            {po.day_agreed_for}. {po.day_agreed_by || 'Someone'} said it was agreed{po.day_agreed_with ? ` with ${po.day_agreed_with}` : ''} on {when(po.day_agreed_at)}.
+          </p>
+        )}
+        {!dateAsk && open && bankHolidayNote(po, po.delivery_date, po.supplier_name) && (
+          <p className="text-sm text-amber-900" data-testid="po-day-holiday">{bankHolidayNote(po, po.delivery_date, po.supplier_name)}.</p>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <PoStatusBadge status={po.status} big />
@@ -2262,7 +2268,7 @@ function SplitPoModal({ po, onClose, onSplit }) {
   const api = useApi()
   const [move, setMove] = useState({})
   const [day, setDay] = useState(() => po.delivery_choices.find(d => d > po.delivery_date) || addDays(po.delivery_date, 1))
-  const [agreed, setAgreed] = useState(false)
+  const [agreed, setAgreed] = useState(null)
   const now = nowAt(po.timezone)
   const moved = l => Number(move[l.id]) || 0
   const any = po.lines.some(l => moved(l) > 0)
@@ -2277,7 +2283,7 @@ function SplitPoModal({ po, onClose, onSplit }) {
     mutationFn: () => api.post(`/purchasing/pos/${po.id}/split`, {
       lines: po.lines.filter(l => moved(l) > 0).map(l => ({ id: l.id, qty: moved(l) })),
       delivery_date: day,
-      ...(agreed && deliveryDayProblem(po, day, now) ? { agreed: true } : {}),
+      ...agreedBody(agreed, deliveryDayProblem(po, day, now)),
     }),
     onSuccess: onSplit,
   })
@@ -2319,7 +2325,7 @@ function SplitPoModal({ po, onClose, onSplit }) {
       <div className="space-y-1">
         <p className="text-sm font-medium">Second order's delivery <span className="font-normal text-muted-foreground">(this one: {fmtDate(po.delivery_date)})</span></p>
         <DeliveryDayPicker value={day} min={po.today} choices={po.delivery_choices || []} exclude={po.delivery_date}
-          onChange={d => { setDay(d); setAgreed(false) }} label="Second delivery date" />
+          onChange={d => { setDay(d); setAgreed(null) }} label="Second delivery date" />
         {sameDay
           ? <p className="text-xs text-amber-800">Pick another day than this order's.</p>
           : <DayCheck supplier={settings} date={day} now={now} agreed={agreed} onAgree={setAgreed} />}

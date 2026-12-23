@@ -88,17 +88,26 @@ export function Section() {
       <P>
         One rule, <Mono>deliveryDayProblem(settings, date, now, name)</Mono> in{' '}
         <Mono>shared/procurement.js</Mono>, used by the screens and the API: <Mono>past</Mono> (before the
-        venue's today), <Mono>not_delivery_day</Mono> (the supplier lists delivery days and this isn't
+        venue's today), <Mono>closed</Mono> (<Mono>supplierClosedOn()</Mono>: one of the supplier&apos;s{' '}
+        <Mono>supplier_closures</Mono>, or a bank holiday when <Mono>suppliers.no_bank_holidays</Mono>, migration 407;
+        the holidays are <Mono>bankHolidayOn()</Mono> in <Mono>shared/holidays.js</Mono>, the sales forecast&apos;s
+        rule), <Mono>not_delivery_day</Mono> (the supplier lists delivery days and this isn't
         one) or <Mono>late</Mono> (the order deadline has passed: <Mono>orderDeadline()</Mono> = the date
         minus <Mono>lead_days</Mono>, at the cutoff, or the end of that day without one; at the cutoff
         minute it has passed). <Mono>deadlineText()</Mono> words it ("order by 18:00 today"); a shared test
         checks that <Mono>nextDeliveryDate()</Mono> is always the first day from today with no problem.
         The API's <Mono>checkDeliveryDay()</Mono> (<Mono>routes/purchasing.js</Mono>) runs on submit
         (each supplier's day, a request's wanted day included), <Mono>PATCH /pos/:id</Mono> (a new date),
-        and both splits: a past day is always refused; the other two pass when the body says{' '}
+        and both splits: a past day is always refused; the others pass when the body says{' '}
         <Mono>agreed: true</Mono> (per supplier in <Mono>suppliers</Mono>, at the top level on PO routes),
         else 422 code <Mono>delivery_day</Mono> with <Mono>problem</Mono>, <Mono>supplier_id</Mono>,{' '}
-        <Mono>delivery_date</Mono>. <Mono>/request</Mono> only refuses past days (the approver decides).
+        <Mono>delivery_date</Mono>. What was agreed is kept on the purchase order (<Mono>day_agreed_by</Mono>,{' '}
+        <Mono>day_agreed_at</Mono>, <Mono>day_agreed_with</Mono> from <Mono>agreed_with</Mono>, and{' '}
+        <Mono>day_agreed_for</Mono>, the problem&apos;s words) and cleared when it moves to an ordinary day.{' '}
+        <Mono>nextDeliveryDate()</Mono> and <Mono>deliveryDateChoices()</Mono> skip days the supplier is closed
+        (<Mono>deliversOn()</Mono>); <Mono>bankHolidayNote()</Mono> only warns where the switch is off.{' '}
+        <Mono>PUT /api/suppliers/:id/closures</Mono> <Mono>{'{ closures: [{ date_from, date_to, note }] }'}</Mono>{' '}
+        replaces the list (Purchasing setup Manage). <Mono>/request</Mono> only refuses past days (the approver decides).
         Orders and PO detail carry <Mono>timezone</Mono> (and POs <Mono>cutoff_time</Mono> /{' '}
         <Mono>lead_days</Mono>) so the admin's <Mono>DayCheck</Mono> can show the same result before
         anything is sent; Pepper's place, split and change tools take <Mono>agreed_with_supplier</Mono>.
@@ -763,15 +772,17 @@ export function Section() {
         active items and the lines added, each on the price it is pinned to or the venue&apos;s usual one (a line whose
         pinned price is switched off is left out), with the list&apos;s par at the venue; the stock area&apos;s{' '}
         <Mono>suggestFor()</Mono> (<Mono>services/stockForecastSvc.js</Mono>, the rule <Mono>shared/forecast.js</Mono>)
-        works each out, the order&apos;s own purchase orders left out of on order. Each line with a suggestion (forecast
-        or par) is kept on <Mono>supply_order_lines</Mono>: <Mono>suggested_qty</Mono> (packs of{' '}
-        <Mono>suggestion_quote_id</Mono>), <Mono>suggested_base</Mono>, <Mono>suggestion_basis</Mono>,{' '}
-        <Mono>forecast_base</Mono>, <Mono>window_from</Mono> / <Mono>window_to</Mono>, the working in{' '}
-        <Mono>suggestion</Mono> (jsonb), <Mono>suggested_at</Mono> / <Mono>suggested_by</Mono> (the person as the stock
-        documents keep them: the stock area&apos;s <Mono>stockPerson()</Mono>, the PIN person on a shared device), the
-        latest one per line.
-        A line Suggest makes is inserted with qty 0 and no pinned price; an existing line&apos;s{' '}
-        <Mono>qty</Mono> and <Mono>quote_id</Mono> are never touched. The reply is sent after the transaction commits.
+        works each out, the order&apos;s own purchase orders left out of what is on its way. Every suggestion (forecast
+        or par) is a row of <Mono>supply_order_suggestions</Mono> (migration 407): <Mono>qty</Mono> (packs of{' '}
+        <Mono>quote_id</Mono>), <Mono>qty_base</Mono>, <Mono>basis</Mono>, <Mono>forecast_base</Mono>,{' '}
+        <Mono>supplier_id</Mono>, <Mono>delivery_date</Mono>, <Mono>window_from</Mono> / <Mono>window_to</Mono>, the{' '}
+        <Mono>working</Mono> (jsonb), <Mono>suggested_at</Mono> / <Mono>suggested_by</Mono> (the stock
+        area&apos;s <Mono>stockPerson()</Mono>, the PIN person on a shared device); the last on a line is{' '}
+        <Mono>latest</Mono> (one a line, a unique index), and the same answer asked again the same day replaces it. The
+        order&apos;s lines are never touched. Placing keeps <Mono>supply_order_lines.placed_qty</Mono> and{' '}
+        <Mono>placed_base</Mono> (after <Mono>fitQty()</Mono>), and <Mono>addToPo()</Mono> keeps what it added to a line
+        in <Mono>purchase_order_lines.added_qty</Mono> (a split shares it out), so the report tells each order&apos;s part.
+        The reply is sent after the transaction commits.
       </P>
       <P>
         <Mono>loadOrder()</Mono> gives each line its kept <Mono>suggestion</Mono> (<Mono>keptSuggestion()</Mono>:
@@ -785,10 +796,14 @@ export function Section() {
         <Mono>setQuote()</Mono>, which saves the amount on another price, and the server&apos;s lines after a basket or
         a split), as Pepper&apos;s quantities are kept; Put back restores the quantities before
         (<Mono>putBackQuantities()</Mono>), which the server has. A kept suggestion&apos;s Use is in the line&apos;s
-        own packs (<Mono>suggestionPacks()</Mono>: the suggestion was in packs of <Mono>suggestion_quote_id</Mono>).
+        own packs (<Mono>suggestionPacks()</Mono>: the suggestion was in packs of its <Mono>quote_id</Mono>).
         The Suggest modal names the day the server works out for: the order&apos;s asked delivery day when today or
         later, else the next delivery. Placing and sending for approval wait while any is marked. The report subject{' '}
-        <Mono>stock.suggestions</Mono> reads the kept columns (see Stock).
+        <Mono>stock.suggestions</Mono> reads the kept rows (see Stock). <Mono>loadOrder()</Mono>&apos;s{' '}
+        <Mono>suggested_for</Mono> (supplier id to the day last suggested for, today or later) is where the review
+        starts; its lines&apos; <Mono>stock.on_order</Mono> is what arrives before the delivery after the line&apos;s day
+        (<Mono>loadIncoming()</Mono> with <Mono>arrivingBefore()</Mono>, transfers in included) and{' '}
+        <Mono>on_order_later</Mono> the rest: up to par takes only the first off.
       </P>
       <H3>Returns and credit notes (inventory phase 9b, migration 321)</H3>
       <P>

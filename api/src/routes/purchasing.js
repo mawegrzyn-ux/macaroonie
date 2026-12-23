@@ -62,7 +62,8 @@ import {
   PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
 } from '../../../shared/procurement.js'
 import { loadStockOnHand, stockPerson } from '../services/stockSvc.js'
-import { suggestFor } from '../services/stockForecastSvc.js'
+import { suggestFor, loadIncoming } from '../services/stockForecastSvc.js'
+import { deliveryAfter, arrivingBefore } from '../../../shared/forecast.js'
 import { venueToday } from '../services/stockUsageSvc.js'
 import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
@@ -212,13 +213,25 @@ async function ownPo(tx, tenantId, id, { lock = false } = {}) {
  * rule the screens show): a past day always; a day they don't deliver, or
  * whose order deadline has passed, unless the person says it was agreed
  * with the supplier (`agreed`). s: loadSuppliersForVenue()'s supplier.
+ * -> the problem that was agreed, or null when the day needed no agreeing.
  */
 function checkDeliveryDay(s, date, now, agreed) {
   const p = deliveryDayProblem(s, date, now, s.name)
-  if (!p || (p.code !== 'past' && agreed)) return
+  if (!p) return null
+  if (p.code !== 'past' && agreed) return p
   throw httpError(422, p.code === 'past' ? p.message : `${p.message}. Pick another day, or say it was agreed with ${s.name}.`,
     { code: 'delivery_day', problem: p.code, supplier_id: s.id, delivery_date: date })
 }
+
+/**
+ * What is kept on a purchase order about its delivery day (migration 407):
+ * who said it was agreed, when, who agreed it at the supplier, and what was
+ * agreed to (checkDeliveryDay()'s problem); all empty for an ordinary day.
+ */
+const dayAgreed = (problem, by, name) => ({
+  day_agreed_by: problem ? by : null, day_agreed_at: problem ? new Date() : null,
+  day_agreed_with: problem ? name || null : null, day_agreed_for: problem ? problem.message : null,
+})
 
 /** Moving part of a line to another order must leave both parts orderable (splitProblem()). */
 function checkSplitQty(name, total, moved, quote) {
@@ -318,12 +331,22 @@ async function loadOrder(tx, tenantId, order, who) {
   const venue = await loadVenue(tx, tenantId, order.venue_id)
   const listed = order.list_id ? await listItems(tx, tenantId, order.list_id) : []
   const lines = await tx`
-    SELECT item_id, quote_id, qty::float8 AS qty,
-           suggested_qty::float8 AS suggested_qty, suggested_base::float8 AS suggested_base, suggestion_quote_id,
-           suggestion_basis, window_to::text AS window_to, suggestion, suggested_at, suggested_by
-      FROM supply_order_lines
+    SELECT item_id, quote_id, qty::float8 AS qty FROM supply_order_lines
      WHERE order_id = ${order.id} AND tenant_id = ${tenantId}
   `
+  // What Suggest last proposed for each line, and the day each supplier was last suggested for.
+  const suggestions = who.stock ? await tx`
+    SELECT item_id, quote_id, supplier_id, basis, qty::float8 AS qty, qty_base::float8 AS qty_base,
+           delivery_date::text AS delivery_date, window_to::text AS window_to, working, suggested_at, suggested_by
+      FROM supply_order_suggestions
+     WHERE order_id = ${order.id} AND tenant_id = ${tenantId} AND latest
+     ORDER BY suggested_at
+  ` : []
+  const suggestionBy = new Map(suggestions.map(s => [s.item_id, s]))
+  // (one made before the order was last sent for approval gives way to the day asked for then).
+  const suggestedFor = Object.fromEntries(suggestions
+    .filter(s => s.supplier_id && !(order.requested_at && new Date(s.suggested_at) < new Date(order.requested_at)))
+    .map(s => [s.supplier_id, s.delivery_date]))
   const lineBy = new Map(lines.map(l => [l.item_id, l]))
   const now = venueNow(venue)
   const listedIds = new Set(listed.map(i => i.item_id))
@@ -353,13 +376,22 @@ async function loadOrder(tx, tenantId, order, who) {
      ORDER BY l.item_id, po.created_at DESC
   ` : []
   const lastBy = new Map(last.map(l => [l.item_id, l]))
-  const stock = await orderStock(tx, tenantId, venue, order, ids, now.date)
+  const supplierIds = [...new Set([...quotes.values()].flat().map(q => q.supplier_id))]
+  const suppliers = supplierIds.length ? await loadSuppliersForVenue(tx, tenantId, venue, supplierIds) : {}
+  // The day each supplier's order is for: the one last suggested for, the one it asks for, else its next delivery.
+  const dayFor = sid => [suggestedFor[sid], order.supplier_options?.[sid]?.delivery_date].find(d => d && d >= now.date) || suppliers[sid]?.next_delivery || null
+  // What is on its way counts when it comes before the delivery after that one.
+  const afterOf = id => {
+    const line = lineBy.get(id)
+    const q = (quotes.get(id) || []).find(x => x.id === line?.quote_id) || picks.get(id)?.quote
+    const day = q && suppliers[q.supplier_id] ? dayFor(q.supplier_id) : null
+    return day ? deliveryAfter(suppliers[q.supplier_id], day) : null
+  }
+  const stock = await orderStock(tx, tenantId, venue, order, ids, now.date, afterOf)
   // Up to par takes what is on hand off the par, and on hand needs Stock view: without it this form orders
   // the par as it is (par_mode 'order'), so par_packs, Fill to par, the Par button and Pepper's fill_to_par
   // all fill the one figure, and none of them tells what is on hand. par_mode_venue is the venue's own.
   const parMode = who.stock ? stock.mode : 'order'
-  const supplierIds = [...new Set([...quotes.values()].flat().map(q => q.supplier_id))]
-  const suppliers = supplierIds.length ? await loadSuppliersForVenue(tx, tenantId, venue, supplierIds) : {}
   const [list] = order.list_id ? await tx`SELECT name FROM order_lists WHERE id = ${order.list_id} AND tenant_id = ${tenantId}` : []
   // Purchase orders still open at the venue from these suppliers, so placing
   // can ask first when one is already going for the same day.
@@ -399,7 +431,7 @@ async function loadOrder(tx, tenantId, order, who) {
       ...(asked ? { requested_qty: Number(asked[r.item_id]?.qty ?? 0) } : {}),
       last: lastBy.get(r.item_id) || null,
       // What Suggest last proposed for the line (inventory phase 9a): it reads on hand, so Stock view only.
-      ...(who.stock && line?.suggested_at ? { suggestion: keptSuggestion(line) } : {}),
+      ...(suggestionBy.has(r.item_id) ? { suggestion: keptSuggestion(suggestionBy.get(r.item_id)) } : {}),
     }
   })
   return {
@@ -408,6 +440,8 @@ async function loadOrder(tx, tenantId, order, who) {
     updated_at: order.updated_at, submitted_at: order.submitted_at, submitted_by: order.submitted_by,
     requested_by: order.requested_by, requested_at: order.requested_at,
     supplier_options: order.supplier_options || {},
+    // The day Suggest was last asked about for each supplier, while it can still come: where placing starts.
+    suggested_for: Object.fromEntries(Object.entries(suggestedFor).filter(([, d]) => d >= now.date)),
     returned_by: order.returned_by, returned_at: order.returned_at, return_note: order.return_note,
     split_from: order.split_from,
     show_prices: prices, today: now.date, timezone: venue.timezone || 'Europe/London',
@@ -423,25 +457,19 @@ async function loadOrder(tx, tenantId, order, who) {
  * The stock beside each line of an order (inventory phase 5, docs/INVENTORY.md
  * 9): on hand at the venue now (stockOnHand() through the stock area's
  * loadStockOnHand(): the last approved count, deliveries, waste, transfers
- * and sales since), on order (placed purchase orders not yet received there,
- * to_send or sent, this order's own left out), used by sales over the last 7
+ * and sales since), on order (placed purchase orders and transfers in not yet
+ * received there, loadIncoming(), this order's own left out) in time, before
+ * the delivery after the one the line is for (afterOf(itemId)), and what comes
+ * later apart, used by sales over the last 7
  * days (stock_usage_days), all in the item's base unit; and the venue's par
  * mode (parModeOf(): its setting, else up to par once it has an approved
  * count). { mode, setting, counted, of(itemId) -> { on_hand, counted_at,
- * on_order, used_7d } }.
+ * on_order, on_order_later, used_7d } }.
  */
-async function orderStock(tx, tenantId, venue, order, ids, today) {
-  const [hand, onOrder, used, [setting], [counted]] = await Promise.all([
+async function orderStock(tx, tenantId, venue, order, ids, today, afterOf) {
+  const [hand, incoming, used, [setting], [counted]] = await Promise.all([
     ids.length ? loadStockOnHand(tx, tenantId, { venueIds: [venue.id], itemIds: ids }) : [],
-    ids.length ? tx`
-      SELECT pl.item_id, sum(pl.qty * pl.pack_base_qty)::float8 AS qty
-        FROM purchase_order_lines pl
-        JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
-        JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
-       WHERE pl.tenant_id = ${tenantId} AND po.venue_id = ${venue.id} AND po.status IN ('to_send', 'sent') AND NOT po.no_order
-         AND pl.item_id = ANY(${ids}::uuid[]) AND pl.qty > 0 AND pl.pack_base_qty > 0 AND pl.base_unit = i.base_unit
-         AND po.supply_order_id IS DISTINCT FROM ${order.id}
-       GROUP BY pl.item_id` : [],
+    loadIncoming(tx, tenantId, venue.id, ids, { exceptOrderId: order.id }),
     ids.length ? tx`
       SELECT item_id, sum(qty_base)::float8 AS qty FROM stock_usage_days
        WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id} AND item_id = ANY(${ids}::uuid[])
@@ -451,24 +479,23 @@ async function orderStock(tx, tenantId, venue, order, ids, today) {
     tx`SELECT EXISTS (SELECT 1 FROM stock_counts WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id} AND status = 'approved') AS yes`,
   ])
   const handOf = new Map(hand.map(h => [h.item_id, h]))
-  const orderOf = new Map(onOrder.map(r => [r.item_id, r.qty]))
   const usedOf = new Map(used.map(r => [r.item_id, r.qty]))
   const mode = parModeOf(setting?.par_mode ?? null, !!counted?.yes)
   return {
     mode, setting: setting?.par_mode ?? null, counted: !!counted?.yes,
     of: id => ({
       on_hand: handOf.get(id)?.on_hand ?? null, counted_at: handOf.get(id)?.counted_at ?? null,
-      on_order: Math.round((orderOf.get(id) || 0) * 10000) / 10000, used_7d: Math.round((usedOf.get(id) || 0) * 10000) / 10000,
+      ...(({ in_time, later }) => ({ on_order: in_time, on_order_later: later }))(arrivingBefore(incoming.get(id), afterOf(id))), used_7d: Math.round((usedOf.get(id) || 0) * 10000) / 10000,
     }),
   }
 }
 
-/** A line's kept suggestion as the order form shows it. */
+/** A line's latest suggestion (supply_order_suggestions) as the order form shows it. */
 function keptSuggestion(l) {
-  const w = l.suggestion || {}
+  const w = l.working || {}
   return {
-    qty: l.suggested_qty, base: l.suggested_base, quote_id: l.suggestion_quote_id, basis: l.suggestion_basis,
-    after: l.window_to, at: l.suggested_at, by: l.suggested_by,
+    qty: l.qty, base: l.qty_base, quote_id: l.quote_id, basis: l.basis,
+    arrives: l.delivery_date, after: l.window_to, at: l.suggested_at, by: l.suggested_by,
     summary: w.summary || null, words: w.words || [], pack_label: w.pack_label || null,
   }
 }
@@ -646,6 +673,8 @@ async function poDetail(tx, tenantId, id, prices) {
       city: venue.city ?? null, postcode: venue.postcode ?? null, phone: venue.phone ?? null,
     },
     delivery_days: s?.delivery_days ?? [],
+    closures: s?.closures ?? [],
+    no_bank_holidays: !!s?.no_bank_holidays,
     cutoff_time: s?.cutoff_time ?? null,
     lead_days: s?.lead_days ?? 1,
     next_delivery: s?.next_delivery ?? null,
@@ -751,8 +780,10 @@ async function addToPo(tx, tenantId, po, venue, lines, note) {
     const q = l.quote
     const have = onOrder.get(q.id)
     if (have) {
+      const before = have.qty
       have.qty = fitQty(have.qty + l.qty, q)
-      await tx`UPDATE purchase_order_lines SET qty = ${have.qty} WHERE id = ${have.id} AND tenant_id = ${tenantId}`
+      // added_qty: how much of the line another restaurant order brought (the Suggested orders report tells them apart).
+      await tx`UPDATE purchase_order_lines SET qty = ${have.qty}, added_qty = added_qty + ${have.qty - before} WHERE id = ${have.id} AND tenant_id = ${tenantId}`
       continue
     }
     const [added] = await tx`
@@ -761,7 +792,7 @@ async function addToPo(tx, tenantId, po, venue, lines, note) {
         category_name: l.item.category_name ?? null, storage: l.item.storage || 'ambient', base_unit: l.item.base_unit,
         supplier_code: q.supplier_code ?? null, product_name: q.product_name ?? null,
         pack_label: packLabel(q), pack_base_qty: Number(q.pack_base_qty),
-        price: quotePrice(q, venue.id), vat_rate: Number(q.vat_rate ?? 0), qty: fitQty(l.qty, q), sort_order: sort++,
+        price: quotePrice(q, venue.id), vat_rate: Number(q.vat_rate ?? 0), qty: fitQty(l.qty, q), added_qty: fitQty(l.qty, q), sort_order: sort++,
       })}
       RETURNING id, quote_id, qty::float8 AS qty
     `
@@ -815,7 +846,8 @@ export const SuggestBody = z.object({
 }).strict()
 
 // agreed: the person says the supplier agreed to a day they don't deliver,
-// or one past its order deadline (checkDeliveryDay()).
+// one past its order deadline or one they are closed (checkDeliveryDay());
+// agreed_with: who agreed it there. Both are kept on the purchase order.
 // existing: what to do when the venue already has an open purchase order
 // from that supplier for the same day (409 po_exists): add these lines to
 // it (only while it hasn't been sent), or place a separate order anyway.
@@ -824,6 +856,7 @@ const SubmitBody = z.object({
     delivery_date: date.optional(),
     notes:         optText(2000),
     agreed:        z.boolean().optional(),
+    agreed_with:   optText(200),
     existing:      z.enum(['add', 'separate']).optional(),
   })).optional(),
 })
@@ -850,6 +883,7 @@ const SplitPoBody = z.object({
   delivery_date: date,
   notes:         optText(2000),
   agreed:        z.boolean().optional(),
+  agreed_with:   optText(200),
 })
 
 const invoiceIdx = z.number().int().min(0).max(1000)
@@ -1562,9 +1596,11 @@ export default async function purchasingRoutes(app) {
   // Suggest quantities for one supplier's lines (inventory phase 9a,
   // docs/INVENTORY.md 9): the forecast use until the delivery after next plus
   // the buffer, less on hand and on order, in packs up to the price's minimum
-  // and steps (suggestFor(), shared/forecast.js). Each suggestion is kept on
-  // its line (suggested_qty, the working), the latest one per line, so it can
-  // be judged against what is ordered; the line's quantity changes only when
+  // and steps (suggestFor(), shared/forecast.js). Every suggestion is kept
+  // (supply_order_suggestions, with its working; the last one per line is
+  // `latest`), so it can be judged against what is placed and received; one
+  // asked again the same day with the same answer replaces the last, so
+  // tapping twice isn't two suggestions. The line's quantity changes only when
   // the person OKs it or types over it (PUT /orders/:id/lines). Lines with no
   // sales history and no par get no suggestion. Needs the right to change
   // the order and Stock view (it reads what is on hand).
@@ -1595,22 +1631,29 @@ export default async function purchasingRoutes(app) {
       const s = await suggestFor(tx, req.tenantId, { venue, supplier, items, deliveryDate, orderId: o.id })
       const at = new Date()
       const kept = s.lines.filter(l => l.qty != null && (l.basis === 'forecast' || l.basis === 'par'))
+      const last = new Map((await tx`
+        SELECT id, item_id, quote_id, qty_base::float8 AS qty_base, delivery_date::text AS delivery_date, window_from::text AS window_from,
+               window_to::text AS window_to
+          FROM supply_order_suggestions WHERE order_id = ${o.id} AND tenant_id = ${req.tenantId} AND latest
+      `).map(r => [r.item_id, r]))
       for (const l of kept) {
         const working = {
-          summary: l.summary, words: l.words, pack_label: l.pack_label, on_hand: l.on_hand, on_order: l.on_order,
+          summary: l.summary, words: l.words, pack_label: l.pack_label, on_hand: l.on_hand, on_order: l.on_order, other_base: l.other_base,
           buffer_pct: l.buffer_pct, buffer_base: l.buffer_base, target_base: l.target_base, need_base: l.need_base,
           pack_base_qty: l.pack_base_qty, raised: l.raised, par_base: l.par_base, next_delivery: s.next_delivery, days: l.days,
         }
+        const was = last.get(l.item_id)
+        const again = was && was.quote_id === l.quote_id && Math.abs(was.qty_base - l.suggested_base) < 1e-6 &&
+          was.delivery_date === s.next_delivery && was.window_from === s.window.from && was.window_to === s.after
+        if (again) await tx`DELETE FROM supply_order_suggestions WHERE id = ${was.id} AND tenant_id = ${req.tenantId}`
+        else if (was) await tx`UPDATE supply_order_suggestions SET latest = false WHERE id = ${was.id} AND tenant_id = ${req.tenantId}`
         await tx`
-          INSERT INTO supply_order_lines (order_id, item_id, tenant_id, quote_id, qty, suggested_qty, suggested_base, suggestion_quote_id,
-                                          suggestion_basis, forecast_base, window_from, window_to, suggestion, suggested_at, suggested_by)
-          VALUES (${o.id}, ${l.item_id}, ${req.tenantId}, NULL, 0, ${l.qty}, ${l.suggested_base}, ${l.quote_id}, ${l.basis},
-                  ${l.forecast_base}, ${s.window.from}, ${s.after}, ${tx.json(working)}, ${at}, ${suggestedBy})
-          ON CONFLICT (order_id, item_id) DO UPDATE
-            SET suggested_qty = EXCLUDED.suggested_qty, suggested_base = EXCLUDED.suggested_base,
-                suggestion_quote_id = EXCLUDED.suggestion_quote_id, suggestion_basis = EXCLUDED.suggestion_basis,
-                forecast_base = EXCLUDED.forecast_base, window_from = EXCLUDED.window_from, window_to = EXCLUDED.window_to,
-                suggestion = EXCLUDED.suggestion, suggested_at = EXCLUDED.suggested_at, suggested_by = EXCLUDED.suggested_by
+          INSERT INTO supply_order_suggestions ${tx({
+            tenant_id: req.tenantId, order_id: o.id, item_id: l.item_id, quote_id: l.quote_id, supplier_id: b.supplier_id,
+            basis: l.basis, qty: l.qty, qty_base: l.suggested_base, forecast_base: l.forecast_base,
+            delivery_date: s.next_delivery, window_from: s.window.from, window_to: s.after,
+            working: tx.json(working), suggested_at: at, suggested_by: suggestedBy,
+          })}
         `
       }
       if (kept.length) await tx`UPDATE supply_orders SET updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId}`
@@ -1873,7 +1916,7 @@ export default async function purchasingRoutes(app) {
         const deliveryDate = opt.delivery_date || s.next_delivery
         // The day asked for may have gone past its cutoff since: the approver
         // agrees it with the supplier or picks another.
-        checkDeliveryDay(s, deliveryDate, now, sent.agreed)
+        const agreed = dayAgreed(checkDeliveryDay(s, deliveryDate, now, sent.agreed), who.by, sent.agreed_with)
         const notes = Object.prototype.hasOwnProperty.call(opt, 'notes') ? opt.notes : s.driver_instructions ?? null
         const lines = group.map(l => ({ item: l.item, quote: l.quote, qty: fitQty(l.qty, l.quote) }))
         const open = await openPoFor(tx, req.tenantId, venue.id, sid, deliveryDate)
@@ -1887,6 +1930,10 @@ export default async function purchasingRoutes(app) {
               { code: 'po_sent', supplier_id: sid, po_id: open.id })
           }
           await addToPo(tx, req.tenantId, open, venue, lines, notes)
+          // The day agreed for these lines, kept on the order they joined (an earlier agreement stands).
+          if (agreed.day_agreed_by) {
+            await tx`UPDATE purchase_orders SET ${tx(agreed)} WHERE id = ${open.id} AND tenant_id = ${req.tenantId} AND day_agreed_at IS NULL`
+          }
           const [after] = await tx`SELECT subtotal::float8 AS subtotal FROM purchase_orders WHERE id = ${open.id} AND tenant_id = ${req.tenantId}`
           pos.push({ id: open.id, supplier: s, subtotal: after.subtotal })
           added.push(open.id)
@@ -1894,13 +1941,20 @@ export default async function purchasingRoutes(app) {
         }
         const po = await createPurchaseOrder(tx, req.tenantId, {
           venue, supplier: s, deliveryDate, notes, lines,
-          supplyOrderId: o.id, createdBy: by(req), requestedBy: o.status === 'requested' ? o.requested_by : null,
+          supplyOrderId: o.id, createdBy: by(req), requestedBy: o.status === 'requested' ? o.requested_by : null, agreed,
         })
         pos.push({ id: po.id, supplier: s, subtotal: Number(po.subtotal) })
       }
       if (conflicts.length) {
         const said = conflicts.map(c => `${suppliers[c.supplier_id].name} already has ${poNumberLabel(c.po_number)} for that day (${c.po_status === 'to_send' ? 'not sent yet' : 'sent'})`)
         throw httpError(409, `${said.join('. ')}. Add to it, or place a separate order.`, { code: 'po_exists', conflicts })
+      }
+      // What went on the purchase orders for each line, after minimums and steps: what a suggestion is judged by.
+      for (const l of [...groups.values()].flat()) {
+        const placed = fitQty(l.qty, l.quote)
+        await tx`
+          UPDATE supply_order_lines SET placed_qty = ${placed}, placed_base = ${placed * Number(l.quote.pack_base_qty)}
+           WHERE order_id = ${o.id} AND item_id = ${l.item_id} AND tenant_id = ${req.tenantId}`
       }
       await tx`
         UPDATE supply_orders SET status = 'submitted', submitted_at = now(), submitted_by = ${by(req)},
@@ -1957,8 +2011,12 @@ export default async function purchasingRoutes(app) {
   app.patch('/pos/:id', { preHandler: canOrderOrApprove }, async req => {
     const { agreed, ...b } = z.object({
       delivery_date: date.optional(), notes: optText(2000), supplier_ref: optText(100), agreed: z.boolean().optional(),
+      agreed_with: optText(200),
     }).parse(req.body || {})
+    const agreedWith = b.agreed_with
+    delete b.agreed_with
     const prices = await showPrices(req)
+    const me = (await stockPerson(req)).by
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       if (po.status === 'cancelled') throw httpError(409, 'This order has been cancelled')
@@ -1970,7 +2028,7 @@ export default async function purchasingRoutes(app) {
         if (b.delivery_date !== day) {
           const venue = await loadVenue(tx, req.tenantId, po.venue_id)
           const s = (await loadSuppliersForVenue(tx, req.tenantId, venue, [po.supplier_id]))[po.supplier_id]
-          checkDeliveryDay(s, b.delivery_date, venueNow(venue), agreed)
+          Object.assign(b, dayAgreed(checkDeliveryDay(s, b.delivery_date, venueNow(venue), agreed), me, agreedWith))
         } else delete b.delivery_date
       }
       const fields = Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined))
@@ -2134,6 +2192,7 @@ export default async function purchasingRoutes(app) {
   app.post('/pos/:id/split', { preHandler: canApprove }, async req => {
     const b = SplitPoBody.parse(req.body || {})
     const prices = await showPrices(req)
+    const me = (await stockPerson(req)).by
     const made = await withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       if (!['to_send', 'sent'].includes(po.status)) throw httpError(409, 'Only an order that hasn\'t arrived can be split')
@@ -2141,7 +2200,7 @@ export default async function purchasingRoutes(app) {
       const [{ day }] = await tx`SELECT delivery_date::text AS day FROM purchase_orders WHERE id = ${po.id} AND tenant_id = ${req.tenantId}`
       if (b.delivery_date === day) throw httpError(422, 'The second order must be for another day than this one')
       const sup = (await loadSuppliersForVenue(tx, req.tenantId, venue, [po.supplier_id]))[po.supplier_id]
-      checkDeliveryDay(sup, b.delivery_date, venueNow(venue), b.agreed)
+      const agreed = dayAgreed(checkDeliveryDay(sup, b.delivery_date, venueNow(venue), b.agreed), me, b.agreed_with)
       const lines = await loadPoLines(tx, req.tenantId, po.id)
       const lineBy = new Map(lines.map(l => [l.id, l]))
       const moves = new Map()
@@ -2162,24 +2221,30 @@ export default async function purchasingRoutes(app) {
       const number = await nextPoNumber(tx, req.tenantId)
       const [n] = await tx`
         INSERT INTO purchase_orders (tenant_id, number, supply_order_id, venue_id, supplier_id, status, delivery_date, notes,
-                                     delivery_charge, created_by, requested_by, split_from)
+                                     delivery_charge, created_by, requested_by, split_from,
+                                     day_agreed_by, day_agreed_at, day_agreed_with, day_agreed_for)
         VALUES (${req.tenantId}, ${number}, ${po.supply_order_id}, ${po.venue_id}, ${po.supplier_id}, 'to_send', ${b.delivery_date},
-                ${b.notes === undefined ? po.notes : b.notes}, ${po.delivery_charge}, ${by(req)}, ${po.requested_by}, ${po.id})
+                ${b.notes === undefined ? po.notes : b.notes}, ${po.delivery_charge}, ${by(req)}, ${po.requested_by}, ${po.id},
+                ${agreed.day_agreed_by}, ${agreed.day_agreed_at}, ${agreed.day_agreed_with}, ${agreed.day_agreed_for})
         RETURNING id
       `
       for (const l of lines) {
         const qty = moves.get(l.id)
         if (!qty) continue
+        // What another restaurant order added stays on the first part as far as it fits.
+        const left = Math.round((l.qty - qty) * 1000) / 1000
+        const addedLeft = Math.min(Number(l.added_qty) || 0, left)
+        const addedMoved = Math.round(((Number(l.added_qty) || 0) - addedLeft) * 1000) / 1000
         await tx`
           INSERT INTO purchase_order_lines ${tx({
             tenant_id: req.tenantId, po_id: n.id, item_id: l.item_id, quote_id: l.quote_id, item_name: l.item_name,
             category_name: l.category_name, storage: l.storage, base_unit: l.base_unit, supplier_code: l.supplier_code,
             product_name: l.product_name, pack_label: l.pack_label, pack_base_qty: l.pack_base_qty, price: l.price, vat_rate: l.vat_rate, qty,
-            sort_order: l.sort_order,
+            added_qty: addedMoved, sort_order: l.sort_order,
           })}
         `
         if (qty >= l.qty - 1e-9) await tx`DELETE FROM purchase_order_lines WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
-        else await tx`UPDATE purchase_order_lines SET qty = ${Math.round((l.qty - qty) * 1000) / 1000} WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
+        else await tx`UPDATE purchase_order_lines SET qty = ${left}, added_qty = ${addedLeft} WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
       }
       await recalcPo(tx, req.tenantId, po.id)
       await recalcPo(tx, req.tenantId, n.id)

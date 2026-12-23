@@ -82,6 +82,8 @@ The reader's own read is in both route figures (the role without Forecast View p
 
 No. Only `pollVenue()` in `src/services/gloriafoodSvc.js` writes `last_poll_at`, and it returns `{ skipped: 'not_polling' }` unless the link's `method` is `poll`; `pollAll()` picks only polling links. The API test pushes two orders through the webhook and reads `last_poll_at` still null. A poll that fails writes `last_poll_at` and `last_error_at` with the same `now()`, and so does a poll that refused another restaurant's orders (`ingestWithTx()` in the same transaction). The final rule therefore: every link's day is final 24 hours after its end (`GLORIA_WAIT_HOURS`); before that a push link waits ("Waiting a day for late GloriaFood orders"), and a polling link is final once `last_poll_at` is past the day's end with `last_error_at` before it ("Waiting for GloriaFood's first check", "GloriaFood's last check failed", "Waiting for GloriaFood's next check").
 
+- `salesOutlookFor()` in `services/salesForecastSvc.js` (23 Dec 2026): Pepper's figures for some days and what was sold on others, for the stock area's suggested orders; reads the kept run when under `OUTLOOK_FRESH_MS` old, else `workOutWeeks()` without keeping it. Every channel, so its caller shows shares, never pounds. The holiday rule is `shared/holidays.js` (exported on by `shared/salesForecast.js`).
+
 ## Mistakes to avoid
 
 > Append-only: never delete an entry, only correct one that turns out to be wrong. New entries go at the end.

@@ -130,6 +130,36 @@ export const daysLabel = days => (days?.length
   ? [1, 2, 3, 4, 5, 6, 0].filter(d => days.includes(d)).map(d => DAY_LABELS[d]).join(', ')
   : 'Any day')
 
+/**
+ * A delivery day: the date button plus the supplier's next delivery days as
+ * chips. `exclude` leaves a day out of the chips (the first order's day when
+ * splitting).
+ */
+export function DeliveryDayPicker({ value, onChange, choices, min, exclude, label }) {
+  const chips = choices.filter(d => d !== exclude)
+  return (
+    <div className="space-y-2">
+      <DateButton value={value} min={min} onChange={onChange} label={label} />
+      {chips.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">Their delivery days:</span>
+          {chips.map(d => {
+            const on = value === d
+            return (
+              // kit-ok: moved here from ordering.jsx unchanged: day chips beside the date, none of them the kit's segments
+              <button key={d} type="button" aria-pressed={on} onClick={() => onChange(d)}
+                className={cn('h-12 px-3 rounded-lg border text-sm touch-manipulation',
+                  on ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted')}>
+                {fmtDate(d)}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ── Badges ────────────────────────────────────────────────────
 
 export function StorageBadge({ storage }) {

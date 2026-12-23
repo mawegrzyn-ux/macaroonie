@@ -3,7 +3,8 @@
 // Suppliers for purchasing (migration 153), mounted at /api/suppliers:
 // contact details, how orders reach them (email / print / Excel / PDF),
 // cutoff, lead days, delivery days, minimum order, whether marking an order
-// sent needs their order reference (migration 233), and per-venue
+// sent needs their order reference (migration 233), the days it is closed
+// and whether it stops for bank holidays (migration 407), and per-venue
 // settings: account number, delivery days, cutoff and days' notice, plus
 // the venue's delivery phone, driver instructions and delivery slot
 // (migration 233). Setup data: purchasing_setup view to read, manage to
@@ -14,6 +15,8 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError }  from '../middleware/error.js'
 import { openOrderVenues } from '../services/purchasingSvc.js'
+import { stockPerson } from '../services/stockSvc.js'
+import { addDays } from '../../../shared/procurement.js'
 import { allergensChanged, firesRuleEvents } from '../services/allergenCheckSvc.js'
 import { CustomInput, customValues, writeCustom } from '../services/customFields.js'
 
@@ -42,6 +45,7 @@ export const SupplierBody = z.object({
   notes:            optText(4000),
   is_active:        z.boolean().optional(),
   ref_required:     z.boolean().optional(),
+  no_bank_holidays: z.boolean().optional(),
   // The group's own fields (migration 285): checked against their definitions, never stored as sent.
   custom:           CustomInput.optional(),
 })
@@ -61,6 +65,14 @@ const VenuesBody = z.object({
     { message: 'The delivery slot must end after it starts', path: ['slot_to'] })).max(500),
 })
 
+// When the supplier is closed (migration 407): whole list each time, dates that exist, up to a year long each.
+const realDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => addDays(d, 0) === d, 'That date doesn\'t exist')
+const ClosuresBody = z.object({
+  closures: z.array(z.object({ date_from: realDay, date_to: realDay, note: optText(200) })
+    .refine(c => c.date_to >= c.date_from, { message: 'The last closed day is before the first', path: ['date_to'] })
+    .refine(c => c.date_to <= addDays(c.date_from, 366), { message: 'A closure can be up to a year long', path: ['date_to'] })).max(100),
+}).strict()
+
 // The per-venue columns, as read back.
 const VENUE_COLS = tx => tx`
   sv.account_ref, sv.delivery_days, sv.cutoff_time::text AS cutoff_time, sv.lead_days,
@@ -73,7 +85,7 @@ const SUPPLIER_COLS = tx => tx`
   s.id, s.name, s.contact_name, s.phone, s.email, s.cc_emails, s.website, s.account_ref,
   s.send_method, s.email_attachment, s.cutoff_time::text AS cutoff_time, s.lead_days, s.delivery_days,
   s.min_order::float8 AS min_order, s.delivery_charge::float8 AS delivery_charge, s.notes, s.is_active,
-  s.ref_required, s.custom, s.created_at, s.updated_at`
+  s.ref_required, s.no_bank_holidays, s.custom, s.created_at, s.updated_at`
 
 async function loadSupplier(tx, tenantId, id) {
   const [s] = await tx`
@@ -87,6 +99,11 @@ async function loadSupplier(tx, tenantId, id) {
       FROM supplier_venues sv JOIN venues v ON v.id = sv.venue_id AND v.tenant_id = ${tenantId}
      WHERE sv.supplier_id = ${id} AND sv.tenant_id = ${tenantId}
      ORDER BY v.name
+  `
+  s.closures = await tx`
+    SELECT date_from::text AS date_from, date_to::text AS date_to, note FROM supplier_closures
+     WHERE supplier_id = ${id} AND tenant_id = ${tenantId}
+     ORDER BY date_from, date_to
   `
   s.quotes = await tx`
     SELECT q.id, q.item_id, i.name AS item_name, i.base_unit, i.is_active AS item_active,
@@ -179,6 +196,23 @@ export default async function supplierRoutes(app) {
     if (itemIds.length) await allergensChanged(tx, req, { kind: 'supplier', itemIds, supplier: s.name, on: false, deleted: true })
     return { ok: true }
   }))
+
+  // Replaces the days the supplier is closed (past ones too: send back every one to keep).
+  app.put('/:id/closures', { preHandler: canManage }, async req => {
+    const { closures } = ClosuresBody.parse(req.body || {})
+    const { by } = await stockPerson(req)
+    return withTenant(req.tenantId, async tx => {
+      const [s] = await tx`SELECT id FROM suppliers WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} FOR UPDATE`
+      if (!s) throw httpError(404, 'Supplier not found')
+      await tx`DELETE FROM supplier_closures WHERE supplier_id = ${s.id} AND tenant_id = ${req.tenantId}`
+      if (closures.length) {
+        await tx`INSERT INTO supplier_closures ${tx(closures.map(c => ({
+          tenant_id: req.tenantId, supplier_id: s.id, date_from: c.date_from, date_to: c.date_to, note: c.note ?? null, created_by: by,
+        })))}`
+      }
+      return loadSupplier(tx, req.tenantId, s.id)
+    })
+  })
 
   // Replaces every per-venue setting for the supplier. A venue left out (or
   // with nothing set) uses the supplier's own settings.

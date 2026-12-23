@@ -6,24 +6,37 @@
 // Suggest, the stock route Pepper's suggested_order reads and the report on
 // how good the suggestions were all go through these functions.
 //
-// The forecast, first version: what an item uses on a trading day at a venue
-// is the average of what usage from sales took off on the same weekday over
-// the last FORECAST_WEEKS weeks (stock_usage_days, on the days the usage job
-// worked out: stock_usage_marks; a day it worked out with no use of the item
-// counts as none), scaled by the covers booked for that day against the
-// usual for that weekday by the same point (coversFactor(): booked so far
-// against what had been booked as far ahead on each of those weekdays the
-// venue was already taking bookings: bookedCovers()). A weekday never
-// worked out in those weeks takes the average day of those that were. An item sales took nothing of in those weeks has no history:
-// its suggestion is up to its par instead (suggestedOrder()).
+// The forecast (second version, 23 Dec 2026, inventory.forecast-better): what
+// an item uses on a trading day at a venue is what sales took of it for each
+// pound sold on the same weekday over the last FORECAST_WEEKS weeks, channel
+// by channel, times what the sales forecast says that day will sell on each
+// channel (usageAtSales(); the figures are the sales forecast's own,
+// shared/salesForecast.js: the trend, the season, bank holidays, bookings on
+// the till's part, the weather and events are in them and never worked out
+// again here). Later weeks count for more (WEEK_WEIGHTS). Days are those the
+// usage job worked out (stock_usage_marks; a day with no use of the item
+// counts as none), less the ones the venue was closed.
+// Where the sales forecast has no figure to go on (or only a rough one), it is
+// the weekday's average use (weekdayUsage()) scaled by the covers booked
+// against the usual by the same point (coversFactor(), bookedCovers()). A
+// weekday never worked out in those weeks takes the average day of those that
+// were. A day the venue is closed uses nothing. An item sales took nothing of
+// in those weeks has no history: its suggestion is up to its par instead
+// (suggestedOrder()).
+//
+// What leaves the shelf without a sale (waste, staff food logged as waste,
+// transfers out) is added as so much an open day: the middle week of the
+// weeks looked back over (otherUse()), so one bad week doesn't order more.
 //
 // The suggested order for an item of a supplier:
 //
 //   forecast use from now until the delivery after next (today's rest: what
 //     is left of today's forecast after what sales took off so far)
+//   + waste and transfers out over the same days
 //   + the buffer (stock_settings.buffer_pct, BUFFER_PCT_DEFAULT when not set)
 //   - on hand (none when never counted)
-//   - on order (placed orders arriving before the delivery after next)
+//   - on order (placed orders and transfers in arriving before the delivery
+//     after next: arrivingBefore())
 //
 // in packs of the price it is ordered on, rounded up to the price's minimum
 // and steps (packsToPar() and fitQty() in shared/procurement.js: the rule
@@ -40,6 +53,10 @@
 //                                                per day (only the weeks since the venue started taking bookings;
 //                                                compareDays: other past days to compare with, the sales forecast's)
 //   coversFactor({ booked, usual })              the scaling and its words
+//   usageAtSales(history, day, outlook)          an item's use at what the sales forecast says a day will sell
+//   salesOutlook(history, day, outlook)          the whole day against its usual sales, in words, no pounds
+//   otherUse(moves, history)                     waste and transfers out an open day
+//   arrivingBefore(incoming, before)             what is on its way that comes in time, and what comes later
 //   weekdayUsage(history, weekday)               an item's usual use on a weekday
 //   hasHistory(history)                          whether sales used the item in those weeks
 //   forecastDay({ history, day, covers, used })  one day's forecast
@@ -64,9 +81,16 @@ export const COVERS_MIN_USUAL = 4
 // The covers scaling is held between half and twice the usual.
 export const COVERS_FACTOR_MIN = 0.5
 export const COVERS_FACTOR_MAX = 2
+// How much each of the weeks looked back over counts, the latest first.
+export const WEEK_WEIGHTS = [4, 3, 2, 1]
+// An item's use at the sales forecast is held between a quarter and three times its usual.
+export const SALES_FACTOR_MIN = 0.25
+export const SALES_FACTOR_MAX = 3
+// Moves that take stock off without a sale and happen again: shared/stock.js MOVE_KINDS.
+export const OTHER_USE_KINDS = ['waste', 'transfer_out']
 
 export const SUGGEST_BASES = {
-  forecast: { label: 'From sales', hint: 'What sales used on the same weekdays over the last four weeks, scaled by covers booked.' },
+  forecast: { label: 'From sales', hint: 'What sales used on the same weekdays over the last four weeks (later weeks count for more), at what the sales forecast says each day will sell, plus waste and transfers out.' },
   par: { label: 'Up to par', hint: 'Sales used none of it in the last four weeks, so the par is the target.' },
   none: { label: 'Not suggested', hint: 'No sales use in the last four weeks and no par on the venue\'s order lists.' },
 }
@@ -108,14 +132,22 @@ export function historyDays(today, weeks = FORECAST_WEEKS) {
   return out
 }
 
+/** How much a past day counts at `today`: its week's weight, the last 7 days most. No today: every day the same. */
+export function dayWeight(day, today) {
+  if (!today) return 1
+  const w = Math.floor((daysApart(day, today) - 1) / 7)
+  return WEEK_WEIGHTS[Math.max(0, w)] ?? WEEK_WEIGHTS[WEEK_WEIGHTS.length - 1]
+}
+
 /**
  * The supplier's delivery day after `date` (the delivery after next when
  * `date` is its next delivery): its next delivery day, any day when it lists
- * none. settings: supplierForVenue()'s ({ delivery_days }).
+ * none, past its closed days. settings: supplierForVenue()'s ({ delivery_days,
+ * closures, no_bank_holidays }).
  */
 export function deliveryAfter(settings, date) {
   if (!date) return null
-  const days = deliveryDateChoices({ delivery_days: settings?.delivery_days || [], next_delivery: addDays(date, 1) }, 1)
+  const days = deliveryDateChoices({ ...settings, next_delivery: addDays(date, 1) }, 1)
   return days[0] || addDays(date, 1)
 }
 
@@ -203,57 +235,192 @@ export function coversFactor(c = {}) {
 
 /**
  * history = { marked: ['YYYY-MM-DD', ...] the days the usage job worked out
- * in the weeks looked back over, usage: { [day]: qty } what sales took off
- * the item on them }.
+ * in the weeks looked back over, closed days left out, usage: { [day]: qty }
+ * what sales took off the item on them, channels: { [day]: { [channel]: qty } }
+ * the same by where it was sold, sales: { [day]: { [channel]: pence } } what
+ * the venue sold on them (the sales forecast's reader), today }.
  */
 const markedDays = history => [...new Set(history?.marked || [])]
 const usedOn = (history, day) => num(history?.usage?.[day])
+const totalOf = byChannel => Object.values(byChannel || {}).reduce((n, v) => n + num(v), 0)
 
 /** Whether sales used the item on any day worked out in the weeks looked back over. */
 export function hasHistory(history) {
   return markedDays(history).some(d => usedOn(history, d) !== 0)
 }
 
+/** The days a weekday is forecast from: the same weekday's, else every day (how: 'weekday' | 'average_day'). */
+function basisDays(days, weekday) {
+  const same = days.filter(d => weekdayOf(d) === weekday)
+  return { days: same.length ? same : days, how: same.length ? 'weekday' : 'average_day' }
+}
+
+/** The weighted average of a figure over some past days (dayWeight()). */
+function weighted(days, today, of) {
+  let total = 0, weight = 0
+  for (const d of days) { const w = dayWeight(d, today); total += w * of(d); weight += w }
+  return weight ? total / weight : 0
+}
+
 /**
- * An item's usual use on a weekday (0 Sunday to 6 Saturday): the average
- * over the days of that weekday the usage job worked out (none taken off on
- * one is 0), else the average of every day it worked out ('average_day').
+ * An item's usual use on a weekday (0 Sunday to 6 Saturday): the average,
+ * later weeks counting for more, over the days of that weekday the usage job
+ * worked out (none taken off on one is 0), else the average of every day it
+ * worked out ('average_day').
  * -> { qty, days, how: 'weekday' | 'average_day' }, or null when it worked out none.
  */
 export function weekdayUsage(history, weekday) {
   const marked = markedDays(history)
   if (!marked.length) return null
-  const same = marked.filter(d => weekdayOf(d) === weekday)
-  const days = same.length ? same : marked
-  const qty = days.reduce((n, d) => n + usedOn(history, d), 0) / days.length
-  return { qty: round4(qty), days: days.length, how: same.length ? 'weekday' : 'average_day' }
+  const { days, how } = basisDays(marked, weekday)
+  return { qty: round4(weighted(days, history.today, d => usedOn(history, d))), days: days.length, how }
+}
+
+/** Whether the sales forecast has a figure for the day good enough to work from. */
+export const usableOutlook = o => !!o && !o.closed && o.figure != null && o.quality !== 'none' && o.quality !== 'rough'
+
+/**
+ * An item's use on a day at what the sales forecast says the day will sell
+ * (outlook = { figure, channels: { [channel]: pence }, quality, closed,
+ * holiday, steps }): for each channel, what was used for each pound sold on
+ * it over the weekday's days, times the channel's forecast; a channel that
+ * used the item with no sales figure of its own keeps its average. Held
+ * between SALES_FACTOR_MIN and SALES_FACTOR_MAX of the usual.
+ * -> { qty, usual, factor, pct, held, how, days } or null when there is nothing to work from.
+ */
+export function usageAtSales(history, day, outlook) {
+  if (!usableOutlook(outlook)) return null
+  const sold = markedDays(history).filter(d => totalOf(history?.sales?.[d]) > 0)
+  if (!sold.length) return null
+  const { days, how } = basisDays(sold, weekdayOf(day))
+  const at = history.today
+  const usual = weighted(days, at, d => usedOn(history, d))
+  if (!(usual > 0)) return null
+  const channels = new Set(days.flatMap(d => Object.keys(history?.channels?.[d] || {})))
+  let qty = 0, split = 0
+  for (const ch of channels) {
+    const used = weighted(days, at, d => num(history.channels[d]?.[ch]))
+    const sales = weighted(days, at, d => num(history.sales[d]?.[ch]))
+    split += used
+    qty += sales > 0 ? used / sales * num(outlook.channels?.[ch]) : used
+  }
+  // Use no channel is named for follows the whole day.
+  const rest = usual - split
+  if (Math.abs(rest) > 1e-6) qty += rest * num(outlook.figure) / weighted(days, at, d => totalOf(history.sales[d]))
+  const ratio = qty / usual
+  const factor = Math.min(SALES_FACTOR_MAX, Math.max(SALES_FACTOR_MIN, ratio))
+  return { qty: round4(usual * factor), usual: round4(usual), factor: round4(factor), pct: Math.round((ratio - 1) * 100), held: factor !== ratio, how, days: days.length }
+}
+
+/** What moved a day's sales forecast off the usual, by name (never a pound, never the judgement's reason). */
+function outlookReasons(outlook) {
+  const moved = key => (outlook?.steps || []).some(s => s.key === key && num(s.pence) !== 0)
+  return [
+    outlook?.holiday?.name,
+    moved('bookings') && 'bookings',
+    moved('weather') && 'the weather',
+    moved('judgement') && 'what is on nearby',
+  ].filter(Boolean)
+}
+
+/** "sales forecast 12% above recent Tuesdays (Boxing Day, bookings)": a share, never pounds. */
+function salesWords(pct, held, how, weekday, outlook) {
+  const usual = how === 'weekday' ? `recent ${PLURALS[weekday]}` : 'an average day'
+  const why = outlookReasons(outlook)
+  const size = pct > 0 ? `${pct}% above ${usual}` : pct < 0 ? `${-pct}% below ${usual}` : `the same as ${usual}`
+  return `sales forecast ${size}${why.length ? ` (${why.join(', ')})` : ''}`
+    + (held ? (pct > 0 ? ', counted as three times the usual at most' : ', counted as a quarter of the usual at least') : '')
 }
 
 /**
- * One trading day's forecast for an item: its weekday's usual use scaled by
- * covers. used: what sales took off so far that day (today), so `rest` is
- * what is left of it to use; later days have used null and rest = qty.
- * -> { day, weekday, usual, how, days_seen, factor, covers_pct, covers_words, qty, used, rest, words } or null.
+ * The whole day against its usual sales, for the list of days beside a
+ * suggestion: { pct, words, closed } (pct null where the sales forecast has
+ * nothing to go on: the covers' words stand).
  */
-export function forecastDay({ history, day, covers = null, used = null, unit = 'g', today = false }) {
+export function salesOutlook(history, day, outlook) {
+  if (outlook?.closed) return { pct: null, words: 'closed', closed: true }
+  if (!usableOutlook(outlook)) return { pct: null, words: null, closed: false }
+  const sold = markedDays(history).filter(d => totalOf(history?.sales?.[d]) > 0)
+  if (!sold.length) return { pct: null, words: null, closed: false }
+  const { days, how } = basisDays(sold, weekdayOf(day))
+  const pct = Math.round((num(outlook.figure) / weighted(days, history.today, d => totalOf(history.sales[d])) - 1) * 100)
+  return { pct, words: salesWords(pct, false, how, weekdayOf(day), outlook), closed: false }
+}
+
+/**
+ * What leaves the shelf without a sale, an open day (OTHER_USE_KINDS: waste,
+ * staff food logged as waste, transfers out): each week's total over its open
+ * days, then the middle of the weeks, so a freezer that died once doesn't
+ * order more for a month. moves = [{ day, kind, qty_base (below zero) }] of
+ * one item; history gives the open days and today. Two weeks at least.
+ * -> { per_day, weeks } (per_day 0 when there is none, or too little to say).
+ */
+export function otherUse(moves, history) {
+  const today = history?.today
+  if (!today) return { per_day: 0, weeks: 0 }
+  const weekOf = d => Math.floor((daysApart(d, today) - 1) / 7)
+  const open = new Map(), used = new Map()
+  for (const d of markedDays(history)) open.set(weekOf(d), (open.get(weekOf(d)) || 0) + 1)
+  for (const m of moves || []) {
+    if (!OTHER_USE_KINDS.includes(m.kind)) continue
+    const w = weekOf(m.day)
+    if (w >= 0) used.set(w, (used.get(w) || 0) - num(m.qty_base))
+  }
+  const rates = [...open].map(([w, n]) => Math.max(0, used.get(w) || 0) / n).sort((a, b) => a - b)
+  if (rates.length < 2) return { per_day: 0, weeks: rates.length }
+  const mid = rates.length / 2
+  return { per_day: round4(Number.isInteger(mid) ? (rates[mid - 1] + rates[mid]) / 2 : rates[Math.floor(mid)]), weeks: rates.length }
+}
+
+/**
+ * What is on its way to a venue, split at a day: incoming = [{ day (null:
+ * already on the road, a transfer), qty }] in the item's base unit.
+ * -> { in_time (before `before`, late ones included; every one when no day is given), later }
+ */
+export function arrivingBefore(incoming, before) {
+  let inTime = 0, later = 0
+  for (const x of incoming || []) {
+    if (!before || x.day == null || x.day < before) inTime += num(x.qty)
+    else later += num(x.qty)
+  }
+  return { in_time: round4(inTime), later: round4(later) }
+}
+
+/**
+ * One trading day's forecast for an item: at what the sales forecast says
+ * the day will sell (`sales`, the day's outlook: usageAtSales()), else its
+ * weekday's usual use scaled by covers; nothing on a day the venue is closed.
+ * used: what sales took off so far that day (today), so `rest` is what is
+ * left of it to use; later days have used null and rest = qty.
+ * -> { day, weekday, usual, how, days_seen, factor, from: 'sales' | 'covers' | 'closed', covers_pct,
+ *      covers_words, sales_pct, sales_words, qty, used, rest, summary, words } or null.
+ */
+export function forecastDay({ history, day, covers = null, sales = null, used = null, unit = 'g', today = false }) {
   const weekday = weekdayOf(day)
   const base = weekdayUsage(history, weekday)
   if (!base) return null
-  const f = coversFactor(covers || {})
-  const qty = round4(base.qty * f.factor)
+  const closed = !!sales?.closed
+  const s = closed ? null : usageAtSales(history, day, sales)
+  const f = closed || s ? { factor: closed ? 0 : s.factor, pct: null, words: null } : coversFactor(covers || {})
+  const usualQty = s ? s.usual : base.qty
+  const qty = closed ? 0 : s ? s.qty : round4(base.qty * f.factor)
   const rest = used == null ? qty : round4(Math.max(0, qty - num(used)))
-  const usual = base.how === 'weekday'
-    ? `${PLURALS[weekday]} use ${quantityWords(base.qty, unit)}`
-    : `no ${PLURALS[weekday]} worked out yet: an average day uses ${quantityWords(base.qty, unit)}`
-  const parts = [usual, f.words].filter(Boolean)
+  const how = s ? s.how : base.how
+  const usual = how === 'weekday'
+    ? `${PLURALS[weekday]} use ${quantityWords(usualQty, unit)}`
+    : `no ${PLURALS[weekday]} worked out yet: an average day uses ${quantityWords(usualQty, unit)}`
+  const saleWords = s ? salesWords(s.pct, s.held, s.how, weekday, sales) : null
+  const parts = closed ? ['closed'] : [usual, saleWords || f.words].filter(Boolean)
   const head = today ? `Today (${dayText(day)})` : dayText(day)
-  const tail = used == null
-    ? `: ${quantityWords(qty, unit)}`
-    : num(used) === 0 ? `: ${quantityWords(qty, unit)}, none used yet`
-      : `: ${quantityWords(qty, unit)}, ${quantityWords(used, unit)} used so far, ${quantityWords(rest, unit)} left`
+  const tail = closed && !num(used) ? ''
+    : used == null
+      ? `: ${quantityWords(qty, unit)}`
+      : num(used) === 0 ? `: ${quantityWords(qty, unit)}, none used yet`
+        : `: ${quantityWords(qty, unit)}, ${quantityWords(used, unit)} used so far, ${quantityWords(rest, unit)} left`
   return {
-    day, weekday, usual: base.qty, how: base.how, days_seen: base.days,
-    factor: f.factor, covers_pct: f.pct, covers_words: f.words,
+    day, weekday, usual: usualQty, how, days_seen: s ? s.days : base.days,
+    factor: f.factor, from: closed ? 'closed' : s ? 'sales' : 'covers',
+    covers_pct: f.pct, covers_words: f.words, sales_pct: s ? s.pct : null, sales_words: saleWords,
     qty, used: used == null ? null : round4(num(used)), rest,
     summary: parts.join('; '),
     words: `${head}: ${parts.join('; ')}${tail}`,
@@ -261,30 +428,37 @@ export function forecastDay({ history, day, covers = null, used = null, unit = '
 }
 
 /**
- * The forecast over a window of trading days: days = [{ day, covers, used? }]
- * (the first is today, with what sales took off so far). An item with no
+ * The forecast over a window of trading days: days = [{ day, covers, sales?,
+ * used? }] (the first is today, with what sales took off so far); other =
+ * otherUse()'s, added for each of the days the venue is open. An item with no
  * history (hasHistory()) has none: { has_history: false, total: null }.
- * -> { has_history, total, days: [forecastDay()], summary, words: [] }
+ * -> { has_history, total (from sales), other (waste and transfers out), days: [forecastDay()], summary, words: [] }
  */
-export function forecastUsage({ history, days = [], unit = 'g', todayDay = null }) {
+export function forecastUsage({ history, days = [], unit = 'g', todayDay = null, other = null }) {
   if (!hasHistory(history)) {
-    return { has_history: false, total: null, days: [], summary: `Sales used none of it in the last ${FORECAST_WEEKS} weeks`, words: [] }
+    return { has_history: false, total: null, other: null, days: [], summary: `Sales used none of it in the last ${FORECAST_WEEKS} weeks`, words: [] }
   }
-  const rows = days.map(d => forecastDay({ history, day: d.day, covers: d.covers, used: d.used ?? null, unit, today: d.day === todayDay }))
+  const rows = days.map(d => forecastDay({ history, day: d.day, covers: d.covers, sales: d.sales, used: d.used ?? null, unit, today: d.day === todayDay }))
     .filter(Boolean)
   const total = round4(rows.reduce((n, r) => n + r.rest, 0))
-  // The day the summary names: the first whole day, else today.
-  const lead = rows.find(r => r.used == null) || rows[0]
-  return { has_history: true, total, days: rows, summary: lead?.summary || '', words: rows.map(r => r.words) }
+  const open = rows.filter(r => r.from !== 'closed').length
+  const extra = round4(num(other?.per_day) * open)
+  // The day the summary names: the first whole open day, else the first whole day, else today.
+  const lead = rows.find(r => r.used == null && r.from !== 'closed') || rows.find(r => r.used == null) || rows[0]
+  const words = rows.map(r => r.words)
+  if (extra > 0) {
+    words.push(`Waste and transfers out: usually ${quantityWords(other.per_day, unit)} a day, ${quantityWords(extra, unit)} over ${open} open day${open === 1 ? '' : 's'}`)
+  }
+  return { has_history: true, total, other: extra, days: rows, summary: lead?.summary || '', words }
 }
 
 /**
  * The suggested order for one item: the forecast to the delivery after next
- * plus the buffer, else (no history) its par, less on hand and on order, in
+ * (sales, waste and transfers out) plus the buffer, else (no history) its par, less on hand and on order, in
  * packs of `quote` up to its minimum and steps (packsToPar()).
- * stock = { on_hand (null: never counted), on_order (arriving before `after`) }.
+ * stock = { on_hand (null: never counted), on_order (arriving before `after`), later (on order after it, said only) }.
  * -> { basis: 'forecast' | 'par' | 'none', qty (packs, null when none), suggested_base,
- *      forecast_base, buffer_pct, buffer_base, target_base, need_base, on_hand, on_order,
+ *      forecast_base (from sales), other_base (waste and transfers out), buffer_pct, buffer_base, target_base, need_base, on_hand, on_order,
  *      pack_base_qty, raised, summary, words }
  */
 export function suggestedOrder({ forecast, par_base = null, stock = {}, quote, buffer_pct = BUFFER_PCT_DEFAULT, unit = 'g', after = null }) {
@@ -293,12 +467,16 @@ export function suggestedOrder({ forecast, par_base = null, stock = {}, quote, b
   const onOrder = num(stock?.on_order)
   const q = quantity => quantityWords(quantity, unit)
   const until = after ? ` until ${dayText(after)}, the delivery after next` : ''
-  const base = { buffer_pct: pct, on_hand: onHand, on_order: round4(onOrder), forecast_base: forecast?.has_history ? forecast.total : null }
+  const other = forecast?.has_history ? num(forecast.other) : 0
+  const base = {
+    buffer_pct: pct, on_hand: onHand, on_order: round4(onOrder),
+    forecast_base: forecast?.has_history ? forecast.total : null, other_base: forecast?.has_history ? round4(other) : null,
+  }
   let basis, target, buffer = 0
   if (forecast?.has_history) {
     basis = 'forecast'
-    buffer = round4(num(forecast.total) * pct / 100)
-    target = round4(num(forecast.total) + buffer)
+    buffer = round4((num(forecast.total) + other) * pct / 100)
+    target = round4(num(forecast.total) + other + buffer)
   } else if (par_base != null) {
     basis = 'par'
     target = round4(num(par_base))
@@ -326,7 +504,8 @@ export function suggestedOrder({ forecast, par_base = null, stock = {}, quote, b
     words.push(`${forecast?.summary || 'No sales history'}, so the par is the target: ${q(target)}.`)
   }
   words.push(onHand == null ? 'Never counted here: nothing on hand is taken off.' : `On hand ${q(onHand)}.`)
-  if (onOrder > 0) words.push(`On order ${q(onOrder)}, arriving before then.`)
+  if (onOrder > 0) words.push(`On its way ${q(onOrder)} (orders and transfers in), arriving before then.`)
+  if (num(stock?.later) > 0) words.push(`Another ${q(num(stock.later))} is on order for later: not counted.`)
   const packs = quote ? `${fmtNum(qty)} x ${quote.pack_label || packLabel(quote)}` : null
   if (need <= 0) words.push('Nothing more needed: on hand and on order cover it.')
   else if (qty != null) {

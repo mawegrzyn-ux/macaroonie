@@ -368,11 +368,20 @@ export function venueNow(venue) {
   return localParts(new Date(), venue?.timezone || 'Europe/London')
 }
 
+/**
+ * A supplier's closed days still to come (migration 407) as a column, for
+ * supplierForVenue(): [{ date_from, date_to, note }]. s: the suppliers row's
+ * alias is `s` in every query that uses it.
+ */
+export const CLOSURES_COL = tx => tx`COALESCE((
+  SELECT jsonb_agg(jsonb_build_object('date_from', sc.date_from::text, 'date_to', sc.date_to::text, 'note', sc.note) ORDER BY sc.date_from)
+    FROM supplier_closures sc WHERE sc.supplier_id = s.id AND sc.tenant_id = s.tenant_id AND sc.date_to >= current_date - 1), '[]'::jsonb) AS closures`
+
 /** Suppliers with their per-venue settings and next delivery date. */
 export async function loadSuppliersForVenue(tx, tenantId, venue, supplierIds = null) {
   const rows = await tx`
     SELECT s.*, s.min_order::float8 AS min_order, s.delivery_charge::float8 AS delivery_charge,
-           s.cutoff_time::text AS cutoff_time,
+           s.cutoff_time::text AS cutoff_time, ${CLOSURES_COL(tx)},
            sv.account_ref AS venue_account_ref, sv.delivery_days AS venue_delivery_days,
            sv.cutoff_time::text AS venue_cutoff_time, sv.lead_days AS venue_lead_days,
            sv.delivery_phone AS venue_delivery_phone, sv.driver_instructions AS venue_driver_instructions,
@@ -503,8 +512,9 @@ export async function nextPoNumber(tx, tenantId) {
 /**
  * Create one purchase order (status to_send) from lines
  * [{ item, quote, qty }] (item: { id, name, category_name, storage, base_unit }).
+ * agreed: who said a day the supplier doesn't normally make was agreed (dayAgreed()), else null.
  */
-export async function createPurchaseOrder(tx, tenantId, { venue, supplier, deliveryDate, notes, lines, supplyOrderId = null, createdBy = null, requestedBy = null }) {
+export async function createPurchaseOrder(tx, tenantId, { venue, supplier, deliveryDate, notes, lines, supplyOrderId = null, createdBy = null, requestedBy = null, agreed = null }) {
   const number = await nextPoNumber(tx, tenantId)
   const snap = lines.map((l, i) => ({
     tenant_id: tenantId,
@@ -526,9 +536,11 @@ export async function createPurchaseOrder(tx, tenantId, { venue, supplier, deliv
   const totals = orderTotals(snap, supplier.delivery_charge)
   const [po] = await tx`
     INSERT INTO purchase_orders (tenant_id, number, supply_order_id, venue_id, supplier_id, status, delivery_date,
-                                 notes, subtotal, vat, delivery_charge, total, created_by, requested_by)
+                                 notes, subtotal, vat, delivery_charge, total, created_by, requested_by,
+                                 day_agreed_by, day_agreed_at, day_agreed_with, day_agreed_for)
     VALUES (${tenantId}, ${number}, ${supplyOrderId}, ${venue.id}, ${supplier.id}, 'to_send', ${deliveryDate},
-            ${notes ?? null}, ${totals.subtotal}, ${totals.vat}, ${totals.delivery_charge}, ${totals.total}, ${createdBy}, ${requestedBy})
+            ${notes ?? null}, ${totals.subtotal}, ${totals.vat}, ${totals.delivery_charge}, ${totals.total}, ${createdBy}, ${requestedBy},
+            ${agreed?.day_agreed_by ?? null}, ${agreed?.day_agreed_at ?? null}, ${agreed?.day_agreed_with ?? null}, ${agreed?.day_agreed_for ?? null})
     RETURNING *
   `
   if (snap.length) await tx`INSERT INTO purchase_order_lines ${tx(snap.map(l => ({ ...l, po_id: po.id })))}`
