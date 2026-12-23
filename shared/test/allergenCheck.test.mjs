@@ -337,3 +337,16 @@ test('a recipe\'s own suggestion (the recipe editor), a draft Pepper read in mar
   const d = recipeSuggestion(c.recipes.get('padthai'), SOHO, ctx({ recipes: r }))
   assert.ok(d.gaps.some(g => g.reason === 'draft' && /Pad thai sauce is a draft read in by Pepper, not checked yet/.test(g.text)))
 })
+
+// inventory.allergen-hooks-more (review fix): a save that changes only prices, or writes own options afresh, changes no key.
+import { menuDishKeys, changedDishes, changeWords as cw } from '../allergenCheck.js'
+test('menuDishKeys: prices and own options\' fresh ids leave the key as it is; a declaration changes it', () => {
+  const dish = { id: 'd', kind: 'dish', dietary: ['soya'], variant_groups: [{ group_id: 'g', overrides: [{ option_id: 'o', price_pence: 100 }] }], variants: [{ id: 'v1', label: 'Large', price_pence: 900 }], calories: 500 }
+  const m = d => ({ sections: [{ items: [d] }] })
+  const before = menuDishKeys(m(dish))
+  const priced = { ...dish, variant_groups: [{ group_id: 'g', overrides: [{ option_id: 'o', price_pence: 150 }] }], variants: [{ id: 'v2', label: 'Large', price_pence: 950 }] }
+  assert.deepEqual(changedDishes(before, menuDishKeys(m(priced))), [])
+  assert.deepEqual(changedDishes(before, menuDishKeys(m({ ...dish, dietary: [] }))), ['d'])
+  assert.deepEqual(changedDishes(before, menuDishKeys(m({ ...dish, variants: [{ id: 'v3', label: 'Small' }] }))), ['d'])
+  assert.equal(cw({ kind: 'venue', venues: ['York'] }), 'York added')
+})

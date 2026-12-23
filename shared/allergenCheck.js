@@ -694,6 +694,8 @@ export function changeWords(change = {}) {
     case 'option_rule': return (change.options?.length ? few(change.options) + ': ' : '') + 'an option\'s rule changed'
     case 'item': return (items || 'An inventory item') + ' changed'
     case 'supplier': return (change.supplier || 'A supplier') + (change.deleted ? ' deleted, with its prices' : ' switched ' + (change.on ? 'on' : 'off'))
+    case 'venue': return (change.venues?.length ? few(change.venues) : 'A venue') + ' added'
+    case 'menu': return 'A menu saved'
     default: return 'Something it uses changed'
   }
 }
@@ -752,13 +754,22 @@ export function menuDishKeys(menu) {
   const out = new Map()
   for (const s of menu?.sections || []) {
     for (const i of s.items || []) {
+      // Prices and the ids a save writes afresh (own options) never count: a price push changes no check.
       out.set(i.id, JSON.stringify([
-        i.kind ?? null, i.item_type ?? null, i.variant_groups ?? [], i.variants ?? [], i.combo ?? null,
+        i.kind ?? null, i.item_type ?? null, withoutPrices(i.variant_groups ?? []),
+        withoutPrices((i.variants ?? []).map(({ id, sort_order, ...v }) => v)), withoutPrices(i.combo ?? null),
         i.allergen_levels ?? {}, i.dietary ?? [], i.calories ?? null,
       ]))
     }
   }
   return out
+}
+
+/** A copy with every price field left out, at any depth (price_pence, prices, price...). */
+function withoutPrices(v) {
+  if (Array.isArray(v)) return v.map(withoutPrices)
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => !/price/i.test(k)).map(([k, x]) => [k, withoutPrices(x)]))
+  return v
 }
 
 /** The dishes whose keys differ between two menuDishKeys() maps, new ones included. */

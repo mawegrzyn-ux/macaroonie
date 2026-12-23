@@ -1518,7 +1518,7 @@ export default async function menusRoutes(app) {
 
       // The dishes' recipe links, their own option rules and the sections'
       // cost % targets come along onto the copy's ids (migration 302).
-      await copyRecipeLinks(tx, req.tenantId, newId, req.user?.email ?? req.user?.sub ?? null)
+      await copyRecipeLinks(tx, req.tenantId, newId, req.user?.email ?? req.user?.sub ?? null, { menu: { id: row.id, name: row.name } })
 
       // Every print design comes along, pointed at the copy's rows, and the
       // copy prints with the same design as the original.
@@ -1633,7 +1633,8 @@ export default async function menusRoutes(app) {
   app.put('/:id/items/:itemId/calories', { preHandler: requirePermission('menus', 'manage') }, async (req) => {
     const uuidOk = v => z.string().uuid().safeParse(v).success
     if (!uuidOk(req.params.id) || !uuidOk(req.params.itemId)) throw httpError(404, 'Dish not found')
-    const body = z.object({ calories: z.number().int().min(0).max(100000).nullable() }).strict().parse(req.body || {})
+    // recheck: false = a calorie check's own Accept, which records its decision itself.
+    const body = z.object({ calories: z.number().int().min(0).max(100000).nullable(), recheck: z.boolean().optional() }).strict().parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
       const [dish] = await tx`
         UPDATE menu_items i SET calories = ${body.calories}
@@ -1643,8 +1644,10 @@ export default async function menusRoutes(app) {
         RETURNING i.id, i.name, i.calories`
       if (!dish) throw httpError(404, 'Dish not found')
       await tx`UPDATE menus SET updated_at = now() WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
-      const { allergensChanged } = await import('../services/allergenCheckSvc.js')
-      await allergensChanged(tx, req, { kind: 'menu', dishIds: [dish.id], words: dish.name + '\'s calories saved' })
+      if (body.recheck !== false) {
+        const { allergensChanged } = await import('../services/allergenCheckSvc.js')
+        await allergensChanged(tx, req, { kind: 'menu', dishIds: [dish.id], words: dish.name + '\'s calories saved' })
+      }
       return { id: dish.id, name: dish.name, calories: dish.calories }
     })
   })

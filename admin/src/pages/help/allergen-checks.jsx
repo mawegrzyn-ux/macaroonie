@@ -116,11 +116,6 @@ export function Section() {
         checks.
       </P>
       <P>
-        To be told when a check opens again, make a rule (Pepper&apos;s Rules) on <strong>An allergen check opens
-        again</strong>, for a venue and, if you like, a dish or menu name: for example &quot;when an allergen check opens
-        at Soho, send me a notice&quot;. It runs once for each dish, venue and change.
-      </P>
-      <P>
         If that makes a new difference, the check opens (a dismissed or accepted one opens again, its decision kept under{' '}
         <strong>Decisions</strong>) and says what changed: &quot;Oyster sauce: the usual supplier switched at Leeds&quot;. If
         nothing it decided changes, a dismissal holds. Checks a change opened go on <strong>Today</strong> as{' '}
@@ -130,6 +125,12 @@ export function Section() {
         card brings it back. A change marks only what it can move: a product&apos;s allergens or a supplier price can change
         a dish&apos;s allergens, not its calories; an item&apos;s energy or units can change its calories, not its allergens; a
         recipe or a link can change both.
+      </P>
+      <P>
+        To be told, make a rule (Pepper&apos;s Rules) on <strong>An allergen check opens again</strong>, for a venue and, if
+        you like, a dish or menu name: for example &quot;when an allergen check opens at Soho, send me a notice&quot;. It
+        runs when a change opens a check (for the first time or again) or changes what an open one differs by, once for
+        each dish, venue and change.
       </P>
       <H3>A substitute on a delivery</H3>
       <P>

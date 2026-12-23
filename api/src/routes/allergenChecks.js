@@ -318,7 +318,7 @@ export default async function allergenCheckRoutes(app) {
     }
     // This dish's calories only (inventory.one-dish-calories): the rest of the menu's draft is never written.
     try {
-      await callApi(staffCtx(req), 'PUT', '/api/menus/' + row.menu_id + '/items/' + dishId + '/calories', { body: { calories: c.suggested } })
+      await callApi(staffCtx(req), 'PUT', '/api/menus/' + row.menu_id + '/items/' + dishId + '/calories', { body: { calories: c.suggested, recheck: false } })
     } catch (err) {
       if (err?.status === 404) throw httpError(409, 'The dish isn\'t on its menu\'s draft any more: reload the check', { code: 'changed' })
       throw asHttp(err)

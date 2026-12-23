@@ -19,7 +19,7 @@
 //                                     with all of the above
 //   menusFor(tx, tenantId, version)   every menu, live (what tills sell) or draft
 //   dishIdsOnMenus(tx, tenantId)      every dish on a menu, draft or live
-//   copyRecipeLinks(tx, tenantId, newId, by)   a duplicated menu's links, dish rules
+//   copyRecipeLinks(tx, tenantId, newId, by, { menu })   a duplicated menu's links, dish rules
 //                                     and section targets, onto the copy's ids
 //                                     (public: routes/menus.js /duplicate calls it)
 //   sweepRecipeLinks(log)             the nightly job (jobs/recipe-links.js): system
@@ -145,7 +145,7 @@ export async function dishIdsOnMenus(tx, tenantId) {
  * targets onto the copy's ids. newId: old id -> new id (sections and dishes).
  * Rows already there for a new id are left as they are.
  */
-export async function copyRecipeLinks(tx, tenantId, newId, by = null) {
+export async function copyRecipeLinks(tx, tenantId, newId, by = null, { menu = null } = {}) {
   const olds = Object.keys(newId || {})
   if (!olds.length) return { links: 0, rules: 0, sections: 0 }
   const links = await tx`
@@ -186,7 +186,7 @@ export async function copyRecipeLinks(tx, tenantId, newId, by = null) {
     const a = await tx`
       INSERT INTO allergen_checks (tenant_id, dish_id, menu_id, dish, menu, section, status, differences, fingerprint, suggested, declared,
                                    scopes, gaps, complete, decided_by, decided_at, note, history, venue_ids)
-      SELECT tenant_id, (${map}::jsonb ->> dish_id::text)::uuid, NULL, dish, menu, section, status, differences, fingerprint, suggested, declared,
+      SELECT tenant_id, (${map}::jsonb ->> dish_id::text)::uuid, ${menu?.id ?? null}::uuid, dish, COALESCE(${menu?.name ?? null}::text, menu), section, status, differences, fingerprint, suggested, declared,
              scopes, gaps, complete, decided_by, decided_at, note, history, venue_ids
         FROM allergen_checks
        WHERE tenant_id = ${tenantId} AND dish_id = ANY(${pairs.map(p => p.old)}::uuid[]) AND status <> 'open'
@@ -195,7 +195,7 @@ export async function copyRecipeLinks(tx, tenantId, newId, by = null) {
     const c = await tx`
       INSERT INTO calorie_checks (tenant_id, dish_id, menu_id, dish, menu, section, venue_ids, status, kind, suggested_kcal, min_kcal, max_kcal,
                                   declared_kcal, fingerprint, complete, gaps, scopes, decided_kcal, decided_by, decided_at, note, history)
-      SELECT tenant_id, (${map}::jsonb ->> dish_id::text)::uuid, NULL, dish, menu, section, venue_ids, status, kind, suggested_kcal, min_kcal, max_kcal,
+      SELECT tenant_id, (${map}::jsonb ->> dish_id::text)::uuid, ${menu?.id ?? null}::uuid, dish, COALESCE(${menu?.name ?? null}::text, menu), section, venue_ids, status, kind, suggested_kcal, min_kcal, max_kcal,
              declared_kcal, fingerprint, complete, gaps, scopes, decided_kcal, decided_by, decided_at, note, history
         FROM calorie_checks
        WHERE tenant_id = ${tenantId} AND dish_id = ANY(${pairs.map(p => p.old)}::uuid[]) AND status <> 'open'
