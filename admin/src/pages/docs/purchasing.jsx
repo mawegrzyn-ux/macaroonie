@@ -120,7 +120,9 @@ export function Section() {
         out keeps the stored one). The form&apos;s <Mono>useAutosave()</Mono> sends one save at a time, keeps the
         lines of one that failed, and its <Mono>flush()</Mono> says whether all is saved: Review, Suggest, a
         basket and splitting stop on false, since the server reads the saved lines. <Mono>POST /orders/:id/submit</Mono> groups the lines with a quantity
-        by their supplier, rounds each up with <Mono>fitQty()</Mono> (minimum and step), and creates one
+        by their supplier (sent the <Mono>lines</Mono> the review showed, it answers 409{' '}
+        <Mono>order_changed</Mono> and places nothing when they aren&apos;t the order&apos;s any more:{' '}
+        <Mono>asShown()</Mono> in <Mono>shared/procurement.js</Mono>), rounds each up with <Mono>fitQty()</Mono> (minimum and step), and creates one
         purchase order per supplier via <Mono>createPurchaseOrder()</Mono> (number from{' '}
         <Mono>nextPoNumber()</Mono> under an advisory lock) for the delivery date sent, else{' '}
         <Mono>nextDeliveryDate()</Mono>: at or past the cutoff counts as ordering tomorrow, then lead days,
@@ -188,7 +190,9 @@ export function Section() {
         <Mono>supplier_options</Mono> date, else <Mono>next_delivery</Mono>). Refuses moving more than a
         line holds or the whole order, and (<Mono>splitProblem()</Mono>, 422 code{' '}
         <Mono>split_qty</Mono>) a move that would leave either part of a line below the quote's minimum
-        or between its steps. The new days go through <Mono>checkDeliveryDay()</Mono>. The moved
+        or between its steps. A line may carry <Mono>of</Mono>, the quantity the page showed on it as its window
+        opened: 409 <Mono>changed_meanwhile</Mono> when it has another now, so a split sent again after a lost
+        answer isn&apos;t made twice (the same on <Mono>/pos/:id/split</Mono> and <Mono>/pos/:id/move</Mono>). The new days go through <Mono>checkDeliveryDay()</Mono>. The moved
         quantities become a new <Mono>requested</Mono> order
         (same list, notes, <Mono>requested_by</Mono> / <Mono>_at</Mono>, <Mono>split_from</Mono>); both
         orders' <Mono>requested_lines</Mono> are split the same way. <Mono>POST /pos/:id/split</Mono>{' '}
@@ -624,8 +628,14 @@ export function Section() {
         status per line (<Mono>receiveStatusFor()</Mono> when not given; <Mono>missing</Mono>, Not delivered, is received 0 whatever
         quantity is sent, as the stock ledger adds what was received), packaging / damage / quality,
         a chilled and a frozen probe reading (required when such goods arrived;{' '}
-        <Mono>DELIVERY_TEMP_MAX</Mono> 8 / -15°C), accepted, corrective action. It upserts the
-        venue's <Mono>fs_delivery_checks</Mono> row by <Mono>purchase_order_id</Mono>: vendor, items
+        <Mono>DELIVERY_TEMP_MAX</Mono> 8 / -15°C), accepted, corrective action. <Mono>stamp</Mono> is what the form
+        was opened on (<Mono>GET /pos/:id</Mono> gives it: <Mono>bookedStamp()</Mono>, made from the lines, what was booked in
+        and the check): 409 <Mono>booked_in</Mono> or <Mono>changed_meanwhile</Mono> when somebody booked it in, corrected it
+        or changed the order since, and theirs stays (<Mono>own</Mono> when the caller did: a last try whose answer was lost). Without a stamp it corrects what is there. A delivery without an order has nothing to stamp: after a try with no answer the form looks for what it sent first (<Mono>madeAlready()</Mono> in <Mono>components/purchasing/receiveAgain.js</Mono>). It upserts the
+        venue's <Mono>fs_delivery_checks</Mono> row by <Mono>purchase_order_id</Mono> (a correction changes the
+        answers, keeps the day, the time and who took it in, unless <Mono>received_date</Mono> is sent, and adds
+        Corrected by, who and when, to the notes; when nothing had arrived before it, the correction is when the goods
+        came, and the check is its): vendor, items
         (name, qty received, pack, category, ordered, status, temp_c by storage),{' '}
         <Mono>product_temp_c</Mono> = chilled else frozen, <Mono>temp_ok</Mono>, and a notes summary, so
         the Food safety page, the H&S status tiles and the AI tools see it like any other delivery.
@@ -885,7 +895,7 @@ export function Section() {
         head={['Route', 'What it does']}
         rows={[
           ['GET /pos/:id/returns', 'Any purchasing view. The delivery\'s returns (returnView()s) and, once received, its returnable lines (returnableLines(): received_qty over 0, an item still, returned_qty from returns not cancelled, left), each with returnPrefill() (a damaged line as damaged, a substituted one as wrong_item, all that is left, the receive note) and the price paid with prices; can_start, can_approve, show_prices.'],
-          ['POST /pos/:id/returns', 'Purchasing Use or Purchasing approval Manage (canStart). StartBody { lines: [{ po_line_id, qty, reason, note }], note, returned_at? }. Locks the purchase order FOR UPDATE; 409 not_received unless received; 422 returned_at (returnedAtProblem()), 422 lines (returnLinesProblem(): a line of this delivery once, qty above 0 and no more than left, a reason, Other with a note). Number under an advisory lock (nextReturnNumber()). 201 with the view, sent after the transaction commits.'],
+          ['POST /pos/:id/returns', 'Purchasing Use or Purchasing approval Manage (canStart). StartBody { lines: [{ po_line_id, qty, of?, reason, note }], note, returned_at? }. Locks the purchase order FOR UPDATE; 409 not_received unless received; 409 changed_meanwhile when a line\'s of (how many the page showed could go back) isn\'t what is left now; 422 returned_at (returnedAtProblem()), 422 lines (returnLinesProblem(): a line of this delivery once, qty above 0 and no more than left, a reason, Other with a note). Number under an advisory lock (nextReturnNumber()). 201 with the view, sent after the transaction commits.'],
           ['GET /returns', 'Any purchasing view. ?venue_id (another group\'s venue is refused by the venue middleware) &supplier_id &po_id &status (csv) &owed=1 (open or sent) &overdue=1 (owed and returned_at at least CREDIT_OVERDUE_DAYS 14 before `at`, default now) &at &limit (500). { returns, can_start, can_approve, show_prices, overdue_days }.'],
           ['GET /returns/:id, GET /returns/:id/file?format=pdf | html', 'Any purchasing view. The file is the supplier\'s copy (returnPdf() through pdfDoc.js, returnHtml()): it always carries the prices, as a purchase order\'s file does, and the name the group trades under with suppliers at the top (supplierDocumentName(): the Legal business name, else the Brand name, else the Account name).'],
           ['POST /returns/:id/send', 'Purchasing approval Manage. Checked in one transaction (can_email: open or sent), then emailReturn() after it commits: the venue\'s email provider, the supplier\'s email and cc list, the PDF attached; an open return becomes sent (sent_via email); a failure keeps send_error and answers 422 email_failed; no email address 422 no_email.'],

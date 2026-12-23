@@ -142,7 +142,7 @@ export function Section() {
         <li>To order an item from another supplier or another pack this time, tap its pack (it has a small arrow when there is another). The amount stays the same: each choice says what the quantity becomes, e.g. 3 × Bag 5 kg (15 kg) becomes 2 × Sack 10 kg (20 kg). <strong>Add item</strong> adds anything from the inventory.</li>
         <li>Group by <strong>Supplier</strong> to see each supplier's next delivery date and when to order by for it.</li>
         <li>Amounts save as you type them. If the last ones couldn&apos;t be saved (no signal), the order can&apos;t be reviewed yet: it says so, and tries again when you tap the button again.</li>
-        <li>Tap <strong>Review &amp; place</strong>: one order per supplier, each with its delivery date and a note for the supplier. The note starts as the venue's driver instructions for that supplier (change or clear it; <strong>Use the driver instructions again</strong> puts them back), and the delivery slot and phone show under the date. To deliver on another day, tap one of <strong>Their delivery days</strong> (the supplier's next four) or tap the date to pick any day from the calendar. Under the date it says when to order by for that day (e.g. order by 18:00 today). Then <strong>Place</strong>.</li>
+        <li>Tap <strong>Review &amp; place</strong>: one order per supplier, each with its delivery date and a note for the supplier. The note starts as the venue's driver instructions for that supplier (change or clear it; <strong>Use the driver instructions again</strong> puts them back), and the delivery slot and phone show under the date. To deliver on another day, tap one of <strong>Their delivery days</strong> (the supplier's next four) or tap the date to pick any day from the calendar. Under the date it says when to order by for that day (e.g. order by 18:00 today). Then <strong>Place</strong>. If somebody else changed the order while you had this open, nothing goes out: you see the amounts as they are now, and place it from there.</li>
       </ol>
       <P>
         Quantities save as you type, so a half-filled order is waiting as a <strong>Draft</strong> on the
@@ -278,7 +278,9 @@ export function Section() {
         and frozen goods (chilled at or below 8°C, frozen at or below -15°C), and whether you accepted it.
         If anything failed, say what was done about it. Saving writes the venue's delivery check for
         Food safety, so it doesn't need typing in twice. <strong>Correct the delivery</strong> (in the three-dot
-        menu of a received order) updates it.
+        menu of a received order) updates it; the check stays on the day the goods came, and its notes say who corrected it and when. If somebody else books the
+        delivery in or corrects it while you have it open, yours isn't saved over theirs: tap{' '}
+        <strong>See what is there now</strong>, and correct it from there if something is still wrong.
       </P>
 
       <H3>6. Orders that need approval</H3>

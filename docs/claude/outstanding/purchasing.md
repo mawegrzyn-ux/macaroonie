@@ -89,3 +89,11 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **Orders whose email failed before migration 408** have no email row, so their old message no longer shows (they stay under To send).
 - **An unsure email** can't be checked with the provider: a person asks the supplier.
 - **The similar order hint** compares with the orders coming when the form was read, not with other drafts or requests.
+
+**768. Delivery checks on the wrong day, from before 23 Dec 2026** *(the owner's decision)*
+- Until then, correcting a delivery on a later day moved its food safety check to that day, and set who recorded it and when to the correction. New corrections keep the check's day; the old checks were left as they are.
+- How many there may be (in system mode, it crosses groups): `SELECT count(*) FROM fs_delivery_checks c JOIN purchase_orders p ON p.id = c.purchase_order_id JOIN venues v ON v.id = p.venue_id WHERE NOT p.no_order AND c.delivery_date > (p.received_at AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::date`. `received_at` is the first booking in, so it gives the day each one belongs to; who recorded it first isn't kept anywhere.
+- Pepper's split_order and start_return cards don't pin the quantities they showed (a card runs once, so nothing is made twice; somebody else's change between the card and Confirm isn't noticed).
+- **Send for approval sends whatever is on the draft**, also what somebody else changed while its review was open: `POST /orders/:id/request` takes no lines on today's page (placing does). The person who approves sees the amounts as they are.
+- **Goods that come after their delivery was booked in as Not delivered** go into stock as of that first booking in (`purchase_orders.received_at` keeps it): a count taken between the two hides them until the next count. Booking them in when they come needs a moment of its own on the line.
+

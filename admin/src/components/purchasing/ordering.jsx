@@ -50,6 +50,7 @@ import { canScan, scanBarcode, saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { Modal, Field, inputCls, ErrorNote, Segmented, ConfirmDelete } from '@/components/staff/shared'
 import { Ask, Btn } from '@/components/kit'
+import { madeAlready } from '@/components/purchasing/receiveAgain'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
 import {
@@ -421,6 +422,9 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
   const [suggesting, setSuggesting] = useState(false)
   const [suggestBusy, setSuggestBusy] = useState(null)
   const [suggestError, setSuggestError] = useState(null)
+  // Refused because somebody else changed the order meanwhile: why, over the lines as they are now.
+  const [changedNote, setChangedNote] = useState(null)
+  const [answers, setAnswers] = useState(null)   // the days and notes typed in the review it was refused from, for the next one
   const prices = !!order?.show_prices
   const editable = !!order?.can_edit
   // Recording what a supplier said (out of stock until a date): anyone who
@@ -471,6 +475,13 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
     // Their quantities are gone from the lines, so nothing is waiting for OK or to be put back.
     setSuggested({})
     qc.invalidateQueries({ queryKey: ['supply-orders'] })
+  }
+  const changedMeanwhile = async (e, typed = null) => {
+    setReviewing(null)
+    setAnswers(typed)
+    setSplitting(false)
+    setChangedNote(e.body.error)
+    try { reload(await api.get(`/purchasing/orders/${orderId}`)) } catch { qc.invalidateQueries({ queryKey: ['supply-order', orderId] }) }
   }
   const withdraw = useMutation({ mutationFn: () => api.post(`/purchasing/orders/${orderId}/withdraw`), onSuccess: reload })
   const decline = useMutation({
@@ -637,6 +648,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
   const mainLabel = byValue ? 'Review order' : mainAction === 'place' ? 'Place order' : 'Send for approval'
   const openReview = async () => {
     setOpening(true)
+    setChangedNote(null)
     try {
       // Not over amounts that aren't saved: the order is placed from the saved ones.
       if (!(await save.flush())) return
@@ -707,10 +719,11 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
           </p>
         )}
         <ErrorNote error={save.error} />
+        {changedNote && <p className="mt-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert" data-testid="order-changed">{changedNote}</p>}
         {!suggesting && <ErrorNote error={suggestError} />}
       </div>
 
-      <RequestPanel order={order} phone={phone} busy={withdraw.isPending || decline.isPending}
+      <RequestPanel order={order} phone={phone} busy={withdraw.isPending || decline.isPending} held={held}
         onSplit={async () => { if (await save.flush()) setSplitting(true) }}
         onSendBack={async () => { if (await save.flush()) setSendingBack(true) }}
         onWithdraw={() => withdraw.mutate()} onDecline={() => decline.mutate()} />
@@ -857,12 +870,12 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
           }} />
       )}
       {reviewing && mainAction && (
-        <ReviewModal order={order} groups={bySupplier} prices={prices} mode={reviewing} onClose={() => setReviewing(null)}
+        <ReviewModal order={order} groups={bySupplier} prices={prices} mode={reviewing} answers={answers} onClose={() => { setReviewing(null); setAnswers(null) }}
           onPlaced={r => { setReviewing(null); setResult(r); qc.invalidateQueries({ queryKey: ['supply-orders'] }); qc.invalidateQueries({ queryKey: ['purchase-orders'] }) }}
-          onRequested={fresh => { setReviewing(null); reload(fresh) }} />
+          onRequested={fresh => { setReviewing(null); reload(fresh) }} onChanged={changedMeanwhile} />
       )}
       {order.can_split && splitting && (
-        <SplitRequestModal order={order} groups={bySupplier} onClose={() => setSplitting(false)}
+        <SplitRequestModal order={order} groups={bySupplier} onClose={() => setSplitting(false)} onChanged={changedMeanwhile}
           onSplit={(res, days) => { setSplitting(false); reload(res.order); setSplitDone({ id: res.new_order_id, days }) }} />
       )}
       {order.can_return && sendingBack && (
@@ -878,7 +891,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
  * days asked for, and what the approver or the person who asked can do), or
  * a draft that was sent back (why).
  */
-function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline }) {
+function RequestPanel({ order, busy, held, onSplit, onSendBack, onWithdraw, onDecline }) {
   // On a shared device with nobody switched in, the next person may be the one who asked:
   // Take it back shows beside an approver account's Send back (the PIN and the server decide).
   const { device, person } = useSharedDevice()
@@ -906,7 +919,8 @@ function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline 
       </div>
       {(order.can_split || order.can_return || order.can_withdraw || order.can_delete) && (
         <div className="flex flex-wrap items-center gap-2">
-          {order.can_split && <button type="button" className={btn.outline} onClick={onSplit}><Scissors className="w-4 h-4" />Split for another day</button>}
+          {/* As placing it: amounts still waiting for OK aren't the order's yet. */}
+          {order.can_split && <button type="button" className={btn.outline} disabled={held} onClick={onSplit}><Scissors className="w-4 h-4" />Split for another day</button>}
           {order.can_return && <button type="button" className={btn.outline} onClick={onSendBack}><Undo2 className="w-4 h-4" />Send back</button>}
           {order.can_withdraw && (!order.can_return || pinNext) && (
             <button type="button" className={btn.outline} disabled={busy} onClick={onWithdraw} data-testid="order-withdraw"><Undo2 className="w-4 h-4" />Take it back to change</button>
@@ -1346,7 +1360,7 @@ function OpenPoChoice({ po, supplier: s, asking, value, onChange }) {
  * request): a delivery day and a note per supplier. A request's days and
  * notes are where placing it starts.
  */
-function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced, onRequested }) {
+function ReviewModal({ order, groups, prices, mode = 'place', answers = null, onClose, onPlaced, onRequested, onChanged }) {
   const api = useApi()
   const qc = useQueryClient()
   // What it does follows the order as read now, both ways. On a shared device the order is
@@ -1363,10 +1377,11 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
   const [opts, setOpts] = useState(() => Object.fromEntries(groups.map(g => [g.supplier.id, {
     delivery_date: orderDay({ suggested: order.suggested_for?.[g.supplier.id], asked: asked[g.supplier.id]?.delivery_date, next: g.supplier.next_delivery }, order.today) || order.today,
     notes: noteFor(asked[g.supplier.id], g.supplier),
+    ...answers?.opts[g.supplier.id],
   }])))
-  const [note, setNote] = useState(order.notes || '')
+  const [note, setNote] = useState(answers?.note ?? order.notes ?? '')
   // Agreed when the request was split for its day: it stands here.
-  const [agreed, setAgreed] = useState(() => Object.fromEntries(Object.entries(asked).filter(([, o]) => o?.agreed).map(([sid, o]) => [sid, { with: o.agreed.day_agreed_with || '' }])))
+  const [agreed, setAgreed] = useState(() => answers?.agreed ?? Object.fromEntries(Object.entries(asked).filter(([, o]) => o?.agreed).map(([sid, o]) => [sid, { with: o.agreed.day_agreed_with || '' }])))
   // An order already open from a supplier for the picked day: add to it, or
   // place a separate one (supplier id -> 'add' | 'separate'), asked again
   // when the day changes.
@@ -1390,13 +1405,15 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
   const send = useMutation({
     mutationFn: () => (request
       ? api.post(`/purchasing/orders/${order.id}/request`, { suppliers, note })
-      : api.post(`/purchasing/orders/${order.id}/submit`, { suppliers })),
+      // What is on the screen goes with it: an order somebody else changed meanwhile isn't placed (order_changed).
+      : api.post(`/purchasing/orders/${order.id}/submit`, { suppliers, lines: groups.flatMap(g => g.lines.map(l => ({ item_id: l.it.item_id, qty: l.raw, quote_id: l.q.id }))) })),
     onSuccess: r => (request ? onRequested(r) : onPlaced(r)),
     // Someone placed or sent an order for the same day meanwhile: the order's
     // open purchase orders are read again so the question shows. Refused (a
     // PIN switch on a shared device to someone who may only ask): the order
     // and what the person may do are read again, so this offers Send for approval.
     onError: e => {
+      if (e?.body?.code === 'order_changed') return onChanged(e, { opts, note, agreed })
       if (e?.body?.code === 'needs_approval' && order.can_request) setOverValue(true)
       if (['po_exists', 'po_sent', 'needs_approval'].includes(e?.body?.code) || e?.status === 403) {
         qc.invalidateQueries({ queryKey: ['supply-order', order.id] })
@@ -1511,8 +1528,11 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
  * Splitting a request waiting for approval: how much of each line moves to
  * a second request, and that request's delivery day per supplier.
  */
-function SplitRequestModal({ order, groups, onClose, onSplit }) {
+function SplitRequestModal({ order, groups, onClose, onSplit, onChanged }) {
   const api = useApi()
+  // What each line had as this opened goes with the split: tapped again after an answer that was lost, or once
+  // somebody else changed the order, the API refuses rather than split it a second time.
+  const [had] = useState(() => new Map(groups.flatMap(g => g.lines.map(l => [l.it.item_id, l.raw]))))
   const asked = order.supplier_options || {}
   const firstDay = s => asked[s.id]?.delivery_date || s.next_delivery
   const [move, setMove] = useState({})
@@ -1532,13 +1552,14 @@ function SplitRequestModal({ order, groups, onClose, onSplit }) {
   const badDay = moving.some(g => dayBlocked(g.supplier, days[g.supplier.id], now, agreed[g.supplier.id]))
   const split = useMutation({
     mutationFn: () => api.post(`/purchasing/orders/${order.id}/split`, {
-      lines: groups.flatMap(g => g.lines.filter(l => moved(l) > 0).map(l => ({ item_id: l.it.item_id, qty: moved(l) }))),
+      lines: groups.flatMap(g => g.lines.filter(l => moved(l) > 0).map(l => ({ item_id: l.it.item_id, qty: moved(l), of: had.get(l.it.item_id) }))),
       suppliers: Object.fromEntries(moving.map(g => [g.supplier.id, {
         delivery_date: days[g.supplier.id],
         ...agreedBody(agreed[g.supplier.id], deliveryDayProblem(g.supplier, days[g.supplier.id], now)),
       }])),
     }),
     onSuccess: res => onSplit(res, [...new Set(moving.map(g => days[g.supplier.id]))].sort()),
+    onError: e => { if (e?.body?.code === 'changed_meanwhile') onChanged(e) },
   })
   return (
     <Modal title="Split for another day" onClose={onClose}
@@ -2235,6 +2256,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
       {/* Kept whoever is on a shared device now: a delivery typed in stays, and Save says who may book it in. */}
       {receiving && <ReceiveForm po={po} meta={meta} onClose={() => setReceiving(false)} onSaved={saved => {
         done(saved); setReceiving(false); qc.invalidateQueries({ queryKey: ['fs-deliveries'] })
+        qc.invalidateQueries({ queryKey: ['po-returns', saved.id] })   // how many can go back follows how many came
         if (meta?.can_setup && saved.price_list?.length) setPriceList(true)
       }} />}
       {meta?.can_setup && priceList && <PriceListModal po={po} onClose={() => setPriceList(false)} onSaved={saved => {
@@ -2427,6 +2449,9 @@ function AddPoItemsModal({ po, added, onToggle, onClose }) {
 /** Splitting a purchase order: how much of each line moves, and to which day. */
 function SplitPoModal({ po, onClose, onSplit }) {
   const api = useApi()
+  const qc = useQueryClient()
+  // What each line had as this opened goes with the split (as in SplitRequestModal).
+  const [had] = useState(() => new Map(po.lines.map(l => [l.id, l.qty])))
   const [move, setMove] = useState({})
   const [day, setDay] = useState(() => po.delivery_choices.find(d => d > po.delivery_date) || addDays(po.delivery_date, 1))
   const [agreed, setAgreed] = useState(null)
@@ -2442,11 +2467,13 @@ function SplitPoModal({ po, onClose, onSplit }) {
   const badDay = dayBlocked(settings, day, now, agreed)
   const split = useMutation({
     mutationFn: () => api.post(`/purchasing/pos/${po.id}/split`, {
-      lines: po.lines.filter(l => moved(l) > 0).map(l => ({ id: l.id, qty: moved(l) })),
+      lines: po.lines.filter(l => moved(l) > 0).map(l => ({ id: l.id, qty: moved(l), of: had.get(l.id) })),
       delivery_date: day,
       ...agreedBody(agreed, deliveryDayProblem(po, day, now)),
     }),
     onSuccess: onSplit,
+    // Read again behind the window: closing it shows the order as it is now.
+    onError: () => qc.invalidateQueries({ queryKey: ['purchase-order', po.id] }),
   })
   const sent = po.status === 'sent'
   const how = sent
@@ -2844,7 +2871,11 @@ function TempField({ label, icon: Icon, value, onChange, max }) {
 
 function ReceiveForm({ po, meta, onClose, onSaved }) {
   const api = useApi()
+  const qc = useQueryClient()
   const prev = po.delivery_check
+  // What this was opened on goes with it: a delivery booked in, corrected or changed by somebody else since is
+  // refused, never overwritten. The one kept is from when it opened, however often the order is read again.
+  const [opened] = useState(po.stamp)
   const prices = !!po.show_prices
   const canSetup = !!meta?.can_setup
   // A delivery without an order (migration 238): new (no id yet) or being
@@ -2947,15 +2978,28 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
     chilled_temp_c: hasChilled ? chk.chilled_temp_c : null, frozen_temp_c: hasFrozen ? chk.frozen_temp_c : null,
     corrective_action: chk.corrective_action,
   })
+  // A delivery without an order is a new one each time it is sent: after a try with no answer, what it sent is looked for first.
+  const sent = useRef(null)
+  const [made, setMade] = useState(null)   // it had got there, and something was changed since
+  const sendNew = async () => {
+    const body = {
+      supplier_id: po.supplier_id, received_date: day, supplier_ref: ref.trim() || null, notes,
+      ...(reading ? { invoice_id: reading.invoice.id } : {}),
+      lines: added.filter(x => x.qty > 0).map(addLine),
+      check: check(),
+    }
+    const there = await madeAlready(api, po, sent.current)
+    if (there) return { there, asSent: JSON.stringify(body) === JSON.stringify(sent.current.body) }
+    sent.current = { at: Date.now(), body }
+    try { return { there: await api.post(`/purchasing/venues/${po.venue_id}/deliveries`, body), asSent: true } } catch (e) {
+      if (e?.status && e.status < 500) sent.current = null   // refused: nothing was made
+      throw e
+    }
+  }
   const save = useMutation({
-    mutationFn: () => (isNew
-      ? api.post(`/purchasing/venues/${po.venue_id}/deliveries`, {
-        supplier_id: po.supplier_id, received_date: day, supplier_ref: ref.trim() || null, notes,
-        ...(reading ? { invoice_id: reading.invoice.id } : {}),
-        lines: added.filter(x => x.qty > 0).map(addLine),
-        check: check(),
-      })
+    mutationFn: () => (isNew ? sendNew()
       : api.post(`/purchasing/pos/${po.id}/receive`, {
+        stamp: opened,
         notes,
         ...(reading ? { invoice_id: reading.invoice.id } : {}),
         ...(noOrder && day !== po.delivery_date ? { received_date: day } : {}),
@@ -2972,24 +3016,34 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
         add: added.filter(x => x.qty > 0).map(addLine),
         check: check(),
       })),
-    onSuccess: onSaved,
+    onSuccess: out => { if (!isNew) onSaved(out); else if (out.asSent) onSaved(out.there); else setMade(out.there) },
   })
+  const theirs = ['booked_in', 'changed_meanwhile'].includes(save.error?.body?.code) ? save.error.body.error
+    : made ? 'Your last try got there: the delivery is booked in as it was then. What you changed since isn\'t saved: look at it, and correct it there.' : null
+  // Closed after a try that failed, it may have got there all the same: what is behind is read again.
+  const close = () => { if (save.error) qc.invalidateQueries({ queryKey: isNew ? ['purchase-orders'] : ['purchase-order', po.id] }); onClose() }
   const inv = reading?.invoice
   const charges = reading ? reading.invoice.lines.filter(l => l.is_charge) : []
   return (
     <div className="fixed inset-0 z-50 bg-page flex flex-col" role="dialog" aria-modal="true" aria-label="Book in delivery">
       <div className="flex items-center gap-2 px-4 h-14 border-b bg-background shrink-0">
-        <button type="button" onClick={onClose} className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Close"><X className="w-4 h-4" /></button>
+        <button type="button" onClick={close} className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Close"><X className="w-4 h-4" /></button>
         <div className="flex-1 min-w-0">
           <p className="font-semibold truncate">{isNew ? 'Without an order' : 'Book in'}: {po.supplier_name}</p>
           <p className="text-xs text-muted-foreground">
             {isNew ? 'No purchase order' : noOrder ? `${poNumberLabel(po.number)} · booked in without an order` : `${poNumberLabel(po.number)} · due ${fmtDate(po.delivery_date)}`}
           </p>
         </div>
-        <button type="button" className={btn.primary} disabled={save.isPending || missingTemp || undecided > 0 || nothing || (problem && !chk.corrective_action.trim())} onClick={() => save.mutate()} data-testid="receive-save">
+        <button type="button" className={btn.primary} disabled={save.isPending || !!made || missingTemp || undecided > 0 || nothing || (problem && !chk.corrective_action.trim())} onClick={() => save.mutate()} data-testid="receive-save">
           {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
         </button>
       </div>
+      {theirs && (
+        <div className="shrink-0 border-b border-red-200 bg-red-50 text-red-800 px-4 py-3 flex flex-wrap items-center gap-3 text-sm" role="alert" data-testid="receive-theirs">
+          <span className="flex-1 min-w-[14rem]">{theirs}</span>
+          <Btn onClick={() => (made ? onSaved(made) : close())} data-testid="receive-see-theirs">See what is there now</Btn>
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto p-4 space-y-4">
           {noOrder && (
@@ -3104,7 +3158,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
                 </Field>
               )}
               <Field label="Notes"><input className={inputCls} value={notes} onChange={e => setNotes(e.target.value)} /></Field>
-              <p className="text-xs text-muted-foreground">Saving records the delivery check under Food safety → Deliveries for {fmtDate(noOrder ? day : new Date().toISOString())}.</p>
+              <p className="text-xs text-muted-foreground">Saving records the delivery check under Food safety → Deliveries for {fmtDate(noOrder ? day : prev?.delivery_date || po.today)}.</p>
               {nothing && <p className="text-sm text-amber-800" data-testid="receive-nothing">Add what arrived{isNew ? ', or read the delivery note' : ''}.</p>}
               {undecided > 0 && (
                 <p className="text-sm text-amber-800" data-testid="receive-undecided">
@@ -3113,7 +3167,7 @@ function ReceiveForm({ po, meta, onClose, onSaved }) {
                     : `${undecided} line${undecided === 1 ? '' : 's'} on the invoice need${undecided === 1 ? 's' : ''} a decision above.`}
                 </p>
               )}
-              <ErrorNote error={save.error} />
+              {!theirs && <ErrorNote error={save.error} />}
             </div>
           </section>
         </div>

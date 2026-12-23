@@ -93,7 +93,8 @@ export function PoReturns({ po }) {
   const [starting, setStarting] = useState(null)
   const [openId, setOpenId] = useState(null)
   if (isLoading) return null
-  if (error) return <ErrorNote error={error} />
+  // Read again and failed: what is there stays, with a return being typed over it.
+  if (error && !data) return <ErrorNote error={error} />
   if (!data || (!data.returns.length && !data.can_start)) return null
   const ready = data.can_start ? data.lines.filter(l => l.prefill && l.left > 0) : []
   const left = data.lines.filter(l => l.left > 0)
@@ -153,19 +154,27 @@ export function PoReturns({ po }) {
  */
 function StartReturnModal({ po, data, prefill = {}, onClose, onSaved }) {
   const api = useApi()
+  const qc = useQueryClient()
   const lines = data.lines.filter(l => l.left > 0)
+  // How many could still go back as this opened goes with it: tapped again after an answer that was lost, the API
+  // refuses rather than take the goods off stock a second time.
+  const [had] = useState(() => new Map(data.lines.map(l => [l.id, l.left])))
   const [rows, setRows] = useState(() => Object.fromEntries(Object.entries(prefill).map(([id, p]) => [id, { qty: p.qty, reason: p.reason, note: p.note || '' }])))
   const [note, setNote] = useState('')
   const [whenBack, setWhenBack] = useState('now')
   const picked = lines.filter(l => rows[l.id])
   const body = {
-    lines: picked.map(l => ({ po_line_id: l.id, qty: rows[l.id].qty, reason: rows[l.id].reason, note: rows[l.id].note.trim() || null })),
+    lines: picked.map(l => ({ po_line_id: l.id, qty: rows[l.id].qty, of: had.get(l.id), reason: rows[l.id].reason, note: rows[l.id].note.trim() || null })),
     note: note.trim() || null,
     ...(whenBack === 'delivery' && data.received_at ? { returned_at: new Date(data.received_at).toISOString() } : {}),
   }
   const problem = returnLinesProblem(body.lines, lines)
   const totals = data.show_prices ? returnTotals(picked.map(l => ({ qty: rows[l.id].qty, price: l.price, vat_rate: l.vat_rate }))) : null
-  const save = useMutation({ mutationFn: () => api.post(`/purchasing/pos/${po.id}/returns`, body), onSuccess: onSaved })
+  const save = useMutation({
+    mutationFn: () => api.post(`/purchasing/pos/${po.id}/returns`, body), onSuccess: onSaved,
+    // Read again behind the window: closing it shows the returns there are.
+    onError: () => { for (const k of [['po-returns', po.id], ['returns'], ['stock']]) qc.invalidateQueries({ queryKey: k }) },
+  })
   const toggle = l => setRows(r => {
     const next = { ...r }
     if (next[l.id]) delete next[l.id]

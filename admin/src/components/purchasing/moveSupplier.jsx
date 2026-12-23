@@ -9,7 +9,7 @@
 // nothing goes to them unless the person says so.
 
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Check as Tick, ErrorNote, Modal, Note, Pick, Field } from '@/components/kit'
@@ -27,7 +27,11 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
   const [picked, setPicked] = useState(null)
   const [agreed, setAgreed] = useState(null)
   const [tell, setTell] = useState(false)
+  const qc = useQueryClient()
   const [separate, setSeparate] = useState(false)
+  // What each line had as this opened goes with it: tapped again after an answer that was lost, the API refuses
+  // rather than order the part a second time.
+  const [had] = useState(() => new Map(po.lines.map(l => [l.id, l.qty])))
   const now = nowAt(po.timezone)
   // The day this order was for when they can make it, else their next delivery.
   const day = picked || (s && (deliveryDayProblem(s, po.delivery_date, now, s.name) ? s.next_delivery : po.delivery_date))
@@ -46,10 +50,11 @@ export function MoveSupplierModal({ po, onClose, onMoved, DayCheck, dayBlocked, 
   const canTell = sent && po.send_method === 'email' && !!po.supplier_email
   const go = useMutation({
     mutationFn: () => api.post(`/purchasing/pos/${po.id}/move`, {
-      supplier_id: s.id, delivery_date: day, lines: lines.filter(l => moved(l) > 0).map(l => ({ id: l.id, qty: moved(l) })),
+      supplier_id: s.id, delivery_date: day, lines: lines.filter(l => moved(l) > 0).map(l => ({ id: l.id, qty: moved(l), of: had.get(l.id) })),
       ...agreedBody(agreed, deliveryDayProblem(s, day, now)), ...(separate ? { separate: true } : {}), ...(canTell ? { tell_first: tell } : {}),
     }),
     onSuccess: onMoved,
+    onError: () => qc.invalidateQueries({ queryKey: ['purchase-order', po.id] }),
   })
   const clash = go.error?.body?.code === 'po_exists' ? go.error.body.conflicts[0] : null
   return (

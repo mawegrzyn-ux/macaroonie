@@ -104,6 +104,20 @@ export const arrivedQty = (received, status) => (status === 'missing' ? 0 : rece
 /** A line of the booking-in form ({ received_qty, status, note }) with another quantity: some of it came, so Not delivered goes. */
 export const withArrived = (row, qty) => ({ ...row, received_qty: qty, status: Number(qty) > 0 && row.status === 'missing' ? null : row.status })
 
+/**
+ * Whether an order is still what somebody was shown before they ordered it: the same
+ * items, each with the same quantity from the same price. shown, now: [{ item_id, qty,
+ * quote_id }]; nothing shown (undefined) is always so, for a caller that shows none.
+ */
+export function asShown(shown, now) {
+  if (!shown) return true
+  const by = new Map(now.map(l => [l.item_id, l]))
+  return shown.length === by.size && shown.every(s => {
+    const l = by.get(s.item_id)
+    return !!l && Math.abs(Number(l.qty) - Number(s.qty)) < 0.0005 && (!s.quote_id || s.quote_id === l.quote_id)
+  })
+}
+
 const num = v => (v == null || v === '' ? 0 : Number(v))
 export const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 const round4 = n => Math.round(Number(n) * 10000) / 10000

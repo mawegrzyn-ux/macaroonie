@@ -34,7 +34,7 @@ import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requireAnyPermission, requirePermission, permissionLevels } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
-import { PRICES_MODULE, seesPurchasingPrices } from '../../../shared/procurement.js'
+import { PRICES_MODULE, fmtNum, seesPurchasingPrices } from '../../../shared/procurement.js'
 import {
   returnLinesProblem, returnedAtProblem, returnActions, returnTotals, paidPrice, paidVatRate, returnableLines,
   RETURN_REASON_KEYS, RETURN_STATUSES, RETURN_SENT_VIA, RETURN_NOTE_MAX, MAX_RETURN_LINES, CREDIT_OVERDUE_DAYS, RETURN_BACK_DAYS,
@@ -56,6 +56,8 @@ export const StartBody = z.object({
   lines: z.array(z.object({
     po_line_id: Id,
     qty: z.number().positive().max(100000),
+    // How many the page showed could still go back: 409 when that has changed (a second go after a lost answer).
+    of: z.number().min(0).max(100000).optional(),
     reason: z.enum(RETURN_REASON_KEYS),
     note: Note,
   }).strict()).min(1).max(MAX_RETURN_LINES),
@@ -163,6 +165,12 @@ export default async function purchaseReturnRoutes(app) {
       if (why) throw httpError(422, why, { code: 'returned_at' })
       const poLines = await loadPoLines(tx, req.tenantId, po.id)
       const returnable = returnableLines(poLines, await returnedOnPo(tx, req.tenantId, po.id))
+      for (const g of b.lines) {
+        const left = returnable.find(l => l.id === g.po_line_id)
+        if (g.of != null && left && Math.abs(left.left - g.of) >= 0.0005) {
+          throw httpError(409, `${fmtNum(left.left)} of ${left.item_name} can still go back, not ${fmtNum(g.of)}: a return was made while you had this open, or your last try did get there. Look at the returns again first.`, { code: 'changed_meanwhile' })
+        }
+      }
       const problem = returnLinesProblem(b.lines, returnable)
       if (problem) throw httpError(422, problem, { code: 'lines' })
       const byId = new Map(returnable.map(l => [l.id, l]))
