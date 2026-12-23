@@ -8,8 +8,9 @@
 // Unlike the till,
 // a guest's order lives here only until it is placed (a reload starts
 // again), and placing it needs a connection: the order number comes from the
-// sequencer. A card payment that went through but couldn't be sent waits in
-// an outbox and is sent again until it arrives (so does an order a gift
+// sequencer. A card payment that went through but couldn't be sent, or that
+// the venue hub turned away for now, waits in an outbox and is sent again
+// until it is taken (shared/pos/orderOutbox.js; so does an order a gift
 // voucher paid, gift vouchers K1). Every picture the menu can
 // show is kept on the device (photos.js); the connection is watched as
 // described under Connection below.
@@ -33,6 +34,8 @@ import { soldOutMap, comboCtx, configItem } from '@shared/pos/offers.js'
 import { venueNow } from '@shared/promotions.js'
 import { menusOnNow, nextStart } from '@shared/menuTimes.js'
 import { billOps } from '@shared/pos/printing.js'
+import { createOrderOutbox, orderOutcome } from '@shared/pos/orderOutbox.js'
+import { createDeviceLink, TRY_TIMEOUT_MS } from '@shared/pos/deviceLink.js'
 import { qrUses } from '@shared/pos/ticketLayout.js'
 import * as idb from '../lib/idb.js'
 import { createTransport, OfflineError } from '../lib/transport.js'
@@ -153,6 +156,21 @@ let raw = null
 // The open trading day's date from the last config reply (numbers.js).
 let tradingDay = null
 
+// Paid orders still to send (state.outbox is its list, for the screens).
+const outbox = createOrderOutbox({
+  send: async events => {
+    const res = await api.post('/pos-api/events', { events }, { timeoutMs: 20000 })
+    linkOk()
+    return res.results
+  },
+  save: list => idb.set(OUTBOX_KEY, list),
+  changed: list => setState({ outbox: list }),
+  // Refused for good: it is listed in Till reports as a refused change.
+  refused: (entry, r) => console.warn('kiosk order refused', entry.order_no, r.error),
+  failed: err => handleError(err),
+  online: () => state.online,
+})
+
 export async function bootKiosk(device) {
   api = createTransport(device, {
     pending: () => state.outbox.length,
@@ -161,11 +179,12 @@ export async function bootKiosk(device) {
     onHub: h => setState({ hub: h.ok }),
   })
   keepStorage()
-  const [config, outbox] = await Promise.all([idb.get(CONFIG_KEY), idb.get(OUTBOX_KEY)])
+  const [config, waiting] = await Promise.all([idb.get(CONFIG_KEY), idb.get(OUTBOX_KEY)])
+  outbox.load(waiting)
   raw = config || null
   tradingDay = config?.trading_day ?? null
   const c = withDesign(config || null)
-  setState({ device, config: c, outbox: outbox || [], lang: c?.design?.languages?.source || 'en', phase: c ? 'ready' : 'loading', menuIds: menusOnNowFor(c, false) })
+  setState({ device, config: c, outbox: outbox.entries, lang: c?.design?.languages?.source || 'en', phase: c ? 'ready' : 'loading', menuIds: menusOnNowFor(c, false) })
   startSync()
   await loadConfig()
   setState({ phase: 'ready' })
@@ -350,7 +369,7 @@ async function forget() {
 async function sendWaiting() {
   for (let i = 0; i < 20 && state.outbox.length; i++) {
     const before = state.outbox.length
-    await flush()
+    await outbox.flush()
     if (state.outbox.length >= before) break
   }
   return !state.outbox.length
@@ -1037,10 +1056,14 @@ export async function placeOrder(method, payment = null) {
   }
   try {
     const res = await api.post('/pos-api/events', { events: r.events }, { timeoutMs: 20000 })
-    const refused = res.results.filter(x => !x.ok && !x.duplicate)
-    if (refused.length) {
-      if (paid) return paidButNotSent(r, nums.order_no, refused[0].error)
-      setState({ screen: 'failed', error: refused[0].error })
+    const out = orderOutcome(r.events, res.results)
+    if (out.outcome !== 'taken') {
+      // Turned away for now by the venue hub (it can't ask the cloud just
+      // then): paid by card or by a gift voucher, whose hold is kept, the
+      // order waits in the outbox as when nobody answered. At the counter
+      // the guest can Try again: the same events go.
+      if (paid || (out.outcome === 'wait' && method !== 'counter')) return paidButNotSent(r, nums.order_no, out.error)
+      setState({ screen: 'failed', error: out.error })
       return
     }
     attempt = null
@@ -1063,10 +1086,9 @@ export async function placeOrder(method, payment = null) {
 // The card was charged: the order must reach the till. Keep it and send it
 // again until it is accepted; the guest shows the kiosk's own number at the counter.
 async function paidButNotSent(r, orderNo, error) {
-  const outbox = [...state.outbox, { at: new Date().toISOString(), order_no: orderNo, events: r.events, error }]
-  setState({ outbox, screen: 'done', result: { order_no: orderNo, provisional: null, check: { ...r.check, order_no: orderNo }, totals: r.totals, pending: true } })
-  await idb.set(OUTBOX_KEY, outbox)
-  scheduleFlush(3000)
+  const kept = outbox.add({ at: new Date().toISOString(), order_no: orderNo, events: r.events, error })
+  setState({ screen: 'done', result: { order_no: orderNo, provisional: null, check: { ...r.check, order_no: orderNo }, totals: r.totals, pending: true } })
+  await kept
 }
 
 export function printResultReceipt() {
@@ -1111,208 +1133,59 @@ export async function emailReceipt(email) {
   return receiptCall({ email }, 25000)
 }
 
-// ── Sync: config pushes, the outbox ──────────────────────────────
-
-let flushTimer = null
-let flushing = false
-let socket = null
-let socketRetry = 1000
-let started = false
-let pulls = null
-
-function scheduleFlush(ms) {
-  clearTimeout(flushTimer)
-  flushTimer = setTimeout(flush, ms)
-}
-
-async function flush() {
-  if (flushing || !state.outbox.length || state.preview) return
-  flushing = true
-  try {
-    const [first, ...rest] = state.outbox
-    const res = await api.post('/pos-api/events', { events: first.events }, { timeoutMs: 20000 })
-    // Sent (or refused: then it is listed in Till reports as a conflict, and
-    // sending it again would only be refused again).
-    if (res.results.some(x => !x.ok && !x.duplicate)) console.warn('kiosk order refused', res.results.filter(x => !x.ok))
-    linkOk()
-    setState({ outbox: rest })
-    await idb.set(OUTBOX_KEY, rest)
-  } catch (err) {
-    handleError(err)
-  } finally {
-    flushing = false
-    if (state.outbox.length) scheduleFlush(state.online ? 5000 : 15000)
-  }
-}
-
 // ── Connection ───────────────────────────────────────────────────
 //
-// The live link (a WebSocket) brings menu changes as they happen, and its
-// heartbeat notices a lost connection within seconds: a router that loses
-// the internet leaves the link hanging rather than closing it. When the link
-// drops, misses its heartbeat or a request gets no reply, the kiosk tries
-// the server twice more, quickly; only when neither try gets through does it
-// show ordering paused (link 'down'), and then it tries every few seconds
-// until the server answers again.
+// The live link, its heartbeat and the tries that decide whether the kiosk
+// is online are shared/pos/deviceLink.js (tills and kitchen screens use the
+// same). While it is down, ordering is paused; it comes back by itself.
 
-const QUICK_TRIES_MS = [1000, 2000]   // the wait before each of the two quick tries
-const CHECK_EVERY_MS = 5000           // while offline
-const TRY_TIMEOUT_MS = 4000
-const HEARTBEAT_MS = 15000
-const HEARTBEAT_WAIT_MS = 6000
-
-let checkTimer = null
-let socketTimer = null
-let beat = null
-let beatWait = null
-
-function setLink(link) {
-  if (state.link !== link || state.online !== (link !== 'down')) setState({ link, online: link !== 'down' })
-}
-
-/** The server answered: online again (a link that was down comes straight back). */
-function linkOk() {
-  if (!started) return
-  const was = state.link
-  clearTimeout(checkTimer)
-  checkTimer = null
-  setLink('up')
-  if (was === 'down') {
-    clearTimeout(socketTimer)
-    socketTimer = null
-    socketRetry = 1000
-    scheduleFlush(0)
-    savePhotosSoon(0)
-  }
-  if (!socket && !socketTimer) connectSocket()
-}
-
-/** Something didn't get through: two quick tries before ordering pauses. */
-function linkTrouble() {
-  if (!started || state.link !== 'up') return
-  setLink('checking')
-  quickTry(0)
-}
-
-/** Can the kiosk take orders: the cloud answers, or the venue hub (hub first) takes them. */
-async function reachable() {
-  return (await fetchConfig({ timeoutMs: TRY_TIMEOUT_MS })) || (await api.pingHub?.())
-}
-
-function quickTry(n) {
-  clearTimeout(checkTimer)
-  checkTimer = setTimeout(async () => {
-    const ok = await reachable()
-    if (!started || state.link !== 'checking') return
-    if (ok) return linkOk()
-    if (n + 1 < QUICK_TRIES_MS.length) return quickTry(n + 1)
-    setLink('down')
-    keepChecking(CHECK_EVERY_MS)
-  }, QUICK_TRIES_MS[n])
-}
-
-function keepChecking(ms) {
-  clearTimeout(checkTimer)
-  checkTimer = setTimeout(async () => {
-    const ok = await reachable()
-    if (!started || state.link !== 'down') return
-    if (ok) linkOk()
-    else keepChecking(CHECK_EVERY_MS)
-  }, ms)
-}
-
-function connectSocket() {
-  const url = api.socketUrl()
-  if (!url || socket || !started) return
-  clearTimeout(socketTimer)
-  socketTimer = null
-  let ws
-  try { ws = new WebSocket(url) } catch { return linkDropped() }
-  socket = ws
-  ws.onopen = () => { socketRetry = 1000; loadConfig() }
-  ws.onmessage = msg => {
-    heard()
-    let m
-    try { m = JSON.parse(msg.data) } catch { return }
-    if (m.type === 'connected' && m.heartbeat) startHeartbeat(ws)
-    else if (m.type === 'pos.config') loadConfig()
+const link = createDeviceLink({
+  // Can the kiosk take orders: the cloud answers, or the venue hub (hub first) takes them.
+  reach: async () => (await fetchConfig({ timeoutMs: TRY_TIMEOUT_MS })) || !!(await api.pingHub?.()),
+  socketUrl: () => api.socketUrl(),
+  onLink: l => setState({ link: l, online: l !== 'down' }),
+  onBack: () => { outbox.soon(); savePhotosSoon(0) },
+  onOpen: () => loadConfig(),
+  onMessage: m => {
+    if (m.type === 'pos.config') loadConfig()
     else if (m.type === 'pos.revoked' && m.device_id === state.device?.id) forget()
-  }
-  ws.onclose = () => { if (socket === ws) { socket = null; linkDropped() } }
-  ws.onerror = () => { try { ws.close() } catch { /* ignore */ } }
-}
+  },
+})
+// Used throughout as the server's answers come in, or don't.
+const linkOk = () => link.ok()
+const linkTrouble = () => link.trouble()
 
-// The link closed (or failed to open, or stopped answering): try the server,
-// and open the link again later (straight away once the server answers after
-// being down: linkOk()).
-function linkDropped() {
-  stopHeartbeat()
-  if (!started) return
-  linkTrouble()
-  if (state.link === 'down' || socketTimer) return
-  socketTimer = setTimeout(() => { socketTimer = null; connectSocket() }, socketRetry)
-  socketRetry = Math.min(socketRetry * 2, 30000)
-}
-
-// Only once the server said it answers pings (its 'connected' message), so a
-// server without them never looks like a dead link.
-function startHeartbeat(ws) {
-  stopHeartbeat()
-  beat = setInterval(() => {
-    if (socket !== ws || ws.readyState !== 1) return
-    try { ws.send('{"type":"ping"}') } catch { return }
-    if (beatWait) return
-    beatWait = setTimeout(() => {
-      beatWait = null
-      if (socket !== ws) return
-      // No answer: drop the link without waiting for it to close (a hanging
-      // link may take minutes to report it has gone).
-      socket = null
-      ws.onclose = ws.onmessage = ws.onerror = null
-      try { ws.close() } catch { /* ignore */ }
-      linkDropped()
-    }, HEARTBEAT_WAIT_MS)
-  }, HEARTBEAT_MS)
-}
-
-function heard() { clearTimeout(beatWait); beatWait = null }
-function stopHeartbeat() { clearInterval(beat); beat = null; heard() }
-
-const onBrowserOnline = () => { if (state.link === 'down') keepChecking(0); else loadConfig() }
+const onBrowserOnline = () => { if (!link.checkNow()) loadConfig() }
 const onBrowserOffline = () => linkTrouble()
+let started = false
+let pulls = null
 
 function startSync() {
   if (started) return
   started = true
   window.addEventListener('online', onBrowserOnline)
   window.addEventListener('offline', onBrowserOffline)
-  connectSocket()
+  link.start()
+  outbox.start()
   // Pushes bring changes at once; the kiosk asks as well, so it never
   // depends on them: the whole config every few minutes (with any order
   // waiting to be sent) and prices and sold out more often (the location's
-  // times, config.pull). While the link is down the connection check
-  // (keepChecking()) does the asking.
+  // times, config.pull). While the link is down its own check does the asking.
   pulls = createPullTimers(() => raw, {
-    content: () => { if (state.link !== 'down') loadConfig(); scheduleFlush(0) },
+    content: () => { if (state.link !== 'down') loadConfig(); outbox.flush() },
     live: async () => { if (state.link === 'up') await pullLive() },
   })
-  scheduleFlush(0)
 }
 
 function stopSync() {
   started = false
   window.removeEventListener('online', onBrowserOnline)
   window.removeEventListener('offline', onBrowserOffline)
-  for (const t of [checkTimer, socketTimer, flushTimer, photoTimer]) clearTimeout(t)
+  clearTimeout(photoTimer)
   pulls?.stop()
   pulls = null
-  stopHeartbeat()
-  const ws = socket
-  socket = null
-  if (ws) {
-    ws.onclose = ws.onmessage = ws.onerror = null
-    try { ws.close() } catch { /* ignore */ }
-  }
+  outbox.stop()
+  link.stop()
 }
 
 export { uiText }

@@ -21,6 +21,7 @@ import { billOps, receiptHere, receiptPrinterOf } from '@shared/pos/printing.js'
 import { opsForPrinter } from '@shared/pos/ticketGraphics.js'
 import { hashPin } from '@shared/pos/pin.js'
 import { ulid } from '@shared/pos/ids.js'
+import { createDeviceLink, TRY_TIMEOUT_MS } from '@shared/pos/deviceLink.js'
 import { soldOutMap as sharedSoldOutMap } from '@shared/pos/offers.js'
 import * as idb from './idb.js'
 import { createTransport, OfflineError, APP_VERSION } from './transport.js'
@@ -55,7 +56,8 @@ let state = {
   hub: null,               // the venue hub (hub first, lib/transport.js): true in use, false not answering, null none
   day: null,
   presence: [],
-  online: navigator.onLine,
+  online: true,            // the cloud answers (link isn't 'down'); at a hub-first venue the hub may work without it
+  link: 'up',              // 'up' | 'checking' (trying the server again) | 'down' (shared/pos/deviceLink.js)
   syncing: false,
   lastSync: null,
   staff: null,             // the signed-in person
@@ -323,7 +325,8 @@ export async function loadConfig() {
     if (kind && state.device && kind !== (state.device.kind || 'terminal')) { await relabel(state.device, kind); return }
     if (!res.unchanged) {
       await idb.set(CONFIG_KEY, res)
-      setState({ config: res, online: true })
+      setState({ config: res })
+      link.ok()
       pulls?.check()
       // Someone signed in whose role or PIN changed: refresh them.
       if (state.staff) {
@@ -331,7 +334,7 @@ export async function loadConfig() {
         setState({ staff: s && s.pin_hash ? s : null })
       }
     } else {
-      setState({ online: true })
+      link.ok()
       // Unchanged, but sold out and the prices stamp travel with every reply.
       await applyLive(res, { prices: true })
       // So does the venue hub's address (hub first).
@@ -365,7 +368,8 @@ export async function pullLive() {
     const res = await api.get('/pos-api/live', { timeoutMs: 10000 })
     const stale = pricesChanged(state.config, res)
     await applyLive(res, { prices: false })
-    setState({ online: true, checked: { ...state.checked, live: Date.now() } })
+    link.ok()
+    setState({ checked: { ...state.checked, live: Date.now() } })
     if (stale) await loadConfig()
   } catch (err) {
     handleError(err)
@@ -373,7 +377,7 @@ export async function pullLive() {
 }
 
 function handleError(err) {
-  if (err instanceof OfflineError || err?.offline) { setState({ online: false }); return }
+  if (err instanceof OfflineError || err?.offline) { link.trouble(); return }
   if (err?.status === 401) {
     toast('This till was removed in Store tech. Link it again with the code it shows.', 'bad', 8000)
     unpair()
@@ -625,12 +629,12 @@ export const loyaltyReserve = (check, member, reward) => loyaltyApi('/pos-api/lo
 })
 export const loyaltyRelease = id => loyaltyApi('/pos-api/loyalty/redemptions/' + id + '/release', {})
 
-/** Send this check's waiting events (up to 12 s); true once none are left. */
+/** Send this check's waiting events (up to 12 s, waiting out a check of the connection); true once none are left. */
 async function sendCheck(checkId) {
   const until = Date.now() + 12000
   const waiting = () => state.outbox.some(e => e.check_id === checkId)
   while (waiting() && Date.now() < until && state.online !== false) {
-    if (flushing) await new Promise(r => setTimeout(r, 200))
+    if (flushing || state.link !== 'up') await new Promise(r => setTimeout(r, 200))
     else await flush()
   }
   return !waiting()
@@ -715,7 +719,7 @@ export async function cloudAnswer(eventId, ms = 12000) {
       if (refused) return { ok: false, error: refused.error, code: refused.code || null }
       if (!state.outbox.some(e => e.id === eventId)) return { ok: true }
       if (Date.now() >= until) return { ok: false, waiting: true }
-      if (!flushing && state.online !== false) scheduleFlush(0)
+      if (!flushing && state.link === 'up') scheduleFlush(0)
       await new Promise(r => setTimeout(r, 250))
     }
   } finally {
@@ -774,8 +778,6 @@ export function can(key, amount = null, actions = []) {
 let flushTimer = null
 let flushing = false
 let pollTimer = null
-let socket = null
-let socketRetry = 1000
 let pulling = null
 
 function scheduleFlush(ms = 400) {
@@ -804,7 +806,8 @@ export async function flush() {
       putBackRefused(e)
     }
     // Through the venue hub the cloud may still be out of reach.
-    setState({ confirmed, outbox, conflicts: conflicts.slice(0, 50), ...(viaHub ? {} : { online: true }) })
+    setState({ confirmed, outbox, conflicts: conflicts.slice(0, 50) })
+    if (!viaHub) link.ok()
     await idb.set(OUTBOX_KEY, outbox)
     await pull()
   } catch (err) {
@@ -832,7 +835,8 @@ export async function pull() {
       // Keep open checks, this trading day's, and any opened from Closed checks; drop older closed ones.
       const dayId = res.day?.id || null
       confirmed = Object.fromEntries(Object.entries(confirmed).filter(([id, c]) => c.status === 'open' || (dayId && c.day_id === dayId) || pinned.has(id)))
-      setState({ confirmed, seq: res.seq, seqSource: source, day: res.day, presence: res.presence || [], lastSync: Date.now(), ...(source === 'cloud' ? { online: true } : {}) })
+      setState({ confirmed, seq: res.seq, seqSource: source, day: res.day, presence: res.presence || [], lastSync: Date.now() })
+      if (source === 'cloud') link.ok()
       saveSnapshot()
     } catch (err) {
       handleError(err)
@@ -849,34 +853,36 @@ function saveSnapshot() {
   snapTimer = setTimeout(() => idb.set(SNAPSHOT_KEY, { seq: state.seq, source: state.seqSource, checks: state.confirmed, day: state.day }), 500)
 }
 
-function connectSocket() {
-  const url = api.socketUrl()
-  if (!url || socket) return
-  try {
-    socket = new WebSocket(url)
-  } catch {
-    socket = null
-    return
-  }
-  setState({ socket: 'connecting' })
-  socket.onopen = () => { socketRetry = 1000; setState({ socket: 'open' }) }
-  socket.onmessage = msg => {
-    let m
-    try { m = JSON.parse(msg.data) } catch { return }
+// The live link, its heartbeat and the tries that decide whether the till is
+// online (shared/pos/deviceLink.js, the same as the kiosk's and the kitchen
+// screen's): a lost connection is noticed within seconds with nobody touching
+// the till, and one lost request isn't yet offline.
+const link = createDeviceLink({
+  reach: async () => {
+    try {
+      // The cloud itself, never the venue hub: online means the cloud answers.
+      await api.get('/pos-api/me', { timeoutMs: TRY_TIMEOUT_MS, via: 'cloud' })
+      return true
+    } catch (err) {
+      if (err?.offline || err?.status >= 500) return false
+      handleError(err)
+      return true
+    }
+  },
+  socketUrl: () => api.socketUrl(),
+  onLink: l => setState({ link: l, online: l !== 'down' }),
+  onBack: () => { tick(); loadConfig() },
+  onSocket: socket => setState({ socket }),
+  onOpen: () => pull(),
+  onMessage: m => {
     // Kitchen-only changes (a bump on a kitchen screen) don't change checks.
     if (m.type === 'pos.seq' && m.from !== state.device?.id && (!m.kinds || m.kinds.includes('checks'))) pull()
     else if (m.type === 'pos.presence') pull()
     else if (m.type === 'pos.config') loadConfig()
     else if (m.type === 'pos.print') devicePrinting?.nudge()
     else if (m.type === 'pos.revoked' && m.device_id === state.device?.id) { toast('This till was removed in Store tech.', 'bad', 8000); unpair() }
-  }
-  socket.onclose = () => {
-    socket = null
-    setState({ socket: 'closed' })
-    if (state.device) setTimeout(connectSocket, socketRetry = Math.min(socketRetry * 2, 30000))
-  }
-  socket.onerror = () => { try { socket?.close() } catch { /* ignore */ } }
-}
+  },
+})
 
 function tick() {
   if (!state.device) return
@@ -884,15 +890,19 @@ function tick() {
   else pull()
 }
 
+const onBrowserOnline = () => { if (!link.checkNow()) tick() }
+const onBrowserOffline = () => link.trouble()
+const onVisible = () => { if (!document.hidden) { tick(); loadConfig() } }
+
 let started = false
 let pulls = null
 export function startSync() {
   if (started) return
   started = true
-  window.addEventListener('online', () => { setState({ online: true }); tick() })
-  window.addEventListener('offline', () => setState({ online: false }))
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); loadConfig() } })
-  connectSocket()
+  window.addEventListener('online', onBrowserOnline)
+  window.addEventListener('offline', onBrowserOffline)
+  document.addEventListener('visibilitychange', onVisible)
+  link.start()
   ensureDevicePrinting()
   // Counts of taps on the till layout's buttons (lib/taps.js): tills only.
   if ((state.device?.kind || 'terminal') === 'terminal') startTapUpload((p, b) => api.post(p, b, { via: 'cloud' }))
@@ -911,13 +921,15 @@ export function startSync() {
 }
 function stopSync() {
   started = false
+  window.removeEventListener('online', onBrowserOnline)
+  window.removeEventListener('offline', onBrowserOffline)
+  document.removeEventListener('visibilitychange', onVisible)
+  link.stop()
   devicePrinting?.stop()
   devicePrinting = null
   clearTimeout(pollTimer)
   pulls?.stop()
   pulls = null
-  try { socket?.close() } catch { /* ignore */ }
-  socket = null
 }
 
 // ── Presence (who has a check open) ──────────────────────────────
