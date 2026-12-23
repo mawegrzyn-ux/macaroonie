@@ -450,8 +450,8 @@ export default async function reviewsRoutes(app) {
     const lines = parseCsv(text).cells.filter(r => r.some(c => c.trim()))
     if (lines.length < 2) throw httpError(400, 'The file needs a row of column names and at least one review under it')
 
-    // Column names as people write them: "Review text" is review_text.
-    const rawHeaders = lines[0].map(h => h.trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z_]/g, ''))
+    // Column names as people write them: "Review text" is review_text, "Rating (1-5)" is rating.
+    const rawHeaders = lines[0].map(h => h.trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z_]/g, '').replace(/^_+|_+$/g, ''))
     const getCol = (row, ...names) => {
       for (const name of names) {
         const idx = rawHeaders.indexOf(name)

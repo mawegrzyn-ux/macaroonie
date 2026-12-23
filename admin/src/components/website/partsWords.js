@@ -62,8 +62,8 @@ export function mapProblem(raw) {
   if (!String(raw ?? '').trim()) return null
   const src = mapsEmbedSrc(raw)
   if (!src) return "That isn't a map. In Google Maps, tap Share, then Embed a map, then Copy HTML, and paste it here."
-  // A link to the map, not the map: Google won't draw it inside another page.
-  if (/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl|(www\.)?google\.[a-z.]+\/maps(?!\/embed)|maps\.google\.)/i.test(src) && !/[?&]output=embed/i.test(src)) {
+  // A link to the map, not the map: Google won't draw it inside another page. A My Maps one (/maps/d/embed) it does.
+  if (/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl|(www\.)?google\.[a-z.]+\/maps(?!\/(d\/(u\/\d+\/)?)?embed)|maps\.google\.)/i.test(src) && !/[?&]output=embed/i.test(src)) {
     return 'That is a link to the map, not the map itself. In Google Maps, tap Share, then Embed a map, then Copy HTML.'
   }
   return null

@@ -104,26 +104,29 @@ function Reviews() {
   const every = venues.length !== 1 && everyOn
   const venueId = every ? '' : here
   const venue = venues.find(v => v.id === venueId)
+  // A review can belong to no venue (the old page typed and imported them so) and guests see it all the
+  // same: with one venue the list is the group's, so it can be taken down here.
+  const askedFor = venues.length === 1 ? '' : venueId
   const [platform, setPlatform] = useState('')
   const [filter, setFilter] = useState('all')   // all | check | shown | off
   const [adding, setAdding] = useState(false)
   const [asking, setAsking] = useState(null)    // putAllQuestion()'s answer
 
   const params = new URLSearchParams()
-  if (venueId) params.set('venue_id', venueId)
+  if (askedFor) params.set('venue_id', askedFor)
   if (platform) params.set('platform', platform)
   if (filter === 'shown') params.set('is_approved', 'true')
   if (filter === 'off') params.set('is_approved', 'false')
   if (filter === 'check') params.set('to_check', '1')
   params.set('limit', String(PAGE))
   const { data: reviews = NONE, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ['reviews', venueId, platform, filter],
+    queryKey: ['reviews', askedFor, platform, filter],
     queryFn: () => api.get('/reviews?' + params),
     staleTime: 30_000,
   })
   const { data: stats } = useQuery({
-    queryKey: ['reviews-stats', venueId],
-    queryFn: () => api.get('/reviews/stats' + (venueId ? '?venue_id=' + venueId : '')),
+    queryKey: ['reviews-stats', askedFor],
+    queryFn: () => api.get('/reviews/stats' + (askedFor ? '?venue_id=' + askedFor : '')),
     staleTime: 30_000,
   })
   const { data: jobs = NONE } = useQuery({

@@ -76,6 +76,12 @@ test('reviews from a file: commas and line breaks inside a review stay, the day 
   const priya = rows.find(r => r.reviewer_name === 'Priya, S.')
   assert.equal(priya.review_text, 'Lovely food, warm welcome.\nWe will be back')
   assert.equal(String(priya.review_date).slice(0, 10), '2026-04-03')
+  // A scale beside the column's name, as people write it; and no venue: the review is the group's.
+  const plain = await send('/api/reviews/import-csv?platform=manual', { name: 'reviews.csv', type: 'text/csv', data: Buffer.from('Name,Rating (1-5),Review\nZqx Mair,5,Lovely\n') })
+  assert.deepEqual([plain.json.imported, plain.json.skipped], [1, 0], JSON.stringify(plain.json))
+  const all = await ok(owner.get('/api/reviews'))
+  assert.equal(all.find(r => r.reviewer_name === 'Zqx Mair').venue_id, null)
+  assert.ok(!(await ok(owner.get('/api/reviews?venue_id=' + V))).some(r => r.reviewer_name === 'Zqx Mair'), 'asked for by venue it is not there: the page asks for no venue when there is one')
 })
 
 test('a link that is not a web address is refused', async () => {
