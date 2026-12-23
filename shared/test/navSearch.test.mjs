@@ -437,7 +437,8 @@ test('an ask is the whole query or its start, never a word of it', () => {
 
 test('a page\'s whole name goes before another page\'s ask, and an ask as typed before one in another form', () => {
   const first = q => searchNavTree(DEFAULT_NAV_TREE, q)[0].route
-  assert.equal(first('roles'), '/staff/roles')
+  // No page is called only Roles any more: the people who sign in first, the job roles next.
+  assert.deepEqual(searchNavTree(DEFAULT_NAV_TREE, 'roles').slice(0, 2).map(x => x.route), ['/access', '/staff/roles'])
   assert.equal(first('role'), '/access')
   assert.equal(first('orders'), '/orders')
   assert.equal(first('order'), '/purchasing')
