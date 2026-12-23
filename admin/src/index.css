@@ -146,6 +146,10 @@
   --weight-medium: 600;
   --weight-semibold: 700;
 
+  /* A button's, a box's and a list's height, in the kit (components/kit). It
+     goes to 52 px once hand-drawn controls are on the kit (step 4). */
+  --control-h: 3rem;
+
   --radius:     0.875rem;
   --radius-box: 0.5rem;
   --radius-xl:  1.25rem;

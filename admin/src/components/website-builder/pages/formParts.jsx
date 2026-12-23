@@ -15,21 +15,13 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { FileDropArea } from '@/components/FileDropArea'
+import { Btn, Section, Switch, inputCls } from '@/components/kit'
 
-export function SectionCard({ title, description, action, children }) {
-  return (
-    <div className="bg-background border rounded-xl overflow-hidden">
-      <div className="px-5 py-3 section-head flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold">{title}</h2>
-          {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-        </div>
-        {action}
-      </div>
-      <div className="p-5 space-y-5">{children}</div>
-    </div>
-  )
-}
+// The plain parts are the office kit's (components/kit): new code imports them from there.
+export const SectionCard = ({ description, action, ...props }) => <Section hint={description} actions={action} {...props} />
+export const Toggle = ({ value, ...props }) => <Switch checked={value} {...props} />
+export const TextInput = ({ className, ...props }) => <input className={cn(inputCls, className)} {...props} />
+export const TextArea = ({ className, ...props }) => <textarea className={cn(inputCls, 'h-auto py-2 min-h-[100px] resize-y', className)} {...props} />
 
 export function FormRow({ label, hint, error, children }) {
   return (
@@ -39,53 +31,6 @@ export function FormRow({ label, hint, error, children }) {
       {children}
       {error && <p className="text-xs text-destructive mt-1">{error}</p>}
     </div>
-  )
-}
-
-export function TextInput({ className = '', ...props }) {
-  return (
-    <input
-      className={cn(
-        'w-full border rounded-md px-3 py-2 text-sm bg-background',
-        'focus:outline-none focus:ring-1 focus:ring-primary',
-        'min-h-[48px] touch-manipulation',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-export function TextArea({ className = '', ...props }) {
-  return (
-    <textarea
-      className={cn(
-        'w-full border rounded-md px-3 py-2 text-sm bg-background',
-        'focus:outline-none focus:ring-1 focus:ring-primary',
-        'min-h-[100px] resize-y touch-manipulation',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-export function Toggle({ value, onChange, label }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!value)}
-      className={cn(
-        'relative inline-flex h-6 w-11 items-center rounded-full transition-colors touch-manipulation focus:outline-none',
-        value ? 'bg-primary' : 'bg-muted-foreground/30',
-      )}
-      aria-label={label}
-    >
-      <span className={cn(
-        'inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform',
-        value ? 'translate-x-6' : 'translate-x-1',
-      )} />
-    </button>
   )
 }
 
@@ -107,17 +52,8 @@ export function SaveBar({ dirty, onSave, onReset, saving, error }) {
       {error && !saving && (
         <span className="mr-auto text-xs text-destructive">Not saved: {refusalText(error)}</span>
       )}
-      <button
-        type="button" onClick={onReset}
-        className="text-xs text-muted-foreground hover:text-foreground px-3 py-1.5"
-      >Reset</button>
-      <button
-        type="button" onClick={onSave} disabled={saving}
-        className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50"
-      >
-        {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-        {saving ? 'Saving…' : 'Save changes'}
-      </button>
+      <Btn kind="quiet" onClick={onReset}>Reset</Btn>
+      <Btn kind="main" busy={saving} onClick={onSave}>{saving ? 'Saving…' : 'Save changes'}</Btn>
     </div>
   )
 }

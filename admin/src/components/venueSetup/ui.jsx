@@ -8,32 +8,20 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Loader2, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { Section, btnCls, inputCls } from '@/components/kit'
 
-export const btn = 'inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50'
-export const primary = btn + ' bg-primary text-primary-foreground'
-export const outline = btn + ' border bg-background'
-export const inp = 'w-full min-h-[44px] border rounded-lg px-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 touch-manipulation'
+// The plain parts are the office kit's (components/kit): new code imports them from there.
+export const btn = btnCls('quiet', 'px-4')
+export const primary = btnCls('main')
+export const outline = btnCls('plain')
+export const inp = inputCls
+export const Card = ({ extra, bodyClass, ...props }) => <Section actions={extra} bodyClass={cn('space-y-0', bodyClass)} {...props} />
 
 export const TIMEZONES = [
   'Europe/London', 'Europe/Dublin', 'Europe/Warsaw', 'Europe/Paris', 'Europe/Berlin', 'Europe/Madrid', 'Europe/Rome',
   'Europe/Amsterdam', 'Europe/Stockholm', 'America/New_York', 'America/Chicago', 'America/Los_Angeles',
   'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney',
 ]
-
-export function Card({ title, icon: Icon, extra, children, className, bodyClass }) {
-  return (
-    <section className={cn('rounded-xl border bg-background overflow-hidden', className)}>
-      {title && (
-        <div className="section-head px-4 py-3 flex items-center gap-2 flex-wrap">
-          {Icon && <Icon className="w-4 h-4 shrink-0" />}
-          <h2 className="font-semibold text-sm flex-1 min-w-0">{title}</h2>
-          {extra}
-        </div>
-      )}
-      <div className={cn('p-4', bodyClass)}>{children}</div>
-    </section>
-  )
-}
 
 export function ErrorLine({ error }) {
   if (!error) return null

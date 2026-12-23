@@ -1,0 +1,120 @@
+// The kit's answers: did it work, are you sure, what went wrong.
+
+import { useEffect, useRef, useState } from 'react'
+import { Check as Tick, Trash2 } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Btn } from './button'
+
+/** An error in words: the server's own when it gave some. */
+export const errorText = error => error?.body?.error || error?.message || String(error)
+
+export function ErrorNote({ error }) {
+  if (!error) return null
+  return <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert">{errorText(error)}</p>
+}
+
+/** A line that needs reading. tone: due (amber), late (red), done (green), info (blue). */
+export function Note({ tone = 'due', children, testid, className }) {
+  const tones = {
+    due: 'border-amber-200 bg-amber-50 text-amber-900',
+    late: 'border-red-200 bg-red-50 text-red-800',
+    done: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+    info: 'border-sky-200 bg-sky-50 text-sky-900',
+  }
+  return <div className={cn('rounded-lg border px-3 py-2 text-sm', tones[tone] || tones.due, className)} data-testid={testid}>{children}</div>
+}
+
+/** A status: its colour and always its word. */
+export function Chip({ tone = 'plain', children, testid, className }) {
+  const tones = {
+    done: 'bg-emerald-100 text-emerald-800',
+    due: 'bg-amber-100 text-amber-900',
+    late: 'bg-red-100 text-red-800',
+    info: 'bg-sky-100 text-sky-900',
+    plain: 'bg-muted text-muted-foreground',
+  }
+  return <span className={cn('inline-flex items-center text-xs font-medium rounded-full px-2.5 py-0.5 whitespace-nowrap', tones[tone] || tones.plain, className)} data-testid={testid}>{children}</span>
+}
+
+/**
+ * A section's Save, and whether it worked, said where the person is looking.
+ * mutation: the TanStack mutation it runs (isPending, isSuccess, error).
+ * dirty: whether there is something to save. "Saved" shows after a save until
+ * the next change.
+ */
+export function SaveRow({ dirty = true, mutation, onSave, label = 'Save', children, disabled, testid }) {
+  const { isPending, isSuccess, error } = mutation
+  const [touched, setTouched] = useState(false)
+  // A change made after a save: Saved no longer says the truth.
+  const was = useRef(dirty)
+  useEffect(() => {
+    if (dirty && !was.current) setTouched(true)
+    was.current = dirty
+  }, [dirty])
+  useEffect(() => { if (isPending) setTouched(false) }, [isPending])
+  return (
+    <div className="flex flex-wrap items-center gap-3" data-testid={testid}>
+      <Btn kind="main" busy={isPending} disabled={disabled || !dirty} onClick={onSave}>{label}</Btn>
+      {children}
+      <span role="status" className="text-sm">
+        {isPending ? null
+          : error ? <span className="text-red-700">Not saved. {errorText(error)}</span>
+            : dirty && (touched || !isSuccess) ? <span className="text-amber-800">Not saved yet</span>
+              : isSuccess ? <span className="inline-flex items-center gap-1 text-emerald-700 font-medium"><Tick className="w-4 h-4" />Saved</span>
+                : null}
+      </span>
+    </div>
+  )
+}
+
+/**
+ * A question in the page before something that can't be undone (design rule
+ * 6): what will happen, then "Yes, ..." naming the act, then the way out.
+ */
+export function Ask({ title, text, yes, no = 'Cancel', onYes, onNo, busy, danger = true, error, className, testid }) {
+  return (
+    <div role="group" aria-label={title} data-testid={testid}
+      className={cn('rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 space-y-2', className)}>
+      <p className="text-sm font-semibold">{title}</p>
+      {text && <p className="text-sm">{text}</p>}
+      {error && <ErrorNote error={error} />}
+      <div className="flex flex-wrap gap-2">
+        <Btn kind={danger ? 'danger' : 'main'} className="h-12" busy={busy} onClick={onYes}>{yes}</Btn>
+        <Btn className="h-12 text-foreground" disabled={busy} onClick={onNo}>{no}</Btn>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Delete with an inline "Are you sure?" (design rule 6). `message` is said
+ * beside the two buttons while asking; `text` puts a word on the button in
+ * place of the bin (e.g. Remove, Switch off).
+ */
+export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes, delete', disabled, big = false, message, text }) {
+  const [asking, setAsking] = useState(false)
+  // `big`: 48 px targets, for a page's own header (rows of a list keep 44 outside the office).
+  const h = big ? 'h-12' : 'h-11 office:h-12'
+  if (asking) {
+    return (
+      <span className={cn('inline-flex items-center gap-1', message && 'flex-wrap justify-end')}>
+        {message && <span className="basis-full text-xs text-muted-foreground text-right pb-1">{message}</span>}
+        <button type="button" onClick={() => { setAsking(false); onConfirm() }} disabled={disabled}
+          className={cn(h, 'px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50')}>
+          {confirmLabel}
+        </button>
+        <button type="button" onClick={() => setAsking(false)}
+          className={cn(h, 'px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted')}>
+          Cancel
+        </button>
+      </span>
+    )
+  }
+  return (
+    <button type="button" onClick={() => setAsking(true)} disabled={disabled} aria-label={label} title={label}
+      className={cn(h, 'shrink-0 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation disabled:opacity-50',
+        text ? 'px-3 border text-xs font-medium' : cn('flex items-center justify-center', big ? 'w-12' : 'w-11 office:w-12'))}>
+      {text || <Trash2 className="w-4 h-4" />}
+    </button>
+  )
+}

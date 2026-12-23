@@ -20,6 +20,7 @@ import { format, parseISO } from 'date-fns'
 import { Loader2, Plus, X, Check, AlertTriangle, RefreshCw, Lock } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { Section, btnCls } from '@/components/kit'
 
 export const GROUPS = [
   { key: 'income',  label: 'Income',                 configKey: 'income_sources',   empty: 'No active income sources.' },
@@ -50,23 +51,13 @@ export function useReconLinkPerms() {
   return { canFill, canSetup, ready: !!me }
 }
 
-export function Card({ title, action, children }) {
-  return (
-    <div className="rounded-2xl border shadow-sm overflow-hidden">
-      <div className="px-4 py-3 flex items-center justify-between gap-3 section-head">
-        <span className="text-sm font-semibold">{title}</span>
-        {action}
-      </div>
-      <div className="p-4 bg-background space-y-3">{children}</div>
-    </div>
-  )
-}
-
-export const inputCls = 'h-12 w-full rounded-xl border bg-background px-3 text-base touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40'
-export const btn = 'min-h-[48px] px-4 rounded-xl text-sm font-medium touch-manipulation disabled:opacity-50 inline-flex items-center justify-center gap-2'
-export const btnPrimary = cn(btn, 'bg-primary text-primary-foreground hover:bg-primary/90')
-export const btnOutline = cn(btn, 'border hover:bg-muted')
-export const btnDanger = cn(btn, 'bg-destructive text-destructive-foreground hover:bg-destructive/90')
+// The plain parts are the office kit's (components/kit): new code imports them from there.
+export { inputCls } from '@/components/kit'
+export const Card = ({ action, ...props }) => <Section actions={action} {...props} />
+export const btn = btnCls('quiet', 'px-4')
+export const btnPrimary = btnCls('main')
+export const btnOutline = btnCls('plain')
+export const btnDanger = btnCls('danger')
 
 export function TermChip({ term, label, onFlip, onRemove, readOnly }) {
   const neg = term.sign < 0

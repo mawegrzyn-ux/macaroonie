@@ -5,64 +5,18 @@ import { useEffect, useRef, useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PICK_SCALE_MIN, PICK_SCALE_MAX } from '@shared/combos.js'
+import { Btn as KitBtn, Field as KitField, Section, inputCls } from '@/components/kit'
 
-// On a phone the header's button goes under the title when they don't fit
-// side by side, and the body has less padding.
-export function Card({ title, action, description, children }) {
-  return (
-    <div className="bg-background border rounded-xl overflow-hidden">
-      <div className="px-4 sm:px-5 py-3 section-head flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1 basis-[12rem]">
-          <h2 className="text-sm font-semibold">{title}</h2>
-          {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-        </div>
-        {action && <div className="shrink-0 ml-auto">{action}</div>}
-      </div>
-      <div className="p-3 sm:p-5 space-y-4">{children}</div>
-    </div>
-  )
-}
+// The plain parts are the office kit's (components/kit): new code imports them from there.
+export const Card = ({ description, action, ...props }) => <Section hint={description} actions={action} {...props} />
+// Always a group, never a <label>: a rich text editor inside has its own toolbar <select>.
+export const Field = props => <KitField group {...props} />
+export const Input = ({ className, ...props }) => <input {...props} className={cn(inputCls, className)} />
+export const TextArea = ({ className, ...props }) => <textarea {...props} className={cn(inputCls, 'h-auto py-2', className)} />
+const KIND = { primary: 'main', secondary: 'plain', destructive: 'danger' }
+export const Btn = ({ variant = 'primary', ...props }) => <KitBtn kind={KIND[variant] || 'plain'} {...props} />
 
-export function Field({ label, hint, children }) {
-  // A plain <div>, not <label> — wrapping composite children (e.g. the
-  // intro line's RichTextEditor, which has its own toolbar <select>) in a
-  // native <label> with no htmlFor makes the browser forward any click
-  // inside it to the FIRST labelable control it finds, which isn't
-  // necessarily the one the click landed on. That silently stole focus
-  // (and, via <select> type-ahead, mangled content) when clicking into
-  // the rich text editor's content area. See CLAUDE.md.
-  return (
-    <div className="block">
-      <span className="text-xs font-medium block mb-1">{label}</span>
-      {children}
-      {hint && <p className="text-[11px] text-muted-foreground mt-0.5">{hint}</p>}
-    </div>
-  )
-}
 
-export function Input(props) {
-  return <input {...props} className={cn('w-full text-sm border rounded-md px-2 py-1.5 min-h-[36px]', props.className)} />
-}
-
-export function TextArea(props) {
-  return <textarea {...props} className={cn('w-full text-sm border rounded-md px-2 py-1.5', props.className)} />
-}
-
-export function Btn({ variant = 'primary', children, ...props }) {
-  const cls = variant === 'primary'
-    ? 'bg-primary text-primary-foreground'
-    : variant === 'destructive'
-    ? 'bg-destructive/10 text-destructive hover:bg-destructive/20'
-    : 'border bg-background hover:bg-accent'
-  return (
-    <button {...props}
-      className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium min-h-[36px] disabled:opacity-50', cls)}>
-      {children}
-    </button>
-  )
-}
-
-// Currency helper — converts £ pence → £ display string.
 export function formatPrice(pence) {
   if (pence == null || pence === '') return ''
   const n = Number(pence) / 100
