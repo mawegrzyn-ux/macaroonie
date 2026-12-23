@@ -68,6 +68,11 @@ export function DishMatrix({ dishId, onClose, onOpenRecipe, onMake, canManage })
         <>
           <Card title="Which recipe, where" bodyClass="p-0">
             <Legend />
+            {d.menu_venue_id && (
+              <p className="px-4 pb-2 text-xs text-muted-foreground" data-testid="matrix-own-venue">
+                {d.menu} is sold at {data.rows.find(r => r.venue_id === d.menu_venue_id)?.name || 'one venue'} only, so only that venue is shown.
+              </p>
+            )}
             <MatrixGrid data={data} costs={costs} edit={edit} onPick={open} />
             <MatrixList data={data} costs={costs} edit={edit} onPick={open} />
           </Card>

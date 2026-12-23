@@ -363,6 +363,12 @@ test('the screen\'s own pixels and the zoom, from what browsers say', () => {
   assert.deepEqual(screenFacts(win(1079, [1348, 2398], [1080, 1920], 0.8, 1)), { p: [1080, 1920], z: 0.8 })
   assert.deepEqual(screenFacts(win(1079, [1438, 2558], [1080, 1920], 0.75, 1)), { p: [1080, 1920], z: 0.75 })
   assert.deepEqual(screenFacts(win(1079, [863, 1535], [1080, 1920], 1.25, 1)), { p: [1080, 1920], z: 1.25 })
+  // The kiosk's own zoom, by the tag (a pinch changes the scale, not the zoom) and by CSS,
+  // which the window's figures don't show, alone and on a browser zoomed to 80%.
+  assert.deepEqual(screenFacts(win(800, [1201, 1922], [800, 1280], 1.5, 1.2), { zoom: 0.666, by: 'tag' }), { p: [1200, 1920], z: 0.666 })
+  assert.deepEqual(screenFacts(win(1080, [1080, 1920], [1080, 1920], 1, 1), { zoom: 0.75, by: 'css' }), { p: [1080, 1920], z: 0.75 })
+  assert.deepEqual(screenFacts(win(1079, [1348, 2398], [1080, 1920], 0.8, 1), { zoom: 0.94, by: 'css' }), { p: [1080, 1920], z: 0.752 })
+  assert.deepEqual(screenFacts(win(1080, [1080, 1920], [1080, 1920], 1, 1), { zoom: 1, by: null }), { p: [1080, 1920], z: 1 })
   // A window's frame isn't a zoom; an app's web view that gives no outer size or scale has none.
   assert.deepEqual(screenFacts(win(1296, [1280, 700], [1920, 1080], 1, 1)), { p: [1920, 1080], z: 1 })
   assert.deepEqual(screenFacts(win(0, [1200, 1920], [1200, 1920], 1, null)), { p: [1200, 1920], z: 1 })

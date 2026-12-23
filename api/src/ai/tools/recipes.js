@@ -75,7 +75,7 @@ import { pounds, perWord, perBaseText, BASIS_KEYS, COVERAGE, BANDS, sameScope, t
 import { moveWords, dayWords } from '../../../../shared/priceCreep.js'
 import { matchIndex, matchThing, normName } from '../../../../shared/itemMatch.js'
 import { averageText } from '../../../../shared/engineering.js'
-import { ALLERGEN_KEYS, ALLERGEN_LABELS, evidenceWords, checkState } from '../../../../shared/allergenCheck.js'
+import { ALLERGEN_KEYS, ALLERGEN_LABELS, evidenceWords, checkState, DEAL_RULE } from '../../../../shared/allergenCheck.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 
 const MAX_LIST = 40
@@ -227,7 +227,7 @@ export const recipeTools = [
         ...(r.variant_of_name ? { variation_of: r.variant_of_name } : {}),
         ...(r.variations?.length ? { variations: r.variations.map(x => x.name) } : {}),
         ...(r.shelf_life_hours ? { keeps_for: plural(r.shelf_life_hours, 'hour') } : {}),
-        page: '/recipes?q=' + encodeURIComponent(r.name),
+        page: '/recipes?name=' + encodeURIComponent(r.name),
       }
     },
   },
@@ -646,7 +646,7 @@ export const changeTools = [
         return {
           made: r.made[0].name, lines: p.recipe.lines.length, ...(p.recipe.left_out.length ? { kept_in_notes: p.recipe.left_out } : {}),
           message: 'Made ' + r.made[0].name + ' as a draft. It shows as partly costed until someone checks it on the Recipes page and makes it live.',
-          page: '/recipes?q=' + encodeURIComponent(r.made[0].name),
+          page: '/recipes?name=' + encodeURIComponent(r.made[0].name),
         }
       })
     },
@@ -1174,7 +1174,7 @@ export const allergenTools = [
     description:
       'A menu dish\'s declared allergens (the menu\'s draft, and whether that is live) against what its recipes suggest: ' +
       'the allergens of the supplier products each venue orders for its ingredients, through its prep recipes and what its ' +
-      'options add. Says what differs ("the recipe has sesame; the dish does not say so"), the evidence (which ingredient ' +
+      'options add; a meal deal from the dishes its steps offer. Says what differs ("the recipe has sesame; the dish does not say so"), the evidence (which ingredient ' +
       'and which supplier\'s product), the ingredients whose allergens are unknown, and whether someone accepted or ' +
       'dismissed it. Read only: never answer a guest\'s allergy question from this; find_dishes answers from what the ' +
       'menu declares. Recipes view.',
@@ -1197,6 +1197,8 @@ export const allergenTools = [
       return {
         dish: r.dish, menu: r.menu,
         ...(r.section ? { section: r.section } : {}),
+        // inventory.allergen-checks-wider: a meal deal's suggestion is its dishes' (DEAL_RULE).
+        ...(r.kind === 'deal' ? { meal_deal: DEAL_RULE } : {}),
         declared: levelsText(r.declared) + (r.live_declared == null ? ' (the menu isn\'t live yet)' : r.published ? '' : ' in the menu\'s draft; what guests are served is ' + levelsText(r.live_declared) + ' until it is published'),
         ...(r.checkable ? {
           suggested: groups.length > 1

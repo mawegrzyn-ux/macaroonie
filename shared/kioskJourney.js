@@ -159,23 +159,28 @@ const screenOf = view => (view.builder && view.screen && view.screen !== 'start'
 
 /**
  * The device's screen in its own pixels (p), turned the way the page is, and
- * the zoom the page really has (z, 1 = none): what the browser says, not what
- * viewport.js asks for, which a computer's browser ignores. A tablet's zoom is
- * the page's scale. A computer's browser has a zoom of its own instead (Ctrl
- * and +): it leaves the scale at 1, and shows as a page wider or narrower than
- * its window and in devicePixelRatio, so it is taken out of the pixels. w: the
- * browser's window.
+ * the zoom the kiosk is really shown at (z, 1 = none). w: the browser's window;
+ * kiosk: the zoom the kiosk put on the page (pos/src/kiosk/viewport.js
+ * kioskZoomNow(): { zoom, by: 'tag' | 'css' | null }). A computer's browser can
+ * have a zoom of its own beside it (Ctrl and +): that one shows as a page wider
+ * or narrower than its window and is inside devicePixelRatio, so it is taken
+ * out of the pixels and counts in z. A tablet's zoom ('tag') makes the page
+ * wider than the window too, but isn't in devicePixelRatio, and a CSS zoom is
+ * in neither, so nothing is counted twice.
  */
-export function screenFacts(w) {
+export function screenFacts(w, kiosk = null) {
   const scale = Number(w.visualViewport?.scale) || 1
+  // The tag's zoom, also in the moment before the kiosk has seen the browser take it.
+  const tag = kiosk?.by === 'tag' || (!kiosk?.by && scale !== 1)
+  const zoom = kiosk?.by ? kiosk.zoom : scale
   const wide = w.outerWidth && w.innerWidth ? w.outerWidth / w.innerWidth : 1
   // A few pixels of window frame aren't a zoom.
-  const page = scale === 1 && Math.abs(wide - 1) > 0.03 ? Math.round(wide * 100) / 100 : 1
-  const dpr = (Number(w.devicePixelRatio) || 1) / page
+  const browser = !tag && Math.abs(wide - 1) > 0.03 ? Math.round(wide * 100) / 100 : 1
+  const dpr = (Number(w.devicePixelRatio) || 1) / browser
   const side = [w.screen?.width, w.screen?.height].map(n => Math.round((Number(n) || 0) * dpr))
   // Some tablets give their upright size both ways round.
   const p = (w.innerWidth > w.innerHeight) === (side[0] > side[1]) ? side : side.reverse()
-  return { ...(p[0] && p[1] ? { p } : {}), z: Math.round(scale * page * 1000) / 1000 }
+  return { ...(p[0] && p[1] ? { p } : {}), z: Math.round(zoom * browser * 1000) / 1000 }
 }
 
 /** The session's length: its last event's time. */

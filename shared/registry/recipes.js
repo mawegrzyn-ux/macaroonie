@@ -42,10 +42,11 @@ export const objects = [
     page: '/menu-margins',
   },
   // Phase 8a (migration 316): a dish's declared allergens against what its recipes suggest, worked out on asking and
-  // kept so a decision holds; accepted or dismissed on the Recipes page's Allergens tab.
+  // kept so a decision holds; accepted or dismissed on the Recipes page's Allergens tab. inventory.allergen-reports:
+  // the same check worked out at each venue, and its gaps there, are reports on it too.
   {
     key: 'recipes.allergen_checks', label: 'Allergen check', plural: 'Allergen checks', words: ['allergen check', 'allergen difference', 'declared allergens', 'may contain'],
-    table: 'allergen_checks', subjects: ['recipes.allergen_checks'],
+    table: 'allergen_checks', subjects: ['recipes.allergen_checks', 'recipes.allergen_venues', 'recipes.allergen_gaps'],
     page: '/recipes',
   },
   // Phase 8b (migration 318): a dish's declared calories against one serving of its recipe, kept so a decision holds;

@@ -13,7 +13,7 @@
 //                     `copies` names the design's copy and the menu releases it
 //                     was made from, which the kiosk keeps with each visit
 //   visitConfig()     the same for a recorded visit played back: the design and
-//                     the menus as the guest saw them (migration 400)
+//                     the menus as the guest saw them (migration 401)
 //   previewToken() / readPreviewToken()   a signed link for the design
 //                     editor's live preview (no pairing needed, 12 hours),
 //                     with the menu as published or with its changes not
@@ -82,7 +82,7 @@ const designView = row => (row
 
 /**
  * What a kiosk's config was made from, for the visits it records (migration
- * 400): { design_version_id (null for the standard look), release_ids }. A
+ * 401): { design_version_id (null for the standard look), release_ids }. A
  * design without a copy gives null, and its visits are recorded without.
  */
 const configCopies = (design, releaseIds) => (design && !design.version_id ? null
@@ -221,7 +221,7 @@ export async function readPreviewToken(token) {
 
 /**
  * The config a recorded visit is played back with: its design's copy and the
- * menu releases the kiosk was showing (migration 400), or null when the visit
+ * menu releases the kiosk was showing (migration 401), or null when the visit
  * was recorded without them or its recording has been cleared. What has no
  * copies is as it is now: offers, taxes, order types, the words in other
  * languages and the option group library (pictures, choices in a choice).

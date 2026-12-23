@@ -206,7 +206,8 @@ test('a barcode on a supplier price through Pepper: added, changed and cleared, 
   assert.equal(item.quotes.find(q => q.supplier_code === 'GC-FL').barcode, '96385074')
   await assert.rejects(pepper(A.owner, 'update_supplier_price', { item: 'Plain flour', supplier: 'Grain Co', barcode: '96385075' }), /check digit/)
   const changed = await pepper(A.owner, 'update_supplier_price', { item: 'Plain flour', supplier: 'Grain Co', barcode: GOOD })
-  assert.ok(changed.card.lines.includes('Barcode: 96385074 to ' + GOOD), changed.card.lines.join(' | '))
+  assert.ok(changed.card.before.includes('Barcode: 96385074'), changed.card.before.join(' | '))
+  assert.ok(changed.card.after.includes('Barcode: ' + GOOD), changed.card.after.join(' | '))
   const found = await pepper(A.owner, 'find_inventory_items', { search: GOOD })
   assert.ok(found.out.items.some(i => i.name === 'Plain flour' && i.prices.some(p => p.barcode === GOOD)))
   await pepper(A.owner, 'update_supplier_price', { item: 'Plain flour', supplier: 'Grain Co', barcode: null })
@@ -239,7 +240,7 @@ test('the inventory import takes a barcode column (GTIN, EAN, UPC...); a bad one
   assert.equal(items.find(i => i.name === 'Sea salt').quotes[0].barcode, null)
   assert.equal(items.find(i => i.name === 'Paper towel').barcode, '5012345678900', 'Item barcode: the item\'s')
   const tpl = await owner.get('/api/inventory/import-template')
-  assert.match(tpl.body.split('\n')[0], /,Barcode$/)
+  assert.match(tpl.body.split('\n')[0], /,Barcode,Yield %,Energy kcal$/)
 })
 
 test('the price list update takes a barcode beside the price; Pepper passes it through', async () => {

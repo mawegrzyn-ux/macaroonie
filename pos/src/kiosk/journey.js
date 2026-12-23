@@ -19,7 +19,7 @@
 //
 // What the guest saw is kept by name, not copied: the config's `copies` (the
 // design's copy and the menu releases it was made from, kioskConfig() in the
-// API, migration 400) as the visit starts, and in the view the menus on at the
+// API, migration 401) as the visit starts, and in the view the menus on at the
 // time and the dishes sold out. A playback loads the same ones. The config
 // changing once the guest is past the start screen is noted (copies_changed).
 //
@@ -35,6 +35,7 @@ import { diffView, screenFacts } from '@shared/kioskJourney.js'
 import { basketCheck, KIOSK_LANGUAGES, kioskBox } from '@shared/kiosk.js'
 import { configItem, soldOutMap } from '@shared/pos/offers.js'
 import { APP_VERSION } from '../lib/transport.js'
+import { layoutWindow, layoutPoint, layoutRect, kioskZoomNow } from './viewport.js'
 import { getState, subscribeKiosk, kioskApi, kioskSections, replayView, orderEntries, orderCharges } from './store.js'
 
 const QUEUE_KEY = 'kiosk_journeys'        // finished visits waiting to be sent
@@ -178,11 +179,13 @@ const configMeta = s => ({
 
 function open(s) {
   const view = viewOf(s)
+  const vp = vpEvent(0)
   rec = {
     id: ulid(),
     t0: now(),
     started_at: new Date().toISOString(),
-    events: [vpEvent(0), { t: 0, k: 'v', p: view }],
+    events: [vp, { t: 0, k: 'v', p: view }],
+    size: sizeKey(vp),
     view,
     names: {},
     full: false,
@@ -229,6 +232,7 @@ function push(ev) {
 function note() {
   const s = getState()
   noteCopies(s)
+  noteSize()
   const view = viewOf(s)
   const diff = diffView(rec.view, view)
   if (!diff) return
@@ -301,7 +305,7 @@ export function describeTouch(target) {
   // The keyboard and number pad: where on it would say what was typed.
   const priv = target.closest('[data-jprivate]')
   if (priv) {
-    const r = priv.getBoundingClientRect()
+    const r = layoutRect(priv)
     return { el: 'keyboard', id: 'keyboard', ref: null, hit: 1, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }
   }
   const el = target.closest(INTERACTIVE)
@@ -337,7 +341,7 @@ function onDown(e) {
     if (!allowed(s)) return
     open(s)
   }
-  down = { x: e.clientX, y: e.clientY, at: now(), target: e.target, id: e.pointerId }
+  down = { ...layoutPoint(e.clientX, e.clientY), at: now(), target: e.target, id: e.pointerId }
 }
 
 function onUp(e) {
@@ -350,8 +354,9 @@ function onUp(e) {
   const y = Math.round(info.y ?? d.y)
   delete info.x
   delete info.y
-  if (info.el !== 'keyboard' && Math.hypot(e.clientX - d.x, e.clientY - d.y) > SWIPE_PX) {
-    push({ t, k: 'swipe', x, y, x2: Math.round(e.clientX), y2: Math.round(e.clientY), ms: now() - d.at, el: info.el, id: info.id })
+  const at = layoutPoint(e.clientX, e.clientY)
+  if (info.el !== 'keyboard' && Math.hypot(at.x - d.x, at.y - d.y) > SWIPE_PX) {
+    push({ t, k: 'swipe', x, y, x2: Math.round(at.x), y2: Math.round(at.y), ms: now() - d.at, el: info.el, id: info.id })
   } else {
     push({ t, k: 'tap', x, y, ...info })
   }
@@ -397,12 +402,25 @@ function onScroll(e) {
 // isn't the design's shape), so a replay draws both as they were; and what
 // the screen really is: its own pixels (p) and the zoom the page has (z).
 function vpEvent(t) {
-  const b = kioskBox(window.innerWidth, window.innerHeight, getState().config?.design?.screen)
-  return { t, k: 'vp', w: window.innerWidth, h: window.innerHeight, b: [b.x, b.y, b.w, b.h], ...screenFacts(window) }
+  const win = layoutWindow()
+  const w = Math.round(win.w)
+  const h = Math.round(win.h)
+  const b = kioskBox(w, h, getState().config?.design?.screen)
+  return { t, k: 'vp', w, h, b: [b.x, b.y, b.w, b.h], ...screenFacts(window, kioskZoomNow()) }
+}
+
+// The size the kiosk is laid out at changed: the window did (a screen turned),
+// or the kiosk's own zoom, which a browser doesn't tell of (viewport.js 'css').
+const sizeKey = vp => [vp.w, vp.h, ...vp.b].join()
+function noteSize() {
+  const vp = vpEvent(now() - rec.t0)
+  if (sizeKey(vp) === rec.size) return
+  rec.size = sizeKey(vp)
+  push(vp)
 }
 
 function onResize() {
-  if (rec) push(vpEvent(now() - rec.t0))
+  if (rec) noteSize()
 }
 
 // ── Kept on the device, sent when it can be ──────────────────────

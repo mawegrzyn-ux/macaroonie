@@ -191,3 +191,40 @@ test('a stop answers the next request on a connection that was busy, and closes 
     await app.close().catch(() => {})
   }
 })
+
+// Outstanding 416: a POST nginx wrote on an idle connection in the instant the
+// stopping worker closed it came back as a 502. So the stop first drains
+// (drainHttp()): nothing closes yet, and every answer ends its connection.
+test('before anything closes, a stopping server answers with Connection: close, on old connections and new ones', async () => {
+  const http = await import('node:http')
+  const { buildApp, closeHttp, drainHttp, STOPPING_DRAIN_MS } = await import('../src/app.js')
+  const app = await buildApp()
+  app.post('/zsd-order', async () => ({ ok: true }))
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 })
+  const post = with_ => new Promise(resolve => {
+    const r = http.request({ host: '127.0.0.1', port: app.server.address().port, path: '/zsd-order', method: 'POST', agent: with_, headers: { 'content-type': 'application/json' } }, res => {
+      res.resume()
+      res.on('end', () => resolve({ status: res.statusCode, connection: res.headers.connection, reused: r.reusedSocket }))
+    })
+    r.on('error', e => resolve({ error: e.code }))
+    r.end('{}')
+  })
+  try {
+    assert.equal((await post(agent)).connection, 'keep-alive', 'kept while it runs')
+    const began = Date.now()
+    const drained = drainHttp(app).then(() => Date.now() - began)
+    await sleep(300)
+    const old = await post(agent)
+    assert.deepEqual([old.status, old.connection, old.reused], [200, 'close', true], 'the idle connection was still open, and ends with its answer')
+    const fresh = await post(new http.Agent())
+    assert.deepEqual([fresh.status, fresh.connection], [200, 'close'])
+    assert.ok(await drained >= STOPPING_DRAIN_MS - 20)
+    const at = Date.now()
+    await closeHttp(app)
+    assert.ok(Date.now() - at < 1500, 'nothing left to wait for')
+  } finally {
+    agent.destroy()
+    await app.close().catch(() => {})
+  }
+})

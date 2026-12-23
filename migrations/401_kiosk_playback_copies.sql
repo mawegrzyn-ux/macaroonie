@@ -1,4 +1,4 @@
--- 400_kiosk_playback_copies.sql
+-- 401_kiosk_playback_copies.sql
 --
 -- A guest's visit to a kiosk (kiosk_sessions, migration 208) played back
 -- with the design and the menu as the guest saw them (23 Dec 2026).

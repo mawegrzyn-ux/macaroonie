@@ -493,7 +493,7 @@ export default async function posApiRoutes(app) {
     if (!p) throw httpError(401, 'This preview link has run out: open the preview again from Store tech')
     return withTenant(p.tenantId, async tx => {
       if (p.visitId) {
-        // A guest's visit played back as they saw it (Kiosk analytics, migration 400).
+        // A guest's visit played back as they saw it (Kiosk analytics, migration 401).
         const config = await visitConfig(tx, p.tenantId, p.visitId)
         if (!config) throw httpError(404, 'This visit can\'t be played back any more')
         return config

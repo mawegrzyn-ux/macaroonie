@@ -76,6 +76,7 @@ import { sql, withTenant } from '../config/db.js'
 import { env } from '../config/env.js'
 import { ToolError, makeContext, addUsage, searchesIn, callApi, staffPermissionLevels, audit, staffAuthOf, staffPrincipalOf } from './context.js'
 import { toolsFor, findTool, jsonSchemaOf, parseInput, errorText, CORE_TOOLS, audienceTools, toolDescription, classFor, shownResult } from './tools/index.js'
+import { keepAsReport, keepOnDashboard } from './tools/artifacts.js'
 import { chatUnitsLeft, personUnitsLeft, getAiSettings } from './settings.js'
 import { activeKey } from './apiKey.js'
 import { longDate, localParts } from './tools/util.js'
@@ -84,6 +85,7 @@ import { CATALOGUE, CATALOGUE_MODULES } from '../reports/catalogue/index.js'
 import { runsFor } from '../reports/access.js'
 import { rangeText } from '../../../shared/reports/period.js'
 import { cleanTitle } from '../../../shared/chatExport.js'
+import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 import {
   claimAttachments, releaseAttachments, attachmentBlocks, loadAttachmentData, withFileData, attachmentItems,
 } from './attachments.js'
@@ -321,6 +323,9 @@ async function appendMessage(conv, role, content) {
 //   _note: 'action'   the outcome of a Confirm / Cancel press
 //   _note: 'form'     a form opened from a form card was saved (saveFormCard());
 //                     with _form: { id: the open_form call, summary }
+//   _kept             a table or chart card kept as a report or put on a
+//                     dashboard (keepCard()): { id: the show_table /
+//                     show_chart call, report: { id, name }, dashboard }
 //   _context          the app's lines before a message (contextNote(): the date
 //                     and time now, the page it was sent from): sent to the
 //                     model, not shown in the chat (_page on older messages)
@@ -333,7 +338,7 @@ async function appendMessage(conv, role, content) {
 const clean = (block, files) => {
   if (!block || typeof block !== 'object') return block
   if (block._attachment) return withFileData(block, files)
-  const { _note, _page, _context, _web, _form, _card, ...rest } = block
+  const { _note, _page, _context, _web, _form, _kept, _card, ...rest } = block
   return rest
 }
 
@@ -513,6 +518,28 @@ export const WEB_SEARCH_MAX = 5
 const WEB_SEARCH = { type: 'web_search_20250305', name: 'web_search', max_uses: WEB_SEARCH_MAX }
 
 /**
+ * A reply's tool searches and their hits (the tool search hit rate,
+ * migration 397): each server_tool_use of the tool search is a search, and a
+ * hit when its result (the tool_search_tool_result for that search) names a
+ * tool the same reply then calls (a tool_use after it). A search whose tool
+ * is called only in a later request of the turn isn't counted as a hit: the
+ * search's tools are loaded in the reply that made it, and the model calls
+ * them there.
+ */
+export function toolSearchCounts(content) {
+  const blocks = Array.isArray(content) ? content : []
+  let searches = 0, hits = 0
+  blocks.forEach((b, i) => {
+    if (b?.type !== 'server_tool_use' || b.name !== TOOL_SEARCH.name) return
+    searches++
+    const result = blocks.find(r => r?.type === 'tool_search_tool_result' && r.tool_use_id === b.id)
+    const found = new Set((Array.isArray(result?.content?.tool_references) ? result.content.tool_references : []).map(r => r?.tool_name).filter(Boolean))
+    if (blocks.slice(i + 1).some(c => c?.type === 'tool_use' && found.has(c.name))) hits++
+  })
+  return { searches, hits }
+}
+
+/**
  * The tools a chat's history found through tool search: the names in its
  * tool_reference blocks (each tool_search_tool_result's tool_references).
  * The API expands each reference into its tool's definition on every
@@ -650,6 +677,7 @@ function searchLine(query, result) {
 async function recordUsage(conv, response) {
   const usage = response.usage
   if (!usage) return
+  const found = toolSearchCounts(response.content)
   await addUsage(conv.tenant_id, conv.channel, {
     requests:   1,
     input:      usage.input_tokens || 0,
@@ -661,6 +689,8 @@ async function recordUsage(conv, response) {
     person:     conv.channel === 'staff_chat' ? { sub: conv.user_sub, email: conv.user_email } : null,
     use:        'chat',
     ms:         CALL_MS.get(response) ?? null,
+    toolSearches:   found.searches,
+    toolSearchHits: found.hits,
   })
 }
 
@@ -1158,6 +1188,92 @@ export async function saveFormCard(ctx, conv, toolUseId, summary) {
   })
 }
 
+// Cards that can be kept as a report or put on a dashboard (from_data).
+const KEEP_TOOLS = new Set(['show_table', 'show_chart'])
+export const KEEP_NAME_MAX = 120
+
+/**
+ * A table or chart card kept (23 Dec 2026, pepper.chart-to-report): saved as
+ * a report built again from the answer it came from (its `_card.source`, kept
+ * with the tool's result when it ran, never anything the browser sends), or
+ * that report put on one of the group's dashboards. Everything is done
+ * through the report and dashboard routes as the person. What was done is
+ * kept as a hidden note (`_kept`), so the model reads it and the card shows it
+ * after a reload; a second Save as a report answers with the first.
+ * `body`: { action: 'report', name } or { action: 'dashboard', dashboard_id, name }.
+ */
+export async function keepCard(ctx, conv, toolUseId, body) {
+  return withHold(conv, BUSY_CARD, async () => {
+    const fresh = await loadConversation(conv.tenant_id, conv.id)
+    if (!fresh || fresh.closed_at) throw new ToolError('This chat is closed, so its cards can\'t be kept.', 409)
+    const rows = await loadMessages(conv)
+    let call = null
+    let card = null
+    let kept = {}
+    const boards = new Set()      // dashboards this card's report is already on
+    for (const r of rows) {
+      for (const b of Array.isArray(r.content) ? r.content : []) {
+        if (r.role === 'assistant' && b?.type === 'tool_use' && b.id === toolUseId && KEEP_TOOLS.has(b.name)) call = b
+        if (r.role === 'user' && b?.type === 'tool_result' && b.tool_use_id === toolUseId && !b.is_error) card = b._card || null
+        if (b?._kept?.id === toolUseId) {
+          kept = { ...kept, ...b._kept }
+          if (b._kept.dashboard?.id) boards.add(b._kept.dashboard.id)
+        }
+      }
+    }
+    if (!call || !card) throw new ToolError('That card isn\'t in this chat.', 404)
+    const source = card.source
+    if (!source?.plan && !source?.report) throw new ToolError('This card\'s figures weren\'t read from a report, so it can\'t be kept as one. Ask ' + ASSISTANT_NAME + ' for the report.', 422)
+    const name = String(body.name || '').replace(/\s+/g, ' ').trim().slice(0, KEEP_NAME_MAX)
+      || card.table?.title || card.chart?.title || source.name || 'A report from ' + ASSISTANT_NAME
+    const who = 'The staff member'
+    const what = call.name === 'show_table' ? 'table' : 'chart'
+    let report = kept.report || null
+    let made = false
+    if (!report && source.report && body.action === 'report') {
+      // Already a report (run_report as it is): nothing to save.
+      return { kept: { ...kept, id: toolUseId, report: { id: source.report, name: source.name } }, already: true }
+    }
+    if (!report) {
+      if (source.plan) {
+        const r = await keepAsReport(ctx, source, card, name)
+        report = { id: r.id, name: r.name }
+        made = r.made
+      } else {
+        report = { id: source.report, name: source.name }
+      }
+    } else if (body.action === 'report') {
+      return { kept, already: true }
+    }
+    if (body.action === 'dashboard' && boards.has(body.dashboard_id)) return { kept, already: true }
+    let dashboard = null
+    if (body.action === 'dashboard') {
+      try {
+        dashboard = await keepOnDashboard(ctx, report, body.dashboard_id)
+      } catch (err) {
+        // The report was saved before the dashboard refused: keep it in the
+        // chat, so a second try puts that report on, never a copy.
+        if (made) {
+          await appendMessage(conv, 'user', [{
+            type: 'text', _kept: { id: toolUseId, report },
+            text: `[${who} saved the ${what} as the report "${oneLine(report.name)}" from the card; it couldn't go on the dashboard.]`,
+          }])
+        }
+        throw err
+      }
+    }
+    const lines = []
+    if (made) lines.push(`saved the ${what} as the report "${oneLine(report.name)}"`)
+    if (dashboard) lines.push(`put the report "${oneLine(report.name)}" on the dashboard "${oneLine(dashboard.name)}"` + (dashboard.venue ? ` at ${oneLine(dashboard.venue)}` : ''))
+    const note = { id: toolUseId, report, ...(dashboard ? { dashboard } : {}) }
+    await appendMessage(conv, 'user', [{
+      type: 'text', _kept: note,
+      text: `[${who} ${lines.join(' and ') || 'kept the ' + what} from the card; the report reads the data again each time it is opened.]`,
+    }])
+    return { kept: { ...kept, ...note }, made }
+  })
+}
+
 const cardClass = (tool, action) => action.card?.class || classFor(tool, action.input)
 
 async function confirmCard(ctx, conv, actionId, { via = 'tap', word = null, values = null } = {}) {
@@ -1406,11 +1522,18 @@ export async function displayItems(conv) {
   // (open_form), and what was saved from a form card (the latest save wins).
   const toolResults = new Map()
   const formSaves = new Map()
+  const keeps = new Map()      // a table or chart card kept: its report and dashboards
   for (const r of rows) {
     if (r.role !== 'user' || !Array.isArray(r.content)) continue
     for (const b of r.content) {
       if (b?.type === 'tool_result' && !b.is_error) toolResults.set(b.tool_use_id, b)
       if (b?._form?.id) formSaves.set(b._form.id, { summary: String(b._form.summary ?? ''), at: r.created_at })
+      if (b?._kept?.id) {
+        const k = keeps.get(b._kept.id) || { report: null, dashboards: [] }
+        if (b._kept.report) k.report = b._kept.report
+        if (b._kept.dashboard) k.dashboards.push(b._kept.dashboard)
+        keeps.set(b._kept.id, k)
+      }
     }
   }
   const displayOf = b => {
@@ -1424,7 +1547,8 @@ export async function displayItems(conv) {
     } catch { return null }
     if (!item) return null
     const saved = formSaves.get(b.id)
-    return { ...item, tool_use_id: b.id, ...(saved ? { saved } : {}) }
+    const kept = item.keep ? keeps.get(b.id) : null
+    return { ...item, tool_use_id: b.id, ...(saved ? { saved } : {}), ...(kept ? { kept } : {}) }
   }
   const items = []
   for (const r of rows) {
@@ -1434,7 +1558,7 @@ export async function displayItems(conv) {
       let shownFiles = false
       for (const b of blocks) {
         if (b.type !== 'text') continue
-        if (b._context || b._page || b._form) continue
+        if (b._context || b._page || b._form || b._kept) continue
         if (b._note) { items.push({ type: 'note', text: b.text.replace(/^\[|\]$/g, '') }); continue }
         items.push({ type: 'user', text: b.text, ...(files.length && !shownFiles ? { attachments: files } : {}) })
         shownFiles = true

@@ -198,7 +198,9 @@ export function Section() {
         in the words you would check it by: the venue, the day, the name, the total. When it changes
         something that is already there, it shows <strong>Now</strong> beside <strong>After</strong>, so you
         can see the before and after at a glance (a dish going from on to sold out, a booking from 19:00 to
-        20:00, a guest&apos;s phone number).
+        20:00, a guest&apos;s phone number). Prices show each dish&apos;s price now and after (its options too),
+        a supplier price its price, pack and VAT, the rota each person&apos;s day as it is and as it will be,
+        booking rules each rule, and a staff member&apos;s name, role, pay and leaving date.
       </P>
       <P>
         Some cards let you correct a detail in place: press <strong>Change</strong> on the card, fix the time,
@@ -244,6 +246,12 @@ export function Section() {
         Any day. You see your own changes; an owner or anyone who manages Pepper can switch to{' '}
         <strong>Everyone</strong> to see who confirmed each change. The list is by time only: it never ranks
         or counts people. Undo is there too while it is still open, on your own changes.
+      </P>
+      <P>
+        To see how Pepper&apos;s cards are answered, run the report <strong>Pepper&apos;s cards: approved, changed
+        and turned down</strong> (Reports, starters). By kind of change it counts the cards approved as made,
+        those changed on the card first, turned down, left to expire or undone after, and the median age of the
+        cards still waiting For review. It needs Manage on Pepper, and it never shows what a card said.
       </P>
       <H3>For review</H3>
       <P>
@@ -691,6 +699,26 @@ export function Section() {
         A short list in an answer may also come as a plain table. The figures come from what
         Pepper looked up in the chat, so check them against the report or page before you
         act on them.
+      </P>
+      <H3>Keeping a chart or table as a report</H3>
+      <P>
+        When Pepper draws a chart or table from a report answer (for example after{' '}
+        <em>&quot;Which servers sold most today?&quot;</em>), the card has two more buttons under it:
+      </P>
+      <DataTable
+        head={['Button', 'What it does']}
+        rows={[
+          ['Save as a report', 'Type a name and press Save the report. The report is made from the same question Pepper asked the data, so it shows the latest figures each time you open it, never the figures in the chat. It is yours until you share it on its page. Needs Use on Reports.'],
+          ['Add to a dashboard', 'Pick the venue and one of its dashboards, then press Add it. The report is saved first if it is not already, and goes on the dashboard as a report widget. Needs Manage on Dashboards. People who open the dashboard see the report once it is shared with them.'],
+          ['Open the report', 'Shown once it is saved, or when the card came straight from a report you ran as it is.'],
+        ]}
+      />
+      <P>
+        The card remembers what was done, also after you reload the chat, and Pepper is told
+        too. A card of figures Pepper worked out or put together itself has no such buttons:
+        ask Pepper for the report instead (<em>&quot;save that as a report&quot;</em>). A report run
+        for another period or other venues can&apos;t be kept from its card yet: ask Pepper to
+        answer the question again, then keep that card.
       </P>
       <H3>Finding an earlier chat</H3>
       <P>

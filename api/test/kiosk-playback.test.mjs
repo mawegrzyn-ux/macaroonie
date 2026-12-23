@@ -1,5 +1,5 @@
 // A guest's visit to a kiosk played back with the design and the menu as the
-// guest saw them (migration 400): a copy of a design each time it changes,
+// guest saw them (migration 401): a copy of a design each time it changes,
 // the kiosk told which copy and menu releases it shows, both kept with the
 // visit, and a playback link that gives exactly those whatever changed since.
 // Older visits play back as before.

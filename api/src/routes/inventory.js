@@ -98,6 +98,9 @@ const ItemBody = z.object({
   // Units and yield (migration 298): the usable share after trimming, and the
   // units it is usually used in recipes and counted in (one it knows).
   yield_pct:   z.number().min(1).max(100).optional(),
+  // inventory.yield-from-pepper-marked: 'pepper' when the yield saved is Pepper's suggestion as it was;
+  // a yield saved without it is a person's own (null).
+  yield_source: z.enum(['pepper']).nullable().optional(),
   recipe_unit: optText(30),
   count_unit:  optText(30),
   // Energy (migration 318): per 100 g / 100 ml, or per one for an item kept in each (energyProblem()).
@@ -258,7 +261,7 @@ function recordPrice(tx, tenantId, quoteId, venueId, price, by, source = 'manual
 async function loadItems(tx, tenantId, itemIds = null) {
   const items = await tx`
     SELECT i.id, i.name, i.category_id, c.name AS category_name, i.base_unit, i.storage, i.code, i.barcode, i.notes,
-           i.is_active, i.updated_at, i.custom, i.yield_pct::float8 AS yield_pct, i.recipe_unit, i.count_unit,
+           i.is_active, i.updated_at, i.custom, i.yield_pct::float8 AS yield_pct, i.yield_source, i.recipe_unit, i.count_unit,
            i.kcal_per_100g::float8 AS kcal_per_100g, i.kcal_each::float8 AS kcal_each, i.kcal_source,
            (SELECT count(DISTINCT rl.recipe_id)::int FROM recipe_lines rl WHERE rl.item_id = i.id AND rl.tenant_id = ${tenantId}) AS recipe_count,
            (SELECT count(*)::int FROM order_list_items li WHERE li.item_id = i.id AND li.tenant_id = ${tenantId}) AS list_count
@@ -338,6 +341,11 @@ const HEADERS = {
   barcode: 'barcode', gtin: 'barcode', ean: 'barcode', upc: 'barcode', eancode: 'barcode', upccode: 'barcode',
   gtincode: 'barcode', ean13: 'barcode', gtin13: 'barcode', gtin14: 'barcode', productbarcode: 'barcode', supplierbarcode: 'barcode',
   itembarcode: 'item_barcode', itemgtin: 'item_barcode', itemean: 'item_barcode',
+  // inventory.item-sizes-in-bulk: the item's yield (usable %) and energy (kcal per 100 g / 100 ml, or each).
+  yield: 'yield_pct', yieldpct: 'yield_pct', usable: 'yield_pct', usablepct: 'yield_pct', yieldusable: 'yield_pct',
+  // Only a heading that says kcal: a bare Energy column is often kJ, about four times as much.
+  kcal: 'kcal', energykcal: 'kcal', kcalper100g: 'kcal', kcalper100ml: 'kcal', kcaleach: 'kcal',
+  energykcalper100gml: 'kcal', kcalper100: 'kcal', caloricskcal: 'kcal', calorieskcal: 'kcal',
 }
 
 const UNIT_ALIASES = {
@@ -381,11 +389,13 @@ const toNum = v => {
   return Number.isFinite(n) ? n : NaN
 }
 
-async function runImport(tx, tenantId, rows, by, changed = null) {
+async function runImport(tx, tenantId, rows, by, changed = null, energyChanged = null) {
   const out = { rows: rows.length, items_created: 0, items_matched: 0, categories_created: 0, suppliers_created: 0,
-                quotes_created: 0, quotes_updated: 0, prices_changed: 0, barcodes_set: 0, custom_set: 0,
+                quotes_created: 0, quotes_updated: 0, prices_changed: 0, barcodes_set: 0, custom_set: 0, sizes_set: 0,
                 errors: [], notes: [], required_missing: [] }
-  const items = await tx`SELECT id, name, code, barcode, base_unit, is_active FROM inv_items WHERE tenant_id = ${tenantId}`
+  const items = await tx`
+    SELECT id, name, code, barcode, base_unit, is_active, yield_pct::float8 AS yield_pct, kcal_per_100g::float8 AS kcal_per_100g, kcal_each::float8 AS kcal_each
+      FROM inv_items WHERE tenant_id = ${tenantId}`
   // The group's own fields for inventory items, by column heading = the field's label (step 9d).
   // An import never requires them: rows made without a required one are counted.
   const defs = await loadDefinitions(tx, tenantId, 'purchasing.items')
@@ -463,6 +473,9 @@ async function runImport(tx, tenantId, rows, by, changed = null) {
     if (itemCode.note) note(itemCode.note)
     const own = importValues(defs, ownCols, r._cells)
     for (const p of own.problems) note(p + ' (left out)')
+    // inventory.item-sizes-in-bulk: yield and energy, when the row gives them (a bad one is left out and noted).
+    const sizes = itemSizes(r, item ? item.base_unit : itemBase)
+    for (const p of sizes.problems) note(p + ' (left out)')
 
     if (quote && r.supplier_code && (!item || item.is_active)) {
       const sup0 = supByName.get(r.supplier.toLowerCase())
@@ -475,6 +488,13 @@ async function runImport(tx, tenantId, rows, by, changed = null) {
 
     if (item) {
       out.items_matched++
+      const set = sizesToSet(sizes.values, item)
+      if (Object.keys(set).length) {
+        await tx`UPDATE inv_items SET ${tx(set)}, updated_at = now() WHERE id = ${item.id} AND tenant_id = ${tenantId}`
+        Object.assign(item, set)
+        out.sizes_set++
+        if (set.kcal_per_100g !== undefined || set.kcal_each !== undefined) energyChanged?.push(item.id)
+      }
       if (itemCode.code && itemCode.code !== item.barcode) {
         await tx`UPDATE inv_items SET barcode = ${itemCode.code}, updated_at = now() WHERE id = ${item.id} AND tenant_id = ${tenantId}`
         item.barcode = itemCode.code
@@ -492,10 +512,13 @@ async function runImport(tx, tenantId, rows, by, changed = null) {
         categoryId = c.id
       }
       ;[item] = await tx`
-        INSERT INTO inv_items (tenant_id, name, category_id, base_unit, storage, code, barcode)
-        VALUES (${tenantId}, ${r.item.slice(0, 200)}, ${categoryId}, ${itemBase}, ${storage || 'ambient'}, ${r.code || null}, ${itemCode.code})
-        RETURNING id, name, code, barcode, base_unit, is_active
+        INSERT INTO inv_items (tenant_id, name, category_id, base_unit, storage, code, barcode, yield_pct, kcal_per_100g, kcal_each, kcal_source)
+        VALUES (${tenantId}, ${r.item.slice(0, 200)}, ${categoryId}, ${itemBase}, ${storage || 'ambient'}, ${r.code || null}, ${itemCode.code},
+                ${sizes.values.yield_pct ?? 100}, ${sizes.values.kcal_per_100g ?? null}, ${sizes.values.kcal_each ?? null},
+                ${sizes.values.kcal_per_100g != null || sizes.values.kcal_each != null ? 'The inventory import' : null})
+        RETURNING id, name, code, barcode, base_unit, is_active, yield_pct::float8 AS yield_pct, kcal_per_100g::float8 AS kcal_per_100g, kcal_each::float8 AS kcal_each
       `
+      if (Object.keys(sizes.values).length) out.sizes_set++
       itemByName.set(item.name.toLowerCase(), item)
       if (item.code) itemByCode.set(item.code.toLowerCase(), item)
       out.items_created++
@@ -574,11 +597,38 @@ async function runImport(tx, tenantId, rows, by, changed = null) {
   return out
 }
 
+/**
+ * A row's yield and energy for an item kept in base (inventory.item-sizes-in-bulk): { values: {
+ * yield_pct?, kcal_per_100g? | kcal_each? }, problems: [words] }. Blank cells give nothing.
+ */
+function itemSizes(r, base) {
+  const values = {}
+  const problems = []
+  const y = toNum(r.yield_pct)
+  if (Number.isNaN(y) || (y != null && (y < 1 || y > 100))) problems.push('Yield ' + r.yield_pct + ' isn\'t a % from 1 to 100')
+  else if (y != null) values.yield_pct = y
+  const k = toNum(r.kcal)
+  const max = base === 'each' ? KCAL_MAX_EACH : KCAL_MAX_100G
+  if (Number.isNaN(k) || (k != null && (k < 0 || k > max))) problems.push('Energy ' + r.kcal + ' isn\'t kcal ' + (base === 'each' ? 'each' : 'per 100 ' + base) + ' from 0 to ' + max)
+  else if (k != null) values[base === 'each' ? 'kcal_each' : 'kcal_per_100g'] = k
+  return { values, problems }
+}
+
+/** What of a row's sizes differs from the item now (a yield typed in an import is a person's own). */
+function sizesToSet(values, item) {
+  const set = {}
+  if (values.yield_pct != null && values.yield_pct !== Number(item.yield_pct ?? 100)) { set.yield_pct = values.yield_pct; set.yield_source = null }
+  for (const k of ['kcal_per_100g', 'kcal_each']) {
+    if (values[k] != null && values[k] !== (item[k] == null ? null : Number(item[k]))) { set[k] = values[k]; set.kcal_source = 'The inventory import' }
+  }
+  return set
+}
+
 export const IMPORT_TEMPLATE = [
-  'Item,Category,Base unit,Storage,Item code,Supplier,Supplier code,Product name,Pack,Pack count,Pack size,Pack unit,Price,VAT %,Minimum order,Order in steps of,Barcode',
-  'Tomatoes,Vegetables,g,chilled,,Fresh Direct,FD-1001,Vine tomatoes class 1,Box,1,6,kg,12.50,0,,,',
-  'Rapeseed oil,"Oils, Sauces & Condiments",ml,ambient,,Brakes,BR-220,Pure rapeseed oil,Case,2,5,l,18.40,0,2,,',
-  'Takeaway boxes,Packaging,each,ambient,,Brakes,BR-901,,Case,1,250,each,21.00,20,,2,',
+  'Item,Category,Base unit,Storage,Item code,Supplier,Supplier code,Product name,Pack,Pack count,Pack size,Pack unit,Price,VAT %,Minimum order,Order in steps of,Barcode,Yield %,Energy kcal',
+  'Tomatoes,Vegetables,g,chilled,,Fresh Direct,FD-1001,Vine tomatoes class 1,Box,1,6,kg,12.50,0,,,,95,18',
+  'Rapeseed oil,"Oils, Sauces & Condiments",ml,ambient,,Brakes,BR-220,Pure rapeseed oil,Case,2,5,l,18.40,0,2,,,,824',
+  'Takeaway boxes,Packaging,each,ambient,,Brakes,BR-901,,Case,1,250,each,21.00,20,,2,,,',
 ].join('\n')
 
 // ── Catalogue check ─────────────────────────────────────────────
@@ -891,6 +941,8 @@ export default async function inventoryRoutes(app) {
       }
       const { custom, ...rest } = b
       const fields = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined))
+      // A yield that moved without saying it is Pepper's is a person's own.
+      if (fields.yield_pct !== undefined && Number(fields.yield_pct) !== Number(item.yield_pct) && b.yield_source === undefined) fields.yield_source = null
       // A new base unit: a usual unit of the old kind (kg for an item now kept in ml)
       // no longer fits, so it is cleared unless the body sets it (checked below).
       // It has no own units here (refused above), so only standard units fit.
@@ -1333,8 +1385,11 @@ export default async function inventoryRoutes(app) {
     try {
       await withTenant(req.tenantId, async tx => {
         const changed = []
-        result = await runImport(tx, req.tenantId, rows, req.user?.email ?? null, changed)
+        const energyChanged = []
+        result = await runImport(tx, req.tenantId, rows, req.user?.email ?? null, changed, energyChanged)
         if (b.dry_run) throw new DryRun()
+        // Energy set by the import: the calorie checks of the dishes using those items.
+        if (energyChanged.length) await allergensChanged(tx, req, { kind: 'item', itemIds: energyChanged })
         // The prices and packs the import set: price creep (never for a dry run, which is rolled back).
         if (changed.length) {
           await priceChanged(tx, req, { quoteIds: changed, source: 'import' })

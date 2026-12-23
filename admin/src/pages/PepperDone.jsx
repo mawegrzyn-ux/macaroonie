@@ -63,28 +63,28 @@ export default function PepperDone({ embedded = false }) {
       <div className={cn('max-w-4xl mx-auto space-y-4', !embedded && 'p-4 sm:p-6')}>
         <div className="rounded-lg border bg-background p-3 flex flex-wrap items-center gap-2" data-testid="done-filters">
           <select value={venueId} onChange={e => setVenueId(e.target.value)} aria-label="Venue"
-            className="min-h-[44px] rounded-md border bg-background px-3 text-sm touch-manipulation" data-testid="done-venue">
+            className="min-h-[48px] rounded-md border bg-background px-3 text-sm touch-manipulation" data-testid="done-venue">
             <option value="">All venues</option>
             {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <button type="button" onClick={() => setDay(d => shiftDay(d || todayIso(), -1))} aria-label="Day before"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border touch-manipulation">
+              className="min-h-[48px] min-w-[48px] flex items-center justify-center rounded-md border touch-manipulation">
               <ChevronLeft className="w-4 h-4" />
             </button>
             <div className="relative">
-              <button type="button" className="min-h-[44px] px-3 rounded-md border text-sm font-medium touch-manipulation min-w-[150px]">
+              <button type="button" className="min-h-[48px] px-3 rounded-md border text-sm font-medium touch-manipulation min-w-[150px]">
                 {!day ? 'Any day' : day === todayIso() ? 'Today' : format(parseISO(day), 'EEE d MMM yyyy')}
               </button>
               <input type="date" value={day} onChange={e => setDay(e.target.value)} aria-label="Day" data-testid="done-day"
                 className="absolute inset-0 opacity-0 cursor-pointer w-full touch-manipulation" />
             </div>
             <button type="button" onClick={() => setDay(d => shiftDay(d || todayIso(), 1))} aria-label="Day after"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border touch-manipulation">
+              className="min-h-[48px] min-w-[48px] flex items-center justify-center rounded-md border touch-manipulation">
               <ChevronRight className="w-4 h-4" />
             </button>
             {day && (
-              <button type="button" onClick={() => setDay('')} className="min-h-[44px] px-3 rounded-md text-sm text-muted-foreground touch-manipulation">
+              <button type="button" onClick={() => setDay('')} className="min-h-[48px] px-3 rounded-md text-sm text-muted-foreground touch-manipulation">
                 Any day
               </button>
             )}
@@ -93,7 +93,7 @@ export default function PepperDone({ embedded = false }) {
             <div className="ml-auto flex items-center gap-1 rounded-md border p-0.5" role="group" aria-label="Whose changes">
               {[['mine', 'Mine'], ['all', 'Everyone']].map(([k, label]) => (
                 <button key={k} type="button" onClick={() => setWho(k)} data-testid={'done-who-' + k}
-                  className={cn('px-3 min-h-[40px] text-sm font-medium rounded touch-manipulation',
+                  className={cn('px-3 min-h-[48px] text-sm font-medium rounded touch-manipulation',
                     who === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}>
                   {label}
                 </button>
@@ -168,7 +168,7 @@ function DoneRow({ row, everyone, now, undo }) {
       {row.message && <div className={cn('text-sm', row.ok ? 'text-emerald-700' : 'text-destructive')}>{row.message}</div>}
       {open && (
         <button type="button" disabled={busy} onClick={() => undo.mutate(row.card_id)} data-testid="done-undo"
-          className="min-h-[44px] px-4 rounded-md border text-sm font-medium flex items-center gap-2 touch-manipulation disabled:opacity-50">
+          className="min-h-[48px] px-4 rounded-md border text-sm font-medium flex items-center gap-2 touch-manipulation disabled:opacity-50">
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Undo2 className="w-4 h-4" />}
           Undo <span className="text-xs font-normal text-muted-foreground">until {format(parseISO(row.undo_until), 'HH:mm')}</span>
         </button>

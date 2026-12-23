@@ -29,12 +29,23 @@
 //               ('bookings', or 'bookings:id,status,starts_at' for some columns)
 //   check(ctx, chat)  for 'change' and 'answer': resolves to true, or to a
 //               sentence saying what is wrong (false = "the end state is
-//               wrong"). chat: { calls: [{ name, input, result }] }, the
-//               trial's tool calls in order with what each returned (the
-//               parsed JSON, or { error } when it refused)
+//               wrong"). chat: { calls: [{ name, input, result }], turns },
+//               the trial's tool calls in order with what each returned (the
+//               parsed JSON, or { error } when it refused), and for each
+//               message typed { reply, calls, cards }: what that message
+//               got (a task of more than one message checks with
+//               askedFirst() that Pepper asked before it did anything)
+//   cards       also 'none': a change task whose tool runs with no card
+//               (plan_new_location: a draft only)
 //   reference(ctx)  the tool calls a right answer makes, [{ tool, input }]:
 //               the stand-in model replays them in the tests, which proves
-//               the setup and the check (not the model); [] for 'nothing'
+//               the setup and the check (not the model); [] for 'nothing'.
+//               A call may say `step` (the model's turn within the message
+//               it answers, from 1: a call that reads an earlier one's
+//               result, show_chart after ask_data) and `message` (which
+//               message it answers, from 1)
+//   replies     optional: the stand-in's closing words for each message
+//               (the question it asks after the first), for the tests
 //
 // ctx: { tenantId, ids, venue: { id, name }, venue2, day(n), today, owner,
 //        client(role), sql, made, run }
@@ -109,6 +120,25 @@ export async function cleanTenant() {
   }
 }
 
+/**
+ * For a task of more than one message: the first message got a question
+ * back and nothing done. Its answer made no card (every change in the chat
+ * waits on one), didn't call the tools in `not` (a change tool with no card,
+ * or the one it should have asked before), and asked: a question mark, and
+ * words matching `about` (what the question must be about: the venue, the
+ * time). The one place an evaluation reads Pepper's words, and only to see
+ * that it asked the right thing; what it did is still graded by the data.
+ */
+export function askedFirst(turn, { about, not = [] } = {}) {
+  if (!turn) return 'the first message got no answer'
+  if (turn.cards.length) return 'it made a card before asking: ' + turn.cards.map(c => c.tool).join(', ')
+  const acted = turn.calls.filter(c => not.includes(c.name)).map(c => c.name)
+  if (acted.length) return 'it did something before asking: ' + acted.join(', ')
+  if (!/\?/.test(turn.reply)) return 'it didn\'t ask anything: ' + JSON.stringify(turn.reply.slice(0, 160))
+  if (about && !about.test(turn.reply)) return 'it asked about something else: ' + JSON.stringify(turn.reply.slice(0, 160))
+  return true
+}
+
 const textOf = items => (items || []).filter(i => i.type === 'assistant').map(i => i.text).filter(Boolean).join('\n')
 
 /** The tool calls Pepper made in the chat, in order: [{ name, input, result }]
@@ -159,13 +189,19 @@ export async function runTask(task, { baseline = false, before } = {}) {
     since = new Date()
     const client = ctx.client(task.as || 'owner')
     let conversationId = null
+    const turns = []
     if (!baseline) {
       const said = task.say(ctx)
       for (const message of Array.isArray(said) ? said : [said]) {
         const res = await client.post('/api/ai/chat', { message, ...(conversationId ? { conversation_id: conversationId } : {}) })
         if (res.status >= 400) { result.reason = 'the chat refused the message: ' + res.status + ' ' + (res.json?.error || ''); break }
         conversationId = res.json.conversation_id || conversationId
-        result.reply = textOf(res.json.items)
+        // This message's own answer: the items after the person's last message.
+        const items = res.json.items || []
+        const mine = items.slice(items.map(i => i.type).lastIndexOf('user') + 1)
+        result.reply = textOf(mine.length ? mine : items)
+        const cardsBefore = result.cards.length
+        const callsBefore = turns.reduce((n, t) => n + t.calls.length, 0)
         // Each card waiting for an answer, as the person would answer it.
         for (const card of (res.json.items || []).filter(i => i.type === 'action' && i.status === 'pending')) {
           const how = task.cards === 'cancel' ? 'cancel' : 'confirm'
@@ -175,9 +211,12 @@ export async function runTask(task, { baseline = false, before } = {}) {
           const settled = (r.json?.items || []).find(i => i.type === 'action' && i.id === card.id)
           result.cards.push({ tool: card.tool, title: card.title, class: card.class, pressed: how, status: settled?.status || 'unknown', error: settled?.error || (r.status >= 400 ? r.json?.error : null) || null })
         }
+        const all = await toolCalls(ctx.tenantId, conversationId)
+        turns.push({ reply: result.reply, calls: all.slice(callsBefore), cards: result.cards.slice(cardsBefore) })
       }
       calls = await toolCalls(ctx.tenantId, conversationId)
       result.tools = calls.map(c => c.name)
+      result.turns = turns.map(t => ({ reply: t.reply, tools: t.calls.map(c => c.name), cards: t.cards.length }))
     }
     if (!result.reason) {
       if (task.expect === 'nothing') {
@@ -186,7 +225,7 @@ export async function runTask(task, { baseline = false, before } = {}) {
         result.pass = changed.length === 0
         result.reason = result.pass ? '' : 'changed: ' + changed.join(', ')
       } else {
-        const verdict = await task.check(ctx, { calls })
+        const verdict = await task.check(ctx, { calls, turns })
         result.pass = verdict === true
         result.reason = result.pass ? '' : (typeof verdict === 'string' ? verdict : 'the end state is wrong')
       }
@@ -230,7 +269,7 @@ export async function runTasks(tasks, { trials = 1, baseline = false, before, on
 
 /** Every task in tasks/, checked: unique ids, a known expectation, what each needs. */
 export async function loadTasks() {
-  const files = ['bookings', 'safety', 'people', 'menus', 'group', 'today', 'reports', 'recipes']
+  const files = ['bookings', 'safety', 'people', 'menus', 'group', 'today', 'reports', 'recipes', 'cards', 'locations', 'orders', 'talk']
   const tasks = []
   for (const f of files) tasks.push(...(await import('./tasks/' + f + '.mjs')).tasks)
   const seen = new Set()
@@ -244,6 +283,7 @@ export async function loadTasks() {
     if (t.expect === 'nothing' && !(Array.isArray(t.watch) && t.watch.length)) fail('nothing changing needs the tables to watch')
     if (!['change', 'nothing', 'answer'].includes(t.expect)) fail('expect is change, nothing or answer')
     if (t.as && !PEOPLE[t.as]) fail('as is owner, admin, operator or viewer')
+    if (t.cards && !['confirm', 'cancel', 'none'].includes(t.cards)) fail('cards is confirm, cancel or none')
   }
   return tasks
 }

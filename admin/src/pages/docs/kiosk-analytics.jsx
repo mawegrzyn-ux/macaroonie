@@ -12,7 +12,7 @@ export function Section() {
     <section id="kiosk-analytics" data-doc="">
       <H2>Kiosk analytics &amp; journeys</H2>
       <P>
-        Migrations 208 and 400. Each kiosk records every guest visit as a stream of events with enough in it to play the
+        Migrations 208 and 401. Each kiosk records every guest visit as a stream of events with enough in it to play the
         visit back, step by step, on the kiosk app itself; the API sums each visit up on arrival and the admin
         page (Store tech → Kiosk analytics, <Mono>/pos/kiosk-analytics</Mono>, Till reports view) reports on
         them and plays them back. The rules live once in <Mono>shared/kioskJourney.js</Mono>, used by the
@@ -30,7 +30,7 @@ export function Section() {
           ['tap', 'x, y, el, id, ref, hit', 'A touch at x, y (CSS px of the kiosk\'s viewport) on el (the element\'s aria-label or words, after the change), id (data-testid), ref (an item, section or option id). hit 1 = something answered, 0 = nothing answers there, 2 = it was disabled.'],
           ['swipe', 'x, y, x2, y2, ms, el, id', 'A drag of 24 px or more.'],
           ['scroll', 's, x, y', 'A scrolling box moved: s is its path of child indexes from .k-root (boxPath() / boxAt()), recorded at most every 150 ms.'],
-          ['vp', 'w, h, b, p, z', 'The kiosk\'s viewport size (at the start and on a resize); p: the screen\'s own size in real pixels [w, h] (screen size times devicePixelRatio, turned the way the page is) and z: the zoom the page really has (a tablet\'s page scale, visualViewport.scale, or a computer browser\'s own zoom, outerWidth over innerWidth, which is taken out of p; not what viewport.js asks for, which a computer\'s browser ignores), both from screenFacts(); and b: the kiosk\'s box in it, [x, y, w, h] (bars on a screen of another shape; kept inside the window by cleanVisit(), left off when broken). A replay places the kiosk by it (useReplayBox()).'],
+          ['vp', 'w, h, b, p, z', 'The kiosk\'s viewport size (at the start and on a resize); p: the screen\'s own size in real pixels [w, h] (screen size times devicePixelRatio, turned the way the page is) and z: the zoom the kiosk is really shown at (its own, kioskZoomNow(), times a computer browser\'s own zoom, outerWidth over innerWidth, which is taken out of p), both from screenFacts(); w, h and every touch are in the kiosk\'s layout pixels (layoutWindow(), layoutPoint()); and b: the kiosk\'s box in it, [x, y, w, h] (bars on a screen of another shape; kept inside the window by cleanVisit(), left off when broken). A replay places the kiosk by it (useReplayBox()).'],
           ['end', 'why', 'done (the order number screen), guest (Start again), timeout ("Still there?" unanswered), left (45 s untouched on the start screen), interrupted (reloaded mid-visit), preview.'],
         ]}
       />
@@ -69,7 +69,7 @@ export function Section() {
         kiosk's keyboard and number pad carry <Mono>data-jprivate</Mono>, so a touch there is recorded at the
         keyboard's middle with el <Mono>keyboard</Mono>; nothing typed is ever in a view.
       </P>
-      <H3>What the guest saw (migration 400)</H3>
+      <H3>What the guest saw (migration 401)</H3>
       <P>
         A visit names what the kiosk was showing, it never copies it. <Mono>kioskConfig()</Mono> gives a paired
         kiosk <Mono>{'copies: { design_version_id, release_ids }'}</Mono>: the design&apos;s newest copy (read in the
