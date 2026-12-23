@@ -134,7 +134,7 @@ export function Section() {
         head={['Editor', 'Calls', 'Notes']}
         rows={[
           ['Guest', 'PATCH /bookings/:id/guest with the changed keys of guest_name, guest_phone, guest_email, guest_notes (up to 1000 characters; blank is null, BK2 B), plus send_confirmation: true (a new email, the tick on by default) or notify: true (offered when the name, phone or email changed, the tick off by default)', 'The notes are not one of the fields whose change sends the modification (WATCHED in routes/bookings.js), so the notes alone send nothing and the editor offers no tick for them. A template using the guest_notes merge field shows the notes in whatever email goes next. A blank email is sent blank and stored as NULL. A new email links the customer with that email (linkCustomer with relink, below); a phone on a booking with no customer and no email links by phone.'],
-          ['Time and covers', 'PATCH /bookings/:id/move { table_id: booking.table_id, starts_at: venueInstantIso(day, time, tz) } when the day or time changed, then PATCH /bookings/:id/guest { covers } when covers changed; notify goes on the last of them (the tick on by default)', 'A 409 on the move shows That table is taken then and sends nothing else. The move checks every table of a joined booking (assertAllocationFree, BK2 171). The capacity warning uses table_max_covers / combination_max_covers.'],
+          ['Time and covers', 'PATCH /bookings/:id/move { table_id: booking.table_id, starts_at: venueInstantIso(day, time, tz), covers (when changed) } when the day or time changed, so a new time and new covers are saved together or not at all (22 Dec 2026, outstanding 189; it used to send /move then /guest, and a refused /guest left the move); PATCH /bookings/:id/guest { covers } when only covers changed; notify on that one call (the tick on by default)', 'A 409 on the move shows That table is taken then and changes nothing. The move checks every table of a joined booking (assertAllocationFree, BK2 171). The capacity warning uses table_max_covers / combination_max_covers.'],
           ['Ends', 'PATCH /bookings/:id/duration { ends_at: venueInstantIso(day, time, tz), notify } (BK2 B)', 'The end time on the venue\'s clock; at or before the start\'s time it is the next day (a booking past midnight). The end is no guest limit, so no box. The tick is on by default. A 409 shows The table is taken before then. Changed is the typed time against the time the editor opened with (its seed), never the live row: an untouched Save sends nothing, even after another device changed the end.'],
           ['Table', 'One table: PATCH /bookings/:id/relocate { target_table_id, starts_at: booking.starts_at }. Two or more: PATCH /bookings/:id/tables { table_ids }. Unallocated: PATCH /bookings/:id/tables with its id. notify on the call (the tick off by default)', 'TablePicker.jsx. Each pick of one table other than the booking\'s runs the relocate first with dry_run: true (a query, retry off): the box says who would move (Saving moves: Bob (2) T2 to T1) or No one else moves, and, when moved.table is not the picked table (a table too small for the party grows into a combination with it that fits), Goes to T1 + T2, with the picker\'s seats line dropped; Save is one tap. The relocate cascade moves conflicting unlocked bookings; the sheet lists the response\'s displaced (Moved: Bob to T5). A 409 on /tables shows Those tables aren\'t all free then; a locked booking\'s 422 shows in its own words. Tables that aren\'t one of the venue\'s combinations are joined as one (comboForTables, below). Busy marks: busyTables() over useNearbyBookings() (the day before, the day and the day after), overlapping this booking, itself and INACTIVE_STATUSES left out (holds are not marked).'],
           ['Notes', 'PATCH /bookings/:id/notes { operator_notes }', 'The guest\'s notes are shown, and changed under Guest. The route answers the whole row and broadcasts it (booking.updated, BK2 171), so the other screens see the note. Notes never email.'],
@@ -223,7 +223,8 @@ export function Section() {
         fails, <Mono>useLimits()</Mono> answers <Mono>failed</Mono> and one line, Couldn&apos;t check the
         usual limits (the error), so the box shows it with a Check again button and the save reads past
         the limits: never an empty box that reads as none. Lines about the tables picked (seats, joined
-        tables) come from <Mono>pickerLines.js</Mono> on the screen and are not guest limits.
+        tables) come from <Mono>pickerLines.js</Mono> on the screen and are not guest limits: one table
+        outside its min_covers to max_covers, several tables over their seats only.
       </P>
 
       <H3>Emails on staff changes: notify and send_confirmation</H3>
@@ -240,7 +241,11 @@ export function Section() {
         confirmation goes to it instead of the modification. Whether an address is new and whether the
         guest can be emailed (an address, not closed, arrived or seated, still ahead) is{' '}
         <Mono>isNewEmail()</Mono> and <Mono>canEmailGuest()</Mono> in <Mono>shared/bookingEmail.js</Mono>:
-        the route, Pepper&apos;s update_guest_details card and the screens&apos; ticks read that one rule.
+        the route, Pepper&apos;s update_guest_details card and the screens&apos; ticks read that one rule,
+        and since bookings wave 5 (23 Dec 2026) the email worker too, when the job runs: a confirmation
+        or modification for a booking that has started or is arrived or seated is skipped and logged{' '}
+        <Mono>skipped / booking_started</Mono> (Email System), so a tick hidden on the screen and a job
+        queued some other way agree.
         Any change of <Mono>starts_at</Mono> clears <Mono>reminder_sent_at</Mono> in the same
         UPDATE and calls <Mono>rescheduleReminder(tenantId, before, after)</Mono> after the commit
         (Email System). Every queue call is fire and forget.
@@ -264,7 +269,10 @@ export function Section() {
         the tables&apos; seats added up (one fewer as its minimum), switched on. Every table must be an
         active, allocatable table at the venue, else 422 That table is not at this venue. It answers{' '}
         <Mono>{'{ combinationId, tableId, added }'}</Mono>. Used by <Mono>POST /admin-override</Mono>,{' '}
-        <Mono>PATCH /:id/tables</Mono> and Pepper.
+        <Mono>PATCH /:id/tables</Mono> and Pepper. The stored minimum keeps the guest allocator off the
+        join for smaller parties; it is no limit for staff, so <Mono>pickerLines.js</Mono> names a
+        combination only for a party over its seats (9 people at T4 + T6, which seats 8), never under its
+        minimum (outstanding 183, 22 Dec 2026). A single table&apos;s minimum is still named.
       </P>
 
       <H3>The customer link: linkCustomer()</H3>
@@ -320,14 +328,17 @@ export function Section() {
 
       <H3>Dry run: PATCH /bookings/:id/relocate with dry_run</H3>
       <P>
-        <Mono>dry_run: true</Mono> runs the relocate as it would run inside its transaction (the cascade,
-        the checks, the refusals), then throws a <Mono>DryRun</Mono> error carrying{' '}
+        <Mono>dry_run: true</Mono> runs the relocate as it would run inside its transaction (the place, the
+        moves engine&apos;s plan, the checks, the refusals) but takes no table lock and moves nobody (wave 2:
+        it answers <Mono>planMoves()</Mono>&apos;s plan), then throws a <Mono>DryRun</Mono> error carrying{' '}
         <Mono>{'{ moved: { table }, displaced: [{ id, guest_name, covers, from, to }] }'}</Mono> (places named
         by <Mono>placeNames()</Mono>). A <Mono>.catch()</Mono> on <Mono>withTenant()</Mono> keeps a{' '}
         <Mono>DryRun</Mono> and throws anything else, and the route answers its answer: everything is rolled
         back, and nothing is broadcast, queued (no email, no reminder) or written. A refusal answers as the
         real call would. The phone&apos;s Table editor runs it on each pick of one table; the drawer does
-        not yet.
+        not yet. Its Save sends the listed ids as <Mono>expect_displaced</Mono>: a real run whose plan moves
+        any other set of bookings answers 409 <Mono>moves_changed</Mono> (&quot;Who is in the way has
+        changed: check who moves and save again&quot;), and the editor runs the dry run again.
       </P>
 
       <H3>The office New booking (NewBookingModal.jsx)</H3>

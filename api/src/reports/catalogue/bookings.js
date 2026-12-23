@@ -249,7 +249,7 @@ export const subjects = [
       to: text('recipient', { label: 'Sent to', pii: true }),
       subject: text('subject'),
       provider: choice('provider', { sendgrid: 'SendGrid', postmark: 'Postmark', mailgun: 'Mailgun', ses: 'Amazon SES', smtp: 'SMTP' }, { label: 'Sent through' }),
-      status: choice('status', { queued: 'Waiting', sent: 'Sent', failed: 'Failed', bounced: 'Bounced' }),
+      status: choice('status', { queued: 'Waiting', sent: 'Sent', failed: 'Failed', bounced: 'Bounced', skipped: 'Not sent' }),
       error: text('error', { label: 'Problem' }),
       sent_at: moment('sent_at', { label: 'Sent' }),
       made_at: moment('created_at', { label: 'Made' }),

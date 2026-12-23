@@ -347,7 +347,16 @@ export function Section() {
         checked out) gets no email but its cancellation: any other job (the reminder queued when it was
         made, a late confirmation) returns <Mono>skipped / booking_closed</Mono>, judged by the status
         when the job runs, so a booking set back to confirmed is still reminded. A reminder is also
-        skipped when <Mono>reminder_sent_at</Mono> is set. Staff changes send the modification email
+        skipped when <Mono>reminder_sent_at</Mono> is set. A confirmation or modification for a
+        booking that has started, or whose guest has arrived or is seated, returns{' '}
+        <Mono>skipped / booking_started</Mono> (bookings wave 5, items 182 and 185): the test is{' '}
+        <Mono>canEmailGuest(booking)</Mono> from <Mono>shared/bookingEmail.js</Mono>, the rule the staff
+        ticks and Pepper&apos;s cards use, judged when the job runs, so it holds for every path that
+        queues one (a tick, Pepper&apos;s <Mono>change_booking</Mono>, a hand-made <Mono>notify</Mono>,
+        the manage page). Unlike the other skips it writes an <Mono>email_log</Mono> row: status{' '}
+        <Mono>skipped</Mono> (allowed by migration 395), the subject in words (Not sent: guest is
+        seated, Not sent: booking has started) and <Mono>error</Mono> the code{' '}
+        <Mono>booking_started</Mono>. The cancellation is never skipped this way. Staff changes send the modification email
         only when the editor&apos;s tick is on (<Mono>notify</Mono>), and a new email can get the
         confirmation (<Mono>send_confirmation</Mono>): Bookings on the phone, Emails on staff changes.
       </P>
@@ -357,10 +366,24 @@ export function Section() {
         then the customer&apos;s), <Mono>booking_date</Mono>, <Mono>booking_time</Mono> and{' '}
         <Mono>booking_end_time</Mono> in the venue&apos;s zone (<Mono>venue.timezone</Mono>; UTC when
         missing or unknown) whatever zone the server runs in, and the location fields from the
-        venue&apos;s website details only (never the sender&apos;s settings in their place).{' '}
+        venue&apos;s website details only (never the sender&apos;s settings in their place), through{' '}
+        <Mono>venueValues()</Mono> (<Mono>shared/emailDesign.js</Mono>), the one rule every venue
+        kind uses.{' '}
         <Mono>detailsFor()</Mono> makes the Details block&apos;s rows. The worker reads and builds inside{' '}
         <Mono>withTenant()</Mono>, renders after it (soft), and sends HTML and text. The preview and
         the test sends use the kind&apos;s sample, not a booking.
+      </P>
+      <P>
+        The email queue&apos;s worker (<Mono>jobs/notifications.js</Mono>, bookings&apos;) runs{' '}
+        <Mono>processNotification(job, log)</Mono>: <Mono>order_email</Mono> jobs go to{' '}
+        <Mono>processOrderEmailJob()</Mono>, <Mono>booking_email</Mono> jobs to{' '}
+        <Mono>processEmailJob()</Mono>. A job it can never send (<Mono>unsendableJob()</Mono>: a job named
+        after the email, as the old SendGrid sender <Mono>notificationSvc.js</Mono> queued them before{' '}
+        <Mono>booking_email</Mono>, a booking job with no <Mono>bookingId</Mono> or{' '}
+        <Mono>tenantId</Mono>, or a type that is no booking kind) is dropped with a warning in the log
+        (Notification job dropped: it can never be sent) and completes, instead of failing on every try.
+        So old jobs left in Redis need no clearing by hand. <Mono>notificationSvc.js</Mono> is deleted
+        (22 Dec 2026, emails outstanding 6).
       </P>
 
       <H3>Reminders follow the start (BK2, 11 Dec 2026)</H3>
@@ -370,12 +393,14 @@ export function Section() {
         <Mono>reminderJobId(bookingId, startsAt)</Mono>,{' '}
         <Mono>{"'reminder-' + id + '-' + epoch seconds of the start"}</Mono>, and its data carries{' '}
         <Mono>startsAt</Mono> (ISO). A booking whose start has already begun gets none (staff can book a
-        time that has started). Every change of <Mono>starts_at</Mono> (the staff routes, Pepper and the
+        time that has started), and neither does one made inside the reminder window, its reminder
+        moment already passed (bookings wave 5, item 179: it used to go 5 seconds after, right behind
+        the confirmation). Every change of <Mono>starts_at</Mono> (the staff routes, Pepper and the
         guest manage page through <Mono>rescheduleBooking()</Mono>) sets{' '}
         <Mono>reminder_sent_at = NULL</Mono> in its UPDATE and calls{' '}
         <Mono>rescheduleReminder(tenantId, before, after)</Mono> after the commit: the old start&apos;s
-        job is removed (best effort, never awaited in the request) and a new one queued when the new
-        reminder moment is still ahead; a moment already passed queues none. The worker skips a reminder
+        job is removed (best effort, never awaited in the request) and <Mono>scheduleReminder()</Mono>{' '}
+        queues a new one when the new reminder moment is still ahead; a moment already passed queues none. The worker skips a reminder
         whose <Mono>startsAt</Mono> is not the booking&apos;s start (or is missing) as{' '}
         <Mono>skipped / moved</Mono>, so a job left behind sends nothing, and it sets{' '}
         <Mono>reminder_sent_at</Mono> only{' '}
@@ -419,6 +444,20 @@ export function Section() {
         <Mono>guestEmails.js</Mono> and re-exported by the worker). Allows modify date/time/covers OR
         cancel, gated by the venue&apos;s <Mono>allow_guest_modify</Mono> /
         <Mono> allow_guest_cancel</Mono> flags.
+      </P>
+      <P>
+        Its logo and main colour (bookings wave 5, item 135) are{' '}
+        <Mono>guestPageLook(tx, tenantId, venueId)</Mono> in <Mono>services/guestBookingSvc.js</Mono>:{' '}
+        <Mono>{'{ logo_url, primary }'}</Mono> as the live website shows the booking&apos;s location,
+        read from the published copy (the <Mono>website_publishes</Mono> row{' '}
+        <Mono>tenant_site.live_publish_id</Mono> names: its <Mono>tenant_site</Mono> and{' '}
+        <Mono>venue_configs[venueId]</Mono>), never the draft, through the website&apos;s own rules:{' '}
+        <Mono>mergeLocationConfig()</Mono> (<Mono>shared/siteConfig.js</Mono>: the location&apos;s Brand
+        &amp; theme while <Mono>use_brand_override</Mono> is on, else the group&apos;s) and{' '}
+        <Mono>siteColours()</Mono> (<Mono>shared/blockStyle.js</Mono>: the theme&apos;s primary, else{' '}
+        <Mono>primary_colour</Mono>, else #630812). A colour that is not a hex code is the default. With
+        nothing published there is no logo and the default colour. <Mono>bookingSelect()</Mono> no
+        longer reads <Mono>tenant_site</Mono>. Any other guest booking page calls the same function.
       </P>
 
       <H3>Names guests see</H3>

@@ -15,7 +15,7 @@ import { withTenant }       from '../config/db.js'
 import { httpError }        from '../middleware/error.js'
 import {
   loadBookingByToken, canModify, canCancel, venueLocalParts,
-  rescheduleBooking, cancelBooking,
+  rescheduleBooking, cancelBooking, guestPageLook,
 } from '../services/guestBookingSvc.js'
 import { bookingDeposit, refundRule, money } from '../services/depositSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
@@ -61,10 +61,15 @@ async function renderManage(reply, { booking, token, flash, error, depositFlash 
   // The page is headed with the website name for the booking's venue, by the
   // names rule (docs/BUSINESS_NAMES.md): its own Site name while it uses its
   // own look, else the group's Brand name (else Account name), read live.
-  const names = await withTenant(booking.t_tenant_id, tx =>
-    loadBusinessNames(tx, booking.t_tenant_id, { venueId: booking.t_venue_id }))
+  // Its logo and colour are the location's published look, as the website
+  // shows it (its own, else the group's): guestPageLook().
+  const { names, look } = await withTenant(booking.t_tenant_id, async tx => ({
+    names: await loadBusinessNames(tx, booking.t_tenant_id, { venueId: booking.t_venue_id }),
+    look:  await guestPageLook(tx, booking.t_tenant_id, booking.t_venue_id),
+  }))
   return reply.view('manage/index.eta', {
     booking,
+    look,
     siteName:  names?.website.name || '',
     startDate,
     endDate,

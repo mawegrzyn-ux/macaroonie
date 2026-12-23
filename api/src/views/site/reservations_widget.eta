@@ -461,6 +461,7 @@ const _accentEffective = _btnBg || it.accent
         covers: null,
         date: localToday(),
         slot: null,
+        slotRefused: false, // its hold was refused: dropped on the way back to the times
         slots: [],
         slotsLoading: false,
         slotsError: null,
@@ -652,7 +653,17 @@ const _accentEffective = _btnBg || it.accent
         console.info('[rw] pickSlot', s.slot_time);
         dbgAction('pickSlot ' + s.slot_time);
         state.slot = s;
+        state.slotRefused = false;
         goto(4);
+      }
+      // Back from the details to the times: the times are loaded again, so a
+      // time taken meanwhile isn't offered, and a time whose hold was just
+      // refused is no longer the one picked (its reason stays above the times).
+      function backToTimes() {
+        if (state.slotRefused) state.slot = null;
+        else state.error = null;
+        state.slotRefused = false;
+        loadSlots();
       }
       function loadSlots() {
         if (!state.venue || !state.covers || !state.date) return;
@@ -686,6 +697,7 @@ const _accentEffective = _btnBg || it.accent
         // Build starts_at as a local-time ISO string. The widget API
         // expects timezone-naive — server converts to venue tz.
         var startsAt = state.date + 'T' + state.slot.slot_time + ':00';
+        var held = false;
         // Send guest details with the hold — HoldBody Zod requires
         // guest_name (min(1)), so a hold without it fails validation
         // before the confirm step even runs. The widget already has the
@@ -703,6 +715,7 @@ const _accentEffective = _btnBg || it.accent
           }),
         })
         .then(function(hold){
+          held = true;
           state.hold = hold;
           state.holdExpiresAt = hold.expires_at;
           /* Confirm just attaches notes (name/email/phone already on the
@@ -730,6 +743,8 @@ const _accentEffective = _btnBg || it.accent
         })
         .catch(function(e){
           state.loading = false;
+          // The hold itself refused (409, 422): that time is gone.
+          if (!held && (e.status === 409 || e.status === 422)) state.slotRefused = true;
           state.error = e.message || 'Could not complete booking.';
           render();
         });
@@ -813,8 +828,10 @@ const _accentEffective = _btnBg || it.accent
       function createHoldThenPay() {
         if (state.loading) return;
         state.loading = true; state.error = null; render();
+        var held = false;
         api('/venues/' + state.venue.id + '/holds', { method: 'POST', body: JSON.stringify(holdBody()) })
           .then(function(hold){
+            held = true;
             state.hold = hold;
             return api('/venues/' + state.venue.id + '/holds/' + hold.id + '/deposit', {
               method: 'POST', body: JSON.stringify({ guest_notes: state.details.notes || null }),
@@ -828,6 +845,7 @@ const _accentEffective = _btnBg || it.accent
           })
           .catch(function(e){
             state.loading = false;
+            if (!held && (e.status === 409 || e.status === 422)) state.slotRefused = true;
             state.error = e.message || 'Could not hold your table.';
             render();
           });
@@ -1218,7 +1236,8 @@ const _accentEffective = _btnBg || it.accent
       function renderSlots(root) {
         root.appendChild(el('p', { class: 'rstep' },
           'Times for ' + fmtFullDate(state.date) + ' · ' + state.covers + ' guest' + (state.covers > 1 ? 's' : '')));
-        // Why the guest is back here (a paid deposit whose table went, refunded).
+        // Why the guest is back here (a paid deposit whose table went,
+        // refunded; a hold refused on the details step).
         if (state.error) root.appendChild(el('p', { class: 'rerr', 'data-testid': 'rw-back-reason', style: 'margin:0 0 10px' }, state.error));
 
         if (state.slotsLoading) {
@@ -1332,7 +1351,7 @@ const _accentEffective = _btnBg || it.accent
            never called, so the button was stuck in its initial disabled
            state. Validate on click instead. */
         root.appendChild(el('div', { class: 'rnav' },
-          el('button', { class: 'rbtn secondary', onclick: function(){ goto(3); } }, '← Time'),
+          el('button', { class: 'rbtn secondary', 'data-testid': 'rw-back-times', onclick: backToTimes }, '← Time'),
           el('button', {
             class: 'rbtn',
             disabled: state.loading || (dep && (!quote || quote.failed)),

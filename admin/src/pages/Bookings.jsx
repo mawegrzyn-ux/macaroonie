@@ -486,6 +486,7 @@ export default function Bookings() {
             <div className="shrink-0 flex flex-col overflow-hidden" style={{ width: panelWidth }}>
               {selected ? (
                 <BookingDrawer
+                  key={selected.id}
                   booking={selected}
                   inlineMode
                   onClose={() => setSelected(null)}
@@ -503,6 +504,7 @@ export default function Bookings() {
 
     {!isDesktop && selected && (
       <BookingDrawer
+        key={selected.id}
         booking={selected}
         onClose={() => setSelected(null)}
         onUpdated={() => qc.invalidateQueries({ queryKey: ['bookings', venueId, date] })}

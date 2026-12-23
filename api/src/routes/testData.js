@@ -32,6 +32,7 @@ import { localParts } from '../services/orderSvc.js'
 import { generateTillSales, clearTillSales, tillRangeProblem, TILL_MAX_PER_DAY } from '../services/tillTestDataSvc.js'
 import { ensureSettings } from '../services/posSvc.js'
 import { businessDate } from '../../../shared/pos/reports.js'
+import { bookingInstant } from '../services/guestBookingSvc.js'
 
 const HS_MAX_DAYS = 366
 
@@ -46,25 +47,27 @@ const SEED_STATUSES = z.enum(['unconfirmed', 'confirmed', 'reconfirmed', 'arrive
 // get_available_slots(): named exception → single-date override → weekly
 // template. Only opens_at/closes_at are needed here (no slot-cap or
 // doors-close nuance — synthetic bookings don't go through slot resolution).
-async function resolveSittingsForDate(tx, venueId, date) {
+// Every query filters the tenant itself (rule 1; RLS is the backstop).
+async function resolveSittingsForDate(tx, tenantId, venueId, date) {
   const dow = new Date(date + 'T12:00:00Z').getUTCDay()
 
   const [exception] = await tx`
     SELECT id, is_closed FROM schedule_exceptions
-     WHERE venue_id = ${venueId} AND ${date}::date BETWEEN date_from AND date_to
+     WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}
+       AND ${date}::date BETWEEN date_from AND date_to
      ORDER BY priority DESC, (date_to - date_from) ASC LIMIT 1
   `
   if (exception) {
     if (exception.is_closed) return []
     const [excTemplate] = await tx`
       SELECT id, is_open FROM exception_day_templates
-       WHERE exception_id = ${exception.id} AND day_of_week = ${dow}
+       WHERE exception_id = ${exception.id} AND tenant_id = ${tenantId} AND day_of_week = ${dow}
     `
     if (excTemplate) {
       if (!excTemplate.is_open) return []
       return tx`
         SELECT opens_at, closes_at FROM exception_sittings
-         WHERE template_id = ${excTemplate.id} ORDER BY opens_at
+         WHERE template_id = ${excTemplate.id} AND tenant_id = ${tenantId} ORDER BY opens_at
       `
     }
     // Exception found but no DOW template configured — fall through.
@@ -72,24 +75,24 @@ async function resolveSittingsForDate(tx, venueId, date) {
 
   const [override] = await tx`
     SELECT id, is_open FROM schedule_date_overrides
-     WHERE venue_id = ${venueId} AND override_date = ${date}::date
+     WHERE venue_id = ${venueId} AND tenant_id = ${tenantId} AND override_date = ${date}::date
   `
   if (override) {
     if (!override.is_open) return []
     return tx`
       SELECT opens_at, closes_at FROM override_sittings
-       WHERE override_id = ${override.id} ORDER BY opens_at
+       WHERE override_id = ${override.id} AND tenant_id = ${tenantId} ORDER BY opens_at
     `
   }
 
   const [template] = await tx`
     SELECT id, is_open FROM venue_schedule_templates
-     WHERE venue_id = ${venueId} AND day_of_week = ${dow}
+     WHERE venue_id = ${venueId} AND tenant_id = ${tenantId} AND day_of_week = ${dow}
   `
   if (!template || !template.is_open) return []
   return tx`
     SELECT opens_at, closes_at FROM venue_sittings
-     WHERE template_id = ${template.id} ORDER BY opens_at
+     WHERE template_id = ${template.id} AND tenant_id = ${tenantId} ORDER BY opens_at
   `
 }
 
@@ -124,15 +127,16 @@ export default async function testDataRoutes(app) {
     if (dayCount > MAX_RANGE_DAYS) throw httpError(422, `Range too large — max ${MAX_RANGE_DAYS} days at a time`)
 
     return withTenant(req.tenantId, async tx => {
-      const [venue] = await tx`SELECT id FROM venues WHERE id = ${venueId}`
+      const [venue] = await tx`SELECT id, timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId}`
       if (!venue) throw httpError(404, 'Venue not found')
 
-      const [rules] = await tx`SELECT slot_duration_mins FROM booking_rules WHERE venue_id = ${venueId}`
+      const [rules] = await tx`SELECT slot_duration_mins FROM booking_rules WHERE venue_id = ${venueId} AND tenant_id = ${req.tenantId}`
       const durationMins = rules?.slot_duration_mins ?? 90
 
       const tables = await tx`
         SELECT id, min_covers, max_covers FROM tables
-         WHERE venue_id = ${venueId} AND is_active = true AND is_unallocated = false
+         WHERE venue_id = ${venueId} AND tenant_id = ${req.tenantId}
+           AND is_active = true AND is_unallocated = false
          ORDER BY sort_order
       `
       if (tables.length === 0) throw httpError(422, 'This venue has no active tables configured')
@@ -144,16 +148,22 @@ export default async function testDataRoutes(app) {
       for (let i = 0; i < dayCount; i++) {
         const dateStr = new Date(dateFrom.getTime() + i * DAY_MS).toISOString().slice(0, 10)
 
-        const sittings = await resolveSittingsForDate(tx, venueId, dateStr)
+        const sittings = await resolveSittingsForDate(tx, req.tenantId, venueId, dateStr)
         if (sittings.length === 0) continue
         daysOpen++
 
         for (const sitting of sittings) {
-          // opens_at/closes_at are `time` columns → 'HH:MM:SS' strings.
-          // Server-local-time construction (admin-override now uses the
-          // venue's zone) — fine here since this is synthetic data.
-          const windowStart = new Date(`${dateStr}T${sitting.opens_at}`)
-          const windowEnd   = new Date(`${dateStr}T${sitting.closes_at}`)
+          // opens_at/closes_at are `time` columns → 'HH:MM:SS' strings, on
+          // the venue's clock: bookingInstant() reads them on venues.timezone
+          // as the slot grid does, whatever zone the API runs in. A sitting
+          // that closes at or before it opens closes the next day.
+          const closesNextDay = String(sitting.closes_at) <= String(sitting.opens_at)
+          const closeDay = closesNextDay
+            ? new Date(Date.parse(dateStr + 'T00:00:00Z') + DAY_MS).toISOString().slice(0, 10)
+            : dateStr
+          const windowStart = await bookingInstant(tx, `${dateStr}T${sitting.opens_at}`, venue.timezone)
+          const windowEnd   = await bookingInstant(tx, `${closeDay}T${sitting.closes_at}`, venue.timezone)
+          if (!windowStart || !windowEnd) continue
           const windowMins  = Math.round((windowEnd - windowStart) / 60_000)
           if (windowMins < 15) continue
 
@@ -220,14 +230,18 @@ export default async function testDataRoutes(app) {
       const [venue] = await tx`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId}`
       if (!venue) throw httpError(404, 'Venue not found')
 
+      // The range is the venue's days, as the Timeline shows them (GET
+      // /bookings?date= is the venue's day): from 00:00 on date_from to 24:00
+      // on date_to on venues.timezone, never the database session's zone.
       const inRange = body.mode === 'all'
         ? tx`true`
-        : tx`b.starts_at >= ${body.date_from}::date
-             AND b.starts_at < (${body.date_to}::date + interval '1 day')`
+        : tx`b.starts_at >= (${body.date_from}::date)::timestamp AT TIME ZONE v.timezone
+             AND b.starts_at < (${body.date_to}::date + 1)::timestamp AT TIME ZONE v.timezone`
       const rows = await tx`
         SELECT b.id, b.is_generated,
                EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id) AS paid
           FROM bookings b
+          JOIN venues v ON v.id = b.venue_id AND v.tenant_id = b.tenant_id
          WHERE b.venue_id = ${venueId} AND b.tenant_id = ${req.tenantId}
            AND ${inRange}
       `
