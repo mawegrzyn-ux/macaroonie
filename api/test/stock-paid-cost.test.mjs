@@ -68,6 +68,10 @@ test('deliveries weigh by what is on hand; a credited return leaves what wasn\'t
   close(await costAt(leeds, 'average'), 2, 'Leeds\'s average from the transfer in')
   close(await costAt(leeds, 'last'), 2, 'Leeds\'s last paid came by transfer')
   close(await costAt(soho, 'average'), 2, 'sending leaves Soho\'s average')
+  // The page's columns on Standard show the same ledger figures (review: one reading on every basis).
+  const page = await ok(owner.get(`/api/recipes/${recipe.id}?venue_id=${leeds}`))
+  close(page.bases.average.per_unit, 2, 'Average paid beside Standard')
+  close(page.bases.last.per_unit, 2, 'Last paid beside Standard')
   // The transfer in at Leeds: 500 g at £0.02 a gram.
   const moves = await ok(owner.get(`/api/stock/venues/${leeds}/items/${cheese.id}/moves`))
   close(moves.moves.find(m => m.kind === 'transfer_in').value, 10, 'the transfer in\'s value')

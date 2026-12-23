@@ -15,7 +15,7 @@
 //                                        to price too, as option rules' items):
 //                                        { items, recipes, quotes, preferred,
 //                                        receipts, since, venueId, basis, paid }
-//                                        (paid: at a venue on last or average,
+//                                        (paid: at a venue, whatever the basis,
 //                                        loadPaid(): its stock ledger's figures)
 //   recipeView(recipe, ctx, { costs, prices })   a recipe with its cost, lines,
 //                                        gaps and coverage; money only with costs
@@ -132,7 +132,8 @@ export async function loadCosting(tx, tenantId, venueId = null, { basis = 'stand
     loadItemQuotes(tx, tenantId, itemIds),
     loadPreferred(tx, tenantId, itemIds),
     loadReceipts(tx, tenantId, itemIds, venueId),
-    venueId && basis !== 'standard' ? loadPaid(tx, tenantId, venueId, itemIds) : null,
+    // At a venue on every basis: the recipe page's columns show Last and Average paid beside Standard.
+    venueId ? loadPaid(tx, tenantId, venueId, itemIds) : null,
   ])
   return {
     items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since, ...(paid ? { paid } : {}),
