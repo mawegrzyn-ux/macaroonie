@@ -245,7 +245,6 @@
   "admin/src/pages/Changelog.jsx": {"button":7,"field":4,"title":2},
   "admin/src/pages/Checklists.jsx": {"button":25,"field":8,"window":3,"title":1},
   "admin/src/pages/ConnectAi.jsx": {"button":5,"title":1},
-  "admin/src/pages/Customers.jsx": {"button":5,"field":11,"window":5,"part":1,"title":1},
   "admin/src/pages/Dashboard.jsx": {"button":14,"window":1,"title":1},
   "admin/src/pages/Docs.jsx": {"title":1},
   "admin/src/pages/EmailMonitoring.jsx": {"button":4,"field":2,"part":1,"title":1},

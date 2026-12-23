@@ -6,6 +6,7 @@
 
 import { venueTime } from './venueTime.js'
 import { guestsText } from './bookingText.js'
+import { phoneHas, phoneSearch } from '@shared/phone.js'
 
 const EXPECTED = new Set(['unconfirmed', 'confirmed', 'reconfirmed'])
 const HERE = new Set(['arrived', 'seated'])
@@ -41,16 +42,13 @@ export function minutesLate(b, now) {
   return mins >= LATE_AFTER_MIN && now < Date.parse(b.ends_at) ? mins : null
 }
 
-const digits = v => String(v ?? '').replace(/\D/g, '')
-
 /** Whether what was typed is in a booking's name, email, phone (its digits, however they are spaced) or reference. */
 export function matches(b, typed) {
   const q = typed.trim().toLowerCase()
   if (!q) return true
   if ([b.guest_name, b.guest_email, b.guest_phone].some(v => String(v ?? '').toLowerCase().includes(q))) return true
   if (String(b.reference ?? '').toLowerCase().startsWith(q.replace(/^#/, '')) && q.replace(/^#/, '').length >= 3) return true
-  const d = digits(q)
-  return d.length >= 3 && /^[\d\s()+-]+$/.test(q) && digits(b.guest_phone).includes(d)
+  return phoneHas(b.guest_phone, phoneSearch(typed))
 }
 
 /** The sentence the page opens with. today: whether the day is the venue's today. */

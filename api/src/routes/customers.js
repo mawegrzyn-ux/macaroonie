@@ -27,6 +27,7 @@ import { eraseFromAi } from '../ai/erase.js'
 import { forgetPersonalFiles, removeStored } from '../reports/fileErasure.js'
 import { CustomInput, customValues, writeCustom, loadDefinitions } from '../services/customFields.js'
 import { importColumns, importValues } from '../../../shared/customFields.js'
+import { phoneKey, phoneSearch } from '../../../shared/phone.js'
 
 // Customers permission: view reads (including the booking screens' guest
 // search), manage changes, anonymise and export.
@@ -100,9 +101,16 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone, marketi
 //   email, relink      the customer with that email linked and left unchanged
 //                      (the booking's name may be TBC or Walk In); none: made
 //   no email           a phone of 7 digits or more links the one customer with
-//                      the same phone key (its last 10 digits); never makes one
+//                      the same phone key (its last 10 digits, shared/phone.js),
+//                      left unchanged; none has it: made, under the name on the
+//                      booking (23 Dec 2026, outstanding 747: a regular who books
+//                      by phone can have a note, and their details can be erased);
+//                      several have it: none, as nothing says which
 // upsertCustomer() itself is unchanged (orders, loyalty, vouchers and the
 // widget call it; no guest booking is linked by phone).
+// What stands where a name would be: a walk-in with none (WALK_IN_NAME), a hold still being typed.
+const NOT_A_NAME = new Set(['walk in', 'walk-in', 'tbc'])
+
 export async function linkCustomer(tx, tenantId, { name, email, phone }, { relink = false } = {}) {
   if (email) {
     if (!relink) return upsertCustomer(tx, tenantId, { name, email, phone: phone || undefined })
@@ -119,15 +127,23 @@ export async function linkCustomer(tx, tenantId, { name, email, phone }, { relin
     `
     return created.id
   }
-  const digits = String(phone ?? '').replace(/\D/g, '')
-  if (digits.length < 7) return null
+  const key = phoneKey(phone)
+  if (!key) return null
+  // One at a time for a number: two bookings taken together make one customer.
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${tenantId + ':phone:' + key}, 0))`
   const found = await tx`
     SELECT id FROM customers
      WHERE tenant_id = ${tenantId} AND is_anonymised = false AND phone IS NOT NULL
-       AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace(${phone}, '\\D', '', 'g'), 10)
+       AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${key}
      LIMIT 2
   `
-  return found.length === 1 ? found[0].id : null
+  if (found.length) return found.length === 1 ? found[0].id : null
+  const who = String(name ?? '').trim()
+  if (!who || NOT_A_NAME.has(who.toLowerCase())) return null
+  const [created] = await tx`
+    INSERT INTO customers (tenant_id, name, phone) VALUES (${tenantId}, ${who}, ${phone}) RETURNING id
+  `
+  return created.id
 }
 
 // ── Route plugin ───────────────────────────────────────────────────────────────
@@ -276,19 +292,25 @@ export default async function customersRoutes(app) {
 
     // Whitelist column names — ORDER BY uses sql.unsafe because postgres.js
     // does not parameterise identifiers, but both col and dir are hardcoded here.
-    const SORT_MAP = { name: 'name', email: 'email', visit_count: 'visit_count', created_at: 'created_at', updated_at: 'updated_at' }
+    const SORT_MAP = { name: 'name', email: 'email', visit_count: 'visit_count', visits: 'visits', created_at: 'created_at', updated_at: 'updated_at' }
     const col  = SORT_MAP[rawSort] ?? (q.length >= 2 ? 'name' : 'updated_at')
     const dir  = rawDir === 'asc' ? 'ASC' : 'DESC'
     const nulls = (col === 'name' || col === 'email') ? ' NULLS LAST' : ''
     const orderSQL = `${col} ${dir}${nulls}`
 
+    // A number finds the same digits however either was written (shared/phone.js).
+    const find = phoneSearch(q)
+    const byPhone = find ? sql`OR regexp_replace(coalesce(phone,''), '\\D', '', 'g') LIKE ${'%' + find + '%'}` : sql``
+
     if (paginate) {
       // ?newsletter=1 lists only customers subscribed to the newsletter
-      // (migration 125).
+      // (migration 125). visits: the bookings they came to, and the visits
+      // counted before Macaroonie (visit_count), as the customer's page says.
       const search = q.length >= 2
         ? sql`AND (lower(name)               LIKE lower(${'%' + q + '%'})
                 OR lower(coalesce(email,'')) LIKE lower(${'%' + q + '%'})
-                OR       coalesce(phone,'')  LIKE ${'%' + q + '%'})`
+                OR       coalesce(phone,'')  LIKE ${'%' + q + '%'}
+                ${byPhone})`
         : sql``
       const news = req.query.newsletter === '1' ? sql`AND marketing_opt_in` : sql``
       return withTenant(req.tenantId, async tx => {
@@ -297,7 +319,10 @@ export default async function customersRoutes(app) {
            WHERE tenant_id = ${req.tenantId} AND is_anonymised = false ${search} ${news}
         `
         const rows = await tx`
-          SELECT id, name, email, phone, visit_count, is_anonymised, marketing_opt_in, created_at, updated_at
+          SELECT id, name, email, phone, visit_count, is_anonymised, marketing_opt_in, created_at, updated_at,
+                 visit_count + (SELECT count(*)::int FROM bookings b
+                                 WHERE b.customer_id = customers.id AND b.tenant_id = ${req.tenantId}
+                                   AND b.status NOT IN ('cancelled', 'no_show') AND b.starts_at <= now()) AS visits
             FROM customers
            WHERE tenant_id = ${req.tenantId} AND is_anonymised = false ${search} ${news}
            ORDER BY ${sql.unsafe(orderSQL)}
@@ -326,7 +351,8 @@ export default async function customersRoutes(app) {
          AND is_anonymised = false
          AND (lower(name)               LIKE lower(${'%' + q + '%'})
            OR lower(coalesce(email,'')) LIKE lower(${'%' + q + '%'})
-           OR       coalesce(phone,'')  LIKE ${'%' + q + '%'})
+           OR       coalesce(phone,'')  LIKE ${'%' + q + '%'}
+           ${byPhone})
        ORDER BY name
        LIMIT ${lim}
     `)
@@ -347,6 +373,7 @@ export default async function customersRoutes(app) {
       SELECT b.id, b.reference, b.starts_at, b.ends_at, b.covers, b.status,
              b.guest_notes, b.operator_notes, b.created_at,
              v.name                        AS venue_name,
+             v.timezone                    AS venue_timezone,
              COALESCE(tc.name, t.label)    AS table_label
         FROM bookings b
         JOIN venues v ON v.id = b.venue_id
