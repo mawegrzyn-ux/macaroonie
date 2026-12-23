@@ -1164,7 +1164,7 @@ export function Section() {
         devices first if you can. It's a warning only: a broken or lost device doesn't stop the day closing. The next sale starts a new trading day. If <strong>Fill the cash-up when the
         day is closed</strong> is on (Store tech → Till to cash-up), the day's sales, takings by way of paying,
         charges and tips are written into that day of Cash-up; otherwise use{' '}
-        <strong>Fill the cash-up</strong> on the day in Till reports. A submitted cash-up day isn't changed.
+        <strong>Fill the cash-up</strong> on the day in Till reports. A day already sent in isn't changed.
         The fill is done before the till hears the day is closed. If the connection drops at that moment,
         the till sends the Z again and the fill is done then. It fills the day once, and leaves any figure a
         manager typed in Cash-up in between as it is.
@@ -1174,11 +1174,11 @@ export function Section() {
       <DataTable
         head={['Tab', 'What it shows']}
         rows={[
-          ['Days', 'Each trading day: sales, payments, cash expected and counted, gift vouchers (sold, taken and the dishes they covered, when there were any), revenue streams, order types, VAT, staff, discounts and comps, charges by name (with how often each was taken off and what that came to), voids, cancelled orders (with their reason and what they were worth), refunds, best sellers, open checks. The open day is shown as it stands now.'],
+          ['Days', 'Each trading day: tap one for its sales, payments, cash expected and counted, gift vouchers (sold, taken and the dishes they covered, when there were any), revenue streams, order types, VAT, staff, discounts and comps, charges by name (with how often each was taken off and what that came to), voids, cancelled orders (with their reason and what they were worth), refunds, best sellers, open checks. The open day is shown as it stands now.'],
           ['Checks', 'Every check of a day with its items, totals and full history: who did what, when, and who approved it.'],
-          ['Not saved', 'Changes a till made offline that couldn\'t be applied when it caught up. Note what was done and mark them dealt with.'],
+          ['Not saved', 'Changes a till made offline that couldn\'t be applied when it caught up. Note what was done and mark them as dealt with.'],
           ['Printing', 'Tickets and other jobs, waiting or printed, with the reason when one didn\'t print.'],
-          ['Kitchen', 'Speed of service from the kitchen screens: per station, tickets, dishes, average, middle and slowest times, how many were on time and late, the average by hour, and every remake with its reason. Flow timers (set on the kitchen flow) show how many dishes or tickets they counted, the average, middle, 9 in 10 and slowest times (with its order) and the share on time against their target. Download CSV for every bump and remake.'],
+          ['Kitchen', 'Speed of service from the kitchen screens: per station, tickets, dishes, average, middle and slowest times, how many were on time and late, the average by hour, and every remake with its reason. Flow timers (set on the kitchen flow) show how many dishes or tickets they counted, the average, middle, 9 in 10 and slowest times (with its order) and the share on time against their target. Download (CSV) has every ticket tapped done and every remake.'],
         ]}
       />
 
