@@ -430,6 +430,8 @@ function SortableRow({ table, sections, venueId, editingTable, setEditingTable, 
 
 // ── Main page ─────────────────────────────────────────────────
 
+const NO_TABLES = []
+
 export default function Tables() {
   const api = useApi()
   const qc  = useQueryClient()
@@ -463,7 +465,8 @@ export default function Tables() {
     enabled:  !!venueId,
   })
 
-  const { data: tables = [], isLoading } = useQuery({
+  // One empty list while it loads: a new one each time would set orderedTables for ever.
+  const { data: tables = NO_TABLES, isLoading } = useQuery({
     queryKey: ['tables', venueId],
     queryFn:  () => api.get(`/venues/${venueId}/tables`),
     enabled:  !!venueId,
