@@ -94,6 +94,30 @@ export function Section() {
         <Mono>recipes.scenarios</Mono> over <Mono>cost_scenarios</Mono>. Starter <Mono>menu_engineering_month</Mono>{' '}
         (this month, no venues choice).
       </P>
+      <H3>Inventory wave 5 (migration 401)</H3>
+      <P>
+        Engineering: <Mono>engineer(rows, {'{'} names, onMenu {'}'})</Mono> takes the draft&apos;s dishes of the sections
+        that sold (<Mono>engineeringFor()</Mono> reads them, services left out): one that sold nothing is one of the
+        section&apos;s n with class <Mono>unsold</Mono> (<Mono>UNSOLD</Mono>, <Mono>classes.unsold</Mono>). A{' '}
+        <Mono>dish_cost_days</Mono> row with some units not costed counts its costed ones (its net at their share; its
+        cost is theirs already) where it used to leave the whole row out of GP. The work{' '}
+        <Mono>menu_engineering</Mono> engineers each venue on its own and has <Mono>venue_id</Mono>; the subject{' '}
+        <Mono>recipes.engineering</Mono> has a venue, and its starter lists the venue.
+      </P>
+      <P>
+        Scenarios: <Mono>cost_scenarios.basis</Mono> is part of the whole save (<Mono>ScenarioBody</Mono>, rule 13;
+        Pepper&apos;s <Mono>save_scenario</Mono> takes <Mono>basis</Mono>); <Mono>GET /:id</Mono> and{' '}
+        <Mono>/preview</Mono> cost at <Mono>?basis=</Mono>, else the scenario&apos;s own. A deal&apos;s pick mix is the
+        scenario venue&apos;s (<Mono>loadPickMix(..., {'{'} venueIds {'}'})</Mono>), as on Menu margins. Push prices:{' '}
+        <Mono>menu_ids</Mono> on <Mono>/:id/push/preview</Mono> and <Mono>/:id/push</Mono> takes the same changes to other
+        menus, dishes and sections by name (<Mono>changesFor()</Mono> in <Mono>shared/scenarios.js</Mono>); every price
+        row carries its menu and the stamp covers them all; the preview lists <Mono>other_menus</Mono> holding a dish of
+        the same name. A push keeps <Mono>last_push</Mono> (each menu&apos;s rows: from and to);{' '}
+        <Mono>POST /:id/push/undo</Mono> puts each back where it is still what was pushed (<Mono>undoPrices()</Mono>),
+        keeps and lists the rest, and clears <Mono>last_push</Mono>. Admin: <Mono>PushModal</Mono> in{' '}
+        <Mono>components/recipes/Scenarios.jsx</Mono> (<Mono>push-other-menu</Mono>, <Mono>push-undo</Mono>,{' '}
+        <Mono>push-undo-last</Mono>).
+      </P>
     </section>
   )
 }

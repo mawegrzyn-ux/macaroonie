@@ -21,6 +21,10 @@
 //                             menu's draft, where the menu is sold, and what
 //                             the draft already holds that isn't live; with a
 //                             stamp of the list                    Manage + Menus manage
+//   POST   /:id/push/undo     puts back what the last push wrote, where it is still
+//                             what the push wrote (inventory.push-prices-more)
+//   Push preview and push take menu_ids: other menus the changes go to, their
+//   dishes and sections by name (changesFor()); the last push is kept (last_push).
 //   POST   /:id/push          { stamp } writes those prices into the DRAFT
 //                             through the menus area's own routes as the
 //                             person (GET /api/menus/:id, menuSaveBody() with
@@ -53,7 +57,7 @@ import { isCombo } from '../../../shared/combos.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { menuSaveBody } from '../../../shared/menuSave.js'
 import {
-  scenarioFigures, pushPrices, priceStamp, changeProblem, changeWords, MAX_CHANGES, MIX_DAYS, ROUND_TO, ROUND_MODES,
+  scenarioFigures, pushPrices, priceStamp, changeProblem, changeWords, changesFor, undoPrices, MAX_CHANGES, MIX_DAYS, ROUND_TO, ROUND_MODES,
 } from '../../../shared/scenarios.js'
 
 const uuid = z.string().uuid()
@@ -81,7 +85,10 @@ export const ScenarioBody = z.object({
   basis: z.enum(BASIS_KEYS),
 }).strict()
 const PreviewBody = ScenarioBody.extend({ name: z.string().trim().max(120).optional(), notes: z.string().max(1000).nullable().optional(), basis: z.enum(BASIS_KEYS).optional() })
-const PushBody = z.object({ stamp: z.string().min(1).max(80) }).strict()
+// inventory.push-prices-more: the other menus the same changes go to (their dishes and sections by name).
+const MenuIds = z.array(uuid).max(20).optional()
+const PushBody = z.object({ stamp: z.string().min(1).max(80), menu_ids: MenuIds }).strict()
+const PushPreviewBody = z.object({ menu_ids: MenuIds }).strict()
 
 const canView = requirePermission('costing', 'view')
 const canManage = requirePermission('costing', 'manage')
@@ -304,27 +311,56 @@ export default async function costScenarioRoutes(app) {
     auth: staffAuthOf(req), principal: staffPrincipalOf(req), actor: who(req),
   })
 
-  /** The saved scenario's price changes on the menu's draft as it is now, through the menus area's own route. */
-  async function pushPlan(req, id) {
+  /**
+   * The saved scenario's price changes on the menu's draft as it is now, through the menus area's own route,
+   * and on each other menu asked for (inventory.push-prices-more: its dishes and sections by name, changesFor()).
+   * Every price row carries its menu; the stamp covers them all.
+   */
+  async function pushPlan(req, id, menuIds = []) {
     const s = await withTenant(req.tenantId, tx => oneScenario(tx, req.tenantId, id))
-    let full
-    try { full = await callApi(staffCtx(req), 'GET', '/api/menus/' + s.menu_id) } catch (err) { throw asHttp(err) }
-    const plan = pushPrices(full, s.changes || [])
-    return { s, full, plan }
+    const others = [...new Set((menuIds || []).filter(m => m !== s.menu_id))]
+    if (others.length) {
+      const found = await withTenant(req.tenantId, tx => tx`SELECT id FROM menus WHERE tenant_id = ${req.tenantId} AND id = ANY(${others}::uuid[])`)
+      if (found.length !== others.length) throw httpError(404, 'Menu not found')
+    }
+    const names = await withTenant(req.tenantId, tx => menuNames(tx, req.tenantId, s.menu_id))
+    const menus = []
+    for (const menuId of [s.menu_id, ...others]) {
+      let full
+      try { full = await callApi(staffCtx(req), 'GET', '/api/menus/' + menuId) } catch (err) { throw asHttp(err) }
+      const mapped = menuId === s.menu_id ? { changes: s.changes || [], missing: [] } : changesFor(s.changes || [], names, full)
+      const plan = pushPrices(full, mapped.changes)
+      menus.push({ menu: full, plan, missing: mapped.missing, prices: plan.prices.map(p => ({ ...p, menu_id: full.id, menu: full.name })) })
+    }
+    const prices = menus.flatMap(m => m.prices)
+    return { s, full: menus[0].menu, plan: menus[0].plan, menus, prices }
   }
 
   app.post('/:id/push/preview', { preHandler: canPush }, async req => {
     const id = uuid.parse(req.params.id)
-    const { s, full, plan } = await pushPlan(req, id)
+    const b = PushPreviewBody.parse(req.body || {})
+    const { s, full, menus, prices } = await pushPlan(req, id, b.menu_ids)
     return withTenant(req.tenantId, async tx => {
       const [where, status] = await Promise.all([soldAt(tx, req.tenantId, full), publishStatus(tx, req.tenantId, s.menu_id)])
+      // The group's other menus that hold a dish of the same name: the ones Push prices can take too.
+      const sameNames = await tx`
+        SELECT DISTINCT m.id, m.name FROM menus m
+          JOIN menu_sections sec ON sec.menu_id = m.id AND sec.tenant_id = m.tenant_id
+          JOIN menu_items i ON i.section_id = sec.id AND i.tenant_id = sec.tenant_id
+         WHERE m.tenant_id = ${req.tenantId} AND m.id <> ${s.menu_id}
+           AND lower(i.name) IN (SELECT lower(i2.name) FROM menu_items i2 JOIN menu_sections s2 ON s2.id = i2.section_id AND s2.tenant_id = i2.tenant_id
+                                  WHERE i2.tenant_id = ${req.tenantId} AND s2.menu_id = ${s.menu_id})
+         ORDER BY m.name`
       return {
         scenario: { id: s.id, name: s.name }, menu: { id: full.id, name: full.name, venue_id: full.venue_id ?? null },
-        prices: plan.prices, skipped: plan.skipped, stamp: priceStamp(plan.prices),
+        prices, skipped: [...new Set(menus.flatMap(m => [...m.plan.skipped, ...m.missing]))], stamp: priceStamp(prices),
+        menus: menus.map(m => ({ id: m.menu.id, name: m.menu.name, prices: m.prices.length, missing: m.missing })),
+        other_menus: sameNames.map(m => ({ id: m.id, name: m.name })),
         sold_at: where,
         // What the draft already holds that isn't live: publishing later puts that live too.
         unpublished: status.in_sync ? 0 : status.changes.length, live: !!status.live,
         publish_page: '/menus?edit=' + full.id,
+        last_push: s.last_push ? { at: s.pushed_at, by: s.pushed_by, prices: (s.last_push.menus || []).reduce((n, m) => n + (m.prices || []).length, 0) } : null,
       }
     })
   })
@@ -332,21 +368,59 @@ export default async function costScenarioRoutes(app) {
   app.post('/:id/push', { preHandler: canPush }, async req => {
     const id = uuid.parse(req.params.id)
     const b = PushBody.parse(req.body || {})
-    const { s, plan } = await pushPlan(req, id)
-    if (!plan.prices.length) throw httpError(422, 'No price changes: this scenario changes no price on the menu\'s draft', { code: 'nothing' })
-    if (priceStamp(plan.prices) !== b.stamp) {
+    const { s, menus, prices } = await pushPlan(req, id, b.menu_ids)
+    if (!prices.length) throw httpError(422, 'No price changes: this scenario changes no price on the menu\'s draft', { code: 'nothing' })
+    if (priceStamp(prices) !== b.stamp) {
       throw httpError(409, 'The menu\'s draft changed since the preview: look at the prices again before pushing them', { code: 'changed' })
     }
     // The whole tree goes back with every field (rule 13); the menus route checks Menus manage again, as the person.
-    try {
-      await callApi(staffCtx(req), 'PATCH', '/api/menus/' + s.menu_id, { body: menuSaveBody(plan.full) })
-    } catch (err) { throw asHttp(err) }
+    const pushed = []
+    for (const m of menus) {
+      if (!m.prices.length) continue
+      try {
+        await callApi(staffCtx(req), 'PATCH', '/api/menus/' + m.menu.id, { body: menuSaveBody(m.plan.full) })
+      } catch (err) { throw asHttp(err) }
+      pushed.push({ menu_id: m.menu.id, menu: m.menu.name, prices: m.prices })
+    }
+    // What this push wrote and what was there before: Undo puts it back (inventory.push-prices-more).
     await withTenant(req.tenantId, tx => tx`
-      UPDATE cost_scenarios SET pushed_at = now(), pushed_by = ${who(req)} WHERE id = ${id} AND tenant_id = ${req.tenantId}`)
+      UPDATE cost_scenarios SET pushed_at = now(), pushed_by = ${who(req)}, last_push = ${tx.json({ menus: pushed })}
+       WHERE id = ${id} AND tenant_id = ${req.tenantId}`)
     return {
-      pushed: plan.prices.length, prices: plan.prices, menu: { id: s.menu_id },
-      message: 'The new prices are in the menu\'s draft. Nothing is live until the menu is published.',
+      pushed: prices.length, prices, menu: { id: s.menu_id }, menus: pushed.map(m => ({ id: m.menu_id, name: m.menu, prices: m.prices.length })),
+      message: 'The new prices are in the ' + (pushed.length === 1 ? 'menu\'s draft' : pushed.length + ' menus\' drafts') + '. Nothing is live until the menu is published.',
       publish_page: '/menus?edit=' + s.menu_id,
+    }
+  })
+
+  // Undo the last push (inventory.push-prices-more): each price it wrote put back in the draft where it is
+  // still what the push wrote (undoPrices()); one changed since is kept and listed. Never publishes.
+  app.post('/:id/push/undo', { preHandler: canPush }, async req => {
+    const id = uuid.parse(req.params.id)
+    const s = await withTenant(req.tenantId, tx => oneScenario(tx, req.tenantId, id))
+    const last = s.last_push?.menus || []
+    if (!last.length) throw httpError(422, 'Nothing to undo: this scenario\'s prices haven\'t been pushed since undo came in', { code: 'nothing' })
+    const undone = []
+    const kept = []
+    for (const m of last) {
+      let full
+      try { full = await callApi(staffCtx(req), 'GET', '/api/menus/' + m.menu_id) } catch (err) {
+        if (err?.status === 404 || err?.statusCode === 404) { kept.push(...(m.prices || []).map(p => ({ ...p, why: 'gone' }))); continue }
+        throw asHttp(err)
+      }
+      const u = undoPrices(full, m.prices || [])
+      if (u.undone.length) {
+        try { await callApi(staffCtx(req), 'PATCH', '/api/menus/' + m.menu_id, { body: menuSaveBody(u.full) }) } catch (err) { throw asHttp(err) }
+      }
+      undone.push(...u.undone)
+      kept.push(...u.kept)
+    }
+    await withTenant(req.tenantId, tx => tx`UPDATE cost_scenarios SET last_push = NULL WHERE id = ${id} AND tenant_id = ${req.tenantId}`)
+    return {
+      undone: undone.length, kept,
+      message: undone.length
+        ? 'The prices are back as they were in the draft' + (kept.length ? ', except ' + kept.length + ' changed since' : '') + '. Nothing is live until the menu is published.'
+        : 'Every price was changed since the push: nothing was put back.',
     }
   })
 }

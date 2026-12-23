@@ -193,6 +193,8 @@ export async function fillLate(ctx) {
   const plan = await step('push prices preview', () => post(`/api/cost-scenarios/${scenario.id}/push/preview`, {}))
   if (plan?.prices?.length) {
     const pushed = await step('push prices', () => post(`/api/cost-scenarios/${scenario.id}/push`, { stamp: plan.stamp }))
+    // Inventory wave 5: the push undone (the prices back in the draft where still as pushed).
+    if (pushed) await step('push prices undo', () => post(`/api/cost-scenarios/${scenario.id}/push/undo`, {}))
     // Discard the pushed prices again (the publish panel's Discard changes: the live release copied
     // back into the draft), so the fixtures' menu stays as published and the menu tests that expect
     // nothing unpublished still hold.

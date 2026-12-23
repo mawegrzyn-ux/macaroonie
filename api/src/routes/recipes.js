@@ -476,6 +476,8 @@ export default async function recipeRoutes(app) {
       })),
       categories: [...new Set(recipes.map(r => r.category).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
       yield_units: YIELD_UNITS,
+      // inventory.recipe-from-menu-editor: the recipe editor's Link a dish links for one venue too.
+      venues: await tx`SELECT id, name FROM venues WHERE tenant_id = ${req.tenantId} AND is_active ORDER BY created_at`,
     }
   }))
 

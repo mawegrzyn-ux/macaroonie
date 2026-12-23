@@ -81,6 +81,9 @@ export const CLASSES = {
 }
 export const CLASS_KEYS = Object.keys(CLASSES)
 export const NOT_COSTED = 'Not costed: none of its units sold could be costed, so it has no GP to compare.'
+// inventory.engineering-more: a dish on the menu that sold nothing in the period is one of its section's dishes
+// (it lowers the share a dish needs to be popular) with no class: it has no sales to judge.
+export const UNSOLD = { label: 'Sold nothing', hint: 'On the menu, but sold nothing in these days.', suggestion: 'Check it can be ordered (sold out, missing from a till layout), or take it off the menu.' }
 
 const num = v => (v == null || v === '' ? 0 : Number(v))
 const round2 = n => Math.round(Number(n) * 100) / 100
@@ -100,18 +103,20 @@ export const popularPct = n => (n > 0 ? round2(POPULAR_FACTOR * 100 / n) : null)
 const sums = () => ({ qty: 0, costed_qty: 0, net_pence: 0, cost: 0, uncosted_qty: 0, typical_qty: 0 })
 
 // One row into a dish's (or section's) sums: its units always; its net and
-// cost only when every unit of it was costed.
+// cost for the units that were costed (inventory.engineering-more: a row with
+// some units not costed counts its costed ones, at their share of its net;
+// its cost is already theirs alone, as dish_cost_days keeps it).
 function into(s, r) {
   const qty = num(r.qty)
   s.qty += qty
   s.typical_qty += num(r.typical_qty)
-  const costed = r.cost != null && !(num(r.uncosted_qty) > 0)
-  if (costed) {
-    s.costed_qty += qty
-    s.net_pence += Math.round(num(r.net_pence))
+  const uncosted = r.cost == null ? qty : Math.min(qty, Math.max(0, num(r.uncosted_qty)))
+  const costed = qty - uncosted
+  s.uncosted_qty += uncosted
+  if (costed > 0) {
+    s.costed_qty += costed
+    s.net_pence += Math.round(num(r.net_pence) * costed / qty)
     s.cost += num(r.cost)
-  } else {
-    s.uncosted_qty += qty
   }
 }
 
@@ -134,7 +139,7 @@ function money(s) {
  * (most units first), total: the same figures over every section,
  * left_out: { units, dishes } }.
  */
-export function engineer(rows = [], { names = {} } = {}) {
+export function engineer(rows = [], { names = {}, onMenu = [] } = {}) {
   const sections = new Map()
   const left = { units: 0, dishes: new Set() }
   for (const r of rows || []) {
@@ -153,9 +158,15 @@ export function engineer(rows = [], { names = {} } = {}) {
   }
   const total = { ...sums(), dish_count: 0, classes: emptyClasses() }
   const out = []
+  // inventory.engineering-more: the dishes on the menu (onMenu: [{ dish_id, name, section_id, kind }]) that sold
+  // nothing join their section when it sold something: one more dish in n, listed as sold nothing.
+  for (const d of onMenu || []) {
+    const sec = d?.dish_id ? sections.get(d.section_id) : null
+    if (sec && !sec.dishes.has(d.dish_id)) sec.dishes.set(d.dish_id, { dish_id: d.dish_id, name: d.name, kind: d.kind ?? null, s: sums(), unsold: true })
+  }
   for (const sec of sections.values()) {
-    // Only dishes that sold count: a dish sold and refunded in the period to nothing isn't one of the section's.
-    const dishes = [...sec.dishes.values()].filter(d => d.s.qty > 0)
+    // A dish sold and refunded in the period to nothing isn't one of the section's; one on the menu that sold nothing is.
+    const dishes = [...sec.dishes.values()].filter(d => d.s.qty > 0 || d.unsold)
     if (!dishes.length || !(sec.s.qty > 0)) continue
     const n = dishes.length
     const sm = money(sec.s)
@@ -166,10 +177,11 @@ export function engineer(rows = [], { names = {} } = {}) {
       const popular = d.s.qty * n >= POPULAR_FACTOR * sec.s.qty - 1e-9
       const profitable = dm.gp_pence == null || sm.gp_pence == null ? null
         : dm.gp_pence * sec.s.costed_qty >= sm.gp_pence * d.s.costed_qty - 1e-6
-      const cls = classOf(popular, profitable)
+      const unsold = !(d.s.qty > 0)
+      const cls = unsold ? 'unsold' : classOf(popular, profitable)
       classes[cls || 'not_costed']++
       return {
-        dish_id: d.dish_id, name: d.name, kind: d.kind,
+        dish_id: d.dish_id, name: d.name, kind: d.kind, ...(unsold ? { unsold: true } : {}),
         units: round4(d.s.qty), share_pct: round2(d.s.qty * 100 / sec.s.qty), popular,
         costed_units: round4(d.s.costed_qty), uncosted_units: round4(d.s.uncosted_qty), typical_units: round4(d.s.typical_qty),
         ...dm, profitable, class: cls,
@@ -199,7 +211,7 @@ export function engineer(rows = [], { names = {} } = {}) {
 }
 
 function emptyClasses() {
-  return { star: 0, plough_horse: 0, puzzle: 0, dog: 0, not_costed: 0 }
+  return { star: 0, plough_horse: 0, puzzle: 0, dog: 0, not_costed: 0, unsold: 0 }
 }
 
 /**
@@ -215,6 +227,7 @@ export function averageText(section, fmt, none = '-') {
 
 /** A dish's class in words, with what to do: { label, hint, suggestion }, or the not costed words. */
 export function classWords(cls) {
+  if (cls === 'unsold') return UNSOLD
   return CLASSES[cls] || { label: 'Not costed', hint: NOT_COSTED, suggestion: 'Cost it first: link its recipe and fix its gaps on the Recipes page.' }
 }
 

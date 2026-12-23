@@ -190,3 +190,68 @@ test('the matrix and a scenario at a basis; the Dish margins report\'s paid colu
   }, fresh: true }))
   assert.match(JSON.stringify(run), /4\.5/, 'the platter at the average paid at Soho')
 })
+
+test('Push prices to the same dish on another menu, then Undo where the price is still as pushed', async () => {
+  const s = await ok(owner.post('/api/cost-scenarios', {
+    name: 'Platter up', menu_id: menu.id, venue_id: null, revenue_stream_id: null, order_type_id: null, mix_days: 7, notes: null, basis: 'standard',
+    changes: [{ what: 'price', applies: 'dish', section_id: null, dish_id: platter, how: 'amount', value: 1, round_to: 1, round: 'nearest' }],
+  }))
+  const alone = await ok(owner.post(`/api/cost-scenarios/${s.id}/push/preview`, {}))
+  assert.equal(alone.prices.length, 1)
+  assert.deepEqual(alone.other_menus.map(m => m.id), [menu2.id], 'the Bar menu has a Chicken platter too')
+  const both = await ok(owner.post(`/api/cost-scenarios/${s.id}/push/preview`, { menu_ids: [menu2.id] }))
+  assert.deepEqual(both.prices.map(p => [p.menu_id, p.from_pence, p.to_pence]), [[menu.id, 1200, 1300], [menu2.id, 1200, 1300]])
+  assert.equal((await owner.post(`/api/cost-scenarios/${s.id}/push`, { stamp: alone.stamp, menu_ids: [menu2.id] })).json.code, 'changed', 'the stamp covers both')
+  const theirs = await ok(bOwner.post('/api/menus', { name: 'Away', slug: 'away-w5' }))
+  assert.equal((await owner.post(`/api/cost-scenarios/${s.id}/push/preview`, { menu_ids: [theirs.id] })).status, 404)
+  const pushed = await ok(owner.post(`/api/cost-scenarios/${s.id}/push`, { stamp: both.stamp, menu_ids: [menu2.id] }))
+  assert.equal(pushed.pushed, 2)
+  const priceOn = async (m, d) => (await ok(owner.get('/api/menus/' + m.id))).sections[0].items.find(i => i.id === d).price_pence
+  assert.equal(await priceOn(menu, platter), 1300)
+  assert.equal(await priceOn(menu2, platter2), 1300)
+  // Someone sets the Bar's platter by hand since: Undo keeps it and puts the Grill's back.
+  const bar = await ok(owner.get('/api/menus/' + menu2.id))
+  bar.sections[0].items.find(i => i.id === platter2).price_pence = 1450
+  await ok(owner.patch('/api/menus/' + menu2.id, bar))
+  const undo = await ok(owner.post(`/api/cost-scenarios/${s.id}/push/undo`, {}))
+  assert.equal(undo.undone, 1)
+  assert.deepEqual(undo.kept.map(k => [k.menu_id, k.now_pence, k.why]), [[menu2.id, 1450, 'changed']])
+  assert.equal(await priceOn(menu, platter), 1200)
+  assert.equal(await priceOn(menu2, platter2), 1450)
+  assert.equal((await owner.post(`/api/cost-scenarios/${s.id}/push/undo`, {})).json.code, 'nothing', 'once')
+})
+
+test('the nightly sweep: a deleted library option\'s rules and the targets of a section or dish on no menu go', async () => {
+  const { sweepRecipeLinks } = await import('../src/services/dishCostSvc.js')
+  const gone = randomUUID()
+  await sql`INSERT INTO recipe_option_rules (tenant_id, option_id, action) VALUES (${ids.a}, ${gone}, 'nothing')`
+  await ok(owner.put('/api/menu-margins/settings', { ...SETTINGS, sections: [{ section_id: menu.sections[0].id, target_pct: 25, limit_pct: 30 }], dishes: [{ dish_id: toast, target_pct: 20, limit_pct: 25 }] }))
+  const ghost = randomUUID()
+  await sql`UPDATE costing_settings SET dishes = dishes || ${sql.json([{ dish_id: ghost, target_pct: 20, limit_pct: 25 }])}::jsonb,
+            sections = sections || ${sql.json([{ section_id: ghost, target_pct: 20, limit_pct: 25 }])}::jsonb WHERE tenant_id = ${ids.a}`
+  await sweepRecipeLinks()
+  assert.equal((await sql`SELECT 1 FROM recipe_option_rules WHERE tenant_id = ${ids.a} AND option_id = ${gone}`).length, 0)
+  const got = await ok(owner.get('/api/menu-margins/settings'))
+  assert.deepEqual(got.dishes.map(d => d.dish_id), [toast])
+  assert.deepEqual(got.sections.map(x => x.section_id), [menu.sections[0].id])
+  await ok(owner.put('/api/menu-margins/settings', SETTINGS))
+})
+
+test('an option rule that adds more than one thing is saved, priced and refused for another group\'s item', async () => {
+  const blank = { option_id: null, dish_id: null, option_label: null, item_id: null, sub_recipe_id: null, swap_item_id: null, qty: null, unit: null, factor: null, recipe_id: null, note: null }
+  const full = await ok(owner.get('/api/menus/' + menu.id))
+  const it = full.sections[0].items.find(i => i.id === platter)
+  it.variants = [{ label: 'Loaded', price_pence: 200 }]
+  await ok(owner.patch('/api/menus/' + menu.id, full))
+  await ok(owner.post(`/api/menus/${menu.id}/publish`, {}))
+  const body = { ...blank, dish_id: platter, option_label: 'Loaded', action: 'add', item_id: cheese.id, qty: 30, unit: 'G', also: [{ item_id: chicken.id, sub_recipe_id: null, qty: 100, unit: 'g' }] }
+  const saved = await ok(owner.put('/api/recipe-options/rules', body))
+  assert.equal(saved.rule.text, 'Adds 30 g Cheddar, 100 g Chicken thighs')
+  assert.deepEqual(saved.rule.also, [{ item_id: chicken.id, sub_recipe_id: null, qty: 100, unit: 'g' }])
+  const bItem = await ok(bOwner.post('/api/inventory/items', { name: 'Theirs', base_unit: 'g' }))
+  assert.equal((await owner.put('/api/recipe-options/rules', { ...body, also: [{ item_id: bItem.id, sub_recipe_id: null, qty: 1, unit: 'g' }] })).status, 404)
+  assert.equal((await owner.put('/api/recipe-options/rules', { ...body, action: 'remove', also: body.also })).json.code, 'rule')
+  // Costed: the platter £3.00, with Loaded 30 g cheese (£0.24) and 100 g chicken (£0.60).
+  const cost = await ok(owner.get(`/api/recipe-links/dishes/${platter}/cost?venue_id=${soho}&options=` + encodeURIComponent(JSON.stringify([{ option_id: 'v:Loaded' }]))))
+  assert.match(JSON.stringify(cost), /3\.84/)
+})

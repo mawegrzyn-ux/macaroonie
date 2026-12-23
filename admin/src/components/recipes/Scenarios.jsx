@@ -34,7 +34,7 @@ import { CHANGE_HOW, MIX_DAY_CHOICES, MIX_DAYS, ROUND_TO, changeProblem, scenari
 
 let keySeq = 0
 const newKey = () => 'c' + (++keySeq)
-const blank = () => ({ name: '', menu_id: '', venue_id: null, revenue_stream_id: null, order_type_id: null, mix_days: MIX_DAYS, changes: [], notes: null })
+const blank = () => ({ name: '', menu_id: '', venue_id: null, revenue_stream_id: null, order_type_id: null, mix_days: MIX_DAYS, changes: [], notes: null, basis: 'standard' })
 const toLocal = c => ({
   key: newKey(), what: c.what, applies: c.applies, section_id: c.section_id ?? null, dish_id: c.dish_id ?? null, how: c.how,
   dir: c.how !== 'set' && Number(c.value) < 0 ? 'down' : 'up', amount: c.value == null ? null : Math.abs(Number(c.value)),
@@ -47,7 +47,7 @@ const toApi = c => ({
 })
 const fromServer = s => ({
   name: s.name, menu_id: s.menu_id, venue_id: s.venue_id ?? null, revenue_stream_id: s.revenue_stream_id ?? null, order_type_id: s.order_type_id ?? null,
-  mix_days: s.mix_days, changes: (s.changes || []).map(toLocal), notes: s.notes ?? null,
+  mix_days: s.mix_days, changes: (s.changes || []).map(toLocal), notes: s.notes ?? null, basis: s.basis || 'standard',
 })
 const bodyOf = d => ({ ...d, name: d.name.trim(), changes: d.changes.map(toApi) })
 const sameBody = (a, b) => JSON.stringify(bodyOf(a)) === JSON.stringify(bodyOf(b))
@@ -146,11 +146,12 @@ function Builder({ id, draft, setDraft, dirty, choices, canManage, canPush, push
   const ready = draft.changes.filter(c => !changeProblem(toApi(c)))
   const previewBody = useMemo(() => ({ ...bodyOf({ ...draft, changes: ready }), name: draft.name.trim() || 'Scenario' }), [JSON.stringify(draft)])
   const [asked, setAsked] = useState(previewBody)
-  // inventory.margins-paid-basis: the figures on standard, last paid or average paid costs (a view, not saved).
-  const [basis, setBasis] = useState('standard')
+  // inventory.margins-basis-more: the costs it is worked out on (standard, last paid, average paid), saved with it.
+  const basis = draft.basis || 'standard'
+  const setBasis = b => set({ basis: b })
   useEffect(() => { const t = setTimeout(() => setAsked(previewBody), 400); return () => clearTimeout(t) }, [JSON.stringify(previewBody)])
   const preview = useQuery({
-    queryKey: ['cost-scenarios', 'preview', JSON.stringify(asked), basis], queryFn: () => api.post('/cost-scenarios/preview' + (basis !== 'standard' ? '?basis=' + basis : ''), asked),
+    queryKey: ['cost-scenarios', 'preview', JSON.stringify(asked)], queryFn: () => api.post('/cost-scenarios/preview', asked),
     enabled: !!asked.menu_id, placeholderData: prev => prev,
   })
   const save = useMutation({
@@ -442,31 +443,59 @@ function Cell({ b, a, f }) {
 function PushModal({ id, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
-  const plan = useQuery({ queryKey: ['cost-scenarios', id, 'push'], queryFn: () => api.post('/cost-scenarios/' + id + '/push/preview', {}), staleTime: 0, gcTime: 0 })
-  const push = useMutation({
-    mutationFn: () => api.post('/cost-scenarios/' + id + '/push', { stamp: plan.data.stamp }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['cost-scenarios'] }); qc.invalidateQueries({ queryKey: ['menu-margins'] }) },
+  // inventory.push-prices-more: other menus holding the same dishes take the same changes (by name).
+  const [also, setAlso] = useState([])
+  const plan = useQuery({
+    queryKey: ['cost-scenarios', id, 'push', also.join(',')], queryFn: () => api.post('/cost-scenarios/' + id + '/push/preview', also.length ? { menu_ids: also } : {}),
+    staleTime: 0, gcTime: 0, placeholderData: prev => prev,
   })
+  const done = () => { qc.invalidateQueries({ queryKey: ['cost-scenarios'] }); qc.invalidateQueries({ queryKey: ['menu-margins'] }) }
+  const push = useMutation({
+    mutationFn: () => api.post('/cost-scenarios/' + id + '/push', { stamp: plan.data.stamp, ...(also.length ? { menu_ids: also } : {}) }),
+    onSuccess: done,
+  })
+  const undo = useMutation({ mutationFn: () => api.post('/cost-scenarios/' + id + '/push/undo', {}), onSuccess: done })
   const p = plan.data
   const where = p ? (p.sold_at.venue ? p.sold_at.venue + '\'s menu' : 'a group menu, sold at every venue') + (p.sold_at.streams.length ? '; revenue streams that sell it: ' + p.sold_at.streams.join(', ') : '') : ''
+  const many = (p?.menus || []).length > 1
+  const toggle = mid => setAlso(a => (a.includes(mid) ? a.filter(x => x !== mid) : [...a, mid]))
   return (
-    <Modal title="Push prices to the menu's draft" onClose={onClose} footer={push.isSuccess ? (
+    <Modal title="Push prices to the menu's draft" onClose={onClose} footer={push.isSuccess || undo.isSuccess ? (
       <>
         <Link to={p.publish_page} className={cn(btn.primary, 'h-12')} data-testid="push-open-menu">Open the menu to publish</Link>
+        {push.isSuccess && !undo.isSuccess && (
+          <button type="button" className={cn(btn.outline, 'h-12')} disabled={undo.isPending} onClick={() => undo.mutate()} data-testid="push-undo">
+            {undo.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Undo
+          </button>
+        )}
         <button type="button" className={cn(btn.outline, 'h-12')} onClick={onClose}>Close</button>
       </>
     ) : (
       <>
-        <button type="button" className={cn(btn.primary, 'h-12')} disabled={!p?.prices?.length || push.isPending} onClick={() => push.mutate()} data-testid="push-confirm">
-          {push.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Push {p?.prices?.length || ''} {p?.prices?.length === 1 ? 'price' : 'prices'} into the draft
+        <button type="button" className={cn(btn.primary, 'h-12')} disabled={!p?.prices?.length || push.isPending || plan.isFetching} onClick={() => push.mutate()} data-testid="push-confirm">
+          {push.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Push {p?.prices?.length || ''} {p?.prices?.length === 1 ? 'price' : 'prices'} into the {many ? 'drafts' : 'draft'}
         </button>
+        {p?.last_push && (
+          <button type="button" className={cn(btn.outline, 'h-12')} disabled={undo.isPending} onClick={() => undo.mutate()} data-testid="push-undo-last">
+            {undo.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Undo the last push
+          </button>
+        )}
         <button type="button" className={cn(btn.outline, 'h-12')} onClick={onClose}>Cancel</button>
       </>
     )}>
-      {plan.isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : plan.error ? <ErrorNote error={plan.error} /> : push.isSuccess ? (
+      {plan.isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : plan.error ? <ErrorNote error={plan.error} /> : undo.isSuccess ? (
+        <div className="space-y-3" data-testid="push-undone">
+          <p className="text-sm flex items-start gap-2"><CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />{undo.data.message}</p>
+          {undo.data.kept.length > 0 && (
+            <ul className="text-xs text-amber-900 space-y-1">
+              {undo.data.kept.map((k, i) => <li key={i}>{k.dish}{k.label ? ': ' + k.label : ''}{k.menu ? ' (' + k.menu + ')' : ''}: {k.why === 'gone' ? 'no longer on the menu' : 'now ' + penceText(k.now_pence) + ', changed since the push'}, kept.</li>)}
+            </ul>
+          )}
+        </div>
+      ) : push.isSuccess ? (
         <div className="space-y-3" data-testid="push-done">
-          <p className="text-sm flex items-start gap-2"><CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />{push.data.pushed} {push.data.pushed === 1 ? 'price is' : 'prices are'} in {p.menu.name}&apos;s draft.</p>
-          <p className="text-sm">Nothing is live yet: guests, tills and online ordering keep the live prices until the menu is published. Publish it on the Menus page when you are ready (now, or at a date and time).</p>
+          <p className="text-sm flex items-start gap-2"><CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />{push.data.pushed} {push.data.pushed === 1 ? 'price is' : 'prices are'} in {(push.data.menus || []).length > 1 ? push.data.menus.map(m => m.name).join(', ') + ' (the drafts)' : p.menu.name + '\'s draft'}.</p>
+          <p className="text-sm">Nothing is live yet: guests, tills and online ordering keep the live prices until the menu is published. Publish it on the Menus page when you are ready (now, or at a date and time). Undo puts back each price that is still as pushed.</p>
         </div>
       ) : (
         <div className="space-y-3" data-testid="push-preview">
@@ -475,11 +504,25 @@ function PushModal({ id, onClose }) {
             Publishing stays a separate step: nothing goes live until you publish the menu on the Menus page.
             {p.unpublished > 0 && ' The draft already has ' + p.unpublished + (p.unpublished === 1 ? ' change' : ' changes') + ' that aren\'t live: publishing puts those live too.'}
           </p>
+          {(p.other_menus || []).length > 0 && (
+            <fieldset className="space-y-2" data-testid="push-other-menus">
+              <legend className="text-sm font-medium">The same dishes on other menus</legend>
+              <p className="text-xs text-muted-foreground">Each menu&apos;s dish is its own: tick a menu to change its dishes of the same name too (sections by their title).</p>
+              <div className="flex flex-wrap gap-2">
+                {p.other_menus.map(m => (
+                  <label key={m.id} className={cn('inline-flex items-center gap-2 h-12 px-3 rounded-lg border cursor-pointer touch-manipulation', also.includes(m.id) && 'border-primary bg-primary/5')}>
+                    <input type="checkbox" className="w-5 h-5" checked={also.includes(m.id)} onChange={() => toggle(m.id)} data-testid="push-other-menu" />
+                    {m.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {!p.prices.length ? <p className="text-sm text-muted-foreground">No price on the draft changes with this scenario.</p> : (
             <ul className="divide-y rounded-lg border text-sm" data-testid="push-prices">
               {p.prices.map((x, i) => (
                 <li key={i} className="flex items-center gap-2 px-3 py-2" data-testid="push-price">
-                  <span className="flex-1 min-w-0">{x.dish}{x.label ? ': ' + (x.group ? x.group + ' ' : '') + x.label : ''}<span className="block text-xs text-muted-foreground">{x.section}</span></span>
+                  <span className="flex-1 min-w-0">{x.dish}{x.label ? ': ' + (x.group ? x.group + ' ' : '') + x.label : ''}<span className="block text-xs text-muted-foreground">{[many ? x.menu : null, x.section].filter(Boolean).join(' · ')}</span></span>
                   <span className="tabular-nums text-muted-foreground">{penceText(x.from_pence)}</span>
                   <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" aria-label="becomes" />
                   <strong className="tabular-nums">{penceText(x.to_pence)}</strong>
@@ -491,7 +534,7 @@ function PushModal({ id, onClose }) {
           <Link to={p.publish_page} className="text-sm underline">Open {p.menu.name} on the Menus page</Link>
         </div>
       )}
-      <ErrorNote error={push.error} />
+      <ErrorNote error={push.error || undo.error} />
     </Modal>
   )
 }

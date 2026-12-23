@@ -160,7 +160,7 @@ export const RECIPE_WORKS = {
 
   menu_engineering: {
     columns: [
-      ['tenant_id', 'uuid'], ['id', 'text'], ['date', 'date'], ['menu_id', 'uuid'], ['section_id', 'uuid'], ['dish_id', 'uuid'],
+      ['tenant_id', 'uuid'], ['id', 'text'], ['date', 'date'], ['venue_id', 'uuid'], ['menu_id', 'uuid'], ['section_id', 'uuid'], ['dish_id', 'uuid'],
       ['dish', 'text'], ['section', 'text'], ['menu', 'text'], ['kind', 'text'], ['class', 'text'], ['popular', 'boolean'], ['profitable', 'boolean'],
       ['units', 'numeric'], ['share_pct', 'numeric'], ['popular_pct', 'numeric'], ['costed_units', 'numeric'], ['uncosted_units', 'numeric'],
       ['net_pence', 'bigint'], ['cost_pence', 'bigint'], ['gp_pence', 'bigint'], ['gp_per_unit_pence', 'numeric'], ['avg_gp_per_unit_pence', 'numeric'],
@@ -175,18 +175,24 @@ export const RECIPE_WORKS = {
       // would engineer days past it and date every row after it, where the period's filter drops them.
       const asked = periods !== undefined ? periods : ranges
       const span = asked?.length ? asked[0] : last
-      const e = await engineeringFor(tx, tenantId, { venueIds, from: span.from, to: span.to })
+      // inventory.engineering-more: each venue engineered on its own (its own sales, its own sections' averages).
+      const venues = venueIds
+        ? (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} AND id = ANY(${venueIds}::uuid[]) ORDER BY created_at`)
+        : (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY created_at`)
       const rows = []
-      for (const s of e.sections) {
+      for (const { id: venueId } of venues) {
+       const e = await engineeringFor(tx, tenantId, { venueIds: [venueId], from: span.from, to: span.to })
+       for (const s of e.sections) {
         for (const d of s.dishes) {
           rows.push({
-            tenant_id: tenantId, id: s.section_id + '|' + d.dish_id, date: span.to, menu_id: s.menu_id, section_id: s.section_id, dish_id: d.dish_id,
+            tenant_id: tenantId, id: venueId + '|' + s.section_id + '|' + d.dish_id, date: span.to, venue_id: venueId, menu_id: s.menu_id, section_id: s.section_id, dish_id: d.dish_id,
             dish: d.name, section: s.section, menu: s.menu, kind: d.kind || 'dish', class: d.class || 'not_costed', popular: d.popular, profitable: d.profitable,
             units: d.units, share_pct: d.share_pct, popular_pct: s.popular_pct, costed_units: d.costed_units, uncosted_units: d.uncosted_units,
             net_pence: d.net_pence, cost_pence: d.cost_pence, gp_pence: d.gp_pence, gp_per_unit_pence: d.gp_per_unit_pence,
             avg_gp_per_unit_pence: s.avg_gp_per_unit_pence, cost_pct: d.cost_pct, suggestion: classWords(d.class).suggestion,
           })
         }
+       }
       }
       return rows
     },

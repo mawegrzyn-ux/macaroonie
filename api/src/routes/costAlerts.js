@@ -109,7 +109,7 @@ export default async function costAlertRoutes(app) {
       const s = alertSummary(rows)
       return {
         venue_id: q.venue_id ?? null, count: s.count, dishes: s.dishes, venues: s.venues, threshold_pct: s.threshold_pct, since: s.since,
-        top: s.top ? { name: s.top.name, pct: s.top.pct } : null, words: s.words,
+        top: s.top ? { name: s.top.name, pct: s.top.pct } : null, words: s.words, back_under: s.back_under,
         newest_id: rows[0]?.id ?? null, newest_at: rows[0]?.at ?? null, latest_id: latest?.id ?? null,
       }
     })

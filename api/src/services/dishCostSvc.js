@@ -236,13 +236,28 @@ export async function sweepTenantLinks(tx, tenantId) {
   // And their calorie checks (phase 8b, migration 318).
   out.calorie_checks = (await tx`
     DELETE FROM calorie_checks WHERE tenant_id = ${tenantId} AND NOT (dish_id = ANY(${[...on]}::uuid[])) RETURNING id`).length
+  // inventory.option-rules-more: rules of a library option that is deleted (its id is plain) go, and the cost
+  // targets of sections and dishes on no menu are taken out of the settings (the targets save keeps the rest).
+  out.orphan_rules = (await tx`
+    DELETE FROM recipe_option_rules r WHERE r.tenant_id = ${tenantId} AND r.option_id IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM menu_variant_options o WHERE o.id = r.option_id AND o.tenant_id = r.tenant_id)
+    RETURNING id`).length
+  const [set] = await tx`SELECT sections, dishes FROM costing_settings WHERE tenant_id = ${tenantId}`
+  if (set) {
+    const secIds = (Array.isArray(set.sections) ? set.sections : []).map(x => x.section_id)
+    const live = secIds.length ? new Set((await tx`SELECT id FROM menu_sections WHERE tenant_id = ${tenantId} AND id = ANY(${secIds}::uuid[])`).map(r => r.id)) : new Set()
+    const sections = (set.sections || []).filter(x => live.has(x.section_id))
+    const dishes = (Array.isArray(set.dishes) ? set.dishes : []).filter(x => on.has(x.dish_id))
+    out.targets = (set.sections || []).length - sections.length + (set.dishes || []).length - dishes.length
+    if (out.targets) await tx`UPDATE costing_settings SET sections = ${tx.json(sections)}, dishes = ${tx.json(dishes)} WHERE tenant_id = ${tenantId}`
+  }
   return out
 }
 
 /** The nightly sweep over every tenant with links or dish rules (jobs/recipe-links.js). */
 export async function sweepRecipeLinks(log = null) {
   const tenants = await systemSql`
-    SELECT tenant_id FROM recipe_links UNION SELECT tenant_id FROM recipe_option_rules WHERE dish_id IS NOT NULL`
+    SELECT tenant_id FROM recipe_links UNION SELECT tenant_id FROM recipe_option_rules UNION SELECT tenant_id FROM costing_settings`
   const total = { tenants: 0, marked: 0, back: 0, deleted: 0 }
   for (const { tenant_id: tenantId } of tenants) {
     try {

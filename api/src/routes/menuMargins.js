@@ -26,7 +26,8 @@
 //                     Kasavana and Smith (engineer() in shared/engineering.js over
 //                     dish_cost_days), with GP per unit, total GP and cost %
 //   GET  /settings    the target and limit cost %, with sections' own
-//   PUT  /settings    { target_pct, limit_pct, sections: [{ section_id,
+//   PUT  /settings    { target_pct, limit_pct, dishes (a dish's own, wave 5), alerts_basis (the prices
+//                     the price alerts follow: standard, last or average; wave 5), sections: [{ section_id,
 //                     target_pct, limit_pct }] } the whole of it (rule 13)
 //
 // Reading needs Costing view (a cost tells what suppliers charge); the

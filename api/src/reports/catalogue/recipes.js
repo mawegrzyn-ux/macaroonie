@@ -23,7 +23,7 @@
 // Allergens tab's own rule (work/recipes.js, the check's own gaps); Calorie
 // checks' words are stored by the check (calorieWords()), never written again in SQL.
 
-import { subject, text, number, money, percent, yesno, choice, moment, sum, avg, count, countDistinct, one, many } from './define.js'
+import { subject, text, number, money, percent, yesno, choice, moment, date, sum, avg, count, countDistinct, one, many } from './define.js'
 import { CREEP_SOURCES } from '../../../../shared/priceCreep.js'
 import { CHECK_STATUSES } from '../../../../shared/allergenCheck.js'
 import { CALORIE_KINDS } from '../../../../shared/calorieCheck.js'
@@ -54,7 +54,7 @@ const ALLERGEN_TABLES = [...DISH_MARGIN_TABLES, 'allergen_checks', 'calorie_chec
 export const COVERAGE_TABLES = [...DISH_MARGIN_TABLES, 'pos_check_lines', 'pos_checks', 'pos_days', 'pos_devices', 'order_items', 'orders', 'ext_check_lines', 'ext_checks', 'ext_line_parts']
 // And menu engineering (phase 7a): usage from sales and the menus' sections and dishes it names.
 export const ENGINEERING_TABLES = ['dish_cost_days', 'menu_sections', 'menu_items', 'menus']
-const CLASS_LABELS = { star: 'Star', plough_horse: 'Plough-horse', puzzle: 'Puzzle', dog: 'Dog', not_costed: 'Not costed' }
+const CLASS_LABELS = { star: 'Star', plough_horse: 'Plough-horse', puzzle: 'Puzzle', dog: 'Dog', not_costed: 'Not costed', unsold: 'Sold nothing' }
 const SALES = [COSTING, 'pos_reports']
 const CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills' }
 const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out (a service, or no longer on a menu)' }
@@ -401,9 +401,10 @@ export const subjects = [
     one: 'dish sold in a menu section',
     area: 'recipes',
     module: COSTING,
-    about: 'Each dish sold in each menu section over the period (the venues the report covers, together), by Kasavana and Smith: popular when its share of the section\'s units is at least 70% of an equal share, profitable when its gross profit per unit is at least the section\'s average per unit sold; stars, plough-horses, puzzles and dogs, with what to do with each. From usage from sales: units that couldn\'t be costed count for popularity, never for gross profit. A meal deal rung up as a deal is one dish of its own section; an automatic deal the till found among dishes rung up one by one is a discount over them, which count in their own sections at what they took.',
+    about: 'Each dish sold in each menu section over the period at each venue (each venue engineered on its own sales), by Kasavana and Smith (a dish on the menu that sold nothing counts as one of its section\'s dishes, listed as sold nothing): popular when its share of the section\'s units is at least 70% of an equal share, profitable when its gross profit per unit is at least the section\'s average per unit sold; stars, plough-horses, puzzles and dogs, with what to do with each. From usage from sales: units that couldn\'t be costed count for popularity, never for gross profit (the costed units of a day count). A meal deal rung up as a deal is one dish of its own section; an automatic deal the till found among dishes rung up one by one is a discount over them, which count in their own sections at what they took.',
     from: { work: 'menu_engineering', tables: ENGINEERING_TABLES },
     idType: 'text',
+    venue: 'venue_id',
     date: { sql: '{t}.date', label: 'Period ends' },
     name: 'dish',
     open: { page: '/menu-margins?menu=:menu&dish=:id', module: COSTING, id: 'dish_id', with: { menu: 'menu_id' } },
@@ -488,7 +489,7 @@ export const subjects = [
     one: 'cost alert',
     area: 'recipes',
     module: COSTING,
-    about: 'Each time a supplier price change (a price typed in or edited, an inventory import, a supplier\'s price list, an invoice\'s prices applied) took a dish on a live menu over its cost target or its limit at a venue: the dish at its worst order type, its cost % before and after at today\'s menu price, the % it crossed, what moved (the ingredients whose cost went up or down, in words), where the change came from and who made it, and who marked it seen on the Menu margins page.',
+    about: 'Each time a change (a supplier price typed in, edited, switched off or deleted, an inventory import, a supplier\'s price list, an invoice\'s prices applied, a usual supplier switched, a recipe saved; on a paid basis a delivery booked in or a credit note) took a dish on a live menu over its cost target or its limit at a venue, or back under it: the dish at its worst order type, its cost % before and after at today\'s menu price, the % it crossed, what moved (the ingredients whose cost went up or down, in words), where the change came from and who made it, and who marked it seen on the Menu margins page.',
     from: 'cost_alerts',
     venue: 'venue_id',
     name: 'dish',
@@ -516,6 +517,14 @@ export const subjects = [
       seen: yesno({ sql: '({t}.seen_at IS NOT NULL)' }, { label: 'Seen' }),
       seen_by: text('seen_by', { label: 'Seen by' }),
       seen_at: moment('seen_at', { label: 'Seen at' }),
+      // Inventory wave 5 (migration 401).
+      direction: choice('direction', { up: 'Crossed', down: 'Back under' }, { label: 'Crossed or back under', about: 'Crossed: the change took the dish over its target or limit. Back under: it fell below the line it had crossed.' }),
+      basis: choice('basis', { standard: 'List prices', last: 'Last paid', average: 'Average paid' }, { label: 'Prices followed', about: 'The prices the group\'s alerts followed when it was made (the Cost targets card on Menu margins).' }),
+      snoozed_until: date('snoozed_until', { label: 'Snoozed to' }),
+      snoozed_by: text('snoozed_by', { label: 'Snoozed by' }),
+      note: text('note', { label: 'Note' }),
+      noted_by: text('noted_by', { label: 'Note by' }),
+      noted_at: moment('noted_at', { label: 'Note at' }),
     },
     measures: {
       alerts: count({ label: 'Cost alerts', synonyms: ['cost alert', 'price creep', 'cost creep', 'price rise'] }),
