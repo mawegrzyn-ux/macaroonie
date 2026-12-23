@@ -263,7 +263,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   const send = () => { setAsking(false); sentAt.current = Date.now(); submitMutation.mutate('submit') }
   const sendIn = () => { if (typing) setHolds(true); else if (off.state === 'balanced') send(); else setAsking(true) }
   // Open it again takes Send in's place: the second tap of a double tap doesn't press it.
-  const openAgain = () => { if (Date.now() - sentAt.current > 1500) submitMutation.mutate('unsubmit') }
+  const openAgain = () => { if (Date.now() - sentAt.current > 700) submitMutation.mutate('unsubmit') }
   const toWeek = async () => { if (await saveNow()) leave(onBack) }
   // Before a fill: what a save refused goes too.
   const settle = () => { if (saveErr) waiting.current = { date, data: buildPayload() }; return saveNow() }
