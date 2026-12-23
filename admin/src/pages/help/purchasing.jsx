@@ -287,12 +287,13 @@ export function Section() {
         <strong>Carry on</strong>. With no connection you can fill it all in and tap Book it in: it is booked in by itself when the
         connection is back, if you leave the page open. Trying again never books a delivery in twice.{' '}
         <strong>Correct the delivery</strong> (behind More) puts right one that is booked in; its food safety check stays on the
-        day the goods came. If somebody else books it in, corrects it or changes the order while you have it open, theirs stays: it
-        says so, and one button takes you to the order as it is now.
+        day the goods came, and its notes say who corrected it and when. If nothing had come the first time, the check is of the
+        day it did.
       </P>
       <P>
         If somebody else books the delivery in or corrects it while you have it open, theirs stays and what you typed isn&apos;t
-        saved. The page says who and when, with <strong>See what was booked in</strong>. If something in it is wrong, correct it there.
+        saved. The page says who and when, with <strong>See what was booked in</strong>. If something in it is wrong, correct it there. If
+        they only changed the order, nothing is booked in yet: see the order as it is now, then carry on.
       </P>
       <H3>Sending an order</H3>
       <P>

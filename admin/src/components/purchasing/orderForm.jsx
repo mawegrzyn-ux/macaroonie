@@ -430,7 +430,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
       <OrdersHead title={orderName(order)} says={formSays(order, when)}>{backBtn}</OrdersHead>
       {embedded && <h3 className="text-lg font-bold">{orderName(order)}</h3>}
 
-      <RequestPanel order={order} busy={withdraw.isPending || decline.isPending}
+      <RequestPanel order={order} busy={withdraw.isPending || decline.isPending} held={waiting.length + suggestWaiting.length > 0}
         onSplit={once(setSplitting)} onSendBack={once(setSendingBack)}
         onWithdraw={() => withdraw.mutate()} onDecline={() => decline.mutate()} />
       {!showBar && errors.map((e, i) => <ErrorNote key={i} error={e} />)}
@@ -622,7 +622,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
  * the approver or the person who asked can do beside ordering it), or
  * a draft that was sent back (why).
  */
-function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline }) {
+function RequestPanel({ order, busy, held, onSplit, onSendBack, onWithdraw, onDecline }) {
   // On a shared device with nobody switched in, the next person may be the one who asked:
   // Take it back shows beside an approver account's Send back (the PIN and the server decide).
   const { device, person } = useSharedDevice()
@@ -648,7 +648,8 @@ function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline 
       {acts && (
         <div className="flex flex-wrap items-center gap-2 text-foreground">
           {order.can_return && <Btn className="h-12" onClick={onSendBack} data-testid="order-send-back"><Undo2 className="w-4 h-4" />Send it back</Btn>}
-          {order.can_split && <Btn className="h-12" onClick={onSplit} data-testid="order-split"><Scissors className="w-4 h-4" />Split for another day</Btn>}
+          {/* As ordering it: amounts still waiting for OK aren't the order's yet. */}
+          {order.can_split && <Btn className="h-12" disabled={held} onClick={onSplit} data-testid="order-split"><Scissors className="w-4 h-4" />Split for another day</Btn>}
           {order.can_withdraw && (!order.can_return || pinNext) && (
             <Btn className="h-12" busy={busy} onClick={onWithdraw} data-testid="order-withdraw"><Undo2 className="w-4 h-4" />Take it back to change</Btn>
           )}

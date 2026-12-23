@@ -175,6 +175,7 @@ export function PoDetail({ poId, meta, phone, onBack, onOpenPo, onVenue }) {
     done(saved)
     stopBooking()
     qc.invalidateQueries({ queryKey: ['fs-deliveries'] })
+    qc.invalidateQueries({ queryKey: ['po-returns', saved.id] })   // how many can go back follows how many came
     if (meta?.can_setup && saved.price_list?.length) setWin('prices')
   }
   if (receiving) return <div className={cn(phone && 'p-3')}><ReceiveForm po={po} meta={meta} phone={phone} onClose={stopBooking} onSaved={onReceived} /></div>

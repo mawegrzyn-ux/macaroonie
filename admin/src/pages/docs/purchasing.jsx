@@ -127,7 +127,8 @@ export function Section() {
         lines of one that failed, and its <Mono>flush()</Mono> says whether all is saved: Review, Suggest, a
         basket and splitting stop on false, since the server reads the saved lines.
         Submit and <Mono>/request</Mono> also take <Mono>{'lines: [{ item_id, qty, quote_id }]'}</Mono>, what the review showed: 409{' '}
-        <Mono>order_changed</Mono> when the order holds something else. <Mono>POST /orders/:id/submit</Mono> groups the lines with a quantity
+        <Mono>order_changed</Mono>, and nothing is done, when the order holds something else (<Mono>asShown()</Mono> in{' '}
+        <Mono>shared/procurement.js</Mono>). <Mono>POST /orders/:id/submit</Mono> groups the lines with a quantity
         by their supplier, rounds each up with <Mono>fitQty()</Mono> (minimum and step), and creates one
         purchase order per supplier via <Mono>createPurchaseOrder()</Mono> (number from{' '}
         <Mono>nextPoNumber()</Mono> under an advisory lock) for the delivery date sent, else{' '}
@@ -196,8 +197,9 @@ export function Section() {
         <Mono>supplier_options</Mono> date, else <Mono>next_delivery</Mono>). Refuses moving more than a
         line holds or the whole order, and (<Mono>splitProblem()</Mono>, 422 code{' '}
         <Mono>split_qty</Mono>) a move that would leave either part of a line below the quote's minimum
-        or between its steps. Each line of either split may carry <Mono>of</Mono>, the quantity the page showed: 409{' '}
-        <Mono>changed_meanwhile</Mono> when the order has another now. The new days go through <Mono>checkDeliveryDay()</Mono>. The moved
+        or between its steps. A line may carry <Mono>of</Mono>, the quantity the page showed on it as its window
+        opened: 409 <Mono>changed_meanwhile</Mono> when it has another now, so a split sent again after a lost
+        answer isn&apos;t made twice (the same on <Mono>/pos/:id/split</Mono> and <Mono>/pos/:id/move</Mono>). The new days go through <Mono>checkDeliveryDay()</Mono>. The moved
         quantities become a new <Mono>requested</Mono> order
         (same list, notes, <Mono>requested_by</Mono> / <Mono>_at</Mono>, <Mono>split_from</Mono>); both
         orders' <Mono>requested_lines</Mono> are split the same way. <Mono>POST /pos/:id/split</Mono>{' '}
@@ -635,18 +637,17 @@ export function Section() {
         status per line (<Mono>receiveStatusFor()</Mono> when not given; <Mono>missing</Mono>, Not delivered, is received 0 whatever
         quantity is sent, as the stock ledger adds what was received), packaging / damage / quality,
         a chilled and a frozen probe reading (required when such goods arrived;{' '}
-        <Mono>DELIVERY_TEMP_MAX</Mono> 8 / -15°C), accepted, corrective action. It upserts the
-        venue's <Mono>fs_delivery_checks</Mono> row by <Mono>purchase_order_id</Mono>: vendor, items
+        <Mono>DELIVERY_TEMP_MAX</Mono> 8 / -15°C), accepted, corrective action. <Mono>stamp</Mono> is what the form
+        was opened on (<Mono>GET /pos/:id</Mono> gives it: <Mono>bookedStamp()</Mono>, made from the lines, what was booked in
+        and the check): 409 <Mono>booked_in</Mono> or <Mono>changed_meanwhile</Mono> when somebody booked it in, corrected it
+        or changed the order since (<Mono>assertAsOpened()</Mono>; <Mono>{'{ corrected, by, at, own }'}</Mono>), and theirs stays (<Mono>own</Mono> when the caller did: a last try whose answer was lost). Pepper&apos;s card pins it. Without a stamp it corrects what is there. A delivery without an order has nothing to stamp: after a try with no answer the form looks for what it sent first (<Mono>madeAlready()</Mono> in <Mono>components/purchasing/receiveAgain.js</Mono>). It upserts the
+        venue's <Mono>fs_delivery_checks</Mono> row by <Mono>purchase_order_id</Mono> (a correction changes the
+        answers, keeps the day, the time and who took it in, unless <Mono>received_date</Mono> is sent, and adds
+        Corrected by, who and when, to the notes; when nothing had arrived before it, the correction is when the goods
+        came, and the check is its): vendor, items
         (name, qty received, pack, category, ordered, status, temp_c by storage),{' '}
         <Mono>product_temp_c</Mono> = chilled else frozen, <Mono>temp_ok</Mono>, and a notes summary, so
-        the Food safety page, the H&S status tiles and the AI tools see it like any other delivery. A correction changes the
-        check&apos;s answers only: its <Mono>delivery_date</Mono>, <Mono>recorded_at</Mono> and <Mono>recorded_by</Mono> stay the
-        first booking in&apos;s.
-      </P>
-      <P>
-        <Mono>GET /pos/:id</Mono> gives <Mono>stamp</Mono> (<Mono>bookedStamp()</Mono>: open, or a hash of what is booked in), and the
-        page&apos;s form sends it back: 409 <Mono>booked_in</Mono> <Mono>{'{ corrected, by, at }'}</Mono> when somebody else booked the
-        delivery in or corrected it since (<Mono>assertAsOpened()</Mono>), so theirs stays. Left out (Pepper), nothing is compared.
+        the Food safety page, the H&S status tiles and the AI tools see it like any other delivery.
       </P>
       <H3>Invoices on receiving (migration 197)</H3>
       <P>

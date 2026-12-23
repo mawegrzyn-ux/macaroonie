@@ -16,16 +16,15 @@
 //   keptFor(po)                       what was typed for it, while it still is what it was typed on
 //   formToKeep(form, start) / formFromKept(kept, start, po)
 //   keptNew(venueId)                  deliveries with no order, started here and not saved (sent: a try with no answer)
-//   sameDelivery(po, body)            does this order say what was sent
+//   sameDelivery(po, body)            does this order say what was sent (receiveAgain.js)
 //   beforeAgain(api, po, sent)        the order as saved, when the last try got there after all
 //   takenSays(taken, now, tz)         who booked it in, or corrected it, meanwhile
 
 import { nearTime } from './deliveryWords.js'
+import { madeAlready, sameDelivery } from './receiveAgain.js'
 
 const PREFIX = 'maca_booking_in:'
 const KEEP_MS = 7 * 86_400_000
-// A device's clock may be off by some minutes from the server's.
-const CLOCK_MS = 30 * 60_000
 
 const store = () => { try { return globalThis.localStorage ?? null } catch { return null } }
 
@@ -95,52 +94,23 @@ export function formFromKept(kept, start, po) {
   return { ...start, ...kept, rows }
 }
 
-// To the three decimals a quantity is kept with: 2.3456 typed comes back as 2.346, and is the same delivery.
-const same = (a, b) => Math.abs(Number(a || 0) - Number(b || 0)) < 0.00051
-const text = s => String(s ?? '').trim()
 
-/** Does an order booked in say what `body` (POST /pos/:id/receive) sent: every line, every extra and the notes. */
-export function sameDelivery(po, body) {
-  if (po?.status !== 'received' || !body) return false
-  const lines = new Map(po.lines.map(l => [l.id, l]))
-  for (const l of body.lines || []) {
-    const saved = lines.get(l.id)
-    // A line taken off (nothing came of one that wasn't ordered) is gone.
-    if (!saved) { if (same(l.received_qty, 0)) continue; return false }
-    if (!same(saved.received_qty, l.received_qty) || saved.receive_status !== l.status || text(saved.receive_note) !== text(l.note)) return false
-    lines.delete(l.id)
-  }
-  const extras = [...lines.values()]
-  const add = body.add || []
-  if (extras.length !== add.length || text(po.receive_notes) !== text(body.notes)) return false
-  return add.every(a => {
-    const i = extras.findIndex(l => l.item_id === a.item_id && same(l.received_qty, a.received_qty))
-    if (i < 0) return false
-    extras.splice(i, 1)
-    return true
-  })
-}
+export { sameDelivery }
 
 /** sent: { at, body }, the last try with no answer. The order it made or booked in, or null when it never got there. */
 export async function beforeAgain(api, po, sent) {
   if (!sent) return null
-  if (po.id) {
-    const now = await api.get('/purchasing/pos/' + po.id)
-    return sameDelivery(now, sent.body) ? now : null
-  }
-  const day = sent.body.received_date
-  const found = await api.get(`/purchasing/pos?venue_id=${po.venue_id}&supplier_id=${po.supplier_id}&status=received&from=${day}&to=${day}&limit=50`)
-  for (const p of found.filter(p => p.no_order && new Date(p.created_at).getTime() >= sent.at - CLOCK_MS)) {
-    const made = await api.get('/purchasing/pos/' + p.id)
-    if (sameDelivery(made, { lines: [], add: sent.body.lines, notes: sent.body.notes })) return made
-  }
-  return null
+  if (!po.id) return madeAlready(api, po, sent)
+  const now = await api.get('/purchasing/pos/' + po.id)
+  return sameDelivery(now, sent.body) ? now : null
 }
 
-/** Said when somebody else got to a delivery first. taken: { by, at, corrected }, or { changed } while it isn't booked in; kept: whether what was typed is on this device, null when nothing was. */
-export function takenSays({ by, at, corrected, changed }, now, tz, kept = true) {
+/** Said when somebody else got to a delivery first (own: the same person, whose last try got there with no answer). taken: { by, at, corrected, own }, or { changed } while it isn't booked in; kept: whether what was typed is on this device, null when nothing was. */
+export function takenSays({ by, at, corrected, changed, own }, now, tz, kept = true) {
   if (changed) return 'This order was changed while you had it open, so nothing is booked in yet. See what it says now, then '
     + (kept ? 'carry on: what you typed is kept here.' : kept === null ? 'book it in.' : 'book it in: what you typed couldn\'t be kept on this device.')
+  const time = at ? nearTime(at, now, tz) : 'already'
+  if (own) return (corrected ? 'You corrected this delivery ' : 'You booked this delivery in ') + time + ': your last try may have got there. What you typed since isn\'t saved.'
   const who = by || 'Somebody'
   return (corrected ? who + ' corrected this delivery ' : who + ' booked this delivery in ') + (at ? nearTime(at, now, tz) : 'meanwhile')
     + ', while you had it open. Theirs stays, and what you typed here isn\'t saved.'

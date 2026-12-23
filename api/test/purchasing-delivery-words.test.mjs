@@ -227,6 +227,7 @@ test('only what somebody ticked or changed is kept, and not once somebody else h
   assert.ok(keptNew('v')[0].sent)
   assert.equal(takenSays({ by: 'Ana', at: '2026-12-23T09:05:00Z', corrected: false }, now, tz), 'Ana booked this delivery in today at 09:05, while you had it open. Theirs stays, and what you typed here isn\'t saved.')
   assert.match(takenSays({ by: null, at: '2026-12-22T09:05:00Z', corrected: true }, now, tz), /^Somebody corrected this delivery yesterday at 09:05,/)
+  assert.equal(takenSays({ by: 'Ana', at: '2026-12-23T09:05:00Z', own: true }, now, tz), 'You booked this delivery in today at 09:05: your last try may have got there. What you typed since isn\'t saved.')
   assert.match(takenSays({ changed: true }, now, tz), /nothing is booked in yet\. See what it says now, then carry on: what you typed is kept here\.$/)
   assert.match(takenSays({ changed: true }, now, tz, null), /then book it in\.$/)
 })

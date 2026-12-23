@@ -386,9 +386,9 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
       } catch (err) {
         // Refused: nothing was saved. With no answer it may have been, and the next try looks first.
         if (err?.status && err.status < 500) { sent.current = null; remember() }
-        const { code, by, at, corrected } = err?.body || {}
+        const { code, by, at, corrected, own } = err?.body || {}
         if (['booked_in', 'changed_meanwhile'].includes(code)) {
-          takenBy(code === 'booked_in' ? { by, at, corrected } : { changed: true })
+          takenBy(code === 'booked_in' ? { by, at, corrected, own } : { changed: true })
           qc.invalidateQueries({ queryKey: ['purchase-order', po.id] })
         }
         throw err

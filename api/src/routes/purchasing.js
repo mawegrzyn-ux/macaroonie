@@ -712,6 +712,10 @@ async function loadPoCheck(tx, tenantId, id) {
   return check || null
 }
 
+// A delivery check's note of each correction: who changed its answers, and when.
+const FIXED_BY = 'Corrected by '
+const dayText = date => new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
 /**
  * What a delivery is booked in on, in one word: the booking-in form sends back the one it was opened on, and
  * assertAsOpened() refuses when the order was booked in, corrected or changed since. Made from what is saved,
@@ -726,16 +730,16 @@ function bookedStamp(po, lines, check) {
   return (booked ? 'received:' : 'open:') + createHash('sha256').update(JSON.stringify(facts)).digest('hex').slice(0, 32)
 }
 
-/** Under the order's lock: refuses a booking in from a form opened before somebody else booked it in, corrected it or changed the order. Theirs stays. */
-async function assertAsOpened(tx, tenantId, po, stamp) {
+/** Under the order's lock: refuses a booking in from a form opened before somebody else booked it in, corrected it or changed the order (or before the caller's own last try got there: me). What is there stays. */
+async function assertAsOpened(tx, tenantId, po, stamp, me) {
   if (!stamp || stamp === bookedStamp(po, await loadPoLines(tx, tenantId, po.id), await loadPoCheck(tx, tenantId, po.id))) return
-  const who = po.received_by ? `, by ${po.received_by}` : ''
   if (po.status !== 'received') throw httpError(409, 'This order was changed while you had it open. What you typed isn\'t saved: look at the order again, then book it in.', { code: 'changed_meanwhile' })
-  const corrected = stamp.startsWith('received:')
-  throw httpError(409, corrected
-    ? `This delivery was corrected while you had it open${who}. What you typed isn't saved: look at what is there now.`
-    : `This delivery was booked in while you had it open${who}. What you typed isn't saved: look at what is there now.`,
-  { code: 'booked_in', corrected, by: po.received_by, at: corrected ? po.updated_at : po.received_at })
+  const corrected = stamp.startsWith('received:'), did = corrected ? 'corrected' : 'booked in'
+  const own = !!me && po.received_by === me
+  throw httpError(409, own
+    ? `This delivery is ${did} already, by you: your last try may have got there. Look at what is there now.`
+    : `This delivery was ${did} while you had it open${po.received_by ? `, by ${po.received_by}` : ''}. What you typed isn't saved: look at what is there now.`,
+  { code: 'booked_in', corrected, own, by: po.received_by, at: corrected ? po.updated_at : po.received_at })
 }
 
 /** Refuses an order that isn't what its review showed (shown: SubmitBody's lines; left out, anything goes). lines: orderLines()'s. */
@@ -750,6 +754,9 @@ function assertStill(of, now, name) {
   if (of == null || Math.abs(Number(of) - Number(now)) < 0.0005) return
   throw httpError(409, `${name} is ${fmtNum(now)} now, not ${fmtNum(of)}: the order changed while you had it open, or your last try did get there. Look at it again first.`, { code: 'changed_meanwhile' })
 }
+
+/** assertStill()'s refusal for a line that isn't there at all: all of it had moved. */
+const lineGone = () => httpError(409, 'A line you picked isn\'t on this order any more: it changed while you had it open, or your last try did get there. Look at it again first.', { code: 'changed_meanwhile' })
 
 async function poDetail(tx, tenantId, id, prices) {
   const po = await loadPo(tx, tenantId, id)
@@ -930,7 +937,7 @@ function movesOf(given, lineBy) {
   const moves = new Map()
   for (const m of given) {
     const l = lineBy.get(m.id)
-    if (!l && m.of != null) throw httpError(409, 'A line you picked isn\'t on this order any more: it changed while you had it open, or your last try did get there. Look at it again first.', { code: 'changed_meanwhile' })
+    if (!l && m.of != null) throw lineGone()
     if (!l) throw httpError(404, 'Line not found')
     assertStill(m.of, l.qty, l.item_name)
     const total = (moves.get(m.id) || 0) + m.qty
@@ -1123,7 +1130,7 @@ const ReceiveCheck = z.object({
 })
 
 const ReceiveBody = z.object({
-  // What the form was opened on (poDetail()'s stamp): 409 booked_in when somebody else booked it in or corrected it since.
+  // What the form was opened on (poDetail()'s stamp): 409 when it was booked in, corrected or changed since.
   stamp:         z.string().max(80).optional(),
   received_date: date.optional(),
   notes:         optText(2000),
@@ -1368,15 +1375,25 @@ async function receiveInto(tx, req, po, b, prices) {
     corrective_action: c.corrective_action ?? null,
     notes: summary.slice(0, 2000),
   }
-  const [existing] = await tx`SELECT id FROM fs_delivery_checks WHERE purchase_order_id = ${po.id} AND tenant_id = ${req.tenantId}`
-  if (existing) {
+  const [existing] = await tx`SELECT id, notes FROM fs_delivery_checks WHERE purchase_order_id = ${po.id} AND tenant_id = ${req.tenantId}`
+  // Whether any of it had come before this: a delivery booked in with every line Not delivered came the day it is corrected.
+  const hadCome = po.status === 'received' && lines.some(l => Number(l.received_qty) > 0)
+  const now = venueNow(venue)
+  if (existing && (hadCome || !arrived.length)) {
     // A correction changes the answers. The check stays the one of the day the goods came, by whoever took them in:
     // moved to today, that day would have none. Only a day the caller gives moves it (a delivery without an order).
-    const moved = b.received_date ? { ...answers, delivery_date: b.received_date } : answers
-    await tx`UPDATE fs_delivery_checks SET ${tx(moved)} WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
+    // Who changed the answers, and when, goes in its notes, under each other.
+    const fixes = [...String(existing.notes || '').split('\n').filter(x => x.startsWith(FIXED_BY)), `${FIXED_BY}${by(req) || 'someone'} on ${dayText(now.date)} at ${now.time}`]
+    while (fixes.length > 1 && fixes.join('\n').length > 1000) fixes.shift()
+    const tail = '\n' + fixes.join('\n')
+    await tx`UPDATE fs_delivery_checks SET ${tx({
+      ...answers, notes: answers.notes.slice(0, 2000 - tail.length) + tail, ...(b.received_date ? { delivery_date: b.received_date } : {}),
+    })} WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
+  } else if (existing) {
+    await tx`UPDATE fs_delivery_checks SET ${tx({ ...answers, delivery_date: b.received_date || now.date, recorded_by: by(req) })}, recorded_at = now() WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
   } else {
-    // Taken off on the Food safety page meanwhile: written again for the day it was booked in.
-    const day = b.received_date || (noOrder ? poDay : po.received_at ? nowAt(venue.timezone, new Date(po.received_at)).date : venueNow(venue).date)
+    // Taken off on the Food safety page meanwhile: written again for the day the goods came.
+    const day = b.received_date || (noOrder ? poDay : hadCome && po.received_at ? nowAt(venue.timezone, new Date(po.received_at)).date : now.date)
     await tx`INSERT INTO fs_delivery_checks ${tx({ ...answers, delivery_date: day, recorded_by: by(req), tenant_id: req.tenantId, venue_id: po.venue_id, purchase_order_id: po.id })}`
   }
   // A product substituted on receiving (or a line no longer marked so, on correcting the delivery): the
@@ -2086,6 +2103,7 @@ export default async function purchasingRoutes(app) {
       const moves = new Map()
       for (const m of b.lines) {
         const l = lineBy.get(m.item_id)
+        if (!l && m.of != null) throw lineGone()
         if (!l) throw httpError(422, 'That item is not on this order')
         assertStill(m.of, l.qty, l.name)
         const total = (moves.get(m.item_id) || 0) + m.qty
@@ -2612,13 +2630,14 @@ export default async function purchasingRoutes(app) {
       await assertNotSending(tx, req.tenantId, po.id)
       const venue = await loadVenue(tx, req.tenantId, po.venue_id)
       if (b.supplier_id === po.supplier_id) throw httpError(422, 'Pick another supplier than this order\'s')
+      // The lines first: tapped again after all of the one they sell had moved, that is what is said.
+      const lines = await loadPoLines(tx, req.tenantId, po.id)
+      const lineBy = new Map(lines.map(l => [l.id, l]))
+      const moves = movesOf(b.lines, lineBy)
       const offer = (await otherOffers(tx, req.tenantId, po, venue)).get(b.supplier_id)
       if (!offer) throw httpError(404, 'That supplier sells nothing on this order')
       const supplier = offer.supplier
       const agreed = dayAgreed(checkDeliveryDay(supplier, b.delivery_date, venueNow(venue), b.agreed), me, b.agreed_with)
-      const lines = await loadPoLines(tx, req.tenantId, po.id)
-      const lineBy = new Map(lines.map(l => [l.id, l]))
-      const moves = movesOf(b.lines, lineBy)
       if (lines.every(l => (moves.get(l.id) || 0) >= l.qty - 1e-9)) {
         throw httpError(422, `That moves the whole order: cancel this one and order from ${supplier.name} instead`)
       }
@@ -2692,7 +2711,7 @@ export default async function purchasingRoutes(app) {
     const prices = await showPrices(req)
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
-      await assertAsOpened(tx, req.tenantId, po, b.stamp)
+      await assertAsOpened(tx, req.tenantId, po, b.stamp, by(req))
       await receiveInto(tx, req, po, b, prices)
       return poDetail(tx, req.tenantId, po.id, prices)
     })

@@ -1230,6 +1230,7 @@
     "api/test/purchasing-delivery.test.mjs",
     "api/test/purchasing-guards.test.mjs",
     "api/test/purchasing-item-words.test.mjs",
+    "api/test/purchasing-meanwhile.test.mjs",
     "api/test/purchasing-no-order.test.mjs",
     "api/test/purchasing-order-words.test.mjs",
     "api/test/purchasing-returns.test.mjs",
