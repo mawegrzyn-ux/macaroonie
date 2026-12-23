@@ -295,6 +295,7 @@
     "api/test/core-office-colours.test.mjs",
     "api/test/core-role-description.test.mjs",
     "api/test/core-role-summary.test.mjs",
+    "api/test/core-team-role.test.mjs",
     "api/test/core-shutdown.test.mjs",
     "api/test/core-signin-domains.test.mjs",
     "api/test/core-signin.test.mjs",
