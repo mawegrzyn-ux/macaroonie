@@ -5,11 +5,12 @@
 // Pepper's find_dishes answers from live menus for it.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { as, ok, closeApp, sql } from './support/app.mjs'
+import { as, ok, closeApp, getApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { withTenant } from '../src/config/db.js'
 import { menuSaveBody } from '../src/routes/menus.js'
-import { toolAllowed, audienceTools } from '../src/ai/tools/index.js'
+import { toolAllowed, audienceTools, parseInput } from '../src/ai/tools/index.js'
+import { makeContext } from '../src/ai/context.js'
 import { WIDGET_MODULE } from '../src/routes/hsDashboards.js'
 import { TILE_MODULE } from '../src/routes/dashboardTiles.js'
 
@@ -106,6 +107,17 @@ test('Pepper: find_dishes is listed and answers from live menus with the Allerge
   assert.ok(!toolAllowed(getMenu, { allergens: 'view', menus: 'none' }), 'other menu tools still need Menus')
 })
 
+/** A staff tool run as the owner (Pepper's chat). */
+async function pepper(name, input) {
+  const quiet = { info() {}, warn() {}, error() {}, debug() {}, child() { return this } }
+  const ctx = makeContext({
+    app: await getApp(), channel: 'staff_chat', tenantId: ids.a, log: quiet, auth: { authorization: 'Bearer test:' + A.owner },
+    principal: { sub: A.owner, email: A.owner + '@test.local' }, actor: A.owner + '@test.local',
+  })
+  const tool = audienceTools('staff').find(t => t.name === name)
+  return tool.run(ctx, parseInput(tool, input))
+}
+
 test('a combo is looked up by the dishes it can hold, and says when one of them has nothing recorded', async () => {
   const m = await ok(owner.post('/api/menus', { name: 'Deals', slug: 'deals-al' }))
   const id = n => '00000000-0000-4000-8000-00000000000' + n
@@ -132,6 +144,19 @@ test('a combo is looked up by the dishes it can hold, and says when one of them 
   assert.deepEqual(row('Rice deal').levels, { [tag('milk')]: 'contains' })
   assert.deepEqual(row('Rice deal').combo, { gaps: true, diets: [] }, 'nothing is recorded on the rice')
   assert.equal(row('Satay').combo, undefined)
+
+  // Pepper: free from peanuts is only a dish somebody recorded allergens on. The rest are named apart, never as free.
+  const names = list => (list || []).map(d => d.name).sort()
+  const free = await pepper('find_dishes', { free_from: ['peanuts'], menu: 'Deals' })
+  assert.deepEqual(names(free.dishes), ['Greens'], JSON.stringify(free))
+  assert.deepEqual([names(free.no_allergens_recorded), free.no_allergens_recorded_total], [['Rice'], 1])
+  assert.deepEqual(names(free.combos_left_out), ['Rice deal', 'Sure deal'])
+  assert.deepEqual(names((await pepper('find_dishes', { has: ['peanuts'], menu: 'Deals' })).combos_left_out), ['Rice deal', 'Sure deal'], 'nor does it say which combos hold one')
+  // By name: a dish with nothing recorded says so, and a combo says to check its dishes.
+  const named = await pepper('find_dishes', { search: 'rice', menu: 'Deals' })
+  assert.match(named.dishes.find(d => d.name === 'Rice').allergens, /^none recorded/)
+  assert.match(named.dishes.find(d => d.name === 'Rice deal').combo, /check the allergens of each one/)
+  assert.deepEqual((await pepper('find_dishes', { search: 'satay', menu: 'Deals' })).dishes[0].allergens, ['Milk (may contain)', 'Peanuts'])
 
   // An allergen on the combo itself doesn't cover for the rice; a diet of one dish is told apart.
   const diet = await ok(owner.post('/api/menus/dietary', { code: 'zqx-alc', label: 'Alcohol', glyph: 'A', kind: 'dietary' }))

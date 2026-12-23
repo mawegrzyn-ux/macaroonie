@@ -216,4 +216,4 @@ function InviteWindow({ roles, modules, canMail, onClose }) {
   )
 }
 
-export default inRole('team', 'Logins', Team)
+export default inRole('team', 'Logins', Team, { owners: true })

@@ -19,14 +19,19 @@ import { INTEREST_STATUS, interestLine } from './platformWords'
 function InterestRow({ row }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [notes, setNotes] = useState(row.notes ?? '')
-  const typed = notes.trim() || null
-  const dirty = typed !== (row.notes || null)
+  // null until someone types here: the box shows the saved notes, another admin's newer ones too, and nothing is sent.
+  const [notes, setNotes] = useState(null)
+  const typed = notes?.trim() || null
+  const dirty = notes !== null && typed !== (row.notes || null)
   useUnsavedWork(dirty)
   const refresh = () => qc.invalidateQueries({ queryKey: ['platform-interest'] })
   const patch = useMutation({
     mutationFn: body => api.patch(`/platform/interest/${row.id}`, body),
-    onSuccess: r => { qc.setQueryData(['platform-interest'], list => list?.map(x => (x.id === r.id ? { ...x, ...r } : x))); refresh() },
+    onSuccess: (r, body) => {
+      if ('notes' in body) setNotes(n => ((n?.trim() || null) === body.notes ? null : n))   // typed on meanwhile: kept
+      qc.setQueryData(['platform-interest'], list => list?.map(x => (x.id === r.id ? { ...x, ...r } : x)))
+      refresh()
+    },
   })
   const remove = useMutation({ mutationFn: () => api.delete(`/platform/interest/${row.id}`), onSuccess: refresh })
 
@@ -43,7 +48,7 @@ function InterestRow({ row }) {
       {row.message && <p className="text-base whitespace-pre-wrap break-words">{row.message}</p>}
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Notes" className="flex-1 min-w-[16rem]">
-          <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Who called, and what happens next" aria-label={`Notes for ${row.name}`} className={inputCls} />
+          <input value={notes ?? row.notes ?? ''} onChange={e => setNotes(e.target.value === (row.notes ?? '') ? null : e.target.value)} placeholder="Who called, and what happens next" aria-label={`Notes for ${row.name}`} className={inputCls} />
         </Field>
         {dirty && <Btn kind="main" busy={patch.isPending} onClick={() => patch.mutate({ notes: typed })}>Save the notes</Btn>}
       </div>
