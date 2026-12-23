@@ -142,7 +142,40 @@ test('lineSaves: a line goes a moment after it is typed; flush() waits for every
   answers[1].reject(new Error('This count is waiting for approval: lines can\'t change'))
   assert.equal(await second, false, 'a line that didn\'t save stops the submit')
   assert.equal(saves.pending(), 0)
+  // It is remembered: the next submit sends it again, and stops again while it fails.
+  const third = saves.flush()
+  await new Promise(r => setTimeout(r, 0))
+  assert.deepEqual(sent.at(-1), ['b|', { qty: 3 }], 'the line that failed is sent again')
+  answers[2].reject(new Error('No connection'))
+  assert.equal(await third, false, 'a line that failed earlier still stops the submit')
+  const fourth = saves.flush()
+  await new Promise(r => setTimeout(r, 0))
+  answers[3].resolve()
+  assert.equal(await fourth, true)
   assert.equal(await saves.flush(), true, 'nothing waiting: nothing to wait for')
+  assert.equal(sent.length, 4, 'a line that got there is not sent again')
+})
+
+test('lineSaves: two saves of one line go one after the other; the one typed over doesn\'t count as failed', async () => {
+  const timers = []
+  const fake = { setTimer: fn => timers.push(fn) - 1, clearTimer: i => { timers[i] = null } }
+  const sent = [], answers = []
+  const saves = lineSaves((key, body) => new Promise((resolve, reject) => { sent.push(body.qty); answers.push({ resolve, reject }) }), fake)
+  const tick = () => new Promise(r => setTimeout(r, 0))
+  saves.save('a|', { qty: 1 })
+  timers.at(-1)()
+  await tick()
+  saves.save('a|', { qty: 12 })
+  timers.at(-1)()
+  await tick()
+  assert.deepEqual(sent, [1], '12 waits for the answer about 1')
+  answers[0].reject(new Error('No connection'))
+  await tick()
+  assert.deepEqual(sent, [1, 12])
+  const all = saves.flush()
+  answers[1].resolve()
+  assert.equal(await all, true, '1 failed, but 12 is what was typed last')
+  assert.deepEqual(sent, [1, 12], 'and 1 isn\'t sent again')
 })
 
 // ── paidLedger(): the weighted average paid carried through the ledger (inventory.paid-cost-follows-stock) ──

@@ -38,8 +38,8 @@
 //                          a count the rota asked for and nobody took, chased)
 //   lineSaves(send, { delay })   a count sheet's line saves: each line sent a
 //                          moment after it is typed; flush() sends what is
-//                          waiting and resolves once every save has its answer
-//                          (a submit awaits it)
+//                          waiting or failed and resolves once every save has
+//                          its answer (a submit awaits it)
 //   COUNT_KINDS, COUNT_STATUSES, MAX_ENTRIES, signedBase()
 //
 // Waste and transfers (inventory phase 4b, migrations 308 and 309; 6.3, 6.4):
@@ -448,24 +448,36 @@ export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
 /**
  * A count sheet's line saves (the one place a count saves itself, line by
  * line). save(key, body) sends the line `delay` ms after its last change (a
- * newer change of the same line starts the wait again). flush() sends every
- * waiting line at once and resolves, once every line sent or already being
- * sent has its answer, to true when all of them saved. A submit awaits
- * flush() and stops on false: sent after a fixed pause instead, it could
- * reach the server before a line typed just before it, and the late line
- * was then refused (the count no longer a draft), dropped from a key count
- * or confirmed as zero on a full one.
+ * newer change of the same line starts the wait again). Two saves of one
+ * line go one after the other, so what was typed last is what the server
+ * ends with. A line that didn't save is remembered until it is typed again
+ * or gets there. flush() sends every waiting line at once, and every line
+ * that failed again, and resolves, once each line sent or already being sent
+ * has its answer, to true when none is left unsaved. A submit awaits flush()
+ * and stops on false: sent after a fixed pause instead, it could reach the
+ * server before a line typed just before it, and the late line was then
+ * refused (the count no longer a draft), dropped from a key count or
+ * confirmed as zero on a full one. (Until 23 Dec 2026 a line that had failed
+ * earlier was forgotten by the next flush(), and the count went in with its
+ * old figure.)
  *   send(key, body) -> a promise that rejects when the line didn't save
  */
 export function lineSaves(send, { delay = 900, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   const timers = new Map()
   const waiting = new Map()
+  const failed = new Map()   // key -> the body that didn't get there
+  const newest = new Map()   // key -> its last send
   const sending = new Set()
   const go = (key, body) => {
     waiting.delete(key)
+    failed.delete(key)
     clearTimer(timers.get(key))
     timers.delete(key)
-    const p = Promise.resolve().then(() => send(key, body)).then(() => true, () => false)
+    const p = Promise.resolve(newest.get(key)).then(() => send(key, body)).then(() => true, () => {
+      if (newest.get(key) === p && !waiting.has(key)) failed.set(key, body)
+      return false
+    })
+    newest.set(key, p)
     sending.add(p)
     p.then(() => sending.delete(p))
     return p
@@ -473,12 +485,17 @@ export function lineSaves(send, { delay = 900, setTimer = setTimeout, clearTimer
   return {
     save(key, body) {
       waiting.set(key, body)
+      failed.delete(key)
       clearTimer(timers.get(key))
       timers.set(key, setTimer(() => go(key, body), delay))
     },
     async flush() {
-      for (const [key, body] of [...waiting]) go(key, body)
-      return (await Promise.all([...sending])).every(Boolean)
+      for (const [key, body] of [...failed]) go(key, body)
+      do {
+        for (const [key, body] of [...waiting]) go(key, body)
+        await Promise.all([...sending])
+      } while (waiting.size)
+      return !failed.size
     },
     /** Lines typed and not sent yet, and lines being sent. */
     pending: () => waiting.size + sending.size,

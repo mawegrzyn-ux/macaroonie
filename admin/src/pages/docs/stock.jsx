@@ -129,8 +129,9 @@ export function Section() {
         The count sheet saves each line as it is typed (debounced, about a second) instead of a Save button: the one
         place Standard Design Rule 5 gives way, so two people can count two areas at once and a sleeping phone loses
         nothing. The sheet fetches the count every few seconds while it is a draft. Submit (and Confirm all as zero)
-        awaits <Mono>useLineSaver().flush()</Mono>, which sends what is waiting and resolves once every line sent or
-        saving has its answer; a failed line stops the submit. The sheet is read only (ReadOnlyNotice) when the
+        awaits <Mono>useLineSaver().flush()</Mono>, which sends what is waiting and every line that failed before, and
+        resolves once each has its answer; one still unsaved stops the submit (<Mono>lineSaves()</Mono> in{' '}
+        <Mono>shared/stock.js</Mono> remembers it, and sends two saves of one line one after the other). The sheet is read only (ReadOnlyNotice) when the
         count&apos;s <Mono>can_count</Mono> is false.
       </InfoBox>
       <H3>Waste (phase 4b, migration 308)</H3>
