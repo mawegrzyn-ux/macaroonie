@@ -83,7 +83,12 @@ export async function fill(ctx) {
     await step('stock count approve', () => post(`/api/stock/counts/${count.id}/approve`, {}))
   }
   // A quick count of one item (Pepper's count_stock, the old count sheet), approved at once by the owner.
-  await step('stock quick count', () => post(`/api/stock/venues/${V}/counts`, { lines: [{ item_id: item.id, qty: 5.5, unit: 'kg' }], note: mark + ' spot check' }))
+  const quick = await step('stock quick count', () => post(`/api/stock/venues/${V}/counts`, { lines: [{ item_id: item.id, qty: 5.5, unit: 'kg' }], note: mark + ' spot check' }))
+  // Wave 6 (inventory.count-undo): its approval undone, then approved again.
+  if (quick?.id) {
+    await step('stock count undo approval', () => post(`/api/stock/counts/${quick.id}/undo-approval`, { note: mark + ' approved too soon' }))
+    await step('stock count approve again', () => post(`/api/stock/counts/${quick.id}/approve`, {}))
+  }
   // A key-item count from the list (the plain form's save), then cancelled.
   if (list) {
     const key = await step('stock key count', () => post(`/api/stock/venues/${V}/key-counts`, { key_list_id: list.id, note: mark + ' proteins' }))

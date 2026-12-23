@@ -16,8 +16,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Loader2, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { ErrorNote } from '@/components/staff/shared'
+import { ErrorNote, inputCls } from '@/components/staff/shared'
 import { btn } from '@/components/purchasing/shared'
+import { Btn } from '@/components/kit/button'
 import { CountStatus, LaterCountNote, qty, signedBase, when, pounds, COUNT_KINDS } from '@/components/stock/shared'
 
 export default function CountReview({ count: c, onClose, onChanged }) {
@@ -104,7 +105,44 @@ export default function CountReview({ count: c, onClose, onChanged }) {
           <ManageActions c={c} asking={asking} setAsking={setAsking} act={act} />
         </div>
       )}
+      {c.status === 'approved' && <UndoApproval c={c} onDone={() => onChanged?.()} />}
       <ErrorNote error={act.error} />
+    </div>
+  )
+}
+
+/**
+ * Undo an approved count's approval (wave 6, inventory.count-undo): Stock manage, with why, asked
+ * twice. The count waits for approval again and on hand goes back to what it was without it.
+ */
+function UndoApproval({ c, onDone }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState('')
+  const undo = useMutation({
+    mutationFn: () => api.post(`/stock/counts/${c.id}/undo-approval`, { note: note.trim() }),
+    onSuccess: () => { setOpen(false); setNote(''); qc.invalidateQueries({ queryKey: ['stock'] }); onDone?.() },
+  })
+  return (
+    <div className="space-y-2" data-testid="stock-count-undo">
+      {(c.approval_undos || []).map((u, n) => (
+        <p key={n} className="text-sm text-muted-foreground">Approval undone {when(u.at)}{u.by ? ' by ' + u.by : ''}: {u.note}</p>
+      ))}
+      {c.can_undo_approval && (open ? (
+        <div className="space-y-2 rounded-lg border p-3">
+          <p className="text-sm">The count goes back to waiting for approval, and on hand goes back to what it was without it. Say why.</p>
+          <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} placeholder="Approved the wrong count: the walk-in wasn't counted"
+            className={inputCls} aria-label="Why" data-testid="stock-count-undo-note" />
+          <div className="flex flex-wrap gap-2">
+            <Btn kind="danger" busy={undo.isPending} disabled={!note.trim()} onClick={() => undo.mutate()} data-testid="stock-count-undo-yes">Yes, undo the approval</Btn>
+            <Btn onClick={() => setOpen(false)}>Keep it approved</Btn>
+          </div>
+        </div>
+      ) : (
+        <Btn onClick={() => setOpen(true)} data-testid="stock-count-undo-open"><Undo2 className="w-4 h-4" />Undo the approval</Btn>
+      ))}
+      <ErrorNote error={undo.error} />
     </div>
   )
 }
