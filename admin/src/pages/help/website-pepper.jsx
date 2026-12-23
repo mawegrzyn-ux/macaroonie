@@ -42,11 +42,13 @@ export function Section() {
 
       <H3>A new page with Pepper</H3>
       <P>
-        In Pages &amp; modals, press <strong>New page</strong>, give it a title and a URL slug (its address), and
+        In the Page builder&apos;s menu, under <strong>Pages</strong>, press <strong>New page</strong> (or{' '}
+        <strong>New page inside</strong> on a page you have open), give it a title and a URL slug (its address),
+        choose <strong>Inside</strong> if it goes inside another page, and
         write what the page is for under <strong>Build it with Pepper</strong>, for example <em>&quot;Our story: how we started, the kitchen
-        team, and a button to book&quot;</em>. Press <strong>Create &amp; build</strong>: the page is made, the
+        team, and a button to book&quot;</em>. Press <strong>Create &amp; build</strong>: the page is made, its
         builder opens, and Pepper builds a first version. It is unsaved, like any of Pepper&apos;s changes: check it
-        and Save.
+        and Save. A modal works the same way, from <strong>New modal</strong> under <strong>Modals</strong>.
       </P>
 
       <H3>Pictures</H3>
