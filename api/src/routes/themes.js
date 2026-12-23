@@ -23,7 +23,7 @@ import { getAiSettings } from '../ai/settings.js'
 import { detectFile } from '../ai/attachments.js'
 import { suggestThemes } from '../services/themeAi.js'
 import { KIT_TARGETS } from '../../../shared/themeKit.js'
-import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { ASSISTANT_NAME, NOT_SET_UP } from '../../../shared/assistant.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
 
 // Which page's Manage a theme for each target needs.
@@ -64,7 +64,7 @@ export default async function themeRoutes(app) {
     if (!body.prompt.trim() && !body.image && !body.like) {
       throw httpError(422, 'Add a picture or say what look you want.')
     }
-    if (!(await chatConfigured())) throw httpError(503, ASSISTANT_NAME + ' isn\'t set up on this server: a platform admin adds the AI key on the Platform page.')
+    if (!(await chatConfigured())) throw httpError(503, NOT_SET_UP)
     if (!(await getAiSettings(req.tenantId)).staff_enabled) throw httpError(403, ASSISTANT_NAME + ' is switched off for your group (' + ASSISTANT_NAME + ' > Settings).')
 
     let image = null

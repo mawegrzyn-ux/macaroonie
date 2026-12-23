@@ -100,10 +100,12 @@ test('how one stands, on the venue\'s own clock', () => {
 
 test('the page says when nothing is set up, all is off, or one fails', () => {
   assert.match(setUpWords([], 'Ware').text, /^Pepper isn't looking anything up for Ware yet\./)
+  assert.equal(setUpWords([], 'Ware').action, 'Set it up')
   assert.match(setUpWords([look({ enabled: false })], 'Ware').text, /is switched off\.$/)
+  assert.equal(setUpWords([look({ enabled: false })], 'Ware').action, 'Switch it on')
   assert.equal(setUpWords([look()], 'Ware'), null)
   assert.deepEqual(setUpWords([look({ last_error: 'x' }), look({ kind: 'weather', last_error: 'x', enabled: false })], 'Ware'),
-    { tone: 'due', text: "Events around Ware couldn't be looked up last time." })
+    { tone: 'due', action: 'See why', text: "Events around Ware couldn't be looked up last time." })
 })
 
 test('how the learning stands while it is folded', () => {

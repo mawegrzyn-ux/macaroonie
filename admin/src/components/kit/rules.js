@@ -62,6 +62,47 @@ export function saveState({ dirty, isPending, isSuccess, failed, changedSince })
   return isSuccess ? 'saved' : 'none'
 }
 
+/**
+ * What a number box keeps of what was typed, and the number it is: { text, value }
+ * (value null when empty, undefined while it isn't a number yet). The point stays
+ * in the text of a box of whole numbers: dropped, "12.5" would be read as 125.
+ */
+export function numberTyped(typed, { decimals = 0, min = 0, max = 1e9 } = {}) {
+  const [whole, ...rest] = String(typed).replace(/,/g, '.').replace(/[^0-9.]/g, '').split('.')
+  const text = rest.length ? whole + '.' + rest.join('') : whole
+  if (text === '') return { text, value: null }
+  const n = Number(text)
+  if (text === '.' || !Number.isFinite(n)) return { text, value: undefined }
+  const cut = decimals ? Math.round(n * 10 ** decimals) / 10 ** decimals : Math.floor(n)
+  return { text, value: Math.min(max, Math.max(min, cut)) }
+}
+
+// A check's own words for a value ("Expected string, received null"), not a
+// sentence somebody wrote for the person who typed it. The same words as
+// issueWords() in components/forms/plainWords.js; api/test/shell-kit.test.mjs
+// holds the two together.
+const CHECKERS = /^(Invalid|Expected|String must|Number must|Array must|Unrecognized)/
+
+/** A refused save's issues ({ url: ['Use a web address'] } or { url: 'Use a web address' }): the first that is a sentence, else which kind of thing is wrong. */
+function issueText(issues) {
+  const said = Object.values(issues && typeof issues === 'object' ? issues : {}).flat().filter(s => typeof s === 'string' && s)
+  const sentence = said.find(s => s !== 'Required' && !CHECKERS.test(s))
+  if (sentence) return sentence
+  return said[0] === 'Required' ? 'Something needed is still empty.' : 'Something here isn\'t right. Look at it again.'
+}
+
+/** An error in words: the server's own, unless it only says that something failed or wasn't right. */
+export function errorText(error) {
+  const said = error?.body?.error
+  if (said === 'Validation error' || (!said && error?.body?.issues)) return issueText(error.body.issues)
+  if (said === 'Internal server error' || (error?.status >= 500 && !said)) return 'Something went wrong on our side. Try again in a moment.'
+  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return 'No answer. Check the connection and try again.'
+  return said || error?.message || String(error)
+}
+
+/** How long the page has to show the saved copy before `dirty` means unsaved again. */
+export const FRESH_COPY_MS = 2000
+
 /** A question answers nothing in its first moments, so a double tap on what asked it doesn't. */
 export const ANSWER_AFTER_MS = 400
 export const answersNow = (openedAt, now) => now - openedAt >= ANSWER_AFTER_MS

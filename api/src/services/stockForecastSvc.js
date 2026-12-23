@@ -25,21 +25,32 @@
 //   bookingRows(tx, tenantId, venueId, from, to, { timezone, day_starts_at })   every booking by trading day,
 //                                                              cancelled too (also the sales forecast's)
 //   loadCovers(tx, tenantId, venueId, days, { timezone, day_starts_at, now })   Map day -> { booked, usual }
-//   onOrderBefore(tx, tenantId, venueId, itemIds, before, { exceptOrderId })   Map item -> base
+//   loadIncoming(tx, tenantId, venueId, itemIds, { exceptOrderId })   Map item -> [{ day | null, qty, from }]
+//   loadOtherMoves(tx, tenantId, venueId, itemIds, days, { timezone, day_starts_at })   Map item -> waste and transfers out by trading day
 //   venuePars(tx, tenantId, venueId, itemIds)                  Map item -> the highest par on the venue's active lists
 //   suggestFor(tx, tenantId, { venue, supplier, items, deliveryDate, orderId, now })
 //   supplierItems(tx, tenantId, venue, supplierId, { today })  what a supplier sells the venue that it orders or sales use
 //
 // Days are trading days; a forecast never reads the clock itself: `now` is
 // passed in (a test pins it), and today is venueToday() at that moment.
+//
+// Since 23 Dec 2026 (inventory.forecast-better) the days ahead are worked from
+// the sales forecast (salesOutlookFor(), the forecast area's one
+// implementation), with covers only where it has no figure; days the venue was
+// closed are no history, days it will be closed use nothing; waste and
+// transfers out are added; and what is on its way (placed orders and
+// transfers in, loadIncoming()) counts when it arrives in time.
 
 import { venueToday } from './stockUsageSvc.js'
-import { loadStockOnHand, DAY_STARTS_AT } from './stockSvc.js'
+import { loadStockOnHand, loadStockMoves, venueTradingDay, DAY_STARTS_AT } from './stockSvc.js'
 import { resolveQuotes } from './purchasingSvc.js'
+import { salesOutlookFor } from './salesForecastSvc.js'
+import { openDatesOrNull } from './openDays.js'
 import {
   historyDays, windowDays, bookedCovers, coversFactor, forecastUsage, suggestedOrder, deliveryAfter, bufferPct, FORECAST_WEEKS,
+  salesOutlook, otherUse, arrivingBefore, OTHER_USE_KINDS,
 } from '../../../shared/forecast.js'
-import { addDays, packLabel } from '../../../shared/procurement.js'
+import { addDays, weekdayOf, packLabel } from '../../../shared/procurement.js'
 
 const round4 = n => Math.round(Number(n) * 10000) / 10000
 
@@ -52,28 +63,30 @@ export async function loadBuffer(tx, tenantId) {
 /**
  * What sales took off the items over the weeks the forecast looks back over:
  * marked = the days the usage job worked out then (a day with none of an item
- * taken off is that item's 0), usage = Map item -> { day: qty }, and today's
+ * taken off is that item's 0), usage = Map item -> { day: qty }, channels =
+ * Map item -> { day: { channel: qty } }, and today's
  * so far (Map item -> qty: up to the job's last run).
  */
 export async function loadHistory(tx, tenantId, venueId, itemIds, today) {
   const days = historyDays(today)
   const from = days[0], to = days[days.length - 1]
-  if (!itemIds.length) return { marked: [], usage: new Map(), usedToday: new Map() }
+  if (!itemIds.length) return { marked: [], usage: new Map(), channels: new Map(), usedToday: new Map() }
   const [marks, rows, now] = await Promise.all([
     tx`SELECT day::text AS day FROM stock_usage_marks
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day BETWEEN ${from}::date AND ${to}::date`,
-    tx`SELECT item_id, day::text AS day, qty_base::float8 AS qty FROM stock_usage_days
+    tx`SELECT item_id, day::text AS day, qty_base::float8 AS qty, channels FROM stock_usage_days
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND item_id = ANY(${itemIds}::uuid[])
           AND day BETWEEN ${from}::date AND ${to}::date`,
     tx`SELECT item_id, qty_base::float8 AS qty FROM stock_usage_days
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND item_id = ANY(${itemIds}::uuid[]) AND day = ${today}::date`,
   ])
-  const usage = new Map()
+  const usage = new Map(), channels = new Map()
   for (const r of rows) {
-    if (!usage.has(r.item_id)) usage.set(r.item_id, {})
+    if (!usage.has(r.item_id)) { usage.set(r.item_id, {}); channels.set(r.item_id, {}) }
     usage.get(r.item_id)[r.day] = r.qty
+    channels.get(r.item_id)[r.day] = r.channels || {}
   }
-  return { marked: marks.map(m => m.day), usage, usedToday: new Map(now.map(r => [r.item_id, r.qty])) }
+  return { marked: marks.map(m => m.day), usage, channels, usedToday: new Map(now.map(r => [r.item_id, r.qty])) }
 }
 
 /**
@@ -103,37 +116,86 @@ export async function bookingRows(tx, tenantId, venueId, from, to, { timezone, d
  * from the venue's bookings that aren't cancelled (bookingRows()), by trading
  * day. The usual counts only the weeks the venue was already taking bookings:
  * since its first booking was made (any booking, cancelled too, for any day).
+ * closed: past days the venue was closed, which say nothing about the usual.
  */
-export async function loadCovers(tx, tenantId, venueId, days, { timezone, day_starts_at, now }) {
+export async function loadCovers(tx, tenantId, venueId, days, { timezone, day_starts_at, now, closed = new Set() }) {
   if (!days.length) return new Map()
   const first = addDays(days[0], -7 * FORECAST_WEEKS), last = days[days.length - 1]
   const [rows, [started]] = await Promise.all([
     bookingRows(tx, tenantId, venueId, first, last, { timezone, day_starts_at }),
     tx`SELECT min(created_at) AS since FROM bookings WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
   ])
-  return bookedCovers(rows.filter(b => b.status !== 'cancelled'), { days, now, since: started?.since ?? null })
+  return bookedCovers(rows.filter(b => b.status !== 'cancelled'), {
+    days, now, since: started?.since ?? null,
+    compareDays: day => Array.from({ length: FORECAST_WEEKS }, (_, i) => addDays(day, -7 * (i + 1))).filter(d => !closed.has(d)),
+  })
 }
 
 /**
- * What placed orders bring the items before a day: purchase orders to send
- * or sent at the venue (not received) whose delivery day is before `before`
- * (late ones count: they are still coming), in each item's base unit, lines
- * of another unit left out (as on hand reads deliveries), a restaurant
- * order's own purchase orders left out.
+ * What is on its way to the venue for the items, each with the day it
+ * arrives, in the item's base unit: placed purchase orders to send or sent
+ * there and not received, on their delivery day (late ones too: they are
+ * still coming; lines of another unit left out, as on hand reads
+ * deliveries), and transfers sent to it not all received yet (day null: on
+ * the road now). A restaurant order's own purchase orders are left out.
+ * arrivingBefore() (shared/forecast.js) says what comes in time: the
+ * suggested order and the order form's up to par both read this.
+ * -> Map item -> [{ day, qty, from: 'order' | 'transfer' }]
  */
-export async function onOrderBefore(tx, tenantId, venueId, itemIds, before, { exceptOrderId = null } = {}) {
+export async function loadIncoming(tx, tenantId, venueId, itemIds, { exceptOrderId = null } = {}) {
   if (!itemIds.length) return new Map()
-  const rows = await tx`
-    SELECT pl.item_id, sum(pl.qty * pl.pack_base_qty)::float8 AS qty
+  const [orders, transfers] = await Promise.all([
+    tx`
+    SELECT pl.item_id, po.delivery_date::text AS day, sum(pl.qty * pl.pack_base_qty)::float8 AS qty
       FROM purchase_order_lines pl
       JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
       JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
      WHERE pl.tenant_id = ${tenantId} AND po.venue_id = ${venueId} AND po.status IN ('to_send', 'sent') AND NOT po.no_order
        AND pl.item_id = ANY(${itemIds}::uuid[]) AND pl.qty > 0 AND pl.pack_base_qty > 0 AND pl.base_unit = i.base_unit
-       AND po.delivery_date < ${before}::date
        AND (${exceptOrderId}::uuid IS NULL OR po.supply_order_id IS DISTINCT FROM ${exceptOrderId}::uuid)
-     GROUP BY pl.item_id`
-  return new Map(rows.map(r => [r.item_id, round4(r.qty)]))
+     GROUP BY pl.item_id, po.delivery_date`,
+    tx`
+    SELECT l.item_id, sum(GREATEST(l.qty_base - COALESCE((
+             SELECT sum(rl.qty_base) FROM stock_transfer_receipt_lines rl WHERE rl.line_id = l.id AND rl.tenant_id = l.tenant_id), 0), 0))::float8 AS qty
+      FROM stock_transfer_lines l
+      JOIN stock_transfers t ON t.id = l.transfer_id AND t.tenant_id = l.tenant_id
+     WHERE l.tenant_id = ${tenantId} AND t.to_venue_id = ${venueId} AND t.status = 'sent' AND l.item_id = ANY(${itemIds}::uuid[])
+     GROUP BY l.item_id`,
+  ])
+  const out = new Map()
+  const add = (id, x) => { if (x.qty > 0) out.set(id, [...(out.get(id) || []), x]) }
+  for (const r of orders) add(r.item_id, { day: r.day, qty: round4(r.qty), from: 'order' })
+  for (const r of transfers) add(r.item_id, { day: null, qty: round4(r.qty), from: 'transfer' })
+  return out
+}
+
+/** Waste and transfers out of the items on some trading days (otherUse()'s moves): Map item -> [{ day, kind, qty_base }]. */
+export async function loadOtherMoves(tx, tenantId, venueId, itemIds, days, { timezone, day_starts_at }) {
+  if (!itemIds.length || !days.length) return new Map()
+  const from = new Date(Date.parse(days[0] + 'T00:00:00Z') - 86400000), to = new Date(Date.parse(days[days.length - 1] + 'T00:00:00Z') + 3 * 86400000)
+  const wanted = new Set(days)
+  const moves = await loadStockMoves(tx, tenantId, { venueIds: [venueId], itemIds, from, to, kinds: ['waste', 'transfer'] })
+  // A transfer cancelled after it went came back (its transfer_in here has the same document): it was no use.
+  const backOf = m => m.source?.id + '|' + m.item_id
+  const cameBack = new Map()
+  for (const m of moves) if (m.kind === 'transfer_in') cameBack.set(backOf(m), (cameBack.get(backOf(m)) || 0) + m.qty_base)
+  const out = new Map()
+  for (const m of moves) {
+    if (!OTHER_USE_KINDS.includes(m.kind)) continue
+    const day = venueTradingDay({ timezone, day_starts_at }, new Date(m.at))
+    if (wanted.has(day)) out.set(m.item_id, [...(out.get(m.item_id) || []), { day, kind: m.kind, qty_base: m.kind === 'transfer_out' ? m.qty_base + (cameBack.get(backOf(m)) || 0) : m.qty_base }])
+  }
+  return out
+}
+
+/** Those of some days that a dated closure or a day's own opening times say about (not the weekly schedule). -> Set of days */
+async function datedClosures(tx, tenantId, venueId, days) {
+  if (!days.length) return new Set()
+  const rows = await tx`
+    SELECT d::text AS day FROM unnest(${days}::date[]) AS d
+     WHERE EXISTS (SELECT 1 FROM schedule_exceptions e WHERE e.tenant_id = ${tenantId} AND e.venue_id = ${venueId} AND d BETWEEN e.date_from AND e.date_to)
+        OR EXISTS (SELECT 1 FROM schedule_date_overrides o WHERE o.tenant_id = ${tenantId} AND o.venue_id = ${venueId} AND o.override_date = d)`
+  return new Set(rows.map(r => r.day))
 }
 
 /** Each item's par at the venue: the highest on the venue's active order lists (as the Stock page reads it). */
@@ -158,7 +220,8 @@ export async function venuePars(tx, tenantId, venueId, itemIds) {
  * and has to last until the delivery after it. orderId: a restaurant order
  * whose own purchase orders aren't on order for it.
  * -> { supplier_id, supplier_name, today, next_delivery, after, window: { from, to, days },
- *      buffer_pct, covers: [{ day, pct, words }], lines: [...] }
+ *      buffer_pct, covers: [{ day, pct, words }] (booked against the usual, on days worked from covers),
+ *      outlook: [{ day, pct, words, closed }] (the sales forecast against the usual: shares, no pounds), lines: [...] }
  */
 export async function suggestFor(tx, tenantId, { venue, supplier, items, deliveryDate = null, orderId = null, now = new Date() }) {
   const { today, timezone, day_starts_at } = await venueToday(tx, tenantId, venue.id, now)
@@ -166,36 +229,65 @@ export async function suggestFor(tx, tenantId, { venue, supplier, items, deliver
   const after = deliveryAfter(supplier, next)
   const days = windowDays(today, after)
   const ids = items.map(i => i.item_id)
-  const [history, covers, hand, onOrder, buffer] = await Promise.all([
+  const back = historyDays(today)
+  const [history, sales, open, hand, incoming, buffer, others] = await Promise.all([
     loadHistory(tx, tenantId, venue.id, ids, today),
-    loadCovers(tx, tenantId, venue.id, days, { timezone, day_starts_at, now }),
+    salesOutlookFor(tx, tenantId, { venueId: venue.id, days, from: back[0], to: back[back.length - 1], now }),
+    openDatesOrNull(tx, tenantId, venue.id, days),
     ids.length ? loadStockOnHand(tx, tenantId, { venueIds: [venue.id], itemIds: ids }) : [],
-    onOrderBefore(tx, tenantId, venue.id, ids, after, { exceptOrderId: orderId }),
+    loadIncoming(tx, tenantId, venue.id, ids, { exceptOrderId: orderId }),
     loadBuffer(tx, tenantId),
+    loadOtherMoves(tx, tenantId, venue.id, ids, back, { timezone, day_starts_at }),
   ])
+  // A past day that sold nothing on any channel was closed (the sales forecast's rule), once the venue
+  // has sold anything in those weeks: it is no history. Closed ahead is what the opening times say now.
+  const real = new Set(sales.traded)
+  const traded = d => real.has(d)
+  const closed = new Set(back.some(traded) ? back.filter(d => !traded(d)) : [])
+  const marked = history.marked.filter(d => !closed.has(d))
+  const openSet = open ? new Set(open) : null
+  // The opening times are the booking schedule's: a weekday switched off there that sold in those weeks
+  // (takeaway, the till) isn't closed. A date closed on purpose is, whatever its weekday did.
+  const soldOn = new Set(back.filter(traded).map(weekdayOf))
+  const doubtful = openSet ? days.filter(d => !openSet.has(d) && soldOn.has(weekdayOf(d))) : []
+  const onPurpose = await datedClosures(tx, tenantId, venue.id, doubtful)
+  for (const d of doubtful) if (!onPurpose.has(d)) openSet.add(d)
+  const outlook = new Map(days.map(d => {
+    const isClosed = openSet ? !openSet.has(d) : !!sales.ahead[d]?.closed
+    // A run kept before the opening times changed had the day closed: covers stand for it.
+    return [d, isClosed ? { closed: true } : sales.ahead[d]?.closed ? null : sales.ahead[d]]
+  }))
+  const covers = await loadCovers(tx, tenantId, venue.id, days, { timezone, day_starts_at, now, closed })
+  const whole = { marked, sales: sales.sold, today }
   const handOf = new Map(hand.map(h => [h.item_id, h.on_hand]))
   const lines = items.map(it => {
+    const own = { ...whole, usage: history.usage.get(it.item_id) || {}, channels: history.channels.get(it.item_id) || {} }
     const forecast = forecastUsage({
-      history: { marked: history.marked, usage: history.usage.get(it.item_id) || {} },
-      days: days.map(d => ({ day: d, covers: covers.get(d) || null, used: d === today ? history.usedToday.get(it.item_id) ?? 0 : null })),
+      history: own,
+      other: otherUse(others.get(it.item_id), own),
+      days: days.map(d => ({ day: d, covers: covers.get(d) || null, sales: outlook.get(d) || null, used: d === today ? history.usedToday.get(it.item_id) ?? 0 : null })),
       unit: it.base_unit, todayDay: today,
     })
-    const stock = { on_hand: handOf.get(it.item_id) ?? null, on_order: onOrder.get(it.item_id) || 0 }
+    const coming = arrivingBefore(incoming.get(it.item_id), after)
+    const stock = { on_hand: handOf.get(it.item_id) ?? null, on_order: coming.in_time, later: coming.later }
     const s = suggestedOrder({ forecast, par_base: it.par_base ?? null, stock, quote: it.quote, buffer_pct: buffer, unit: it.base_unit, after })
     return {
       item_id: it.item_id, name: it.name, base_unit: it.base_unit, par_base: it.par_base ?? null,
       quote_id: it.quote?.id ?? null, pack_label: it.quote ? it.quote.pack_label || packLabel(it.quote) : null,
       ...s,
-      days: forecast.days.map(d => ({ day: d.day, usual: d.usual, how: d.how, covers_pct: d.covers_pct, qty: d.qty, used: d.used, rest: d.rest })),
+      days: forecast.days.map(d => ({ day: d.day, usual: d.usual, how: d.how, from: d.from, covers_pct: d.covers_pct, sales_pct: d.sales_pct, qty: d.qty, used: d.used, rest: d.rest })),
     }
   })
+  const out = new Map(days.map(d => [d, salesOutlook(whole, d, outlook.get(d))]))
   return {
     supplier_id: supplier.id, supplier_name: supplier.name, today, next_delivery: next, after,
     window: { from: today, to: after, days }, buffer_pct: buffer,
+    // Covers are said only for days worked from them: the sales forecast has the bookings in it already.
     covers: days.map(d => {
-      const f = coversFactor(covers.get(d) || {})
+      const f = out.get(d).pct != null || out.get(d).closed ? { pct: null, words: null } : coversFactor(covers.get(d) || {})
       return { day: d, pct: f.pct, words: f.words }
     }),
+    outlook: days.map(d => ({ day: d, ...out.get(d) })),
     lines,
   }
 }

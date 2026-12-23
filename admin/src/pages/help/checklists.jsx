@@ -21,7 +21,7 @@ export function Section() {
       <DataTable
         head={['Tab', 'What it is']}
         rows={[
-          ['To do', 'The venue\'s checklists for the day, by who does them. Tap one to open it and tick its jobs, or tap Tick all. Each tick saves at once. Ticking the last one marks it Done, with who did it and when.'],
+          ['To do', 'The venue\'s checklists for the day, by who does them. Tap one to open it and tick its jobs, or tap Tick all. Each tick saves at once, so Close only closes it. Ticking the last one marks it Done, with who did it and when.'],
           ['Set up', 'For people with Manage. New checklist asks its name, how often it is done and who does it, then its tasks: add them one at a time or paste a whole list. Tap a checklist to change it; drag checklists and tasks into the order staff see.'],
         ]}
       />
@@ -31,10 +31,17 @@ export function Section() {
         checklist stays on To do and can be ticked all week or month. <strong>Best done by</strong> is a reminder of the
         day, not a limit.
       </P>
+      <H3>More than one person, or past midnight</H3>
+      <P>
+        Two people can tick the same checklist at once: each tick is kept on its own, so nobody undoes anybody
+        else&apos;s. If a tick can&apos;t be saved, the box goes back to how it was and a line says which one: tick it
+        again. A checklist you started before midnight stays on its day until you finish. A line on the page says a new
+        day has begun, with a button to go to it.
+      </P>
       <H3>Made a mistake? Untick it</H3>
       <P>
         Untick any job and the checklist goes back to not done; tick it again to finish it. If <strong>Tick all</strong>{' '}
-        was tapped by mistake on the H&amp;S Dashboard, tap <strong>All done</strong> at the top of the widget, then{' '}
+        was tapped by mistake on the H&amp;S Dashboard, tap <strong>All done</strong> at the top of the card, then{' '}
         <strong>Untick all</strong>.
       </P>
       <H3>Closed days (H&amp;S settings)</H3>

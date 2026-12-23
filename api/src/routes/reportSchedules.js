@@ -58,7 +58,7 @@ import { newPushSecret } from '../services/webPush.js'
 import { pdfAvailable } from '../services/pdfBrowser.js'
 import { viaPepper } from './reports.js'
 import { normaliseReport, resolveParams, venueScope } from '../../../shared/reports/spec.js'
-import { paramInputs, paramWords, valueName, valueType } from '../../../shared/reports/build.js'
+import { inputLabel, paramInputs, paramWords, valueName, valueType } from '../../../shared/reports/build.js'
 import { NUMERIC_TYPES } from '../../../shared/reports/format.js'
 import { periodName } from '../../../shared/reports/period.js'
 import {
@@ -164,11 +164,12 @@ async function visibleRow(p, sid) {
 // order, anything else as the report's filter says it.
 function choicesOf(spec, given, { catalogue, venues }) {
   const resolved = resolveParams(spec, given)
-  const inputs = new Map(paramInputs(catalogue, spec).map(x => [x.key, x]))
+  const asked = paramInputs(catalogue, spec)
+  const inputs = new Map(asked.map(x => [x.key, x]))
   return (spec.params || []).map(prm => {
     const value = resolved[prm.key]
     const input = inputs.get(prm.key)
-    const label = input?.label || prm.label || (prm.type === 'period' ? 'Period' : prm.type === 'venues' ? 'Venues' : humanKey(prm.key))
+    const label = (input && inputLabel(asked, input)) || prm.label || (prm.type === 'period' ? 'Period' : prm.type === 'venues' ? 'Venues' : humanKey(prm.key))
     let text = ''
     if (prm.type === 'period') text = (value ? periodName(value) : '') || 'Any time'
     else if (prm.type === 'venues') {

@@ -83,7 +83,7 @@ function PageRow({ page, ctx }) {
               To delete it, move or delete the pages inside first.
             </span>
           ) : (
-            <ConfirmDelete big label={'Delete ' + (page.title || page.slug)} disabled={ctx.deleting}
+            <ConfirmDelete label={'Delete ' + (page.title || page.slug)} disabled={ctx.deleting}
               message="Links to it will go nowhere; the check lists them before you publish."
               onConfirm={() => ctx.onDelete(page)} />
           ))}

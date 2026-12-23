@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import {
-  DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors,
+  DndContext, closestCenter, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors,
 } from '@dnd-kit/core'
 import {
-  SortableContext, verticalListSortingStrategy, useSortable, arrayMove,
+  SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable, arrayMove,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical } from 'lucide-react'
@@ -16,7 +16,7 @@ function SortableRow({ id, children }) {
   return (
     <div ref={setNodeRef} style={style} className="flex items-center gap-2 px-2 py-1.5 bg-background">
       <button type="button" {...attributes} {...listeners} aria-label="Drag to reorder"
-        className="w-11 h-11 office:w-12 office:h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-manipulation">
+        className="w-12 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-manipulation">
         <GripVertical className="w-4 h-4" />
       </button>
       <div className="flex-1 min-w-0">{children}</div>
@@ -32,6 +32,7 @@ export function SortableRows({ items, onReorder, renderItem, locked = false }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),   // Space, the arrows, Space
   )
   function handleDragEnd({ active, over }) {
     if (!over || active.id === over.id) return

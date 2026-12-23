@@ -37,6 +37,7 @@
  "areas": {
   "bookings": {
    "paths": [
+    "api/test/bookings-test-data-words.test.mjs",
     "admin/src/components/bookings/**",
     "admin/src/components/orders/ScheduleEditor.jsx",
     "admin/src/components/widget/**",
@@ -108,6 +109,7 @@
     "shared/test/deposits.test.mjs"
    ],
    "public": [
+    "admin/src/components/bookings/testDataWords.js",
     "admin/src/components/bookings/venueTime.js",
     "admin/src/components/bookings/BookingDrawer.jsx",
     "admin/src/components/bookings/NewBookingModal.jsx",
@@ -220,6 +222,14 @@
   },
   "core": {
    "paths": [
+    "admin/src/components/platform/feedbackWords.js",
+    "admin/src/components/platform/parts.jsx",
+    "admin/src/components/platform/platformWords.js",
+    "admin/src/components/team/**",
+    "admin/src/components/venues/**",
+    "api/test/core-feedback-words.test.mjs",
+    "api/test/core-office-pages.test.mjs",
+    "api/test/core-platform-words.test.mjs",
     "admin/.dtest/**",
     "admin/.env.example",
     "admin/index.html",
@@ -318,6 +328,8 @@
     "scripts/ensure-secrets-key.sh"
    ],
    "public": [
+    "admin/src/components/platform/parts.jsx",
+    "admin/src/components/platform/platformWords.js",
     "admin/src/components/SharedDevice.jsx"
    ]
   },
@@ -360,6 +372,7 @@
   },
   "emails": {
    "paths": [
+    "api/test/emails-page-words.test.mjs",
     "admin/src/components/emails/**",
     "admin/src/pages/EmailMonitoring.jsx",
     "admin/src/pages/EmailTemplates.jsx",
@@ -381,6 +394,7 @@
     "shared/test/email*.test.mjs"
    ],
    "public": [
+    "admin/src/components/emails/sentWords.js",
     "api/src/services/emailSvc.js",
     "api/src/services/guestEmails.js",
     "shared/emailDesign.js",
@@ -426,6 +440,8 @@
   },
   "hs": {
    "paths": [
+    "api/test/hs-old-records-words.test.mjs",
+    "api/test/hs-reading-range.test.mjs",
     "api/test/hs-office-pages.test.mjs",
     "api/test/food-safety-range.test.mjs",
     "admin/src/components/checklists/**",
@@ -454,9 +470,12 @@
     "api/src/services/cookingItems.js",
     "api/src/services/hsTestDataSvc.js",
     "api/src/services/legacyImportSvc.js",
+    "api/src/services/readingRange.js",
+    "api/test/hs-reading-range.test.mjs",
     "api/src/utils/checklistPeriod.js"
    ],
    "public": [
+    "admin/src/components/foodSafety/oldRecordsWords.js",
     "admin/src/components/checklists/shared.jsx",
     "admin/src/components/foodSafety/shared.jsx",
     "admin/src/components/hsActionLog/shared.jsx",
@@ -771,6 +790,7 @@
     "api/test/local-info-delete.test.mjs",
     "api/test/local-info-flags.test.mjs",
     "api/test/local-info-merge.test.mjs",
+    "api/test/local-info-page-words.test.mjs",
     "api/test/local-info.test.mjs",
     "shared/localInfo.js",
     "shared/test/localInfo.test.mjs"
@@ -892,6 +912,7 @@
     "api/test/menu-print-designs.test.mjs",
     "api/test/menu-times.test.mjs",
     "api/test/menus-remove-asks.test.mjs",
+    "api/test/menus-tag-codes.test.mjs",
     "api/test/variant-group-copy.test.mjs",
     "pos/src/components/MenusModal.jsx",
     "pos/src/lib/tillMenus.js",
@@ -909,6 +930,7 @@
     "shared/test/dealOptions.test.mjs",
     "shared/test/menuAssist.test.mjs",
     "shared/test/menuDiff.test.mjs",
+    "shared/test/menuTags.test.mjs",
     "shared/test/menuLayout.test.mjs",
     "shared/test/menuTimes.test.mjs",
     "shared/test/printGrid.test.mjs"
@@ -934,6 +956,8 @@
   },
   "ordering": {
    "paths": [
+    "admin/src/components/orders/setupWords.js",
+    "api/test/ordering-setup-words.test.mjs",
     "admin/src/components/orders/orderWords.js",
     "admin/src/components/orders/promotionWords.js",
     "api/test/ordering-office-pages.test.mjs",
@@ -997,6 +1021,8 @@
   },
   "pepper": {
    "paths": [
+    "api/test/pepper-new-venue-words.test.mjs",
+    "api/test/pepper-pages-words.test.mjs",
     "admin/src/components/ai/**",
     "admin/src/components/brand/**",
     "admin/src/components/forms/**",
@@ -1203,6 +1229,7 @@
     "api/test/purchasing-no-order.test.mjs",
     "api/test/purchasing-returns.test.mjs",
     "api/test/purchasing-stock.test.mjs",
+    "api/test/purchasing-suggest-placed.test.mjs",
     "shared/procurement.js",
     "shared/returns.js",
     "shared/test/procurement.test.mjs",
@@ -1344,6 +1371,8 @@
     "api/test/pepper-help-briefing.test.mjs",
     "api/test/reports-also.test.mjs",
     "api/test/reports-api.test.mjs",
+    "api/test/reports-builder-words.test.mjs",
+    "api/test/reports-page-words.test.mjs",
     "api/test/reports-areas.test.mjs",
     "api/test/reports-bookings.test.mjs",
     "api/test/reports-build.test.mjs",
@@ -1526,6 +1555,9 @@
   },
   "shell": {
    "paths": [
+    "admin/src/components/side-menu/**",
+    "api/test/shell-nav-loop.test.mjs",
+    "api/test/shell-side-menu-words.test.mjs",
     "admin/public/mobile-apple-touch-icon.png",
     "admin/public/mobile-icon.svg",
     "admin/public/mobile-pwa-192.png",
@@ -1727,13 +1759,16 @@
     "api/src/services/stockSvc.js",
     "api/src/services/stockUsageSvc.js",
     "api/src/services/stockVarianceSvc.js",
+    "api/src/services/stockWasteEvents.js",
     "api/test/stock-*.test.mjs",
     "shared/foodCost.js",
     "shared/forecast.js",
+    "shared/drinks.js",
     "shared/stock.js",
     "shared/stockItems.js",
     "shared/test/foodCost.test.mjs",
     "shared/test/forecast.test.mjs",
+    "shared/test/drinks.test.mjs",
     "shared/test/stock.test.mjs",
     "shared/test/stockUsage.test.mjs",
     "shared/test/stockWaste.test.mjs",
@@ -1752,6 +1787,7 @@
     "api/src/services/stockSvc.js",
     "api/src/services/stockUsageSvc.js",
     "api/src/services/stockVarianceSvc.js",
+    "shared/drinks.js",
     "shared/foodCost.js",
     "shared/forecast.js",
     "shared/nav/stock.js",

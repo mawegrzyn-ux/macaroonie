@@ -19,7 +19,7 @@ const ROUND = { 1: '1p', 5: '5p', 10: '10p', 50: '50p', 100: '£1' }
 /** What the filling rules do, in a line. */
 export function fillSays(s) {
   const pct = Number(s.price_uplift_pct) || 0
-  const price = 'Menu price' + (pct ? ' plus ' + pct + '%' : '') + (pct && Number(s.price_round_pence) > 1 ? ', rounded ' + (s.price_round_mode === 'nearest' ? 'to the nearest ' : 'up to ') + ROUND[s.price_round_pence] : '')
+  const price = 'Menu price' + (pct ? ' plus ' + pct + '%' : '') + (Number(s.price_round_pence) > 1 ? ', rounded ' + (s.price_round_mode === 'nearest' ? 'to the nearest ' : 'up to ') + ROUND[s.price_round_pence] : '')
   const on = FILL_FIELDS.filter(f => s.fill?.[f.key])
   if (!on.length) return 'Nothing is filled in from the menu.'
   const rest = on.filter(f => f.key !== 'delivery_price').map(f => (f.key === 'tax_rate' ? 'VAT' : f.label.charAt(0).toLowerCase() + f.label.slice(1)))

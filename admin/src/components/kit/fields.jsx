@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
+import { numberTyped } from './rules'
 import { cn, openPicker } from '@/lib/utils'
 
 /** The classes of a one-line box, a list and, with h-auto py-2, a text area. */
-export const inputCls = 'h-[var(--control-h,2.75rem)] w-full rounded-lg border bg-background px-3 text-sm touch-manipulation disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-primary/40'
+export const inputCls = 'h-[var(--control-h,3rem)] w-full rounded-lg border bg-background px-3 text-sm touch-manipulation disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-primary/40'
 
 /**
  * A labelled form row. Pass `group` when the row holds buttons (choices,
@@ -44,11 +45,9 @@ export function NumberBox({ value, onChange, decimals = 0, min = 0, max = 1e9, c
     <input inputMode={decimals ? 'decimal' : 'numeric'} value={text} aria-label={ariaLabel} placeholder={placeholder}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onChange={e => {
-        const t = e.target.value.replace(decimals ? /[^0-9.]/g : /[^0-9]/g, '')
-        setText(t)
-        if (t === '') return onChange(null)
-        const n = Number(t)
-        if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, decimals ? Math.round(n * 10 ** decimals) / 10 ** decimals : Math.round(n))))
+        const t = numberTyped(e.target.value, { decimals, min, max })
+        setText(t.text)
+        if (t.value !== undefined) onChange(t.value)
       }}
       className={cn(inputCls, 'w-24 tabular-nums', className)} />
   )
@@ -58,14 +57,14 @@ export function NumberBox({ value, onChange, decimals = 0, min = 0, max = 1e9, c
  * Date as a styled button over an invisible date input (design rule 10).
  * `text` replaces the date shown (e.g. a week's name).
  */
-export function DateButton({ value, onChange, min, max, label = 'Date', placeholder = 'Pick a date', text, dateFormat = 'EEE d MMM yyyy', className, iconClassName = 'text-muted-foreground' }) {
+export function DateButton({ value, onChange, min, max, label = 'Date', placeholder = 'Pick a date', text, dateFormat = 'EEE d MMM yyyy', className, iconClassName = 'text-muted-foreground', disabled, testid }) {
   return (
-    <span className={cn('relative inline-flex items-center gap-2 h-[var(--control-h,2.75rem)] px-3 rounded-lg border bg-background text-sm touch-manipulation', className)}>
+    <span className={cn('relative inline-flex items-center gap-2 h-[var(--control-h,3rem)] px-3 rounded-lg border bg-background text-sm touch-manipulation', disabled && 'opacity-60', className)}>
       <CalendarDays className={cn('w-4 h-4 shrink-0', iconClassName)} />
       <span className={cn('tabular-nums truncate', !value && !text && 'text-muted-foreground')}>
         {text ?? (value ? format(parseISO(String(value).slice(0, 10)), dateFormat) : placeholder)}
       </span>
-      <input type="date" value={value || ''} min={min} max={max} aria-label={label} onClick={openPicker}
+      <input type="date" value={value || ''} min={min} max={max} aria-label={label} disabled={disabled} data-testid={testid} onClick={openPicker}
         onChange={e => e.target.value && onChange(e.target.value)}
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
     </span>

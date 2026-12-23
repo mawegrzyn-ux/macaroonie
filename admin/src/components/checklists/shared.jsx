@@ -1,9 +1,9 @@
 // src/components/checklists/shared.jsx
 //
-// Pieces shared between the Checklists page's own "Today" tab and the
-// H&S Dashboard's checklist widget — both need the exact same
-// tick-and-save panel for a single checklist occurrence, so it lives
-// here once rather than being copied.
+// Pieces shared between the Checklists page's To do tab, the H&S Dashboard's
+// checklist widget and the form sheet: all need the exact same tick-and-save
+// panel for a single checklist occurrence, so it lives here once rather than
+// being copied.
 
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
 import { Btn, ErrorNote, Note, errorText, inputCls } from '@/components/kit'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
+import { shownTicks } from './checklistWords'
 
 const NOTES_AUTOSAVE_DEBOUNCE_MS = 800
 
@@ -39,7 +40,14 @@ export function periodLabel(frequency, periodStart) {
 // `onStateChange({ isCompleted, isPending, tickAll, untickAll })` and
 // renders a compact action there. Without `hideHeader`, the Tick all
 // button sits above the list and `onStateChange` is unused.
-export function ChecklistRunPanel({ template, date, hideHeader = false, onStateChange }) {
+//
+// What is tapped or typed belongs to one checklist on one day: another day
+// starts afresh, after what was typed here is sent.
+export function ChecklistRunPanel(props) {
+  return <Run key={props.template.id + ':' + props.date} {...props} />
+}
+
+function Run({ template, date, hideHeader = false, onStateChange }) {
   const api = useApi()
   const qc = useQueryClient()
   // Checklists = View: ticks and notes are shown, nothing can be changed.
@@ -47,67 +55,60 @@ export function ChecklistRunPanel({ template, date, hideHeader = false, onStateC
   const readOnly = !usePermission('checklists').canUse
   // In a form sheet: what was saved, for the chat's summary (components/forms/fill.jsx).
   const fill = useFormFill()
-  const [checks, setChecks] = useState({})
-  const [notes, setNotes] = useState('')
-  const notesTimerRef = useRef(null)
+  // Only what was done here and isn't kept yet: everything else on screen is
+  // the list as the server has it, so somebody else's tick shows, and stays.
+  const [tapped, setTapped] = useState({})     // task id -> ticked or not
+  const [typed, setTyped] = useState(null)     // the notes as typed here, or null
+  const [lost, setLost] = useState(null)       // what a save that failed held, in words
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['checklist-instance', template.id, date],
     queryFn: () => api.get(`/checklists/instance?template_id=${template.id}&date=${date}`),
   })
-
-  // Keyed on period_start + instance id rather than the whole `data`
-  // object: a background refetch of the SAME period (triggered by our own
-  // autosave invalidation below) must not clobber an in-flight local edit
-  // the operator just made while that refetch was in transit. Genuinely
-  // switching to a different period (or an instance being created by the
-  // very first save) still re-syncs correctly since one of these changes.
-  useEffect(() => {
-    if (!data) return
-    const initial = {}
-    for (const it of data.items) {
-      initial[it.id] = data.item_values[it.id]?.checked ?? false
-    }
-    setChecks(initial)
-    setNotes(data.instance?.notes ?? '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.period_start, data?.instance?.id])
-
-  useEffect(() => () => { if (notesTimerRef.current) clearTimeout(notesTimerRef.current) }, [])
+  const items = data?.items ?? []
+  const checks = shownTicks(items, data?.item_values ?? {}, tapped)
+  const notes = typed ?? data?.instance?.notes ?? ''
 
   // Deliberately invalidates every cached DATE for this template, not just
   // the one just saved — a weekly/monthly instance is shared across many
   // calendar dates (all mapping to the same period_start server-side), so
   // saving on one date must not leave another already-visited date in the
   // same week/month showing stale, pre-save tick state.
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ['checklist-instance', template.id] })
-    qc.invalidateQueries({ queryKey: ['checklists-due'] })
-    qc.invalidateQueries({ queryKey: ['dashboard-hs-status-today'] })
-    qc.invalidateQueries({ queryKey: ['dashboard-hs-status-week'] })
+  const refresh = () => {
+    for (const key of ['checklists-due', 'dashboard-hs-status-today', 'dashboard-hs-status-week']) qc.invalidateQueries({ queryKey: [key] })
+    return qc.invalidateQueries({ queryKey: ['checklist-instance', template.id] })
   }
 
-  function buildBody(checksOverride, notesOverride) {
-    const c = checksOverride ?? checks
-    const n = notesOverride ?? notes
-    return {
-      template_id: template.id,
-      date,
-      items: (data?.items ?? []).map(it => ({ template_item_id: it.id, checked: !!c[it.id] })),
-      notes: (n ?? '').trim() || null,
-    }
-  }
-
+  // ticks: { task id: ticked }, notes: the words; only what changed is sent.
+  // One at a time (scope), so an untick can't overtake the tick before it.
+  const left = useRef(0)         // saves not back yet
+  const reads = useRef(0)
+  const waiting = useRef(null)   // notes not sent yet
   const save = useMutation({
-    mutationFn: ({ checksOverride, notesOverride } = {}) =>
-      api.put('/checklists/instance', buildBody(checksOverride, notesOverride)),
-    onSuccess: (_, vars) => {
-      invalidate()
-      const c = vars?.checksOverride ?? checks
-      const items = data?.items ?? []
-      fill?.saved(template.name + ': ' + items.filter(it => c[it.id]).length + ' of ' + items.length + ' ticked', 'checklist')
+    scope: { id: 'checklist:' + template.id },
+    onMutate: () => { left.current++; setLost(null) },
+    mutationFn: ({ ticks = {}, notes: words }) => api.put('/checklists/instance', {
+      template_id: template.id, date,
+      items: Object.entries(ticks).map(([id, checked]) => ({ template_item_id: id, checked })),
+      ...(words === undefined ? {} : { notes: words.trim() || null }),
+    }),
+    onSuccess: () => fill?.saved(template.name + ': ' + items.filter(it => checks[it.id]).length + ' of ' + items.length + ' ticked', 'checklist'),
+    onError: (failed, { ticks = {}, notes: words }) => {
+      const ids = Object.keys(ticks)
+      setLost((words !== undefined ? "The notes weren't saved. "
+        : ids.length > 1 ? ids.length + " ticks weren't saved. " : '"' + items.find(it => it.id === ids[0])?.label + "\" wasn't saved. ") + errorText(failed))
+      // Sent again on leaving the box or closing the list.
+      if (words !== undefined) waiting.current ??= words
     },
+    onSettled: () => { left.current--; readAgain() },
   })
+  // Once the last save is back and the list is read again, it is the truth: a
+  // tick that wasn't kept goes back to how it was.
+  async function readAgain() {
+    const mine = ++reads.current
+    await refresh()
+    if (!left.current && mine === reads.current) setTapped({})
+  }
 
   // Pepper's ticks (open_form's checklist values): the task is marked, not
   // ticked, until the person presses OK or ticks it themselves (both save).
@@ -117,47 +118,53 @@ export function ChecklistRunPanel({ template, date, hideHeader = false, onStateC
   // Pepper's notes show in an empty box, marked, until OK saves them or the person types.
   const pepperNotes = !readOnly && fill?.values?.notes && fill.filled('notes') && !notes ? fill.values.notes : null
 
+  function tick(ticks) {
+    if (!Object.keys(ticks).length) return
+    setTapped(t => ({ ...t, ...ticks }))
+    save.mutate({ ticks })
+  }
   function toggleCheck(itemId, checked) {
     // Ticking a task Pepper marked is the person's own tick: the mark goes and it saves.
     if (pepperTick(itemId)) fill.clear('ticked:' + itemId)
-    const nextChecks = { ...checks, [itemId]: checked }
-    setChecks(nextChecks)
-    save.mutate({ checksOverride: nextChecks })
+    tick({ [itemId]: checked })
   }
+  const setAll = checked => tick(Object.fromEntries(items.filter(it => checks[it.id] !== checked).map(it => [it.id, checked])))
 
-  function setAll(checked) {
-    const nextChecks = Object.fromEntries((data?.items ?? []).map(it => [it.id, checked]))
-    setChecks(nextChecks)
-    save.mutate({ checksOverride: nextChecks })
-  }
-
-  function handleNotesChange(value) {
-    setNotes(value)
-    if (notesTimerRef.current) clearTimeout(notesTimerRef.current)
-    notesTimerRef.current = setTimeout(() => {
-      save.mutate({ notesOverride: value })
-    }, NOTES_AUTOSAVE_DEBOUNCE_MS)
-  }
-
+  // Notes go a moment after the last letter, on leaving the box, and when the
+  // list closes with some still waiting.
+  const timer = useRef(null)
   function flushNotes() {
-    if (notesTimerRef.current) { clearTimeout(notesTimerRef.current); notesTimerRef.current = null }
-    save.mutate({ notesOverride: notes })
+    clearTimeout(timer.current)
+    const words = waiting.current
+    waiting.current = null
+    if (words !== null) save.mutate({ notes: words })
   }
+  function handleNotesChange(value) {
+    setTyped(value)
+    waiting.current = value
+    clearTimeout(timer.current)
+    timer.current = setTimeout(flushNotes, NOTES_AUTOSAVE_DEBOUNCE_MS)
+  }
+  const flush = useRef(flushNotes)
+  flush.current = flushNotes
+  useEffect(() => () => flush.current(), [])
 
-  const checkedCount = Object.values(checks).filter(Boolean).length
-  const totalCount = data?.items?.length ?? 0
-  // From the local ticks, so the header flips the moment the last box is
+  const checkedCount = items.filter(it => checks[it.id]).length
+  const totalCount = items.length
+  // From the ticks on screen, so the header flips the moment the last box is
   // ticked rather than after the save comes back.
   const isCompleted = totalCount > 0 && checkedCount === totalCount
 
   // hideHeader means the parent (the H&S Dashboard widget card) draws its
   // own title bar and wants Tick all there — hand it what it needs.
+  const all = useRef(setAll)
+  all.current = setAll
   useEffect(() => {
     if (!hideHeader || !data) return
     onStateChange?.({
       isCompleted, isPending: save.isPending, hasItems: totalCount > 0, readOnly,
-      tickAll: () => setAll(true),
-      untickAll: () => setAll(false),
+      tickAll: () => all.current(true),
+      untickAll: () => all.current(false),
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hideHeader, !!data, isCompleted, totalCount, readOnly, save.isPending, data?.period_start, data?.instance?.id])
@@ -169,39 +176,34 @@ export function ChecklistRunPanel({ template, date, hideHeader = false, onStateC
           {periodLabel(template.frequency, data?.period_start ?? date)}{totalCount > 0 && ', ' + checkedCount + ' of ' + totalCount + ' ticked'}
         </p>
         {!hideHeader && !readOnly && totalCount > 0 && !isCompleted && (
-<Btn onClick={() => setAll(true)} disabled={save.isPending}><CheckCheck className="w-4 h-4" /> Tick all</Btn>
+          <Btn onClick={() => setAll(true)} disabled={save.isPending}><CheckCheck className="w-4 h-4" /> Tick all</Btn>
         )}
       </div>
 
       {isLoading ? (
         <p className="text-sm text-muted-foreground py-6">Loading…</p>
-      ) : (
+      ) : !data ? <ErrorNote error={error} /> : (
         <>
           {isCompleted && (
             <Note tone="done" className="mb-3">
-              {data?.instance?.status === 'completed'
+              {data.instance?.status === 'completed'
                 ? 'Done by ' + (data.instance.completed_by || 'someone') + (data.instance.completed_at ? ', ' + format(new Date(data.instance.completed_at), 'd MMM, HH:mm') : '') + '.'
                 : 'All done.'}
             </Note>
           )}
 
           <ul className="border rounded-lg divide-y mb-3">
-            {(data?.items ?? []).map(it => {
+            {items.map(it => {
               const mine = !readOnly && pepperTick(it.id)
               return (
                 <li key={it.id} className={cn('flex flex-wrap items-center gap-x-2', filledClass(fill, 'ticked:' + it.id, mine))}>
                   <label className={cn('flex-1 flex items-start gap-3 px-3 py-3 touch-manipulation min-h-[48px]', readOnly ? 'cursor-default' : 'cursor-pointer')}>
-                    <input type="checkbox" checked={!!checks[it.id]} disabled={readOnly}
+                    <input type="checkbox" checked={checks[it.id]} disabled={readOnly}
                       onChange={e => toggleCheck(it.id, e.target.checked)}
                       className="mt-0.5 w-5 h-5 shrink-0 touch-manipulation" />
                     <span className="text-sm leading-snug">{it.label}</span>
                   </label>
-                  <FilledMark fill={fill} k={'ticked:' + it.id} has={mine} className="px-3 pb-2"
-                    onAccept={() => {
-                      const nextChecks = { ...checks, [it.id]: true }
-                      setChecks(nextChecks)
-                      save.mutate({ checksOverride: nextChecks })
-                    }} />
+                  <FilledMark fill={fill} k={'ticked:' + it.id} has={mine} className="px-3 pb-2" onAccept={() => tick({ [it.id]: true })} />
                 </li>
               )
             })}
@@ -209,15 +211,15 @@ export function ChecklistRunPanel({ template, date, hideHeader = false, onStateC
 
           <label className="flex flex-wrap items-center gap-2 text-xs font-medium mb-1">Notes
             <FilledMark fill={fill} k="notes" has={!!pepperNotes}
-              onAccept={() => { setNotes(pepperNotes); save.mutate({ notesOverride: pepperNotes }) }} />
+              onAccept={() => { setTyped(pepperNotes); save.mutate({ notes: pepperNotes }) }} />
           </label>
           <textarea value={pepperNotes ?? notes} readOnly={readOnly}
             onChange={e => { if (pepperNotes) fill.clear('notes'); handleNotesChange(e.target.value) }}
-            onBlur={readOnly || pepperNotes ? undefined : flushNotes}
+            onBlur={flushNotes}
             rows={2}
             className={cn(inputCls, 'h-auto py-2.5 resize-none mb-4', filledClass(fill, 'notes', !!pepperNotes))} />
 
-          {save.error && <ErrorNote error={'Not saved. ' + errorText(save.error)} />}
+          <ErrorNote error={lost} />
         </>
       )}
     </>

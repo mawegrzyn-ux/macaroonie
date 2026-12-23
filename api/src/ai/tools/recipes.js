@@ -1100,7 +1100,7 @@ export const creepTools = [
 
 // ── Allergens (phase 8a, migration 316) ──────────────────────
 
-const levelWord = l => (l === 'may_contain' ? 'may contain' : l === 'removable' ? 'can be removed' : 'contains')
+const levelWord = l => (l === 'may_contain' ? 'may contain' : l === 'removable' ? 'can be left out' : 'contains')
 /** Allergens by level in words: "contains gluten, soya; may contain sesame", or none. */
 function levelsText(levels = {}) {
   const by = lvl => ALLERGEN_KEYS.filter(k => (lvl === 'contains' ? ['contains', 'removable'].includes(levels[k]) : levels[k] === lvl)).map(k => ALLERGEN_LABELS[k].toLowerCase())

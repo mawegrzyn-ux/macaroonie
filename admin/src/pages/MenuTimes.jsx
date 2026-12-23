@@ -8,20 +8,22 @@
 // and the kiosks use; what is on now in words is components/menus/
 // menuTimesWords.js. Menus view reads, Menus manage saves (one Save).
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Clock, Loader2, Globe, Monitor, ShoppingCart, UtensilsCrossed } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { useNow } from '@/hooks/useNow'
+import { useSavedDraft } from '@/hooks/useSavedDraft'
 import { inRole } from '@/components/InRole'
 import { menuTimesSentence } from '@/components/menus/menuTimesWords'
 import { ScheduleEditor, scheduleWords } from '@/components/orders/ScheduleEditor'
 import { Btn, EmptyPage, ErrorNote, Modal, Note, PageHeader, Pick, SaveRow, Section, ViewOnly, btnCls } from '@/components/kit'
 import { venueNow } from '@shared/promotions.js'
 import {
-  CHANNELS, CHANNEL_LABELS, USES, USE_LABELS, channelTimes, cleanRow, menuTimesProblems, menuTimesWarnings,
+  CHANNELS, CHANNEL_LABELS, USES, USE_LABELS, channelTimes, cleanRow, menuTimesProblems, menuTimesWarnings, venuePlaces,
 } from '@shared/menuTimes.js'
 import { usePageVenue } from '@/components/layout/venue'
 
@@ -69,22 +71,28 @@ function PlaceCell({ row, ch, name, today, onChange, onEditOwn, problem, canMana
 
 function MenuTimes() {
   const api = useApi()
+  const { data: venues = [], isSuccess } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [venueId] = usePageVenue(venues)
+  // Everything below is one venue's: another starts afresh, and a save still on its way answers the one it was for.
+  return <VenueTimes key={venueId} venueId={venueId} noVenues={isSuccess && !venues.length} />
+}
+
+function VenueTimes({ venueId, noVenues }) {
+  const api = useApi()
   const qc = useQueryClient()
   const perm = usePermission('menus')
   const canManage = perm.canManage
-  const { data: venues = [], isSuccess } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-  const [venueId] = usePageVenue(venues, { onPick: () => setEditing(null) })
 
   const key = ['menu-times', venueId]
   const q = useQuery({ queryKey: key, queryFn: () => api.get(`/menu-times/venues/${venueId}`), enabled: !!venueId })
   const saved = useMemo(() => (q.data?.rows || []).map(r => cleanRow(r)), [q.data])
-  const [draft, setDraft] = useState(null)
-  useEffect(() => { setDraft(saved.map(r => structuredClone(r))) }, [saved])
+  const [draft, setDraft, savedAs] = useSavedDraft(saved, rows => rows.map(r => structuredClone(r)))
   const [editing, setEditing] = useState(null)   // { menuId, ch (null = the menu's times), value }
 
   const save = useMutation({
     mutationFn: rows => api.put(`/menu-times/venues/${venueId}`, { rows: rows.map(bodyOf) }),
-    onSuccess: view => {
+    onSuccess: (view, sent) => {
+      savedAs(sent)
       qc.setQueryData(key, view)
       qc.invalidateQueries({ queryKey: ['ordering-settings', venueId] })
     },
@@ -94,7 +102,8 @@ function MenuTimes() {
   const menus = data?.menus || []
   const byId = Object.fromEntries(menus.map(m => [m.id, m]))
   const names = Object.fromEntries(menus.map(m => [m.id, m.name]))
-  const at = data ? venueNow(data.venue.timezone) : null
+  const now = useNow()
+  const at = data ? venueNow(data.venue.timezone, new Date(now)) : null
   const today = at?.date ?? null
   const rows = draft || []
   const problems = menuTimesProblems(rows, names)
@@ -116,8 +125,7 @@ function MenuTimes() {
   const tills = data?.devices?.till || 0
   const kiosks = data?.devices?.kiosk || 0
   const orderingOff = !!data?.ordering && !data.ordering.is_enabled
-  // A revenue stream may offer only some menus: which till shows which isn't known here, so nothing is claimed for them.
-  const places = [!orderingOff && 'web', !streams.length && kiosks > 0 && 'kiosk', !streams.length && tills > 0 && 'till'].filter(Boolean)
+  const places = venuePlaces({ online: !orderingOff, kiosks, tills, byStream: streams.length > 0 })
   const says = data ? menuTimesSentence({ rows: saved, menus, places, at }) : ' '
 
   return (
@@ -125,7 +133,7 @@ function MenuTimes() {
       <PageHeader title="Menu times" says={says}><ViewOnly perm={perm} /></PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-5xl space-y-4">
-          {isSuccess && !venues.length && <EmptyPage icon={Clock} title="Add a venue first" text="Each venue has its own menu times." />}
+          {noVenues && <EmptyPage icon={Clock} title="Add a venue first" text="Each venue has its own menu times." />}
           {venueId && (q.isLoading || (data && !draft)) && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
           <ErrorNote error={q.error} />
 
@@ -154,7 +162,8 @@ function MenuTimes() {
                     <div key={r.menu_id} data-testid="mt-row" data-menu={r.menu_id}>
                       <Section title={menu.name} hint={menu.own ? 'This venue only' : 'Shared by every venue'}
                         actions={canManage && <Btn onClick={() => openTimes(r.menu_id, null, r.times)} data-testid="mt-times-edit"><Clock className="w-4 h-4" /> {r.times ? 'Change its times' : 'Set its times'}</Btn>}>
-                        {!menu.live && <Note testid="mt-not-live">Not published yet: nobody sees it until it is.</Note>}
+                        {!menu.live ? <Note testid="mt-not-live">Not published yet: nobody sees it until it is.</Note>
+                          : !menu.shown && <Note testid="mt-hidden">Hidden from guests. Tick Show it to guests in its settings, then publish it.</Note>}
                         <div data-testid="mt-times">
                           <p className="text-lg font-semibold" data-testid="mt-times-text">{scheduleWords(r.times, today)}</p>
                           {problem && <p className="text-sm text-red-700" role="alert" data-testid="mt-times-problem">{problem}</p>}

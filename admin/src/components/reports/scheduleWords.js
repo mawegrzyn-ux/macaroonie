@@ -80,14 +80,14 @@ export function scheduleSentence({ report, names = [], timing, condition, delive
   const what = report || 'this report'
   const file = d.attach === 'none' ? '' : HOLDS[d.attach]
   const does = !names.length
-    ? (posts ? 'Posts ' + what + ' to your web address' : d.today ? 'Puts a task for ' + what + ' on Today' : 'Emails ' + what + ' to nobody yet')
+    ? (posts ? 'Posts ' + what + ' to your web address' : d.today ? 'Puts a task for ' + what + ' on Home' : 'Emails ' + what + ' to nobody yet')
     : 'Emails ' + (d.in_message || !file ? what : what + ' as ' + file) + ' to ' + namesText(names)
   const c = normaliseCondition(condition)
   const when = c.when === 'always' ? '' : c.when === 'rows' ? ', when there are rows to show' : ', ' + lowerFirst(conditionText(c, figure, currency))
   const extras = [
     names.length && d.in_message && file ? 'with ' + file : '',
     names.length && posts ? 'and posts it to a web address' : '',
-    d.today && (names.length || posts) ? 'and puts a task on Today' : '',
+    d.today && (names.length || posts) ? 'and puts a task on Home' : '',
   ].filter(Boolean)
   return does + ', ' + timeWords(timing) + when + (extras.length ? ', ' + extras.join(', ') : '') + '.'
 }

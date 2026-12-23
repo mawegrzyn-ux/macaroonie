@@ -281,7 +281,7 @@ export function Section() {
         brief after it. Nothing is saved: the designer loads <Mono>proposal.settings</Mono> into its draft through{' '}
         <Mono>usePepperProposal()</Mono> (<Mono>components/ai/PepperAssist.jsx</Mono>) as unsaved changes with Undo,
         locks the settings while it waits (Stop waiting drops the answer) and only Save stores it. After a save
-        whose changed boxes had translations, the designer shows a line with a link to Menus &gt; Translations.
+        whose changed boxes had translations, the designer shows a line with a link to Menus &gt; Menu translations.
         The buttons show with Store tech manage and Pepper view when <Mono>/ai/status</Mono> says the person can
         chat; the shared preview and the demo designer have none.
       </P>

@@ -88,7 +88,7 @@ export function Section() {
         contents list: the two ways to ask are an <Mono>ol.ask-steps</Mono> in the pink box at the top, with the email as a
         button, and what happens to each kind of data is a <Mono>.legal-table</Mono>. It puts Privacy sections 5, 9 and
         12 in short and adds what deleting an account leaves and what an emailed request deletes early (outstanding item
-        86): change them together. Delete permanently (<Mono>routes/team.js</Mono>) deletes only the{' '}
+        86): change them together. Delete this login (<Mono>routes/team.js</Mono>) deletes only the{' '}
         <Mono>users</Mono> row, so every table that keeps a person&apos;s Auth0 sub outlives it, and the page says what
         happens to each: its period, or kept until the person emails us (<Mono>#by-email</Mono>, the paragraph under the
         table, lists what an emailed request deletes then). An emailed request is done by hand, in an order that keeps

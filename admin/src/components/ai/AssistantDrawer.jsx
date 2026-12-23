@@ -18,6 +18,7 @@ import ChatView from './ChatView'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { chatExportName, cleanTitle, chatSearchWords, TITLE_MAX } from '@shared/chatExport.js'
 import { appSaid } from '@/lib/officeApp'
+import { Ask, Btn, IconBtn, inputCls } from '@/components/kit'
 
 const KEY = 'maca_ai_conversation'
 
@@ -128,51 +129,31 @@ export function ConversationList({ activeId, onPick, className }) {
       {list.map(c => (
         <li key={c.id} className={cn(c.id === activeId && 'bg-accent')} data-testid="chat-list-row">
           {confirmId === c.id ? (
-            <div className="flex items-center gap-2 px-3 py-2 text-sm">
-              <span className="flex-1">Delete this chat?</span>
-              <button type="button" onClick={() => del.mutate(c.id)}
-                className="min-h-[48px] px-3 rounded-md bg-destructive text-destructive-foreground text-xs touch-manipulation">Delete</button>
-              <button type="button" onClick={() => setConfirmId(null)}
-                className="min-h-[48px] px-3 rounded-md border text-xs touch-manipulation">Keep</button>
-            </div>
+            <Ask title={'Delete ' + (c.title || 'this chat') + '?'} text="It can't be brought back." yes="Yes, delete it" no="Keep it" className="m-2"
+              busy={del.isPending} error={del.error} onYes={() => del.mutate(c.id)} onNo={() => setConfirmId(null)} testid="chat-delete-ask" />
           ) : renaming?.id === c.id ? (
             <form className="flex flex-wrap items-center gap-2 px-3 py-2" data-testid="chat-rename"
               onSubmit={e => { e.preventDefault(); saveName() }}>
               <input autoFocus value={renaming.title} maxLength={TITLE_MAX} aria-label="Chat name"
                 onChange={e => { setRenaming(r => ({ ...r, title: e.target.value })); setProblem(null) }}
                 onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setRenaming(null); setProblem(null) } }}
-                className="flex-1 min-w-[10rem] h-12 px-3 rounded-md border bg-background text-sm touch-manipulation" />
-              <button type="submit" disabled={rename.isPending}
-                className="min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm touch-manipulation disabled:opacity-60">
-                {rename.isPending ? 'Saving...' : 'Save'}
-              </button>
-              <button type="button" onClick={() => { setRenaming(null); setProblem(null) }}
-                className="min-h-[48px] px-3 rounded-md border text-sm touch-manipulation">Cancel</button>
+                className={cn(inputCls, 'flex-1 min-w-[10rem] w-auto')} />
+              <Btn kind="main" type="submit" busy={rename.isPending}>Save</Btn>
+              <Btn onClick={() => { setRenaming(null); setProblem(null) }}>Cancel</Btn>
             </form>
           ) : (
             <div className="flex items-center">
+              {/* kit-ok: a whole chat that opens */}
               <button type="button" onClick={() => onPick(c.id)}
                 className="flex-1 min-w-0 text-left px-3 py-2 min-h-[48px] touch-manipulation">
                 <div className="text-sm truncate" data-testid="chat-list-title">{c.title || 'New chat'}</div>
                 <div className="text-xs text-muted-foreground">
-                  {format(new Date(c.updated_at), 'd MMM, HH:mm')}{c.closed && ' · closed (guest details erased)'}
+                  {format(new Date(c.updated_at), 'd MMM, HH:mm')}{c.closed && ', closed: the guest was erased'}
                 </div>
               </button>
-              <button type="button" onClick={() => startRename(c)}
-                className="shrink-0 w-12 h-12 flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
-                aria-label="Name this chat" title="Name this chat">
-                <Pencil className="w-4 h-4" />
-              </button>
-              <button type="button" onClick={() => exportChat(c)} disabled={exporting === c.id}
-                className="shrink-0 w-12 h-12 flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation disabled:opacity-60"
-                aria-label="Export this chat" title="Export this chat (Markdown)">
-                {exporting === c.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-              </button>
-              <button type="button" onClick={() => { setRenaming(null); setProblem(null); setConfirmId(c.id) }}
-                className="shrink-0 w-12 h-12 flex items-center justify-center text-muted-foreground hover:text-destructive touch-manipulation"
-                aria-label="Delete chat" title="Delete chat">
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <IconBtn icon={Pencil} label="Name this chat" onClick={() => startRename(c)} />
+              <IconBtn icon={exporting === c.id ? Loader2 : Download} label="Save this chat as a file" onClick={() => exportChat(c)} disabled={exporting === c.id} />
+              <IconBtn icon={Trash2} danger label="Delete this chat" onClick={() => { setRenaming(null); setProblem(null); del.reset(); setConfirmId(c.id) }} />
             </div>
           )}
           {problem?.id === c.id && (

@@ -108,12 +108,12 @@ export function Section() {
         <Mono>defaultNav</Mono> (navigator mode while no widget needs a date), the optional{' '}
         <Mono>HeaderExtra</Mono>, the empty-state texts and <Mono>moduleKey</Mono> (the
         page&apos;s dashboard module, the same one the API mount uses). Every layout control
-        (Change the layout, New dashboard, Add a card, and everything while the layout is changed; was Edit
-        layout) shows only when <Mono>canEditLayout</Mono>: platform admin or{' '}
+        (Change the layout, New dashboard, Add a card, and everything while the layout is changed) shows only when <Mono>canEditLayout</Mono>: platform admin or{' '}
         <Mono>me.permissions[moduleKey] === &apos;manage&apos;</Mono>, matching the API, which
         refuses every layout write without Manage. View users get read-only empty-state
         wording instead of the buttons. <Mono>AddWidgetModal</Mono> lists
-        every type the person can use, grouped, and says how many it left out. The header has
+        every type the person can use, grouped, with nothing picked to begin with, what the picked one asks for right
+        under it, and how many it left out. The header has
         a <Mono>New dashboard</Mono> button (while the layout is changed).{' '}
         <Mono>ClosedDayNotice</Mono> shows on any dashboard with an H&amp;S day widget (
         <Mono>hasHsDayWidget()</Mono>), not only the H&amp;S one.

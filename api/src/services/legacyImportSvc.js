@@ -30,6 +30,7 @@
 // a spreadsheet from an untrusted or unauthenticated source.
 
 import XLSX from 'xlsx'
+import { withinRange } from './readingRange.js'
 
 const TODAY = new Date(); TODAY.setUTCHours(23, 59, 59, 999)
 
@@ -57,13 +58,6 @@ function mondayOf(isoStr) {
 
 function firstOfMonth(isoStr) {
   return isoStr.slice(0, 7) + '-01'
-}
-
-function withinRange(temp, min, max) {
-  if (temp == null) return null
-  if (min != null && temp < min) return false
-  if (max != null && temp > max) return false
-  return true
 }
 
 function sheetRows(wb, name) {

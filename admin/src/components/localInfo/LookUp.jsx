@@ -25,6 +25,10 @@ export function LookUp({ s, tz, act, onAct, onChange, onCleared }) {
   const often = howOften(s)
   const words = searchWords(s)
   const failed = errorOf(act.run) || errorOf(act.toggle)
+  // Switched off, what most people came for is switching it on.
+  const toggle = (
+    <Btn kind={s.enabled ? 'plain' : 'main'} data-testid="li-cap-toggle" busy={busy(act.toggle)} onClick={tap(go(act.toggle))}>{s.enabled ? 'Switch off' : 'Switch on'}</Btn>
+  )
   return (
     <div className="space-y-5" data-testid="li-cap-open" data-kind={s.kind} data-enabled={s.enabled ? '1' : '0'}>
       <div className="space-y-2">
@@ -48,11 +52,12 @@ export function LookUp({ s, tz, act, onAct, onChange, onCleared }) {
       </div>
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">
-          <Btn kind="main" data-testid="li-cap-run" busy={busy(act.run)} disabled={s.running} onClick={tap(go(act.run))}>
+          {!s.enabled && toggle}
+          <Btn kind={s.enabled ? 'main' : 'plain'} data-testid="li-cap-run" busy={busy(act.run)} disabled={s.running} onClick={tap(go(act.run))}>
             <Search className="w-4 h-4" /> Look now
           </Btn>
           <Btn data-testid="li-cap-edit" onClick={onChange}><Pencil className="w-4 h-4" /> Change</Btn>
-          <Btn data-testid="li-cap-toggle" busy={busy(act.toggle)} onClick={tap(go(act.toggle))}>{s.enabled ? 'Switch off' : 'Switch on'}</Btn>
+          {s.enabled && toggle}
         </div>
         {failed && <div data-testid="li-cap-error"><ErrorNote error={failed} /></div>}
       </div>

@@ -291,8 +291,8 @@ test('a note for each changed box with saved translations in other languages', (
   ]
   const saved = new Map([['design:x:headline', ['fr', 'es']], ['design:x:type:' + EAT, ['de']]])
   assert.deepEqual(translationNotes(changed, saved), [
-    'The start screen headline: the Spanish and French translations still hold the old words. Update them on Menus > Translations.',
-    'The Eat in button: the German translation still holds the old words. Update it on Menus > Translations.',
+    'The start screen headline: the Spanish and French translations still hold the old words. Update them on Menus > Menu translations.',
+    'The Eat in button: the German translation still holds the old words. Update it on Menus > Menu translations.',
   ])
   assert.deepEqual(translationNotes(changed, new Map()), [])
 })

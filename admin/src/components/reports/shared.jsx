@@ -93,9 +93,6 @@ export function StarButton({ report, className, onError }) {
   )
 }
 
-/** A choice that is picked, drawn as the kit's Segmented draws it: ink in the office, never the main button's colour. */
-export const pickedCls = 'bg-primary text-primary-foreground border-primary hover:bg-primary office:bg-foreground office:text-background office:border-foreground office:hover:bg-foreground'
-
 /** What a report is asked for, as a button: what it is about over what it is set to. Its tap opens the window to change it. */
 export function ChoiceButton({ icon: Icon, label, words, ...rest }) {
   return (

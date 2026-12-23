@@ -126,7 +126,7 @@ function Editor({ layout, perm, canManage, reports, onDone }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <SaveRow dirty={dirty} mutation={saving} onSave={() => save.mutate()} disabled={!name.trim() || remove.isPending} label="Save the layout" testid="layout-save"
                     refused={!name.trim() ? <span className="text-amber-800">Give it a name to save it</span> : null} />
-                  {layout && <ConfirmDelete big label="Delete this layout" confirmLabel="Yes, delete it" message="Reports that use it go back to the usual one." onConfirm={() => remove.mutate()} disabled={save.isPending || remove.isPending} />}
+                  {layout && <ConfirmDelete label="Delete this layout" confirmLabel="Yes, delete it" message="Reports that use it go back to the usual one." onConfirm={() => remove.mutate()} disabled={save.isPending || remove.isPending} />}
                 </div>
                 <Problems error={remove.error} title="The layout wasn't deleted" />
               </>

@@ -22,7 +22,7 @@ import { httpError } from '../middleware/error.js'
 import { activeKey } from '../ai/apiKey.js'
 import { addUsage } from '../ai/context.js'
 import { chatUnitsLeft, personUnitsLeft } from '../ai/settings.js'
-import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { ASSISTANT_NAME, NOT_SET_UP } from '../../../shared/assistant.js'
 import { FONT_OPTIONS } from '../../../shared/fonts.js'
 import { normaliseKit, DISPLAY_FONTS, KIT_SHAPES, HEADING_CASES, KIT_COLORS } from '../../../shared/themeKit.js'
 
@@ -94,7 +94,7 @@ Write in plain British English, no jargon.`
 let client = null, clientKey = null
 async function anthropic() {
   const { key } = await activeKey()
-  if (!key) throw httpError(503, 'AI isn\'t set up on this server: a platform admin adds the key on the Platform page.')
+  if (!key) throw httpError(503, NOT_SET_UP)
   if (key !== clientKey) {
     client = new Anthropic({ apiKey: key, maxRetries: 2, timeout: 180_000 })
     clientKey = key

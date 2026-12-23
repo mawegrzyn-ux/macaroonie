@@ -53,7 +53,7 @@
 //                               a section's average GP per unit in words,
 //                               `none` when it has no costed unit
 
-import { margin } from './costing.js'
+import { margin, costedPart } from './costing.js'
 
 export const POPULAR_FACTOR = 0.7
 
@@ -111,13 +111,12 @@ function into(s, r) {
   const qty = num(r.qty)
   s.qty += qty
   s.typical_qty += num(r.typical_qty)
-  const uncosted = r.cost == null ? qty : Math.min(qty, Math.max(0, num(r.uncosted_qty)))
-  const costed = qty - uncosted
-  s.uncosted_qty += uncosted
-  if (costed > 0) {
-    s.costed_qty += costed
-    s.net_pence += Math.round(num(r.net_pence) * costed / qty)
-    s.cost += num(r.cost) * costed / qty
+  const { share, uncosted_qty } = costedPart(r)
+  s.uncosted_qty += uncosted_qty
+  if (share > 0) {
+    s.costed_qty += qty - uncosted_qty
+    s.net_pence += Math.round(num(r.net_pence) * share)
+    s.cost += num(r.cost) * share
   }
 }
 

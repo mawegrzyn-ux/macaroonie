@@ -4,21 +4,22 @@
 import { H2, P } from './parts.jsx'
 
 export const id = 'changelog'
-export const label = 'What is New'
+export const label = "What's new"
 export const order = 520
 
 export function Section() {
   return (
     <section id="changelog" data-help="">
-      <H2>What is new</H2>
+      <H2>What&apos;s new</H2>
       <P>
-        The <strong>What is new</strong> page (in the menu) shows a timeline of
-        platform updates, new features, and bug fixes published by the platform team. Each entry
-        has a title, date, category (feature / fix / improvement / deprecation), and description.
+        <strong>What&apos;s new</strong> (Help in the menu) says what has changed in the app, newest first, a
+        month at a time. Each entry says what kind of change it is: New, Better, Put right, Works differently,
+        Security or Upkeep.
       </P>
       <P>
-        New entries are published by platform admin — they appear automatically for all tenants
-        as soon as they are published. Unpublished drafts are only visible to platform admin.
+        Platform admins write the entries there: <strong>New entry</strong>, then <strong>Save the draft</strong>.
+        Only platform admins see a draft. <strong>Publish</strong> asks first, then shows it to every restaurant
+        group; it publishes what is saved, so save first. <strong>Take it down</strong> hides it again.
       </P>
     </section>
   )

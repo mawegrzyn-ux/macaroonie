@@ -661,12 +661,12 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
             <EmailWords name={name} setName={setName} message={message} setMessage={setMessage} reportName={report.name} tid="sched" />
           </Fold>
 
-          <Fold id="sched-today" title="A task on Today" says={delivery.today ? 'Yes, each time it sends' : 'No'}>
+          <Fold id="sched-today" title="A task on Home" says={delivery.today ? 'Yes, each time it sends' : 'No'}>
             <div data-testid="sched-today-part">
-              <Check checked={!!delivery.today} onChange={v => setDelivery(d => ({ ...d, today: v }))} testid="sched-today" label="Also put a task on Today"
-                hint="At the report's venues, for everyone who can open the report, until the end of the day it went. If it only sends sometimes, only then." />
+              <Check checked={!!delivery.today} onChange={v => setDelivery(d => ({ ...d, today: v }))} testid="sched-today" label="Also put a task on Home"
+                hint="On Today on the phone too. At the report's venues, for everyone who can open the report, until the end of the day it went. If it only sends sometimes, only then." />
               {delivery.today && !people.length && !pushOn && (
-                <p className={quiet} data-testid="sched-today-only">Nobody is emailed: the task on Today is the whole send.</p>
+                <p className={quiet} data-testid="sched-today-only">Nobody is emailed: the task on Home is the whole send.</p>
               )}
             </div>
           </Fold>

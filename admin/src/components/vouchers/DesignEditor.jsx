@@ -99,7 +99,7 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen })
           <>
             {dirty && <span className="text-sm text-muted-foreground" data-testid="vch-copy-note">Save your changes to copy it</span>}
             <Btn busy={copy.isPending} onClick={() => copy.mutate()} disabled={dirty} data-testid="vch-copy"><Copy className="w-4 h-4" /> Copy</Btn>
-            {design.vouchers === 0 && <ConfirmDelete big onConfirm={() => remove.mutate()} label="Delete design" confirmLabel="Yes, delete it" />}
+            {design.vouchers === 0 && <ConfirmDelete onConfirm={() => remove.mutate()} label="Delete design" confirmLabel="Yes, delete it" />}
           </>
         )}
       </div>
@@ -189,7 +189,7 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen })
               <h3 className="text-sm font-semibold">Sold</h3>
               {Object.entries(SELL_WORDS).map(([k, label]) => (
                 <Check key={k} checked={p.sell[k]} onChange={on => setProduct({ sell: { ...p.sell, [k]: on } })} testid={'vch-ed-sell-' + k} label={label}
-                  hint={k === 'web' ? 'Your website\'s voucher shop.' : k === 'till' ? 'Sold at the till, printed cards too.' : 'With Issue vouchers, when it is paid for some other way.'} />
+                  hint={k === 'web' ? 'Your website\'s voucher shop.' : k === 'till' ? 'Sold at the till, printed cards too.' : 'With Sell a voucher, when it is paid for some other way.'} />
               ))}
             </div>
             <div role="group" aria-label="Spent">

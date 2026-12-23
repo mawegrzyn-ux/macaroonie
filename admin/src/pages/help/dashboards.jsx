@@ -13,8 +13,8 @@ export function Section() {
     <section id="dashboards" data-help="">
       <H2>Dashboards</H2>
       <P>
-        <strong>Dashboards</strong> (under Home in the menu) is for screens of your own. Tap <strong>New dashboard</strong>, name
-        it, and add cards from any area: a manager&apos;s screen might have today&apos;s checklists, the fridge temperatures, the
+        <strong>Dashboards</strong> (under Home in the menu) is for screens of your own. Tap{' '}
+        <strong>Change the layout</strong>, then <strong>New dashboard</strong>, name it, and add cards from any area: a manager&apos;s screen might have today&apos;s checklists, the fridge temperatures, the
         week&apos;s cash and who is on. Each venue has its own dashboards. They are changed the same way as the H&amp;S dashboard.
       </P>
 
@@ -37,7 +37,7 @@ export function Section() {
         it and save. A role you make later sees it until you untick it there.
       </P>
       <P>
-        People who can change the layout still see every dashboard while they do, with an eye on the hidden ones. Hiding a
+        People who can change the layout still see every dashboard while they do, with a crossed-out eye on the hidden ones. Hiding a
         dashboard only tidies what each role sees: what its cards show still follows each area&apos;s own access.
       </P>
 

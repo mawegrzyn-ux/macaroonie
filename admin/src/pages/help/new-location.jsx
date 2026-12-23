@@ -16,8 +16,8 @@ export function Section() {
         <strong>New venue</strong> (Venues &gt; New venue in the menu, or the button on the Venues page) sets up a
         venue step by step: the venue itself, the brand, the menu, opening hours, tables and bookings, everything
         else, then a check. Nothing is made until you press <strong>Create</strong> on the last step, and you can
-        stop at any point and come back: the draft is listed on the New venue page under the venue&apos;s name (New
-        venue until you give it one). It needs Manage on Venues.
+        stop at any point and come back: the New venue page lists it under <strong>Carry on</strong>, and it opens
+        at the first step with nothing in it yet. It needs Manage on Venues.
         Pepper is optional: it can fill the steps in from a description, and it reads the menu from your files.
       </P>
 
@@ -25,32 +25,35 @@ export function Section() {
       <P>
         Pick <strong>From scratch</strong> (each area set up with sensible defaults) or{' '}
         <strong>Like a venue you have</strong> (each area copied from that venue, then you change what&apos;s
-        different), and tap <strong>Start</strong>. Your first venue always starts from scratch. Each step has its
-        own <strong>Save and continue</strong>; the steps list at the top jumps to any step. Moving to another step
-        with changes not saved asks first: <strong>Save and go</strong>, <strong>Don&apos;t save</strong> or{' '}
-        <strong>Stay here</strong>.
+        different), and tap <strong>Start</strong>. With one already being set up, tap{' '}
+        <strong>Start another venue</strong> first. Your first venue always starts from scratch. Each step has its
+        own <strong>Save and continue</strong>. The list of steps says how each one stands: a tick for done, a clock
+        for one left for later, its number while there is nothing in it, and it jumps to any step. Moving to another
+        step with changes not saved asks first: <strong>Save and go</strong>, <strong>Don&apos;t save</strong> or{' '}
+        <strong>Stay here</strong>. So does leaving the page. When a step can&apos;t be saved, the reason is beside
+        its button.
       </P>
       <DataTable
         head={['Step', 'What you set']}
         rows={[
-          ['The venue', 'Name, web address (follows the name until you change it), time zone, currency, opening date (empty = open now), address and contact details. Describe it to Pepper (optional) fills in the later steps from a few sentences; anything you set yourself stays as you set it.'],
+          ['The venue', 'Its name is all that is needed. When it opens: now, or on a date (guests can\'t book before it; you can move it later in Booking hours). Its address and contact details can wait. Change these, under Already filled in, holds the end of its web address (it follows the name), the venue it starts from, the time zone and the currency. Describe it to Pepper (optional) fills in the later steps from a few sentences; anything you set yourself stays as you set it.'],
           ['Brand & theme', 'Your group\'s brand (logo, colours, fonts), shared by every venue. On your first venue you set it up here; later venues show it and can change it for everyone. A later venue\'s web page can also have a look of its own: Make its look builds one from a picture or a few words.'],
           ['Menu', 'Read a menu from photos or a PDF (see Menus, A menu from a photo or PDF), or tick menus the group already has for this venue\'s online ordering. Menus made here can be kept for this venue only.'],
-          ['Opening hours', 'Each day open or closed with its sittings (name, from, to, covers); Same every day copies one day to the rest. Or copy them from the venue you started from, or leave them for the Booking hours page.'],
-          ['Tables and bookings', 'Rooms and their tables with seats (Add 6 tables for 4 adds several at once), and the booking rules: smallest and largest party, how far ahead, when online bookings stop.'],
-          ['Everything else', 'How many tills, kitchen screens, kiosks and menu screens to get ready, online ordering on straight away or not, and a card per remaining area: copy, new or Later.'],
+          ['Opening hours', 'Each day open or closed with its first and last booking, the guests at each time (no limit unless you set one) and a name if you use one. Open every day starts them all; Same every day copies one day to the rest, and asks first when that replaces times you set. Or copy them from the venue you started from, or choose Later and set them in Booking hours. A last booking has to be on the same day as the first.'],
+          ['Tables and bookings', 'Rooms and their tables with seats (Add 6 tables of 4 seats adds several at once; each table needs a name of its own), and the booking rules as sentences: how long a booking lasts, the smallest and biggest party, how far ahead, when online booking closes. Counter service only? Choose Later for the tables.'],
+          ['Everything else', 'It is all filled in: change only what you want to. How many tills, kitchen screens, kiosks and menu screens to get ready (leave them at 0 if you don\'t know), and for each area Copy, Set up or Later. From scratch, the areas that can only wait are named in one line. Take online orders straight away is off until you tick it.'],
           ['Check and create', 'What will be set up, what is left for later, and anything to fix first. Create asks once more, then makes it all.'],
         ]}
       />
 
       <H3>What each area gets</H3>
       <P>
-        Each area is <strong>Copy</strong> (brought across from the venue you started from: the card says what it
-        has), <strong>New</strong> (set up from what you entered, or standard settings) or <strong>Later</strong>{' '}
+        Each area is <strong>Copy</strong> (brought across from the venue you started from: its line says what it
+        has), <strong>Set up</strong> (from what you entered, or the usual settings) or <strong>Later</strong>{' '}
         (left for someone to set up on its page). Your choice always wins.
       </P>
       <DataTable
-        head={['Area', 'Copy brings', 'New sets up']}
+        head={['Area', 'Copy brings', 'Set up makes']}
         rows={[
           ['Opening hours', 'Each day\'s booking times, sittings and covers, and dated changes still to come (Christmas, a private hire)', 'The days and sittings from the Opening hours step'],
           ['Tables', 'Rooms, tables, combinations, pairs kept apart, floor plan places', 'The rooms and tables from the Tables step'],
@@ -72,9 +75,9 @@ export function Section() {
         ]}
       />
       <P>
-        A starting set is only a start: change it on Food safety or Checklists once the venue is open. New can&apos;t
+        A starting set is only a start: change it on Food safety or Checklists once the venue is open. Set up can&apos;t
         be picked for Team until someone is named (describe the team to Pepper), or for Devices to link until you
-        set how many of each: the card says so under its buttons.
+        set how many of each: its line says so.
       </P>
       <P>
         Some things are never copied because they belong to one place: supplier account numbers, the team,
@@ -91,8 +94,9 @@ export function Section() {
         what to copy, the hours, the tables, the devices. It names a new venue after your Brand name (Brand &amp; theme)
         and the place, for example &quot;One Thai Leeds&quot;, or your account name while the Brand name is empty.
         If it needs to know more it asks a few questions, grouped
-        by area; tick <strong>Leave it to Pepper</strong> on any of them, or <strong>Skip these</strong>. On
-        Everything else, <strong>Ask Pepper about this</strong> on an area card gets a few questions about just that
+        by area; tick <strong>Leave it to Pepper</strong> on any of them, or <strong>Leave them all to
+        Pepper</strong>. If sending your answers fails they stay as you gave them. On
+        Everything else, <strong>Ask Pepper about this</strong> under an area gets a few questions about just that
         area. Pepper&apos;s short summary shows on the last step, and <strong>Print</strong> gives the plan as a page
         for whoever needs it.
       </P>
@@ -102,7 +106,7 @@ export function Section() {
         <strong>Create</strong> asks first, then makes the venue and every area at once: if anything fails,
         nothing is made and the message says which area. Before the opening date the venue stays{' '}
         <strong>closed for bookings</strong> (a "Not open yet" closure on the Booking hours page) and online ordering
-        stays off. Afterwards the page shows what each area got and a <strong>Still to do</strong> list (link the
+        stays off. Afterwards the page opens with a <strong>Still to do</strong> list and shows what each area got (link the
         devices with the installer app, check the printers&apos; addresses, check and publish the menu made from
         your files and the location page, switch online ordering on, add supplier account numbers, add the team and
         their PINs): tick each off as it&apos;s done, and <strong>Open</strong> goes to its page.
@@ -110,7 +114,8 @@ export function Section() {
       <InfoBox type="tip">
         You can do this in a chat too: ask Pepper "plan a new store in Leeds like Ware". It passes on the
         questions, shows the plan, and creates it from a card you confirm. Venues started in the chat are on
-        the New venue page as well, and the steps can finish them.
+        the New venue page as well, and the steps can finish them. <strong>Delete this setup</strong>, under the
+        steps, removes one that was never created.
       </InfoBox>
     </section>
   )

@@ -185,13 +185,27 @@ test('menu links and Overview tiles only take the tenant\'s own roles', async ()
   assert.equal((await owner.post('/api/nav/items', { label: 'X', route: '/rota', hidden_role_ids: [otherRoles[0].id] })).status, 400)
   const okLink = await ok(owner.patch(`/api/nav/items/${link.id}`, { hidden_role_ids: [role('viewer').id, role('viewer').id] }))
   assert.deepEqual(okLink.hidden_role_ids, [role('viewer').id], 'duplicates dropped')
-  // A parent from another tenant is refused too.
+  // A parent from another tenant is refused too (moves are reparent's alone).
   const otherLink = await ok(as(B.owner, ids.b).post('/api/nav/items', { label: 'Theirs', route: '/rota', parent_id: null }))
-  assert.equal((await owner.patch(`/api/nav/items/${link.id}`, { parent_id: otherLink.id })).status, 404)
+  assert.equal((await owner.patch(`/api/nav/items/${link.id}/reparent`, { parent_id: otherLink.id, index: 0 })).status, 404)
 
   const tiles = await ok(owner.get('/api/dashboard-tiles'))
   assert.ok(tiles.length)
   assert.equal((await owner.patch(`/api/dashboard-tiles/${tiles[0].id}`, { hidden_role_ids: [otherRoles[0].id] })).status, 400)
   const tile = await ok(owner.patch(`/api/dashboard-tiles/${tiles[0].id}`, { hidden_role_ids: [role('viewer').id] }))
   assert.deepEqual(tile.hidden_role_ids, [role('viewer').id])
+})
+
+test('the Overview\'s cards about bookings are only for roles that open Bookings', async () => {
+  const cards = async who => (await ok(who.get('/api/me'))).dashboard_tiles.map(t => t.tile_type)
+  const have = (await ok(owner.get('/api/dashboard-tiles'))).map(t => t.tile_type)
+  for (const tile_type of ['stats_today', 'upcoming_bookings', 'venues_status']) {
+    if (!have.includes(tile_type)) await ok(owner.post('/api/dashboard-tiles', { tile_type }))
+  }
+  const viewers = await cards(viewer)
+  assert.ok(viewers.includes('stats_today') && viewers.includes('upcoming_bookings'), 'a viewer opens Bookings')
+  assert.equal((await sup.get('/api/bookings?date=2026-10-31')).status, 403, 'the supervisor doesn\'t')
+  const sups = await cards(sup)
+  assert.ok(!sups.includes('stats_today') && !sups.includes('upcoming_bookings'), 'so no card that would be refused its figures')
+  assert.ok(sups.includes('venues_status'), 'the rest stay')
 })

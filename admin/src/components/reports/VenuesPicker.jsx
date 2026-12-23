@@ -25,12 +25,14 @@ export default function VenuesPicker({ venues, value, onChange, label = 'Venues'
   const [ticked, setTicked] = useState([])
   // Opening the window starts from the venues showing: set with the tap that
   // opens it, so it never shows the last visit's ticks first.
+  const showing = Array.isArray(value) ? value.filter(id => venues.some(v => v.id === id)) : []
   const show = () => {
-    const ids = Array.isArray(value) ? value.filter(id => venues.some(v => v.id === id)) : []
-    setAll(!ids.length)
-    setTicked(ids)
+    setAll(!showing.length)
+    setTicked(showing)
     setOpen(true)
   }
+  // Ticks changed and not shown yet: closing asks.
+  const changed = all ? showing.length > 0 : ticked.length !== showing.length || ticked.some(id => !showing.includes(id))
 
   const toggle = id => {
     setAll(false)
@@ -49,7 +51,7 @@ export default function VenuesPicker({ venues, value, onChange, label = 'Venues'
       <ChoiceButton icon={Building2} label={label} words={venuesText(venues, value)} onClick={show} data-testid="venues-button" />
 
       {open && (
-        <Modal title={label} onClose={() => setOpen(false)} dirty={false}
+        <Modal title={label} onClose={() => setOpen(false)} dirty={changed}
           footer={(
             <>
               <Btn kind="main" onClick={apply} disabled={!ok} data-testid="venues-apply">Show</Btn>

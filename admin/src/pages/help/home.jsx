@@ -251,7 +251,7 @@ export function Section() {
       </P>
       <P>
         On the phone, the Today page does the same, and <strong>Open the page</strong> goes to the phone&apos;s
-        Cash Up and Wages pages. The Cash Up and Wages tiles on the phone show how many of these are waiting.
+        Cash-up and Wages pages. The Cash-up tile on the phone shows how many of these are waiting.
         Doing a cash-up or paying wages needs Manage on Cash-up; with View you can look but not
         change anything.
       </P>

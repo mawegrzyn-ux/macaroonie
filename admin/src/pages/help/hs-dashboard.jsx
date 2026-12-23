@@ -22,7 +22,8 @@ export function Section() {
       <P>
         Make as many dashboards as you like, each with a name; they are tabs under the page&apos;s name. Tap{' '}
         <strong>Change the layout</strong>, then <strong>Add a card</strong>. While you change the layout every card shows its
-        name, its width and height, arrows to move it and a bin to take it off, and the dashboard has its columns, its name and
+        name, its width and height, arrows to move it and a bin to take it off, and some have <strong>What it shows</strong>, with
+        what the card can leave out. The dashboard has its columns, its name and
         who sees it above them. Each change is kept as you make it. Tap <strong>Done</strong> when it looks right. A tall card
         spans several rows, and shorter ones sit beside it. The health and safety cards are:
       </P>

@@ -136,3 +136,31 @@ test('migration 402: people given a role the group made before lose the old one,
   await sql.unsafe(SQL_402)
   assert.equal((await row(bInvited)).role, 'owner')
 })
+
+test('an invitation refused says why in an owner\'s words, and whether one can be sent is known before', async () => {
+  const invite = email => owner.post('/api/team/invite', { email, role: 'viewer' })
+  const JARGON = /tenant|auth0|\borg\b|\buser\b/i
+  const [had] = await sql`SELECT auth0_org_id FROM tenants WHERE id = ${ids.a}`
+  try {
+    await sql`UPDATE tenants SET auth0_org_id = NULL WHERE id = ${ids.a}`
+    assert.equal((await ok(owner.get('/api/team/auth0-status'))).group_ready, false)
+    const none = await invite('zqx-new@test.local')
+    assert.equal(none.status, 400)
+    assert.match(none.json.error, /sign-in isn't set up yet.*Ask Macaroonie support/)
+
+    await sql`UPDATE tenants SET auth0_org_id = 'org_zqx_words' WHERE id = ${ids.a}`
+    assert.equal((await ok(owner.get('/api/team/auth0-status'))).group_ready, true)
+    const made = await ok(invite('zqx-new@test.local'))
+    const again = await invite('ZQX-new@test.local')
+    assert.equal(again.status, 409)
+    assert.match(again.json.error, /login with that email here already/)
+    await sql`UPDATE users SET is_active = false WHERE id = ${made.id}`
+    const stopped = await invite('zqx-new@test.local')
+    assert.equal(stopped.status, 409)
+    assert.match(stopped.json.error, /was stopped\. Let them back in/)
+    for (const r of [none, again, stopped]) assert.doesNotMatch(r.json.error, JARGON)
+  } finally {
+    await sql`DELETE FROM users WHERE tenant_id = ${ids.a} AND email = 'zqx-new@test.local'`
+    await sql`UPDATE tenants SET auth0_org_id = ${had.auth0_org_id} WHERE id = ${ids.a}`
+  }
+})

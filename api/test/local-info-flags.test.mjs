@@ -126,7 +126,7 @@ test('flags: each person their own, everyone\'s counts, the same again changes n
   // Refusals.
   const typed = await owner.put(FLAG(items.typed), { relevant: true })
   assert.equal(typed.status, 422)
-  assert.match(typed.json.error, /typed-in event/)
+  assert.match(typed.json.error, /an event you typed in is your own/)
   assert.equal((await owner.put(FLAG(items.weather), { relevant: 'yes' })).status, 400)
   assert.equal((await owner.put(FLAG(items.weather), {})).status, 400)
   assert.equal((await owner.put(FLAG('not-an-id'), { relevant: true })).status, 404)

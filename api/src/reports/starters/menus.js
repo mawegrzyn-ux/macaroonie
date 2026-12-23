@@ -36,7 +36,7 @@ export const starters = [
   starter({
     key: 'menu_allergens_by_dish',
     name: 'Allergens by dish',
-    about: 'Every allergen each dish is tagged with and at what level (contains, may contain, can be removed on request), as the menus are being edited now: Allergens by dish as a list to sort, filter and download. Dishes tagged with no allergens aren\'t listed.',
+    about: 'Every allergen each dish is tagged with and at what level (contains, may contain, can be left out), as the menus are being edited now: Allergens by dish as a list to sort, filter and download. Dishes tagged with no allergens aren\'t listed.',
     period: false,
     venues: false,
     spec: {

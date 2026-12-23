@@ -18,9 +18,9 @@ import { CalendarRange } from 'lucide-react'
 import {
   PERIOD_LABELS, MAX_N_DAYS, normalisePeriod, periodText, resolvePeriod, rangeText, todayIn,
 } from '@shared/reports/period.js'
-import { Btn, DateButton, Field, Modal, Segmented, inputCls } from '@/components/kit'
+import { Btn, DateButton, Field, Modal, Segmented, inputCls, pickedCls } from '@/components/kit'
 import { answersNow } from '@/components/kit/rules'
-import { ChoiceButton, pickedCls } from '@/components/reports/shared'
+import { ChoiceButton } from '@/components/reports/shared'
 import { cn } from '@/lib/utils'
 
 const named = (...keys) => keys.map(k => ({ label: PERIOD_LABELS[k], period: { relative: k } }))
@@ -95,12 +95,15 @@ export default function PeriodPicker({ value, onChange, today, label = 'Period' 
     setOpen(false)
   }
 
+  // Two dates picked and not shown yet: closing asks. A named period is picked with its tap.
+  const changed = part === 'dates' && (from !== (now?.from || day) || to !== (now?.to || day))
+
   return (
     <>
       <ChoiceButton icon={CalendarRange} label={label} words={periodText(current, day) || 'Pick a period'} onClick={show} data-testid="period-button" />
 
       {open && (
-        <Modal title={label} onClose={() => setOpen(false)} dirty={false}
+        <Modal title={label} onClose={() => setOpen(false)} dirty={changed}
           footer={part === 'dates' && <Btn kind="main" onClick={() => pick({ from, to })} data-testid="period-dates-apply">Show these dates</Btn>}>
           <Segmented value={part} options={PARTS} onChange={setPart} label="Which dates" testid="period-parts" />
           {(part === 'past' ? PAST : part === 'ahead' ? AHEAD : []).map(g => (

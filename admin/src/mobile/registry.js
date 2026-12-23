@@ -126,7 +126,7 @@ export const MOBILE_MODULES = [
   {
     key: 'allergens',
     label: 'Allergy check',
-    description: 'Look up a dish\'s allergens, or find dishes free from one',
+    description: 'Tap what a guest can\'t have, and see which dishes have it recorded',
     icon: Wheat,
     path: '/mobile/allergens',
     module: 'allergens',

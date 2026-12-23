@@ -173,13 +173,17 @@ export async function copyRecipeLinks(tx, tenantId, newId, by = null, { menu = n
       ON CONFLICT DO NOTHING RETURNING id`
     ruled += rows.length
   }
-  const [settings] = await tx`SELECT sections FROM costing_settings WHERE tenant_id = ${tenantId}`
+  const [settings] = await tx`SELECT sections, drink_sections FROM costing_settings WHERE tenant_id = ${tenantId}`
   const own = (settings?.sections || []).filter(s => newId[s.section_id])
   const sections = Array.isArray(settings?.sections) ? settings.sections : []
   const fresh = own.filter(s => !sections.some(x => x.section_id === newId[s.section_id])).map(s => ({ ...s, section_id: newId[s.section_id] }))
   if (fresh.length) {
     await tx`UPDATE costing_settings SET sections = ${tx.json([...sections, ...fresh])}, updated_at = now() WHERE tenant_id = ${tenantId}`
   }
+  // And whether each section holds drinks (inventory.drink-cost).
+  const drinks = settings?.drink_sections || []
+  const drinksToo = drinks.filter(s => newId[s.section_id]).map(s => ({ ...s, section_id: newId[s.section_id] }))
+  if (drinksToo.length) await tx`UPDATE costing_settings SET drink_sections = ${tx.json([...drinks, ...drinksToo])}, updated_at = now() WHERE tenant_id = ${tenantId}`
   // The copies keep their dishes' allergen and calorie check decisions (inventory.allergen-checks-wider):
   // a dismissal or an accept holds on the copy while its differences are the same (fingerprint), as on
   // the original; the next working out fills in the copy's menu. Never over a check the copy already has.
@@ -252,13 +256,15 @@ export async function sweepTenantLinks(tx, tenantId) {
        AND NOT (r.option_id = ANY(${[...liveOptions]}::uuid[]))
        AND NOT EXISTS (SELECT 1 FROM menu_variant_options o WHERE o.id = r.option_id AND o.tenant_id = r.tenant_id)
     RETURNING id`).length
-  const [set] = await tx`SELECT sections, dishes FROM costing_settings WHERE tenant_id = ${tenantId}`
+  const [set] = await tx`SELECT sections, dishes, drink_sections FROM costing_settings WHERE tenant_id = ${tenantId}`
   if (set) {
-    const secIds = (Array.isArray(set.sections) ? set.sections : []).map(x => x.section_id)
+    const secIds = [...(Array.isArray(set.sections) ? set.sections : []), ...(set.drink_sections || [])].map(x => x.section_id)
     const live = secIds.length ? new Set((await tx`SELECT id FROM menu_sections WHERE tenant_id = ${tenantId} AND id = ANY(${secIds}::uuid[])`).map(r => r.id)) : new Set()
     for (const id of secIds) if (liveSections.has(id)) live.add(id)
     const sections = (set.sections || []).filter(x => live.has(x.section_id))
     const dishes = (Array.isArray(set.dishes) ? set.dishes : []).filter(x => on.has(x.dish_id))
+    const drinks = (set.drink_sections || []).filter(x => live.has(x.section_id))
+    if (drinks.length !== (set.drink_sections || []).length) await tx`UPDATE costing_settings SET drink_sections = ${tx.json(drinks)} WHERE tenant_id = ${tenantId}`
     out.targets = (set.sections || []).length - sections.length + (set.dishes || []).length - dishes.length
     if (out.targets) await tx`UPDATE costing_settings SET sections = ${tx.json(sections)}, dishes = ${tx.json(dishes)} WHERE tenant_id = ${tenantId}`
   }

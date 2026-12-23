@@ -17,7 +17,8 @@ import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { inRole } from '@/components/InRole'
 import { usePageVenue } from '@/components/layout/venue'
-import { venueToday } from '@/components/bookings/venueTime'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { useVenueDay, NewDayNote } from '@/components/hs/venueDay'
 import { HsSettingsButton, ClosedDayNotice, useHsDay } from '@/components/hs/HsSettings'
 import {
   TempChecksTable, DeliveryChecksBoard, HoldChecksTable, CookingChecksPanel, EndOfDayReview, useReadings, useUnresolvedReadings,
@@ -91,9 +92,11 @@ function FoodSafety() {
   })
   const [venueId, setVenueId] = usePageVenue(venues)
   const [tab, setTab] = useState('today')
-  const today = venueToday(venues.find(v => v.id === venueId)?.timezone)
-  const [picked, setPicked] = useState(null)   // another day than today, or null
-  const date = picked ?? today
+  const leave = useLeaveQuestion()
+  // A tab holds what is typed in it: a delivery, or a reading that wasn't saved.
+  const goTab = t => t !== tab && leave(() => setTab(t))
+  const theDay = useVenueDay(venues.find(v => v.id === venueId))
+  const { date } = theDay
   usePepperPage({ venueId, date })
 
   // ?venue=&date=&tab= from a link (Pepper's open_page, lib/deepLink.js): set
@@ -102,7 +105,7 @@ function FoodSafety() {
     ready: venuesLoaded,
     apply: l => {
       if (l.venue && venues.some(v => v.id === l.venue)) setVenueId(l.venue)
-      if (l.date) setPicked(l.date)
+      if (l.date) theDay.pick(l.date)
       if (l.tab) setTab(l.tab)
     },
   })
@@ -117,22 +120,23 @@ function FoodSafety() {
     <div className="h-full flex flex-col overflow-hidden">
       <PageHeader title="Food safety" says={day.ready ? daySentence(day) : ' '}>
         <ViewOnly perm={perm} level="canUse" />
-        <DateButton value={date} onChange={v => setPicked(v === today ? null : v)} label="Day" text={date === today ? 'Today' : undefined} />
+        <DateButton value={date} onChange={theDay.pick} label="Day" text={date === theDay.today ? 'Today' : undefined} />
         <HsSettingsButton venueId={venueId || null} />
         {/* The delivery form has its own filled Save. */}
         {venueId && <EndOfDayReview venueId={venueId} date={date} kind={tab === 'deliveries' ? 'next' : 'main'} />}
       </PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-5xl space-y-4">
-          <Tabs value={tab} onChange={setTab} label="Food safety" tabs={TABS} />
+          <Tabs value={tab} onChange={goTab} label="Food safety" tabs={TABS} />
           {!venueId ? (venuesLoaded && !venues.length ? <EmptyPage icon={Thermometer} title="Add a venue first" text="Each venue keeps its own records." /> : null) : (
             <>
+              <NewDayNote day={theDay} />
               <ClosedDayNotice venueId={venueId} date={date} />
               {tab === 'today' && (
                 <>
                   <TempChecksTable venueId={venueId} date={date}
                     emptyState={emptyState(Thermometer, 'equipment', 'No fridges or freezers yet', 'Add each one with its safe range, and it is here to read every day.', 'Add fridges and freezers')} />
-                  {day.ready && <RestOfTheDay day={day} onOpen={setTab} />}
+                  {day.ready && <RestOfTheDay day={day} onOpen={goTab} />}
                 </>
               )}
               {tab === 'deliveries' && <DeliveryChecksBoard key={venueId} venueId={venueId} date={date} />}

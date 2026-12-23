@@ -18,7 +18,8 @@
 //   the words     rowName(), valueName(), filterWords(), filterParts(),
 //                 paramWords(): what a shelf or a choice says; valueType(),
 //                 what kind of number a value is
-//   paramInputs() what a report asks for when it is opened
+//   paramInputs() what a report asks for when it is opened; inputLabel() what
+//                 each choice is called
 //
 // The engine (api/src/reports/compile.js) has the last word on what runs.
 // This file follows its rules so the screen only offers what will run, and
@@ -513,6 +514,18 @@ export function paramInputs(catalogue, spec) {
     })
   }
   return out
+}
+
+/**
+ * What a choice is called on the report, a schedule and a past run: a
+ * report's one period is "Period" and its venues "Venues"; a name of its own,
+ * or the field's when there are two, says which is which. `inputs` are all of
+ * paramInputs()'s, `input` one of them.
+ */
+export function inputLabel(inputs, input) {
+  const usual = { period: 'Period', venues: 'Venues' }[input.type]
+  if (!usual || input.named || inputs.filter(i => i.type === input.type).length > 1) return input.label
+  return usual
 }
 
 /**

@@ -146,8 +146,11 @@ const METHODS = {
 /** How an order is paid, from a payment method's key. */
 export const methodWords = key => METHODS[key] || key || ''
 
-/** What to take at the counter on an open order: all of it, or what the card and gift vouchers didn't pay. */
-export const stillDue = o => (isOpen(o) && o.paid_pence < o.total_pence ? o.total_pence - o.paid_pence : 0)
+/**
+ * What is still to take at the counter: all of it, or what the card and gift
+ * vouchers didn't pay. One collected without paying still owes it.
+ */
+export const stillDue = o => ((isOpen(o) || o.status === 'completed') && o.paid_pence < o.total_pence ? o.total_pence - o.paid_pence : 0)
 
 /** A refund typed in a box: { pence, problem }, pence null while it can't be given. */
 export function refundAmount(text, refundablePence, cur = 'GBP') {

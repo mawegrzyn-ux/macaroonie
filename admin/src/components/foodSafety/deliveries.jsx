@@ -218,9 +218,12 @@ export function DeliveryChecksBoard({ venueId, date }) {
 
   const save = useMutation({
     mutationFn: f => (f.id ? api.patch(`/food-safety/deliveries/${f.id}`, toSend(f, venueId)) : api.post('/food-safety/deliveries', toSend(f, venueId))),
-    onSuccess: (_, f) => {
+    onSuccess: (row, f) => {
       for (const key of ['fs-deliveries', 'fs-deliveries-week']) qc.invalidateQueries({ queryKey: [key, venueId] })
-      load(f.id ? f : blank(date))
+      if (form === f) return load(f.id ? f : blank(date))
+      // Typed on while it was on its way: those words go on this delivery, and aren't saved yet.
+      setSaved({ ...f, id: row.id })
+      setForm(now => ({ ...now, id: row.id }))
     },
   })
 

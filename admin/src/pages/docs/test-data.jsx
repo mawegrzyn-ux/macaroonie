@@ -31,6 +31,16 @@ export function Section() {
           ['POST /:venueId/test-data/till/clear', 'date_from, date_to or all, dry_run, confirm', 'Deletes pos_days and pos_checks with is_generated only (their lines, payments, discounts, charges and VAT rows go with them). confirm: true required unless dry_run. Returns { days, checks }.'],
         ]}
       />
+      <P>
+        The page (<Mono>pages/TestData.jsx</Mono>, Counter step 8) has a tab for each kind, all three kept
+        drawn so a run of till sales goes on under another tab; leaving the page or the venue stops it after the
+        request it is on. Bookings ask before they are added (the seed has no dry run); till sales and logs show
+        their <Mono>dry_run</Mono> first and only then offer Add. Dates start from the venue&apos;s own day
+        (<Mono>dayAt()</Mono>). The words and the checks before a request are in{' '}
+        <Mono>components/bookings/testDataWords.js</Mono> (tests:{' '}
+        <Mono>api/test/bookings-test-data-words.test.mjs</Mono>), the typed DELETE in{' '}
+        <Mono>testDataParts.jsx</Mono>.
+      </P>
       <H3>Till sales</H3>
       <P>
         <Mono>generateDay({'{'} config, date, dayId, staff, count, seed {'}'})</Mono> in
@@ -68,7 +78,7 @@ export function Section() {
         the sequencer's own projection: <Mono>proj_v</Mono> = <Mono>CHECK_BREAKDOWNS_V</Mono>,
         <Mono>last_seq</Mono> 0, <Mono>is_generated</Mono>). No events, kitchen orders, print
         jobs, loyalty or card machine payments are made. The page asks a few weeks at a time
-        (<Mono>tillChunks()</Mono> in <Mono>TestData.jsx</Mono>: at most 31 days and about
+        (<Mono>tillChunks()</Mono> in <Mono>components/bookings/testDataWords.js</Mono>: at most 31 days and about
         8,000 orders a request).
       </P>
       <P>

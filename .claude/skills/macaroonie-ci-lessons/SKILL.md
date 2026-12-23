@@ -182,6 +182,9 @@ then add a line here.
 - [ ] **A new Pepper tool that changes something (`confirm`) has words in `ACTION_LABELS`**
   (`shared/pepperActions.js`, the reports area's): run `reports-group.test.mjs`. `make_picture`
   failed it in CI on mawegrzyn-ux/macaroonie#571. `pepper.md`, "Every staff AI tool needs a `section`".
+- [ ] **A yes / no field reads yes or no on every row**, or is in `MAY_BE_EMPTY` in
+  `reports-build.test.mjs` with why it can't be known yet: run that file after changing one
+  (`stock.suggestions.as_suggested`, empty until the order is placed, failed it on PR #716).
 - [ ] **Run for any reports change:** `reports-areas`, `reports-catalogue`, `reports-pepper`,
   `reports-plan` and `reports-smart`.
 

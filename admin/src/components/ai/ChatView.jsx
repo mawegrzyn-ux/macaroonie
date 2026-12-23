@@ -496,7 +496,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
             <div className="px-2 sm:px-3 pt-2">
               <button type="button" onClick={() => setUsePage(v => !v)} aria-pressed={usePage}
                 title={usePage ? ASSISTANT_NAME + ' is told which page you are on. Tap to stop.' : 'Tap to tell ' + ASSISTANT_NAME + ' which page you are on.'}
-                className={cn('max-w-full inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full border text-xs touch-manipulation',
+                className={cn('max-w-full inline-flex items-center gap-1.5 min-h-[48px] px-3 rounded-full border text-xs touch-manipulation',
                   usePage ? 'border-primary/40 bg-primary/5 text-foreground' : 'text-muted-foreground line-through decoration-muted-foreground/60')}>
                 <MapPin className="w-3.5 h-3.5 shrink-0 text-primary" />
                 <span className="truncate">{usePage ? 'About: ' : 'Not sending: '}{pageCtx.text}</span>

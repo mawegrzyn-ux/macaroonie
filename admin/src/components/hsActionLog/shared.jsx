@@ -77,7 +77,7 @@ function EntryModal({ initial, venueId, categories, onClose, onSave, onDelete, i
       footer={readOnly ? <Btn onClick={onClose}>Close</Btn> : <>
         <Btn kind="main" busy={isSaving} disabled={!task.trim()} onClick={submit} data-testid="hs-action-save">Save</Btn>
         <Btn onClick={onClose}>Cancel</Btn>
-        {initial && onDelete && <span className="ml-auto"><ConfirmDelete big label="Delete this job" onConfirm={() => onDelete(initial.id)} /></span>}
+        {initial && onDelete && <span className="ml-auto"><ConfirmDelete label="Delete this job" onConfirm={() => onDelete(initial.id)} /></span>}
       </>}>
       <form onSubmit={submit} className="space-y-4">
         <ReadOnlyFieldset disabled={readOnly} className="space-y-4">
@@ -225,6 +225,11 @@ export function HSActionLogPanel({ venueId, startNew = false, day = null, quiet 
     reorder:    useMutation({ mutationFn: ids => api.patch('/hs-action-log/categories/reorder', { ids }), onSuccess: invalidateCategories }),
   }
 
+  // Each window starts with no answer from the one before it.
+  const openEntry = entry => {
+    for (const m of [createEntry, patchEntry, deleteEntry]) m.reset()
+    setEntryModal(entry)
+  }
   function handleSave(body) {
     if (entryModal === 'new') createEntry.mutate(body)
     else patchEntry.mutate({ id: entryModal.id, ...body })
@@ -248,8 +253,8 @@ export function HSActionLogPanel({ venueId, startNew = false, day = null, quiet 
           <Pick label="Category" value={categoryFilter} onChange={setCategoryFilter} options={[{ value: '', label: 'Every category' }, ...categories.map(c => ({ value: c.id, label: c.name }))]} />
         )}
         <span className="flex-1" />
-        {canManage && <IconBtn icon={Tags} label="Categories" onClick={() => setCategoriesOpen(true)} />}
-        {!readOnly && <Btn kind="main" onClick={() => setEntryModal('new')} data-testid="hs-action-add"><Plus className="w-4 h-4" /> Add a job</Btn>}
+        {canManage && <Btn kind="quiet" onClick={() => setCategoriesOpen(true)}><Tags className="w-4 h-4" /> Categories</Btn>}
+        {!readOnly && <Btn kind="main" onClick={() => openEntry('new')} data-testid="hs-action-add"><Plus className="w-4 h-4" /> Add a job</Btn>}
       </div>
       {readOnly && !quiet && <ReadOnlyNotice what="the action log" />}
       <ErrorNote error={toggleComplete.error || error} />
@@ -271,7 +276,7 @@ export function HSActionLogPanel({ venueId, startNew = false, day = null, quiet 
                       onChange={() => toggleComplete.mutate({ id: entry.id, is_completed: !entry.is_completed })} />
                   </label>
                   {/* kit-ok: a whole row that opens a job */}
-                  <button type="button" onClick={() => setEntryModal(entry)} className="flex-1 min-w-0 min-h-[64px] flex flex-wrap items-center gap-x-3 gap-y-1 py-3 pr-4 text-left hover:bg-muted touch-manipulation">
+                  <button type="button" onClick={() => openEntry(entry)} className="flex-1 min-w-0 min-h-[64px] flex flex-wrap items-center gap-x-3 gap-y-1 py-3 pr-4 text-left hover:bg-muted touch-manipulation">
                     <span className="flex-1 min-w-[12rem]">
                       <span className={cn('block text-sm font-semibold', entry.is_completed && 'line-through text-muted-foreground')}>
                         {entry.task} {entry.attachment_url && <Paperclip className="inline w-3.5 h-3.5 text-muted-foreground" aria-label="has a photo" />}

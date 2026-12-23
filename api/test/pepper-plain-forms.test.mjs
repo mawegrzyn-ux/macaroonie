@@ -171,3 +171,26 @@ test('open_form fills a plain form: values the schema takes are placed, one it r
   // The checks by themselves.
   assert.deepEqual(checkPlainValues('closure', PLAIN_FORMS.closure, { name: 'Xmas', is_closed: true }).values, { name: 'Xmas', is_closed: true })
 })
+
+test('a save that can\'t go is said by field, in a person\'s words', async () => {
+  const { issueWords, issuesByField, stopsSaving } = await import('../../admin/src/components/forms/plainWords.js')
+  const fields = [
+    { key: 'name', label: 'Name' }, { key: 'email', label: 'Email' }, { key: 'default_rate', label: 'Rate (£)' },
+    { key: 'custom.terms', in: 'custom', name: 'terms', label: 'Payment terms' },
+  ]
+  assert.equal(issueWords('Required'), 'Needed')
+  assert.equal(issueWords('Expected number, received string'), 'This isn\'t right', 'never the checker\'s own words')
+  assert.deepEqual(issuesByField({ email: ['Enter a valid email address'], custom: ['Pick one'] }, fields), { byField: { email: 'Enter a valid email address' }, rest: ['Pick one'] })
+  assert.deepEqual(issuesByField(undefined, fields), { byField: {}, rest: [] })
+  assert.equal(stopsSaving(fields, {}), '')
+  assert.equal(stopsSaving(fields, { name: 'Needed' }), 'Name is still needed.')
+  assert.equal(stopsSaving(fields, { name: 'Needed', default_rate: 'Needed', email: 'Enter a valid email address' }), 'Name and Rate are still needed. Look at Email again.')
+
+  // What the routes say: an issue by its field, and a closed day's dates in words.
+  const mail = await owner.post('/api/suppliers', { name: 'Ware Drinks', email: 'orders at ware' })
+  assert.equal(mail.status, 400)
+  assert.deepEqual(issuesByField(mail.json.issues, fields).byField, { email: 'Enter a valid email address' })
+  const day = await owner.post(`/api/venues/${V}/schedule/exceptions`, { name: 'Christmas', date_from: '2030-12-28', date_to: '2030-12-25', is_closed: true })
+  assert.equal(day.status, 422)
+  assert.equal(day.json.error, 'The last day must be on or after the first')
+})

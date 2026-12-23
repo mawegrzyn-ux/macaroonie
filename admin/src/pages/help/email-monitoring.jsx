@@ -1,5 +1,5 @@
 // src/pages/help/email-monitoring.jsx
-// The Help page's "Email Monitoring" section. Help.jsx gathers every file in this
+// The Help page's "Emails sent" section. Help.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
@@ -13,77 +13,67 @@ export function Section() {
     <section id="email-monitoring" data-help="">
       <H2>Emails sent</H2>
       <P>
-        The <strong>Emails sent</strong> page (in the menu, under the Emails section)
-        shows what a venue is sending and what&apos;s being blocked at the SendGrid
-        gateway. Pick the venue at the top; the page opens on your first venue. It&apos;s
-        split into two sections.
+        <strong>Emails sent</strong> (Brand &amp; web, under Emails) answers one question: did they arrive? It says how
+        many went and how many failed, and names each one that didn&apos;t, with why. Pick 7, 30 or 90 days at the top.
+        The page is about the venue in the bar; <strong>Every venue</strong>, beside it, is the whole group.
       </P>
 
-      <H3>One venue or every venue</H3>
+      <H3>Didn&apos;t arrive</H3>
       <P>
-        With a venue picked, the sent and failed figures and the send log are that
-        venue&apos;s own emails: those for its bookings and for its online orders. Pick{' '}
-        <strong>Every venue</strong> for the whole group. The send log then has a Venue
-        column, and it also lists the emails that belong to no venue, such as the test
-        emails sent from the email designer or the Try the booking widget page (shown as{' '}
-        <em>No venue</em>). Those are counted and listed only under Every venue, never at
-        a venue.
-      </P>
-      <P>
-        SendGrid&apos;s figures and the suppression lists are read with the venue&apos;s own
-        SendGrid key (Email Templates, Settings), and they are that key&apos;s whole SendGrid
-        account, not only this venue&apos;s emails. If several venues share one key, each shows
-        the same figures and lists, and they include test emails sent with that key, which the
-        send log lists only under Every venue. A venue with no key of its own shows no SendGrid
-        figures: its emails go out through Macaroonie&apos;s own account, which this page
-        doesn&apos;t show. Every venue shows only the send log and its sent and failed figures.
-        Pick a venue to see the rest.
-      </P>
-
-      <H3>What went out</H3>
-      <P>
-        Aggregate stats from the venue key&apos;s SendGrid account for the selected window
-        (last 7 / 30 / 90 days): requested, delivered, opens, clicks, bounces, spam reports,
-        plus delivery / open / bounce rates. The Sent and Failed cards beside them count this
-        venue&apos;s own emails in Macaroonie&apos;s log, so with a shared key the two sets of
-        cards measure different things: don&apos;t expect them to match.
-      </P>
-      <P>
-        Below the cards is a daily breakdown table (one row per day) and the local send
-        log — every email Macaroonie tried to send, newest first, with status, recipient,
-        subject, and provider. It shows the newest 100: tap <strong>Show more</strong> under
-        it for the 100 before those, as many times as you need. Refresh reads the figures and
-        the log again. Cross-reference the two: if a row in the local log shows
-        &ldquo;sent&rdquo; but the recipient claims they didn&apos;t receive it, look
-        for their address in the Bounces and Blocks lists below, then at the SendGrid
-        bounces column for that day (the whole account&apos;s count).
-      </P>
-
-      <H3>What&apos;s in (suppressions)</H3>
-      <P>
-        Four lists showing addresses the venue key&apos;s SendGrid account is currently
-        blocking. Each list is the whole account&apos;s, so removing an entry lets mail through
-        to that address from every venue that uses the key:
+        Each email that failed or bounced, once, however many times it was tried: what it was, who to, and why in plain
+        words, with what the email service said under it. <strong>Sent on a later try</strong> means it got there in the
+        end, and you needn&apos;t do anything. If there are more than the page has read so far,{' '}
+        <strong>Look further back</strong> reads on.
       </P>
       <DataTable
-        head={['List', 'Meaning', 'When to remove']}
+        head={['It says', 'What to do']}
         rows={[
-          ['Bounces',        'Recipient mailbox rejected the message (usually invalid address or full mailbox).', 'Once the recipient confirms the issue is fixed.'],
-          ['Blocks',         'ISP blocked our IP or content (looks like spam to them).', 'After contacting the ISP or modifying email content.'],
-          ['Spam reports',   'Recipient marked one of our emails as spam.', 'Only with the recipient\'s explicit re-opt-in.'],
-          ['Invalid emails', 'Address malformed at SendGrid validation (typo, missing @, etc.).', 'Never — fix the source data.'],
+          ['That isn\'t an address that gets email', 'The guest\'s address is misspelt. Put it right on their booking and send it again.'],
+          ['The email service didn\'t accept the key or password', 'Put the key right in Emails, Settings. Every email from that venue fails until you do.'],
+          ['The email service hasn\'t approved the address your emails come from', 'Approve the address with the service, or change it in Emails, Settings.'],
+          ['The email service has no key', 'Add it in Emails, Settings. Nothing goes out until you do.'],
+          ['The email service\'s limit was reached', 'It takes more later, or on a bigger plan.'],
+          ['This address is blocked', 'An earlier email to it bounced or was marked as spam. See Addresses that get nothing.'],
+          ['The email service couldn\'t be reached', 'Nothing: it is tried again by itself.'],
         ]}
       />
+
+      <H3>Every email</H3>
       <P>
-        Hover an entry → trash icon appears (owner only) → click to remove and let
-        future emails to that address through. Useful when a guest&apos;s mailbox was
-        temporarily full and they&apos;re asking why they&apos;re not getting reminders.
+        Everything Macaroonie sent or tried to, newest first, 100 at a time: <strong>Show more</strong> gets the 100
+        before those. At a venue it is the emails for its bookings and its online orders. Under{' '}
+        <strong>Every venue</strong> each says which venue it was for, and the ones that belong to none are there too
+        (<em>No venue</em>): the tests sent from Emails or from Try the booking widget. <strong>Not sent</strong> is an
+        email that was no longer needed, as the booking had started: a confirmation for a guest already seated, say.
       </P>
 
+      <H3>What SendGrid says</H3>
+      <P>
+        With a SendGrid key of its own (Emails, Settings), a venue also shows how many emails arrived, were opened and
+        were tapped, and how many bounced or were marked as spam. <strong>Day by day</strong> has the same for each day.
+        These are everything sent with that key, not only this venue&apos;s emails: venues that share a key show the same
+        figures, tests included, so don&apos;t expect them to match the ones at the top.
+      </P>
+
+      <H3>Addresses that get nothing</H3>
+      <P>
+        SendGrid stops sending to an address once an email to it goes wrong. If a guest says they get nothing, look for
+        them here. An owner can tap <strong>Unblock</strong>, then <strong>Yes, send to it again</strong>, once the guest
+        has put it right. That lets emails through from every venue that uses the key.
+      </P>
+      <DataTable
+        head={['List', 'Meaning', 'When to unblock']}
+        rows={[
+          ['Bounced',        'The mailbox sent an email back: a wrong address, or a full mailbox.', 'Once the guest says it works again.'],
+          ['Refused',        'The guest\'s mail company turned an email away.', 'After asking them, or changing what the email says.'],
+          ['Marked as spam', 'The guest said an email was spam.', 'Only when they ask for your emails again.'],
+          ['Not an address', 'There is no such address.', 'Never: put the address right on the booking.'],
+        ]}
+      />
+
       <InfoBox type="info">
-        Monitoring currently shows SendGrid data only. If your venue uses Postmark,
-        Mailgun, or SES, this page shows a banner explaining that monitoring isn&apos;t
-        wired up for that provider yet — but the local send log still works.
+        A venue that sends through Macaroonie&apos;s account, or through Postmark, Mailgun, Amazon SES or its own mail
+        server, has no SendGrid figures or blocked addresses here. What went, what failed and why still show.
       </InfoBox>
     </section>
   )
