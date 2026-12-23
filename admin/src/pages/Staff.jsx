@@ -36,6 +36,7 @@ import { CustomFieldsCard } from '@/components/forms/CustomFields'
 import { cn } from '@/lib/utils'
 import { PAY_TYPES } from '@/pages/CashRecon'
 import { PAY_METHODS } from '@shared/payMethod.js'
+import { amountKeys, readAmount } from '@shared/amounts.js'
 import {
   useVenues, useVenueChoice, useRotaSetup, PageHeader, Segmented,
   SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote, PAY_BASES, hhmm,
@@ -320,7 +321,7 @@ function rateLabel(payType, basis) {
   return 'Amount per week worked (£)'
 }
 
-const num = v => (v === '' || v == null ? null : Number(v))
+const num = v => (v === '' || v == null ? null : readAmount(v))
 // Pay type, paid per and rate: with the own shift rates, one pay, saved together.
 const PAY_GROUP = ['pay_type', 'pay_basis', 'default_rate']
 const paysPerShift = p => p.pay_type === 'hourly' || p.pay_basis === 'shift'
@@ -338,7 +339,7 @@ function payOf(p) {
   }
 }
 
-const cents = v => (v === '' || v == null ? null : Math.round(Number(v) * 100))
+const cents = v => (v === '' || v == null ? null : Math.round(readAmount(v) * 100))
 
 /**
  * The own shift rates the form has, as they apply: paid hourly or per shift,
@@ -367,7 +368,7 @@ function ratesEdited(form, base) {
 function ratesList(form, base) {
   return Object.entries(formRates(form, base))
     .filter(([, rate]) => rate != null && rate !== '')
-    .map(([shift_id, rate]) => ({ shift_id, rate: Number(rate) }))
+    .map(([shift_id, rate]) => ({ shift_id, rate: readAmount(rate) }))
 }
 
 /** The form's role and pay fields, from a loaded row. */
@@ -502,7 +503,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
       )}
       <Field label={rateLabel(form.pay_type, form.pay_basis)}>
         <input className={inputCls} inputMode="decimal" value={form.default_rate ?? ''}
-          onChange={e => set({ default_rate: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="0.00" />
+          onChange={e => set({ default_rate: amountKeys(e.target.value, { minus: false }) })} placeholder="0.00" />
       </Field>
       {perShift && (
         <Field group label={form.pay_type === 'hourly' ? 'Hourly rate per shift (blank = default rate)' : 'Amount per shift (blank = default amount)'}
@@ -520,7 +521,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
                   <input className={cn(inputCls, 'w-24 text-right tabular-nums')}
                     inputMode="decimal" aria-label={`${s.name} rate`}
                     value={form.shift_rates[s.id] ?? ''} placeholder={form.default_rate || '0.00'}
-                    onChange={e => set({ shift_rates: { ...form.shift_rates, [s.id]: e.target.value.replace(/[^0-9.]/g, '') } })} />
+                    onChange={e => set({ shift_rates: { ...form.shift_rates, [s.id]: amountKeys(e.target.value, { minus: false }) } })} />
                 </div>
               ))}
             </div>
@@ -535,7 +536,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
       {form.pay_method === 'split' && (
         <Field label="Bank transfer each week (£)">
           <input className={inputCls} inputMode="decimal" value={form.bank_amount ?? ''}
-            onChange={e => set({ bank_amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="0.00" />
+            onChange={e => set({ bank_amount: amountKeys(e.target.value, { minus: false }) })} placeholder="0.00" />
         </Field>
       )}
       <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated && !deleting} names={names} label="Role and pay apply from"

@@ -313,4 +313,6 @@ Built: `/evaluate`, the owner's five evaluation steps with every statement check
 **764. The phone pages' own buttons are still 44 to 46 px, and two reports words differ on paper** *(noted 23 Dec 2026, Counter step 9)*
 - The kit's buttons are 48 px on the phone again. Drawn by hand there and still 44 to 46 px: Expenses, Cash-up, the H&S dashboard, Timeline and Guest list. They go when the phone pages are redrawn.
 - A printed report and Pepper's report tools still say "Trading day" and "Venue" where the report's own page says Period and Venues, and Pepper's schedule card says "a task on Today" for what the office calls Home (`shared/reports/schedule.js`).
+- In the report builder, a day field dropped on "For these days and venues" becomes a row of the report instead of a period.
+- On Local info, a second Hide tapped within a moment of the first is dropped on purpose (the row that slides up under the finger must not go too), so hiding several quickly takes a pause between them.
 

@@ -83,23 +83,25 @@ function useWindow(onClose, dirty) {
   }
 }
 
-function LeaveStrip({ w }) {
+function LeaveStrip({ w, losing }) {
   if (!w.asking) return null
+  const ask = losing ? 'Close it now?' : 'Close without saving?'
   return (
-    <div role="alertdialog" aria-label="Close without saving?" data-testid="window-leave"
+    <div role="alertdialog" aria-label={ask} data-testid="window-leave"
       className="shrink-0 border-t border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 flex flex-wrap items-center gap-2">
-      <p className="text-sm flex-1 min-w-[12rem]"><span className="font-semibold">Close without saving?</span> What you changed here is lost.</p>
-      <button type="button" onClick={w.keep} autoFocus className="h-12 px-4 rounded-lg border bg-background text-foreground text-sm font-medium touch-manipulation">Keep editing</button>
-      <button type="button" onClick={w.discard} className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation">Close without saving</button>
+      <p className="text-sm flex-1 min-w-[12rem]"><span className="font-semibold">{ask}</span> {losing || 'What you changed here is lost.'}</p>
+      <button type="button" onClick={w.keep} autoFocus className="h-12 px-4 rounded-lg border bg-background text-foreground text-sm font-medium touch-manipulation">{losing ? 'Keep it open' : 'Keep editing'}</button>
+      <button type="button" onClick={w.discard} className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation">{losing ? 'Close it' : 'Close without saving'}</button>
     </div>
   )
 }
 
 /**
  * A window over the page. `footer` holds its buttons; `wide` for a table or a
- * preview; `dirty` when the window knows whether it holds work.
+ * preview; `dirty` when the window knows whether it holds work. `losing`: what
+ * goes when it isn't work that isn't saved (a key that is shown once).
  */
-export function Modal({ title, onClose, children, footer, wide = false, dirty, testid }) {
+export function Modal({ title, onClose, children, footer, wide = false, dirty, losing, testid }) {
   const w = useWindow(onClose, dirty)
   return (
     <div className="fixed inset-0 !m-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" {...w.besideProps}
@@ -111,7 +113,7 @@ export function Modal({ title, onClose, children, footer, wide = false, dirty, t
             className="h-12 min-w-[48px] px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation shrink-0">Close</button>
         </div>
         <div ref={w.body} className="flex-1 overflow-y-auto p-4 space-y-4 office:px-5">{children}</div>
-        <LeaveStrip w={w} />
+        <LeaveStrip w={w} losing={losing} />
         {footer && <div className="px-4 py-3 border-t flex flex-wrap gap-2 shrink-0 office:px-5 office:py-4">{footer}</div>}
       </div>
     </div>

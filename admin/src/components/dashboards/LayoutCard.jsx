@@ -22,11 +22,13 @@ const HEAD = 52
 /** "Width, 2 of 4", with a step either way. */
 export function Steps({ label, value, less, more, onLess, onMore, atLeast, atMost }) {
   return (
-    <div className="flex items-center gap-1 text-sm" role="group" aria-label={label}>
-      <span className="font-medium">{label}</span>
-      <IconBtn icon={Minus} label={less} onClick={onLess} disabled={atLeast} />
-      <span className="min-w-[3rem] text-center tabular-nums">{value}</span>
-      <IconBtn icon={Plus} label={more} onClick={onMore} disabled={atMost} />
+    // The two buttons stay together and go under the name in a card too narrow for both (one column of six).
+    <div className="flex flex-wrap items-center gap-x-2 text-sm min-w-0" role="group" aria-label={label}>
+      <span><span className="font-medium">{label}</span> <span className="tabular-nums">{value}</span></span>
+      <span className="inline-flex">
+        <IconBtn icon={Minus} label={less} onClick={onLess} disabled={atLeast} />
+        <IconBtn icon={Plus} label={more} onClick={onMore} disabled={atMost} />
+      </span>
     </div>
   )
 }
@@ -60,7 +62,7 @@ export function LayoutCard({
         </div>
         {!editing && actions}
         {editing && (
-          <div className="flex-1 flex items-center">
+          <div className="flex-1 flex flex-wrap items-center">
             <IconBtn icon={ArrowLeft} label={'Move ' + title + ' earlier'} onClick={onMoveUp} disabled={isFirst} />
             <IconBtn icon={ArrowRight} label={'Move ' + title + ' later'} onClick={onMoveDown} disabled={isLast} />
             <IconBtn ref={bin} icon={Trash2} danger className="ml-auto" label={'Take off ' + title} onClick={() => setAsking(true)} />

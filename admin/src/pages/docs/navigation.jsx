@@ -1,7 +1,7 @@
 // src/pages/docs/navigation.jsx
 // The Docs page's "Navigation" section. Docs.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
-import { H2, H3, P, Mono, DataTable, InfoBox } from './parts.jsx'
+import { H2, H3, P, Mono, DataTable } from './parts.jsx'
 
 export const id = 'navigation'
 export const label = 'Side menu'

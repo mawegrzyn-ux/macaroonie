@@ -12,6 +12,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Pencil, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { rateKeys } from '@shared/amounts.js'
 import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { useOfficeVenue } from '@/components/layout/venue'
@@ -25,7 +26,7 @@ function PctInput({ value, onChange, className, ...rest }) {
   return (
     <span className="flex items-center gap-2">
       <input inputMode="decimal" value={value ?? ''} className={cn(inputCls, 'w-24 tabular-nums', className)}
-        onChange={e => onChange(e.target.value.replace(',', '.').replace(/[^0-9.]/g, '').slice(0, 6))} {...rest} />
+        onChange={e => onChange(rateKeys(e.target.value).slice(0, 6))} {...rest} />
       <span className="text-sm">%</span>
     </span>
   )

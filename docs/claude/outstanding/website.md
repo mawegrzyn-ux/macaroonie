@@ -279,8 +279,9 @@ The browser check ran at 1280 and 1015 px. Below about 640 px the publish window
 **762. Website: settings of a venue's website that no block reads** *(noted 23 Dec 2026, Counter step 10)*
 The blocks took over from these long ago, so filling them in changed nothing guests see, and the Website page no longer offers them: `website_config.show_find_us`, `show_contact`, `show_booking_widget`, `show_ordering`, `show_delivery`, `widget_venue_id`, `online_ordering_links`, `delivery_links`, `gallery_style`, `gallery_size`, `show_gallery`, and the table `website_gallery_images` with its routes (`/website/gallery`). Pictures are the Gallery block's own, picked from Media; ordering and delivery links are a button, the Ways to order block or the Online ordering block. The API, the stored data and the publish lists (`api/src/services/publishSvc.js`, `shared/siteConfig.js`) are as they were. They can be dropped with a migration once the owner agrees. Also with nowhere to set them: `cuisine` and `price_range`, which `head.eta` gives to search engines.
 
-**763. A picture changed in Media leaves its old file behind, and nothing says where a picture is used** *(noted 23 Dec 2026, Counter step 10)*
+**763. A picture replaced in Media leaves its old file behind, and nothing says where a picture is used** *(noted 23 Dec 2026)*
 - `POST /media/items/:id/replace` used to delete the old file, and every page, menu, screen and the published website holding its address showed a broken picture. It stays now, so files nobody uses pile up in storage: a clean-up needs a search of everything that holds an address (page blocks, published versions, menus, designs).
+- After Replace original and then Delete, the first file, before it was cropped, is still at its old address for anyone who has it: the clean-up has to take it too.
+- A printed gift voucher finds the logo in Media by its address (`mediaRowsFor()`, `api/src/services/voucherPrint.js`), so after Replace original it prints without the logo, with no warning, until the logo is picked again on Brand. Help says so. Find it by its item, or read a file that is still in storage by its address.
 - Before a delete, Media asks but can't say what uses the picture: that needs the same search, as a route.
 - The sharing picture can be set under On Google and under Look and layout: one of the two should go.
-

@@ -245,7 +245,7 @@ function ReportSchedules() {
           {listQ.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" data-testid="schedules-loading" />}
 
           {listQ.data && !schedules.length && (
-            <EmptyPage icon={CalendarDays} testid="schedules-none" title={report ? 'This report isn\'t sent by itself yet' : 'Have a report sent to you'}
+            <EmptyPage icon={CalendarDays} testid="schedules-none" title={report ? (everyone ? 'This report isn\'t sent by itself yet' : 'You haven\'t scheduled this report yet') : 'Have a report sent to you'}
               text={canNew ? 'Pick the days, the time and who gets it. It then goes by itself, with the latest figures.'
                 : 'Every Monday morning, say, with last week\'s figures.' + (canUse ? ' Open a report, tap More, then Schedule this report.' : ' Someone with Use on Reports can set one up.')}>
               {canNew

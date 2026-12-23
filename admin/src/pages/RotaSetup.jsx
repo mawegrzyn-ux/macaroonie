@@ -28,6 +28,7 @@ import { TipPotsSection } from '@/components/staff/TipPotsSetup'
 import { Btn, Chip, SaveRow, Section, Check } from '@/components/kit'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { cn } from '@/lib/utils'
+import { rateKeys } from '@shared/amounts.js'
 import { inRole } from '@/components/InRole'
 
 const MODES = [
@@ -164,7 +165,7 @@ function TipRoundingCard({ settings, changes, thisWeek }) {
           <div className="flex flex-wrap items-center gap-2">
             <input className={cn(inputCls, 'w-28')} inputMode="decimal" placeholder="0.01" value={roundTo}
               aria-label="Round tip shares to"
-              onChange={e => editRound(e.target.value.replace(/[^0-9.]/g, ''))} />
+              onChange={e => editRound(rateKeys(e.target.value))} />
             {ROUND_PRESETS.map(v => (
               <button key={v} type="button" onClick={() => editRound(v)} aria-pressed={roundTo !== '' && Number(roundTo) === Number(v)}
                 className={`h-12 min-w-[48px] px-3 rounded-lg border text-sm touch-manipulation ${roundTo !== '' && Number(roundTo) === Number(v) ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted'}`}>
@@ -254,7 +255,7 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
       </div>
       <Field label="Tip points" hint="What a person earns for the whole shift, before their job role counts. Lunch 0.5 and Dinner 1, say.">
         <input className={inputCls} inputMode="decimal" value={form.points}
-          onChange={e => set({ points: e.target.value.replace(/[^0-9.]/g, '') })} />
+          onChange={e => set({ points: rateKeys(e.target.value) })} />
       </Field>
       {editing && (
         <div>

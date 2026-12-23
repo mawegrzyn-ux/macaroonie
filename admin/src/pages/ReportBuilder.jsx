@@ -577,7 +577,10 @@ function Builder({ catalogue, id, from, initial }) {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(null)
   // Why it wasn't saved is said until something is changed.
-  useEffect(() => { setSaveError(null) }, [spec, name, description])
+  // Behind a window that says nothing about it, it waits: taking what the window changed doesn't count as seen.
+  const errorSeen = useRef(false)
+  useEffect(() => { if (errorSeen.current) setSaveError(null) }, [spec, name, description])
+  useEffect(() => { errorSeen.current = !!saveError && (errorSeen.current || !win || win.what === 'details' || win.what === 'saveas') }, [saveError, win])
   const [justSaved, setJustSaved] = useState(!!location.state?.saved)
   useEffect(() => {
     if (!justSaved) return undefined

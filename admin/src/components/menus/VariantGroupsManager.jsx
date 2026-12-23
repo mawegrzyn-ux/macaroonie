@@ -138,7 +138,7 @@ function OptionRow({ o, groups, draftId, readOnly, onPatch, onRemove }) {
       <div className="flex items-center gap-2">
         {/* kit-ok: the grip of a list whose rows open, which SortableRows can't hold */}
         <button type="button" {...attributes} {...listeners} aria-label="Drag to reorder"
-          className="w-11 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-manipulation">
+          className="w-11 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-none">
           <GripVertical className="w-4 h-4" />
         </button>
         <input value={o.label} onChange={e => onPatch({ label: e.target.value })} placeholder="e.g. Chicken" aria-label="Option" className={cn(inputCls, 'flex-1 min-w-0')} />

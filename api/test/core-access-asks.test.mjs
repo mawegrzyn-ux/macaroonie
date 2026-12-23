@@ -96,6 +96,25 @@ test('an area off: its pages leave the owner\'s menu, a change is refused, guest
   assert.equal((await ok(owner.get('/api/venues/' + venue))).name, 'Zqx Ware', 'nothing was deleted')
 })
 
+test('Owners always manage Logins: nobody can save the right away that puts the others back', async () => {
+  const role = async key => (await ok(owner.get('/api/access/roles'))).find(r => r.key === key)
+  const mine = await role('owner')
+  for (const team of ['none', 'view']) {
+    const no = await owner.patch('/api/access/roles/' + mine.id, { permissions: { ...mine.permissions, team } })
+    assert.equal(no.status, 422, team)
+    assert.match(no.json.error || no.json.message, /^Owners always manage Logins/)
+  }
+  assert.equal((await role('owner')).permissions.team, 'manage')
+  // Any other right of theirs, and Logins on another role, are still an owner's to change.
+  await ok(owner.patch('/api/access/roles/' + mine.id, { permissions: { ...mine.permissions, test_data: 'none' } }))
+  assert.equal((await role('owner')).permissions.test_data, 'none')
+  const admin = await role('admin')
+  await ok(owner.patch('/api/access/roles/' + admin.id, { permissions: { ...admin.permissions, team: 'none' } }))
+  assert.equal((await role('admin')).permissions.team, 'none')
+  await ok(owner.patch('/api/access/roles/' + mine.id, { permissions: mine.permissions }))
+  await ok(owner.patch('/api/access/roles/' + admin.id, { permissions: admin.permissions }))
+})
+
 test('someone deactivated can\'t get in until an owner reactivates them, and then has the role they had', async () => {
   const them = (await ok(owner.get('/api/team'))).find(m => m.auth0_user_id === A.operator)
   assert.equal((await operator.get('/api/me')).status, 200)

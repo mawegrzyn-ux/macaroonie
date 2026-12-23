@@ -35,13 +35,19 @@ function LegacyImport() {
 
   const run = useMutation({
     mutationFn: v => api.upload('/legacy-import', v.file, { venue_id: v.venueId, commit: v.commit }),
-    onSuccess: (r, v) => { if (v.commit) qc.invalidateQueries() },
+    onSuccess: (r, v) => {
+      setAnswer({ venueId: v.venueId, file: v.file, report: r.report, done: !!r.committed })
+      if (v.commit) qc.invalidateQueries()
+    },
     onSettled: () => setAsking(null),
   })
-  // An answer about another venue, or another file, is not this one's.
+  // An answer about another venue, or another file, is not this one's. The last one stays while the
+  // records are being added, and after adding them failed: it says what is being added.
+  const [answer, setAnswer] = useState(null)   // { venueId, file, report, done }
   const mine = run.variables?.venueId === venueId && run.variables?.file === file
-  const report = mine && run.data ? run.data.report : null
-  const done = !!report && run.data.committed
+  const said = answer?.venueId === venueId && answer.file === file ? answer : null
+  const report = said?.report ?? null
+  const done = !!said?.done
   const n = recordsIn(report)
   const equipment = newEquipment(report), times = newTimes(report)
   const adds = n > 0 || equipment.length > 0 || times.length > 0
@@ -50,7 +56,7 @@ function LegacyImport() {
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      <PageHeader title="Import old records" says={venue ? importSentence({ venue: venue.name, file, report, done }) : ' '}><ViewOnly perm={perm} /></PageHeader>
+      <PageHeader title="Import old records" says={venue ? importSentence({ venue: venue.name, file, report, done, adding: mine && run.isPending && !!run.variables.commit }) : ' '}><ViewOnly perm={perm} /></PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-4xl space-y-4">
           {isSuccess && !venues.length && <EmptyPage icon={FileSpreadsheet} title="Add a venue first" text="Old records are brought in to a venue." />}
@@ -74,7 +80,7 @@ function LegacyImport() {
               {file && (
                 <Section title="2. Check it" hint={'Reads the spreadsheet against ' + venue.name + ' and says what would be added. Nothing is added.'}>
                   <Btn kind={report ? 'plain' : 'main'} busy={run.isPending && !run.variables?.commit} disabled={!perm.canManage || run.isPending} onClick={() => start(false)} data-testid="import-check">Check the spreadsheet</Btn>
-                  {mine && <ErrorNote error={run.error} />}
+                  {mine && !run.variables?.commit && <ErrorNote error={run.error} />}
                 </Section>
               )}
               {report && (
@@ -99,6 +105,7 @@ function LegacyImport() {
                     <Ask danger={false} title={'Add ' + what + ' to ' + venue.name + '?'} text="They join the venue's own records, and there is no button that takes them out again."
                       yes="Yes, add them" busy={run.isPending} onYes={() => start(true)} onNo={() => setAsking(null)} testid="import-ask" />
                   ) : <Btn kind="main" disabled={!perm.canManage || run.isPending} onClick={() => setAsking(venueId)} data-testid="import-add">Add {what}</Btn>)}
+                  {mine && run.variables?.commit && <ErrorNote error={run.error} />}
                 </Section>
               )}
             </>

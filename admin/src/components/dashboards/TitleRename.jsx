@@ -24,8 +24,8 @@ export function TitleRename({ title, defaultTitle, isCustom, maxLength = 100, on
   const usual = () => { if (answersNow(savedAt.current, Date.now())) onSave(null) }
   return (
     <div className="space-y-1">
-      <div className="flex items-end gap-2">
-        <Field label="Name" className="flex-1 min-w-0">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Name" className="flex-1 min-w-[min(100%,9rem)]">
           <input value={value} maxLength={maxLength} placeholder={defaultTitle} onChange={e => setValue(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') save() }} className={inputCls} />
         </Field>

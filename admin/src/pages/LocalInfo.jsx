@@ -196,7 +196,7 @@ function LocalInfo() {
   const change = useMutation({ mutationFn: ({ id, body }) => api.patch(`/local-info/items/${id}`, body), onSuccess: again })
   const remove = useMutation({ mutationFn: ({ id }) => api.delete(`/local-info/items/${id}`), onSuccess: again })
   const rowActions = it => canManage && (
-    <EntryActions it={it} change={change} remove={remove} tap={tap} onEdit={() => { setDayOpen(null); setEventOpen({ item: it }) }} />
+    <EntryActions it={it} change={change} remove={remove} tap={tap} onEdit={() => leave(() => { setDayOpen(null); setEventOpen({ item: it }) })} />
   )
   const openLookUps = () => leave(() => setLookUpsOpen(true))
 
@@ -273,7 +273,7 @@ function LocalInfo() {
 
       {dayOpen && (
         <DayWindow date={dayOpen} today={today} items={items} sales={sales} venueNames={venueNames} everyVenue={every} renderActions={rowActions} canManage={canManage}
-          onAdd={canManage ? () => { setEventOpen({ day: dayOpen }); setDayOpen(null) } : null} onClose={() => setDayOpen(null)} />
+          onAdd={canManage ? () => leave(() => { setEventOpen({ day: dayOpen }); setDayOpen(null) }) : null} onClose={() => setDayOpen(null)} />
       )}
       {eventOpen && (
         <EventWindow venues={venues} item={eventOpen.item} day={eventOpen.day} today={today} defaultVenueId={venueId}

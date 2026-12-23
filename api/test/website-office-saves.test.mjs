@@ -1,10 +1,13 @@
-// Saves of the Website and Media pages that said Saved and weren't (Counter
-// step 10): a venue's own logo and browser icon, a picture changed in the
-// library while pages show it, and a PDF sent the way the office sends it.
+// Saves of the Website and Media pages that said Saved and weren't
+// (23 Dec 2026): a venue's own logo and browser icon, a picture changed in the
+// library while pages show it, a PDF sent the way the office sends it, a
+// venue's allergen information, up to the page that shows it, and reviews
+// from a file.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, closeApp, getApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
+import { env } from '../src/config/env.js'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 
 let ids, owner, V
@@ -79,4 +82,24 @@ test('a link that is not a web address is refused', async () => {
   const save = url => owner.patch('/api/website/config?venue_id=' + V, { online_ordering_links: [{ name: 'Order', url }] })
   assert.equal((await save('https://example.com/order')).status, 200)
   assert.equal((await save('mailto:someone@example.com')).status, 400)
+})
+
+test("a venue's allergen information is kept for that venue, and its website shows it", async () => {
+  const at = '/api/website/allergens?venue_id=' + V
+  await ok(owner.post(at, { info_type: 'document', document_url: '/uploads/docs/zqx-allergens.pdf', structured_data: [] }))
+  assert.equal((await ok(owner.get(at))).document_url, '/uploads/docs/zqx-allergens.pdf')
+  // What the page sent before: no venue. Refused, and nothing was read back.
+  assert.equal((await owner.post('/api/website/allergens', { info_type: 'document', document_url: null })).status, 404)
+
+  await ok(owner.patch('/api/website/tenant-site', { is_published: true, subdomain_slug: 'zqx-saves' }))
+  const block = { id: '7a1e6a52-6d0e-4a55-9d3b-3b6f7c0a9e01', type: 'allergens', data: { heading: 'Zqx allergens' } }
+  await ok(owner.post('/api/website/pages?venue_id=tenant', { title: 'Zqx info', slug: 'zqx-info', blocks: [block], is_published: true }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const shown = async () => (await (await getApp()).inject({
+    method: 'GET', url: '/p/zqx-info', headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, host: 'zqx-saves.' + env.PUBLIC_ROOT_DOMAIN },
+  })).body
+  assert.match(await shown(), /href="[^"]*\/uploads\/docs\/zqx-allergens\.pdf"/)
+
+  await ok(owner.post(at, { info_type: 'structured', document_url: null, structured_data: [{ dish: 'Zqx Satay', allergens: ['Peanuts'], notes: '' }] }))
+  assert.match(await shown(), /Zqx Satay[\s\S]*Peanuts/)
 })

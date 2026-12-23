@@ -17,6 +17,7 @@ test('what would be added is counted before anything is', () => {
   assert.equal(say(), '412 records to add to Soho. Nothing is added yet.')
   assert.equal(say({ done: true }), '412 old records added to Soho.')
   assert.equal(say({ report: null }), 'Nothing is added until you say so.')
+  assert.equal(say({ adding: true }), 'Adding 412 records to Soho.', 'while they are being added, never that nothing is')
   assert.match(say({ report: { HotFoodCheck: report.HotFoodCheck } }), /nothing new/)
   assert.deepEqual([w.newEquipment(report), w.newTimes(report)], [['Bar fridge'], ['AM', 'PM']])
 })

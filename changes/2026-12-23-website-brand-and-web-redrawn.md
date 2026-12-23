@@ -7,5 +7,6 @@
 - **Media** has folders. Every picture field works the same way: Upload a picture, Choose one of yours, Change, Take off.
 - **Reviews** say how many are to check. Adding them from Google, a file or by hand is behind one button.
 - **Booking widget**: its settings sit beside what guests see.
-- Fixed: PDF menus and the allergen PDF couldn't be uploaded. A venue's own logo and browser icon said Saved and were lost. A venue's allergens were never saved, and Find us refused every save once the map was set. Changing a picture in Media broke it on the pages that showed it. Importing reviews from a file cut each one at its first comma. Putting every review on the website took one tap with no question.
+- **What waits and what shows at once**: opening hours, PDF menus and allergens say when guests see a change once you publish.
+- Fixed: Find us refused every save once the map was set. Leaving by a page's own link dropped what wasn't saved without asking. Importing reviews from a file cut each one at its first comma. Putting every review on the website took one tap with no question.
 - Gone from the Website page: Gallery, Online ordering links and Delivery links. Nothing guests see used them; the page builder's blocks do these jobs.

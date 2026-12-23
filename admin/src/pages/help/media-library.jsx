@@ -82,7 +82,7 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
         <li><strong>Save as a new picture</strong> adds it beside the old one, which stays as it was.</li>
-        <li><strong>Change this picture</strong> puts it in the old one&apos;s place in Media, and asks first: pages, menus and screens that show the old one go on showing it until you pick the picture there again. Only the website&apos;s galleries and gift voucher cards follow by themselves.</li>
+        <li><strong>Change this picture</strong> puts it in the old one&apos;s place in Media, and asks first: pages, menus and screens that show the old one go on showing it until you pick the picture there again. Only the website&apos;s galleries and the pictures on gift voucher cards follow by themselves. Pick your logo again straight away: until then a printed gift voucher comes out without it.</li>
       </ul>
 
       <H3>Deleting</H3>

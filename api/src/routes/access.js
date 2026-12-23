@@ -244,7 +244,14 @@ export default async function accessRoutes(app) {
     if (body.permissions) checkPermissions(body.permissions)
     const roleDescription = 'role_description' in body ? cleanRoleDescription(body.role_description) : undefined
 
-    const [row] = await withTenant(req.tenantId, tx => {
+    const [row] = await withTenant(req.tenantId, async tx => {
+      if (body.permissions) {
+        // Only an owner changes roles, on pages that open with Logins: without it no owner could put it back.
+        const [was] = await tx`SELECT key, is_builtin FROM tenant_roles WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+        if (was?.is_builtin && was.key === 'owner' && resolvePermission('team', body.permissions, 'owner') !== 'manage') {
+          throw httpError(422, 'Owners always manage Logins: without it nobody could change a role any more.')
+        }
+      }
       const set = { ...body }
       if (roleDescription !== undefined) set.role_description = roleDescription ? tx.json(roleDescription) : null
       return tx`

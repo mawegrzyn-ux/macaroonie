@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Camera, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { amountKeys } from '@shared/amounts.js'
 import { useApi } from '@/lib/api'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Btn, Check, DateButton, ErrorNote, Field, Note, Pick, Segmented, inputCls } from '@/components/kit'
@@ -69,7 +70,7 @@ function FieldInput({ field, value, onChange, options, disabled, filled }) {
     || (field.type === 'int' ? 'numeric' : NUMBER_TYPES.includes(field.type) ? 'decimal' : undefined)
   return <input type={type} aria-label={field.label} inputMode={mode} className={cls} value={value ?? ''} disabled={disabled} maxLength={field.maxLength}
     placeholder={field.examples?.[0] ? 'e.g. ' + field.examples[0] : field.type === 'money' ? '0.00' : undefined}
-    onChange={e => onChange(NUMBER_TYPES.includes(field.type) ? e.target.value.replace(/[^0-9.-]/g, '') : e.target.value)}
+    onChange={e => onChange(NUMBER_TYPES.includes(field.type) ? amountKeys(e.target.value) : e.target.value)}
     {...test} />
 }
 

@@ -2,6 +2,8 @@
 // when a window may close by itself and which of several answers Escape, what
 // a Save says, and when a question takes an answer.
 
+import { amountKeys, isAmount, readAmount } from '../../../../shared/amounts.js'
+
 /** Typing here changes something the window would lose: a search box doesn't. */
 export function losesWork(target) {
   if (!target || !/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || '')) return false
@@ -64,15 +66,15 @@ export function saveState({ dirty, isPending, isSuccess, failed, changedSince })
 
 /**
  * What a number box keeps of what was typed, and the number it is: { text, value }
- * (value null when empty, undefined while it isn't a number yet). The point stays
- * in the text of a box of whole numbers: dropped, "12.5" would be read as 125.
+ * (value null when empty, undefined while it isn't a number yet). The point and the
+ * comma stay in the text, of a box of whole numbers too: dropped, "12.5" would be
+ * read as 125 and "12,50" as 1250 (shared/amounts.js).
  */
 export function numberTyped(typed, { decimals = 0, min = 0, max = 1e9 } = {}) {
-  const [whole, ...rest] = String(typed).replace(/,/g, '.').replace(/[^0-9.]/g, '').split('.')
-  const text = rest.length ? whole + '.' + rest.join('') : whole
+  const text = amountKeys(typed, { minus: false })
   if (text === '') return { text, value: null }
-  const n = Number(text)
-  if (text === '.' || !Number.isFinite(n)) return { text, value: undefined }
+  if (!isAmount(text)) return { text, value: undefined }
+  const n = readAmount(text)
   const cut = decimals ? Math.round(n * 10 ** decimals) / 10 ** decimals : Math.floor(n)
   return { text, value: Math.min(max, Math.max(min, cut)) }
 }

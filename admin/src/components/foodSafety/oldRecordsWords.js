@@ -54,10 +54,11 @@ export function sheetWords(s, done) {
 }
 
 /** The line under the page's name. */
-export function importSentence({ venue, file, report, done }) {
+export function importSentence({ venue, file, report, done, adding = false }) {
   if (!file) return 'Bring checklists and food safety records in from the old spreadsheet, once.'
   if (!report) return 'Nothing is added until you say so.'
   const n = recordsIn(report)
   if (done) return plural(n, 'old record') + ' added to ' + venue + '.'
+  if (adding) return 'Adding ' + (n ? plural(n, 'record') : 'them') + ' to ' + venue + '.'
   return n ? plural(n, 'record') + ' to add to ' + venue + '. Nothing is added yet.' : 'There is nothing new in this spreadsheet for ' + venue + '.'
 }
