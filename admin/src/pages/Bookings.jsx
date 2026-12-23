@@ -19,6 +19,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, subDays, parseISO } from 'date-fns'
 import { ChevronLeft, ChevronRight, Download, Search, ChevronDown, Eye, EyeOff, TriangleAlert, UserSearch, Lock, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { saveFile } from '@/lib/officeApp'
 import { cn, STATUS_LABELS, STATUS_COLOURS, openPicker } from '@/lib/utils'
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
@@ -218,11 +219,8 @@ export default function Bookings() {
       b.table_label, b.section_name ?? '', b.status,
     ])
     const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url  = URL.createObjectURL(blob)
-    const a    = document.createElement('a'); a.href = url
-    a.download = `bookings-${date}.csv`; a.click()
-    URL.revokeObjectURL(url)
+    // A browser's download, or the Office app's share sheet (lib/officeApp.jsx).
+    saveFile(new Blob([csv], { type: 'text/csv' }), `bookings-${date}.csv`).catch(() => {})
   }
 
   const isToday = date === venueToday(tz)

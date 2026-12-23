@@ -32,6 +32,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { BadgePercent, Loader2, Download, AlertTriangle, ChevronRight, Layers, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
@@ -439,10 +440,6 @@ function downloadCsv(data, rows) {
     }
   }
   const blob = new Blob([out.map(r => r.map(cell).join(',')).join('\n') + '\n'], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'menu-margins-' + String(data.menu?.name || 'menu').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  // A browser's download, or the Office app's share sheet (lib/officeApp.jsx).
+  saveFile(blob, 'menu-margins-' + String(data.menu?.name || 'menu').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv').catch(() => {})
 }
