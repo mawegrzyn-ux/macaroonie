@@ -155,7 +155,7 @@ export function Section() {
         arrival order under <Mono>pg_advisory_xact_lock(hashtext('pos:' || venue_id))</Mono>, gives each a
         venue sequence number, the check number / counter order number and the trading day
         (<Mono>assigned</Mono>), and stores refusals in <Mono>pos_event_rejections</Mono> (Till reports,
-        Refused changes). The same sequencer will run on the venue hub with a SQLite store: only the
+        Not saved). The same sequencer will run on the venue hub with a SQLite store: only the
         store object differs.
       </P>
       <DataTable

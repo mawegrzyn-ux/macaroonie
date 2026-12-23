@@ -20,7 +20,7 @@
 import { useRef, useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import { TrendingUp, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useVenues, useVenueChoice, PageHeader, Segmented, DateButton } from '@/components/staff/shared'
+import { useVenues, useVenueChoice } from '@/components/staff/shared'
 import { useSeesSales } from '@/components/forecast/shared'
 import { ForecastWeek, hasDraft, dropDraft } from '@/components/forecast/ForecastWeek'
 import { ForecastSettings } from '@/components/forecast/ForecastSettings'
@@ -29,9 +29,16 @@ import { usePermission } from '@/hooks/usePermission'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { addDays, mondayOf } from '@shared/reports/period.js'
+import { Btn, DateButton, EmptyPage, IconBtn, PageHeader, Tabs, ViewOnly } from '@/components/kit'
+import { inRole } from '@/components/InRole'
 
 const thisMonday = () => mondayOf(format(new Date(), 'yyyy-MM-dd'))
-const TABS = [{ value: 'week', label: 'Week' }, { value: 'accuracy', label: 'Accuracy' }, { value: 'settings', label: 'Settings' }]
+const SAYS = {
+  week: 'What you expect to take each day, beside Pepper\'s figures, last year and what came in.',
+  accuracy: 'How close Pepper\'s figures and yours came to what was taken.',
+  settings: 'How this venue is forecast, and what Pepper should know.',
+}
+const TABS = [{ key: 'week', label: 'Week' }, { key: 'accuracy', label: 'Accuracy' }, { key: 'settings', label: 'Settings' }]
 /** "21 to 27 Dec 2026", "28 Dec to 3 Jan 2027". */
 function weekText(monday) {
   const a = parseISO(monday)
@@ -39,7 +46,7 @@ function weekText(monday) {
   return (a.getMonth() === b.getMonth() ? format(a, 'd') : format(a, 'd MMM')) + ' to ' + format(b, 'd MMM yyyy')
 }
 
-export default function Forecast() {
+function Forecast() {
   const { data: venues = [], isSuccess: venuesLoaded } = useVenues()
   const [venueId, setVenueIdRaw] = useVenueChoice(venues, { keepsWork: true, onPick: id => { go({ venueId: id }); return true } })
   const [week, setWeekRaw] = useState(thisMonday)
@@ -83,45 +90,33 @@ export default function Forecast() {
   const weekBar = (
     <div className="flex flex-wrap items-center gap-1.5 min-w-0" data-testid="fc-week-bar">
       <span className="flex items-center gap-1.5 min-w-0">
-      <button type="button" onClick={() => go({ week: addDays(week, -7) })} aria-label="Previous week"
-        className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg border hover:bg-muted touch-manipulation">
-        <ChevronLeft className="w-5 h-5" />
-      </button>
+      <IconBtn icon={ChevronLeft} label="Previous week" onClick={() => go({ week: addDays(week, -7) })} />
       <DateButton value={week} onChange={d => go({ week: mondayOf(d) })} label="Week"
         text={weekText(week)} className="h-12 min-w-0" />
-      <button type="button" onClick={() => go({ week: addDays(week, 7) })} aria-label="Next week"
-        className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg border hover:bg-muted touch-manipulation">
-        <ChevronRight className="w-5 h-5" />
-      </button>
+      <IconBtn icon={ChevronRight} label="Next week" onClick={() => go({ week: addDays(week, 7) })} />
       </span>
       {week !== thisMonday() && (
-        <button type="button" onClick={() => go({ week: thisMonday() })}
-          className="h-12 px-3 rounded-lg border text-sm hover:bg-muted touch-manipulation">This week</button>
+        <Btn onClick={() => go({ week: thisMonday() })}>This week</Btn>
       )}
     </div>
   )
 
   let body
-  if (perm.loaded && !perm.canView) {
-    body = <Note>Your role has no access to the sales forecast.</Note>
-  } else if (perm.loaded && !seesSales) {
-    body = <Note>The forecast shows sales: your role needs view of Till reports, Online orders or Cash-up as well as the forecast.</Note>
+  if (perm.loaded && !seesSales) {
+    body = <Empty title="The forecast shows sales">Your role also needs to see Till reports, Online orders or Cash-up. Ask an owner or admin.</Empty>
   } else if (venuesLoaded && !venues.length) {
-    body = <Note>Add a venue first: each venue has its own forecast.</Note>
+    body = <Empty title="Add a venue first">Each venue has its own forecast.</Empty>
   } else if (venueId) {
     body = (
-      <div className="p-4 space-y-4 max-w-6xl">
-        <Segmented value={tab} options={TABS} onChange={setTab} testid="fc-tabs" />
+      <div className="px-4 sm:px-6 pt-1 pb-10 space-y-4 max-w-6xl">
+        <Tabs value={tab} tabs={TABS} onChange={setTab} testid="fc-tabs" label="Sales forecast" />
         {pending && (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2" role="alert" data-testid="fc-leave">
-            <p className="text-sm text-amber-900">This week has figures that aren't saved. Save them before you move on?</p>
+          <div ref={el => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2" role="alert" data-testid="fc-leave">
+            <p className="text-sm text-amber-900">This week has figures you haven't saved. Save them before you move on?</p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={saveAndLeave}
-                className="h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation">Save and go</button>
-              <button type="button" onClick={() => leave('discard')}
-                className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Discard them</button>
-              <button type="button" onClick={() => setPending(null)}
-                className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Stay here</button>
+              <Btn kind="main" onClick={saveAndLeave}>Save and go</Btn>
+              <Btn onClick={() => leave('discard')}>Go without saving</Btn>
+              <Btn kind="quiet" onClick={() => setPending(null)}>Stay here</Btn>
             </div>
           </div>
         )}
@@ -133,8 +128,9 @@ export default function Forecast() {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-page">
-      <PageHeader icon={TrendingUp} title="Sales forecast">
+    <div className="flex flex-col h-full overflow-hidden">
+      <PageHeader title="Sales forecast" says={SAYS[tab]}>
+        <ViewOnly perm={perm} level={tab === 'week' ? 'canUse' : 'canManage'} />
         {tab !== 'accuracy' && weekBar}
       </PageHeader>
       <div className="flex-1 overflow-y-auto" data-testid="fc-page">{body}</div>
@@ -142,10 +138,8 @@ export default function Forecast() {
   )
 }
 
-function Note({ children }) {
-  return (
-    <div className="p-4">
-      <p className="rounded-xl border bg-background px-4 py-6 text-sm text-muted-foreground" data-testid="fc-note">{children}</p>
-    </div>
-  )
+export default inRole('forecast', 'Sales forecast', Forecast)
+
+function Empty({ title, children }) {
+  return <div className="px-4 sm:px-6 pt-1 max-w-6xl"><EmptyPage icon={TrendingUp} title={title} text={children} testid="fc-note" /></div>
 }

@@ -170,8 +170,8 @@ export function Section() {
           ['Book in the delivery from...', 'A supplier order sent earlier is due to arrive today, or its day has gone and it was never booked in (Late)'],
           ['Supplier orders waiting for approval', 'Someone asked for an order and you can approve orders'],
           ['Chase the credit note from...', 'Goods went back to a supplier 14 or more days ago and their credit note hasn\'t come (Late; recording it needs Purchasing approval)'],
-          ['Today\'s cash-up', 'The venue is open today; due when it closes (the latest doors close, else last orders, on the booking schedule). It goes once the day is submitted'],
-          ['Cash-up for ... not submitted', 'Yesterday\'s cash-up isn\'t submitted (and the venue was open). Earlier days of the last week too, once the venue uses Cash-up: a cash-up started or submitted on any day of this week or last'],
+          ['Today\'s cash-up', 'The venue is open today; due when it closes (the latest doors close, else last orders, on the booking schedule). It goes once the day is sent in'],
+          ['Cash-up for ... not sent in', 'Yesterday\'s cash-up isn\'t sent in (and the venue was open). Earlier days of the last week too, once the venue uses Cash-up: a cash-up started or sent in on any day of this week or last'],
           ['Wages to pay for the week of ...', 'Last week\'s cash wages aren\'t all paid: what is due in cash (each total less what goes by bank) is more than what has been marked paid'],
           ['Online orders waiting', 'Online orders are waiting to be accepted'],
           ['Booking email failed', 'A booking email to a guest failed or bounced today (Emails sent). It stays failed in the log, so mark it done once dealt with'],
@@ -238,8 +238,8 @@ export function Section() {
         <strong>Do the cash-up</strong> (or <strong>Carry on</strong> for a day already started) opens the
         day&apos;s declaration: income, service charges and tips, takings, expenses, the wages paid that day
         and the notes, as on the cash-up day page. It saves as you go, and the foot of the window says
-        whether it is saved. When the day is right, tap <strong>Submit</strong>: the task goes. An owner or
-        admin sees <strong>Unsubmit</strong> instead once it is submitted. Submit only appears once the
+        whether it is saved. When the day is right, tap <strong>Send in</strong>: the task goes. An owner or
+        admin sees <strong>Open it again</strong> once it is sent in. Send in only appears once the
         day&apos;s figures have loaded, so a quick tap can&apos;t save an empty day over them.
       </P>
       <P>

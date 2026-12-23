@@ -40,7 +40,7 @@ import {
 const num = v => (v === null || v === undefined || v === '') ? 0 : Number(v)
 const r2 = n => Math.round(Number(n || 0) * 100) / 100
 const GROUP = { income: 'Income', takings: 'Takings', sc: 'Service charge' }
-const STATUS = { draft: 'started, not submitted', submitted: 'submitted' }
+const STATUS = { draft: 'started, not sent in', submitted: 'sent in' }
 const EFFECT = { add: 'added to', subtract: 'taken off', none: null }
 
 const DayDate = DateStr.optional().describe('Defaults to today at the venue')
@@ -102,7 +102,7 @@ async function recordPlan(ctx, input) {
   const date = input.date || venueToday(venue)
   const { config, report, summary } = await dayData(ctx, venue, date)
   if (report?.status === 'submitted') {
-    throw new ToolError(longDate(date) + ' is submitted. An owner or admin has to unsubmit it before it can change.', 422)
+    throw new ToolError(longDate(date) + ' is sent in. An owner or admin has to open it again before it can change.', 422)
   }
   const fields = fieldsOf(config)
   const now = currentAmounts(report)
@@ -228,7 +228,7 @@ async function fillPlan(ctx, input) {
   const fill = preview.days.filter(d => d.status !== 'submitted')
   const lines = [], warnings = []
   for (const d of preview.days) {
-    if (d.status === 'submitted') { warnings.push(shortDate(d.date) + ' is submitted and is left as it is.'); continue }
+    if (d.status === 'submitted') { warnings.push(shortDate(d.date) + ' is sent in and is left as it is.'); continue }
     const parts = preview.fields.map(f => {
       const v = d.values[f.key]
       return f.name + ' ' + money(v?.[key] ?? 0, cur) + (v?.current != null && Math.abs(v.current - (v?.[key] ?? 0)) > 0.004 ? ' (now ' + money(v.current, cur) + ')' : '')
@@ -238,7 +238,7 @@ async function fillPlan(ctx, input) {
     if (unmapped.length) warnings.push(shortDate(d.date) + ': payments not mapped to anything: ' + unmapped.map(p => p.name + ' ' + money(p.amount, cur)).join(', ') + '.')
   }
   if (preview.poll_error) warnings.push('Couldn\'t check GloriaFood for new orders just now: ' + preview.poll_error)
-  if (!fill.length) throw new ToolError('Every day asked for is submitted; nothing to fill.', 422)
+  if (!fill.length) throw new ToolError('Every day asked for is sent in; nothing to fill.', 422)
   return { venue, dates: fill.map(d => d.date), lines, warnings, from, to }
 }
 
@@ -262,8 +262,8 @@ export const promptNotes = [
     'expected (income + other money in, adjusted for service charge); negative means short. Income is sales only; ' +
     'other money in is cash the till takes that isn\'t a sale (gift vouchers sold, deposits: an income source with ' +
     'Counts as sales off, not_sales in cash_day), expected in the till but never income. Read figures from cash_day and ' +
-    'cash_week, never add them up yourself. record_cash_day changes only the fields named; a submitted day can\'t ' +
-    'change (an owner or admin unsubmits it on the Cash-up page). Cash up often happens after closing, past ' +
+    'cash_week, never add them up yourself. record_cash_day changes only the fields named; a day that is sent in (submitted) can\'t ' +
+    'change (an owner or admin opens it again on the Cash-up page). Cash up often happens after closing, past ' +
     'midnight: before 06:00 at the venue (time_now from list_venues), "today\'s cash up" usually means the day that ' +
     'just ended, so check which date they mean and pass it.',
 ]
@@ -328,7 +328,7 @@ export const cashTools = [
     title: 'Cash-up week',
     description:
       'A week of cash reconciliation (Monday to Sunday): each day\'s status, income (sales), other money in, takings, cash ' +
-      'expenses, wages paid from the till and variance, cash wages with no day, and the week\'s variance. Says which days aren\'t started or submitted.',
+      'expenses, wages paid from the till and variance, cash wages with no day, and the week\'s variance. Says which days aren\'t started or sent in.',
     input: z.object({ venue: VenueText, week: WeekDate }),
     readOnly: true,
     async run(ctx, input) {
@@ -374,7 +374,7 @@ export const cashTools = [
     name: 'record_cash_day',
     class: 'consequential',
     preconditions: [
-      'A submitted day can\'t change until an owner or admin unsubmits it.',
+      'A submitted day can\'t change until an owner or admin opens it again.',
     ],
     section: 'cash',
     title: 'Enter cash-up figures',
@@ -459,12 +459,12 @@ export const cashTools = [
     name: 'submit_cash_day',
     class: 'consequential',
     preconditions: [
-      'Something must be entered for the day, and a venue that submits once a week submits the week instead.',
+      'Something must be entered for the day, and a venue that sends in once a week sends in the week instead.',
     ],
     section: 'cash',
-    title: 'Submit a cash-up day',
+    title: 'Send in a cash-up day',
     description:
-      'Submits a day\'s cash declaration (default today), after which it can\'t change until an owner or admin unsubmits it. ' +
+      'Sends in (submits) a day\'s cash-up (default today), after which it can\'t change until an owner or admin opens it again. ' +
       'The card shows the day\'s totals and variance and what is not entered.',
     input: z.object({ venue: VenueText, date: DayDate }),
     confirm: true,
@@ -479,13 +479,13 @@ export const cashTools = [
         ...(p.missing.length ? ['Not entered: ' + p.missing.join(', ') + '.'] : []),
       ]
       return {
-        title: 'Submit ' + shortDate(p.date) + '?',
+        title: 'Send in ' + shortDate(p.date) + '?',
         lines: [p.venue.name + ', ' + longDate(p.date),
           'Income ' + money(p.summary.total_income, cur) + (other ? ', other money in ' + other : '') +
           ', takings ' + money(p.summary.total_takings, cur) +
           ', cash expenses ' + money(p.summary.total_expenses, cur)],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
-        confirmLabel: 'Submit',
+        confirmLabel: 'Send it in',
         pin: { date: p.date },
       }
     },
@@ -494,7 +494,7 @@ export const cashTools = [
       return audited(ctx, 'submit_cash_day', input, async () => {
         const p = await submitPlan(ctx, input)
         await callApi(ctx, 'POST', base(p.venue) + '/daily/' + p.date + '/submit', { body: {} })
-        return { venue: p.venue.name, date: p.date, message: 'Submitted.' }
+        return { venue: p.venue.name, date: p.date, message: 'Sent in.' }
       })
     },
   },
@@ -503,10 +503,10 @@ export const cashTools = [
     name: 'submit_cash_week',
     class: 'consequential',
     section: 'cash',
-    title: 'Submit a cash-up week',
+    title: 'Send in a cash-up week',
     description:
-      'Submits a week\'s cash declarations in one go (Monday to Sunday; default last week): every day with figures that ' +
-      'isn\'t submitted, up to today. A venue that submits once a week can only submit this way. The card lists the days ' +
+      'Sends in (submits) a week\'s cash-up in one go (Monday to Sunday; default last week): every day with figures that ' +
+      'isn\'t sent in yet, up to today. A venue that sends in once a week can only do it this way. The card lists the days ' +
       'and the week\'s variance, and which days have no figures.',
     input: z.object({ venue: VenueText, week: WeekDate.describe('Any date in the week (Monday to Sunday). Defaults to last week.') }),
     confirm: true,
@@ -516,16 +516,16 @@ export const cashTools = [
       const p = await weekSubmitPlan(ctx, input)
       const cur = p.venue.currency
       const warnings = [
-        ...(p.notStarted.length ? ['No figures for ' + p.notStarted.join(', ') + (p.bulk ? ': an empty day is submitted for each.' : ': left out.')] : []),
+        ...(p.notStarted.length ? ['No figures for ' + p.notStarted.join(', ') + (p.bulk ? ': an empty day is sent in for each.' : ': left out.')] : []),
         ...(Math.abs(p.variance) >= 0.005 ? ['Week variance ' + varianceText(p.variance, cur) + '.'] : []),
       ]
       return {
-        title: 'Submit the week of ' + shortDate(p.monday) + '?',
+        title: 'Send in the week of ' + shortDate(p.monday) + '?',
         lines: [p.venue.name + ', ' + shortDate(p.monday) + ' to ' + shortDate(addDays(p.monday, 6)),
-          'To submit: ' + [...p.toSubmit.map(d => shortDate(d.date)), ...(p.bulk ? p.notStarted : [])].join(', '),
-          ...(p.already.length ? ['Already submitted: ' + p.already.join(', ')] : [])],
+          'To send in: ' + [...p.toSubmit.map(d => shortDate(d.date)), ...(p.bulk ? p.notStarted : [])].join(', '),
+          ...(p.already.length ? ['Already sent in: ' + p.already.join(', ')] : [])],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
-        confirmLabel: 'Submit the week',
+        confirmLabel: 'Send in the week',
         pin: { week: p.monday },
       }
     },
@@ -534,7 +534,7 @@ export const cashTools = [
       return audited(ctx, 'submit_cash_week', input, async () => {
         const p = await weekSubmitPlan(ctx, input)
         const res = await callApi(ctx, 'POST', base(p.venue) + '/week/' + p.monday + '/submit', { body: {} })
-        return { venue: p.venue.name, week: shortDate(p.monday), submitted: res.submitted.map(shortDate), message: 'Submitted.' }
+        return { venue: p.venue.name, week: shortDate(p.monday), submitted: res.submitted.map(shortDate), message: 'Sent in.' }
       })
     },
   },
@@ -666,7 +666,7 @@ async function expensePlan(ctx, input) {
     callApi(ctx, 'GET', base(venue) + '/config'),
     callApi(ctx, 'GET', base(venue) + '/daily/' + date),
   ])
-  if (report?.status === 'submitted') throw new ToolError(longDate(date) + ' is submitted. An owner or admin has to unsubmit it first.', 422)
+  if (report?.status === 'submitted') throw new ToolError(longDate(date) + ' is sent in. An owner or admin has to open it again first.', 422)
   const cats = (config.expense_categories || []).filter(c => c.is_active !== false)
   const category = input.category ? pickByName(cats, input.category, c => c.name, 'expense category', 'No expense categories are set up (Cash-up settings).') : null
   const cur = venue.currency
@@ -694,10 +694,10 @@ async function submitPlan(ctx, input) {
   const date = input.date || venueToday(venue)
   const { config, report, summary } = await dayData(ctx, venue, date)
   if (config.venue_settings?.submit_mode === 'weekly') {
-    throw new ToolError(venue.name + ' submits Cash-up once a week: use submit_cash_week for the week of ' + shortDate(mondayOf(date)) + '.', 422)
+    throw new ToolError(venue.name + ' sends in its cash-up once a week: use submit_cash_week for the week of ' + shortDate(mondayOf(date)) + '.', 422)
   }
   if (!report) throw new ToolError('Nothing is entered for ' + longDate(date) + ' yet.', 422)
-  if (report.status === 'submitted') throw new ToolError(longDate(date) + ' is already submitted.', 422)
+  if (report.status === 'submitted') throw new ToolError(longDate(date) + ' is already sent in.', 422)
   const amounts = currentAmounts(report)
   const missing = fieldsOf(config).filter(f => amounts[f.id] == null).map(f => f.full)
   return { venue, date, summary, missing }
@@ -722,7 +722,7 @@ async function weekSubmitPlan(ctx, input) {
   const notStarted = days.filter(d => !d.status && (!open || open.has(d.date))).map(d => shortDate(d.date))
   const bulk = !!config.venue_settings?.allow_bulk_submit
   if (!toSubmit.length && !(bulk && notStarted.length)) {
-    throw new ToolError(already.length ? 'Every day of the week of ' + shortDate(monday) + ' with figures is already submitted.'
+    throw new ToolError(already.length ? 'Every day of the week of ' + shortDate(monday) + ' with figures is already sent in.'
       : 'No day of the week of ' + shortDate(monday) + ' has figures yet.', 422)
   }
   const variance = r2(toSubmit.reduce((s, d) => s + num(d.variance), 0))

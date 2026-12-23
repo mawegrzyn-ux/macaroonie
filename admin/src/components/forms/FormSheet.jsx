@@ -129,7 +129,7 @@ export function FormSheet({ form, venueId, date, onClose, onSaved, linkFor }) {
     if (wasSubmitted.current === null) wasSubmitted.current = !!day.isSubmitted
     if (day.saved) addSaved('Cash-up figures saved', 'cash')
     if (day.isSubmitted !== wasSubmitted.current) {
-      addSaved(day.isSubmitted ? 'Cash-up submitted' : 'Cash-up unsubmitted', 'cash')
+      addSaved(day.isSubmitted ? 'Cash-up sent in' : 'Cash-up opened again', 'cash')
       wasSubmitted.current = !!day.isSubmitted
     }
   }, [form.form, day?.ready, day?.saved, day?.isSubmitted, addSaved])
@@ -206,18 +206,18 @@ export function FormSheet({ form, venueId, date, onClose, onSaved, linkFor }) {
                 </div>
               )}
               {cashUp && !day.isSubmitted && day.weekly && (
-                <span className="text-xs text-muted-foreground" data-testid="today-cash-weekly">Saved. The week is submitted in one go.</span>
+                <span className="text-xs text-muted-foreground" data-testid="today-cash-weekly">Saved. The whole week is sent in at once.</span>
               )}
               {cashUp && !day.isSubmitted && day.canSubmit && (
                 <button type="button" onClick={day.submit} disabled={day.submitPending} data-testid="today-cash-submit"
                   className={cn(footBtn, 'bg-green-600 text-white hover:bg-green-700')}>
-                  {day.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Submit'}
+                  {day.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Send in'}
                 </button>
               )}
               {cashUp && day.isSubmitted && day.canUnsubmit && (
                 <button type="button" onClick={day.unsubmit} disabled={day.submitPending} data-testid="today-cash-unsubmit"
                   className={cn(footBtn, 'border hover:bg-accent')}>
-                  {day.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Unsubmit'}
+                  {day.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Open it again'}
                 </button>
               )}
               <button type="button" onClick={close} data-testid="today-form-done"

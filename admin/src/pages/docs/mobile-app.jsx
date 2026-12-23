@@ -260,7 +260,7 @@ export function Section() {
       <H3>Single header on the day-detail view</H3>
       <P>
         <Mono>CashRecon.jsx</Mono>'s <Mono>DayView</Mono> renders its own sticky header
-        (back arrow, full date, status/save indicator, Submit/Unsubmit) — fine on desktop,
+        (back arrow, full date, status/save indicator, Send in / Open it again) — fine on desktop,
         but under <Mono>MobileShell</Mono> it stacked directly underneath the shell's own
         header, producing two back arrows and two bars. Fixed with a small mechanism rather
         than a rebuild: <Mono>MobileShell.jsx</Mono> exports{' '}
@@ -275,9 +275,9 @@ export function Section() {
         via <Mono>onStateChange</Mono> on every change, so <Mono>MobileDayDeclaration</Mono>{' '}
         can render one unified header — back arrow (to the day list), an{' '}
         <Mono>EEE, dd MMM</Mono> date (e.g. "Mon, 21 Sep") with the autosave indicator
-        underneath, a Submit/Unsubmit button, and sign-out — with <Mono>DayView</Mono>'s
+        underneath, a Send in / Open it again button, and sign-out — with <Mono>DayView</Mono>'s
         body rendered underneath it, header-less. No <Mono>StatusBadge</Mono> pill here —
-        the Submit/Unsubmit button's own label and colour already say submitted-vs-not, so
+        the Send in / Open it again button's own label and colour already say submitted-vs-not, so
         a separate status pill next to the date was redundant (the week-list view above
         keeps its own <Mono>StatusBadge</Mono> per day, since that view has no per-day
         submit button to read the state off instead). The

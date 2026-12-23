@@ -22,15 +22,15 @@ export function Section() {
         with a <strong>tip points multiplier</strong>: 1.0 is a standard share, 1.1 gets 10% more
         points for the same shift. Drag to reorder. A new multiplier applies from a week you pick
         (<strong>The multiplier applies from</strong>; see Changing a rule from a week below), so
-        earlier weeks keep the points they had; the name and Active apply to every week. To delete a
+        earlier weeks keep the points they had; the name, and whether the role is in use, apply to every week. To delete a
         role, open it, tap the bin (<strong>Delete role</strong>) and then <strong>Yes, delete</strong>.
         Only a role nobody has ever had can be deleted: for a role someone has, or had in an earlier
-        week, the app says it can&apos;t be deleted, so untick <strong>Active</strong> instead to take it
+        week, the app says it can&apos;t be deleted, so untick <strong>In use</strong> instead to take it
         out of the list offered when editing staff.
       </P>
       <H3>Staff</H3>
       <P>
-        Pick the venue, then tap <strong>Add staff</strong> or tap a person to edit their name,
+        Pick the venue, then tap <strong>Add someone</strong> or tap a person to edit their name,
         role and pay. Pay options:
       </P>
       <DataTable
@@ -55,7 +55,7 @@ export function Section() {
         change any of them the editor shows <strong>Role and pay apply from</strong> (This week, Last
         week or Pick a week) and the Save button names the week, for example{' '}
         <strong>Save from 7 Dec</strong>. Weeks before it keep the role and pay they had, on the Rota
-        page, in Fill cash-up wages and in reports. Their name and Active apply to every week.
+        page, in Put this pay in the wages and in reports. Their name and whether they are on the rota apply to every week.
         Pay type, fixed pay basis, rate and the per-shift rates (a person&apos;s own shift rates) are
         one pay and go together, because an own rate is read in the unit of the pay type: £11.00 is
         an hour for hourly pay and a shift for fixed pay by the shift. Change any of them and all of
@@ -131,24 +131,24 @@ export function Section() {
         <strong>Leaving.</strong> When someone resigns or is let go, open them and use{' '}
         <strong>Set a leaving date</strong>: pick their last working day and, if you like, a reason.
         From the day after, they are not on the rota: later weeks don't show them, and in the week
-        they leave their remaining days show as LEFT. Earlier weeks still show them with their
+        they leave their remaining days show as Left. Earlier weeks still show them with their
         shifts, pay and tips. If they were already on the rota after that day, the app says how many
         entries that is before taking them off; tap <strong>Yes, set leaving date</strong> to go
         ahead. After their last day they move to the <strong>Left</strong> group at the bottom of the
         Staff list, they aren't offered for new wage weeks or the wages Add person list, and they
         can no longer sign in on the till. <strong>Clear leaving date</strong> puts them back on the
-        rota (entries taken off earlier are not put back). Use this rather than turning Active off,
+        rota (entries taken off earlier are not put back). Use this rather than unticking <strong>On the rota and in new wage weeks</strong>,
         which hides someone from every week, past ones included.
       </P>
       <P>
         <strong>Off the rota.</strong> For a stretch when someone can't be rostered (long leave, a
         season back home, a suspension), use <strong>Add a period off the rota</strong> with a from
         and to date (both days included, up to two years) and an optional reason. Those days show as
-        AWAY on the rota and can't be tapped; a week entirely inside the period lists them under the
+        Away on the rota and can't be tapped; a week entirely inside the period lists them under the
         grid in <strong>Off the rota all week</strong> instead of a row. Their rota entries inside the
         period are taken off when you add it (again, the app says how many first). A person's periods
         can't overlap. The bin next to a period removes it (entries it took off are not put back).
-        Paid holiday still goes on the rota as PTO, so it is paid: a period off the rota is unpaid
+        Paid holiday still goes on the rota as Paid holiday, so it is paid: a period off the rota is unpaid
         unless you add a pay adjustment.
       </P>
       <P>
@@ -160,14 +160,13 @@ export function Section() {
       <H3>Rota setup</H3>
       <P>
         Rota, then <strong>Rota setup</strong>. Choose how the rota is entered:
-        <strong> Day parts</strong> (each day split into your shifts, and each person is ON or OFF
-        for a shift) or <strong>Hours</strong> (start and end times, at 15 minute, 30 minute or 1
-        hour steps). Then add your <strong>day parts / shifts</strong>, for example Lunch 11:30 to
+        <strong> Shifts</strong> (each day split into your shifts, and a tap puts someone on one) or <strong>Hours</strong> (start and end times, at 15 minute, 30 minute or 1
+        hour steps). Then add your <strong>shifts</strong>, for example Lunch 11:30 to
         15:00 and Dinner 18:00 to 23:00, each with its <strong>tip points</strong> (for example
         Lunch 0.5, Dinner 1). A shift that ends at or before its start runs past midnight.
         Shifts are used in both modes: in Hours mode they decide per-shift rates and tip points
-        for the hours that fall inside them. Schedule by, Time precision and the closed days
-        switches are in the <strong>Rota settings</strong> card and apply to every week.
+        for the hours that fall inside them. These, and the closed days switches, are under <strong>How the rota is made</strong> and apply to
+        every week.
       </P>
       <P>
         <strong>Shifts by week.</strong> A shift&apos;s tip points, start and end times and{' '}
@@ -176,7 +175,7 @@ export function Section() {
         rota from the week you pick (<strong>On the rota from</strong>): earlier weeks don&apos;t have it,
         so it can&apos;t be ticked there and hours there don&apos;t earn its points or rate. Switching a
         shift off takes it off the rota from the week you pick: from then the grid doesn&apos;t offer it,
-        new ticks of it are refused, Copy from week leaves it out, and hourly periods stop earning
+        new ticks of it are refused, Copy another week leaves it out, and hourly periods stop earning
         its points and per-shift rate. Earlier weeks keep it, and ticks of it already on the rota
         keep their pay and points.
       </P>
@@ -224,7 +223,7 @@ export function Section() {
       <P>
         Tip and pay rules change from a week, so weeks already on the rota keep the rules they were
         worked out with: turning tip rounding off this week leaves last month&apos;s tip shares exactly
-        as they were. Each week&apos;s hours and pay, tips, Fill cash-up wages, the Rota dashboard,
+        as they were. Each week&apos;s hours and pay, tips, Put this pay in the wages, the Rota dashboard,
         Pepper and reports all use the rules of that week.
       </P>
       <DataTable
@@ -234,8 +233,8 @@ export function Section() {
           ['Rota setup: Shifts', 'Tip points, start and end times, and whether the shift is on the rota.', 'Name and order.'],
           ['Rota setup: Rota settings', 'Nothing.', 'Schedule by, time precision and the closed days switches.'],
           ['Rota setup: Tip pots', 'How the pot is shared, its fees, Paid in, Paid to, whether it is on, and which sources feed it.', 'Name, order and the manual lines (their amounts are entered week by week anyway).'],
-          ['Staff: Roles', 'The tip points multiplier.', 'Name, Active and order.'],
-          ['Staff: a person', 'Role, pay type, fixed pay basis, rate, per-shift rates, Paid by and the bank transfer amount.', 'Name, Active, your own fields, and leaving dates and periods off the rota (they have dates of their own).'],
+          ['Staff: Job roles', 'The tip points multiplier.', 'Name, whether it is in use, and order.'],
+          ['Staff: a person', 'Role, pay type, fixed pay basis, rate, per-shift rates, Paid by and the bank transfer amount.', 'Name, whether they are on the rota, your own fields, and leaving dates and periods off the rota (they have dates of their own).'],
         ]}
       />
       <P>
@@ -282,7 +281,7 @@ export function Section() {
       <DataTable
         head={['Note', 'When']}
         rows={[
-          ['Wages already filled into Cash-up keep their old figures for those venue weeks (named week by week, for example Ware (w/c 30 Nov 2026), with three or more weeks in a row from when to when and the number of weeks, for example Ware (w/c 19 Oct to w/c 2 Nov, w/c 16 Nov and w/c 23 Nov 2026, 5 weeks): w/c 9 Nov is not one of them); to bring them up to date, tap Fill cash-up wages on the Rota page for each week named.', 'A change that can move pay: a person\'s pay type, fixed pay basis, rate, per-shift rates, Paid by or bank transfer amount, or a shift\'s times or On. Only weeks the change moves that are on the rota: wages typed into Cash-up for a week with nothing on the rota aren\'t named, as Fill cash-up wages can\'t redo them. Tips never go into those wages.'],
+          ['Wages already filled into Cash-up keep their old figures for those venue weeks (named week by week, for example Ware (w/c 30 Nov 2026), with three or more weeks in a row from when to when and the number of weeks, for example Ware (w/c 19 Oct to w/c 2 Nov, w/c 16 Nov and w/c 23 Nov 2026, 5 weeks): w/c 9 Nov is not one of them); to bring them up to date, tap Put this pay in the wages on the Rota page for each week named.', 'A change that can move pay: a person\'s pay type, fixed pay basis, rate, per-shift rates, Paid by or bank transfer amount, or a shift\'s times or On. Only weeks the change moves that are on the rota: wages typed into Cash-up for a week with nothing on the rota aren\'t named, as Put this pay in the wages can\'t redo them. Tips never go into those wages.'],
           ['Tip moves and taps already made in those weeks may now be cut to 0.', 'A change to points or shares: tip rounding, shift points, times or On, a role\'s multiplier, a person\'s role, a pot\'s sharing, fees, On or sources. Not Paid in or Paid to.'],
           ['The tips those weeks carry into later weeks can change too.', 'The same, except tip rounding (the carry is worked out from the exact shares).'],
           ['It replaces the change from w/c ... (what it was).', 'A change of the same rule from a later week, which this one removes. A person\'s pay is named with its unit, as those weeks had it: It replaces the switch to fixed pay, £500.00 a week, from w/c 21 Sep 2026 (when the pay type changed that week), or It replaces the change from w/c 12 Oct 2026 (Pay: £13.00 an hour).'],
@@ -434,47 +433,46 @@ export function Section() {
       </InfoBox>
       <H3>The rota</H3>
       <P>
-        <strong>Rota</strong> shows names down the side and the days of the week across the top.
-        Pick the venue and use the arrows to change week.
+        <strong>Rota</strong> shows names down the side and the days of the week across the top. The line under
+        its name says who is on, for how many hours, who is sick or on holiday, and any open day nobody is on
+        yet. Use the arrows to change week, or the dates between them for a calendar.
       </P>
       <DataTable
-        head={['Mode', 'How to enter it']}
+        head={['Made by', 'How to enter it']}
         rows={[
-          ['Day parts', 'Each day has a column per shift. Tap a cell to switch the person ON or OFF for that shift. The bottom row counts who is on each shift.'],
+          ['Shifts', 'Each day has a column per shift. Tap a box to put the person on that shift; tap it again to take them off. The bottom row counts who is on each shift.'],
           ['Hours', 'Tap a person\'s day to open their times. Add as many periods as fit without overlapping (for example 11:00 to 15:00 and 18:00 to 23:00), or tap a shift name to add its times in one go. Each period has a box to mark it as working or a kind of time off. Clear day takes them off that day.'],
         ]}
       />
       <P>
-        <strong>Sickness and time off.</strong> Next to each name is a small square button showing
-        what a tap puts in for that person: <strong>ON</strong> to start with. Tap it to pick
-        ON / OFF, SICK / OFF, PTO / OFF, UTO / OFF or ABS / OFF. Tapping that person's cells then
-        flicks between OFF and the option you picked, so to mark someone sick for the week, pick
-        SICK / OFF and tap their shifts (a cell that was ON changes straight to SICK). Pick ON / OFF
-        again to go back to rostering. The button is per person and is remembered while you move
-        between weeks.
+        <strong>Sickness and time off.</strong> Above the rota, <strong>A tap puts in</strong> says what a tap
+        does: <strong>Working</strong> to start with, or <strong>Sick</strong>, <strong>Paid holiday</strong>,{' '}
+        <strong>Unpaid time off</strong> or <strong>Absent</strong>. Pick Sick and tap someone&apos;s shifts to
+        mark them sick: a shift they were on changes straight to Sick, and a second tap takes it out. It is the
+        same for everyone on the rota and stays as you picked it, so go back to Working when you are done.
       </P>
       <DataTable
-        head={['Code', 'Means', 'Pay and tips']}
+        head={['On the rota', 'Means', 'Pay and tips']}
         rows={[
-          ['ON', 'Working', 'Hours, pay and tip points.'],
-          ['SICK', 'Off sick', 'Unpaid on the rota, no tip points. Use a pay override for sick pay.'],
-          ['PTO', 'Paid time off (holiday)', 'Paid as if they worked the shift; not counted as hours worked and no tip points.'],
-          ['UTO', 'Unpaid time off', 'Unpaid, no tip points.'],
-          ['ABS', 'Absent (did not turn up)', 'Unpaid, no tip points.'],
+          ['On', 'Working', 'Hours, pay and tip points.'],
+          ['Sick', 'Off sick', 'Unpaid on the rota, no tip points. Use a pay override for sick pay.'],
+          ['Hol', 'Paid holiday', 'Paid as if they worked the shift; not counted as hours worked and no tip points.'],
+          ['Unpaid', 'Unpaid time off', 'Unpaid, no tip points.'],
+          ['Absent', 'Did not turn up', 'Unpaid, no tip points.'],
         ]}
       />
       <P>
         The Week column and the bottom row count only people working. Time off shows on the
         printout and image in the same colour as on the grid, and the Rota dashboard's who's-on list shows who is
-        off that day. <strong>Copy from week</strong> copies only worked shifts, not time off.
+        off that day. <strong>Copy another week</strong> copies only worked shifts, not time off.
       </P>
       <P>
-        Nothing is saved until you tap <strong>Save rota</strong>; <strong>Discard changes</strong>{' '}
-        throws them away. <strong>Clear rota</strong> (next to Save) empties the whole week after
-        you confirm; it is an unsaved change too, so tap Save to keep it or Discard to undo it. Unsaved changes are kept if you look at another week and come back.
-        <strong> Copy from week</strong> replaces this week with one of the last 8 weeks (it asks
-        first if this week already has entries). If you switch mode in Rota setup, entries made
-        in the old mode still count for pay and are listed in a notice until you save that week.
+        Nothing is saved until you tap <strong>Save rota</strong>; <strong>Throw away all changes</strong> puts
+        back what was saved, after asking. <strong>Clear the week</strong> takes everyone off after you say yes; it isn&apos;t saved
+        either until you tap Save rota. Unsaved changes are kept if you look at another week and come back.
+        <strong> Copy another week</strong> replaces this week with one of the last 8 weeks (it asks
+        first if this week already has entries). If you change between shifts and hours in Rota setup, entries made
+        the old way still count for pay and are listed in a notice until you save that week.
       </P>
       <P>
         <strong>Shifts by week.</strong> Each week shows the shifts on the rota that week, with their
@@ -482,7 +480,7 @@ export function Section() {
         one switched off isn&apos;t offered from that week on (it still shows where someone was already
         ticked on it). Saving a new tick of a shift that isn&apos;t on the rota that week is refused with
         the week it starts or stops, for example &quot;Lunch is off the rota from w/c 7 Dec 2026 (Rota
-        setup)&quot;; ticks already saved stay and are paid. Copy from week leaves such ticks out and
+        setup)&quot;; ticks already saved stay and are paid. Copy another week leaves such ticks out and
         counts them as skipped.
       </P>
       <P>
@@ -492,27 +490,26 @@ export function Section() {
         row goes, any shifts or time off they had that week are cleared, and they are listed
         under the grid in <strong>Off this week's rota</strong>. Tap their name there
         (<strong>Put back</strong>) to bring them back. Like everything else on the grid, it is
-        only kept when you tap Save rota (Discard undoes it). It is for that week only: next week
+        only kept when you tap Save rota (Throw away all changes puts it back). It is for that week only: next week
         they are on the rota again. Someone taken off doesn't show on the printout or image, or
         in hours and pay and tips, unless they have money that week (a pay adjustment, wages
-        owed from last week, a tip move or a tip pot paid to them). Copy from week leaves them
-        off. For paid holiday, keep them on and mark their days PTO instead, so they are paid.
+        owed from last week, a tip move or a tip pot paid to them). Copy another week leaves them
+        off. For paid holiday, keep them on and mark their days as Paid holiday instead, so they are paid.
       </P>
       <P>
-        <strong>Leavers and people away.</strong> Days after someone's leaving date show as LEFT,
-        and days in a period off the rota show as AWAY, both hatched; they can't be tapped, and the
+        <strong>Leavers and people away.</strong> Days after someone's leaving date show as Left,
+        and days in a period off the rota show as Away, both hatched; they can't be tapped, and the
         name has a line saying why (for example "Last day Wed 4 Nov"). Someone away the whole week is
         listed under the grid in <strong>Off the rota all week</strong>; someone who left before the
-        week doesn't show at all. Both are set on the Staff page, not here. Copy from week skips
-        shifts that would land on those days, and the printout and image show the same hatched LEFT
-        and AWAY tiles.
+        week doesn't show at all. Both are set on the Staff page, not here. Copy another week skips
+        shifts that would land on those days, and the printout and image show the same hatched tiles.
       </P>
       <P>
         <strong>Print / PDF</strong> opens your device's print dialog with the week on an A4
         landscape page that looks like the rota grid: names down the side, days across with the
-        shifts under each day, and the same green ON, grey OFF and coloured time off tiles (by
+        shifts under each day, and the same green On, blank and coloured time off boxes (by
         hours: each day's times in the same tinted boxes). It leaves out what is only for the
-        screen: the roles under the names, the take-off and tap mode buttons, each person's hours
+        screen: the roles under the names, the take-off buttons, each person's hours
         and the On shift row. A line under the sheet gives the shift times. Pick a printer, or
         "Save as PDF" to keep a copy. <strong>Save image</strong> saves the same sheet as a JPG
         picture (on a tablet or phone it is <strong>Share image</strong>, which opens the share
@@ -538,7 +535,7 @@ export function Section() {
       />
       <P>
         Tap any adjustment to change its amount or note, or the bin to remove it (it asks first).{' '}
-        <strong>Total pay</strong> is rota pay plus adjustments. <strong>Fill cash-up wages</strong>{' '}
+        <strong>Total pay</strong> is rota pay plus adjustments. <strong>Put this pay in the wages</strong>{' '}
         writes everyone's total pay into that week's cash-up wages, with a note listing any
         adjustments: existing rows are updated (someone already paid in full stays paid at the new
         amount), missing people are added, and other rows are left alone. Each row also gets its
@@ -552,7 +549,7 @@ export function Section() {
       <P>
         Each week is worked out with the role and pay each person had that week and the shifts and
         tip rules of that week (Changing a rule from a week, above). A pay rise from this week leaves
-        last week&apos;s pay as it was, and Fill cash-up wages on an earlier week writes that
+        last week&apos;s pay as it was, and Put this pay in the wages on an earlier week writes that
         week&apos;s pay. A change made from an earlier week changes those weeks here straight away, but
         wages already filled into Cash-up stay as they are until you fill them again. When a
         Rota setup rule, or the role or pay of someone on the week, changed from a week, a line under
@@ -833,8 +830,8 @@ export function Section() {
       <DataTable
         head={['View', 'Shows']}
         rows={[
-          ['By day', 'A card per day: who is on with their shifts or hours and role, who is off and why (SICK, PTO and so on), anyone off the rota that day (left, or an off-rota period), and the day\'s people and hours. The row of days at the top stays put and jumps to a day; today is picked out.'],
-          ['By person', 'One row per person: a box per day with the hours they are on, S for sick, P for holiday (paid time off), U unpaid, A absent, and their hours for the week.'],
+          ['By day', 'A card per day: who is on with their shifts or hours and role, who is off and why (sick, on holiday and so on), anyone off the rota that day (left, or an off-rota period), and the day\'s people and hours. The row of days at the top stays put and jumps to a day; today is picked out.'],
+          ['By person', 'One row per person: a box per day with the hours they are on, S for sick, P for paid holiday, U unpaid, A absent, and their hours for the week.'],
           ['Me', 'Your own week. The first time, tap your name (the phone remembers it); Not you? picks again.'],
         ]}
       />

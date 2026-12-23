@@ -18,7 +18,7 @@ export function Section() {
         later), Macaroonie keeps their sales too: every receipt with its items, variants, modifiers,
         discounts, taxes, tips and payments, with the money exactly as that till recorded it. Open{' '}
         <strong>Money &gt; Sales imports</strong>. Anyone with Cash-up can see the page;
-        Manage can sync and fetch history; owners and admins connect accounts and link venues.
+        Manage can fetch sales and past sales; owners and admins connect accounts and link venues.
       </P>
       <H3>Connect a Loyverse account</H3>
       <DataTable
@@ -30,9 +30,10 @@ export function Section() {
         ]}
       />
       <P>
-        When you connect, Macaroonie registers a webhook with Loyverse so new and changed receipts
-        arrive within a minute or two. If Loyverse doesn&apos;t take it, the page shows an address to add
-        in Loyverse yourself (shown once; tap <strong>New webhook address</strong> to make another).
+        When you connect, Macaroonie asks Loyverse to send each sale as it happens, so new and changed
+        receipts arrive within a minute or two. If Loyverse doesn&apos;t take it, the page shows an address to add
+        in Loyverse yourself as a webhook (shown once; <strong>New address</strong> under Connection settings
+        makes another).
         Either way, every connection is checked every 15 minutes.
       </P>
       <H3>Connect a Square account</H3>
@@ -43,7 +44,7 @@ export function Section() {
         head={['Way', 'What to do']}
         rows={[
           ['Sign in with Square', 'Shown when your Macaroonie server has been set up for it. Tap it, sign in to Square and allow Macaroonie to read your items and orders; Square brings you back to Sales imports with the account connected. Macaroonie renews the sign-in by itself.'],
-          ['Paste an access token', 'On Square\'s Developer Dashboard open your application, then Credentials, and copy the access token. Choose Production for your live sales, or Sandbox for a Square test account, and paste the token. It is checked with Square, stored encrypted and never shown again.'],
+          ['Paste an access token', 'On Square\'s Developer Dashboard open your application, then Credentials, and copy the access token. Choose the real account, or a Square test account (sandbox), and paste the token. It is checked with Square, stored encrypted and never shown again.'],
           ['Link a venue', 'On the account tap Link a venue: choose the venue, its Square location and when its trading day starts. Each location can be linked to one venue; its last 13 months come in the background.'],
         ]}
       />
@@ -51,8 +52,8 @@ export function Section() {
         With a pasted token Macaroonie sets up Square&apos;s webhook itself, so new orders arrive within a
         minute or two, and Square signs every call to it. After Sign in with Square it can&apos;t: copy the
         webhook address shown, add it in Square&apos;s Developer Dashboard (Webhooks, with the events
-        order.created, order.updated and catalog.version.updated), then tap <strong>Signature key</strong>{' '}
-        on the account and paste the key Square gives the subscription. Until then sales still arrive
+        order.created, order.updated and catalog.version.updated), then open <strong>Connection settings</strong> on the account, tap{' '}
+        <strong>Signature key</strong> and paste the key Square gives the subscription. Until then sales still arrive
         every 15 minutes.
       </P>
       <InfoBox>
@@ -63,22 +64,22 @@ export function Section() {
         Loyverse only for now: Square&apos;s sales show in the &quot;every till&quot; reports, Today and Pepper.
         Disconnecting a signed-in account also gives Macaroonie&apos;s access back to Square.
       </InfoBox>
-      <H3>History</H3>
+      <H3>Past sales</H3>
       <P>
         Linking a venue fetches its last 13 months of receipts in the background. The bar under the
         venue shows how far it has got; it carries on by itself if it is interrupted.{' '}
-        <strong>Fetch history</strong> starts it again (receipts already kept are updated, never
+        <strong>Fetch past sales again</strong> starts it again (receipts already kept are updated, never
         doubled).
       </P>
       <H3>What each connection shows</H3>
       <DataTable
         head={['Item', 'What it means']}
         rows={[
-          ['Active / Syncing / Late / Paused / Needs attention', 'Late means no good sync for over 50 minutes; Needs attention means the till refused the token (replace it, or sign in with Square again).'],
-          ['Last sync', 'When it last worked, and how many receipts it read and saved.'],
-          ['Sync now', 'Checks for new receipts straight away, in the background.'],
+          ['Working, Fetching sales, Late, Paused, Needs a look', 'Late means nothing was fetched for over 50 minutes. Needs a look means the last try failed: the page says why. If the till refused the token, replace it or sign in with Square again.'],
+          ['Last fetched', 'When sales last came in without a problem.'],
+          ['Fetch sales now', 'Checks for new receipts straight away. It carries on if you leave the page.'],
           ['Receipts kept', 'Per venue: how many, how many refunds and cancellations, and the first and last day.'],
-          ['Pause / Resume', 'A paused connection is not synced until it is resumed.'],
+          ['Connection settings', 'Its name, its token (check it, replace it), how fast sales arrive, Pause and Disconnect. No sales are fetched while it is paused.'],
           ['Disconnect', 'Removes the account, its venue links and every sale kept from it (asks first). Cash-up days already filled keep their figures.'],
         ]}
       />
@@ -101,7 +102,7 @@ export function Section() {
         rows={[
           ['Map to a dish', 'An item (every variant) or one variant becomes one of your dishes, with options if you pick them (Large / Oat: Flat white with Size Large and Milk Oat), more dishes for a bundle, or a combo. A modifier option becomes one of your options, or a dish of its own (a side sold as a modifier).'],
           ['Combination', 'An item (and variant) sold with certain modifiers becomes a combo or a dish: Burger with Make it a meal becomes your Burger meal. The modifiers become part of it.'],
-          ['Option axis', 'A variant option (Size) or a modifier group becomes one of your option groups, value by value, on whichever dish the item maps to. One axis rule maps the size of every item.'],
+          ['A size or a choice', 'A variant option (Size) or a modifier group becomes one of your option groups, value by value, on whichever dish the item maps to. One axis rule maps the size of every item.'],
           ['Ignore', 'Not a sale (a gift card, a deposit): left out of what was sold and of coverage.'],
           ['Keep as sold', 'Reported under the till\'s own name, not as one of your dishes.'],
           ['Pattern', 'Everything whose code is, or starts with, some text (BTL-), whose name contains a word (Bottle), or that is in one of the till\'s categories becomes one dish. Made with Pattern under Rules.'],
@@ -135,7 +136,7 @@ export function Section() {
       <P>
         <strong>Ask Pepper about what&apos;s left</strong> sends up to 40 of the items the suggestions
         didn&apos;t tick, with this venue&apos;s menu, and Pepper proposes a rule for each (a dish, a
-        dish with options, an option axis, ignore or keep as sold) with its reason and how sure it is.
+        dish with options, a size or a choice, ignore or keep as sold) with its reason and how sure it is.
         Accept them as you would suggestions. Pepper only sees names and prices, never anything that
         identifies a record; anything it proposes that isn&apos;t on this venue&apos;s menus is left out.
         It uses your Pepper allowance and needs Pepper switched on.

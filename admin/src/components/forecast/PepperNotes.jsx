@@ -35,6 +35,7 @@ import { ErrorNote } from '@/components/staff/shared'
 import { moneyWords, channelLabel } from '@shared/channelSales.js'
 import { causeWords, PROPOSE_WEEKS_AHEAD } from '@shared/salesForecast.js'
 import { missingWords } from './dayHead'
+import { Btn } from '@/components/kit'
 
 const FLAG_LABEL = { event: 'Event', closure: 'Closure', holiday: 'Holiday', weather: 'Weather', bookings: 'Bookings', data: 'Data', other: 'Note' }
 const shortDay = d => format(parseISO(d), 'EEE d MMM')
@@ -75,10 +76,9 @@ export function PepperNotes({ data, canUse, allStarted, asking, onAsk, error }) 
       <div className="section-head px-4 py-2 flex flex-wrap items-center gap-2 rounded-t-xl">
         <h2 className="text-sm font-semibold mr-auto">Pepper's notes</h2>
         {canAsk && (
-          <button type="button" onClick={onAsk} disabled={asking} data-testid="fc-notes-ask"
-            className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border bg-background text-sm text-foreground touch-manipulation hover:bg-muted disabled:opacity-50">
+          <Btn onClick={onAsk} disabled={asking} data-testid="fc-notes-ask">
             <Sparkles className="w-4 h-4" /> {asking ? 'Pepper is writing...' : n ? 'Ask Pepper again' : 'Ask Pepper'}
-          </button>
+          </Btn>
         )}
       </div>
       <div className="px-4 py-3 space-y-3 text-sm">
@@ -182,10 +182,9 @@ export function PepperReview({ data, canUse, allStarted, reviewing, onReview, on
       <div className="section-head px-4 py-2 flex flex-wrap items-center gap-2 rounded-t-xl">
         <h2 className="text-sm font-semibold mr-auto">Pepper on your forecast</h2>
         {canAsk && (
-          <button type="button" onClick={onReview} disabled={reviewing} data-testid="fc-review-ask"
-            className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border bg-background text-sm text-foreground touch-manipulation hover:bg-muted disabled:opacity-50">
+          <Btn onClick={onReview} disabled={reviewing} data-testid="fc-review-ask">
             <MessageSquare className="w-4 h-4" /> {reviewing ? 'Pepper is reading...' : 'Ask Pepper about my forecast'}
-          </button>
+          </Btn>
         )}
       </div>
       <div className="px-4 py-3 space-y-3 text-sm">
@@ -224,10 +223,9 @@ export function PepperReview({ data, canUse, allStarted, reviewing, onReview, on
                         Yours {money(x.yours)}, Pepper {money(x.pepper)}{x.last_year != null ? `, last year ${money(x.last_year)}` : ''}
                       </p>
                       {canUse && !started && x.pepper != null && (
-                        <button type="button" onClick={() => onUse(x.day, r.span)} data-testid="fc-review-use" data-day={x.day}
-                          className="h-12 px-3 inline-flex items-center gap-2 rounded-lg border text-sm touch-manipulation hover:bg-muted">
+                        <Btn onClick={() => onUse(x.day, r.span)} data-testid="fc-review-use" data-day={x.day}>
                           <ArrowDownToLine className="w-4 h-4" /> Use Pepper's figure
-                        </button>
+                        </Btn>
                       )}
                     </li>
                   )

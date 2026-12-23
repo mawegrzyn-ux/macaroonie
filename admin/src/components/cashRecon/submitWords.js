@@ -1,7 +1,7 @@
 // src/components/cashRecon/submitWords.js
 //
-// What Cash recon asks before Submit week and Unsubmit week, what it says
-// once they are done, and why a day's save failed. The counts come from
+// What the cash-up asks before a week is sent in or opened again, what it says
+// once that is done, and why a day's save failed. The counts come from
 // weekSubmitPlan() (shared/cashRecon.js), the rule the server submits by.
 // No React and no imports: api/test/cash-submit-week.test.mjs reads it.
 
@@ -32,43 +32,43 @@ function whichDays(dates) {
 }
 
 /**
- * What Submit week asks, as { ask, detail, yes }; null when it would send
+ * What Send in the week asks, as { ask, detail, yes }; null when it would send
  * nothing. With nothing entered on any day it would send, it leads with that.
  */
 export function submitWeekQuestion(plan, venueName) {
   const n = plan.submit.length, empty = plan.empty.length, figures = plan.with_figures.length
   if (!n) return null
-  const submit = 'Submit ' + daysCount(n) + ' for ' + venueName + whichDays(plan.submit)
-  const yes = 'Yes, submit the week'
+  const send = 'Send in ' + daysCount(n) + ' for ' + venueName + whichDays(plan.submit)
+  const yes = 'Yes, send in the week'
   if (!figures) {
-    return { ask: (n === 1 ? 'Nothing is entered for this day. ' : 'Nothing is entered for any of these ' + n + ' days. ') + submit + ', with no takings?', detail: '', yes }
+    return { ask: (n === 1 ? 'Nothing is entered for this day. ' : 'Nothing is entered for any of these ' + n + ' days. ') + send + ', with no takings?', detail: '', yes }
   }
   const have = n === 1 ? 'It has figures.' : empty ? figures + (figures === 1 ? ' has figures.' : ' have figures.') : 'They all have figures.'
-  const none = empty ? ' ' + empty + (empty === 1 ? ' has' : ' have') + ' nothing entered and will be submitted with no takings: ' + dayList(plan.empty) + '.' : ''
-  return { ask: submit + '?', detail: have + none, yes }
+  const none = empty ? ' ' + empty + (empty === 1 ? ' has' : ' have') + ' nothing entered and will be sent in with no takings: ' + dayList(plan.empty) + '.' : ''
+  return { ask: send + '?', detail: have + none, yes }
 }
 
-/** What Unsubmit week asks about the week's submitted days, in the same shape. */
+/** What Open the week again asks about the days sent in, in the same shape. */
 export function unsubmitWeekQuestion(dates, venueName) {
   if (!dates.length) return null
   return {
-    ask: 'Unsubmit ' + daysCount(dates.length) + ' for ' + venueName + whichDays(dates) + '?',
-    detail: 'The figures stay, can be changed again, and have to be submitted again.',
-    yes: 'Yes, unsubmit the week',
+    ask: 'Open ' + daysCount(dates.length) + ' again for ' + venueName + whichDays(dates) + '?',
+    detail: 'The figures stay, can be changed again, and have to be sent in again.',
+    yes: 'Yes, open the week again',
   }
 }
 
-/** Said where the button was: "Submitted 7 days.", from the days the server says it changed. */
-export const submittedWords = dates => 'Submitted ' + daysCount(dates.length) + '.'
-export const unsubmittedWords = dates => 'Unsubmitted ' + daysCount(dates.length) + '.'
+/** Said where the button was: "Sent in 7 days.", from the days the server says it changed. */
+export const submittedWords = dates => 'Sent in ' + daysCount(dates.length) + '.'
+export const unsubmittedWords = dates => 'Opened ' + daysCount(dates.length) + ' again.'
 
-/** Above a submitted day's locked boxes, for someone who can unsubmit it (DAY_SUBMITTED in shared/cashRecon.js for everyone else). */
-export const DAY_SUBMITTED_YOURS = 'This day is submitted. Unsubmit it to change it.'
+/** Above a sent in day's locked boxes, for someone who can open it again (DAY_SUBMITTED in shared/cashRecon.js for everyone else). */
+export const DAY_SUBMITTED_YOURS = 'This day is sent in. Open it again to change it.'
 
-/** "Save failed" and why: the server's own words (an ApiError's body, lib/api.js), or that it couldn't be reached. */
+/** "Not saved" and why: the server's own words (an ApiError's body, lib/api.js), or that it couldn't be reached. */
 export function saveFailedWords(err) {
-  if (err?.body?.error) return 'Save failed. ' + err.body.error
+  if (err?.body?.error) return 'Not saved. ' + err.body.error
   return err?.status
-    ? 'Save failed. The server gave no reason. Try again.'
-    : 'Save failed. Check the connection and try again.'
+    ? 'Not saved. The server gave no reason. Try again.'
+    : 'Not saved. Check the connection and try again.'
 }

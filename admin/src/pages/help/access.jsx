@@ -131,13 +131,13 @@ export function Section() {
         are hidden or greyed out and a blue &ldquo;View only&rdquo; bar says so at the top;
         the app also refuses the change if it&apos;s tried another way. For example: View on
         Cash-up shows the week and each day with every figure, but nothing can be
-        typed, submitted or set up; View on Menus opens each menu without Save; View on a
+        typed, sent in or set up; View on Menus opens each menu without Save; View on a
         dashboard shows its widgets but no Edit layout.
       </P>
       <P>
         A few changes also need an Owner or Admin login on top of Manage, because they undo
-        finished work or touch money: Cash-up settings and unsubmitting a submitted day or
-        week, deleting a booking, refunding a deposit. Removing an email suppression needs the
+        finished work or touch money: Cash-up settings and opening a day or
+        week again once it is sent in, deleting a booking, refunding a deposit. Removing an email suppression needs the
         Owner. Logins and Roles and access themselves stay Owner only.
       </P>
       <P>

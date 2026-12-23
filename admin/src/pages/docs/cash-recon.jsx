@@ -50,17 +50,28 @@ export function Section() {
         model has no such asymmetry: both effects use the same <Mono>add</Mono>/{' '}
         <Mono>subtract</Mono> vocabulary and either can go either way per source.
       </InfoBox>
+      <H3>The page, by file (23 Dec 2026)</H3>
+      <P>
+        <Mono>pages/CashRecon.jsx</Mono> is the week page, the wages page and the root; it hands on what other
+        areas use (<Mono>DayView</Mono>, <Mono>SpreadsheetView</Mono>, <Mono>WeekSubmitButton</Mono> and the parts).
+        The rest is in <Mono>components/cashRecon/</Mono>: <Mono>parts.jsx</Mono> (amount boxes, statuses,{' '}
+        <Mono>reconCalc()</Mono>, <Mono>useReconWeek()</Mono>), <Mono>WeekGrid.jsx</Mono>,{' '}
+        <Mono>WeekDays.jsx</Mono>, <Mono>WeekSubmit.jsx</Mono>, <Mono>WeekNav.jsx</Mono>,{' '}
+        <Mono>DayView.jsx</Mono>, <Mono>Expenses.jsx</Mono>, <Mono>CashSettings.jsx</Mono> (one list for income,
+        service charges, takings and categories), and the words in <Mono>cashWords.js</Mono> and{' '}
+        <Mono>submitWords.js</Mono>. A day is called Not started, Not sent in or Sent in on screen; the routes,
+        columns and reports keep <Mono>draft</Mono> and <Mono>submitted</Mono>. Tests:{' '}
+        <Mono>api/test/cash-office-pages.test.mjs</Mono>, <Mono>cash-submit-week.test.mjs</Mono>.
+      </P>
       <H3>Variance sign (migration 097 fix)</H3>
       <P>
         Variance is <Mono>Takings − (Income + scAdjustment)</Mono> — actual minus expected, the
         standard reconciliation convention. Positive means a surplus (took in more than
-        declared), negative means a shortfall (took in less). This is computed independently
-        in three places that must stay in sync: <Mono>variance(date)</Mono> in{' '}
-        <Mono>SpreadsheetView</Mono> (week grid), the day-view's <Mono>const variance</Mono>,
-        and <Mono>WeekView</Mono>'s 7-day cards, which now reads the{' '}
-        <Mono>variance</Mono> field the <Mono>GET /:venueId/cash-recon/week/:week_start</Mono>{' '}
-        route already returns (<Mono>total_takings − total_income</Mono>) instead of
-        recomputing its own.
+        declared), negative means a shortfall (took in less). The rule is <Mono>cashDay()</Mono> and <Mono>cashWeek()</Mono> in <Mono>shared/cashRecon.js</Mono>: the week
+        grid and the dashboards read it through <Mono>reconCalc()</Mono>, the day through{' '}
+        <Mono>cashDay()</Mono> itself, and the week route returns the same figure. What it says in words
+        (Balances, £12.40 short, £3.00 over) is <Mono>balanceWords()</Mono> in{' '}
+        <Mono>components/cashRecon/cashWords.js</Mono>.
       </P>
       <InfoBox type="warn">
         Before migration 097 the formula was inverted (<Mono>Income − Takings</Mono>) in all
@@ -189,8 +200,7 @@ export function Section() {
         Both wage-total queries in <Mono>cashRecon.js</Mono> (<Mono>week-detail</Mono> and{' '}
         <Mono>week</Mono> routes) select <Mono>SUM(total)</Mono> AND{' '}
         <Mono>SUM(cash_amount)</Mono> side by side. The frontend's net-position calculations
-        (<Mono>weekNetPosition()</Mono> in <Mono>SpreadsheetView</Mono>, the Wages card in{' '}
-        <Mono>WeekView</Mono>) subtract only the cash-amount sum. Wherever wages are shown,
+        (<Mono>reconCalc()</Mono>) take only the cash-amount sum. Wherever wages are shown,
         an <Mono>AlertTriangle</Mono> flag appears when the two sums don't match.
       </P>
       <P>
@@ -533,18 +543,18 @@ export function Section() {
         transaction, the week&apos;s days up to the venue&apos;s today, a draft submitted, a day with no report
         made and submitted only with <Mono>allow_bulk_submit</Mono> and an open day (<Mono>openDatesOrNull()</Mono>);
         422 when nothing is left. <Mono>POST .../week/:week_start/unsubmit</Mono> (owner / admin + Manage).{' '}
-        <Mono>GET .../week/:week_start</Mono> returns <Mono>submit_mode</Mono> and what Submit week goes by:{' '}
+        <Mono>GET .../week/:week_start</Mono> returns <Mono>submit_mode</Mono> and what Send in the week goes by:{' '}
         <Mono>allow_bulk_submit</Mono>, <Mono>today</Mono> (the venue&apos;s), <Mono>open_dates</Mono> (null: no
         schedule, open every day) and each reported day&apos;s <Mono>has_figures</Mono>{' '}
         (<Mono>dayHasFigures()</Mono>: any amount that isn&apos;t 0). Admin: <Mono>WeekSubmitButton</Mono>{' '}
-        (exported from <Mono>CashRecon.jsx</Mono>; the grid flushes its unsaved cells first), on the grid, the week
-        cards and <Mono>MobileCashUp</Mono>; <Mono>DayView</Mono> passes <Mono>weekly</Mono> and{' '}
+        (<Mono>components/cashRecon/WeekSubmit.jsx</Mono>; the grid flushes its unsaved cells first), on the week and{' '}
+        <Mono>MobileCashUp</Mono>; <Mono>DayView</Mono> passes <Mono>weekly</Mono> and{' '}
         <Mono>canSubmit</Mono> false. Today feed (<Mono>cash</Mono> source): a day with a report is done; task{' '}
         <Mono>cash_week:&lt;monday&gt;</Mono> for last week&apos;s drafts from the Monday, late from the Tuesday.
         Pepper: <Mono>submit_cash_week</Mono>; <Mono>submit_cash_day</Mono> refuses at a weekly venue.
       </P>
       <P>
-        <strong>Submit week asks first.</strong> Which days go is one rule, <Mono>weekSubmitPlan()</Mono> in{' '}
+        <strong>Send in the week asks first.</strong> Which days go is one rule, <Mono>weekSubmitPlan()</Mono> in{' '}
         <Mono>shared/cashRecon.js</Mono>: <Mono>submitWeek()</Mono> acts on it, and <Mono>WeekSubmitButton</Mono>{' '}
         reads the week route again at the tap and asks from the same rule (words in{' '}
         <Mono>components/cashRecon/submitWords.js</Mono>). The submit route itself asks nothing, so Home, the

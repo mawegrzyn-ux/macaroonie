@@ -18,7 +18,8 @@ import { Loader2, Check, Sparkles, Wand2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/staff/shared'
-import { Card, btnPrimary, btnOutline } from '@/components/cashRecon/reconShared'
+import { Card } from '@/components/cashRecon/reconShared'
+import { Btn, Segmented, inputCls } from '@/components/kit'
 
 export const pence = p => (p < 0 ? '-' : '') + '£' + (Math.abs(Number(p) || 0) / 100).toFixed(2)
 const pct = s => Math.round((Number(s) || 0) * 100) + '%'
@@ -34,11 +35,10 @@ export function useRefreshMapping() {
 
 function Tick({ on, onClick, disabled, label }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on} aria-label={label} data-testid="proposal-tick"
-      className={cn('h-12 w-12 shrink-0 rounded-xl border flex items-center justify-center touch-manipulation',
-        on ? 'bg-primary border-primary text-primary-foreground' : 'bg-background hover:bg-muted')}>
-      {on && <Check className="w-5 h-5" />}
-    </button>
+    <label className="h-12 w-12 shrink-0 flex items-center justify-center cursor-pointer touch-manipulation">
+      {/* kit-ok: the box itself */}
+      <input type="checkbox" checked={!!on} disabled={disabled} onChange={onClick} aria-label={label} data-testid="proposal-tick" className="w-5 h-5" />
+    </label>
   )
 }
 
@@ -65,13 +65,12 @@ export function ProposalRows({ rows, canManage, onAccept, testid = 'proposal-row
     <div className="space-y-2">
       {canManage && (
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={btnPrimary} disabled={!tickedRows.length || !!busy} onClick={() => accept(tickedRows)} data-testid="accept-ticked">
-            {busy === 'all' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} {acceptLabel} ({tickedRows.length})
-          </button>
-          <button type="button" className={btnOutline} disabled={!!busy}
-            onClick={() => setTicked(Object.fromEntries(rows.map(r => [r.key, tickedRows.length < rows.length])))}>
+          <Btn kind="main" busy={busy === 'all'} disabled={!tickedRows.length || !!busy} onClick={() => accept(tickedRows)} data-testid="accept-ticked">
+            {!(busy === 'all') && <Check className="w-4 h-4" />} {acceptLabel} ({tickedRows.length})
+          </Btn>
+          <Btn disabled={!!busy} onClick={() => setTicked(Object.fromEntries(rows.map(r => [r.key, tickedRows.length < rows.length])))}>
             {tickedRows.length < rows.length ? 'Tick all' : 'Untick all'}
-          </button>
+          </Btn>
         </div>
       )}
       {err && <p className="text-sm text-destructive">{err}</p>}
@@ -101,9 +100,9 @@ export function ProposalRows({ rows, canManage, onAccept, testid = 'proposal-row
               )}
             </div>
             {canManage && (
-              <button type="button" className={cn(btnOutline, 'px-3 shrink-0')} disabled={!!busy} onClick={() => accept([r])} data-testid="accept-one">
-                {busy === r.key ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Accept'}
-              </button>
+              <Btn busy={busy === r.key} disabled={!!busy} onClick={() => accept([r])} data-testid="accept-one">
+                Accept
+              </Btn>
             )}
           </div>
         )
@@ -201,10 +200,10 @@ export function Offers({ connectionId, offers, canManage, onDone }) {
       {left.map(o => (
         <div key={o.key} className="flex flex-wrap items-center gap-2" data-testid="learn-offer">
           <p className="text-sm flex-1 min-w-[12rem]">{o.title}</p>
-          <button type="button" className={btnPrimary} disabled={!!busy} onClick={() => take(o)} data-testid="learn-accept">
-            {busy === o.key ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Make it a rule
-          </button>
-          <button type="button" className={btnOutline} disabled={!!busy} onClick={() => setDone(d => ({ ...d, [o.key]: 'no' }))}>No thanks</button>
+          <Btn kind="main" busy={busy === o.key} disabled={!!busy} onClick={() => take(o)} data-testid="learn-accept">
+            {!(busy === o.key) && <Check className="w-4 h-4" />} Make it a rule
+          </Btn>
+          <Btn disabled={!!busy} onClick={() => setDone(d => ({ ...d, [o.key]: 'no' }))}>No thanks</Btn>
         </div>
       ))}
     </div>
@@ -224,7 +223,6 @@ export const patternWords = (r, categories = []) => {
   return (m ? m.label : 'Matches') + ' ' + (r.pattern_field === 'category' ? cat(r.pattern_value) : '"' + r.pattern_value + '"')
 }
 
-const field = 'h-12 w-full rounded-xl border bg-background px-3 text-base touch-manipulation'
 
 /**
  * A pattern rule (code, name or category -> one of our dishes) or a bucket
@@ -267,29 +265,22 @@ export function PatternEditor({ draft, data, menu, connectionId, venueId, canMan
   }
   const footer = canManage ? (
     <>
-      <button type="button" className={btnPrimary} onClick={save} disabled={busy} data-testid="pattern-save">
-        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save rule
-      </button>
-      {r.id && !confirmDelete && <button type="button" className={btnOutline} onClick={() => setConfirmDelete(true)} disabled={busy}>Delete</button>}
+      <Btn kind="main" busy={busy} onClick={save} disabled={busy} data-testid="pattern-save">
+        {!busy && <Check className="w-4 h-4" />} Save rule
+      </Btn>
+      {r.id && !confirmDelete && <Btn onClick={() => setConfirmDelete(true)} disabled={busy}>Delete</Btn>}
       {r.id && confirmDelete && (
         <>
-          <button type="button" className={cn(btnOutline, 'border-destructive text-destructive')} onClick={remove} disabled={busy}>Yes, delete this rule</button>
-          <button type="button" className={btnOutline} onClick={() => setConfirmDelete(false)} disabled={busy}>Keep it</button>
+          <Btn kind="danger" onClick={remove} disabled={busy}>Yes, delete this rule</Btn>
+          <Btn onClick={() => setConfirmDelete(false)} disabled={busy}>Keep it</Btn>
         </>
       )}
     </>
   ) : null
   return (
     <Modal title={r.kind === 'bucket' ? 'Category to a section' : 'Pattern rule'} onClose={onClose} footer={footer}>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Kind">
-        {[{ key: 'pattern', label: 'Map to a dish' }, { key: 'bucket', label: 'Count under a section' }].map(k => (
-          <button key={k.key} type="button" disabled={ro || !!r.id} aria-pressed={r.kind === k.key}
-            onClick={() => set(k.key === 'bucket' ? { kind: 'bucket', pattern_field: 'category', pattern_op: 'equals', pattern_value: '' } : { kind: 'pattern' })}
-            className={cn('min-h-[48px] px-3 rounded-xl border text-sm touch-manipulation', r.kind === k.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-            {k.label}
-          </button>
-        ))}
-      </div>
+      <Segmented label="What it does" value={r.kind} disabled={ro || !!r.id} options={[{ value: 'pattern', label: 'Map to a dish' }, { value: 'bucket', label: 'Count under a section' }]}
+        onChange={k => set(k === 'bucket' ? { kind: 'bucket', pattern_field: 'category', pattern_op: 'equals', pattern_value: '' } : { kind: 'pattern' })} />
       <p className="text-xs text-muted-foreground">
         {r.kind === 'bucket'
           ? 'Lines in this category that no other rule maps are counted under one of your menu sections in reports, not as a dish.'
@@ -298,7 +289,7 @@ export function PatternEditor({ draft, data, menu, connectionId, venueId, canMan
       {r.kind !== 'bucket' && (
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Match</span>
-          <select className={field} value={matchKey} disabled={ro} aria-label="Match"
+          <select className={inputCls} value={matchKey} disabled={ro} aria-label="Match"
             onChange={e => { const [f, o] = e.target.value.split(':'); set({ pattern_field: f, pattern_op: o, pattern_value: '' }) }}>
             {MATCHES.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
           </select>
@@ -307,7 +298,7 @@ export function PatternEditor({ draft, data, menu, connectionId, venueId, canMan
       {matchKey === 'category:equals' ? (
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Category on the other till</span>
-          <select className={field} value={r.pattern_value || ''} disabled={ro} onChange={e => set({ pattern_value: e.target.value })} aria-label="Category">
+          <select className={inputCls} value={r.pattern_value || ''} disabled={ro} onChange={e => set({ pattern_value: e.target.value })} aria-label="Category">
             <option value="">Choose</option>
             {(data.categories || []).map(c => <option key={c.ref} value={c.ref}>{c.name}</option>)}
           </select>
@@ -315,13 +306,13 @@ export function PatternEditor({ draft, data, menu, connectionId, venueId, canMan
       ) : (
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted-foreground">{r.pattern_field === 'code' ? 'Code (SKU or barcode)' : 'Words in the name'}</span>
-          <input className={field} value={r.pattern_value || ''} disabled={ro} onChange={e => set({ pattern_value: e.target.value })} aria-label="Pattern" data-testid="pattern-value" />
+          <input className={inputCls} value={r.pattern_value || ''} disabled={ro} onChange={e => set({ pattern_value: e.target.value })} aria-label="Pattern" data-testid="pattern-value" />
         </label>
       )}
       {r.kind === 'bucket' ? (
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Our section</span>
-          <select className={field} value={r.target_section_id || ''} disabled={ro} onChange={e => set({ target_section_id: e.target.value })} aria-label="Section">
+          <select className={inputCls} value={r.target_section_id || ''} disabled={ro} onChange={e => set({ target_section_id: e.target.value })} aria-label="Section">
             <option value="">Choose</option>
             {sections.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
@@ -329,7 +320,7 @@ export function PatternEditor({ draft, data, menu, connectionId, venueId, canMan
       ) : (
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Our dish</span>
-          <select className={field} value={r.target_combo_id || r.target_item_id || ''} disabled={ro} aria-label="Dish" data-testid="pattern-dish"
+          <select className={inputCls} value={r.target_combo_id || r.target_item_id || ''} disabled={ro} aria-label="Dish" data-testid="pattern-dish"
             onChange={e => set({ target_item_id: e.target.value, target_combo_id: null })}>
             <option value="">Choose</option>
             {dishes.map(d => <option key={d.id} value={d.id}>{d.name} ({d.where})</option>)}
@@ -424,23 +415,23 @@ export function CreateMissing({ connectionId, venueId, menu, canManage, canMenus
           </div>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-muted-foreground">Into the section</span>
-            <select className={field} value={sectionId} onChange={e => { setSectionId(e.target.value); setConfirm(false) }} aria-label="Section" data-testid="create-section">
+            <select className={inputCls} value={sectionId} onChange={e => { setSectionId(e.target.value); setConfirm(false) }} aria-label="Section" data-testid="create-section">
               <option value="">Choose</option>
               {sections.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
           </label>
           {err && <p className="text-sm text-destructive">{err}</p>}
           {!confirm ? (
-            <button type="button" className={btnPrimary} disabled={!chosen.length || !sectionId || busy} onClick={() => setConfirm(true)} data-testid="create-dishes">
+            <Btn kind="main" disabled={!chosen.length || !sectionId || busy} onClick={() => setConfirm(true)} data-testid="create-dishes">
               <Wand2 className="w-4 h-4" /> Create {chosen.length} {chosen.length === 1 ? 'dish' : 'dishes'}
-            </button>
+            </Btn>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm">Make {chosen.length} {chosen.length === 1 ? 'dish' : 'dishes'} in {section?.label}?</span>
-              <button type="button" className={btnPrimary} onClick={create} disabled={busy} data-testid="create-confirm">
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Yes, create them
-              </button>
-              <button type="button" className={btnOutline} onClick={() => setConfirm(false)} disabled={busy}>Not yet</button>
+              <Btn kind="main" busy={busy} onClick={create} disabled={busy} data-testid="create-confirm">
+                {!busy && <Check className="w-4 h-4" />} Yes, create them
+              </Btn>
+              <Btn onClick={() => setConfirm(false)} disabled={busy}>Not yet</Btn>
             </div>
           )}
         </>
@@ -489,13 +480,13 @@ export function CopyFromVenue({ connectionId, venueId, venues, canManage, descri
         venue&apos;s menus. You see what will be copied first; nothing is saved until you confirm.
       </p>
       <div className="flex flex-wrap gap-2">
-        <select className={cn(field, 'w-auto flex-1 min-w-[12rem]')} value={from} onChange={e => { setFrom(e.target.value); setPlan(null) }} aria-label="Copy from" data-testid="copy-from">
+        <select className={cn(inputCls, 'w-auto flex-1 min-w-[12rem]')} value={from} onChange={e => { setFrom(e.target.value); setPlan(null) }} aria-label="Copy from" data-testid="copy-from">
           <option value="">Copy from</option>
           {others.map(v => <option key={v.venue_id} value={v.venue_id}>{v.venue_name}</option>)}
         </select>
-        <button type="button" className={btnOutline} disabled={!from || busy} onClick={preview} data-testid="copy-preview">
-          {busy && !plan ? <Loader2 className="w-4 h-4 animate-spin" /> : null} See what will be copied
-        </button>
+        <Btn busy={busy && !plan} disabled={!from || busy} onClick={preview} data-testid="copy-preview">
+           See what will be copied
+        </Btn>
       </div>
       {err && <p className="text-sm text-destructive">{err}</p>}
       {res && (
@@ -513,14 +504,14 @@ export function CopyFromVenue({ connectionId, venueId, venues, canManage, descri
           {plan.unmatched.map(c => <Line key={c.from_rule_id} c={c} tone="bg-amber-50" />)}
           {plan.existing.length > 0 && <p className="text-xs text-muted-foreground">{plan.existing.length} this venue already has a rule for (left as they are).</p>}
           {canManage && plan.copy.length > 0 && (!confirm ? (
-            <button type="button" className={btnPrimary} onClick={() => setConfirm(true)} disabled={busy} data-testid="copy-go">Copy {plan.copy.length} {plan.copy.length === 1 ? 'rule' : 'rules'}</button>
+            <Btn kind="main" onClick={() => setConfirm(true)} disabled={busy} data-testid="copy-go">Copy {plan.copy.length} {plan.copy.length === 1 ? 'rule' : 'rules'}</Btn>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm">Copy {plan.copy.length} rules to this venue?</span>
-              <button type="button" className={btnPrimary} onClick={copy} disabled={busy} data-testid="copy-confirm">
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Yes, copy them
-              </button>
-              <button type="button" className={btnOutline} onClick={() => setConfirm(false)} disabled={busy}>Not yet</button>
+              <Btn kind="main" busy={busy} onClick={copy} disabled={busy} data-testid="copy-confirm">
+                {!busy && <Check className="w-4 h-4" />} Yes, copy them
+              </Btn>
+              <Btn onClick={() => setConfirm(false)} disabled={busy}>Not yet</Btn>
             </div>
           ))}
         </div>
@@ -546,7 +537,7 @@ export function PepperProposals({ connectionId, venueId, canManage, onSaved }) {
     finally { setBusy(false) }
   }
   const rows = (out?.proposals || []).map(p => ({
-    key: p.key, title: p.title, ticked: p.confidence >= 0.9, sub: p.kind === 'axis' ? 'An option axis' : '',
+    key: p.key, title: p.title, ticked: p.confidence >= 0.9, sub: p.kind === 'axis' ? 'A size or a choice' : '',
     choices: [{ label: p.label, score: p.confidence, reason: p.reason, rule: p.rule }],
   }))
   async function accept(list) {
@@ -563,9 +554,9 @@ export function PepperProposals({ connectionId, venueId, canManage, onSaved }) {
         Pepper looks at up to 40 of what&apos;s left (the suggestions above didn&apos;t tick them) beside this venue&apos;s menus and proposes
         a rule for each, with its reason and how sure it is. Uses your Pepper allowance. Nothing is saved until you accept.
       </p>
-      <button type="button" className={btnOutline} onClick={ask} disabled={busy} data-testid="ask-pepper">
-        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} {out ? 'Ask again' : 'Ask Pepper about what\'s left'}
-      </button>
+      <Btn busy={busy} onClick={ask} disabled={busy} data-testid="ask-pepper">
+        {!busy && <Sparkles className="w-4 h-4" />} {out ? 'Ask again' : 'Ask Pepper about what\'s left'}
+      </Btn>
       {err && <p className="text-sm text-destructive">{err}</p>}
       <SaveResult res={res} />
       <Offers connectionId={connectionId} offers={res?.offers} canManage={canManage} />

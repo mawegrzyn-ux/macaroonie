@@ -550,10 +550,10 @@ export function Section() {
         saves it with one PUT. Drafts are kept in a module-level <Mono>draftCache</Mono> keyed
         by venue, week and mode, so switching weeks does not lose edits; saving or discarding
         clears it. Entries from the other mode are counted in a notice and are replaced on
-        save. Each name has a <Mono>ModeButton</Mono> (per-person tap mode, module-level{' '}
-        <Mono>modeCache</Mono>, menu portalled to body so the sticky name cells don't cover it);
-        a day-part tap adds an entry with that status, removes one already in that status, or
-        switches another status to it. Status codes, names and the colours the printout and image
+        save. What a tap puts in is one choice above the grid for everyone (<Mono>rota-brush</Mono>, kept for the
+        visit in <Mono>lastBrush</Mono>); a tap adds an entry with that status, removes one already in that status, or
+        switches another status to it. The sentences the People pages open with, and pay in words, are in{' '}
+        <Mono>components/staff/rotaWords.js</Mono>. Status codes, names and the colours the printout and image
         use live in <Mono>ENTRY_STATUSES</Mono> in rotaExport.js (<Mono>solid</Mono> for tiles,{' '}
         <Mono>soft</Mono> for hourly boxes); the grid's own Tailwind classes are{' '}
         <Mono>STATUS_CLS</Mono> / <Mono>STATUS_SOFT</Mono> in rota.jsx, and the two must stay the

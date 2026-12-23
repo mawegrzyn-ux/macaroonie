@@ -580,7 +580,7 @@ test('deleting something used switches it off from a week; something never used 
   assert.equal(await count('cash_staff', sql`tenant_id = ${ids.a} AND role_id = ${seed.role.chef.id}`), 0)
   const chef = await status(owner.delete(`${R}/roles/${seed.role.chef.id}`))
   assert.equal(chef.code, 422)
-  assert.match(chef.body.error, /had it in an earlier week, so it can't be deleted: untick Active/)
+  assert.match(chef.body.error, /had it in an earlier week, so it can't be deleted\. Take its In use tick off/)
 
   // Never used: deleted.
   const spare = await ok(owner.post(R + '/pots', { name: 'Spare', from_week: 'start' }))

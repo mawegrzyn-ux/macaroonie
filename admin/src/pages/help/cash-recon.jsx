@@ -13,27 +13,38 @@ export function Section() {
     <section id="cash-recon" data-help="">
       <H2>Cash-up</H2>
       <P>
-        The <strong>Cash-up</strong> page (in the menu) is your daily till declaration
-        and weekly reconciliation — income, service charges &amp; tips, takings, petty
-        cash expenses, and staff wages, all per venue.
+        <strong>Cash-up</strong> (Money, Cash-up) is where you say what was sold and what is in the till, one
+        day at a time, and see at once whether the two agree. The line under the page&apos;s name says how the
+        week stands: which days are sent in, and which don&apos;t balance and by how much.
       </P>
-      <H3>Daily declaration</H3>
+      <H3>One day&apos;s cash-up</H3>
       <P>
-        Open any day to declare it. Each section (<strong>Income</strong>,{' '}
-        <strong>Service Charges &amp; Tips</strong>, <strong>Takings</strong>) is a card
-        with its name at the top on a soft tint, so the sections stay apart as you scroll
-        a long page of figures (on the phone the heading is a band in your website's accent
-        colour). A plain footer band below each section's figures shows its running total. Every figure
-        autosaves as you type; there's no separate Save button.
+        Tap a day. Fill in <strong>Income</strong> (what the tills and apps say you sold),{' '}
+        <strong>Service charges and tips</strong>, <strong>Takings</strong> (what you counted: the cash, and
+        the totals of the card machines) and <strong>Petty cash</strong>. Each adds itself up. The figures
+        save as you type, and the top of the page says when they are saved. You can type or paste an amount
+        with its pound sign and commas.
       </P>
-      <H3>Petty cash expenses</H3>
       <P>
-        Log any petty cash spend under the day's <strong>Expenses</strong> section — a
-        description, an optional category, and the <strong>gross amount</strong> (what
-        actually left the till). Add a <strong>VAT amount</strong> too if you want it on
-        record — it's stored alongside the expense but never added to or taken off any
-        total; the gross amount already covers it everywhere reconciliation figures are
-        calculated. Attach a photo of the receipt with your camera or from your library.
+        <strong>Does it balance?</strong> beside them says it in words: what should be there, what is there,
+        and <em>Balances</em>, <em>£12.40 short</em> or <em>£3.00 over</em>. When the day is right, tap{' '}
+        <strong>Send in the day</strong>. One that doesn&apos;t balance asks first, as only an owner or admin can
+        open it again.
+      </P>
+      <DataTable
+        head={['A day says', 'It means']}
+        rows={[
+          ['Not started', 'Nothing is entered yet.'],
+          ['Not sent in', 'It has figures, and they can still be changed.'],
+          ['Sent in', 'It is done and locked. An owner or admin can open it again.'],
+        ]}
+      />
+      <H3>Petty cash</H3>
+      <P>
+        Under the day&apos;s <strong>Petty cash</strong>, tap <strong>Add an expense</strong>: what it was for,
+        a category if you use them, and the <strong>Amount, with VAT</strong> (what actually left the till).
+        <strong>Of which VAT</strong> is for your records: it is never added to or taken off a total. Tap{' '}
+        <strong>Add it</strong>: a day can&apos;t be sent in while an expense is typed and not added. Attach a photo of the receipt with your camera or from your library.
         The same form is available on your phone under <strong>/mobile → Expenses</strong>.
       </P>
       <P>
@@ -48,27 +59,25 @@ export function Section() {
         <strong>Paid by card</strong> on the expense. It's still recorded, with its receipt
         and VAT, and shows a small <strong>Card</strong> tag in the list. But it's left out
         of Total Expenses and the variance, because that money never came out of
-        the till. The day summary and the week grid list card-paid expenses separately as
-        "Paid by card (not in recon)" so you can still see what was spent.
+        the till. The day and the week list them apart, as not from the till, so you can
+        still see what was spent.
       </P>
       <P>
-        Once a day is submitted its expenses are locked like the rest of its figures: they
-        can&apos;t be added, changed or deleted (on the page, the phone or by Pepper) until an
-        owner or admin unsubmits the day. A receipt photo can still be attached.
+        Once a day is sent in, its petty cash is locked like the rest of its figures: nothing can be added,
+        changed or deleted (on the page, the phone or by Pepper) until an owner or admin opens the day again.
+        A receipt photo can still be attached.
       </P>
       <P>
-        A submitted day&apos;s boxes can&apos;t be typed in: a line at the top says the day is submitted.
-        An owner or admin presses <strong>Unsubmit</strong> to change it, then submits it again. If a figure
-        can&apos;t be saved, the page says <strong>Save failed</strong> and why, and the boxes turn red
-        until a save goes through: what they show is not saved yet.
+        A day that is sent in can&apos;t be typed in. An owner or admin taps <strong>Open it again</strong> to
+        change it, then sends it in again. If a figure can&apos;t be saved, the page says so and why, and the
+        boxes turn red until a save goes through: what they show is not saved yet.
       </P>
-      <H3>Week view / spreadsheet view</H3>
+      <H3>The week: Grid or Days</H3>
       <P>
-        Toggle between a card-based week overview and a dense <strong>spreadsheet
-        view</strong> (table icon) showing every day of the week as columns with income,
-        service charges, takings, and what was paid out of the till (cash expenses and cash
-        wages) as rows, ending in a single <strong>Variance</strong> row — useful for spotting
-        a day that doesn't balance at a glance.
+        <strong>Grid</strong> shows every day beside the others: income, takings and what was paid out of the
+        till, ending in one <strong>Variance</strong> line that says which day is short or over. You can type in
+        it. <strong>Days</strong> shows a row for each day with its total and whether it balances. Tap a
+        day&apos;s name in either to open it. The arrows move a week; the dates between them open a calendar.
       </P>
       <H3>How the variance works</H3>
       <P>
@@ -76,7 +85,7 @@ export function Section() {
         till, so the cash they count is exactly what goes to the bank. The variance adds
         those payouts back: <strong>Takings + cash expenses + cash wages paid that day −
         (Income + Other money in)</strong>, adjusted for service charges. Zero means balanced, a
-        minus figure is a shortfall (red) and a plus figure is a surplus (amber).
+        minus figure is <strong>short</strong> (red) and a plus figure is <strong>over</strong> (amber).
       </P>
       <P>
         Each day's variance includes that day's cash expenses and the cash wages whose{' '}
@@ -95,8 +104,7 @@ export function Section() {
       </P>
       <P>
         For such money, add an income source (for example <strong>Vouchers sold</strong>) and
-        turn off <strong>Counts as sales</strong> on it (gear icon, <strong>Income
-        Sources</strong>, edit the source). Its amounts still count in the cash-up, so the day
+        turn off <strong>Counts as sales</strong> on it (the cog, <strong>Income</strong>, then the pencil on the source). Its amounts still count in the cash-up, so the day
         balances, but they show on their own line, <strong>Other money in</strong>, under Total
         Income on the day, in the week grid and on the Cash Dashboard's Day balance, Week balance
         and Week summary. Total Income, and the cash reports' Income, are sales only. The source
@@ -138,17 +146,17 @@ export function Section() {
         person's Paid by setting on the Staff page when a total is entered, and can be changed. Tap{' '}
         <strong>Full</strong> to pay someone the cash part (total less bank), or{' '}
         <strong>Pay everyone in full</strong>. Nothing is written until you tap{' '}
-        <strong>Save</strong>; <strong>Discard changes</strong> throws your edits away.
+        <strong>Save</strong>; <strong>Throw away all changes</strong> puts back what was last saved.
       </P>
       <P>
-        Wages are not submitted any more (the days are), so the list is never locked. The
+        Only the days are sent in, not the wages, so the list is never locked. The
         totals under the list show Total, Bank transfer, Paid (cash) and Cash left to pay. Only
         cash counts in the day's balance; bank transfers never come out of the till.
       </P>
       <P>
         <strong>Paid on</strong> is the day the cash came out of the till. It fills in today (or
         the day selected on the dashboard) when you enter a payment; change it per person, or
-        use <strong>Paid on for all</strong>.
+        use <strong>Everyone paid on</strong>.
       </P>
       <P>
         <strong>Not paid in full.</strong> If someone is paid part of their cash in hand, the row
@@ -159,15 +167,14 @@ export function Section() {
       <DataTable
         head={['Control', 'What it does']}
         rows={[
-          ['Set as default', 'Saves the current week\'s staff list (who\'s included) as this venue\'s default. Any future week you open that has no saved wages yet auto-populates from this list instead of your full staff roster.'],
-          ['Copy from', 'Replaces the list with the names and totals from one of the last 8 weeks (nothing marked paid). Save to keep it.'],
+          ['Start new weeks with this list', 'Saves the current week\'s staff list (who\'s included) as this venue\'s default. Any future week you open that has no saved wages yet auto-populates from this list instead of your full staff roster.'],
+          ['Copy another week', 'Replaces the list with the names and totals from one of the last 8 weeks (nothing marked paid). Save to keep it.'],
           ['Cash-only net balance', 'The net cash position (in the daily/weekly totals) subtracts only the cash-paid portion of wages, not the full wage cost — a wage paid by bank transfer no longer drags down your cash figure.'],
           ['Imbalance flag', 'An amber warning icon appears wherever a week\'s wages are shown whenever Total wages doesn\'t match Cash paid, so a data-entry slip doesn\'t go unnoticed.'],
         ]}
       />
       <InfoBox type="tip">
-        "Set as default" replaces the old "Load template" button, which pulled from your
-        full active-staff list every time. Ad-hoc entries (a name typed in without picking
+        "Start new weeks with this list" keeps who is on the list, not what they are paid. Ad-hoc entries (a name typed in without picking
         an existing staff member) aren't included in the default — only staff you've added
         in Settings have a stable identity to carry over week to week.
       </InfoBox>
@@ -180,8 +187,8 @@ export function Section() {
       </P>
       <H3>Fields filled by other systems</H3>
       <P>
-        On the <strong>Income Sources</strong>, <strong>Payment Channels</strong> and{' '}
-        <strong>Service Charges</strong> tabs, a field another system fills says so under its
+        On the <strong>Income</strong>, <strong>Takings</strong> and{' '}
+        <strong>Service charges</strong> tabs, a field another system fills says so under its
         name, for example <em>Filled by Tills and kiosks: All sales − Refunds</em> or{' '}
         <em>Filled by GloriaFood: Payment: Paid online</em>. A field can be filled by more
         than one. Fields with no such line are typed in on the day.
@@ -204,14 +211,14 @@ export function Section() {
         your staff list, or someone added on the Wages page or the Week staff list widget, starts
         with their weekly amount if they're Fixed per week, and blank otherwise (hourly, per-day
         and per-shift pay depends on the rota). The quickest way to fill a week from the rota is
-        the <strong>Fill cash-up wages</strong> button on the Rota page. Typing a Total on the
+        the <strong>Put this pay in the wages</strong> button on the Rota page. Typing a Total on the
         Wages list sets that week's amount directly.
       </P>
       <H3>Service charge sources — Takings/Income effect</H3>
       <P>
         Each service charge or tips source has two independent settings — <strong>Effect on
         Takings</strong> and <strong>Effect on Income</strong> — each set to <strong>No
-        effect</strong>, <strong>Add</strong>, or <strong>Deduct</strong>. Together they
+        effect</strong>, <strong>Add</strong>, or <strong>Take off</strong>. Together they
         control how that source adjusts the day's reconciliation variance (the figure
         comparing what you'd expect in the till against what was actually counted):
       </P>
@@ -219,9 +226,9 @@ export function Section() {
         head={['Scenario', 'Set it to']}
         rows={[
           ['The SC amount lands in the till (counted in Takings) but isn\'t part of your declared Income total.', 'Takings: Add. Income: No effect.'],
-          ['The SC amount is already counted in Income, but never physically reaches the till (paid out separately, or card-only).', 'Takings: No effect. Income: Deduct.'],
-          ['The SC is counted in both Income and the till — no imbalance to correct for.', 'Takings: No effect. Income: No effect (or Add + Deduct, which also nets to zero).'],
-          ['A source that needs the opposite of the usual direction — e.g. an amount refunded out of the till separately, so it should reduce the expected till figure instead of adding to it.', 'Takings: Deduct.'],
+          ['The SC amount is already counted in Income, but never physically reaches the till (paid out separately, or card-only).', 'Takings: No effect. Income: Take off.'],
+          ['The SC is counted in both Income and the till — no imbalance to correct for.', 'Takings: No effect. Income: No effect (or Add + Take off, which also nets to zero).'],
+          ['A source that needs the opposite of the usual direction — e.g. an amount refunded out of the till separately, so it should reduce the expected till figure instead of adding to it.', 'Takings: Take off.'],
         ]}
       />
       <InfoBox type="tip">
@@ -230,38 +237,36 @@ export function Section() {
         factored into the Variance line. You can always come back and set the effects once
         you've worked out how that particular charge flows through your till.
       </InfoBox>
-      <H3>Submit week asks first</H3>
+      <H3>Send in the week asks first</H3>
       <P>
-        <strong>Submit week</strong> (on the grid and the cards) sends nothing until you answer. It says how
-        many days it will submit and for which venue, how many have figures, and names the days that have
-        nothing entered and will be submitted with no takings. If no day has anything entered, it says that
-        first. Press <strong>Yes, submit the week</strong> or <strong>Cancel</strong>. When it is done the
-        page says how many days were submitted. Days after today are never sent. Days with nothing entered
-        are sent only with <strong>Allow bulk week submission</strong> on (Settings → General), and never on
-        a day the venue is closed. A day someone opened and saved with nothing but zeros is sent either way.
+        <strong>Send in the week</strong> sends nothing until you answer. It says how many days it will send in
+        and for which venue, how many have figures, and names the days with nothing entered that go in with no
+        takings. If no day has anything entered, it says that first. Tap{' '}
+        <strong>Yes, send in the week</strong> or <strong>Cancel</strong>. Days after today are never sent. Days
+        with nothing entered are sent only with <strong>Send in empty days with the week</strong> on (Cash-up settings, How it works), and never on a day the venue is closed. A day someone opened and saved with nothing
+        but zeros is sent either way.
       </P>
-      <H3>Submitting once a week</H3>
+      <H3>Sending in once a week</H3>
       <P>
-        In <strong>Settings → General → How days are submitted</strong> (owners and admins) a venue can
-        choose <strong>Once a week</strong> instead of <strong>Each day</strong>. Days are then filled in
-        and saved as you go, and the whole week is submitted in one go with <strong>Submit week</strong> on
-        the week (the grid or the cards) or the phone&apos;s Cash Up list; a day can&apos;t be submitted on
-        its own. Submit week asks first, as above. Home counts a day with figures as done and,
-        from the Monday, asks for last week to be submitted (late from the Tuesday). Owners and admins can
-        <strong> Unsubmit week</strong>, which asks first too. Pepper can submit a week too (&ldquo;submit last week&rsquo;s cash-up&rdquo;).
+        In Cash-up settings, How it works, <strong>When days are sent in</strong> (owners and admins), a venue can
+        choose <strong>Once a week</strong> in place of <strong>Each day</strong>. Days are then filled in and
+        saved as you go, and the whole week goes in one go with <strong>Send in the week</strong>, on the week
+        or on the phone&apos;s Cash-up list; a day can&apos;t be sent in on its own. Home counts a day with
+        figures as done and, from the Monday, asks for last week to be sent in (late from the Tuesday). Owners
+        and admins can tap <strong>Open the week again</strong>, which asks first too. Pepper can send a week in
+        (&ldquo;send in last week&rsquo;s cash-up&rdquo;).
       </P>
-      <H3>Retrieve from your till systems</H3>
+      <H3>Fill in from your other tills</H3>
       <P>
         When a venue is linked to Loyverse, GloriaFood or both, a day and a week show one{' '}
-        <strong>Retrieve</strong> button for all of them. It opens each system&apos;s fill window in turn
-        (see below). In <strong>Settings → General → Retrieve from till systems</strong> you can choose{' '}
-        <strong>Fill straight away, without the preview</strong>: Retrieve then fills at once and says what
-        it did, leaving out submitted days and, over a week, days with no sales and days still to come.
+        <strong>Fill in</strong> button for all of them. It opens each system&apos;s fill window in turn
+        (see below). In Cash-up settings, How it works, <strong>Filling in from other tills</strong> has{' '}
+        <strong>Fill in straight away</strong>: the button then fills at once and says what
+        it did, leaving out the days already sent in and, over a week, days with no sales and days still to come.
       </P>
       <P>
         The <strong>Scheduled fill</strong> (same card) fills the day just ended and the two days before it
-        every morning at the time you set (venue time), from every linked system. It never touches a
-        submitted day, and it leaves alone any figure someone changed by hand since the last fill: the
+        every morning at the time you set (venue time), from every linked system. It never touches a day already sent in, and it leaves alone any figure someone changed by hand since the last fill: the
         card below the switch says when it last ran and what it filled, skipped or kept.
       </P>
       <H3>Fill from Loyverse</H3>
@@ -301,14 +306,13 @@ export function Section() {
         payment type.
       </P>
       <P>
-        Then tap <strong>Retrieve</strong> on a day (top of the day) or a week (top of
-        the week grid or week cards), or use the <strong>Import from Loyverse / GloriaFood</strong>{' '}
+        Then tap <strong>Fill in</strong> at the top of a day or a week, or use the <strong>Import from Loyverse / GloriaFood</strong>{' '}
         widget on a dashboard (see Cash Dashboard). A window shows each mapped line with the Loyverse figure and
         what Cash-up has now ("same now", "empty now" or the current amount), plus the
         day's receipts, gross sales and any payment types Loyverse took money on that are not
         mapped to a channel. Tick the days to fill and tap <strong>Fill</strong>. Only mapped lines
-        are written, their notes stay, and <strong>submitted days are never changed</strong>
-        (unsubmit first). You can fill the same day again after late sales; it just rewrites the
+        are written, their notes stay, and <strong>a day already sent in is never changed</strong>
+        (open it again first). You can fill the same day again after late sales; it just rewrites the
         mapped lines. A day where refunds were bigger than sales can show a minus figure.
       </P>
       <P>
@@ -358,7 +362,7 @@ export function Section() {
       <P>
         A typical setup: income <em>GloriaFood sales</em> = Order totals minus Tips; service charge
         <em> Tips</em> = Tips; a <em>GloriaFood online</em> takings channel = Payment: Paid online.
-        Then tap <strong>Retrieve</strong> on a day or a week. The window works like the
+        Then tap <strong>Fill in</strong> on a day or a week. The window works like the
         Loyverse one, and also lists payments that aren&apos;t mapped, cancelled orders and test orders
         (left out). Only accepted orders count; an order cancelled in GloriaFood later drops out the
         next time you fill.
@@ -370,7 +374,7 @@ export function Section() {
       <H3>See a day&apos;s GloriaFood orders</H3>
       <P>
         On a day, tap <strong>GloriaFood orders</strong> (next to Fill from GloriaFood; it also shows
-        after the day is submitted, and to people who can only view Cash-up). The window lists every
+        after the day is sent in, and to people who can only view Cash-up). The window lists every
         GloriaFood order on that trading day, the same way a fill counts them (your day rule and trading
         day start), with the orders counted, order totals, tips and the total by payment method at the
         top. Tap an order for its times, subtotal, delivery fee, service fees, tip, tax and how it was
