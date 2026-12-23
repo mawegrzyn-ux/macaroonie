@@ -64,6 +64,7 @@ import { waitingCaptures } from './captures.js'
 import { ToolError, usageMonth, makeContext, callApi, staffAuthOf, staffPrincipalOf } from '../ai/context.js'
 import {
   getAiSettings, saveAiSettings, monthUsage, chatConfigured, chatUnitsLeft, personUnitsLeft, dailyShare, peopleUsage,
+  PICTURES_PER_PERSON_MAX, PICTURES_PER_DAY_MAX,
 } from '../ai/settings.js'
 import { activeKey, keyInfo, checkKey, saveKey, removeKey } from '../ai/apiKey.js'
 import {
@@ -77,7 +78,7 @@ import { staffInstructions, ownFieldsFor } from '../ai/prompts.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
 import { ASSISTANT_NAME, MESSAGE_MAX } from '../../../shared/assistant.js'
 import { IMAGE_MAKER_KEYS } from '../../../shared/imageMakers.js'
-import { chatMarkdown, chatExportName, cleanTitle, TITLE_MAX } from '../../../shared/chatExport.js'
+import { chatMarkdown, chatExportName, cleanTitle, chatSearchWords, TITLE_MAX } from '../../../shared/chatExport.js'
 import { publicOrigin } from './mcpOauth.js'
 import { venueWordList, firstNameOf, MAX_WORDS } from '../../../shared/venueWords.js'
 import { saveUpload, loadOwnAttachment, deleteUnsent, MAX_BYTES, MAX_PER_MESSAGE } from '../ai/attachments.js'
@@ -123,6 +124,8 @@ const SettingsBody = z.object({
   person_daily_pct:    z.number().int().min(1).max(100).nullable().optional(),
   chat_retention_days: z.union([z.literal(30), z.literal(90), z.literal(180), z.literal(365)]).optional(),
   voice_confirm:       z.boolean().optional(),
+  pictures_per_person: z.number().int().min(1).max(PICTURES_PER_PERSON_MAX).optional(),
+  pictures_per_day:    z.number().int().min(1).max(PICTURES_PER_DAY_MAX).optional(),
 })
 
 /** ToolError -> httpError, so the admin gets the message. */
@@ -206,10 +209,16 @@ export default async function aiRoutes(app) {
     }
   })
 
+  // The person's own chats, newest first. ?q= finds chats by name (every
+  // word, in any order, case ignored), across all of them, not only the 30
+  // newest; an unnamed chat is found by "New chat", the name the list shows.
   app.get('/conversations', async req => {
+    const words = chatSearchWords(req.query?.q)
+    const named = words.map(w => '%' + w.replace(/[\\%_]/g, c => '\\' + c) + '%')
     return withTenant(req.tenantId, tx => tx`
       SELECT id, title, created_at, updated_at, closed_at IS NOT NULL AS closed FROM ai_conversations
        WHERE tenant_id = ${req.tenantId} AND channel = 'staff_chat' AND user_sub = ${req.user.sub}
+         ${named.length ? tx`AND COALESCE(NULLIF(title, ''), 'New chat') ILIKE ALL(${named}::text[])` : tx``}
        ORDER BY updated_at DESC
        LIMIT 30
     `)

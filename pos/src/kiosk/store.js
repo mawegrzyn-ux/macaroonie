@@ -505,7 +505,7 @@ export function restart(why) {
  * Show a moment of a recorded visit (replay mode): the view the recorder
  * kept (shared/kioskJourney.js). What the guest typed was never kept, only
  * how long it was: it shows as dots. The menus on for the guest and the
- * dishes sold out then come with the view (visits from migration 396 on);
+ * dishes sold out then come with the view (visits from migration 397 on);
  * without them every menu shows, and what is sold out now.
  */
 export function replayView(v = {}) {

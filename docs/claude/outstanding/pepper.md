@@ -26,9 +26,9 @@ The Pepper-first plan is built, steps 0 to 8 (`docs/PEPPER_FIRST.md` section 13)
 - **Downloads in the Macaroonie Office app.** Its web view has no download handler (checked: `office-app/` has none). So the chat cards' CSV, PNG and SVG downloads and the chat export may do nothing there. This is a shell / Office app task (items 131, 132).
 - **Counting Pepper's work.** Give the `pepper.actions` report subject the card's class, whether it was edited, and `undone_at` (checked: it has none). Add a starter for approved, edited and rejected cards and Undo use (item 54). Add the median age of cards waiting For review (item 56).
 - **Tool search hit rate** in `ai_requests`: each turn's `tool_search_tool_*` uses against the tools then called (item 51; checked: not counted).
-- **Search box in Earlier chats**, over the chats' names (item 132).
+- ~~**Search box in Earlier chats**, over the chats' names (item 132).~~ Built 23 Dec 2026 (Pepper session C; item 660).
 - **Before and after on more cards**: `change_prices`, `update_supplier_price`, the rota, booking rules and staff details (item 54).
-- **Picture limits as a group setting**, and pictures counted in `addUsage()` (item 131).
+- ~~**Picture limits as a group setting**, and pictures counted in `addUsage()` (item 131).~~ Built 23 Dec 2026 (migration 396; item 661).
 
 **4. Bigger builds.**
 - **Forms that take Pepper's values**: cooking checks, a checklist, the cash-up, wages, sold out and a rota day. The cash-up's counts are measured values, so they need the "only from the person's words" check that temperatures have (item 53).
@@ -191,7 +191,7 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **No editing or variations**: Pepper can work from up to 3 pictures (attached in the chat or in the Media library, ChatGPT and Gemini only, since 5 Dec 2026), but can't change part of one with a mask, extend it, or make variations of a picture it made.
 - **Pictures to work from, limits** (5 Dec 2026): no Grok (its API draws from words only; a Grok first choice hands a picture with references to ChatGPT or Gemini); no picture from a website page's address, a menu's dish photo by its dish name, or a picture Pepper made earlier in the chat unless it is named from the Media library; an attached picture is the person's own, so an AI app on the staff connector can only name Media library pictures; a Media library picture is found by its file name only (newest 2,000 pictures), not its alt text or category. The references sent are prepared at 1536 px at most, so fine detail in a big logo may be lost.
 - **Grok's shape is in the words only**: its images API takes no size, so a wide or tall picture from Grok may come back square.
-- **Picture limits are fixed**: 10 in 10 minutes per person, 100 a day per group (`PICTURES_PER_PERSON`, `PICTURES_PER_GROUP_DAY` in `routes/aiImages.js`), counted in `ai_images`. No setting per group, no cost figure (the Platform row shows pictures this month), and pictures are not in `addUsage()`. Over the staff connector a confirm tool runs without a card (as every confirm tool), so only these counts stop an AI app.
+- ~~**Picture limits are fixed**~~ (23 Dec 2026, migration 396: the group's settings `pictures_per_person` and `pictures_per_day`, and each picture in `addUsage()` under the channel `pictures` with a cost; follow-ups in item 661). Still counted in `ai_images`. Over the staff connector a confirm tool runs without a card (as every confirm tool), so only these counts stop an AI app.
 - **The real makers haven't been called from a test**: the shapes were written from each maker's published API and checked against the stand-in (`fake-image-makers.mjs`), the edits form and Gemini's picture parts included. The first real key per maker should be tried on the live site.
 - **The Media link says nothing when the picture has gone**: a picture deleted or moved to another category since opens the category with nothing selected. On the phone the link opens the office Media page, which is laid out for 1015 px and up.
 - **Tables, charts and diagrams aren't saved anywhere but the chat**: no "save as a report" or "add to a dashboard" from a chart card, and a table's figures are what Pepper passed in, not re-read from a report.
@@ -199,7 +199,7 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **Markdown tables in answers**: `:---:` is drawn right-aligned, `|-|-|` (single dashes) isn't taken as the rule row, rows past 100 are dropped without a note, more than 12 columns stays as text, and a second table in the same paragraph stays as text. Pepper is told to keep markdown tables to five rows and four columns.
 - **Table cells**: a percentage column's decimals are set per cell (4.7% beside 4.75%); a figure written the continental way ("1.234,56") is read as 1.23456.
 - **Wide tables on a phone**: the first column scrolls away with the rest, with no hint that the table scrolls sideways.
-- **Downloads in the Macaroonie Office app**: the app's web view has no download handler, so a card's downloads (and other blob downloads in the admin) may do nothing there. An Office app task.
+- ~~**Downloads in the Macaroonie Office app**~~ (23 Dec 2026: the cards save through `saveFile()`, the app's share sheet; needs a new build; shell item 662).
 - **A picture's download on S3 without CORS** falls back to opening the picture, which a browser may block after the wait.
 - **Two platform admins making different makers first choice at once**: one save fails on the unique index (a retry works).
 - **The legal pages don't name the image makers**: the Privacy policy's providers table and Terms 9.1 name only Anthropic for AI. A group's key is its own account with OpenAI, Google or xAI (as the services a customer connects under Terms 10.3), and Pepper sends that maker the instructions it wrote. The owner to decide whether the pages should name them, and how. The delete-account page and Privacy 9 do say how long a picture's instructions and who asked are kept.
@@ -209,8 +209,8 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 
 - **Markdown only**: no PDF or Word file, and no export of several chats at once. Pictures are links to the group's address, not inside the file, so a picture deleted from the Media library leaves a broken link.
 - **Times in UTC**: the file's "Exported on" line is UTC, not the venue's time zone, and the turns carry no times of their own.
-- **Downloads in the Macaroonie Office app**: Export uses a blob download, which the app's web view may not handle (as the cards' downloads, item 131). An Office app task.
-- **Staff chats only**: the website chat (guest_chat) and the AI apps on the connector have no names or export. Chat names aren't searched: Earlier chats has no search box.
+- ~~**Downloads in the Macaroonie Office app**~~ (23 Dec 2026: Export goes through `api.download()` and `saveFile()`; shell item 662).
+- **Staff chats only**: the website chat (guest_chat) and the AI apps on the connector have no names or export. ~~Chat names aren't searched~~ (23 Dec 2026: Earlier chats has a search; item 660).
 
 **138. The group's name in Pepper, follow-ups** *(noted 6 Dec 2026, business names pull request 7)*
 
@@ -309,7 +309,7 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 **398. Slide decks: print and files** *(noted 19 Dec 2026, migration 363)*
 - A Print button: a print frame needs `allow-modals`; check `print()` from a frame on an iPhone.
 - Save as PDF through `htmlToPdf()` (reports, public; one PDF at a time machine-wide).
-- Download and print in the Office app (with 131, 132).
+- ~~Download~~ and print in the Office app (with 131, 132). Download built 23 Dec 2026 (the share sheet; shell item 662); print isn't.
 - A `.pptx` export.
 - Emailing or scheduling a deck.
 
@@ -318,3 +318,18 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - Decks from the main model, if the everyday model's prove weak.
 - Checking slide figures against the chat's tool results (`factTokens()` in `shared/pepperAssist.js`; left out because worked-out figures would be refused).
 - Model-written HTML, scripts, links (opened by the app after a confirm) and interactive pages, each only with its own design and security review.
+
+**660. Earlier chats search, follow-ups** *(noted 23 Dec 2026, Pepper session C, no migration)*
+- Names only: what was said in a chat isn't searched (the messages are content blocks, often with tool results and guest details; a search of them wants its own index and a decision on closed chats).
+- 30 matches at most, newest first, with no "more" and no count; no highlight of the words found.
+- Every word must be in the name (AND); no partial word ordering, no typo tolerance, and accents count ("cafe" doesn't find "Café").
+- The search box shows even when the person has only one chat.
+
+**661. Picture limits and costs, follow-ups** *(noted 23 Dec 2026, Pepper session C, migration 396)*
+- The cost is an estimate from list prices written in `shared/imageMakers.js` (`prices`, `notSquare`), for the quality Pepper asks for: they go stale when a maker changes its prices, and a model typed on the Platform page is costed as the maker's default model. The group's own bill at the maker is the real figure.
+- Only pictures the maker made are counted (as soon as it answered, a picture that then failed to save included); refused or failed attempts are logged in `ai_images` only, and still count against the limits. So Settings' Pictures (`ai_usage.pictures`) can be above the Platform page's "made this month" (`ai_images` with `ok`) by the pictures that couldn't be saved.
+- The month's count and cost only: no picture count per person in Settings' "Who uses it", no cost on the Platform page's picture row, and the report subject has pictures by month only (`pepper.usage`). Picture units never count in a person's daily share or the chat allowance, by design.
+- The choices are fixed lists (5 to 50 per person, 25 to 1,000 a day); the API takes any whole number in 1 to 100 and 1 to 1,000.
+- The window is the last 24 hours, not the venue's trading day.
+- Usage rows written before migration 396 have no pictures (the month of 23 Dec 2026 starts counting then).
+

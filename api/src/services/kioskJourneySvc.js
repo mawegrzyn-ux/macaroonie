@@ -15,7 +15,7 @@
 // device, venue and tenant come from the kiosk's pairing, a design or
 // revenue stream id is kept only when it is the tenant's, and the summary is
 // worked out here from the events. So are the design copy and the menu
-// releases the kiosk was showing (migration 396): kept only when they are the
+// releases the kiosk was showing (migration 397): kept only when they are the
 // tenant's, and all of them or none, so a playback never mixes what the guest
 // saw with what is live now.
 

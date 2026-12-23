@@ -19,7 +19,7 @@
 //
 // What the guest saw is kept by name, not copied: the config's `copies` (the
 // design's copy and the menu releases it was made from, kioskConfig() in the
-// API, migration 396) as the visit starts, and in the view the menus on at the
+// API, migration 397) as the visit starts, and in the view the menus on at the
 // time and the dishes sold out. A playback loads the same ones. The config
 // changing once the guest is past the start screen is noted (copies_changed).
 //

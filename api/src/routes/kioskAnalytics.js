@@ -17,7 +17,7 @@
 //        one visit: its events, names and summary, and a link that plays it
 //        back on the kiosk mock-up (a kiosk preview link with &replay=1), or
 //        why it can't be (cleared after 90 days, the design deleted). A
-//        visit recorded with its copies (migration 396) plays back with the
+//        visit recorded with its copies (migration 397) plays back with the
 //        design and the menu as the guest saw them (replay.as_seen, a link
 //        naming the visit: kioskSvc.js visitConfig()); an older one with the
 //        visit's design at its venue as they are now
