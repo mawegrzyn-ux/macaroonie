@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw, Wifi, WifiOff, X, Accessibility } from 'lucide-react'
 import { kioskFontsUrl, kioskFontStack, kioskTextVars, partColours } from '@shared/kiosk.js'
 import { fontFaceCss } from '@shared/brandFonts.js'
-import { useKiosk, bootKiosk, bootPreview, bootShare, bootReplay, bootDemo, textsFor, restart, loadConfig, setReach, getState, disconnect, moveKiosk } from './store.js'
+import { useKiosk, bootKiosk, bootPreview, bootShare, bootReplay, bootDemo, textsFor, restart, checkForChanges, loadConfig, setReach, getState, disconnect, moveKiosk, waitingReason } from './store.js'
 import { whenSafeToReload, idleFor } from '../lib/appUpdate.js'
 import { belongsHere } from '../lib/appHost.js'
 import { MoveNotice } from '../components/MoveNotice.jsx'
@@ -25,7 +25,7 @@ import { Basket, Details, Pay, Card, Placing, Done, Failed } from './Checkout.js
 import { Voucher } from './Voucher.jsx'
 import FlowPrompt from './FlowPrompt.jsx'
 import { cx, Sheet } from './parts.jsx'
-import { useKioskViewport, useKioskBox, screenZoom } from './viewport.js'
+import { useKioskViewport, useKioskBox, kioskZoomNow, layoutWindow } from './viewport.js'
 import { useJourneyState, startJourneys, listenForReplay, useReplayBox } from './journey.js'
 import { pullTimes, pullText } from '@shared/pos/pullTimes.js'
 import './kiosk.css'
@@ -145,7 +145,19 @@ function photosText(p) {
   if (!p.total) return 'None in the menu'
   if (p.saved == null) return 'Not kept on this screen (no offline storage)'
   if (p.busy) return 'Saving: ' + p.saved + ' of ' + p.total
-  return p.saved === p.total ? 'All ' + p.total + ' saved' : p.saved + ' of ' + p.total + ' saved (the rest when the connection allows)'
+  return p.saved === p.total ? 'All ' + p.total + ' saved' : p.saved + ' of ' + p.total + ' saved (' + leftText(p) + ')'
+}
+
+// Why the rest isn't on the device: no room for a video, kept in cloud
+// storage that doesn't let the kiosk save it (its CORS setting), or simply
+// not downloaded yet.
+function leftText(p) {
+  const rest = p.total - p.saved - (p.elsewhere || 0) - (p.big || 0)
+  return [
+    p.big ? p.big + ' too big to keep here' : null,
+    p.elsewhere ? p.elsewhere + ' in cloud storage the kiosk can\'t save from yet' : null,
+    rest > 0 ? (p.big || p.elsewhere ? rest + ' more' : 'the rest') + ' when the connection allows' : null,
+  ].filter(Boolean).join(', ')
 }
 
 // The design's videos kept on the device (photos.js saveVideos()).
@@ -154,7 +166,7 @@ function videosText(v) {
   if (!v.total) return 'None in the design'
   if (v.saved == null) return 'Not kept on this screen (no offline storage)'
   if (v.busy) return 'Saving: ' + v.saved + ' of ' + v.total
-  return v.saved === v.total ? 'All ' + v.total + ' saved' : v.saved + ' of ' + v.total + ' saved (the rest when the connection allows)'
+  return v.saved === v.total ? 'All ' + v.total + ' saved' : v.saved + ' of ' + v.total + ' saved (' + leftText(v) + ')'
 }
 
 // When the menu, prices and sold out were last asked for (lib/livePull.js).
@@ -169,11 +181,11 @@ const pullLine = pull => {
 // The screen as the browser reports it, against the design's (viewport.js):
 // the zoom it gets and whether bars keep the design's shape.
 function screenText(screen, box) {
-  const k = screenZoom(screen)
+  const k = kioskZoomNow().zoom
   const size = Math.round(window.screen?.width || 0) + ' x ' + Math.round(window.screen?.height || 0)
   const parts = [size + ', designed for ' + screen.short + ' x ' + screen.long]
   if (k !== 1) parts.push('shown at ' + Math.round(k * 100) + '% to match the design\'s size')
-  if (box.bars) parts.push('bars ' + (box.w < window.innerWidth ? 'at the sides' : 'above and below') + ' keep the design\'s shape')
+  if (box.bars) parts.push('bars ' + (box.w < layoutWindow().w ? 'at the sides' : 'above and below') + ' keep the design\'s shape')
   return parts.join('; ')
 }
 
@@ -205,11 +217,11 @@ function StaffPanel({ s, box, onClose }) {
           <span className="k-muted">Videos on this kiosk</span><span data-testid="k-staff-videos">{videosText(s.videos)}</span>
           <span className="k-muted">Last checked</span><span data-testid="k-staff-checked">{checkedText(s.checked)}</span>
           <span className="k-muted">Checks for changes</span><span data-testid="k-staff-pull">{pullLine(c?.pull)}</span>
-          <span className="k-muted">Orders waiting to send</span><span>{s.outbox.length}</span>
+          <span className="k-muted">Orders waiting to send</span><span data-testid="k-staff-waiting">{s.outbox.length}{waitingReason(s.outbox) ? ' (' + waitingReason(s.outbox) + ')' : ''}</span>
           <span className="k-muted">Menu version</span><span>{c?.version}</span>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <button className="k-btn" onClick={() => loadConfig()}><RefreshCw /> Check for menu changes</button>
+          <button className="k-btn" onClick={() => checkForChanges()} data-testid="k-staff-check"><RefreshCw /> Check for menu changes</button>
           <button className="k-btn" onClick={() => location.reload()}><RefreshCw /> Reload</button>
         </div>
         {!belongsHere(s.device?.kind || 'kiosk') && <MoveNotice kind="kiosk" onMove={moveKiosk} className="rounded-lg" />}
