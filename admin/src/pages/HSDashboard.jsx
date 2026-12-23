@@ -396,7 +396,7 @@ export function DashboardPage({ config }) {
   const [addWidgetOpen, setAddWidgetOpen] = useState(false)
   // Full screen: the real Fullscreen API where the browser offers it
   // (webkit-prefixed on iPad Safari), otherwise a "pseudo" full screen that
-  // pins the dashboard over the whole app (fixed, above the sidebar rail).
+  // pins the dashboard over the whole app (fixed, above the rail).
   // An iPad home-screen app has no Fullscreen API at all, and there the
   // pseudo mode is effectively full screen anyway since there's no browser
   // chrome to hide.

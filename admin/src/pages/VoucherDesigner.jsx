@@ -54,7 +54,7 @@
 // kind, status and product as loaded, with the card) to PUT
 // /api/vouchers/designs/:designId. Back asks before leaving changes, and Back
 // and Discard changes go to the design on the Designs tab
-// (/vouchers?tab=designs&design=<id>). The sidebar and the search
+// (/vouchers?tab=designs&design=<id>). The menu and the search
 // ask too (components/layout/leaveGuard.jsx); the browser's Back leaves
 // without asking (an app-wide limit: no router blocker). Without
 // Gift vouchers manage the card can be looked at but not changed: every

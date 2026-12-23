@@ -20,7 +20,7 @@ export function Section() {
         Testing page&apos;s <strong>Manual checks</strong> tab lists each of them with its steps,
         keeps a record of every run with its photos and files, and says how much the code they
         check has changed since the last run. Only platform admins see it. Open
-        <strong> Testing</strong> from the sidebar&apos;s platform list and tap
+        <strong> Testing</strong> from the menu&apos;s Platform section and tap
         <strong> Manual checks</strong>.
       </P>
       <InfoBox type="info">

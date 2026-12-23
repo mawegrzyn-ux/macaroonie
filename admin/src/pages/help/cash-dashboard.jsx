@@ -13,7 +13,7 @@ export function Section() {
     <section id="cash-dashboard" data-help="">
       <H2>Cash Dashboard</H2>
       <P>
-        The <strong>Cash dashboard</strong> page (sidebar nav, next to Cash recon) lets you
+        The <strong>Cash dashboard</strong> page (in the menu, next to Cash recon) lets you
         lay out your cash reconciliation on one screen, the same way the H&amp;S Dashboard
         works for checks. Create named dashboards (tabs), then tap <strong>Edit layout</strong>{' '}
         to add, reorder, resize or remove widgets. Every figure is the same one the Cash

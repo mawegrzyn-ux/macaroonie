@@ -12,7 +12,7 @@ export function Section() {
     <section id="staff-rota" data-help="">
       <H2>Staff &amp; Rota</H2>
       <P>
-        The <strong>Staff</strong> section of the sidebar holds your staff list, job roles, the
+        The <strong>Staff</strong> section of the menu holds your staff list, job roles, the
         weekly rota, rota setup and the Rota dashboard. Roles, shifts and the rota settings are
         shared by every venue in your company; staff and the rota itself are per venue.
       </P>

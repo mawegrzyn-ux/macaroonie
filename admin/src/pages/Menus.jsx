@@ -487,7 +487,7 @@ function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDon
   const dirty = useMemo(() => menu && draft &&
     JSON.stringify(ensureIds(structuredClone(menu))) !== JSON.stringify(draft),
     [menu, draft])
-  // The sidebar, the search and All menus ask before they drop these (components/layout/leaveGuard.jsx).
+  // The menu, the search and All menus ask before they drop these (components/layout/leaveGuard.jsx).
   useUnsavedWork(canManage && !!dirty)
   const leave = useLeaveQuestion()
 

@@ -12,7 +12,7 @@ export function Section() {
     <section id="overview" data-help="">
       <H2>The Overview Page</H2>
       <P>
-        <strong>Overview</strong> (the home page, sidebar nav) is built from tiles — your
+        <strong>Overview</strong> (the home page, in the menu) is built from tiles — your
         pins, today's stats, upcoming bookings, venue status, and (if your
         owner has added them) H&amp;S status tiles. An owner or admin can click
         <strong> Customise layout</strong> to add, remove, resize, reorder, rename, and set which

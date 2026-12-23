@@ -1,8 +1,8 @@
 // src/components/TenantSwitcherModal.jsx
 // Shared tenant-picker modal used both for the mandatory first-choice
 // screen (TenantGate, no `onClose` — nothing to dismiss to) and the
-// voluntary "Change tenant" action from the sidebar (AppShell, dismissible).
-// Replaces the old sidebar <select> dropdown per Standard Design Rule #2
+// voluntary "Change tenant" action from the menu (AppShell, dismissible).
+// Replaces an old <select> dropdown per Standard Design Rule #2
 // (no hover-only affordances) — a dropdown option list is also awkward to
 // tap accurately on a tablet; a full-width button list is not.
 

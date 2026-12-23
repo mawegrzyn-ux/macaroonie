@@ -13,7 +13,7 @@ export function Section() {
     <section id="checklists" data-help="">
       <H2>Checklists</H2>
       <P>
-        The <strong>Checklists</strong> page (sidebar nav) covers recurring operational
+        The <strong>Checklists</strong> page (in the menu) covers recurring operational
         checklists — opening, closing, cleaning, or anything else you define — per venue.
         Unlike Food safety, there's no fixed set of built-in checks: you build your own
         checklists, name them however you like, and set how often they're due.

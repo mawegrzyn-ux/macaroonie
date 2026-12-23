@@ -12,7 +12,7 @@ export function Section() {
     <section id="issues" data-help="">
       <H2>Issue Log</H2>
       <P>
-        The Issue Log (<strong>sidebar nav</strong>) is your ITIL-style incident and service request
+        The Issue Log (in the menu) is your ITIL-style incident and service request
         tracker. Use it to report bugs, outages, change requests, or service needs. Platform admin
         can acknowledge, update, and resolve issues, and can promote them to the development backlog.
       </P>

@@ -13,7 +13,7 @@ export function Section() {
     <section id="dashboards" data-help="">
       <H2>Dashboards</H2>
       <P>
-        The <strong>Dashboards</strong> page (sidebar nav, under Overview) is for your own
+        The <strong>Dashboards</strong> page (in the menu, under Overview) is for your own
         screens. Tap <strong>Create dashboard</strong> (or <strong>New dashboard</strong> once
         you have one), give it a name and it starts blank. Then tap <strong>Add widget</strong>{' '}
         and pick from every widget in the app, mixed on one page: for example a manager's

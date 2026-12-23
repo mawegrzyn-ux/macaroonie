@@ -1,6 +1,6 @@
 // src/pages/Media.jsx
 //
-// Standalone media library (sidebar Media link). Renders the library as a
+// Standalone media library (the menu's Media link). Renders the library as a
 // normal page inside AppShell (`inline`), not as a modal; pickers elsewhere
 // still open it as a modal. /media?item=<id>&category=<id> opens it at one
 // picture (the link on Pepper's picture card).

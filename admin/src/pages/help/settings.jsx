@@ -13,11 +13,10 @@ export function Section() {
     <section id="settings" data-help="">
       <H2>Settings</H2>
       <P>
-        Go to <strong>Settings</strong> in the sidebar to customise the look and default behaviour
+        Go to <strong>Settings</strong> in the menu to customise the look and default behaviour
         of the admin portal. The cards at the top (Your business, Notices, Shared devices, Your own fields
-        and Rules) are kept on the server, so they are the same on every device. The look and Timeline settings below them
-        (Interface, the colours and Timeline defaults) apply immediately and are saved to your browser — they
-        persist across sessions without needing to log out or refresh.
+        and Rules) are kept on the server, so they are the same on every device. So is Your group&apos;s look. The Timeline&apos;s colours and
+        defaults below them apply at once and are kept in this browser only.
       </P>
       <P>
         <strong>Notices</strong>, under Your business, are your own push notices for tasks due soon and late (see
@@ -57,18 +56,18 @@ export function Section() {
         website&apos;s Privacy, Terms and Cookies pages start using them in coming updates.
       </InfoBox>
 
-      <H3>Theme colour</H3>
+      <H3>Your group&apos;s look</H3>
       <P>
-        Choose a brand colour from the preset swatches or enter a hex value in the text box.
-        The office changes at once: the main button on each page, the page you are on in the menu,
-        and a light tint behind the page all come from it. Any colour works. On a light colour the
-        words on a button turn dark, and where the colour is used for words it is darkened until it
-        reads. Your choice is remembered even after closing the browser.
+        Pick your colour from the swatches, with the dashed one for any other, or type its code. Then choose
+        whether the menu down the left takes <strong>Your colour</strong> or is <strong>Dark</strong>. The office
+        shows it at once so you can judge it, but only to you: <strong>Save the look</strong> gives it to
+        everyone in your group, on every device. Leaving without saving asks first, then puts the old look back.
       </P>
-      <InfoBox type="info">
-        Settings are stored locally in your browser — they are not synced across devices or users.
-        Each staff member can have their own colour preference.
-      </InfoBox>
+      <P>
+        The main button on each page, the key you are in on the menu and a light tint behind the page all come
+        from it. Any colour works. On a light colour the words on a button turn dark, and where the colour is
+        used for words it is darkened until it reads. Changing it needs Manage on Settings.
+      </P>
 
       <H3>What the colours mean</H3>
       <P>
@@ -129,18 +128,10 @@ export function Section() {
         rest of the canvas.
       </P>
 
-      <H3>Interface</H3>
-      <P>
-        The <strong>Sidebar expanded by default</strong> toggle controls whether the left navigation
-        sidebar starts open (showing labels) or collapsed (showing icons only) when the app loads.
-        Turn it off at the host stand if you want maximum screen space from the moment you open the app.
-        You can always expand the sidebar manually at any time using the toggle at the top of the sidebar.
-      </P>
-
       <H3>Timeline defaults</H3>
       <P>
-        These settings control how the Timeline opens each time. You can also change all of them
-        live from the sidebar while on the Timeline — the Settings page just saves the starting state.
+        These settings control how the Timeline opens each time. The Timeline&apos;s own{' '}
+        <strong>View</strong> button has most of them too.
       </P>
       <DataTable
         head={['Setting', 'Description']}

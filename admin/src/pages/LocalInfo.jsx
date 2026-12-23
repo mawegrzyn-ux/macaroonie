@@ -25,7 +25,7 @@
 // cell on the calendar shows the day's weather as its condition with the high
 // and low, then the other entries as their icons in their severity colours:
 // with their titles when the cells are wide enough, else as icons with how
-// many (the cell width is measured, so it follows the sidebar too).
+// many (the cell width is measured, so it follows the menu too).
 //
 // Sales (16 Dec 2026, docs/FORECAST.md section 2): for someone who may see a
 // sales channel (View on Till reports, Online orders or Cash Recon), each day

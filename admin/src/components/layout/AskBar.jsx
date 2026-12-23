@@ -1,6 +1,6 @@
 // src/components/layout/AskBar.jsx — the ask bar (Pepper-first step 2c,
 // reports/AI first back office strategy.md "The ask bar: search first, Pepper
-// on Enter", docs/PEPPER_FIRST.md 4.1). It replaced the sidebar's menu search
+// on Enter", docs/PEPPER_FIRST.md 4.1). It replaced the menu's menu search
 // (NavSearch.jsx, 8 Nov 2026) and its Pepper picks (POST /api/ai/nav-search).
 //
 // One box, in a window over the page (AppShell's overlay): the bar's Find a

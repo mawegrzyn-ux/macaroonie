@@ -13,7 +13,7 @@ export function Section() {
     <section id="media-library" data-help="">
       <H2>Media Library</H2>
       <P>
-        The <strong>Media</strong> page (sidebar, under Website) is your tenant&apos;s
+        The <strong>Media</strong> page (in the menu, under Website) is your tenant&apos;s
         shared image library. Every image uploaded anywhere in the platform — hero
         shots, brand logos, gallery photos, OG images — is stored here and can be
         picked again from any image field via the new <strong>Choose from library</strong>
@@ -28,15 +28,15 @@ export function Section() {
           Pick one image and click <strong>Insert selected</strong> — the field gets the URL.
         </li>
         <li>
-          <strong>Manager</strong> — open <strong>Media</strong> from the sidebar to browse,
+          <strong>Manager</strong> — open <strong>Media</strong> from the menu to browse,
           rename, recategorise, or bulk-delete without being mid-task. It opens as a normal
-          page; use the sidebar to leave it.
+          page; use the menu to leave it.
         </li>
       </ol>
 
       <H3>Categories</H3>
       <P>
-        User-defined flat tags. Create them from the sidebar (&ldquo;+ New category&rdquo;).
+        User-defined flat tags. Create them from the panel on the left (&ldquo;+ New category&rdquo;).
         Hover a category to rename or delete. Deleting a category does NOT delete its
         items — they just become uncategorised.
       </P>
@@ -52,11 +52,11 @@ export function Section() {
 
       <H3>Upload</H3>
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
-        <li>Click <strong>Upload</strong> in the sidebar to pick files.</li>
+        <li>Click <strong>Upload</strong> in the panel on the left to pick files.</li>
         <li>Or drag image files anywhere onto the modal.</li>
         <li>Multiple files at once is fine; each gets its own progress chip.</li>
         <li>If a file with the same name (or identical contents) exists in the same scope, you&apos;ll be asked: <strong>Replace</strong> / <strong>Keep both</strong> / <strong>Cancel</strong>.</li>
-        <li>Set <strong>Upload to</strong> in the sidebar before uploading to auto-tag new files into a category.</li>
+        <li>Set <strong>Upload to</strong> in the panel on the left before uploading to auto-tag new files into a category.</li>
       </ul>
 
       <H3>Alt text, and Pepper writing it</H3>

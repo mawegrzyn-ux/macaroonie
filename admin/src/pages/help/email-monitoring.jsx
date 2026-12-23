@@ -13,7 +13,7 @@ export function Section() {
     <section id="email-monitoring" data-help="">
       <H2>Email Monitoring</H2>
       <P>
-        The <strong>Email monitor</strong> page (sidebar, under the Emails section)
+        The <strong>Email monitor</strong> page (in the menu, under the Emails section)
         shows what a venue is sending and what&apos;s being blocked at the SendGrid
         gateway. Pick the venue at the top; the page opens on your first venue. It&apos;s
         split into two sections.

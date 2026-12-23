@@ -38,7 +38,7 @@ import { useSettings, hexToRgba } from '@/contexts/SettingsContext'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { usePageVenue } from '@/components/layout/venue'
-import { WorkBar } from '@/components/kit'
+import { ViewOnly, WorkBar } from '@/components/kit'
 import TimelineViewMenu from '@/components/bookings/TimelineViewMenu'
 
 // ── Constants ────────────────────────────────────────────────
@@ -443,9 +443,10 @@ function TimelineHeader({ nowX, nowLabel, hourWidth = HOUR_WIDTH, headerBgStrips
 export default function Timeline() {
   const api         = useApi()
   const queryClient = useQueryClient()
-  const { canManage } = usePermission('bookings')
+  const perm = usePermission('bookings')
+  const { canManage } = perm
 
-  // View settings shared with AppShell sidebar (panelMode now lives in context)
+  // How it is drawn: its View menu's choices
   const tlSettings = useTimelineSettings()
   const { hideInactive, groupBySections, panelMode } = tlSettings
   const { timelineBg, greyColour, startLineColour, showStartLine, headerBgStrips } = useSettings()
@@ -1106,6 +1107,7 @@ export default function Timeline() {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       <WorkBar title="Timeline">
+        <ViewOnly perm={perm} />
         <button onClick={() => setDate(format(subDays(parseISO(date), 1), 'yyyy-MM-dd'))}
           className="p-1.5 rounded hover:bg-accent touch-manipulation"><ChevronLeft className="w-4 h-4" /></button>
         <div className="relative">

@@ -13,7 +13,7 @@ export function Section() {
     <section id="reviews" data-help="">
       <H2>Reviews</H2>
       <P>
-        The Reviews page (<strong>sidebar nav</strong>) lets you collect, moderate, and showcase
+        The Reviews page (in the menu) lets you collect, moderate, and showcase
         guest reviews from Google (via automated scraping) or add them manually.
       </P>
       <H3>Importing reviews</H3>

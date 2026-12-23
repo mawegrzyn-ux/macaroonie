@@ -53,7 +53,7 @@ function queryOf(u) {
  * Whether a move to `to` leaves the page at `from` (each an address or a
  * router location). Another path does. So does the same path with another
  * query: pages keep what is open there (the menu editor is /menus?edit=<id>,
- * and the sidebar's /menus closes it), and a question too many costs a tap,
+ * and the menu's /menus closes it), and a question too many costs a tap,
  * one too few the work. The same address, or only another #part, stays.
  * Anything that isn't an address of the office leaves.
  */

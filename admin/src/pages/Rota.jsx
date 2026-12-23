@@ -14,6 +14,8 @@ import { RotaGrid, RotaPayTable, RotaTipsTable, useRotaPerms } from '@/component
 import { PayHeader, TipsHeader } from '@/components/staff/rotaWidgets'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
+import { usePermission } from '@/hooks/usePermission'
+import { ViewOnly } from '@/components/kit'
 
 // Same card as the Rota dashboard's widgets: accent header bar with an
 // icon, title and the week's total, white body.
@@ -46,11 +48,13 @@ export default function Rota() {
     },
   })
   usePepperPage({ venueId, week: ctx.weekStart })
+  const perm = usePermission('rota')
   const { canEditRota, canSeePay, canEditPay, canSeeTips, canEditTips } = useRotaPerms()
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={CalendarRange} title="Rota">
+        <ViewOnly perm={perm} />
         {weekNav}
       </PageHeader>
       <div className="flex-1 overflow-y-auto">

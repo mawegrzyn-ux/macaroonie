@@ -12,7 +12,7 @@ export function Section() {
     <section id="feature-requests" data-help="">
       <H2>Feature Requests</H2>
       <P>
-        The Feature Requests page (<strong>sidebar nav</strong>) is a shared wishlist across all
+        The Feature Requests page (in the menu) is a shared wishlist across all
         tenants. Submit requests, upvote existing ones, and track progress as platform admin moves
         items through their lifecycle.
       </P>

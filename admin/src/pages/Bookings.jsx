@@ -34,7 +34,7 @@ import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
 import { retryUnlessRefused } from '@/components/reports/shared'
 import { usePageVenue } from '@/components/layout/venue'
-import { WorkBar } from '@/components/kit'
+import { ViewOnly, WorkBar } from '@/components/kit'
 
 
 const STATUS_DOT = {
@@ -76,7 +76,8 @@ export default function Bookings() {
   const isDesktop = useIsDesktop()
   const [showNew,          setShowNew]          = useState(false)
   // Bookings = View: no new booking button and no status changes from the list.
-  const { canManage } = usePermission('bookings')
+  const perm = usePermission('bookings')
+  const { canManage } = perm
   const [showCustSugg,     setShowCustSugg]     = useState(false)
   const isResizing        = useRef(false)
   const custDismissTimer  = useRef(null)
@@ -275,6 +276,7 @@ export default function Bookings() {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       <WorkBar title="Bookings">
+        <ViewOnly perm={perm} />
         <div className="flex items-center gap-1">
           <button onClick={() => goDay(-1)} className="p-1.5 rounded hover:bg-accent touch-manipulation">
             <ChevronLeft className="w-4 h-4" />

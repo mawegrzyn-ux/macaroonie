@@ -16,7 +16,7 @@ export function Section() {
         <strong>Pepper</strong>, with tools for every area of the app (migration 173 renamed
         the nav link and moved the module into its own group). The name is one constant,{' '}
         <Mono>ASSISTANT_NAME</Mono> in <Mono>shared/assistant.js</Mono>, used by the staff
-        prompt, the MCP server metadata and messages, and the admin (sidebar button, drawer,
+        prompt, the MCP server metadata and messages, and the admin (the bar&apos;s button, drawer,
         Pepper page, phone tile, shortcut). The guest chat and guest connector stay neutral
         ("the booking assistant on the website of ..."). One tool layer, <Mono>api/src/ai/tools</Mono>, serves
         four front ends, each a <Mono>channel</Mono>:
@@ -880,7 +880,7 @@ export function Section() {
         <Mono>components/ai/ChatView.jsx</Mono> (chat, cards, <Mono>useAiStatus()</Mono>, the
         page chip with <Mono>pageAware</Mono>, the <Mono>Sources</Mono> list under an answer
         that used the web),{' '}
-        <Mono>AssistantDrawer.jsx</Mono> (Ask Pepper panel from the sidebar, earlier chats,{' '}
+        <Mono>AssistantDrawer.jsx</Mono> (Ask Pepper panel, earlier chats,{' '}
         <Mono>maca_ai_conversation</Mono>, per browser: the chat it names may have gone, and a 404
         with code <Mono>conversation_gone</Mono> makes ChatView treat it as a new chat, the first
         message starting one, also when that message was sent before the check came back), <Mono>pages/AiAssistant.jsx</Mono> (/ai, the

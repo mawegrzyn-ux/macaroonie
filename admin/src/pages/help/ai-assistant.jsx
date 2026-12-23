@@ -23,7 +23,7 @@ export function Section() {
       <DataTable
         head={['Where', 'Who', 'What it can do']}
         rows={[
-          ['Ask Pepper (sidebar), the Pepper page, and Pepper in the phone app', 'Staff', 'Everything in "What Pepper can do" below, in the areas your role can see'],
+          ['Ask Pepper (the sparkle at the top right), the Pepper page, and Pepper in the phone app', 'Staff', 'Everything in "What Pepper can do" below, in the areas your role can see'],
           ['Your own AI app (Claude, Cursor and others) through the staff connector', 'Staff', 'The same as Ask Pepper, with your own permissions'],
           ['The AI chat block on your website', 'Guests', 'Answer questions, book a table, change or cancel a booking'],
           ['Guests\' own AI apps through Macaroonie\'s public connector', 'Guests', 'Find your restaurants, book, change or cancel'],
@@ -35,8 +35,7 @@ export function Section() {
       </P>
       <H3>Asking Pepper</H3>
       <P>
-        Press <strong>Ask Pepper</strong> in the sidebar (on a tablet it is the sparkle button
-        under the menu button) to open the chat on the right of any page, or open the{' '}
+        Press the sparkle button at the top right of any page (<strong>Ask Pepper</strong>) to open the chat on the right of any page, or open the{' '}
         <strong>Pepper</strong> page. Ask in your own words, for example
         {' '}<em>"What's booked tonight?"</em>, <em>"Who's working tomorrow?"</em> or
         {' '}<em>"Move the Smith booking to 8pm"</em>. Venues, people, dishes, suppliers and the
@@ -111,7 +110,7 @@ export function Section() {
       </P>
       <H3>Asking about the page you&apos;re on</H3>
       <P>
-        When you open Ask Pepper from the sidebar, a small label above the message box shows
+        When you open Ask Pepper, a small label above the message box shows
         which page is behind the panel, for example{' '}
         <em>About: Rota · Ware · week of 13 Oct</em> or <em>About: Food safety · Ware · Mon 19 Oct</em>.
         Pepper is told the page and the venue and day or week it is showing, so you can ask

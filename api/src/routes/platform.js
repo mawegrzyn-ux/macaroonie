@@ -349,7 +349,7 @@ export default async function platformRoutes(app) {
     `
 
     // New tenants start from the same default nav tree existing tenants
-    // were seeded with — otherwise they'd open to an empty sidebar.
+    // were seeded with — otherwise they'd open to an empty menu.
     await withTenant(tenant.id, tx => seedBuiltinRoles(tx, tenant.id))
       .catch(err => req.log.warn({ err: err.message, tenantId: tenant.id }, 'Failed to add built-in roles for new tenant'))
     await withTenant(tenant.id, tx => seedDefaultNav(tx, tenant.id))

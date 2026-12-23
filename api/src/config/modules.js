@@ -273,7 +273,7 @@ export const MODULES = [
     key:    'nav_designer',
     label:  'Navigation',
     core:   true,
-    description: 'Customise the sidebar menu tree and per-role visibility.',
+    description: 'Arrange the menu for everyone, and hide pages from a role.',
     default: { owner: 'manage', admin: 'none', operator: 'none', viewer: 'none' },
   },
   {

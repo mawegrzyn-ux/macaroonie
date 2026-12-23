@@ -44,7 +44,7 @@ function PageRow({ node, exact, depth = 0 }) {
         <Icon className="w-5 h-5 mt-0.5 shrink-0" />
         <span className="min-w-0">
           <span className="block text-base font-bold leading-tight">{node.label}</span>
-          {about && <span className="block text-[13px] leading-snug mt-0.5 opacity-75">{about}</span>}
+          {about && <span className="block text-[13px] leading-snug mt-0.5 opacity-75 line-clamp-3" title={about}>{about}</span>}
         </span>
       </NavLink>
       {(node.children || []).filter(c => c.kind !== 'section' && c.route).map(c => <PageRow key={c.id || c.route} node={c} exact={exact} depth={depth + 1} />)}

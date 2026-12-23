@@ -15,11 +15,11 @@ export function Section() {
       <P>
         Guests can order food for collection on your website and pay online or when they
         collect. Orders arrive on the <strong>Online orders</strong> page (Service in the
-        sidebar), and on a phone at <strong>/mobile → Online orders</strong>.
+        menu), and on a phone at <strong>/mobile → Online orders</strong>.
       </P>
       <H3>Setting it up</H3>
       <P>
-        Open <strong>Online orders → Setup</strong> (or Ordering setup in the sidebar) and pick
+        Open <strong>Online orders → Setup</strong> (or Ordering setup in the menu) and pick
         the venue. Nothing changes on your website until you tick{' '}
         <strong>Take online orders for collection</strong> and press Save.
       </P>

@@ -38,6 +38,12 @@ export function Chip({ tone = 'plain', children, testid, className }) {
   return <span className={cn('inline-flex items-center text-xs font-medium rounded-full px-2.5 py-0.5 whitespace-nowrap', tones[tone] || tones.plain, className)} data-testid={testid}>{children}</span>
 }
 
+/** On a page's bar for someone who can look and not change: `perm` is usePermission()'s answer. The banner with the words is ReadOnlyNotice. */
+export function ViewOnly({ perm, level = 'canManage' }) {
+  if (!perm.loaded || perm[level]) return null
+  return <Chip tone="info" testid="view-only">View only</Chip>
+}
+
 /**
  * A section's Save, and whether it worked, said where the person is looking.
  *

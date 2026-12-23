@@ -14,7 +14,7 @@
 //
 // Mounted at /api/nav (api/src/areas/shell.js). The tenant-wide Sidebar /
 // Launcher switch (PATCH /style, tenants.nav_style, nav_items.show_in_launcher)
-// went with Pepper-first step 2d (migration 274): the sidebar is the only menu.
+// went with Pepper-first step 2d (migration 274): the menu is the only menu.
 
 import { z } from 'zod'
 import { withTenant, sql } from '../config/db.js'
@@ -54,7 +54,7 @@ const Description = z.string().trim()
 
 // A link's page: a path of the admin's own (/rota). The designer offers only
 // the route catalogue; a request sending anything else is refused, above all
-// another site's address (https://..., //host or /\host, which the sidebar
+// another site's address (https://..., //host or /\host, which the menu
 // would follow off the site: sameOriginPath() in shared/links.js).
 const Route = z.string().max(200)
   .refine(r => r.startsWith('/') && sameOriginPath(r, 'https://office.invalid') !== null,

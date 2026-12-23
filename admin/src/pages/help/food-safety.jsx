@@ -13,7 +13,7 @@ export function Section() {
     <section id="food-safety" data-help="">
       <H2>Food Safety Logs</H2>
       <P>
-        The <strong>Food safety</strong> page (sidebar nav) is your SFBB-style due-diligence
+        The <strong>Food safety</strong> page (in the menu) is your SFBB-style due-diligence
         record: fridge/freezer temperatures, delivery checks, hot/cold holding, and
         cooking/reheat checks, all logged per venue and per day. Every reading autosaves
         as soon as you type or tap a stepper — there is no separate Save button to forget.

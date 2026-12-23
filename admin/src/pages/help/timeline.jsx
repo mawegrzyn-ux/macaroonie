@@ -22,7 +22,7 @@ export function Section() {
         <li>Use the <strong>← →</strong> arrows to move one day at a time, or click the date field to jump to any date.</li>
         <li>Click <strong>Today</strong> to return to the current date instantly.</li>
         <li>The Timeline opens on the restaurant&apos;s today when the app loads (also after a reload or the next morning). A day you pick is kept while you move around the app, until the next reload.</li>
-        <li>Switch venue using the <strong>venue selector</strong> in the sidebar (shown only if you have more than one venue).</li>
+        <li>Switch venue in the bar at the top of the page (see Navigation, The venue you are working at).</li>
         <li>Scroll horizontally to see earlier or later times. <strong>Table labels stay pinned</strong> on the left so you always know which row you're looking at.</li>
       </ul>
 
@@ -86,7 +86,7 @@ export function Section() {
       <H3>Tile modes</H3>
       <P>
         The Timeline supports two tile layouts. Toggle between them using the{' '}
-        <strong>Detail</strong> button in the sidebar:
+        <strong>More on each booking</strong> under <strong>View</strong>, at the top right:
       </P>
       <DataTable
         head={['Mode', 'What it shows']}
@@ -98,17 +98,17 @@ export function Section() {
 
       <H3>Timeline controls</H3>
       <P>
-        View settings for the Timeline live in the <strong>sidebar</strong> (left panel), just above
-        the logout button. They only appear when you are on the Timeline page.
+        At the top right of the Timeline: <strong>Refresh</strong>, <strong>Full screen</strong> and{' '}
+        <strong>View</strong>, which opens a list of switches. They are kept in this browser.
       </P>
       <DataTable
         head={['Control', 'What it does']}
         rows={[
-          ['Venue selector', 'Switch between venues (shown only if you have more than one).'],
-          ['Detail toggle', 'Switch between compact (dense) and detailed (3-line) tile layout. See Tile modes above.'],
-          ['Inactive', 'Hide/show cancelled, no-show, and checked-out bookings on the canvas.'],
-          ['Sections', 'Show/hide section divider labels between table groups.'],
-          ['Panel', 'Switch between a docked right panel and a floating overlay for the booking detail drawer.'],
+          ['More on each booking', 'Switch between compact (dense) and detailed (3-line) tile layout. See Tile modes above.'],
+          ['Hide finished and cancelled', 'Hide or show cancelled, no-show, and checked-out bookings on the canvas.'],
+          ['Tables by section', 'Show or hide the section names between groups of tables.'],
+          ['Booking beside the grid', 'On: the booking you tap opens in a panel on the right, beside the grid. Off: it opens over the grid.'],
+          ['Manual', 'A drag moves no other booking. See Manual Mode below.'],
           ['Refresh', 'Force-reload all bookings for the current date.'],
           ['Full screen', 'Expand to full screen — useful at the host stand. Press Escape or click again to exit.'],
         ]}
@@ -195,8 +195,8 @@ export function Section() {
 
       <H3>Manual Mode</H3>
       <P>
-        The <strong>Manual</strong> button (hand icon, turns amber when on) in the timeline
-        sidebar switches off smart cascade displacement. In Manual Mode, dragging a booking
+        <strong>Manual</strong>, under <strong>View</strong>, switches off smart cascade displacement. While it is on an
+        amber <strong>Manual</strong> shows at the top of the Timeline. In Manual Mode, dragging a booking
         to a new table places it there directly — even if another booking is already in that
         slot. No conflicts are moved, no Unallocated row is used.
       </P>
@@ -238,8 +238,7 @@ export function Section() {
 
       <H3>Full screen mode</H3>
       <P>
-        Click the <strong>Full screen</strong> button in the sidebar (Timeline controls section) to
-        expand to full screen — useful on tablets at the host stand. The icon changes to a Minimize
+        Tap <strong>Full screen</strong> (the arrows at the top right) to expand to full screen — useful on tablets at the host stand. The icon changes to a Minimize
         icon when you are in full screen. Press <strong>Escape</strong> or click the icon again to exit.
       </P>
 
