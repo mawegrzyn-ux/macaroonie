@@ -173,8 +173,9 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   number above main's highest (wave 3b: 399; main has 396, Pepper session A 397, kiosk 398). Wave 3b (meal deal
   and stock-item allergen checks, allergen reports by venue; estimate row IF4, outstanding 533) is
   on branch claude/inventory-allergen-deals (session_01N2DW322hosRtqVcm4M2YPp), with
-  `inventory.partial-accept-memory`; then wave 4 with `matrix-own-venues` and
-  `yield-from-pepper-marked`; wave 5 adds the alerts' basis setting, wave 6 `count-undo`, wave 9
+  `inventory.partial-accept-memory` (PR #688, green, waiting on its merge); wave 4 with `matrix-own-venues` and
+  `yield-from-pepper-marked` is built on claude/inventory-recipe-editing (migration 400, estimate row IF5,
+  outstanding 534), its pull request to follow #688; wave 5 adds the alerts' basis setting, wave 6 `count-undo`, wave 9
   `receipt-split`.
   Its three wave branches hold only merged work (their worktrees in this container may remain).
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
