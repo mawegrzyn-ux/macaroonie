@@ -16,6 +16,8 @@
 // Phase 8b (migrations 317 and 318): what change opened an allergen check
 // again, and calorie checks, each dish's declared calories against one
 // serving of its recipe (shared/calorieCheck.js), as last worked out.
+// Recipe history (migration 379): what each recipe cost on past days, the
+// recipe as it was then (recipe_versions) at that day's prices.
 
 import { subject, text, number, money, percent, yesno, choice, moment, sum, avg, count, countDistinct, one, many } from './define.js'
 import { CREEP_SOURCES } from '../../../../shared/priceCreep.js'
@@ -197,6 +199,49 @@ export const subjects = [
       recipe: one('recipes.recipes', 'recipe_id', { label: 'Recipe details' }),
     },
     list: ['name', 'venue.name', 'kind', 'unit_cost', 'unit', 'coverage', 'gaps'],
+    sort: [{ by: 'name', dir: 'asc' }],
+  }),
+
+  // What each recipe cost on past days (recipe history, migration 379): the
+  // recipe as it was at the end of the day, at that day's standard prices.
+  subject({
+    key: 'recipes.cost_history',
+    label: 'Recipe costs on past days',
+    one: 'recipe at a venue on a day',
+    area: 'recipes',
+    module: COSTING,
+    about: 'What each recipe cost at each venue at the end of a day: the recipe as it was then (its lines, portions and what it makes, kept each time they change) at that day\'s standard supplier prices, before VAT. A report\'s period gives two days, its first and its last (a comparison period two more); with no period, today. History is kept from when recipe history started: a day before a recipe\'s first kept version takes it as that version (its last change before history started), and Known then says so.',
+    from: { work: 'recipe_cost_history', tables: [...RECIPE_COST_TABLES, 'recipe_versions'] },
+    idType: 'text',
+    venue: 'venue_id',
+    date: { sql: '{t}.date', label: 'Day' },
+    name: 'name',
+    open: 'recipe',
+    fields: {
+      name: text('name', { label: 'Recipe' }),
+      kind: choice('kind', KINDS, { label: 'Kind' }),
+      status: choice('status', STATUSES),
+      active: yesno('active', { label: 'In use' }),
+      cost: pounds('cost', { label: 'Recipe cost then', synonyms: ['past recipe cost', 'cost history'], about: 'All of its lines that could be costed, as the recipe was then, at that day\'s standard prices, before VAT.' }),
+      unit_cost: pounds('per_unit', { label: 'Cost per portion or unit then', adds: false, synonyms: ['past plate cost', 'portion cost history'], about: 'A dish\'s cost per portion then, or a prep recipe\'s per unit it made.' }),
+      unit: text('unit', { label: 'Per' }),
+      makes: number('makes', { label: 'Makes' }),
+      coverage: choice('coverage', COVERAGE, { label: 'Costed' }),
+      gaps: number('gaps', { label: 'Gaps', decimals: 0 }),
+      lines: number('lines', { label: 'Lines', decimals: 0 }),
+      known: yesno('known', { label: 'Known then', about: 'No when the day is before the recipe\'s first kept version (its last change before recipe history started), so it is taken at that version.' }),
+    },
+    measures: {
+      recipes: count({ label: 'Recipes costed' }),
+      average_portion_cost: avg('per_unit', {
+        type: 'money', unit: 'pounds', needs: COSTING, label: 'Average cost per portion then', where: "{t}.kind = 'dish'",
+        about: 'Dishes\' cost per portion then, on average. Prep recipes are left out.',
+      }),
+    },
+    links: {
+      recipe: one('recipes.recipes', 'recipe_id', { label: 'Recipe details' }),
+    },
+    list: ['date', 'name', 'venue.name', 'unit_cost', 'unit', 'coverage', 'known'],
     sort: [{ by: 'name', dir: 'asc' }],
   }),
 
