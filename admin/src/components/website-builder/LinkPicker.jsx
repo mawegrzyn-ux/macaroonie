@@ -104,11 +104,12 @@ function kindOf(href) {
 }
 
 // What was typed as a link the site will draw (shared/links.js: never
-// javascript: or data:, a bare example.com gets https://), or null.
+// javascript: or data:, a bare example.com gets https://), or null. The (0) in
+// +44 (0)1920 is for dialling at home: with the + it makes a number that fails.
 function typedAs(kind, text) {
   const t = text.trim()
   if (!t) return null
-  if (kind === 'phone') return /^\+?[\d\s().-]{5,}$/.test(t) ? siteLink('tel:' + t.replace(/[^\d+]/g, '')) : null
+  if (kind === 'phone') return /^\+?[\d\s().-]{5,}$/.test(t) ? siteLink('tel:' + t.replace(/^(\+.*?)\(0\)/, '$1').replace(/[^\d+]/g, '')) : null
   if (kind === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? siteLink('mailto:' + t) : null
   return siteLink(t)
 }
