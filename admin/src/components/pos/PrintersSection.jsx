@@ -82,15 +82,20 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
   const onNetwork = form.connection === 'hub'
   const usb = form.connection === 'hub_usb'
   const hubId = usb ? (form.device_id && hubs.some(h => h.id === form.device_id) ? form.device_id : defaultHub(hubs)) : ''
-  const body = () => ({
-    name: form.name.trim(), kind: form.kind, is_active: form.is_active,
-    connection: onNetwork ? 'hub' : 'device',
-    host: onNetwork ? (form.host.trim() || null) : null,
-    device_id: onNetwork ? null : usb ? hubId || null : (form.device_id || null),
-    local_id: usb ? form.local_id || null : null,
-    port: form.port || 9100, columns: form.columns || 42, language: form.language, impact: form.impact,
-    backup_printer_id: onNetwork || usb ? (form.backup_printer_id || null) : null,
+  const bodyOf = (f, deviceId) => ({
+    name: f.name.trim(), kind: f.kind, is_active: f.is_active,
+    connection: f.connection === 'hub' ? 'hub' : 'device',
+    host: f.connection === 'hub' ? (f.host.trim() || null) : null,
+    device_id: f.connection === 'hub' ? null : deviceId || null,
+    local_id: f.connection === 'hub_usb' ? f.local_id || null : null,
+    port: f.port || 9100, columns: f.columns || 42, language: f.language, impact: f.impact,
+    backup_printer_id: f.connection === 'device' ? null : (f.backup_printer_id || null),
   })
+  const body = () => bodyOf(form, usb ? hubId : form.device_id)
+  // Something to save: what would be sent isn't what the printer has. Not the same as `dirty`: a printer whose
+  // hub was taken off is to move to the hub there is now with nothing touched in the form.
+  const changes = !printer || JSON.stringify(body()) !== JSON.stringify(bodyOf(start, start.device_id))
+  const movesHub = !!printer && usb && start.device_id && form.device_id === start.device_id && hubId && hubId !== start.device_id
   const save = useMutation({
     mutationFn: () => printer ? api.patch(`/pos/printers/${printer.id}`, body()) : api.post(`/pos/venues/${venueId}/printers`, body()),
     onSuccess: () => { changed(); onClose() },
@@ -106,7 +111,7 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
   return (
     <Modal title={printer ? start.name + ' settings' : 'Add a printer' + atVenue} onClose={onClose} dirty={dirty}
       footer={(
-        <WindowFoot label={printer ? 'Save changes' : 'Add the printer'} busy={save.isPending} disabled={!!why || busy || (!!printer && !dirty)} onSave={() => save.mutate()} onCancel={onClose}
+        <WindowFoot label={printer ? 'Save changes' : 'Add the printer'} busy={save.isPending} disabled={!!why || busy || !changes} onSave={() => save.mutate()} onCancel={onClose}
           error={save.error} why={dirty || printer ? why : null} testid="printer-save" />
       )}>
       <ReadOnlyFieldset disabled={busy} className="space-y-4">
@@ -121,6 +126,7 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
             <input className={inputCls} value={form.host} maxLength={120} onChange={e => set({ host: e.target.value })} placeholder="e.g. 192.168.1.50" inputMode="decimal" data-testid="printer-host" />
           </Field>
         )}
+        {movesHub && <Note testid="printer-moves-hub">The hub it was plugged into has been taken off. Save changes to print through {hubs.find(h => h.id === hubId)?.name}.</Note>}
         {usb && <HubPrinterPick setup={setup} hubs={hubs} hubId={hubId} localId={form.local_id}
           selfId={printer?.id} onHub={id => set({ device_id: id, local_id: '' })} onPick={(id, name) => set({ local_id: id, ...(!form.name.trim() && name ? { name } : {}), ...(looksStar(name) ? { language: 'star' } : {}) })} />}
         {form.connection === 'device' && (

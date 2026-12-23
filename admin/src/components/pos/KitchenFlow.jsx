@@ -347,6 +347,8 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
   const history = useUndo(draft, setDraft, { key: stations.map(s => s.id).join(), off: !canManage })
   // The saved copy, taken in without a step to undo.
   const takeIn = (next, d = next) => { setBase(next); history.quietly(() => setDraft(d)) }
+  // Someone else's: there is no way back past it (historyAfter() in layout/undoRule.js).
+  const takeTheirs = next => { setBase(next); history.startOver(() => setDraft(next)) }
   const [selected, setSelected] = useState(null)     // { link: key } | { node: id }
   const [connectFrom, setConnectFrom] = useState(null)
   const [connectInto, setConnectInto] = useState(null)
@@ -384,11 +386,17 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
     if (at) setAutoTidy(false)
     const put = d => (at ? { ...d, layout: { ...d.layout, [fresh[0].id]: at } } : d)
     const seed = seedDraft(setup, flow)
-    if (!dirty) { takeIn(seed, put(seed)); setOthers(false); return }
+    // A station added or taken off changes the flow with it: that isn't someone else's save.
+    const theirs = was.stations === stationKey && !sameValue(was.flow, known.current.flow)
+    if (!dirty) {
+      if (theirs) takeTheirs(seed)
+      else takeIn(seed, put(seed))
+      setOthers(false)
+      return
+    }
     // Discard goes back to what is saved now.
     setBase(seed)
-    // A station added or taken off changes the flow with it: that isn't someone else's save.
-    if (was.stations === stationKey && !sameValue(was.flow, known.current.flow)) setOthers(true)
+    if (theirs) setOthers(true)
     // A shared flow's boxes don't change with this venue's stations.
     if (shared) return
     setDraft(d => {
@@ -654,7 +662,14 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
       qc.invalidateQueries({ queryKey: ['prep-times'] })
     },
   })
-  const discard = () => { setDraft(base); show(); save.reset() }
+  // A step like any other, unless it shows what someone else saved.
+  const discard = () => {
+    if (others) takeTheirs(base)
+    else setDraft(base)
+    setOthers(false)
+    show()
+    save.reset()
+  }
 
   const selLink = selected?.link ? draft.links.find(l => l.key === selected.link) : null
   const selNode = selected?.node || null

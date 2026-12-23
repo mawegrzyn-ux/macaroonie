@@ -350,7 +350,7 @@ function ScreenDesigner() {
     if (how === 'same') return
     setSavedJson(JSON.stringify(fresh))
     setOthers(how === 'theirs')
-    if (how === 'take') { history.quietly(() => { setLayout(fresh.l); setName(fresh.name) }); pepper.close() }
+    if (how === 'take') { history.takeIn({ draft: { name, l: layout }, fresh }, () => { setLayout(fresh.l); setName(fresh.name) }); pepper.close() }
   }, [design, !!pepper.writing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
@@ -385,6 +385,7 @@ function ScreenDesigner() {
     const saved = JSON.parse(savedJson)
     setName(saved.name)
     setLayout(saved.l)
+    setOthers(false)
     save.reset()
     pepper.close()
   }

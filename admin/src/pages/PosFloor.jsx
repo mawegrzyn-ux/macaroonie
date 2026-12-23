@@ -267,6 +267,13 @@ function PosFloor() {
     },
   })
   const mine = save.variables?.id === area?.id
+  // A step like any other, unless it shows what someone else saved: a step back from there would put the old plan over theirs.
+  const discard = () => {
+    if (plan.others) setPlan(p => ({ ...p, hist: startHistory(p.base), others: false }))
+    else setDraft(plan.base)
+    setSelected(null)
+    save.reset()
+  }
 
   const labels = Object.fromEntries((setup?.tables || []).map(t => [t.id, t.label]))
   const areaName = id => areas.find(a => a.id === id)?.name
@@ -312,7 +319,7 @@ function PosFloor() {
               <IconBtn icon={Redo2} label="Redo" onClick={() => step(redo)} disabled={!canRedo(plan.hist)} />
             </span>
             <span className="flex-1" />
-            {dirty && <Btn kind="quiet" onClick={() => { setDraft(plan.base); setSelected(null); save.reset() }} disabled={save.isPending}>Discard changes</Btn>}
+            {dirty && <Btn kind="quiet" onClick={discard} disabled={save.isPending}>Discard changes</Btn>}
             <Btn kind={dirty ? 'main' : 'plain'} busy={save.isPending} disabled={!dirty} onClick={() => save.mutate({ id: area.id, sent: draft })}>{dirty ? 'Save changes' : 'Saved'}</Btn>
           </>
         )}
