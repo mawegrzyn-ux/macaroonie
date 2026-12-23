@@ -579,7 +579,7 @@ export const changeTools = [
       const { read, body } = await readPlan(ctx, input)
       const card = readingCard(read)
       return {
-        title: 'Make ' + plural(read.recipes.length, 'draft recipe') + ' from what was read?',
+        title: 'Add ' + plural(read.recipes.length, 'draft recipe') + ' from what was read?',
         lines: [...card.lines, DRAFT_NOTE],
         ...(card.warnings.length ? { warningTitle: 'Check', warnings: card.warnings } : {}),
         confirmLabel: 'Make drafts',
@@ -593,7 +593,7 @@ export const changeTools = [
         const r = await callApi(ctx, 'POST', '/api/recipes/drafts', { body })
         return {
           made: r.made.map(m => m.name + (m.kind === 'prep' ? ' (prep)' : '')),
-          message: 'Made ' + plural(r.made.length, 'draft recipe') + '. ' + DRAFT_NOTE,
+          message: 'Added ' + plural(r.made.length, 'draft recipe') + '. ' + DRAFT_NOTE,
           page: '/recipes',
         }
       })
@@ -728,7 +728,7 @@ export const changeTools = [
     description:
       'How much of what was sold in the last days (30 unless asked) can be costed, at a venue or every venue: the share ' +
       'of sales costed, by till, kiosk, online and other tills (test till sales left out), and the dishes that can\'t be ' +
-      'costed yet, most sold first, each with how to fix it (link a recipe, finish the recipe, add an option rule, map ' +
+      'costed yet, most sold first, each with how to fix it (link a recipe, finish the recipe, say what an option does, map ' +
       'another till\'s item). Sales in pounds only for people who see till reports.',
     input: z.object({
       venue: VenueText.describe('A venue; leave out for every venue'),

@@ -116,7 +116,15 @@ export function Section() {
         <Mono>POST /:id/push/undo</Mono> puts each back where it is still what was pushed (<Mono>undoPrices()</Mono>),
         keeps and lists the rest, and clears <Mono>last_push</Mono>. Admin: <Mono>PushModal</Mono> in{' '}
         <Mono>components/recipes/Scenarios.jsx</Mono> (<Mono>push-other-menu</Mono>, <Mono>push-undo</Mono>,{' '}
-        <Mono>push-undo-last</Mono>).
+        <Mono>push-undo-last</Mono>, which asks).
+      </P>
+      <P>
+        The page (Counter step 12): <Mono>Engineering.jsx</Mono> shows one section at a time (<Mono>eng-section</Mono>), its
+        dishes with <Mono>dishDoes()</Mono>&apos;s sentence beside <Mono>FourBoxes</Mono> (a dot&apos;s name is drawn only where it
+        covers no other, <Mono>placeNames()</Mono>); <Mono>Scenarios.jsx</Mono> is the list, or the one open
+        (<Mono>?scenario=</Mono>), each change a sentence with its blanks (<Mono>ChangeRow</Mono>; the words alone,{' '}
+        <Mono>changeWords()</Mono>, for View). Both put their sentence in the page&apos;s header with <Mono>useTell()</Mono>{' '}
+        (<Mono>marginParts.jsx</Mono>); the sentences are <Mono>marginWords.js</Mono>.
       </P>
     </section>
   )

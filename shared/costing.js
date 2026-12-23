@@ -752,11 +752,11 @@ export const PREFIX_FACTORS = { no: 0, light: 0.5, extra: 2, side: 1 }
 export const PREFIX_WORDS = { no: 'No', light: 'Light', extra: 'Extra', side: 'On the side' }
 /** What an option with no rule does, by its group's variation_type (extra: no type, but it costs extra). */
 export const OPTION_DEFAULTS = {
-  addition: 'Adds to the recipe: nothing is added until it has a rule',
-  side: 'A side: its own recipe, once a rule links it',
-  modification: 'Changes nothing until it has a rule',
-  none: 'Changes nothing until it has a rule (its group has no type)',
-  extra: 'Costs extra, so it adds something: nothing is added until it has a rule (its group has no type)',
+  addition: 'Adds to the recipe: nothing is added until it is said what',
+  side: 'A side: its own recipe, once one is picked for it',
+  modification: 'Changes nothing until it is said what it does',
+  none: 'Changes nothing until it is said what it does (its group has no type)',
+  extra: 'Costs extra, so it adds something: nothing is added until it is said what (its group has no type)',
 }
 const OPTION_ID_PREFIX = 'v:'
 
@@ -948,7 +948,7 @@ function applyOption(work, sel, dish, ctx, gaps) {
   const rule = hit?.rule || null
   const words = rule ? ruleText(rule, ctx) : null
   const pf = prefix ? PREFIX_FACTORS[prefix] : 1
-  const fix = 'Give ' + opt.label + ' a rule on the Recipes page, Options tab.'
+  const fix = 'Say what ' + opt.label + ' does on the Recipes page, Options tab.'
   const own = ownLinesOf(work, rule, opt)
   // A prefix (No, Light, Extra) on lines the recipe has: those lines change, nothing is added.
   if (prefix && prefix !== 'side' && own.lines.length && (!rule || rule.action === 'add' || rule.action === 'remove')) {
@@ -962,7 +962,7 @@ function applyOption(work, sel, dish, ctx, gaps) {
     }
     const d = optionDefault(opt)
     if (d.state === 'gap') {
-      gaps.push(dishGap('no_rule', d.type === 'side' ? opt.label + ' is a side with no recipe linked' : opt.label + ' adds to the dish, but has no rule saying what', fix, { option_id: opt.id }))
+      gaps.push(dishGap('no_rule', d.type === 'side' ? opt.label + ' is a side with no recipe linked' : opt.label + ' adds to the dish, but it isn\'t said what', fix, { option_id: opt.id }))
       return done('no rule')
     }
     return done(d.text)
@@ -1822,7 +1822,7 @@ export const COVERAGE_DAYS = 30
 export const SALE_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills' }
 export const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out' }
 export const FIX_KINDS = {
-  link: 'Link a recipe', recipe: 'Finish the recipe', option: 'Add an option rule', deal: 'Cost the meal deal\'s dishes', map: 'Map it to a menu dish',
+  link: 'Link a recipe', recipe: 'Finish the recipe', option: 'Say what an option does', deal: 'Cost the meal deal\'s dishes', map: 'Map it to a menu dish',
 }
 export const LEFT_OUT_WHY = { gone: 'no longer on a menu', service: 'a service: no recipe needed', open: 'not a menu dish (an open item typed in on the till): nothing to cost' }
 
@@ -1899,7 +1899,7 @@ export function soldState(sold, ctx = {}) {
   const picked = pickedOf(sold, dish)
   for (const o of optionGaps(dish, ctx)) {
     if (picked && ownOptionLabel(o.option_id) == null && !picked.has(o.option_id)) continue
-    add({ kind: 'option', option_id: o.option_id, text: (o.group ? o.group + ': ' : '') + o.label + ' needs a rule (' + o.text.charAt(0).toLowerCase() + o.text.slice(1) + '). Give it one on the Recipes page, Options tab.' })
+    add({ kind: 'option', option_id: o.option_id, text: (o.group ? o.group + ': ' : '') + o.label + ': it isn\'t said what it does (' + o.text.charAt(0).toLowerCase() + o.text.slice(1) + '). Say it on the Recipes page, Options tab.' })
   }
   // Nothing in it could be costed, with no gap to say why (a meal deal none of whose choices is found).
   if (!fixes.length && dc.coverage !== 'full') {

@@ -23,9 +23,9 @@ export function Section() {
       </P>
       <H3>Engineering: stars, plough-horses, puzzles and dogs</H3>
       <P>
-        Pick a venue (or every venue), a menu (or every menu) and the days (the last 28 days to yesterday at first;{' '}
-        <strong>This month</strong> and <strong>Last 28 days</strong> are one tap). Each section&apos;s dishes are
-        judged against the other dishes of the same section on two things, from what really sold:
+        Pick a venue (or every venue), a menu (or every menu) and the days (the last 28 to yesterday at first; the list
+        beside them has <strong>This month</strong> too). Each section&apos;s dishes are judged against the other dishes of the
+        same section on two things, from what really sold:
       </P>
       <DataTable
         head={['', 'Sells well (popular)', 'Sells little']}
@@ -45,12 +45,13 @@ export function Section() {
         the cost % is shown beside them.
       </P>
       <P>
-        The <strong>four boxes</strong> chart shows one section at a time: across, the dish&apos;s share of the
-        section&apos;s units; up, its gross profit per unit; the dashed lines are the popularity share and the
-        section&apos;s average. Tap a dot (or a row of the table) to see the dish&apos;s figures and what to do. Pick
-        another section above the chart. Each section&apos;s table lists every dish that sold, with its kind, units,
-        share, GP per unit, total GP and cost %. A section none of whose units could be costed has no average: it shows
-        a dash, never £0.00.
+        At the top are the four kinds with how many you have of each and what to do with them. Under them is one section at a
+        time (pick another in its heading): each dish with its kind, <strong>what to do with it</strong> in a sentence, how many
+        sold and the gross profit each made. Beside them the <strong>four boxes</strong> show the same dishes as a picture:
+        across, the dish&apos;s share of what the section sold; up, its gross profit each; the dashed lines are where popular
+        starts and the section&apos;s average. Tap a dish, in the list or the picture, for all its figures: its share, gross
+        profit each and in all, what it took, its cost and cost %, with links to its margin now and its recipe. A section where
+        nothing sold could be costed has no average: it shows a dash, never £0.00.
       </P>
       <InfoBox>
         A <strong>meal deal</strong> rung up as a deal (from its own button) counts as one dish of the section it sits
@@ -59,11 +60,11 @@ export function Section() {
         that the till, a kiosk or online ordering finds among dishes rung up one by one is different: the check keeps
         the burger, the fries and the drink as they were rung up and takes the deal&apos;s saving off them, like a
         promotion. So they count in Mains, Sides and Drinks, each at what it took after the saving (which lowers its GP
-        per unit), and the deal has no units for them; the tab names the menu&apos;s automatic deals under the tables.
-        Units that couldn&apos;t be costed (a dish with no recipe, an option with no
-        rule, an item with no price) count for popularity but are left out of gross profit, never counted as free; the
+        per unit), and the deal has no units for them; <strong>How this is worked out</strong>, at the foot of the tab, names the menu&apos;s automatic deals.
+        Units that couldn&apos;t be costed (a dish with no recipe, an option nobody has said
+        what it adds, an item with no price) count for popularity but are left out of gross profit, never counted as free; the
         units of the same day that could be costed still count, at their share of what the day took. A dish none of
-        whose units could be costed shows as <strong>Not costed</strong> and isn&apos;t on the chart.
+        whose units could be costed shows as <strong>Not costed</strong> and isn&apos;t in the picture.
         Open items typed in on the till, services and dishes no longer on a menu aren&apos;t engineered.
       </InfoBox>
       <P>
@@ -72,19 +73,20 @@ export function Section() {
       </P>
       <H3>Scenarios: what if?</H3>
       <P>
-        <strong>New scenario</strong> (Costing manage) starts one: give it a name, pick the menu, the venue (its
-        supplier prices and its sales; or the group&apos;s prices and every venue&apos;s sales), a revenue stream if you
-        like, the order type (its VAT and its sales) and how many days of sales make the mix. Then{' '}
-        <strong>Add a change</strong>, as many as you need: a <strong>price</strong> or a <strong>cost</strong>, of
-        every dish, a section or one dish, up or down by a percentage or by a figure, or set to a figure. A price
-        change rounds new prices to 1p, 5p, 10p, 50p or £1, up, to the nearest or down. Changes apply in order, each on
-        top of the ones above it: drag the grip to change the order.
+        <strong>New scenario</strong> (Costing manage) starts one, for the menu, venue and order type you were looking at: change
+        them if you need to (a venue brings its supplier prices and its sales; every venue, the group&apos;s prices and every
+        venue&apos;s sales). <strong>Sales, costs and notes</strong> has how many days of sales to use. Then{' '}
+        <strong>Add a change</strong>, as many as you need. Each reads as a sentence: &quot;The price of every dish goes up by 5 %,
+        rounded to the nearest 5p&quot;. It can be the price or the cost, of every dish, a section or one dish, up, down, or
+        becoming a figure. Changes apply in order, each on top of the ones above it: drag the grip to change the order. Picking
+        another menu asks first when some changes are for this one&apos;s sections or dishes, since they go.
       </P>
       <P>
-        The figures follow as you change it. <strong>At the real mix</strong> shows the cost % weighted by what really
-        sold, the gross profit and net sales at those units (with till reports view), and the cost, before and after,
-        with the change in gross profit. Under it every section lists each dish with its units, price, cost, GP per
-        dish and cost %, before (struck through) and after. A dish with no cost is left out of both sides and named,
+        The figures follow as you change it, and the sentence at the top of the page says the answer: &quot;the cost goes from
+        31.8% to 30.4% and you make £33.00 more gross profit&quot;. <strong>What it does</strong> has the cost % of
+        everything that sold taken together, the gross profit and what was taken (with till reports view), and the cost, before
+        and after. Under it every section lists each dish with how many sold, its price, cost, gross profit and cost %, with
+        what each was. A dish with no cost is left out of both sides and named,
         never counted as free. A meal deal is costed at the dishes guests pick most in it and priced with what those
         picks add; a cost change for a dish picked in a deal reaches the deal too, and only that way (a cost change for
         the deal itself, or for its own section, says so). An automatic deal found among dishes rung up one by one
@@ -96,16 +98,17 @@ export function Section() {
         made at the scenario&apos;s venue (every venue&apos;s when it names none).
       </P>
       <P>
-        <strong>Save</strong> keeps the scenario; nothing on the menu changes. Saved scenarios are listed at the top:{' '}
-        <strong>Open</strong>, <strong>Copy</strong> or delete one (it asks again). <strong>Export CSV</strong>{' '}
+        <strong>Save the scenario</strong> keeps it; nothing on the menu changes. Leaving with changes not saved asks first. The
+        tab lists the saved ones: tap one to open it, <strong>Copy</strong> it, or delete it (it asks again).{' '}
+        <strong>Export CSV</strong>{' '}
         downloads every dish before and after with the totals. Anyone with Costing view can look; saving needs Costing
         manage.
       </P>
       <H3>Push prices</H3>
       <P>
-        When a saved scenario has price changes, <strong>Push prices to the menu&apos;s draft</strong> (Costing manage
-        and Menus manage) first lists every price that will change, with where the menu is sold, and changes nothing
-        until you tap <strong>Push</strong>. A dish has one price on a menu, so its new price applies wherever that menu
+        Once a scenario with price changes is saved, <strong>Push prices to the menu&apos;s draft</strong> (Costing manage
+        and Menus manage) takes the place of Save. It first lists every price that will change, with where the menu is sold, and changes nothing
+        until you tap <strong>Push 5 prices to the draft</strong>. A dish has one price on a menu, so its new price applies wherever that menu
         is sold; only the VAT differs by order type. A dish priced by its options (Small and Large) has those options&apos;
         prices changed as its own, never the option group&apos;s for every dish; extras keep their prices; a meal
         deal&apos;s own price changes, not what its picks add.
@@ -121,7 +124,7 @@ export function Section() {
         preview lists <strong>the same dishes on other menus</strong>: tick a menu to change its dishes of the same
         name (and its sections of the same title) in the same push. After a push, <strong>Undo</strong> puts every
         price back in the drafts where it is still what the push wrote; a price someone changed since is kept and
-        listed. The next time you open Push prices, <strong>Undo the last push</strong> does the same.
+        listed. The next time you open Push prices, <strong>Undo that push</strong> does the same, and asks first.
       </P>
       <H3>Pepper and reports</H3>
       <P>

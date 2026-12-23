@@ -27,12 +27,12 @@ export default function MobileStockTransfers() {
     setVenueId(asked)
     setParams(new URLSearchParams(), { replace: true })
   }, [asked, venues.length])
-  if (loaded && !canView) return <p className="p-4 text-sm text-muted-foreground">Your role can&apos;t see stock: it needs Stock view.</p>
+  if (loaded && !canView) return <p className="p-4 text-sm text-muted-foreground">Stock isn&apos;t in your role. Ask an owner or admin if you need it.</p>
   return (
     <div className="min-h-full p-3 space-y-3" data-testid="mobile-stock-transfers">
-      {venues.length > 1 && <VenuePicker venues={venues} venueId={venueId} onChange={setVenueId} />}
+      {venues.length > 1 && <VenuePicker venues={venues} venueId={venueId} onChange={id => { setVenueId(id); setOpen(null) }} />}
       {loaded && !canUse && <ReadOnlyNotice what="transfers" />}
-      {venueId && <Transfers venueId={venueId} transferId={open} onOpenTransfer={setOpen} phone />}
+      {venueId && <Transfers key={venueId} venueId={venueId} transferId={open} onOpenTransfer={setOpen} phone />}
     </div>
   )
 }

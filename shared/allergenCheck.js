@@ -216,7 +216,7 @@ export function dishItems(dishId, scope = {}, ctx = {}) {
   if (!out.entries.length && !out.gaps.some(g => g.reason === 'not_dish')) out.gaps.push({ reason: 'empty', recipe_id: out.recipe.id, text: out.recipe.name + ' has no ingredients yet', fix: 'Add what goes into ' + out.recipe.name + ' on the Recipes page.' })
   for (const o of offeredOptions(dish, ctx)) {
     if (o.state === 'gap') {
-      out.gaps.push({ reason: 'option', option: o.label, text: o.label + ': ' + (o.default_text || 'adds to the dish with no rule saying what'), fix: 'Give ' + o.label + ' a rule on the Recipes page, Options tab.' })
+      out.gaps.push({ reason: 'option', option: o.label, text: o.label + ': ' + (o.default_text || 'adds to the dish, and it isn\'t said what'), fix: 'Say what ' + o.label + ' does on the Recipes page, Options tab.' })
       continue
     }
     const rule = o.hit?.rule

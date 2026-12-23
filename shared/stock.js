@@ -77,7 +77,7 @@
 import { UNITS, formatBase, packLabel, fmtNum } from './procurement.js'
 
 export const COUNT_KINDS = {
-  full: { label: 'Full count', hint: 'Every item at the venue. What isn\'t counted is confirmed as zero before it is submitted.' },
+  full: { label: 'Full count', hint: 'Every item at the venue. What isn\'t counted is confirmed as none before it is sent in.' },
   key: { label: 'Key items', hint: 'A short list (proteins, cheese, what goes missing). Items not on it keep their figures.' },
 }
 export const COUNT_STATUSES = {
@@ -392,7 +392,7 @@ export function approvalProblem(count, lines, who, { second_person_approves = fa
     const counters = new Set([count.submitted_by, count.submitted_ref, ...(lines || []).flatMap(l => [l.counted_by, l.counted_ref])].filter(Boolean).map(lower))
     const mine = [].concat(who ?? []).filter(Boolean).map(lower)
     if (mine.some(m => counters.has(m))) {
-      return { code: 'second_person', message: 'Someone who didn\'t count or submit it has to approve this count (the second person setting is on)' }
+      return { code: 'second_person', message: 'Someone who didn\'t count it or send it in has to approve this count (the second person setting is on)' }
     }
   }
   return null
@@ -590,7 +590,7 @@ export function wasteTotals(rows, by = 'reason') {
 // ── Transfers (phase 4b, migration 309; docs/INVENTORY.md 6.4) ──────────
 
 export const TRANSFER_STATUSES = {
-  sent: 'In transit',
+  sent: 'On its way',
   received: 'Received',
   cancelled: 'Cancelled',
 }

@@ -4,7 +4,7 @@
 // spec sheet), the Recipes page's Allergens tab with accept and dismiss, the
 // recipe editor's suggestion, Pepper's allergen_check and the reports.
 // Phase 8b (27 Nov 2026): checks opened again when something changes and
-// Today's "Allergen checks to review", a substitute on a delivery, and
+// Home's "Allergen checks to review", a substitute on a delivery, and
 // suggested calories (an item's energy, the Calories card, calorie labelling).
 // Help.jsx gathers every file in this folder (except parts.jsx) and shows them
 // by order, then id.
@@ -52,7 +52,7 @@ export function Section() {
       <H3>The Allergens tab</H3>
       <P>
         <strong>Recipes</strong>, tab <strong>Allergens</strong>, lists every food dish and meal deal on your menus, the ones with open
-        differences first. Pick a venue to see only the dishes sold there. A dish&apos;s suggestion is worked out at each
+        differences first. Each says what the menu says, what the recipes say, what differs and what to do. Pick a venue to see only the dishes sold there, and a kind of check beside it (the ones still open at first). A dish&apos;s suggestion is worked out at each
         venue with the supplier product that venue orders (its own choice, else the group&apos;s, else the cheapest), with
         the recipe the dish uses there, so a venue on another supplier, or a takeaway version, can suggest something else;
         the check shows each where they differ.
@@ -84,11 +84,12 @@ export function Section() {
         ]}
       />
       <P>
-        Open a dish to see the evidence: which ingredient (inside which prep recipe, or with which option) and which
+        Open a dish to see the two side by side, <strong>The menu says</strong> and <strong>The recipe says</strong>, and under{' '}
+        <strong>What differs</strong> the evidence for each: which ingredient (inside which prep recipe, or with which option) and which
         supplier&apos;s product says so, at which venues. <strong>Not known yet</strong> lists what stops the check being
         complete: an ingredient whose product has no allergens put in (&quot;allergens unknown for oyster sauce at
         Soho&quot;), an ingredient with no supplier price, a recipe Pepper read in that nobody has checked, an option that
-        adds something with no rule, a venue with no recipe. While anything is unknown, an allergen the dish declares
+        adds something nobody has said, a venue with no recipe. While anything is unknown, an allergen the dish declares
         that nothing known has is not called out: the unknown product may hold it.
       </P>
       <H3>Meal deals and dishes sold as they are bought</H3>
@@ -110,7 +111,8 @@ export function Section() {
       </P>
       <H3>Accept or dismiss</H3>
       <P>
-        With Recipes manage and Menus manage, tick the differences you agree with and tap <strong>Accept</strong>, then{' '}
+        With Recipes manage and Menus manage, tick the differences you agree with and tap <strong>Accept</strong>. It says what
+        the menu will say (&quot;contains milk, and no longer say celery&quot;) and asks; tap{' '}
         <strong>Yes, change the draft</strong>. The dish&apos;s allergens change in the menu&apos;s <strong>draft</strong>,
         exactly as the Allergens by dish page would save them; guests still see the old declaration until you publish the
         menu&apos;s allergens (Menus, Allergens by dish, Publish). The check shows &quot;draft not live yet&quot; until then.
@@ -120,8 +122,8 @@ export function Section() {
         the check says so in place of Accept and Dismiss.
       </P>
       <P>
-        If the declaration is right as it is, tap <strong>Dismiss</strong> and say why (&quot;celery salt is in the
-        garnish, not the recipe&quot;). A dismissal holds until the differences change: a new product, a recipe change or
+        If the declaration is right as it is, tap <strong>Dismiss</strong>, say why (&quot;celery salt is in the
+        garnish, not the recipe&quot;) and tap <strong>Dismiss with this reason</strong>. A dismissal holds until the differences change: a new product, a recipe change or
         a new allergen on a spec sheet that makes a new difference opens the check again, with the earlier decision kept
         under <strong>Decisions</strong>. <strong>Open it again</strong> takes a dismissal back. Discarding the menu&apos;s
         draft changes before they are published opens an accepted check again.
@@ -141,9 +143,9 @@ export function Section() {
       <P>
         If that makes a new difference, the check opens (a dismissed or accepted one opens again, its decision kept under{' '}
         <strong>Decisions</strong>) and says what changed: &quot;Oyster sauce: the usual supplier switched at Leeds&quot;. If
-        nothing it decided changes, a dismissal holds. Checks a change opened go on <strong>Today</strong> as{' '}
+        nothing it decided changes, a dismissal holds. Checks a change opened go on <strong>Home</strong> as{' '}
         <strong>Allergen checks to review</strong>, at each venue that sells the dish, for whoever can decide them (Recipes
-        manage and Menus manage). The card opens the Allergens tab on <strong>Changed</strong>, and leaves Today once each is
+        manage and Menus manage). The card opens the Allergens tab on <strong>Changed since it was looked at</strong>, and leaves Home once each is
         accepted or dismissed, or once the dish is taken off its menu&apos;s draft. A new change after you skip or finish the
         card brings it back. A change marks only what it can move: a product&apos;s allergens or a supplier price can change
         a dish&apos;s allergens, not its calories; an item&apos;s energy or units can change its calories, not its allergens; a
@@ -160,7 +162,7 @@ export function Section() {
         When you book a delivery in and mark a line <strong>Substituted</strong>, what came may hold other allergens, so
         for 14 days (or until the item is delivered as ordered again) it counts at that venue as well as the usual product.
         Until it is a supplier price with its allergens, it is unknown, and unknown is never a pass: the check of each dish
-        using it opens (one that agreed, and one accepted or dismissed before), goes on <strong>Today</strong>, and says
+        using it opens (one that agreed, and one accepted or dismissed before), goes on <strong>Home</strong>, and says
         under <strong>Delivered instead, allergens not known</strong> &quot;a substitute for rice noodles was delivered at
         Soho: its allergens aren&apos;t known&quot;. On the delivery, <strong>Update the price list</strong>,{' '}
         <strong>Add</strong> makes what came a supplier price (from the invoice&apos;s code and name); put its allergens in on
@@ -196,7 +198,7 @@ export function Section() {
         shared over what it makes after cooking, times the portions the dish is linked at; options and extras are not
         counted). At several venues with different recipes, the suggestion is the highest, with the range said. A declared
         figure within 10% (at least 10 kcal) agrees: that is the app&apos;s rule of thumb for a figure worked out from
-        recipes, not a legal tolerance. <strong>What gives the most</strong> lists the ingredients behind it.
+        recipes, not a legal tolerance. <strong>Where the calories come from</strong> lists each place&apos;s figure and the ingredients that give the most.
       </P>
       <DataTable
         head={['It says', 'Which means']}
@@ -212,8 +214,8 @@ export function Section() {
         suggested figure into the dish on the menu&apos;s <strong>draft</strong>; guests see it once the menu is published.
         There is nothing to accept while anything is unknown. <strong>Dismiss</strong> keeps the declared figure, with why
         (&quot;lab tested at 640 kcal&quot;): it holds while the recipe stays within 10% of the figure then, and opens again
-        (on Today too) when an ingredient&apos;s energy, a recipe or a link moves it past that. The{' '}
-        <strong>Calories</strong> filter lists the dishes whose figure differs.
+        (on Home too) when an ingredient&apos;s energy, a recipe or a link moves it past that. Pick{' '}
+        <strong>Calories differ</strong> at the top of the tab for the dishes whose figure differs.
       </P>
       <H3>Pepper and reports</H3>
       <P>

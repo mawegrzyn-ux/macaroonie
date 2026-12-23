@@ -1,38 +1,41 @@
 // src/pages/Stock.jsx
 //
-// Stock (/stock, module stock; inventory phase 4a, docs/INVENTORY.md 6 and
-// 10.1), loaded on demand from src/routes/stock.jsx. A venue's stock in
-// tabs, each loaded on demand too:
-//   On hand       every item with what is on hand, tap for its history
-//                 (moved from the Inventory page's Stock tab); sales taken
-//                 off up to the last run of usage from sales (phase 5)
-//   Usage         what sales took off, by item or day with each channel's
-//                 part, dishes sold without a full recipe, Recompute (phase 5)
-//   Variance      a period's actual usage against theoretical, waste and the
-//                 unexplained part per item, food cost actual and theoretical,
-//                 by venue, key items between counts, close and reopen (phase 6a)
-//   Counts        the counts, starting one, counting by area, review, approve
-//   Adjustments   stock put right with a reason (Stock manage)
-//   Waste         logging waste (Stock use), a day's waste with the till's
-//                 voids marked wasted, undo and reverse (phase 4b)
-//   Transfers     sending stock to another venue, receiving what is on its
-//                 way here, cancelling, the history (phase 4b)
-//   Settings      storage areas, key-item lists, approval and blind counts,
-//                 the count day, waste reasons (Stock manage; read only below it)
+// Stock (/stock, module stock; docs/INVENTORY.md 6, 7, 8 and 10.1), loaded on
+// demand from src/routes/stock.jsx. One venue's stock, the venue of the bar at
+// the top, in tabs, each loaded on demand too:
+//   On hand       what needs doing first (stock on its way here, a count half
+//                 done or waiting, what is below par), then every item with
+//                 what is on hand; an item opens its history
+//   Usage         what sales took off, dishes sold without a full recipe
+//   Variance      what was used against what sales explain, by period
+//   Counts        starting a count, counting by area, the review, approving
+//   Waste         logging waste, a day's waste, the last seven days
+//   Transfers     receiving what is on its way here, sending, the history
+//   Adjustments   a figure put right with a reason (Stock manage)
+//   Settings      areas, key lists, count days, approval, waste reasons,
+//                 limits (Stock manage; read only below it)
+// The tab that is open says the sentence under the page's name and puts its
+// own tools in the header (StockHead in components/stock/shared.jsx); the
+// words are components/stock/stockWords.js. While a count is open the page is
+// that count: the tabs wait behind All counts.
+//
 // The address says where it opens: ?venue= &tab= (on-hand | usage | variance |
-// counts | adjustments | waste | transfers | settings) &period= (a stock
-// period on the Variance tab: Today's variance to review) &count= (a count) &item= (an
-// item's history) &transfer= (a transfer to receive) &date= (the Waste tab's
-// trading day) &waste= (an entry on it: a Waste report's row).
-// API: routes/stock.js, routes/stockCounts.js, routes/stockSetup.js,
-// routes/stockWaste.js, routes/stockTransfers.js, routes/stockUsage.js,
-// routes/stockVariance.js.
+// counts | waste | transfers | adjustments | settings) &period= (a stock
+// period on the Variance tab: Today's variance to review) &count= (a count)
+// &item= (an item's history) &transfer= (a transfer to receive) &date= (the
+// Waste tab's trading day) &waste= (an entry on it: a Waste report's row).
+// API: routes/stock.js, stockCounts.js, stockSetup.js, stockWaste.js,
+// stockTransfers.js, stockUsage.js, stockVariance.js.
 
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Boxes, Loader2 } from 'lucide-react'
+import { Boxes } from 'lucide-react'
 import { usePermission } from '@/hooks/usePermission'
-import { PageHeader, Segmented, useVenues, useVenueChoice } from '@/components/staff/shared'
+import { useVenues, useVenueChoice } from '@/components/staff/shared'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { inRole } from '@/components/InRole'
+import { EmptyPage, ErrorNote, PageHeader, Tabs, ViewOnly } from '@/components/kit'
+import { Spinner, StockHeadPlaces } from '@/components/stock/shared'
 
 const OnHand = lazy(() => import('@/components/stock/OnHand'))
 const Counts = lazy(() => import('@/components/stock/Counts'))
@@ -43,59 +46,74 @@ const Transfers = lazy(() => import('@/components/stock/Transfers'))
 const Usage = lazy(() => import('@/components/stock/Usage'))
 const Variance = lazy(() => import('@/components/stock/Variance'))
 
-// The tabs, in order.
+// The tabs, in order. `use`: everyday work, done with Use; the others are changed with Manage.
 const TABS = [
-  { value: 'on-hand', label: 'On hand' },
-  { value: 'usage', label: 'Usage' },
-  { value: 'variance', label: 'Variance' },
-  { value: 'counts', label: 'Counts' },
-  { value: 'waste', label: 'Waste' },
-  { value: 'transfers', label: 'Transfers' },
-  { value: 'adjustments', label: 'Adjustments' },
-  { value: 'settings', label: 'Settings' },
+  { key: 'on-hand', label: 'On hand', use: true },
+  { key: 'usage', label: 'Usage' },
+  { key: 'variance', label: 'Variance' },
+  { key: 'counts', label: 'Counts', use: true },
+  { key: 'waste', label: 'Waste', use: true },
+  { key: 'transfers', label: 'Transfers', use: true },
+  { key: 'adjustments', label: 'Adjustments' },
+  { key: 'settings', label: 'Settings' },
 ]
+// What belongs to one tab, or to the venue before: gone from the address with it.
+const NOTHING_OPEN = { count: '', item: '', transfer: '', date: '', waste: '', period: '' }
 
-export default function Stock() {
-  const { canView, canManage, loaded } = usePermission('stock')
+function Stock() {
+  const perm = usePermission('stock')
+  const { canManage } = perm
+  const leave = useLeaveQuestion()
   const [params, setParams] = useSearchParams()
-  const { data: venues = [] } = useVenues()
-  const [venueId, setVenueId] = useVenueChoice(venues, { onPick: () => set({ count: '', item: '', transfer: '', date: '', waste: '', period: '' }) })
-  const tab = TABS.some(t => t.value === params.get('tab')) ? params.get('tab') : 'on-hand'
-  const set = changes => {
-    const next = new URLSearchParams(params)
+  const { data: venues = [], isSuccess, error } = useVenues()
+  // From the address as it is now: a tap that waited for the question may find it moved on.
+  const set = changes => setParams(now => {
+    const next = new URLSearchParams(now)
     for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k) }
-    setParams(next, { replace: true })
-  }
+    return next
+  }, { replace: true })
+  const [venueId, setVenueId] = useVenueChoice(venues, { onPick: () => set(NOTHING_OPEN) })
+  const tab = TABS.find(t => t.key === params.get('tab')) || TABS[0]
   // ?venue= (Today, a report's row, Pepper) picks the venue once.
   const asked = params.get('venue')
   useEffect(() => {
     if (asked && venues.some(v => v.id === asked)) { setVenueId(asked); set({ venue: '' }) }
   }, [asked, venues.length])
-  if (loaded && !canView) {
-    return <div className="h-full overflow-y-auto bg-page p-6 text-sm text-muted-foreground">Your role can&apos;t see stock: it needs Stock view.</div>
-  }
-  const wait = <div className="py-16 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+  // A tab, or something on one, opened from the page: what is typed on this one and not kept asks first.
+  const go = to => leave(() => set({ ...NOTHING_OPEN, ...to, tab: !to.tab || to.tab === TABS[0].key ? '' : to.tab }))
+  const [says, setSays] = useState(null)
+  const [tools, setTools] = useState(null)
+  const places = useMemo(() => ({ says, tools }), [says, tools])
+  const counting = tab.key === 'counts' && !!params.get('count')
   return (
-    <div className="h-full overflow-y-auto bg-page" data-testid="stock-page">
-      <PageHeader icon={Boxes} title="Stock">
+    <div className="h-full flex flex-col overflow-hidden" data-testid="stock-page">
+      <PageHeader title={counting ? 'Stock count' : 'Stock'} says={<span ref={setSays} className="block min-h-[1.4em]" data-testid="stock-says" />}>
+        <ViewOnly perm={perm} level={tab.use ? 'canUse' : 'canManage'} />
+        <span ref={setTools} className="flex flex-wrap items-center gap-2 empty:hidden" />
       </PageHeader>
-      <div className="max-w-6xl mx-auto p-4 space-y-4">
-        <div className="overflow-x-auto">
-          <Segmented value={tab} onChange={t => set({ tab: t === 'on-hand' ? '' : t, count: '', item: '', transfer: '', date: '', waste: '', period: '' })} options={TABS} testid="stock-tabs" />
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-5xl space-y-4">
+          {!counting && <Tabs value={tab.key} tabs={TABS} onChange={key => { if (key !== tab.key) go({ tab: key }) }} label="Stock" testid="stock-tabs" />}
+          <ErrorNote error={error} />
+          {!venueId ? (isSuccess && !venues.length ? <EmptyPage icon={Boxes} title="Add a venue first" text="Stock is kept for each venue." /> : !error && <Spinner />) : (
+            <StockHeadPlaces.Provider value={places}>
+              {/* Another venue is another tab: nothing typed or open at the one before carries over. */}
+              <Suspense key={venueId} fallback={<Spinner />}>
+                {tab.key === 'on-hand' && <OnHand venueId={venueId} openItem={params.get('item')} onOpenItem={id => set({ item: id })} onGo={go} />}
+                {tab.key === 'usage' && <Usage venueId={venueId} canManage={canManage} />}
+                {tab.key === 'variance' && <Variance venueId={venueId} askedPeriod={params.get('period')} canManage={canManage} onGo={go} />}
+                {tab.key === 'counts' && <Counts venueId={venueId} countId={params.get('count')} onOpenCount={id => set({ count: id })} />}
+                {tab.key === 'waste' && <Waste venueId={venueId} askedDay={params.get('date')} picked={params.get('waste')} />}
+                {tab.key === 'transfers' && <Transfers venueId={venueId} transferId={params.get('transfer')} onOpenTransfer={id => set({ transfer: id })} />}
+                {tab.key === 'adjustments' && <Adjustments venueId={venueId} canManage={canManage} />}
+                {tab.key === 'settings' && <StockSettings venueId={venueId} canManage={canManage} />}
+              </Suspense>
+            </StockHeadPlaces.Provider>
+          )}
         </div>
-        {!venueId ? wait : (
-          <Suspense fallback={wait}>
-            {tab === 'on-hand' && <OnHand venueId={venueId} openItem={params.get('item')} onOpenItem={id => set({ item: id })} />}
-            {tab === 'usage' && <Usage venueId={venueId} canManage={canManage} />}
-            {tab === 'variance' && <Variance venueId={venueId} askedPeriod={params.get('period')} canManage={canManage} />}
-            {tab === 'counts' && <Counts venueId={venueId} countId={params.get('count')} onOpenCount={id => set({ count: id })} />}
-            {tab === 'waste' && <Waste venueId={venueId} askedDay={params.get('date')} picked={params.get('waste')} />}
-            {tab === 'transfers' && <Transfers venueId={venueId} transferId={params.get('transfer')} onOpenTransfer={id => set({ transfer: id })} />}
-            {tab === 'adjustments' && <Adjustments venueId={venueId} canManage={canManage} />}
-            {tab === 'settings' && <StockSettings venueId={venueId} canManage={canManage} />}
-          </Suspense>
-        )}
       </div>
     </div>
   )
 }
+
+export default inRole('stock', 'Stock', Stock)

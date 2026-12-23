@@ -1,61 +1,71 @@
 // src/components/stock/Usage.jsx
 //
 // The Stock page's Usage tab (inventory phase 5, docs/INVENTORY.md 7): what
-// sales took off stock at the venue over some days (up to 31), by item or by
-// day, with how much came from the till, kiosks, online orders and other
-// tills; the dishes sold without a full recipe (what took nothing off, or
-// not all of it) with why and how to fix each; what was left out (open items,
-// services); and, for Stock manage, Recompute (those days worked out again
-// from the sales now). The job works the last 14 days out every few minutes:
-// the tab says up to when.
+// sales took off stock at the venue over some days (up to 31). First what to
+// look at: the dishes sold without a full recipe (what took nothing off, or
+// not all of it) with why and how to fix each. Then the items, or the days,
+// with how much came from the till, kiosks, online orders and other tills;
+// then what was left out (open items, services). How it is worked out, up to
+// when, and working the days out again (Stock manage) are behind a tap at the
+// end: the job works the last 14 days out every few minutes.
 //
-//   Usage({ venueId })   API GET /api/stock/venues/:id/usage?from=&to=,
-//                        POST /api/stock/venues/:id/usage/recompute
+//   Usage({ venueId, canManage })   API GET /api/stock/venues/:id/usage?from=&to=,
+//                                   POST /api/stock/venues/:id/usage/recompute
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Info, Loader2, RefreshCw } from 'lucide-react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowRight, Loader2, RefreshCw } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
-import { ErrorNote, Segmented, addDay } from '@/components/staff/shared'
-import { Card, DateButton, btn } from '@/components/purchasing/shared'
-import { qty, pounds, dayWords, when } from '@/components/stock/shared'
+import { addDay } from '@/components/staff/shared'
+import { Ask, Btn, DateButton, ErrorNote, Note, Section, Segmented, btnCls } from '@/components/kit'
+import { HowItWorks, Spinner, StockHead, pounds, qty, when } from '@/components/stock/shared'
+import { count, dayName, daysWords, usageSays } from '@/components/stock/stockWords'
 import { SALE_CHANNELS } from '@shared/costing.js'
 
-const CHANNELS = { ...SALE_CHANNELS, gloriafood: 'GloriaFood' }
+// Inside a sentence: "all from other tills".
+const CHANNELS = { ...Object.fromEntries(Object.entries(SALE_CHANNELS).map(([k, v]) => [k, v.toLowerCase()])), gloriafood: 'GloriaFood' }
 const CHANNEL_KEYS = ['till', 'kiosk', 'online', 'imported']
-const LEFT_OUT = { open: 'Typed in on the till (no dish)', service: 'A service: no recipe needed', gone: 'No longer on a menu, and no recipe known' }
-const day = d => (d ? dayWords(d + 'T12:00:00Z') : '')
+const LEFT_OUT = { open: 'Typed in on the till, not a dish', service: 'A service, so it needs no recipe', gone: 'No longer on a menu, and no recipe known' }
+const FEW = 5
 
 /** Each channel's part of a quantity, in words: "till 4 each, online 1 each". */
 function ChannelSplit({ channels, unit }) {
   const parts = Object.entries(channels || {}).filter(([, v]) => Number(v)).sort((a, b) => CHANNEL_KEYS.indexOf(a[0]) - CHANNEL_KEYS.indexOf(b[0]))
   if (!parts.length) return null
   return (
-    <span className="text-xs text-muted-foreground" data-testid="usage-channels">
-      {parts.map(([k, v]) => (CHANNELS[k] || k) + ' ' + qty(v, unit)).join(', ')}
+    <span className="block text-[13px] text-muted-foreground" data-testid="usage-channels">
+      {parts.length === 1 ? 'all from ' + (CHANNELS[parts[0][0]] || parts[0][0]) : parts.map(([k, v]) => (CHANNELS[k] || k) + ' ' + qty(v, unit)).join(', ')}
     </span>
+  )
+}
+
+function Used({ r, values, testid, item }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-2.5 min-h-[52px] text-sm" data-testid={testid} data-item={item}>
+      <span className="flex-1 min-w-0"><span className="block font-semibold">{r.name}</span><ChannelSplit channels={r.channels} unit={r.base_unit} /></span>
+      <span className="tabular-nums font-semibold text-right">{qty(r.qty_base, r.base_unit)}</span>
+      {values && <span className="tabular-nums w-20 text-right">{r.value == null ? '' : pounds(r.value)}</span>}
+    </div>
   )
 }
 
 export default function Usage({ venueId, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [range, setRange] = useState(null)
+  const [picked, setPicked] = useState(null)   // { from, to }, or null for the API's own (the last 7 days)
   const [view, setView] = useState('items')
   const [asking, setAsking] = useState(false)
-  const q = range ? '?from=' + range.from + '&to=' + range.to : ''
-  const { data, isLoading, error, isFetching } = useQuery({
+  const [every, setEvery] = useState(false)
+  const q = picked ? '?from=' + picked.from + '&to=' + picked.to : ''
+  const { data, isLoading, error, isFetching, isPlaceholderData } = useQuery({
     queryKey: ['stock', venueId, 'usage', q],
     queryFn: () => api.get(`/stock/venues/${venueId}/usage${q}`),
-    enabled: !!venueId,
+    enabled: !!venueId, placeholderData: keepPreviousData,
   })
-  // The days shown start as the API's (the last 7 up to today).
-  useEffect(() => { if (data && !range) setRange({ from: data.from, to: data.to }) }, [data])
-  useEffect(() => { setRange(null); setAsking(false) }, [venueId])
+  const range = picked || (data ? { from: data.from, to: data.to } : null)
   const recompute = useMutation({
-    mutationFn: () => api.post(`/stock/venues/${venueId}/usage/recompute`, range),
+    mutationFn: days => api.post(`/stock/venues/${venueId}/usage/recompute`, days),
     onSuccess: () => { setAsking(false); qc.invalidateQueries({ queryKey: ['stock', venueId] }) },
   })
   const span = range ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86400000) + 1 : 0
@@ -70,129 +80,96 @@ export default function Usage({ venueId, canManage }) {
     return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]))
   }, [data])
   const marks = useMemo(() => new Map((data?.days || []).map(d => [d.day, d])), [data])
-  const set = changes => { setRange(r => ({ ...r, ...changes })); setAsking(false) }
-
+  const set = changes => { setPicked({ ...range, ...changes }); setAsking(false); recompute.reset() }
+  const quick = data && [{ value: 'day', label: 'Today', from: data.today }, { value: 'week', label: 'Last 7 days', from: addDay(data.today, -6) }]
+  const uncosted = data?.uncosted || []
+  // Other days than the ones in the boxes are never shown as theirs: the last figures stay, greyed, while the new ones come.
+  const stale = isPlaceholderData || tooLong
   return (
     <div className="space-y-4" data-testid="stock-usage">
-      <Card title="Usage from sales" bodyClass="space-y-3">
-        {data?.note && (
-          <p className="flex items-start gap-2 text-sm" data-testid="usage-note"><Info className="w-4 h-4 mt-0.5 shrink-0" />{data.note}</p>
-        )}
-        {data?.last_error && <p className="text-sm text-red-800">The last run here failed: {data.last_error}</p>}
-        {data?.dirty_from && <p className="text-sm text-muted-foreground">A recipe or setting changed: the days from {day(data.dirty_from)} are being worked out again.</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <DateButton value={range?.from} max={range?.to || data?.today} onChange={v => set({ from: v })} label="From" />
-          <span className="text-sm text-muted-foreground">to</span>
-          <DateButton value={range?.to} min={range?.from} max={data?.today} onChange={v => set({ to: v })} label="To" />
-          {data && (
-            <>
-              <button type="button" className={btn.outline} onClick={() => set({ from: data.today, to: data.today })}>Today</button>
-              <button type="button" className={btn.outline} onClick={() => set({ from: addDay(data.today, -6), to: data.today })}>Last 7 days</button>
-            </>
-          )}
-          {isFetching && !isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
-        </div>
-        {tooLong && <p className="text-sm text-amber-800">Pick up to {data.max_days} days.</p>}
-        {canManage && data?.can_recompute && range && !tooLong && (
-          asking ? (
-            <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm flex flex-wrap items-center gap-2" data-testid="usage-recompute-ask">
-              <span className="flex-1 min-w-[14rem]">Work out {span === 1 ? day(range.from) : span + ' days, ' + day(range.from) + ' to ' + day(range.to) + ','} again from the sales now? What is kept for {span === 1 ? 'it' : 'them'} is replaced.</span>
-              <button type="button" className={btn.primary} disabled={recompute.isPending} onClick={() => recompute.mutate()} data-testid="usage-recompute-yes">
-                {recompute.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Recompute
-              </button>
-              <button type="button" className={btn.outline} onClick={() => setAsking(false)}>Keep</button>
-            </div>
-          ) : (
-            <button type="button" className={btn.outline} onClick={() => setAsking(true)} data-testid="usage-recompute">
-              <RefreshCw className="w-4 h-4" />Recompute these days
-            </button>
-          )
-        )}
-        {recompute.data && <p className="text-sm text-green-800" data-testid="usage-recomputed">Worked out again: {recompute.data.days} {recompute.data.days === 1 ? 'day' : 'days'}, {recompute.data.lines} lines sold.</p>}
-        <ErrorNote error={error || recompute.error} />
-      </Card>
+      <StockHead says={isPlaceholderData || error ? '' : usageSays(data)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <DateButton value={range?.from} max={range?.to || data?.today} onChange={v => set({ from: v })} label="From" dateFormat="EEE d MMM" />
+        <span className="text-sm text-muted-foreground">to</span>
+        <DateButton value={range?.to} min={range?.from} max={data?.today} onChange={v => set({ to: v })} label="To" dateFormat="EEE d MMM" />
+        {quick && <Segmented label="Days" options={quick} value={range?.to === data.today ? quick.find(x => x.from === range.from)?.value : null}
+          onChange={v => set({ from: quick.find(x => x.value === v).from, to: data.today })} />}
+        {isFetching && !isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+      </div>
+      {tooLong ? <Note>That is {span} days. Pick {data.max_days} or fewer.</Note> : <ErrorNote error={error} />}
+      {data?.last_error && <Note tone="late">Working out what sales took off failed at the last try, so these figures may be behind. It tries again every few minutes.</Note>}
+      {data?.dirty_from && <Note tone="info">A recipe or a setting changed. The days from {dayName(data.dirty_from)} are being worked out again, and show here in a few minutes.</Note>}
 
-      {isLoading ? (
-        <div className="py-16 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-      ) : data && (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented value={view} onChange={setView} options={[{ value: 'items', label: 'By item' }, { value: 'days', label: 'By day' }]} testid="usage-view" />
-            <span className="text-sm text-muted-foreground">
-              {(data.days || []).reduce((s, d) => s + d.lines, 0)} lines sold, {(data.days || []).reduce((s, d) => s + d.uncosted_lines, 0)} without a full recipe
-            </span>
-          </div>
-          {view === 'items' ? (
-            <div className="bg-background border rounded-xl overflow-hidden" data-testid="usage-items">
-              <div className={cn('grid grid-cols-[1fr_auto] gap-2 px-4 py-2 section-head text-xs font-semibold', values && 'sm:grid-cols-[1fr_8rem_6rem]')}>
-                <span>Item</span><span className="text-right">Used</span>{values && <span className="text-right hidden sm:block">Value</span>}
-              </div>
-              <div className="divide-y">
-                {data.items.map(i => (
-                  <div key={i.item_id} className={cn('grid grid-cols-[1fr_auto] gap-2 px-4 py-3 text-sm', values && 'sm:grid-cols-[1fr_8rem_6rem]')} data-testid="usage-item" data-item={i.name}>
-                    <span className="min-w-0"><span className="font-medium block">{i.name}</span><ChannelSplit channels={i.channels} unit={i.base_unit} /></span>
-                    <span className="text-right tabular-nums font-medium">{qty(i.qty_base, i.base_unit)}</span>
-                    {values && <span className="text-right tabular-nums hidden sm:block">{i.value == null ? '–' : pounds(i.value)}</span>}
+      {isLoading ? <Spinner /> : data && (
+        <div className={stale ? 'space-y-4 opacity-50' : 'space-y-4'}>
+          {uncosted.length > 0 ? (
+            <Section title={'To fix: ' + count(uncosted.length, 'dish', 'dishes') + ' sold without a full recipe'} hint="What was sold took nothing off stock, or not all of it, so stock looks fuller than it is." bodyClass="p-0">
+              <div className="divide-y" data-testid="usage-uncosted">
+                {uncosted.slice(0, every ? undefined : FEW).map(u => (
+                  <div key={u.dish_id || u.name} className="px-4 py-3 text-sm flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="usage-uncosted-row" data-name={u.name}>
+                    <span className="flex-1 min-w-[14rem]">
+                      <span className="block font-semibold">{u.name}</span>
+                      <span className="block text-[13px] text-muted-foreground">{u.uncosted_qty === u.qty ? u.qty + ' sold' : u.uncosted_qty + ' of ' + u.qty + ' sold'}, {u.channels.map(c => CHANNELS[c] || c).join(', ')}</span>
+                      {u.gaps.map(g => <span key={g.text} className="block text-[13px]"><span className="text-amber-800">{g.text}.</span>{g.fix ? ' ' + g.fix : ''}</span>)}
+                    </span>
+                    {u.dish_id && <Link to={'/recipes?tab=dishes&dish=' + u.dish_id} className={btnCls('plain')}>Open the dish<ArrowRight className="w-4 h-4" /></Link>}
+                    {!u.dish_id && u.channels.some(c => c === 'imported' || c === 'gloriafood') && <Link to="/item-mapping" className={btnCls('plain')}>Item mapping<ArrowRight className="w-4 h-4" /></Link>}
                   </div>
                 ))}
-                {!data.items.length && <p className="p-4 text-sm text-muted-foreground">Nothing was taken off by sales on these days{data.days.length ? '' : ' (not worked out yet)'}.</p>}
+                {uncosted.length > FEW && !every && <div className="p-2"><Btn kind="quiet" onClick={() => setEvery(true)}>Show all {uncosted.length}</Btn></div>}
               </div>
-            </div>
-          ) : (
-            <div className="space-y-3" data-testid="usage-days">
-              {byDay.map(([d, rows]) => (
-                <Card key={d} title={day(d)} actions={marks.get(d) && <span className="text-xs text-muted-foreground">worked out {when(marks.get(d).computed_at)}</span>} bodyClass="p-0">
-                  <div className="divide-y">
-                    {rows.map(r => (
-                      <div key={r.item_id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm" data-testid="usage-day-item">
-                        <span className="font-medium flex-1 min-w-[10rem]">{r.name}</span>
-                        <ChannelSplit channels={r.channels} unit={r.base_unit} />
-                        <span className="tabular-nums font-medium w-24 text-right">{qty(r.qty_base, r.base_unit)}</span>
-                        {values && <span className="tabular-nums w-16 text-right">{r.value == null ? '–' : pounds(r.value)}</span>}
-                      </div>
-                    ))}
-                  </div>
-                </Card>
-              ))}
-              {!byDay.length && <p className="text-sm text-muted-foreground">Nothing was taken off by sales on these days.</p>}
-            </div>
-          )}
+            </Section>
+          ) : data.items.length > 0 && <Note tone="done">Every dish sold on these days took its recipe off stock.</Note>}
 
-          <Card title={'Sold without a full recipe' + (data.uncosted.length ? ' (' + data.uncosted.length + ')' : '')} bodyClass="p-0">
-            <div className="divide-y" data-testid="usage-uncosted">
-              {data.uncosted.map(u => (
-                <div key={u.dish_id || u.name} className="px-4 py-3 text-sm space-y-1" data-testid="usage-uncosted-row" data-name={u.name}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium flex-1 min-w-[10rem]">{u.name}</span>
-                    <span className="text-xs text-muted-foreground">{u.channels.map(c => CHANNELS[c] || c).join(', ')}</span>
-                    <span className="tabular-nums">{u.uncosted_qty === u.qty ? u.qty + ' sold' : u.uncosted_qty + ' of ' + u.qty + ' sold'}</span>
+          <Section title="What sales took off" bodyClass={view === 'items' ? 'p-0' : 'p-4 space-y-4'}
+            actions={<Segmented value={view} onChange={setView} label="Shown" options={[{ value: 'items', label: 'By item' }, { value: 'days', label: 'By day' }]} testid="usage-view" />}>
+            {view === 'items' ? (
+              <div className="divide-y" data-testid="usage-items">
+                {data.items.map(i => <Used key={i.item_id} r={i} values={values} testid="usage-item" item={i.name} />)}
+                {!data.items.length && <p className="p-4 text-sm text-muted-foreground">{data.days.length ? 'Sales took nothing off stock on these days.' : 'These days haven\'t been worked out yet. Look again in a few minutes.'}</p>}
+              </div>
+            ) : (
+              <div className="space-y-4" data-testid="usage-days">
+                {byDay.map(([d, rows]) => (
+                  <div key={d}>
+                    <h3 className="text-sm font-extrabold mb-1">{dayName(d)}{marks.get(d) && <span className="ml-2 text-[13px] font-normal text-muted-foreground">worked out {when(marks.get(d).computed_at)}</span>}</h3>
+                    <div className="divide-y rounded-xl border bg-background">{rows.map(r => <Used key={r.item_id} r={r} values={values} testid="usage-day-item" />)}</div>
                   </div>
-                  {u.gaps.map(g => (
-                    <p key={g.text} className="text-xs"><span className="text-amber-800">{g.text}.</span>{g.fix ? ' ' + g.fix : ''}</p>
-                  ))}
-                  {u.dish_id && (
-                    <Link to={'/recipes?tab=dishes&dish=' + u.dish_id} className="text-xs text-primary underline underline-offset-2 inline-flex items-center min-h-[48px] touch-manipulation">Open it on the Recipes page</Link>
-                  )}
-                </div>
-              ))}
-              {!data.uncosted.length && <p className="p-4 text-sm text-muted-foreground">Every dish sold on these days took its recipe off stock.</p>}
-            </div>
-          </Card>
+                ))}
+                {!byDay.length && <p className="text-sm text-muted-foreground">Sales took nothing off stock on these days.</p>}
+              </div>
+            )}
+          </Section>
 
           {data.left_out.length > 0 && (
-            <Card title="Left out" bodyClass="p-0">
+            <Section title="Left out" hint="Sold, but not something stock is taken off for." bodyClass="p-0">
               <div className="divide-y" data-testid="usage-left-out">
                 {data.left_out.map(l => (
-                  <div key={l.reason + l.name} className="flex flex-wrap gap-2 px-4 py-2.5 text-sm">
-                    <span className="font-medium flex-1 min-w-[10rem]">{l.name}</span>
-                    <span className="text-xs text-muted-foreground">{LEFT_OUT[l.reason] || l.reason}</span>
+                  <div key={l.reason + l.name} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                    <span className="flex-1 min-w-0"><span className="block font-semibold">{l.name}</span><span className="block text-[13px] text-muted-foreground">{LEFT_OUT[l.reason] || l.reason}</span></span>
                     <span className="tabular-nums">{l.qty} sold</span>
                   </div>
                 ))}
               </div>
-            </Card>
+            </Section>
           )}
-        </>
+
+          <HowItWorks testid="usage-note">
+            <p>Each dish sold takes its recipe off stock. {count(data.days.reduce((s, d) => s + d.lines, 0), 'line')} sold on these days, {data.days.reduce((s, d) => s + d.uncosted_lines, 0)} of them without a full recipe.</p>
+            {data.note && <p>{data.note}</p>}
+            {data.last_error && <p className="text-[13px] text-muted-foreground">What the last try said: {data.last_error}</p>}
+            {canManage && data.can_recompute && range && !tooLong && (asking ? (
+              <div data-testid="usage-recompute-ask">
+                <Ask testid="usage-recompute" danger={false} title={'Work out ' + (span === 1 ? dayName(range.from) : daysWords(range.from, range.to)) + ' again?'}
+                  text={'It goes by the sales and recipes as they are now, in place of what is kept for ' + (span === 1 ? 'that day.' : 'those ' + span + ' days.')} yes="Yes, work it out again"
+                  busy={recompute.isPending} error={recompute.error} onYes={() => recompute.mutate(range)} onNo={() => setAsking(false)} />
+              </div>
+            ) : (
+              <Btn onClick={() => { recompute.reset(); setAsking(true) }} data-testid="usage-recompute"><RefreshCw className="w-4 h-4" />Work these days out again</Btn>
+            ))}
+            {recompute.data && <Note tone="done" testid="usage-recomputed">Worked out again: {count(recompute.data.days, 'day')}, {count(recompute.data.lines, 'line')} sold.</Note>}
+          </HowItWorks>
+        </div>
       )}
     </div>
   )

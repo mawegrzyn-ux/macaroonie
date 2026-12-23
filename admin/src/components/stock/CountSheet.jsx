@@ -1,298 +1,276 @@
 // src/components/stock/CountSheet.jsx
 //
 // One stock count (inventory phase 4a, docs/INVENTORY.md 6.2), on the Stock
-// page's Counts tab and on the phone (/mobile/stock-count). While it is
-// being counted (draft): its storage areas as tabs (each with how many of
-// its items are counted, and Done), the items of the area in shelf order,
-// each counted in its own units, several on one line (2 cases + 3 each +
-// 400 g), a search that also finds items outside the sheet, and the Office
-// app's scanner. Once submitted or approved: CountReview.
+// page's Counts tab and on the phone (/mobile/stock-count). While it is being
+// counted (draft): how far it is and whether everything typed is saved, always
+// on screen; its storage areas, each with how many of its items are counted;
+// then the area's items in shelf order, one a row with a big box and the unit
+// beside it, several on one line where that is how it is counted (2 cases + 3
+// each + 400 g); a search that also finds items outside the sheet, and the
+// Office app's scanner. Done here, next goes on to the next area. Once it is
+// sent in: CountReview.
 //
-// Counting is the one place where Save is not a button (Standard Design Rule
-// 5 gives way): each line is saved on its own about a second after it is
-// typed (PUT /api/stock/counts/:id/lines), and said so on the sheet, so two
-// people can count two areas of one count at once; the sheet fetches the
-// count again every few seconds to show the others' lines. Submitting first
-// waits for every line still waiting or saving, and stops when one didn't
-// save. Expected is shown while counting unless the group counts blind.
-// Someone with Stock View sees the sheet read only.
+// Each line saves by itself as it is typed (lineSaver.js) and says so; the
+// sheet fetches the count again every few seconds to show the others' lines.
+// Sending it in first waits for every line still waiting or saving, and stops
+// when one didn't save. Expected is shown while counting unless the group
+// counts blind: then nothing on the sheet gives it away. Someone with Stock
+// View sees the sheet read only.
 //
-//   CountSheet({ countId, venueId, phone, onClose })
+//   CountSheet({ countId, venueId, phone, onClose, back })   back: the button out of it, in the page's header
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CheckCircle2, Circle, Loader2, ScanLine, Search, X } from 'lucide-react'
+import { ArrowRight, Check, CheckCircle2, Circle } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { inputCls, ErrorNote, Modal } from '@/components/staff/shared'
-import { btn } from '@/components/purchasing/shared'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { answersNow } from '@/components/kit/rules'
+import { Ask, Btn, ErrorNote, Modal, Note, pickedCls } from '@/components/kit'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { canScan, scanBarcode } from '@/lib/officeApp'
-import { notCounted, lineSaves } from '@shared/stock.js'
-import { EntriesEditor, CountStatus, LaterCountNote, matchItem, qty, when, useStockList, COUNT_KINDS } from '@/components/stock/shared'
+import { EntriesEditor, FindBox, LaterCountNote, Spinner, StockHead, matchItem, qty, useStockList, when } from '@/components/stock/shared'
+import { NO_AREA, count, countName, countProgress, countsIn, leftOut, nextArea, savesSay, sheetItems } from '@/components/stock/stockWords'
+import { keyOf, linesLeftOut, useLineSaver } from '@/components/stock/lineSaver'
 
 const CountReview = lazy(() => import('@/components/stock/CountReview'))
-const SAVE_AFTER_MS = 900
 const REFRESH_MS = 8000
-const keyOf = (itemId, areaId) => itemId + '|' + (areaId || '')
 
-/**
- * Saves each line on its own a moment after it is typed (lineSaves() in
- * shared/stock.js); flushes what is waiting when the sheet closes. flush()
- * sends what is waiting now and resolves once every line sent (and any
- * already saving) has its answer: true when all saved, so a submit waits
- * for it.
- */
-function useLineSaver(countId) {
-  // useApi() is a new object on every render: kept in a ref, so the saves
-  // stay the same object and the wait before saving isn't cut short.
-  const api = useApi()
-  const apiRef = useRef(api)
-  apiRef.current = api
-  const qc = useQueryClient()
-  const [state, setState] = useState({})
-  const saves = useMemo(() => lineSaves(async (k, body) => {
-    setState(s => ({ ...s, [k]: 'saving' }))
-    try {
-      const out = await apiRef.current.put(`/stock/counts/${countId}/lines`, body)
-      qc.setQueryData(['stock', 'count', countId], c => {
-        if (!c) return c
-        const lines = c.lines.filter(l => keyOf(l.item_id, l.area_id) !== k)
-        return { ...c, lines: out.line ? [...lines, out.line] : lines }
-      })
-      setState(s => ({ ...s, [k]: 'saved' }))
-    } catch (err) {
-      setState(s => ({ ...s, [k]: { error: err.message } }))
-      throw err
-    }
-  }, { delay: SAVE_AFTER_MS }), [qc, countId])
-  const save = useCallback((itemId, areaId, entries) => {
-    const k = keyOf(itemId, areaId)
-    const body = { item_id: itemId, area_id: areaId || null, entries: entries.filter(e => e.qty != null).map(e => ({ qty: e.qty, unit: e.unit })) }
-    setState(s => ({ ...s, [k]: 'waiting' }))
-    saves.save(k, body)
-  }, [saves])
-  useEffect(() => () => { saves.flush() }, [saves])
-  const busy = Object.values(state).some(v => v === 'waiting' || v === 'saving')
-  return { save, flush: saves.flush, state, busy }
-}
-
-export default function CountSheet({ countId, venueId, phone = false, onClose }) {
+export default function CountSheet({ countId, venueId, phone = false, onClose, back = null }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: c, isLoading, error } = useQuery({
     queryKey: ['stock', 'count', countId], queryFn: () => api.get('/stock/counts/' + countId),
     refetchInterval: q => (q.state.data?.status === 'draft' ? REFRESH_MS : false),
   })
-  if (isLoading) return <div className="py-16 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-  if (error) return <ErrorNote error={error} />
-  if (!c) return null
+  // A fetch that failed once there is a sheet (no signal) leaves the sheet up: what was typed is on it.
+  if (!c) return <><StockHead>{back}</StockHead>{isLoading ? <Spinner /> : <ErrorNote error={error} />}</>
   if (c.status !== 'draft') {
-    return <Suspense fallback={null}><CountReview count={c} onClose={onClose} onChanged={() => qc.invalidateQueries({ queryKey: ['stock'] })} /></Suspense>
+    const lost = c.status === 'cancelled' ? 0 : linesLeftOut(countId)
+    return (
+      <Suspense fallback={<Spinner />}>
+        {lost > 0 && <Note tone="late" className="mb-3" testid="stock-count-left-out">{count(lost, 'line')} you typed here didn&apos;t get into this count before it was sent in. Ask someone with Manage on Stock to put it back to counting, and {lost === 1 ? 'it is' : 'they are'} still here to save.</Note>}
+        <CountReview count={c} phone={phone} back={back} onClose={onClose} onChanged={() => qc.invalidateQueries({ queryKey: ['stock'] })} />
+      </Suspense>
+    )
   }
-  return <Counting c={c} venueId={venueId} phone={phone} onClose={onClose} />
+  return <Counting key={c.id} c={c} venueId={venueId} phone={phone} onClose={onClose} back={back} />
 }
 
-function Counting({ c, venueId, phone, onClose }) {
+/** What a line's save says: nothing until something is typed or counted on it. */
+function LineState({ st, line }) {
+  const says = st === 'waiting' || st === 'saving' ? <span className="text-muted-foreground">Saving</span>
+    : !st?.error && line ? <span className="text-emerald-700 inline-flex items-center gap-1"><Check className="w-4 h-4" />Saved</span> : null
+  return <span className="shrink-0 text-[13px] min-w-[3.5rem] text-right" data-testid="stock-line-state" data-state={typeof st === 'string' ? st : st ? 'error' : ''}>{says}</span>
+}
+
+/** One item to count: its name and what is known about it, the box and its unit, and whether it is saved. */
+function Line({ item, line, entries, st, expected, others, has, areaName, onEntries, onRetry, disabled, off }) {
+  const facts = [off && 'not on this sheet', item.code, expected != null && 'expected ' + qty(expected, item.base_unit), !st && line?.counted_by && 'counted by ' + line.counted_by].filter(Boolean).join(', ')
+  return (
+    <div className="px-3 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-start gap-x-4 gap-y-2" data-testid="stock-count-line" data-item={item.name}>
+      <div className="flex-1 min-w-0 flex gap-2">
+        {has ? <CheckCircle2 className="w-5 h-5 mt-0.5 shrink-0 text-emerald-700" aria-label="Counted" /> : <Circle className="w-5 h-5 mt-0.5 shrink-0 text-muted-foreground/50" aria-label="Not counted yet" />}
+        <div className="flex-1 min-w-0">
+          <p className="text-base font-semibold leading-snug">{item.name}</p>
+          {facts && <p className="text-[13px] text-muted-foreground">{facts[0].toUpperCase() + facts.slice(1)}</p>}
+          {others.length > 0 && (
+            <p className="text-[13px]" data-testid="stock-line-others">
+              {others.map(o => qty(o.qty_base, item.base_unit) + ' counted ' + (o.area_id ? 'in ' + areaName(o.area_id) : 'outside the areas')).join(', ')}. What you type here is added to it.
+            </p>
+          )}
+          {st?.error && (
+            <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-red-700">
+              <span role="alert">Not saved. {st.error}</span>
+              <Btn kind="quiet" className="h-12 font-semibold" onClick={onRetry}>Try again</Btn>
+            </div>
+          )}
+        </div>
+        <LineState st={st} line={line} />
+      </div>
+      <EntriesEditor item={item} entries={entries} onChange={onEntries} disabled={disabled} />
+    </div>
+  )
+}
+
+function Counting({ c, venueId, phone, onClose, back }) {
   const api = useApi()
   const qc = useQueryClient()
+  const cacheKey = ['stock', 'count', c.id]
   const saver = useLineSaver(c.id)
-  const [areaId, setAreaId] = useState(() => c.areas[0]?.id || (c.other.length ? 'other' : 'all'))
+  // It opens on the first area nobody has finished.
+  const [areaId, setAreaId] = useState(() => (c.areas.find(a => !a.done) || c.areas[0])?.id || (c.other.length ? 'other' : 'all'))
   const [search, setSearch] = useState('')
-  const [typed, setTyped] = useState({})
   const [missing, setMissing] = useState(null)
   const [cancelling, setCancelling] = useState(false)
-  // While the lines still waiting or saving are sent before a submit; `unsaved` when one of them failed.
+  // While the lines still waiting or saving are sent before the count is; `stopped` when one of them failed.
   const [flushing, setFlushing] = useState(false)
-  const [unsaved, setUnsaved] = useState(false)
+  const [stopped, setStopped] = useState(false)
+  const askedAt = useRef(0)
+  const top = useRef(null)
+  const chips = useRef(null)
   const canCount = !!c.can_count
+  // A line that never got to the server is only here: leaving the page asks first.
+  useUnsavedWork(saver.failed > 0)
+  useEffect(() => { if (!saver.failed) setStopped(false) }, [saver.failed])
+  // On a phone the areas run off the side: the one being counted is always in sight.
+  useEffect(() => { chips.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }, [areaId])
   const stockList = useStockList(venueId, !!search.trim())
   const lineOf = useMemo(() => new Map(c.lines.map(l => [keyOf(l.item_id, l.area_id), l])), [c.lines])
-  const expectedOf = useMemo(() => new Map(Object.entries(c.expected || {})), [c.expected])
+  const progress = countProgress(c)
   const area = c.areas.find(a => a.id === areaId) || null
-  const sheetIds = areaId === 'all' ? [...new Set([...c.areas.flatMap(a => a.item_ids), ...c.other])] : areaId === 'other' ? c.other : area?.item_ids || []
-  const counted = new Set(c.lines.map(l => l.item_id))
+  const sheetIds = areaId === 'all' ? sheetItems(c) : areaId === 'other' ? c.other : area?.item_ids || []
   const lineArea = areaId === 'all' || areaId === 'other' ? null : areaId
   const shown = sheetIds.map(id => c.items[id]).filter(Boolean).filter(i => matchItem(i, search))
   // Found by the search but not on this part of the sheet: counted here all the same.
   const elsewhere = search.trim() && !shown.length
     ? (stockList.data?.items || []).filter(i => matchItem(i, search)).slice(0, 10).map(i => ({ ...i, id: i.item_id }))
     : []
-  const setEntries = (item, entries) => {
-    if (!canCount) return
-    const k = keyOf(item.id, lineArea)
-    setTyped(t => ({ ...t, [k]: entries }))
-    saver.save(item.id, lineArea, entries)
-  }
+  const areaName = id => c.areas.find(a => a.id === id)?.name || 'another area'
+  const goTo = id => { setAreaId(id); setSearch(''); top.current?.scrollIntoView({ block: 'start' }) }
+
   const areaDone = useMutation({
     mutationFn: ({ id, done }) => api.post(`/stock/counts/${c.id}/areas/${id}`, { done }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['stock', 'count', c.id] }),
+    onSuccess: async (out, { id, done }) => {
+      await qc.cancelQueries({ queryKey: cacheKey })
+      qc.setQueryData(cacheKey, x => x && { ...x, areas: x.areas.map(a => ({ ...a, done: out?.areas_done?.[a.id] || null })) })
+      const next = done && nextArea(qc.getQueryData(cacheKey) || c, id)
+      if (next) goTo(next.id)
+    },
   })
   const submit = useMutation({
     mutationFn: body => api.post(`/stock/counts/${c.id}/submit`, body || {}),
-    onSuccess: out => { setMissing(null); qc.setQueryData(['stock', 'count', c.id], out); qc.invalidateQueries({ queryKey: ['stock'] }) },
-    onError: err => { if (err.body?.code === 'not_counted') setMissing(err.body.items || []) },
+    onSuccess: out => { setMissing(null); qc.setQueryData(cacheKey, out); qc.invalidateQueries({ queryKey: ['stock'] }) },
+    onError: err => { if (err.body?.code === 'not_counted') askAbout(err.body.items || []) },
   })
   const cancel = useMutation({
     mutationFn: () => api.post(`/stock/counts/${c.id}/cancel`, {}),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['stock'] }); onClose?.() },
+    onSuccess: () => { saver.forget(); qc.invalidateQueries({ queryKey: ['stock'] }); onClose?.() },
   })
-  // Every line still waiting or saving goes first, and the submit waits for their answers: a submit
-  // that got there first would leave a late line refused (409), dropped from the count or, on a full
-  // count, confirmed as zero. A line that didn't save stops the submit (its error is on the line).
+  const askAbout = items => { askedAt.current = Date.now(); setMissing(items) }
+  // Every line still waiting or saving goes first, and sending the count in waits for their answers:
+  // a count that got there first would leave a late line refused (409), dropped from the count or, on
+  // a full count, confirmed as zero. A line that didn't save stops it (its error is on the line).
   const linesSaved = async () => {
     setFlushing(true)
     try {
       const saved = await saver.flush()
-      setUnsaved(!saved)
+      setStopped(!saved)
       return saved
     } finally { setFlushing(false) }
   }
   // A full count asks about what nobody counted before it is sent (the API refuses with the same list,
   // 422 not_counted), by the same rule, notCounted(), over the lines as they are once saved.
-  const startSubmit = async () => {
+  const sendIn = async () => {
     if (!(await linesSaved())) return
-    if (c.kind === 'full') {
-      const now = qc.getQueryData(['stock', 'count', c.id]) || c
-      const left = notCounted([...c.areas.flatMap(a => a.item_ids), ...c.other], now.lines)
-      if (left.length) { setMissing(left.map(id => ({ id, name: c.items[id]?.name || 'An item' })).sort((a, b) => a.name.localeCompare(b.name))); return }
-    }
-    submit.mutate({})
+    const left = leftOut(c, (qc.getQueryData(cacheKey) || c).lines)
+    if (left.length) askAbout(left)
+    else submit.mutate({})
   }
-  const zeroAndSubmit = async () => {
+  const noneAndSend = async () => {
+    if (!answersNow(askedAt.current, Date.now())) return   // the second tap of a double tap on Send in
     if (!(await linesSaved())) { setMissing(null); return }
     submit.mutate({ all_zero: true })
   }
-  const progress = a => {
-    const n = a.item_ids.filter(id => counted.has(id)).length
-    return n + ' of ' + a.item_ids.length
-  }
+  const sending = submit.isPending || flushing
+  const saves = savesSay({ busy: saver.busy, failed: saver.failed, saved: c.lines.length })
+  const next = area && nextArea(c, area.id)
+  // One filled button: the next area while there is one, then sending the count in.
+  const lastStep = !area || (!next && !!area.done)
+  const facts = countName(c) + ' as at ' + when(c.counted_at) + (c.started_by ? ', started by ' + c.started_by : '') + '.'
+  const chip = (id, name, p, done) => (
+    <Btn key={id} aria-pressed={areaId === id} onClick={() => goTo(id)} data-testid="stock-count-area" data-area={name}
+      className={cn('whitespace-nowrap', areaId === id && pickedCls)}>
+      {done && <CheckCircle2 className="w-4 h-4" />}{id === 'other' ? NO_AREA : name}<span className="text-[13px] tabular-nums opacity-80">{p.done} of {p.of}</span>
+    </Btn>
+  )
   return (
-    <div className={cn('space-y-3', phone && canCount && 'pb-24')} data-testid="stock-count-sheet" data-count={c.id}>
-      <div className="rounded-xl border bg-background p-3 flex flex-wrap items-center gap-2">
-        <div className="flex-1 min-w-[12rem]">
-          <p className="text-sm font-semibold">{c.key_list_name ? 'Key items: ' + c.key_list_name : COUNT_KINDS[c.kind]?.label}</p>
-          <p className="text-xs text-muted-foreground">As at {when(c.counted_at)} · started by {c.started_by || 'someone'} · {counted.size} item{counted.size === 1 ? '' : 's'} counted</p>
-        </div>
-        <CountStatus status={c.status} />
-        {canCount && (
-          <span className="text-xs text-muted-foreground w-full" data-testid="stock-count-autosave">
-            Each line saves by itself as you type{saver.busy ? ': saving...' : '.'} {c.blind ? 'Blind count: what is expected stays hidden until it is submitted.' : ''}
-          </span>
-        )}
-      </div>
-      {!canCount && <ReadOnlyNotice what="this count" />}
+    <div className={cn('space-y-3', phone && canCount && 'pb-40')} data-testid="stock-count-sheet" data-count={c.id} ref={top}>
+      <StockHead says={facts}>{back}</StockHead>
+      {phone && <p className="text-sm text-muted-foreground">{facts}</p>}
+      {!canCount && phone && <ReadOnlyNotice what="this count" />}
       <LaterCountNote later={c.later_count} />
+      {c.blind && canCount && <Note tone="info" testid="stock-count-blind">Count what is there. What was expected shows once the count is sent in.</Note>}
 
-      {/* Areas: each with how many of its items are counted, and Done. */}
-      <div className="flex gap-2 overflow-x-auto pb-1" data-testid="stock-count-areas">
-        {c.areas.map(a => (
-          <button key={a.id} type="button" onClick={() => setAreaId(a.id)} data-testid="stock-count-area" data-area={a.name} aria-pressed={areaId === a.id}
-            className={cn('shrink-0 h-12 px-3 rounded-lg border text-sm inline-flex items-center gap-2 touch-manipulation',
-              areaId === a.id ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-            {a.done ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4 opacity-50" />}
-            {a.name}<span className="text-xs opacity-80">{progress(a)}</span>
-          </button>
-        ))}
-        {c.other.length > 0 && (
-          <button type="button" onClick={() => setAreaId('other')} aria-pressed={areaId === 'other'} data-testid="stock-count-area" data-area="other"
-            className={cn('shrink-0 h-12 px-3 rounded-lg border text-sm touch-manipulation', areaId === 'other' ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-            Not in an area <span className="text-xs opacity-80">{c.other.filter(id => counted.has(id)).length} of {c.other.length}</span>
-          </button>
-        )}
-        {c.areas.length > 0 && (
-          <button type="button" onClick={() => setAreaId('all')} aria-pressed={areaId === 'all'}
-            className={cn('shrink-0 h-12 px-3 rounded-lg border text-sm touch-manipulation', areaId === 'all' ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-            Everything
-          </button>
-        )}
-      </div>
-
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Find an item, or scan its barcode"
-            className={cn(inputCls, 'pl-9 h-12')} data-testid="stock-count-search" />
-          {search && (
-            <button type="button" onClick={() => setSearch('')} aria-label="Clear" className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center">
-              <X className="w-4 h-4" />
-            </button>
+      {/* How far it is, and whether everything typed is saved: always on screen. */}
+      <div className={cn('sticky z-10 bg-page py-2 space-y-1.5', phone ? 'top-0 -mx-3 px-3' : '-top-1')} data-testid="stock-count-progress">
+        <div className="flex items-center gap-3 min-h-[28px]">
+          <p className="flex-1 text-sm"><strong className="text-base tabular-nums">{progress.done} of {progress.of}</strong> counted</p>
+          {canCount && (
+            <span className={cn('text-sm inline-flex items-center gap-1', { late: 'text-red-700 font-semibold', done: 'text-emerald-700', busy: 'text-muted-foreground', none: 'text-muted-foreground' }[saves.tone])}
+              role="status" data-testid="stock-count-autosave" data-tone={saves.tone}>
+              {saves.tone === 'done' && <Check className="w-4 h-4" />}{saves.text}
+            </span>
           )}
+          {saver.failed > 0 && <Btn className="h-12" onClick={() => saver.flush()} data-testid="stock-count-retry">Try again</Btn>}
         </div>
-        {canScan() && (
-          <button type="button" className={cn(btn.outline, 'h-12 w-12 px-0')} aria-label="Scan a barcode" data-testid="stock-count-scan"
-            onClick={async () => { const code = await scanBarcode().catch(() => null); if (code) setSearch(code) }}>
-            <ScanLine className="w-4 h-4" />
-          </button>
-        )}
+        <div className="h-2 rounded-full bg-foreground/10 overflow-hidden" aria-hidden="true">
+          <div className="h-full rounded-full bg-emerald-600 transition-[width]" style={{ width: (progress.of ? Math.round(100 * progress.done / progress.of) : 0) + '%' }} />
+        </div>
       </div>
 
-      <div className="rounded-xl border bg-background divide-y" data-testid="stock-count-lines">
+      {c.areas.length > 0 && (
+        <div className={cn('flex gap-2', phone ? 'overflow-x-auto pb-1 -mx-3 px-3' : 'flex-wrap')} data-testid="stock-count-areas" ref={chips}>
+          {c.areas.map(a => chip(a.id, a.name, progress.areas[a.id], !!a.done))}
+          {c.other.length > 0 && chip('other', 'other', progress.other)}
+          <Btn aria-pressed={areaId === 'all'} onClick={() => goTo('all')} className={cn('whitespace-nowrap', areaId === 'all' && pickedCls)}>Everything</Btn>
+        </div>
+      )}
+      <FindBox value={search} onChange={setSearch} placeholder="Find an item, or scan its barcode" testid="stock-count-search" scanTestid="stock-count-scan" />
+
+      <div className="rounded-xl border bg-background divide-y" data-testid="stock-count-lines" data-count-lines="">
         {[...shown, ...elsewhere].map(item => {
           const k = keyOf(item.id, lineArea)
           const line = lineOf.get(k)
-          const entries = typed[k] ?? (line?.entries?.length ? line.entries.map(e => ({ qty: e.qty, unit: e.unit })) : null)
-          const st = saver.state[k]
-          const exp = c.blind ? undefined : expectedOf.get(item.id)
           const others = c.lines.filter(l => l.item_id === item.id && keyOf(l.item_id, l.area_id) !== k)
           return (
-            <div key={k} className={cn('px-3 py-3 flex flex-wrap gap-3', phone ? 'flex-col' : 'items-start')} data-testid="stock-count-line" data-item={item.name}>
-              <div className="flex-1 min-w-[10rem]">
-                <p className="text-sm font-medium">{item.name}{elsewhere.includes(item) && <span className="ml-2 text-[11px] text-muted-foreground">not on this sheet</span>}</p>
-                <p className="text-xs text-muted-foreground">
-                  {[item.code, exp !== undefined && exp !== null ? 'Expected ' + qty(exp, item.base_unit) : null,
-                    others.length ? 'Also counted: ' + others.map(o => qty(o.qty_base, item.base_unit) + (o.area_id ? ' in ' + (c.areas.find(a => a.id === o.area_id)?.name || 'another area') : '')).join(', ') : null,
-                    line?.counted_by ? 'by ' + line.counted_by : null].filter(Boolean).join(' · ')}
-                </p>
-                <p className="text-[11px] h-4" data-testid="stock-line-state" data-state={typeof st === 'string' ? st : st ? 'error' : ''}>
-                  {st === 'waiting' || st === 'saving' ? 'Saving...' : st === 'saved' ? <span className="text-emerald-700 inline-flex items-center gap-1"><Check className="w-3 h-3" />Saved</span> : st?.error ? <span className="text-red-700">{st.error}</span> : ''}
-                </p>
-              </div>
-              <EntriesEditor item={item} entries={entries} onChange={e => setEntries(item, e)} disabled={!canCount} />
-            </div>
+            <Line key={k} item={item} line={line} st={saver.state[k]} off={elsewhere.includes(item)} disabled={!canCount} areaName={areaName}
+              entries={saver.typed[k] ?? (line?.entries?.length ? line.entries.map(e => ({ qty: e.qty, unit: e.unit })) : null)}
+              expected={c.blind ? null : c.expected?.[item.id]}
+              others={others} has={!!line || others.some(l => countsIn(l, lineArea))}
+              onEntries={e => { if (canCount) saver.save(item.id, lineArea, e) }} onRetry={() => saver.flush()} />
           )
         })}
         {!shown.length && !elsewhere.length && (
-          <p className="p-4 text-sm text-muted-foreground">{search ? 'No item matches.' : areaId === 'other' ? 'Nothing here.' : 'No items in this area yet: add them on the Settings tab, or find one above.'}</p>
+          <p className="p-4 text-sm text-muted-foreground">{search ? 'No item matches.' : area ? 'No items are kept in this area yet. Find one above, or add them on the Stock page, Settings.' : 'Nothing here.'}</p>
         )}
       </div>
 
-      {canCount && <div className={cn('flex flex-wrap gap-2', phone && 'fixed bottom-0 inset-x-0 bg-background border-t p-3 z-20')}>
-        {area && (
-          <button type="button" className={cn(btn.outline, 'h-12')} disabled={areaDone.isPending}
-            onClick={() => areaDone.mutate({ id: area.id, done: !area.done })} data-testid="stock-count-area-done">
-            {area.done ? <><Circle className="w-4 h-4" />Not done yet</> : <><CheckCircle2 className="w-4 h-4" />{area.name} done</>}
-          </button>
-        )}
-        <span className="flex-1" />
-        {cancelling ? (
-          <span className="inline-flex gap-1">
-            <button type="button" className="h-12 px-3 rounded-lg bg-destructive text-destructive-foreground text-sm" onClick={() => cancel.mutate()} data-testid="stock-count-cancel-yes">Yes, cancel the count</button>
-            <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setCancelling(false)}>Keep it</button>
-          </span>
-        ) : (
-          <button type="button" className={cn(btn.ghost, 'h-12')} onClick={() => setCancelling(true)} data-testid="stock-count-cancel">Cancel count</button>
-        )}
-        <button type="button" className={cn(btn.primary, 'h-12')} disabled={submit.isPending || flushing} onClick={startSubmit} data-testid="stock-count-submit">
-          {(submit.isPending || flushing) && <Loader2 className="w-4 h-4 animate-spin" />}Submit the count
-        </button>
-      </div>}
-      {unsaved && <p className="text-sm text-red-700" data-testid="stock-count-unsaved">A line didn&apos;t save (its error is under it): put it right, then submit again.</p>}
-      {submit.error && submit.error.body?.code !== 'not_counted' && <ErrorNote error={submit.error} />}
-      <ErrorNote error={cancel.error || areaDone.error} />
+      {canCount && (
+        <>
+          <div className={cn('bg-background border-t flex flex-wrap items-center gap-2 z-20', phone ? 'fixed bottom-0 inset-x-0 px-3 pt-3' : 'sticky -bottom-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3')}
+            style={phone ? { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' } : undefined}>
+            {stopped && saver.failed > 0 && <p className="w-full text-sm text-red-700" role="alert" data-testid="stock-count-unsaved">Not sent in: {count(saver.failed, 'line')} didn&apos;t save. Check the connection and try again.</p>}
+            {submit.error && submit.error.body?.code !== 'not_counted' && <div className="w-full"><ErrorNote error={submit.error} /></div>}
+            {areaDone.error && <div className="w-full"><ErrorNote error={areaDone.error} /></div>}
+            {area && (
+              <Btn kind={lastStep || area.done ? 'plain' : 'main'} busy={areaDone.isPending} className={cn(phone && !area.done && 'flex-1 min-w-0 !shrink px-3')} data-testid="stock-count-area-done"
+                onClick={() => areaDone.mutate({ id: area.id, done: !area.done })}>
+                {area.done ? 'Not done yet' : next ? <><span className="truncate">Done, next: {next.name}</span><ArrowRight className="w-4 h-4 shrink-0" /></> : <><CheckCircle2 className="w-4 h-4 shrink-0" /><span className="truncate">{area.name} done</span></>}
+              </Btn>
+            )}
+            {area?.done && next && <Btn kind="main" onClick={() => goTo(next.id)} className={cn(phone && 'flex-1 min-w-0 !shrink px-3')}><span className="truncate">Next: {next.name}</span><ArrowRight className="w-4 h-4 shrink-0" /></Btn>}
+            <Btn kind={lastStep ? 'main' : 'plain'} busy={sending} className={cn(phone ? (area ? 'px-3' : 'flex-1') : 'ml-auto')} onClick={sendIn} data-testid="stock-count-submit">Send in the count</Btn>
+          </div>
+          {cancelling ? (
+            <Ask testid="stock-count-cancel" title="Cancel this count?" text="What has been counted so far is dropped. On hand stays as it is." yes="Yes, cancel the count" no="Keep it"
+              busy={cancel.isPending} error={cancel.error} onYes={() => cancel.mutate()} onNo={() => setCancelling(false)} />
+          ) : (
+            <Btn kind="quiet" className="text-muted-foreground" onClick={() => setCancelling(true)} data-testid="stock-count-cancel">Cancel this count</Btn>
+          )}
+        </>
+      )}
 
       {missing && (
-        <Modal title="Not counted yet" onClose={() => setMissing(null)}
+        <Modal title={missing.length === 1 ? '1 item has no count' : missing.length + ' items have no count'} onClose={() => setMissing(null)} dirty={false}
           footer={<>
-            <button type="button" className={cn(btn.primary, 'h-12')} disabled={submit.isPending || flushing} onClick={zeroAndSubmit} data-testid="stock-count-zero-all">
-              Confirm all {missing.length} as zero and submit
-            </button>
-            <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setMissing(null)}>Go back and count</button>
+            <Btn kind="main" busy={sending} onClick={noneAndSend} data-testid="stock-count-zero-all">{missing.length === 1 ? 'There is none. Send it in' : 'There is none of these. Send it in'}</Btn>
+            <Btn onClick={() => setMissing(null)}>Go back and count</Btn>
           </>}>
-          <p className="text-sm">A full count covers every item at the venue. These have no count: is there none of each?</p>
-          <ul className="text-sm divide-y rounded-lg border" data-testid="stock-count-missing">
-            {missing.map(i => <li key={i.id} className="px-3 py-2">{i.name}</li>)}
+          <p className="text-sm">A full count covers everything at the venue. Is there really none of {missing.length === 1 ? 'this' : 'these'}? If so, {missing.length === 1 ? 'it is' : 'they are'} counted as zero.</p>
+          <ul className="text-sm divide-y rounded-xl border" data-testid="stock-count-missing">
+            {missing.map(i => <li key={i.id} className="px-3 py-2.5">{i.name}</li>)}
           </ul>
+          <ErrorNote error={submit.error?.body?.code === 'not_counted' ? null : submit.error} />
         </Modal>
       )}
     </div>

@@ -123,7 +123,7 @@ test('soldState: costed, or how to fix it (link, recipe, option rule, map); serv
   const cheesy = s('d-cheesy')
   assert.equal(cheesy.state, 'uncosted')
   assert.deepEqual(cheesy.fixes.map(f => [f.kind, f.option_id]), [['option', 'o-cheese']])
-  assert.match(cheesy.fixes[0].text, /Extras: Cheese needs a rule/)
+  assert.match(cheesy.fixes[0].text, /Extras: Cheese: it isn't said what it does/)
   assert.deepEqual(optionGaps(ctx().dishes.get('d-cheesy'), ctx()).map(o => o.option_id), ['o-cheese'])
   const ruled = soldState({ dish_id: 'd-cheesy', venue_id: V }, ctx({ rules: [{ id: 'r1', option_id: 'o-cheese', dish_id: null, option_label: null, action: 'add', item_id: 'cheddar', qty: 30, unit: 'g' }] }))
   assert.equal(ruled.state, 'costed', 'given a rule, it is costed')

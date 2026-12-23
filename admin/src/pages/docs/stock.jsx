@@ -128,10 +128,13 @@ export function Section() {
       <InfoBox>
         The count sheet saves each line as it is typed (debounced, about a second) instead of a Save button: the one
         place Standard Design Rule 5 gives way, so two people can count two areas at once and a sleeping phone loses
-        nothing. The sheet fetches the count every few seconds while it is a draft. Submit (and Confirm all as zero)
-        awaits <Mono>useLineSaver().flush()</Mono>, which sends what is waiting and resolves once every line sent or
-        saving has its answer; a failed line stops the submit. The sheet is read only (ReadOnlyNotice) when the
-        count&apos;s <Mono>can_count</Mono> is false.
+        nothing. The sheet fetches the count every few seconds while it is a draft. <Mono>useLineSaver()</Mono>{' '}
+        (<Mono>components/stock/lineSaver.js</Mono>) sends one line&apos;s saves one after the other, so the last typed
+        is what stays; cancels a fetch of the count that was asked for before a line was saved; shows the
+        server&apos;s line again once it holds what was typed; and keeps a line that failed in memory
+        (<Mono>UNSAVED</Mono>, for the life of the app), sent again on <Mono>online</Mono>, Try again and before a
+        submit. Sending the count in awaits <Mono>flush()</Mono>, true only when no line is waiting, saving or
+        failed. The sheet is read only when the count&apos;s <Mono>can_count</Mono> is false.
       </InfoBox>
       <H3>Waste (phase 4b, migration 308)</H3>
       <P>
@@ -248,16 +251,27 @@ export function Section() {
       </InfoBox>
       <H3>Admin</H3>
       <P>
-        <Mono>pages/Stock.jsx</Mono> (lazy; <Mono>?venue= &amp;tab= &amp;count= &amp;item= &amp;transfer=</Mono>) with lazy
-        tabs in <Mono>components/stock/</Mono>: <Mono>Waste.jsx</Mono> (<Mono>WasteList</Mono>, <Mono>useWasteDay</Mono>,
-        the week&apos;s summary), <Mono>WasteForm.jsx</Mono> (<Mono>useWastePickers</Mono>; the preview as a query, the
-        photo by <Mono>photoCapture()</Mono> after the save), <Mono>Transfers.jsx</Mono> (send, <Mono>Receive</Mono>,
-        cancel asked twice; receive only on the receiving venue&apos;s page, cancel on the sender&apos;s),{' '}
-        <Mono>StockSettings.jsx</Mono>&apos;s <Mono>WasteReasonsCard</Mono> (<Mono>SortableRows</Mono>),{' '}
+        <Mono>pages/Stock.jsx</Mono> (lazy; <Mono>?venue= &amp;tab= &amp;count= &amp;item= &amp;transfer= &amp;date= &amp;waste=
+        &amp;period=</Mono>; <Mono>inRole(&apos;stock&apos;)</Mono>) with lazy tabs in <Mono>components/stock/</Mono>. The
+        open tab puts its sentence and its tools in the page&apos;s header with <Mono>StockHead</Mono>{' '}
+        (<Mono>shared.jsx</Mono>, a portal; nothing on the phone); the words are <Mono>stockWords.js</Mono> (pure, read
+        by <Mono>api/test/stock-page-words.test.mjs</Mono>): each tab&apos;s sentence, <Mono>stockToDo()</Mono> (To do
+        first), <Mono>countProgress()</Mono>, <Mono>nextArea()</Mono>, <Mono>reviewParts()</Mono>. Tabs:{' '}
+        <Mono>Waste.jsx</Mono> (<Mono>WasteList</Mono>, the week&apos;s summary), <Mono>WasteForm.jsx</Mono>{' '}
+        (<Mono>useWastePickers</Mono>; what was wasted this week to tap; the preview as a query without the note; the
+        photo by <Mono>photoCapture()</Mono> after the save), <Mono>Transfers.jsx</Mono> (windows to send, change and
+        receive; receive only on the receiving venue&apos;s page, cancel on the sender&apos;s),{' '}
         <Mono>OnHand.jsx</Mono>, <Mono>ItemHistory.jsx</Mono>, <Mono>Counts.jsx</Mono> (<Mono>StartCount</Mono>,{' '}
-        <Mono>useCounts</Mono>), <Mono>CountSheet.jsx</Mono> (<Mono>useLineSaver()</Mono>), <Mono>CountReview.jsx</Mono>,{' '}
-        <Mono>Adjustments.jsx</Mono>, <Mono>StockSettings.jsx</Mono>; <Mono>shared.jsx</Mono> (<Mono>EntriesEditor</Mono>,{' '}
-        <Mono>useStockMeta</Mono>, <Mono>useStockList</Mono>). Phone: <Mono>pages/mobile/MobileStockCount.jsx</Mono>{' '}
+        <Mono>CountRow</Mono>), <Mono>CountSheet.jsx</Mono>, <Mono>CountReview.jsx</Mono>, <Mono>Usage.jsx</Mono>,{' '}
+        <Mono>Variance.jsx</Mono>, <Mono>Adjustments.jsx</Mono> and <Mono>StockSettings.jsx</Mono> (six parts, one at a
+        time: <Mono>Areas</Mono>, <Mono>KeyLists</Mono>, <Mono>CountDays</Mono>, <Mono>CountingRules</Mono>,{' '}
+        <Mono>WasteReasons</Mono>, and <Mono>VarianceBand</Mono>, <Mono>Pars</Mono> and <Mono>Buffer</Mono> together).
+        A settings part keeps only what was changed over the saved copy (<Mono>useEdits()</Mono>).{' '}
+        <Mono>PUT /venues/:id/settings</Mono> is whole (<Mono>rota</Mono> and <Mono>par_mode</Mono>): Count days and
+        Pars each send the other as it is saved. <Mono>shared.jsx</Mono> also has the queries (<Mono>useStockMeta</Mono>,{' '}
+        <Mono>useStockList</Mono>, <Mono>useCounts</Mono>, <Mono>useTransfers</Mono>, <Mono>useWasteDay</Mono>),{' '}
+        <Mono>EntriesEditor</Mono>, <Mono>QtyUnit</Mono>, <Mono>ItemFinder</Mono> and <Mono>HowItWorks</Mono>. Phone:{' '}
+        <Mono>pages/mobile/MobileStockCount.jsx</Mono>{' '}
         and the Stock count tile (<Mono>mobile/registry.js</Mono>, areas <Mono>stock</Mono>);{' '}
         <Mono>pages/mobile/MobileStockWaste.jsx</Mono> and its Waste tile (phase 4b). The Inventory page&apos;s{' '}
         <Mono>?tab=stock</Mono> links to <Mono>/stock</Mono>. Test ids: <Mono>stock-row</Mono>,{' '}
@@ -269,7 +283,10 @@ export function Section() {
         <Mono>waste-row</Mono> (<Mono>data-kind</Mono> logged | till_void), <Mono>waste-undo</Mono>,{' '}
         <Mono>waste-confirm</Mono>, <Mono>transfer-row</Mono> (<Mono>data-status</Mono>), <Mono>transfer-open-receive</Mono>,{' '}
         <Mono>transfer-receive-qty</Mono>, <Mono>transfer-send-save</Mono>, <Mono>transfer-cancel</Mono>,{' '}
-        <Mono>waste-reason-row</Mono>.
+        <Mono>waste-reason-row</Mono>; <Mono>stock-says</Mono> (the sentence), <Mono>stock-to-do-row</Mono>,{' '}
+        <Mono>stock-count-autosave</Mono> (<Mono>data-tone</Mono>), <Mono>stock-line-state</Mono> (<Mono>data-state</Mono>),{' '}
+        <Mono>stock-count-retry</Mono>, <Mono>transfer-new</Mono>, <Mono>stock-adjust-new</Mono>,{' '}
+        <Mono>stock-settings-parts</Mono>, <Mono>stock-par-mode-save</Mono>.
       </P>
       <H3>Today, Pepper, reports</H3>
       <P>
@@ -612,7 +629,8 @@ export function Section() {
         <Mono>supply_order_suggestions</Mono> (see Purchasing; migration 320&apos;s columns moved there).
       </P>
       <P>
-        Admin: the Stock page&apos;s Settings <Mono>BufferCard</Mono> (<Mono>components/stock/StockSettings.jsx</Mono>);
+        Admin: the Stock page&apos;s Settings, Limits and orders, <Mono>Buffer</Mono>{' '}
+        (<Mono>components/stock/StockSettings.jsx</Mono>);
         the order form&apos;s Suggest is purchasing&apos;s <Mono>components/purchasing/suggest.jsx</Mono>. Pepper{' '}
         <Mono>suggested_order</Mono> (read, <Mono>ai/tools/stock.js</Mono>: venue and supplier by name, the route&apos;s
         figures and words, no ids; its par for an item with no history is the highest on the venue&apos;s lists, the order

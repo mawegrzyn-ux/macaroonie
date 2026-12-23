@@ -110,11 +110,15 @@ export function Section() {
       <H3>Admin</H3>
       <P>
         <Mono>pages/Recipes.jsx</Mono> (lazy, <Mono>admin/src/routes/recipes.jsx</Mono>; address{' '}
-        <Mono>?recipe= &amp;venue= &amp;basis=</Mono>, and <Mono>?q=</Mono> to start the list&apos;s search), <Mono>components/recipes/RecipeEditor.jsx</Mono> (the lines,
-        details and method cards, each with its own Save sending the whole recipe through <Mono>saveBody()</Mono>;
-        the live cost from <Mono>POST /preview</Mono> 350 ms after a change; <Mono>CostCard</Mono>,{' '}
-        <Mono>UsedCard</Mono>), <Mono>components/recipes/shared.jsx</Mono> (<Mono>CostAt</Mono>, badges,{' '}
-        <Mono>usePickers()</Mono>). Menu record <Mono>shared/nav/recipes.js</Mono>; migration 301 put the link after
+        <Mono>?recipe= &amp;venue= &amp;basis=</Mono>, <Mono>?q=</Mono> to start the list&apos;s search and <Mono>?fix=1</Mono> for What to fix),
+        behind <Mono>inRole(&apos;recipes&apos;)</Mono>. Each view draws itself in a <Mono>Frame</Mono> (the page&apos;s header and scroller);
+        Dishes, Options and Allergens sit in <Mono>PartFrame</Mono> and say what its header says with <Mono>usePageHead()</Mono>. The page asks
+        before any move out of a part that holds work not saved. <Mono>components/recipes/RecipeEditor.jsx</Mono> (<Mono>Details</Mono> under What it makes,{' '}
+        <Mono>Ingredients</Mono> and <Mono>Method</Mono>, each with its own Save sending the whole recipe through <Mono>saveBody()</Mono>;
+        the live cost from <Mono>POST /preview</Mono> 350 ms after a change, not asked for while something typed can&apos;t be saved; <Mono>Costs</Mono>,{' '}
+        <Mono>Used</Mono>, <Mono>More</Mono>), <Mono>components/recipes/shared.jsx</Mono> (<Mono>Frame</Mono>, <Mono>Fold</Mono>, <Mono>VenuePick</Mono>,{' '}
+        <Mono>BasisPick</Mono>, badges, <Mono>usePickers()</Mono>) and <Mono>components/recipes/recipeWords.js</Mono> (the page&apos;s sentences and what
+        stops a save, no React; test <Mono>recipes-page-words.test.mjs</Mono>). Menu record <Mono>shared/nav/recipes.js</Mono>; migration 301 put the link after
         Purchasing in saved menus.
       </P>
       <H3>Reports and Pepper</H3>
@@ -215,12 +219,17 @@ export function Section() {
       <H3>Phase 2 admin, reports and Pepper</H3>
       <P>
         <Mono>pages/Recipes.jsx</Mono> tabs <Mono>?tab=dishes</Mono> (<Mono>components/recipes/DishList.jsx</Mono>;{' '}
-        <Mono>?dish=</Mono> opens <Mono>DishMatrix.jsx</Mono>, a grid inside its card from 640 px and a list per venue
-        below) and <Mono>?tab=options</Mono> (<Mono>OptionRules.jsx</Mono>: <Mono>OptionList</Mono>,{' '}
-        <Mono>OptionEditor</Mono>, <Mono>RuleForm</Mono>, <Mono>RuleModal</Mono>); the editor&apos;s{' '}
-        <Mono>MenusCard</Mono> (Used on menus, Link a dish). <Mono>pages/MenuMargins.jsx</Mono> (<Mono>/menu-margins</Mono>,
-        lazy; <Mono>?menu= &amp;venue= &amp;stream= &amp;type= &amp;version= &amp;dish=</Mono>; CSV made in the page from the
-        rows). Reports: <Mono>recipes.links</Mono> (module recipes) and <Mono>recipes.margins</Mono> (the work{' '}
+        <Mono>PickRecipe</Mono> writes the dish&apos;s first cell; <Mono>?dish=</Mono> opens <Mono>DishMatrix.jsx</Mono>: the
+        places with a recipe of their own as a list, <Mono>matrixPlaces()</Mono>, then the grid, a list per venue
+        below 640 px) and <Mono>?tab=options</Mono> (<Mono>OptionRules.jsx</Mono>: <Mono>OptionList</Mono>,{' '}
+        <Mono>OptionEditor</Mono>, <Mono>RuleForm</Mono>, <Mono>RuleModal</Mono>); their header and sentences are{' '}
+        <Mono>usePageHead()</Mono> and <Mono>marginWords.js</Mono> (test <Mono>api/test/recipes-margin-words.test.mjs</Mono>); the editor&apos;s{' '}
+        <Mono>Used</Mono> (Where it is used, Link a dish). <Mono>pages/MenuMargins.jsx</Mono> (<Mono>/menu-margins</Mono>,
+        lazy; <Mono>?menu= &amp;venue= &amp;stream= &amp;type= &amp;version= &amp;basis= &amp;dish=</Mono>, one venue for Margins, Sold and
+        Engineering, <Mono>venue=all</Mono> and <Mono>type=any</Mono> for no pick; the cost targets are{' '}
+        <Mono>?targets=1</Mono>, <Mono>components/recipes/CostTargets.jsx</Mono>; the table and figures are drawn with{' '}
+        <Mono>marginParts.jsx</Mono>; CSV made in the page from the rows; a dish&apos;s steps,{' '}
+        <Mono>GET /api/recipe-links/dishes/:dishId/cost</Mono>, take no basis: they are always at standard prices). Reports: <Mono>recipes.links</Mono> (module recipes) and <Mono>recipes.margins</Mono> (the work{' '}
         <Mono>dish_margins</Mono>: each live menu dish at each venue and active order type by <Mono>menuMargins()</Mono>;
         module costing; a row opens <Mono>/menu-margins</Mono> at its menu, venue and order type), starters Dishes
         over the target cost % and Dishes with no recipe. Pepper: <Mono>dish_cost</Mono> (Recipes or Costing view:
@@ -295,7 +304,8 @@ export function Section() {
         <Mono>items</Mono>, still filtered by <Mono>countsInRecon()</Mono>).
       </P>
       <P>
-        Admin: <Mono>components/recipes/Coverage.jsx</Mono> (<Mono>CoverageCard</Mono> on the Recipes tab),{' '}
+        Admin: <Mono>components/recipes/Coverage.jsx</Mono> (<Mono>useCoverage()</Mono> for the page&apos;s sentence, <Mono>WhatToFix</Mono> at{' '}
+        <Mono>?fix=1</Mono>),{' '}
         <Mono>RecipeReader.jsx</Mono> (lazy, <Mono>?read=1</Mono>: files, <Mono>photoCapture()</Mono> on phones,
         pasted text; the review with <Mono>draftsBody()</Mono>), <Mono>RecipeEditor.jsx</Mono> <Mono>NewForDish</Mono>{' '}
         (<Mono>?recipe=new&amp;for_dish=</Mono>), Make a recipe for this dish on <Mono>DishList.jsx</Mono> and{' '}
@@ -327,7 +337,7 @@ export function Section() {
         <Mono>whyCostChanged()</Mono> costs then on the recipes then (<Mono>later: &apos;first&apos;</Mono>) and the menu
         live then (<Mono>loadMenuVersions(..., {'{ at }'})</Mono>): <Mono>from_recipes</Mono>, <Mono>from_prices</Mono>,{' '}
         <Mono>price_then_pence</Mono>, <Mono>on_menu_then</Mono>, <Mono>recipes_changed[].changes</Mono>,{' '}
-        <Mono>recipes_no_history</Mono>. Admin: <Mono>components/recipes/History.jsx</Mono> (lazy, loaded on a tap; test
+        <Mono>recipes_no_history</Mono>. Admin: <Mono>components/recipes/History.jsx</Mono> (lazy, read once it is opened; test
         ids <Mono>recipe-history*</Mono>, <Mono>recipe-version*</Mono>).
       </P>
       <P>
@@ -354,9 +364,9 @@ export function Section() {
         <Mono>LEFT_OUT_START</Mono> in <Mono>services/recipeReadAi.js</Mono>; <Mono>GET /api/recipes/:id/left-out</Mono>{' '}
         (Recipes view) and <Mono>POST /api/recipes/:id/left-out</Mono> (Recipes manage, <Mono>{'{ words, item_id | sub_recipe_id, qty, unit }'}</Mono>:
         the line added and the words taken out of the notes in one transaction; 409 <Mono>changed</Mono> when the words are
-        gone), the editor&apos;s <Mono>LeftOutCard</Mono> (inventory.recipe-notes-lines). Units without a size:{' '}
+        gone), the editor&apos;s <Mono>LeftOut</Mono> (inventory.recipe-notes-lines). Units without a size:{' '}
         <Mono>missingSizes()</Mono> in <Mono>shared/costing.js</Mono>, <Mono>GET /api/recipes/missing-sizes</Mono>,{' '}
-        <Mono>components/recipes/MissingSizes.jsx</Mono> (saves through <Mono>POST /api/inventory/items/:id/units</Mono>); the
+        <Mono>components/recipes/MissingSizes.jsx</Mono> (on What to fix; saves through <Mono>POST /api/inventory/items/:id/units</Mono>); the
         inventory import&apos;s <Mono>Yield %</Mono> and <Mono>Energy kcal</Mono> columns (<Mono>itemSizes()</Mono>,{' '}
         <Mono>sizesToSet()</Mono>, <Mono>sizes_set</Mono>; energy changed calls <Mono>allergensChanged()</Mono> kind item);
         Pepper&apos;s <Mono>update_inventory_item</Mono> takes <Mono>kcal</Mono>, <Mono>kcal_source</Mono> and{' '}

@@ -188,7 +188,7 @@ test('links at every scope, and the closest one is used, as taxFor picks a tax r
   // The options with no rule yet, as dishCost() costs them (optionDefault()): an addition is a gap, a modification changes nothing.
   const states = Object.fromEntries(m.options.map(o => [o.label, o.state]))
   assert.deepEqual(states, { Cheese: 'gap', Bacon: 'gap', 'Oat milk': 'gap', Large: 'default' })
-  assert.equal(m.options.find(o => o.label === 'Large').default_text, 'Changes nothing until it has a rule')
+  assert.equal(m.options.find(o => o.label === 'Large').default_text, 'Changes nothing until it is said what it does')
   // The recipe's own dishes: the editor's Used on menus card.
   const used = await ok(owner.get('/api/recipe-links/recipes/' + burgerToGo.id))
   assert.deepEqual(used.links.map(l => [l.dish_name, l.where, l.menu]), [['Burger', 'Take out at every venue', 'Lunch']])

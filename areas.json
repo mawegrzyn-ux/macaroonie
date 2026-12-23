@@ -1251,6 +1251,8 @@
   },
   "recipes": {
    "paths": [
+    "api/test/recipes-margin-words.test.mjs",
+    "api/test/recipes-page-words.test.mjs",
     "admin/src/components/recipes/**",
     "admin/src/pages/MenuMargins.jsx",
     "admin/src/pages/Recipes.jsx",

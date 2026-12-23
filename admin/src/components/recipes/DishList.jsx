@@ -4,149 +4,209 @@
 // group's menus (as they are being edited) with the recipe it uses by
 // default, how many venues, streams or order types use another, and whether
 // that recipe can be costed. Filter by menu or show only dishes with no
-// recipe. A dish with no recipe is matched to recipes by product code, then
+// recipe; those can have one picked here (the dish's link for every venue) or
+// made. A dish with no recipe is matched to recipes by product code, then
 // name (matchThing() in shared/itemMatch.js, on the server), and goods whose
 // barcode is a stock item's are offered a one-line recipe of it: both come
-// as a list to review (untick what is wrong) and then Save. Links whose dish
+// as a list to review (untick what is wrong) and then link. Links whose dish
 // is on no menu any more are listed at the end; the nightly sweep deletes
-// them after 30 days. Tapping a dish opens its matrix. API: routes/recipeLinks.js.
+// them after 30 days. Tapping a dish opens where it uses which recipe
+// (DishMatrix.jsx). The words are marginWords.js. API: routes/recipeLinks.js.
 
 import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Search, Link2, Package, Check, Plus } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ChevronRight, Link2, Package, Plus, Search, UtensilsCrossed } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { inputCls, ErrorNote, ConfirmDelete, Modal, Segmented } from '@/components/staff/shared'
-import { Card, btn } from '@/components/purchasing/shared'
-import { CoverageBadge, penceText } from './shared'
+import { Btn, Check, Chip, ConfirmDelete, EmptyPage, ErrorNote, Modal, Pick, btnCls, inputCls } from '@/components/kit'
+import { CoverageBadge, Fold, SearchPick, Waiting, penceText, rowCls, usePageHead, usePickers } from './shared'
+import { dayText, dishesSays } from './marginWords'
 
-const COVER_WORDS = { unlinked: 'No recipe', deal: 'Meal deal', not_needed: 'Service', some: 'Some places only' }
 const KIND_WORDS = { deal: 'Meal deal', goods: 'Goods', service: 'Service' }
+const canHaveRecipe = d => d.kind === 'dish' || d.kind === 'goods'
 
-function DishCoverage({ coverage }) {
-  if (['full', 'partial', 'none'].includes(coverage)) return <CoverageBadge coverage={coverage} />
+function DishCoverage({ d }) {
+  if (['full', 'partial', 'none'].includes(d.coverage)) return <CoverageBadge coverage={d.coverage} />
+  const words = { unlinked: 'No recipe yet', deal: 'Meal deal', not_needed: 'Needs no recipe', some: 'Only in some places' }
   return (
-    <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap',
-      coverage === 'unlinked' ? 'bg-amber-50 text-amber-900 border-amber-200' : 'bg-muted text-muted-foreground border-border')} data-coverage={coverage}>
-      {COVER_WORDS[coverage] || coverage}
+    <span className="inline-flex" data-coverage={d.coverage}>
+      <Chip tone={d.coverage === 'unlinked' || d.coverage === 'some' ? 'due' : 'plain'}>{words[d.coverage] || d.coverage}</Chip>
     </span>
   )
+}
+
+/** What a dish's row says of its recipe. */
+function recipeWords(d) {
+  if (d.kind === 'deal') return 'Costs what the dishes in it cost'
+  if (d.default) return d.default.recipe_name + (d.overrides > 0 ? ', and another in ' + d.overrides + (d.overrides === 1 ? ' place' : ' places') : '')
+  if (d.coverage === 'some') return 'A recipe in ' + d.overrides + (d.overrides === 1 ? ' place' : ' places') + ' only'
+  if (d.suggestion) return 'Looks like ' + d.suggestion.recipe_name
+  if (d.goods_item) return 'Looks like the stock item ' + d.goods_item.name
+  return null
 }
 
 export function DishList({ onOpen, onMake, canManage, startQ = '' }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data, isLoading, error } = useQuery({ queryKey: ['recipe-dishes'], queryFn: () => api.get('/recipe-links/dishes') })
+  usePageHead({ says: data ? dishesSays(data) : null })
   const [menuId, setMenuId] = useState('')
   const [only, setOnly] = useState('all')
   // ?q= starts the search (Pepper's link to a dish, by its name).
   const [q, setQ] = useState(startQ)
   const [review, setReview] = useState(null)
-  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const rows = useMemo(() => (data?.dishes || [])
-    .filter(d => !menuId || d.menu_id === menuId)
-    .filter(d => only === 'all' || d.coverage === 'unlinked')
-    .filter(d => words.every(w => [d.name, d.section, d.menu, d.sku, d.default?.recipe_name].some(x => (x || '').toLowerCase().includes(w)))),
-  [data, menuId, only, q])
+  const [picking, setPicking] = useState(null)
+  const rows = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return (data?.dishes || [])
+      .filter(d => !menuId || d.menu_id === menuId)
+      .filter(d => only === 'all' || d.coverage === 'unlinked')
+      .filter(d => words.every(w => [d.name, d.section, d.menu, d.sku, d.default?.recipe_name].some(x => (x || '').toLowerCase().includes(w))))
+  }, [data, menuId, only, q])
   const forget = useMutation({
     mutationFn: id => api.delete('/recipe-links/links/' + id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['recipe-dishes'] }),
   })
-  if (isLoading) return <div className="py-12 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>
+  if (isLoading) return <Waiting />
   if (error) return <ErrorNote error={error} />
   const suggested = data.dishes.filter(d => d.suggestion)
   const goods = data.dishes.filter(d => d.goods_item)
   const edit = canManage && data.can.manage
+  if (!data.dishes.length && !data.missing.length) {
+    return (
+      <EmptyPage icon={UtensilsCrossed} title="No dishes yet" text="Dishes are made on the Menus page. Each one then gets its recipe here.">
+        <Link to="/menus" className={btnCls('main')}>Go to Menus</Link>
+      </EmptyPage>
+    )
+  }
   return (
     <div className="space-y-4" data-testid="dish-list">
-      <p className="text-sm text-muted-foreground">
-        Link each dish on your menus to its recipe. A venue, a revenue stream or an order type (takeaway, delivery) can use another
-        recipe or a variation: open the dish to set them.
-      </p>
       {edit && (suggested.length > 0 || goods.length > 0) && (
-        <div className="flex flex-wrap gap-2">
+        <div className="rounded-xl bg-muted px-4 py-3 flex flex-wrap items-center gap-3">
+          <p className="flex-1 min-w-[14rem] text-sm">
+            {suggested.length > 0 && <span className="font-semibold">{suggested.length} {suggested.length === 1 ? 'dish looks' : 'dishes look'} like a recipe you have. </span>}
+            {goods.length > 0 && <span className="font-semibold">{goods.length} {goods.length === 1 ? 'is a stock item' : 'are stock items'} sold as bought. </span>}
+            You check the list before anything is linked.
+          </p>
           {suggested.length > 0 && (
-            <button type="button" className={cn(btn.primary, 'h-12')} onClick={() => setReview('recipes')} data-testid="dish-bulk-open">
-              <Link2 className="w-4 h-4" />Link {suggested.length} {suggested.length === 1 ? 'dish' : 'dishes'} to their recipes
-            </button>
+            <Btn kind="main" onClick={() => setReview('recipes')} data-testid="dish-bulk-open">
+              <Link2 className="w-4 h-4" />Link {suggested.length} {suggested.length === 1 ? 'dish to its recipe' : 'dishes to their recipes'}
+            </Btn>
           )}
           {goods.length > 0 && (
-            <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setReview('goods')} data-testid="dish-goods-open">
-              <Package className="w-4 h-4" />Link {goods.length} goods to their stock items
-            </button>
+            <Btn onClick={() => setReview('goods')} data-testid="dish-goods-open">
+              <Package className="w-4 h-4" />Link {goods.length} to {goods.length === 1 ? 'its stock item' : 'their stock items'}
+            </Btn>
           )}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative flex-1 min-w-[14rem]">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input className={cn(inputCls, 'h-12 pl-9')} value={q} onChange={e => setQ(e.target.value)} placeholder="Search dishes, sections, recipes"
+          <input className={cn(inputCls, 'pl-9')} value={q} onChange={e => setQ(e.target.value)} placeholder="Search dishes, sections, recipes"
             aria-label="Search dishes" data-testid="dish-search" />
         </label>
-        <select className={cn(inputCls, 'h-12 w-56')} value={menuId} onChange={e => setMenuId(e.target.value)} aria-label="Menu" data-testid="dish-menu">
-          <option value="">Every menu</option>
-          {data.menus.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
-        <Segmented value={only} onChange={setOnly} options={[{ value: 'all', label: 'All' }, { value: 'unlinked', label: 'No recipe (' + data.counts.unlinked + ')' }]}
-          className="[&>button]:h-12" testid="dish-only" />
+        <Pick value={menuId} onChange={setMenuId} label="Menu" className="max-w-[16rem]" data-testid="dish-menu"
+          options={[{ value: '', label: 'Every menu' }, ...data.menus.map(m => ({ value: m.id, label: m.name }))]} />
+        <Pick value={only} onChange={setOnly} label="With a recipe or without" data-testid="dish-only"
+          options={[{ value: 'all', label: 'Every dish (' + data.counts.dishes + ')' }, { value: 'unlinked', label: 'No recipe yet (' + data.counts.unlinked + ')' }]} />
       </div>
-      <Card title={rows.length + (rows.length === 1 ? ' dish' : ' dishes')} bodyClass="p-0">
-        {!rows.length ? (
-          <p className="p-4 text-sm text-muted-foreground">{data.dishes.length ? 'Nothing matches.' : 'No dishes yet: they are made on the Menus page.'}</p>
-        ) : (
-          <ul className="divide-y" data-testid="dish-rows">
-            {rows.map(d => (
-              <li key={d.id} className="flex flex-wrap items-center">
-                <button type="button" onClick={() => onOpen(d.id)} data-testid="dish-row" data-name={d.name}
-                  className="flex-1 min-w-[16rem] text-left px-4 py-3 min-h-[56px] flex flex-wrap items-center gap-x-3 gap-y-1 hover:bg-muted/50 touch-manipulation">
+      {!rows.length ? (
+        <p className="text-sm text-muted-foreground py-4">{only === 'unlinked' && !q.trim() ? 'Every dish here has its recipe.' : 'No dish matches.'}</p>
+      ) : (
+        <ul className="rounded-xl border divide-y overflow-hidden" data-testid="dish-rows">
+          {rows.map(d => {
+            const bare = d.coverage === 'unlinked' && canHaveRecipe(d)
+            const says = recipeWords(d)
+            return (
+              <li key={d.id} className="flex flex-wrap items-center bg-background">
+                {/* kit-ok: the whole row is one tap target */}
+                <button type="button" onClick={() => onOpen(d.id)} data-testid="dish-row" data-name={d.name} className={cn(rowCls, 'flex-1 min-w-[18rem] flex-wrap gap-y-1')}>
                   <span className="flex-1 min-w-[12rem]">
-                    <span className="font-medium">{d.name}</span>
-                    {KIND_WORDS[d.kind] && <span className="ml-2 text-xs rounded-full bg-muted px-2 py-0.5">{KIND_WORDS[d.kind]}</span>}
-                    <span className="block text-xs text-muted-foreground mt-0.5">
-                      {[d.menu, d.section, d.price_pence != null ? penceText(d.price_pence) : null].filter(Boolean).join(' · ')}
+                    <span className="block font-semibold">{d.name}</span>
+                    <span className="block text-sm text-muted-foreground">
+                      {[d.menu, d.section, KIND_WORDS[d.kind], d.price_pence != null ? penceText(d.price_pence) : null].filter(Boolean).join(', ')}
                     </span>
                   </span>
-                  <span className="w-56 max-w-full text-sm">
-                    {d.default ? <span className="font-medium">{d.default.recipe_name}</span>
-                      : d.suggestion ? <span className="text-xs text-muted-foreground">Matches {d.suggestion.recipe_name}</span>
-                        : d.goods_item ? <span className="text-xs text-muted-foreground">Stock item {d.goods_item.name}</span> : null}
-                    {d.overrides > 0 && <span className="block text-xs text-muted-foreground">+{d.overrides} {d.overrides === 1 ? 'other place' : 'other places'}</span>}
-                  </span>
-                  <DishCoverage coverage={d.coverage} />
+                  {says && <span className="w-64 max-w-full text-sm">{says}</span>}
+                  <DishCoverage d={d} />
+                  {!(edit && bare) && <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
                 </button>
-                {edit && onMake && d.coverage === 'unlinked' && (d.kind === 'dish' || d.kind === 'goods') && !d.suggestion && !d.goods_item && (
-                  <button type="button" className={cn(btn.outline, 'h-12 mx-4 my-2')} onClick={() => onMake(d.id)} data-testid="dish-make-recipe">
-                    <Plus className="w-4 h-4" />Make a recipe for this dish
-                  </button>
+                {edit && bare && (
+                  <span className="flex gap-2 px-4 py-2">
+                    <Btn onClick={() => setPicking(d)} data-testid="dish-pick-recipe">Pick a recipe</Btn>
+                    {onMake && !d.suggestion && !d.goods_item && (
+                      <Btn onClick={() => onMake(d.id)} data-testid="dish-make-recipe"><Plus className="w-4 h-4" />Make one</Btn>
+                    )}
+                  </span>
                 )}
               </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+            )
+          })}
+        </ul>
+      )}
       {data.missing.length > 0 && (
-        <Card title="No longer on a menu" bodyClass="p-0">
-          <p className="px-4 pt-3 text-xs text-muted-foreground">Links whose dish isn&apos;t on any menu now. They are deleted 30 days after the dish went; a dish that comes back keeps its link.</p>
-          <ul className="divide-y" data-testid="dish-missing">
+        <Fold id="dishes-missing" title={data.missing.length + (data.missing.length === 1 ? ' recipe was linked to a dish' : ' recipes were linked to dishes') + ' no longer on a menu'}
+          says="They unlink by themselves after 30 days.">
+          <p className="text-sm">A dish that comes back within 30 days of going keeps its recipe.</p>
+          <ul className="rounded-xl border divide-y overflow-hidden bg-background" data-testid="dish-missing">
             {data.missing.map(m => (
-              <li key={m.link_id} className="px-4 py-2 min-h-[56px] flex items-center gap-2">
-                <span className="flex-1 text-sm">{m.recipe_name || 'A recipe'}<span className="block text-xs text-muted-foreground">{m.missing_since ? 'gone since ' + String(m.missing_since).slice(0, 10) : 'gone since the last check'}</span></span>
-                {edit && <ConfirmDelete label="Delete link" onConfirm={() => forget.mutate(m.link_id)} disabled={forget.isPending} big />}
+              <li key={m.link_id} className="px-4 py-1 min-h-[56px] flex items-center gap-2">
+                <span className="flex-1 text-sm">
+                  <span className="font-semibold">{m.recipe_name || 'A recipe'}</span>
+                  <span className="block text-muted-foreground">{m.missing_since ? 'Its dish went on ' + dayText(m.missing_since) : 'Its dish has just gone'}</span>
+                </span>
+                {edit && <ConfirmDelete label="Unlink it now" confirmLabel="Yes, unlink it" onConfirm={() => forget.mutate(m.link_id)} disabled={forget.isPending} />}
               </li>
             ))}
           </ul>
-        </Card>
+          <ErrorNote error={forget.error} />
+        </Fold>
       )}
       {review && <ReviewLinks kind={review} dishes={review === 'recipes' ? suggested : goods} onClose={() => setReview(null)} />}
+      {picking && <PickRecipe dish={picking} onClose={() => setPicking(null)} />}
     </div>
   )
 }
 
-/** The matches to review: each ticked when sure, untick what is wrong, then Save. */
+/** The recipe of a dish that has none, for every venue (the matrix's first cell). */
+function PickRecipe({ dish, onClose }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const { data: pickers, isLoading, error } = usePickers()
+  const [recipeId, setRecipeId] = useState(dish.suggestion?.recipe_id || null)
+  const options = useMemo(() => (pickers?.dishes || []).filter(r => r.is_active)
+    .map(r => ({ id: r.id, name: r.name, hint: [r.category, r.code, r.status === 'draft' ? 'Draft' : null].filter(Boolean).join(', ') })), [pickers])
+  const save = useMutation({
+    mutationFn: () => api.put('/recipe-links/dishes/' + dish.id + '/cell', { venue_id: null, revenue_stream_id: null, order_type_id: null, recipe_id: recipeId, portions: 1 }),
+    onSuccess: () => {
+      for (const k of ['recipe-dishes', 'recipe-dish', 'recipe-dish-links', 'recipes', 'menu-margins']) qc.invalidateQueries({ queryKey: [k] })
+      onClose()
+    },
+  })
+  return (
+    <Modal title={'The recipe for ' + dish.name} onClose={onClose} dirty={!!recipeId && recipeId !== (dish.suggestion?.recipe_id || null)} testid="dish-pick"
+      footer={<>
+        <Btn kind="main" busy={save.isPending} disabled={!recipeId} onClick={() => save.mutate()} data-testid="dish-pick-save">Use this recipe</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>}>
+      <p className="text-sm">It is used at every venue and for every order type. Open the dish afterwards to use another in some places.</p>
+      {isLoading ? <Waiting /> : (
+        <SearchPick options={options} value={recipeId} onChange={setRecipeId} placeholder="Search dish recipes" testid="dish-pick-search" max={12} />
+      )}
+      {!isLoading && !options.length && <p className="text-sm text-muted-foreground">There are no dish recipes yet. Make one for this dish instead.</p>}
+      <ErrorNote error={error || save.error} />
+    </Modal>
+  )
+}
+
+/** The matches to review: each ticked when sure, untick what is wrong, then link. */
 function ReviewLinks({ kind, dishes, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [ticked, setTicked] = useState(() => new Set(dishes.filter(d => kind === 'goods' || d.suggestion?.sure).map(d => d.id)))
+  const [start] = useState(() => new Set(dishes.filter(d => kind === 'goods' || d.suggestion?.sure).map(d => d.id)))
+  const [ticked, setTicked] = useState(start)
   const toggle = id => setTicked(t => { const n = new Set(t); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const save = useMutation({
     mutationFn: () => (kind === 'goods'
@@ -159,37 +219,27 @@ function ReviewLinks({ kind, dishes, onClose }) {
       onClose()
     },
   })
+  const dirty = ticked.size !== start.size || [...ticked].some(id => !start.has(id))
   return (
-    <Modal title={kind === 'goods' ? 'Link goods to their stock items' : 'Link dishes to their recipes'} onClose={onClose}
-      footer={(
-        <button type="button" className={cn(btn.primary, 'h-12')} disabled={!ticked.size || save.isPending} onClick={() => save.mutate()} data-testid="dish-bulk-save">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save {ticked.size} {ticked.size === 1 ? 'link' : 'links'}
-        </button>
-      )}>
-      <p className="text-sm text-muted-foreground">
+    <Modal title={kind === 'goods' ? 'Link goods to their stock items' : 'Link dishes to their recipes'} onClose={onClose} dirty={dirty}
+      footer={<>
+        <Btn kind="main" busy={save.isPending} disabled={!ticked.size} onClick={() => save.mutate()} data-testid="dish-bulk-save">Link {ticked.size} {ticked.size === 1 ? 'dish' : 'dishes'}</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>}>
+      <p className="text-sm">
         {kind === 'goods'
-          ? 'Each goods dish gets a recipe of one of its stock item (the same barcode), linked for every venue.'
-          : 'Matched by product code, then name. Sure matches are ticked; untick any that are wrong. Each is linked for every venue.'}
+          ? 'Each gets a recipe of one of its stock item (they have the same barcode), used at every venue.'
+          : 'Matched by product code, then by name. The sure ones are ticked: untick any that are wrong. Each recipe is used at every venue.'}
       </p>
-      <ul className="rounded-lg border divide-y" data-testid="dish-bulk-list">
+      <ErrorNote error={save.error} />
+      <ul className="rounded-xl border divide-y px-3" data-testid="dish-bulk-list">
         {dishes.map(d => (
           <li key={d.id}>
-            <button type="button" onClick={() => toggle(d.id)} aria-pressed={ticked.has(d.id)} data-testid="dish-bulk-row"
-              className="w-full text-left px-3 py-2 min-h-[56px] flex items-center gap-3 hover:bg-muted touch-manipulation">
-              <span className={cn('w-6 h-6 rounded border flex items-center justify-center shrink-0', ticked.has(d.id) ? 'bg-primary border-primary text-primary-foreground' : 'bg-background')}>
-                {ticked.has(d.id) && <Check className="w-4 h-4" />}
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="text-sm font-medium">{d.name}</span> <span className="text-xs text-muted-foreground">{d.menu}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {kind === 'goods' ? 'Stock item: ' + d.goods_item.name : d.suggestion.recipe_name + ' · ' + d.suggestion.reason}
-                </span>
-              </span>
-            </button>
+            <Check checked={ticked.has(d.id)} onChange={() => toggle(d.id)} testid="dish-bulk-row" label={d.name + ' (' + d.menu + ')'}
+              hint={kind === 'goods' ? 'Stock item: ' + d.goods_item.name : d.suggestion.recipe_name + ', ' + d.suggestion.reason} />
           </li>
         ))}
       </ul>
-      <ErrorNote error={save.error} />
     </Modal>
   )
 }

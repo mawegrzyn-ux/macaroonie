@@ -58,7 +58,7 @@ const CLASS_LABELS = { star: 'Star', plough_horse: 'Plough-horse', puzzle: 'Puzz
 const SALES = [COSTING, 'pos_reports']
 const CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills' }
 const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out (a service, or no longer on a menu)' }
-const FIX_KINDS = { link: 'Link a recipe', recipe: 'Finish the recipe', option: 'Add an option rule', deal: 'Cost the meal deal\'s dishes', map: 'Map it to a menu dish' }
+const FIX_KINDS = { link: 'Link a recipe', recipe: 'Finish the recipe', option: 'Say what an option does', deal: 'Cost the meal deal\'s dishes', map: 'Map it to a menu dish' }
 
 const BANDS = { good: 'On target', watch: 'Over target', over: 'Over the limit' }
 const DISH_KINDS = { dish: 'Dish', deal: 'Meal deal', goods: 'Goods', service: 'Service' }

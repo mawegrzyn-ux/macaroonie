@@ -29,37 +29,39 @@
 // The rule is shared/calorieCheck.js.
 // inventory.allergen-checks-wider (23 Dec 2026): meal deals are checked from the dishes they hold
 // (DEAL_RULE says how), and a dish with no recipe sold as a stock item by that item's product.
+//
+// The page's header is said with usePageHead(); the sentences are marginWords.js.
+// This page is about safety: its words say what differs and what isn't known,
+// and never call a dish safe or free from anything.
 
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Search, ShieldAlert, ChevronRight, ArrowLeft, Check, X, Undo2, Info } from 'lucide-react'
+import { ArrowLeft, Check as Tick, ChevronRight, Search, ShieldAlert, Undo2, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { inputCls, ErrorNote, Field } from '@/components/staff/shared'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { Card, btn } from '@/components/purchasing/shared'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Ask, Btn, Check, Chip, ErrorNote, Field, Note, Pick, Section, inputCls } from '@/components/kit'
 import { STANDARD_ALLERGENS } from '@shared/menuTags.js'
 import { evidenceWords, checkState, pickedDifferences, isUnknownSubstitute, CHECK_STATES, DIFFERENCE_KINDS, NOTE_MAX, DEAL_RULE } from '@shared/allergenCheck.js'
 import { CALORIE_KINDS, CALORIE_TOLERANCE } from '@shared/calorieCheck.js'
+import { Fold, Waiting, rowCls, usePageHead } from './shared'
+import { acceptDoes, acceptSays, allergenWords, allergensSays, checkTodo, differencesSay, placesWords } from './marginWords'
 
 const LABEL = Object.fromEntries(STANDARD_ALLERGENS.map(a => [a.key, a.label]))
-const STATUS_LOOK = {
-  open: 'bg-amber-50 text-amber-900 border-amber-200',
-  incomplete: 'bg-background text-amber-900 border-amber-300 border-dashed',
-  dismissed: 'bg-muted text-muted-foreground border-border',
-  accepted: 'bg-emerald-50 text-emerald-900 border-emerald-200',
-  agree: 'bg-emerald-50 text-emerald-900 border-emerald-200',
-  not_checkable: 'bg-muted text-muted-foreground border-border',
-}
+const STATUS_TONE = { open: 'due', incomplete: 'due', dismissed: 'plain', accepted: 'done', agree: 'done', not_checkable: 'plain' }
 const STATUS_WORDS = CHECK_STATES
 const FILTERS = [
+  { value: 'open', label: 'Open, to decide' },
   // Phase 8b: open checks a change opened, opened again or changed (Today's "Allergen checks to review").
-  { value: 'changed', label: 'Changed' },
+  { value: 'changed', label: 'Changed since it was looked at' },
+  { value: 'incomplete', label: CHECK_STATES.incomplete },
+  { value: 'not_checkable', label: CHECK_STATES.not_checkable },
   // Phase 8b: dishes whose declared calories differ from the recipe's.
-  { value: 'calories', label: 'Calories' },
-  ...['open', 'incomplete', 'dismissed', 'accepted', 'agree', 'not_checkable'].map(value => ({ value, label: CHECK_STATES[value] })),
-  { value: 'all', label: 'All' },
+  { value: 'calories', label: 'Calories differ' },
+  ...['dismissed', 'accepted', 'agree'].map(value => ({ value, label: CHECK_STATES[value] })),
+  { value: 'all', label: 'Every dish' },
 ]
 const isChanged = r => (stateOf(r) === 'open' && !!r.change) || (r.calories?.state === 'open' && !!r.calories?.change)
 const caloriesOpen = r => r.calories?.state === 'open'
@@ -68,10 +70,10 @@ const kcalText = n => (n == null ? '' : Number(n).toLocaleString('en-GB') + ' kc
 // Calorie labelling (the Help says the same): who it applies to, and to confirm it.
 export const CALORIE_LAW = 'Calorie labelling on menus applies in England to businesses with 250 or more employees, and a franchise counts the whole network\'s employees. Confirm the detail for your business before relying on these figures: they are worked out from your recipes and item energy, as good as the figures under them.'
 const stateOf = checkState
-// A scope group's suggestion with no allergens: none only when everything is known.
 // Where a scope group's suggestion comes from: its recipe, a meal deal's dishes, or the stock item a dish is sold as.
 const groupSource = r => (r.deal ? 'from the dishes it holds' : r.stock_item_id ? r.name + ', sold as it is bought' : r.name)
-const groupEmpty = g => (!g.recipe ? 'No recipe linked here' : g.complete ? 'None of the 14' : 'Not known yet')
+// A scope group's suggestion with no allergens: none only when everything is known.
+const groupEmpty = g => (!g.recipe ? 'No recipe linked here' : g.complete ? 'None of the 14 on its products\' lists' : 'Not known yet')
 const thingsWords = n => (n === 1 ? '1 thing' : n + ' things')
 const linkCls = 'inline-flex items-center min-h-[48px] underline touch-manipulation'
 const when = at => (at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
@@ -79,22 +81,32 @@ const when = at => (at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeri
 export const LIABILITY = 'Your business is responsible for what each dish declares. This check is only as good as the supplier data under it: it suggests, and a person decides. Nothing here changes a dish by itself.'
 
 function StatusBadge({ state }) {
-  return <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap', STATUS_LOOK[state])} data-state={state}>{STATUS_WORDS[state]}</span>
+  return <span className="inline-flex" data-state={state}><Chip tone={STATUS_TONE[state]}>{STATUS_WORDS[state]}</Chip></span>
 }
 
 /** Allergens as chips: contains filled, may contain outlined, can be left out with its asterisk. */
 export function AllergenChips({ levels, empty, testid }) {
   const keys = STANDARD_ALLERGENS.map(a => a.key).filter(k => levels?.[k])
-  if (!keys.length) return <span className="text-xs text-muted-foreground" data-testid={testid}>{empty}</span>
+  if (!keys.length) return <span className="text-sm text-muted-foreground" data-testid={testid}>{empty}</span>
   return (
-    <span className="inline-flex flex-wrap gap-1" data-testid={testid}>
+    <span className="inline-flex flex-wrap gap-1.5" data-testid={testid}>
       {keys.map(k => (
-        <span key={k} className={cn('rounded-full border px-2 py-0.5 text-xs',
-          levels[k] === 'may_contain' ? 'border-dashed border-amber-400 text-amber-900' : 'bg-foreground/5 border-foreground/20')}>
-          {LABEL[k]}{levels[k] === 'may_contain' ? ' (may contain)' : levels[k] === 'removable' ? '*' : ''}
+        <span key={k} className={cn('rounded-full border bg-background px-3 py-1 text-sm font-medium',
+          levels[k] === 'may_contain' ? 'border-dashed border-amber-400 text-amber-900' : 'border-foreground/40')}>
+          {LABEL[k]}{levels[k] === 'may_contain' ? ' (may contain)' : levels[k] === 'removable' ? ' (can be left out)*' : ''}
         </span>
       ))}
     </span>
+  )
+}
+
+/** A thing nobody knows yet, with what to do about it and the way there. */
+function Gap({ text, fix, to, label }) {
+  return (
+    <li className="px-4 py-2">
+      <p className="text-sm font-semibold flex gap-2"><ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />{text}</p>
+      <p className="text-sm text-muted-foreground pl-6">{fix}{to && <> <Link className={linkCls} to={to}>{label}</Link></>}</p>
+    </li>
   )
 }
 
@@ -106,97 +118,97 @@ export default function AllergenChecks({ canManage, openId, onOpen, onClose, sta
   const { data, isLoading, error } = useQuery({
     queryKey: ['allergen-checks', venueId],
     queryFn: () => api.get('/allergen-checks' + (venueId ? '?venue_id=' + venueId : '')),
+    placeholderData: prev => prev,
   })
+  const open = openId ? data?.rows.find(r => r.dish_id === openId) : null
+  usePageHead(!data ? {} : openId ? (open ? { title: open.dish, says: 'What the menu says about its allergens, against what its recipes say.' } : {}) : { says: allergensSays(data) })
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const rows = useMemo(() => (data?.rows || [])
     .filter(r => filter === 'all' || words.length > 0 || (filter === 'changed' ? isChanged(r) : filter === 'calories' ? caloriesOpen(r) : stateOf(r) === filter))
     .filter(r => words.every(w => [r.dish, r.menu, r.section].some(x => (x || '').toLowerCase().includes(w)))),
   [data, filter, q])
-  if (isLoading) return <div className="py-12 flex justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>
+  if (isLoading) return <Waiting />
   if (error) return <ErrorNote error={error} />
-  const open = openId ? data.rows.find(r => r.dish_id === openId) : null
   if (openId) {
     // Keyed by what differs: when the check changes (a partial accept, a refetch), what was ticked starts again from it.
     return open
       ? <CheckDetail key={open.dish_id + '|' + open.fingerprint} row={open} venueId={venueId} canManage={canManage} canDecide={canManage && data.can_decide} onClose={onClose} />
-      : <Card><p className="text-sm">That dish isn&apos;t on one of your menus as food any more. <button type="button" className={linkCls} onClick={onClose}>Back to the list</button></p></Card>
+      : <><div><Btn onClick={onClose}><ArrowLeft className="w-4 h-4" />All dishes</Btn></div><p className="text-sm">That dish isn&apos;t on one of your menus as food any more.</p></>
   }
   const counts = data.counts
+  const count = f => (f === 'all' ? data.rows.length : f === 'changed' ? data.rows.filter(isChanged).length : f === 'calories' ? data.rows.filter(caloriesOpen).length : counts[f])
   return (
     <div className="space-y-4" data-testid="allergen-checks">
-      <div className="rounded-xl border border-sky-200 bg-sky-50 text-sky-900 px-4 py-3 text-sm flex gap-2" data-testid="allergen-liability">
-        <Info className="w-4 h-4 shrink-0 mt-0.5" /><span>{LIABILITY}</span>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Each dish&apos;s declared allergens against what its recipes hold: the allergens of the supplier products each venue orders,
-        through its prep recipes and what its options add. Put each product&apos;s allergens in on the Inventory page.
-      </p>
+      <Note tone="info" testid="allergen-liability">{LIABILITY}</Note>
       <div className="flex flex-wrap items-center gap-2">
-        <select className={cn(inputCls, 'w-auto h-12')} value={venueId} onChange={e => setVenueId(e.target.value)} aria-label="Venue" data-testid="allergen-venue">
-          <option value="">Every venue</option>
-          {data.venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select>
-        <div className="relative flex-1 min-w-[12rem]">
+        <label className="relative flex-1 min-w-[12rem]">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input className={cn(inputCls, 'pl-9 h-12')} value={q} onChange={e => setQ(e.target.value)} placeholder="Search dishes" aria-label="Search dishes" />
-        </div>
+          <input className={cn(inputCls, 'pl-9')} value={q} onChange={e => setQ(e.target.value)} placeholder="Search dishes" aria-label="Search dishes" />
+        </label>
+        <Pick value={venueId} onChange={setVenueId} label="Venue" className="max-w-[14rem]" data-testid="allergen-venue"
+          options={[{ value: '', label: 'Every venue' }, ...data.venues.map(v => ({ value: v.id, label: v.name }))]} />
+        <Pick value={filter} onChange={setFilter} label="Show" data-testid="allergen-filter" options={FILTERS.map(f => ({ value: f.value, label: f.label + ' (' + count(f.value) + ')' }))} />
       </div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show" data-testid="allergen-filter">
-        {FILTERS.map(f => {
-          const n = f.value === 'all' ? data.rows.length : f.value === 'changed' ? data.rows.filter(isChanged).length
-            : f.value === 'calories' ? data.rows.filter(caloriesOpen).length : counts[f.value]
-          return (
-            <button key={f.value} type="button" aria-pressed={filter === f.value} onClick={() => setFilter(f.value)} data-value={f.value}
-              className={cn('h-12 px-3 rounded-full border text-sm touch-manipulation', filter === f.value ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-              {f.label} <span className="tabular-nums opacity-80">{n}</span>
-            </button>
-          )
-        })}
-      </div>
-      <Card bodyClass="p-0">
-        {!rows.length ? (
-          <p className="p-4 text-sm text-muted-foreground" data-testid="allergen-none">
-            {filter === 'changed' ? 'No check is open because of a change: anything a change opened has been decided.'
-              : filter === 'calories' ? 'No dish\'s declared calories differ from its recipe, among those whose ingredients\' energy is known.'
-              : filter !== 'open' ? 'No dishes here.'
-              : counts.incomplete ? 'Nothing open: no dish\'s known ingredients differ from what it declares. ' + (counts.incomplete === 1 ? '1 dish has' : counts.incomplete + ' dishes have')
-                + ' ingredients whose allergens aren\'t known yet, so it can\'t be confirmed: see Not all known.'
-                : 'Nothing open: every dish that can be checked agrees with its recipes, or has been decided.'}
-          </p>
-        ) : (
-          <ul className="divide-y">
-            {rows.map(r => (
-              <li key={r.dish_id}>
-                <button type="button" onClick={() => onOpen(r.dish_id)} className="w-full text-left px-4 py-3 hover:bg-muted/50 touch-manipulation flex items-start gap-3 min-h-[56px]" data-testid="allergen-row">
-                  <span className="flex-1 min-w-0 space-y-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{r.dish}</span>
-                      <StatusBadge state={stateOf(r)} />
-                      {!r.published && r.live_declared && <span className="text-xs text-amber-800">Draft not live yet</span>}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">{[r.menu, r.section].filter(Boolean).join(' · ')}{r.venues.length ? ' · ' + r.venues.join(', ') : ''}</span>
-                    {isChanged(r) && <span className="block text-xs text-amber-900" data-testid="allergen-row-change">Changed: {r.change || r.calories?.change}</span>}
-                    {caloriesOpen(r) && r.calories.difference && (
-                      <span className="block text-sm" data-testid="allergen-row-calories">Calories: {r.calories.difference.text}</span>
-                    )}
-                    {r.differences.length > 0 && (
-                      <span className="block text-sm space-y-0.5">
-                        {r.differences.slice(0, 3).map(d => <span key={d.allergen} className="block">{d.text}{d.kind !== 'not_found' && d.where.length ? ' (' + d.where.join(', ') + ')' : ''}</span>)}
-                        {r.differences.length > 3 && <span className="block text-xs text-muted-foreground">and {r.differences.length - 3} more</span>}
-                      </span>
-                    )}
-                    {!r.checkable && <span className="block text-xs text-muted-foreground">{r.gaps[0]?.text || 'No recipe linked'}</span>}
-                    {r.substitutes?.length > 0 && <span className="block text-sm" data-testid="allergen-row-substitute">{r.substitutes[0].text}{r.substitutes.length > 1 ? ' (and ' + (r.substitutes.length - 1) + ' more)' : ''}</span>}
-                    {r.checkable && r.gaps.length > 0 && <span className="block text-xs text-amber-800">{thingsWords(r.gaps.length)} not known yet</span>}
-                  </span>
-                  <ChevronRight className="w-4 h-4 mt-1 text-muted-foreground shrink-0" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      {!rows.length ? (
+        <p className="text-sm py-2" data-testid="allergen-none">
+          {words.length ? 'No dish matches.'
+            : filter === 'changed' ? 'No check is open because of a change: anything a change opened has been decided.'
+            : filter === 'calories' ? 'No dish\'s declared calories differ from its recipe, among those whose ingredients\' energy is known.'
+            : filter !== 'open' ? 'No dishes here.'
+            : counts.incomplete ? 'Nothing open: no dish\'s known ingredients differ from what it declares. ' + (counts.incomplete === 1 ? '1 dish has' : counts.incomplete + ' dishes have')
+              + ' ingredients whose allergens aren\'t known yet, so it can\'t be confirmed: see Not all known.'
+              : 'Nothing open: every dish that can be checked agrees with its recipes, or has been decided.'}
+        </p>
+      ) : (
+        <ul className="rounded-xl border divide-y overflow-hidden">
+          {rows.map(r => <CheckRow key={r.dish_id} r={r} onOpen={onOpen} />)}
+        </ul>
+      )}
+      <Fold id="allergens-how" title="How this is worked out" says="From the allergens of the products each venue orders.">
+        <p className="text-sm">
+          Each dish&apos;s declared allergens against what its recipes hold: the allergens of the supplier products each venue orders,
+          through its prep recipes and what its options add. Put each product&apos;s allergens in on the Inventory page.
+        </p>
+        <p className="text-sm">
+          A product whose allergens nobody has put in is not known, and a dish with one can&apos;t be confirmed: it says {CHECK_STATES.incomplete}, never {CHECK_STATES.agree}.
+          An allergen it declares that nothing known has isn&apos;t called out while anything is unknown.
+        </p>
+      </Fold>
     </div>
+  )
+}
+
+/** A dish in the list: what the menu says, what the recipes say, and what to do. */
+function CheckRow({ r, onOpen }) {
+  const state = stateOf(r)
+  const todo = checkTodo(r)
+  const line = (label, words, testid) => (
+    <span className="flex flex-wrap gap-x-2 text-sm" data-testid={testid}><span className="w-36 shrink-0 text-muted-foreground">{label}</span><span className="flex-1 min-w-[10rem]">{words}</span></span>
+  )
+  return (
+    <li>
+      {/* kit-ok: the whole row is one tap target */}
+      <button type="button" onClick={() => onOpen(r.dish_id)} className={cn(rowCls, 'items-start py-3')} data-testid="allergen-row">
+        <span className="flex-1 min-w-0 space-y-1.5">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">{r.dish}</span>
+            <StatusBadge state={state} />
+            {!r.published && r.live_declared && <Chip tone="due">Draft not live yet</Chip>}
+          </span>
+          <span className="block text-sm text-muted-foreground">{[r.menu, r.section].filter(Boolean).join(', ')}{r.venues.length ? ', at ' + r.venues.join(', ') : ''}</span>
+          {isChanged(r) && <span className="block text-sm text-amber-900" data-testid="allergen-row-change">Changed: {r.change || r.calories?.change}</span>}
+          {line('The menu says', allergenWords(r.declared, 'No allergens declared'))}
+          {r.checkable && line(r.kind === 'deal' ? 'Its dishes say' : 'The recipes say',
+            allergenWords(r.suggested, r.complete ? 'None of the 14 on its products\' lists' : 'Not known yet')
+              + (r.gaps.length > 0 ? '. ' + thingsWords(r.gaps.length) + ' not known yet' : ''))}
+          {r.differences.length > 0 && <span className="block text-sm font-semibold">{differencesSay(r).map((t, i) => <span key={i} className="block">{t}</span>)}</span>}
+          {r.substitutes?.length > 0 && <span className="block text-sm" data-testid="allergen-row-substitute">{r.substitutes[0].text}{r.substitutes.length > 1 ? ' (and ' + (r.substitutes.length - 1) + ' more)' : ''}</span>}
+          {caloriesOpen(r) && r.calories.difference && line('Calories', r.calories.difference.text, 'allergen-row-calories')}
+          {todo && <span className="block text-sm">{todo}</span>}
+        </span>
+        <ChevronRight className="w-4 h-4 mt-1 text-muted-foreground shrink-0" />
+      </button>
+    </li>
   )
 }
 
@@ -229,208 +241,173 @@ function CheckDetail({ row, venueId, canManage, canDecide, onClose }) {
     onSuccess: done,
   })
   const reopen = useMutation({ mutationFn: () => api.post(`/allergen-checks/dishes/${row.dish_id}/reopen`, {}), onSuccess: done })
+  // A reason typed and not saved: leaving asks.
+  useUnsavedWork(dismissing && !!note.trim())
+  const all = row.groups.flatMap(g => g.where)
   const groups = venueId ? row.groups.filter(g => g.scopes.some(s => s.venue_id === venueId)) : row.groups
-  const toggle = k => setPicked(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const toggle = k => { setConfirming(false); setPicked(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n }) }
   const state = stateOf(row)
+  const deciding = canDecide && state === 'open'
   // A substitute delivered whose allergens aren't known has its own card (it keeps the check open); the other gaps below.
   const otherGaps = row.gaps.filter(g => !isUnknownSubstitute(g))
   return (
-    <div className="space-y-4" data-testid="allergen-detail">
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={cn(btn.ghost, 'h-12')} onClick={onClose}><ArrowLeft className="w-4 h-4" />All dishes</button>
-        <h2 className="text-lg font-semibold">{row.dish}</h2>
+    <div className="space-y-4 max-w-4xl" data-testid="allergen-detail">
+      <div className="flex flex-wrap items-center gap-3">
+        <Btn onClick={onClose}><ArrowLeft className="w-4 h-4" />All dishes</Btn>
         <StatusBadge state={state} />
-        <span className="text-sm text-muted-foreground">{[row.menu, row.section].filter(Boolean).join(' · ')}</span>
+        <span className="text-sm text-muted-foreground">{[row.menu, row.section].filter(Boolean).join(', ')}</span>
       </div>
-      <div className="rounded-xl border border-sky-200 bg-sky-50 text-sky-900 px-4 py-3 text-sm flex gap-2">
-        <Info className="w-4 h-4 shrink-0 mt-0.5" /><span>{LIABILITY}</span>
-      </div>
+      <Note tone="info">{LIABILITY}</Note>
       {isChanged(row) && (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-4 py-3 text-sm" data-testid="allergen-change">
+        <Note testid="allergen-change">
           {state === 'open' && row.change
             ? 'Opened because something changed' + (row.changed_at ? ' on ' + when(row.changed_at) : '') + ': ' + row.change + '. Look at it again and decide.'
             : 'Its calories were opened because something changed' + (row.calories.changed_at ? ' on ' + when(row.calories.changed_at) : '') + ': '
               + row.calories.change + '. Look at them again and decide (below).'}
-        </p>
+        </Note>
       )}
 
-      <Card title="Declared on the menu">
-        <div className="space-y-2">
+      <div className="grid gap-4 md:grid-cols-2 items-start">
+        <Section title="The menu says">
           <AllergenChips levels={row.declared} empty="No allergens declared" testid="allergen-declared" />
           {row.live_declared == null
-            ? <p className="text-xs text-muted-foreground">The menu isn&apos;t live yet.</p>
+            ? <p className="text-sm text-muted-foreground">The menu isn&apos;t live yet.</p>
             : !row.published && (
-              <p className="text-xs text-amber-800" data-testid="allergen-not-live">
+              <div className="text-sm text-amber-900" data-testid="allergen-not-live">
                 This is the menu&apos;s draft. Guests are still told: <AllergenChips levels={row.live_declared} empty="none" />. Publish the menu&apos;s
-                allergens on the <Link className={linkCls} to="/menus/allergens">Allergen matrix</Link> to put it live.
-              </p>
+                allergens on <Link className={linkCls} to="/menus/allergens">Allergens by dish</Link> to put it live.
+              </div>
             )}
-        </div>
-      </Card>
+        </Section>
 
-      <Card title={groups.length > 1 ? 'Suggested by the recipes, where they differ' : 'Suggested by the recipe'}>
-        {!row.checkable ? (
-          <p className="text-sm text-muted-foreground">{row.gaps[0]?.text || 'No recipe linked'}. {row.gaps[0]?.fix}</p>
-        ) : (
-          <div className="space-y-3">
-            {row.kind === 'deal' && <p className="text-xs text-muted-foreground" data-testid="allergen-deal-rule">{DEAL_RULE}</p>}
-            <ul className="space-y-3" data-testid="allergen-groups">
-              {groups.map((g, i) => (
-                <li key={i} className="space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground">{g.where.join(', ')}{g.recipe ? ': ' + groupSource(g.recipe) : ''}</p>
-                  <AllergenChips levels={g.levels} empty={groupEmpty(g)} />
-                  {g.recipe && !g.complete && Object.keys(g.levels || {}).length > 0 && (
-                    <p className="text-xs text-amber-800">So far: {thingsWords(g.gaps.length)} not known yet.</p>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {state === 'incomplete' && (
-              <p className="text-sm text-amber-900" data-testid="allergen-incomplete">
-                Nothing differs among the ingredients whose allergens are known, but {thingsWords(row.gaps.length)} aren&apos;t known yet,
-                so the declaration can&apos;t be confirmed. Put them in (below), and the check is worked out again.
-              </p>
-            )}
-          </div>
-        )}
-      </Card>
+        <Section title={row.kind === 'deal' ? 'Its dishes say' : groups.length > 1 ? 'The recipes say, where they differ' : 'The recipe says'}>
+          {!row.checkable ? (
+            <p className="text-sm">{row.gaps[0]?.text || 'No recipe linked'}. {row.gaps[0]?.fix}</p>
+          ) : (
+            <>
+              <ul className="space-y-3" data-testid="allergen-groups">
+                {groups.map((g, i) => (
+                  <li key={i} className="space-y-1.5">
+                    <p className="text-sm text-muted-foreground">{placesWords(g.where, all) || g.where.length < 3 ? g.where.join(', ') : 'Everywhere it is sold'}{g.recipe ? ': ' + groupSource(g.recipe) : ''}</p>
+                    <AllergenChips levels={g.levels} empty={groupEmpty(g)} />
+                    {g.recipe && !g.complete && Object.keys(g.levels || {}).length > 0 && (
+                      <p className="text-sm text-amber-800">So far: {thingsWords(g.gaps.length)} not known yet.</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {state === 'incomplete' && (
+                <p className="text-sm text-amber-900" data-testid="allergen-incomplete">
+                  Nothing differs among the ingredients whose allergens are known, but {thingsWords(row.gaps.length)} {row.gaps.length === 1 ? 'isn\'t' : 'aren\'t'} known yet,
+                  so the declaration can&apos;t be confirmed. Put them in (below), and the check is worked out again.
+                </p>
+              )}
+              {row.kind === 'deal' && <p className="text-sm text-muted-foreground" data-testid="allergen-deal-rule">{DEAL_RULE}</p>}
+            </>
+          )}
+        </Section>
+      </div>
 
       {row.differences.length > 0 && (
-        <Card title="What differs">
-          <ul className="space-y-3" data-testid="allergen-differences">
-            {row.differences.map(d => (
-              <li key={d.allergen} className="flex items-start gap-3">
-                {canDecide && state === 'open' && (
-                  <button type="button" role="checkbox" aria-checked={picked.has(d.allergen)} onClick={() => toggle(d.allergen)} aria-label={'Accept ' + d.label}
-                    className={cn('w-12 h-12 -my-1 shrink-0 rounded-lg border flex items-center justify-center touch-manipulation', picked.has(d.allergen) ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                    {picked.has(d.allergen) && <Check className="w-5 h-5" />}
-                  </button>
-                )}
-                <div className="flex-1 min-w-0 space-y-1">
-                  <p className="text-sm font-medium">{d.text}</p>
-                  {left[d.allergen] && (
-                    <p className="text-xs text-amber-800" data-testid="allergen-left">
-                      Left unticked{left[d.allergen].by ? ' by ' + left[d.allergen].by : ''}{left[d.allergen].at ? ' on ' + when(left[d.allergen].at) : ''} when the rest was accepted. Tick it to accept it now.
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    {DIFFERENCE_KINDS[d.kind]?.label}{d.kind !== 'not_found' && d.where.length ? ' · ' + d.where.join(', ') : ''}
-                    {DIFFERENCE_KINDS[d.kind] && ' · accepting ' + (DIFFERENCE_KINDS[d.kind].suggest ? 'declares it as ' + (DIFFERENCE_KINDS[d.kind].suggest === 'may_contain' ? 'may contain' : 'contains') : 'takes it off')}
-                  </p>
-                  {d.evidence.length > 0 && (
-                    <ul className="text-xs space-y-0.5" data-testid="allergen-evidence">
-                      {d.evidence.map((e, i) => <li key={i}>{evidenceWords(e)}{e.where?.length && groups.length > 1 ? ' · ' + e.where.join(', ') : ''}</li>)}
-                    </ul>
-                  )}
-                </div>
-              </li>
-            ))}
+        <Section title="What differs" hint={deciding ? 'Tick what you accept: the menu is changed to match the recipe.' : null}>
+          <ul className="rounded-xl bg-background divide-y px-4" data-testid="allergen-differences">
+            {row.differences.map(d => {
+              const kind = DIFFERENCE_KINDS[d.kind]
+              const at = placesWords(d.where, all)
+              const says = d.text + (d.kind !== 'not_found' && at ? ', at ' + at : '') + '.'
+              return (
+                <li key={d.allergen} className="py-2">
+                  {deciding
+                    ? <Check checked={picked.has(d.allergen)} onChange={() => toggle(d.allergen)} label={says} hint={kind && acceptDoes(kind.suggest)} />
+                    : <p className="text-sm font-medium py-1">{says}</p>}
+                  <div className={cn('space-y-1 pb-1', deciding && 'pl-8')}>
+                    {left[d.allergen] && (
+                      <p className="text-sm text-amber-800" data-testid="allergen-left">
+                        Left unticked{left[d.allergen].by ? ' by ' + left[d.allergen].by : ''}{left[d.allergen].at ? ' on ' + when(left[d.allergen].at) : ''} when the rest was accepted. Tick it to accept it now.
+                      </p>
+                    )}
+                    {d.evidence.length > 0 && (
+                      <ul className="text-sm text-muted-foreground" data-testid="allergen-evidence">
+                        {d.evidence.map((e, i) => { const w = groups.length > 1 ? placesWords(e.where, all) : ''; return <li key={i}>{evidenceWords(e)}{w ? ', at ' + w : ''}</li> })}
+                      </ul>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
-        </Card>
+        </Section>
       )}
 
       {row.substitutes?.length > 0 && (
-        <Card title="Delivered instead, allergens not known">
-          <ul className="space-y-2 text-sm" data-testid="allergen-substitutes">
-            {row.substitutes.map((g, i) => (
-              <li key={i}>
-                <p className="flex gap-1.5"><ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />{g.text}</p>
-                <p className="text-xs text-muted-foreground pl-6">
-                  {g.fix}{g.item_id && g.reason === 'unknown' ? <> <Link className={linkCls} to={'/inventory?item=' + g.item_id}>Open {g.item}</Link></> : null}
-                </p>
-              </li>
-            ))}
+        <Section title="Delivered instead, allergens not known">
+          <ul className="rounded-xl bg-background divide-y" data-testid="allergen-substitutes">
+            {row.substitutes.map((g, i) => <Gap key={i} text={g.text} fix={g.fix} to={g.item_id && g.reason === 'unknown' ? '/inventory?item=' + g.item_id : null} label={'Open ' + g.item} />)}
           </ul>
-          <p className="text-xs text-muted-foreground mt-3">
+          <p className="text-sm">
             What came may hold an allergen the dish doesn&apos;t declare, so the check stays open: put what came in with its
             allergens and the check is worked out again, or check its label and dismiss with what you found.
           </p>
-        </Card>
+        </Section>
       )}
 
       {otherGaps.length > 0 && (
-        <Card title="Not known yet">
-          <ul className="space-y-2 text-sm" data-testid="allergen-gaps">
-            {otherGaps.map((g, i) => (
-              <li key={i}>
-                <p className="flex gap-1.5"><ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />{g.text}</p>
-                <p className="text-xs text-muted-foreground pl-6">
-                  {g.fix}{g.item_id && ['unknown', 'no_product'].includes(g.reason) ? <> <Link className={linkCls} to={'/inventory?item=' + g.item_id}>Open {g.item}</Link></> : null}
-                </p>
-              </li>
-            ))}
+        <Section title="Not known yet">
+          <ul className="rounded-xl bg-background divide-y" data-testid="allergen-gaps">
+            {otherGaps.map((g, i) => <Gap key={i} text={g.text} fix={g.fix} to={g.item_id && ['unknown', 'no_product'].includes(g.reason) ? '/inventory?item=' + g.item_id : null} label={'Open ' + g.item} />)}
           </ul>
           {row.checkable && !row.complete && (
-            <p className="text-xs text-muted-foreground mt-3">While anything is unknown, an allergen the dish declares that nothing known has is not called out: an unknown product may hold it.</p>
+            <p className="text-sm">While anything is unknown, an allergen the dish declares that nothing known has is not called out: an unknown product may hold it.</p>
           )}
-        </Card>
+        </Section>
       )}
 
       {/* Why there is no Decide card: View only, or Recipes manage without Menus manage. */}
       {!canDecide && (state === 'open' || state === 'dismissed') && (canManage ? (
-        <p className="rounded-xl border border-sky-200 bg-sky-50 text-sky-900 px-4 py-3 text-sm" data-testid="allergen-cant-decide">
+        <Note tone="info" testid="allergen-cant-decide">
           Accepting or dismissing changes what the dish declares on its menu, so it needs Menus manage as well as Recipes
           manage. Ask someone who has both.
-        </p>
+        </Note>
       ) : <ReadOnlyNotice what="this check" />)}
 
-      {canDecide && state === 'open' && (
-        <Card title="Decide">
+      {deciding && (
+        <Section title="Decide" hint={row.differences.length > 0 ? 'Accept changes the menu\'s draft to match the recipe. Dismiss keeps what the menu says, with your reason.' : 'Dismiss keeps what the menu says, with what you found.'}>
           {!confirming && !dismissing && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Nothing to accept when only a substitute is open: it is dismissed (the label checked) or put in. */}
               {row.differences.length > 0 && (
-                <button type="button" className={cn(btn.primary, 'h-12')} disabled={!chosen.length} onClick={() => setConfirming(true)} data-testid="allergen-accept">
-                  <Check className="w-4 h-4" />Accept {chosen.length === row.differences.length ? 'all' : chosen.length}
-                </button>
+                <Btn kind="main" disabled={!chosen.length} onClick={() => { accept.reset(); setConfirming(true) }} data-testid="allergen-accept">
+                  <Tick className="w-4 h-4" />Accept {chosen.length === row.differences.length ? (chosen.length === 1 ? 'it' : 'all ' + chosen.length) : chosen.length + ' of ' + row.differences.length}
+                </Btn>
               )}
-              <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setDismissing(true)} data-testid="allergen-dismiss">
-                <X className="w-4 h-4" />Dismiss
-              </button>
+              <Btn onClick={() => { dismiss.reset(); setDismissing(true) }} data-testid="allergen-dismiss"><X className="w-4 h-4" />Dismiss</Btn>
+              {row.differences.length > 0 && !chosen.length && <span className="text-sm text-muted-foreground">Tick what you accept, or dismiss.</span>}
             </div>
           )}
           {confirming && (
-            <div className="space-y-3" data-testid="allergen-accept-confirm">
-              <p className="text-sm">
-                Change what {row.dish} declares on {row.menu}&apos;s draft: {chosen.map(d => d.label).join(', ')}?
-                Guests see it once the menu&apos;s allergens are published.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={cn(btn.primary, 'h-12')} disabled={accept.isPending || !chosen.length} onClick={() => accept.mutate()} data-testid="allergen-accept-yes">
-                  {accept.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Yes, change the draft
-                </button>
-                <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setConfirming(false)}>Cancel</button>
-              </div>
+            <div data-testid="allergen-accept-confirm">
+              <Ask danger={false} testid="allergen-accept" title={'Change what ' + row.dish + ' declares on ' + row.menu + '\'s draft: ' + chosen.map(d => d.label).join(', ') + '?'}
+                text={acceptSays(chosen, k => DIFFERENCE_KINDS[k]?.suggest) + ' Guests see it once the menu\'s allergens are published.'} yes="Yes, change the draft" busy={accept.isPending} error={accept.error}
+                onYes={() => accept.mutate()} onNo={() => setConfirming(false)} />
             </div>
           )}
           {dismissing && (
-            <div className="space-y-3" data-testid="allergen-dismiss-form">
-              <Field label="Why the declaration stays as it is" hint="Kept with the check. It holds until the differences change, or another substitute is delivered.">
-                <textarea className={cn(inputCls, 'min-h-[88px]')} value={note} maxLength={NOTE_MAX} onChange={e => setNote(e.target.value)}
-                  placeholder="Celery salt is in the garnish, not in the recipe" data-testid="allergen-dismiss-note" />
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={cn(btn.primary, 'h-12')} disabled={!note.trim() || dismiss.isPending} onClick={() => dismiss.mutate()} data-testid="allergen-dismiss-save">
-                  {dismiss.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
-                </button>
-                <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setDismissing(false)}>Cancel</button>
-              </div>
-            </div>
+            <DismissForm testid="allergen-dismiss" label="Why the declaration stays as it is" hint="Kept with the check. It holds until the differences change, or another substitute is delivered."
+              placeholder="Celery salt is in the garnish, not in the recipe" note={note} setNote={setNote} mutation={dismiss} onCancel={() => { setDismissing(false); setNote('') }} />
           )}
-          <ErrorNote error={accept.error || dismiss.error} />
-        </Card>
+        </Section>
       )}
 
       {row.calories && <CaloriesCard key={row.calories.fingerprint || 'none'} row={row} canManage={canManage} canDecide={canDecide} />}
 
       {(state === 'dismissed' || state === 'accepted' || row.history.length > 0) && (
-        <Card title="Decisions">
+        <Section title="Decisions">
           <ul className="space-y-2 text-sm" data-testid="allergen-history">
             {(state === 'dismissed' || state === 'accepted') && (
               <li>
-                <span className="font-medium">{STATUS_WORDS[state]}</span> by {row.decided_by || 'someone'} on {when(row.decided_at)}
+                <span className="font-semibold">{STATUS_WORDS[state]}</span> by {row.decided_by || 'someone'} on {when(row.decided_at)}
                 {row.note ? ': "' + row.note + '"' : ''}
-                {state === 'accepted' && row.accepted.length > 0 && <span className="block text-xs text-muted-foreground">{row.accepted.map(d => d.text).join('; ')}</span>}
+                {state === 'accepted' && row.accepted.length > 0 && <span className="block text-muted-foreground">{row.accepted.map(d => d.text).join('. ')}.</span>}
               </li>
             )}
             {[...row.history].reverse().map((h, i) => (
@@ -440,13 +417,28 @@ function CheckDetail({ row, venueId, canManage, canDecide, onClose }) {
             ))}
           </ul>
           {canDecide && state === 'dismissed' && (
-            <button type="button" className={cn(btn.outline, 'h-12 mt-3')} disabled={reopen.isPending} onClick={() => reopen.mutate()} data-testid="allergen-reopen">
-              <Undo2 className="w-4 h-4" />Open it again
-            </button>
+            <Btn busy={reopen.isPending} onClick={() => reopen.mutate()} data-testid="allergen-reopen"><Undo2 className="w-4 h-4" />Open it again</Btn>
           )}
           <ErrorNote error={reopen.error} />
-        </Card>
+        </Section>
       )}
+    </div>
+  )
+}
+
+/** Why a declaration stays: a reason is needed, and is kept with the check. */
+function DismissForm({ label, hint, placeholder, note, setNote, mutation, onCancel, testid }) {
+  return (
+    <div className="space-y-3" data-testid={testid + '-form'}>
+      <Field label={label} hint={hint}>
+        <textarea className={cn(inputCls, 'h-auto min-h-[88px] py-2')} value={note} maxLength={NOTE_MAX} onChange={e => setNote(e.target.value)}
+          placeholder={placeholder} data-testid={testid + '-note'} />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2">
+        <Btn kind="main" busy={mutation.isPending} disabled={!note.trim()} onClick={() => mutation.mutate()} data-testid={testid + '-save'}>Dismiss with this reason</Btn>
+        <Btn onClick={onCancel}>Cancel</Btn>
+      </div>
+      <ErrorNote error={mutation.error} />
     </div>
   )
 }
@@ -475,117 +467,94 @@ function CaloriesCard({ row, canManage, canDecide }) {
   const d = c.difference
   const canAccept = c.complete && c.suggested != null && d && d.kind !== 'under'
   const top = c.groups.find(g => g.recipe && g.lines?.length) || null
+  useUnsavedWork(dismissing && !!note.trim())
   return (
-    <Card title="Calories">
-      <div className="space-y-3" data-testid="calorie-card" data-state={c.state}>
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge state={c.state} />
-          {c.state === 'open' && c.change && <span className="text-xs text-amber-900">Changed: {c.change}</span>}
-        </div>
+    <Section title="Calories" actions={<StatusBadge state={c.state} />}>
+      <div className="space-y-4" data-testid="calorie-card" data-state={c.state}>
+        {c.state === 'open' && c.change && <p className="text-sm text-amber-900">Changed: {c.change}</p>}
         <div className="grid sm:grid-cols-2 gap-3 text-sm">
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">Declared on the menu</p>
-            <p className="text-lg font-semibold tabular-nums" data-testid="calorie-declared">{c.declared == null ? 'None declared' : kcalText(c.declared)}</p>
+          <div className="rounded-xl bg-background px-4 py-3">
+            <p className="text-lg font-extrabold tabular-nums" data-testid="calorie-declared">{c.declared == null ? 'None declared' : kcalText(c.declared)}</p>
+            <p className="text-muted-foreground">on the menu</p>
             {c.live && !c.published && (
-              <p className="text-xs text-amber-800">This is the draft. Guests are still told: {c.live_declared == null ? 'no figure' : kcalText(c.live_declared)}.</p>
+              <p className="text-amber-800">This is the draft. Guests are still told: {c.live_declared == null ? 'no figure' : kcalText(c.live_declared)}.</p>
             )}
           </div>
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">Suggested by the recipe</p>
-            <p className="text-lg font-semibold tabular-nums" data-testid="calorie-suggested">
+          <div className="rounded-xl bg-background px-4 py-3">
+            <p className="text-lg font-extrabold tabular-nums" data-testid="calorie-suggested">
               {!c.checkable ? 'No recipe linked' : c.complete ? kcalText(c.suggested) : 'Not all known'}
             </p>
-            {c.checkable && !c.complete && c.lower != null && <p className="text-xs text-amber-800">At least {kcalText(c.lower)} from what is known so far.</p>}
-            {c.spread && <p className="text-xs text-muted-foreground">The venues&apos; recipes differ: {kcalText(c.min)} to {kcalText(c.max)}. The suggestion is the highest.</p>}
+            <p className="text-muted-foreground">suggested by the recipe</p>
+            {c.checkable && !c.complete && c.lower != null && <p className="text-amber-800">At least {kcalText(c.lower)} from what is known so far.</p>}
+            {c.spread && <p className="text-muted-foreground">The venues&apos; recipes differ: {kcalText(c.min)} to {kcalText(c.max)}. The suggestion is the highest.</p>}
           </div>
         </div>
-        {d && <p className="text-sm font-medium" data-testid="calorie-difference">{d.text}</p>}
+        {d && <p className="text-sm font-semibold" data-testid="calorie-difference">{d.text}</p>}
         {!d && c.state === 'agree' && <p className="text-sm text-emerald-800">The declared figure agrees with the recipe (within {CALORIE_TOLERANCE.pct}%).</p>}
-        {c.groups.length > 1 && (
-          <ul className="text-xs space-y-0.5" data-testid="calorie-groups">
-            {c.groups.map((g, i) => <li key={i}>{g.where.join(', ')}{g.recipe ? ': ' + g.recipe.name : ''}: {g.recipe ? (g.complete ? kcalText(g.kcal) : 'not all known (' + kcalText(g.known_kcal) + ' so far)') : 'no recipe'}</li>)}
-          </ul>
-        )}
-        {top && (
-          <details className="text-xs">
-            <summary className="min-h-[48px] flex items-center cursor-pointer touch-manipulation">What gives the most{c.groups.length > 1 ? ' (' + top.where.join(', ') + ')' : ''}</summary>
-            <ul className="space-y-0.5" data-testid="calorie-lines">
-              {top.lines.map(l => <li key={l.item_id}>{l.item}{l.via?.length > 1 ? ' in ' + l.via.slice(1).join(' in ') : ''}: {Number(l.qty_base).toLocaleString('en-GB')} {l.base_unit === 'each' ? 'each' : l.base_unit}, {kcalText(Math.round(l.kcal))}</li>)}
-            </ul>
-          </details>
-        )}
         {c.gaps.length > 0 && (
-          <ul className="space-y-2 text-sm" data-testid="calorie-gaps">
-            {c.gaps.slice(0, 8).map((g, i) => (
-              <li key={i}>
-                <p className="flex gap-1.5"><ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />{g.text}</p>
-                <p className="text-xs text-muted-foreground pl-6">{g.fix}{g.item_id && g.reason === 'no_energy' ? <> <Link className={linkCls} to={'/inventory?item=' + g.item_id}>Open {g.item}</Link></> : null}</p>
-              </li>
-            ))}
-            {c.gaps.length > 8 && <li className="text-xs text-muted-foreground">and {c.gaps.length - 8} more</li>}
+          <ul className="rounded-xl bg-background divide-y" data-testid="calorie-gaps">
+            {c.gaps.slice(0, 8).map((g, i) => <Gap key={i} text={g.text} fix={g.fix} to={g.item_id && g.reason === 'no_energy' ? '/inventory?item=' + g.item_id : null} label={'Open ' + g.item} />)}
+            {c.gaps.length > 8 && <li className="px-4 py-2 text-sm text-muted-foreground">and {c.gaps.length - 8} more</li>}
           </ul>
         )}
-        <p className="text-xs text-muted-foreground" data-testid="calorie-law">{CALORIE_LAW}</p>
+        {(top || c.groups.length > 1) && (
+          <Fold id="calories-from" title="Where the calories come from" says="Each place, and the ingredients that give the most." className="bg-background">
+            {c.groups.length > 1 && (
+              <ul className="text-sm" data-testid="calorie-groups">
+                {c.groups.map((g, i) => <li key={i}>{g.where.join(', ')}{g.recipe ? ': ' + g.recipe.name : ''}: {g.recipe ? (g.complete ? kcalText(g.kcal) : 'not all known (' + kcalText(g.known_kcal) + ' so far)') : 'no recipe'}</li>)}
+              </ul>
+            )}
+            {top && (
+              <>
+                <p className="text-sm font-semibold">What gives the most{c.groups.length > 1 ? ' (' + top.where.join(', ') + ')' : ''}</p>
+                <ul className="text-sm" data-testid="calorie-lines">
+                  {top.lines.map(l => <li key={l.item_id}>{l.item}{l.via?.length > 1 ? ' in ' + l.via.slice(1).join(' in ') : ''}: {Number(l.qty_base).toLocaleString('en-GB')} {l.base_unit === 'each' ? 'each' : l.base_unit}, {kcalText(Math.round(l.kcal))}</li>)}
+                </ul>
+              </>
+            )}
+          </Fold>
+        )}
         {!canDecide && c.state === 'open' && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {canManage ? 'Changing a dish\'s calories needs Menus manage as well as Recipes manage.' : 'You can look at this check; deciding it needs Recipes manage and Menus manage.'}
           </p>
         )}
         {canDecide && c.state === 'open' && !confirming && !dismissing && (
           <div className="flex flex-wrap gap-2">
             {canAccept && (
-              <button type="button" className={cn(btn.primary, 'h-12')} onClick={() => setConfirming(true)} data-testid="calorie-accept">
-                <Check className="w-4 h-4" />Accept {kcalText(c.suggested)}
-              </button>
+              <Btn kind="next" onClick={() => { accept.reset(); setConfirming(true) }} data-testid="calorie-accept"><Tick className="w-4 h-4" />Accept {kcalText(c.suggested)}</Btn>
             )}
-            <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setDismissing(true)} data-testid="calorie-dismiss">
-              <X className="w-4 h-4" />Dismiss
-            </button>
+            <Btn onClick={() => { dismiss.reset(); setDismissing(true) }} data-testid="calorie-dismiss"><X className="w-4 h-4" />Dismiss</Btn>
           </div>
         )}
         {canDecide && c.state === 'open' && !canAccept && d?.kind === 'under' && (
-          <p className="text-xs text-muted-foreground">Put in the energy that isn&apos;t known first: there is no figure to accept until it is all known.</p>
+          <p className="text-sm text-muted-foreground">Put in the energy that isn&apos;t known first: there is no figure to accept until it is all known.</p>
         )}
         {confirming && (
-          <div className="space-y-3" data-testid="calorie-accept-confirm">
-            <p className="text-sm">Change {row.dish}&apos;s calories on {row.menu}&apos;s draft to {kcalText(c.suggested)}? Guests see it once the menu is published.</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={cn(btn.primary, 'h-12')} disabled={accept.isPending} onClick={() => accept.mutate()} data-testid="calorie-accept-yes">
-                {accept.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Yes, change the draft
-              </button>
-              <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setConfirming(false)}>Cancel</button>
-            </div>
+          <div data-testid="calorie-accept-confirm">
+            <Ask danger={false} testid="calorie-accept" title={'Change ' + row.dish + '\'s calories on ' + row.menu + '\'s draft to ' + kcalText(c.suggested) + '?'}
+              text="Guests see it once the menu is published." yes="Yes, change the draft" busy={accept.isPending} error={accept.error}
+              onYes={() => accept.mutate()} onNo={() => setConfirming(false)} />
           </div>
         )}
         {dismissing && (
-          <div className="space-y-3" data-testid="calorie-dismiss-form">
-            <Field label="Why the declared figure stays as it is" hint={'Kept with the check. It holds while the recipe stays within ' + CALORIE_TOLERANCE.pct + '% of the figure now.'}>
-              <textarea className={cn(inputCls, 'min-h-[88px]')} value={note} maxLength={NOTE_MAX} onChange={e => setNote(e.target.value)}
-                placeholder="Lab tested at 640 kcal in October" data-testid="calorie-dismiss-note" />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={cn(btn.primary, 'h-12')} disabled={!note.trim() || dismiss.isPending} onClick={() => dismiss.mutate()} data-testid="calorie-dismiss-save">
-                {dismiss.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
-              </button>
-              <button type="button" className={cn(btn.outline, 'h-12')} onClick={() => setDismissing(false)}>Cancel</button>
-            </div>
-          </div>
+          <DismissForm testid="calorie-dismiss" label="Why the declared figure stays as it is" hint={'Kept with the check. It holds while the recipe stays within ' + CALORIE_TOLERANCE.pct + '% of the figure now.'}
+            placeholder="Lab tested at 640 kcal in October" note={note} setNote={setNote} mutation={dismiss} onCancel={() => { setDismissing(false); setNote('') }} />
         )}
         {(c.state === 'dismissed' || c.state === 'accepted') && (
           <p className="text-sm" data-testid="calorie-decision">
-            <span className="font-medium">{STATUS_WORDS[c.state]}</span> by {c.decided_by || 'someone'} on {when(c.decided_at)}
+            <span className="font-semibold">{STATUS_WORDS[c.state]}</span> by {c.decided_by || 'someone'} on {when(c.decided_at)}
             {c.state === 'accepted' && c.decided_kcal != null ? ': ' + kcalText(c.decided_kcal) + ' into the draft' : ''}{c.note ? ': "' + c.note + '"' : ''}
           </p>
         )}
         {canDecide && c.state === 'dismissed' && (
-          <button type="button" className={cn(btn.outline, 'h-12')} disabled={reopen.isPending} onClick={() => reopen.mutate()} data-testid="calorie-reopen">
-            <Undo2 className="w-4 h-4" />Open it again
-          </button>
+          <Btn busy={reopen.isPending} onClick={() => reopen.mutate()} data-testid="calorie-reopen"><Undo2 className="w-4 h-4" />Open it again</Btn>
         )}
-        <ErrorNote error={accept.error || dismiss.error || reopen.error} />
+        <ErrorNote error={reopen.error} />
+        <p className="text-sm text-muted-foreground" data-testid="calorie-law">{CALORIE_LAW}</p>
         {CALORIE_KINDS[d?.kind] && <span className="sr-only">{CALORIE_KINDS[d.kind].label}</span>}
       </div>
-    </Card>
+    </Section>
   )
 }
 
@@ -594,30 +563,29 @@ export function RecipeSuggestion({ recipeId, stamp = null }) {
   const api = useApi()
   const { data, isLoading, error } = useQuery({ queryKey: ['allergen-recipe', recipeId, stamp], queryFn: () => api.get('/allergen-checks/recipes/' + recipeId), enabled: !!recipeId })
   return (
-    <Card title="Suggested allergens">
-      {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : error ? <ErrorNote error={error} /> : (
+    <Section title="Suggested allergens" hint="From each ingredient's supplier product as each venue orders it. A suggestion only.">
+      {isLoading ? <Waiting /> : error ? <ErrorNote error={error} /> : data && (
         <div className="space-y-3" data-testid="recipe-allergens">
           {data.groups.length === 0 && <p className="text-sm text-muted-foreground">No venues yet.</p>}
           {data.groups.map((g, i) => (
-            <div key={i} className="space-y-1">
-              {data.groups.length > 1 && <p className="text-xs font-medium text-muted-foreground">{g.venues.join(', ')}</p>}
-              {g.items ? <AllergenChips levels={g.levels} empty={g.complete ? 'None of the 14' : 'Not known yet'} /> : <span className="text-xs text-muted-foreground">Nothing in it yet.</span>}
+            <div key={i} className="space-y-1.5">
+              {data.groups.length > 1 && <p className="text-sm text-muted-foreground">{g.venues.join(', ')}</p>}
+              {g.items ? <AllergenChips levels={g.levels} empty={g.complete ? 'None of the 14 on its products\' lists' : 'Not known yet'} /> : <span className="text-sm text-muted-foreground">Nothing in it yet.</span>}
               {g.gaps.length > 0 && (
-                <ul className="text-xs text-amber-800 space-y-0.5">
+                <ul className="text-sm text-amber-800 space-y-0.5">
                   {g.gaps.slice(0, 5).map((x, j) => <li key={j}>{x.text}</li>)}
                   {g.gaps.length > 5 && <li>and {g.gaps.length - 5} more</li>}
                 </ul>
               )}
             </div>
           ))}
-          <p className="text-xs text-muted-foreground">
-            From each ingredient&apos;s supplier product as each venue orders it. A suggestion only: what a dish declares is set on its menu,
-            and the <Link className={linkCls} to="/recipes?tab=allergens">Allergens tab</Link> shows where they differ.
+          <p className="text-sm">
+            What a dish declares is set on its menu, and the <Link className={linkCls} to="/recipes?tab=allergens">Allergens tab</Link> shows where they differ.
           </p>
           {data.calories && <RecipeCalories cal={data.calories} />}
         </div>
       )}
-    </Card>
+    </Section>
   )
 }
 
@@ -625,30 +593,28 @@ export function RecipeSuggestion({ recipeId, stamp = null }) {
 function RecipeCalories({ cal }) {
   return (
     <div className="border-t pt-3 space-y-2" data-testid="recipe-calories">
-      <p className="text-sm font-medium">Suggested calories</p>
+      <p className="text-sm font-semibold">Suggested calories</p>
       <p className="text-sm" data-testid="recipe-calories-figure">
         {cal.complete ? kcalText(cal.kcal) + ' ' + cal.per : 'Not all known' + (cal.known_kcal ? ': at least ' + kcalText(cal.known_kcal) + ' ' + cal.per + ' so far' : '')}
       </p>
       {cal.gaps.length > 0 && (
-        <ul className="text-xs text-amber-800 space-y-0.5">
+        <ul className="text-sm text-amber-800 space-y-0.5">
           {cal.gaps.slice(0, 5).map((g, i) => <li key={i}>{g.text}</li>)}
           {cal.gaps.length > 5 && <li>and {cal.gaps.length - 5} more</li>}
         </ul>
       )}
       {cal.dishes.length > 0 && (
-        <ul className="text-sm divide-y rounded-lg border" data-testid="recipe-calories-dishes">
+        <ul className="text-sm divide-y rounded-xl bg-background" data-testid="recipe-calories-dishes">
           {cal.dishes.map(d => (
-            <li key={d.dish_id} className="px-3 py-2 flex flex-wrap items-center gap-2">
-              <span className="flex-1 min-w-0">{d.dish}<span className="block text-xs text-muted-foreground">{[d.menu, d.section].filter(Boolean).join(' · ')}{d.portions !== 1 ? ' · ' + d.portions + ' portions' : ''}</span></span>
-              <span className="text-xs tabular-nums">Declares {d.declared == null ? 'none' : kcalText(d.declared)}{d.suggested != null ? ' · recipe ' + kcalText(d.suggested) : ''}</span>
-              {d.agrees === false && (
-                <Link className={cn(linkCls, 'text-xs')} to={'/recipes?tab=allergens&check=' + d.dish_id}>Check it</Link>
-              )}
+            <li key={d.dish_id} className="px-4 py-2 flex flex-wrap items-center gap-x-3">
+              <span className="flex-1 min-w-[10rem]"><span className="font-semibold">{d.dish}</span><span className="block text-muted-foreground">{[d.menu, d.section, d.portions !== 1 ? d.portions + ' portions' : null].filter(Boolean).join(', ')}</span></span>
+              <span className="tabular-nums">Declares {d.declared == null ? 'none' : kcalText(d.declared)}{d.suggested != null ? ', recipe ' + kcalText(d.suggested) : ''}</span>
+              {d.agrees === false && <Link className={linkCls} to={'/recipes?tab=allergens&check=' + d.dish_id}>Check it</Link>}
             </li>
           ))}
         </ul>
       )}
-      <p className="text-xs text-muted-foreground">{CALORIE_LAW}</p>
+      <p className="text-sm text-muted-foreground">{CALORIE_LAW}</p>
     </div>
   )
 }

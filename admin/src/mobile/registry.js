@@ -51,7 +51,7 @@ export const MOBILE_MODULES = [
   {
     key: 'stock-count',
     label: 'Stock count',
-    description: 'Count stock area by area in the walk-in, with the scanner; submit it for approval',
+    description: 'Count stock area by area in the walk-in, with the scanner, then send it in',
     icon: Boxes,
     path: '/mobile/stock-count',
     areas: ['stock'],

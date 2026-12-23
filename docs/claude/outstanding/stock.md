@@ -124,3 +124,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **The kept run may be this morning's**: bookings made since move the suggestion the next morning (or when Pepper's figures are made again on the Forecast page).
 - **A transfer in has no expected day**, so one on the road always counts, however old.
 - **The report** counts what an order added to another one's purchase order up to what was added to the line and is still there; when two orders added to the same line and it is then cut down, each still counts in full up to that.
+
+**767. Stock: what its redraw left** *(noted 23 Dec 2026, Counter step 12)*
+- **A line typed with no signal is kept in memory only**: closing the app or reloading the page loses it (the browser asks first). Keeping it on the device would need a store of its own (`lineSaver.js`, `UNSAVED`).
+- **Not counted on On hand counts every item in use in the group**, also those the venue never keeps: a full count covers only what the venue has (`countScope()`), so the figure never reaches none there.
+- **The estimate on the food cost card** (`weekEstimate()`) carries the last counts' losses on by the day: two full counts minutes apart (a test, a second try) make it thousands of percent. A shortest period, or a cap, is the API's.
+- **Server words still say submitted, theoretical and unexplained** ( `shared/variance.js`, `shared/foodCost.js`, the count routes' refusals, Pepper's tools): the pages say sent in, on its way, by the recipes and not explained.
