@@ -236,8 +236,8 @@ export const subjects = [
       cash_expected: money({ sql: "({t}.figures->>'cash_expected')::numeric" }, { label: 'Cash expected', about: 'Cash payments and tips less cash refunds, from the day\'s Z report.' }),
       cash_difference: money({ sql: "({t}.declared_cash - ({t}.figures->>'cash_expected')::numeric)" }, { label: 'Over or short', about: 'Cash counted less cash expected: a minus is short.' }),
       notes: text('close_notes', { label: 'Closing notes' }),
-      recon_filled_at: moment('recon_filled_at', { label: 'Cash Recon filled' }),
-      recon_error: text('recon_error', { label: 'Cash Recon problem' }),
+      recon_filled_at: moment('recon_filled_at', { label: 'Cash-up filled' }),
+      recon_error: text('recon_error', { label: 'Cash-up problem' }),
     },
     measures: {
       days: count({ label: 'Trading days' }),

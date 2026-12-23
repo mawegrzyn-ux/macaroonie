@@ -79,7 +79,7 @@ export function DietaryTagsManager() {
       <span className="font-medium flex-1 min-w-0 truncate">{t.label}</span>
       {t.show_on_menu === false && (
         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 shrink-0"
-          title="Not shown on the website, printed menus or online ordering; still in the Allergen matrix and lookup">
+          title="Not shown on the website, printed menus or online ordering; still on Allergens by dish and the Allergy check">
           <EyeOff className="w-3.5 h-3.5" /> Not on menus
         </span>
       )}
@@ -429,7 +429,7 @@ function TagModal({ tag, kind: newKind, tags, onClose }) {
         </div>
         <p className="text-[11px] text-muted-foreground mt-1">
           Hide leaves the badge off the website, printed menus, the dietary list and online ordering. It stays in the
-          Allergen matrix, the allergen lookup and the menu editor, for example Gluten when dishes already show Gluten-free.
+          Allergens by dish, the allergy check and the menu editor, for example Gluten when dishes already show Gluten-free.
         </p>
       </Field>
 

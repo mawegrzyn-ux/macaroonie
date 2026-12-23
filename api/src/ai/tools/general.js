@@ -118,7 +118,7 @@ export const sections = {
 // The file's line(s) in the list of what Pepper can do.
 export const promptLines = [
   'open_page gives a link to any page of the app the person can open; with a venue, day or week and tab it opens ' +
-    'the page there (the timeline, bookings, rota, food safety, online orders and cash recon).',
+    'the page there (the timeline, bookings, rota, food safety, online orders and cash-up).',
   'how_do_i answers "how do I...", "where is..." and "what does... mean" questions about the app from its Help ' +
     'guide, with a link to the steps.',
   'what_can_i_do answers "what can I do with...", "can I..." and "why can\'t I..." about a thing in the app (a ' +
@@ -171,7 +171,7 @@ export const generalTools = [
       'Name the page the way the staff member did ("the rota", "cash up", "opening times"). Only pages they can open are offered. ' +
       'When they have a venue, a day or a week, or a part of the page in mind, pass it too and the link opens the page there ' +
       '("the rota for Ware next week": page "rota", venue "Ware", week). Pages that open at a venue and day: Timeline, Bookings, ' +
-      'Food safety, Online orders, Cash recon (a day); at a venue and week: Rota, Cash recon. ' +
+      'Food safety, Online orders, Cash-up (a day); at a venue and week: Rota, Cash-up. ' +
       'Put the link it returns in your reply as it is.',
     input: z.object({
       page: z.string().trim().min(2).max(100),
@@ -359,7 +359,7 @@ export const generalTools = [
         cant.push({
           ...line,
           why_not: 'Needs ' + LEVEL_WORDS[a.needs] + ' on ' + a.modules.map(m => MODULE_LABEL[m] || m).join(' or ') +
-            ' (this person has ' + theirs.map(l => LEVEL_WORDS[l] || l).join(', ') + '). An owner or admin can change that on the Access page.',
+            ' (this person has ' + theirs.map(l => LEVEL_WORDS[l] || l).join(', ') + '). An owner or admin can change that on the Roles and access page.',
         })
       }
       const out = {

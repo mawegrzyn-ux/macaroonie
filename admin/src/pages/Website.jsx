@@ -3447,7 +3447,7 @@ function HoursSection({ config, venueId: venueIdProp }) {
         <SectionCard title="Live preview"
           description="From the venue's weekly sittings. Switch to Manual above to advertise different hours.">
           <p className="text-xs text-muted-foreground mb-2">
-            To change these hours, edit the venue's <strong>Schedule</strong> page.
+            To change these hours, edit the venue's <strong>Booking hours</strong> page.
           </p>
           <div className="border rounded-md divide-y bg-background">
             {WEEK.map(d => {
@@ -4437,7 +4437,7 @@ export default function Website({ builder = false }) {
           {builder
             ? <RailLink to="/website" icon={Globe} testId="website-settings-link">Website settings</RailLink>
             : <RailLink to="/website/builder" icon={Blocks} testId="page-builder-link">Page builder</RailLink>}
-          <RailLink to="/website/reservations-widget" icon={CalendarCheck} testId="reservations-widget-link">Reservations widget</RailLink>
+          <RailLink to="/website/reservations-widget" icon={CalendarCheck} testId="reservations-widget-link">Booking widget</RailLink>
         </div>
         {!soleVenue && (
           <div className="px-2 mb-3 space-y-1">

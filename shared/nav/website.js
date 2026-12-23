@@ -24,8 +24,9 @@ export const pages = [
     description: "Build website pages from blocks: the home page, extra pages and pop-ups, and each location's page.",
   },
   {
-    path: '/website/reservations-widget', label: 'Reservations widget', icon: 'CalendarCheck', module: 'website',
+    path: '/website/reservations-widget', label: 'Booking widget', icon: 'CalendarCheck', module: 'website',
     section: 'Brand & web', order: 40, catalogOrder: 580,
+    asks: ['reservations widget'],
     keywords: 'reservations booking widget designer look colours fonts calendar embed confirmation',
     description: 'Design the booking widget on your website: colours, fonts, the calendar, its words and the confirmation page.',
   },

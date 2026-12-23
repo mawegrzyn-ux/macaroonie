@@ -266,7 +266,7 @@ export function emptyBlock(block, ctx) {
   switch (block.type) {
     case 'opening_hours':
       return (ctx.opening_hours || []).length ? null
-        : (ctx.venue_slug ? 'has no hours to show: set them on the Schedule page or in Opening hours'
+        : (ctx.venue_slug ? 'has no hours to show: set them on the Booking hours page or in Opening hours'
           : 'shows hours only on a location page (or on the home page of a group with one location)')
     case 'find_us':
       return findUsContent(ctx.config || {}, d).has ? null : 'has no address or map to show'

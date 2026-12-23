@@ -1037,7 +1037,7 @@ function placeholderFor(block) {
     case 'callouts': return Array.isArray(block.opts?.callout_ids)
       ? 'Footer notes: none picked. Choose them in the panel on the right.'
       : 'Footer notes: none yet. Add them on the menu page.'
-    case 'key':      return 'Allergen key: nothing to list. Pick the tags in Menus > Allergens & dietary > Allergen notice.'
+    case 'key':      return 'Allergen key: nothing to list. Pick the tags in Menus > Allergen and diet tags > Allergen notice.'
     default:         return BLOCK_LABELS[block.type] || block.type
   }
 }
@@ -1525,7 +1525,7 @@ function TypeOptions({ block, o, menu, layout, onOpts, openMedia, locked = false
                           {c.kind === 'allergens' ? (
                             <>
                               <span className="block text-sm font-medium truncate">{menu.allergen_notice?.title || 'Allergen notice'}</span>
-                              <span className="block text-[11px] text-muted-foreground">The allergen notice from Allergens &amp; dietary</span>
+                              <span className="block text-[11px] text-muted-foreground">The allergen notice from Allergen and diet tags</span>
                             </>
                           ) : (
                             <>

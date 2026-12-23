@@ -33,7 +33,7 @@ export function Section() {
           },
           {
             label: 'Slot duration',
-            desc: 'The default booking duration in minutes. This is used when creating holds and bookings. It can be overridden per sitting in the Schedule. Individual bookings can also be manually resized from the Timeline.',
+            desc: 'The default booking duration in minutes. This is used when creating holds and bookings. It can be overridden per sitting in Booking hours. Individual bookings can also be manually resized from the Timeline.',
           },
         ].map(({ label, desc }) => (
           <div key={label} className="border rounded-lg p-3">
@@ -96,7 +96,7 @@ export function Section() {
         {[
           {
             label: 'Allow widget bookings past doors-close time',
-            desc: 'When off (default), the booking widget hides all slots at or after the Doors close time set on each day in the Schedule. Admin-created bookings from the Timeline always bypass this restriction. Turn it on if you want guests to be able to book late slots that run past physical closing — for example, a late-night sitting that ends after the bar closes.',
+            desc: 'When off (default), the booking widget hides all slots at or after the Doors close time set on each day in Booking hours. Admin-created bookings from the Timeline always bypass this restriction. Turn it on if you want guests to be able to book late slots that run past physical closing — for example, a late-night sitting that ends after the bar closes.',
           },
         ].map(({ label, desc }) => (
           <div key={label} className="border rounded-lg p-3">

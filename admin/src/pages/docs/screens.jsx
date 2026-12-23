@@ -79,7 +79,7 @@ export function Section() {
           ['POST /disconnect', 'The screen forgets its pairing (its settings panel): secret_hash = NULL; the row keeps its name, boards and wall place.'],
           ['POST /heartbeat', 'Every minute: app_version, showing { design_id, name, playlist_item_id }, viewport, error, config_version, offline_secs, clock { offset_ms, rtt_ms }. Written at most once per 50 s per screen; the admin shows a screen online when last_seen_at is under 150 s old.'],
           ['GET /time', '{ now } (server ms), no-store, no auth, 120 a minute. The player takes five samples and keeps the quickest round trip (offset = now + rtt / 2 - received), again every 10 minutes; a jump over 250 ms reschedules the boards.'],
-          ['GET /tech', 'The Store status block\'s data (28 Nov 2026): { tiles, light, kit, checked_at, server_time }, the first three blockTech(loadTechBoard(...), { light }) (shared/screenLayout.js), the same function the admin\'s previews draw with, for the screen\'s own venue (services/techBoardSvc.js, shared/techBoard.js techTiles() and screenTiles()): kind, name, tone, word, seen_at, count, ring { fresh, at }, linked, until and then { tone, word } (when the tile\'s state runs out with nothing new heard and what it becomes), nothing else (no ids, addresses, serials, errors, versions); light = lightStatus().state. Only for a screen one of whose boards (its own, its playlist\'s or its wall\'s: screenBlocks()) has a tech_status block, else 404 no_block. The tills, kitchen screens, kiosks, printers, card machines and hub only when one of those blocks has opts.kit true (stamped on save by stampTechBlocks(): its placer had Store tech view), as /api/tech-board shows kit only to Store tech; else the menu screens alone. no-store, 60 a minute. The config\'s needs_tech says to fetch it; the player does every 45 s (TECH_EVERY_MS, shared/screenLayout.js) and keeps { tiles, light, checked_at } (never kit), draws again after every try whether it got through or not and at the next until (nextTileChange(), its techAgeTimer; every redraw() also draws the next board again when it is already drawn, PREP_MS early, redrawPrepared(), so a board coming on in a playlist shows the kit as it is then), so the block ages the tiles on the screen\'s clock (ageTiles()) as the Tech board does and says Not updated since after TECH_STALE_MS (100 s, two missed reads); it forgets it when unpaired and never draws an answer for another venue than its config\'s (techVenue).'],
+          ['GET /tech', 'The Store status block\'s data (28 Nov 2026): { tiles, light, kit, checked_at, server_time }, the first three blockTech(loadTechBoard(...), { light }) (shared/screenLayout.js), the same function the admin\'s previews draw with, for the screen\'s own venue (services/techBoardSvc.js, shared/techBoard.js techTiles() and screenTiles()): kind, name, tone, word, seen_at, count, ring { fresh, at }, linked, until and then { tone, word } (when the tile\'s state runs out with nothing new heard and what it becomes), nothing else (no ids, addresses, serials, errors, versions); light = lightStatus().state. Only for a screen one of whose boards (its own, its playlist\'s or its wall\'s: screenBlocks()) has a tech_status block, else 404 no_block. The tills, kitchen screens, kiosks, printers, card machines and hub only when one of those blocks has opts.kit true (stamped on save by stampTechBlocks(): its placer had Store tech view), as /api/tech-board shows kit only to Store tech; else the menu screens alone. no-store, 60 a minute. The config\'s needs_tech says to fetch it; the player does every 45 s (TECH_EVERY_MS, shared/screenLayout.js) and keeps { tiles, light, checked_at } (never kit), draws again after every try whether it got through or not and at the next until (nextTileChange(), its techAgeTimer; every redraw() also draws the next board again when it is already drawn, PREP_MS early, redrawPrepared(), so a board coming on in a playlist shows the kit as it is then), so the block ages the tiles on the screen\'s clock (ageTiles()) as the Device status page does and says Not updated since after TECH_STALE_MS (100 s, two missed reads); it forgets it when unpaired and never draws an answer for another venue than its config\'s (techVenue).'],
           ['/ws?screen=<id>&secret=<secret>', 'Joins screen:<id> (screens.changed, screen.identify, screen.reload, screen.removed), screens:<venueId> (screens.sold_out with the item ids), screens-t:<tenantId> (screens.changed after a board or playlist save) and menus:<tenantId> (menus.live from publishing and the minute sweep). Everything except identify / reload / sold out makes the player fetch the config again; so does the socket reopening after a drop (changes meanwhile were pushed to nobody) and the browser coming back online; it also polls every 60 s. A wall change tells each screen it touched.'],
         ]}
       />
@@ -141,7 +141,7 @@ export function Section() {
         <Mono>guide_rows</Mono> / <Mono>guide_gap</Mono> only draw the designer&apos;s dashed lines.
       </P>
       <P>
-        <strong>Store status</strong> (<Mono>tech_status</Mono>, 28 Nov 2026): the Tech board&apos;s honeycomb on a
+        <strong>Store status</strong> (<Mono>tech_status</Mono>, 28 Nov 2026): the Device status page&apos;s honeycomb on a
         board, drawn by <Mono>techStatusHtml()</Mono> with the till area&apos;s <Mono>techModel()</Mono>
         (<Mono>shared/techBoard.js</Mono>) and <Mono>honeycomb()</Mono> / <Mono>honeycombHtml()</Mono> /{' '}
         <Mono>attentionHtml()</Mono> / <Mono>legendHtml()</Mono> (<Mono>shared/techHex.js</Mono>, whose{' '}
@@ -151,7 +151,7 @@ export function Section() {
         (&ldquo;Checking the kit&rdquo;) before the first answer; <Mono>{'{ hidden: true }'}</Mono> in live mode
         (nothing); null or <Mono>{'{ example: why }'}</Mono> where there is no venue&apos;s kit to show. The tiles are
         aged at <Mono>ctx.now</Mono> (<Mono>ageTiles()</Mono>: past its <Mono>until</Mono> a tile takes its{' '}
-        <Mono>then</Mono>), so a screen flips a till to Offline when the Tech board does, between reads and offline;
+        <Mono>then</Mono>), so a screen flips a till to Offline when the Device status page does, between reads and offline;
         a <Mono>checked_at</Mono> older than <Mono>TECH_STALE_MS</Mono> adds a <Mono>.sl-tech-note</Mono> &ldquo;Not
         updated since 14:05&rdquo; (the venue&apos;s time). Example kit (<Mono>sampleTechTiles()</Mono>, class{' '}
         <Mono>is-sample</Mono>) is drawn with no tiles, and when <Mono>kit</Mono> is false (the viewer has no Store
@@ -195,11 +195,11 @@ export function Section() {
       <P>
         Previews (28 Nov 2026): <Mono>usePreviewTech(venueId, {'{ example }'})</Mono> in{' '}
         <Mono>components/screens/shared.jsx</Mono> reads <Mono>GET /api/tech-board/venues/:venueId</Mono> and{' '}
-        <Mono>GET /api/status/light</Mono> with the Tech board&apos;s own query keys (<Mono>[&apos;tech-board&apos;, venueId]</Mono>,{' '}
+        <Mono>GET /api/status/light</Mono> with the Device status page&apos;s own query keys (<Mono>[&apos;tech-board&apos;, venueId]</Mono>,{' '}
         <Mono>[&apos;status-light&apos;]</Mono>: one cached read per venue, every 60 s) and returns{' '}
         <Mono>blockTech()</Mono>, again every 30 s and at the next <Mono>until</Mono>; pending while loading, the
         example with no venue, <Mono>FAILED</Mono> (the example, saying the kit couldn&apos;t be read) when the first
-        read fails; a later failed refetch keeps the kit it has, as the Tech board page does. The line under a
+        read fails; a later failed refetch keeps the kit it has, as the Device status page does. The line under a
         preview takes its words from <Mono>previewTechWords(tech)</Mono>. <Mono>BoardPreview</Mono>, <Mono>PlaylistPreview</Mono>,{' '}
         <Mono>WallPreview</Mono> and the designer pass it as <Mono>tech</Mono>, with the same venue&apos;s sold out
         (<Mono>useScreenData({'{ venueId }'})</Mono>): a wall its <Mono>venue_id</Mono>; a playlist the venue of the

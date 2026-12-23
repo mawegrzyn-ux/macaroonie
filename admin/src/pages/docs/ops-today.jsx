@@ -29,7 +29,7 @@ export function Section() {
         without the Overview lost Today too: a custom role resolves every module it doesn&apos;t name to{' '}
         <Mono>none</Mono> (<Mono>resolvePermission()</Mono>). Migration 227 cleared both on every group&apos;s{' '}
         <Mono>/today</Mono> link, and migration 273 made that link the Home link at <Mono>/</Mono>, again with no
-        module and no hidden roles; the Navigation designer can still hide it from a role.
+        module and no hidden roles; the Side menu page can still hide it from a role.
       </P>
       <H3>GET /api/ops/today</H3>
       <P>
@@ -49,12 +49,12 @@ export function Section() {
           ['checklists (checklists)', 'checklist per template not completed (daily = now, weekly / monthly = later)', '/api/checklists/due'],
           ['hs_actions (hs_action_log)', 'hs_action per open entry due today or overdue', '/api/hs-action-log/entries'],
           ['purchasing (purchasing)', 'po_to_send (soonest first; late once deadlinePassed() for its day, listed first); delivery_due (sent, delivery today); delivery_not_booked (sent, delivery day before today: late); these three need Purchasing manage to act on or change, though the module offers Use (taskLevel(), inventory phase 9b); credit_overdue (a return open or sent 14 days or more after the goods went back, oldest first, up to 10: late; Purchasing approval\'s, moduleOf()); orders_to_approve (only with purchasing_approve manage)', '/api/purchasing/pos (order=asc for to_send), /api/purchasing/returns?overdue=1, /api/purchasing/orders'],
-          ['cash (cash_recon)', "cash_up per open day (openDatesOrNull()) of the last CASH_DAYS_BACK (7) and the feed's own day that isn't submitted: the day's own due at closingTime() of its sittings (now / next / later, late once the day has passed), yesterday late, earlier days late only once the venue uses Cash Recon (a report on any day of this week or last); days after the venue's today never", '/api/venues/:id/cash-recon/week/:monday (this week and last), /api/venues/:id/schedule/sittings-for-date'],
+          ['cash (cash_recon)', "cash_up per open day (openDatesOrNull()) of the last CASH_DAYS_BACK (7) and the feed's own day that isn't submitted: the day's own due at closingTime() of its sittings (now / next / later, late once the day has passed), yesterday late, earlier days late only once the venue uses Cash-up (a report on any day of this week or last); days after the venue's today never", '/api/venues/:id/cash-recon/week/:monday (this week and last), /api/venues/:id/schedule/sittings-for-date'],
           ['wages (cash_recon)', 'wages_to_pay when last week has cash still to pay: per entry max(0, total - bank_amount - cash_amount), one late task with the sum and how many people', '/api/venues/:id/cash-recon/wages/:monday'],
           ['online_orders (web_orders)', 'online_orders when orders are placed but not accepted', '/api/orders'],
           ['failed_emails (email_templates)', 'failed_email per booking email failed or bounced on the feed\'s day at the venue (now); done by hand', '/api/email-monitoring/log?venue_id='],
           ['reviews (website)', 'review_to_check per review in the To check inbox (one or two stars now, else later)', '/api/reviews?to_check=true'],
-          ['screens (screens)', 'screen_offline per paired menu screen offline (the tech board\'s state) while offlineMatters()', '/api/tech-board/venues/:id'],
+          ['screens (screens)', 'screen_offline per paired menu screen offline (the device status page\'s state) while offlineMatters()', '/api/tech-board/venues/:id'],
           ['devices (pos_setup)', 'device_offline per paired till, kitchen screen, kiosk or hub not deviceOnline() while offlineMatters()', '/api/tech-board/venues/:id'],
           ['sold_out (web_orders)', 'sold_out per dish sold out (one per name across menus; later), action the sold out window', '/api/orders/availability/:venueId'],
           ['rota (rota)', 'rota_not_ready when next week has staff but no entries, from Thursday (now; late Saturday and Sunday), action the rota at that venue and week', '/api/rota/venues/:id/weeks/:monday'],
@@ -69,7 +69,7 @@ export function Section() {
         <Mono>{'{ form, label, ref }'}</Mono> (temps, holds, cooking, checklist, cash_up with{' '}
         <Mono>{'ref.date'}</Mono>, wages with <Mono>{'ref.week'}</Mono>) or <Mono>{'{ path, label }'}</Mono>, and{' '}
         <Mono>can_act</Mono> is the module's work level (<Mono>workLevel()</Mono>: Use where the module offers it,
-        else Manage, so Manage for Cash Recon) (U1), or the task's own when it needs more (<Mono>taskLevel(t)</Mono>:
+        else Manage, so Manage for Cash-up) (U1), or the task's own when it needs more (<Mono>taskLevel(t)</Mono>:
         Manage for purchasing's orders to send and deliveries to book in, since Purchasing&apos;s Use fills in
         orders, sends them for approval and starts returns, while sending purchase orders and booking deliveries
         in need Manage; also used for <Mono>can_change</Mono>, the people a task can be assigned to and notices). <Mono>closingTime(sittings)</Mono> (exported) is the latest
@@ -80,7 +80,7 @@ export function Section() {
         <Mono>sortTasks()</Mono> the order: group, compliance first, then time (S1). A closed day
         (<Mono>/api/hs-settings</Mono> <Mono>closed</Mono>) expects no check rounds (R4). Tasks are worked out on
         every request, done when their record exists (R2); the task store (below) is applied on top. Sources that
-        share a read (the tech board, the day&apos;s sittings) do it once per feed (<Mono>once(s, key, fn)</Mono>,{' '}
+        share a read (the device status page, the day&apos;s sittings) do it once per feed (<Mono>once(s, key, fn)</Mono>,{' '}
         <Mono>s.memo</Mono>). Kit offline counts only on today&apos;s feed (<Mono>offlineMatters()</Mono>): while the
         venue trades (its first sitting less <Mono>OPEN_EARLY_MINS</Mono> 30 to <Mono>closingTime()</Mono>) for kit
         seen in the last day, or with no sittings that day for kit seen in the last three hours. The response also carries{' '}
@@ -171,10 +171,10 @@ export function Section() {
         through the same routes and keep their own read-only rules (F1, F3, F5); Done refetches the feed. A cash-up
         is <Mono>DayView</Mono> (<Mono>CashRecon.jsx</Mono>) with <Mono>hideHeader</Mono> and{' '}
         <Mono>onStateChange</Mono>: the sheet's foot shows its status and save state and its Submit / Unsubmit,
-        only once DayView says <Mono>ready</Mono> (the day and Cash Recon setup loaded; DayView's{' '}
+        only once DayView says <Mono>ready</Mono> (the day and Cash-up setup loaded; DayView's{' '}
         <Mono>canSubmit</Mono> includes it, since Submit saves the form first and a Submit before the load would save
         an empty day over the real one: <Mono>MobileCashUp.jsx</Mono> had that gap). Submitting refetches the feed at
-        once. Wages are <Mono>WeekWagesEditor</Mono> (<Mono>readOnly</Mono> without Cash Recon Manage; on the phone
+        once. Wages are <Mono>WeekWagesEditor</Mono> (<Mono>readOnly</Mono> without Cash-up Manage; on the phone
         without the Bank column and Paid on for all) with <Mono>onStateChange</Mono>{' '}
         <Mono>{'{ dirty, saving, save }'}</Mono>: Done, the X and the backdrop ask first while <Mono>dirty</Mono>{' '}
         (<Mono>today-unsaved</Mono>: Keep editing, Close without saving, Save and close, which closes only when{' '}

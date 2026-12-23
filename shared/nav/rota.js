@@ -12,9 +12,9 @@ export const pages = [
     description: 'The people who work at each venue: pay, how they are paid, roles, leaving dates and time off the rota.',
   },
   {
-    path: '/staff/roles', label: 'Roles', icon: 'BadgeCheck', module: 'staff',
+    path: '/staff/roles', label: 'Job roles', icon: 'BadgeCheck', module: 'staff',
     section: 'People', parent: '/staff', order: 10, catalogOrder: 470,
-    asks: ['job roles'],
+    asks: ['job roles', 'staff roles'],
     keywords: 'staff roles job titles tip points multiplier chef server',
     description: 'Job roles shared by every venue, and how many tip points each one earns.',
   },

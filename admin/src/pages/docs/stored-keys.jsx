@@ -47,7 +47,7 @@ export function Section() {
       <InfoBox type="warn">
         Back up <Mono>api/.env</Mono> with the key in it. Changing or losing <Mono>SECRETS_KEY</Mono>{' '}
         makes every stored key unreadable: <Mono>unseal()</Mono> throws &quot;A stored key could not be
-        read&quot;, and the keys have to be typed in again where they were set up (Platform page, Cash Recon
+        read&quot;, and the keys have to be typed in again where they were set up (Platform page, Cash-up
         settings, Guest emails). There is no rotation yet; the <Mono>v1:</Mono> prefix leaves room for one.
       </InfoBox>
     </section>

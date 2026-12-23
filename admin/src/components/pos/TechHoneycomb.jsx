@@ -268,11 +268,11 @@ export function FullBoard({ model, now, venueName, timezone, checkedAt, fetching
   const p = model?.health.platform
   return (
     <div ref={ref} className="tech-full tech-hex is-dark fixed inset-0 z-[60] flex flex-col overflow-hidden" style={{ background: '#0b1220', color: '#e5e7eb' }}
-      data-testid="tech-full" data-tech-scope="full" role="dialog" aria-modal="true" aria-label="Tech board, full screen">
+      data-testid="tech-full" data-tech-scope="full" role="dialog" aria-modal="true" aria-label="Device status, full screen">
       <HexStyles />
       <header className="flex flex-wrap items-center gap-x-6 gap-y-2 px-[2vw] py-[1.2vh] border-b border-white/10">
         <div className="min-w-0">
-          <h2 className="font-bold leading-tight" style={{ fontSize: 'clamp(20px, 2.2vw, 44px)' }}>{venueName || 'Tech board'}</h2>
+          <h2 className="font-bold leading-tight" style={{ fontSize: 'clamp(20px, 2.2vw, 44px)' }}>{venueName || 'Device status'}</h2>
           <p className="text-[#a3aebf]" style={{ fontSize: 'clamp(12px, 0.95vw, 18px)' }}>Checked {agoText(checkedAt, now)}; it checks again every 30 seconds.</p>
         </div>
         <span className="font-bold tabular-nums" style={{ fontSize: 'clamp(22px, 2.6vw, 52px)' }} data-testid="tech-full-clock">{clock(time, timezone)}</span>

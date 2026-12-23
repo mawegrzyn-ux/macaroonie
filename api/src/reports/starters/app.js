@@ -105,7 +105,7 @@ export const starters = [
 
   starter({
     key: 'group_team_sign_ins',
-    name: 'Team sign-ins',
+    name: 'Last sign-ins',
     about: 'Everyone active on the team with when they last signed in, those who never have first, then the longest since.',
     period: false,
     venues: false,

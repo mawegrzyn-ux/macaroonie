@@ -156,7 +156,7 @@ function GeneralSettings({ onClose }) {
             On days a venue is closed, food safety checks (fridges and freezers, hot/cold
             holding, cooking) and daily checklists aren&apos;t expected, and the Overview shows
             the day as Closed. Weekly and monthly checklists are still due. Opening days come
-            from each venue&apos;s booking schedule (Setup, Schedule), including closures and
+            from each venue&apos;s booking hours (Venues, Booking hours), including closures and
             special dates. A venue with no schedule counts as open every day. Applies to all
             venues.
           </span>

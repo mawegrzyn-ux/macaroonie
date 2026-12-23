@@ -19,14 +19,16 @@ export const pages = [
     description: 'Your own settings: colours, the timeline view and booking status colours.',
   },
   {
-    path: '/nav-designer', label: 'Navigation', icon: 'Compass', module: 'nav_designer',
+    path: '/nav-designer', label: 'Side menu', icon: 'Compass', module: 'nav_designer',
     section: 'Admin', order: 40, catalogOrder: 880,
+    asks: ['navigation', 'navigation designer'],
     keywords: 'navigation menu designer sidebar links sections descriptions customise rearrange',
     description: 'Arrange this menu: sections, links, names, descriptions and who sees what.',
   },
   {
-    path: '/docs', label: 'Documentation', icon: 'BookMarked', module: 'documentation',
+    path: '/docs', label: 'Developer notes', icon: 'BookMarked', module: 'documentation',
     section: 'Help', order: 20, catalogOrder: 920,
+    asks: ['documentation'],
     keywords: 'documentation technical docs developer architecture reference',
     description: 'Technical notes on how the app is built, for developers.',
   },

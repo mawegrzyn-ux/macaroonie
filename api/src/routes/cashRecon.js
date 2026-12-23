@@ -1451,7 +1451,7 @@ export default async function cashReconRoutes(app) {
       if (!report) throw httpError(404, 'Daily report not found')
       if (report.status === 'submitted') throw httpError(422, 'Report is already submitted')
       if ((await venueSettings(tx, req.tenantId, venueId)).submit_mode === 'weekly') {
-        throw httpError(422, 'This venue submits Cash Recon once a week: submit the week instead.')
+        throw httpError(422, 'This venue submits Cash-up once a week: submit the week instead.')
       }
 
       await tx`
@@ -1535,7 +1535,7 @@ export default async function cashReconRoutes(app) {
       await assertVenueOwnership(tx, req.tenantId, venueId)
       return linkedSources(tx, req.tenantId, venueId)
     })
-    if (!linked.length) throw httpError(422, 'This venue isn\'t linked to Loyverse or GloriaFood. Set one up in Cash Recon settings.')
+    if (!linked.length) throw httpError(422, 'This venue isn\'t linked to Loyverse or GloriaFood. Set one up in Cash-up settings.')
     return retrieveDays(req.tenantId, venueId, body.dates, { by: req.user?.email ?? req.user?.sub ?? null })
   })
 

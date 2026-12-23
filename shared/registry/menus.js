@@ -22,7 +22,7 @@ export const objects = [
     actions: ['add_dishes', 'update_dish', 'remove_dishes', 'change_prices'],
   },
   {
-    key: 'menu.option_groups', label: 'Option group', plural: 'Option groups', words: ['variant group', 'modifier', 'options'],
+    key: 'menu.option_groups', label: 'Option group', plural: 'Option groups', words: ['variant group', 'dish options', 'modifier', 'options'],
     table: 'menu_variant_groups', subjects: ['menu.option_groups', 'menu.options'],
     page: '/menus/variant-groups',
   },

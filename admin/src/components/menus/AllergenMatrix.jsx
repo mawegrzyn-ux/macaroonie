@@ -302,7 +302,7 @@ export function AllergenMatrixEditor({ canEdit }) {
       ) : error ? (
         <p className="text-sm text-destructive py-12 text-center">{error.message}</p>
       ) : !tags.length ? (
-        <p className="text-sm text-muted-foreground py-12 text-center">No allergens or dietary tags yet. Add them under Menus, Allergens &amp; dietary.</p>
+        <p className="text-sm text-muted-foreground py-12 text-center">No allergens or dietary tags yet. Add them under Menus, Allergen and diet tags.</p>
       ) : (
         <div className="flex-1 min-h-0 overflow-auto border rounded-lg bg-background">
           <table className="border-separate border-spacing-0 text-sm">

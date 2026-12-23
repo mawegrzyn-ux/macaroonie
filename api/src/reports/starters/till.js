@@ -87,7 +87,7 @@ export const starters = [
   starter({
     key: 'till_every_sales_by_day',
     name: 'Sales by day, every till',
-    about: 'Each trading day\'s sales on our till and on other tills linked on the Integrations page (Loyverse) together: checks and receipts, gross and net sales, discounts, the total and what other tills refunded. Open a day to see it by till.',
+    about: 'Each trading day\'s sales on our till and on other tills linked on the Sales imports page (Loyverse) together: checks and receipts, gross and net sales, discounts, the total and what other tills refunded. Open a day to see it by till.',
     period: { relative: 'last_n_days', n: 28 },
     spec: {
       subject: 'sales.checks',
@@ -102,7 +102,7 @@ export const starters = [
   starter({
     key: 'till_every_sales_by_till',
     name: 'Sales by till',
-    about: 'Our till against other tills linked on the Integrations page (Loyverse): checks and receipts, net sales, the total, the average check and each till\'s share of net sales. Open a till to see its days.',
+    about: 'Our till against other tills linked on the Sales imports page (Loyverse): checks and receipts, net sales, the total, the average check and each till\'s share of net sales. Open a till to see its days.',
     period: { relative: 'last_n_days', n: 28 },
     spec: {
       subject: 'sales.checks',
@@ -159,7 +159,7 @@ export const starters = [
   starter({
     key: 'till_items_to_map',
     name: 'Items still to map',
-    about: 'Another till\'s items that the item mapping doesn\'t place yet, most sold first: how many and their sales. Map them on the Integrations page (Item mapping) so they count as your dishes; the mapping coverage there is the same figure over the last 30 days.',
+    about: 'Another till\'s items that the item mapping doesn\'t place yet, most sold first: how many and their sales. Map them on the Sales imports page (Item mapping) so they count as your dishes; the mapping coverage there is the same figure over the last 30 days.',
     period: { relative: 'last_n_days', n: 30 },
     spec: {
       subject: 'sales.dishes',

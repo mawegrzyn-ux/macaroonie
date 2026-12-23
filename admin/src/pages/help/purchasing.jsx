@@ -249,7 +249,7 @@ export function Section() {
 
       <H3>6. Orders that need approval</H3>
       <P>
-        A role's <strong>Purchasing approval</strong> permission (Access → Roles) decides who can place
+        A role's <strong>Purchasing approval</strong> permission (Roles and access → Roles) decides who can place
         orders. People who can fill in orders (Purchasing: Use or Manage) but not approve fill in an order the
         same way, then tap <strong>Send for approval</strong> instead of Place order: they pick the day
         they'd like from each supplier and can leave a note for the manager. A day the supplier can't make is

@@ -383,7 +383,7 @@ export async function salesByChannel(tx, tenantId, {
 
   const deliveryFinal = (venueId, day) => {
     if (delivery.entered.has(venueId + '|' + day)) return true
-    return addDays(day, DELIVERY_WAIT_DAYS) <= venues[venueId].today ? true : 'Waiting for the delivery apps in Cash Recon'
+    return addDays(day, DELIVERY_WAIT_DAYS) <= venues[venueId].today ? true : 'Waiting for the delivery apps in Cash-up'
   }
 
   const final = {}

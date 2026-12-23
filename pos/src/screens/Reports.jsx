@@ -75,7 +75,7 @@ export default function Reports() {
             <div className="text-lg font-bold">Close the day</div>
             {(f?.open_checks || []).length > 0
               ? <div className="rounded-xl bg-bad-soft text-bad p-3 font-semibold flex gap-2"><AlertTriangle size={20} />{f.open_checks.length} check{f.open_checks.length > 1 ? 's are' : ' is'} still open. Close or pay them first.</div>
-              : <div className="text-[15px]">Count the cash in the drawer (without the float) and type it in. The day's figures go to Cash Recon.</div>}
+              : <div className="text-[15px]">Count the cash in the drawer (without the float) and type it in. The day's figures go to Cash-up.</div>}
             <WaitingDevices waiting={remote?.waiting} own={(outbox || []).length} />
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-2">

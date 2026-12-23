@@ -132,9 +132,9 @@ function PotLines({ pot }) {
     <div className="space-y-2">
       <p className="text-xs font-medium text-muted-foreground">Manual lines</p>
       <p className="text-[11px] text-muted-foreground">
-        Adjustments to what Cash Recon brings in, e.g. a cash tips jar (£) or a card fee deduction (%).
+        Adjustments to what Cash-up brings in, e.g. a cash tips jar (£) or a card fee deduction (%).
         Name the line here; its value is entered each week on the Rota page, and can be negative to take money out.
-        A % line is a percentage of the pot's Cash Recon sources plus its £ lines.
+        A % line is a percentage of the pot's Cash-up sources plus its £ lines.
       </p>
       {pot.lines.length > 0 && (
         <SortableRows items={pot.lines} onReorder={ids => reorder.mutate(ids)} renderItem={l => (
@@ -354,7 +354,7 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
       </div>
 
       <div className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">Service charges and tips from Cash Recon</p>
+        <p className="text-xs font-medium text-muted-foreground">Service charges and tips from Cash-up</p>
         <p className="text-[11px] text-muted-foreground">
           Tick the sources whose week total goes into this pot. A source can only be in one pot; ticking one that is in another pot moves it here.
           A tick changed applies from the week you pick: earlier weeks keep the pot each source fed then.
@@ -362,7 +362,7 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
         {loadingSources ? (
           <div className="flex justify-center py-3"><Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /></div>
         ) : byVenue.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No service charge sources yet. Add them in Cash Recon settings.</p>
+          <p className="text-sm text-muted-foreground">No service charge sources yet. Add them in Cash-up settings.</p>
         ) : byVenue.map(v => (
           <div key={v.name} className="rounded-lg border">
             <p className="px-3 py-1.5 text-xs font-semibold bg-muted/40 border-b">{v.name}</p>
@@ -472,7 +472,7 @@ export function TipPotsSection({ pots, names, thisWeek }) {
           </button>
         </div>
         <p className="text-xs text-muted-foreground">
-          A pot collects service charges and tips from Cash Recon plus any manual lines, and is shared by points, shared by hand, or kept by the house.
+          A pot collects service charges and tips from Cash-up plus any manual lines, and is shared by points, shared by hand, or kept by the house.
         </p>
         {pots.length === 0 ? (
           <p className="text-sm text-muted-foreground py-6 text-center">No tip pots yet. Add one, e.g. "Staff tips" shared by points.</p>

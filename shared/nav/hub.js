@@ -19,8 +19,9 @@ export const pages = [
     description: 'Receipt and kitchen printers at a venue: network printers and ones plugged into a till or the hub.',
   },
   {
-    path: '/pos/printing', label: 'Printing', icon: 'ReceiptText', module: 'pos_setup',
+    path: '/pos/printing', label: 'What prints where', icon: 'ReceiptText', module: 'pos_setup',
     section: 'Store tech', order: 150, catalogOrder: 280,
+    asks: ['printing'],
     keywords: 'printing what prints where which design receipts bills kitchen tickets',
     description: 'Which design each kind of ticket prints with: kitchen tickets, till receipts and kiosk receipts, for the company and each venue.',
   },

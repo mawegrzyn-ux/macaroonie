@@ -88,7 +88,7 @@ export default function AllergyModal({ check, config, onClose }) {
         <section>
           <div className="font-bold mb-2">Keep these out</div>
           {allergenTags.length ? <Chips list={allergenTags} codes={avoid} onToggle={code => toggle(avoid, setAvoid, code)} testid="allergy-allergen" />
-            : <div className="text-sm text-muted">The menu has no allergens set up (Menus, Allergens and dietary).</div>}
+            : <div className="text-sm text-muted">The menu has no allergens set up (Menus, Allergen and diet tags).</div>}
         </section>
         {dietTags.length > 0 && (
           <section>

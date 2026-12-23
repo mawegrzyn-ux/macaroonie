@@ -135,7 +135,7 @@ function SubjectPicker({ catalogue }) {
           </div>
           {!groups.length && (
             <p className="rounded-xl border bg-background px-4 py-3 text-sm text-muted-foreground" data-testid="report-new-none">
-              Your role can't see any of the areas reports are made from. An owner or admin can give access on the Access page.
+              Your role can't see any of the areas reports are made from. An owner or admin can give access on the Roles and access page.
             </p>
           )}
           {groups.map(g => (
@@ -918,7 +918,7 @@ export default function ReportBuilder() {
       <Note back={source ? reportPath(source) : '/reports/new'}>
         <p className="rounded-xl border bg-background px-4 py-3 text-sm text-muted-foreground" data-testid="builder-cant">
           {source ? 'This report is about something your role can\'t see, so it can\'t be changed here.' : 'Your role can\'t make a report about that.'}
-          {' '}An owner or admin can give access on the Access page.
+          {' '}An owner or admin can give access on the Roles and access page.
         </p>
       </Note>
     )

@@ -110,7 +110,7 @@ export const starters = [
   starter({
     key: 'rota_pay_against_wages',
     name: 'Rota pay against the wage list',
-    about: 'What the rota says each week\'s pay comes to beside the Cash Recon wage list, and the difference: a week someone forgot to fill the wages from the rota stands out.',
+    about: 'What the rota says each week\'s pay comes to beside the cash-up wage list, and the difference: a week someone forgot to fill the wages from the rota stands out.',
     period: { relative: 'last_n_days', n: 84 },
     spec: {
       subject: 'rota.staff_weeks',

@@ -4,17 +4,17 @@
 import { H2, H3, P, Mono, DataTable } from './parts.jsx'
 
 export const id = 'kiosk-analytics'
-export const label = 'Kiosk analytics & journeys'
+export const label = 'Kiosk reports & journeys'
 export const order = 290
 
 export function Section() {
   return (
     <section id="kiosk-analytics" data-doc="">
-      <H2>Kiosk analytics &amp; journeys</H2>
+      <H2>Kiosk reports &amp; journeys</H2>
       <P>
         Migrations 208 and 401. Each kiosk records every guest visit as a stream of events with enough in it to play the
         visit back, step by step, on the kiosk app itself; the API sums each visit up on arrival and the admin
-        page (Store tech → Kiosk analytics, <Mono>/pos/kiosk-analytics</Mono>, Till reports view) reports on
+        page (Money → Kiosk reports, <Mono>/pos/kiosk-analytics</Mono>, Till reports view) reports on
         them and plays them back. The rules live once in <Mono>shared/kioskJourney.js</Mono>, used by the
         kiosk, the API and the admin.
       </P>

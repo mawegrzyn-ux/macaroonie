@@ -86,7 +86,7 @@ export function Section() {
       <DataTable
         head={['Reason shown', 'When']}
         rows={[
-          ['2 tasks late here, 1 task skipped today', 'Tasks on your list at this venue that are late or were skipped point at that page (Food safety, Cash recon, the Rota...). These come first.'],
+          ['2 tasks late here, 1 task skipped today', 'Tasks on your list at this venue that are late or were skipped point at that page (Food safety, Cash-up, the Rota...). These come first.'],
           ['Suggested by Sam: Log the hold checks here', 'Someone who designs the menu suggested the page to everyone in your role, with a note: their own, or one Pepper drafted from the role\'s description and they confirmed (see Suggest a page to a role).'],
           ['No fridges set up at Ware yet', 'Something isn\'t set up that the day\'s checks need, shown to people who can set it up (Manage on Food safety).'],
           ['You open this most Fridays around now', 'You opened the page within an hour of now on at least three of the last six same weekdays.'],
@@ -103,8 +103,8 @@ export function Section() {
       </P>
       <H3>Suggest a page to a role</H3>
       <P>
-        If you can manage the menu (<strong>Navigation</strong>, an owner by default), you can point a team at a
-        page: on the <strong>Navigation</strong> page, under <strong>Suggested to roles</strong>, tap{' '}
+        If you can manage the menu (<strong>Side menu</strong>, an owner by default), you can point a team at a
+        page: on the <strong>Side menu</strong> page, under <strong>Suggested to roles</strong>, tap{' '}
         <strong>Suggest a page</strong>; or in <strong>Edit pins</strong> on Home, tap the megaphone on a pin&apos;s
         row. Pick the page, the venue and tab it should open at (where the page has them), the role, and a short
         note (140 characters at most), and whether it is signed with your name or your role. Everyone in that
@@ -171,10 +171,10 @@ export function Section() {
           ['Supplier orders waiting for approval', 'Someone asked for an order and you can approve orders'],
           ['Chase the credit note from...', 'Goods went back to a supplier 14 or more days ago and their credit note hasn\'t come (Late; recording it needs Purchasing approval)'],
           ['Today\'s cash-up', 'The venue is open today; due when it closes (the latest doors close, else last orders, on the booking schedule). It goes once the day is submitted'],
-          ['Cash-up for ... not submitted', 'Yesterday\'s cash-up isn\'t submitted (and the venue was open). Earlier days of the last week too, once the venue uses Cash Recon: a cash-up started or submitted on any day of this week or last'],
+          ['Cash-up for ... not submitted', 'Yesterday\'s cash-up isn\'t submitted (and the venue was open). Earlier days of the last week too, once the venue uses Cash-up: a cash-up started or submitted on any day of this week or last'],
           ['Wages to pay for the week of ...', 'Last week\'s cash wages aren\'t all paid: what is due in cash (each total less what goes by bank) is more than what has been marked paid'],
           ['Online orders waiting', 'Online orders are waiting to be accepted'],
-          ['Booking email failed', 'A booking email to a guest failed or bounced today (Email monitor). It stays failed in the log, so mark it done once dealt with'],
+          ['Booking email failed', 'A booking email to a guest failed or bounced today (Emails sent). It stays failed in the log, so mark it done once dealt with'],
           ['Review to check', 'A review is waiting in the To check inbox (Reviews). One or two stars: Now'],
           ['Menu screen offline / Till offline', 'A menu screen, till, kitchen screen, kiosk or venue hub stopped answering while the venue trades (from its first sitting, less half an hour, to closing; with no sittings that day, kit seen in the last three hours)'],
           ['... is sold out', 'A dish is sold out on the till, online and menu screens. Put back on opens the sold out window'],
@@ -199,7 +199,7 @@ export function Section() {
       <H3>Doing a task from the page</H3>
       <P>
         Each task has one button. Fridge, hold and cooking checks, checklists, cash-ups and wages open
-        right on the page, the same forms as the Food safety, Checklists and Cash Recon pages: type the
+        right on the page, the same forms as the Food safety, Checklists and Cash-up pages: type the
         readings, tick the tasks or fill the day in, then tap <strong>Done</strong>. <strong>Open the full
         page</strong> takes you to the page itself. Other tasks (a supplier order, online orders) open their
         page. If your role can only view an area, the button says <strong>View</strong> and the form is read
@@ -237,7 +237,7 @@ export function Section() {
       <P>
         <strong>Do the cash-up</strong> (or <strong>Carry on</strong> for a day already started) opens the
         day&apos;s declaration: income, service charges and tips, takings, expenses, the wages paid that day
-        and the notes, as on the Cash Recon day page. It saves as you go, and the foot of the window says
+        and the notes, as on the cash-up day page. It saves as you go, and the foot of the window says
         whether it is saved. When the day is right, tap <strong>Submit</strong>: the task goes. An owner or
         admin sees <strong>Unsubmit</strong> instead once it is submitted. Submit only appears once the
         day&apos;s figures have loaded, so a quick tap can&apos;t save an empty day over them.
@@ -253,7 +253,7 @@ export function Section() {
       <P>
         On the phone, the Today page does the same, and <strong>Open the full page</strong> goes to the phone&apos;s
         Cash Up and Wages pages. The Cash Up and Wages tiles on the phone show how many of these are waiting.
-        Doing a cash-up or paying wages needs Manage on Cash reconciliation; with View you can look but not
+        Doing a cash-up or paying wages needs Manage on Cash-up; with View you can look but not
         change anything.
       </P>
     </section>

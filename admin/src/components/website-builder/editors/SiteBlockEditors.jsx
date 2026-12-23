@@ -578,7 +578,7 @@ export function MenuInlineEditor({ data, onChange }) {
                 label="Show allergen notice"
               />
               <p className="text-[11px] text-muted-foreground -mt-1">
-                Its words and which tags it lists are set in Menus &gt; Allergens &amp; dietary.
+                Its words and which tags it lists are set in Menus &gt; Allergen and diet tags.
               </p>
             </div>
           </div>
@@ -1430,7 +1430,7 @@ export function ReservationsWidgetEditor({ data, onChange, config }) {
         <SectionHead label="Typography" />
         <p className="text-xs text-muted-foreground mb-2">
           Three fonts of their own: your theme&apos;s heading, body or accent font, or any font from
-          the list. Widget default uses the Reservations widget settings.
+          the list. Widget default uses the Booking widget settings.
         </p>
         <div className="space-y-3">
           <FormRow label="Body font"

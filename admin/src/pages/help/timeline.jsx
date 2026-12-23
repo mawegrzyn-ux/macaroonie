@@ -22,7 +22,7 @@ export function Section() {
         <li>Use the <strong>← →</strong> arrows to move one day at a time, or click the date field to jump to any date.</li>
         <li>Click <strong>Today</strong> to return to the current date instantly.</li>
         <li>The Timeline opens on the restaurant&apos;s today when the app loads (also after a reload or the next morning). A day you pick is kept while you move around the app, until the next reload.</li>
-        <li>Switch venue in the bar at the top of the page (see Navigation, The venue you are working at).</li>
+        <li>Switch venue in the bar at the top of the page (see Side menu, The venue you are working at).</li>
         <li>Scroll horizontally to see earlier or later times. <strong>Table labels stay pinned</strong> on the left so you always know which row you're looking at.</li>
       </ul>
 
@@ -247,7 +247,7 @@ export function Section() {
         The Timeline updates on its own when someone else makes, changes or cancels a booking at
         the venue you are looking at, on another tablet, a phone or the booking widget: you do not
         need to reload the page. This works for everyone whose role has Bookings at View or above
-        (Team, Access). If the connection drops (the internet, or a long shift past your sign-in),
+        (Roles and access). If the connection drops (the internet, or a long shift past your sign-in),
         it connects again by itself within a few seconds, and the Timeline also checks for changes
         every minute. Someone taken off the team, or moved to a role without Bookings, stops getting
         live updates on a Timeline they already have open within the hour. If your own role is given

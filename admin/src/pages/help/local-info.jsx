@@ -43,7 +43,7 @@ export function Section() {
         <strong>Till</strong> and <strong>Kiosk</strong> show to people with Till reports,{' '}
         <strong>Online orders</strong> to people with Online orders, and <strong>GloriaFood</strong> and the
         other till you import from (shown by its name, such as <strong>Loyverse</strong> or{' '}
-        <strong>Square</strong>) to people with Cash Recon or Till reports. Wide calendars show the whole
+        <strong>Square</strong>) to people with Cash-up or Till reports. Wide calendars show the whole
         figure (£1,240), narrower ones a short one (£1.2k). Today&apos;s figure is grey: it is the
         sales so far. A past day in grey is still waiting for a figure, for example a till that hasn&apos;t sent
         its day yet or an import that hasn&apos;t caught up; with nothing in yet it reads{' '}
@@ -59,9 +59,9 @@ export function Section() {
         <strong>Sales shown</strong> beside Calendar and List hides the figures on the calendar (it reads{' '}
         <strong>Show sales</strong> then; this browser remembers your choice); the day window keeps them. Tips,
         service charges, delivery fees and gift vouchers sold are not sales, and refunds are not taken off, so
-        the figure can differ from Cash Recon or the Online orders page. While Macaroonie is being tested the
+        the figure can differ from Cash-up or the Online orders page. While Macaroonie is being tested the
         figures include the till&apos;s test sales (made on the Test data page), and the day window says so. If
-        you see no figures, your role has none of Till reports, Online orders and Cash Recon; with only some of
+        you see no figures, your role has none of Till reports, Online orders and Cash-up; with only some of
         them you see those channels, and the day window says it shows only the channels you may see.
       </P>
       <H3>Captures</H3>
@@ -203,12 +203,12 @@ export function Section() {
       </P>
       <H3>Who can do what</H3>
       <P>
-        Local info is its own module in Access. <strong>View</strong> sees the calendar, list and widget and
+        Local info is its own module in Roles and access. <strong>View</strong> sees the calendar, list and widget and
         can flag what the captures found as relevant or not; <strong>Manage</strong> adds events, hides items,
         sets up captures, uses Learn now and Forget, and deletes entries in bulk. Captured searches count
         towards the group's monthly Pepper allowance (what Pepper reads and writes, plus 2,500 units for
         each web search it makes, up to five a run); the weather doesn't. The sales on the calendar follow
-        Till reports, Online orders and Cash Recon, not Local info (see Sales on the calendar).
+        Till reports, Online orders and Cash-up, not Local info (see Sales on the calendar).
       </P>
     </section>
   )

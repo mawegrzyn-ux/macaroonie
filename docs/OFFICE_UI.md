@@ -236,9 +236,39 @@ controls onto the kit, `node scripts/check-kit.mjs --lower` writes the lower cou
 | Submit Declaration, Submit week, Submit | Send in the cash-up |
 | Auth0 invitations not configured... | Invites can't be emailed yet. Ask Macaroonie support. |
 
-**Names in the standard menu** (Cash-up for Cash recon, and the like): the owner said yes on 23 Dec
-2026. They come in one step after the shell, with the page titles, Help, the search words and
-Pepper's words for each page. A name a group typed itself stays.
+**Names in the standard menu** (the owner's yes, 23 Dec 2026; migration 403). A name says what the
+page is for, in the words used on the floor, and no two pages sound alike:
+
+| Was | Now |
+|---|---|
+| Cash recon | Cash-up |
+| Cash Recon link | Till to cash-up |
+| Integrations | Sales imports |
+| Kiosk analytics | Kiosk reports |
+| Schedule | Booking hours |
+| Ordering setup | Online ordering setup |
+| Reservations widget | Booking widget |
+| Widget test | Try the booking widget |
+| Allergens (under Service) | Allergy check |
+| Allergens & dietary | Allergen and diet tags |
+| Allergen matrix | Allergens by dish |
+| Variant groups | Dish options |
+| Monitor (under Emails) | Emails sent |
+| Tech board | Device status |
+| Printing | What prints where |
+| Staff and PINs | Till staff and PINs |
+| Roles (under Staff) | Job roles |
+| Team | Logins |
+| Access | Roles and access |
+| Navigation | Side menu |
+| Legacy import | Import old records |
+| Issues | Report a problem |
+| Documentation | Developer notes |
+
+Page titles, Help, the search and Pepper use the new names; the search finds each page first by its
+old name too (its record's `asks`; Roles finds Roles and access, then Job roles). A name a group typed itself in the menu stays. Still to come,
+once the recipes and purchasing pages are quiet: Purchasing as Supplier orders, Inventory as Items and
+prices.
 
 ## 9. A group's colours
 

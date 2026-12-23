@@ -175,7 +175,7 @@ export function Section() {
         ]}
       />
       <InfoBox type="warn">
-        Accepting goes through the Allergen matrix&apos;s <Mono>PUT /api/menus/:id/allergens</Mono>, not the whole-tree menu
+        Accepting goes through the Allergens by dish page&apos;s <Mono>PUT /api/menus/:id/allergens</Mono>, not the whole-tree menu
         PATCH: that route writes only the dishes sent (<Mono>docs/claude/areas/menus.md</Mono>: a new place that edits dish
         tags writes only the dishes it changed), with each dish&apos;s every tag. Pepper&apos;s <Mono>find_dishes</Mono> reads
         the live release, so allergy answers change only when the menu&apos;s allergens are published.

@@ -526,7 +526,7 @@ export default function Schedule() {
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
-        <h1 className="font-semibold">Schedule</h1>
+        <h1 className="font-semibold">Booking hours</h1>
         <div className="flex items-center gap-2">
           {canManage && otherVenues.length > 0 && (
             showCopyFrom ? (
@@ -567,7 +567,7 @@ export default function Schedule() {
           <p className="text-muted-foreground text-sm">Loading…</p>
         ) : (
           <ReadOnlyFieldset disabled={!canManage} className="space-y-3 max-w-2xl">
-            {!canManage && <ReadOnlyNotice what="the schedule" />}
+            {!canManage && <ReadOnlyNotice what="the booking hours" />}
             <p className="text-sm text-muted-foreground mb-4">
               Your usual week. A day&apos;s switch opens or closes that day every week: to close one
               date, add an exception under Schedule exceptions, below the week. Tap a sitting to set

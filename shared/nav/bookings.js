@@ -34,9 +34,9 @@ export const pages = [
     description: 'Tables and sections at each venue, which tables can be joined, and their order on the timeline.',
   },
   {
-    path: '/schedule', label: 'Schedule', icon: 'Clock', module: 'schedule',
+    path: '/schedule', label: 'Booking hours', icon: 'Clock', module: 'schedule',
     section: 'Venues', order: 20, catalogOrder: 770,
-    asks: ['close', 'closed', 'closing a day', 'close a day', 'close the restaurant', 'bank holiday', 'christmas', 'opening hours', 'opening times', 'holiday hours'],
+    asks: ['close', 'closed', 'closing a day', 'close a day', 'close the restaurant', 'bank holiday', 'christmas', 'opening hours', 'opening times', 'holiday hours', 'schedule', 'booking times'],
     keywords: 'schedule sittings sessions opening times slots caps exceptions booking hours doors closures christmas',
     description: 'When each venue takes bookings: sittings for each day, slot limits, one-off days and seasonal changes.',
   },
@@ -48,8 +48,9 @@ export const pages = [
     description: 'Booking rules for a venue: party sizes, how far ahead guests can book, holds, deposits and which statuses are used.',
   },
   {
-    path: '/widget-test', label: 'Widget test', icon: 'LayoutTemplate', module: 'widget_test',
+    path: '/widget-test', label: 'Try the booking widget', icon: 'LayoutTemplate', module: 'widget_test',
     section: 'Admin', order: 50, catalogOrder: 850,
+    asks: ['widget test'],
     keywords: 'widget test booking widget try reservations preview',
     description: 'Try the booking widget and send a test email without making a real booking.',
   },

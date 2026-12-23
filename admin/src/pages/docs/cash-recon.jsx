@@ -4,14 +4,14 @@
 import { H2, H3, P, Mono, DataTable, InfoBox } from './parts.jsx'
 
 export const id = 'cash-recon'
-export const label = 'Cash Reconciliation'
+export const label = 'Cash-up'
 export const order = 140
 
 // ── CASH RECONCILIATION ────────────────────────────
 export function Section() {
   return (
     <section id="cash-recon" data-doc="">
-      <H2>Cash Reconciliation</H2>
+      <H2>Cash-up</H2>
       <P>
         Daily till declaration + weekly reconciliation, per venue (migration 027). Config
         tables (income sources, payment channels, SC sources, expense categories, staff)
@@ -146,7 +146,7 @@ export function Section() {
         rows={[
           ['cash_staff', 'Per-venue staff list with a default_rate, pay_type (hourly | fixed, migration 104), and since migration 106 role_id (staff_roles) and pay_basis (week | day | shift, used by fixed staff). default_rate is £/hr for hourly, £ per week/day/shift for fixed. pay_type seeds entry_type when the person is added to a week. CRUD and reorder moved to /api/rota/venues/:venueId/staff* (see Staff & Rota); GET /cash-recon/config still returns the rows.'],
           ['cash_wage_reports', 'One per venue per ISO week (week_start) plus notes. status / submitted_at were dropped in migration 137: wages are never submitted or locked (days are).'],
-          ['cash_wage_entries', 'One per staff member per report. total is the full wage cost; bank_amount (migration 140) is the part paid by bank transfer; cash_amount is the cash actually handed over. Cash due = total − bank_amount. A part-paid row (cash_amount > 0 and cash_amount + bank_amount < total) carries total − bank_amount − cash_amount into next week\'s rota pay (carried_owed, see Staff & Rota). Only cash_amount counts in Cash Recon variance. The whole-list PUT keeps an entry\'s id when the client sends one that was already in that week (anything else gets a new id).'],
+          ['cash_wage_entries', 'One per staff member per report. total is the full wage cost; bank_amount (migration 140) is the part paid by bank transfer; cash_amount is the cash actually handed over. Cash due = total − bank_amount. A part-paid row (cash_amount > 0 and cash_amount + bank_amount < total) carries total − bank_amount − cash_amount into next week\'s rota pay (carried_owed, see Staff & Rota). Only cash_amount counts in cash-up variance. The whole-list PUT keeps an entry\'s id when the client sends one that was already in that week (anything else gets a new id).'],
           ['cash_wage_defaults', "(migration 093) tenant_id, venue_id, staff_id, entry_type, sort_order — UNIQUE(venue_id, staff_id). The venue's saved default staff list for 'Set as default'; entries without a staff_id (ad-hoc) are never included since there's no stable identity to carry over week to week."],
         ]}
       />
@@ -154,7 +154,7 @@ export function Section() {
       <P>
         <Mono>components/cashRecon/WagesTable.jsx</Mono> exports <Mono>WeekWagesEditor</Mono>{' '}
         (<Mono>{'{ venueId, weekStart, defaultPaidDay, showWeekNotes, layout }'}</Mono>), used by
-        the Cash Recon Wages page (<Mono>WagesView</Mono>), both Cash Dashboard wage widgets
+        the cash-up Wages page (<Mono>WagesView</Mono>), both Cash Dashboard wage widgets
         (<Mono>cash_wages_paid</Mono> and <Mono>cash_week_staff</Mono> render the same editor,
         with <Mono>defaultPaidDay = ctx.selectedDay</Mono>) and <Mono>MobileWages.jsx</Mono>{' '}
         (<Mono>layout="cards"</Mono>). Columns: Name, Total, Paid (<Mono>cash_amount</Mono>, with a
@@ -272,7 +272,7 @@ export function Section() {
       </P>
       <H3>Admin theming — SectionCard</H3>
       <P>
-        <Mono>SectionCard</Mono> (used by every Cash Recon section — Income, Service
+        <Mono>SectionCard</Mono> (used by every cash-up section — Income, Service
         Charges &amp; Tips, Takings, Wages, Expenses) has a coloured <Mono>header</Mono> bar
         using the <Mono>--site-accent</Mono> CSS variable (see <Mono>/api/me:
         site_theme</Mono> in the Navigation section). The optional{' '}
@@ -294,7 +294,7 @@ export function Section() {
       </InfoBox>
       <H3>Fields filled by other systems</H3>
       <P>
-        <Mono>GET /api/venues/:venueId/cash-recon/links</Mono> (Cash Recon view) returns,
+        <Mono>GET /api/venues/:venueId/cash-recon/links</Mono> (Cash-up view) returns,
         from <Mono>reconLinks()</Mono> in <Mono>services/reconLinks.js</Mono>,{' '}
         <Mono>{'{ sources: [{ key, label, where, note, fields }], fields: { "income:<id>": [{ source, label, terms: [{ label, sign }] }] } }'}</Mono>.
         Groups are <Mono>income</Mono>, <Mono>takings</Mono> (payment channels) and{' '}
@@ -307,7 +307,7 @@ export function Section() {
         up at the venue is left out; a field nothing fills has no entry. The settings tabs
         (<Mono>useReconLinks()</Mono>, <Mono>LinkedFrom</Mono>, <Mono>LinkedSystems</Mono> in{' '}
         <Mono>CashRecon.jsx</Mono>) read it on every visit, since the Loyverse and GloriaFood
-        tabs change it. A new system that fills Cash Recon through <Mono>fillReconDay()</Mono>{' '}
+        tabs change it. A new system that fills the cash-up through <Mono>fillReconDay()</Mono>{' '}
         adds its entry to <Mono>LINK_SOURCES</Mono>; the tabs show it with no other change.
       </P>
       <H3>Loyverse (migration 154)</H3>
@@ -320,7 +320,7 @@ export function Section() {
         <Mono>GET /merchant</Mono>, <Mono>last_error</Mono> when Loyverse rejects it) and{' '}
         <Mono>pos_connection_venues</Mono> (one per venue: connection, <Mono>location_id</Mono>{' '}
         = the Loyverse store, <Mono>day_starts_at</Mono> HH:MM, <Mono>mappings</Mono> jsonb). The
-        store and day start are set on the Integrations page (<Mono>PUT /api/loyverse/venues/:id/link</Mono>);
+        store and day start are set on the Sales imports page (<Mono>PUT /api/loyverse/venues/:id/link</Mono>);
         the mapping on the Loyverse tab here (<Mono>PUT /api/loyverse/venues/:id/mappings</Mono>).
         The fill still reads <Mono>/receipts</Mono> live (moving it onto the stored checks is
         phase 4 of the sales import).
@@ -362,7 +362,7 @@ export function Section() {
         refunded; refund amounts are taken as positive whichever way they are signed. A day with nothing
         stored that the sync hasn&apos;t passed (<Mono>dayCovered()</Mono>) is <Mono>not_synced</Mono>: the
         preview marks it, apply refuses it (422, or skipped as not_synced among other days), and{' '}
-        <Mono>POST /api/loyverse/venues/:venueId/sync</Mono> (Cash Recon use) asks for a sync. A late
+        <Mono>POST /api/loyverse/venues/:venueId/sync</Mono> (Cash-up use) asks for a sync. A late
         receipt is stored by the next sync; filling the day again takes it in with no call to Loyverse.
         The account set-up (token check, stores, the mapping editor&apos;s lists from{' '}
         <Mono>GET .../catalog</Mono>) still calls Loyverse (<Mono>LOYVERSE_API_URL</Mono>; failures become
@@ -378,7 +378,7 @@ export function Section() {
           ['GET /venues/:venueId/link', 'cash_recon view', 'The link and mapping, or null (also decides whether Fill buttons show).'],
           ['PUT /venues/:venueId/link', 'owner/admin + manage', 'Store must be on the account (checked with Loyverse); mapping keeps only this venue\'s active fields and valid terms.'],
           ['DELETE /venues/:venueId/link', 'owner/admin + manage', 'Unlink.'],
-          ['POST /venues/:venueId/preview', 'cash_recon view', 'from/to (31 days max): per day the Loyverse value and current Cash Recon value of each mapped field, totals, payments with a mapped flag, status.'],
+          ['POST /venues/:venueId/preview', 'cash_recon view', 'from/to (31 days max): per day the Loyverse value and current Cash-up value of each mapped field, totals, payments with a mapped flag, status.'],
           ['POST /venues/:venueId/apply', 'cash_recon manage', 'dates[]: reads Loyverse again (never takes figures from the browser), then per day creates the report if needed, skips submitted days, replaces only each mapped field\'s entry (keeping its notes; income VAT split by the source\'s rate as the day view does) and sets loyverse_filled_*.'],
         ]}
       />
@@ -387,7 +387,7 @@ export function Section() {
         the day PUT's Zod schemas no longer have <Mono>min(0)</Mono>, and the day view's amount
         input has no <Mono>min</Mono>. Expenses and wages stay at 0 or more. Admin:{' '}
         <Mono>components/cashRecon/Loyverse.jsx</Mono> (<Mono>LoyverseSettings</Mono> as the
-        Loyverse tab of Cash Recon settings, <Mono>LoyverseFillButton</Mono> /{' '}
+        Loyverse tab of Cash-up settings, <Mono>LoyverseFillButton</Mono> /{' '}
         <Mono>LoyverseFillModal</Mono> on the day view (body row in <Mono>hideHeader</Mono> mode for{' '}
         <Mono>/mobile/cash-up</Mono>), the week grid and the week cards). After a fill the modal
         invalidates <Mono>cash-recon-daily</Mono>, <Mono>cash-recon-week-detail</Mono> and{' '}
@@ -444,7 +444,7 @@ export function Section() {
       />
       <P>
         Admin: <Mono>components/cashRecon/GloriaFood.jsx</Mono> (<Mono>GloriaFoodSettings</Mono> = the
-        GloriaFood tab of Cash Recon settings, <Mono>GloriaFoodFillButton</Mono> next to every Loyverse
+        GloriaFood tab of Cash-up settings, <Mono>GloriaFoodFillButton</Mono> next to every Loyverse
         button). The mapping editor and the fill window are shared with Loyverse in{' '}
         <Mono>components/cashRecon/reconShared.jsx</Mono> (<Mono>MappingGroups</Mono>,{' '}
         <Mono>ReconFillModal</Mono> with a <Mono>source</Mono> config, <Mono>TermChip</Mono>,{' '}
@@ -471,7 +471,7 @@ export function Section() {
         <Mono>received_via = &apos;import&apos;</Mono> (migration 162 widens the CHECK) and{' '}
         <Mono>board_status = &apos;completed&apos;</Mono>, no <Mono>items</Mono> and a{' '}
         <Mono>payload</Mono> of only <Mono>{'{ imported: { file, line } }'}</Mono>, so{' '}
-        <Mono>venueDays()</Mono> / <Mono>summariseOrders()</Mono> fill Cash Recon from them unchanged.
+        <Mono>venueDays()</Mono> / <Mono>summariseOrders()</Mono> fill the cash-up from them unchanged.
         They are left out of today&apos;s board (<Mono>boardOrders()</Mono> takes them only with{' '}
         <Mono>includeImported</Mono>, for past days, view only), the settings tab&apos;s latest orders and its
         Orders received count; <Mono>GET .../day</Mono> lists them with the live ones.{' '}

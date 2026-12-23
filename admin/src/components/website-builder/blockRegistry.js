@@ -262,8 +262,8 @@ export const BLOCKS = [
   },
   {
     key:         'reservations_widget',
-    label:       'Reservations widget',
-    description: 'Embeds the live reservations widget for the chosen venue. Per-block overrides for header text, button colour, font, radii, and the "larger party" message.',
+    label:       'Booking widget',
+    description: 'Embeds the live booking widget for the chosen venue. Per-block overrides for header text, button colour, font, radii, and the "larger party" message.',
     icon:        Calendar,
     category:    'data',
     defaultData: BLOCK_DEFAULTS.reservations_widget,
@@ -338,7 +338,7 @@ export const BLOCKS = [
   {
     key:         'guestplan_widget',
     label:       'Guestplan booking widget',
-    description: 'Embeds a Guestplan reservations widget via their official loader script and access key. Third-party — look and feel is controlled by Guestplan, not this theme.',
+    description: 'Embeds a Guestplan booking widget via their official loader script and access key. Third-party — look and feel is controlled by Guestplan, not this theme.',
     icon:        ExternalLink,
     category:    'data',
     defaultData: BLOCK_DEFAULTS.guestplan_widget,

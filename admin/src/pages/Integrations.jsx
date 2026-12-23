@@ -65,7 +65,7 @@ export default function Integrations() {
       <div className="bg-background border-b px-4 py-4">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center gap-3">
           <Plug className="w-5 h-5 text-muted-foreground" />
-          <h1 className="text-xl font-bold flex-1">Integrations</h1>
+          <h1 className="text-xl font-bold flex-1">Sales imports</h1>
           {canSetup && !adding && (
             <button type="button" onClick={() => setAdding(true)} className={btnPrimary}>
               <Plus className="w-4 h-4" /> Connect a till
@@ -76,7 +76,7 @@ export default function Integrations() {
 
       <div className="max-w-5xl mx-auto p-4 space-y-4">
         {perm.loaded && !perm.canView && (
-          <p className="text-sm text-muted-foreground">Your role doesn&apos;t have access to Cash reconciliation, which these connections belong to.</p>
+          <p className="text-sm text-muted-foreground">Your role doesn&apos;t have access to Cash-up, which these connections belong to.</p>
         )}
         {perm.loaded && perm.canView && !perm.canManage && <ReadOnlyNotice what="the integrations" />}
         {perm.canManage && !perm.isOwnerOrAdmin && (
@@ -110,7 +110,7 @@ export default function Integrations() {
         {!isLoading && !error && perm.canView && connections.length === 0 && !adding && (
           <Card title="No tills connected">
             <p className="text-sm text-muted-foreground">
-              Connect a Loyverse or Square account to keep its sales here (and, for Loyverse, fill Cash Recon from it).
+              Connect a Loyverse or Square account to keep its sales here (and, for Loyverse, fill the cash-up from it).
               {canSetup ? ' Tap Connect a till.' : ' An owner or admin can connect one.'}
             </p>
           </Card>
@@ -498,8 +498,8 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
         <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 space-y-2">
           <p className="text-sm">
             Disconnect <strong>{c.name}</strong>? Its {c.venues.length === 1 ? 'venue loses its' : c.venues.length + ' venues lose their'} link
-            {c.system === 'loyverse' ? ' and Cash Recon mapping' : ''}, and every sale kept from it ({c.venues.reduce((n, v) => n + v.checks, 0)} receipts) is deleted.
-            {c.system === 'loyverse' ? ' Cash Recon days already filled keep their figures.' : ''}
+            {c.system === 'loyverse' ? ' and cash-up mapping' : ''}, and every sale kept from it ({c.venues.reduce((n, v) => n + v.checks, 0)} receipts) is deleted.
+            {c.system === 'loyverse' ? ' Cash-up days already filled keep their figures.' : ''}
             {square && c.auth_kind === 'oauth' ? ' Macaroonie\'s access to the Square account is given back.' : ''}
           </p>
           <div className="flex justify-end gap-2">
@@ -555,7 +555,7 @@ function VenueRow({ conn: c, v, canManage, canSetup, onChanged }) {
             {v.first_day && <span className="text-muted-foreground"> · {day(v.first_day)} to {day(v.last_day)}</span>}
           </div>
         </div>
-        {c.system === 'loyverse' && <Link to={`/cash-recon?venue=${v.venue_id}`} className={cn(btnOutline, 'text-sm')}>Cash Recon</Link>}
+        {c.system === 'loyverse' && <Link to={`/cash-recon?venue=${v.venue_id}`} className={cn(btnOutline, 'text-sm')}>Cash-up</Link>}
       </div>
 
       <div className="space-y-1">
@@ -595,7 +595,7 @@ function VenueRow({ conn: c, v, canManage, canSetup, onChanged }) {
       {mode === 'edit' && <LinkForm conn={c} venue={v} onDone={() => { setMode(null); onChanged() }} />}
       {mode === 'unlink' && (
         <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 space-y-2">
-          <p className="text-sm">Unlink {v.venue_name} from {c.system_label}?{c.system === 'loyverse' ? ' Its Cash Recon mapping goes;' : ''} the receipts already kept stay.</p>
+          <p className="text-sm">Unlink {v.venue_name} from {c.system_label}?{c.system === 'loyverse' ? ' Its cash-up mapping goes;' : ''} the receipts already kept stay.</p>
           <div className="flex justify-end gap-2">
             <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
             <button type="button" className={btnDanger} disabled={busy}

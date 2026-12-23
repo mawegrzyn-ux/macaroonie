@@ -43,6 +43,6 @@ export const objects = [
 ]
 
 export const notObjects = {
-  'How Cash Recon is set up (its income, payment channel and service charge lists): settings, not things done.':
+  'How Cash-up is set up (its income, payment channel and service charge lists): settings, not things done.':
     ['cash.income_sources', 'cash.payment_channels', 'cash.sc_sources'],
 }

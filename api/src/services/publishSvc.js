@@ -238,7 +238,7 @@ const TENANT_AREAS = [
   ['Analytics',           ['ga4_measurement_id', 'fb_pixel_id']],
   ['Legal & cookies',     ['cookies_banner_enabled', 'cookies_banner_text', 'cookies_banner_accept_text', 'cookies_banner_decline_text']],
   ['Locations index',     ['hide_locations_index', 'locations_heading', 'locations_intro']],
-  ['Reservations widget', ['widget_settings', 'default_widget_venue_id']],
+  ['Booking widget', ['widget_settings', 'default_widget_venue_id']],
 ]
 const VENUE_PAGE_FIELDS = ['page_blocks', 'show_header', 'show_footer']
 

@@ -326,7 +326,7 @@ export function Section() {
         <Mono>services/recipeCoverageSvc.js</Mono> on the channel fragments <Mono>SOLD_FROM</Mono> (till and kiosk:
         closed checks, lines not voided, test sales left out, on <Mono>pos_days.business_date</Mono>, options and
         combo from <Mono>pos_checks.state</Mono>; online: the counted statuses on <Mono>service_date</Mono>, the order
-        type the order&apos;s, else Ordering setup&apos;s for its fulfilment, else the type of that name; imported:{' '}
+        type the order&apos;s, else Online ordering setup&apos;s for its fulfilment, else the type of that name; imported:{' '}
         <Mono>ext_line_parts</Mono> main, options and extra dishes, VAT out by the line&apos;s tax share, refunds only
         with <Mono>stock_settings.refunds_return_stock</Mono>; GloriaFood by name, <Mono>gloriaDayRows()</Mono> on
         the link&apos;s day basis). <Mono>loadPickMix()</Mono> reads the last 30 days&apos; picks of the deals that
@@ -531,8 +531,8 @@ export function Section() {
         (<Mono>dishes_over_target</Mono>, one card a day).
       </P>
       <P>
-        Admin: <Mono>components/stock/FoodCostWeek.jsx</Mono> (the food cost widget&apos;s body; it was on Cash
-        Recon&apos;s week view until 28 Nov 2026, when the owner asked for Cash Recon to show the cash only), <Mono>widgetTypes.js</Mono>{' '}
+        Admin: <Mono>components/stock/FoodCostWeek.jsx</Mono> (the food cost widget&apos;s body; it was on the
+        cash-up&apos;s week view until 28 Nov 2026, when the owner asked for the cash-up to show the cash only), <Mono>widgetTypes.js</Mono>{' '}
         (<Mono>STOCK_WIDGET_TYPES</Mono>: <Mono>stock_food_cost</Mono>,{' '}
         <Mono>stock_menu_margins</Mono> on costing; <Mono>stock_waste_week</Mono>, <Mono>stock_variance_items</Mono> on
         stock), <Mono>widgets.jsx</Mono> (the bodies, lazy), <Mono>OverviewTile.jsx</Mono> (the tile{' '}

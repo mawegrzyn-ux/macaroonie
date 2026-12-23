@@ -29,7 +29,7 @@ export function Section() {
 
       <H3>Creating an exception</H3>
       <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
-        <li>Go to <strong>Schedule</strong> and scroll to the <strong>Schedule Exceptions</strong> section below the weekly grid.</li>
+        <li>Go to <strong>Booking hours</strong> and scroll to the <strong>Schedule Exceptions</strong> section below the weekly grid.</li>
         <li>Click <strong>Add exception</strong>.</li>
         <li>Give it a descriptive name (e.g. "Christmas 2026"), set the date range, and choose whether the period is <strong>Closed</strong> or has an <strong>Alternative schedule</strong>.</li>
         <li>Set a <strong>Priority</strong> number. Higher priority wins when two exceptions cover the same date. Narrower date ranges win on equal priority.</li>

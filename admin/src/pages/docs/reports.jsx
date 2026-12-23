@@ -15,7 +15,7 @@ export function Section() {
         Migrations 243, 244 and 247. The plan is <Mono>docs/REPORTS.md</Mono>; this section is what is built so far: its
         groundwork, the engine with a viewer, the builder, drill-downs, charts and the print page (till sales, online orders and bookings,
         since phase 3a the kitchen screens, self-order kiosk visits, loyalty, purchasing, and food safety, checklists and the
-        H&amp;S action log, and since phase 3b Cash Recon days and weeks, staff and the rota with their pay and tips, each
+        H&amp;S action log, and since phase 3b cash-up days and weeks, staff and the rota with their pay and tips, each
         venue&apos;s H&amp;S day and supplier orders sent after their deadline). One engine
         serves every way of making a report: a report is a JSON definition, checked by one shared function,
         looked up in a data catalogue kept in code, turned into SQL by the server and run as the person
@@ -114,13 +114,13 @@ export function Section() {
           ['Purchasing (purchasing; the catalogue purchasing_setup)', 'purchasing.orders (purchase orders, with when each first went, its order deadline and whether it went after it), purchasing.order_lines, purchasing.invoices, purchasing.restaurant_orders, and purchasing.suppliers, purchasing.items, purchasing.categories, purchasing.prices, purchasing.price_changes. Money (prices, goods, spend, VAT, the average order, lines invoiced above their price) needs purchasing_setup on every subject'],
           ['Stock (stock; values costing, a delivery\'s Paid purchasing_setup)', 'stock.on_hand, stock.moves (the ledger), stock.count_lines (expected against counted; all three worked out for each run by the Stock page\'s own rules, reports/work/stock.js), stock.counts, stock.adjustments; inventory phase 4a moved them here from purchasing (purchasing.stock was stock.on_hand). See Docs, Stock'],
           ['Food safety and H&S (food_safety, checklists, hs_action_log)', 'safety.days (each venue\'s H&S day as the Overview judges it, worked out for each run), safety.fridges, safety.fridge_checks, safety.hold_stations, safety.hold_checks, safety.cooking_sessions, safety.cooking_items, safety.cooking_checks, safety.delivery_checks; safety.checklist_templates, safety.checklist_tasks, safety.checklists, safety.checklist_ticks; safety.action_categories, safety.actions'],
-          ['Cash reconciliation (cash_recon)', 'cash.days and cash.weeks (worked out for each run by Cash Recon\'s own rule), cash.income, cash.takings, cash.service_charges, cash.expenses, cash.wages, cash.reports, cash.wage_lists, and to group by: cash.income_sources, cash.payment_channels, cash.sc_sources, cash.expense_categories'],
+          ['Cash-up (cash_recon)', 'cash.days and cash.weeks (worked out for each run by Cash-up\'s own rule), cash.income, cash.takings, cash.service_charges, cash.expenses, cash.wages, cash.reports, cash.wage_lists, and to group by: cash.income_sources, cash.payment_channels, cash.sc_sources, cash.expense_categories'],
           ['Staff and rota (rota; pay rota_pay, points and tips rota_tips, the wage list beside the rota cash_recon, people, roles, time off and tip pots staff)', 'rota.staff_weeks, rota.weeks, rota.days, rota.pot_weeks, rota.tip_shares (worked out for each run by the Rota page\'s own rules), rota.entries, rota.pay_adjustments, rota.tip_moves, rota.shifts, and staff.people, staff.roles, staff.time_off, rota.tip_pots'],
           ['Local info (local_info)', 'local.weather (the weather at each venue, one row a day from the Local info weather capture: recorded once the day is over, else the latest forecast, with what was forecast beside it), local.weather_hours (22 Nov 2026: one row an hour of the same day row, unnesting data.hours: hour 00-23 as a choice, recorded or forecast with its chance of rain, the forecast kept beside a recorded hour; the starter Weather by the hour), local.items (every other Local info item, captured or typed; hidden ones left out, a group-wide one only with every venue; how many staff flagged each relevant or not; since migration 249 entries only, with how many other reports of the same event are in each and whether one was kept apart), local.captures (how often each runs, when it last ran, its problem, since migration 248 whether it learns from staff flags and what it learned, and since 249 a problem putting the same events together)'],
           ['Menus (menus)', 'menu.releases (each publish and its state: Live, Earlier, Scheduled, Cancelled, by liveRows()\'s rule), menu.option_groups, menu.options, menu.tags, menu.dish_tags (the allergen matrix\'s levels), menu.dish_option_groups, menu.dish_option_prices, menu.dish_own_options, menu.tax_rates (the usual rate). Everything but releases is the draft the Menus pages edit'],
           ['Website and reviews (website)', 'website.reviews (as the Reviews page holds them, checked or in the To check inbox), website.pages (the draft, each with its address worked out as pagePath() does), website.media, website.media_categories'],
           ['Pepper (ai_assistant; use by person, changes and chats Manage on it)', 'pepper.usage (ai_usage, a row a UTC month and channel: requests, units, tokens, web searches; the Settings tab\'s figures), pepper.people (ai_usage_people, each person\'s UTC day: the units their daily share counts; Person links to group.team with team), pepper.actions (ai_actions: what each change was in ACTION_LABELS\' words, where, who asked, whether it went through, cleared; input and result never read), pepper.chats (ai_conversations: where, who started it, model, closed and why, its changes; title, system_prompt and guest_key never read)'],
-          ['Your group (team, venues, issue_log, feature_requests; roles none)', 'group.team (users: name, email, built-in role, Has a custom role as the Team page counts one, active, last signed in, days since; its role by effectiveRoleId()\'s rule in SQL, who invited them), group.roles (tenant_roles, the Access page\'s list; the stored permissions never read), group.openings (store_openings: where it got to, who started it, when the location was made, rounds, follow-ups left; what was typed and Pepper\'s plan never read), group.issues (issue_log), group.requests (feature_requests: the group\'s own, with every group\'s votes)'],
+          ['Your group (team, venues, issue_log, feature_requests; roles none)', 'group.team (users: name, email, built-in role, Has a custom role as the Logins page counts one, active, last signed in, days since; its role by effectiveRoleId()\'s rule in SQL, who invited them), group.roles (tenant_roles, the Roles and access page\'s list; the stored permissions never read), group.openings (store_openings: where it got to, who started it, when the location was made, rounds, follow-ups left; what was typed and Pepper\'s plan never read), group.issues (issue_log), group.requests (feature_requests: the group\'s own, with every group\'s votes)'],
           ['Shared', 'venue (no module), menu.menus / menu.sections / menu.dishes (menus; a dish\'s Has a price counts options that price it, Allergens tagged counts every level; Type resolves dish, section, menu, food like itemType() (migration 267); a menu\'s Sells; product code and barcode are skipped, to keep Dishes sold inside the smart builder\'s budget), guests.customers (customers)'],
         ]}
       />
@@ -136,7 +136,7 @@ export function Section() {
         <Mono>permissionAtLeast()</Mono>, compiling a report on such a subject without it is a 403 (Your
         role can&apos;t report on ...), and <Mono>runsFor()</Mono> says what a starter needs as Manage on
         Pepper (AI assistant). A subject whose rows each sit on their week&apos;s Monday says so on its day,{' '}
-        <Mono>{"date: { sql, label, grain: 'week' }"}</Mono> (the rota and Cash Recon weeks), and{' '}
+        <Mono>{"date: { sql, label, grain: 'week' }"}</Mono> (the rota and cash-up weeks), and{' '}
         <Mono>catalogueView()</Mono> passes <Mono>grain</Mono> on: such a subject lines up with another
         subject&apos;s days only by week or longer. A field, figure or link can name a module of its own (<Mono>needs</Mono>): a role without
         it doesn&apos;t see it, and <Mono>CATALOGUE_MODULES</Mono> (every module a subject, field, figure or
@@ -188,15 +188,15 @@ export function Section() {
         Conflicts, Store tech&apos;s card machine payments and printer tickets, an online order&apos;s
         history, what the tills are told is sold out, the Promotions page&apos;s uses, the Sent emails list,
         and Store tech&apos;s own lists. <Mono>api/test/reports-content.test.mjs</Mono> does the same for the
-        menus, screens, website and local info subjects: each menu&apos;s Publishing window, Variant groups,
-        Allergens & dietary and the allergen matrix, a dish&apos;s options in the menu editor, Tax rates, the
+        menus, screens, website and local info subjects: each menu&apos;s Publishing window, Dish options,
+        Allergen and diet tags and the allergen matrix, a dish&apos;s options in the menu editor, Tax rates, the
         Menu screens pages, the Reviews page and its figures, the Page builder&apos;s All pages and All modals, the Media page, the Local info
         calendar and each venue&apos;s Captures window (rows only a device, a review site, an upload or a
         capture&apos;s run makes are written by SQL there). <Mono>api/test/reports-group.test.mjs</Mono> (9)
         holds Pepper&apos;s and the group&apos;s subjects to theirs: the Settings tab&apos;s month figures
         and people, the Activity tab, each chat, the New location page&apos;s openings, the Issue log and
-        Feature requests lists, the Team page (people, Has a custom role counted only when the role
-        isn&apos;t built in) and the Access page&apos;s roles; the levels each needs (View on Pepper can
+        Feature requests lists, the Logins page (people, Has a custom role counted only when the role
+        isn&apos;t built in) and the Roles and access page&apos;s roles; the levels each needs (View on Pepper can
         report on its use by month and nothing more), the words of each kind of change, and the other
         group&apos;s rows never shown.
       </P>
@@ -237,7 +237,7 @@ export function Section() {
         each against them). Kitchen: the Kitchen report&apos;s, a ticket is a bump that wasn&apos;t brought back
         (<Mono>recalled_at</Mono>), its time from reaching the station to the bump, on time within the
         station&apos;s <Mono>target_mins</Mono> and late over its <Mono>late_mins</Mono> (8 and 12 unless set).
-        Kiosks: Kiosk analytics&apos; (<Mono>aggregateJourneys()</Mono> in <Mono>shared/kioskJourney.js</Mono>):
+        Kiosks: Kiosk reports&apos; (<Mono>aggregateJourneys()</Mono> in <Mono>shared/kioskJourney.js</Mono>):
         ordered by the visit&apos;s outcome, sales the totals of visits that ordered, left in baskets the order
         value of the ones that didn&apos;t, bounced when a visit ended without opening a dish. Loyalty: a
         member&apos;s points are what their ledger adds up to, as the member page shows them (an erased
@@ -248,7 +248,7 @@ export function Section() {
       </P>
       <P>
         Phase 3b&apos;s figures follow rules too long to write in SQL, so they are worked out in code for each run
-        (next part) by the functions the pages use. Cash Recon: <Mono>shared/cashRecon.js</Mono> is the one rule
+        (next part) by the functions the pages use. Cash-up: <Mono>shared/cashRecon.js</Mono> is the one rule
         for the day view, the week grid and its widgets, the week route and the reports. A day&apos;s variance is
         takings plus cash expenses plus cash wages paid that day, less income and the service charge adjustment; a
         week&apos;s is its days&apos; plus the week&apos;s cash wages not paid on one of those days. Only the

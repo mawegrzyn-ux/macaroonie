@@ -19,7 +19,7 @@ export function Section() {
       </P>
       <H3>Setting it up</H3>
       <P>
-        Open <strong>Online orders → Setup</strong> (or Ordering setup in the menu) and pick
+        Open <strong>Online orders → Setup</strong> (or Online ordering setup in the menu) and pick
         the venue. Nothing changes on your website until you tick{' '}
         <strong>Take online orders for collection</strong> and press Save.
       </P>
@@ -103,7 +103,7 @@ export function Section() {
         fee for online orders, if it has one, is taken from each payment by Stripe.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Online orders → <strong>Ordering setup</strong> → Payment methods → <strong>Your Stripe account</strong> →{' '}
+        <li>Online orders → <strong>Online ordering setup</strong> → Payment methods → <strong>Your Stripe account</strong> →{' '}
           <strong>Connect Stripe</strong> (an owner or admin). Stripe&apos;s own page asks for your business details and
           bank account, then sends you back here.</li>
         <li>Back here the card says how it went: <strong>Your Stripe sign-up isn&apos;t finished</strong> (tap{' '}
@@ -139,7 +139,7 @@ export function Section() {
         <li>In your Stripe dashboard open <strong>Developers → API keys</strong>. Copy the <strong>Secret key</strong>{' '}
           (sk_live_...) and the <strong>Publishable key</strong> (pk_live_...). Test keys (sk_test_, pk_test_) work for
           trying it out; both keys must be from the same account and both live or both test.</li>
-        <li>Online orders → <strong>Ordering setup</strong> → <strong>Your Stripe account</strong> (or Card machines, or
+        <li>Online orders → <strong>Online ordering setup</strong> → <strong>Your Stripe account</strong> (or Card machines, or
           Gift vouchers → Settings: it is the same card), paste them and tap <strong>Check and save keys</strong>{' '}
           (an owner or admin).</li>
         <li>We check the keys with Stripe, set up payment notices on your Stripe account (you will see an endpoint
@@ -200,7 +200,7 @@ export function Section() {
         badge.
       </P>
       <P>
-        Choices come from <strong>Menus → Variant groups</strong>. Each group now says how it
+        Choices come from <strong>Menus → Dish options</strong>. Each group now says how it
         is priced and how many options a guest picks: a protein or size group is{' '}
         <strong>the dish price, pick 1</strong>; an extras group is{' '}
         <strong>added on top, pick 0 to 3</strong> (for example). In a dish-price group, an option
@@ -335,7 +335,7 @@ export function Section() {
       <P>
         The three order emails, <strong>Order confirmed</strong>, <strong>Order ready</strong>{' '}
         and <strong>Order cancelled</strong>, are designed on the <strong>Emails</strong> page (Guest
-        emails explains the designer), like the booking emails: open one from the links under Messages for guests in Ordering setup, or
+        emails explains the designer), like the booking emails: open one from the links under Messages for guests in Online ordering setup, or
         pick it on the Emails page under Online orders. Each location can have its own design, or
         use the group's; until you save one, the built-in design is sent. Change the subject and
         the words, add pictures and buttons, and move the order's details block (its dishes, options,
@@ -382,14 +382,14 @@ export function Section() {
         contact details are never in the report or the CSV.
       </P>
       <InfoBox type="info">
-        GloriaFood orders are on the same day Cash Recon puts them: by fulfil time (or accepted
-        time) with your trading day&apos;s start, as set on the GloriaFood link in Cash Recon settings.
+        GloriaFood orders are on the same day Cash-up puts them: by fulfil time (or accepted
+        time) with your trading day&apos;s start, as set on the GloriaFood link in Cash-up settings.
         Your own online orders are on the day they were for. Refunds of GloriaFood orders happen in
         GloriaFood and aren&apos;t shown here.
       </InfoBox>
       <H3>GloriaFood orders on the board</H3>
       <P>
-        If the venue takes orders through GloriaFood and is linked in Cash Recon settings &gt;
+        If the venue takes orders through GloriaFood and is linked in Cash-up settings &gt;
         GloriaFood, switch on <strong>Show GloriaFood orders on the Online orders board</strong> there.
         They then appear on this board (and on the phone) next to your own online orders, with an
         orange <strong>GloriaFood</strong> label, their type (pickup, delivery...) and how they were
@@ -412,9 +412,9 @@ export function Section() {
         with the arrows or pick a day): under <strong>Done</strong>, which opens by itself on a past day,
         with a grey <strong>Imported</strong> label. They are a record, so they can be looked at but not
         moved or printed, and they have no dishes or customer details (the export doesn&apos;t include
-        them). The count at the top leaves out GloriaFood test orders. To check orders against a Cash Recon
-        day, use <strong>GloriaFood orders</strong> on that day instead (see Cash Reconciliation): the board
-        groups orders by calendar day, Cash Recon by your trading day.
+        them). The count at the top leaves out GloriaFood test orders. To check orders against a cash-up
+        day, use <strong>GloriaFood orders</strong> on that day instead (see Cash-up): the board
+        groups orders by calendar day, Cash-up by your trading day.
       </P>
       <H3>Promotions</H3>
       <P>

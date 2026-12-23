@@ -39,12 +39,12 @@ export function Section() {
           ['Customers', '/customers', 'Customer profiles. Search by name/email/phone. GDPR anonymise and export. Auto-populated from booking confirms.'],
           ['Venues', '/venues', 'Create and manage restaurant locations.'],
           ['Tables', '/tables', 'Add tables, define sections, create combinations, set sort order, manage disallowed pairs.'],
-          ['Schedule', '/schedule', 'Weekly template sittings, slot caps, date overrides, schedule exceptions.'],
+          ['Booking hours', '/schedule', 'Weekly template sittings, slot caps, date overrides, schedule exceptions.'],
           ['Rules', '/rules', 'Booking window, covers limits, hold TTL, smart allocation flags, deposit config, unconfirmed/reconfirmed flow toggles, opening hours enforcement.'],
           ['Settings', '/settings', 'Your group\'s look (the colour and the rail, kept on the server: Navigation, The group\'s look). On this device: per-status booking colours (9 statuses, CSS custom properties), timeline background colour, closed-area shading colour, opening hour line (toggle + colour), shade header row toggle. Timeline defaults: tile mode, compact font size, wide columns toggle, panel mode, section dividers, hide inactive, timeline start/end hour range. All persisted to localStorage.'],
-          ['Team', '/team', 'Invite staff via Auth0 Management API (in development).'],
-          ['Widget test', '/widget-test', 'Runs the full guest booking flow in the portal for testing.'],
-          ['Documentation', '/docs', 'This page.'],
+          ['Logins', '/team', 'Invite staff via Auth0 Management API (in development).'],
+          ['Try the booking widget', '/widget-test', 'Runs the full guest booking flow in the portal for testing.'],
+          ['Developer notes', '/docs', 'This page.'],
           ['Help', '/help', 'Operator user guide.'],
         ]}
       />
@@ -227,7 +227,7 @@ export function Section() {
       <P>
         Migration <Mono>023_sitting_names.sql</Mono> adds a nullable <Mono>name text</Mono> column
         to <Mono>venue_sittings</Mono>, <Mono>override_sittings</Mono>, and{' '}
-        <Mono>exception_sittings</Mono>. Set via the Schedule page sitting editor.
+        <Mono>exception_sittings</Mono>. Set via the Booking hours page sitting editor.
         Returned by <Mono>sittings-for-date</Mono> and all schedule GET endpoints.
         Frontend always falls back to the time-range string when name is null:{' '}
         <Mono>sitting.name ?? `{'${sitting.opens_at.slice(0,5)}–${sitting.closes_at.slice(0,5)}'}`</Mono>.

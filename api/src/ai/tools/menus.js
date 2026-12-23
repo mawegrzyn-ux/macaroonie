@@ -293,7 +293,7 @@ function applyOptions(item, entries, book, notes) {
       if (!opt) {
         if (!isNewGroup) {
           throw new ToolError('The option group ' + g.name + ' has no "' + c.name + '" choice. It has: ' +
-            (g.options.map(x => x.label).join(', ') || 'no choices') + '. Add it on the Variant groups page, or use one of those.', 422)
+            (g.options.map(x => x.label).join(', ') || 'no choices') + '. Add it on the Dish options page, or use one of those.', 422)
         }
         opt = { id: 'new:' + randomUUID(), label: c.name.trim(), price_pence: pence(c.price ?? 0) }
         g.options.push(opt)
@@ -533,7 +533,7 @@ function planAddSections(body, sectionsIn, { tags, book, unknown, updateExisting
 
 function addWarnings({ unknown, book, groups, skippedNames, body }) {
   const w = []
-  if (unknown.length) w.push('Not recognised, so left off: ' + [...new Set(unknown)].join(', ') + '. Check the tag names (get_menu lists them) or add them on Menus > Allergens & dietary.')
+  if (unknown.length) w.push('Not recognised, so left off: ' + [...new Set(unknown)].join(', ') + '. Check the tag names (get_menu lists them) or add them on Menus > Allergen and diet tags.')
   w.push(...newGroupWarnings(book, groups))
   if (skippedNames.length) w.push('Already on the menu, left as they are: ' + skippedNames.slice(0, 15).join(', ') + (skippedNames.length > 15 ? ' and more' : '') + ' (update_existing: true changes them).')
   const noPrice = body.sections.flatMap(s => s.items.filter(it => it.price_pence == null && !it.variant_groups.length && it.kind !== 'combo').map(it => it.name))
@@ -754,7 +754,7 @@ export const menuTools = [
       if (!menusAccess) {
         await requireStaffPermission(ctx, 'allergens', 'view')
         if (input.version === 'draft' || input.include_unpublished) {
-          throw new ToolError('Drafts and menus never published need Menus access. The Allergen lookup answers from what guests are served.', 403)
+          throw new ToolError('Drafts and menus never published need Menus access. The Allergy check answers from what guests are served.', 403)
         }
       }
       if (!input.search && !input.has?.length && !input.free_from?.length) {
@@ -1026,7 +1026,7 @@ export const menuTools = [
         title: 'Change ' + p.label + '?',
         lines: p.lines,
         ...warn([
-          ...(p.allergensChanged ? ['Allergens change: this shows on the website, printed menus, online ordering, the allergen lookup and the till. Check it is right.'] : []),
+          ...(p.allergensChanged ? ['Allergens change: this shows on the website, printed menus, online ordering, the allergy check and the till. Check it is right.'] : []),
           ...(p.bigPrice ? ['The price changes by more than half: check it is right.'] : []),
           ...(p.unknown.length ? ['Not recognised, so left off: ' + [...new Set(p.unknown)].join(', ') + '.'] : []),
           ...newGroupWarnings(p.book, p.groups),

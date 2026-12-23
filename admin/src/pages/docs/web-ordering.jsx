@@ -71,7 +71,7 @@ export function Section() {
         the live menu; the guest page imports the same file from{' '}
         <Mono>/order-api/pricing.js</Mono> only to show totals. A dish's choices: its ad-hoc
         variants (one required base choice, option ids <Mono>v:label</Mono> because variant
-        rows are re-inserted on every menu save) plus attached variant groups. Unit price =
+        rows are re-inserted on every menu save) plus attached option groups. Unit price =
         chosen base options (or the dish's own price when none) + chosen extras. A base option
         with no price counts as the dish's own price. The menu's variant display settings apply
         via <Mono>variantRules(menu)</Mono>, passed to <Mono>itemChoices()</Mono> by{' '}
@@ -85,7 +85,7 @@ export function Section() {
         <Mono>itemChoices()</Mono>. VAT comes from the dish's
         tax levels (dish, section, menu) resolved by <Mono>taxFor()</Mono> (<Mono>shared/tax.js</Mono>)
         for the order's context, <Mono>orderContext(venueId, settings, fulfilment)</Mono>: the order
-        type Ordering setup gives that fulfilment and its revenue stream. <Mono>loadOrderingMenu()</Mono>{' '}
+        type Online ordering setup gives that fulfilment and its revenue stream. <Mono>loadOrderingMenu()</Mono>{' '}
         sets each item's <Mono>vat_rate</Mono>; orders store <Mono>order_type_id</Mono> and{' '}
         <Mono>revenue_stream_id</Mono>. Tips are a percentage from{' '}
         <Mono>tip_percents</Mono>, outside VAT.
@@ -221,7 +221,7 @@ export function Section() {
         midnight); a stored value that isn&apos;t a real time is ignored. Nothing clears it the next
         day: another date simply doesn&apos;t match. <Mono>todayHours()</Mono> is the board&apos;s{' '}
         <Mono>ordering.hours_today</Mono> (<Mono>usual</Mono>, <Mono>windows</Mono>,{' '}
-        <Mono>extended</Mono>); Ordering setup&apos;s save leaves the column alone. Admin:{' '}
+        <Mono>extended</Mono>); Online ordering setup&apos;s save leaves the column alone. Admin:{' '}
         <Mono>HoursButton</Mono> / <Mono>HoursModal</Mono> / <Mono>HoursNotice</Mono> in{' '}
         <Mono>components/orders/shared.jsx</Mono>.
       </P>
@@ -263,7 +263,7 @@ export function Section() {
           ['Gateway', "paymentGateways/stripe.js: isAvailable = tenant.stripe_ready (account linked and charges_enabled, platform ready). start() makes a PaymentIntent on the account (automatic_payment_methods, metadata.order_id / tenant_id / venue_id / order_number, application fee) and returns client { type: 'stripe', publishable_key, account, client_secret, amount_pence, currency }. confirmFromClient() reads the PaymentIntent back (never the browser's word; an order_id that differs = failed). piStatus(): succeeded, canceled -> cancelled, requires_payment_method with last_payment_error -> failed, else pending. refund() with refund_application_fee and an idempotency key per payment, refunded so far and amount; cancel() cancels the intent."],
           ['Webhook', "Connect endpoint on the platform account, address POST /webhooks/payments/stripe, events payment_intent.succeeded / payment_failed / canceled, account.updated, account.application.deauthorized. parseWebhook() checks Stripe-Signature (t=, v1= HMAC-SHA256 of t.body with the webhook secret, 300 s tolerance; verifySignature()), applies account events to the tenant (applyAccountEvent()), hands booking deposits (metadata.kind deposit) to depositWebhook() in services/depositSvc.js, and passes only PaymentIntents with metadata.order_id on as order payments (card machine sales come to the same endpoint). applyPaymentResult() is idempotent, so a webhook after the page confirmed does nothing."],
           ['Guest page', "views/site/shared/ordering.eta: when the payment's client.type is stripe, draw() hands over to showStripe(), which loads https://js.stripe.com/v3/ once (loadStripeJs()), mounts the Payment Element once per payment (draw() never redraws it, or what the guest typed is lost) with colorPrimary from --c-primary, and confirmPayment({ redirect: 'if_required', return_url: status page ?pay=<payment id> }). Success or processing: POST .../payments/:id/confirm, then the status page. A bank redirect comes back to the status page, which confirms the ?pay= payment, cleans the address and loads. The status page offers the same form while an order is still pending_payment."],
-          ['Admin', "components/orders/StripeAccountCard.jsx (useStripeAccount(); Connect / Continue on Stripe, Check again (automatic when over 5 minutes old and after ?stripe=return), Stripe dashboard, Unlink with a confirm; the platform-not-ready note): in Ordering setup under Payment methods, in Store tech > Card machines' account window and (migration 332) in Gift vouchers > Settings (public in areas.json for it). In own mode it draws OwnAccount (below)."],
+          ['Admin', "components/orders/StripeAccountCard.jsx (useStripeAccount(); Connect / Continue on Stripe, Check again (automatic when over 5 minutes old and after ?stripe=return), Stripe dashboard, Unlink with a confirm; the platform-not-ready note): in Online ordering setup under Payment methods, in Store tech > Card machines' account window and (migration 332) in Gift vouchers > Settings (public in areas.json for it). In own mode it draws OwnAccount (below)."],
         ]}
       />
       <H3>A group&apos;s own Stripe account (own mode)</H3>
@@ -376,14 +376,14 @@ export function Section() {
         <Mono>optionPriceText()</Mono>, the till's <Mono>priceChoices()</Mono> and the menu screens'{' '}
         <Mono>dishPriceText()</Mono>).
         <Mono> components/orders/ScheduleEditor.jsx</Mono> (date range + times of day) is shared by
-        Ordering setup and Promotions.
+        Online ordering setup and Promotions.
       </P>
       <P>
         GloriaFood orders (migration 159) join the board list when the venue&apos;s GloriaFood link has{' '}
         <Mono>show_on_board</Mono> on: same shape with <Mono>source: &apos;gloriafood&apos;</Mono>, a
         GloriaFood label, our own board status only (never paid, refunded or told to GloriaFood). On days
         before today, orders imported from GloriaFood&apos;s export (migration 162) come too, marked{' '}
-        <Mono>imported</Mono>, in Done and view only. See Cash Reconciliation, GloriaFood. A board move
+        <Mono>imported</Mono>, in Done and view only. See Cash-up, GloriaFood. A board move
         to ready / completed also reaches the kitchen screens, and the kitchen moves the board status
         (migration 178, see Kitchen screens → GloriaFood orders).
       </P>
@@ -404,7 +404,7 @@ export function Section() {
         rows={[
           ['GET /api/orders/transactions?venue_id&from&to[&source=web|gloriafood&tender=<key>&counted=1]', "{ venue, currency, from, to, gloriafood: { day_basis, day_starts_at } | null, totals { orders, not_counted, sales_pence, refunded_pence, net_pence, tip_pence, discount_pence, fees_pence, tax_pence, average_pence }, by_tender [{ key, label, orders, sales_pence, refunded_pence, net_pence, web { orders, net_pence }, gloriafood { ... } }], by_source, tenders, sources, rows, truncated }. tenders / sources list the whole range whatever the filters (the page's pickers); totals and rows follow the filters."],
           ['GET /api/orders/transactions.csv', "Same query, text/csv, filename online-sales-<venue>-<from>-to-<to>.csv. Columns Date, Time, Ready for, Source, Order, Type, Status, Counted, Tender, Tender detail, Total, Tips, Discounts, Delivery and fees, VAT / tax, Refunded, Net; pounds with two decimals; times at the venue; text cells starting with = + - @ get a leading ' so spreadsheets don't run them."],
-          ['Days', "Own orders by service_date. GloriaFood orders by the venue's GloriaFood link: day_basis fulfill (fulfill_at) or accepted (accepted_at), each trading day from day_starts_at (tradingDay() from loyverseSvc.js, dayOf() binary search), so a day matches Cash Recon's Fill from GloriaFood."],
+          ['Days', "Own orders by service_date. GloriaFood orders by the venue's GloriaFood link: day_basis fulfill (fulfill_at) or accepted (accepted_at), each trading day from day_starts_at (tradingDay() from loyverseSvc.js, dayOf() binary search), so a day matches Cash-up's Fill from GloriaFood."],
           ['Counted', "Own: placed / accepted / preparing / ready / completed; rejected and cancelled listed as not counted; pending_payment and expired left out. GloriaFood: countsInRecon() (accepted, source not admin); cancelled and test orders listed as not counted. Sales = counted totals (tips in, discounts off); net = total - refunded (GloriaFood refunded is always 0: refunds stay in GloriaFood)."],
           ['Tenders', "One list for both sources (TENDERS): cash, card_counter, card_phone, online, test, unpaid, plus other:<raw>. Own orders: the largest successful payment's gateway (ownTenderKey(): cash, card_terminal, demo, a gateway with online = true), several payments named in tender_detail; no payment = unpaid with the order's payment method as detail. GloriaFood: gfTenderKey(payment) (CASH, CARD, CARD_PHONE, ONLINE; export wording kept as other:<wording>), detail = split methods, card type, Imported."],
           ['Privacy', "No guest names, emails, phones or addresses in the rows or the CSV."],

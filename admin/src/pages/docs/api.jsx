@@ -128,7 +128,7 @@ export function Section() {
       <H3>Booking deposits (migration 220)</H3>
       <P>
         Guests booking online at a venue whose <Mono>deposit_rules.requires_deposit</Mono> is on pay by card in the
-        reservations widget, on the group&apos;s own Stripe account (Connect direct charge, no platform fee). The
+        booking widget, on the group&apos;s own Stripe account (Connect direct charge, no platform fee). The
         server never books on the browser&apos;s word: it reads the PaymentIntent back from Stripe. Staff bookings
         (<Mono>POST /api/bookings</Mono>, admin-override) take no deposit. The old platform-account flow
         (<Mono>services/paymentService.js</Mono>, <Mono>/api/payments/intent</Mono>, <Mono>/api/payments/webhook</Mono>,{' '}

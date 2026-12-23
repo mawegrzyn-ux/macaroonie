@@ -87,7 +87,7 @@ test('what someone gains and loses, both ways, with what only an owner can do', 
   assert.doesNotMatch(roleChange(custom({ rota: 'view' }), custom({ bookings: 'view' }), modules), /no longer|only owners/)
   // An admin too, whatever the new role's levels: the same ones are never "stays the same".
   const twin = custom(builtin.admin.permissions)
-  const adminOnly = 'what only owners and admins can do, such as seeing the Team page, refunding a deposit and setting up card payments.'
+  const adminOnly = 'what only owners and admins can do, such as seeing the Logins page, refunding a deposit and setting up card payments.'
   assert.equal(roleChange(builtin.admin, twin, modules), 'They will lose ' + adminOnly)
   assert.equal(roleChange(twin, builtin.admin, modules), 'They will also be able to do ' + adminOnly)
   assert.match(roleChange(builtin.admin, builtin.operator, modules), /They will lose what only owners and admins can do/)

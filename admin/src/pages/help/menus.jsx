@@ -50,7 +50,7 @@ export function Section() {
       <P>
         Saving a menu saves a <strong>draft</strong>. Guests and staff keep seeing the{' '}
         <strong>live</strong> menu until you publish: the website, online ordering, the till,
-        the Deliveroo menu file, cooking check dish buttons and the allergen lookup all use the
+        the Deliveroo menu file, cooking check dish buttons and the allergy check all use the
         live menu. So you can change several prices over a few days, check them, and put them
         all out at once.
       </P>
@@ -89,7 +89,7 @@ export function Section() {
       <P>
         Some things are not part of a menu&apos;s publish and change straight away: the
         allergen and dietary tag list (names, colours, badges), the allergen notice, option
-        groups themselves (Menus &rarr; Variant groups), print designs and which one prints,
+        groups themselves (Menus &rarr; Dish options), print designs and which one prints,
         and dishes marked sold out for online ordering.
       </P>
       <H3>Menu times</H3>
@@ -130,8 +130,8 @@ export function Section() {
       <P>
         Click <strong>Add section</strong> to create a category, then <strong>Add
         dish</strong> inside it. Every dish can have a single price, or — for dishes sold
-        in multiple sizes/proteins — one or more <strong>variant groups</strong> (managed
-        separately under Menus → Variant groups) attached with per-dish price overrides.
+        in multiple sizes/proteins — one or more <strong>option groups</strong> (managed
+        separately under Menus → Dish options) attached with per-dish price overrides.
       </P>
       <P>
         Tap a dish to edit it in the panel on the right. Tap a section's heading to edit the
@@ -148,7 +148,7 @@ export function Section() {
         away; guests see the change only once you save the menu and publish it.
       </P>
       <P>
-        Deleting a whole menu also takes it off <strong>Ordering setup</strong> (with its menu
+        Deleting a whole menu also takes it off <strong>Online ordering setup</strong> (with its menu
         times), every <strong>revenue stream</strong> that named it and the{' '}
         <strong>Deliveroo menu file</strong> settings. A revenue stream left with no menus shows
         every menu on its tills.
@@ -160,7 +160,7 @@ export function Section() {
         a time. Click <strong>Save changes</strong> to keep the new order.
       </P>
       <P>
-        <strong>A dish&apos;s option groups</strong> (Variant groups, at the bottom of its panel)
+        <strong>A dish&apos;s option groups</strong> (Dish options, at the bottom of its panel)
         show as cards, closed at first: each says the group&apos;s name, how many options it has
         and how many prices you changed for this dish. Tap a group&apos;s name to open it and set
         this dish&apos;s prices; tap it again to close it. A group you attach opens straight away.
@@ -178,7 +178,7 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Turn into an option group</strong>: makes an option group with the same
-          options and prices (on Menus &rarr; Variant groups, named after the options, where you
+          options and prices (on Menus &rarr; Dish options, named after the options, where you
           can rename it and use it on other dishes; guests still see the heading
           &ldquo;Choose&rdquo;). It goes first among the dish&apos;s groups. When a group with the
           same options already exists, the button says <strong>Use the option group</strong> and
@@ -189,7 +189,7 @@ export function Section() {
       </ul>
       <P>
         Both are part of the menu draft: Save changes keeps them. The new group itself is made
-        straight away (it stays on Variant groups even if you don&apos;t save).
+        straight away (it stays on Dish options even if you don&apos;t save).
       </P>
       <P>
         <strong>On a phone</strong> each dish&apos;s badges, price and buttons go on a second line
@@ -215,8 +215,8 @@ export function Section() {
         the menu, so a change goes live when you publish.
       </P>
       <P>
-        What guests and staff see leaves retail goods and services out of allergens: the
-        allergen matrix and the Allergens page don&apos;t list them, and on the till, kiosks, the
+        What guests and staff see leaves retail goods and services out of allergens:
+        Allergens by dish and the Allergy check don&apos;t list them, and on the till, kiosks, the
         website, online ordering and printed menus they show no allergens, diet tags or calories
         (a kiosk doesn&apos;t say &ldquo;No allergens listed&rdquo; for them). Pepper doesn&apos;t
         offer them as answers to allergy questions.
@@ -252,7 +252,7 @@ export function Section() {
         in the main menu say <strong>Menus</strong> when everything you sell is food,{' '}
         <strong>Catalogues</strong> when none of it is, and <strong>Menus &amp; catalogues</strong>{' '}
         when you have both. To fix the word, pick it in <strong>Call them</strong> at the top of
-        the list. A Menus link you renamed yourself in the Navigation designer keeps your name.
+        the list. A Menus link you renamed yourself on the Side menu page keeps your name.
       </P>
       <P>
         <strong>In reports:</strong> Menu dishes have <strong>Type</strong> (food and drink, retail
@@ -275,8 +275,8 @@ export function Section() {
         offers the copy&apos;s.
       </P>
       <P>
-        <strong>Copy options from another dish</strong>: in a dish&apos;s panel, under Variant
-        groups, pick a dish from <strong>Copy options from another dish</strong> (only dishes
+        <strong>Copy options from another dish</strong>: in a dish&apos;s panel, under Dish
+        options, pick a dish from <strong>Copy options from another dish</strong> (only dishes
         with option groups are listed). Its groups come over with that dish&apos;s prices; a
         group this dish already has takes those prices too, and its other groups stay.
       </P>
@@ -286,7 +286,7 @@ export function Section() {
         dish or section; the print designer lists the copies under Not placed yet.
       </P>
       <P>
-        <strong>Copy an option group</strong>: on <strong>Menus &rarr; Variant groups</strong>,
+        <strong>Copy an option group</strong>: on <strong>Menus &rarr; Dish options</strong>,
         tap the copy icon on a group. The copy, &ldquo;Name (copy)&rdquo;, is made straight away
         just after it with every setting and option (prices, pictures, words, levels, then ask),
         and opens so you can rename or change it. It isn&apos;t on any dish until you attach it.
@@ -313,7 +313,7 @@ export function Section() {
       />
       <H3>Option groups: more than once, and behind a button</H3>
       <P>
-        On <strong>Menus &rarr; Variant groups</strong>, two settings change how a group is picked
+        On <strong>Menus &rarr; Dish options</strong>, two settings change how a group is picked
         on the till and the ordering page. <strong>The same option more than once</strong> lets a
         guest take an option twice or more (2 x Extra cheese): each tap adds one, a minus takes one
         off, each one is charged and counts towards &ldquo;at most&rdquo;. <strong>Don&apos;t open
@@ -334,7 +334,7 @@ export function Section() {
       </P>
       <H3>Option group types for stock</H3>
       <P>
-        Open a group on <strong>Menus &rarr; Variant groups</strong>: <strong>Recipe and stock</strong>
+        Open a group on <strong>Menus &rarr; Dish options</strong>: <strong>Recipe and stock</strong>
         says what its options do to the dish. <strong>Product modification</strong>: the dish changes a
         lot, things go on and off its recipe (Make it vegan, No bun). <strong>Side addition</strong>: a
         separate item with its own recipe (a dip pot, fries, a drink). <strong>Adds to the
@@ -407,7 +407,7 @@ export function Section() {
           ['As on the dish', 'What the dish asks on its own (the usual).'],
           ['Leave out', 'Not asked in the deal, e.g. no dip question for the meal\'s wings.'],
           ['Only some', 'Tap an option to leave it out of the deal, e.g. three of the four flavours. At least one stays.'],
-          ['Another group', 'A group from Variant groups asked instead, e.g. Meal sauce (free ketchup, or mayo +20p) in place of the fries\' own sauces. Make a copy copies the dish\'s own group and asks the copy: change the copy\'s options and prices on Variant groups (the link at the bottom opens it in a new tab), and the dish on its own keeps its group.'],
+          ['Another group', 'A group from Dish options asked instead, e.g. Meal sauce (free ketchup, or mayo +20p) in place of the fries\' own sauces. Make a copy copies the dish\'s own group and asks the copy: change the copy\'s options and prices on Dish options (the link at the bottom opens it in a new tab), and the dish on its own keeps its group.'],
           ['How many', 'At least and at most inside the deal, e.g. up to two flavours in the meal while the wings on their own take one. Leave it on As the group to keep the group\'s own.'],
           ['Extra charges in the deal', 'Tap to open it: a box per option the deal asks, for what that option costs on top of the deal\'s price, e.g. Atomic +0.50 or Large +2.00 in the meal. Empty is as on the dish: an option that adds to the dish\'s price keeps its own charge (shown greyed in the box), and an option that sets the dish\'s price (a size, a flavour) costs nothing extra, because the deal\'s price replaces the dish\'s. 0.00 makes an option free in the deal, e.g. a sauce that costs 20p on its own.'],
         ]}
@@ -449,7 +449,7 @@ export function Section() {
       </P>
       <H3>Allergens and dietary tags</H3>
       <P>
-        <strong>Menus &rarr; Allergens &amp; dietary</strong> has two lists.{' '}
+        <strong>Menus &rarr; Allergen and diet tags</strong> has two lists.{' '}
         <strong>Allergens</strong> starts with the 14 allergens UK law says you must declare
         (celery, gluten, crustaceans, eggs, fish, lupin, milk, molluscs, mustard, nuts, peanuts,
         sesame, soya and sulphites), marked <strong>Standard</strong>. If any are missing, an
@@ -479,7 +479,7 @@ export function Section() {
         <strong>Hide</strong> when guests don&apos;t need its badge, for example the Gluten allergen
         when your dishes already show a Gluten-free tag. A hidden tag is left off the website, printed
         menus and their keys, the dietary list and online ordering. You still set it on dishes as
-        usual, and it still shows in the Allergen matrix, the allergen lookup and the menu editor,
+        usual, and it still shows in the Allergens by dish page, the allergy check and the menu editor,
         so staff can answer allergy questions. The list marks it <strong>Not on menus</strong>, and
         the matrix and dish panel show a crossed-out eye next to it.
       </P>
@@ -555,9 +555,9 @@ export function Section() {
         colour on paper and in a saved PDF, even with the print dialog's &ldquo;Background
         graphics&rdquo; option off. The cream page background does not print, which saves ink.
       </P>
-      <H3>Allergen matrix</H3>
+      <H3>Allergens by dish</H3>
       <P>
-        <strong>Menus &rarr; Allergen matrix</strong> shows every dish of one menu as a row, the
+        <strong>Menus &rarr; Allergens by dish</strong> shows every dish of one menu as a row, the
         allergens as the first columns and the dietary tags after them. Pick the menu at the top
         and use the search box to find a dish by name. Tap an allergen box to step through{' '}
         <strong>Contains</strong> (the badge), <strong>May contain</strong> (the badge
@@ -592,25 +592,25 @@ export function Section() {
         &ldquo;allergens updated&rdquo;).
       </P>
       <P>
-        The columns are your tags from Menus &rarr; Allergens &amp; dietary. A setting here is
+        The columns are your tags from Menus &rarr; Allergen and diet tags. A setting here is
         the same one the dish panel in the menu editor shows, and the same badge the dish shows
         on the website, the printed menu and the dietary list.
         Sections hidden on the website or everywhere still show here, marked as hidden. If the
         same menu is open in the menu editor, save one before changing the other, or the later
         save puts back the tags it loaded.
       </P>
-      <H3>The Allergens page and who can look things up</H3>
+      <H3>The Allergy check page and who can look things up</H3>
       <P>
-        <strong>Allergens</strong> (main menu, under Service) is the allergen lookup as a page of its own,
-        over the menus guests are served. It has its own permission, <strong>Allergen lookup</strong>, in
-        Modules &amp; Roles, so front-of-house staff can answer a guest&apos;s allergy question without
+        <strong>Allergy check</strong> (main menu, under Service) looks a dish up over the menus guests
+        are served. It has its own permission, <strong>Allergy check</strong>, in
+        Roles and access, so front-of-house staff can answer a guest&apos;s allergy question without
         access to Menus: every built-in role has it, and custom roles were given View. The same permission
-        decides who sees the dashboard widget, the Overview tile, the phone&apos;s Allergens tile and
-        Pepper&apos;s answers to allergy questions. Changing a dish&apos;s allergens stays on the Allergen
-        matrix, which needs Menus.
+        decides who sees the dashboard widget, the Overview tile, the phone&apos;s Allergy check tile and
+        Pepper&apos;s answers to allergy questions. Changing a dish&apos;s allergens stays on Allergens
+        by dish, which needs Menus.
       </P>
       <InfoBox type="tip">
-        Add an <strong>Allergen lookup</strong> widget to an H&amp;S dashboard, or the Allergen
+        Add an <strong>Allergy check</strong> widget to an H&amp;S dashboard, or the Allergen
         lookup tile to the Overview, so front-of-house staff can answer allergy questions
         without editing anything. Press <strong>Allergens &amp; diet</strong> to open every tag
         as a grid: tap a tag once to list dishes that have it, twice to list dishes free from
@@ -623,7 +623,7 @@ export function Section() {
       </InfoBox>
       <P>
         On a phone, open the Ops app (<strong>/mobile</strong>) and tap{' '}
-        <strong>Allergens</strong>. Pick the menu and search a dish; the menu and search box
+        <strong>Allergy check</strong>. Pick the menu and search a dish; the menu and search box
         stay at the top while you scroll. Tap <strong>Filter by allergen or diet</strong> to open
         the tag buttons; once a filter is on, the button says which (for example
         &ldquo;Free from Milk&rdquo;). Tap a dish to see its description and every tag by name.

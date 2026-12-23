@@ -21,13 +21,13 @@ export default function MenuDietaryTags() {
             <ChevronLeft className="w-3.5 h-3.5" /> All menus
           </Link>
           <h1 className="text-xl font-semibold mt-1 flex items-center gap-2">
-            <Tag className="w-5 h-5 text-primary" /> Allergens &amp; dietary tags
+            <Tag className="w-5 h-5 text-primary" /> Allergen and diet tags
           </h1>
           <p className="text-sm text-muted-foreground">
             Badges shown next to dishes, shared across all your menus. Tap one to edit it.
           </p>
         </div>
-        {!canManage && <ReadOnlyNotice what="the allergens and dietary tags" />}
+        {!canManage && <ReadOnlyNotice what="the allergen and diet tags" />}
         <ReadOnlyFieldset disabled={!canManage}><DietaryTagsManager /></ReadOnlyFieldset>
       </div>
     </div>

@@ -642,7 +642,7 @@ export default function KioskAnalytics() {
   const close = () => setParams(p => { const n = new URLSearchParams(p); n.delete('visit'); return n })
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={Activity} title="Kiosk analytics">
+      <PageHeader icon={Activity} title="Kiosk reports">
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-6xl mx-auto p-4 space-y-4">

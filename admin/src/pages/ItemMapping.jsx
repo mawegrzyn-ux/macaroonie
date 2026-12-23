@@ -110,7 +110,7 @@ export default function ItemMapping() {
     <div className="h-full overflow-y-auto bg-page">
       <div className="bg-background border-b px-4 py-4">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-3">
-          <Link to="/integrations" className={cn(btnOutline, 'px-3')} aria-label="Back to Integrations"><ArrowLeft className="w-4 h-4" /></Link>
+          <Link to="/integrations" className={cn(btnOutline, 'px-3')} aria-label="Back to Sales imports"><ArrowLeft className="w-4 h-4" /></Link>
           <Shuffle className="w-5 h-5 text-muted-foreground" />
           <h1 className="text-xl font-bold flex-1 min-w-[10rem]">Item mapping</h1>
           {connections.length > 1 && (
@@ -129,11 +129,11 @@ export default function ItemMapping() {
 
       <div className="max-w-6xl mx-auto p-4 space-y-4">
         {perm.loaded && !perm.canView && (
-          <p className="text-sm text-muted-foreground">Your role doesn&apos;t have access to Cash reconciliation, which these connections belong to.</p>
+          <p className="text-sm text-muted-foreground">Your role doesn&apos;t have access to Cash-up, which these connections belong to.</p>
         )}
         {perm.loaded && perm.canView && !perm.canManage && <ReadOnlyNotice what="the item mapping" />}
         {conns && !connections.length && (
-          <Card title="No tills connected"><p className="text-sm text-muted-foreground">Connect a till on the Integrations page first.</p></Card>
+          <Card title="No tills connected"><p className="text-sm text-muted-foreground">Connect a till on the Sales imports page first.</p></Card>
         )}
         <p className="text-sm text-muted-foreground leading-relaxed">
           Say what the other till&apos;s items are on your menus, so its sales count as your dishes and options. A rule

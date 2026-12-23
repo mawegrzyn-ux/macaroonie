@@ -1,17 +1,17 @@
 // src/pages/docs/rbac.jsx
-// The Docs page's "RBAC: Modules & Roles" section. Docs.jsx gathers every file in this
+// The Docs page's "RBAC: Roles and access" section. Docs.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, DataTable } from './parts.jsx'
 
 export const id = 'rbac'
-export const label = 'RBAC: Modules & Roles'
+export const label = 'RBAC: Roles and access'
 export const order = 90
 
 // ── RBAC: MODULES & ROLES ────────────────────
 export function Section() {
   return (
     <section id="rbac" data-doc="">
-      <H2>RBAC: Modules &amp; Roles</H2>
+      <H2>RBAC: Roles and access</H2>
       <P>
         Two layers of access control, introduced by migration 038. The model in
         <Mono>api/src/config/modules.js</Mono> is the single source of truth for
@@ -64,7 +64,7 @@ export function Section() {
           ['GET',    '/api/access/roles',             'any auth',     'List tenant_roles with permissions'],
           ['POST',   '/api/access/roles',             'owner',        'Create custom role'],
           ['PATCH',  '/api/access/roles/:id',         'owner',        'Edit role label/description/active/permissions/role_description; only the fields sent change'],
-          ['GET',    '/api/access/roles/:roleId/pages', 'Navigation view', 'The pages a member of the role can open: { role: { id, label }, pages: [{ route, label, description }] } (migration 349)'],
+          ['GET',    '/api/access/roles/:roleId/pages', 'Side menu view', 'The pages a member of the role can open: { role: { id, label }, pages: [{ route, label, description }] } (migration 349)'],
           ['DELETE', '/api/access/roles/:id',         'owner',        'Delete custom role (built-ins protected, refuses if users still reference)'],
         ]}
       />
@@ -88,13 +88,13 @@ export function Section() {
       <P>
         Every module&apos;s routes now go through module permissions: reads need{' '}
         <Mono>view</Mono>, changes need <Mono>manage</Mono>. Route files that used the old
-        <Mono> requireRole(&apos;admin&apos;, &apos;owner&apos;)</Mono> gates (Cash Recon, bookings,
+        <Mono> requireRole(&apos;admin&apos;, &apos;owner&apos;)</Mono> gates (Cash-up, bookings,
         venues, schedules, customers, menus, website, media, reviews, emails, email monitor,
         payments, issue log, feature requests) define a <Mono>PERM</Mono> object after their
         imports (<Mono>PERM.view</Mono>, <Mono>PERM.manage</Mono>, and where the old gate was
         owner/admin and the operator default is already manage, <Mono>PERM.adminManage</Mono>{' '}
         = <Mono>[requireRole(&apos;admin&apos;, &apos;owner&apos;), requirePermission(module, &apos;manage&apos;)]</Mono>:
-        Cash Recon settings and unsubmit, deleting a booking, refunds; removing an email
+        Cash-up settings and unsubmit, deleting a booking, refunds; removing an email
         suppression is owner + manage). Uploads to the website store accept any of website,
         promotions or menus manage; media changes website or menus manage
         (<Mono>requireAnyPermission</Mono>).
@@ -144,13 +144,13 @@ export function Section() {
         cash change tools carry <Mono>needs: &apos;use&apos;</Mono>; Set as default needs Manage,
         <Mono>canSetDefault</Mono> on <Mono>WeekWagesEditor</Mono>). <Mono>levelsOf(key)</Mono> lists a module&apos;s levels
         (<Mono>GET /api/access/modules</Mono> sends them as <Mono>levels</Mono>, with the{' '}
-        <Mono>use</Mono> text for the Access page), <Mono>workLevel(key)</Mono> is the level that
+        <Mono>use</Mono> text for the Roles and access page), <Mono>workLevel(key)</Mono> is the level that
         does its everyday work (<Mono>use</Mono> where offered, else <Mono>manage</Mono>), and{' '}
         <Mono>permissionAtLeast()</Mono> compares by rank. A Use role refused a Manage route reads
         &ldquo;Your role can use Purchasing, but this needs Purchasing at Manage.&rdquo;
         (<Mono>permissionMessage()</Mono> in <Mono>auth.js</Mono>; until 29 Nov 2026 it said &ldquo;not change
         how it is set up&rdquo;, wrong for Purchasing, where Manage is also sending and booking in). The role routes refuse a level a
-        module doesn&apos;t offer (400 &ldquo;Cash reconciliation has no use level: pick None,
+        module doesn&apos;t offer (400 &ldquo;Cash-up has no use level: pick None,
         View or Manage.&rdquo;), and <Mono>resolvePermission()</Mono> reads a stored{' '}
         <Mono>use</Mono> on any other module as <Mono>view</Mono>.
       </P>
@@ -250,14 +250,14 @@ export function Section() {
         <Mono>navTreeForRole(tenantId, role)</Mono> (<Mono>services/navTree.js</Mono>): the same{' '}
         <Mono>pruneNavTree()</Mono> as <Mono>navTreeFor(req)</Mono>, with the role&apos;s own levels
         (<Mono>resolvePermission()</Mono>, a built-in role&apos;s defaults where it has no entry), the modules
-        switched off for the group as none, and the links hidden from the role. Guarded by Navigation view,
+        switched off for the group as none, and the links hidden from the role. Guarded by Side menu view,
         as <Mono>GET /api/suggestions/team</Mono> is: the pages are read to suggest some to the role. A role id
         not the group&apos;s, or not a uuid, is 404.
       </P>
 
-      <H3>Allergen lookup (migration 258)</H3>
+      <H3>Allergy check (migration 258)</H3>
       <P>
-        Module <Mono>allergens</Mono> (label Allergen lookup, group Menus; defaults owner / admin manage,
+        Module <Mono>allergens</Mono> (label Allergy check, group Menus; defaults owner / admin manage,
         operator / viewer view): the read-only lookup over the live menus without Menus access. Migration 258
         adds its <Mono>tenant_modules</Mono> row, gives every custom role <Mono>allergens: view</Mono> where it
         names none (custom roles have no module defaults, so they would otherwise lose the lookup they had

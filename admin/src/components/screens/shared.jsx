@@ -133,7 +133,7 @@ export function previewTechWords(tech) {
   if (tech?.kit === false) {
     return 'in Store status blocks, its menu screens; your role can\'t see the tills and other kit (Store tech), so a block that shows them on its screens draws example kit here, marked as such'
   }
-  return 'in Store status blocks, its kit as Store tech > Tech board shows it'
+  return 'in Store status blocks, its kit as Store tech > Device status shows it'
 }
 
 /**

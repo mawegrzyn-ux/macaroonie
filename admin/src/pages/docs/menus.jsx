@@ -26,7 +26,7 @@ export function Section() {
         <Mono>deliveroo_settings.menu_ids</Mono> (uuid arrays with no foreign key); its{' '}
         <Mono>menu_times</Mono> rows go by their foreign key (migration 230). Before
         migration 222, which cleared the ids left behind, a stale id was sent back unseen by
-        Ordering setup and every save failed with "A chosen menu wasn't found". The ordering
+        Online ordering setup and every save failed with "A chosen menu wasn't found". The ordering
         and Deliveroo settings reads also return only menus their page lists, and the
         revenue stream window drops ids it doesn't list.
       </P>
@@ -185,7 +185,7 @@ export function Section() {
         one and puts the copy right after the original. An option whose <Mono>child_group_id</Mono> is the group itself
         points at the copy. <Mono>menu_translations</Mono> rows for the options (<Mono>option:&lt;id&gt;:label</Mono>,{' '}
         <Mono>:description</Mono>) and the scale words (<Mono>group:&lt;id&gt;:scale_low</Mono> / <Mono>scale_high</Mono>)
-        are copied to the new ids; the name's isn't (the name changed). No dish is attached. The Variant groups page
+        are copied to the new ids; the name's isn't (the name changed). No dish is attached. The Dish options page
         opens the copy in its editor (<Mono>VariantGroupsManager.jsx</Mono>). Tests:{' '}
         <Mono>api/test/variant-group-copy.test.mjs</Mono>; the sweep's fixtures copy a group.
       </P>
@@ -213,7 +213,7 @@ export function Section() {
           ['releaseContent() / contentKey()', 'What a release keeps (sections, dishes, prices, option prices with variant_groups resolved, dietary codes, allergen_levels, till fields, footer notes, menu settings incl. is_published and venue_id) and a stable string to compare two versions. Left out (tenant-wide, always current): the tag list, the allergen notice, print designs and print_design_id, timestamps. An attached group goes in by its display name (shownGroup(): display_name as name, migration 198), so a new display name is a change to publish; diffMenus() lists a group renamed that way as the dish\'s options changing. contentKey ignores one-off option ids (re-made on every save), nested sort_order numbers (the array order says it), key order, null vs missing and numeric strings.'],
           ['diffMenus(live, draft)', 'The change list the editor and the AI publish card show: [{ kind, text }], kind menu | section | added | removed | price | options | dish | notes.'],
           ['loadMenuVersion() / loadMenuVersions()', 'The one way to read what guests see: loadMenuFull()-shaped, version live (default), draft, or a releaseId; with the tenant\'s current tags, notice and print design attached. loadMenuVersions() filters on the version\'s own venue_id and is_published (publishedOnly).'],
-          ['publishAllergens() / allergenStatus()', 'Allergens and dietary tags only (the Allergen matrix): a release now from the live content with the draft\'s dish tags (withDraftTags()), for every menu; scheduled releases get a copy with the new tags and are cancelled. See Menus, Allergen matrix.'],
+          ['publishAllergens() / allergenStatus()', 'Allergens and dietary tags only (the Allergens by dish page): a release now from the live content with the draft\'s dish tags (withDraftTags()), for every menu; scheduled releases get a copy with the new tags and are cancelled. See Menus, Allergens by dish.'],
           ['publishMenu()', 'Snapshot the draft. at empty or within 30 seconds = now; at most 400 days ahead. 422 when the hash equals the live one. Immediate publishes set announced_at and the route calls announceMenus().'],
           ['announceDueReleases()', 'Run every minute by the hold sweep (jobs/hold-sweep.js): marks releases that went live since the last run as announced and calls announceMenus(): tillsMayNeedConfig() plus a menus.live broadcast on the menus:<tenantId> room for screens.'],
           ['Routes', 'GET /api/menus?status=1 (publish per menu: live_at, scheduled_at, scheduled_count, changed); GET /:id?version=live; GET /:id/publish (live, scheduled, in_sync, changes, history); POST /:id/publish { at?, note? } (manage); DELETE /:id/releases/:releaseId (cancel a future one, manage); POST /:id/releases/:releaseId/restore (copy a release into the draft with restorableBody() + writeMenu(), manage); POST /:id/preview-link { release_id? }; GET /:id/allergens?version=live.'],
@@ -230,16 +230,16 @@ export function Section() {
           ['Till config (tillMenus in posSvc.js)', 'Live: the menus named by revenue streams, else the venue\'s live menus shown to guests. Each item carries its tax levels [dish, section, menu] trimmed to the venue.'],
           ['Deliveroo (loadDishes / loadSetup in routes/deliveroo.js)', 'Live; no menus picked = live menus shown to guests. Matches to a live dish removed from the draft still save.'],
           ['Cooking check dish buttons (loadCookingPicker)', 'Live. POST /food-safety/cooking with a live dish gone from the draft logs its name with menu_item_id null.'],
-          ['Allergen lookup (AllergenLookup)', 'Live (menus with a live version only). The Allergen matrix editor stays on the draft.'],
+          ['Allergy check (AllergenLookup)', 'Live (menus with a live version only). The Allergens by dish page stays on the draft.'],
           ['AI menu tools', 'get_menu draft unless version live; find_dishes live (draft with include_unpublished for menus never published); change tools write the draft; publish_menu and cancel_menu_publish publish.'],
-          ['Draft readers (unchanged)', 'Menus page, allergen matrix editor, menu designer (GET /:id/design), Promotions and Store tech dish pickers, Ordering setup and sold-out lists.'],
+          ['Draft readers (unchanged)', 'Menus page, allergen matrix editor, menu designer (GET /:id/design), Promotions and Store tech dish pickers, Online ordering setup and sold-out lists.'],
         ]}
       />
       <InfoBox type="warn">
         A new place that shows a menu to guests or devices must read it through{' '}
         <Mono>loadMenuVersion()</Mono> / <Mono>loadMenuVersions()</Mono>, never{' '}
         <Mono>loadMenuFull()</Mono> or its own SQL on the menu tables, or it shows unpublished
-        changes. Option groups (the Variant groups library), tags, the allergen notice and print
+        changes. Option groups (the Dish options library), tags, the allergen notice and print
         designs are tenant-wide and stay live: a dish&apos;s own option prices are in the
         release, but the till reads nested option groups from the library.
       </InfoBox>
@@ -302,7 +302,7 @@ export function Section() {
         office&apos;s, <Mono>usePageVenue()</Mono>), a table from md (<Mono>mt-table</Mono>) and cards below
         (<Mono>mt-cards</Mono>), a select per cell (<Mono>mt-cell</Mono>, Own times opening the times window,
         which is <Mono>ScheduleEditor</Mono> with <Mono>alwaysOpen</Mono>), problems that disable Save and notes
-        that don&apos;t, and one Save for the table. Ordering setup&apos;s Menus card only lists{' '}
+        that don&apos;t, and one Save for the table. Online ordering setup&apos;s Menus card only lists{' '}
         <Mono>online_menus</Mono> with a link to Menu times.
       </P>
       <H3>Schema (relevant to this section)</H3>
@@ -314,9 +314,9 @@ export function Section() {
           ['menu_sections.print_break_before / print_keep_together', 'Migration 120. none | column | page (CHECK), and a boolean. Print only: the website menu_inline block and the canvas ignore them.'],
           ['menus.tax / menu_sections.tax / menu_items.tax', 'Migration 170 (replaced the dish and section vat_rate_takeaway / vat_rate_eat_in columns of migrations 122 and 127). jsonb { rate, rules: [{ venues, streams, types, rate }] }, {} = not set. Edited with TaxBox (components/menus/TaxBox.jsx) in the menu Settings, SectionDrawer and ItemDrawer; checked by checkMenuTax() on save (422 on the first problem) and by taxSettingProblems() in the page (Save off). Part of the release (menuDiff.js), so a tax change goes live on publish. See Tax, Order Types & Streams.'],
           ['menus.item_type / menu_sections.item_type / menu_items.item_type', 'Migration 267 (docs/CATALOGUE.md, item 48 step 1). food | goods | service (CHECK); the menu\'s is NOT NULL DEFAULT food, a section\'s or dish\'s null = the level above. One rule reads it: itemType(item, section, menu) in shared/catalogue.js (dish, then section, then menu, then food), with TYPE_SWITCHES, needsAllergens() and showsInKitchen(). Edited with ItemTypePicker (components/menus/ItemTypePicker.jsx) in the menu Settings, SectionDrawer and ItemDrawer; ItemDrawer hides calories, diet tags and allergens when the dish isn\'t food (their values are kept). Part of the release: releaseContent() drops a menu\'s item_type when it is food, so releases published before migration 267 stay in step with their draft. Step 2: loadMenuVersions() (every guest and device reader: till and kiosk config, ordering, website, screens, Deliveroo) and the print and public menu loaders run resolveItemTypes(), which sets each item\'s item_type to its resolved type and serves a non-food item with no dietary, allergen_levels or calories; loadMenuVersion() (one menu) stays as stored, because the publish diff compares it with the draft. The allergen matrix (draft and live) leaves non-food items out; find_dishes skips them for has / free_from; the kiosk\'s allergen line says nothing for them. Step 3: the till (newLine() in pos/src/lib/checkOps.js) and kiosk (kioskLine() in shared/kiosk.js) mark a non-food line no_kitchen: true and give it no course (posSvc\'s item shape has course_id null for it); applyEvent() keeps the flag (checked boolean); the lines.sent branch of shared/pos/kitchen.js skips no_kitchen lines, so no kitchen order, screen, ticket or print; onlineSnapshot() in kitchenSvc.js leaves non-food order items out (types read from the menu tables); the food safety cooking picker lists food only. Step 6: the report catalogue (catalogue/common.js) has menu.dishes type (the same resolution in SQL) and menu.menus sells (product codes and barcodes aren\'t report fields: linked into every subject that reaches dishes, they pushed Dishes sold out of the smart builder\'s DETAIL_BUDGET); till.lines reaches them through its item link. The Overview tiles and dashboards don\'t split sales by type.'],
-          ['tenants.catalogue_word', 'Migration 269 (item 48 step 5). null = worked out from the menus\' types, or menus | catalogues | menus_and_catalogues. groupWord(types, setting) and menuWord(type) in shared/catalogue.js; groupWordFor(tx, tenantId) in services/menuReleases.js; GET /api/menus/word and PUT /api/menus/word { setting } (Menus manage). /api/me (platform.js) and navTreeFor() (Pepper\'s menu search) run renameMenusLinks(): a section labelled Menus, and a /menus link labelled Menus, say the group\'s word; a label renamed in the Navigation designer is left alone. The Menus page shows the word as its title with a Call them picker, and a Catalogue mark on each non-food menu; list_menus gives each menu sells and called. The website\'s own words (its pages and blocks) are the tenant\'s and aren\'t changed.'],
+          ['tenants.catalogue_word', 'Migration 269 (item 48 step 5). null = worked out from the menus\' types, or menus | catalogues | menus_and_catalogues. groupWord(types, setting) and menuWord(type) in shared/catalogue.js; groupWordFor(tx, tenantId) in services/menuReleases.js; GET /api/menus/word and PUT /api/menus/word { setting } (Menus manage). /api/me (platform.js) and navTreeFor() (Pepper\'s menu search) run renameMenusLinks(): a section labelled Menus, and a /menus link labelled Menus, say the group\'s word; a label renamed in the Side menu page is left alone. The Menus page shows the word as its title with a Call them picker, and a Catalogue mark on each non-food menu; list_menus gives each menu sells and called. The website\'s own words (its pages and blocks) are the tenant\'s and aren\'t changed.'],
           ['menu_items.sku / menu_items.barcode, menu_item_option_codes', 'Migration 268 (item 48 step 4). sku: up to 40 characters; barcode: 8 to 14 digits (CHECK), GTIN check digit checked by barcodeProblem() in shared/catalogue.js. menu_item_option_codes (item_id, option_id, tenant_id, sku, barcode; RLS forced) holds an attached option\'s own codes, so a menu_item_variant_prices row still means the dish\'s own price. In the whole-tree body as item.sku, item.barcode and item.option_codes [{ option_id, sku, barcode }] (attachOptionCodes() in loadMenuFull(), left off a dish with none so older releases stay in step); writeMenu() refuses the first codeProblems() problem with 422 (a bad barcode, or a code used twice in the menu; product codes compared in lower case). menuSaveBody() keeps them. posSvc sends sku, barcode and option_codes to the till; the check screen (pos/src/screens/Check.jsx) treats keys under 80 ms apart ending in Enter, with no box focused, as a scan, finds it with codeIndex() / findByCode() and adds the item, with its option as the selection { choices: { [group_id]: [option_id] } }. Reports: menu_item_option_codes is decided out until step 6.'],
-          ['menu_dietary_tags (admin page)', 'Route /menus/dietary-tags (MenuDietaryTags.jsx, DietaryTagsManager.jsx), titled Allergens & dietary tags since migration 145 (which also renames the default nav label from Dietary tags). Two Cards, Allergens and Dietary tags, each a drag-sortable list (SortableRows, PATCH /menus/dietary/reorder { ids }). Add and edit use one modal (TagModal: type, label, glyph, code, colour) calling POST /menus/dietary and PATCH /menus/dietary/:id; merge (POST /menus/dietary/:id/merge { into_id }) and delete are in the modal with inline confirms. An amber bar offers POST /menus/dietary/standard-allergens when any of the 14 is missing.'],
+          ['menu_dietary_tags (admin page)', 'Route /menus/dietary-tags (MenuDietaryTags.jsx, DietaryTagsManager.jsx), titled Allergen and diet tags since migration 145 (which also renames the default nav label from Dietary tags). Two Cards, Allergens and Dietary tags, each a drag-sortable list (SortableRows, PATCH /menus/dietary/reorder { ids }). Add and edit use one modal (TagModal: type, label, glyph, code, colour) calling POST /menus/dietary and PATCH /menus/dietary/:id; merge (POST /menus/dietary/:id/merge { into_id }) and delete are in the modal with inline confirms. An amber bar offers POST /menus/dietary/standard-allergens when any of the 14 is missing.'],
           ['menu_dietary_tags.kind / standard_key', 'Migration 145. kind dietary | allergen (default dietary). standard_key = which of the 14 UK allergens the tag is (celery, gluten, crustaceans, eggs, fish, lupin, milk, molluscs, mustard, nuts, peanuts, sesame, soya, sulphites), unique per tenant, only on allergens. The migration turns existing tags that match one by code or exact label (n / Nuts, Dairy, Soy...) into that allergen, then inserts the ones each tenant is missing. A standard allergen cannot become a dietary tag (PATCH 422).'],
           ['menu_dietary_tags.show_on_menu', 'Migration 146. Boolean, default true. Off = staff-only: left out of every guest surface, kept in the matrix, lookup and menu editor. TagModal On menus Show / Hide; the tags page marks the row Not on menus.'],
           ['menu_dietary_tags.in_key', 'Migration 147. Boolean, default true (new tags are in the key). Whether the allergen notice key lists the tag. Written only by PUT /menus/allergen-notice (key_tag_ids sets every tag of the tenant). A tag with show_on_menu off is never listed, whatever in_key says.'],
@@ -479,8 +479,8 @@ export function Section() {
       </P>
       <H3>Allergen notice (migration 147)</H3>
       <P>
-        One notice per tenant, built in the <Mono>AllergenNoticeCard</Mono> on the Allergens &amp;
-        dietary page (<Mono>DietaryTagsManager.jsx</Mono>): title, body, which tags its key lists
+        One notice per tenant, built in the <Mono>AllergenNoticeCard</Mono> on the Allergen and
+        diet tags page (<Mono>DietaryTagsManager.jsx</Mono>): title, body, which tags its key lists
         (<Mono>menu_dietary_tags.in_key</Mono>), <Mono>used_only</Mono>, the asterisk note and an
         online-ordering line, with a preview and explicit Save / Discard. The draft keeps key ticks
         as changes over each tag&apos;s <Mono>in_key</Mono>, so a tag added meanwhile keeps its own
@@ -509,10 +509,10 @@ export function Section() {
           ['menu_print_dietary.eta', 'Notice title/body above the key. The key div carries data-used-only when used_only is on; only then does the Choose dishes script hide key pairs no ticked dish uses.'],
           ['blocks/menu_inline.eta + MenuInlineCanvas', 'Under the menu unless block data show_allergen_notice is false (editor toggle Show allergen notice); then only the asterisk note shows when needed. The .eta gets allergenKey through it.siteBlocks (siteRenderer.js SITE_BLOCKS), for the sections and dishes the block keeps.'],
           ['shared/ordering.eta', 'Imports allergenKey / noticeOf from /order-api/menuTags.js (shared/menuTags.js served by orderApi.js). The notice, then ordering_text plus the venue phone, under the menu; replaced the fixed allergy sentence.'],
-          ['Menus.jsx CalloutsPanel / MenuDesigner.jsx', 'An Allergies & Diet note has no title/body inputs, just a link to the Allergens & dietary page; its stored title stays (CalloutBody needs one). The designer picker names it after the notice.'],
+          ['Menus.jsx CalloutsPanel / MenuDesigner.jsx', 'An Allergies & Diet note has no title/body inputs, just a link to the Allergen and diet tags page; its stored title stays (CalloutBody needs one). The designer picker names it after the notice.'],
         ]}
       />
-      <H3>Allergen matrix (migration 141)</H3>
+      <H3>Allergens by dish (migration 141)</H3>
       <P>
         No new data tables: the matrix edits <Mono>menu_item_dietary</Mono> (dish to tag links)
         against the tenant&apos;s <Mono>menu_dietary_tags</Mono>. <Mono>GET /api/menus/:id/allergens</Mono>{' '}
@@ -693,8 +693,8 @@ export function Section() {
       <H3>The Allergens page (migration 258)</H3>
       <P>
         <Mono>pages/Allergens.jsx</Mono> (<Mono>/allergens</Mono>): <Mono>AllergenLookup</Mono> as a page, for the{' '}
-        <Mono>allergens</Mono> module (see RBAC: Allergen lookup). The live read (<Mono>?version=live</Mono>) takes
-        Menus or Allergen lookup; the draft and every write stay Menus. Search words in{' '}
+        <Mono>allergens</Mono> module (see RBAC: Allergy check). The live read (<Mono>?version=live</Mono>) takes
+        Menus or Allergy check; the draft and every write stay Menus. Search words in{' '}
         <Mono>NAV_KEYWORDS</Mono> include allergy and free from.
       </P>
     </section>

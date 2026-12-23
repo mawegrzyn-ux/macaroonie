@@ -1,19 +1,19 @@
 // src/pages/help/access.jsx
-// The Help page's "Modules & Roles" section. Help.jsx gathers every file in this
+// The Help page's "Roles and access" section. Help.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'access'
-export const label = 'Modules & Roles'
+export const label = 'Roles and access'
 export const order = 460
 
 // ── ACCESS (modules + roles) ─────────────────────
 export function Section() {
   return (
     <section id="access" data-help="">
-      <H2>Modules &amp; Roles</H2>
+      <H2>Roles and access</H2>
       <P>
-        The <strong>Access</strong> page (in the menu, owner-only) controls two layers of
+        The <strong>Roles and access</strong> page (in the menu, owner-only) controls two layers of
         access for your tenant: which features are turned on at all, and who can do
         what within them.
       </P>
@@ -39,15 +39,15 @@ export function Section() {
       <DataTable
         head={['Group', 'Includes', 'When to disable']}
         rows={[
-          ['Bookings', 'Timeline, Bookings, Customers, Venues, Tables, Schedule, Rules, Widget Test', 'Never (this is the core product). Available so non-restaurant deployments can repurpose the platform.'],
+          ['Bookings', 'Timeline, Bookings, Customers, Venues, Tables, Booking hours, Booking rules, Try the booking widget', 'Never (this is the core product). Available so non-restaurant deployments can repurpose the platform.'],
           ['Guest emails', 'Every email guests get: designs, the look, the sender and what was sent', 'If you want to handle confirmation emails entirely outside Macaroonie.'],
           ['Website CMS', 'Per-venue marketing sites, brand defaults', 'If your tenants don\'t need branded subsites.'],
-          ['Cash reconciliation', 'Daily close-out, weekly grid, SC sources', 'If you don\'t track end-of-day cash through Macaroonie.'],
+          ['Cash-up', 'Daily close-out, weekly grid, SC sources', 'If you don\'t track end-of-day cash through Macaroonie.'],
           ['Pepper (AI assistant)', 'Ask Pepper, the Pepper page, the phone app\'s Pepper, the staff connector for AI apps', 'If staff shouldn\'t use AI at all. The website chat and guests\' AI apps have their own switches on the Pepper page.'],
         ]}
       />
       <P>
-        Always-on (no toggle): Overview, Team, Settings, Documentation. These are core
+        Always-on (no toggle): Overview, Logins, Settings, Developer notes. These are core
         to running the platform itself.
       </P>
 
@@ -64,7 +64,7 @@ export function Section() {
         or &ldquo;Host&rdquo; with their own matrix. Custom roles can be deleted as long
         as no users are assigned: tap the bin on its row, then <strong>Delete</strong> (or
         <strong> Keep</strong>); a role someone still has says how many people to move to another
-        role first. Assign custom roles in the Team page once they exist: a custom role replaces
+        role first. Assign custom roles in the Logins page once they exist: a custom role replaces
         the role the person had, so an owner given one is no longer an owner.
       </P>
       <H3>Role description: what the role does day to day</H3>
@@ -130,30 +130,30 @@ export function Section() {
         there, and <strong>None</strong> hides it. With View, the buttons that change things
         are hidden or greyed out and a blue &ldquo;View only&rdquo; bar says so at the top;
         the app also refuses the change if it&apos;s tried another way. For example: View on
-        Cash reconciliation shows the week and each day with every figure, but nothing can be
+        Cash-up shows the week and each day with every figure, but nothing can be
         typed, submitted or set up; View on Menus opens each menu without Save; View on a
         dashboard shows its widgets but no Edit layout.
       </P>
       <P>
         A few changes also need an Owner or Admin login on top of Manage, because they undo
-        finished work or touch money: Cash Recon settings and unsubmitting a submitted day or
+        finished work or touch money: Cash-up settings and unsubmitting a submitted day or
         week, deleting a booking, refunding a deposit. Removing an email suppression needs the
-        Owner. Team and Access themselves stay Owner only.
+        Owner. Logins and Roles and access themselves stay Owner only.
       </P>
       <P>
-        The built-in roles start from sensible defaults: an Operator manages bookings, Cash
-        Recon, the rota, online orders and H&amp;S checks, and can view customers, venues,
+        The built-in roles start from sensible defaults: an Operator manages bookings, the
+        cash-up, the rota, online orders and H&amp;S checks, and can view customers, venues,
         tables, the schedule and menus; a Viewer can view bookings, customers, menus and the
         H&amp;S pages. Change any of these in the role&apos;s matrix.
       </P>
 
       <H3>Use: the checks without the setup</H3>
       <P>
-        Checklists, Food safety logs, the H&amp;S Action Log, Cash reconciliation, Purchasing, Stock and
+        Checklists, Food safety logs, the H&amp;S Action Log, Cash-up, Purchasing, Stock and
         Reports have a fourth level between View and Manage: <strong>Use</strong>. It is for people who do
         the everyday work but shouldn&apos;t change how it is set up, such as a supervisor who completes the
         checklists, logs the temperature checks and fills in the supplier order for a manager to place, or a
-        manager who does the cash-up. In Access → Roles those modules show{' '}
+        manager who does the cash-up. In Roles and access → Roles those modules show{' '}
         <strong>Use</strong> between View and Manage, with a line saying what it allows; the
         other modules stay None, View or Manage.
       </P>
@@ -163,7 +163,7 @@ export function Section() {
           ['Checklists', 'Tick checklists (Tick all too) and write their notes, wherever they show: the Checklists page, dashboards, Today and the phone', 'Making and changing the checklists and their tasks'],
           ['Food safety logs', 'Log and correct temperature, hold, cooking and delivery checks, and write corrective actions', 'Everything in H&S settings (the units, check times, hold stations, cooking sessions and dishes), and deleting a cooking reading'],
           ['H&S Action Log', 'Log actions, change them and tick them off', 'Deleting an action and changing the categories'],
-          ['Cash reconciliation', 'Fill in and submit days, add, change and delete expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and change the week\'s wage list and what was paid, wherever they show: Cash Recon, the Cash dashboard, Today and the phone', 'Cash Recon settings (sources, channels, categories, staff), Set as default on a wage list, unsubmitting a day (also owner or admin) and linking Loyverse or GloriaFood'],
+          ['Cash-up', 'Fill in and submit days, add, change and delete expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and change the week\'s wage list and what was paid, wherever they show: Cash-up, the Cash dashboard, Today and the phone', 'Cash-up settings (sources, channels, categories, staff), Set as default on a wage list, unsubmitting a day (also owner or admin) and linking Loyverse or GloriaFood'],
           ['Purchasing', 'Start an order, fill it in and send it for approval, and take your own request back to change it (the Order tab, the phone, or Pepper); return goods to the supplier from a delivery that was booked in, and cancel a return not sent yet', 'Sending purchase orders and booking deliveries in. Placing an order, sending a return and recording its credit note need Purchasing approval'],
         ]}
       />

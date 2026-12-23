@@ -431,7 +431,7 @@ test('Delivery apps from Cash Recon: only where the venue counts them, the sourc
   // Final: a day with an entry; a day without one waits until seven days have passed.
   assert.equal(on.final[W][d1].delivery, true)
   assert.equal(on.final[W][d2].delivery, true)
-  assert.equal(on.final[W][d3].delivery, 'Waiting for the delivery apps in Cash Recon')
+  assert.equal(on.final[W][d3].delivery, 'Waiting for the delivery apps in Cash-up')
   assert.equal(on.final[W][ago(10)].delivery, true)
   // By slot: a whole day, so no slot (the Rest of the day).
   const slots = await read({ venueIds: [W], from: d1, to: d1, by: 'slot' })
@@ -440,7 +440,7 @@ test('Delivery apps from Cash Recon: only where the venue counts them, the sourc
   const cal = await ok(owner.get(`/api/forecast/sales?from=${ago(10)}&to=${ago(1)}&venue_id=${W}`))
   assert.equal(cal.days[d1].channels.delivery, 18000)
   assert.equal(cal.channels.find(c => c.key === 'delivery').label, 'Delivery apps')
-  assert.equal(cal.days[d3].waiting.delivery, 'Waiting for the delivery apps in Cash Recon')
+  assert.equal(cal.days[d3].waiting.delivery, 'Waiting for the delivery apps in Cash-up')
   const v = await ok(as(A.viewer, ids.a).get(`/api/forecast/sales?from=${ago(10)}&to=${ago(1)}&venue_id=${W}`))
   assert.equal(v.days[d1]?.channels?.delivery, undefined)
   await ok(owner.put(`/api/forecast/venues/${W}/settings`, { delivery_from_recon: false }))

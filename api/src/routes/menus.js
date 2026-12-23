@@ -1607,7 +1607,7 @@ export default async function menusRoutes(app) {
     if (!z.string().uuid().safeParse(req.params.id).success) throw httpError(404, 'Menu not found')
     const version = req.query?.version === 'live' ? 'live' : 'draft'
     if (version === 'draft' && !permissionAtLeast(await permissionLevel(req, 'menus'), 'view')) {
-      throw httpError(403, 'Your role doesn\'t have access to Menus. The Allergens page shows what guests are served.')
+      throw httpError(403, 'Your role doesn\'t have access to Menus. The Allergy check page shows what guests are served.')
     }
     const data = await withTenant(req.tenantId, tx => loadAllergenMatrix(tx, req.params.id, req.tenantId, { version }))
     if (!data) throw httpError(404, version === 'live' ? 'This menu has not been published yet' : 'Menu not found')
@@ -1693,7 +1693,7 @@ export default async function menusRoutes(app) {
         // unless the save is an allergen check's own Accept (recheck: false), which records its decision itself.
         if (body.recheck !== false) {
           const { allergensChanged } = await import('../services/allergenCheckSvc.js')
-          await allergensChanged(tx, req, { kind: 'menu', dishIds: itemIds, words: 'Allergens saved on the allergen matrix' })
+          await allergensChanged(tx, req, { kind: 'menu', dishIds: itemIds, words: 'Allergens saved on Allergens by dish' })
         }
       }
       const matrix = await loadAllergenMatrix(tx, menu.id, req.tenantId)
@@ -1901,7 +1901,7 @@ export default async function menusRoutes(app) {
          WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
          RETURNING *
       `
-      if (!g) throw httpError(404, 'Variant group not found')
+      if (!g) throw httpError(404, 'Option group not found')
 
       const keepIds = []
       const options = []
@@ -1946,7 +1946,7 @@ export default async function menusRoutes(app) {
       DELETE FROM menu_variant_groups WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
       RETURNING id
     `)
-    if (!row) throw httpError(404, 'Variant group not found')
+    if (!row) throw httpError(404, 'Option group not found')
     return { ok: true }
   })
 
@@ -1959,7 +1959,7 @@ export default async function menusRoutes(app) {
       const [src] = await tx`
         SELECT * FROM menu_variant_groups WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `
-      if (!src) throw httpError(404, 'Variant group not found')
+      if (!src) throw httpError(404, 'Option group not found')
       await tx`
         UPDATE menu_variant_groups SET sort_order = sort_order + 1
          WHERE tenant_id = ${req.tenantId} AND sort_order > ${src.sort_order}

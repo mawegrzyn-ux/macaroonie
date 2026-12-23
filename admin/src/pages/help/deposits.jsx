@@ -23,7 +23,7 @@ export function Section() {
       <H3>Turning deposits on</H3>
       <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
         <li>
-          Connect your Stripe account first: <strong>Online orders</strong> &gt; <strong>Ordering setup</strong> &gt;{' '}
+          Connect your Stripe account first: <strong>Online orders</strong> &gt; <strong>Online ordering setup</strong> &gt;{' '}
           <strong>Your Stripe account</strong> &gt; <strong>Connect Stripe</strong>. Guests can&apos;t pay a deposit
           until Stripe says your account can take payments. If the platform has set your group to use its own Stripe
           account, add that account&apos;s keys there instead (see Online Orders, Your own Stripe account): deposits are

@@ -250,7 +250,7 @@ export const IMPORT_COLUMNS = [
     hint: 'Used only when an order has neither of the dates above.' },
   { key: 'placed_time',    header: 'Placed time (hh:mm)',           need: 'optional', names: ['placed time'] },
   { key: 'payment',        header: 'Payment method',                need: 'recommended', names: ['payment method', 'payment'],
-    hint: 'Needed to fill Cash Recon fields mapped to a payment method.' },
+    hint: 'Needed to fill cash-up fields mapped to a payment method.' },
   { key: 'type',           header: 'Type',                          need: 'recommended', names: ['type', 'order type'],
     hint: 'pickup, delivery... Needed for fields mapped to an order type.' },
   { key: 'channel',        header: 'Channel',                       need: 'optional', names: ['channel', 'source'],

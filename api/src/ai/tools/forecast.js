@@ -155,9 +155,9 @@ export const tools = [
     modules: ['pos_reports', 'cash_recon', 'web_orders'],
     description:
       'A venue\'s (or every venue\'s) sales by trading day or by week, split by channel (the till, kiosks, online orders, ' +
-      'GloriaFood, another till, delivery apps from Cash Recon): the figure the Forecast page and the Local info calendar ' +
+      'GloriaFood, another till, delivery apps from Cash-up): the figure the Forecast page and the Local info calendar ' +
       'show, gross of VAT, refunds taken off. Each channel only when the person may see it (Till reports, Online orders or ' +
-      'Cash Recon). Days not in yet say so; today says so far. At most 62 days at once. Days to come carry the forecast for ' +
+      'Cash-up). Days not in yet say so; today says so far. At most 62 days at once. Days to come carry the forecast for ' +
       'people with Forecast view: the manager\'s figure where one was entered, else Pepper\'s (forecast_from says whose); ' +
       'a venue with none is in no_forecast, one whose figure is a total the person may not see in forecast_not_seen, one ' +
       'forecast for the whole week only in forecast_by_week. ' +
@@ -175,7 +175,7 @@ export const tools = [
       const venue = input.venue ? await venueFor(ctx, input.venue) : null
       const q = ['from=' + input.from, 'to=' + input.to, ...(venue ? ['venue_id=' + venue.id] : [])]
       const s = await callApi(ctx, 'GET', '/api/forecast/sales?' + q.join('&'))
-      if (!s.sees_sales) throw new ToolError('You don\'t have permission to see sales: it needs Till reports, Online orders or Cash Recon. Ask an owner or admin.', 403)
+      if (!s.sees_sales) throw new ToolError('You don\'t have permission to see sales: it needs Till reports, Online orders or Cash-up. Ask an owner or admin.', 403)
       const label = Object.fromEntries(s.channels.map(c => [c.key, c.label]))
       const byCh = (chs, cur) => Object.fromEntries(Object.entries(chs || {}).filter(([, p]) => p).map(([k, p]) => [label[k] || k, pence(p, cur)]))
       const waitWords = w => Object.entries(w).map(([k, why]) => (label[k] || k) + ': ' + why)

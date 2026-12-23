@@ -87,7 +87,7 @@ export default function Team() {
     <div className="flex flex-col h-full overflow-hidden">
       <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
         <div>
-          <h1 className="font-semibold">Team</h1>
+          <h1 className="font-semibold">Logins</h1>
           <p className="text-xs text-muted-foreground">{activeMembers.length} active member{activeMembers.length !== 1 ? 's' : ''}</p>
         </div>
         {isOwner && (
@@ -425,7 +425,7 @@ function InviteCard({ roles, modules, onClose, onInvited }) {
           {/* In a tab of its own: what is typed here stays. */}
           <Link to="/access" target="_blank" rel="noopener noreferrer" data-testid="team-invite-access-link"
             className="inline-flex items-center min-h-[48px] text-xs text-primary underline touch-manipulation">
-            The full list is on Access, under Roles
+            The full list is on Roles and access, under Roles
           </Link>
         </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
