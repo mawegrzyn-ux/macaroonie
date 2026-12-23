@@ -10,8 +10,8 @@
 -- now stores 'operator' underneath, as an invite always did. This does the
 -- same for the people given such a role before.
 --
--- A group is never left without an owner: its owners change only where
--- another one, active and signed in before, has no role the group made.
+-- A group is never left without an owner: where no active owner who has
+-- signed in is free of such a role, the one there longest stays an owner.
 -- (custom_role_id may also point at a built-in role's row, migration 038:
 -- that person's role is the built-in one, so they are left alone.)
 -- ============================================================
@@ -24,14 +24,17 @@ UPDATE users u
    AND NOT r.is_builtin
    AND (
      u.role = 'admin'
-     OR (u.role = 'owner' AND EXISTS (
-       SELECT 1
+     -- The owner the group keeps, one without such a role first. None at all:
+     -- the comparison is null, and its owners stay as they are.
+     OR (u.role = 'owner' AND u.id <> (
+       SELECT o.id
          FROM users o
     LEFT JOIN tenant_roles ro ON ro.id = o.custom_role_id
         WHERE o.tenant_id = u.tenant_id
           AND o.role = 'owner'
           AND o.is_active
           AND o.auth0_user_id IS NOT NULL
-          AND COALESCE(ro.is_builtin, true)
+        ORDER BY COALESCE(ro.is_builtin, true) DESC, o.created_at, o.id
+        LIMIT 1
      ))
    );

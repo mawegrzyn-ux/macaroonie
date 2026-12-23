@@ -101,12 +101,14 @@ test('migration 402: people given a role the group made before lose the old one,
   const viewer = await person(ids.a, 'm-viewer', 'viewer', { custom_role_id: manager.id })
   // Linked to the built-in role's own row (migration 038): still an owner.
   const linked = await person(ids.a, 'm-linked', 'owner', { custom_role_id: await builtin(ids.a, 'owner') })
-  // Group B: its only signed-in owner has a role the group made; another
-  // owner was invited and never signed in, a third is deactivated.
+  // Group B: every owner who signed in has a role the group made. The one
+  // there longest stays an owner; the second, one who never signed in and a
+  // deactivated one don't.
   const theirs = await role(as(B.owner, ids.b), 'b_manager', { bookings: 'manage' })
-  await sql`UPDATE users SET custom_role_id = ${theirs.id} WHERE tenant_id = ${ids.b} AND auth0_user_id = ${B.owner}`
-  await person(ids.b, 'm-b-invited', 'owner', { auth0_user_id: null })
-  await person(ids.b, 'm-b-gone', 'owner', { is_active: false })
+  await sql`UPDATE users SET custom_role_id = ${theirs.id}, created_at = now() - interval '1 day' WHERE tenant_id = ${ids.b} AND auth0_user_id = ${B.owner}`
+  const bSecond = await person(ids.b, 'm-b-second', 'owner', { custom_role_id: theirs.id })
+  const bInvited = await person(ids.b, 'm-b-invited', 'owner', { auth0_user_id: null, custom_role_id: theirs.id, created_at: new Date('2026-01-01') })
+  const bGone = await person(ids.b, 'm-b-gone', 'owner', { is_active: false, custom_role_id: theirs.id, created_at: new Date('2026-01-01') })
   const bAdmin = await person(ids.b, 'm-b-admin', 'admin', { custom_role_id: theirs.id })
   const bOwner = async () => (await sql`SELECT role FROM users WHERE tenant_id = ${ids.b} AND auth0_user_id = ${B.owner}`)[0].role
 
@@ -117,12 +119,20 @@ test('migration 402: people given a role the group made before lose the old one,
   assert.equal((await row(viewer)).role, 'viewer', 'nothing to take away')
   assert.equal((await row(linked)).role, 'owner')
   assert.equal((await sql`SELECT role FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.owner}`)[0].role, 'owner')
-  assert.equal(await bOwner(), 'owner', 'the group\'s only owner stays one')
-  assert.equal((await row(bAdmin)).role, 'operator')
+  assert.equal(await bOwner(), 'owner', 'the owner there longest stays one')
+  for (const [id, who] of [[bSecond, 'a second owner'], [bInvited, 'one never signed in'], [bGone, 'a deactivated one'], [bAdmin, 'an admin']]) {
+    assert.equal((await row(id)).role, 'operator', who)
+  }
 
-  // Run again once the group has another owner: the first one changes, the new one doesn't.
-  const second = await person(ids.b, 'm-b-second', 'owner')
+  // An owner without such a role: then the group needs no exception.
+  const plain = await person(ids.b, 'm-b-plain', 'owner')
   await sql.unsafe(SQL_402)
   assert.equal(await bOwner(), 'operator')
-  assert.equal((await row(second)).role, 'owner')
+  assert.equal((await row(plain)).role, 'owner')
+
+  // Nobody signed in at all: the only owner, invited, stays one.
+  await sql`UPDATE users SET role = 'operator' WHERE id = ${plain}`
+  await sql`UPDATE users SET role = 'owner' WHERE id = ${bInvited}`
+  await sql.unsafe(SQL_402)
+  assert.equal((await row(bInvited)).role, 'owner')
 })

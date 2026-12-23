@@ -72,7 +72,7 @@ export function Section() {
         A custom role stores <Mono>operator</Mono> in <Mono>users.role</Mono> beside{' '}
         <Mono>custom_role_id</Mono>, on an invite and on the PATCH, so its person never passes{' '}
         <Mono>requireRole(&apos;owner&apos;)</Mono> or <Mono>requireRole(&apos;admin&apos;, &apos;owner&apos;)</Mono>.
-        Migration 402 did the same for the people given one before, except a group&apos;s only signed-in owner.
+        Migration 402 did the same for the people given one before, except the owner there longest where every signed-in owner of the group had one.
         A built-in role is given by its key: its id is refused (404).
       </P>
 

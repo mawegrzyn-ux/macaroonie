@@ -69,7 +69,8 @@ export function Section() {
       <P>
         A role your group made replaces the one the person had. An owner who is given one can no
         longer invite people, change roles or switch areas on or off, and an admin loses what only
-        owners and admins can do; the question says so for an owner. To give it back, pick{' '}
+        owners and admins can do, such as seeing this page, refunding a deposit and setting up card
+        payments. The question says so before you change it. To give it back, pick{' '}
         <strong>Owner</strong> or <strong>Admin</strong> in the list again.
       </P>
 
