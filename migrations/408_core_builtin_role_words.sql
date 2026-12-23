@@ -1,4 +1,4 @@
--- 407_core_builtin_role_words.sql
+-- 408_core_builtin_role_words.sql
 --
 -- The line under each built-in role on Roles and access, in words a manager
 -- uses (BUILTIN_ROLES in api/src/config/modules.js seeds new tenants with the
