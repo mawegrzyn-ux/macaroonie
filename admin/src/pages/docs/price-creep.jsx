@@ -117,6 +117,45 @@ export function Section() {
         <Mono>menuMargins()</Mono>&apos;s <Mono>only</Mono>, <Mono>bandedPct()</Mono>, <Mono>bandedPicks()</Mono> and{' '}
         <Mono>perBaseText()</Mono> in <Mono>shared/costing.js</Mono>.
       </P>
+      <H3>Inventory wave 5: the alerts&apos; basis, more sources, falls, snooze and notes (migration 402)</H3>
+      <P>
+        <Mono>costing_settings.alerts_basis</Mono> (<Mono>standard</Mono>, the default; <Mono>last</Mono>;{' '}
+        <Mono>average</Mono>), saved whole with the targets by <Mono>PUT /api/menu-margins/settings</Mono>.{' '}
+        <Mono>creepFollows(source, basis)</Mono> (<Mono>shared/priceCreep.js</Mono>) says which sources can move a cost
+        on it: list-price sources (<Mono>manual</Mono>, <Mono>import</Mono>, <Mono>price_update</Mono>,{' '}
+        <Mono>invoice</Mono>, <Mono>usual_supplier</Mono>, <Mono>price_off</Mono>) on standard only;{' '}
+        <Mono>delivery</Mono> and <Mono>credit_note</Mono> on a paid basis only; <Mono>recipe</Mono> on every basis.{' '}
+        <Mono>priceCreep()</Mono> costs at that basis (on a paid one, <Mono>loadPaidMany()</Mono> of{' '}
+        <Mono>services/costingSvc.js</Mono>: each venue&apos;s stock ledger), and the hourly sweep and Today&apos;s
+        dishes over target (<Mono>venueOverTarget()</Mono> in stock&apos;s <Mono>stockFoodCostSvc.js</Mono>) judge on it
+        too, so <Mono>cost_target_states</Mono> never flap between bases.
+      </P>
+      <P>
+        A change that isn&apos;t a price row (no history to read) passes a snapshot taken before it:{' '}
+        <Mono>creepBefore(tx, tenantId, {'{'} source, itemIds, recipeIds, venueIds {'}'})</Mono> reads the items&apos;
+        quotes and usual suppliers, the recipes, and on a paid basis what was paid at the venues ({'{'} skip: true {'}'}{' '}
+        when the source can&apos;t move the basis); the route then calls{' '}
+        <Mono>priceChanged(tx, req, {'{'} before, itemIds, recipeIds, venueIds, source, poId {'}'})</Mono>. Call sites:
+        purchasing&apos;s <Mono>routes/inventory.js</Mono> (a quote switched off or on: <Mono>PATCH /quotes/:id</Mono>;{' '}
+        <Mono>DELETE /quotes/:id</Mono>; <Mono>PUT /items/:id/preferred</Mono>), <Mono>routes/purchasing.js</Mono>{' '}
+        (<Mono>receiveInto()</Mono>: a delivery booked in or corrected, with or without an order),{' '}
+        <Mono>routes/purchaseReturns.js</Mono> (<Mono>/returns/:id/credit</Mono> and <Mono>/refuse</Mono>), and this
+        area&apos;s <Mono>routes/recipes.js</Mono> (the whole save and <Mono>/active</Mono>; it now registers{' '}
+        <Mono>firesCostAlerts()</Mono>, which also fires the allergen hook&apos;s rule events).
+      </P>
+      <P>
+        <Mono>priceFalls(before, after)</Mono>: a dish over its target or limit before and in a lower band after is an
+        alert with <Mono>direction</Mono> <Mono>down</Mono> (<Mono>new_band</Mono> may be <Mono>good</Mono>),{' '}
+        <Mono>threshold_pct</Mono> the line it fell under. <Mono>alertSummary()</Mono> counts them apart (
+        <Mono>back_under</Mono>, &quot;; 1 dish back under&quot;). New <Mono>cost_alerts</Mono> columns:{' '}
+        <Mono>direction</Mono>, <Mono>basis</Mono>, <Mono>snoozed_until</Mono>, <Mono>snoozed_by</Mono>,{' '}
+        <Mono>note</Mono>, <Mono>noted_by</Mono>, <Mono>noted_at</Mono>. Routes (Costing manage):{' '}
+        <Mono>POST /api/cost-alerts/:alertId/snooze</Mono> <Mono>{'{'} until {'}'}</Mono> (a day after today, up to{' '}
+        <Mono>SNOOZE_MAX_DAYS</Mono> 90; null wakes it) and <Mono>PUT /api/cost-alerts/:alertId/note</Mono>{' '}
+        <Mono>{'{'} note {'}'}</Mono>. <Mono>loadCostAlerts(..., {'{'} unseen {'}'})</Mono> leaves out alerts snoozed past
+        today, so the banner and Today skip them. Test: <Mono>api/test/margins-prices.test.mjs</Mono>; shared{' '}
+        <Mono>shared/test/marginsPrices.test.mjs</Mono>.
+      </P>
     </section>
   )
 }

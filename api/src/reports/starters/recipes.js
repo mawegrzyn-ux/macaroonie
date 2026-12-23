@@ -85,15 +85,14 @@ export const starters = [
   starter({
     key: 'menu_engineering_month',
     name: 'Menu engineering this month',
-    about: 'Each dish sold this month in each menu section as a star (sells well and earns at least the section\'s average gross profit per unit), plough-horse (sells well, earns less), puzzle (earns more, sells little) or dog (neither), with its units, share of the section, GP per unit, total GP, cost % and what to do with it. From usage from sales; a meal deal is one dish of its own section.',
+    about: 'Each dish sold this month in each menu section as a star (sells well and earns at least the section\'s average gross profit per unit), plough-horse (sells well, earns less), puzzle (earns more, sells little) or dog (neither), at each venue, with its units, share of the section, GP per unit, total GP, cost % and what to do with it; a dish on the menu with no sales is listed as such. From usage from sales; a meal deal is one dish of its own section.',
     period: { relative: 'this_month' },
-    // Engineering is over every venue together (the subject has no venue: a section's dishes are compared across them).
-    venues: false,
+    // inventory.engineering-more: each venue engineered on its own (the subject has a venue since wave 5).
     spec: {
       subject: 'recipes.engineering',
       kind: 'list',
-      rows: ['section', 'dish', 'class', 'units', 'share', 'gp_per_unit', 'section_gp_per_unit', 'gp', 'cost_pct', 'suggestion'],
-      sort: [{ by: 'section', dir: 'asc' }, { by: 'units', dir: 'desc' }],
+      rows: ['venue.name', 'section', 'dish', 'class', 'units', 'share', 'gp_per_unit', 'section_gp_per_unit', 'gp', 'cost_pct', 'suggestion'],
+      sort: [{ by: 'venue.name', dir: 'asc' }, { by: 'section', dir: 'asc' }, { by: 'units', dir: 'desc' }],
     },
   }),
 

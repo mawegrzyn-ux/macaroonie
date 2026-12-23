@@ -56,7 +56,7 @@
 //                                 the cost % a margin row is banded at (a
 //                                 deal's highest) and the deal's picks that
 //                                 give it
-//   costBand() / thresholdsFor()  the target and limit cost % colours
+//   costBand() / thresholdsFor()  the target and limit cost % colours (a dish's own, its section's, the group's)
 //
 // ctx / data: { items, recipes, quotes, preferred, receipts, since, venueId,
 // basis } (objects or Maps keyed by id). items[id] = { id, name, base_unit,
@@ -802,13 +802,25 @@ export function ruleText(rule, ctx = {}) {
   const recipe = id => get(ctx.recipes, id)?.name || 'a recipe'
   const amount = rule.qty != null && rule.qty !== '' && rule.unit ? qtyText(rule.qty, rule.unit) + ' ' : ''
   switch (rule.action) {
-    case 'add': return 'Adds ' + amount + (rule.sub_recipe_id ? recipe(rule.sub_recipe_id) : item(rule.item_id))
+    case 'add': return 'Adds ' + [{ ...rule }, ...ruleAlso(rule)].map(l => (l.qty != null && l.qty !== '' && l.unit ? qtyText(l.qty, l.unit) + ' ' : '') + (l.sub_recipe_id ? recipe(l.sub_recipe_id) : item(l.item_id))).join(', ')
     case 'remove': return 'Takes ' + item(rule.item_id) + ' out'
     case 'swap': return 'Swaps ' + item(rule.item_id) + ' for ' + amount + item(rule.swap_item_id)
     case 'scale': return 'Scales the recipe x ' + fmtNum(rule.factor, 3)
     case 'recipe': return 'Is ' + (num(rule.qty || 1) !== 1 ? fmtNum(rule.qty) + ' x ' : '') + recipe(rule.recipe_id)
     default: return 'Changes nothing'
   }
+}
+
+// inventory.option-rules-more: what else a rule that adds puts in ([{ item_id | sub_recipe_id, qty, unit }]).
+export const ALSO_MAX = 8
+export function ruleAlso(rule) {
+  return rule?.action === 'add' && Array.isArray(rule.also) ? rule.also.filter(Boolean) : []
+}
+/** Every item and prep recipe id a rule names: [{ item_id, sub_recipe_id }] (the index, the loaders). */
+export function ruleThings(rule) {
+  if (!rule) return []
+  return [{ item_id: rule.item_id ?? null, sub_recipe_id: rule.sub_recipe_id ?? null }, { item_id: rule.swap_item_id ?? null, sub_recipe_id: null },
+    ...ruleAlso(rule).map(l => ({ item_id: l.item_id ?? null, sub_recipe_id: l.sub_recipe_id ?? null }))].filter(t => t.item_id || t.sub_recipe_id)
 }
 
 /** Why a rule can't be saved as it is, or null (the API checks the ids are the group's). */
@@ -821,7 +833,13 @@ export function ruleProblem(rule) {
   if (r.action === 'add') {
     if (!!r.item_id === !!r.sub_recipe_id) return 'Pick the item or prep recipe it adds'
     if (!qtyOk) return 'Say how much it adds and in what unit'
-  }
+    const also = Array.isArray(r.also) ? r.also : []
+    if (also.length > ALSO_MAX) return 'A rule adds up to ' + (ALSO_MAX + 1) + ' things'
+    for (const l of also) {
+      if (!!l?.item_id === !!l?.sub_recipe_id) return 'Pick the item or prep recipe each line adds'
+      if (!(Number(l.qty) > 0 && String(l.unit || '').trim())) return 'Say how much each line adds and in what unit'
+    }
+  } else if (Array.isArray(r.also) && r.also.length) return 'Only a rule that adds puts in more than one thing'
   if (r.action === 'remove' && !r.item_id) return 'Pick the item it takes out'
   if (r.action === 'swap') {
     if (!r.item_id || !r.swap_item_id) return 'Pick the item it swaps and what for'
@@ -886,7 +904,7 @@ function optionOf(sel, dish, ctx) {
 function ownLinesOf(work, rule, opt) {
   const recipeLines = work.filter(w => w.from === 'recipe' && w.mult > 0)
   if (rule) {
-    const ids = ['add', 'remove', 'swap'].includes(rule.action) ? [rule.item_id, rule.sub_recipe_id].filter(Boolean) : []
+    const ids = ['add', 'remove', 'swap'].includes(rule.action) ? [rule.item_id, rule.sub_recipe_id, ...ruleAlso(rule).flatMap(l => [l.item_id, l.sub_recipe_id])].filter(Boolean) : []
     return { lines: recipeLines.filter(w => ids.includes(w.item_id) || ids.includes(w.sub_recipe_id)), by: 'rule' }
   }
   return { lines: recipeLines.filter(w => namesOption(opt.label, w.name)), by: 'name' }
@@ -978,12 +996,17 @@ function applyOption(work, sel, dish, ctx, gaps) {
       return done((own.lines[0].name || 'it') + ' for ' + (to?.name || 'another item') + (pf !== 1 ? ' x ' + fmtNum(pf) : ''), fromRule)
     }
     case 'add': {
-      const qty = num(rule.qty) * times * pf
-      const c = oneLine({ item_id: rule.item_id || null, sub_recipe_id: rule.sub_recipe_id || null, qty, unit: rule.unit }, ctx, label)
-      for (const g of c.gaps) gaps.push(dishGap(g.reason, label + ': ' + g.text, g.fix, { option_id: opt.id }))
-      const thing = rule.sub_recipe_id ? get(ctx.recipes, rule.sub_recipe_id) : get(ctx.items, rule.item_id)
-      work.push({ from: 'option', item_id: rule.item_id || null, sub_recipe_id: rule.sub_recipe_id || null, name: thing?.name || null, qty, unit: rule.unit, cost: c.cost, mult: 1, yield_pct: c.lines[0]?.yield_pct ?? null, ...boughtOf(c) })
-      return done('adds ' + qtyText(qty, rule.unit) + ' ' + (thing?.name || 'of something that is gone'), fromRule)
+      // The rule's own line, then what else it adds (inventory.option-rules-more), each as a line of its own.
+      const said = []
+      for (const l of [rule, ...ruleAlso(rule)]) {
+        const qty = num(l.qty) * times * pf
+        const c = oneLine({ item_id: l.item_id || null, sub_recipe_id: l.sub_recipe_id || null, qty, unit: l.unit }, ctx, label)
+        for (const g of c.gaps) gaps.push(dishGap(g.reason, label + ': ' + g.text, g.fix, { option_id: opt.id }))
+        const thing = l.sub_recipe_id ? get(ctx.recipes, l.sub_recipe_id) : get(ctx.items, l.item_id)
+        work.push({ from: 'option', item_id: l.item_id || null, sub_recipe_id: l.sub_recipe_id || null, name: thing?.name || null, qty, unit: l.unit, cost: c.cost, mult: 1, yield_pct: c.lines[0]?.yield_pct ?? null, ...boughtOf(c) })
+        said.push(qtyText(qty, l.unit) + ' ' + (thing?.name || 'of something that is gone'))
+      }
+      return done('adds ' + said.join(', '), fromRule)
     }
     case 'recipe': {
       const side = get(ctx.recipes, rule.recipe_id)
@@ -1508,7 +1531,10 @@ export const BANDS = {
  * The target and limit cost % for a menu section: its own override, else the
  * group's (costing_settings), else 30 and 35. { target_pct, limit_pct, from }.
  */
-export function thresholdsFor(settings, sectionId = null) {
+export function thresholdsFor(settings, sectionId = null, dishId = null) {
+  // inventory.margins-charges-targets: a dish's own target beats its section's, which beats the group's.
+  const dish = dishId ? (settings?.dishes || []).find(d => d.dish_id === dishId) : null
+  if (dish) return { target_pct: num(dish.target_pct), limit_pct: num(dish.limit_pct), from: 'dish' }
   const own = sectionId ? (settings?.sections || []).find(s => s.section_id === sectionId) : null
   if (own) return { target_pct: num(own.target_pct), limit_pct: num(own.limit_pct), from: 'section' }
   if (settings && settings.target_pct != null) return { target_pct: num(settings.target_pct), limit_pct: num(settings.limit_pct), from: 'group' }
@@ -1636,7 +1662,7 @@ export function dishMargin(item, section, menu, scope, ctx, { rates = [], settin
   const price = fromPrice(item, choices, m)
   const tax = taxFor([item.tax, section?.tax, menu?.tax], scope, rates)
   const dc = dishCost(item.id, {}, scope, ctx)
-  const t = thresholdsFor(settings, section?.id ?? null)
+  const t = thresholdsFor(settings, section?.id ?? null, item.id)
   const row = {
     dish_id: item.id, name: item.name, section_id: section?.id ?? null, section: section?.title ?? null,
     kind: dc.kind, kind_label: DISH_KINDS[dc.kind] || 'Dish', price_pence: price, price_varies: priceVaries(item, choices, m),
@@ -2002,13 +2028,13 @@ export function soldMargins(rows = [], settings = null) {
     s.uncosted_qty += num(r.uncosted_qty)
     s.typical_qty += num(r.typical_qty)
   }
-  const done = (s, sectionId = null) => {
+  const done = (s, sectionId = null, dishId = null) => {
     const m = margin({ gross_pence: s.net_pence, vat_rate: 0, cost: s.costed ? round6(s.cost) : null })
     const full = s.costed && !(s.uncosted_qty > 0)
     return {
       qty: round6(s.qty), sales_pence: s.sales_pence, net_pence: s.net_pence,
       cost_pence: m.cost_pence, gp_pence: m.gp_pence, cost_pct: m.cost_pct, gp_pct: m.gp_pct,
-      band: full ? costBand(m.cost_pct, thresholdsFor(settings, sectionId)) : null,
+      band: full ? costBand(m.cost_pct, thresholdsFor(settings, sectionId, dishId)) : null,
       uncosted_qty: round6(s.uncosted_qty), typical_qty: round6(s.typical_qty),
     }
   }
@@ -2026,7 +2052,7 @@ export function soldMargins(rows = [], settings = null) {
     into(total, r)
   }
   return {
-    dishes: [...dishes.values()].map(d => ({ dish_id: d.dish_id, name: d.name, section_id: d.section_id, section: d.section, ...done(d.s, d.section_id) }))
+    dishes: [...dishes.values()].map(d => ({ dish_id: d.dish_id, name: d.name, section_id: d.section_id, section: d.section, ...done(d.s, d.section_id, d.dish_id) }))
       .sort((a, b) => b.net_pence - a.net_pence || a.name.localeCompare(b.name)),
     sections: [...sections.values()].map(x => ({ section_id: x.section_id, section: x.section, ...done(x.s, x.section_id) }))
       .sort((a, b) => b.net_pence - a.net_pence),

@@ -37,8 +37,9 @@ export function Section() {
       <P>
         <strong>Popular</strong> means the dish&apos;s share of the section&apos;s units sold is at least 70% of an
         equal share among the dishes of the section that sold in those days: where five dishes sold an equal share is
-        20%, so a dish is popular from 14%. A dish on the menu that sold nothing in the days isn&apos;t counted, so it
-        doesn&apos;t lower the share and isn&apos;t listed as a dog: look at it on the Margins tab.{' '}
+        20%, so a dish is popular from 14%. A dish on the menu that sold nothing in the days counts as one of its
+        section&apos;s dishes (it lowers the share a dish needs) and is listed as <strong>Sold nothing</strong>: check
+        it can be ordered, or take it off.{' '}
         <strong>Profitable</strong> means its gross profit per unit (what it took net of VAT and discounts, less what
         its recipe cost) is at least the section&apos;s average gross profit per unit sold. Pounds of margin decide it;
         the cost % is shown beside them.
@@ -60,8 +61,9 @@ export function Section() {
         promotion. So they count in Mains, Sides and Drinks, each at what it took after the saving (which lowers its GP
         per unit), and the deal has no units for them; the tab names the menu&apos;s automatic deals under the tables.
         Units that couldn&apos;t be costed (a dish with no recipe, an option with no
-        rule, an item with no price) count for popularity but are left out of gross profit, never counted as free: a
-        dish none of whose units could be costed shows as <strong>Not costed</strong> and isn&apos;t on the chart.
+        rule, an item with no price) count for popularity but are left out of gross profit, never counted as free; the
+        units of the same day that could be costed still count, at their share of what the day took. A dish none of
+        whose units could be costed shows as <strong>Not costed</strong> and isn&apos;t on the chart.
         Open items typed in on the till, services and dishes no longer on a menu aren&apos;t engineered.
       </InfoBox>
       <P>
@@ -89,6 +91,11 @@ export function Section() {
         counts as those dishes at their own prices, as promotions are left out here.
       </P>
       <P>
+        <strong>Costs at</strong> works the figures out on standard prices, last paid or average paid, and is saved
+        with the scenario: it opens at the one it was saved on. A meal deal&apos;s typical picks are the ones guests
+        made at the scenario&apos;s venue (every venue&apos;s when it names none).
+      </P>
+      <P>
         <strong>Save</strong> keeps the scenario; nothing on the menu changes. Saved scenarios are listed at the top:{' '}
         <strong>Open</strong>, <strong>Copy</strong> or delete one (it asks again). <strong>Export CSV</strong>{' '}
         downloads every dish before and after with the totals. Anyone with Costing view can look; saving needs Costing
@@ -109,15 +116,22 @@ export function Section() {
         has other changes that aren&apos;t live, the preview says so: publishing puts those live too. A scenario works
         on the draft, so after a push its &quot;before&quot; is the new price.
       </InfoBox>
+      <P>
+        Each menu&apos;s dish is its own, so the same burger on the lunch and the dinner menu has two prices. The
+        preview lists <strong>the same dishes on other menus</strong>: tick a menu to change its dishes of the same
+        name (and its sections of the same title) in the same push. After a push, <strong>Undo</strong> puts every
+        price back in the drafts where it is still what the push wrote; a price someone changed since is kept and
+        listed. The next time you open Push prices, <strong>Undo the last push</strong> does the same.
+      </P>
       <H3>Pepper and reports</H3>
       <P>
         Ask Pepper &quot;which dishes are dogs on the lunch menu?&quot; or &quot;what are my stars in Mains this
         month?&quot;: it reads the Engineering tab. Ask it to &quot;save a scenario with every price up 5% to the next
         10p&quot; and it shows the cost % and gross profit at the mix on a card before saving; pushing the prices and
         publishing stay yours, on the pages. Asked to change a saved scenario, it replaces its changes and keeps its
-        venue, order type, days and notes unless you name new ones; the card lists anything else that will change. In Reports, <strong>Menu engineering</strong> and{' '}
+        venue, order type, days and notes unless you name new ones; the card lists anything else that will change. In Reports, <strong>Menu engineering</strong> (each venue engineered on its own sales) and{' '}
         <strong>Cost scenarios</strong> are subjects, and the starter <strong>Menu engineering this month</strong> lists
-        every dish sold this month with its kind and what to do.
+        every dish sold this month at each venue with its kind and what to do.
       </P>
     </section>
   )

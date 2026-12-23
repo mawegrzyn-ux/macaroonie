@@ -24,7 +24,16 @@
 //       price changes at once never cost one against prices the other is
 //       still changing.
 //       change: { quoteIds, venueIds (null: every venue: a company price),
-//                 source (CREEP_SOURCE_KEYS), by, poId }
+//                 source (CREEP_SOURCE_KEYS), by, poId, itemIds, recipeIds,
+//                 before (creepBefore()'s snapshot, read before the change:
+//                 a usual supplier, a price switched off or deleted, a
+//                 recipe, a delivery or a credit note) }
+//       Inventory wave 5 (migration 402): on the group's alerts basis
+//       (costing_settings.alerts_basis: standard, the default, or last or
+//       average paid; creepFollows() says which sources move it), with the
+//       dishes that fell back under (priceFalls(), direction 'down')
+//   creepBefore(tx, tenantId, { source, itemIds, recipeIds, venueIds })
+//                                      the snapshot a route reads before its change
 //       -> { worked: [dish ids], alerts: [cost_alerts rows], events: [rule events] }
 //   priceChanged(tx, req, change)      the hook: priceCreep() in a savepoint
 //       (a failure never stops the price being saved; it is logged), its rule
@@ -51,7 +60,8 @@
 //       alerts recorded for it since
 
 import { fireRulesLater } from '../ai/ruleRunner.js'
-import { loadRecipes, loadRecipesAt, lineItemIds } from './costingSvc.js'
+import { loadRecipes, loadRecipesAt, lineItemIds, loadPaidMany } from './costingSvc.js'
+import { loadItemQuotes, loadPreferred } from './purchasingSvc.js'
 import { loadDishCosting, loadLinks, loadCostingSettings, menusFor } from './dishCostSvc.js'
 import { loadTaxRates } from './taxSvc.js'
 import { keepCrossings, lockCostTargets, localDay } from './stockFoodCostSvc.js'
@@ -64,12 +74,16 @@ import { zonedToUtc } from './orderSvc.js'
 import { httpError } from '../middleware/error.js'
 import { loadMenuVersions } from './menuReleases.js'
 import { changeSplit, versionChanges } from '../../../shared/recipeHistory.js'
-import { pricesAt, dishesUsing, dealsHolding, dishMoves, priceCrossings, crossingMoves, causeWords, CREEP_SOURCE_KEYS } from '../../../shared/priceCreep.js'
+import {
+  pricesAt, dishesUsing, dealsHolding, dishMoves, priceCrossings, priceFalls, crossingMoves, causeWords, creepFollows,
+  CREEP_SOURCES, CREEP_SOURCE_KEYS, ALERT_BASIS_KEYS,
+} from '../../../shared/priceCreep.js'
 
 export const ALERT_COLS = `a.id, a.venue_id, v.name AS venue, a.dish_id, a.name, a.menu_id, a.menu, a.section, a.order_type_id, a.order_type,
   a.old_cost_pct::float8 AS old_cost_pct, a.new_cost_pct::float8 AS new_cost_pct, a.old_band, a.new_band,
   a.threshold_pct::float8 AS threshold_pct, a.target_pct::float8 AS target_pct, a.limit_pct::float8 AS limit_pct,
-  a.source, a.cause, a.causes, a.po_id, a.changed_by, a.day::text AS day, a.at, a.seen_by, a.seen_at`
+  a.source, a.cause, a.causes, a.po_id, a.changed_by, a.day::text AS day, a.at, a.seen_by, a.seen_at,
+  a.direction, a.basis, a.snoozed_until::text AS snoozed_until, a.snoozed_by, a.note, a.noted_by, a.noted_at`
 
 /** The price history of these supplier prices, oldest first (what pricesAt() reads). */
 export function historyFor(tx, tenantId, quoteIds) {
@@ -98,18 +112,53 @@ function recipesFor(recipes, links, dishIds) {
 // A ctx with one menu's dishes in it, as menuMargins() makes it (a meal deal's picks come from the menu).
 const onMenu = (ctx, menu) => ({ ...ctx, dishes: dishMap([menu], ctx.dishes), combo: menuCtx(menu) })
 
+/**
+ * What a change is about to move, read before it (inventory wave 5: a usual
+ * supplier switched, a supplier price switched off or deleted, a recipe saved,
+ * a delivery booked in or a credit note): the items' supplier prices and usual
+ * suppliers, the recipes as they are, and on a paid basis what was paid at the
+ * venues, so priceCreep() can cost the dishes before and after. The group's
+ * alerts basis decides whether the source can move a cost at all
+ * (creepFollows()): { skip: true } when it can't, and the hook then works
+ * nothing out.
+ */
+export async function creepBefore(tx, tenantId, { source, itemIds = [], recipeIds = [], venueIds = null } = {}) {
+  const settings = await loadCostingSettings(tx, tenantId)
+  const basis = settings.alerts_basis || 'standard'
+  if (!creepFollows(source, basis)) return { skip: true, basis }
+  const recs = [...new Set((recipeIds || []).filter(Boolean))]
+  // The lock before anything is read, as the sweep and the price hook take it: a price change committed
+  // between this snapshot and priceCreep() would otherwise be alerted twice (review fix, wave 5).
+  await lockCostTargets(tx, tenantId)
+  const recipes = recs.length ? await loadRecipes(tx, tenantId, recs) : new Map()
+  // The items the recipes used before the change too: one a save takes out must still be priced "before".
+  const items = [...new Set([...(itemIds || []), ...lineItemIds(recipes)].filter(Boolean))]
+  const [quotes, preferred, paid] = await Promise.all([
+    loadItemQuotes(tx, tenantId, items), loadPreferred(tx, tenantId, items),
+    basis !== 'standard' && items.length && venueIds?.length ? loadPaidMany(tx, tenantId, venueIds, items) : new Map(),
+  ])
+  return { basis, itemIds: items, recipeIds: recs, venueIds: venueIds || null, quotes, preferred, recipes, paid }
+}
+
 export async function priceCreep(tx, tenantId, change = {}) {
   const empty = { worked: [], alerts: [], events: [] }
+  const snap = change.before || null
+  if (snap?.skip) return empty
   const quoteIds = [...new Set((change.quoteIds || []).filter(Boolean))]
-  if (!quoteIds.length) return empty
+  const recipeIds = [...new Set([...(change.recipeIds || []), ...(snap?.recipeIds || [])].filter(Boolean))]
+  if (!quoteIds.length && !snap) return empty
   const source = CREEP_SOURCE_KEYS.includes(change.source) ? change.source : 'manual'
-  const items = await tx`SELECT DISTINCT item_id FROM inv_quotes WHERE tenant_id = ${tenantId} AND id = ANY(${quoteIds}::uuid[])`
-  const itemIds = items.map(r => r.item_id)
-  if (!itemIds.length) return empty
+  const settings0 = await loadCostingSettings(tx, tenantId)
+  // inventory.alerts-basis-decision: the basis the group's alerts follow; a source that can't move it is no alert.
+  const basis = ALERT_BASIS_KEYS.includes(settings0.alerts_basis) ? settings0.alerts_basis : 'standard'
+  if (!creepFollows(source, basis)) return empty
+  const items = quoteIds.length ? await tx`SELECT DISTINCT item_id FROM inv_quotes WHERE tenant_id = ${tenantId} AND id = ANY(${quoteIds}::uuid[])` : []
+  const itemIds = [...new Set([...items.map(r => r.item_id), ...(change.itemIds || []), ...(snap?.itemIds || [])].filter(Boolean))]
+  if (!itemIds.length && !recipeIds.length) return empty
 
-  // The index: the recipes using the items, up through the prep recipes they sit in, to the dishes linked to any of them.
+  // The index: the recipes using the items (or changed), up through the prep recipes they sit in, to the dishes linked to any of them.
   const [recipes, links] = await Promise.all([loadRecipes(tx, tenantId), loadLinks(tx, tenantId)])
-  const { dishIds } = dishesUsing(itemIds, recipes, links)
+  const { dishIds } = dishesUsing(itemIds, recipes, links, { recipeIds })
   if (!dishIds.size) return empty
   // On a live menu (what is sold), with the meal deals that can hold them.
   const live = (await menusFor(tx, tenantId, 'live')).map(m => resolveItemTypes(m))
@@ -127,24 +176,48 @@ export async function priceCreep(tx, tenantId, change = {}) {
   // writes (a crossing it kept then cleared here, and fired again by the next sweep). The recipes, links
   // and menus read above are no price change's to write.
   await lockCostTargets(tx, tenantId)
+  // A recipe saved: every recipe in the ctx (the one saved may have held a prep recipe it holds no more).
+  const ctxRecipes = recipeIds.length ? recipes : recipesFor(recipes, links, need)
   const [ctx, types, rates, settings, venueRows, [{ now }]] = await Promise.all([
-    loadDishCosting(tx, tenantId, null, { recipes: recipesFor(recipes, links, need) }),
+    loadDishCosting(tx, tenantId, null, { basis, recipes: ctxRecipes, itemIds: snap?.itemIds || [] }),
     tx`SELECT id, name FROM order_types WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, name`,
     loadTaxRates(tx, tenantId), loadCostingSettings(tx, tenantId),
     tx`SELECT id, name, timezone FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY created_at`,
     tx`SELECT now() AS now`,
   ])
-  // The changed items' supplier prices as they were before this change: its history rows carry the
-  // transaction's own moment, so "before" is every row strictly before it.
-  const changedQuotes = itemIds.flatMap(id => (ctx.quotes.get(id) || []).map(q => q.id))
-  const history = await historyFor(tx, tenantId, changedQuotes)
-  const then = pricesAt(new Map(itemIds.map(id => [id, ctx.quotes.get(id) || []])), history, now, { strict: true })
-  const priorQuotes = new Map(ctx.quotes)
-  for (const [id, qs] of then.quotes) priorQuotes.set(id, qs)
-  const before = { ...ctx, quotes: priorQuotes, _memo: new Map() }
-  const after = { ...ctx, _memo: new Map() }
-  const scopes = types.length ? types : [{ id: null, name: null }]
   const venues = change.venueIds?.length ? venueRows.filter(v => change.venueIds.includes(v.id)) : venueRows
+  let before
+  if (snap) {
+    // Before is what the snapshot read before the change: the items' prices and usual suppliers, the recipes, what was paid.
+    const quotesB = new Map(ctx.quotes)
+    const prefB = new Map(ctx.preferred)
+    for (const id of snap.itemIds) {
+      quotesB.set(id, snap.quotes.get(id) || [])
+      if (snap.preferred.has(id)) prefB.set(id, snap.preferred.get(id)); else prefB.delete(id)
+    }
+    const recipesB = new Map(ctx.recipes)
+    for (const id of snap.recipeIds) {
+      if (snap.recipes.has(id)) recipesB.set(id, snap.recipes.get(id)); else recipesB.delete(id)
+    }
+    before = { ...ctx, quotes: quotesB, preferred: prefB, recipes: recipesB, _memo: new Map() }
+  } else {
+    // The changed items' supplier prices as they were before this change: its history rows carry the
+    // transaction's own moment, so "before" is every row strictly before it.
+    const changedQuotes = itemIds.flatMap(id => (ctx.quotes.get(id) || []).map(q => q.id))
+    const history = await historyFor(tx, tenantId, changedQuotes)
+    const then = pricesAt(new Map(itemIds.map(id => [id, ctx.quotes.get(id) || []])), history, now, { strict: true })
+    const priorQuotes = new Map(ctx.quotes)
+    for (const [id, qs] of then.quotes) priorQuotes.set(id, qs)
+    before = { ...ctx, quotes: priorQuotes, _memo: new Map() }
+  }
+  const after = { ...ctx, _memo: new Map() }
+  if (basis !== 'standard') {
+    // On a paid basis, what was paid at each venue now (its stock ledger); before, the snapshot's for the items it read.
+    const paid = await loadPaidMany(tx, tenantId, venues.map(v => v.id), [...ctx.items.keys()])
+    after.paid = paid
+    before.paid = new Map([...paid, ...(snap?.paid || new Map())])
+  }
+  const scopes = types.length ? types : [{ id: null, name: null }]
 
   const alerts = []
   const events = []
@@ -166,25 +239,29 @@ export async function priceCreep(tx, tenantId, change = {}) {
     // The states first (the rule trigger, by the sweep's own function), then the alerts.
     events.push(...await keepCrossings(tx, tenantId, v, overTarget(rowsA), { only: work }))
     const day = localDay(v.timezone, new Date(now))
-    for (const c of priceCrossings(rowsB, rowsA)) {
+    // What crossed up, then what fell back under (inventory.cost-alerts-more).
+    for (const c of [...priceCrossings(rowsB, rowsA).map(c => ({ ...c, direction: 'up' })), ...priceFalls(rowsB, rowsA)]) {
       const menu = here.find(m => m.id === c.menu_id)
       const scope = { venue_id: v.id, revenue_stream_id: null, order_type_id: c.order_type_id }
       // A meal deal at the picks it crossed at (its highest cost %), not its typical ones.
       const moves = menu ? dishMoves(c.dish_id, scope, onMenu(b, menu), onMenu(a, menu), { picksBefore: c.picks_before, picksAfter: c.picks_after }) : { items: [] }
-      const causes = crossingMoves(moves.items).map(m => ({
+      // A rise is named by what rose first; a fall by what fell.
+      const ordered = c.direction === 'down' ? [...crossingMoves(moves.items)].reverse() : crossingMoves(moves.items)
+      const causes = ordered.map(m => ({
         item_id: m.item_id, name: m.name, base_unit: m.base_unit, qty_base: m.qty_base,
         before: m.before, after: m.after, pct: m.pct, effect: m.effect, quote_before: m.quote_before, quote_after: m.quote_after,
       }))
+      const cause = (causeWords(causes) || CREEP_SOURCES[source]).slice(0, 500)
       const [row] = await tx`
         INSERT INTO cost_alerts (tenant_id, venue_id, dish_id, name, menu_id, menu, section, order_type_id, order_type,
                                  old_cost_pct, new_cost_pct, old_band, new_band, threshold_pct, target_pct, limit_pct,
-                                 source, cause, causes, po_id, changed_by, day, at)
+                                 source, cause, causes, po_id, changed_by, day, at, direction, basis)
         VALUES (${tenantId}, ${v.id}, ${c.dish_id}, ${String(c.name).slice(0, 200)}, ${c.menu_id}, ${c.menu}, ${c.section}, ${c.order_type_id}, ${c.order_type},
                 ${c.old_cost_pct}, ${c.new_cost_pct}, ${c.old_band}, ${c.new_band}, ${c.threshold_pct}, ${c.target_pct}, ${c.limit_pct},
-                ${source}, ${causeWords(causes).slice(0, 500)}, ${tx.json(causes)}, ${change.poId ?? null}, ${change.by ?? null}, ${day}, ${now})
+                ${source}, ${cause}, ${tx.json(causes)}, ${change.poId ?? null}, ${change.by ?? null}, ${day}, ${now}, ${c.direction}, ${basis})
         RETURNING id`
       const { picks_before: _pb, picks_after: _pa, ...crossing } = c
-      alerts.push({ id: row.id, venue_id: v.id, venue: v.name, ...crossing, source, cause: causeWords(causes), causes, day })
+      alerts.push({ id: row.id, venue_id: v.id, venue: v.name, ...crossing, source, basis, cause, causes, day })
     }
   }
   return { worked: [...work], alerts, events }
@@ -220,7 +297,7 @@ export function firesCostAlerts(app) {
 }
 
 /** Cost alerts, newest first: at a venue, since a day, not seen yet, for a dish. */
-export function loadCostAlerts(tx, tenantId, { venueId = null, since = null, unseen = false, dishId = null, limit = 200 } = {}) {
+export function loadCostAlerts(tx, tenantId, { venueId = null, since = null, unseen = false, dishId = null, limit = 200, today = null } = {}) {
   return tx`
     SELECT ${tx.unsafe(ALERT_COLS)}
       FROM cost_alerts a
@@ -228,7 +305,7 @@ export function loadCostAlerts(tx, tenantId, { venueId = null, since = null, uns
      WHERE a.tenant_id = ${tenantId}
        ${venueId ? tx`AND a.venue_id = ${venueId}` : tx``}
        ${since ? tx`AND a.day >= ${since}::date` : tx``}
-       ${unseen ? tx`AND a.seen_at IS NULL` : tx``}
+       ${unseen ? tx`AND a.seen_at IS NULL AND (a.snoozed_until IS NULL OR a.snoozed_until <= ${today || new Date().toISOString().slice(0, 10)}::date)` : tx``}
        ${dishId ? tx`AND a.dish_id = ${dishId}` : tx``}
      ORDER BY a.at DESC, a.name, a.id
      LIMIT ${limit}`

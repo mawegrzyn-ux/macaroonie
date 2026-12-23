@@ -26,7 +26,8 @@
 //                     Kasavana and Smith (engineer() in shared/engineering.js over
 //                     dish_cost_days), with GP per unit, total GP and cost %
 //   GET  /settings    the target and limit cost %, with sections' own
-//   PUT  /settings    { target_pct, limit_pct, sections: [{ section_id,
+//   PUT  /settings    { target_pct, limit_pct, dishes (a dish's own, wave 5), alerts_basis (the prices
+//                     the price alerts follow: standard, last or average; wave 5), sections: [{ section_id,
 //                     target_pct, limit_pct }] } the whole of it (rule 13)
 //
 // Reading needs Costing view (a cost tells what suppliers charge); the
@@ -40,13 +41,14 @@ import { requireAuth, requirePermission, permissionLevels } from '../middleware/
 import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { loadMenuVersion } from '../services/menuReleases.js'
-import { loadDishCosting, loadScopes, loadCostingSettings } from '../services/dishCostSvc.js'
+import { loadDishCosting, loadScopes, loadCostingSettings, dishIdsOnMenus } from '../services/dishCostSvc.js'
 import { loadTaxRates } from '../services/taxSvc.js'
 import { menuMargins, thresholdProblem, scopeText, soldMargins, pickMix, BASIS_KEYS, COVERAGE_DAYS } from '../../../shared/costing.js'
 import { loadPickMix } from '../services/recipeCoverageSvc.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { CLASSES } from '../../../shared/engineering.js'
 import { engineeringFor } from '../services/menuEngineeringSvc.js'
+import { ALERT_BASES, ALERT_BASIS_KEYS } from '../../../shared/priceCreep.js'
 
 const uuid = z.string().uuid()
 const Query = z.object({
@@ -69,7 +71,22 @@ export const SettingsBody = z.object({
   target_pct: Pct,
   limit_pct:  Pct,
   sections:   z.array(z.object({ section_id: uuid, target_pct: Pct, limit_pct: Pct }).strict()).max(500),
+  // inventory.margins-charges-targets: a dish's own (plain menu_items ids, the dish on a menu's draft or live).
+  dishes:     z.array(z.object({ dish_id: uuid, target_pct: Pct, limit_pct: Pct }).strict()).max(1000),
+  // inventory.alerts-basis-decision: the prices the price alerts, the sweep and Today follow.
+  alerts_basis: z.enum(ALERT_BASIS_KEYS),
 }).strict()
+
+/** Draft dishes by id with their menu's name: Map id -> { name, menu }. */
+async function dishNames(tx, tenantId, ids) {
+  if (!ids.length) return new Map()
+  const rows = await tx`
+    SELECT i.id, i.name, m.name AS menu FROM menu_items i
+      JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
+      JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+     WHERE i.tenant_id = ${tenantId} AND i.id = ANY(${ids}::uuid[])`
+  return new Map(rows.map(r => [r.id, { name: r.name, menu: r.menu }]))
+}
 
 const canView = requirePermission('costing', 'view')
 
@@ -110,7 +127,9 @@ export default async function menuMarginRoutes(app) {
       const scopes = await loadScopes(tx, req.tenantId)
       const offered = await choices(tx, req.tenantId, scopes)
       const settings = await loadCostingSettings(tx, req.tenantId)
-      const out = { choices: offered, settings }
+      // A dish's own target names its dish (the Cost targets card lists those of other menus too).
+      const named = await dishNames(tx, req.tenantId, settings.dishes.map(d => d.dish_id))
+      const out = { choices: offered, settings: { ...settings, dishes: settings.dishes.map(d => ({ ...d, name: named.get(d.dish_id)?.name ?? null, menu: named.get(d.dish_id)?.menu ?? null })) } }
       if (!q.menu_id) return out
       if (!offered.menus.some(m => m.id === q.menu_id)) throw httpError(404, 'Menu not found')
       const venue = q.venue_id ? scopes.venues.find(v => v.id === q.venue_id) : null
@@ -133,7 +152,8 @@ export default async function menuMarginRoutes(app) {
       const dealIds = (menu.sections || []).flatMap(s => (s.items || []).filter(i => i.kind === 'combo').map(i => i.id))
       if (dealIds.length) {
         const [range] = await tx`SELECT (current_date - ${COVERAGE_DAYS}::int)::text AS from, (current_date - 1)::text AS to`
-        ctx.pickMix = pickMix(await loadPickMix(tx, req.tenantId, dealIds, { from: range.from, to: range.to }))
+        // The picks at the venue looked at (every venue's when none): inventory.margins-basis-more.
+        ctx.pickMix = pickMix(await loadPickMix(tx, req.tenantId, dealIds, { from: range.from, to: range.to, venueIds: scope.venue_id ? [scope.venue_id] : null }))
       }
       const rows = menuMargins(menu, scope, ctx, { rates, settings })
       const uncosted = rows.filter(r => r.coverage === 'none').map(r => ({ dish_id: r.dish_id, name: r.name, section: r.section, kind: r.kind, fix: r.gaps[0]?.fix ?? null, text: r.gaps[0]?.text ?? null, goods_item: r.goods_item }))
@@ -215,25 +235,39 @@ export default async function menuMarginRoutes(app) {
     const names = ids.length ? await tx`
       SELECT s.id, s.title, m.name AS menu FROM menu_sections s JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
        WHERE s.tenant_id = ${req.tenantId} AND s.id = ANY(${ids}::uuid[])` : []
-    return { ...settings, sections: settings.sections.map(s => ({ ...s, ...(names.find(n => n.id === s.section_id) ? { title: names.find(n => n.id === s.section_id).title, menu: names.find(n => n.id === s.section_id).menu } : { title: null, menu: null }) })) }
+    const named = await dishNames(tx, req.tenantId, settings.dishes.map(d => d.dish_id))
+    const dishOf = id => named.get(id)
+    return {
+      ...settings,
+      sections: settings.sections.map(s => ({ ...s, ...(names.find(n => n.id === s.section_id) ? { title: names.find(n => n.id === s.section_id).title, menu: names.find(n => n.id === s.section_id).menu } : { title: null, menu: null }) })),
+      dishes: settings.dishes.map(d => ({ ...d, name: dishOf(d.dish_id)?.name ?? null, menu: dishOf(d.dish_id)?.menu ?? null })),
+      alert_bases: ALERT_BASES,
+    }
   }))
 
   app.put('/settings', { preHandler: canManage }, async req => {
     const b = SettingsBody.parse(req.body || {})
-    const problem = thresholdProblem(b) || b.sections.map(thresholdProblem).find(Boolean)
+    const problem = thresholdProblem(b) || b.sections.map(thresholdProblem).find(Boolean) || b.dishes.map(thresholdProblem).find(Boolean)
     if (problem) throw httpError(422, problem, { code: 'thresholds' })
     const ids = [...new Set(b.sections.map(s => s.section_id))]
     if (ids.length !== b.sections.length) throw httpError(422, 'A section is listed twice', { code: 'thresholds' })
+    const dishIds = [...new Set(b.dishes.map(d => d.dish_id))]
+    if (dishIds.length !== b.dishes.length) throw httpError(422, 'A dish is listed twice', { code: 'thresholds' })
     return withTenant(req.tenantId, async tx => {
       if (ids.length) {
         const found = await tx`SELECT id FROM menu_sections WHERE tenant_id = ${req.tenantId} AND id = ANY(${ids}::uuid[])`
         if (found.length !== ids.length) throw httpError(404, 'Menu section not found')
       }
+      if (dishIds.length) {
+        const on = await dishIdsOnMenus(tx, req.tenantId)
+        if (dishIds.some(id => !on.has(id))) throw httpError(404, 'Dish not found')
+      }
       await tx`
-        INSERT INTO costing_settings (tenant_id, target_pct, limit_pct, sections, updated_by, updated_at)
-        VALUES (${req.tenantId}, ${b.target_pct}, ${b.limit_pct}, ${tx.json(b.sections)}, ${who(req)}, now())
+        INSERT INTO costing_settings (tenant_id, target_pct, limit_pct, sections, dishes, alerts_basis, updated_by, updated_at)
+        VALUES (${req.tenantId}, ${b.target_pct}, ${b.limit_pct}, ${tx.json(b.sections)}, ${tx.json(b.dishes)}, ${b.alerts_basis}, ${who(req)}, now())
         ON CONFLICT (tenant_id) DO UPDATE SET target_pct = EXCLUDED.target_pct, limit_pct = EXCLUDED.limit_pct,
-          sections = EXCLUDED.sections, updated_by = EXCLUDED.updated_by, updated_at = now()`
+          sections = EXCLUDED.sections, dishes = EXCLUDED.dishes, alerts_basis = EXCLUDED.alerts_basis,
+          updated_by = EXCLUDED.updated_by, updated_at = now()`
       return loadCostingSettings(tx, req.tenantId)
     })
   })
