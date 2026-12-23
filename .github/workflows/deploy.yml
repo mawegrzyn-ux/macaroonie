@@ -28,7 +28,7 @@ jobs:
           username:    ${{ secrets.SERVER_USER }}
           key:         ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
-          # A deploy takes 3 to 5 minutes. Past this the action hangs up while
+          # A deploy takes 2 to 5 minutes. Past this the action hangs up while
           # the server may go on for a while, beside the next deploy: so well
           # above the usual (its default is 10m).
           command_timeout: 20m
