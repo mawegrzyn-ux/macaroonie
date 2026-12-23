@@ -3,11 +3,13 @@
 //   1  Food safety: a range, a reading, a delivery, the day (safetyWords.js)
 //   2  Checklists: a list, the day, how often (checklistWords.js)
 //   3  the action log (actionWords.js)
+//   4  the day a page is on (hs/dayRules.js)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as safety from '../../admin/src/components/foodSafety/safetyWords.js'
 import * as lists from '../../admin/src/components/checklists/checklistWords.js'
 import * as actions from '../../admin/src/components/hsActionLog/actionWords.js'
+import * as days from '../../admin/src/components/hs/dayRules.js'
 
 test('1: what is safe, as a person says it', () => {
   assert.equal(safety.rangeWords('0.0', '8.0'), '0 to 8°C')
@@ -25,6 +27,29 @@ test('1: a reading is logged only once it is kept, whatever its box shows', () =
   assert.equal(say({ log: { temperature_c: '12.0', is_within_range: false }, value: '12' }), 'Out of range')
   assert.equal(say({ log: { temperature_c: '12.0', is_within_range: false, corrective_action: 'Moved' }, value: '12' }), 'Action noted')
   assert.equal(say({ log: null, value: '4', failed: true }), 'Not saved')
+  assert.equal(say({ log: { temperature_c: '64.3', is_within_range: true }, value: '64.25' }), 'Logged', 'the record keeps one decimal')
+  assert.equal(say({ log: { temperature_c: '64.3', is_within_range: true }, value: '64.2' }), 'Saving')
+})
+
+test('1: two figures are one reading when the record would keep them the same', () => {
+  assert.equal(safety.sameReading('4', '4.0'), true)
+  assert.equal(safety.sameReading(-18.25, '-18.3'), true)
+  assert.equal(safety.sameReading(4, 4.1), false)
+  for (const none of [null, undefined, '']) assert.equal(safety.sameReading(none, 0), false, 'none is never nought')
+})
+
+test('1: a check that is corrected sends only what changed, so nobody else\'s words are written over', () => {
+  const kept = { core_temp_c: 60, corrective_action: null, session_id: 's1' }
+  assert.equal(safety.changesSince(kept, { ...kept }), null)
+  assert.deepEqual(safety.changesSince(kept, { ...kept, core_temp_c: 78 }), { core_temp_c: 78 })
+  assert.deepEqual(safety.changesSince(kept, { ...kept, session_id: null }), { session_id: null })
+})
+
+test('1: the review goes past a reading somebody else has put right', () => {
+  const queue = ['a', 'b', 'c'].map(key => ({ key }))
+  assert.equal(safety.nextWaiting(queue, 0, new Set(['b', 'c'])), 1)
+  assert.equal(safety.nextWaiting(queue, 0, new Set(['c'])), 2)
+  assert.equal(safety.nextWaiting(queue, 0, new Set(['a'])), -1, 'never back to one before')
 })
 
 test('1: only what was wrong with a delivery is said, and it needs an action until one is written', () => {
@@ -63,7 +88,7 @@ test('2: a checklist with no tasks is never done, and the day names what is left
   assert.equal(lists.dueSentence([]), 'No checklists here yet.')
   assert.equal(lists.dueSentence([row('Opening', 3, 3, 'completed'), row('Closing', 4, 0), row('Toilets', 2, 1)]), '1 of 3 checklists done. Closing and Toilets are left.')
   assert.equal(lists.dueSentence([row('Opening', 3, 3, 'completed'), row('Closing', 4, 4, 'completed')]), 'All 2 done.')
-  assert.equal(lists.dueSentence([{ ...row('Opening', 3, 0), not_required: true }]), 'Closed today: nothing needs doing.')
+  assert.equal(lists.dueSentence([{ ...row('Opening', 3, 0), not_required: true }]), 'Closed on this day: nothing needs doing.')
 })
 
 test('2: how often a checklist is done', () => {
@@ -81,4 +106,22 @@ test('3: a job is late once its day has gone, not on it', () => {
   assert.equal(actions.isLate({ due_date: '2026-12-20', is_completed: true }, today), false)
   assert.equal(actions.actionsSentence([], today), 'Nothing needs doing.')
   assert.equal(actions.actionsSentence([{ due_date: '2026-12-20' }, { due_date: today }, {}], today), '3 jobs to do. 1 is late. 1 is due today.')
+})
+
+test('2: the ticks on screen are the list as kept, with what was tapped here on top', () => {
+  const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+  const kept = { a: { checked: true }, b: { checked: true } }
+  assert.deepEqual(lists.shownTicks(items, kept, {}), { a: true, b: true, c: false })
+  assert.deepEqual(lists.shownTicks(items, kept, { b: false, c: true }), { a: true, b: false, c: true })
+})
+
+test('4: a page stays on the day the person came to it, past midnight', () => {
+  const night = { picked: null, opened: '2026-12-23', today: '2026-12-24' }
+  assert.equal(days.dayShown(night), '2026-12-23')
+  assert.equal(days.newDayBegan(night), true)
+  assert.equal(days.dayShown({ picked: null, opened: null, today: '2026-12-24' }), '2026-12-24', 'before the venue is known')
+  const back = { picked: '2026-12-20', opened: '2026-12-23', today: '2026-12-24' }
+  assert.equal(days.dayShown(back), '2026-12-20')
+  assert.equal(days.newDayBegan(back), false, 'another day was picked on purpose')
+  assert.equal(days.newDayBegan({ picked: null, opened: '2026-12-24', today: '2026-12-24' }), false)
 })

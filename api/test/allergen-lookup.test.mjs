@@ -127,8 +127,57 @@ test('a combo is looked up by the dishes it can hold, and says when one of them 
   const live = await ok(host.get(`/api/menus/${m.id}/allergens?version=live`))
   const row = name => live.sections[0].items.find(i => i.name === name)
   assert.deepEqual(row('Sure deal').levels, { [tag('peanuts')]: 'contains', [tag('milk')]: 'contains' })
-  assert.deepEqual(row('Sure deal').combo, { gaps: false })
+  assert.deepEqual(row('Sure deal').combo, { gaps: false, diets: [] })
   assert.deepEqual(row('Rice deal').levels, { [tag('milk')]: 'contains' })
-  assert.deepEqual(row('Rice deal').combo, { gaps: true }, 'nothing is recorded on the rice')
+  assert.deepEqual(row('Rice deal').combo, { gaps: true, diets: [] }, 'nothing is recorded on the rice')
   assert.equal(row('Satay').combo, undefined)
+
+  // An allergen on the combo itself doesn't cover for the rice; a diet of one dish is told apart.
+  const diet = await ok(owner.post('/api/menus/dietary', { code: 'zqx-alc', label: 'Alcohol', glyph: 'A', kind: 'dietary' }))
+  await ok(owner.put(`/api/menus/${m.id}/allergens`, { items: [
+    { item_id: id(8), levels: { [tag('milk')]: 'contains' } }, { item_id: id(2), levels: { [tag('milk')]: 'contains', [diet.id]: 'contains' } }] }))
+  await ok(owner.post(`/api/menus/${m.id}/publish`, {}))
+  const again = (await ok(host.get(`/api/menus/${m.id}/allergens?version=live`))).sections[0].items
+  assert.deepEqual(again.find(i => i.name === 'Rice deal').combo, { gaps: true, diets: [diet.id] })
+  assert.deepEqual(again.find(i => i.name === 'Rice deal').levels, { [tag('milk')]: 'contains' })
+  assert.equal(again.find(i => i.name === 'Greens').levels[diet.id], 'contains')
+})
+
+test('a dish with choices says so: nothing is recorded on them', async () => {
+  const group = await ok(owner.post('/api/menus/variant-groups', { name: 'Zqx sauces', options: [{ label: 'Peanut sauce', price_pence: 0, sort_order: 0 }] }))
+  const m = await ok(owner.post('/api/menus', { name: 'Choices', slug: 'choices-al' }))
+  const id = n => '00000000-0000-4000-8000-0000000001' + n
+  await ok(owner.patch(`/api/menus/${m.id}`, {
+    ...menuSaveBody(await ok(owner.get(`/api/menus/${m.id}`))),
+    sections: [{ title: 'Mains', items: [
+      { id: id(11), name: 'Skewers', price_pence: 900, variant_groups: [{ group_id: group.id, overrides: [] }] },
+      { id: id(12), name: 'Curry', price_pence: 800, variants: [{ label: 'Tofu', price_pence: 800, sort_order: 0 }] },
+      { id: id(13), name: 'Rice', price_pence: 300 },
+      { id: id(14), name: 'Skewer deal', price_pence: 1200, kind: 'combo', combo: { mode: 'manual', steps: [{ id: id(15), name: 'Main', min: 1, max: 1, options: [{ id: id(16), type: 'item', item_id: id(11), price_pence: 0 }] }] } },
+    ] }],
+  }))
+  await ok(owner.post(`/api/menus/${m.id}/publish`, {}))
+  const items = (await ok(host.get(`/api/menus/${m.id}/allergens?version=live`))).sections[0].items
+  assert.deepEqual(items.map(i => [i.name, i.options]), [['Skewers', true], ['Curry', true], ['Rice', undefined], ['Skewer deal', true]])
+})
+
+test('a tag whose code changes, or that is joined to another, keeps its dishes on the live menus', async () => {
+  const live = async () => (await ok(host.get(`/api/menus/${menu.id}/allergens?version=live`)))
+  const pad = m => m.sections.flatMap(s => s.items).find(i => i.name === 'Pad Thai')
+  const nuts = (await live()).tags.find(t => t.standard_key === 'peanuts')
+  await ok(owner.patch('/api/menus/dietary/' + nuts.id, { code: 'zqx-nut' }))
+  assert.equal(pad(await live()).levels[nuts.id], 'contains', 'read by its old code')
+  assert.equal(pad(await live()).lost, undefined)
+  // Nothing else may take the old code while the live menu reads it so.
+  assert.equal((await owner.post('/api/menus/dietary', { code: nuts.code, label: 'Zqx other', glyph: 'Z', kind: 'allergen' })).status, 422)
+  const zqx = await ok(owner.post('/api/menus/dietary', { code: 'zqx-all', label: 'Zqx all nuts', glyph: 'Z', kind: 'allergen' }))
+  assert.equal((await owner.patch('/api/menus/dietary/' + zqx.id, { code: nuts.code })).status, 422)
+  // Its own old code back is fine.
+  await ok(owner.patch('/api/menus/dietary/' + nuts.id, { code: nuts.code }))
+  await ok(owner.patch('/api/menus/dietary/' + nuts.id, { code: 'zqx-nut' }))
+  await ok(owner.post(`/api/menus/dietary/${nuts.id}/merge`, { into_id: zqx.id }))
+  assert.equal(pad(await live()).levels[zqx.id], 'contains', 'read as the tag it was joined to')
+  // Deleted for good: something was recorded that nobody can name now.
+  await owner.delete('/api/menus/dietary/' + zqx.id)
+  assert.equal(pad(await live()).lost, true)
 })

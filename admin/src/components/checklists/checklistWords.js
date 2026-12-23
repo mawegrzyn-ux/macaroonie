@@ -20,7 +20,7 @@ export function runState({ template, instance }) {
 export function dueSentence(due) {
   if (!due.length) return 'No checklists here yet.'
   const needed = due.filter(d => !d.not_required && (d.template.item_count ?? 0) > 0)
-  if (!needed.length) return due.some(d => d.not_required) ? 'Closed today: nothing needs doing.' : 'The checklists have no tasks yet.'
+  if (!needed.length) return due.some(d => d.not_required) ? 'Closed on this day: nothing needs doing.' : 'The checklists have no tasks yet.'
   const left = needed.filter(d => runState(d).key !== 'done')
   if (!left.length) return needed.length === 1 ? 'Done.' : 'All ' + needed.length + ' done.'
   const head = needed.length - left.length + ' of ' + count(needed.length, 'checklist') + ' done.'
@@ -33,3 +33,6 @@ export function whenWords(t) {
   if (t.frequency === 'monthly') return 'Every month' + (t.due_day_of_month == null ? '' : ', by the ' + ordinal(t.due_day_of_month))
   return 'Every day'
 }
+
+/** The ticks on screen: the list as kept, with what was tapped here and isn't kept yet on top. */
+export const shownTicks = (items, kept, tapped) => Object.fromEntries(items.map(it => [it.id, tapped[it.id] ?? !!kept[it.id]?.checked]))

@@ -126,8 +126,8 @@ export function OptionPicture({ caption, url, onChange, label, testId, disabled 
   )
 }
 
-function OptionRow({ o, groups, draftId, onPatch, onRemove }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: o._key })
+function OptionRow({ o, groups, draftId, readOnly, onPatch, onRemove }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: o._key, disabled: readOnly })
   const [more, setMore] = useState(false)
   const others = groups.filter(g => g.id !== draftId)
   const says = optionExtras(o, groups)
@@ -265,7 +265,7 @@ function OptionGroupEditor({ start, groups, canManage, perm, onClose, onDeleted 
                   <SortableContext items={draft.options.map(o => o._key)} strategy={verticalListSortingStrategy}>
                     <div className="rounded-xl divide-y overflow-hidden empty:hidden">
                       {draft.options.map(o => (
-                        <OptionRow key={o._key} o={o} groups={groups} draftId={draft.id}
+                        <OptionRow key={o._key} o={o} groups={groups} draftId={draft.id} readOnly={!canManage}
                           onPatch={patch => patchOption(o._key, patch)}
                           onRemove={() => setDraft(d => ({ ...d, options: d.options.filter(x => x._key !== o._key) }))} />
                       ))}
@@ -357,12 +357,16 @@ function OptionGroupEditor({ start, groups, canManage, perm, onClose, onDeleted 
               )}
             </div>
           )}
+          {canManage && <p className="text-sm text-muted-foreground" data-testid="vg-next">{TO_A_DISH} New names and prices here reach guests once the menus that use them are published.</p>}
           <ErrorNote error={del.error} />
         </div>
       </div>
     </>
   )
 }
+
+// Where a group goes next: nothing on this page puts it on a dish.
+const TO_A_DISH = 'To give a group to a dish, open the dish on the Menus page and add it under Options.'
 
 const PICK_PHOTO = {
   split: 'The picks take the photo\'s place: one fills it, two or three stand side by side. Give every option a picture of the same shape under "On the dish".',
@@ -429,6 +433,7 @@ export function VariantGroupsManager({ perm }) {
               ))}
             </div>
           )}
+          {canManage && groups.length > 0 && <p className="text-sm text-muted-foreground">{TO_A_DISH}</p>}
         </div>
       </div>
     </>

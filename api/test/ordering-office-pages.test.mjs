@@ -45,7 +45,10 @@ test('2: a refund is never more than is left, and is asked again when it is not 
   assert.equal(orders.refundAmount('0', 500).problem, 'Type how much to give back.')
   assert.equal(orders.refundAmount('6', 500).problem, 'At most £5.00 is left to give back.')
   assert.equal(orders.stillDue({ status: 'ready', paid_pence: 500, total_pence: 1200 }), 700)
-  assert.equal(orders.stillDue({ status: 'completed', paid_pence: 0, total_pence: 1200 }), 0)
+  assert.equal(orders.stillDue({ status: 'completed', paid_pence: 1200, total_pence: 1200 }), 0)
+  // Collected without paying still owes it, so it can still be marked paid; one cancelled owes nothing.
+  assert.equal(orders.stillDue({ status: 'completed', paid_pence: 0, total_pence: 1200 }), 1200)
+  assert.equal(orders.stillDue({ status: 'cancelled', paid_pence: 0, total_pence: 1200 }), 0)
 })
 
 test('3: a schedule in words', () => {

@@ -53,7 +53,8 @@ export function TempKeypadModal({ label, initialValue, onConfirm, onClose }) {
   return (
     <Modal title={label} onClose={onClose} dirty={false} testid="temp-keypad"
       footer={<>
-        <Btn kind="main" className="h-14 text-base flex-1" onClick={() => onConfirm(empty ? null : n)} data-testid="temp-keypad-ok">{empty ? 'Leave it empty' : 'Use ' + n + '°C'}</Btn>
+        {/* The figure it opened with is only where the box stood: nobody has read it off a thermometer yet. */}
+        <Btn kind="main" className="h-14 text-base flex-1" disabled={fresh} onClick={() => onConfirm(empty ? null : n)} data-testid="temp-keypad-ok">{fresh ? 'Type the temperature' : empty ? 'Leave it empty' : 'Use ' + n + '°C'}</Btn>
         <Btn className="h-14" onClick={onClose}>Cancel</Btn>
       </>}>
       <div className="max-w-xs mx-auto space-y-3">
@@ -108,7 +109,8 @@ export function ReadingShown({ state, value }) {
  * A box for a temperature. Typed on a keyboard it gives onType() for each
  * change, onBlur() on leaving and onEnter() for Enter (it leaves the box when
  * there is none); on a touch screen a tap opens the keypad, and its answer
- * comes through onSet().
+ * comes through onSet(). The wheel leaves the box: it scrolls the page, and
+ * would otherwise turn the temperature of the box last tapped.
  */
 export function TempBox({ value, state, onType, onBlur, onEnter, onSet, label, className, testid, disabled }) {
   const [open, setOpen] = useState(false)
@@ -128,6 +130,7 @@ export function TempBox({ value, state, onType, onBlur, onEnter, onSet, label, c
   return (
     <input type="number" step="0.1" inputMode="decimal" value={value} aria-label={label + ' in °C'} data-testid={testid} disabled={disabled}
       onChange={e => onType(e.target.value)} onBlur={onBlur}
+      onWheel={e => e.currentTarget.blur()}
       onKeyDown={e => { if (e.key === 'Enter' && (onEnter || onBlur)) { e.preventDefault(); if (onEnter) onEnter(); else e.currentTarget.blur() } }}
       className={cn(inputCls, 'px-1 h-12 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', look, className)} />
   )

@@ -15,7 +15,7 @@ function MenuAllergenMatrix() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader title="Allergens by dish"
-        says={perm.canManage ? 'Tap a box: contains, may contain, can be made without it, no. Then Save.' : 'Which dishes have each allergen and diet tag.'}><ViewOnly perm={perm} /></PageHeader>
+        says={perm.canManage ? 'Tap a box: contains, may contain, can be left out, no. Then Save.' : 'Which dishes have each allergen and diet tag.'}><ViewOnly perm={perm} /></PageHeader>
       <div className="flex-1 min-h-0 px-4 sm:px-6 pb-4">
         <AllergenMatrixEditor canEdit={perm.canManage} />
       </div>

@@ -33,3 +33,10 @@ test('a reward and a stamp card in a line', () => {
   assert.equal(words.stampCardLine({ stamps_needed: 5, earn: { per: 'item' } }, 'Free coffee'), '5 stamps, one for each dish. A full card gives Free coffee.')
   assert.equal(words.stampCardLine({ stamps_needed: 1, earn: { per: 'visit' } }), '1 stamp, one for each visit. A full card gives nothing yet.')
 })
+
+test('an action with no answer may have been done; one that was refused was not', () => {
+  assert.equal(words.lostAnswer(new TypeError('Failed to fetch')), true)
+  assert.equal(words.lostAnswer({ status: 504 }), true)
+  assert.equal(words.lostAnswer({ status: 422 }), false)
+  assert.equal(words.lostAnswer(null), false)
+})

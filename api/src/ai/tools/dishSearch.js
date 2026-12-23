@@ -37,7 +37,7 @@ export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(
 export const sameName = (a, b) => norm(a) === norm(b) || norm(a).replace(/s$/, '') === norm(b).replace(/s$/, '')
 export const money = p => (p == null ? 'no price' : '£' + (Number(p) / 100).toFixed(2))
 
-const LEVEL_TEXT = { may_contain: 'may contain', removable: 'can be removed' }
+const LEVEL_TEXT = { may_contain: 'may contain', removable: 'can be left out' }
 
 // Words people use for the 14 allergens (shared/menuTags.js standard keys).
 export const ALLERGEN_WORDS = {

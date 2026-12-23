@@ -1,4 +1,4 @@
-// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403): the migrations' tree is the
+// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406): the migrations' tree is the
 // same as DEFAULT_NAV_TREE, every page in the route catalogue is in it once,
 // and a new tenant gets it through /api/me. Migration 241 gave the designers
 // their own links and every entry a description: its SQL is run here on
@@ -42,6 +42,8 @@ const MENU_243 = noLauncher(SQL_243.match(/WITH anchors AS \([\s\S]*?route = '\/
 const SQL_403 = fs.readFileSync(new URL('../../migrations/403_shell_plain_names.sql', import.meta.url), 'utf8')
 const NAMES_403 = [...SQL_403.matchAll(/\('(\/[^']+)', '([^']+)', '([^']+)'\)/g)].map(m => m.slice(1, 4))
 const named = (route, label) => NAMES_403.find(([r, was]) => r === route && was === label)?.[2] || label
+// Migration 406: Translations is Menu translations, as its page says.
+const SQL_406 = fs.readFileSync(new URL('../../migrations/406_menus_translations_name.sql', import.meta.url), 'utf8')
 // The list (and so the parent) a route's link sits in.
 const siblingsOf = (nodes, r) => {
   for (const n of nodes) {
@@ -60,7 +62,7 @@ async function storedTree(tenantId) {
 
 // Migration 196's tree with 202's change applied: Till setup (and its Floor
 // plan) and Menu screens out, the Store tech section in after Venues.
-test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 hold the same tree as DEFAULT_NAV_TREE', () => {
+test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 hold the same tree as DEFAULT_NAV_TREE', () => {
   const read = f => fs.readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8').match(/\$nav\$([\s\S]*?)\$nav\$/)[1]
   const drop = nodes => nodes.filter(n => !['/pos', '/pos/floor', '/screens'].includes(n.route))
     .map(n => (n.children ? { ...n, children: drop(n.children) } : n))
@@ -167,6 +169,10 @@ test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230
   assert.ok(NAMES_403.length >= 23, 'read ' + NAMES_403.length + ' names')
   const rename = list => list.forEach(n => { if (n.route) n.label = named(n.route, n.label); rename(n.children || []) })
   rename(tree)
+  // 406: Menu translations.
+  const book = siblingsOf(tree, '/menus/translations').find(n => n.route === '/menus/translations')
+  assert.equal(book.label, 'Translations')
+  book.label = 'Menu translations'
   assert.deepEqual(strip(tree), strip(DEFAULT_NAV_TREE))
 })
 
@@ -295,6 +301,7 @@ test('migration 241 puts the designers\' links into existing menus, once', async
 
   await sql.unsafe(BLOCK_241)
   await sql.unsafe(SQL_403)          // the names 241 gave its links have changed since
+  await sql.unsafe(SQL_406)
 
   const a = await storedTree(ids.a)
   assert.deepEqual(strip(a.tree), strip(DEFAULT_NAV_TREE), 'tenant A is back on the default menu')
@@ -529,4 +536,17 @@ test('migration 403 gives a saved menu the plainer names, and leaves a name a gr
   }
   assert.equal(await label(ids.b, '/cash-recon'), 'End of night', 'a name of their own')
   assert.equal(await label(ids.b, '/timeline'), 'Schedule', 'another page that happens to have an old name')
+})
+
+test('migration 406 names the Menu translations link, and leaves a name a group typed itself', async () => {
+  const ids = await resetAndSeed()
+  const label = async t => (await sql`SELECT label FROM nav_items WHERE tenant_id = ${t} AND route = '/menus/translations'`)[0].label
+  const name = (t, l) => sql`UPDATE nav_items SET label = ${l} WHERE tenant_id = ${t} AND route = '/menus/translations'`
+  await name(ids.b, 'Our languages')
+  for (const was of ['Translations', 'Menu translations (kiosks)', 'Menu translations']) {
+    await name(ids.a, was)
+    await sql.unsafe(SQL_406)
+    assert.equal(await label(ids.a), 'Menu translations', was)
+  }
+  assert.equal(await label(ids.b), 'Our languages')
 })

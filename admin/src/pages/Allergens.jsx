@@ -18,15 +18,11 @@ import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { MenuSelect, SearchBox, useAllergenMatrix, useMenuChoice } from '@/components/menus/AllergenMatrix'
 import { TagChip } from '@/components/menus/DietaryTagsManager'
-import { allergySentence, dishFit, fitGroups, matchesDish, nothingRecorded, recordedWords } from '@/components/menus/allergyWords'
+import { allergySentence, dishFit, fitGroups, matchesDish, needsCheck, nextPick, nothingRecorded, pickSays, recordedWords } from '@/components/menus/allergyWords'
 import { Btn, Chip, EmptyPage, ErrorNote, Note, PageHeader, btnCls } from '@/components/kit'
-
-// One tap: they can't have it. A diet is asked for with one tap, kept away from with two.
-const NEXT = { allergen: { undefined: 'not' }, diet: { undefined: 'has', has: 'not' } }
 
 /** A big tile for an allergen or a diet. */
 function PickTile({ tag, mode, onTap }) {
-  const allergen = tag.kind === 'allergen'
   return (
     // kit-ok: a tile with the tag's own badge, its name and what was asked
     <button type="button" onClick={onTap} aria-pressed={!!mode} data-testid="allergy-pick" data-tag={tag.code} data-mode={mode || ''}
@@ -35,7 +31,7 @@ function PickTile({ tag, mode, onTap }) {
       <TagChip tag={tag} size="w-7 h-7" />
       <span className="min-w-0">
         <span className="block text-sm font-semibold leading-tight break-words">{tag.label}</span>
-        {mode && <span className="block text-xs leading-tight">{allergen ? "Can't have it" : mode === 'has' ? 'Must be' : 'Must not be'}</span>}
+        {mode && <span className="block text-xs leading-tight">{pickSays(tag, mode)}</span>}
       </span>
     </button>
   )
@@ -43,8 +39,8 @@ function PickTile({ tag, mode, onTap }) {
 
 /** One dish: its name and what is recorded on it, in words. Tapping one with a description opens it. */
 function DishRow({ item, tags, why, tone, section, open, onOpen }) {
-  const words = recordedWords(item.levels, tags, item.combo)
-  const none = nothingRecorded(item.levels, tags)
+  const words = recordedWords(item, tags)
+  const none = nothingRecorded(item.levels, tags) && !item.combo && !item.lost
   const Tag = item.description ? 'button' : 'div'
   return (
     // kit-ok: a whole dish that opens its description
@@ -53,7 +49,7 @@ function DishRow({ item, tags, why, tone, section, open, onOpen }) {
       <span className="flex-1 min-w-0">
         <span className="block text-sm font-semibold">{item.name}{item.native_name && <span className="font-normal text-muted-foreground"> {item.native_name}</span>}</span>
         {why && <span className={cn('block text-sm font-semibold', tone === 'late' ? 'text-red-700' : 'text-amber-800')}>{why}</span>}
-        <span className={cn('block text-sm', (none || item.combo?.gaps) && !why ? 'text-amber-800 font-medium' : 'text-muted-foreground')}>{[!(why && none) && words.allergens, words.diets].filter(Boolean).join(' ')}</span>
+        <span className={cn('block text-sm', needsCheck(item, tags) && !why ? 'text-amber-800 font-medium' : 'text-muted-foreground')}>{[!(why && none) && words.allergens, words.options, words.diets].filter(Boolean).join(' ')}</span>
         {open && item.description && <span className="block text-sm mt-1">{item.description}</span>}
       </span>
       {section && <span className="text-sm text-muted-foreground shrink-0">{section}</span>}
@@ -81,11 +77,11 @@ function Allergens() {
   const q = search.trim().toLowerCase()
   // Sections hidden everywhere aren't on the menu any more (Allergens by dish still shows them).
   const sections = useMemo(() => (data?.sections || []).filter(s => s.visibility !== 'hidden' && s.items.length), [data])
-  const fits = useMemo(() => sections.flatMap(s => s.items.map(item => ({ item, section: s.title, fit: dishFit(item.levels, tags, picks, item.combo) }))), [sections, tags, picks]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fits = useMemo(() => sections.flatMap(s => s.items.map(item => ({ item, section: s.title, fit: dishFit(item, tags, picks) }))), [sections, tags, picks]) // eslint-disable-line react-hooks/exhaustive-deps
   const counts = {}
   for (const f of fits) counts[f.fit.key] = (counts[f.fit.key] || 0) + 1
   const found = fits.filter(f => matchesDish(f.item, q))
-  const tap = t => setPicks(p => ({ ...p, [t.id]: NEXT[t.kind === 'allergen' ? 'allergen' : 'diet'][p[t.id]] }))
+  const tap = t => setPicks(p => ({ ...p, [t.id]: nextPick(t, p[t.id]) }))
   const row = (f, more = {}) => <DishRow key={f.item.id} item={f.item} tags={tags} open={openId === f.item.id} onOpen={() => setOpenId(openId === f.item.id ? null : f.item.id)} {...more} />
   const panel = (title, list) => list.length > 0 && (
     <div>

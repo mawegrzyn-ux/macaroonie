@@ -428,8 +428,8 @@ function VoucherDesigner() {
           <IconBtn icon={Plus} label="Zoom in" onClick={() => setZoom(Math.min(5, +(scale + 0.25).toFixed(2)))} />
           <IconBtn icon={Maximize2} label="Fit the card" onClick={() => setZoom(null)} aria-pressed={zoom === null} className={cn(zoom === null && 'text-foreground')} />
         </div>
-        <Btn onClick={() => setSetupOpen(true)} aria-label="Page setup" data-testid="vd-setup-open" disabled={!canManage}><SettingsIcon className="w-4 h-4" /> <span className="hidden lg:inline">Page setup</span></Btn>
-        <Btn onClick={() => setPreviewOpen(true)} aria-label="Preview" data-testid="vd-preview-open"><Eye className="w-4 h-4" /> <span className="hidden lg:inline">Preview</span></Btn>
+        <Btn onClick={() => setSetupOpen(true)} aria-label="Page setup" data-testid="vd-setup-open" disabled={!canManage}><SettingsIcon className="w-4 h-4" /> <span className="hidden min-[1000px]:inline">Page setup</span></Btn>
+        <Btn onClick={() => setPreviewOpen(true)} aria-label="Preview" data-testid="vd-preview-open"><Eye className="w-4 h-4" /> <span className="hidden min-[1000px]:inline">Preview</span></Btn>
         {canManage
           ? <Btn kind="main" busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()} data-testid="vd-save">{dirty ? 'Save the card' : 'Saved'}</Btn>
           : <span data-testid="vd-view-only"><ViewOnly perm={perm} /></span>}

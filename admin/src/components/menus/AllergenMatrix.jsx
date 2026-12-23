@@ -10,7 +10,7 @@
 //                         and dietary tags too, nothing else (PUT publish).
 //   AllergenLookup        read-only lookup for the H&S Dashboard widget, the
 //                         Overview tile and /mobile/allergens: search a
-//                         dish, or filter by "has" / "free from" a tag.
+//                         dish, or tap what the guest can't have.
 //                         The Allergy check page (pages/Allergens.jsx) asks
 //                         the other way round, from what the guest can't have
 // Both have a menu picker and a search box. Tags are tenant-wide (Menus >
@@ -21,10 +21,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Search, X, Loader2, Check, EyeOff, AlertTriangle, SlidersHorizontal, Send } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { LEVEL_LABELS } from '@shared/menuTags.js'
 import { Btn, Check as Tick, EmptyPage, ErrorNote, IconBtn, Modal, Note, Pick, inputCls } from '@/components/kit'
 import { TagChip } from './DietaryTagsManager'
-import { matchesDish, nothingRecorded } from './allergyWords'
+import { allergySentence, dishFit, matchesDish, nextPick, pickChip, pickSays, recordedWords } from './allergyWords'
 
 function readStore(key) {
   try { return localStorage.getItem(key) || '' } catch { return '' }
@@ -99,7 +100,7 @@ function nextLevel(tag, level) {
 }
 
 /** A tag badge drawn for its level: Contains = filled, May contain =
- *  outlined on a pale tint, Can be removed = filled with an asterisk. Staff tools
+ *  outlined on a pale tint, Can be left out = filled with an asterisk. Staff tools
  *  only; menus show May contain the same as Contains. */
 export function LevelChip({ tag, level, className = 'w-8 h-8 text-xs' }) {
   if (level === 'may_contain') {
@@ -163,6 +164,7 @@ export function AllergenMatrixEditor({ canEdit }) {
 
   const changedIds = Object.keys(draft).filter(id => savedTags[id] && !sameLevels(draft[id], savedTags[id]))
   const dirty = changedIds.length > 0
+  useUnsavedWork(canEdit && dirty)
 
   function afterPublish(result) {
     setPublished(result)
@@ -173,16 +175,17 @@ export function AllergenMatrixEditor({ canEdit }) {
   }
 
   const save = useMutation({
-    mutationFn: () => api.put(`/menus/${menuId}/allergens`, {
-      items: changedIds.map(id => ({ item_id: id, levels: draft[id] })),
+    mutationFn: sent => api.put(`/menus/${menuId}/allergens`, {
+      items: changedIds.map(id => ({ item_id: id, levels: sent[id] })),
       ...(publishOn ? { publish: true } : {}),
     }),
-    onSuccess: ({ published: result, ...fresh }) => {
+    onSuccess: ({ published: result, ...fresh }, sent) => {
       qc.setQueryData(['allergen-matrix', menuId], fresh)
       qc.invalidateQueries({ queryKey: ['menu', menuId] })
       qc.invalidateQueries({ queryKey: ['allergen-unpublished'] })
       if (result) afterPublish(result)
-      setDraft({})
+      // A dish tapped while it saved stays, and is not saved yet.
+      setDraft(d => Object.fromEntries(Object.entries(d).filter(([id, levels]) => sent[id] !== levels)))
       setSaveError('')
     },
     onError: (e) => setSaveError(e?.message || 'Save failed'),
@@ -233,7 +236,7 @@ export function AllergenMatrixEditor({ canEdit }) {
           <div className="flex flex-wrap items-center gap-2 ml-auto">
             <Tick checked={publishOn} onChange={changePublishOn} label="Publish allergen changes to all menus" testid="allergen-publish-on" />
             {dirty && <Btn onClick={() => { setDraft({}); setSaveError('') }} disabled={save.isPending}>Undo changes</Btn>}
-            <Btn kind="main" data-testid="allergen-save" onClick={() => save.mutate()} busy={save.isPending} disabled={!dirty || publishNow.isPending}>
+            <Btn kind="main" data-testid="allergen-save" onClick={() => save.mutate(draft)} busy={save.isPending} disabled={!dirty || publishNow.isPending}>
               {!save.isPending && (publishOn && dirty ? <Send className="w-4 h-4" /> : <Check className="w-4 h-4" />)}
               {dirty
                 ? `${publishOn ? 'Save and publish' : 'Save'} ${changedIds.length} ${changedIds.length === 1 ? 'dish' : 'dishes'}`
@@ -428,11 +431,8 @@ function SectionRows({ section, tags, tagsOf, allergenCount, savedTags, draft, o
 
 // ── Lookup (dashboard widget / Overview tile / /mobile/allergens) ──
 
-// Tag filter states: tap cycles off -> has -> free from -> off. "Has"
-// matches any level; "free from" an allergen also keeps dishes that can be
-// made without it, marked "Ask for it without ..." (May contain never counts
-// as free from).
-const NEXT_MODE = { undefined: 'has', has: 'not', not: undefined }
+// It asks and answers as the Allergy check page does (allergyWords.js): a tap
+// on an allergen is "can't have it", and the dishes to avoid are left out.
 
 const LEVEL_ORDER = ['contains', 'may_contain', 'removable']
 
@@ -445,41 +445,38 @@ export function AllergenLookup({ storeKey = 'maca_allergen_lookup_menu', phone =
   const { menus, menuId, setMenuId, isLoading: menusLoading, error: menusError } = useMenuChoice(storeKey, { live: true })
   const { data, isLoading, error } = useAllergenMatrix(menuId, { live: true })
   const [search, setSearch] = useState('')
-  const [modes, setModes] = useState({})   // tag id -> 'has' | 'not'
+  const [modes, setModes] = useState({})   // tag id -> 'not' | 'has'
   const [openId, setOpenId] = useState(null)   // dish shown with full tag names
   const [picking, setPicking] = useState(false)   // tag filter pop-up open
 
-  useEffect(() => { setModes({}); setOpenId(null) }, [menuId])
+  // Another menu keeps what the guest can't have: the tags are the group's, not the menu's.
+  useEffect(() => { setOpenId(null) }, [menuId])
 
   const tags = data?.tags || []
   const tagById = useMemo(() => Object.fromEntries(tags.map(t => [t.id, t])), [tags])
   const q = norm(search.trim())
-  const active = Object.entries(modes).filter(([, m]) => m)
+  const active = Object.entries(modes).filter(([id, m]) => m && tagById[id])
   const filtering = !!q || active.length > 0
-  // Looking for dishes free from an allergen: one with none recorded at all has nothing to go by.
-  const freeFrom = active.some(([id, m]) => m === 'not' && tagById[id]?.kind === 'allergen')
 
   // "Hidden everywhere" sections are not on the menu any more, so they
   // are left out here (the matrix page still shows them).
+  const counts = {}
   const sections = (data?.sections || [])
     .filter(s => s.visibility !== 'hidden')
     .map(s => ({
       ...s,
       items: s.items.filter(i => {
         if (!matchesDish(i, q)) return false
-        for (const [tagId, mode] of active) {
-          const level = (i.levels || {})[tagId]
-          if (mode === 'has' && !level) return false
-          if (mode === 'not' && level && level !== 'removable') return false
-        }
-        return true
+        const { key } = dishFit(i, tags, modes)
+        counts[key] = (counts[key] || 0) + 1
+        return key !== 'no'
       }),
     }))
     .filter(s => s.items.length > 0)
   const count = sections.reduce((n, s) => n + s.items.length, 0)
 
   function cycle(tagId) {
-    setModes(m => ({ ...m, [tagId]: NEXT_MODE[m[tagId]] }))
+    setModes(m => ({ ...m, [tagId]: nextPick(tagById[tagId], m[tagId]) }))
   }
 
   if (menusLoading) return <div className="p-3"><Spinner /></div>
@@ -505,17 +502,13 @@ export function AllergenLookup({ storeKey = 'maca_allergen_lookup_menu', phone =
       </div>
       {active.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          {active.map(([id, m]) => {
-            const t = tagById[id]
-            if (!t) return null
-            return (
-              <Btn key={id} onClick={() => setModes(x => ({ ...x, [id]: undefined }))} aria-label={`Remove filter ${m === 'has' ? 'has' : 'free from'} ${t.label}`}
-                className={cn('min-h-[48px] rounded-full pl-2 pr-3', m === 'has' ? 'border-foreground' : 'border-emerald-600 bg-emerald-50 text-emerald-800')}>
-                <TagChip tag={t} size="w-6 h-6" /> {m === 'has' ? 'Has' : 'Free from'} {t.label} <X className="w-4 h-4" />
-              </Btn>
-            )
-          })}
-          <Btn kind="quiet" className="min-h-[48px]" onClick={() => setModes({})}>Clear</Btn>
+          {active.map(([id, m]) => (
+            <Btn key={id} onClick={() => setModes(x => ({ ...x, [id]: undefined }))} aria-label={pickChip(tagById[id], m) + ': take it off'}
+              className="min-h-[48px] rounded-full pl-2 pr-3 border-foreground">
+              <TagChip tag={tagById[id]} size="w-6 h-6" /> {pickChip(tagById[id], m)} <X className="w-4 h-4" />
+            </Btn>
+          ))}
+          <Btn kind="quiet" className="min-h-[48px]" onClick={() => { setModes({}); setSearch('') }}>Next guest</Btn>
         </div>
       )}
     </div>
@@ -536,7 +529,7 @@ export function AllergenLookup({ storeKey = 'maca_allergen_lookup_menu', phone =
         <Spinner />
       ) : error ? <ErrorNote error={error} /> : (
         <>
-          {filtering && <p className="text-sm text-muted-foreground">{count} {count === 1 ? 'dish' : 'dishes'}</p>}
+          {filtering && <p className="text-sm text-muted-foreground" data-testid="lookup-says">{active.length ? allergySentence(tags, modes, counts) : count + (count === 1 ? ' dish' : ' dishes')}</p>}
           <div className="divide-y border rounded-lg bg-background overflow-hidden">
             {sections.map(s => (
               <div key={s.id}>
@@ -545,10 +538,8 @@ export function AllergenLookup({ storeKey = 'maca_allergen_lookup_menu', phone =
                   const levels = i.levels || {}
                   // Dish badges: allergens first (as the API lists tags), then dietary tags.
                   const itemTags = tags.filter(t => levels[t.id])
-                  // Free-from filters this dish only passes because the allergen can be removed.
-                  const removeFor = active
-                    .filter(([id, m]) => m === 'not' && levels[id] === 'removable')
-                    .map(([id]) => tagById[id]?.label).filter(Boolean)
+                  // Why this dish isn't a plain yes: something to leave out, or nothing to go by.
+                  const { key, why } = dishFit(i, tags, modes)
                   const groups = [
                     ...LEVEL_ORDER.map(l => [LEVEL_LABELS[l], itemTags.filter(t => t.kind === 'allergen' && levels[t.id] === l)]),
                     ['Dietary', itemTags.filter(t => t.kind !== 'allergen')],
@@ -562,12 +553,8 @@ export function AllergenLookup({ storeKey = 'maca_allergen_lookup_menu', phone =
                         <div className="flex-1 min-w-0">
                           <div className="text-sm font-medium leading-snug">{i.name}</div>
                           {i.native_name && <div className="text-xs text-muted-foreground">{i.native_name}</div>}
-                          {removeFor.length > 0 && (
-                            <div className="text-sm font-medium text-amber-800">Ask for it without {removeFor.join(', ')}</div>
-                          )}
-                          {freeFrom && nothingRecorded(levels, tags) && (
-                            <div className="text-sm font-medium text-amber-800" data-testid="lookup-nothing-recorded">No allergens recorded: check first</div>
-                          )}
+                          {why && <div className="text-sm font-medium text-amber-800" data-testid={key === 'unknown' ? 'lookup-nothing-recorded' : 'lookup-ask'}>{key === 'unknown' && 'Check first. '}{why}</div>}
+                          {(open || active.length > 0) && i.options && <div className="text-sm text-muted-foreground">{recordedWords(i, tags).options}</div>}
                         </div>
                         <div className="flex flex-wrap justify-end gap-1 max-w-[60%]">
                           {itemTags.map(t => (
@@ -609,7 +596,7 @@ export function AllergenLookup({ storeKey = 'maca_allergen_lookup_menu', phone =
             ))}
             {sections.length === 0 && (
               <p className="px-3 py-6 text-sm text-center text-muted-foreground">
-                {filtering ? 'No dishes match.' : 'This menu has no dishes yet.'}
+                {active.length && counts.no ? 'None of these is for this guest.' : filtering ? 'No dishes match.' : 'This menu has no dishes yet.'}
               </p>
             )}
           </div>
@@ -632,23 +619,23 @@ export function AllergenLookup({ storeKey = 'maca_allergen_lookup_menu', phone =
  * The lookup's tag filter: every allergen and dietary tag as a grid of
  * tiles in a pop-up, so the widget itself only shows the filters in use.
  * Rendered inline (not in a portal) so it stays inside a dashboard that is
- * in full screen. Tap once = has it, twice = free from it, three times = off.
+ * in full screen. What a tap asks is allergyWords.js's.
  */
 function TagFilterModal({ tags, modes, onCycle, onClear, count, onClose }) {
   const groups = [
-    ['Allergens', tags.filter(t => t.kind === 'allergen')],
-    ['Dietary', tags.filter(t => t.kind !== 'allergen')],
+    ["What can't they have?", tags.filter(t => t.kind === 'allergen')],
+    ['What do they need?', tags.filter(t => t.kind !== 'allergen')],
   ].filter(([, list]) => list.length)
   const anyActive = Object.values(modes).some(Boolean)
 
   return (
-    <Modal wide title="Filter by allergen or diet" onClose={onClose} dirty={false}
+    <Modal wide title="Allergens and diet" onClose={onClose} dirty={false}
       footer={<>
         <Btn kind="main" className="min-h-[48px]" onClick={onClose}>{count == null ? 'Done' : `Show ${count} ${count === 1 ? 'dish' : 'dishes'}`}</Btn>
         {anyActive && <Btn className="min-h-[48px]" onClick={onClear}>Clear all</Btn>}
       </>}>
       <p className="text-sm text-muted-foreground">
-        Tap once for dishes that have it, twice for dishes free from it (including dishes it can be removed from), again to clear.
+        Tap what the guest can&apos;t have. For a diet, tap once for must be and twice for must not be.
       </p>
       {groups.map(([title, list]) => (
         <div key={title}>
@@ -657,15 +644,14 @@ function TagFilterModal({ tags, modes, onCycle, onClear, count, onClose }) {
             {list.map(t => {
               const mode = modes[t.id]
               return (
-                // kit-ok: a tag's tile, tapped through has it, free from it and off
+                // kit-ok: a tag's tile, with its badge and what was asked
                 <button key={t.id} type="button" onClick={() => onCycle(t.id)}
-                  aria-label={`${t.label}: ${mode === 'has' ? 'has it' : mode === 'not' ? 'free from it' : 'any'}`}
+                  aria-pressed={!!mode} data-testid="lookup-pick" data-tag={t.code}
                   className={cn('relative flex flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-2 min-h-[88px] text-center touch-manipulation',
-                    mode === 'has' && 'border-foreground border-2 bg-foreground/5',
-                    mode === 'not' && 'border-emerald-600 border-2 bg-emerald-50 text-emerald-800')}>
+                    mode && 'bg-foreground text-background border-foreground')}>
                   <TagChip tag={t} size="w-8 h-8" />
                   <span className={cn('text-sm leading-tight line-clamp-2', mode && 'font-semibold')}>{t.label}</span>
-                  {mode && <span className="text-xs font-semibold">{mode === 'has' ? 'Has it' : 'Free from it'}</span>}
+                  {mode && <span className="text-xs font-semibold">{pickSays(t, mode)}</span>}
                 </button>
               )
             })}
