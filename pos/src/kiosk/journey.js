@@ -17,6 +17,12 @@
 // as cut short the next time the kiosk opens). The design can switch it off
 // (behaviour.record_journeys). Previews never record.
 //
+// What the guest saw is kept by name, not copied: the config's `copies` (the
+// design's copy and the menu releases it was made from, kioskConfig() in the
+// API, migration 401) as the visit starts, and in the view the menus on at the
+// time and the dishes sold out. A playback loads the same ones. The config
+// changing once the guest is past the start screen is noted (copies_changed).
+//
 // Replay: the kiosk opened with &replay=1 (store.js bootReplay()) takes the
 // player's kiosk.replay messages: the view goes into the store
 // (replayView()), screens' own state comes back through useJourneyState(),
@@ -25,11 +31,11 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ulid } from '@shared/pos/ids.js'
-import { diffView } from '@shared/kioskJourney.js'
+import { diffView, screenFacts } from '@shared/kioskJourney.js'
 import { basketCheck, KIOSK_LANGUAGES, kioskBox } from '@shared/kiosk.js'
-import { configItem } from '@shared/pos/offers.js'
+import { configItem, soldOutMap } from '@shared/pos/offers.js'
 import { APP_VERSION } from '../lib/transport.js'
-import { layoutWindow, layoutPoint, layoutRect } from './viewport.js'
+import { layoutWindow, layoutPoint, layoutRect, kioskZoomNow } from './viewport.js'
 import { getState, subscribeKiosk, kioskApi, kioskSections, replayView, orderEntries, orderCharges } from './store.js'
 
 const QUEUE_KEY = 'kiosk_journeys'        // finished visits waiting to be sent
@@ -127,6 +133,9 @@ export function viewOf(s) {
     // Order flows (migration 236): what the guest took off, the prompt showing.
     flowsOff: Object.keys(s.flowsOff || {}),
     prompt: s.prompt ? { ids: [...s.prompt.ids], added: { ...s.prompt.added }, paused: !!s.prompt.paused } : null,
+    // The menus on for this guest (null = every menu) and what is sold out.
+    menus: s.menuIds ? [...s.menuIds] : null,
+    off: [...soldOutMap(s.config).keys()].sort(),
   }
   for (const [k, v] of Object.entries(ui)) view['ui:' + k] = v
   return view
@@ -160,25 +169,52 @@ let saveTimer = null
 const now = () => Date.now()
 const allowed = s => !!(s.config && s.phase === 'ready' && !s.preview && s.config.design?.behaviour?.record_journeys !== false)
 
+/** What the kiosk is showing, from its config: always taken together, so a visit is filed under the design it plays back with. */
+const configMeta = s => ({
+  design_id: s.config?.design?.id || null,
+  stream_id: s.config?.stream?.id || null,
+  config_version: s.config?.version ? String(s.config.version).slice(0, 80) : null,
+  copies: s.config?.copies || null,
+})
+
 function open(s) {
   const view = viewOf(s)
+  const vp = vpEvent(0)
   rec = {
     id: ulid(),
     t0: now(),
     started_at: new Date().toISOString(),
-    events: [vpEvent(0), { t: 0, k: 'v', p: view }],
+    events: [vp, { t: 0, k: 'v', p: view }],
+    size: sizeKey(vp),
     view,
     names: {},
     full: false,
-    meta: {
-      design_id: s.config?.design?.id || null,
-      stream_id: s.config?.stream?.id || null,
-      config_version: s.config?.version ? String(s.config.version).slice(0, 80) : null,
-      app_version: APP_VERSION,
-    },
+    shown: shownKey(s),
+    meta: { ...configMeta(s), app_version: APP_VERSION, copies_changed: false },
   }
   addNames(rec, view, s)
   saveSoon()
+}
+
+// What the guest has on the screen, as one key: the design's copy and the
+// releases of the menus on for them (a menu that is off changes nothing here).
+const shownKey = s => JSON.stringify([
+  s.config?.copies?.design_version_id ?? null,
+  (s.config?.menus || []).filter(m => !s.menuIds || s.menuIds.includes(m.id)).map(m => [m.id, m.release_id ?? null]),
+])
+
+// The design or a menu changed on the kiosk since the visit opened. Still on
+// the start screen, the guest goes on with the new ones; further in, the visit
+// plays back with those it started with, and says so.
+function noteCopies(s) {
+  const now = shownKey(s)
+  if (rec.view.screen === 'start') {
+    Object.assign(rec.meta, configMeta(s))
+    rec.shown = now
+  } else if (!rec.meta.copies_changed && now !== rec.shown) {
+    rec.meta.copies_changed = true
+    saveSoon()
+  }
 }
 
 function push(ev) {
@@ -195,6 +231,8 @@ function push(ev) {
 
 function note() {
   const s = getState()
+  noteCopies(s)
+  noteSize()
   const view = viewOf(s)
   const diff = diffView(rec.view, view)
   if (!diff) return
@@ -361,17 +399,28 @@ function onScroll(e) {
 }
 
 // The window and the kiosk's box in it (viewport.js: bars when the screen
-// isn't the design's shape), so a replay draws both as they were.
+// isn't the design's shape), so a replay draws both as they were; and what
+// the screen really is: its own pixels (p) and the zoom the page has (z).
 function vpEvent(t) {
   const win = layoutWindow()
   const w = Math.round(win.w)
   const h = Math.round(win.h)
   const b = kioskBox(w, h, getState().config?.design?.screen)
-  return { t, k: 'vp', w, h, b: [b.x, b.y, b.w, b.h] }
+  return { t, k: 'vp', w, h, b: [b.x, b.y, b.w, b.h], ...screenFacts(window, kioskZoomNow()) }
+}
+
+// The size the kiosk is laid out at changed: the window did (a screen turned),
+// or the kiosk's own zoom, which a browser doesn't tell of (viewport.js 'css').
+const sizeKey = vp => [vp.w, vp.h, ...vp.b].join()
+function noteSize() {
+  const vp = vpEvent(now() - rec.t0)
+  if (sizeKey(vp) === rec.size) return
+  rec.size = sizeKey(vp)
+  push(vp)
 }
 
 function onResize() {
-  if (rec) push(vpEvent(now() - rec.t0))
+  if (rec) noteSize()
 }
 
 // ── Kept on the device, sent when it can be ──────────────────────

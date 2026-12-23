@@ -50,8 +50,11 @@ export function typeLabelOf(d, ty, t) {
 /** "Staying or going?": the design's own words, else the kiosk's. */
 export const typeQuestion = (d, texts) => (d.start.question ? texts.t(TK.design(d.id, 'question'), d.start.question) : texts.ui('staying_or_going'))
 
-/** Ordering is paused: no connection (not in a preview), no way to pay, or no menu on now (Menus > Menu times). */
-export const orderingClosed = s => (!s.online && !s.preview) || !methods(s.config).length || noMenuOn(s)
+/**
+ * Ordering is paused: no connection (not in a preview), no way to pay, or no
+ * menu on now (Menus > Menu times). A visit played back shows what the guest had.
+ */
+export const orderingClosed = s => (!s.online && (!s.preview || s.replay)) || !methods(s.config).length || noMenuOn(s)
 
 export default function Start() {
   const s = useKiosk()
@@ -61,7 +64,8 @@ export default function Start() {
   const d = config.design
   const types = config.order_types || []
   const closed = orderingClosed(s)
-  const nextAt = noMenuOn(s) ? nextMenuAt(config) : null
+  // Not in a visit played back: the next time then isn't recorded, and now's would be wrong.
+  const nextAt = noMenuOn(s) && !s.replay ? nextMenuAt(config) : null
   const headline = d.start.headline ? t(TK.design(d.id, 'headline'), d.start.headline) : ui('order_here')
   const question = typeQuestion(d, texts)
   const typeLabel = ty => typeLabelOf(d, ty, t)

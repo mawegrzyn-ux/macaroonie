@@ -4,12 +4,14 @@
 // guests' visits to a venue's self-order kiosks, recorded on the kiosks
 // (pos/src/kiosk/journey.js). Overview: how many visits ordered, how far the
 // others got and where they gave up, time on each screen, dishes opened,
-// added and left, changes of mind, hours and kiosks (aggregateJourneys() in
-// shared/kioskJourney.js, worked out by the API). Visits: the list; a visit
+// added and left, changes of mind, hours and kiosks (every visit in the days,
+// added up by the API, shared/kioskJourney.js overviewOf()). Visits: the list; a visit
 // opens the journey player (?visit=<id>): the kiosk itself in a frame at the
 // kiosk's own size (its preview link with &replay=1), driven moment by
 // moment from the recording (frameAt()), the guest's touches drawn over it,
-// and the visit as steps with how long each took (journeySteps()).
+// and the visit as steps with how long each took (journeySteps()). A visit
+// recorded with its copies plays back with the design and the menu as the
+// guest saw them (replay.as_seen); an older one with what is live now.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -141,7 +143,6 @@ function Overview({ data }) {
   const maxScreen = Math.max(1, ...o.screens.map(x => x.avg_ms))
   return (
     <div className="space-y-4" data-testid="ka-overview">
-      {data.truncated && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">There are more visits than the report adds up at once: it counts the latest 20,000. Pick fewer days.</p>}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Tile label="Visits" value={o.sessions} sub={o.bounced ? o.bounced + ' touched and left without opening a dish' : null} testId="ka-visits" />
         <Tile label="Ordered" value={o.ordered} sub={pct(o.conversion) + ' of visits'} testId="ka-ordered" />
@@ -337,6 +338,20 @@ function Visits({ venueId, query, onOpen }) {
 
 // ── The journey player ───────────────────────────────────────────
 
+/**
+ * The kiosk's screen at this moment, in words: its own pixels when they were
+ * recorded, the size the kiosk was laid out at (its box, without the bars
+ * around it) and the zoom.
+ */
+export function screenText({ w, h, b = null, p = null, z = 1 }) {
+  const [, , bw, bh] = b || [0, 0, w, h]
+  const bars = [w - bw > 2 && 'at the sides', h - bh > 2 && 'above and below'].filter(Boolean).join(' and ')
+  const laid = 'laid out as ' + bw + ' x ' + bh + (bars ? ' with bars ' + bars : '')
+  if (!p) return laid[0].toUpperCase() + laid.slice(1) + " (its own pixels weren't recorded)"
+  const same = !bars && Math.abs(p[0] - bw) <= 2 && Math.abs(p[1] - bh) <= 2
+  return p[0] + ' x ' + p[1] + ' pixels' + (same ? '' : ', ' + laid) + (Math.abs(z - 1) > 0.005 ? ', shown at ' + Math.round(z * 100) + '%' : '')
+}
+
 const SPEEDS = [1, 2, 4, 8]
 const LONG_PAUSE_MS = 2500
 
@@ -376,7 +391,8 @@ function Player({ data }) {
   const timeRef = useRef(0)
   timeRef.current = time
   const frameData = useMemo(() => frameAt(events, time), [events, time])
-  const vp = frameData.vp || data.viewport || { w: 1080, h: 1920 }
+  const size = frameData.vp || data.viewport
+  const vp = size || { w: 1080, h: 1920 }
 
   // Playing: time moves on with the clock (faster with speed); long pauses
   // shortened when Skip long pauses is on.
@@ -419,8 +435,13 @@ function Player({ data }) {
             {data.notes.map((n, i) => <p key={i} className="flex gap-2"><Info className="w-4 h-4 shrink-0 mt-0.5" />{n}</p>)}
           </div>
         )}
+        {data.replay?.as_seen && (
+          <p className="text-sm text-muted-foreground" data-testid="ka-as-seen">
+            {data.notes?.length ? 'Apart from that, the' : 'The'} design, the menu and what was sold out are as the guest saw them. Offers, bags and charges, ways to pay and how option groups are laid out are as they are now, so the order's total can differ from what the guest saw.
+          </p>
+        )}
         {data.replay
-          ? <KioskFrame url={data.replay.url} vp={vp} frame={frameData} />
+          ? <KioskFrame url={data.replay.url} vp={vp} frame={frameData} asSeen={data.replay.as_seen} />
           : <div className="rounded-xl border bg-background p-6 text-sm text-muted-foreground text-center" data-testid="ka-no-replay">The visit can't be played back on the kiosk: its steps are on the right.</div>}
         <div className="rounded-xl border bg-background p-3 space-y-3" data-testid="ka-controls">
           <div className="flex items-center gap-3">
@@ -457,6 +478,7 @@ function Player({ data }) {
               ['Dishes added', data.summary.items_added],
               data.summary.first_add_ms != null ? ['First dish added after', dur(data.summary.first_add_ms)] : null,
               ['Touches', data.summary.taps + (data.summary.dead_taps ? ' (' + data.summary.dead_taps + ' on nothing that answers)' : '')],
+              size ? ['Screen', screenText(size)] : null,
               ['Language', (data.summary.langs || []).join(', ').toUpperCase() || '-'],
               data.session.truncated ? ['Recording', 'Very long visit: later touches not kept'] : null,
             ].filter(Boolean).map(([k, v]) => (
@@ -481,7 +503,7 @@ function StepList({ steps, current, onPick }) {
         const Icon = STEP_ICONS[s.kind] || (s.kind === 'end' ? Clock : s.dead ? AlertTriangle : null)
         return (
           <li key={i}>
-            <button type="button" onClick={() => onPick(s.t)} data-current={i === current ? '1' : undefined} data-kind={s.kind} data-dead={s.dead ? '1' : undefined}
+            <button type="button" onClick={() => onPick(s.t)} data-current={i === current ? '1' : undefined} aria-current={i === current ? 'step' : undefined} data-kind={s.kind} data-dead={s.dead ? '1' : undefined}
               className={cn('w-full text-left flex items-start gap-2 px-2 py-2 rounded-lg touch-manipulation min-h-[44px]',
                 i === current ? 'bg-primary/10 ring-1 ring-primary/40' : 'hover:bg-muted/60')}>
               <span className="text-xs tabular-nums text-muted-foreground w-10 shrink-0 pt-0.5">{clock(s.t)}</span>
@@ -503,7 +525,7 @@ function StepList({ steps, current, onPick }) {
  * the guest's touches drawn over it. The kiosk (in replay mode) is sent each
  * moment's view and scroll places when they change.
  */
-function KioskFrame({ url, vp, frame }) {
+function KioskFrame({ url, vp, frame, asSeen = false }) {
   const box = useRef(null)
   const iframe = useRef(null)
   const [scale, setScale] = useState(0.3)
@@ -582,7 +604,7 @@ function KioskFrame({ url, vp, frame }) {
       </div>
       {missing.length > 0 && (
         <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1" data-testid="ka-missing">
-          {missing.length === 1 ? 'A dish in this moment is no longer on the menu' : missing.length + ' dishes in this moment are no longer on the menu'}: they don't show.
+          {missing.length === 1 ? 'A dish in this moment is' : missing.length + ' dishes in this moment are'} {asSeen ? 'not on the menu the visit plays back with' : 'no longer on the menu'}, so {missing.length === 1 ? "it doesn't" : "they don't"} show.
         </div>
       )}
     </div>
