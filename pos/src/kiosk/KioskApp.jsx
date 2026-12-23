@@ -25,7 +25,7 @@ import { Basket, Details, Pay, Card, Placing, Done, Failed } from './Checkout.js
 import { Voucher } from './Voucher.jsx'
 import FlowPrompt from './FlowPrompt.jsx'
 import { cx, Sheet } from './parts.jsx'
-import { useKioskViewport, useKioskBox, screenZoom } from './viewport.js'
+import { useKioskViewport, useKioskBox, kioskZoomNow, layoutWindow } from './viewport.js'
 import { useJourneyState, startJourneys, listenForReplay, useReplayBox } from './journey.js'
 import { pullTimes, pullText } from '@shared/pos/pullTimes.js'
 import './kiosk.css'
@@ -145,7 +145,19 @@ function photosText(p) {
   if (!p.total) return 'None in the menu'
   if (p.saved == null) return 'Not kept on this screen (no offline storage)'
   if (p.busy) return 'Saving: ' + p.saved + ' of ' + p.total
-  return p.saved === p.total ? 'All ' + p.total + ' saved' : p.saved + ' of ' + p.total + ' saved (the rest when the connection allows)'
+  return p.saved === p.total ? 'All ' + p.total + ' saved' : p.saved + ' of ' + p.total + ' saved (' + leftText(p) + ')'
+}
+
+// Why the rest isn't on the device: no room for a video, kept in cloud
+// storage that doesn't let the kiosk save it (its CORS setting), or simply
+// not downloaded yet.
+function leftText(p) {
+  const rest = p.total - p.saved - (p.elsewhere || 0) - (p.big || 0)
+  return [
+    p.big ? p.big + ' too big to keep here' : null,
+    p.elsewhere ? p.elsewhere + ' in cloud storage the kiosk can\'t save from yet' : null,
+    rest > 0 ? (p.big || p.elsewhere ? rest + ' more' : 'the rest') + ' when the connection allows' : null,
+  ].filter(Boolean).join(', ')
 }
 
 // The design's videos kept on the device (photos.js saveVideos()).
@@ -154,7 +166,7 @@ function videosText(v) {
   if (!v.total) return 'None in the design'
   if (v.saved == null) return 'Not kept on this screen (no offline storage)'
   if (v.busy) return 'Saving: ' + v.saved + ' of ' + v.total
-  return v.saved === v.total ? 'All ' + v.total + ' saved' : v.saved + ' of ' + v.total + ' saved (the rest when the connection allows)'
+  return v.saved === v.total ? 'All ' + v.total + ' saved' : v.saved + ' of ' + v.total + ' saved (' + leftText(v) + ')'
 }
 
 // When the menu, prices and sold out were last asked for (lib/livePull.js).
@@ -169,11 +181,11 @@ const pullLine = pull => {
 // The screen as the browser reports it, against the design's (viewport.js):
 // the zoom it gets and whether bars keep the design's shape.
 function screenText(screen, box) {
-  const k = screenZoom(screen)
+  const k = kioskZoomNow().zoom
   const size = Math.round(window.screen?.width || 0) + ' x ' + Math.round(window.screen?.height || 0)
   const parts = [size + ', designed for ' + screen.short + ' x ' + screen.long]
   if (k !== 1) parts.push('shown at ' + Math.round(k * 100) + '% to match the design\'s size')
-  if (box.bars) parts.push('bars ' + (box.w < window.innerWidth ? 'at the sides' : 'above and below') + ' keep the design\'s shape')
+  if (box.bars) parts.push('bars ' + (box.w < layoutWindow().w ? 'at the sides' : 'above and below') + ' keep the design\'s shape')
   return parts.join('; ')
 }
 

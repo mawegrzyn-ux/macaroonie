@@ -3,19 +3,29 @@
 //
 // Size: the page is zoomed so the kiosk is laid out at the design's size,
 // as a browser's desktop mode does, without the browser setting (which would
-// change every other site too). The zoom goes through the viewport tag
-// (initial, minimum and maximum scale all the same), never a CSS transform or
-// zoom, so container and viewport units, fixed positions and touches keep
-// matching the zoomed page. The browser lays the page out at the visible size
-// divided by the scale; zoomed in, the layout width is given in pixels too,
-// as width=device-width would leave a page wider than the screen. The scale
-// comes from window.screen, the same both ways round, so turning the screen
-// needs no change. Only the top window, and only phones' and tablets'
-// browsers: a browser ignores the tag in a frame (the design editor's
-// preview, a shared page's kiosk, a replay) and on a computer. Every way out
-// of the kiosk today (Disconnect, a removed device, a move) reloads or leaves
-// the page, which brings back pos/index.html's tag; the cleanup puts it back
-// too, should the kiosk app ever close within the page.
+// change every other site too). The scale comes from window.screen, the same
+// both ways round, so turning the screen needs no change. Only the top
+// window: a kiosk in a frame (the design editor's preview, a shared page's
+// kiosk, a replay) is drawn at the size the page around it gives it. Two ways:
+//
+//   'tag'  phones and tablets: the viewport tag (initial, minimum and maximum
+//          scale all the same). The browser lays the page out at the visible
+//          size divided by the scale, so every size, position and touch it
+//          reports matches the zoomed page. Zoomed in, the layout width is
+//          given in pixels too, as width=device-width would leave a page
+//          wider than the screen.
+//   'css'  a computer's browser (Chrome in kiosk mode on Windows) ignores the
+//          tag: a moment after setting it the page still isn't scaled, and
+//          the page takes a CSS zoom instead. Sizes in the kiosk's styles,
+//          its container units, offsetWidth, scroll places and
+//          ResizeObserver are then in the zoomed layout's pixels, but
+//          window.innerWidth, getBoundingClientRect() and a touch's clientX
+//          stay in the window's. So kiosk code takes those from
+//          layoutWindow(), layoutRect() and layoutPoint(), never directly.
+//
+// Every way out of the kiosk today (Disconnect, a removed device, a move)
+// reloads or leaves the page, which brings back pos/index.html's tag; the
+// cleanup puts it back too, should the kiosk app ever close within the page.
 //
 // Shape: useKioskBox() places the kiosk (.k-root) in the window at the
 // design's shape, centred, with bars around it; in every window, frames
@@ -33,34 +43,88 @@ export function screenZoom(screen) {
 const zoomedOut = k => `width=device-width, initial-scale=${k}, minimum-scale=${k}, maximum-scale=${k}, user-scalable=no, viewport-fit=cover`
 const zoomedIn = (k, w) => `width=${w}, initial-scale=${k}, minimum-scale=${k}, maximum-scale=${k}, user-scalable=no, viewport-fit=cover`
 
+// How long the browser gets to take the tag before the page is zoomed instead.
+const TAG_FRAMES_MS = 60
+const TAG_WAIT_MS = 500
+
+// The zoom in use: { zoom (1 = none), by: 'tag' | 'css' | null }.
+let applied = { zoom: 1, by: null }
+const zoomListeners = new Set()
+
+/** The zoom the kiosk is shown at now, and how: { zoom, by: 'tag' | 'css' | null }. */
+export const kioskZoomNow = () => applied
+
+function use(zoom, by) {
+  if (applied.zoom === zoom && applied.by === by) return
+  applied = { zoom, by }
+  document.documentElement.style.zoom = by === 'css' ? String(zoom) : ''
+  for (const l of zoomListeners) l()
+}
+
+const cssZoom = () => (applied.by === 'css' ? applied.zoom : 1)
+/** The window in the kiosk's layout pixels: { w, h }. */
+export const layoutWindow = () => ({ w: window.innerWidth / cssZoom(), h: window.innerHeight / cssZoom() })
+/** A touch (clientX, clientY) in the kiosk's layout pixels: { x, y }. */
+export const layoutPoint = (x, y) => ({ x: x / cssZoom(), y: y / cssZoom() })
+/** Where an element is, in the kiosk's layout pixels: { left, top, right, bottom, width, height }. */
+export function layoutRect(el) {
+  const r = el.getBoundingClientRect()
+  const k = cssZoom()
+  return { left: r.left / k, top: r.top / k, right: r.right / k, bottom: r.bottom / k, width: r.width / k, height: r.height / k }
+}
+
 const screenKey = s => (s ? [s.short, s.long, s.shape].join(':') : '')
 
+/** Zoom the page to the design's screen. Returns the zoom in use, as kioskZoomNow(). */
 export function useKioskViewport(screen) {
   const key = screenKey(screen)
+  const [now, setNow] = useState(applied)
   useLayoutEffect(() => {
     if (window.parent !== window) return undefined
     const meta = document.querySelector('meta[name="viewport"]')
     if (!meta) return undefined
     const before = meta.getAttribute('content')
+    const timers = []
+    // Whether the browser took the tag: the page is scaled by it.
+    const taken = k => Math.abs((window.visualViewport?.scale ?? 1) / k - 1) < 0.02
+    const settle = k => {
+      for (const t of timers.splice(0)) clearTimeout(t)
+      if (k === 1) return use(1, null)
+      if (taken(k)) return use(k, 'tag')
+      // Zoomed by CSS already: only the size changed, and the tag still isn't taken.
+      if (applied.by === 'css') return use(k, 'css')
+      timers.push(setTimeout(() => { if (taken(k)) use(k, 'tag') }, TAG_FRAMES_MS))
+      timers.push(setTimeout(() => use(k, taken(k) ? 'tag' : 'css'), TAG_WAIT_MS))
+    }
+    const listen = () => setNow(applied)
+    zoomListeners.add(listen)
     const apply = () => {
       const k = screenZoom(screen)
       const want = k < 1 ? zoomedOut(k) : k > 1 ? zoomedIn(k, Math.round((window.screen?.width || window.innerWidth) / k)) : before
       if (meta.getAttribute('content') !== want) meta.setAttribute('content', want)
+      settle(k)
     }
     apply()
-    // The screen itself changed (turned, a folding phone opened, another display).
+    // The screen itself changed (turned, a folding phone opened, another
+    // display), or the browser took the tag late.
     window.addEventListener('resize', apply)
+    window.visualViewport?.addEventListener('resize', apply)
     return () => {
       window.removeEventListener('resize', apply)
+      window.visualViewport?.removeEventListener('resize', apply)
+      for (const t of timers) clearTimeout(t)
+      zoomListeners.delete(listen)
       meta.setAttribute('content', before)
+      use(1, null)
     }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  return now
 }
 
 // The box the kiosk is in now, for code that sizes things from it (hexagons).
 let current = { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight, portrait: true, bars: false }
 
-/** The kiosk's box now: { x, y, w, h, portrait, bars } in the window's CSS px. */
+/** The kiosk's box now: { x, y, w, h, portrait, bars } in the kiosk's layout pixels. */
 export const kioskBoxNow = () => current
 
 /** The box's short side (what kiosk.css's cqmin is a hundredth of). */
@@ -74,11 +138,12 @@ export const boxShort = () => Math.min(current.w, current.h) || Math.min(window.
 export function useKioskBox(screen, fixed = null) {
   const key = screenKey(screen)
   const measure = () => {
+    const win = layoutWindow()
     if (Array.isArray(fixed) && fixed.length === 4) {
       const [x, y, w, h] = fixed
-      return { x, y, w, h, portrait: h >= w, bars: w < window.innerWidth || h < window.innerHeight }
+      return { x, y, w, h, portrait: h >= w, bars: w < win.w || h < win.h }
     }
-    return kioskBox(window.innerWidth, window.innerHeight, screen)
+    return kioskBox(win.w, win.h, screen)
   }
   const [box, setBox] = useState(measure)
   const fixedKey = Array.isArray(fixed) ? fixed.join(',') : ''
@@ -89,7 +154,8 @@ export function useKioskBox(screen, fixed = null) {
     })
     on()
     window.addEventListener('resize', on)
-    return () => window.removeEventListener('resize', on)
+    zoomListeners.add(on)
+    return () => { window.removeEventListener('resize', on); zoomListeners.delete(on) }
   }, [key, fixedKey]) // eslint-disable-line react-hooks/exhaustive-deps
   current = box
   return box

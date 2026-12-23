@@ -30,6 +30,7 @@ import { cx, Pic, PickPhoto, BundlePhoto, Stepper, BackButton, bringIntoView, us
 import { useJourneyState } from './journey.js'
 import { FitMark, FitNote, needsCheck } from './fit.jsx'
 import { flyToBasket } from './fly.js'
+import { layoutRect } from './viewport.js'
 
 /**
  * Tags with their levels ({ code: level }) as names in the guest's language:
@@ -576,8 +577,8 @@ function ComboBuilder({ item, config, ctx, texts, builder }) {
     const tab = rail.current?.querySelector('[data-active="1"]')
     if (portrait) bringIntoView(tab, 'x')
     else if (tab) {
-      const r = rail.current.getBoundingClientRect()
-      const b = tab.getBoundingClientRect()
+      const r = layoutRect(rail.current)
+      const b = layoutRect(tab)
       const top = r.top + (rail.current.querySelector('[data-testid="k-combo-photo"]')?.offsetHeight || 0) + 8
       if (b.top < top) rail.current.scrollBy({ top: b.top - top, behavior: 'smooth' })
       else if (b.bottom > r.bottom - 8) rail.current.scrollBy({ top: b.bottom - r.bottom + 8, behavior: 'smooth' })

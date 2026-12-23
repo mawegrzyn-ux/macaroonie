@@ -7,7 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   normaliseDesign, designProblems, payMethods, uiText, allergenName, translationSources, TK, pickImages, hexLayout, cornerWidths,
-  configImages, MAX_SAVED_PICTURES, configVideos, MAX_SAVED_VIDEOS, guestFit, countFits, cleanPrefs, prefsOn, kioskOrder, cardLeft, basketCheck, kioskStaff, kioskFontsUrl, UI_TEXT, ALLERGEN_NAMES, KIOSK_LANGUAGES, DESIGN_COLORS, CLEAR_COLORS, CHOICE_ENTRANCES,
+  configImages, MAX_SAVED_PICTURES, configVideos, MAX_SAVED_VIDEOS, videoRoom, MAX_SAVED_VIDEO_BYTES, SPARE_STORAGE_BYTES, guestFit, countFits, cleanPrefs, prefsOn, kioskOrder, cardLeft, basketCheck, kioskStaff, kioskFontsUrl, UI_TEXT, ALLERGEN_NAMES, KIOSK_LANGUAGES, DESIGN_COLORS, CLEAR_COLORS, CHOICE_ENTRANCES,
   groupLook, ENTRANCE_KEYS, bundleParts, bundleLayout, bundleBox, BUNDLE_MAX, PART_COLORS, PART_FOLLOWS, COLOR_LABELS, partColours,
   DONE_MAIN, DONE_LINES, DONE_DEFAULT_LINES, doneLook, doneInfo, doneGaps, isEmail, emailHint,
   TEXT_SIZE_PARTS, textSizes, kioskTextVars,
@@ -624,7 +624,7 @@ test('sequencer: a kiosk order\'s reward is checked against its redemption; a wr
   assert.equal(refused?.code, 'loyalty', 'a discount bigger than the redemption allows is refused')
 })
 
-test('configImages: every picture the kiosk can show, on its own origin, each once', () => {
+test('configImages: every picture the kiosk can show, on its own address and in cloud storage, each once', () => {
   const origin = 'https://kiosk.example.test'
   const config = {
     design: normaliseDesign({
@@ -649,13 +649,15 @@ test('configImages: every picture the kiosk can show, on its own origin, each on
   for (const u of ['section.png', 'wings.jpg', 'dip.png', 'flavour.png']) assert.ok(urls.includes(origin + '/uploads/' + u), u)
   assert.equal(urls.filter(u => u.endsWith('wings.jpg')).length, 1, 'each picture once')
   assert.ok(!urls.some(u => u.endsWith('.mp4')), 'no videos')
-  assert.ok(!urls.some(u => u.includes('cdn.other.test') || u.startsWith('data:')), 'only the kiosk\'s own pictures')
+  assert.ok(urls.includes('https://cdn.other.test/feature.jpg'), 'cloud storage too')
+  assert.ok(!urls.some(u => !/^https?:/.test(u)), 'only pictures with an address')
+  assert.deepEqual(configImages({ items: { a: { image_url: 'javascript:alert(1)' }, b: { image_url: 'blob:' + origin + '/x' }, c: { image_url: 'http://[' } } }, origin), [])
   assert.deepEqual(configImages(null, origin), [])
   const many = { items: Object.fromEntries(Array.from({ length: MAX_SAVED_PICTURES + 50 }, (_, n) => ['i' + n, { image_url: '/uploads/p' + n + '.jpg' }])) }
   assert.equal(configImages(many, origin).length, MAX_SAVED_PICTURES, 'capped below the cache size')
 })
 
-test('configVideos: the start screen and reach videos on the kiosk\'s own origin, in order, each once', () => {
+test('configVideos: the start screen and reach videos, on the kiosk\'s own address and in cloud storage, in order, each once', () => {
   const origin = 'https://kiosk.example.test'
   const config = {
     design: normaliseDesign({
@@ -669,10 +671,21 @@ test('configVideos: the start screen and reach videos on the kiosk\'s own origin
     }),
     items: { i1: { id: 'i1', image_url: '/uploads/wings.mp4' } },
   }
-  assert.deepEqual(configVideos(config, origin), [origin + '/uploads/start.mp4', origin + '/uploads/reach.webm'])
+  assert.deepEqual(configVideos(config, origin), [origin + '/uploads/start.mp4', 'https://cdn.other.test/far.mp4', origin + '/uploads/reach.webm'])
   assert.deepEqual(configVideos(null, origin), [])
   const lots = { design: normaliseDesign({ start: { media: Array.from({ length: 12 }, (_, n) => ({ id: 'v' + n, type: 'video', url: '/uploads/v' + n + '.mp4' })) } }) }
   assert.ok(configVideos(lots, origin).length <= MAX_SAVED_VIDEOS, 'a few at most')
+})
+
+test('videoRoom: videos get a budget, and some of the browser\'s storage is left alone', () => {
+  const MB = 1024 * 1024
+  assert.equal(videoRoom(), MAX_SAVED_VIDEO_BYTES, 'nothing known: the budget')
+  assert.equal(videoRoom(300 * MB), MAX_SAVED_VIDEO_BYTES - 300 * MB)
+  assert.equal(videoRoom(2 * MAX_SAVED_VIDEO_BYTES), 0)
+  assert.equal(videoRoom(0, { quota: 100_000 * MB, usage: 50 * MB }), MAX_SAVED_VIDEO_BYTES, 'plenty: the budget still holds')
+  assert.equal(videoRoom(0, { quota: 500 * MB, usage: 100 * MB }), 400 * MB - SPARE_STORAGE_BYTES, 'a small device')
+  assert.equal(videoRoom(0, { quota: 250 * MB, usage: 100 * MB }), 0, 'never into the spare')
+  assert.equal(videoRoom(0, { quota: 0, usage: 0 }), MAX_SAVED_VIDEO_BYTES)
 })
 
 test('banners: a picture or a video (its picture the still); one without what it shows is left out', () => {
@@ -739,8 +752,8 @@ test('configVideos: banner videos too, after the start screen and reach band; th
       { id: 'b4', type: 'video', video_url: 'https://cdn.other.test/far.mp4' },
     ] },
   }) }
-  assert.deepEqual(configVideos(config, origin), [origin + '/uploads/start.mp4', origin + '/uploads/reach.webm', origin + '/uploads/banner.mp4'],
-    'in the design\'s order, each once, own origin only')
+  assert.deepEqual(configVideos(config, origin), [origin + '/uploads/start.mp4', origin + '/uploads/reach.webm', origin + '/uploads/banner.mp4', 'https://cdn.other.test/far.mp4'],
+    'in the design\'s order, each once, cloud storage too')
   const pictures = configImages(config, origin)
   assert.ok(pictures.includes(origin + '/uploads/banner-still.jpg') && pictures.includes(origin + '/uploads/picture.jpg'), 'stills and picture banners are saved as pictures')
   assert.ok(!pictures.some(u => u.endsWith('.mp4')), 'no video is saved as a picture')

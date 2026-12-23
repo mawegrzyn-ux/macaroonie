@@ -1090,6 +1090,13 @@ export function bundleLayout(parts, { aspect = 4 / 3, inset = 0 } = {}) {
   }))
 }
 
+// A picture's or video's absolute address, or null when it isn't one (http, https).
+function mediaUrl(u, origin) {
+  let url
+  try { url = new URL(u, origin) } catch { return null }
+  return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+}
+
 // Below the kiosk-images cache's maxEntries (pos/vite.config.js), so saving
 // every picture never pushes out the ones saved first.
 export const MAX_SAVED_PICTURES = 1800
@@ -1099,16 +1106,15 @@ export const MAX_SAVED_PICTURES = 1800
  * (pos/src/kiosk/photos.js): the logo, start screen pictures (not videos),
  * and every image_url / logo_url / photo_url anywhere in the config (dishes, sections,
  * option and combo choices, banners, featured tiles, section tiles, order
- * type cards). Absolute URLs on the kiosk's own origin only (the service
- * worker keeps only those), each once, design first, at most MAX_SAVED_PICTURES.
+ * type cards). Absolute http(s) URLs, on the kiosk's own origin and on others
+ * (cloud storage), each once, design first, at most MAX_SAVED_PICTURES.
  */
 export function configImages(config, origin) {
   const out = new Set()
   const add = u => {
     if (typeof u !== 'string' || !u || u.startsWith('data:')) return
-    let url
-    try { url = new URL(u, origin) } catch { return }
-    if (url.origin === origin) out.add(url.href)
+    const url = mediaUrl(u, origin)
+    if (url) out.add(url)
   }
   const walk = (v, depth) => {
     if (!v || typeof v !== 'object' || depth > 12) return
@@ -1132,9 +1138,9 @@ export const MAX_SAVED_VIDEOS = 22
 /**
  * The videos a kiosk design plays (start screen, the reach band and the
  * home page's banners), for keeping them on the device
- * (pos/src/kiosk/photos.js, the kiosk-videos cache): absolute URLs on the
- * kiosk's own origin only, each once, in the design's order, at most
- * MAX_SAVED_VIDEOS.
+ * (pos/src/kiosk/photos.js, the kiosk-videos cache): absolute http(s) URLs,
+ * on the kiosk's own origin and on others (cloud storage), each once, in the
+ * design's order, at most MAX_SAVED_VIDEOS.
  */
 export function configVideos(config, origin) {
   const out = new Set()
@@ -1142,12 +1148,29 @@ export function configVideos(config, origin) {
   const list = [...(d?.start?.media || []), ...(d?.behaviour?.reach_media || [])].filter(m => m?.type === 'video').map(m => m.url)
   for (const b of d?.menu?.banners || []) if (b?.type === 'video') list.push(b.video_url)
   for (const u of list) {
-    if (typeof u !== 'string' || !u) continue
-    let url
-    try { url = new URL(u, origin) } catch { continue }
-    if (url.origin === origin) out.add(url.href)
+    const url = typeof u === 'string' && u ? mediaUrl(u, origin) : null
+    if (url) out.add(url)
   }
   return [...out].slice(0, MAX_SAVED_VIDEOS)
+}
+
+// A kiosk keeps each video whole (up to 150 MB each in Media, 22 a design),
+// so they get a budget, and some of the browser's storage is left alone for
+// the menu, its pictures and orders waiting to be sent.
+export const MAX_SAVED_VIDEO_BYTES = 1024 * 1024 * 1024
+export const SPARE_STORAGE_BYTES = 200 * 1024 * 1024
+
+/**
+ * How many bytes a kiosk may still use for a video: what is left of the
+ * budget once `kept` bytes of videos are on the device, and of what the
+ * browser allows this address ({ quota, usage } from
+ * navigator.storage.estimate(); unknown: the budget alone).
+ */
+export function videoRoom(kept = 0, estimate = null) {
+  const budget = MAX_SAVED_VIDEO_BYTES - (Number(kept) || 0)
+  const quota = Number(estimate?.quota) || 0
+  const free = quota > 0 ? quota - (Number(estimate.usage) || 0) - SPARE_STORAGE_BYTES : budget
+  return Math.max(0, Math.min(budget, free))
 }
 
 // ── The kiosk on a screen unlike the design's ────────────────────

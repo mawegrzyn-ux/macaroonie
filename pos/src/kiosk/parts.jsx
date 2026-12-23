@@ -6,6 +6,7 @@ import { Children, useEffect, useId, useLayoutEffect, useMemo, useRef, useState 
 import { UtensilsCrossed, ShoppingBag, Bike, Flame, Star, Circle, Minus, Plus, Delete, ArrowLeft } from 'lucide-react'
 import { hexLayout, cornerWidths, bundleLayout, bundleBox, fitLayout } from '@shared/kiosk.js'
 import { useClear } from './clear.js'
+import { layoutRect } from './viewport.js'
 
 export const cx = (...p) => p.filter(Boolean).join(' ')
 
@@ -390,8 +391,8 @@ export function Levels({ level, icon = 'flame', max = 5, size = 16 }) {
 export function bringIntoView(el, axis = 'y') {
   const box = el?.parentElement?.closest(axis === 'x' ? '.k-hscroll' : '.k-scroll')
   if (!box) return
-  const r = box.getBoundingClientRect()
-  const b = el.getBoundingClientRect()
+  const r = layoutRect(box)
+  const b = layoutRect(el)
   if (axis === 'x') box.scrollBy({ left: b.left + b.width / 2 - (r.left + r.width / 2), behavior: 'smooth' })
   else box.scrollBy({ top: b.top - r.top - Math.max(0, (r.height - b.height) / 2), behavior: 'smooth' })
 }

@@ -49,16 +49,28 @@ export default defineConfig({
           {
             // Same-origin only (uploads under /uploads/): an opaque cross-origin
             // response takes megabytes of the device's storage quota each.
+            // Pictures in cloud storage: the next rule.
             urlPattern: ({ request, url }) => request.destination === 'image' && url.origin === self.location.origin,
             handler: 'StaleWhileRevalidate',
             options: { cacheName: 'kiosk-images', expiration: { maxEntries: 2000, maxAgeSeconds: 365 * 24 * 3600 } },
           },
-          // Kiosk videos (start screen, reach band): src/kiosk/photos.js
+          // Pictures in cloud storage (another origin): src/kiosk/photos.js
+          // saves each into this cache with a CORS request and deletes the
+          // ones no longer on the menu. A picture not in it comes from the
+          // network and isn't kept (an opaque response has status 0). The
+          // storage answers with Vary: Origin, and an <img> sends no Origin.
+          {
+            urlPattern: ({ request, url }) => request.destination === 'image' && url.origin !== self.location.origin,
+            handler: 'CacheFirst',
+            options: { cacheName: 'kiosk-cloud-images', cacheableResponse: { statuses: [200] }, matchOptions: { ignoreVary: true } },
+          },
+          // Kiosk videos (start screen, reach band, banners), on our own
+          // address and in cloud storage: src/kiosk/photos.js
           // saves each whole into this cache; a video element asks for parts
           // (Range), sliced out of the saved file. A video not saved plays
           // from the network (a part can't be kept: cacheableResponse 200).
           {
-            urlPattern: ({ request, url }) => request.destination === 'video' && url.origin === self.location.origin,
+            urlPattern: ({ request }) => request.destination === 'video',
             handler: 'CacheFirst',
             options: {
               cacheName: 'kiosk-videos',
