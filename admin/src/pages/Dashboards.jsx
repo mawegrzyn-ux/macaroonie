@@ -8,6 +8,7 @@
 // its own module (components/dashboards/widgetTypes.jsx).
 
 import { LayoutTemplate } from 'lucide-react'
+import { inRole } from '@/components/InRole'
 import { DashboardPage } from '@/pages/HSDashboard'
 
 export const CUSTOM_DASHBOARD_CONFIG = {
@@ -22,6 +23,4 @@ export const CUSTOM_DASHBOARD_CONFIG = {
   emptyText:    'A dashboard starts empty and takes cards from any area: checks, cash, the rota, reports.',
 }
 
-export default function Dashboards() {
-  return <DashboardPage config={CUSTOM_DASHBOARD_CONFIG} />
-}
+export default inRole('custom_dashboard', CUSTOM_DASHBOARD_CONFIG.title, () => <DashboardPage config={CUSTOM_DASHBOARD_CONFIG} />)

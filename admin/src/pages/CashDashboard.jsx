@@ -12,6 +12,7 @@
 // tiles widget sets; see components/cashRecon/widgets.jsx.
 
 import { Wallet } from 'lucide-react'
+import { inRole } from '@/components/InRole'
 import { DashboardPage } from '@/pages/HSDashboard'
 
 export const CASH_DASHBOARD_CONFIG = {
@@ -26,6 +27,4 @@ export const CASH_DASHBOARD_CONFIG = {
   emptyText:    'Put the week, the balances, wages paid and petty cash on one screen.',
 }
 
-export default function CashDashboard() {
-  return <DashboardPage config={CASH_DASHBOARD_CONFIG} />
-}
+export default inRole('cash_dashboard', CASH_DASHBOARD_CONFIG.title, () => <DashboardPage config={CASH_DASHBOARD_CONFIG} />)

@@ -23,9 +23,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, ArrowRight, Check as Tick, EyeOff, LayoutGrid, Maximize2, Minimize2, Pencil, Plus, Users,
+  ArrowLeft, ArrowRight, Check as Tick, EyeOff, LayoutGrid, Loader2, Maximize2, Minimize2, Pencil, Plus, Users,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { inRole } from '@/components/InRole'
 import { cn } from '@/lib/utils'
 import { MIN_ROWS, MAX_ROWS, rowSpanFor, heightForRows, gridStyle } from '@/lib/dashboardGrid'
 import { ChecklistHeaderAction, FREQUENCY_LABELS } from '@/components/checklists/shared'
@@ -206,9 +207,7 @@ export const HS_DASHBOARD_CONFIG = {
   emptyText:   'A dashboard puts the checks you do on one screen: temperatures, checklists and the action log. Make one for the kitchen, one for the bar.',
 }
 
-export default function HSDashboard() {
-  return <DashboardPage config={HS_DASHBOARD_CONFIG} />
-}
+export default inRole('hs_dashboard', HS_DASHBOARD_CONFIG.title, () => <DashboardPage config={HS_DASHBOARD_CONFIG} />)
 
 // ── Generic dashboard page ─────────────────────────────────────
 
@@ -411,6 +410,7 @@ export function DashboardPage({ config }) {
 
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10 space-y-4">
         <ErrorNote error={error || cardsError || problem} />
+        {venueId && !error && !cardsError && (!isFetched || (activeDashboard && !cardsRead)) && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {/* Any dashboard with an H&S check on it: say when the venue is closed
             that day and H&S follows opening days (hs_settings). */}
         {venueId && hasHsDayWidget(widgets) && <ClosedDayNotice venueId={venueId} date={nav.date} />}

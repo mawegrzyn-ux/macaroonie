@@ -14,6 +14,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays } from 'date-fns'
 import { Check as Tick, Loader2, Pencil, Plus, Store, Users } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { inRole } from '@/components/InRole'
 import { cn, formatTime, STATUS_COLOURS, STATUS_LABELS } from '@/lib/utils'
 import { MIN_ROWS, MAX_ROWS, rowSpanFor, heightForRows, gridStyle } from '@/lib/dashboardGrid'
 import { LayoutCard } from '@/components/dashboards/LayoutCard'
@@ -225,7 +226,7 @@ function AddTileModal({ catalog, existingTypes, onClose, onAdd, isSaving, error 
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default function Dashboard() {
+function Dashboard() {
   const api = useApi()
   const qc  = useQueryClient()
   const navigate = useNavigate()
@@ -371,3 +372,5 @@ export default function Dashboard() {
     </div>
   )
 }
+
+export default inRole('dashboard', 'Overview', Dashboard)

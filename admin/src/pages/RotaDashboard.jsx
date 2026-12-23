@@ -8,6 +8,7 @@
 // 152 the dashboard can hold any other widget too.
 
 import { CalendarDays } from 'lucide-react'
+import { inRole } from '@/components/InRole'
 import { DashboardPage } from '@/pages/HSDashboard'
 
 export const ROTA_DASHBOARD_CONFIG = {
@@ -22,6 +23,4 @@ export const ROTA_DASHBOARD_CONFIG = {
   emptyText:    'Put the week\'s rota, who is on, pay and tips on one screen.',
 }
 
-export default function RotaDashboard() {
-  return <DashboardPage config={ROTA_DASHBOARD_CONFIG} />
-}
+export default inRole('rota_dashboard', ROTA_DASHBOARD_CONFIG.title, () => <DashboardPage config={ROTA_DASHBOARD_CONFIG} />)
