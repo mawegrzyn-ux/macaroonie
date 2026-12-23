@@ -1,0 +1,93 @@
+// The office's colours (docs/OFFICE_UI.md, sections 6 and 9). A group sets
+// two colours: its theme colour (Settings) and its website's accent. Every
+// colour the office draws from them is worked out here, so any pair works:
+// words on a fill are white or ink, whichever reads better on it, and a
+// colour used for words is darkened until it reads on white. No React and no
+// DOM: SettingsContext.jsx writes what this gives onto the page, and
+// api/test/core-office-colours.test.mjs tests it.
+
+export const INK = '#1b2026'
+const WHITE = '#ffffff'
+// The ground's own grey, before the group's colour is mixed in.
+const GROUND = '#f1f2f4'
+// What WCAG AA asks of words: 4.5 to 1.
+export const READS_AT = 4.5
+
+export const isHex = v => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)
+
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
+const toHex = parts => '#' + parts
+  .map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0'))
+  .join('')
+
+function luminance(hex) {
+  const [r, g, b] = rgb(hex).map(v => {
+    const c = v / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** WCAG contrast between two colours, 1 to 21. */
+export function contrast(a, b) {
+  const la = luminance(a), lb = luminance(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
+/** The colour `t` of the way from a to b (0 is a, 1 is b). */
+export function mix(a, b, t) {
+  const A = rgb(a), B = rgb(b)
+  return toHex(A.map((v, i) => v + (B[i] - v) * t))
+}
+
+/** White or ink for words on this fill, whichever reads better. */
+export const inkOn = fill => (contrast(WHITE, fill) >= contrast(INK, fill) ? WHITE : INK)
+
+/** The colour darkened until words in it read on `on`. */
+export function textSafe(hex, on = WHITE, target = READS_AT) {
+  let out = hex
+  for (let t = 0; contrast(out, on) < target && t < 1; t += 0.04) out = mix(hex, '#000000', t + 0.04)
+  return out
+}
+
+/** "H S% L%", the form the colour variables in index.css are kept in. */
+export function hexToHsl(hex) {
+  if (!isHex(hex)) return null
+  const [r, g, b] = rgb(hex).map(v => v / 255)
+  const max = Math.max(r, g, b), min = Math.min(r, g, b)
+  const delta = max - min
+  const l = (max + min) / 2
+  let h = 0, s = 0
+  if (delta > 0) {
+    s = delta / (1 - Math.abs(2 * l - 1))
+    if (max === r) h = ((g - b) / delta) % 6
+    else if (max === g) h = (b - r) / delta + 2
+    else h = (r - g) / delta + 4
+    h = Math.round(h * 60)
+    if (h < 0) h += 360
+  }
+  return `${h} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`
+}
+
+/**
+ * What the office draws from a group's theme colour, as #rrggbb:
+ *   fill, onFill   the one filled button and the words on it
+ *   ink            the theme colour as words, and the focus ring
+ *   ground         behind the page: a light grey with a little of the theme in it
+ *   tile           behind things that belong together: the ground, lighter
+ *   line           lines inside a tile
+ */
+export function officeColours(theme) {
+  const fill = isHex(theme) ? theme : '#630812'
+  const dark = textSafe(fill)
+  const ground = mix(GROUND, dark, 0.05)
+  const ink = textSafe(dark, ground)      // reads on the ground, so on a tile and on white too
+  return {
+    fill,
+    onFill: inkOn(fill),
+    ink,
+    ground,
+    tile: mix(ground, WHITE, 0.38),
+    line: mix(ground, ink, 0.07),
+  }
+}

@@ -483,7 +483,7 @@ export default function EmailDesigner({ canManage }) {
       ) : wide ? (
         <div ref={body} className="flex-1 min-h-0 flex">
           <div className="shrink-0 overflow-y-auto border-r bg-page" style={{ width: listWidth }}>{edit}</div>
-          <div className="flex-1 min-w-0 overflow-y-auto bg-page">{preview}</div>
+          <div className="flex-1 min-w-0 overflow-y-auto bg-ground">{preview}</div>
         </div>
       ) : (
         <div ref={body} className="flex-1 min-h-0 overflow-y-auto bg-page">{pane === 'edit' ? edit : preview}</div>

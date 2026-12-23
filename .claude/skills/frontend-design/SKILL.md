@@ -42,8 +42,10 @@ the distinctive choices come from. Some rules hold here too:
 - the till, kitchen screens and the installer app;
 - the staff side of the device apps.
 
-Here CLAUDE.md's Standard Design Rules are the brief, already decided: touch-first, grey page,
-white cards and accent card headers. Don't bring in a new palette, typeface or layout language.
+Here the brief is already decided: CLAUDE.md's Standard Design Rules (touch-first, no browser
+pop-ups, explicit saves), and for the admin portal's office pages `docs/OFFICE_UI.md` (Counter: the
+rail, the where bar, the white tray, tiles, big plain controls, a host's words), with its kit. Don't
+bring in a new palette, typeface or layout language.
 The sections on writing, restraint and checking your own work still apply.
 
 **Check it in a real browser.** Use `macaroonie-browser-check` for screenshots at 1280 and

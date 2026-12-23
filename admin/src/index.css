@@ -1,3 +1,22 @@
+/* Figtree (SIL Open Font License, assets/fonts/Figtree-OFL.txt), the office's
+   typeface: served by the app, fetched only by a page that uses it. */
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('./assets/fonts/figtree-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('./assets/fonts/figtree-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -97,4 +116,85 @@
      and the whole app moved off screen, leaving a blank page. Pinning them to
      the top left of their containing block keeps them on screen. */
   .sr-only { top: 0; left: 0; }
+}
+
+/* ── The office's look: Counter (docs/OFFICE_UI.md, section 6) ─────────────
+   On while AppShell is on the page: it puts data-office on <html>, so windows
+   drawn straight into <body> (portals) get it too, and takes it off as it
+   goes. The phone app, the installer and the sign-in pages never have it and
+   keep the values above and in tailwind.config.js. */
+:root[data-office] {
+  /* From the group's theme colour (lib/officeColours.js, written onto <html>
+     by SettingsContext); the fallbacks are the default theme's. */
+  --ground:           var(--office-ground, 315 9% 91%);
+  --page:             0 0% 100%;
+  --muted:            var(--office-tile, 300 7% 95%);
+  --accent:           var(--office-ground, 315 9% 91%);
+  --border:           var(--office-line, 320 8% 86%);
+  --primary-ink:      var(--office-ink, 353 85% 21%);
+  --on-primary:       var(--office-on-fill, 0 0% 100%);
+
+  --foreground:        213 17% 13%;
+  --accent-foreground: 213 17% 13%;
+  --muted-foreground:  212 9% 34%;
+  --destructive:       3 71% 41%;
+
+  --text-xs: 0.8125rem;   --text-xs-line: 1.125rem;
+  --text-sm: 0.9375rem;   --text-sm-line: 1.375rem;
+  --text-base: 1.0625rem; --text-base-line: 1.5rem;
+  --text-lg: 1.25rem;     --text-lg-line: 1.625rem;
+  --weight-medium: 600;
+  --weight-semibold: 700;
+
+  --radius:     0.875rem;
+  --radius-box: 0.5rem;
+  --radius-xl:  1.25rem;
+  --radius-2xl: 1.5rem;
+
+  /* Late, due and done: fixed, because a group's own colour may be red or green. */
+  --late-50: 253 240 238;  --late-100: 251 233 231; --late-200: 243 200 195; --late-300: 230 155 148; --late-400: 212 100 92;
+  --late-500: 196 62 53;   --late-600: 179 38 30;   --late-700: 155 30 23;   --late-800: 130 24 18;   --late-900: 105 20 15;
+  --due-50: 253 246 227;   --due-100: 252 239 207;  --due-200: 243 220 164;  --due-300: 230 194 114;  --due-400: 209 155 44;
+  --due-500: 168 108 0;    --due-600: 143 90 0;     --due-700: 122 77 0;     --due-800: 101 63 0;     --due-900: 80 50 0;
+  --done-50: 238 248 241;  --done-100: 223 243 230; --done-200: 185 226 200; --done-300: 134 199 159; --done-400: 77 163 116;
+  --done-500: 42 131 82;   --done-600: 31 115 69;   --done-700: 23 101 58;   --done-800: 18 82 47;    --done-900: 14 64 38;
+
+  font-family: 'Figtree', ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* No type under 13 px. */
+:root[data-office] :is(.text-\[9px\], .text-\[10px\], .text-\[11px\], .text-\[12px\]) { font-size: 0.8125rem; }
+
+/* A card with a heading row is a tile: things that belong together, with no
+   line round them and no band across the top. A window stays white. */
+:root[data-office] .border:has(> .section-head):not([role="dialog"], .shadow-xl, .shadow-2xl) {
+  background-color: hsl(var(--muted));
+  border-color: transparent;
+}
+:root[data-office] .section-head { background: transparent; border-bottom: 0; }
+/* The heading sits close to what it heads, unless it is all there is (a card
+   folded shut) or it is the button that opens the card. */
+:root[data-office] .section-head:not(button, :last-child) { padding-bottom: 0.25rem; }
+/* A row of column titles stays small, with a line under it. */
+:root[data-office] .section-head:is(.grid, .text-xs) { border-bottom: 1px solid hsl(var(--border)); padding-bottom: 0.5rem; }
+/* A column that stays put as a table scrolls takes its tile's colour. */
+:root[data-office] .border:has(> .section-head) :is(th, td, thead).sticky.bg-background { background-color: hsl(var(--muted)); }
+:root[data-office] .section-head:is(.font-semibold, .font-medium):not(.text-xs),
+:root[data-office] .section-head :is(h1, h2, h3, h4) {
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+/* A field reads as a place to type. 16 px also stops an iPad zooming into it. */
+:root[data-office] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) { font-size: 1rem; }
+:root[data-office] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea).border { border-width: 2px; border-color: hsl(212 12% 78%); }
+
+/* The keyboard's place, on everything that takes it. */
+:root[data-office] :focus-visible { outline: 3px solid hsl(var(--primary-ink)); outline-offset: 2px; }
+:root[data-office] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):focus-visible {
+  outline-offset: -1px;
+  box-shadow: none;
 }

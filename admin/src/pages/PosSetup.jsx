@@ -104,7 +104,7 @@ export default function PosSetup() {
           {(isLoading || venuesLoading) && <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>}
           {setup && !canManage && !tab.readOnly && <ReadOnlyNotice what="the store tech setup" />}
           {setup && (
-            <ReadOnlyFieldset disabled={!canManage && !tab.readOnly}>
+            <ReadOnlyFieldset disabled={!canManage && !tab.readOnly} className="space-y-4">
               {tab.render({ venueId, setup, canManage })}
             </ReadOnlyFieldset>
           )}

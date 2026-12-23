@@ -219,20 +219,27 @@ export function Section() {
         <Mono>SectionCard</Mono> header/footer bars) never repaints the app's own hover
         surfaces.
       </P>
-      <H3>Page colours and card headers (admin/src/index.css)</H3>
+      <H3>The look: the office, and everything else (admin/src/index.css)</H3>
       <P>
-        The admin uses the Rota dashboard's look everywhere: a light grey page canvas,
-        white cards, and an accent header bar on each card. The pieces:
+        Two looks share one stylesheet. The office (AppShell) has Counter, the design in{' '}
+        <Mono>docs/OFFICE_UI.md</Mono>; the phone app, the installer and the sign-in pages keep the
+        look before it (a grey page, white cards, an accent band on each card). AppShell sets{' '}
+        <Mono>data-office</Mono> on <Mono>&lt;html&gt;</Mono> in a layout effect and removes it when it
+        unmounts, so portals into <Mono>&lt;body&gt;</Mono> are covered and a move to{' '}
+        <Mono>/mobile</Mono> drops the look. Pages write the same classes for both.
       </P>
       <DataTable
         head={['Piece', 'What it does']}
         rows={[
-          ['--page / bg-page', 'The grey canvas (220 16% 95%). Set on body, AppShell\'s and MobileShell\'s root, TenantGate and the H&S / Cash / Rota dashboard root.'],
-          ['--background / bg-background', 'White surfaces: cards, page title bars, sidebar, modals, and the list-and-detail workspaces (Bookings, Timeline, Customers, Cash Recon\'s week grid).'],
-          ['--border, --muted, --muted-foreground, --accent', 'Darker than before (border 86%, muted 94%, muted text 40%, hover 92%) so lines, fills and secondary text read on both white and grey.'],
-          ['.border:where(...) rule', 'Any element with the plain border class and no bg-* class gets a white background (one-class specificity, in @layer components): lists, table frames, inputs and outlined buttons turn white on the grey page with no per-page edits. bg-* utilities and hover:/disabled: variants still win. An element that must stay see-through over a coloured parent sets bg-transparent.'],
-          ['.section-head', 'The card header bar: --site-accent-soft background and a 2px --site-accent bottom border (the tenant\'s website accent, default pink). Used by every shared SectionCard / Card / Section component, dashboard widget and Overview tile header, the Rota page panels and Cash Recon\'s SectionCard. Don\'t combine it with border-b (that resets the border width to 1px).'],
-          ['bg-card', 'Mapped to --background in tailwind.config.js (it was used but never defined).'],
+          ['tailwind.config.js', 'Reads the type sizes (xs to lg), the medium and semibold weights, the corners, text-primary, the words on bg-primary and the red, amber, green and emerald families from CSS variables, each with the old value as its fallback. Nothing but :root[data-office] sets them.'],
+          ['--page / bg-page', 'A page\'s canvas: white in the office (the tray), grey (220 16% 95%) elsewhere.'],
+          ['--ground / bg-ground', 'What the tray lies on, and what a designer (kiosk, kitchen screen, voucher, email) shows its preview on. Falls back to --page.'],
+          ['--background / bg-background', 'White surfaces: cards, page title bars, windows, fields.'],
+          ['.border:where(...) rule', 'Any element with the plain border class and no bg-* class gets a white background. bg-* utilities and hover:/disabled: variants still win. An element that must stay see-through over a coloured parent sets bg-transparent.'],
+          ['.section-head', 'A card\'s heading row. In the office the card that holds it (.border:has(> .section-head), windows left out) is a tile: tinted, no line, no band, its heading 18 px bold; with text-xs or grid it is a row of column titles and stays small. Elsewhere: --site-accent-soft with a 2px --site-accent line. Don\'t combine it with border-b.'],
+          ['lib/officeColours.js', 'officeColours(theme): the fill and the words on it, the theme colour darkened until it reads on the ground (text-primary and the focus ring), the ground, the tile and its lines. SettingsContext.applyTheme() writes them as --office-*. No React: api/test/core-office-colours.test.mjs holds the contrast rules.'],
+          ['Late, due, done', '--late-*, --due-*, --done-* in index.css, drawn through the red, amber and green / emerald families. Fixed, since a group\'s own colour may be red or green.'],
+          ['Figtree', 'assets/fonts/, SIL OFL (Figtree-OFL.txt beside it), latin and latin-ext files with unicode ranges. A browser fetches it only for a page that uses it; the service worker precaches both files (30 KB).'],
         ]}
       />
       <H3>Page records: one file per area</H3>
