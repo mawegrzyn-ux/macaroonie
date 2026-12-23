@@ -129,7 +129,7 @@ export const subjects = [
     links: { fridge: one('safety.fridges', 'equipment_id', { label: 'Fridge or freezer' }) },
     list: ['date', 'recorded_at', 'venue.name', 'fridge.name', 'check_time', 'temperature', 'in_range', 'corrective_action'],
     sort: [{ by: 'recorded_at', dir: 'desc' }],
-    skip: ['is_generated', 'created_at'],
+    skip: ['is_generated', 'created_at', 'mark_corrected_at'],
   }),
 
   subject({
@@ -178,7 +178,7 @@ export const subjects = [
     links: { station: one('safety.hold_stations', 'station_id', { label: 'Hold station' }) },
     list: ['date', 'recorded_at', 'venue.name', 'station.name', 'check_time', 'temperature', 'in_range', 'corrective_action'],
     sort: [{ by: 'recorded_at', dir: 'desc' }],
-    skip: ['is_generated', 'created_at'],
+    skip: ['is_generated', 'created_at', 'mark_corrected_at'],
   }),
 
   subject({
