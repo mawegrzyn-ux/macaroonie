@@ -483,13 +483,17 @@ export function Section() {
         Nor is the <strong>emergency banner</strong>: it shows on staging and on the live site the moment you
         save it, and goes the moment you switch it off. It is never counted as waiting to publish, and a
         roll back from History leaves it as it is.
-        The <strong>Staging</strong> button next to it opens your staging site in a new tab, so you can check
-        your edits before publishing (it appears once your site has an address under Domain).
+        The <strong>Staging</strong> button next to it opens the staging window: your staging address to copy,{' '}
+        <strong>Open staging</strong> to check your edits in a new tab before publishing, and the staging
+        password (see Staging password below). Staging gets its address once your site has one under Domain.
       </P>
       <P>
-        Tap Publish to open the publish window. It has three tabs. <strong>Publish</strong> has your staging
-        link to copy or open, what would change, <strong>Publish now</strong>, and a publish scheduled for
-        later (or cancel one). It also says when the live site was last published, by whom and how: <em>Last published
+        Tap Publish to open the publish window. It has five tabs. <strong>Publish</strong> is the summary:{' '}
+        <em>You have 4 changes to publish</em> with <strong>See changes</strong>, what the check found
+        (<em>Check: 1 problem to fix, 2 warnings to look at</em>) with <strong>See check</strong>, then{' '}
+        <strong>Publish now</strong>, or a time and <strong>Schedule</strong> to publish later (or cancel one
+        already scheduled). <strong>Changes</strong> lists what would change, and <strong>Check</strong> the
+        check before publishing (both below); each tab shows its count. The Publish tab also says when the live site was last published, by whom and how: <em>Last published
         6 Dec 2026, 14:05 · Published now by Sam</em>, <em>Scheduled by Sam</em> for a scheduled publish,{' '}
         <em>Pepper, for Sam</em> when Pepper published it for Sam, or <em>Put live now by Sam</em> for an
         earlier version put back live. When staging already matches the live site, Publish now says{' '}
@@ -501,7 +505,7 @@ export function Section() {
         the site is switched off, the publish window reminds you that visitors see a 404 page.
       </P>
       <P>
-        Each changed page in the list (the home page, a page or pop-up, a location&apos;s page) has{' '}
+        Each changed page in the Changes tab (the home page, a page or pop-up, a location&apos;s page) has{' '}
         <strong>Show changes</strong>: the blocks on that page that publishing would add, remove, change or
         move, by name, for example <em>Hero changed</em>, <em>&quot;Summer offer&quot; (Image) added</em>,{' '}
         <em>Opening hours moved up</em> or <em>FAQ moved into Columns</em>. Which setting changed inside a
@@ -516,14 +520,14 @@ export function Section() {
         the version marked <em>Live</em>: staging&apos;s pages, pop-ups and design go back to what your live site
         shows now. What a roll back keeps (see Publish history below) stays as staging has it, so a brand or
         theme change you haven&apos;t published stays waiting unless you also tick <strong>Bring back the brand
-        and theme too</strong>. The Publish button, with its History and Preview links tabs, is there only for
+        and theme too</strong>. The Publish and Staging buttons, and their windows, are there only for
         people with Manage on Website.
       </P>
 
       <H3>The check before publishing</H3>
       <P>
-        Each time you open the publish window, it checks what is about to go live and lists what it
-        finds, each with <strong>Go to block</strong> (the page builder opens on that page with the block
+        Each time you open the publish window, it checks what is about to go live. The Publish tab says
+        how many problems and warnings it found, and the <strong>Check</strong> tab lists them, each with <strong>Go to block</strong> (the page builder opens on that page with the block
         selected and its settings open) or <strong>Go to page</strong>.{' '}
         <strong>Check again</strong> runs it again after you fix something in another tab.
       </P>
@@ -541,8 +545,9 @@ export function Section() {
         pages below).
       </P>
       <P>
-        While there are problems to fix, <strong>Publish now</strong> and <strong>Schedule</strong> wait
-        until you tick <strong>Publish anyway: I know about these problems</strong>. Things to look at
+        While there are problems to fix, <strong>Publish now</strong> and <strong>Schedule</strong> wait,
+        and the Publish tab says so with <strong>Go to Check</strong>, until you fix them or tick{' '}
+        <strong>Publish anyway: I know about these problems</strong> in the Check tab. Things to look at
         never stop a publish. Hidden blocks aren&apos;t checked, since your site doesn&apos;t show them. A
         publish you schedule is checked when you schedule it, not again when it goes live. If the check
         itself can&apos;t run, the window says so and publishing still works. Asking Pepper to publish
@@ -638,14 +643,15 @@ export function Section() {
       <H3>Staging password</H3>
       <P>
         Your staging site is hidden from search engines, but anyone who has its link can open it. To keep it
-        private, open the publish window and under <strong>Staging</strong> tap <strong>Add a password</strong>,
+        private, tap the <strong>Staging</strong> button beside Publish, then <strong>Add a password</strong>,
         type one (at least 6 characters) and tap <strong>Save password</strong>. From then on, visitors to your
         staging address see a page asking for the password; once they enter it, their browser remembers it for 30
         days. Send the password to whoever needs to see the preview (your designer, the owner, a manager).
       </P>
       <P>
-        You don&apos;t need to type it yourself: the <strong>Staging</strong> button and <strong>Open staging</strong>{' '}
-        in the publish window take you straight in (the Staging button shows a small lock while a password is set).
+        You don&apos;t need to type it yourself: <strong>Open staging</strong> in the staging window and{' '}
+        <strong>View staging</strong> in the publish window&apos;s Changes tab take you straight in (the Staging
+        button shows a small lock while a password is set).
         <strong> Change password</strong> signs everyone out of staging, so they need the new one.{' '}
         <strong>Remove password</strong> (asks you to confirm) opens staging to anyone with the link again. Only
         owners and admins can set, change or remove it. Your live site never asks for a password.
