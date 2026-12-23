@@ -382,7 +382,7 @@ test('7: Pepper refuses past a limit and books it with override_limits; change_b
   assert.deepEqual(yes.card.warnings, ['12:30 is blocked in the schedule'])
   // A free table at the time: the card names the table the hold takes, never the Unallocated row.
   const placeLine = card => card.lines.find(l => l.startsWith('Table: '))
-  const unallocLine = card => card.lines.some(l => /Unallocated/.test(l))
+  const unallocLine = card => card.lines.some(l => /No table yet/.test(l))
   assert.ok(placeLine(yes.card) && !unallocLine(yes.card), yes.card.lines.join(' | '))
   await confirm(yes.card.id)
   const [blocked] = await sql`SELECT b.*, t.label FROM bookings b JOIN tables t ON t.id = b.table_id WHERE b.venue_id = ${BL.id} AND b.guest_name = 'Zql Pepper Blocked'`
@@ -599,7 +599,7 @@ test('11: 165: the tick sends the change, the reminder follows the move, a new e
 
 // ── 12 customer links ───────────────────────────────────────
 
-test('12: 166: a staff booking links its customer by email, or by a phone one customer has; never a guest booking by phone', async () => {
+test('12: 166, 747: a staff booking links its customer by email, or by phone, made when nobody has it; never a guest booking by phone', async () => {
   const CU = await venue('Customers')
   const d5 = CU.day(5), d3 = CU.day(3)
   const customerOf = async id => (await row(id)).customer_id
@@ -639,14 +639,15 @@ test('12: 166: a staff booking links its customer by email, or by a phone one cu
   const [phc] = await sql`SELECT phone FROM customers WHERE id = ${phId}`
   assert.equal(phc.phone, '+44 7700 900461')
 
-  // No link: two customers with the number, 6 digits, an anonymised match.
+  // No link: two customers with the number, 6 digits. Nobody with it (an anonymised one doesn't count): a new customer (747).
   await linked((await book(CU, { date: d5, time: '13:45', guest_name: 'Zql Dup One', guest_email: 'dup1@zql.test', guest_phone: '+44 7700 900462' })).id)
   await linked((await book(CU, { date: d5, time: '14:00', guest_name: 'Zql Dup Two', guest_email: 'dup2@zql.test', guest_phone: '07700 900462' })).id)
   await none((await book(CU, { date: d5, time: '12:00', guest_name: 'Zql Which', guest_phone: '07700 900462' })).id)
   await none((await book(CU, { date: d5, time: '12:00', guest_name: 'Zql Short', guest_phone: '900461' })).id)
   const gone = await linked((await book(CU, { date: d5, time: '12:00', guest_name: 'Zql Gone', guest_email: 'gone@zql.test', guest_phone: '+44 7700 900463' })).id)
   await sql`UPDATE customers SET is_anonymised = true WHERE id = ${gone}`
-  await none((await book(CU, { date: d5, time: '12:00', guest_name: 'Zql Ghost', guest_phone: '07700 900463' })).id)
+  const ghost = await linked((await book(CU, { date: d5, time: '12:00', guest_name: 'Zql Ghost', guest_phone: '07700 900463' })).id)
+  assert.notEqual(ghost, gone, 'the person who asked to be forgotten is not found again')
 
   // The widget's booking with no email and the phone: no link (the guest path is unchanged).
   const h = await pub('POST', `/widget-api/venues/${CU.id}/holds`, {

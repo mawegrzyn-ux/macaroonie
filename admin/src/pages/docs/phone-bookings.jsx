@@ -55,7 +55,7 @@ export function Section() {
           ['venueTime(at, tz), venueDay(at, tz)', 'HH:MM and YYYY-MM-DD at the venue.'],
           ['venueToday(tz)', 'Today at the venue (moved here from phone.jsx, which re-exports it).'],
           ['venueHours(at, tz)', 'The venue\'s hour as a number (19.5 for 19:30), for the timeline axes and the now line.'],
-          ['venueInstantIso(date, time, tz)', 'zonedInstant(date, time, zone) as an ISO string: what the drawer\'s time editor, Manual allocation, Walk In and the phone send as starts_at. A time in a clock change\'s gap or repeated hour resolves to one instant (the later of a repeated hour), so the drawer and the phone\'s time editor decide whether the day, time or End changed on the wall-clock text against the booking\'s own, and make an instant only for what changed: an untouched Save sends nothing, also for a booking in the first of the two 01:00 to 02:00 hours in autumn.'],
+          ['venueInstantIso(date, time, tz)', 'zonedInstant(date, time, zone) as an ISO string: what the time editor and New booking send as starts_at. A time in a clock change\'s gap or repeated hour resolves to one instant (the later of a repeated hour), so the drawer and the phone\'s time editor decide whether the day, time or End changed on the wall-clock text against the booking\'s own, and make an instant only for what changed: an untouched Save sends nothing, also for a booking in the first of the two 01:00 to 02:00 hours in autumn.'],
         ]}
       />
       <P>
@@ -152,7 +152,7 @@ export function Section() {
         rows={[
           ['Free times', 'GET /api/bookings/slots?venue_id&date&covers (covers 1 to 99, any day: the staff grid). Times with a free place and no limits are plain chips; with a free place and limits, amber chips with a ! (data-limits) whose row\'s limits fill the box; today\'s list starts 15 minutes before now. A tap on a time holds it: POST /bookings/holds with the slot\'s table_id or combination_id, starts_at = slot_time, covers and guest_name TBC, no email. Book (Book past the limits with lines) confirms: POST /bookings { hold_id, guest_name, guest_email only when typed, guest_phone, covers, guest_notes, status: confirmed }. A new time, day, covers, way or venue, Cancel and leaving delete the hold (DELETE /bookings/holds/:id). An empty list says why, from the rows: no rows is a closed day; rows all begun (today, late) is The booking times today have passed; else no table free. Each points to Choose a table where it helps. staffTimes() (staffGrid.js) splits the rows.'],
           ['Free if others move', 'Rows still ahead with no free place (any reason: no_table, full) whose moves can free a combination (moves set) are listed apart in amber, full width, each with who moves where (movesText(moves): Free if others move: Smith (4) T4 to T6). The first tap asks, naming them again; the second holds with { combination_id: moves.combination_id, move_others: true }. When the hold\'s moved list is not empty, the sheet invalidates the day\'s list and the guest card shows movedText(moved) (Moved for this time: Smith (4) to T6. They stay moved if you cancel.); an empty list (the time had come free since the list) shows only the usual held line.'],
-          ['Choose a table', 'POST /bookings/admin-override { venue_id, date, time (the venue\'s wall clock), covers (1 to 99), table_ids, guest_name, guest_email or null, guest_phone, guest_notes }: Manual allocation. The box holds GET /bookings/limits for the day, time and covers and the picker\'s lines (pickerLines.js); Book waits while they load. TablePicker.jsx: busy tables (busyTables() over useNearbyBookings() for slot_duration_mins) ask a second tap; two or more are joined (comboForTables). The Unallocated chip (the UNALLOCATED sentinel, picked alone) posts table_ids: [], and admin-override makes or uses the venue\'s Unallocated table (BK2 B).'],
+          ['Choose a table', 'POST /bookings/admin-override { venue_id, date, time (the venue\'s wall clock), covers (1 to 99), table_ids, guest_name, guest_email or null, guest_phone, guest_notes }. The box holds GET /bookings/limits for the day, time and covers and the picker\'s lines (pickerLines.js); Book waits while they load. TablePicker.jsx: busy tables (busyTables() over useNearbyBookings() for slot_duration_mins) ask a second tap; two or more are joined (comboForTables). The Unallocated chip (the UNALLOCATED sentinel, picked alone) posts table_ids: [], and admin-override makes or uses the venue\'s Unallocated table (BK2 B).'],
           ['Walk-in', 'POST /bookings/admin-override { ..., date and time: now on the venue\'s clock rounded down to 5 minutes, table_ids, walk_in: true, guest_name only when typed (the server names it Walk In), guest_email: null, guest_phone, status: seated }. The box holds GET /bookings/limits with walk_in=true (closed, blocked, party_size and covers only) and the picker\'s lines. The day and time are read together from one moment (walkInNow()): the Now line and the day\'s busy marks follow the clock every 30 seconds and when the phone wakes, and Seat now reads the moment again at the tap and sends that. Free tables first; busy ones ask a second tap.'],
         ]}
       />
@@ -282,8 +282,9 @@ export function Section() {
         email (<Mono>upsertCustomer()</Mono>, a missing phone kept as it is); with <Mono>relink</Mono>{' '}
         (<Mono>PATCH /:id/guest</Mono>) the customer with that email is linked unchanged, or made from the
         booking when there is none. Without an email: a phone of at least 7 digits links the one
-        non-anonymised customer with the same phone key (the last 10 digits, in SQL on both sides), else
-        null; no customer is made from a phone. Callers: <Mono>POST /</Mono> and{' '}
+        non-anonymised customer with the same phone key (the last 10 digits, in SQL on both sides), makes
+        one when nobody has it (since 23 Dec 2026; not for Walk In or TBC), and answers null when several
+        do. Callers: <Mono>POST /</Mono> and{' '}
         <Mono>POST /admin-override</Mono> after the commit (fire and forget), and{' '}
         <Mono>PATCH /:id/guest</Mono> in its transaction (a new email relinks; a cleared email keeps the
         link; a phone on a booking with no customer and no email links by phone). Guest bookings stay on{' '}
@@ -320,7 +321,7 @@ export function Section() {
         <Mono>walk_in: true</Mono>, which stores the source and, when no <Mono>guest_name</Mono> is sent, the
         name Walk In (<Mono>WALK_IN_NAME</Mono>). admin-override needs a <Mono>guest_name</Mono> or{' '}
         <Mono>walk_in</Mono> (else 400 guest_name Required). Every walk-in button sends it: the phone&apos;s
-        Walk-in, the office New booking&apos;s Walk In and Manual allocation&apos;s Walk In. Screens show the
+        Walk-in and the office New booking&apos;s Walk-in now. Screens show the
         Walk-in chip from the source (<Mono>walkIn.jsx</Mono>), never from the name: a guest may be called
         Walk In, and a walk-in may be renamed and stays one. Reports: the Booked through field&apos;s choice{' '}
         <Mono>walk_in</Mono> reads Walked in. No migration: walk-ins made before are not marked.
@@ -335,48 +336,31 @@ export function Section() {
         by <Mono>placeNames()</Mono>). A <Mono>.catch()</Mono> on <Mono>withTenant()</Mono> keeps a{' '}
         <Mono>DryRun</Mono> and throws anything else, and the route answers its answer: everything is rolled
         back, and nothing is broadcast, queued (no email, no reminder) or written. A refusal answers as the
-        real call would. The phone&apos;s Table editor runs it on each pick of one table; the drawer does
-        not yet. Its Save sends the listed ids as <Mono>expect_displaced</Mono>: a real run whose plan moves
+        real call would. The Table editor (office and phone) runs it on each pick of one table. Its Save sends the listed ids as <Mono>expect_displaced</Mono>: a real run whose plan moves
         any other set of bookings answers 409 <Mono>moves_changed</Mono> (&quot;Who is in the way has
         changed: check who moves and save again&quot;), and the editor runs the dry run again.
       </P>
 
-      <H3>The office New booking (NewBookingModal.jsx)</H3>
+      <H3>Shared with the office</H3>
       <P>
-        The slot step reads the staff grid (<Mono>[&apos;staff-slots&apos;, venue, date, covers]</Mono>, BK2 B,
-        R12) and offers, through <Mono>staffTimes()</Mono>, free times (grid tiles), Past the usual limits
-        (amber tiles with a !) and Free if others move (full-width rows naming who moves). The slot
-        step&apos;s box is the chosen row&apos;s own <Mono>limits</Mono> (no request); the guest step keeps{' '}
-        <Mono>GET /bookings/limits</Mono> with <Mono>hold_id</Mono>. Party size is 1 to 99: the 1 to 8
-        buttons and <Mono>CoversInput</Mono> (its keypad below, <Mono>keypadBelow</Mono>). Continue holds
-        the row&apos;s table or combination, or for a moves row its combination with{' '}
-        <Mono>move_others: true</Mono>; the guest step then shows <Mono>movedText(moved)</Mono> (each step opens scrolled to its top, <Mono>bodyRef</Mono>). A refused
-        hold, confirm or admin-override shows its message in red under the buttons (
-        <Mono>nbm-error</Mono>), and a 409 on the hold or the confirm reloads the times; picking a time or
-        holding again clears the last refusal (<Mono>clearRefusals()</Mono>). Walk In holds and confirms at
-        once with <Mono>walk_in: true</Mono>. On a moves row the walk-in&apos;s hold moves the others too: on
-        success the modal stays open on a done step (<Mono>nbm-done</Mono>: the covers and{' '}
-        <Mono>movedText()</Mono>, Done or closing calls <Mono>onCreated</Mono>), and the form sheet&apos;s saved
-        line adds who moved; when the confirm is refused, the walk-in&apos;s hold is deleted and who it moved
-        stays listed under the buttons (BK2 B review). The old client displace path (<Mono>displaceAlloc</Mono>,{' '}
-        <Mono>confirmDisplaceMutation</Mono>, the public <Mono>/venues/:id/slots</Mono> read) is gone.
-        Manual allocation is unchanged (its own table list with Booked marks).
+        The sheet&apos;s editors (<Mono>editors.jsx</Mono>), New booking&apos;s engine
+        (<Mono>useNewBooking.js</Mono>), the table picker and the words about a booking
+        (<Mono>bookingText.js</Mono>) are the office&apos;s too, since 23 Dec 2026: see Office bookings.
       </P>
 
-      <H3>Asking first (AskFirst.jsx)</H3>
+      <H3>Asking first</H3>
       <P>
-        Three office controls do damage at one tap and ask first, in the page. When to ask and in what
+        Office controls that do damage at one tap ask first, in the page. When to ask and in what
         words is a pure rule that answers <Mono>{'{ title, text, yes, no }'}</Mono> or null (go at one tap);
-        <Mono>components/bookings/AskFirst.jsx</Mono> draws it and ignores taps in its first 400 ms, since it
+        the kit&apos;s <Mono>Ask</Mono> draws it and ignores taps in its first 400 ms, since it
         can open under the finger that asked. The API is unchanged and takes each at once.
       </P>
       <DataTable
         head={['Rule', 'Asks', 'Where']}
         rows={[
-          ['walkInAsk({ date, time, startMs, today, nowMs }) in walkInAsk.js', 'Walk In for a time more than 30 minutes (WALK_IN_NOW_MINS) from now, either way', 'NewBookingModal: the slot step and Manual allocation'],
-          ['statusAsk(booking, next) in statuses.js', 'Cancelled only. PATCH /bookings/:id/status then queues the cancellation email (none with no guest_email), frees the table, cancels an open deposit request and refunds nothing', 'BookingDrawer (the Bookings page, the Timeline, Pepper\'s booking form) and the Bookings list\'s row menu. The phone has its own second tap for Cancelled and No show'],
+          ['statusAsk(booking, next) in statuses.js', 'Cancelled only. PATCH /bookings/:id/status then queues the cancellation email (none with no guest_email), frees the table, cancels an open deposit request and refunds nothing', 'BookingDrawer (the Bookings page, the Timeline, Pepper\'s booking form). The phone has its own second tap for Cancelled and No show'],
           ['dayOffAsk({ day, dow, isOpen, exceptions, today }) in scheduleAsk.js', 'Switching a weekday off (PUT /venues/:id/schedule/template/:dow). Names an exception that keeps the day open', 'Schedule: DayCard'],
-          ['exceptionDayAsk({ day, template, name }) in scheduleAsk.js', 'Switching an exception\'s open day off (a closed exception day does not fall back to the weekly template), and giving a day that has no template its own (with no sitting yet it has no times). Off with no sitting, or on with sittings, is one tap', 'Schedule: ExceptionDayCard'],
+          ['exceptionDayAsk({ day, template, name }) in scheduleAsk.js', 'Switching an exception\'s open day off (a closed exception day does not fall back to the weekly template), and giving a day that has no template its own (with no sitting yet it has no times). Off with no sitting, or on with sittings, is one tap', 'Schedule: SpecialDayHours'],
         ]}
       />
       <P>Test: <Mono>api/test/bookings-one-tap.test.mjs</Mono> (the rules, and that their words are what the server does).</P>
@@ -393,7 +377,8 @@ export function Section() {
         <Mono>{'${body.guest_email ?? null}'}</Mono> (postgres.js throws on an undefined parameter); the confirm
         takes the body&apos;s email when the key is sent (blank clears the hold&apos;s) and the hold&apos;s otherwise.{' '}
         <Mono>upsertCustomer()</Mono> returns null without an email, so a no-email booking makes no customer
-        (since BK2 a staff booking with a phone can link an existing customer: <Mono>linkCustomer()</Mono>).
+        by itself. A staff booking with a phone goes through <Mono>linkCustomer()</Mono>: the one customer with
+        that number, or a new one when nobody has it (23 Dec 2026).
         The phone sheet and the drawer show No email. Pepper&apos;s <Mono>create_booking</Mono> sends{' '}
         <Mono>{'input.guest_email ?? null'}</Mono>; <Mono>PLACEHOLDER_EMAILS</Mono> and <Mono>realEmail()</Mono> are
         gone. Who gets emails: see Email System.

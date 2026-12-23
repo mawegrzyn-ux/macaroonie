@@ -36,7 +36,7 @@ export const STATUS_LABELS = {
   pending_payment: 'Pending payment',
   arrived:         'Arrived',
   seated:          'Seated',
-  checked_out:     'Checked out',
+  checked_out:     'Left',
   cancelled:       'Cancelled',
   no_show:         'No show',
 }

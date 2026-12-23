@@ -206,7 +206,7 @@ export function homeSays(d) {
   const day = d.day.replace(/,/g, '').replace(/ \d{4}$/, '')
   const n = when => (d.tasks || []).filter(t => t.group === when).length
   const late = n('late'), now = n('now')
-  const waits = late && now ? late + ' late and ' + now + ' due now.' : late ? late + (late === 1 ? ' task is late.' : ' tasks are late.')
+  const waits = late && now ? late + (late === 1 ? ' task is late and ' : ' tasks are late and ') + now + (now === 1 ? ' is due now.' : ' are due now.') : late ? late + (late === 1 ? ' task is late.' : ' tasks are late.')
     : now ? now + (now === 1 ? ' task is due now.' : ' tasks are due now.') : 'Nothing is waiting for you.'
   return day + ', ' + d.now + '. ' + waits
 }

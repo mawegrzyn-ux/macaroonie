@@ -10,9 +10,10 @@
 // the device's zone. A missing or unknown zone is shown as UTC.
 //
 // Built on the shared rules in shared/localInfo.js (localDateTime(),
-// zonedInstant()), which the local info captures use for the same job.
+// zonedInstant()), which the local info captures use for the same job, by its
+// path and not the alias: api/test reads this file.
 
-import { localDateTime, zonedInstant } from '@shared/localInfo.js'
+import { localDateTime, zonedInstant } from '../../../../shared/localInfo.js'
 
 const known = new Map()
 
@@ -58,4 +59,26 @@ export function venueHours(at, tz) {
 /** The instant a venue day and wall time happen, as an ISO string for the API. */
 export function venueInstantIso(date, time, tz) {
   return zonedInstant(date, String(time).slice(0, 5), safeZone(tz)).toISOString()
+}
+
+// ── A new booking's time (useNewBooking.js) ──
+
+const hhmm = mins => String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0')
+const minutesOf = (at, tz) => { const [h, m] = venueTime(at, tz).split(':').map(Number); return h * 60 + m }
+
+/** The next quarter hour on the venue's clock ('' past the last one of the day). */
+export function nextQuarter(tz, now = new Date()) {
+  const q = (Math.floor(minutesOf(now, tz) / 15) + 1) * 15
+  return q < 24 * 60 ? hhmm(q) : ''
+}
+
+/**
+ * A walk-in's moment: the venue's day and its clock rounded down to 5
+ * minutes, both read from the same instant (so a window open over midnight
+ * never pairs the new day with the old time).
+ */
+export function walkInNow(tz, now = new Date()) {
+  const c = venueClock(now, tz)
+  const [h, m] = c.time.split(':').map(Number)
+  return { day: c.date, time: hhmm(Math.floor((h * 60 + m) / 5) * 5) }
 }

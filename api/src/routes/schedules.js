@@ -24,7 +24,9 @@
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requirePermission } from '../middleware/auth.js'
+import { requireAuth, requirePermission, permissionLevel } from '../middleware/auth.js'
+import { permissionAtLeast } from '../config/modules.js'
+import { broadcast } from '../config/ws.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
 
@@ -79,6 +81,13 @@ export default async function schedulesRoutes(app) {
   app.addHook('preHandler', requireAuth)
   // The venue in the URL must be the caller's tenant's (middleware/venue.js).
   app.addHook('preHandler', requireOwnVenue('venueId'))
+  // A change tells the open Timeline and Bookings pages (useRealtimeBookings.js):
+  // one left open drew a closed day as open until it was reloaded. Named booking.*
+  // so that it goes to the venue's bookings room (config/ws.js staffRoom()).
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.method === 'GET' || reply.statusCode >= 300 || !req.params?.venueId) return
+    broadcast(req.params.venueId, { type: 'booking.hours', data: { venue_id: req.params.venueId } })
+  })
 
   // ── GET full schedule for a venue ────────────────────────
   // Returns all 7 day templates + their sittings + caps in one shot.
@@ -122,6 +131,8 @@ export default async function schedulesRoutes(app) {
   //   1. schedule_exceptions  2. schedule_date_overrides  3. venue_schedule_templates
   // Used by the Timeline to draw accurate grey strips based on exact sitting
   // open/close times, independent of slot_duration_mins constraints.
+  // `closed` says why a day has none: { by: 'exception', name }, { by: 'date' }
+  // or { by: 'week' }; null while the day has sittings.
   app.get('/:venueId/schedule/sittings-for-date', async (req) => {
     const { venueId } = req.params
     const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.query.date)
@@ -131,7 +142,7 @@ export default async function schedulesRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       // Priority 1: named schedule exception
       const [exception] = await tx`
-        SELECT id, is_closed
+        SELECT id, is_closed, name
           FROM schedule_exceptions
          WHERE venue_id  = ${venueId}
            AND ${date}::date BETWEEN date_from AND date_to
@@ -140,7 +151,8 @@ export default async function schedulesRoutes(app) {
       `
 
       if (exception) {
-        if (exception.is_closed) return { sittings: [] }
+        const closed = { by: 'exception', name: exception.name }
+        if (exception.is_closed) return { sittings: [], closed }
 
         const [excTemplate] = await tx`
           SELECT id, is_open
@@ -150,14 +162,14 @@ export default async function schedulesRoutes(app) {
         `
 
         if (excTemplate) {
-          if (!excTemplate.is_open) return { sittings: [] }
+          if (!excTemplate.is_open) return { sittings: [], closed }
           const sittings = await tx`
             SELECT opens_at, closes_at, doors_close_time, name
               FROM exception_sittings
              WHERE template_id = ${excTemplate.id}
              ORDER BY opens_at
           `
-          return { sittings }
+          return { sittings, closed: sittings.length ? null : closed }
         }
         // Exception found but no DOW template — fall through to override / weekly
       }
@@ -171,14 +183,14 @@ export default async function schedulesRoutes(app) {
       `
 
       if (override) {
-        if (!override.is_open) return { sittings: [] }
+        if (!override.is_open) return { sittings: [], closed: { by: 'date' } }
         const sittings = await tx`
           SELECT opens_at, closes_at, doors_close_time, name
             FROM override_sittings
            WHERE override_id = ${override.id}
            ORDER BY opens_at
         `
-        return { sittings }
+        return { sittings, closed: sittings.length ? null : { by: 'date' } }
       }
 
       // Priority 3: weekly template
@@ -189,7 +201,7 @@ export default async function schedulesRoutes(app) {
            AND day_of_week = ${dow}
       `
 
-      if (!template || !template.is_open) return { sittings: [] }
+      if (!template || !template.is_open) return { sittings: [], closed: { by: 'week' } }
 
       const sittings = await tx`
         SELECT opens_at, closes_at, doors_close_time, name
@@ -197,7 +209,7 @@ export default async function schedulesRoutes(app) {
          WHERE template_id = ${template.id}
          ORDER BY opens_at
       `
-      return { sittings }
+      return { sittings, closed: sittings.length ? null : { by: 'week' } }
     })
   })
 
@@ -357,10 +369,10 @@ export default async function schedulesRoutes(app) {
         const [newS] = await tx`
           INSERT INTO venue_sittings
             (template_id, venue_id, tenant_id, opens_at, closes_at, default_max_covers, sort_order,
-             doors_close_time)
+             doors_close_time, name)
           VALUES
             (${tgtTmpl.id}, ${venueId}, ${req.tenantId}, ${s.opens_at}, ${s.closes_at},
-             ${s.default_max_covers}, ${s.sort_order}, ${s.doors_close_time ?? null})
+             ${s.default_max_covers}, ${s.sort_order}, ${s.doors_close_time ?? null}, ${s.name ?? null})
           RETURNING id
         `
         const caps = await tx`SELECT slot_time, max_covers FROM sitting_slot_caps WHERE sitting_id = ${s.id}`
@@ -572,7 +584,11 @@ export default async function schedulesRoutes(app) {
   // rule 9; outstanding 499: the cards drew "01T00:00:00.000Z/03/2027").
   // ── GET /venues/:venueId/schedule/exceptions ──────────────
   // Returns all exceptions fully nested: day_templates → sittings → caps.
+  // `taken`, on a closure that isn't over, for someone who can see bookings:
+  // the bookings still on its dates ({ bookings, guests, first_day, days }), which a
+  // closure doesn't touch; null on the others.
   app.get('/:venueId/schedule/exceptions', async (req) => {
+    const seesBookings = permissionAtLeast(await permissionLevel(req, 'bookings'), 'view')
     return withTenant(req.tenantId, async tx => {
       return tx`
         SELECT e.id, e.venue_id, e.tenant_id, e.name,
@@ -606,7 +622,28 @@ export default async function schedulesRoutes(app) {
                      FROM exception_sittings s WHERE s.template_id = t.id
                    )
                  ) ORDER BY t.day_of_week
-               ) FILTER (WHERE t.id IS NOT NULL), '[]') AS day_templates
+               ) FILTER (WHERE t.id IS NOT NULL), '[]') AS day_templates,
+               CASE WHEN e.is_closed AND ${seesBookings} THEN (
+                 SELECT CASE WHEN count(*) = 0 THEN NULL ELSE json_build_object(
+                          'bookings',  count(*)::int,
+                          'guests',    sum(b.covers)::int,
+                          'first_day', min((b.starts_at AT TIME ZONE v.timezone)::date)::text,
+                          'days',      (SELECT json_agg(json_build_object('day', d.day::text, 'bookings', d.n) ORDER BY d.day)
+                                          FROM (SELECT (x.starts_at AT TIME ZONE v2.timezone)::date AS day, count(*)::int AS n
+                                                  FROM bookings x
+                                                  JOIN venues v2 ON v2.id = x.venue_id AND v2.tenant_id = x.tenant_id
+                                                 WHERE x.venue_id = e.venue_id AND x.tenant_id = e.tenant_id
+                                                   AND x.status NOT IN ('cancelled', 'no_show', 'checked_out') AND x.starts_at >= now()
+                                                   AND (x.starts_at AT TIME ZONE v2.timezone)::date BETWEEN e.date_from AND e.date_to
+                                                 GROUP BY 1) d)) END
+                   FROM bookings b
+                   JOIN venues v ON v.id = b.venue_id AND v.tenant_id = b.tenant_id
+                  WHERE b.venue_id  = e.venue_id
+                    AND b.tenant_id = e.tenant_id
+                    AND b.status NOT IN ('cancelled', 'no_show', 'checked_out')
+                    AND b.starts_at >= now()
+                    AND (b.starts_at AT TIME ZONE v.timezone)::date BETWEEN e.date_from AND e.date_to
+               ) END AS taken
           FROM schedule_exceptions e
           LEFT JOIN exception_day_templates t ON t.exception_id = e.id
          WHERE e.venue_id   = ${req.params.venueId}

@@ -96,7 +96,7 @@ export function Section() {
         head={['Method', 'Path', 'Min role', 'Description']}
         rows={[
           ['GET', '/', 'any', 'Full schedule (template + sittings + slot caps + overrides)'],
-          ['GET', '/sittings-for-date', 'any', 'Returns the resolved sittings for a specific date (applying exceptions → overrides → weekly template priority). Each sitting includes name (nullable) for use in the stats bar and Timeline session-start lines.'],
+          ['GET', '/sittings-for-date', 'any', 'Returns the resolved sittings for a specific date (applying exceptions → overrides → weekly template priority). Each sitting includes name (nullable). Answers { sittings, closed }: closed is null, or why the day has none, { by: exception (with its name), date or week }.'],
           ['PUT', '/template/:dow', 'admin', 'Upsert day template. Accepts is_open, slot_interval_mins, doors_close_time.'],
           ['POST', '/sittings', 'admin', 'Create sitting'],
           ['PATCH', '/sittings/:id', 'admin', 'Update sitting. Accepts name (nullable string) to set the session label shown in the stats bar and Timeline header.'],
@@ -156,8 +156,8 @@ export function Section() {
       <DataTable
         head={['Method', 'Path', 'Min role', 'Description']}
         rows={[
-          ['GET', '/', 'operator', 'Search customers by name/email/phone (?q=term). Returns 20 most-recent if q < 2 chars.'],
-          ['GET', '/:id', 'operator', 'Customer detail including full booking history.'],
+          ['GET', '/', 'operator', 'Search customers by name, email or phone (?q=term; a phone by its digits, however it is written). Returns 20 most-recent if q < 2 chars. With ?offset= the paged list: each row has visits, and sort takes visits too.'],
+          ['GET', '/:id', 'operator', 'Customer detail including full booking history, each booking with its venue_timezone.'],
           ['PATCH', '/:id', 'operator', 'Update name, phone, or notes.'],
           ['POST', '/:id/unsubscribe', 'operator', 'Newsletter off: marketing_opt_in = false, marketing_opt_out_at = now() (migration 125). There is no staff subscribe; only the guest opts in, at online checkout.'],
           ['DELETE', '/:id', 'owner', 'Delete for good (22 Nov 2026, test and demo data; Customers manage and the owner role): the row goes, its bookings, web orders and loyalty membership stay unlinked (ON DELETE SET NULL) with the guest details written on them. Returns { deleted, bookings_kept, orders_kept }. Not erasure: use anonymise.'],

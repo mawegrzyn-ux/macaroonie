@@ -2,8 +2,8 @@
 // three controls did damage at one tap, and each now asks first. The rules
 // (when to ask, in what words) are pure modules beside the screens; the
 // server cases show that what the questions say is what the server does.
-//   1  742: Walk In asks unless the time picked is now (walkInAsk.js)
-//   2  742: the server seats a walk-in at any time, so only the screen can ask
+//   1, 2  742: gone with Counter step 5: New booking's walk-in is always now, so
+//      there is no other time to ask about (bookings-office-pages.test.mjs)
 //   3  743: only Cancelled asks, in words that follow the booking (statuses.js)
 //   4  743: cancelling emails the guest (or nobody, with no email), frees the
 //      table, stops an open deposit link and refunds nothing; No show and
@@ -20,7 +20,6 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
-import { walkInAsk, WALK_IN_NOW_MINS } from '../../admin/src/components/bookings/walkInAsk.js'
 import { statusAsk, statusChoices, SELECTABLE_STATUSES } from '../../admin/src/components/bookings/statuses.js'
 import { dayOffAsk, exceptionDayAsk, keepsDayOpen } from '../../admin/src/components/bookings/scheduleAsk.js'
 
@@ -93,68 +92,6 @@ before(async () => {
   dow = new Date(D1 + 'T12:00:00Z').getUTCDay()
 })
 after(async () => { globalThis.fetch = realFetch; await closeApp() })
-
-test('1: 742: Walk In asks unless the time picked is now', () => {
-  const day = '2026-12-23'
-  const ms = (d, t) => zonedInstant(d, t, TZ).getTime()
-  const ask = (nowTime, time, date = day) => walkInAsk({ date, time, startMs: ms(date, time), today: day, nowMs: ms(day, nowTime) })
-
-  // The walk's own case: 21:30 picked at 09:16 was seated at one tap.
-  const late = ask('09:16', '21:30')
-  assert.deepEqual(late, {
-    title: 'Seat a walk-in at 21:30?',
-    text: 'That is about 12 hours from now. A walk-in is marked as seated straight away.',
-    yes: 'Yes, seat them at 21:30',
-    no: 'Back',
-  })
-
-  // Now: the quarter just begun and the next one, as the slot step offers them. One tap.
-  assert.equal(ask('18:07', '18:00'), null, '7 minutes ago is now')
-  assert.equal(ask('18:07', '18:15'), null, '8 minutes ahead is now')
-  assert.equal(WALK_IN_NOW_MINS, 30)
-  assert.equal(ask('18:00', '18:30'), null, '30 minutes ahead is still now')
-  assert.equal(ask('18:30', '18:00'), null, '30 minutes ago is still now')
-
-  // A minute past that asks, either way, and says how far.
-  assert.match(ask('18:00', '18:31').text, /^That is 31 minutes from now\. /)
-  assert.equal(ask('18:31', '18:00').text, 'That was 31 minutes ago. A walk-in is marked as seated straight away.')
-  assert.match(ask('12:00', '13:00').text, /^That is 1 hour from now\. /)
-  assert.match(ask('12:00', '14:00').text, /^That is 2 hours from now\. /)
-  assert.match(ask('12:00', '13:20').text, /^That is about 1 hour from now\. /)
-
-  // Another day is named; "now" is a moment, so midnight alone doesn't ask.
-  const tomorrow = ask('09:16', '19:00', '2026-12-24')
-  assert.equal(tomorrow.title, 'Seat a walk-in at 19:00 on Thu 24 Dec?')
-  assert.match(tomorrow.text, /^That is about 1 day from now\. /)
-  assert.equal(tomorrow.yes, 'Yes, seat them at 19:00')
-  assert.equal(ask('23:50', '00:10', '2026-12-24'), null, '20 minutes ahead across midnight is now')
-  const yesterday = ask('09:16', '19:00', '2026-12-22')
-  assert.equal(yesterday.title, 'Seat a walk-in at 19:00 on Tue 22 Dec?')
-  assert.match(yesterday.text, /^That was about 14 hours ago\. /)
-
-  // A time that can't be read is never now.
-  const unknown = walkInAsk({ date: day, time: '21:30', startMs: NaN, today: day, nowMs: Date.now() })
-  assert.equal(unknown.title, 'Seat a walk-in at 21:30?')
-  assert.equal(unknown.text, 'A walk-in is marked as seated straight away.')
-})
-
-test('2: 742: the server seats a walk-in at any time, so only the screen can ask', async () => {
-  // Manual allocation's Walk In: two days ahead, seated at once.
-  const w = await owner.post('/api/bookings/admin-override', {
-    venue_id: V.id, date: D1, time: '13:00', covers: 2, table_ids: [T2.id], walk_in: true, guest_email: null, guest_phone: null, guest_notes: '', status: 'seated',
-  })
-  assert.equal(w.status, 201, w.body)
-  assert.deepEqual([w.json.status, w.json.source, w.json.guest_name, w.json.starts_at], ['seated', 'walk_in', 'Walk In', at(D1, '13:00')])
-  // The slot step's Walk In: a hold on the time picked, confirmed as a walk-in.
-  const h = await hold(T3, '13:00')
-  assert.equal(h.status, 201, h.body)
-  const c = await owner.post('/api/bookings', { hold_id: h.json.id, walk_in: true, guest_email: null, guest_phone: null, covers: 2, guest_notes: '', status: 'seated' })
-  assert.equal(c.status, 201, c.body)
-  assert.deepEqual([c.json.status, c.json.source, c.json.guest_name, c.json.starts_at], ['seated', 'walk_in', 'Walk In', at(D1, '13:00')])
-  // And the rule asks about exactly that time.
-  const q = walkInAsk({ date: D1, time: '13:00', startMs: Date.parse(c.json.starts_at), today: localDateTime(new Date(), TZ).date, nowMs: Date.now() })
-  assert.match(q.title, /^Seat a walk-in at 13:00 on /)
-})
 
 test('3: 743: only Cancelled asks, in words that follow the booking', () => {
   const b = {

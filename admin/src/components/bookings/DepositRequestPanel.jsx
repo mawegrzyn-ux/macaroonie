@@ -13,13 +13,12 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link2, Copy, AlertTriangle } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { Btn, Check, Field, Note, inputCls } from '@/components/kit'
 import { money } from '@shared/deposits.js'
 import { venueInstantIso } from '@/components/bookings/venueTime'
 
-const btn = 'min-h-[48px] px-3 rounded-md border text-sm touch-manipulation disabled:opacity-50'
-const primary = 'min-h-[48px] px-3 rounded-md bg-primary text-primary-foreground text-sm touch-manipulation disabled:opacity-50'
-const danger = 'min-h-[48px] px-3 rounded-md bg-destructive text-white text-sm touch-manipulation disabled:opacity-50'
 
 const STATUS_WORDS = {
   open: 'Waiting for the guest',
@@ -47,7 +46,7 @@ export function DepositChip({ booking, className = '' }) {
   if (!c) return null
   return (
     <span data-testid="deposit-chip" data-status={booking.deposit_request.status}
-      className={'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 ' + c[1] + ' ' + className}>
+      className={'inline-flex items-center rounded-full border px-2 py-1 text-[11px] font-semibold leading-none whitespace-nowrap shrink-0 ' + c[1] + ' ' + className}>
       {c[0]}
     </span>
   )
@@ -109,7 +108,7 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
   if (isError) {
     return (
       <p className="text-xs text-destructive">
-        Couldn&apos;t check the deposit. <button className="underline min-h-[44px]" onClick={() => refetch()}>Try again</button>
+        Couldn&apos;t check the deposit. <Btn onClick={() => refetch()}>Try again</Btn>
       </p>
     )
   }
@@ -125,7 +124,7 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
 
   return (
     <div data-testid="deposit-request">
-      <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+      <p className="text-xs font-semibold text-muted-foreground mb-2">
         {isCard ? 'Card hold' : 'Deposit request'}
       </p>
 
@@ -155,53 +154,47 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
         <div className="mt-2 rounded-lg border p-3 space-y-2" data-testid="deposit-request-link">
           <p className="text-xs text-muted-foreground">The guest&apos;s link (it is shown only now; Send again makes a new one):</p>
           <p className="text-xs break-all font-mono">{link}</p>
-          <button className={btn + ' flex items-center gap-2'} onClick={copy} data-testid="deposit-request-copy">
-            <Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy link'}
-          </button>
+          <Btn className="h-12" onClick={copy} data-testid="deposit-request-copy"><Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy link'}</Btn>
         </div>
       )}
 
       {canManage && r?.status === 'open' && (
         <div className="flex flex-wrap gap-2 mt-2">
-          <button className={btn} disabled={resend.isPending} onClick={() => resend.mutate(r.id)} data-testid="deposit-request-resend">
-            {resend.isPending ? 'Sending…' : booking.guest_email ? 'Send again' : 'New link'}
-          </button>
+          <Btn className="h-12" busy={resend.isPending} onClick={() => resend.mutate(r.id)} data-testid="deposit-request-resend">
+            {booking.guest_email ? 'Send again' : 'New link'}
+          </Btn>
           {sure === 'cancel' ? (
             <>
-              <button className={danger} disabled={cancel.isPending} onClick={() => cancel.mutate(r.id)} data-testid="deposit-request-cancel-yes">Yes, cancel the request</button>
-              <button className={btn} onClick={() => setSure(null)}>Keep it</button>
+              <Btn kind="danger" className="h-12" busy={cancel.isPending} onClick={() => cancel.mutate(r.id)} data-testid="deposit-request-cancel-yes">Yes, cancel the request</Btn>
+              <Btn className="h-12" onClick={() => setSure(null)}>Keep it</Btn>
             </>
           ) : (
-            <button className={btn + ' text-destructive'} onClick={() => setSure('cancel')} data-testid="deposit-request-cancel">Cancel request</button>
+            <Btn className="h-12 text-destructive" onClick={() => setSure('cancel')} data-testid="deposit-request-cancel">Cancel request</Btn>
           )}
         </div>
       )}
 
       {canManage && isOwnerOrAdmin && r?.status === 'charging' && (
-        <button className={btn + ' mt-2'} disabled={charge.isPending} onClick={() => charge.mutate({ id: r.id })} data-testid="deposit-charge-check">
-          {charge.isPending ? 'Checking…' : 'Charge again (checks first, never twice)'}
-        </button>
+        <Btn className="h-12 mt-2" busy={charge.isPending} onClick={() => charge.mutate({ id: r.id })} data-testid="deposit-charge-check">Charge again (checks first, never twice)</Btn>
       )}
       {canManage && isOwnerOrAdmin && r?.status === 'card_held' && ['no_show', 'cancelled'].includes(booking.status) && !booking.payment_id && (
         <div className="mt-2 space-y-2" data-testid="deposit-charge">
           {sure !== 'charge' ? (
-            <button className={danger} onClick={() => { setFee((r.amount_pence / 100).toFixed(2)); setSure('charge') }} data-testid="deposit-charge-start">
+            <Btn kind="danger" className="h-12" onClick={() => { setFee((r.amount_pence / 100).toFixed(2)); setSure('charge') }} data-testid="deposit-charge-start">
               {booking.status === 'no_show' ? 'Charge no-show fee…' : 'Charge late cancel fee…'}
-            </button>
+            </Btn>
           ) : (
             <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 space-y-2">
-              <label className="block text-xs text-muted-foreground" htmlFor="deposit-fee">Amount (up to {money(r.amount_pence, cur)})</label>
-              <input id="deposit-fee" type="text" inputMode="decimal" value={fee} onChange={e => setFee(e.target.value)}
-                className="w-32 border rounded-md px-3 py-2 text-sm min-h-[48px]" data-testid="deposit-charge-amount" />
+              <Field label={'Amount (up to ' + money(r.amount_pence, cur) + ')'}>
+                <input type="text" inputMode="decimal" value={fee} onChange={e => setFee(e.target.value)} className={cn(inputCls, 'w-32')} data-testid="deposit-charge-amount" />
+              </Field>
               <p className="text-sm">
                 Charge {pence(fee) && pence(fee) <= r.amount_pence ? money(pence(fee), cur) : '…'} to the guest&apos;s saved card?
               </p>
               <div className="flex gap-2">
-                <button className={danger} disabled={charge.isPending || !pence(fee) || pence(fee) > r.amount_pence}
-                  onClick={() => charge.mutate({ id: r.id, amount_pence: pence(fee) })} data-testid="deposit-charge-yes">
-                  {charge.isPending ? 'Charging…' : 'Yes, charge it'}
-                </button>
-                <button className={btn} onClick={() => setSure(null)}>Don&apos;t charge</button>
+                <Btn kind="danger" className="h-12" busy={charge.isPending} disabled={!pence(fee) || pence(fee) > r.amount_pence}
+                  onClick={() => charge.mutate({ id: r.id, amount_pence: pence(fee) })} data-testid="deposit-charge-yes">Yes, charge it</Btn>
+                <Btn className="h-12" onClick={() => setSure(null)}>Don&apos;t charge</Btn>
               </div>
             </div>
           )}
@@ -210,13 +203,12 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
       )}
 
       {canManage && !live && !booking.payment_id && !data?.why && !asking && (
-        <button
-          className={btn + ' mt-2 flex items-center gap-2'}
+        <Btn className="h-12 mt-2"
           onClick={() => setAsking({ amount: q?.amount_pence ? (q.amount_pence / 100).toFixed(2) : '', payBy: '', email: !!booking.guest_email })}
           data-testid="deposit-request-ask"
         >
           <Link2 className="w-4 h-4" /> {isCard ? 'Ask the guest to hold their card…' : 'Ask for a deposit…'}
-        </button>
+        </Btn>
       )}
       {canManage && !live && !booking.payment_id && data?.why && !r && (
         <p className="text-xs text-muted-foreground">{data.why}</p>
@@ -225,19 +217,15 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
       {asking && (
         <div className="mt-2 rounded-lg border p-3 space-y-3" data-testid="deposit-request-form">
           {!data?.online && (
-            <p className="text-xs rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-2 py-1">
-              Card payments aren&apos;t set up yet: the guest can&apos;t pay until your Stripe account is connected.
-            </p>
+            <Note>Card payments aren&apos;t set up yet: the guest can&apos;t pay until your Stripe account is connected.</Note>
           )}
           <div className="flex flex-wrap gap-3">
-            <label className="text-xs text-muted-foreground">{isCard ? 'No-show fee' : 'Amount'} ({cur})
-              <input type="text" inputMode="decimal" value={asking.amount} onChange={e => setAsking({ ...asking, amount: e.target.value })}
-                className="block w-32 border rounded-md px-3 py-2 text-sm min-h-[48px]" data-testid="deposit-request-amount" />
-            </label>
-            <label className="text-xs text-muted-foreground">Pay by, the venue&apos;s time (optional)
-              <input type="datetime-local" value={asking.payBy} onChange={e => setAsking({ ...asking, payBy: e.target.value })}
-                className="block border rounded-md px-3 py-2 text-sm min-h-[48px]" data-testid="deposit-request-payby" />
-            </label>
+            <Field label={(isCard ? 'No-show fee' : 'Amount') + ' (' + cur + ')'}>
+              <input type="text" inputMode="decimal" value={asking.amount} onChange={e => setAsking({ ...asking, amount: e.target.value })} className={cn(inputCls, 'w-32')} data-testid="deposit-request-amount" />
+            </Field>
+            <Field label="Pay by, the venue's time (optional)">
+              <input type="datetime-local" value={asking.payBy} onChange={e => setAsking({ ...asking, payBy: e.target.value })} className={cn(inputCls, 'w-auto')} data-testid="deposit-request-payby" />
+            </Field>
           </div>
           {q?.amount_pence ? (
             <p className="text-xs text-muted-foreground">The venue&apos;s rule asks {money(q.amount_pence, cur)} of this booking.</p>
@@ -245,17 +233,13 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
             <p className="text-xs text-muted-foreground">The venue&apos;s rule asks nothing of this booking: type the amount.</p>
           )}
           {booking.guest_email ? (
-            <label className="flex items-center gap-2 text-sm min-h-[48px] touch-manipulation">
-              <input type="checkbox" className="w-5 h-5" checked={asking.email} onChange={e => setAsking({ ...asking, email: e.target.checked })} data-testid="deposit-request-email" />
-              Email the link to {booking.guest_email}
-            </label>
+            <Check checked={asking.email} onChange={v => setAsking({ ...asking, email: v })} label={'Email the link to ' + booking.guest_email} testid="deposit-request-email" />
           ) : (
             <p className="text-xs text-muted-foreground">No email on this booking: you&apos;ll get the link to send yourself.</p>
           )}
           <div className="flex gap-2">
-            <button
-              className={primary}
-              disabled={create.isPending || !pence(asking.amount)}
+            <Btn kind="main" className="h-12" busy={create.isPending}
+              disabled={!pence(asking.amount)}
               onClick={() => create.mutate({
                 booking_id: booking.id,
                 amount_pence: pence(asking.amount),
@@ -265,9 +249,9 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
               })}
               data-testid="deposit-request-send"
             >
-              {create.isPending ? 'Asking…' : asking.email && booking.guest_email ? 'Send the link' : 'Make the link'}
-            </button>
-            <button className={btn} onClick={() => { setAsking(null); create.reset() }}>Cancel</button>
+              {asking.email && booking.guest_email ? 'Send the link' : 'Make the link'}
+            </Btn>
+            <Btn className="h-12" onClick={() => { setAsking(null); create.reset() }}>Cancel</Btn>
           </div>
           {create.isError && <p className="text-xs text-destructive" data-testid="deposit-request-error">{create.error?.message}</p>}
         </div>

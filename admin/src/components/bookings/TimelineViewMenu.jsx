@@ -1,11 +1,12 @@
 // How the Timeline is drawn, from its own header (it was in the sidebar until
-// the rail, docs/OFFICE_UI.md 5): Refresh, Full screen and a View menu of
-// switches. The choices are this browser's (contexts/TimelineSettingsContext.jsx);
+// the rail, docs/OFFICE_UI.md 5): a View menu of switches, with Refresh and
+// Full screen at its foot. The choices are this browser's (contexts/TimelineSettingsContext.jsx);
 // Settings has the same ones and the rest.
 
 import { useEffect, useRef, useState } from 'react'
 import { Maximize2, Minimize2, RefreshCw, SlidersHorizontal } from 'lucide-react'
-import { Btn, Chip, IconBtn, Switch } from '@/components/kit'
+import { Btn, Chip, Switch } from '@/components/kit'
+import { useWide } from '@/components/bookings/DayNav'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 
 const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement)
@@ -34,6 +35,7 @@ export default function TimelineViewMenu({ onRefresh, refreshing }) {
   const { full, can, toggle } = useFullScreen()
   const [open, setOpen] = useState(false)
   const box = useRef(null)
+  const wide = useWide()
   useEffect(() => {
     if (!open) return undefined
     const beside = e => { if (!box.current?.contains(e.target)) setOpen(false) }
@@ -43,17 +45,16 @@ export default function TimelineViewMenu({ onRefresh, refreshing }) {
     return () => { document.removeEventListener('pointerdown', beside); document.removeEventListener('keydown', onKey) }
   }, [open])
   const rows = [
-    { key: 'inactive', label: 'Hide finished and cancelled', checked: s.hideInactive, set: s.setHideInactive },
+    { key: 'inactive', label: 'Hide guests who left or cancelled', checked: s.hideInactive, set: s.setHideInactive },
     { key: 'sections', label: 'Tables by section', checked: s.groupBySections, set: s.setGroupBySections },
-    { key: 'panel', label: 'Booking beside the grid', checked: s.panelMode, set: s.setPanelMode },
+    // On a narrow screen a booking opens over the grid whatever this says.
+    ...(wide ? [{ key: 'panel', label: 'Booking beside the grid', checked: s.panelMode, set: s.setPanelMode }] : []),
     { key: 'detail', label: 'More on each booking', checked: s.tileMode === 'extensive', set: on => s.setTileMode(on ? 'extensive' : 'compact') },
     { key: 'manual', label: 'Manual: a drag moves no other booking', checked: s.manualMode, set: s.setManualMode },
   ]
   return (
     <div ref={box} className="relative flex items-center gap-1 shrink-0">
       {s.manualMode && <Chip tone="due" testid="tl-manual-on">Manual</Chip>}
-      <IconBtn icon={RefreshCw} label="Refresh" onClick={onRefresh} disabled={refreshing} data-testid="tl-refresh" />
-      {can && <IconBtn icon={full ? Minimize2 : Maximize2} label={full ? 'Leave full screen' : 'Full screen'} onClick={toggle} data-testid="tl-full" />}
       <Btn onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="tl-view"><SlidersHorizontal className="w-4 h-4" />View</Btn>
       {open && (
         <div className="absolute right-0 top-full mt-1 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border bg-background shadow-xl p-2" role="group" aria-label="How the Timeline is drawn" data-testid="tl-view-menu">
@@ -63,6 +64,10 @@ export default function TimelineViewMenu({ onRefresh, refreshing }) {
               <Switch checked={r.checked} onChange={r.set} label={r.label} />
             </div>
           ))}
+          <div className="flex gap-2 border-t mt-2 pt-2">
+            <Btn className="flex-1 px-2" onClick={onRefresh} disabled={refreshing} data-testid="tl-refresh"><RefreshCw className="w-4 h-4" /> Refresh</Btn>
+            {can && <Btn className="flex-1 px-2" onClick={toggle} data-testid="tl-full">{full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />} {full ? 'Small screen' : 'Full screen'}</Btn>}
+          </div>
         </div>
       )}
     </div>

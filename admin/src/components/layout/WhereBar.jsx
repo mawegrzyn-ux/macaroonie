@@ -62,9 +62,9 @@ function Late() {
   const late = (data?.tasks || []).filter(t => t.group === 'late').length
   if (!away || !late) return null
   return (
-    <Link to="/" onClick={leave.link('/')} data-testid="where-late" title={late + ' late at ' + (venue?.name || 'this venue')}
+    <Link to="/" onClick={leave.link('/')} data-testid="where-late" title={late + (late === 1 ? ' task' : ' tasks') + ' late at ' + (venue?.name || 'this venue')}
       className="h-12 px-4 shrink-0 rounded-full bg-red-100 text-red-800 text-sm font-bold flex items-center touch-manipulation hover:bg-red-200">
-      {late} late
+      {late} {late === 1 ? 'task' : 'tasks'} late
     </Link>
   )
 }

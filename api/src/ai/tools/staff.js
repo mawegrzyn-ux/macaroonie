@@ -36,7 +36,7 @@ import {
 const STATUSES = ['unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated', 'checked_out', 'cancelled', 'no_show']
 const STATUS_LABELS = {
   unconfirmed: 'Unconfirmed', confirmed: 'Confirmed', reconfirmed: 'Re-confirmed', arrived: 'Arrived',
-  seated: 'Seated', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No show',
+  seated: 'Seated', checked_out: 'Left', cancelled: 'Cancelled', no_show: 'No show',
 }
 const BookingRef = z.string().min(6).max(40).describe('booking_id, or the 8-character reference')
 
@@ -86,7 +86,7 @@ function staffView(b) {
     guest_name:  b.guest_name,
     guest_email: b.guest_email || null,
     guest_phone: b.guest_phone || null,
-    table:       b.combination_name || (b.table_is_unallocated ? 'Unallocated' : (b.table_label || null)),
+    table:       b.combination_name || (b.table_is_unallocated ? 'No table yet' : (b.table_label || null)),
     guest_notes: b.guest_notes || null,
     staff_notes: b.operator_notes || null,
     ...(b.source ? { made_by: b.source.replace('_', ' ') } : {}),
@@ -177,7 +177,7 @@ async function newBookingPlan(ctx, venue, rules, { date, time, party_size }) {
  *  admin-override's best fit, or the Unallocated row. */
 const tableLine = plan => plan.table
   ? 'Table: ' + plan.table
-  : 'No free table fits: it goes on the Unallocated row to seat on the timeline'
+  : 'No free table fits: it goes on the No table yet row to seat on the timeline'
 
 /** Free times on a day, for a failed move. */
 async function freeTimesNote(ctx, venue, date, partySize, time) {
@@ -215,7 +215,7 @@ export const promptNotes = [
     'first and say which limits are in the way: tell the staff member; only if they still want it, call again with ' +
     'override_limits: true (the Confirm card lists the limits). check_availability lists free times and, under ' +
     'past_limits, times with a free table that go past a limit. A booking past the limits with no free table goes on ' +
-    'the Unallocated row to be seated on the timeline. A table in use is never taken. Bookings on a specific table ' +
+    'the No table yet row to be seated on the timeline. A table in use is never taken. Bookings on a specific table ' +
     'are done on the timeline, not here.',
 ]
 
@@ -492,7 +492,7 @@ export const staffTools = [
         const result = plan.limits.length ? { ...view, overridden_limits: plan.limits } : view
         await audit(ctx, { tool: 'create_booking', input: audited, ok: true, result, bookingId: bk.id })
         const message = 'Booked' + (plan.limits.length ? ' past the usual limits' : '') + '. Reference ' + view.reference + '.' +
-          (plan.limits.length && plan.tableIds && !plan.tableIds.length ? ' It is on the Unallocated row: seat it on the timeline.' : '')
+          (plan.limits.length && plan.tableIds && !plan.tableIds.length ? ' It has no table yet: seat it on the timeline.' : '')
         return { ...result, message }
       } catch (err) {
         await audit(ctx, { tool: 'create_booking', input: audited, ok: false, result: { error: err.message } })
@@ -566,7 +566,7 @@ export const staffTools = [
       return {
         ...result,
         message: over
-          ? 'Moved past the usual limits.' + (moved.unallocated ? ' It is on the Unallocated row: seat it on the timeline.' : '')
+          ? 'Moved past the usual limits.' + (moved.unallocated ? ' It has no table yet: seat it on the timeline.' : '')
           : 'Moved.',
       }
     },

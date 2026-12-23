@@ -16,7 +16,7 @@ import { requireAuth, requireRole, requirePermission } from '../middleware/auth.
 import { httpError } from '../middleware/error.js'
 import { notificationQueue } from '../jobs/queues.js'
 import { broadcastBooking, withoutToken } from '../services/broadcastSvc.js'
-import { linkCustomer } from './customers.js'
+import { linkCustomer, relinkByPhone } from './customers.js'
 import {
   assertAllocationFree, assertPlaceAtVenue, ensureUnallocatedTable, combinationIsFree, tableIsFree, canWidgetDisplace, planDisplaceCombo, tryDisplaceCombo,
   planMoves, carryOutMoves,
@@ -113,9 +113,10 @@ const ListQuery = z.object({
   venue_id: z.string().uuid().optional(),
   date:     Day.optional(),
   status:   z.enum(['pending_payment', 'unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated', 'checked_out', 'cancelled', 'no_show']).optional(),
-  limit:    z.coerce.number().int().min(1).max(200).default(100),
+  // One venue's one day comes whole (a hundred bookings was a Saturday cut short); anything wider in hundreds.
+  limit:    z.coerce.number().int().min(1).max(200).optional(),
   offset:   z.coerce.number().int().min(0).default(0),
-})
+}).transform(q => ({ ...q, limit: q.limit ?? (q.venue_id && q.date ? 2000 : 100) }))
 
 // What a staff change email is about: the start, end, covers, place or the
 // guest's details moved (R6: the modification email goes only then).
@@ -131,6 +132,10 @@ function changedFrom(before, after) {
 
 /** The name a walk-in gets when staff give none (R13). */
 const WALK_IN_NAME = 'Walk In'
+
+// A booking dragged or moved to a table its party is too big for, with no tables beside it to use.
+const NO_JOIN = 'That table is too small for them, and no tables that join with it have enough seats. '
+  + 'Add them on the Tables page, under Tables that join, then try again.'
 
 /**
  * The venue's places by name (R14), for who moves where: a table's label, a
@@ -772,7 +777,7 @@ export default async function bookingsRoutes(app) {
   // Edit guest name, email, phone, covers (only these columns are written).
   // A new email links the booking to that email's customer (made when there
   // is none: R8); a cleared email keeps the link; a new phone on a booking
-  // with no customer and no email links by phone. `send_confirmation` with a
+  // with no email links it by that number (relinkByPhone()). `send_confirmation` with a
   // new email on an open booking still ahead sends the booking confirmation
   // to it (and no modification); `notify` emails the new details (R6).
   // A new name, email or phone makes a test booking (is_generated, migration
@@ -809,9 +814,9 @@ export default async function bookingsRoutes(app) {
       if (set.guest_email && lower(set.guest_email) !== lower(before.guest_email)) {
         customerId = await linkCustomer(tx, req.tenantId, {
           name: set.guest_name ?? before.guest_name, email: set.guest_email, phone,
-        }, { relink: true })
-      } else if ('guest_phone' in set && set.guest_phone !== before.guest_phone && !before.customer_id && !email) {
-        customerId = await linkCustomer(tx, req.tenantId, { name: set.guest_name ?? before.guest_name, email: null, phone })
+        }, { relink: true, own: before.customer_id })
+      } else if ('guest_phone' in set && set.guest_phone !== before.guest_phone && !email) {
+        customerId = await relinkByPhone(tx, req.tenantId, before, { name: set.guest_name ?? before.guest_name, phone })
       }
       const newGuest = ['guest_name', 'guest_email', 'guest_phone']
         .some(k => k in set && (set[k] ?? null) !== (before[k] ?? null))
@@ -880,10 +885,10 @@ export default async function bookingsRoutes(app) {
     const body = z.object({
       table_id:       z.string().uuid().optional(),
       combination_id: z.string().uuid().nullable().optional(),
-      table_ids:      z.array(z.string().uuid()).min(1).optional(),
+      table_ids:      z.array(z.string().uuid()).optional(),
       notify:         Notify,
     }).refine(
-      d => d.table_id || d.combination_id || (d.table_ids && d.table_ids.length > 0),
+      d => d.table_id || d.combination_id || d.table_ids,
       'Provide table_id, combination_id, or table_ids'
     ).parse(req.body)
 
@@ -901,6 +906,9 @@ export default async function bookingsRoutes(app) {
         const combo = await comboForTables(tx, req.tenantId, current.venue_id, ids)
         comboId = combo.combinationId
         tableId = combo.tableId
+      } else if (ids && !ids.length) {
+        // No table yet: the venue's Unallocated row (made if it has none).
+        tableId = await ensureUnallocatedTable(tx, current.venue_id, req.tenantId)
       } else if (ids || (body.table_id && !body.combination_id)) {
         const single = ids ? ids[0] : body.table_id
         const [own] = await tx`
@@ -1093,8 +1101,10 @@ export default async function bookingsRoutes(app) {
       if (!allocationTableIds) {
         const combos = await tx`
           SELECT c.id, c.max_covers,
-                 array_agg(m.table_id   ORDER BY t2.sort_order, t2.label) AS table_ids,
-                 array_agg(t2.section_id ORDER BY t2.sort_order, t2.label) AS section_ids
+                 array_agg(m.table_id ORDER BY t2.sort_order, t2.label) AS table_ids,
+                 -- Worked out here: postgres.js reads a null inside an array as the text
+                 -- 'NULL', so tables with no section never matched each other (740).
+                 bool_or(t2.section_id IS DISTINCT FROM ${targetTable.section_id}::uuid) AS crosses
             FROM table_combinations c
             JOIN table_combination_members m ON m.combination_id = c.id
             JOIN tables t2                   ON t2.id = m.table_id
@@ -1113,7 +1123,7 @@ export default async function bookingsRoutes(app) {
         `
         for (const combo of combos) {
           // Cross-section rule still applies to pre-configured combos
-          if (!crossSection && combo.section_ids.some(s => s !== targetTable.section_id)) continue
+          if (!crossSection && combo.crosses) continue
           // Disallowed pairs: skip if any member pair is blocked
           if (hasDisallowedPair(combo.table_ids)) continue
           // Non-adjacent rule is NOT applied here — this combo was explicitly configured
@@ -1171,7 +1181,7 @@ export default async function bookingsRoutes(app) {
       }
 
       if (!allocationTableIds || allocationTableIds.length === 0) {
-        throw httpError(422, 'No suitable table arrangement found for this booking size')
+        throw httpError(422, NO_JOIN)
       }
 
       // ── 4. Find existing combination for multi-table (never auto-create) ─────
@@ -1199,8 +1209,7 @@ export default async function bookingsRoutes(app) {
           // valid allocation — surface a clear error rather than silently booking
           // onto a table that can't hold the party.
           throw httpError(422,
-            'No table combination is configured for the required tables. ' +
-            'Go to Tables → Table combinations and create one first, then try again.'
+            NO_JOIN
           )
         }
       }
@@ -1272,7 +1281,7 @@ export default async function bookingsRoutes(app) {
       const plan = await planMoves(tx, booking.venue_id, place, newStart, newEnd, {
         covers: booking.covers, excludeBookingId: booking.id, unallocated: true,
       })
-      if (!plan) throw httpError(422, 'No suitable table arrangement found for this booking size')
+      if (!plan) throw httpError(422, NO_JOIN)
       if (plan.blocked) throw blockedAnswer(plan.blocked)
       if (body.dry_run) throw await dryRun(tx, moved, plan.displacements)
       const done = await carryOutMoves(tx, booking.venue_id, plan, newStart, newEnd, {

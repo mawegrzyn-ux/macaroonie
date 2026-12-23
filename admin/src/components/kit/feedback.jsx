@@ -52,10 +52,12 @@ export function ViewOnly({ perm, level = 'canManage' }) {
  *              the page while it is true asks first (layout/leaveGuard.jsx)
  *   onSave     what the button does; with none it submits the form it is in
  *   mine       false when another section's Save ran the shared mutation last
+ *   refused    why Save sent nothing (a box that needs putting right), said in
+ *              place of Not saved yet
  *
  * "Saved" shows after a save until the next change.
  */
-export function SaveRow({ dirty: holds, mutation, mine = true, onSave, label = 'Save', children, disabled, testid }) {
+export function SaveRow({ dirty: holds, mutation, mine = true, onSave, label = 'Save', children, disabled, refused, testid }) {
   const dirty = holds ?? true
   useUnsavedWork(holds === true)
   const { isPending, isSuccess, error } = mutation
@@ -74,7 +76,7 @@ export function SaveRow({ dirty: holds, mutation, mine = true, onSave, label = '
       {children}
       <span role="status" className="text-sm" data-state={state}>
         {state === 'failed' && <span className="text-red-700">Not saved. {errorText(error)}</span>}
-        {state === 'unsaved' && <span className="text-amber-800">Not saved yet</span>}
+        {state === 'unsaved' && (refused || <span className="text-amber-800">Not saved yet</span>)}
         {state === 'saved' && <span className="inline-flex items-center gap-1 text-emerald-700 font-medium"><Tick className="w-4 h-4" />Saved</span>}
       </span>
     </div>

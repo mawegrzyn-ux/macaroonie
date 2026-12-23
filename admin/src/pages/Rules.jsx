@@ -1,36 +1,53 @@
-// src/pages/Rules.jsx
-// Booking rules + deposit rules editor per venue.
+// src/pages/Rules.jsx: the Booking rules page (/rules), one venue's.
+// The rules are sentences with the blanks in them (docs/OFFICE_UI.md 8): each
+// section is saved on its own and says so. The deposit is a rule of its own
+// (its bands: components/bookings/DepositBands.jsx).
 
 import { useState, useEffect, forwardRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Field, PageHeader, SaveRow, Section, inputCls } from '@/components/kit'
-import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { Check, Field, Note, PageHeader, SaveRow, Section, Segmented, inputCls } from '@/components/kit'
+import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import DepositBands, { bandForm, bandsToSend } from '@/components/bookings/DepositBands'
 import { bandProblems, cardPolicyText, depositPlan } from '@shared/deposits.js'
 import { usePageVenue } from '@/components/layout/venue'
 
+// A box that takes a whole number, refused in words: an empty one too.
+const whole = (min, max) => {
+  const n = z.coerce.number({ invalid_type_error: 'Put a number in the box' }).int('A whole number').min(min, 'At least ' + min)
+  return max == null ? n : n.max(max, max + ' at most')
+}
+
 const BookingRulesSchema = z.object({
-  slot_duration_mins:        z.coerce.number().int().min(15).max(480),
-  buffer_after_mins:         z.coerce.number().int().min(0).max(120),
-  min_covers:                z.coerce.number().int().min(1),
-  max_covers:                z.coerce.number().int().min(1),
-  book_from_days:            z.coerce.number().int().min(0),
-  book_until_days:           z.coerce.number().int().min(1),
-  cutoff_before_mins:        z.coerce.number().int().min(0),
-  hold_ttl_secs:             z.coerce.number().int().min(60).max(1800),
+  slot_duration_mins:        whole(15, 480),
+  buffer_after_mins:         whole(0, 120),
+  min_covers:                whole(1),
+  max_covers:                whole(1),
+  book_from_days:            whole(0),
+  book_until_days:           whole(1),
+  cutoff_before_mins:        whole(0),
+  hold_mins:                 z.coerce.number({ invalid_type_error: 'Give a number of minutes' }).min(1, 'At least 1').max(30, '30 at most'),       // stored in seconds (hold_ttl_secs)
   allow_cross_section_combo:                z.boolean().default(false),
   allow_non_adjacent_combo:                 z.boolean().default(false),
   allow_widget_bookings_after_doors_close:  z.boolean().default(false),
   enable_unconfirmed_flow:                  z.boolean().default(false),
   enable_reconfirmed_status:                z.boolean().default(false),
   enable_arrived_status:                    z.boolean().default(true),
-})
+}).refine(r => r.max_covers >= r.min_covers, { path: ['max_covers'], message: 'The biggest party can\'t be smaller than the smallest' })
+  .refine(r => r.book_until_days >= r.book_from_days, { path: ['book_until_days'], message: 'The last day can\'t be before the first' })
+
+const STANDARD = {
+  slot_duration_mins: 90, buffer_after_mins: 0, min_covers: 1, max_covers: 20, book_from_days: 0, book_until_days: 90,
+  cutoff_before_mins: 60, hold_ttl_secs: 300, allow_cross_section_combo: false, allow_non_adjacent_combo: false,
+  allow_widget_bookings_after_doors_close: false, enable_unconfirmed_flow: false, enable_reconfirmed_status: false, enable_arrived_status: true,
+}
+const formOf = rules => ({ ...rules, hold_mins: rules.hold_ttl_secs / 60 })
+const STANDARD_FORM = formOf(STANDARD)       // one object: a new one each time would start the form again
 
 // An empty box is "not set" (null), not 0: z.coerce.number('') would be 0.
 const blankToNull = v => (v === '' || v == null ? null : v)
@@ -45,20 +62,39 @@ const DepositSchema = z.object({
   cancel_charge_hours: z.preprocess(blankToNull, z.coerce.number().int().min(1, 'At least 1 hour').max(720).nullable()).optional(),
 })
 
-// react-hook-form's register() hands its input a ref.
-const TextInput = forwardRef(({ className, ...props }, ref) => <input ref={ref} {...props} className={cn(inputCls, className)} />)
-
 const SECTION_FIELDS = {
-  slots:  ['slot_duration_mins', 'buffer_after_mins', 'min_covers', 'max_covers', 'book_from_days', 'book_until_days', 'cutoff_before_mins', 'hold_ttl_secs'],
+  when:   ['slot_duration_mins', 'buffer_after_mins', 'min_covers', 'max_covers', 'book_from_days', 'book_until_days', 'cutoff_before_mins', 'hold_mins', 'allow_widget_bookings_after_doors_close'],
   tables: ['allow_cross_section_combo', 'allow_non_adjacent_combo'],
   flow:   ['enable_unconfirmed_flow', 'enable_reconfirmed_status', 'enable_arrived_status'],
-  hours:  ['allow_widget_bookings_after_doors_close'],
 }
 
-// The four sections are one form, so a box that is wrong in the first stops each one's Save.
-const Refused = ({ elsewhere }) => (
-  <span className="text-sm text-red-700" role="alert">Not saved: a box{elsewhere ? ' under Slot & timing' : ' above'} needs putting right.</span>
+// A rule as a sentence: words, and the boxes among them. What is wrong with a
+// box, and a note, sit under it.
+function Says({ children, note, errors = [] }) {
+  const wrong = errors.filter(Boolean)
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-base">{children}</div>
+      {wrong.map(e => <p key={e.message} className="text-sm text-red-700 mt-1" role="alert">{e.message}</p>)}
+      {note && <p className="text-sm text-muted-foreground mt-1">{note}</p>}
+    </div>
+  )
+}
+const Num = forwardRef(({ label, error, className, ...props }, ref) => (
+  <input ref={ref} type="number" inputMode="numeric" aria-label={label} aria-invalid={!!error} {...props}
+    className={cn(inputCls, 'w-20 px-2 text-center tabular-nums', error && 'border-red-500', className)} />
+))
+
+// The sections are one form, so a box that is wrong in the first stops each one's Save.
+const Refused = ({ elsewhere = false }) => (
+  <span className="text-sm text-red-700" role="alert">Not saved: a box {elsewhere ? 'under When guests can book' : 'above'} needs putting right.</span>
 )
+
+const plural = (n, one, many) => n + ' ' + (Number(n) === 1 ? one : many)
+// What the saved rules come to, under the page's name.
+const inWords = r => 'Guests can book online for ' + (r.min_covers === r.max_covers ? r.max_covers : r.min_covers + ' to ' + r.max_covers)
+  + ' people, up to ' + plural(r.book_until_days, 'day', 'days') + ' ahead'
+  + (r.cutoff_before_mins > 0 ? ', until ' + plural(r.cutoff_before_mins, 'minute', 'minutes') + ' before.' : ', right up to the time.')
 
 export default function Rules() {
   const api     = useApi()
@@ -89,53 +125,44 @@ export default function Rules() {
   const {
     register: regRules,
     handleSubmit: submitRules,
+    watch: watchRules,
+    setValue: setRule,
     formState: { errors: errRules, dirtyFields: dirtyRules },
   } = useForm({
     resolver: zodResolver(BookingRulesSchema),
-    values: rules?.venue_id ? rules : {
-      slot_duration_mins:        90,
-      buffer_after_mins:         0,
-      min_covers:                1,
-      max_covers:                20,
-      book_from_days:            0,
-      book_until_days:           90,
-      cutoff_before_mins:        60,
-      hold_ttl_secs:             300,
-      allow_cross_section_combo:                false,
-      allow_non_adjacent_combo:                 false,
-      allow_widget_bookings_after_doors_close:  false,
-      enable_unconfirmed_flow:                  false,
-      enable_reconfirmed_status:                false,
-      enable_arrived_status:                    true,
-    },
+    values: rules?.venue_id ? formOf(rules) : STANDARD_FORM,
   })
 
   const rulesMutation = useMutation({
-    mutationFn: (data) => api.post(`/venues/${venueId}/rules`, data),
+    mutationFn: ({ hold_mins, ...data }) => api.post(`/venues/${venueId}/rules`, { ...data, hold_ttl_secs: Math.round(hold_mins * 60) }),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['booking-rules', venueId] }),
   })
 
-  // The four sections are one form and one save: each says Saved, or Not saved
+  // The three sections are one form and one save: each says Saved, or Not saved
   // yet, for its own fields, where its button is.
   const [savedIn, setSavedIn] = useState(null)
   const [refused, setRefused] = useState(null)     // the section whose Save found a box that needs putting right
+  const saveRules = section => ({
+    mutation: rulesMutation, mine: savedIn === section, dirty: SECTION_FIELDS[section].some(f => dirtyRules[f]),
+  })
   const saveFrom = section => submitRules(
     data => { setRefused(null); setSavedIn(section); rulesMutation.mutate(data) },
     () => setRefused(section),
   )
-  const saveRules = section => ({
-    mutation: rulesMutation, mine: savedIn === section, dirty: SECTION_FIELDS[section].some(f => dirtyRules[f]),
-  })
+  // A tick of the rules form, with the kit's box.
+  const tick = name => ({ checked: !!watchRules(name), onChange: v => setRule(name, v, { shouldDirty: true }) })
+  const num = (name, label) => ({ ...regRules(name, { valueAsNumber: true }), label, error: errRules[name] })
 
   // ── Deposit rules form ──────────────────────────────────
   const {
     register: regDeposit,
     handleSubmit: submitDeposit,
     watch: watchDeposit,
+    setValue: setDeposit,
     formState: { errors: errDeposit, isDirty: depositFormDirty },
   } = useForm({
     resolver: zodResolver(DepositSchema),
-    values: deposit?.venue_id ? { ...deposit, collect: deposit.collect || 'charge' } : { requires_deposit: false, deposit_type: 'fixed', currency: 'GBP', collect: 'charge' },
+    values: deposit?.venue_id ? { ...deposit, collect: deposit.collect || 'charge', deposit_type: deposit.deposit_type || 'fixed' } : { requires_deposit: false, deposit_type: 'fixed', currency: 'GBP', collect: 'charge' },
   })
 
   const requiresDeposit = watchDeposit('requires_deposit')
@@ -173,242 +200,107 @@ export default function Rules() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <PageHeader title="Booking rules">
-      </PageHeader>
+      <PageHeader title="Booking rules" says={rules?.venue_id ? inWords(rules) : null} />
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <ReadOnlyFieldset disabled={!canManage} className="max-w-xl space-y-5">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-2 pb-8">
+        <ReadOnlyFieldset disabled={!canManage} className="max-w-3xl space-y-5">
           {!canManage && <ReadOnlyNotice what="the booking rules" />}
 
-          {/* ── Booking rules ────────────────────────────── */}
-          <form onSubmit={saveFrom('slots')}>
-            <Section
-              title="Slot & timing"
-              hint="Controls how slots are sized and when guests can book."
-            >
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Slot duration (mins)" error={errRules.slot_duration_mins?.message}>
-                  <TextInput type="number" {...regRules('slot_duration_mins', { valueAsNumber: true })} className="w-full" />
-                </Field>
-                <Field label="Buffer after slot (mins)" hint="Cleaning / turnover time" error={errRules.buffer_after_mins?.message}>
-                  <TextInput type="number" {...regRules('buffer_after_mins', { valueAsNumber: true })} className="w-full" />
-                </Field>
-                <Field label="Min covers" error={errRules.min_covers?.message}>
-                  <TextInput type="number" {...regRules('min_covers', { valueAsNumber: true })} className="w-full" />
-                </Field>
-                <Field label="Max covers" error={errRules.max_covers?.message}>
-                  <TextInput type="number" {...regRules('max_covers', { valueAsNumber: true })} className="w-full" />
-                </Field>
-                <Field label="Book from (days ahead)" hint="0 = same day allowed" error={errRules.book_from_days?.message}>
-                  <TextInput type="number" {...regRules('book_from_days', { valueAsNumber: true })} className="w-full" />
-                </Field>
-                <Field label="Book until (days ahead)" hint="How far in future guests can book" error={errRules.book_until_days?.message}>
-                  <TextInput type="number" {...regRules('book_until_days', { valueAsNumber: true })} className="w-full" />
-                </Field>
-                <Field label="Cutoff before slot (mins)" hint="e.g. 60 = can't book within 1h of start" error={errRules.cutoff_before_mins?.message}>
-                  <TextInput type="number" {...regRules('cutoff_before_mins', { valueAsNumber: true })} className="w-full" />
-                </Field>
-                <Field label="Hold duration (secs)" hint="60–1800. Time guest has to complete payment." error={errRules.hold_ttl_secs?.message}>
-                  <TextInput type="number" {...regRules('hold_ttl_secs', { valueAsNumber: true })} className="w-full" />
-                </Field>
-              </div>
-              <SaveRow {...saveRules('slots')} label="Save booking rules">{refused === 'slots' && <Refused elsewhere={false} />}</SaveRow>
+          <form onSubmit={saveFrom('when')}>
+            <Section title="When guests can book" bodyClass="space-y-3">
+              <Says errors={[errRules.slot_duration_mins]}>
+                Each booking lasts <Num {...num('slot_duration_mins', 'Minutes each booking lasts')} /> minutes.
+              </Says>
+              <Says note="Time to clear and lay the table." errors={[errRules.buffer_after_mins]}>
+                Then leave <Num {...num('buffer_after_mins', 'Minutes between bookings on a table')} /> minutes before the next booking on that table.
+              </Says>
+              <Says note="A bigger party is asked to get in touch." errors={[errRules.min_covers, errRules.max_covers]}>
+                Guests can book online for <Num {...num('min_covers', 'Smallest party')} /> to <Num {...num('max_covers', 'Biggest party')} /> people.
+              </Says>
+              <Says note="0 is today." errors={[errRules.book_from_days, errRules.book_until_days]}>
+                They can book from <Num {...num('book_from_days', 'First day ahead guests can book')} /> to <Num {...num('book_until_days', 'Last day ahead guests can book')} /> days ahead.
+              </Says>
+              <Says errors={[errRules.cutoff_before_mins]}>
+                Online booking closes <Num {...num('cutoff_before_mins', 'Minutes before the time that online booking closes')} /> minutes before.
+              </Says>
+              <Says note="After that the table is offered to others." errors={[errRules.hold_mins]}>
+                A guest has <Num {...num('hold_mins', 'Minutes a table is held while a guest books')} step="any" inputMode="decimal" /> minutes to finish booking, and to pay a deposit.
+              </Says>
+              <Check {...tick('allow_widget_bookings_after_doors_close')} label="Guests can book online after doors close"
+                hint="Off: once the doors close (set in Booking hours), guests can't book online. Staff still can." />
+              <SaveRow {...saveRules('when')} refused={refused === 'when' && <Refused />} />
             </Section>
           </form>
 
-          {/* ── Smart allocation ─────────────────────────── */}
           <form onSubmit={saveFrom('tables')}>
-            <Section
-              title="Smart allocation"
-              hint="Controls how the engine combines tables when a drag-to-table drop needs extra capacity."
-            >
-              <div className="space-y-3">
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    {...regRules('allow_cross_section_combo')}
-                    className="w-4 h-4 mt-0.5 shrink-0"
-                  />
-                  <div>
-                    <p className="text-sm font-medium">Allow combining tables from different sections</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      When off (default), the engine only considers tables that share the same
-                      section as the drop target. Turn on to allow cross-section combinations.
-                    </p>
-                  </div>
-                </label>
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    {...regRules('allow_non_adjacent_combo')}
-                    className="w-4 h-4 mt-0.5 shrink-0"
-                  />
-                  <div>
-                    <p className="text-sm font-medium">Allow combining non-adjacent tables</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      When off (default), existing combinations are only eligible if their member
-                      tables sit consecutively in sort order. The adjacency expansion path always
-                      remains contiguous regardless of this setting.
-                    </p>
-                  </div>
-                </label>
-              </div>
-              <SaveRow {...saveRules('tables')} label="Save allocation rules">{refused === 'tables' && <Refused elsewhere={true} />}</SaveRow>
+            <Section title="Joining tables" hint="When a party needs more seats than one table has." bodyClass="space-y-2">
+              <Check {...tick('allow_cross_section_combo')} label="Join tables from different sections"
+                hint="Off: only tables in the same section are joined." />
+              <Check {...tick('allow_non_adjacent_combo')} label="Join tables that aren't next to each other"
+                hint="Off: only tables that follow each other in the Tables page's order are joined." />
+              <SaveRow {...saveRules('tables')} refused={refused === 'tables' && <Refused elsewhere />} />
             </Section>
           </form>
 
-          {/* ── Booking confirmation flow ─────────────────── */}
           <form onSubmit={saveFrom('flow')}>
-            <Section
-              title="Booking confirmation"
-              hint="When enabled, new bookings start as 'Not confirmed'. Operators call the guest to confirm, then manually set the status to Confirmed. When disabled (default), all bookings start as Confirmed immediately."
-            >
-              <div className="space-y-3">
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    {...regRules('enable_unconfirmed_flow')}
-                    className="w-4 h-4 mt-0.5 shrink-0"
-                  />
-                  <div>
-                    <p className="text-sm font-medium">Enable call-to-confirm workflow</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      New bookings will be set to <strong>Not confirmed</strong> until an operator
-                      calls the guest and moves the status to <strong>Confirmed</strong>.
-                      Admin-created bookings follow the same flow when this is on.
-                    </p>
-                  </div>
-                </label>
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    {...regRules('enable_reconfirmed_status')}
-                    className="w-4 h-4 mt-0.5 shrink-0"
-                  />
-                  <div>
-                    <p className="text-sm font-medium">Enable re-confirmed status</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Adds a <strong>Re-confirmed</strong> status for operators to record
-                      that they called the guest the day before and confirmed attendance.
-                      Only shown in the booking drawer when this is on.
-                    </p>
-                  </div>
-                </label>
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    {...regRules('enable_arrived_status')}
-                    className="w-4 h-4 mt-0.5 shrink-0"
-                  />
-                  <div>
-                    <p className="text-sm font-medium">Enable arrived status</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Shows an <strong>Arrived</strong> status (cyan) between Confirmed and Seated.
-                      Disable if your workflow goes directly from Confirmed to Seated.
-                      On by default.
-                    </p>
-                  </div>
-                </label>
-              </div>
-              <SaveRow {...saveRules('flow')} label="Save rules">{refused === 'flow' && <Refused elsewhere={true} />}</SaveRow>
-            </Section>
-          </form>
-
-          {/* ── Opening hours enforcement ─────────────────── */}
-          <form onSubmit={saveFrom('hours')}>
-            <Section
-              title="Opening hours enforcement"
-              hint="Controls whether the booking widget respects the Doors Close time set on each day's schedule."
-            >
-              <div className="space-y-3">
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    {...regRules('allow_widget_bookings_after_doors_close')}
-                    className="w-4 h-4 mt-0.5 shrink-0"
-                  />
-                  <div>
-                    <p className="text-sm font-medium">Allow widget bookings past doors-close time</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      When off (default), the booking widget hides slots at or after the
-                      "Doors close" time set on each day of the schedule.
-                      Admin-created bookings always bypass this restriction.
-                    </p>
-                  </div>
-                </label>
-              </div>
-              <SaveRow {...saveRules('hours')} label="Save rules">{refused === 'hours' && <Refused elsewhere={true} />}</SaveRow>
+            <Section title="Confirming bookings" hint="The steps staff mark on a booking." bodyClass="space-y-2">
+              <Check {...tick('enable_unconfirmed_flow')} label="Ring each guest to confirm"
+                hint="New bookings, staff's too, start as Not confirmed until someone rings the guest and marks them Confirmed. Off: they start as Confirmed." />
+              <Check {...tick('enable_reconfirmed_status')} label="Mark who you rang the day before"
+                hint="Adds Re-confirmed, for a guest who said again that they are coming." />
+              <Check {...tick('enable_arrived_status')} label="Mark guests as Arrived"
+                hint="Adds Arrived, between Confirmed and Seated. Off if you seat guests as they come in." />
+              <SaveRow {...saveRules('flow')} refused={refused === 'flow' && <Refused elsewhere />} />
             </Section>
           </form>
 
           {/* ── Deposit rules ─────────────────────────────── */}
           <form onSubmit={submitDeposit(saveDeposit)}>
-            <Section
-              title="Deposit"
-              hint="Guests booking online pay a deposit by card to hold their table, to your Stripe account. It can depend on the party's size and the sitting (bands)."
-            >
-              <label className="flex items-center gap-2 cursor-pointer min-h-[48px] touch-manipulation">
-                <input type="checkbox" {...regDeposit('requires_deposit')} className="w-5 h-5" data-testid="deposit-on" />
-                <span className="text-sm">Take a deposit with online bookings</span>
-              </label>
+            <Section title="Deposits" hint="Guests booking online give a card to hold their table. It can depend on the party's size and the time.">
+              <Check checked={requiresDeposit} onChange={v => setDeposit('requires_deposit', v, { shouldDirty: true })} testid="deposit-on"
+                label="Ask for a card with online bookings" />
 
               {requiresDeposit && deposit && !deposit.card_payments_ready && (
-                <p className="text-sm rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2" data-testid="deposit-not-ready">
+                <Note tone="due" testid="deposit-not-ready">
                   Guests can&apos;t book this venue online until card payments are set up: connect your Stripe account
-                  in <a href="/orders/settings" className="underline font-medium">Online orders, Online ordering setup</a>.
-                </p>
+                  in <a href="/orders/settings" className="underline font-medium">Online ordering setup</a>.
+                </Note>
               )}
               {requiresDeposit && deposit?.card_payments_ready && (
-                <p className="text-sm rounded-md border border-green-300 bg-green-50 text-green-900 px-3 py-2" data-testid="deposit-ready">
-                  Guests pay the deposit by card in the booking widget. It goes to your Stripe account.
-                </p>
+                <Note tone="done" testid="deposit-ready">
+                  Guests give their card in the booking widget. The money goes to your Stripe account.
+                </Note>
               )}
 
               {requiresDeposit && (
-                <div className="space-y-4 pl-6 border-l-2 border-primary/30">
-                  <Field
-                    label="Charge or hold the card"
-                    hint="Hold a card: nothing is charged when the guest books; their card is kept, and you charge the fee from the booking if they don't come."
-                  >
-                    <select {...regDeposit('collect')} className="w-full border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation" data-testid="deposit-collect">
-                      <option value="charge">Charge a deposit</option>
-                      <option value="card_hold">Hold a card (no-show fee)</option>
-                    </select>
+                <div className="space-y-4">
+                  <Field group label="What happens to the card"
+                    hint={holdsCards ? 'Nothing is charged when the guest books. Their card is kept, and you charge the fee from the booking if they don\'t come.' : 'The guest pays when they book.'}>
+                    <Segmented value={watchDeposit('collect')} onChange={v => setDeposit('collect', v, { shouldDirty: true })} label="What happens to the card" testid="deposit-collect"
+                      options={[{ value: 'charge', label: 'Take a deposit' }, { value: 'card_hold', label: 'Keep it for a no-show fee' }]} />
                   </Field>
-                  <Field label="How it's worked out">
-                    <select {...regDeposit('deposit_type')} className="w-full border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation">
-                      <option value="fixed">One amount per booking</option>
-                      <option value="per_cover">An amount per guest</option>
+                  <Says note="With bands below, this is for parties no band fits. Empty: nothing." errors={[errDeposit.deposit_amount]}>
+                    {holdsCards ? 'The fee is' : 'The deposit is'}
+                    <Num step="0.01" inputMode="decimal" className="w-24" label="Amount" error={errDeposit.deposit_amount} {...regDeposit('deposit_amount')} data-testid="deposit-amount" />
+                    <input {...regDeposit('currency')} maxLength={3} aria-label="Currency" className={cn(inputCls, 'w-20 px-2 text-center uppercase')} />
+                    <select {...regDeposit('deposit_type')} aria-label="How it's worked out" className={cn(inputCls, 'w-auto')}>
+                      <option value="fixed">for each booking</option>
+                      <option value="per_cover">for each guest</option>
                     </select>
-                  </Field>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Field label="Amount" hint="With bands: for parties no band fits (empty: nothing)." error={errDeposit.deposit_amount?.message}>
-                      <TextInput type="number" step="0.01" inputMode="decimal" {...regDeposit('deposit_amount')} data-testid="deposit-amount" />
-                    </Field>
-                    <Field label="Currency">
-                      <TextInput {...regDeposit('currency')} maxLength={3} className="uppercase" />
-                    </Field>
-                  </div>
+                  </Says>
                   {!holdsCards && (
-                    <Field
-                      label="Refunded when the guest cancels at least this many hours before"
-                      hint="Leave empty to keep the deposit when a guest cancels. Staff can always refund it from the booking."
-                      error={errDeposit.refund_hours_before?.message}
-                    >
-                      <TextInput type="number" inputMode="numeric" {...regDeposit('refund_hours_before')} className="w-40" data-testid="deposit-refund-hours" />
-                    </Field>
+                    <Says note="Empty: the deposit is kept when a guest cancels. Staff can always refund it from the booking." errors={[errDeposit.refund_hours_before]}>
+                      It is refunded when the guest cancels at least
+                      <Num label="Hours before the booking" {...regDeposit('refund_hours_before')} error={errDeposit.refund_hours_before} data-testid="deposit-refund-hours" /> hours before.
+                    </Says>
                   )}
                   {holdsCards && (
                     <>
-                      <Field
-                        label="A cancel can be charged when it is less than this many hours before"
-                        hint="Leave empty to charge only a no-show. A cancel earlier than this is never charged."
-                        error={errDeposit.cancel_charge_hours?.message}
-                      >
-                        <TextInput type="number" inputMode="numeric" {...regDeposit('cancel_charge_hours')} className="w-40" data-testid="deposit-cancel-hours" />
-                      </Field>
-                      <div className="text-sm rounded-md border px-3 py-2 bg-muted/30" data-testid="deposit-policy">
+                      <Says note="Empty: only a no-show is charged." errors={[errDeposit.cancel_charge_hours]}>
+                        A cancel can be charged when it is less than
+                        <Num label="Hours before the booking" {...regDeposit('cancel_charge_hours')} error={errDeposit.cancel_charge_hours} data-testid="deposit-cancel-hours" /> hours before.
+                      </Says>
+                      <div className="text-sm rounded-xl bg-background px-4 py-3" data-testid="deposit-policy">
                         <p className="text-xs text-muted-foreground mb-1">What guests agree to before giving their card, for example:</p>
                         <p>{policyExample(watchDeposit, bands)}</p>
                       </div>
@@ -426,7 +318,7 @@ export default function Rules() {
                 </div>
               )}
               {depositError && <p className="text-sm text-destructive" data-testid="deposit-error">{depositError}</p>}
-              <SaveRow mutation={depositMutation} dirty={depositDirty} label="Save deposit rules" testid="deposit-save" />
+              <SaveRow mutation={depositMutation} dirty={depositDirty} testid="deposit-save" />
             </Section>
           </form>
         </ReadOnlyFieldset>

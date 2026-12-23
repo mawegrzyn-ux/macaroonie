@@ -12,7 +12,7 @@
 hub/hub.json
 
 # ── Node ──────────────────────────────────────────────────────
-node_modules/
+node_modules
 package-lock.json
 # The Android app's builds (EAS) install exactly what was tested.
 !android-app/package-lock.json

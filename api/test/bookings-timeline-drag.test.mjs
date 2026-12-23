@@ -92,7 +92,7 @@ test('5: the line after a move and after its Undo', () => {
   const others = [{ id: 'b', guest_name: 'Zqx Bob', table_id: 't2' }, { id: 'c', guest_name: 'Zqx Cat', table_id: 'new', table_is_unallocated: true }]
   assert.equal(movedWords({ booking }, TABLES, clock), 'Moved Zqx Alice to T3, 19:00 to 20:30.')
   assert.equal(movedWords({ booking, others }, TABLES, clock),
-    'Moved Zqx Alice to T3, 19:00 to 20:30. To make room: Zqx Bob moved to T2, Zqx Cat moved to Unallocated.')
+    'Moved Zqx Alice to T3, 19:00 to 20:30. To make room: Zqx Bob moved to T2, Zqx Cat has no table now.')
   assert.equal(movedWords({ booking: alice, back: true }, TABLES, clock), 'Put Zqx Alice back on T2, 19:00 to 20:30.')
   assert.equal(movedWords({ booking: alice, others: [{ ...others[0], table_id: 't3' }], back: true }, TABLES, clock),
     'Put Zqx Alice back on T2, 19:00 to 20:30. Zqx Bob is back on T3.')

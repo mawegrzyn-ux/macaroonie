@@ -16,9 +16,9 @@ const COLUMNS = ['created_at', 'date_from', 'date_to', 'id', 'is_closed', 'name'
 
 let owner, S
 
-/** Checks one exception's keys and its two dates. */
+/** Checks one exception's keys and its two dates (GET adds day_templates and taken). */
 function assertShape(exc, from, to, label) {
-  assert.deepEqual(Object.keys(exc).filter(k => k !== 'day_templates').sort(), COLUMNS, label + ': the columns')
+  assert.deepEqual(Object.keys(exc).filter(k => !['day_templates', 'taken'].includes(k)).sort(), COLUMNS, label + ': the columns')
   assert.equal(typeof exc.date_from, 'string', label + ': date_from is text')
   assert.equal(typeof exc.date_to, 'string', label + ': date_to is text')
   assert.match(exc.date_from, DAY, label + ': date_from is YYYY-MM-DD')
