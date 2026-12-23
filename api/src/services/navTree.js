@@ -15,6 +15,8 @@
 //                                              roles/:roleId/pages)
 //   navLinksOf(tree)                           its links, flat, with where they sit
 //                                              and what each page is for
+//   strandedLinksFor(req)                      the links the caller may open that the menu
+//                                              can't show, a page above them being hidden
 
 import { withTenant } from '../config/db.js'
 import { groupWordFor } from './menuReleases.js'
@@ -91,6 +93,28 @@ export async function navTreeFor(req) {
     : await permissionLevels(req, MODULE_KEYS)
   const roleId = isPlatformAdmin ? null : await effectiveRoleId(req)
   return menuFor(menu, levels, roleId, isPlatformAdmin)
+}
+
+/**
+ * The links the caller may open that their menu leaves out only because a page
+ * they sit under is hidden from them (Inventory under Purchasing, for someone
+ * who manages Purchasing setup and has no Purchasing view): navLinksOf()'s
+ * shape. The menu itself is left as it is; Home's set-up gaps point there.
+ */
+export async function strandedLinksFor(req) {
+  if (!req.tenantId || req.isPlatformAdmin) return []
+  const [{ items, off }, levels, roleId] = await Promise.all([loadMenu(req.tenantId), permissionLevels(req, MODULE_KEYS), effectiveRoleId(req)])
+  const permissions = Object.fromEntries(MODULE_KEYS.map(k => [k, off.has(k) ? 'none' : levels[k]]))
+  const out = []
+  const walk = (nodes, hiddenAbove) => {
+    for (const n of nodes) {
+      const seen = n.kind === 'section' || navItemVisible(n, permissions, roleId, false)
+      if (hiddenAbove && seen && n.kind !== 'section') out.push(...navLinksOf([{ ...n, children: [] }]))
+      walk(n.children, hiddenAbove || !seen)
+    }
+  }
+  walk(buildNavTree(items), false)
+  return out
 }
 
 /**

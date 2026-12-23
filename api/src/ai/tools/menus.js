@@ -610,7 +610,7 @@ export const promptNotes = [
   'Menus: prices are in pounds. A dish is priced by its own price, or by options: an option group (Protein, ' +
     'Size) with a price per choice for that dish; use the existing groups get_menu lists rather than making ' +
     'near-duplicates, and only make a new group when none fits. Allergens use the restaurant\'s own allergen tags ' +
-    'with a level (contains, may contain, can be removed); never guess an allergen that isn\'t on the menu or the ' +
+    'with a level (contains, may contain, can be left out); never guess an allergen that isn\'t on the menu or the ' +
     'staff member\'s word, and when reading a menu photo or PDF, only add allergens printed on it. A big menu goes ' +
     'in batches of up to 50 dishes: create_menu with the first sections, then add_dishes for the rest straight ' +
     'away, a section or two per call, without waiting for the cards; tell the staff member to confirm the cards in ' +
@@ -665,7 +665,7 @@ export const menuTools = [
     activity: 'Opened the menu',
     description:
       'One menu in full: its sections (and where each shows) and dishes with price or option prices, allergens with ' +
-      'their level (contains, may contain, can be removed), dietary tags, calories, and whether they can be ordered ' +
+      'their level (contains, may contain, can be left out), dietary tags, calories, and whether they can be ordered ' +
       'online. Descriptions come with details: true or when one section is asked for. Also lists the tags and option ' +
       'groups that exist, to use with the change tools. Shows the draft (what the change tools edit) unless ' +
       'version: "live" (what guests and the till see now).',
@@ -733,7 +733,7 @@ export const menuTools = [
     description:
       'Finds dishes across menus by name (search: words in a dish\'s name, description, or its option and choice ' +
       'names, e.g. "tofu" finds a curry with a Tofu choice, named in matching_option), and/or by tags: has (dishes with all of these allergens or dietary ' +
-      'tags) and free_from (dishes without these allergens; a dish where the allergen can be removed on request is ' +
+      'tags) and free_from (dishes without these allergens; a dish where the allergen can be left out on request is ' +
       'included, marked "ask for it without"; "may contain" counts as having it). Searches the live menus (what ' +
       'guests are served) shown to guests, unless include_unpublished (also menus hidden from guests, and drafts of ' +
       'menus never published) or version: "draft". Use it for allergy questions.',

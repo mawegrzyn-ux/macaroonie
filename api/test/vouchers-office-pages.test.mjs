@@ -28,3 +28,10 @@ test('what a design sells for', () => {
   assert.equal(words.priceLine({ kind: 'money', product: { amounts: [] } }), 'No amounts yet')
   assert.equal(words.priceLine({ kind: 'item', product: { item: { label: 'Afternoon tea for two' }, amounts: [4500] } }), 'Afternoon tea for two, £45')
 })
+
+test('an action with no answer may have been done; one that was refused was not', () => {
+  assert.equal(words.lostAnswer(new TypeError('Failed to fetch')), true)
+  assert.equal(words.lostAnswer({ status: 504 }), true)
+  assert.equal(words.lostAnswer({ status: 422 }), false)
+  assert.equal(words.lostAnswer(null), false)
+})

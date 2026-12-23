@@ -426,6 +426,7 @@
   },
   "hs": {
    "paths": [
+    "api/test/hs-reading-range.test.mjs",
     "api/test/hs-office-pages.test.mjs",
     "api/test/food-safety-range.test.mjs",
     "admin/src/components/checklists/**",
@@ -454,6 +455,8 @@
     "api/src/services/cookingItems.js",
     "api/src/services/hsTestDataSvc.js",
     "api/src/services/legacyImportSvc.js",
+    "api/src/services/readingRange.js",
+    "api/test/hs-reading-range.test.mjs",
     "api/src/utils/checklistPeriod.js"
    ],
    "public": [
@@ -886,6 +889,7 @@
     "api/test/menu-print-designs.test.mjs",
     "api/test/menu-times.test.mjs",
     "api/test/menus-remove-asks.test.mjs",
+    "api/test/menus-tag-codes.test.mjs",
     "api/test/variant-group-copy.test.mjs",
     "pos/src/components/MenusModal.jsx",
     "pos/src/lib/tillMenus.js",
@@ -903,6 +907,7 @@
     "shared/test/dealOptions.test.mjs",
     "shared/test/menuAssist.test.mjs",
     "shared/test/menuDiff.test.mjs",
+    "shared/test/menuTags.test.mjs",
     "shared/test/menuLayout.test.mjs",
     "shared/test/menuTimes.test.mjs",
     "shared/test/printGrid.test.mjs"
@@ -1718,13 +1723,16 @@
     "api/src/services/stockSvc.js",
     "api/src/services/stockUsageSvc.js",
     "api/src/services/stockVarianceSvc.js",
+    "api/src/services/stockWasteEvents.js",
     "api/test/stock-*.test.mjs",
     "shared/foodCost.js",
     "shared/forecast.js",
+    "shared/drinks.js",
     "shared/stock.js",
     "shared/stockItems.js",
     "shared/test/foodCost.test.mjs",
     "shared/test/forecast.test.mjs",
+    "shared/test/drinks.test.mjs",
     "shared/test/stock.test.mjs",
     "shared/test/stockUsage.test.mjs",
     "shared/test/stockWaste.test.mjs",
@@ -1743,6 +1751,7 @@
     "api/src/services/stockSvc.js",
     "api/src/services/stockUsageSvc.js",
     "api/src/services/stockVarianceSvc.js",
+    "shared/drinks.js",
     "shared/foodCost.js",
     "shared/forecast.js",
     "shared/nav/stock.js",

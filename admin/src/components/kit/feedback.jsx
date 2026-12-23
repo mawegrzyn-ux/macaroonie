@@ -5,10 +5,9 @@ import { Check as Tick, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn } from './button'
-import { saveState, answersNow } from './rules'
+import { answersNow, errorText, FRESH_COPY_MS, saveState } from './rules'
 
-/** An error in words: the server's own when it gave some. */
-export const errorText = error => error?.body?.error || error?.message || String(error)
+export { errorText }
 
 export function ErrorNote({ error }) {
   if (!error) return null
@@ -69,6 +68,12 @@ export function SaveRow({ dirty: holds, mutation, mine = true, onSave, label = '
     was.current = dirty
   }, [dirty])
   useEffect(() => { if (isPending) setChangedSince(false) }, [isPending])
+  // Still not the saved copy a while after it came back: something was typed while it was saving.
+  useEffect(() => {
+    if (!isSuccess || !dirty) return
+    const t = setTimeout(() => setChangedSince(true), FRESH_COPY_MS)
+    return () => clearTimeout(t)
+  }, [isSuccess, dirty, isPending])
   const state = saveState({ dirty, isPending: isPending && mine, isSuccess: isSuccess && mine, failed: !!error && mine, changedSince })
   return (
     <div className="flex flex-wrap items-center gap-3" data-testid={testid}>

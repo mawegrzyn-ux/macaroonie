@@ -26,6 +26,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { Btn, Chip, ErrorNote, PageHeader, Tabs, ViewOnly } from '@/components/kit'
+import { signupWords } from '@shared/loyalty.js'
 import { loyaltySentence } from '@/components/loyalty/loyaltyWords'
 import { Spinner } from '@/components/loyalty/parts'
 import { MembersTab, AddMember } from '@/components/loyalty/Members'
@@ -116,7 +117,7 @@ function Loyalty() {
           )}
         </div>
       </div>
-      {adding === 'member' && <AddMember venues={catalog?.venues || []} onClose={() => setAdding(null)} onAdded={m => { setAdding(null); openMember(m.id) }} />}
+      {adding === 'member' && <AddMember venues={catalog?.venues || []} words={signupWords(data?.programme?.settings, data?.names).terms_text} onClose={() => setAdding(null)} onAdded={m => { setAdding(null); openMember(m.id) }} />}
     </div>
   )
 }

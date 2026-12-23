@@ -62,6 +62,7 @@ import {
 } from '../services/stockSvc.js'
 import { stockAccess, stockPerson, venueProblem } from './stock.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
+import { wasteEvent } from '../services/stockWasteEvents.js'
 
 const canView = requirePermission('stock', 'view')
 const canUse = requirePermission('stock', 'use')
@@ -249,6 +250,8 @@ async function pricedItems(tx, tenantId, venueId, items, at) {
   return { items: list, value: valued.length ? r2(valued.reduce((s, i) => s + i.qty_base * i.cost_per_base, 0)) : null, unvalued: list.length - valued.length }
 }
 
+const qtyWords = w => entriesText([{ qty: Math.abs(Number(w.qty)), unit: w.unit }]) || (Math.abs(Number(w.qty)) + ' ' + w.unit)
+
 // An entry's columns; its trading day as text (a date column arrives as a Date: rule 9).
 const COLS = ['id', 'venue_id', 'wasted_at', 'day', 'what', 'item_id', 'recipe_id', 'dish_id', 'revenue_stream_id', 'order_type_id', 'name', 'qty', 'unit', 'qty_base', 'reason_id', 'reason', 'reason_kind', 'value', 'gaps', 'note', 'photo_url', 'wasted_by', 'undone_at', 'undone_by', 'reverses_id', 'created_at', 'options', 'picks']
 const colsOf = (t = '') => COLS.map(c => (c === 'day' ? t + 'day::text AS day' : t + c)).join(', ')
@@ -280,6 +283,15 @@ async function loggedEntries(tx, tenantId, venueId, { from, to }, limit = MAX_RO
     ...r,
     items: items.filter(i => i.waste_id === r.id).map(({ waste_id, ...i }) => ({ ...i, value: i.cost_per_base == null ? null : r2(i.qty_base * i.cost_per_base) })),
   }))
+}
+
+/** The rule event for an entry undone or taken back (only a rule that asks for one hears it): what the entry had wasted. */
+async function takenBack(tx, tenantId, e, { source, key, day, by }) {
+  const items = await tx`
+    SELECT i.name, (wi.qty_base * wi.cost_per_base)::float8 AS value FROM stock_waste_items wi JOIN inv_items i ON i.id = wi.item_id AND i.tenant_id = wi.tenant_id
+     WHERE wi.tenant_id = ${tenantId} AND wi.waste_id = ${e.id}`
+  const [v] = await tx`SELECT name FROM venues WHERE id = ${e.venue_id} AND tenant_id = ${tenantId}`
+  return wasteEvent({ ...e, items }, { source, key, day, venue: v?.name, by, quantity: qtyWords(e) })
 }
 
 /** This person's levels at a venue: Use and Manage only where they may act (a shared device's own venue). */
@@ -484,11 +496,7 @@ export default async function stockWasteRoutes(app) {
       const today = await venueDay(tx, req.tenantId, venueId)
       const [v] = await tx`SELECT name FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId}`
       // Phase 6b: the group's rules on waste logged (waste_logged), once the entry is saved; never waited for.
-      event = {
-        trigger: 'waste_logged', key: w.id, day: dayText(w.day), venue_id: venueId, venue: v?.name || '',
-        what: w.name, quantity: entriesText([{ qty: Number(w.qty), unit: w.unit }]) || (w.qty + ' ' + w.unit), reason: w.reason,
-        value: w.value == null ? '' : Number(w.value).toFixed(2), value_num: w.value == null ? null : Number(w.value), by,
-      }
+      event = wasteEvent({ ...w, items: priced.items }, { key: w.id, day: dayText(w.day), venue: v?.name, by, quantity: qtyWords(w) })
       return entryView({ ...w, items: priced.items, reversed: false }, { access, ids, today })
     })
     if (event) fireRulesLater(app, req.tenantId, event, req.log)
@@ -553,7 +561,8 @@ export default async function stockWasteRoutes(app) {
   app.post('/waste/:wasteId/undo', { preHandler: canUse }, async req => {
     const access = await stockAccess(req)
     const { by, ids } = await stockPerson(req)
-    return withTenant(req.tenantId, async tx => {
+    let event = null
+    const out = await withTenant(req.tenantId, async tx => {
       const e = await loadEntry(tx, req.tenantId, req.params.wasteId, true)
       mustBeAt(req, e.venue_id)
       const today = await venueDay(tx, req.tenantId, e.venue_id)
@@ -561,13 +570,17 @@ export default async function stockWasteRoutes(app) {
       if (!may.undo) throw httpError(may.reverse ? 409 : 403, may.reverse ? 'Its trading day is over: reverse it instead' : may.why, { code: may.reverse ? 'day_over' : 'undo' })
       const [row] = await tx`UPDATE stock_waste SET undone_at = now(), undone_by = ${by} WHERE id = ${e.id} AND tenant_id = ${req.tenantId}
                               RETURNING ${tx.unsafe(ENTRY_COLS)}`
+      event = await takenBack(tx, req.tenantId, e, { source: 'undone', key: e.id + ':undone', day: today, by })
       return entryView({ ...row, items: [], reversed: false }, { access, ids, today })
     })
+    fireRulesLater(app, req.tenantId, event, req.log)
+    return out
   })
 
   app.post('/waste/:wasteId/reverse', { preHandler: canManage }, async (req, reply) => {
     const access = await stockAccess(req)
     const { by, ids } = await stockPerson(req)
+    let event = null
     const row = await withTenant(req.tenantId, async tx => {
       const e = await loadEntry(tx, req.tenantId, req.params.wasteId, true)
       mustBeAt(req, e.venue_id)
@@ -588,9 +601,11 @@ export default async function stockWasteRoutes(app) {
       await tx`
         INSERT INTO stock_waste_items (tenant_id, waste_id, item_id, qty_base, cost_per_base)
         SELECT tenant_id, ${r.id}, item_id, -qty_base, cost_per_base FROM stock_waste_items WHERE waste_id = ${e.id} AND tenant_id = ${req.tenantId}`
+      event = await takenBack(tx, req.tenantId, e, { source: 'reversed', key: r.id, day: today, by })
       const [mine] = await loggedEntries(tx, req.tenantId, e.venue_id, { from: dayText(r.day), to: dayText(r.day) }).then(list => list.filter(x => x.id === r.id))
       return entryView(mine || { ...r, items: [], reversed: false }, { access, ids, today })
     })
+    fireRulesLater(app, req.tenantId, event, req.log)
     return reply.code(201).send(row)
   })
 

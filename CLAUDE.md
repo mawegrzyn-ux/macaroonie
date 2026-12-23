@@ -244,7 +244,7 @@ The detail and the reasons are in the area files. These are the ones that bite i
 **One implementation of each rule**
 
 12. A figure or a rule has one implementation, in `shared/` when more than one app needs it (prices, tax, combos, check rules, kiosk, loyalty, purchasing maths, cash variance, report rules). Find it in the area file and call it. Never work the same thing out again in a page, a report or a tool.
-13. Whole-tree saves replace everything (a menu, a week's wages, a rota week, a checklist's ticks, a device's settings, a supplier's venues). A caller must send back every field, also the ones it doesn't edit.
+13. Whole-tree saves replace everything (a menu, a week's wages, a rota week, a device's settings, a supplier's venues). A caller must send back every field, also the ones it doesn't edit.
 14. Guests and devices read menus through `loadMenuVersion()` / `loadMenuVersions()` (the live release). The menu tables are the draft.
 15. A till check changes only through an event and `applyEvent()` (`shared/pos/checks.js`). `pos_checks`, `pos_check_lines` and `pos_payments` are projections of the events.
 16. The API runs as several PM2 processes: nothing another process must see lives in a module variable (use Postgres or Redis). Pushes go through `broadcast()` (`api/src/config/ws.js`).

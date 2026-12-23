@@ -69,7 +69,7 @@ import {
   neverSold, PAID_SALES,
 } from '@shared/vouchers.js'
 import { AskFirst, Spinner, StateChip } from './parts'
-import { LIVE, emailState, plural, pounds, saleState, soldLine, valueLine, when } from './voucherWords'
+import { LIVE, emailState, lostAnswer, plural, pounds, saleState, soldLine, valueLine, when } from './voucherWords'
 
 // An amount with its sign as the guest's page writes it too (+£50, a true minus for −£25).
 const signed = signedMoney
@@ -174,9 +174,10 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
 
   const v = one.data
   // A new code is shown only once: closing (the backdrop, Escape, Close) asks first while it shows.
-  const tryClose = () => { if (newCode) setLeaving('close'); else onClose() }
+  // While something is on its way it stays open: a new code could come back to nobody.
+  const tryClose = () => { if (act.isPending) return; if (newCode) setLeaving('close'); else onClose() }
   const toSale = () => onOpenSale(v.sale.id)
-  const trySale = () => { if (newCode) setLeaving('sale'); else toSale() }
+  const trySale = () => { if (act.isPending) return; if (newCode) setLeaving('sale'); else toSale() }
 
   const refresh = row => {
     if (row?.id) qc.setQueryData(['vouchers', 'one', id], row)
@@ -213,7 +214,8 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
       setMore(false)
       setAsking(false)
     },
-    onError: () => setAsking(false),
+    // Read again: it may have been done and only the answer lost.
+    onError: () => { setAsking(false); refresh() },
   })
   // A panel opens empty, set up for this voucher (never left over from another).
   // A new code on show stays until it is put away.
@@ -249,7 +251,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   }
 
   // Something typed for an action not done yet. A new code on show asks its own question instead.
-  const holds = !newCode && !!({
+  const holds = !newCode && !act.isPending && !!({
     recipient: recipient.email || recipient.remove || recipient.name !== (v?.recipient_name || ''),
     adjust: reason.trim() || amount != null || paymentId, cancel: reason.trim() || typed, forget: typed,
   }[panel] ?? (panel && reason.trim()))
@@ -569,7 +571,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
                 onClick={() => act.mutate({ path: 'forget', body: { role: forgetRole, confirm: FORGET_WORD } })}>Forget {forgetRole === 'buyer' ? 'the buyer' : 'the recipient'}</Btn>
             </Panel>
           )}
-          <ErrorNote error={act.error} />
+          <ErrorNote error={lostAnswer(act.error) ? 'No answer came back, so it may have been done. What is left and the history here are read again: look at them before you try again.' : act.error} />
         </section>
       )}
 

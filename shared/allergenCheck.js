@@ -498,7 +498,7 @@ export function declaredOf(dish, tags = []) {
   return out
 }
 
-/** A declared or suggested level in words: "contains", "may contain", "can be removed", "not declared". */
+/** A declared or suggested level in words: "contains", "may contain", "can be left out", "not declared". */
 export const levelWords = level => (level ? (LEVEL_LABELS[level] || level).toLowerCase() : 'not declared')
 
 // ── The check ─────────────────────────────────────────────────

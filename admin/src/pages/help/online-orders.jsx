@@ -184,36 +184,35 @@ export function Section() {
       </ul>
       <H3>Dishes and options</H3>
       <P>
-        On the <strong>Menus</strong> page each dish has an <strong>Online ordering</strong>{' '}
-        box: <strong>Can be ordered online</strong>. Its VAT comes from the <strong>Tax</strong> box
-        on the dish, its section or its menu, with exceptions for order types such as Collection,
+        On the <strong>Menus</strong> page, open a dish and then <strong>Ordering</strong>: tick{' '}
+        <strong>Guests can order it online</strong>. Its VAT comes from <strong>Tax</strong> on the
+        dish (under More details), its section or its menu, with exceptions for order types such as Collection,
         so you can set a whole section of cold dishes to 0% for takeaway once instead of dish by
         dish (see Tax, Order Types &amp; Streams). In the UK hot takeaway food is 20% and most cold
         takeaway food is 0%.
       </P>
       <P>
-        <strong>Minimum order quantity</strong> (same box, − and + buttons, None = no minimum) makes
-        guests order at least that many of a dish, for example spring rolls, minimum 2. It counts every
+        <strong>The fewest they can order</strong>, in the same place (&minus; and + buttons; None is no
+        minimum), makes guests order at least that many of a dish, for example 2 spring rolls. It counts every
         portion of the dish in the basket whatever the options. The dish card on your ordering page
         shows <em>Min 2</em>, the dish window starts at the minimum and won't go below it, and taking
-        the basket below the minimum removes the dish. The dish row on the Menus page shows the same
-        badge.
+        the basket below the minimum removes the dish. The dish&apos;s row on the Menus page says{' '}
+        <em>at least 2 online</em>.
       </P>
       <P>
-        Choices come from <strong>Menus → Dish options</strong>. Each group now says how it
-        is priced and how many options a guest picks: a protein or size group is{' '}
-        <strong>the dish price, pick 1</strong>; an extras group is{' '}
-        <strong>added on top, pick 0 to 3</strong> (for example). In a dish-price group, an option
+        Choices come from <strong>Menus → Dish options</strong>. Each group says how many a guest
+        picks and what the price does: a protein or size group says{' '}
+        <strong>Pick 1. The option sets the price.</strong> An extras group says, for example,{' '}
+        <strong>Pick up to 3. Prices are added to the dish.</strong> Where the option sets the price, one
         left empty or at £0 keeps the dish&apos;s own price: a flavour group with every flavour at £0 on
         a £12.99 dish sells at £12.99 (not £0), and the menu doesn&apos;t say &quot;from&quot; unless the
         options really change the price.
       </P>
       <P>
-        The menu&apos;s own option settings (in the menu&apos;s details) apply to online ordering,
-        the self-order kiosks and the tills too, the same as on your website and printed menu.{' '}
-        <strong>Don&apos;t show the variant
-        option at all if it isn&apos;t priced</strong> leaves options with no price (or £0) out, so
-        guests and staff can&apos;t pick them. <strong>Don&apos;t show a price on zero-priced variants</strong>{' '}
+        Two choices in the menu&apos;s <strong>Settings</strong>, under <strong>Prices and tax</strong>, apply
+        to online ordering, the self-order kiosks and the tills too, the same as on your website and printed
+        menu. <strong>Leave out options with no price</strong> leaves options with no price (or £0) out, so
+        guests and staff can&apos;t pick them. <strong>Don&apos;t show £0.00 beside an option</strong>{' '}
         keeps a £0 option but shows no price next to it.
         An option with no price of its own leaves the dish at its own price.
       </P>
@@ -223,8 +222,8 @@ export function Section() {
         Back and Next at the bottom (Next says what&apos;s missing until the step is done), each
         picked dish&apos;s options under it (as the deal asks them, see Menus &rarr; Options in a
         meal deal), and a last page that lists the whole combo with the
-        quantity, a note and Add. Optional groups set to show a button wait behind &ldquo;+ Extras&rdquo;,
-        and groups that allow more than once have &minus; and + counters. The basket lists each
+        quantity, a note and Add. Groups set to <strong>Wait behind a button, don&apos;t open by
+        itself</strong> wait behind &ldquo;+ Extras&rdquo;, and groups that allow more than once have &minus; and + counters. The basket lists each
         combo&apos;s picks under it, and an automatic combo found among separate dishes shows its saving
         as a line in the basket. Orders, the confirmation email, the orders board and the kitchen screens
         show the picks too.
@@ -270,10 +269,10 @@ export function Section() {
           ['See new orders', "A new order is an amber card under New. The board updates by itself when an order comes in or changes, when orders are paused or resumed and when a dish is sold out, on every tablet and phone showing it, for everyone whose role has Online orders at View or above. It also checks every 30 seconds. If it can't be reached, the orders it has stay on screen and a red line says new ones may be missing."],
           ['Hear new orders', "Tap Turn the sound on once when you open the board (browsers only play sound after a tap). It then says Sound is on. On the phone it is the speaker button."],
           ['Accept', "Tap Accept on the card. Need longer? Open it and tap Accept, 10 min, up to 45 min: the ready time moves only if that is later than the guest's."],
-          ['Move it along', "Each card has one filled button, the next step: Ready (the guest gets an email), then Collected. To mark one as Preparing first, open it."],
+          ['Move it along', "Each card has one filled button, the next step: Ready (the guest gets an email), then Collected. When a card moves, the next one takes its place, so taps do nothing for a moment: a double tap never moves two orders. To mark one as Preparing first, open it."],
           ['See what is late', "Each card says how far off its time is: in 12 minutes, or 4 minutes late in red. A ready order past its time says 4 minutes ago: the guest is late, not the kitchen."],
           ['Push the time back', "Open the order and tap +10 min, +15 min or +30 min. The guest sees the new time on their order page."],
-          ['Record payment at the counter', "Paid cash or Paid card on an unpaid order."],
+          ['Record payment at the counter', "Open an unpaid order and tap Paid cash or Paid card. Or just tap Collected: with money still to take it asks first (Take £29.61 first?), and Paid cash or Paid card records it and marks the order collected. Collected without paying leaves it Not paid: find it under Done, open it, and the two buttons are still there."],
           ['Refund', "Open the order, tap Refund, say how much to give back (at most what was paid), then Yes, refund. Online payments go back to the card; cash or card-terminal payments are only recorded, so hand the money back."],
           ['Reject or cancel', "Open the order and tap Reject this order (a new one) or Cancel this order. Say why if you like (the guest is told), then Yes. Anything paid online is refunded automatically. If that refund doesn't go through, the order says so in red beside Refund: tap Refund to try again."],
           ['Print a ticket', "Open the order and tap Print ticket: an 80mm ticket, through the browser."],

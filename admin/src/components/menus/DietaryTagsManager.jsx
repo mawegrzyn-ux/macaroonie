@@ -2,7 +2,7 @@
 // /menus/dietary-tags. Two lists (migration 145):
 //   Allergens     the 14 standard allergens plus any of the tenant's own;
 //                 a dish has each at a level (contains / may contain /
-//                 can be removed), set in the dish panel or the Allergen
+//                 can be left out), set in the dish panel or the Allergen
 //                 matrix
 //   Dietary tags  vegan, gluten-free, spicy...: a dish has it or not
 // Each list drags to reorder (that's the order badges show in). Add and
@@ -12,7 +12,7 @@
 // shown under menus: its words and which tags its key lists
 // (menu_dietary_tags.in_key).
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check as Tick, ChevronRight, EyeOff, Loader2, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -40,12 +40,7 @@ export function useMenuTags() {
   })
 }
 
-function refreshTags(qc) {
-  qc.invalidateQueries({ queryKey: ['dietary-tags'] })
-  qc.invalidateQueries({ queryKey: ['menu'] })
-  qc.invalidateQueries({ queryKey: ['allergen-matrix'] })
-  qc.invalidateQueries({ queryKey: ['allergen-notice'] })
-}
+const refreshTags = qc => Promise.all(['dietary-tags', 'menu', 'allergen-matrix', 'allergen-notice'].map(k => qc.invalidateQueries({ queryKey: [k] })))
 
 export function DietaryTagsManager({ perm }) {
   const api = useApi()
@@ -108,7 +103,7 @@ export function DietaryTagsManager({ perm }) {
               </Note>
             )}
             <div className="grid lg:grid-cols-2 gap-6 items-start">
-              <Section title="Allergens" hint="A dish contains it, may contain it, or can be made without it."
+              <Section title="Allergens" hint="A dish contains it, may contain it, or it can be left out."
                 actions={canManage && <Btn onClick={() => setEditing({ kind: 'allergen' })}><Plus className="w-4 h-4" /> Add an allergen</Btn>}>
                 {allergens.length > 0
                   ? <SortableRows items={allergens} locked={!canManage} onReorder={ids => reorder.mutate(ids)} renderItem={row} />
@@ -172,11 +167,10 @@ function AllergenNoticeCard({ tags, canManage }) {
       ...Object.fromEntries(NOTICE_FIELDS.map(k => [k, form[k]])),
       key_tag_ids: tags.filter(inKey).map(t => t.id),
     }),
-    // The saved notice is read again before the draft goes, so the words don't flick back.
-    onSuccess: async () => { await qc.invalidateQueries({ queryKey: ['allergen-notice'] }); refreshTags(qc) },
+    // The saved notice is read again before the draft goes, so the words don't
+    // flick back. What was typed while it saved stays.
+    onSuccess: async (_, sent) => { await refreshTags(qc); setDraft(d => (d === sent ? null : d)) },
   })
-  const saved = save.isSuccess && !dirty
-  useEffect(() => { if (saved) setDraft(null) }, [saved])
 
   const keyTags = shown.filter(inKey)
   const groups = [
@@ -231,14 +225,14 @@ function AllergenNoticeCard({ tags, canManage }) {
               <Segmented value={form.used_only} label="Each menu explains" onChange={v => set('used_only', v)}
                 options={[{ value: true, label: 'Only the ones its dishes use' }, { value: false, label: 'All of them' }]} />
             </Field>
-            <Field label="What the * means" hint="On a dish that can be made without an allergen.">
+            <Field label="What the * means" hint="On a dish with an allergen that can be left out.">
               <input value={form.removable_note} maxLength={100} onChange={e => set('removable_note', e.target.value)} className={inputCls} />
             </Field>
             <Field label="One more line, on online ordering only" hint="The venue's phone number follows it. Empty for none.">
               <input value={form.ordering_text} maxLength={300} onChange={e => set('ordering_text', e.target.value)} className={inputCls} />
             </Field>
             {canManage && (
-              <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate()} disabled={!valid} testid="notice-save"
+              <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(draft)} disabled={!valid} testid="notice-save"
                 refused={dirty && !valid ? <span className="text-amber-800">Say what the * means.</span> : null}>
                 {dirty && <Btn onClick={() => setDraft(null)} disabled={save.isPending}>Undo the changes</Btn>}
               </SaveRow>
@@ -341,7 +335,7 @@ function TagModal({ tag, kind: newKind, tags, onClose }) {
           options={[{ value: true, label: 'Shown' }, { value: false, label: 'Left off' }]} />
       </Field>
       <Field group label="What it is" hint={tag?.standard_key ? 'One of the 14 the law names, so it stays an allergen.'
-        : allergen ? 'A dish contains it, may contain it, or can be made without it.'
+        : allergen ? 'A dish contains it, may contain it, or it can be left out.'
           : 'A dish has it or not.' + (!isNew && start.kind === 'allergen' ? ' It stays on every dish that has it at any level.' : '')}>
         <Segmented value={form.kind} label="What it is" onChange={k => set('kind', k)}
           options={['allergen', 'dietary'].map(k => ({ value: k, label: KIND_LABELS[k], disabled: !!tag?.standard_key && k === 'dietary' }))} />

@@ -43,7 +43,9 @@ import { httpError } from '../middleware/error.js'
 import { loadMenuVersion } from '../services/menuReleases.js'
 import { loadDishCosting, loadScopes, loadCostingSettings, dishIdsOnMenus } from '../services/dishCostSvc.js'
 import { loadTaxRates } from '../services/taxSvc.js'
-import { menuMargins, thresholdProblem, scopeText, soldMargins, pickMix, BASIS_KEYS, COVERAGE_DAYS } from '../../../shared/costing.js'
+import { menuMargins, thresholdProblem, scopeText, soldMargins, pickMix, BASIS_KEYS, COVERAGE_DAYS, DEFAULT_TARGET_PCT, DEFAULT_LIMIT_PCT } from '../../../shared/costing.js'
+import { isDrinkSection, looksLikeDrinks } from '../../../shared/drinks.js'
+import { markUsageDirty } from '../services/stockUsageSvc.js'
 import { loadPickMix } from '../services/recipeCoverageSvc.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { CLASSES } from '../../../shared/engineering.js'
@@ -65,8 +67,10 @@ export const SOLD_MAX_DAYS = 93
 const EngineeringQuery = SoldQuery.extend({ menu_id: uuid.optional(), days: z.coerce.number().int().min(1).max(93).optional() })
 export const ENGINEERING_DAYS = 28
 // What the Sold tab leaves out without till reports view: the sales and what is worked out from them.
-export const SALES_FIELDS = ['sales_pence', 'net_pence', 'gp_pence', 'cost_pct', 'gp_pct', 'band']
+export const SALES_FIELDS = ['sales_pence', 'net_pence', 'costed_net_pence', 'costed_share_pct', 'gp_pence', 'cost_pct', 'gp_pct', 'band']
 const Pct = z.number().gt(0).lt(100)
+// Every section shown, ticked as a drink or not (the whole list: rule 13).
+export const DrinksBody = z.object({ sections: z.array(z.object({ section_id: uuid, drink: z.boolean() }).strict()).max(2000) }).strict()
 export const SettingsBody = z.object({
   target_pct: Pct,
   limit_pct:  Pct,
@@ -186,13 +190,19 @@ export default async function menuMarginRoutes(app) {
       const { from, to } = await soldDays(tx, q, 7)
       const [rows, settings, [run]] = await Promise.all([
         tx`
-          SELECT d.dish_id, d.name, d.section_id, d.section, d.left_out, sum(d.qty)::float8 AS qty, sum(d.sales_pence)::bigint AS sales_pence,
+          SELECT d.dish_id, d.name, d.section_id, d.section, d.left_out, d.order_type_id, d.revenue_stream_id, ot.name AS order_type,
+                 rs.name || (CASE WHEN ${!q.venue_id} THEN ' (' || v.name || ')' ELSE '' END) AS revenue_stream,
+                 (d.cost IS NULL) AS no_cost, (d.uncosted_qty = 0) AS whole, sum(d.qty)::float8 AS qty, sum(d.sales_pence)::bigint AS sales_pence,
                  sum(d.net_pence)::bigint AS net_pence, sum(d.cost)::float8 AS cost, sum(d.uncosted_qty)::float8 AS uncosted_qty,
                  sum(d.typical_qty)::float8 AS typical_qty
             FROM dish_cost_days d
+            LEFT JOIN order_types ot ON ot.id = d.order_type_id AND ot.tenant_id = d.tenant_id
+            LEFT JOIN pos_revenue_streams rs ON rs.id = d.revenue_stream_id AND rs.tenant_id = d.tenant_id
+            LEFT JOIN venues v ON v.id = d.venue_id AND v.tenant_id = d.tenant_id
            WHERE d.tenant_id = ${req.tenantId} AND d.day BETWEEN ${from}::date AND ${to}::date
              ${q.venue_id ? tx`AND d.venue_id = ${q.venue_id}` : tx``}
-           GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out`,
+           -- Rows costed whole, in part and not at all are summed apart: costedPart() reads each sum as one row.
+           GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out, d.order_type_id, d.revenue_stream_id, 8, 9, 10, 11`,
         loadCostingSettings(tx, req.tenantId),
         tx`SELECT max(computed_at) AS at FROM stock_usage_marks WHERE tenant_id = ${req.tenantId} ${q.venue_id ? tx`AND venue_id = ${q.venue_id}` : tx``}`,
       ])
@@ -200,7 +210,7 @@ export default async function menuMarginRoutes(app) {
       const shown = row => (sales ? row : Object.fromEntries(Object.entries(row).filter(([k]) => !SALES_FIELDS.includes(k))))
       return {
         venue_id: q.venue_id || null, from, to, max_days: SOLD_MAX_DAYS, worked_out_at: run?.at ?? null, sees_sales: sales,
-        dishes: sold.dishes.map(shown), sections: sold.sections.map(shown), total: shown(sold.total),
+        dishes: sold.dishes.map(shown), sections: sold.sections.map(shown), order_types: sold.order_types.map(shown), streams: sold.streams.map(shown), total: shown(sold.total),
       }
     })
   })
@@ -244,6 +254,43 @@ export default async function menuMarginRoutes(app) {
       alert_bases: ALERT_BASES,
     }
   }))
+
+  // Which menu sections are drinks (inventory.drink-cost, shared/drinks.js): what each one's name says, and
+  // the group's own ticks, which only the ones that differ from it keep (costing_settings.drink_sections).
+  const drinkList = async (tx, tenantId) => {
+    const [rows, [saved]] = await Promise.all([
+      tx`SELECT s.id AS section_id, s.title, m.id AS menu_id, m.name AS menu FROM menu_sections s JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+          WHERE s.tenant_id = ${tenantId} AND COALESCE(s.item_type, m.item_type, 'food') = 'food' ORDER BY m.sort_order, m.name, s.sort_order, s.title, s.id`,
+      tx`SELECT drink_sections FROM costing_settings WHERE tenant_id = ${tenantId}`,
+    ])
+    return {
+      saved: saved?.drink_sections || [],
+      sections: rows.map(r => ({
+        ...r, by_name: looksLikeDrinks(r.title, r.menu), drink: isDrinkSection({ id: r.section_id, title: r.title, menu: r.menu }, saved?.drink_sections),
+      })),
+    }
+  }
+
+  app.get('/drinks', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => ({ sections: (await drinkList(tx, req.tenantId)).sections })))
+
+  app.put('/drinks', { preHandler: canManage }, async req => {
+    const b = DrinksBody.parse(req.body || {})
+    return withTenant(req.tenantId, async tx => {
+      const { sections, saved } = await drinkList(tx, req.tenantId)
+      const of = new Map(sections.map(s => [s.section_id, s]))
+      if (new Set(b.sections.map(s => s.section_id)).size !== b.sections.length) throw httpError(422, 'A section is listed twice', { code: 'drinks' })
+      if (b.sections.some(s => !of.has(s.section_id))) throw httpError(404, 'Menu section not found')
+      const own = b.sections.filter(s => s.drink !== of.get(s.section_id).by_name)
+      await tx`
+        INSERT INTO costing_settings (tenant_id, target_pct, limit_pct, drink_sections, updated_by, updated_at)
+        VALUES (${req.tenantId}, ${DEFAULT_TARGET_PCT}, ${DEFAULT_LIMIT_PCT}, ${tx.json(own)}, ${who(req)}, now())
+        ON CONFLICT (tenant_id) DO UPDATE SET drink_sections = EXCLUDED.drink_sections, updated_by = EXCLUDED.updated_by, updated_at = now()`
+      // The open days are worked out again with it; a closed period keeps what it was closed with.
+      const same = own.length === saved.length && own.every(o => saved.some(s => s.section_id === o.section_id && s.drink === o.drink))
+      if (!same) await markUsageDirty(tx, req.tenantId)
+      return { sections: (await drinkList(tx, req.tenantId)).sections }
+    })
+  })
 
   app.put('/settings', { preHandler: canManage }, async req => {
     const b = SettingsBody.parse(req.body || {})

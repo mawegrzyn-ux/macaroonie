@@ -40,7 +40,6 @@ import {
   TRIGGERS, TRIGGER_KEYS, RULE_ACTIONS, RULE_ACTION_KEYS, NEVER_WORDS, DEFAULT_PER_DAY, MAX_PER_DAY,
   ruleProblem, ruleLines, fillInput, ruleNeeds, MODULE_WORDS,
 } from '../../../shared/rules.js'
-import { TASK_AREAS } from '../../../shared/todayTasks.js'
 
 const Uuid = z.string().uuid()
 export const RuleSchema = z.object({
@@ -56,6 +55,8 @@ export const RuleSchema = z.object({
 // ── Reading a sentence ───────────────────────────────────────────
 
 const CONDITION_KEYS = [...new Set(Object.values(TRIGGERS).flatMap(t => Object.keys(t.conditions)))]
+// The conditions with a list of answers (a late task's area, how waste came).
+const CHOICES = Object.fromEntries(Object.values(TRIGGERS).flatMap(t => Object.entries(t.conditions).filter(([, d]) => d.type === 'choice').map(([k, d]) => [k, Object.keys(d.choices)])))
 // The yes / no conditions (a fridge out of its range, a dish over the limit, over the venue's band).
 const YESNO_KEYS = new Set(Object.values(TRIGGERS).flatMap(t => Object.entries(t.conditions).filter(([, d]) => d.type === 'yesno').map(([k]) => k)))
 const INPUT_KEYS = [...new Set(Object.values(RULE_ACTIONS).flatMap(a => Object.keys(a.fields)))]
@@ -67,7 +68,7 @@ export const ANSWER_SCHEMA = obj({
   trigger: oneOf([...TRIGGER_KEYS, 'none']),
   venue: str,
   conditions: obj(Object.fromEntries(CONDITION_KEYS.map(k => [k,
-    YESNO_KEYS.has(k) ? oneOf(['', 'yes', 'no']) : k === 'area' ? oneOf(['', ...Object.keys(TASK_AREAS)]) : str]))),
+    YESNO_KEYS.has(k) ? oneOf(['', 'yes', 'no']) : CHOICES[k] ? oneOf(['', ...CHOICES[k]]) : str]))),
   action: str,
   action_input: obj(Object.fromEntries(INPUT_KEYS.map(k => [k, k === 'priority' ? oneOf(['', 'low', 'medium', 'high', 'critical']) : str]))),
   per_day: str,
@@ -84,7 +85,10 @@ const SYSTEM = [
   'stars_at_most = "2"; "3 stars or less" = "3". "When a dish goes over 35%" is dish_over_target with over = "35"; "over its ' +
   'target" sets no condition, "over its limit" sets limit = "yes". "Waste over £50" is waste_logged with over = "50". "When a ' +
   'period\'s variance is over the band" is variance_over_band (venue_band = "yes" only when the sentence means the venue\'s own ' +
-  'band, not flagged items). Leave a condition "" when the sentence doesn\'t set it.',
+  'band, not flagged items). A sentence about one inventory item sets item to its name ("chicken variance over £20" is ' +
+  'variance_over_band with item = "chicken" and pounds_over = "20"; "tell me when salmon is wasted" is waste_logged with item = ' +
+  '"salmon"): over is then that item\'s worth. source is only for a sentence that says how the waste came: voided on the till, ' +
+  'undone the same day, or taken back later. Leave a condition "" when the sentence doesn\'t set it.',
   'Actions (action), the only ones a rule may run:\n' + Object.entries(RULE_ACTIONS).map(([k, a]) => '- ' + k + ': ' + a.label +
     '. Its text (action_input): ' + Object.entries(a.fields).map(([f, d]) => f + (d.required ? ' (needed)' : '') + (d.choices ? ': ' + d.choices.join(' | ') : '')).join(', ')).join('\n') +
   '\nsend_notice\'s "to" is a role (owner, admin, operator) or a person\'s name, as the sentence says it: "ask the owner to approve" ' +

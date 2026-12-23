@@ -12,9 +12,10 @@ import { Minus, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useFormFill, FilledMark, FILLED_CLASS } from '@/components/forms/fill'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn, Chip, ErrorNote, IconBtn, errorText } from '@/components/kit'
 import { ReadingShown, Spinner, StateWord, TempBox, useFoodSafetyReadOnly } from './parts'
-import { boxValue, degrees, rangeWords, readingFor, readingState, taken, timeLabel } from './safetyWords'
+import { boxValue, degrees, rangeWords, readingFor, readingState, sameReading, taken, timeLabel } from './safetyWords'
 
 const AUTOSAVE_DEBOUNCE_MS = 600
 
@@ -60,6 +61,8 @@ export function useReadings(kind, venueId, date) {
 // record says somebody read the thermometer. An out of range reading saves
 // like any other: what was done about it is asked for by the review
 // (review.jsx), never here.
+//   work   the save on its way or refused, { body, error }: until it is
+//          settled the box shows its figure, not the one kept before it
 // In a form sheet Pepper filled (components/forms/fill.jsx), `proposed` is
 // the reading the person said: shown marked, saved only when they press OK or
 // change it, never by being placed.
@@ -67,7 +70,7 @@ function ReadingCell({ place, name, log, onSave, work, readOnly, proposed, fill,
   const pending = proposed != null && !!fill && fill.filled(fillKey)
   const pendingRef = useRef(pending)
   pendingRef.current = pending
-  const start = () => boxValue(log ? log.temperature_c : place.min_temp_c)
+  const start = () => boxValue(work ? work.body.temperature_c : log ? log.temperature_c : place.min_temp_c)
   const [value, setValue] = useState(() => (pending ? String(proposed) : start()))
   const timerRef = useRef(null)
   const waiting = useRef(null)   // the save the timer will make
@@ -77,16 +80,14 @@ function ReadingCell({ place, name, log, onSave, work, readOnly, proposed, fill,
   useEffect(() => {
     if (!pendingRef.current && !waiting.current) setValue(start())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [log?.id, log?.temperature_c, place.min_temp_c])
+  }, [work, log?.id, log?.temperature_c, place.min_temp_c])
 
   function attemptSave(raw) {
     if (raw === '') return
     const temp = Number(raw)
     if (Number.isNaN(temp)) return
     if (pendingRef.current) fill.clear(fillKey)
-    // What was already said about this reading goes with it: a step here isn't
-    // the place it is asked for, and must not wipe it.
-    onSave({ temperature_c: temp, corrective_action: log?.corrective_action ?? null, notes: log?.notes ?? null })
+    onSave(temp)
   }
   function drop() {
     clearTimeout(timerRef.current)
@@ -94,6 +95,8 @@ function ReadingCell({ place, name, log, onSave, work, readOnly, proposed, fill,
   }
   function scheduleSave(raw) {
     drop()
+    // Emptied to type another: nothing to save, and nothing may fill it meanwhile.
+    if (raw === '') { waiting.current = () => {}; return }
     waiting.current = () => attemptSave(raw)
     timerRef.current = setTimeout(() => { const save = waiting.current; drop(); save?.() }, AUTOSAVE_DEBOUNCE_MS)
   }
@@ -114,10 +117,10 @@ function ReadingCell({ place, name, log, onSave, work, readOnly, proposed, fill,
     return <span className="flex flex-col items-center gap-1 shrink-0"><ReadingShown state={kept} value={boxValue(log?.temperature_c)} /><StateWord state={kept} /></span>
   }
   return (
-    <div className="flex flex-col items-center gap-1 shrink-0">
-      <div className="flex items-center gap-1">
+    <div className="flex flex-col items-center gap-1 max-w-full">
+      <div className="flex items-center gap-1 max-w-full">
         <IconBtn icon={Minus} label={`Decrease ${name} temperature`} className="border bg-background text-foreground" onClick={() => bump(-0.5)} />
-        <TempBox value={value} state={state} label={name} className={cn('w-20', pending && FILLED_CLASS)}
+        <TempBox value={value} state={state} label={name} className={cn('w-20 min-w-[52px] shrink', pending && FILLED_CLASS)}
           onType={v => { setValue(v); scheduleSave(v) }} onBlur={flushSave}
           onEnter={() => { drop(); attemptSave(value) }}
           onSet={v => { setValue(v); drop(); attemptSave(v) }} />
@@ -152,30 +155,39 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
     else delete rest[keyOf(body)]
     return rest
   })
-  // With no check times the day has one reading for each place, and the server
-  // keeps every one it is sent: a second save corrects the first, and waits for
-  // it to come back, so a pause between two steps isn't a reading of its own.
-  const once = useRef(new Map())   // key -> the save before it, giving the reading's id
-  function saveOnce(body) {
+  const failed = Object.values(work).filter(w => w.error)
+  useUnsavedWork(failed.length > 0)
+  // The day the save was for, not the one on screen when it comes back.
+  const dayLogs = body => [k.logs[0], body.venue_id, body[k.day]]
+  // One save at a time for each reading, in the order they were made. The
+  // first makes the record; a later one corrects the reading that was on
+  // screen (`kept`), or the one just made here when the list hasn't it yet.
+  // Only the temperature is sent then, so what was done about it stays.
+  const turns = useRef(new Map())   // key -> the save before, giving the reading's id
+  function send({ kept, ...body }) {
     const key = keyOf(body)
-    const turn = (once.current.get(key) ?? Promise.resolve(null)).catch(() => null).then(async id => {
-      const kept = id ?? readingFor(logs, k.place, body[k.place], null)?.id
-      const { temperature_c, corrective_action, notes } = body
-      return (kept ? await api.patch(k.logs[1] + '/' + kept, { temperature_c, corrective_action, notes }) : await api.post(k.logs[1], body)).id
+    const turn = (turns.current.get(key) ?? Promise.resolve(null)).catch(() => null).then(async made => {
+      const id = kept ?? made
+      return (id ? await api.patch(k.logs[1] + '/' + id, { temperature_c: body.temperature_c }) : await api.post(k.logs[1], body)).id
     })
-    once.current.set(key, turn)
+    turns.current.set(key, turn)
     return turn
   }
   const log = useMutation({
-    mutationFn: body => (body.capture_time_id ? api.post(k.logs[1], body) : saveOnce(body)),
+    mutationFn: send,
     onMutate: body => setWork(w => ({ ...w, [keyOf(body)]: { body } })),
     onSuccess: async (_, body) => {
       const place = places.find(p => p.id === body[k.place])
       fill?.saved((place?.name || 'Reading') + ' ' + body.temperature_c + '°C')
-      await qc.invalidateQueries({ queryKey: [k.logs[0], venueId, body[k.day]] })
+      await qc.invalidateQueries({ queryKey: dayLogs(body) })
       settle(body)
     },
-    onError: (failed, body) => settle(body, { body, error: failed }),
+    onError: async (error, body) => {
+      // The answer can be lost and the reading kept: the record says which.
+      await qc.invalidateQueries({ queryKey: dayLogs(body) })
+      const now = readingFor(qc.getQueryData(dayLogs(body)) ?? [], k.place, body[k.place], body.capture_time_id)
+      settle(body, sameReading(now?.temperature_c, body.temperature_c) ? null : { body, error })
+    },
   })
 
   if (!venueId) return null
@@ -183,19 +195,20 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
   if (error) return <ErrorNote error={error} />
   if (!places.length) return emptyState ?? <p className="text-sm text-muted-foreground py-6">{k.none}</p>
 
-  const failed = Object.values(work).filter(w => w.error && w.body[k.day] === date)
+  const here = failed.filter(w => w.body[k.day] === date)
   return (
     <div className="space-y-3">
-      {failed.length > 0 && (
-        <ErrorNote error={failed.map(w => places.find(p => p.id === w.body[k.place])?.name + ' at ' + degrees(w.body.temperature_c)).join(', ')
-          + (failed.length === 1 ? " wasn't saved. " : " weren't saved. ") + errorText(failed[0].error)} />
+      {here.length > 0 && (
+        <ErrorNote error={here.map(w => places.find(p => p.id === w.body[k.place])?.name + ' at ' + degrees(w.body.temperature_c)).join(', ')
+          + (here.length === 1 ? " wasn't saved. " : " weren't saved. ") + errorText(here[0].error)} />
       )}
-      {/* One tile for each check time set up (H&S settings); with none, one for the day. */}
+      {/* One tile for each check time set up (H&S settings); with none, one for the day. A narrow one
+          (a dashboard's one column of four) gives its sides to the 156 px minus, figure and plus need. */}
       <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))]">
         {(times.length ? times : [null]).map(t => {
           const round = taken({ places, times: t ? [t] : [], logs, key: k.place })
           return (
-            <section key={t?.id ?? 'day'} className="rounded-xl border bg-background" data-testid="reading-tile">
+            <section key={t?.id ?? 'day'} className="rounded-xl border bg-background [container-type:inline-size]" data-testid="reading-tile">
               <header className="flex items-center gap-2 px-3 py-2.5 border-b">
                 <h3 className="flex-1 min-w-0 text-sm font-semibold break-words">
                   {t ? t.label : 'Once a day'}{t && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{timeLabel(t.time_of_day)}</span>}
@@ -209,7 +222,7 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
                   const kindOf = showType ? TYPE_LABELS[p[k.type]] : '', range = rangeWords(p.min_temp_c, p.max_temp_c)
                   const base = { venue_id: p.venue_id, [k.place]: p.id, capture_time_id: t?.id ?? null, [k.day]: date }
                   return (
-                    <li key={p.id + date} className="px-3 py-2.5 flex flex-wrap items-start gap-x-2 gap-y-1" data-testid="reading">
+                    <li key={p.id + date} className="px-[clamp(4px,calc(50cqw_-_78px),12px)] py-2.5 flex flex-wrap items-start gap-x-2 gap-y-1" data-testid="reading">
                       <div className="flex-1 min-w-[6rem] pt-1.5">
                         <p className="text-sm font-semibold break-words leading-snug">{p.name}</p>
                         <p className="text-[13px] text-muted-foreground leading-snug">
@@ -217,7 +230,7 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
                         </p>
                       </div>
                       <ReadingCell place={p} name={p.name + (t ? ', ' + t.label : '')} log={kept} readOnly={readOnly}
-                        work={work[keyOf(base)]} onSave={body => log.mutate({ ...base, ...body })}
+                        work={work[keyOf(base)]} onSave={temp => log.mutate({ ...base, kept: kept?.id, temperature_c: temp })}
                         proposed={proposalOf(p.id, t?.id)?.temp ?? null} fill={fill} fillKey={'readings:' + p.id + ':' + (t?.id ?? '')} />
                       {kept?.corrective_action && <p className="basis-full text-[13px] text-amber-800 break-words">What was done: {kept.corrective_action}</p>}
                     </li>

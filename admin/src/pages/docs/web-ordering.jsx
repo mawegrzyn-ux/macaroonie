@@ -390,6 +390,16 @@ export function Section() {
         OrderDetailModal says it (<Mono>order-not-refunded</Mono>).
       </P>
       <P>
+        Collected with <Mono>stillDue()</Mono> money asks first (<Mono>TakeFirst</Mono>, <Mono>order-take-first</Mono>,
+        on the card and in the window): Paid cash and Paid card send POST /:id/mark-paid and then the status, one
+        mutation (<Mono>status</Mono> with <Mono>take</Mono>), so a move that fails after the payment leaves the
+        order paid and still Ready. A collected order that was never paid is still due and keeps the two buttons
+        (mark-paid takes any order not rejected, cancelled, expired or awaiting payment). The answer to a step goes
+        into the board&apos;s list at once, and <Mono>useStepGuard()</Mono> (<Mono>src/hooks</Mono>) then ignores
+        taps on every card for 600 ms, because the next card has slid under the finger. The two order windows and
+        the Publish window use the same guard for a main button that changes its job in place.
+      </P>
+      <P>
         GloriaFood orders (migration 159) join the board list when the venue&apos;s GloriaFood link has{' '}
         <Mono>show_on_board</Mono> on: same shape with <Mono>source: &apos;gloriafood&apos;</Mono>, a
         GloriaFood label, our own board status only (never paid, refunded or told to GloriaFood). On days

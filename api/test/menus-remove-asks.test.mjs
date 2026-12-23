@@ -1,6 +1,6 @@
 // The menu editor asks before it removes (fault 743, the menus half, 23 Dec
 // 2026): a dish's bin deleted at one tap, and so did a footer note's bin and
-// Detach on an option group with the dish's own prices. The rule is
+// Take off on an option group with the dish's own prices. The rule is
 // admin/src/components/menus/removeAsk.js; no database, no app.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -64,7 +64,7 @@ test('4 a footer note is asked about by its title, the allergen notice by what i
   assert.ok(notice.detail.endsWith(WHEN))
 })
 
-test('5 Detach asks only when the dish has prices of its own on the group', () => {
+test('5 Take off asks only when the dish has prices of its own on the group', () => {
   const group = (options, extra = {}) => ({ group_id: 'g1', name: 'Zqx Size', missing: false, options, ...extra })
   // As the library has it: Attach group puts it back as it was.
   assert.equal(groupAsk(group([{ label: 'Small', overridden: false }, { label: 'Large', overridden: false }])), null)
@@ -72,15 +72,15 @@ test('5 Detach asks only when the dish has prices of its own on the group', () =
   assert.equal(groupAsk(null), null)
 
   const one = groupAsk(group([{ label: 'Small', overridden: false }, { label: 'Large', overridden: true }]))
-  assert.equal(one.question, 'Detach Zqx Size?')
+  assert.equal(one.question, 'Take Zqx Size off this dish?')
   assert.match(one.detail, /^The price you changed for this dish goes with it\. /)
   assert.ok(one.detail.endsWith(WHEN))
-  assert.equal(one.yes, 'Yes, detach')
+  assert.equal(one.yes, 'Yes, take it off')
   assert.equal(one.no, 'Cancel')
 
   const two = groupAsk(group([{ overridden: true }, { overridden: true }, { overridden: false }]))
   assert.match(two.detail, /^The 2 prices you changed for this dish go with it\. /)
-  assert.equal(groupAsk(group([{ overridden: true }], { name: '' })).question, 'Detach this group?')
+  assert.equal(groupAsk(group([{ overridden: true }], { name: '' })).question, 'Take this group off this dish?')
 
   // Deleted from the library: the save drops it from the dish whatever is asked.
   assert.equal(groupAsk(group([{ overridden: true }], { missing: true })), null)

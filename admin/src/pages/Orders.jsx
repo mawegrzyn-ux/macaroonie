@@ -226,7 +226,7 @@ function OrdersReport({ venueId, today }) {
               </div>
             ))}
           </div>
-          <p className="text-sm text-muted-foreground">Sales count placed, accepted, ready and collected orders, with tips in and discounts taken off. Rejected, cancelled and unpaid orders are left out. VAT included in sales: {money(r.totals.vat_pence)}.</p>
+          <p className="text-sm text-muted-foreground">Sales count placed, accepted, ready and collected orders, with tips in and discounts taken off. Rejected and cancelled orders are left out, and so are orders still waiting for an online payment. VAT included in sales: {money(r.totals.vat_pence)}.</p>
 
           <div className="grid md:grid-cols-2 gap-4 items-start">
             <Section title="By day">

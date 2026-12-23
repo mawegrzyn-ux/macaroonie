@@ -34,7 +34,7 @@ export const Btn = forwardRef(function Btn({ kind = 'plain', busy, disabled, typ
     onClick?.(e)
   }
   return (
-    <button ref={ref} {...rest} type={type} title={title} aria-label={rest['aria-label'] ?? title} disabled={disabled || !!busy}
+    <button ref={ref} {...rest} type={type} title={title} disabled={disabled || !!busy}
       onClick={busy === undefined ? onClick : once}
       className={btnCls(kind, className)}>
       {busy && <Loader2 className="w-4 h-4 animate-spin" />}

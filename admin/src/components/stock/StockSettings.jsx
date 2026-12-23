@@ -386,7 +386,7 @@ function VarianceBandCard({ canManage }) {
     <Card title="Variance band">
       {!draft ? <Loader2 className="w-5 h-5 animate-spin" /> : (
         <ReadOnlyFieldset disabled={!canManage} className="space-y-3" data-testid="stock-variance-band">
-          {num('band_pct', 'A venue is over the band at (points of food sales)', 'Unexplained loss in a period over this share of its net food sales: 1 means 1% of food sales.', '0.1')}
+          {num('band_pct', 'A venue is over the band at (points of food and drink sales)', 'Unexplained loss in a period over this share of its net food and drink sales: 1 means 1% of them.', '0.1')}
           <div className="grid gap-3 sm:grid-cols-2">
             {num('item_pct', 'An item is flagged over (% of what sales took)', null, '0.5')}
             {num('item_pounds', 'and over (pounds)', null, '1')}

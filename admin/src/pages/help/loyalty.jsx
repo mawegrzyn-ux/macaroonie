@@ -183,7 +183,8 @@ export function Section() {
         words on screen to the guest, tick <strong>The guest agrees</strong> and tap{' '}
         <strong>Join and add to the check</strong>. Tick the newsletter only if they ask for it.
         They get an email with their card. In the office, <strong>Add a member</strong> on the Members
-        tab does the same for a guest who asks in person.
+        tab does the same for a guest who asks in person: the words to read out are in the window, above{' '}
+        <strong>The guest agreed to join</strong>.
       </P>
       <P>
         Someone who has an account only (see Guest accounts and gift vouchers, below) shows in the
@@ -302,7 +303,7 @@ export function Section() {
       <DataTable
         head={['Button', 'What happens']}
         rows={[
-          ['Add or take off points', 'Say how many and why. It shows in their history.'],
+          ['Add or take off points', 'Say how many and why: it waits until both are there. It shows in their history.'],
           ['Give a reward', 'Puts a reward on their card, with a note if you like. Take it back removes one they haven\'t used.'],
           ['Put it back', 'For a reward taken out on a till or kiosk and never used: the points or the reward return.'],
           ['Change their details', 'Name, email, phone, tags and notes for staff only.'],

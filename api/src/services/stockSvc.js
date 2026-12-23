@@ -303,7 +303,7 @@ const dayWords = d => {
 async function usageMoves(tx, tenantId, cut) {
   const rows = await tx`
     SELECT u.venue_id, u.item_id, u.at, (-u.qty_base)::float8 AS qty_base, u.cost_per_base::float8 AS cost_per_base,
-           u.day::text AS day, u.channels, (-u.before_qty)::float8 AS before_qty, u.before_at
+           u.day::text AS day, u.channels, u.kinds, (-u.before_qty)::float8 AS before_qty, u.before_at
       FROM stock_usage_days u
      WHERE u.tenant_id = ${tenantId}
        ${cut.venueIds ? tx`AND u.venue_id = ANY(${cut.venueIds}::uuid[])` : tx``}
@@ -317,7 +317,7 @@ async function usageMoves(tx, tenantId, cut) {
   // Wave 6 (inventory.count-moment): a day split by a count taken mid-trading is two moves, what
   // sold before the count at the last sale before it, the rest at the day's last sale.
   return rows.flatMap(r => {
-    const base = { venue_id: r.venue_id, item_id: r.item_id, kind: 'usage', cost_per_base: r.cost_per_base, cost_fixed: r.cost_per_base != null, day: r.day, channels: r.channels || {}, by: null }
+    const base = { venue_id: r.venue_id, item_id: r.item_id, kind: 'usage', cost_per_base: r.cost_per_base, cost_fixed: r.cost_per_base != null, day: r.day, channels: r.channels || {}, kinds: r.kinds || null, by: null }
     const label = 'Sales on ' + dayWords(r.day)
     if (r.before_qty == null || !r.before_at) return [{ ...base, at: r.at, qty_base: r.qty_base, source: { type: 'usage', id: r.day, label } }]
     return [
@@ -370,14 +370,14 @@ export function salesNote(state, timezone = 'Europe/London') {
 async function lateUsageMoves(tx, tenantId, cut) {
   const rows = await tx`
     SELECT l.venue_id, li.item_id, l.at, (-li.qty_base)::float8 AS qty_base, li.cost_per_base::float8 AS cost_per_base,
-           l.day::text AS day, l.id AS source_id
+           li.kinds, l.day::text AS day, l.id AS source_id
       FROM stock_usage_late_items li
       JOIN stock_usage_late l ON l.id = li.late_id AND l.tenant_id = li.tenant_id
      WHERE li.tenant_id = ${tenantId} ${cutOf(tx, cut, 'l.venue_id', 'li.item_id', 'l.at')}
      ORDER BY l.at, l.found_at`
   return rows.map(r => ({
     venue_id: r.venue_id, item_id: r.item_id, at: r.at, kind: 'usage', qty_base: r.qty_base, cost_per_base: r.cost_per_base,
-    cost_fixed: r.cost_per_base != null, day: r.day, channels: {}, late: true,
+    cost_fixed: r.cost_per_base != null, day: r.day, channels: {}, kinds: r.kinds || null, late: true,
     source: { type: 'late_usage', id: r.source_id, label: 'Late sales on ' + dayWords(r.day) + ' (counted in a later period)' }, by: null,
   }))
 }
@@ -866,14 +866,17 @@ async function keepVoidWaste(tx, tenantId, rows, made) {
     await tx.savepoint(async sp => {
       await sp`SELECT pg_advisory_xact_lock(hashtext(${'stock_void_waste:' + tenantId}))`
       const ids = rows.map(r => r.id)
-      await sp`DELETE FROM stock_void_waste WHERE tenant_id = ${tenantId} AND line_id = ANY(${ids}::text[])`
+      // A void told to the group's rules already stays told (told_at: services/stockWasteEvents.js).
+      const was = await sp`DELETE FROM stock_void_waste WHERE tenant_id = ${tenantId} AND line_id = ANY(${ids}::text[]) RETURNING line_id, told_at`
+      const told = new Map(was.map(w => [w.line_id, w.told_at]))
       await sp`INSERT INTO stock_void_waste ${sp(rows.map(r => {
         const m = made.get(r.id)
         return {
           tenant_id: tenantId, line_id: r.id, check_id: r.check_id, venue_id: r.venue_id, at: ts(r.at), qty: r.qty,
           recipe_id: m.recipe?.id ?? null, recipe_name: m.recipe?.name ?? null, gaps: sp.json(m.gaps || []),
+          told_at: told.get(r.id) ?? null,
         }
-      }), 'tenant_id', 'line_id', 'check_id', 'venue_id', 'at', 'qty', 'recipe_id', 'recipe_name', 'gaps')}`
+      }), 'tenant_id', 'line_id', 'check_id', 'venue_id', 'at', 'qty', 'recipe_id', 'recipe_name', 'gaps', 'told_at')}`
       const items = rows.flatMap(r => made.get(r.id).items.filter(i => Number(i.qty_base) !== 0).map(i => ({
         tenant_id: tenantId, line_id: r.id, item_id: i.item_id, qty_base: i.qty_base, cost_per_base: i.cost_per_base ?? null,
       })))

@@ -12,10 +12,10 @@ import { ArrowLeft, Download, Gift, Pencil, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Ask, Btn, Check, ConfirmDelete, ErrorNote, Field, Modal, Note, Pick, Section, Segmented, inputCls } from '@/components/kit'
-import { formatMemberNo } from '@shared/loyalty.js'
-import { JOINED_WORDS, capital, dayWords, heldLine, ledgerLine, pounds, usedLine } from './loyaltyWords'
+import { formatMemberNo, signupWords } from '@shared/loyalty.js'
+import { JOINED_WORDS, capital, dayWords, heldLine, ledgerLine, lostAnswer, pounds, usedLine } from './loyaltyWords'
 import { StateChip } from './Members'
-import { Spinner, WholeNumber } from './parts'
+import { ReadToThem, Spinner, WholeNumber } from './parts'
 
 export function MemberPage({ id, onBack, perm, data: programmeData }) {
   const api = useApi()
@@ -62,7 +62,7 @@ export function MemberPage({ id, onBack, perm, data: programmeData }) {
         ))}
       </div>
       {!erased && !m.in_programme && m.status === 'active' && (
-        <JoinProgramme m={m} on={programmeData.programme.enabled} name={programmeData.programme.settings.name} label={label} canChange={canChange} onDone={refresh} />
+        <JoinProgramme m={m} on={programmeData.programme.enabled} name={programmeData.programme.settings.name} label={label} canChange={canChange} words={signupWords(programmeData.programme.settings, programmeData.names).terms_text} onDone={refresh} />
       )}
       {inIt && <Held m={m} rows={data.rewards} canChange={canChange} onDone={refresh} />}
       {!erased && data.summary?.stamps?.length > 0 && (
@@ -79,8 +79,8 @@ export function MemberPage({ id, onBack, perm, data: programmeData }) {
       <History rows={data.ledger} label={label} />
       {!erased && <Details m={m} canChange={canChange} onEdit={() => setDoing('details')} onSaved={refresh} />}
       {perm.canManage && <Privacy m={m} isOwnerOrAdmin={perm.isOwnerOrAdmin} onDone={refresh} />}
-      {doing === 'points' && <ChangePoints m={m} label={label} onClose={() => setDoing(null)} onDone={done} />}
-      {doing === 'reward' && <GiveReward m={m} rewards={programmeData.rewards} onClose={() => setDoing(null)} onDone={done} />}
+      {doing === 'points' && <ChangePoints m={m} label={label} onClose={() => setDoing(null)} onDone={done} onFailed={refresh} />}
+      {doing === 'reward' && <GiveReward m={m} rewards={programmeData.rewards} held={data.rewards} onClose={() => setDoing(null)} onDone={done} onFailed={refresh} />}
       {doing === 'details' && <EditDetails m={m} onClose={() => setDoing(null)} onDone={done} />}
     </div>
   )
@@ -88,7 +88,7 @@ export function MemberPage({ id, onBack, perm, data: programmeData }) {
 
 // An account only (gift vouchers) joins the programme: staff confirm the
 // guest agreed to its words in person (two steps, the words recorded).
-function JoinProgramme({ m, on, name, label, canChange, onDone }) {
+function JoinProgramme({ m, on, name, label, canChange, words, onDone }) {
   const api = useApi()
   const [agreed, setAgreed] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -108,7 +108,8 @@ function JoinProgramme({ m, on, name, label, canChange, onDone }) {
           <Btn kind="main" onClick={() => setAsking(true)} data-testid="loy-m-join">Join {name}</Btn>
         ) : (
           <div className="space-y-3">
-            <Check checked={agreed} onChange={setAgreed} testid="loy-m-join-agreed" label="The guest agreed to join" hint="Read them the words in Settings, Joining first." />
+            <ReadToThem words={words} />
+            <Check checked={agreed} onChange={setAgreed} testid="loy-m-join-agreed" label="The guest agreed to join" />
             <div className="flex flex-wrap gap-2">
               <Btn kind="main" busy={join.isPending} disabled={!agreed} onClick={() => join.mutate()} data-testid="loy-m-join-yes">Yes, join them</Btn>
               <Btn onClick={() => { setAsking(false); setAgreed(false) }}>Cancel</Btn>
@@ -120,7 +121,8 @@ function JoinProgramme({ m, on, name, label, canChange, onDone }) {
   )
 }
 
-function ChangePoints({ m, label, onClose, onDone }) {
+// onFailed reads them again: it may have been done and only the answer lost.
+function ChangePoints({ m, label, onClose, onDone, onFailed }) {
   const api = useApi()
   const [way, setWay] = useState('add')
   const [n, setN] = useState(null)
@@ -128,6 +130,7 @@ function ChangePoints({ m, label, onClose, onDone }) {
   const adjust = useMutation({
     mutationFn: () => api.post('/loyalty/members/' + m.id + '/adjust', { points: way === 'add' ? n : -n, note: note.trim() }),
     onSuccess: onDone,
+    onError: onFailed,
   })
   return (
     <Modal title={'Add or take off ' + label} onClose={onClose} dirty={n != null || !!note.trim()} footer={(
@@ -136,6 +139,7 @@ function ChangePoints({ m, label, onClose, onDone }) {
           {way === 'add' ? 'Add' : 'Take off'} {n ? n.toLocaleString('en-GB') + ' ' : ''}{label}
         </Btn>
         <Btn onClick={onClose}>Cancel</Btn>
+        {n && !note.trim() ? <span className="text-sm text-amber-800">Say why first.</span> : null}
       </>
     )}>
       <p className="text-sm">{m.name} has <strong>{m.points.toLocaleString('en-GB')} {label}</strong> now.</p>
@@ -144,19 +148,21 @@ function ChangePoints({ m, label, onClose, onDone }) {
         <WholeNumber value={n} min={1} max={1000000} allowEmpty onChange={setN} placeholder="0" aria-label={'How many ' + label} data-testid="loy-adjust-n" />
         <span className="text-sm">{label}</span>
       </div>
-      <Field label="Why" hint="Kept in their history."><input value={note} onChange={e => setNote(e.target.value)} className={inputCls} placeholder="e.g. Missed points on 12 Oct" data-testid="loy-adjust-note" /></Field>
-      <ErrorNote error={adjust.error} />
+      <Field label="Why (needed)" hint="Kept in their history."><input value={note} onChange={e => setNote(e.target.value)} className={inputCls} placeholder="e.g. Missed points on 12 Oct" data-testid="loy-adjust-note" /></Field>
+      <ErrorNote error={lostAnswer(adjust.error) ? 'No answer came back, so it may have been done. Look at what they have now, above, before you try again.' : adjust.error} />
     </Modal>
   )
 }
 
-function GiveReward({ m, rewards, onClose, onDone }) {
+function GiveReward({ m, rewards, held, onClose, onDone, onFailed }) {
   const api = useApi()
   const [rewardId, setRewardId] = useState('')
   const [note, setNote] = useState('')
+  const has = held.filter(r => r.status === 'available' || r.status === 'reserved')
   const give = useMutation({
     mutationFn: () => api.post('/loyalty/members/' + m.id + '/rewards', { reward_id: rewardId, note: note.trim() || null }),
     onSuccess: onDone,
+    onError: onFailed,
   })
   return (
     <Modal title={'Give ' + (m.name || 'them') + ' a reward'} onClose={onClose} dirty={!!rewardId || !!note.trim()} footer={(
@@ -166,12 +172,13 @@ function GiveReward({ m, rewards, onClose, onDone }) {
       </>
     )}>
       <p className="text-sm text-muted-foreground">It costs them nothing and is on their card at once.</p>
+      {has.length > 0 && <p className="text-sm">They hold now: {has.map(r => r.name).join(', ')}.</p>}
       <Field label="Reward">
         <Pick label="Reward" value={rewardId} onChange={setRewardId} className="w-full" data-testid="loy-give-reward"
           options={[{ value: '', label: 'Pick a reward' }, ...rewards.filter(r => r.is_active).map(r => ({ value: r.id, label: r.name }))]} />
       </Field>
       <Field label="Why (optional)" hint="Kept with the reward."><input value={note} onChange={e => setNote(e.target.value)} className={inputCls} placeholder="e.g. Sorry for the wait" /></Field>
-      <ErrorNote error={give.error} />
+      <ErrorNote error={lostAnswer(give.error) ? 'No answer came back, so it may have been done. Look at what they hold now, above, before you try again.' : give.error} />
     </Modal>
   )
 }

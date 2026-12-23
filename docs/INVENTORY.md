@@ -900,6 +900,19 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   not when its closing count is approved (the figures are final then); till voids marked wasted don't fire the waste
   trigger. Limits: `docs/claude/outstanding/stock.md` item 77.
 
+### Wave 7 as built: usage, variance and food cost (23 Dec 2026)
+
+- **Migration** 405: a day's sold lines on its mark, late dishes, the menu and food or drink on `dish_cost_days`, usage by
+  kind, `costing_settings.drink_sections`, voids told to the rules.
+- **8.1's food cost %** is food alone; drinks have a cost % of their own and retail goods are in neither. A dish is a drink
+  by its menu section (`shared/drinks.js`; the group ticks sections on Menu margins); an item's cost is shared by the
+  dishes that used it.
+- **A week between counts** has an estimate, never called counted: theoretical, plus waste, plus the losses the counts
+  found spread over the days between them, with what it rests on (a stock period, key-item counts, the running period).
+- **Late sales** are the late lines alone, in the day's dish figures and in the next period's food cost. A count taken in the
+  middle of trading splits the day's net sales as it splits its usage.
+- Limits: `docs/claude/outstanding/stock.md` item 537.
+
 ### Phase 7a as built (27 Nov 2026)
 
 - **Migration** 314: `cost_scenarios` (a menu at a venue, revenue stream and order type, the days of its mix, changes in order

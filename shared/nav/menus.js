@@ -9,7 +9,7 @@ export const pages = [
     section: 'Service', order: 60, catalogOrder: 110,
     asks: ['allergy', 'allergies', 'allergens', 'allergen lookup'],
     keywords: 'allergen allergy allergies lookup free from gluten dairy nuts peanuts vegan vegetarian dietary guest question dish contains',
-    description: "Answer a guest's allergy question: find a dish's allergens, or the dishes free from one, on the menus guests are served.",
+    description: "Answer a guest's allergy question: tap what they can't have, and see which dishes have it recorded on the menus guests are served.",
   },
   {
     path: '/menus', label: 'Menus', icon: 'ChefHat', module: 'menus',
@@ -65,7 +65,7 @@ export const pages = [
     description: "Fill Deliveroo's menu file from your menus: prices, VAT, descriptions and allergens.",
   },
   {
-    path: '/menus/translations', label: 'Menu translations (kiosks)', menuLabel: 'Translations', icon: 'Languages', module: 'menus',
+    path: '/menus/translations', label: 'Menu translations', icon: 'Languages', module: 'menus',
     section: 'Menus', parent: '/menus', order: 70, catalogOrder: 670,
     keywords: 'menu translations languages kiosks spanish french german ai draft',
     description: 'Menu words in other languages for the kiosks, with a first draft from Pepper.',

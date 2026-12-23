@@ -422,6 +422,7 @@ export const VARIANCE_WORKS = {
       ['status', 'text'], ['net_food_pence', 'numeric'], ['actual_cost', 'numeric'], ['theoretical_cost', 'numeric'],
       ['actual_pct', 'numeric'], ['theoretical_pct', 'numeric'], ['gap_pts', 'numeric'], ['unexplained_value', 'numeric'],
       ['items', 'int'], ['flagged', 'int'], ['over_band', 'boolean'],
+      ['net_drink_pence', 'numeric'], ['drink_actual_cost', 'numeric'], ['drink_theoretical_cost', 'numeric'], ['drink_actual_pct', 'numeric'], ['drink_theoretical_pct', 'numeric'],
     ],
     async fill(tx, { tenantId, venueIds, ranges, memo }) {
       const periods = await periodsIn(tx, tenantId, venueIds, ranges)
@@ -429,11 +430,14 @@ export const VARIANCE_WORKS = {
       for (const p of periods) {
         const f = await figuresFor(tx, tenantId, p, memo)
         const fc = f.food_cost || {}
+        const dc = f.drink_cost || {}
         out.push({
           tenant_id: tenantId, id: p.id, venue_id: p.venue_id, date: p.date, from_at: p.from_at, to_at: p.to_at, status: p.status,
           net_food_pence: fc.net_food_pence ?? null, actual_cost: fc.actual_value ?? null, theoretical_cost: fc.theoretical_value ?? null,
           actual_pct: fc.actual_pct ?? null, theoretical_pct: fc.theoretical_pct ?? null, gap_pts: fc.gap_pts ?? null,
           unexplained_value: f.totals?.unexplained_value ?? null, items: (f.rows || []).length, flagged: f.flagged ?? 0, over_band: !!f.band?.over,
+          net_drink_pence: dc.net_drink_pence ?? null, drink_actual_cost: dc.actual_value ?? null, drink_theoretical_cost: dc.theoretical_value ?? null,
+          drink_actual_pct: dc.actual_pct ?? null, drink_theoretical_pct: dc.theoretical_pct ?? null,
         })
       }
       return out
