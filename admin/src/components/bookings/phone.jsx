@@ -47,7 +47,7 @@
 // is shared for, else the Today page's, else the first. Every time shown or
 // typed is the venue's clock (venueTime.js), whatever the phone's zone is.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO, addDays } from 'date-fns'
 import { ChevronLeft, ChevronRight, CalendarDays, Loader2, Phone, Mail, TriangleAlert, X, Minus, Plus } from 'lucide-react'
@@ -59,15 +59,15 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { statusChoices } from '@/components/bookings/statuses'
 import { tableIdsOf } from '@/components/bookings/tableRuns'
-import { venueToday, venueDay, venueTime, venueClock, venueInstantIso } from '@/components/bookings/venueTime'
+import { venueDay, venueTime } from '@/components/bookings/venueTime'
 import { allergyIn, movedPlace, tableText } from '@/components/bookings/bookingText'
 import {
-  EMAIL_RE, useVenueTables, useVenueCombinations, useFreshBooking, useEditing, GuestEditor, TimeEditor, EndsEditor, TableEditor, NotesEditor, NoteCard,
+  useVenueTables, useFreshBooking, useEditing, GuestEditor, TimeEditor, EndsEditor, TableEditor, NotesEditor, NoteCard,
 } from '@/components/bookings/editors'
-import { useLimits, LimitsBox } from '@/components/bookings/LimitsBox'
-import { pickerLines } from '@/components/bookings/pickerLines'
-import TablePicker, { UNALLOCATED, useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
-import { staffTimes, movesText, movedText } from '@/components/bookings/staffGrid'
+import { LimitsBox } from '@/components/bookings/LimitsBox'
+import TablePicker from '@/components/bookings/TablePicker'
+import { useNewBooking, LEAST, MOST } from '@/components/bookings/useNewBooking'
+import { movesText, movedText } from '@/components/bookings/staffGrid'
 import { WalkInChip } from '@/components/bookings/walkIn'
 import DepositRequestPanel, { DepositChip } from '@/components/bookings/DepositRequestPanel'
 
@@ -377,249 +377,27 @@ function Fact({ label, value, testid }) {
 // New booking's three ways to book.
 const NEW_MODES = [['times', 'Free times'], ['table', 'Choose a table'], ['walkin', 'Walk-in']]
 
-/** Minutes past midnight on the venue's clock now. */
-function venueMinutesNow(tz) {
-  const [h, m] = venueTime(new Date(), tz).split(':').map(Number)
-  return h * 60 + m
-}
-const hhmm = mins => String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0')
-/** The next quarter hour on the venue's clock ('' past the last one of the day). */
-function nextQuarter(tz) {
-  const q = (Math.floor(venueMinutesNow(tz) / 15) + 1) * 15
-  return q < 24 * 60 ? hhmm(q) : ''
-}
 /**
- * A walk-in's moment: the venue's day and its clock rounded down to 5
- * minutes, both read from the same instant (so a sheet open over midnight
- * never pairs the new day with the old time).
- */
-function walkInNow(tz) {
-  const c = venueClock(new Date(), tz)
-  const [h, m] = c.time.split(':').map(Number)
-  return { day: c.date, time: hhmm(Math.floor((h * 60 + m) / 5) * 5) }
-}
-
-/**
- * The phone's New booking, full screen, three ways (bookings Manage). Staff
- * go past the guest limits: any party size (1 to 99), any day (no minimum),
- * any minute; what a choice goes past is named in the amber box before Book,
- * which then reads Book past the limits (BK2 R1).
- * - Free times: the times with a place for the covers (GET /bookings/slots,
- *   the staff grid), from now on today: plain chips inside every limit,
- *   amber chips with a "!" past one (their row's limits fill the box).
- *   Picking one holds its table (POST /bookings/holds, as the office does)
- *   so it can't go while the guest is typed; Book confirms the hold
- *   (POST /bookings); leaving lets it go. A time free only if others move
- *   names who moves and where (R14), asks twice, then holds with
- *   move_others: the bookings in the way are moved to other tables at once,
- *   as the widget's hold moves them, and stay moved if the hold is let go;
- *   the Guest card names who was moved (the hold's moved list).
- * - Choose a table: a day, a time and the tables (TablePicker.jsx, busy ones
- *   marked, asking twice; Unallocated too, which admin-override makes),
- *   booked through POST /bookings/admin-override ({ date, time }); the box
- *   holds GET /bookings/limits' lines and the picker's (pickerLines.js).
- * - Walk-in: now on the venue's clock and the tables (busy as of now, free
- *   ones first), seated at once (admin-override with walk_in: true, status
- *   seated, no email), as the office's Walk In; the server names a walk-in
- *   with no name Walk In. The box holds the walk-in's limits (walk_in=true)
- *   and the picker's lines.
+ * The phone's New booking, full screen, three ways (bookings Manage): free
+ * times, a table you choose, a walk-in now. What each does, the hold and the
+ * limits named before Book are useNewBooking.js's, shared with the office.
  */
 export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, onClose, onCreated }) {
-  const api = useApi()
-  const qc = useQueryClient()
-  const [mode, setMode] = useState('times')
-  const [venueId, setVenueId] = useState(startVenue)
-  const venue = venues.find(v => v.id === venueId)
-  const today = venueToday(venue?.timezone)
-  const [date, setDate] = useState(startDate || today)
-  const [covers, setCovers] = useState(2)
-  const [slot, setSlot] = useState(null)
-  const [hold, setHold] = useState(null)
-  const holdRef = useRef(null)
-  const [asking, setAsking] = useState(null)        // an amber time tapped once (its slot_time)
-  const [moved, setMoved] = useState([])            // who the hold moved (its moved list)
-  const [time, setTime] = useState('')              // Choose a table's time
-  const [nowAt, setNowAt] = useState(null)          // Walk-in's { day, time }, kept to the venue's clock
-  const [picked, setPicked] = useState(() => new Set())
-  const [askTable, setAskTable] = useState(null)    // a busy table tapped once
-  const [guest, setGuest] = useState({ name: '', phone: '', email: '', notes: '' })
-  const [problem, setProblem] = useState(null)
-  const { data: rules } = useBookingRules(venueId)
-  // Any party size every way: one outside the venue's range is named in the box.
-  const [lo, hi] = [1, 99]
-
-  const slotsQ = useQuery({
-    queryKey: ['staff-slots', venueId, date, covers],
-    queryFn: () => api.get(`/bookings/slots?venue_id=${venueId}&date=${date}&covers=${covers}`),
-    enabled: mode === 'times' && !!venueId && !!date,
-  })
-  // The staff grid: a place is a table or a combination free then; a row's
-  // limits are what booking it goes past. Today starts at the time running now.
-  const grid = staffTimes(slotsQ.data?.slots, { date, today })
-  const slots = grid.shown
-  const times = grid.withPlace
-  const movable = grid.movable
-  const askSlot = asking ? movable.find(s => s.slot_time === asking) : null
-  // Times are the venue's clock (venueTime.js), whatever the phone's zone is.
-  const tz = venue?.timezone ?? slotsQ.data?.timezone
-  const { data: tables = [] } = useVenueTables(venueId)
-  const { data: combinations = [] } = useVenueCombinations(venueId)
+  const {
+    mode, switchMode, venueId, setVenueId, today, tz, date, setDate, covers, setCovers, change,
+    slotsQ, grid, slot, asking, askSlot, pick, hold, holding, moved,
+    time, setTime, at, nowAt, tables, near, busy, picked, askTable, tapTable, clearTables, unallocId,
+    guest, setGuest, emailBad, limitsQ, lines, problem, missing, ready, saving, go,
+  } = useNewBooking({ venues, venueId: startVenue, date: startDate, onBooked: onCreated })
+  const { shown: slots, withPlace: times, movable } = grid
   const heldAt = hold && !hold.combination_id ? tables.find(t => t.id === hold.table_id)?.label : null
-
-  // Walk-in's "Now" follows the venue's clock while the sheet is open (every
-  // 30 seconds, as the phone timeline's now line, and when the phone wakes),
-  // and its day comes from the same moment as its time.
-  useEffect(() => {
-    if (mode !== 'walkin') return
-    const tick = () => setNowAt(n => {
-      const f = walkInNow(tz)
-      return n && n.day === f.day && n.time === f.time ? n : f
-    })
-    tick()
-    const t = setInterval(tick, 30_000)
-    document.addEventListener('visibilitychange', tick)
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick) }
-  }, [mode, tz])
-
-  // Choose a table and Walk-in: who has each table then, from the lists of
-  // the day before, the day and the day after (the pages' queries), for the
-  // booking's length at the venue.
-  const tableDay = mode === 'walkin' ? (nowAt?.day ?? today) : date
-  const near = useNearbyBookings(mode !== 'times' ? venueId : null, tableDay)
-  const timeOk = /^\d{2}:\d{2}/.test(time)
-  const at = mode === 'table' ? (timeOk ? time.slice(0, 5) : '') : mode === 'walkin' ? (nowAt?.time ?? '') : ''
-  const startIso = at ? venueInstantIso(tableDay, at, tz) : null
-  const endIso = startIso ? new Date(Date.parse(startIso) + (rules?.slot_duration_mins ?? 90) * 60_000).toISOString() : null
-  const busy = useMemo(() => busyTables(near.bookings, startIso, endIso), [near.bookings, startIso, endIso])
-  // Choose a table offers Unallocated (admin-override makes the table).
-  const unallocId = mode === 'table' ? UNALLOCATED : null
   const askT = askTable ? tables.find(t => t.id === askTable) : null
   const askB = askTable ? busy.get(askTable) : null
-  // What the choice goes past (R1): a time's row's limits, else the server's
-  // lines for the day, time and covers with the picker's (R5).
-  const limitsQ = useLimits({ venueId, date: tableDay, time: at, covers, walkIn: mode === 'walkin', enabled: mode !== 'times' && !!at })
-  const chosenSlot = slot ?? askSlot
-  const lines = mode === 'times'
-    ? (chosenSlot?.limits ?? []).map(l => l.text)
-    : [...limitsQ.lines, ...pickerLines([...picked], covers, tables, combinations)]
-
-  // Let a hold go: on a new time, a change of day, covers or way, and on leaving.
-  function letGo() {
-    const h = holdRef.current
-    holdRef.current = null
-    setHold(null)
-    setMoved([])
-    if (h) api.delete(`/bookings/holds/${h.id}`).catch(() => {})
-  }
-  useEffect(() => () => letGo(), []) // eslint-disable-line react-hooks/exhaustive-deps
-  function change(fn) { letGo(); setSlot(null); setAsking(null); setProblem(null); fn() }
-  // A new day, time or way starts the tables again, so a table busy then is asked about.
-  function clearTables() { setPicked(new Set()); setAskTable(null) }
-  function switchMode(m) {
-    if (m === mode) return
-    change(() => {
-      setMode(m)
-      clearTables()
-      if (m === 'table' && !time && date === today) setTime(nextQuarter(tz))
-      if (m === 'walkin') setNowAt(walkInNow(tz))
-    })
-  }
-
-  const holdIt = useMutation({
-    mutationFn: s => api.post('/bookings/holds', {
-      venue_id: venueId,
-      ...(s.moves ? { combination_id: s.moves.combination_id, move_others: true }
-        : s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id }),
-      starts_at: s.slot_time, covers, guest_name: 'TBC',
-    }),
-    onSuccess: h => {
-      holdRef.current = h
-      setHold(h)
-      // The hold names who it moved: no one when the time had come free
-      // since it was listed, and then nothing is said about moves.
-      if (h.moved?.length) {
-        setMoved(h.moved)
-        qc.invalidateQueries({ queryKey: ['bookings', venueId] })
-      }
-    },
-    onError: e => { setSlot(null); setProblem(e.message); slotsQ.refetch() },
-  })
-  // A free time holds at once; a time free only if others move asks first.
-  function pick(s) {
-    if (slot?.slot_time === s.slot_time) return
-    if (s.moves && asking !== s.slot_time) { setAsking(s.slot_time); setProblem(null); return }
-    setAsking(null); letGo(); setProblem(null); setSlot(s); holdIt.mutate(s)
-  }
-
-  // A busy table asks first; a tap on a picked one takes it off; Unallocated
-  // is picked alone.
-  function tapTable(t) {
-    setProblem(null)
-    if (picked.has(t.id)) {
-      setPicked(p => { const n = new Set(p); n.delete(t.id); return n })
-      return
-    }
-    if (busy.has(t.id) && askTable !== t.id) { setAskTable(t.id); return }
-    setAskTable(null)
-    setPicked(p => togglePicked(p, t.id, unallocId))
-  }
-
-  function booked(b) {
-    holdRef.current = null
-    qc.invalidateQueries({ queryKey: ['bookings', b.venue_id] })
-    onCreated?.(b, venueDay(b.starts_at, tz), venueId)
-  }
-  const book = useMutation({
-    mutationFn: () => api.post('/bookings', {
-      hold_id: holdRef.current.id,
-      guest_name: guest.name.trim(),
-      ...(guest.email.trim() ? { guest_email: guest.email.trim() } : {}),
-      guest_phone: guest.phone.trim() || null,
-      covers,
-      guest_notes: guest.notes.trim() || null,
-      status: 'confirmed',
-    }),
-    onSuccess: booked,
-    onError: e => setProblem(e.message),
-  })
-  // Choose a table and Walk-in: Manual allocation, as the office's.
-  const place = useMutation({
-    mutationFn: body => api.post('/bookings/admin-override', body),
-    onSuccess: booked,
-    onError: e => setProblem(e.message),
-  })
-  const email = guest.email.trim()
-  const emailBad = email && !EMAIL_RE.test(email)
-  const name = guest.name.trim()
-
-  let ready, label, go
-  if (mode === 'times') {
-    ready = hold && name && !emailBad && !book.isPending
-    label = book.isPending ? 'Booking…' : !slot ? 'Pick a time' : !name ? 'Add the guest\'s name'
-      : lines.length ? 'Book past the limits' : `Book ${covers} at ${venueTime(slot.slot_time, tz)}`
-    go = () => book.mutate()
-  } else if (mode === 'table') {
-    ready = at && picked.size > 0 && name && !emailBad && !place.isPending && !limitsQ.loading
-    label = place.isPending ? 'Booking…' : !at ? 'Pick a time' : !picked.size ? 'Pick a table' : !name ? 'Add the guest\'s name'
-      : lines.length ? 'Book past the limits' : `Book ${covers} at ${at}`
-    go = () => place.mutate({
-      venue_id: venueId, date, time: at, covers, table_ids: picked.has(UNALLOCATED) ? [] : [...picked],
-      guest_name: name, guest_email: email || null, guest_phone: guest.phone.trim() || null, guest_notes: guest.notes.trim() || null,
-    })
-  } else {
-    ready = at && picked.size > 0 && !place.isPending && !limitsQ.loading
-    label = place.isPending ? 'Seating…' : !picked.size ? 'Pick a table' : lines.length ? 'Book past the limits' : 'Seat now'
-    // Seat now is now: the moment is read again at the tap (day and time
-    // together), and the Now line shows what was sent.
-    go = () => {
-      const n = walkInNow(tz)
-      setNowAt(n)
-      place.mutate({
-        venue_id: venueId, date: n.day, time: n.time, covers, table_ids: [...picked], walk_in: true,
-        guest_name: name || undefined, guest_email: null, guest_phone: guest.phone.trim() || null, status: 'seated',
-      })
-    }
-  }
+  const [lo, hi] = [LEAST, MOST]
+  const label = saving ? (mode === 'walkin' ? 'Seating…' : 'Booking…')
+    : missing ? { time: 'Pick a time', table: 'Pick a table', name: 'Add the guest\'s name' }[missing]
+    : lines.length ? 'Book past the limits' : mode === 'walkin' ? 'Seat now'
+    : `Book ${covers} at ${mode === 'times' ? venueTime(slot.slot_time, tz) : at}`
 
   const dayButton = (
     <label className="relative flex items-center gap-2 h-12 px-3 rounded-lg border bg-background text-sm font-medium touch-manipulation min-w-0">
@@ -737,7 +515,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
               </>
             )}
             <LimitsBox lines={lines} testid="mbk-limits" />
-            {holdIt.isPending && <p className="text-xs text-muted-foreground">Holding the table…</p>}
+            {holding && <p className="text-xs text-muted-foreground">Holding the table…</p>}
             {hold && slot && (
               <p className="text-xs text-muted-foreground" data-testid="mbk-held">
                 {venueTime(slot.slot_time, tz)} held for a few minutes while you add the guest: {heldAt ? 'table ' + heldAt : 'tables chosen for you'}.

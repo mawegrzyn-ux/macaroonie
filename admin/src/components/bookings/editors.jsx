@@ -25,7 +25,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { tableIdsOf } from '@/components/bookings/tableRuns'
 import { tableText } from '@/components/bookings/bookingText'
 import { venueClock, venueDay, venueInstantIso, venueTime } from '@/components/bookings/venueTime'
-import { useLimits, LimitsBox, EmailTick } from '@/components/bookings/LimitsBox'
+import { useLimits, LimitsBox, EmailTick, RULE_TITLE } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
 import TablePicker, { useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
 import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
@@ -110,7 +110,7 @@ function useEditorSave() {
 }
 
 /** The people the restaurant knows by what was just typed; a tap fills them in. */
-function KnownGuests({ typed, onPick }) {
+export function KnownGuests({ typed, onPick }) {
   const api = useApi()
   const q = typed.trim()
   const { data = [] } = useQuery({
@@ -265,7 +265,7 @@ export function TimeEditor({ booking, tz, tables, onSaved, onCancel, office = fa
       saveLabel={limits.lines.length ? (office ? 'Save anyway' : 'Save past the limits') : 'Save'}
       above={<>
         {offerNotify && <EmailTick on={notify} onChange={setNotify} email={booking.guest_email} testid="mbk-edit-notify" />}
-        <LimitsBox lines={limits.lines} testid="mbk-edit-limits" onRetry={limits.failed ? limits.retry : undefined} />
+        <LimitsBox title={office ? RULE_TITLE : undefined} lines={limits.lines} testid="mbk-edit-limits" onRetry={limits.failed ? limits.retry : undefined} />
       </>}>
       <div className="grid grid-cols-2 gap-2">
         <DateButton value={day} onChange={setDay} label="Day" dateFormat="EEE d MMM" placeholder="Pick a day" className={cn('h-12 justify-center font-medium', office && 'col-span-2')} />
@@ -438,7 +438,7 @@ export function TableEditor({ booking, tz, tables = [], onSaved, onCancel, offic
           </div>
         )}
         {offerNotify && <EmailTick on={notify} onChange={setNotify} email={booking.guest_email} testid="mbk-edit-notify" />}
-        <LimitsBox lines={lines} testid="mbk-edit-limits" />
+        <LimitsBox title={office ? RULE_TITLE : undefined} lines={lines} testid="mbk-edit-limits" />
       </>}>
       {!tables.length && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
       {office && (

@@ -12,6 +12,19 @@
 /** A row with a place: a table or a combination free then. */
 export const hasPlace = s => !!(s?.table_id || s?.combination_id)
 
+// Two sittings that overlap (All day and Dinner) each list the times they
+// share: a time is offered once, as the row that costs least, a free place
+// inside every limit before one past a limit, before one that moves others.
+const cost = s => (hasPlace(s) ? 0 : s.moves ? 1000 : 2000) + (s.limits?.length ?? 0)
+function oncePerTime(rows) {
+  const by = new Map()
+  for (const s of rows ?? []) {
+    const has = by.get(s.slot_time)
+    if (!has || cost(s) < cost(has)) by.set(s.slot_time, s)
+  }
+  return [...by.values()].sort((a, b) => Date.parse(a.slot_time) - Date.parse(b.slot_time))
+}
+
 /**
  * The rows to offer: today from the time running now on (the quarter begun
  * still counts), any other day every row. Split into `withPlace` (in time
@@ -19,7 +32,7 @@ export const hasPlace = s => !!(s?.table_id || s?.combination_id)
  * and `movable` (no place, free if others move).
  */
 export function staffTimes(rows, { date, today, now = Date.now() }) {
-  const shown = (rows ?? []).filter(s => date !== today || Date.parse(s.slot_time) > now - 15 * 60_000)
+  const shown = oncePerTime(rows).filter(s => date !== today || Date.parse(s.slot_time) > now - 15 * 60_000)
   const withPlace = shown.filter(hasPlace)
   return {
     shown,

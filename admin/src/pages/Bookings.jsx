@@ -29,6 +29,7 @@ import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { Btn, Chip, DateButton, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Segmented, ViewOnly, inputCls } from '@/components/kit'
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
+import BookedNote from '@/components/bookings/BookedNote'
 import { nextStatus, STATUS_ACTIONS } from '@/components/bookings/statuses'
 import { allergyIn, guestsText, placeText, tableText } from '@/components/bookings/bookingText'
 import { SHOWS, bySitting, choices, daySentence, matches, minutesLate } from '@/components/bookings/dayList'
@@ -69,6 +70,7 @@ export default function Bookings() {
   const [typed, setTyped] = useState('')
   const [show, setShow] = useState('coming')
   const [adding, setAdding] = useState(false)
+  const [booked, setBooked] = useState(null)     // the booking just made, said at the top
   const wide = useWide(1240)
   const now = useNow()
   // Bookings = View: no new booking and no status changes from the list.
@@ -76,7 +78,7 @@ export default function Bookings() {
   const { canManage } = perm
 
   const { data: venues = NONE, isSuccess: venuesLoaded } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-  const [venueId, setVenueId] = usePageVenue(venues, { onPick: () => setSelected(null) })
+  const [venueId, setVenueId] = usePageVenue(venues, { onPick: () => { setSelected(null); setBooked(null) } })
   useDeepLink('/bookings', {
     ready: venuesLoaded,
     apply: l => {
@@ -189,6 +191,10 @@ export default function Bookings() {
             </Note>
           )}
           {closed && <Note tone="info" testid="closed-day">{closed} {bookings.some(SHOWS.coming) && 'The bookings below were taken before it closed, or by staff.'}</Note>}
+          {booked && (
+            <BookedNote booking={booked} tables={tables} tz={tz} onClose={() => setBooked(null)}
+              onShow={() => leave(() => { setDate(venueDay(booked.starts_at, tz)); setTyped(''); setShow('coming'); setSelected(booked); setBooked(null) })} />
+          )}
           <ErrorNote error={list.error || setStatus.error} />
 
           {list.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
@@ -227,7 +233,7 @@ export default function Bookings() {
       {!wide && panel}
       {adding && (
         <NewBookingModal venueId={venueId} date={date} onClose={() => setAdding(false)}
-          onCreated={day => { setAdding(false); qc.invalidateQueries({ queryKey: ['bookings', venueId, day] }) }} />
+          onCreated={(_day, b) => { setAdding(false); setBooked(b) }} />
       )}
     </div>
   )
