@@ -1,7 +1,8 @@
 // src/components/purchasing/invoice.jsx
 //
-// Supplier invoices on receiving (migration 197), used by ReceiveForm and
-// PoDetail in ordering.jsx:
+// Supplier invoices when a delivery is booked in (migration 197), used by
+// ReceiveForm (receive.jsx) and PoDetail (onePo.jsx); ItemPickModal and PackFields
+// by a basket too (basket.jsx):
 //
 //   InvoiceReader    photos or a PDF of the invoice, read by Pepper
 //                    (POST /api/ai/invoices/read); the reading is kept with
@@ -13,9 +14,9 @@
 //   InvoiceLineNote  under an order line: what the invoice said for it.
 //   ExtrasSection    invoice lines that weren't ordered: add one of the
 //                    supplier's products, an inventory item packed as
-//                    invoiced (or a new item, with Purchasing setup), call it
+//                    invoiced (or a new item, with Supplier orders setup), call it
 //                    what came instead of an ordered line, or leave it out.
-//   PriceListModal   after saving (Purchasing setup manage): update the
+//   PriceListModal   after saving (Supplier orders setup manage): update the
 //                    supplier prices from the invoice (company or this
 //                    venue), add new products or substitutes as supplier
 //                    prices with the supplier's own product name.
@@ -25,21 +26,23 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Sparkles, Camera, Upload, FileText, X, Search, AlertTriangle, Plus, Receipt } from 'lucide-react'
+import { Sparkles, Camera, Upload, FileText, X, Search, AlertTriangle, Plus, Receipt } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Modal, Field, inputCls, ErrorNote, Segmented } from '@/components/staff/shared'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Btn, Chip, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, btnCls, inputCls } from '@/components/kit'
 import { FileDropArea } from '@/components/FileDropArea'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { prepareFile, sizeText } from '@/components/ai/attachments'
-import { NumInput, QtyStepper, StorageBadge, btn, money, fmtDate, fileToBase64, useCategories, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
-import { UNITS, unitsForBase, packBaseQty, fmtNum, formatBase } from '@shared/procurement.js'
+import { NumInput, QtyStepper, StorageBadge, money, fmtDate, fileToBase64, useCategories, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
+import { BASE_UNITS, STORAGE, UNITS, unitsForBase, packBaseQty, fmtNum, formatBase } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { photoCapture } from '../../lib/officeApp'
+import { Choices, FindBox, Spinner } from './deliveryParts'
+import { count, packWords, when } from './deliveryWords'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,application/pdf,.pdf'
 const MAX_FILES = 6
-const errText = e => e?.body?.error || e?.message || 'Something went wrong'
 let nextKey = 1
 
 function useElapsed(on) {
@@ -64,13 +67,15 @@ export function InvoiceReader({ po, onRead, disabled }) {
   const fileRef = useRef(null)
   const camRef = useRef(null)
   const elapsed = useElapsed(reading)
+  // Photos taken and not read yet aren't kept anywhere: leaving asks.
+  useUnsavedWork(files.length > 0)
   useEffect(() => () => files.forEach(f => f.preview && URL.revokeObjectURL(f.preview)), []) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (ai && !ai.can_chat) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="inv-no-ai">
-        Reading the invoice needs {ASSISTANT_NAME}, which isn&apos;t available
-        {ai.configured === false ? ' on this server' : !ai.enabled ? ' (switched off for your group)' : ' to your role'}. Fill in what arrived below.
+        {ASSISTANT_NAME} can read an invoice for you, but
+        {ai.configured === false ? ' isn\'t set up here yet' : !ai.enabled ? ' is switched off for your group' : ' isn\'t in your role'}. Fill in what came below.
       </p>
     )
   }
@@ -78,10 +83,10 @@ export function InvoiceReader({ po, onRead, disabled }) {
   async function add(list) {
     setError(null)
     const room = MAX_FILES - files.length
-    if (room <= 0) { setError('Up to ' + MAX_FILES + ' files at a time.'); return }
+    if (room <= 0) { setError(new Error('Up to ' + MAX_FILES + ' files at a time.')); return }
     const next = []
     for (const f of [...list].slice(0, room)) {
-      if (!/^image\//.test(f.type) && f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) { setError(f.name + ' isn\'t a photo or a PDF.'); continue }
+      if (!/^image\//.test(f.type) && f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) { setError(new Error(f.name + ' isn\'t a photo or a PDF.')); continue }
       const ready = await prepareFile(f)
       next.push({ key: 'f' + nextKey++, file: ready, preview: /^image\//.test(ready.type) ? URL.createObjectURL(ready) : null })
     }
@@ -101,7 +106,7 @@ export function InvoiceReader({ po, onRead, disabled }) {
       if (!res?.invoice?.lines) throw new Error(ASSISTANT_NAME + '\'s answer didn\'t arrive. Try again.')
       onRead(res)
     } catch (e) {
-      setError(errText(e))
+      setError(e)
     } finally {
       setReading(false)
     }
@@ -110,7 +115,7 @@ export function InvoiceReader({ po, onRead, disabled }) {
   const pick = e => { const l = [...(e.target.files || [])]; e.target.value = ''; add(l) }
   return (
     <div className="space-y-3" data-testid="inv-reader">
-      <FileDropArea onFiles={add} onRefused={setError} disabled={reading || disabled} kinds={['image', 'pdf']} label="Drop to add">
+      <FileDropArea onFiles={add} onRefused={words => setError(new Error(words))} disabled={reading || disabled} kinds={['image', 'pdf']} label="Drop to add">
         <div className="rounded-lg border border-dashed bg-muted/20 p-3">
           {files.length === 0 ? (
             <div className="h-20 flex flex-col items-center justify-center text-center text-sm text-muted-foreground gap-1">
@@ -118,17 +123,15 @@ export function InvoiceReader({ po, onRead, disabled }) {
               <span>Photograph the invoice or delivery note, or drop a PDF of it here</span>
             </div>
           ) : (
-            <ul className="grid grid-cols-3 sm:grid-cols-6 gap-2" data-testid="inv-file-list">
+            <ul className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="inv-file-list">
               {files.map((f, i) => (
                 <li key={f.key} className="relative rounded-md border bg-background overflow-hidden aspect-[3/4] flex items-center justify-center">
                   {f.preview
                     ? <img src={f.preview} alt={'Page ' + (i + 1)} className="w-full h-full object-cover" draggable={false} />
-                    : <span className="text-xs text-center px-1 break-all"><FileText className="w-5 h-5 mx-auto mb-1" />{f.file.name}</span>}
-                  <span className="absolute left-1 bottom-1 text-[10px] bg-background/90 rounded px-1">{i + 1} · {sizeText(f.file.size)}</span>
-                  <button type="button" onClick={() => setFiles(fs => fs.filter(x => x.key !== f.key))} aria-label={'Remove ' + f.file.name} disabled={reading}
-                    className="absolute top-1 right-1 w-8 h-8 rounded-full bg-background/90 border flex items-center justify-center touch-manipulation">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                    : <span className="text-[13px] text-center px-1 break-all"><FileText className="w-5 h-5 mx-auto mb-1" />{f.file.name}</span>}
+                  <span className="absolute left-1 bottom-1 text-[13px] bg-background/90 rounded px-1">Page {i + 1}, {sizeText(f.file.size)}</span>
+                  <IconBtn icon={X} label={'Take ' + f.file.name + ' off'} disabled={reading} onClick={() => setFiles(fs => fs.filter(x => x.key !== f.key))}
+                    className="absolute top-1 right-1 rounded-full bg-background/90 border text-foreground" />
                 </li>
               ))}
             </ul>
@@ -138,14 +141,14 @@ export function InvoiceReader({ po, onRead, disabled }) {
       <input ref={fileRef} type="file" accept={ACCEPT} multiple className="sr-only" data-testid="inv-file-input" onChange={pick} />
       <input ref={camRef} type="file" accept="image/*" capture={photoCapture()} className="sr-only" onChange={pick} />
       <div className="flex flex-wrap items-center gap-2 relative">
-        {IS_TOUCH && <button type="button" className={btn.outline} onClick={() => camRef.current?.click()} disabled={reading || disabled}><Camera className="w-4 h-4" />Take a photo</button>}
-        <button type="button" className={btn.outline} onClick={() => fileRef.current?.click()} disabled={reading || disabled}><Upload className="w-4 h-4" />Choose files</button>
-        <button type="button" className={cn(btn.primary, 'ml-auto')} onClick={read} disabled={!files.length || reading || disabled} data-testid="inv-read">
-          {reading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          {reading ? `${ASSISTANT_NAME} is reading it… ${elapsed}s` : `Read it with ${ASSISTANT_NAME}`}
-        </button>
+        {IS_TOUCH && <Btn onClick={() => camRef.current?.click()} disabled={reading || disabled}><Camera className="w-4 h-4" />{files.length ? 'Another page' : 'Take a photo'}</Btn>}
+        <Btn onClick={() => fileRef.current?.click()} disabled={reading || disabled}><Upload className="w-4 h-4" />Choose files</Btn>
+        <Btn kind="next" onClick={read} busy={reading} disabled={!files.length || disabled} data-testid="inv-read">
+          {!reading && <Sparkles className="w-4 h-4" />}{reading ? 'Reading it' : `Read it with ${ASSISTANT_NAME}`}
+        </Btn>
       </div>
-      {error && <p className="text-sm text-destructive" role="alert" data-testid="inv-error">{error}</p>}
+      {reading && <p className="text-sm text-muted-foreground" role="status">{ASSISTANT_NAME} is reading it: {elapsed} seconds so far. Carry on below while you wait.</p>}
+      {error && <div data-testid="inv-error"><ErrorNote error={error} /></div>}
     </div>
   )
 }
@@ -175,7 +178,7 @@ export function readingToForm(po, res) {
       extras.push(extraOf(l, {
         mode: 'add',
         item: { id: q.item_id, name: q.item_name, base_unit: q.base_unit, storage: q.storage },
-        quote_id: q.quote_id, quote_label: [q.product_name, q.pack_label].filter(Boolean).join(' · '),
+        quote_id: q.quote_id, quote_label: [q.product_name, packWords(q.pack_label)].filter(Boolean).join(', '),
       }))
     } else {
       extras.push(extraOf(l))
@@ -216,7 +219,7 @@ export function manualExtra(key, item, quote) {
     key, idx: null, manual: true, description: item.name, code: quote?.supplier_code ?? null, pack_text: null,
     qty: 1, price: quote?.price ?? null, quote_price: quote?.price ?? null, vat_rate: quote?.vat_rate ?? null,
     mode: 'add', item: { id: item.id, name: item.name, base_unit: item.base_unit, storage: item.storage },
-    quote_id: quote?.id || null, quote_label: quote ? [quote.product_name, quote.pack_label].filter(Boolean).join(' · ') : '',
+    quote_id: quote?.id || null, quote_label: quote ? [quote.product_name, packWords(quote.pack_label)].filter(Boolean).join(', ') : '',
     pack: quote ? null : { name: 'pack', count: 1, qty: null, unit: unitsForBase(item.base_unit)[0] },
     line_id: null,
   }
@@ -243,29 +246,28 @@ export function extraProblem(x) {
   return null
 }
 
-// ── Under an order line ─────────────────────────────────────────
+// ── Under an ordered line ───────────────────────────────────────
 
-export function InvoiceLineNote({ inv, line, prices, onPrice, onUnlink }) {
+/** What the invoice says for a line. came: how many were counted, to say when the two differ. */
+export function InvoiceLineNote({ inv, line, prices, onPrice, onUnlink, came = inv.qty }) {
   const differs = prices && inv.price != null && line.price != null && Math.abs(inv.price - line.price) >= 0.005
   return (
-    <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs space-y-1.5" data-testid="inv-line-note">
-      <p className="flex flex-wrap items-start gap-x-2">
-        <span className="flex-1 min-w-[160px]">
-          On the invoice: <strong>{inv.description}</strong>{inv.code ? ` (${inv.code})` : ''}{inv.pack_text ? ` · ${inv.pack_text}` : ''} · {fmtNum(inv.qty)}
-          {inv.others?.length ? ` (over ${inv.others.length + 1} lines)` : ''}
-        </span>
-        {onUnlink && (
-          <button type="button" className="underline touch-manipulation min-h-[32px]" onClick={onUnlink}>Not this line</button>
-        )}
-      </p>
+    <div className="rounded-lg bg-sky-50 border border-sky-200 text-sky-900 px-3 py-2 text-sm space-y-2" data-testid="inv-line-note">
+      <div className="flex flex-wrap items-center gap-x-2">
+        <p className="flex-1 min-w-[160px]">
+          On the invoice: {fmtNum(inv.qty)} × <strong>{inv.description}</strong>{inv.pack_text ? `, ${inv.pack_text}` : ''}{inv.code ? ` (${inv.code})` : ''}{inv.others?.length ? `, over ${inv.others.length + 1} lines` : ''}.
+          {came !== inv.qty && <strong className="block text-amber-900">You are charged for {fmtNum(inv.qty)}, and {fmtNum(came)} came.</strong>}
+        </p>
+        {onUnlink && <Btn kind="quiet" onClick={onUnlink}>Not this line</Btn>}
+      </div>
       {prices && (
         <div className="flex flex-wrap items-center gap-2">
-          <span>Invoice price per pack</span>
-          <NumInput value={inv.price} onChange={onPrice} className="h-12 w-24 text-xs" aria-label={'Invoice price of ' + line.item_name} />
+          <span>Its price for one</span>
+          <NumberBox value={inv.price} onChange={onPrice} decimals={2} className="text-foreground" ariaLabel={'Invoice price of ' + line.item_name} />
           {differs && (
-            <span className={cn('px-1.5 py-0.5 rounded font-medium', inv.price > line.price ? 'bg-amber-100 text-amber-900' : 'bg-green-100 text-green-900')}>
-              ordered at {money(line.price)} ({inv.price > line.price ? '+' : ''}{Math.round(((inv.price - line.price) / (line.price || 1)) * 100)}%)
-            </span>
+            <Chip tone={inv.price > line.price ? 'due' : 'done'}>
+              Ordered at {money(line.price)}, {inv.price > line.price ? '+' : ''}{Math.round(((inv.price - line.price) / (line.price || 1)) * 100)}%
+            </Chip>
           )}
         </div>
       )}
@@ -282,17 +284,19 @@ export function PackFields({ value, onChange, baseUnit }) {
   const pbq = baseUnit ? packBaseQty({ pack_count: v.count || 1, pack_qty: v.qty, pack_unit: v.unit }, baseUnit) : null
   return (
     <div className="space-y-1">
-      <div className="grid grid-cols-[1.3fr_0.7fr_auto_0.9fr_auto] gap-2 items-center">
-        <input className={cn(inputCls, 'h-12')} value={v.name || ''} onChange={e => set('name', e.target.value)} aria-label="Pack name" placeholder="Case" />
-        <NumInput value={v.count} onChange={x => set('count', x)} className="h-12" aria-label="How many in the pack" />
-        <span className="text-sm text-muted-foreground">×</span>
-        <NumInput value={v.qty} onChange={x => set('qty', x)} className="h-12" aria-label="Size of each" placeholder="Size" />
-        <select className={cn(inputCls, 'h-12 w-auto')} value={units.includes(v.unit) ? v.unit : ''} onChange={e => set('unit', e.target.value)} aria-label="Unit">
-          {!units.includes(v.unit) && <option value="">Unit…</option>}
-          {units.map(u => <option key={u} value={u}>{UNITS[u].label}</option>)}
-        </select>
+      <div className="flex flex-wrap gap-2 items-center">
+        <input className={cn(inputCls, 'w-28 flex-1 min-w-[6rem] max-w-[14rem]')} value={v.name || ''} onChange={e => set('name', e.target.value)} aria-label="Pack name" placeholder="Case" />
+        <span className="flex items-center gap-2">
+          <NumInput value={v.count} onChange={x => set('count', x)} className="w-16" aria-label="How many in the pack" />
+          <span className="text-sm text-muted-foreground">×</span>
+          <NumInput value={v.qty} onChange={x => set('qty', x)} className="w-20" aria-label="Size of each" placeholder="Size" />
+          <Pick value={units.includes(v.unit) ? v.unit : ''} onChange={x => set('unit', x)} label="Unit">
+            {!units.includes(v.unit) && <option value="">Unit</option>}
+            {units.map(u => <option key={u} value={u}>{UNITS[u].label}</option>)}
+          </Pick>
+        </span>
       </div>
-      {baseUnit && <p className="text-xs text-muted-foreground">{pbq ? `One ${v.name || 'pack'} = ${formatBase(pbq, baseUnit)}` : 'Enter the pack size'}</p>}
+      {baseUnit && <p className="text-[13px] text-muted-foreground">{pbq ? `One ${v.name || 'pack'} = ${formatBase(pbq, baseUnit)}` : 'Type the pack size'}</p>}
     </div>
   )
 }
@@ -303,6 +307,8 @@ const MODES = [
   { value: 'skip', label: 'Leave out' },
 ]
 
+const Problem = ({ children }) => <p className="text-[13px] text-amber-800 flex items-center gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0" />{children}.</p>
+
 export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv, onCameInstead, onAdd = null }) {
   const [picking, setPicking] = useState(null)   // extra key
   const set = (key, patch) => setExtras(xs => xs.map(x => (x.key === key ? { ...x, ...patch } : x)))
@@ -312,13 +318,11 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
   const noOrder = !!po.no_order
   const modes = noOrder ? MODES.filter(m => m.value !== 'line') : MODES
   return (
-    <section className="rounded-xl border bg-background overflow-hidden" data-testid="inv-extras">
-      <div className="section-head px-4 py-2">
-        <h3 className="text-sm font-semibold">{noOrder ? (po.lines.length ? 'Also arrived' : 'What arrived') : 'On the invoice, not ordered'}</h3>
-      </div>
+    <Section title={noOrder ? (po.lines.length ? 'Also came' : 'What came') : 'On the invoice, not ordered'} bodyClass="p-0" testid="inv-extras"
+      actions={onAdd && <Btn kind={extras.length ? 'plain' : 'next'} onClick={onAdd} data-testid="no-order-add"><Plus className="w-4 h-4" />Add a product</Btn>}>
       {noOrder && !extras.length && (
         <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="no-order-empty">
-          {po.lines.length ? 'Anything else that came: add it here.' : 'Add each product that came, or read the delivery note above.'}
+          {po.lines.length ? 'Anything else that came goes here.' : 'Add each product that came, or read their invoice above.'}
         </p>
       )}
       <div className="divide-y">
@@ -327,39 +331,35 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
           if (x.manual) return <ManualLine key={x.key} x={x} prices={prices} set={patch => set(x.key, patch)}
             onRemove={() => setExtras(xs => xs.filter(e => e.key !== x.key))} />
           return (
-            <div key={x.key} className="px-4 py-3 space-y-2" data-testid="inv-extra">
+            <div key={x.key} className="px-4 py-3 space-y-3" data-testid="inv-extra">
               <div className="flex flex-wrap items-start gap-2">
                 <div className="flex-1 min-w-[180px]">
-                  <p className="text-sm font-medium">{x.description}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {[x.code, x.pack_text, `${fmtNum(x.qty)} on the invoice`, prices && x.price != null ? `${money(x.price)} each` : null].filter(Boolean).join(' · ')}
+                  <p className="text-base font-semibold">{x.description}</p>
+                  <p className="text-[13px] text-muted-foreground">
+                    {[`${fmtNum(x.qty)} on the invoice`, x.pack_text, x.code, prices && x.price != null ? `${money(x.price)} for one` : null].filter(Boolean).join(', ')}
                   </p>
                 </div>
-                <Segmented value={x.mode || ''} onChange={m => set(x.key, { mode: m })} options={modes} />
+                <Segmented value={x.mode || ''} onChange={m => set(x.key, { mode: m })} options={modes} label={'What to do with ' + x.description} />
               </div>
 
               {x.mode === 'add' && (
-                <div className="rounded-lg border bg-muted/20 p-3 space-y-2">
+                <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     {x.item ? (
                       <span className="flex-1 min-w-[160px] text-sm">
                         <strong>{x.item.name}</strong> <StorageBadge storage={x.item.storage} />
-                        <span className="block text-xs text-muted-foreground">{x.quote_id ? x.quote_label : 'Packed as invoiced (not in the price list yet)'}</span>
+                        <span className="block text-[13px] text-muted-foreground">{x.quote_id ? x.quote_label : 'Packed as on the invoice, not in the price list yet'}</span>
                       </span>
-                    ) : <span className="flex-1 min-w-[160px] text-sm text-amber-800">Which inventory item is it?</span>}
-                    <button type="button" className={btn.outline} onClick={() => setPicking(x.key)}>
-                      <Search className="w-4 h-4" />{x.item ? 'Change' : 'Pick the item'}
-                    </button>
+                    ) : <span className="flex-1 min-w-[160px] text-sm">Which of your items is it?</span>}
+                    <Btn kind={x.item ? 'plain' : 'next'} onClick={() => setPicking(x.key)}><Search className="w-4 h-4" />{x.item ? 'Change' : 'Pick the item'}</Btn>
                   </div>
                   {x.item && !x.quote_id && <PackFields value={x.pack} baseUnit={x.item.base_unit} onChange={pack => set(x.key, { pack })} />}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm">Arrived</span>
-                    <NumInput value={x.qty} onChange={q => set(x.key, { qty: q })} className="h-12 w-24" aria-label={'How many ' + x.description + ' arrived'} />
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                    <span className="flex items-center gap-2 text-sm">Came <QtyStepper value={x.qty} onChange={q => set(x.key, { qty: q })} label={x.description} /></span>
                     {prices && (
-                      <>
-                        <span className="text-sm">Price per pack</span>
-                        <NumInput value={x.price} onChange={p => set(x.key, { price: p })} className="h-12 w-24" aria-label={'Invoice price of ' + x.description} />
-                      </>
+                      <span className="flex items-center gap-2 text-sm">Price for one
+                        <NumberBox value={x.price} onChange={p => set(x.key, { price: p })} decimals={2} ariaLabel={'Invoice price of ' + x.description} />
+                      </span>
                     )}
                   </div>
                 </div>
@@ -367,27 +367,20 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
 
               {x.mode === 'line' && (
                 <Field label="It came instead of">
-                  <select className={inputCls} value={x.line_id || ''} onChange={e => { const id = e.target.value || null; set(x.key, { line_id: id }); if (id) onCameInstead(id, x) }}>
-                    <option value="">Choose the ordered line…</option>
+                  <Pick className="w-full" value={x.line_id || ''} onChange={v => { const id = v || null; set(x.key, { line_id: id }); if (id) onCameInstead(id, x) }}>
+                    <option value="">Pick the ordered line</option>
                     {ordered.map(l => (
-                      <option key={l.id} value={l.id}>{l.item_name} ({l.pack_label}){lineInv[l.id] && lineInv[l.id].idx !== x.idx ? ' · already on the invoice' : ''}</option>
+                      <option key={l.id} value={l.id}>{l.item_name} ({packWords(l.pack_label)}){lineInv[l.id] && lineInv[l.id].idx !== x.idx ? ', already on the invoice' : ''}</option>
                     ))}
-                  </select>
+                  </Pick>
                 </Field>
               )}
 
-              {problem && <p className="text-xs text-amber-800 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />{problem}</p>}
+              {problem && <Problem>{problem}</Problem>}
             </div>
           )
         })}
       </div>
-      {onAdd && (
-        <div className="px-4 py-3 border-t">
-          <button type="button" className={btn.outline} onClick={onAdd} data-testid="no-order-add">
-            <Plus className="w-4 h-4" />Add a product
-          </button>
-        </div>
-      )}
       {picking && (
         <ItemPickModal po={po} canSetup={canSetup} prices={prices} initialName={extras.find(x => x.key === picking)?.description || ''}
           onClose={() => setPicking(null)}
@@ -395,13 +388,13 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
             const x = extras.find(e => e.key === picking)
             set(picking, {
               item, quote_id: quote?.id || null,
-              quote_label: quote ? [quote.product_name, quote.pack_label].filter(Boolean).join(' · ') : '',
+              quote_label: quote ? [quote.product_name, packWords(quote.pack_label)].filter(Boolean).join(', ') : '',
               pack: quote ? null : (x?.pack && unitsForBase(item.base_unit).includes(x.pack.unit) ? x.pack : { name: 'pack', count: 1, qty: null, unit: unitsForBase(item.base_unit)[0] }),
             })
             setPicking(null)
           }} />
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -409,91 +402,79 @@ export function ExtrasSection({ po, extras, setExtras, prices, canSetup, lineInv
 function ManualLine({ x, prices, set, onRemove }) {
   const problem = extraProblem(x)
   return (
-    <div className="px-4 py-3 space-y-2" data-testid="no-order-line" data-item={x.item.id}>
+    <div className="px-4 py-3 space-y-3" data-testid="no-order-line" data-item={x.item.id}>
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[160px]">
-          <p className="text-sm font-medium">{x.item.name} <StorageBadge storage={x.item.storage} /></p>
-          <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5">
-            <CodeTag code={x.code} />{x.quote_id ? x.quote_label : 'As it came packed (not in the price list yet)'}
-          </p>
+          <p className="text-base font-semibold">{x.item.name} <StorageBadge storage={x.item.storage} /></p>
+          <p className="text-[13px] text-muted-foreground"><CodeTag code={x.code} /> {x.quote_id ? x.quote_label : 'As it came packed, not in the price list yet'}</p>
         </div>
         <QtyStepper value={x.qty} onChange={q => set({ qty: q })} label={x.item.name} />
-        <button type="button" onClick={onRemove} aria-label={`Take ${x.item.name} off`} data-testid="no-order-remove"
-          className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
-          <X className="w-4 h-4" />
-        </button>
+        <IconBtn icon={X} label={`Take ${x.item.name} off`} onClick={onRemove} data-testid="no-order-remove" />
       </div>
       {!x.quote_id && <PackFields value={x.pack} baseUnit={x.item.base_unit} onChange={pack => set({ pack })} />}
       {prices && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm">Price paid per pack</span>
-          <NumInput value={x.price} onChange={p => set({ price: p })} className="h-12 w-24" aria-label={'Price paid for ' + x.item.name} />
-          {x.quote_price != null && priceTyped(x) && (
-            <span className="text-xs text-muted-foreground">price list {money(x.quote_price)}</span>
-          )}
-          {x.price == null && <span className="text-xs text-amber-800">No price: the line counts as £0</span>}
+          <span className="text-sm">Price paid for one</span>
+          <NumberBox value={x.price} onChange={p => set({ price: p })} decimals={2} ariaLabel={'Price paid for ' + x.item.name} />
+          {x.quote_price != null && priceTyped(x) && <span className="text-[13px] text-muted-foreground">{money(x.quote_price)} in the price list</span>}
+          {x.price == null && <span className="text-[13px] text-amber-800">With no price the line counts as £0</span>}
         </div>
       )}
-      {problem && <p className="text-xs text-amber-800 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />{problem}</p>}
+      {problem && <Problem>{problem}</Problem>}
     </div>
   )
 }
 
-/** Pick the inventory item an invoice line is: one of this supplier's prices, packed as invoiced, or a new item. */
 /**
  * Which inventory item something is: an item with one of the supplier's
  * prices (onPick(item, quote)), the item for a new pack or price
- * (onPick(item, null)), or a new item with Purchasing setup. Also used for a
+ * (onPick(item, null)), or a new item with Supplier orders setup. Also used for a
  * basket code not found here (basket.jsx: title, newLabel).
  */
-export function ItemPickModal({ po, canSetup, prices, initialName, onPick, onClose, title = 'Which inventory item is it?', newLabel = null }) {
+export function ItemPickModal({ po, canSetup, prices, initialName, onPick, onClose, title = 'Which of your items is it?', newLabel = null }) {
   const api = useApi()
   const qc = useQueryClient()
-  // The invoice's first real word ("Lemons unwaxed 5kg" -> "Lemons"): an inventory name is usually shorter.
+  // The invoice's first real word ("Lemons unwaxed 5kg" -> "Lemons"): an item's name is usually shorter.
   const [search, setSearch] = useState(() => (initialName.match(/[A-Za-z]{3,}/) || [''])[0])
   const [debounced, setDebounced] = useState(search)
   const [making, setMaking] = useState(false)
   useEffect(() => { const t = setTimeout(() => setDebounced(search.trim()), 250); return () => clearTimeout(t) }, [search])
-  const { data = [], isFetching } = useQuery({
+  const { data = [], isFetching, isLoading, error } = useQuery({
     queryKey: ['purchasing-catalog-all', po.venue_id, debounced],
     queryFn: () => api.get(`/purchasing/venues/${po.venue_id}/catalog?all=1&search=${encodeURIComponent(debounced)}`),
   })
   if (making) {
-    return <NewItemModal name={initialName} onClose={() => setMaking(false)}
+    return <NewItemModal name={initialName || search} onClose={() => setMaking(false)}
       onMade={item => { qc.invalidateQueries({ queryKey: ['purchasing-catalog-all'] }); onPick(item, null) }} />
   }
   return (
-    <Modal title={title} onClose={onClose}
-      footer={canSetup ? <button type="button" className={btn.outline} onClick={() => setMaking(true)}><Plus className="w-4 h-4" />New inventory item</button> : null}>
-      <div className="relative">
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <input className={cn(inputCls, 'pl-9')} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search the inventory" autoFocus={!IS_TOUCH} />
-      </div>
-      {isFetching && <Loader2 className="w-4 h-4 animate-spin" />}
-      <div className="space-y-2">
+    <Modal title={title} onClose={onClose} dirty={false}
+      footer={canSetup ? <Btn onClick={() => setMaking(true)}><Plus className="w-4 h-4" />Make a new item</Btn> : null}>
+      <FindBox value={search} onChange={setSearch} placeholder="Find an item by its name or code" autoFocus={!IS_TOUCH} />
+      <ErrorNote error={error} />
+      {isLoading && <Spinner />}
+      <div className="divide-y rounded-xl border bg-background empty:hidden">
         {data.map(i => {
           const mine = (i.quotes || []).filter(q => q.supplier_id === po.supplier_id)
           return (
-            <div key={i.id} className="rounded-xl border overflow-hidden" data-testid="inv-pick-item">
-              <p className="px-3 pt-2 text-sm font-medium">{i.name} <StorageBadge storage={i.storage} /></p>
-              <div className="p-2 flex flex-wrap gap-1.5">
+            <div key={i.id} className="px-4 py-3 space-y-2" data-testid="inv-pick-item">
+              <p className="text-base font-semibold">{i.name} <StorageBadge storage={i.storage} /></p>
+              <div className="flex flex-wrap gap-2">
                 {mine.map(q => (
-                  <button key={q.id} type="button" onClick={() => onPick(i, q)}
-                    className="text-left rounded-lg border px-3 py-1.5 min-h-[48px] text-xs hover:bg-muted touch-manipulation">
-                    {q.supplier_code && <CodeTag code={q.supplier_code} className="mr-1.5" />}
-                    {[q.product_name, q.pack_label].filter(Boolean).join(' · ')}{prices && q.price != null ? ` · ${money(q.price)}` : ''}
-                  </button>
+                  <Btn key={q.id} onClick={() => onPick(i, q)} className="!h-auto min-h-[48px] !shrink py-2 text-left justify-start">
+                    <span>{q.supplier_code && <CodeTag code={q.supplier_code} className="mr-1.5" />}
+                      {[q.product_name, packWords(q.pack_label), prices && q.price != null ? money(q.price) : null].filter(Boolean).join(', ')}</span>
+                  </Btn>
                 ))}
-                <button type="button" onClick={() => onPick(i, null)}
-                  className="rounded-lg border border-dashed px-3 py-1.5 min-h-[48px] text-xs hover:bg-muted touch-manipulation">
-                  {(typeof newLabel === 'function' ? newLabel(mine) : newLabel) || (mine.length ? 'Another pack' : 'Packed as invoiced')}
-                </button>
+                <Btn kind={mine.length ? 'quiet' : 'plain'} onClick={() => onPick(i, null)}>
+                  {(typeof newLabel === 'function' ? newLabel(mine) : newLabel) || (mine.length ? 'Another pack' : 'Packed as on the invoice')}
+                </Btn>
               </div>
             </div>
           )
         })}
-        {!isFetching && !data.length && <p className="text-sm text-muted-foreground">Nothing found.{canSetup ? ' Make it a new inventory item.' : ' Ask a manager to add it to the inventory.'}</p>}
       </div>
+      {!isFetching && !error && !data.length && <p className="text-sm">Nothing found.{canSetup ? ' Make a new item for it.' : ' Ask a manager to add it to Items and prices.'}</p>}
     </Modal>
   )
 }
@@ -508,31 +489,27 @@ function NewItemModal({ name, onClose, onMade }) {
     onSuccess: item => onMade({ id: item.id, name: item.name, base_unit: item.base_unit, storage: item.storage }),
   })
   return (
-    <Modal title="New inventory item" onClose={onClose}
+    <Modal title="A new item" onClose={onClose}
       footer={<>
-        <button type="button" className={btn.primary} disabled={!f.name.trim() || make.isPending} onClick={() => make.mutate()}>
-          {make.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Add it
-        </button>
-        <button type="button" className={btn.outline} onClick={onClose}>Back</button>
+        <Btn kind="main" busy={make.isPending} disabled={!f.name.trim()} onClick={() => make.mutate()}>Add it</Btn>
+        <Btn onClick={onClose}>Back</Btn>
+        {make.error && <div className="basis-full"><ErrorNote error={make.error} /></div>}
       </>}>
-      <Field label="Name" hint="What staff order it as; the supplier's own name goes on its supplier price.">
+      <Field label="Name" hint="What your staff call it. The supplier's own name for it goes on their price.">
         <input className={inputCls} value={f.name} onChange={e => set('name', e.target.value)} />
       </Field>
       <Field label="Category">
-        <select className={inputCls} value={f.category_id} onChange={e => set('category_id', e.target.value)}>
+        <Pick className="w-full" value={f.category_id} onChange={v => set('category_id', v)}>
           <option value="">None</option>
           {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        </Pick>
       </Field>
-      <Field label="Counted in" group>
-        <Segmented value={f.base_unit} onChange={v => set('base_unit', v)}
-          options={[{ value: 'g', label: 'Weight' }, { value: 'ml', label: 'Volume' }, { value: 'each', label: 'Each' }]} />
+      <Field label="Counted in" group hint="How its packs are measured. It can't change once it has a price.">
+        <Segmented label="Counted in" value={f.base_unit} onChange={v => set('base_unit', v)} options={BASE_UNITS.map(b => ({ value: b.key, label: b.label }))} />
       </Field>
-      <Field label="Storage" group>
-        <Segmented value={f.storage} onChange={v => set('storage', v)}
-          options={[{ value: 'ambient', label: 'Ambient' }, { value: 'chilled', label: 'Chilled' }, { value: 'frozen', label: 'Frozen' }]} />
+      <Field label="How it is kept" group hint="Chilled and frozen items ask for a temperature when a delivery is booked in.">
+        <Segmented label="How it is kept" value={f.storage} onChange={v => set('storage', v)} options={STORAGE.map(x => ({ value: x.key, label: x.label }))} />
       </Field>
-      <ErrorNote error={make.error} />
     </Modal>
   )
 }
@@ -569,15 +546,14 @@ export function PriceListModal({ po, onClose, onSaved }) {
   const bad = changes.some(c => c.action === 'add' && !(c.pack?.qty > 0 && c.pack?.unit))
   const save = useMutation({ mutationFn: () => api.post(`/purchasing/pos/${po.id}/price-list`, { changes }), onSuccess: onSaved })
   return (
-    <Modal title="Update the price list from the invoice" onClose={onClose}
+    <Modal title="Update the price list from the invoice" onClose={onClose} testid="price-list"
       footer={<>
-        <button type="button" className={btn.primary} disabled={!changes.length || bad || save.isPending} onClick={() => save.mutate()} data-testid="pl-save">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save {changes.length || ''} change{changes.length === 1 ? '' : 's'}
-        </button>
-        <button type="button" className={btn.outline} onClick={onClose}>Not now</button>
+        <Btn kind="main" busy={save.isPending} disabled={!changes.length || bad} onClick={() => save.mutate()} data-testid="pl-save">{changes.length ? 'Save ' + count(changes.length, 'change') : 'Save changes'}</Btn>
+        <Btn onClick={onClose}>Not now</Btn>
+        {save.error && <div className="basis-full"><ErrorNote error={save.error} /></div>}
       </>}>
-      <p className="text-sm text-muted-foreground">
-        The invoice from {po.supplier_name} differs from the price list. Pick what to change; the order itself keeps its prices.
+      <p className="text-sm">
+        {po.supplier_name}&apos;s invoice differs from your price list. Pick what to change. The order itself keeps its prices.
       </p>
       <div className="space-y-3">
         {rows.map(r => {
@@ -585,39 +561,39 @@ export function PriceListModal({ po, onClose, onSaved }) {
           const d = details[r.line_id]
           const current = r.quote ? (r.quote.venue_price ?? r.quote.price) : null
           return (
-            <div key={r.line_id} className="rounded-xl border p-3 space-y-2" data-testid="pl-row">
+            <div key={r.line_id} className="rounded-xl border bg-background p-4 space-y-3" data-testid="pl-row">
               <div>
-                <p className="text-sm font-medium">{r.item_name}</p>
+                <p className="text-base font-semibold">{r.item_name}</p>
                 {r.kind === 'price' && (
-                  <p className="text-xs text-muted-foreground">
-                    Price list {money(r.quote.price)}{r.quote.venue_price != null ? `, ${po.venue_name} ${money(r.quote.venue_price)}` : ''} · invoice <strong className="text-foreground">{money(r.invoice_price)}</strong>
-                    {current != null ? ` (${r.invoice_price > current ? '+' : ''}${pct(r.invoice_price, current)}%)` : ''} per {r.pack_label}
+                  <p className="text-sm">
+                    It is {money(r.quote.price)} in the price list{r.quote.venue_price != null ? `, ${money(r.quote.venue_price)} at ${po.venue_name}` : ''}, and <strong>{money(r.invoice_price)}</strong> on the invoice
+                    {current != null ? ` (${r.invoice_price > current ? '+' : ''}${pct(r.invoice_price, current)}%)` : ''}, for {packWords(r.pack_label)}.
                   </p>
                 )}
-                {r.kind === 'new' && <p className="text-xs text-muted-foreground">Not in the price list from {po.supplier_name}: invoiced as {r.invoice_name} at {money(r.invoice_price)}.</p>}
+                {r.kind === 'new' && <p className="text-sm">It isn&apos;t in {po.supplier_name}&apos;s price list. The invoice has it{r.invoice_name ? ` as ${r.invoice_name}` : ''} at {money(r.invoice_price)}.</p>}
                 {r.kind === 'product' && (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-sm">
                     {po.supplier_name} sent {r.invoice_name}{r.invoice_code ? ` (${r.invoice_code})` : ''} at {money(r.invoice_price)} instead of {r.quote.product_name || r.item_name}{r.quote.supplier_code ? ` (${r.quote.supplier_code})` : ''}.
                   </p>
                 )}
               </div>
-              <Segmented value={c} onChange={v => setChoice(x => ({ ...x, [r.line_id]: v }))}
+              <Choices label={'What to change for ' + r.item_name} value={c} onChange={v => setChoice(x => ({ ...x, [r.line_id]: v }))}
                 options={r.kind === 'price'
-                  ? [{ value: 'company', label: 'Everywhere' }, { value: 'venue', label: `${po.venue_name} only` }, { value: 'keep', label: 'Keep' }]
+                  ? [{ value: 'company', label: 'Everywhere' }, { value: 'venue', label: `${po.venue_name} only` }, { value: 'keep', label: 'Keep the old price' }]
                   : [{ value: 'add', label: r.kind === 'new' ? 'Add to price list' : `Add as another ${r.item_name}` }, { value: 'keep', label: r.kind === 'new' ? 'Not now' : 'Just this time' }]} />
               {c === 'add' && (
-                <div className="space-y-2 rounded-lg bg-muted/20 p-2">
+                <div className="space-y-3">
                   <div className="grid sm:grid-cols-[1fr_9rem] gap-2">
-                    <Field label="Supplier's product name">
-                      <input className={cn(inputCls, 'h-12')} value={d.product_name} onChange={e => setD(r.line_id, { product_name: e.target.value })} placeholder={r.item_name} />
+                    <Field label="The supplier's name for it">
+                      <input className={inputCls} value={d.product_name} onChange={e => setD(r.line_id, { product_name: e.target.value })} placeholder={r.item_name} />
                     </Field>
                     <Field label="Code">
-                      <input className={cn(inputCls, 'h-12')} value={d.supplier_code} onChange={e => setD(r.line_id, { supplier_code: e.target.value })} />
+                      <input className={inputCls} value={d.supplier_code} onChange={e => setD(r.line_id, { supplier_code: e.target.value })} />
                     </Field>
                   </div>
                   <Field label="Pack" group><PackFields value={d.pack} onChange={pack => setD(r.line_id, { pack })} /></Field>
                   <Field label="Order this one from now on" group>
-                    <Segmented value={d.usual || 'none'} onChange={v => setD(r.line_id, { usual: v === 'none' ? null : v })}
+                    <Choices value={d.usual || 'none'} onChange={v => setD(r.line_id, { usual: v === 'none' ? null : v })}
                       options={[{ value: 'none', label: 'No' }, { value: 'venue', label: `At ${po.venue_name}` }, { value: 'company', label: 'Everywhere' }]} />
                   </Field>
                 </div>
@@ -626,8 +602,7 @@ export function PriceListModal({ po, onClose, onSaved }) {
           )
         })}
       </div>
-      {bad && <p className="text-xs text-amber-800">Give the pack size for each product being added.</p>}
-      <ErrorNote error={save.error} />
+      {bad && <Problem>Type the pack size of each product being added</Problem>}
     </Modal>
   )
 }
@@ -637,23 +612,22 @@ export function PriceListModal({ po, onClose, onSaved }) {
 export function InvoiceList({ invoices, prices }) {
   if (!invoices?.length) return null
   return (
-    <section className="rounded-xl border bg-background p-4 space-y-2 text-sm" data-testid="po-invoices">
-      <p className="font-semibold flex items-center gap-2"><Receipt className="w-4 h-4" />Invoice{invoices.length > 1 ? 's' : ''}</p>
+    <Section title={invoices.length > 1 ? 'Invoices' : 'Invoice'} testid="po-invoices">
       {invoices.map(inv => (
-        <div key={inv.id} className="space-y-1">
+        <div key={inv.id} className="space-y-2 text-sm">
           <p>
-            {[inv.invoice_number && `No. ${inv.invoice_number}`, inv.invoice_date && fmtDate(inv.invoice_date), prices && inv.total != null && `total ${money(inv.total)}`].filter(Boolean).join(' · ') || 'Invoice'}
-            <span className="text-xs text-muted-foreground"> · read {new Date(inv.read_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}{inv.read_by ? ` by ${inv.read_by}` : ''}</span>
+            {[inv.invoice_number ? `Number ${inv.invoice_number}` : 'No number on it', inv.invoice_date && fmtDate(inv.invoice_date), prices && inv.total != null && `${money(inv.total)} in all`].filter(Boolean).join(', ')}.
+            <span className="block text-[13px] text-muted-foreground">Read {when(inv.read_at)}{inv.read_by ? ` by ${inv.read_by}` : ''}.</span>
           </p>
           <div className="flex flex-wrap gap-2">
             {inv.files.map((f, i) => (
-              <a key={i} href={f.url} target="_blank" rel="noopener noreferrer" className={cn(btn.outline, 'h-12 text-xs')}>
-                <FileText className="w-3.5 h-3.5" />{f.name || `Page ${i + 1}`}
+              <a key={i} href={f.url} target="_blank" rel="noopener noreferrer" className={btnCls('plain', 'max-w-full')}>
+                <FileText className="w-4 h-4 shrink-0" /><span className="truncate">{f.name || `Page ${i + 1}`}</span>
               </a>
             ))}
           </div>
         </div>
       ))}
-    </section>
+    </Section>
   )
 }

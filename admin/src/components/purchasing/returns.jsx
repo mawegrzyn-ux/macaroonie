@@ -1,15 +1,15 @@
 // src/components/purchasing/returns.jsx
 //
 // Returns to the supplier and their credit notes (inventory phase 9b,
-// migration 321; docs/INVENTORY.md 6.4), on the Purchasing page and its phone
-// version. Loaded lazily (React.lazy) by ordering.jsx:
+// migration 321; docs/INVENTORY.md 6.4), on Supplier orders and its phone
+// version. Loaded lazily (React.lazy) by ordering.jsx and onePo.jsx:
 //
-//   PoReturns         a delivery's card under its lines once it is booked in:
-//                     its returns, a damaged (or substituted) line's "Return
-//                     it" filled in, and Return items
+//   PoReturns         a delivery's returns, under its lines once it is booked in:
+//                     a damaged (or substituted) line's "Return it" filled in,
+//                     and Return items
 //   ReturnsTab        the Returns tab: the venue's returns, credits still owed
 //                     first (those waiting 14 days or more marked), and one
-//                     return opened from ?return= (Today's link)
+//                     return opened from ?return= (Home's link)
 //   ReturnModal       one return: its lines, what is expected back, and what may
 //                     be done now (email it, mark it sent, the credit note,
 //                     refused, cancel), the PDF and print
@@ -19,60 +19,45 @@
 // the credit expected, the amount credited) only with show_prices. Starting
 // a return takes the stock out of the venue at once; cancelling puts it back.
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Undo2, Mail, Send, FileText, Printer, ReceiptText, Ban, Check, AlertTriangle, ChevronRight } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, ChevronRight, Circle, FileText, Mail, Printer, ReceiptText, Send, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Modal, Field, inputCls, ErrorNote, Segmented, ConfirmDelete } from '@/components/staff/shared'
-import { btn, money, fmtDate, DateButton, NumInput, QtyStepper, CodeTag, printHtml } from '@/components/purchasing/shared'
+import { Btn, Chip, ConfirmDelete, DateButton, EmptyPage, ErrorNote, Field, Modal, Note, NumberBox, Pick, Section, Segmented, inputCls } from '@/components/kit'
+import { money, fmtDate, QtyStepper, CodeTag, printHtml } from '@/components/purchasing/shared'
 import { fmtNum, nowAt } from '@shared/procurement.js'
 import { RETURN_REASONS, RETURN_SENT_VIA, CREDIT_OVERDUE_DAYS, returnTotals, returnLinesProblem } from '@shared/returns.js'
+import { OrdersHead } from './head'
+import { Spinner } from './deliveryParts'
+import { count, orderNoIn, packWords, returnSays, returnsSays, when } from './deliveryWords'
 
-const STATUS_COLOURS = {
-  open: 'bg-amber-100 text-amber-900',
-  sent: 'bg-blue-100 text-blue-900',
-  credited: 'bg-green-100 text-green-900',
-  refused: 'bg-red-100 text-red-900',
-  cancelled: 'bg-muted text-muted-foreground line-through',
-}
+const TONES = { open: 'due', sent: 'info', credited: 'done', refused: 'late', cancelled: 'plain' }
+// Open says nothing on its own: what is missing is telling the supplier.
+const STATUS = { open: 'Not sent yet', sent: 'Waiting for the credit note' }
 
 export function ReturnStatusBadge({ ret }) {
-  return (
-    <span data-testid="return-status" data-status={ret.status}
-      className={cn('text-[11px] font-medium rounded-full px-2 py-0.5 whitespace-nowrap', STATUS_COLOURS[ret.status])}>
-      {ret.status_label}
-    </span>
-  )
+  return <span data-testid="return-status" data-status={ret.status}><Chip tone={TONES[ret.status]}>{STATUS[ret.status] || ret.status_label}</Chip></span>
 }
 
-const when = t => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-const day = t => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const day = t => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
 
 /** One return in a list: its number, status, lines and what is owed. */
 function ReturnRow({ ret, onOpen }) {
   return (
+    // kit-ok: the whole row is one tap target
     <button type="button" onClick={onOpen} data-testid="return-row" data-id={ret.id}
-      className={cn('w-full text-left flex items-center gap-3 px-4 py-3 min-h-[56px] touch-manipulation hover:bg-muted/50', ret.overdue && 'bg-red-50/60')}>
-      <Undo2 className="w-4 h-4 text-muted-foreground shrink-0" />
+      className="w-full text-left flex items-center gap-3 px-4 py-3 min-h-[64px] touch-manipulation hover:bg-muted office:hover:bg-accent">
       <span className="flex-1 min-w-0">
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">{ret.label}</span>
-          <span className="text-sm text-muted-foreground truncate">{ret.supplier_name}</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-base font-semibold">{ret.supplier_name}</span>
           <ReturnStatusBadge ret={ret} />
-          {ret.overdue && (
-            <span className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-red-100 text-red-900" data-testid="return-overdue">
-              Waiting {ret.days_waiting} days
-            </span>
-          )}
+          {ret.overdue && <Chip tone="late" testid="return-overdue">Waiting {ret.days_waiting} days</Chip>}
         </span>
-        <span className="block text-xs text-muted-foreground truncate">
-          {ret.line_count} line{ret.line_count === 1 ? '' : 's'} · returned {day(ret.returned_at)} · from {ret.po_label}
-          {ret.credit_note_number ? ' · credit note ' + ret.credit_note_number : ''}
-        </span>
+        <span className="block text-sm text-muted-foreground">{returnSays(ret, day)}</span>
       </span>
       {ret.show_prices && ret.credit_expected != null && (
-        <span className="text-sm tabular-nums shrink-0">{money(ret.status === 'credited' && ret.credit_amount != null ? ret.credit_amount : ret.credit_expected)}</span>
+        <span className="text-sm font-semibold tabular-nums shrink-0">{money(ret.status === 'credited' && ret.credit_amount != null ? ret.credit_amount : ret.credit_expected)}</span>
       )}
       <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
     </button>
@@ -103,37 +88,21 @@ export function PoReturns({ po }) {
     qc.invalidateQueries({ queryKey: ['stock'] })
   }
   return (
-    <section className="rounded-xl border bg-background overflow-hidden" data-testid="po-returns">
-      <div className="section-head px-4 py-2 flex flex-wrap items-center gap-2 min-h-[48px]">
-        <h3 className="text-sm font-semibold flex-1">Returns to {po.supplier_name}</h3>
-        {data.can_start && left.length > 0 && (
-          <button type="button" className={btn.outline} onClick={() => setStarting({})} data-testid="return-start">
-            <Undo2 className="w-4 h-4" />Return items
-          </button>
-        )}
-      </div>
-      {ready.length > 0 && (
-        <div className="divide-y border-b">
-          {ready.map(l => (
-            <div key={l.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 bg-amber-50/70" data-testid="return-ready">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-              <span className="flex-1 min-w-[180px] text-sm">
-                {l.item_name}: {l.receive_status === 'damaged' ? 'damaged' : 'something else came'} on arrival
-                {l.receive_note ? ` (${l.receive_note})` : ''}
-              </span>
-              <button type="button" className={btn.outline} onClick={() => setStarting({ [l.id]: l.prefill })} data-testid="return-ready-start">
-                Return it
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+    <Section title={'Sent back to ' + po.supplier_name} bodyClass="p-0" testid="po-returns"
+      actions={data.can_start && left.length > 0 && <Btn onClick={() => setStarting({})} data-testid="return-start"><Undo2 className="w-4 h-4" />Return items</Btn>}>
       <div className="divide-y">
+        {ready.map(l => (
+          <div key={l.id} className="flex flex-wrap items-center gap-2 px-4 py-3 bg-amber-50" data-testid="return-ready">
+            <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0" />
+            <span className="flex-1 min-w-[180px] text-sm">
+              <strong>{l.item_name}</strong> {l.receive_status === 'damaged' ? 'came damaged' : 'came as something else'}{l.receive_note ? ` (${l.receive_note})` : ''}.
+            </span>
+            <Btn className="text-foreground" onClick={() => setStarting({ [l.id]: l.prefill })} data-testid="return-ready-start">Return it</Btn>
+          </div>
+        ))}
         {data.returns.map(r => <ReturnRow key={r.id} ret={r} onOpen={() => setOpenId(r.id)} />)}
-        {!data.returns.length && (
-          <p className="px-4 py-3 text-sm text-muted-foreground">
-            Nothing returned. Goods that go back come off stock at once, and the credit note is chased until it comes.
-          </p>
+        {!data.returns.length && !ready.length && (
+          <p className="px-4 py-3 text-sm text-muted-foreground">Nothing. What you send back comes off stock at once, and we remind you until their credit note comes.</p>
         )}
       </div>
       {starting && (
@@ -141,7 +110,7 @@ export function PoReturns({ po }) {
           onSaved={saved => { setStarting(null); changed(); setOpenId(saved.id) }} />
       )}
       {openId && <ReturnModal id={openId} onClose={() => setOpenId(null)} onChanged={changed} />}
-    </section>
+    </Section>
   )
 }
 
@@ -174,47 +143,41 @@ function StartReturnModal({ po, data, prefill = {}, onClose, onSaved }) {
   })
   const set = (id, patch) => setRows(r => ({ ...r, [id]: { ...r[id], ...patch } }))
   return (
-    <Modal title={'Return items to ' + po.supplier_name} onClose={onClose}
-      footer={(
-        <>
-          <button type="button" className={btn.primary} disabled={!!problem || save.isPending} onClick={() => save.mutate()} data-testid="return-save">
-            {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Return {picked.length ? picked.length + ' line' + (picked.length === 1 ? '' : 's') : 'items'}
-          </button>
-          <button type="button" className={btn.ghost} onClick={onClose}>Cancel</button>
-        </>
-      )}>
-      <p className="text-xs text-muted-foreground">
-        What goes back comes off stock at the venue now. Send the return to {po.supplier_name} next, and record their credit note when it comes.
-      </p>
-      <div className="space-y-2">
+    <Modal title={'Return items to ' + po.supplier_name} onClose={onClose} testid="return-window"
+      footer={<>
+        <Btn kind="main" busy={save.isPending} disabled={!!problem} onClick={() => save.mutate()} data-testid="return-save">{picked.length ? 'Return ' + count(picked.length, 'line') : 'Return items'}</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+        {save.error && <div className="basis-full"><ErrorNote error={save.error} /></div>}
+      </>}>
+      <p className="text-sm">Tick what goes back. It comes off stock here now. Next you send the return to {po.supplier_name}, and add their credit note when it comes.</p>
+      <div className="rounded-xl border bg-background divide-y">
         {lines.map(l => {
           const row = rows[l.id]
           return (
-            <div key={l.id} className={cn('rounded-lg border p-3 space-y-2', row && 'border-primary/50 bg-primary/5')} data-testid="return-line">
+            <div key={l.id} className="px-4 py-2 space-y-3" data-testid="return-line">
+              {/* kit-ok: the whole line is one tap target */}
               <button type="button" onClick={() => toggle(l)} aria-pressed={!!row}
-                className="w-full flex items-start gap-3 text-left min-h-[48px] touch-manipulation">
-                <span className={cn('mt-0.5 w-6 h-6 rounded border flex items-center justify-center shrink-0', row ? 'bg-primary border-primary text-primary-foreground' : 'bg-background')}>
-                  {row && <Check className="w-4 h-4" />}
-                </span>
+                className="w-full flex items-center gap-3 text-left min-h-[56px] touch-manipulation">
+                {row ? <CheckCircle2 className="w-7 h-7 shrink-0" aria-hidden="true" /> : <Circle className="w-7 h-7 shrink-0 text-muted-foreground/60" aria-hidden="true" />}
                 <span className="flex-1 min-w-0">
-                  <span className="block text-sm font-medium">{l.item_name}</span>
-                  <span className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5">
-                    <CodeTag code={l.supplier_code} />{l.pack_label} · {fmtNum(l.received_qty)} arrived
-                    {l.returned_qty ? ` · ${fmtNum(l.returned_qty)} already going back` : ''}
-                    {l.receive_status && l.receive_status !== 'ok' ? ` · ${l.receive_status === 'substituted' ? 'something else came' : l.receive_status}` : ''}
+                  <span className="block text-base font-semibold">{l.item_name}</span>
+                  <span className="block text-[13px] text-muted-foreground">
+                    {fmtNum(l.received_qty)} came, {packWords(l.pack_label)}{l.returned_qty ? `, ${fmtNum(l.returned_qty)} already going back` : ''}
+                    {l.receive_status && l.receive_status !== 'ok' ? `, ${l.receive_status === 'substituted' ? 'something else came' : l.receive_status}` : ''}{' '}
+                    <CodeTag code={l.supplier_code} />
                   </span>
                 </span>
-                {data.show_prices && l.price != null && <span className="text-xs tabular-nums text-muted-foreground shrink-0">{money(l.price)} a pack</span>}
+                {data.show_prices && l.price != null && <span className="text-[13px] tabular-nums text-muted-foreground shrink-0">{money(l.price)} each</span>}
               </button>
               {row && (
-                <div className="grid gap-2 sm:grid-cols-[auto_1fr]">
-                  <QtyStepper value={row.qty} onChange={v => set(l.id, { qty: v })} max={l.left} label={'Packs of ' + l.item_name + ' going back'} />
-                  <select className={inputCls} value={row.reason} onChange={e => set(l.id, { reason: e.target.value })} aria-label={'Why ' + l.item_name + ' goes back'}
-                    data-testid="return-reason">
-                    {Object.entries(RETURN_REASONS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                  </select>
-                  <input className={cn(inputCls, 'sm:col-span-2')} value={row.note} maxLength={500} onChange={e => set(l.id, { note: e.target.value })}
-                    placeholder={row.reason === 'other' ? 'Say why (needed for Other)' : 'A note (optional): crushed box, use by 2 days'} aria-label={'Note on ' + l.item_name} />
+                <div className="sm:pl-10 pb-2 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <QtyStepper value={row.qty} onChange={v => set(l.id, { qty: v })} max={l.left} label={'Packs of ' + l.item_name + ' going back'} />
+                    <Pick value={row.reason} onChange={v => set(l.id, { reason: v })} label={'Why ' + l.item_name + ' goes back'} className="flex-1 min-w-[9rem]" data-testid="return-reason"
+                      options={Object.entries(RETURN_REASONS).map(([value, label]) => ({ value, label }))} />
+                  </div>
+                  <input className={inputCls} value={row.note} maxLength={500} onChange={e => set(l.id, { note: e.target.value })}
+                    placeholder={row.reason === 'other' ? 'Say why' : 'A note (optional), e.g. Crushed box'} aria-label={'Note on ' + l.item_name} />
                 </div>
               )}
             </div>
@@ -222,17 +185,16 @@ function StartReturnModal({ po, data, prefill = {}, onClose, onSaved }) {
         })}
       </div>
       <Field label="When did it go back?" group>
-        <Segmented value={whenBack} onChange={setWhenBack} className="w-full [&>button]:flex-1" testid="return-when"
+        <Segmented value={whenBack} onChange={setWhenBack} testid="return-when"
           options={[{ value: 'now', label: 'Now' }, { value: 'delivery', label: 'With the delivery' }]} />
       </Field>
-      <Field label="Note for the supplier (printed on the return)">
-        <textarea className={cn(inputCls, 'min-h-[72px] py-2')} value={note} maxLength={500} onChange={e => setNote(e.target.value)} placeholder="e.g. The driver took them back" />
+      <Field label="Note for the supplier (optional)" hint="It is printed on the return.">
+        <textarea className={cn(inputCls, 'h-auto min-h-[72px] py-2')} value={note} maxLength={500} onChange={e => setNote(e.target.value)} placeholder="e.g. The driver took them back" />
       </Field>
       {totals && picked.length > 0 && (
-        <p className="text-sm text-right tabular-nums" data-testid="return-expected">Credit expected {money(totals.net)} + VAT {money(totals.vat)}</p>
+        <p className="text-sm font-semibold tabular-nums" data-testid="return-expected">You expect {money(totals.net)} back, plus VAT {money(totals.vat)}.</p>
       )}
-      {problem && picked.length > 0 && <p className="text-xs text-amber-800">{problem}.</p>}
-      <ErrorNote error={save.error} />
+      {problem && picked.length > 0 && <p className="text-[13px] text-amber-800">{problem}.</p>}
     </Modal>
   )
 }
@@ -250,16 +212,20 @@ export function ReturnModal({ id, onClose, onChanged }) {
   const [mode, setMode] = useState(null)
   const [via, setVia] = useState('driver')
   const [credit, setCredit] = useState({ number: '', date: null, amount: null })
+  const [typed, setTyped] = useState(false)
   const [refuseNote, setRefuseNote] = useState('')
   const [fileErr, setFileErr] = useState(null)
+  const [today] = useState(() => nowAt().date)
   const done = saved => {
     qc.setQueryData(['return', id], saved)
     setMode(null)
+    setTyped(false)
     onChanged?.()
     qc.invalidateQueries({ queryKey: ['returns'] })
     qc.invalidateQueries({ queryKey: ['po-returns'] })
   }
   const act = useMutation({ mutationFn: ({ path, body }) => api.post(`/purchasing/returns/${id}/${path}`, body || {}), onSuccess: done })
+  const doing = path => act.isPending && act.variables?.path === path
   const file = async format => {
     setFileErr(null)
     try {
@@ -267,130 +233,127 @@ export function ReturnModal({ id, onClose, onChanged }) {
       else await api.download(`/purchasing/returns/${id}/file?format=pdf`, `${ret.label}-${ret.supplier_name.replace(/[^\w-]+/g, '-')}.pdf`)
     } catch (e) { setFileErr(e) }
   }
-  const today = useMemo(() => nowAt().date, [])
-  if (isLoading || !ret) {
-    return (
-      <Modal title="Return" onClose={onClose}>
-        <ErrorNote error={error} />{!error && <Loader2 className="w-5 h-5 animate-spin mx-auto" />}
-      </Modal>
-    )
-  }
+  if (isLoading || !ret) return <Modal title="Return" onClose={onClose} dirty={false}>{error ? <ErrorNote error={error} /> : <Spinner />}</Modal>
+
   const prices = !!ret.show_prices
+  const go = next => { act.reset(); setTyped(false); setMode(next) }
   const startCredit = () => {
     setCredit({ number: ret.credit_note_number || '', date: ret.credit_note_date || today, amount: prices ? (ret.credit_amount ?? ret.credit_expected ?? null) : null })
-    setMode('credit')
+    go('credit')
   }
+  const type = fn => { setTyped(true); fn() }
+  const owed = ['open', 'sent'].includes(ret.status)
+  const off = ret.credit_difference != null && Math.abs(ret.credit_difference) >= 0.005
+  const canEmail = ret.can_email && ret.supplier_email
+  // One filled button: tell the supplier, then the credit note.
+  const first = ret.status === 'open' ? (canEmail ? 'send' : ret.can_mark_sent ? 'sent' : null) : ret.status === 'sent' && ret.can_credit ? 'credit' : null
+  const kind = what => (first === what && !mode ? 'main' : 'plain')
+  const saveRow = (path, body, disabled, testid) => (
+    <div className="flex flex-wrap items-center gap-2">
+      <Btn kind="main" busy={act.isPending} disabled={disabled} onClick={() => act.mutate({ path, body })} data-testid={testid}>Save</Btn>
+      <Btn disabled={act.isPending} onClick={() => go(null)}>Cancel</Btn>
+      {act.error && <div className="basis-full"><ErrorNote error={act.error} /></div>}
+    </div>
+  )
   return (
-    <Modal title={ret.label + ' to ' + ret.supplier_name} onClose={onClose}>
+    <Modal title={'Return to ' + ret.supplier_name} onClose={onClose} dirty={!!mode && typed && !act.isPending} testid="return-one">
       <div className="flex flex-wrap items-center gap-2" data-testid="return-detail" data-status={ret.status}>
         <ReturnStatusBadge ret={ret} />
-        <span className="text-sm text-muted-foreground">From {ret.po_label} · {ret.venue_name}</span>
-        {ret.overdue && <span className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-red-100 text-red-900">Waiting {ret.days_waiting} days for the credit note</span>}
+        {ret.overdue && <Chip tone="late">Waiting {ret.days_waiting} days</Chip>}
+        <span className="text-sm">{ret.label}, from {orderNoIn(ret.po_number)} at {ret.venue_name}</span>
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Went back</dt><dd>{when(ret.returned_at)}{ret.created_by ? ' · ' + ret.created_by : ''}</dd>
-        {ret.sent_at && <><dt className="text-muted-foreground">Sent</dt><dd>{when(ret.sent_at)} · {ret.sent_via_label}{ret.sent_to ? ' to ' + ret.sent_to : ''}</dd></>}
-        {ret.credit_note_number && <><dt className="text-muted-foreground">Credit note</dt><dd data-testid="return-credit-note">{ret.credit_note_number}{ret.credit_note_date ? ', ' + fmtDate(ret.credit_note_date) : ''}</dd></>}
-        {ret.refuse_note && <><dt className="text-muted-foreground">Refused</dt><dd>{ret.refuse_note}</dd></>}
-        {ret.cancelled_at && <><dt className="text-muted-foreground">Cancelled</dt><dd>{when(ret.cancelled_at)}{ret.cancel_note ? ' · ' + ret.cancel_note : ''}</dd></>}
-        {ret.note && <><dt className="text-muted-foreground">Note</dt><dd>{ret.note}</dd></>}
-      </dl>
-      {ret.send_error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Email failed: {ret.send_error}</p>}
+      <div className="text-sm space-y-1">
+        <p>It went back {when(ret.returned_at)}{ret.created_by ? ', by ' + ret.created_by : ''}.</p>
+        {ret.sent_at && <p>{ret.supplier_name} was told {when(ret.sent_at)} ({ret.sent_via_label.toLowerCase()}{ret.sent_to ? ' to ' + ret.sent_to : ''}).</p>}
+        {ret.credit_note_number && <p>Their credit note is <strong data-testid="return-credit-note">{ret.credit_note_number}{ret.credit_note_date ? ', ' + fmtDate(ret.credit_note_date) : ''}</strong>.</p>}
+        {ret.refuse_note && <p>They refused it: {ret.refuse_note}</p>}
+        {ret.cancelled_at && <p>It was cancelled {when(ret.cancelled_at)}{ret.cancel_note ? ': ' + ret.cancel_note : ''}.</p>}
+        {ret.note && <p>Note to them: {ret.note}</p>}
+      </div>
+      {ret.send_error && <Note tone="late">Not emailed. {ret.send_error}</Note>}
 
-      <div className="rounded-lg border divide-y">
+      <div className="rounded-xl border bg-background divide-y">
         {ret.lines.map(l => (
-          <div key={l.id} className="flex items-start gap-3 px-3 py-2" data-testid="return-detail-line">
+          <div key={l.id} className="flex items-start gap-3 px-4 py-2.5" data-testid="return-detail-line">
             <span className="flex-1 min-w-0">
-              <span className="block text-sm font-medium">{l.item_name}</span>
-              <span className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5">
-                <CodeTag code={l.supplier_code} />{l.pack_label} · {l.reason_label}{l.note ? ': ' + l.note : ''}
-              </span>
+              <span className="block text-sm font-semibold">{l.item_name}</span>
+              <span className="block text-[13px] text-muted-foreground">{packWords(l.pack_label)} <CodeTag code={l.supplier_code} /></span>
+              <span className="block text-[13px]">{l.reason_label}{l.note ? ': ' + l.note : ''}</span>
             </span>
-            <span className="text-sm tabular-nums">× {fmtNum(l.qty)}</span>
-            {prices && <span className="w-20 text-right text-sm tabular-nums">{money(l.credit_expected)}</span>}
+            <span className="text-base font-bold tabular-nums">{fmtNum(l.qty)}</span>
+            {prices && <span className="w-20 text-right text-sm tabular-nums pt-0.5">{money(l.credit_expected)}</span>}
           </div>
         ))}
         {prices && (
-          <div className="px-3 py-2 text-sm text-right tabular-nums space-y-0.5" data-testid="return-totals">
-            <p>Credit expected {money(ret.credit_expected)} + VAT {money(ret.credit_vat)} = {money(ret.credit_total)}</p>
+          <div className="px-4 py-2.5 text-sm text-right tabular-nums space-y-0.5" data-testid="return-totals">
+            <p>{owed ? 'You expect' : 'Expected'} {money(ret.credit_expected)} + VAT {money(ret.credit_vat)} = <strong>{money(ret.credit_total)}</strong></p>
             {ret.credit_amount != null && (
-              <p className={cn(ret.credit_difference != null && Math.abs(ret.credit_difference) >= 0.005 && 'text-amber-800')}>
-                Credited {money(ret.credit_amount)}{ret.credit_difference != null && Math.abs(ret.credit_difference) >= 0.005 ? ` (${ret.credit_difference > 0 ? '+' : '-'}${money(Math.abs(ret.credit_difference))} against expected)` : ''}
+              <p className={cn(off && 'text-amber-800')}>
+                They credited {money(ret.credit_amount)}{off ? `, ${money(Math.abs(ret.credit_difference))} ${ret.credit_difference > 0 ? 'more' : 'less'} than expected` : ''}
               </p>
             )}
           </div>
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {ret.can_email && ret.supplier_email && (
-          <button type="button" className={btn.primary} disabled={act.isPending} onClick={() => act.mutate({ path: 'send' })} data-testid="return-email">
-            {act.isPending && act.variables?.path === 'send' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-            {ret.sent_via === 'email' ? 'Email again' : 'Email to ' + ret.supplier_email}
-          </button>
-        )}
-        {ret.can_mark_sent && <button type="button" className={btn.outline} onClick={() => setMode('sent')} data-testid="return-mark-sent"><Send className="w-4 h-4" />Mark as sent</button>}
-        {ret.can_credit && <button type="button" className={btn.outline} onClick={startCredit} data-testid="return-credit"><ReceiptText className="w-4 h-4" />{ret.status === 'credited' ? 'Change the credit note' : 'Credit note came'}</button>}
-        {ret.can_refuse && <button type="button" className={btn.outline} onClick={() => setMode('refuse')} data-testid="return-refuse"><Ban className="w-4 h-4" />Refused</button>}
-        <button type="button" className={btn.ghost} onClick={() => file('pdf')}><FileText className="w-4 h-4" />PDF</button>
-        <button type="button" className={btn.ghost} onClick={() => file('html')}><Printer className="w-4 h-4" />Print</button>
-      </div>
+      {!mode && (
+        <div className="flex flex-wrap gap-2">
+          {canEmail && (
+            <Btn kind={kind('send')} busy={doing('send')} disabled={act.isPending} onClick={() => act.mutate({ path: 'send' })} data-testid="return-email">
+              <Mail className="w-4 h-4" />{ret.sent_via === 'email' ? 'Email it again' : 'Email it to ' + ret.supplier_name}
+            </Btn>
+          )}
+          {ret.can_mark_sent && <Btn kind={kind('sent')} disabled={act.isPending} onClick={() => go('sent')} data-testid="return-mark-sent"><Send className="w-4 h-4" />Mark as sent</Btn>}
+          {ret.can_credit && <Btn kind={kind('credit')} disabled={act.isPending} onClick={startCredit} data-testid="return-credit"><ReceiptText className="w-4 h-4" />{ret.status === 'credited' ? 'Change the credit note' : 'The credit note came'}</Btn>}
+          {ret.can_refuse && <Btn disabled={act.isPending} onClick={() => go('refuse')} data-testid="return-refuse"><Ban className="w-4 h-4" />They refused it</Btn>}
+          <Btn kind="quiet" onClick={() => file('pdf')}><FileText className="w-4 h-4" />PDF</Btn>
+          <Btn kind="quiet" onClick={() => file('html')}><Printer className="w-4 h-4" />Print</Btn>
+        </div>
+      )}
 
       {mode === 'sent' && (
-        <div className="rounded-lg border p-3 space-y-3" data-testid="return-sent-form">
-          <Field label="How did it reach them?">
-            <select className={inputCls} value={via} onChange={e => setVia(e.target.value)}>
+        <div className="rounded-xl border bg-background p-4 space-y-3" data-testid="return-sent-form">
+          <Field label="How did they hear of it?">
+            <Pick className="w-full" value={via} onChange={v => type(() => setVia(v))}>
               {Object.entries(RETURN_SENT_VIA).filter(([k]) => k !== 'email').map(([k, label]) => <option key={k} value={k}>{label}</option>)}
               <option value="email">Emailed it myself</option>
-            </select>
+            </Pick>
           </Field>
-          <div className="flex gap-2">
-            <button type="button" className={btn.primary} disabled={act.isPending} onClick={() => act.mutate({ path: 'mark-sent', body: { via } })} data-testid="return-sent-save">Save</button>
-            <button type="button" className={btn.ghost} onClick={() => setMode(null)}>Cancel</button>
-          </div>
+          {saveRow('mark-sent', { via }, false, 'return-sent-save')}
         </div>
       )}
       {mode === 'credit' && (
-        <div className="rounded-lg border p-3 space-y-3" data-testid="return-credit-form">
+        <div className="rounded-xl border bg-background p-4 space-y-3" data-testid="return-credit-form">
           <Field label="Credit note number">
-            <input className={inputCls} value={credit.number} maxLength={100} onChange={e => setCredit(c => ({ ...c, number: e.target.value }))} data-testid="return-credit-number" />
+            <input className={inputCls} value={credit.number} maxLength={100} onChange={e => type(() => setCredit(c => ({ ...c, number: e.target.value })))} data-testid="return-credit-number" />
           </Field>
-          <div className="flex flex-wrap gap-3">
-            <Field label="Dated">
-              <DateButton value={credit.date} max={today} onChange={d => setCredit(c => ({ ...c, date: d }))} label="Credit note date" />
+          <div className="flex flex-wrap gap-4">
+            <Field label="Its date" group>
+              <DateButton value={credit.date} max={today} onChange={d => type(() => setCredit(c => ({ ...c, date: d })))} label="Credit note date" dateFormat="EEE d MMM" />
             </Field>
             {prices && (
-              <Field label="Amount before VAT">
-                <NumInput value={credit.amount} onChange={v => setCredit(c => ({ ...c, amount: v }))} className="w-32" aria-label="Credit amount before VAT" data-testid="return-credit-amount" />
+              <Field label="Its amount before VAT">
+                <span data-testid="return-credit-amount"><NumberBox value={credit.amount} onChange={v => type(() => setCredit(c => ({ ...c, amount: v })))} decimals={2} className="w-32" ariaLabel="Credit amount before VAT" /></span>
               </Field>
             )}
           </div>
-          {!prices && <p className="text-xs text-muted-foreground">Someone who sees purchasing prices adds the amount.</p>}
-          <div className="flex gap-2">
-            <button type="button" className={btn.primary} disabled={act.isPending || !credit.number.trim()} data-testid="return-credit-save"
-              onClick={() => act.mutate({ path: 'credit', body: { credit_note_number: credit.number.trim(), credit_note_date: credit.date || null, ...(prices ? { credit_amount: credit.amount } : {}) } })}>
-              Save
-            </button>
-            <button type="button" className={btn.ghost} onClick={() => setMode(null)}>Cancel</button>
-          </div>
+          {!prices && <p className="text-[13px] text-muted-foreground">Someone who sees the prices adds the amount.</p>}
+          {saveRow('credit', { credit_note_number: credit.number.trim(), credit_note_date: credit.date || null, ...(prices ? { credit_amount: credit.amount } : {}) }, !credit.number.trim(), 'return-credit-save')}
         </div>
       )}
       {mode === 'refuse' && (
-        <div className="rounded-lg border p-3 space-y-3" data-testid="return-refuse-form">
-          <Field label="Why won't they credit it?" hint="The goods stay off stock: if they are still here, cancel the return instead.">
-            <textarea className={cn(inputCls, 'min-h-[72px] py-2')} value={refuseNote} maxLength={500} onChange={e => setRefuseNote(e.target.value)} />
+        <div className="rounded-xl border bg-background p-4 space-y-3" data-testid="return-refuse-form">
+          <Field label="Why won't they credit it?" hint="The goods stay off stock. If they are still here, cancel the return instead.">
+            <textarea className={cn(inputCls, 'h-auto min-h-[72px] py-2')} value={refuseNote} maxLength={500} onChange={e => type(() => setRefuseNote(e.target.value))} />
           </Field>
-          <div className="flex gap-2">
-            <button type="button" className={btn.primary} disabled={act.isPending || !refuseNote.trim()} onClick={() => act.mutate({ path: 'refuse', body: { note: refuseNote.trim() } })} data-testid="return-refuse-save">Save</button>
-            <button type="button" className={btn.ghost} onClick={() => setMode(null)}>Cancel</button>
-          </div>
+          {saveRow('refuse', { note: refuseNote.trim() }, !refuseNote.trim(), 'return-refuse-save')}
         </div>
       )}
-      <ErrorNote error={act.error || fileErr} />
-      {ret.can_cancel && (
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <span className="text-xs text-muted-foreground">Not going back after all? The stock comes back.</span>
-          <ConfirmDelete label="Cancel return" confirmLabel="Yes, cancel it" disabled={act.isPending} onConfirm={() => act.mutate({ path: 'cancel', body: {} })} />
+      <ErrorNote error={mode ? fileErr : act.error || fileErr} />
+      {ret.can_cancel && !mode && (
+        <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+          <span className="text-sm flex-1 min-w-[12rem]">Not going back after all? The stock comes back.</span>
+          <ConfirmDelete text="Cancel the return" label="Cancel the return" confirmLabel="Yes, cancel it" disabled={act.isPending} onConfirm={() => act.mutate({ path: 'cancel', body: {} })} />
         </div>
       )}
     </Modal>
@@ -402,7 +365,7 @@ export function ReturnModal({ id, onClose, onChanged }) {
 /**
  * The venue's returns: credits still owed (open and sent) first, those
  * waiting CREDIT_OVERDUE_DAYS or more marked, then the rest. openId: a return
- * to open (?return=, Today's link).
+ * to open (?return=, Home's link).
  */
 export function ReturnsTab({ venueId, openId, onOpen, onClose }) {
   const api = useApi()
@@ -411,30 +374,23 @@ export function ReturnsTab({ venueId, openId, onOpen, onClose }) {
     queryKey: ['returns', venueId, show],
     queryFn: () => api.get(`/purchasing/returns?venue_id=${venueId}${show === 'owed' ? '&owed=1' : ''}&limit=200`),
   })
-  const list = data?.returns || []
-  const overdue = list.filter(r => r.overdue)
+  const returns = data?.returns || []
+  const seen = returns.some(r => r.show_prices)
+  const how = 'To send something back, open the delivery it came with under Deliveries, then tap Return items.'
   return (
     <div className="space-y-4" data-testid="returns-tab">
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmented value={show} onChange={setShow} testid="returns-show"
-          options={[{ value: 'owed', label: 'Credit still owed' }, { value: 'all', label: 'All returns' }]} />
-        <p className="text-xs text-muted-foreground flex-1 min-w-[200px]">
-          Start a return from a delivery that was booked in (Deliveries, then the order). A credit note not in after {CREDIT_OVERDUE_DAYS} days shows on Today.
-        </p>
-      </div>
+      <OrdersHead says={returnsSays(data?.returns, show === 'all', seen ? money : null)} />
+      <Segmented value={show} onChange={setShow} testid="returns-show" label="Which returns"
+        options={[{ value: 'owed', label: 'Credit still owed' }, { value: 'all', label: 'All returns' }]} />
       <ErrorNote error={error} />
-      {isLoading ? <Loader2 className="w-5 h-5 animate-spin mx-auto my-10 text-muted-foreground" /> : (
-        <section className="rounded-xl border bg-background overflow-hidden">
-          <div className="section-head px-4 py-2 min-h-[48px] flex items-center gap-2">
-            <h3 className="text-sm font-semibold flex-1">{show === 'owed' ? 'Credit still owed' : 'Returns'} <span className="font-normal text-muted-foreground">({list.length})</span></h3>
-            {overdue.length > 0 && <span className="text-xs text-red-800">{overdue.length} waiting {CREDIT_OVERDUE_DAYS} days or more</span>}
-          </div>
-          <div className="divide-y">
-            {list.map(r => <ReturnRow key={r.id} ret={r} onOpen={() => onOpen(r.id)} />)}
-            {!list.length && <p className="px-4 py-6 text-sm text-muted-foreground text-center">{show === 'owed' ? 'No credit notes owed.' : 'Nothing returned yet.'}</p>}
-          </div>
-        </section>
-      )}
+      {isLoading ? <Spinner /> : data && (returns.length ? (
+        <>
+          <Section title={show === 'owed' ? 'Credit still owed' : 'All returns'} bodyClass="p-0">
+            <div className="divide-y">{returns.map(r => <ReturnRow key={r.id} ret={r} onOpen={() => onOpen(r.id)} />)}</div>
+          </Section>
+          <p className="text-[13px] text-muted-foreground">{how} A credit note that hasn&apos;t come after {CREDIT_OVERDUE_DAYS} days is on Home.</p>
+        </>
+      ) : <EmptyPage icon={Undo2} title={show === 'owed' ? 'No credit notes owed' : 'Nothing sent back yet'} text={how} />)}
       {openId && <ReturnModal id={openId} onClose={onClose} />}
     </div>
   )

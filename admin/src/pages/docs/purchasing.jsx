@@ -54,6 +54,12 @@ export function Section() {
         (<Mono>loadItemQuotes()</Mono>). A draft line can pin another quote (<Mono>quote_id</Mono>);
         <Mono> resolveQuotes()</Mono> does the rest.
       </P>
+      <P>
+        <Mono>GET /api/purchasing/lists?venue_id=</Mono> gives each list the suppliers its items would come
+        from there, by the same rule, with their next delivery, soonest first (<Mono>suppliers</Mono>:{' '}
+        <Mono>id, name, next_delivery, cutoff_time, lead_days</Mono>; no prices), and the venue&apos;s{' '}
+        <Mono>timezone</Mono>. Without <Mono>venue_id</Mono> it is the set-up page&apos;s list of lists.
+      </P>
       <H3>Lines stay on their price (migration 232)</H3>
       <P>
         A line with a quantity on a draft or requested order is always pinned to a quote:{' '}
@@ -108,7 +114,7 @@ export function Section() {
         <Mono>nextDeliveryDate()</Mono> and <Mono>deliveryDateChoices()</Mono> skip days the supplier is closed
         (<Mono>deliversOn()</Mono>); <Mono>bankHolidayNote()</Mono> only warns where the switch is off.{' '}
         <Mono>PUT /api/suppliers/:id/closures</Mono> <Mono>{'{ closures: [{ date_from, date_to, note }] }'}</Mono>{' '}
-        replaces the list (Purchasing setup Manage). <Mono>/request</Mono> only refuses past days (the approver decides).
+        replaces the list (Supplier orders setup Manage). <Mono>/request</Mono> only refuses past days (the approver decides).
         Orders and PO detail carry <Mono>timezone</Mono> (and POs <Mono>cutoff_time</Mono> /{' '}
         <Mono>lead_days</Mono>) so the admin's <Mono>DayCheck</Mono> can show the same result before
         anything is sent; Pepper's place, split and change tools take <Mono>agreed_with_supplier</Mono>.
@@ -133,17 +139,17 @@ export function Section() {
       </P>
       <H3>Approval (migration 180)</H3>
       <P>
-        Module <Mono>purchasing_approve</Mono> (Purchasing approval; owner, admin and operator manage by
+        Module <Mono>purchasing_approve</Mono> (Order approval; owner, admin and operator manage by
         default; the migration gave every role with its own Purchasing level the same level here).{' '}
         <Mono>POST /orders/:id/submit</Mono> needs it. Without it, <Mono>POST /orders/:id/request</Mono>{' '}
-        (<Mono>canDraft</Mono>: Purchasing Use or more since 29 Nov 2026, draft only) sets status{' '}
+        (<Mono>canDraft</Mono>: Supplier orders Use or more since 29 Nov 2026, draft only) sets status{' '}
         <Mono>requested</Mono> with <Mono>requested_lines</Mono>, <Mono>supplier_options</Mono> (days must not
         be past), the note (<Mono>notes</Mono>) and <Mono>requested_by</Mono>: the PIN person on a shared device
         (<Mono>stockPerson()</Mono>, carried as <Mono>accessOf()</Mono>&apos;s <Mono>by</Mono>; the withdraw check
         compares <Mono>requested_by</Mono> with its <Mono>ids</Mono>), else the account&apos;s email.
         A request changes only through an approver: <Mono>assertEditable()</Mono> on{' '}
         <Mono>PUT /orders/:id/lines</Mono>, <Mono>PATCH</Mono>, line and order <Mono>DELETE</Mono>,{' '}
-        <Mono>/suggest</Mono> and <Mono>/reconcile</Mono> (draft: Purchasing Use or more; requested: Purchasing
+        <Mono>/suggest</Mono> and <Mono>/reconcile</Mono> (draft: Supplier orders Use or more; requested: Purchasing
         approval; the routes&apos; guard is <Mono>canDraftOrApprove</Mono>, and <Mono>POST /orders</Mono> is{' '}
         <Mono>canDraft</Mono>). <Mono>POST /orders/:id/return</Mono>{' '}
         (approval, a reason is required) makes it a draft with <Mono>return_note</Mono>;{' '}
@@ -158,13 +164,13 @@ export function Section() {
         when the request was sent from that device (<Mono>supply_orders.requested_device_id</Mono>, core&apos;s{' '}
         <Mono>askingDevice()</Mono>); the withdraw is made with that PIN and judged on them.{' '}
         <Mono>RequestPanel</Mono> shows Take it back beside an approver account&apos;s Send back there too, and{' '}
-        <Mono>ReviewModal</Mono> follows the order as read now both ways (Place order or Send for approval).{' '}
+        <Mono>ReviewModal</Mono> follows the order as read now both ways (Order from, or Send for approval).{' '}
         <Mono>GET /orders?status=requested</Mono> lists them oldest first; <Mono>/meta</Mono> has{' '}
-        <Mono>can_draft</Mono> (Purchasing Use or more: the Order tab&apos;s Start, Continue and Something else),{' '}
+        <Mono>can_draft</Mono> (Supplier orders Use or more: the Order tab&apos;s Start, Carry on and Order other items),{' '}
         <Mono>can_order</Mono> (Purchasing Manage: the purchase-order side) and <Mono>can_approve</Mono>. On POs: <Mono>PUT /pos/:id/lines</Mono>, <Mono>/cancel</Mono> and{' '}
         <Mono>/split</Mono> need approval; <Mono>PATCH /pos/:id</Mono> (date, notes),{' '}
-        <Mono>/send</Mono>, <Mono>/mark-sent</Mono> and <Mono>/receive</Mono> take Purchasing or
-        Purchasing approval (manage).
+        <Mono>/send</Mono>, <Mono>/mark-sent</Mono> and <Mono>/receive</Mono> take Supplier orders or
+        Order approval (manage).
       </P>
       <H3>Placing without approval, up to a value (migration 408)</H3>
       <P>
@@ -173,7 +179,7 @@ export function Section() {
         draft whose value (<Mono>orderValue()</Mono>, after minimums and steps) is not over it.{' '}
         <Mono>POST /orders/:id/submit</Mono> works it out again and counts an open purchase order it would add to
         (403 <Mono>needs_approval</Mono>, no amounts in the words). <Mono>PUT /settings</Mono> leaves it alone when
-        the field is missing, and refuses a change to it (403) without Purchasing approval. A notice (<Mono>tellPeople()</Mono> in <Mono>services/notices.js</Mono>, after the
+        the field is missing, and refuses a change to it (403) without Order approval. A notice (<Mono>tellPeople()</Mono> in <Mono>services/notices.js</Mono>, after the
         reply, never awaited) goes to the venue&apos;s approvers when a request comes in, and to the person who
         asked when it is placed or sent back; quiet hours are theirs.{' '}
         <Mono>GET /venues/:venueId/orders-due</Mono> lists the suppliers to order from today for Today&apos;s tasks.
@@ -206,7 +212,7 @@ export function Section() {
         <Mono>GET /pos/:id/other-suppliers</Mono> (who else sells its lines at the venue, with their price, pack and
         delivery days) and <Mono>POST /pos/:id/move</Mono>{' '}
         <Mono>{'{ supplier_id, lines: [{ id, qty }], delivery_date, notes?, agreed?, agreed_with?, separate?, tell_first? }'}</Mono>,
-        both Purchasing approval. The packs are converted (<Mono>convertQty()</Mono>, up to the new supplier&apos;s minimum; <Mono>leftProblem()</Mono> judges what stays), the new order takes the
+        both Order approval. The packs are converted (<Mono>convertQty()</Mono>, up to the new supplier&apos;s minimum; <Mono>leftProblem()</Mono> judges what stays), the new order takes the
         supplier&apos;s own prices and notes, <Mono>split_from</Mono> joins the two, and the first goes back to{' '}
         <Mono>to_send</Mono> as amended when its supplier had it. It is emailed only with <Mono>tell_first</Mono>.
         409 <Mono>po_exists</Mono> as in placing, 422 for the whole order. The amended copy lists what changed since
@@ -225,7 +231,7 @@ export function Section() {
         head={['Status', 'When']}
         rows={[
           ['sent', 'The provider took it; the order is marked sent in the same transaction.'],
-          ['late', 'Not stored: what the API answers for one still waiting after LATE_MINUTES (3), emailStatus(). Shown as not gone yet, and Today lists the order.'],
+          ['late', 'Not stored: what the API answers for one still waiting after LATE_MINUTES (3), emailStatus(). Shown as not gone yet, and Home lists the order.'],
           ['failed', 'It surely didn\'t go (it never connected, the sign-in or the message was refused; nodemailer\'s command CONN alone proves nothing: neverLeft()), or it waited over two hours. send_error says why.'],
           ['unsure', 'Cut off after the message may have left, or its process died (claimed over 10 minutes ago). Never sent again by itself.'],
           ['dropped', 'Marked sent by hand or cancelled before it went.'],
@@ -334,8 +340,8 @@ export function Section() {
         <Mono>PlacedView</Mono> (added to), <Mono>PoDetail</Mono> (<Mono>PoDeliveryDetails</Mono>,{' '}
         <Mono>SupplierRefRow</Mono> with its own Save, <Mono>CheckoutCopyModal</Mono> with Copy all and a
         copy button per line, <Mono>copyText()</Mono> falling back to a selected text box),{' '}
-        <Mono>MarkSentModal</Mono> (reference, Just now / Earlier with a datetime-local and{' '}
-        <Mono>sentAtProblem()</Mono>), <Mono>Deliveries</Mono> search box. Pepper: <Mono>order_form</Mono>{' '}
+        <Mono>MarkSentModal</Mono> (Send it another way: how it reaches them, with the files, lines and codes that takes, the
+        reference, Just now / Earlier with a day and a time and <Mono>sentAtProblem()</Mono>), <Mono>Deliveries</Mono> search box. Pepper: <Mono>order_form</Mono>{' '}
         shows each supplier's slot, phone, instructions and open orders; <Mono>place_order</Mono>{' '}
         takes <Mono>deliveries[].existing_order</Mono> (<Mono>add_to_it</Mono> | <Mono>separate</Mono>) and
         notes (the instructions by default), checking the day before the open order;{' '}
@@ -347,18 +353,19 @@ export function Section() {
         Tests: <Mono>api/test/purchasing-delivery.test.mjs</Mono>, <Mono>shared/test/procurement.test.mjs</Mono>.
       </P>
       <P>
-        The order&apos;s top card (25 Nov 2026, no migration; the office and the phone share{' '}
-        <Mono>PoDetail</Mono>): the delivery day (<Mono>DateButton</Mono> while open), then{' '}
-        <Mono>{'<PoStatusBadge big />'}</Mono> (<Mono>data-testid="po-status"</Mono>) beside{' '}
-        <Mono>SupplierRefRow</Mono> (Their reference over the value, Add it / Change). <Mono>PoMenu</Mono> at its
-        top right (<Mono>po-menu</Mono>; items <Mono>po-print</Mono>, <Mono>po-pdf</Mono>, <Mono>po-excel</Mono>,{' '}
-        <Mono>po-checkout</Mono>, <Mono>po-quick-order</Mono>, <Mono>po-correct</Mono> once received for
-        can_order / can_approve, <Mono>po-history</Mono>) and <Mono>PoHistoryModal</Mono>: asked for
-        (<Mono>requested_by</Mono>), placed (<Mono>created_at</Mono>, <Mono>created_by</Mono>), sent
-        (<Mono>sent_at</Mono>, <Mono>sent_via</Mono>, <Mono>sent_to</Mono>), changed after sending, received
-        (<Mono>received_at</Mono>, <Mono>received_by</Mono>), then the account, phone,{' '}
-        <Mono>PoDeliveryDetails</Mono>, the note and the split orders. Email failed and Changed after sending stay
-        under the card; the action buttons and the lines are unchanged. No API change.
+        The order&apos;s page (<Mono>PoDetail</Mono> in <Mono>components/purchasing/onePo.jsx</Mono>, the office&apos;s and the
+        phone&apos;s; 23 Dec 2026): the header says its state (<Mono>orderSays()</Mono>) and holds the one next step
+        (<Mono>nextStep()</Mono>: <Mono>po-email-it</Mono>, <Mono>po-send</Mono> or <Mono>po-book</Mono>) and More
+        (<Mono>po-menu</Mono>, the window <Mono>po-menu-panel</Mono>: <Mono>po-change</Mono>, <Mono>po-add-items</Mono>,{' '}
+        <Mono>po-split</Mono>, <Mono>po-move-supplier</Mono>, <Mono>po-again</Mono>, <Mono>po-print</Mono>, <Mono>po-pdf</Mono>,{' '}
+        <Mono>po-excel</Mono>, <Mono>po-quick-order</Mono>, <Mono>po-checkout</Mono>, <Mono>po-correct</Mono> once received for
+        can_order / can_approve, <Mono>po-history</Mono>, <Mono>po-cancel</Mono>). Under it the email&apos;s line
+        (<Mono>EmailState</Mono>, words by <Mono>emailSays()</Mono>), then the delivery day (<Mono>DateButton</Mono> while
+        open), <Mono>SupplierRefRow</Mono> and <Mono>{'<PoStatusBadge big />'}</Mono>, then the lines.{' '}
+        <Mono>PoHistoryModal</Mono> has asked for (<Mono>requested_by</Mono>), ordered (<Mono>created_at</Mono>,{' '}
+        <Mono>created_by</Mono>), sent (<Mono>sent_at</Mono>, <Mono>sent_via</Mono>, <Mono>sent_to</Mono>), changed after
+        sending, booked in (<Mono>received_at</Mono>, <Mono>received_by</Mono>), cancelled, then the account, phone,{' '}
+        <Mono>PoDeliveryDetails</Mono>, the note and the split orders.
       </P>
       <H3>Supplier codes and the quick order (1 Nov 2026, no migration)</H3>
       <P>
@@ -371,7 +378,7 @@ export function Section() {
         quote): Add an item, Add items on a PO and Pepper add on that quote, not the item's usual one.{' '}
         <Mono>GET /pos?q=</Mono> also finds a PO with a line whose <Mono>supplier_code</Mono> equals{' '}
         <Mono>q</Mono> (case-insensitive, whole code). The admin's order form filters with{' '}
-        <Mono>matchesSearch()</Mono> (name, our code, any quote's code or product name), and the Inventory page
+        <Mono>matchesSearch()</Mono> (name, our code, any quote's code or product name), and Items and prices
         the same.
       </P>
       <P>
@@ -388,9 +395,9 @@ export function Section() {
         <Mono>components/purchasing/ordering.jsx</Mono> (groups per supplier, On one line / One a line in
         localStorage <Mono>maca_quick_order_sep</Mono>, Copy via <Mono>copyText()</Mono>, CSV from the file
         route on the PO page or <Mono>saveBlob()</Mono> on the order form, the lines without a code), opened by
-        Codes for quick order on <Mono>PoDetail</Mono> and Codes on <Mono>OrderForm</Mono> (its fitted
-        quantities per supplier). <Mono>CodeTag</Mono> (<Mono>components/purchasing/shared.jsx</Mono>) shows a
-        code next to the pack on every ordering screen and the Inventory list and panel.
+        Codes for quick order on <Mono>PoDetail</Mono> and Codes for their website on <Mono>OrderForm</Mono>, behind More (its
+        fitted quantities per supplier). <Mono>CodeTag</Mono> (<Mono>components/purchasing/shared.jsx</Mono>) shows a
+        code next to the pack on every ordering screen and in the Items and prices table and drawer.
       </P>
       <P>
         <strong>Pepper.</strong> <Mono>find_inventory_items</Mono> matches suppliers' codes and product names
@@ -429,7 +436,7 @@ export function Section() {
       </P>
       <P>
         <strong>Routes</strong> (<Mono>routes/inventory.js</Mono>). <Mono>GET /inventory/check</Mono>{' '}
-        (Purchasing setup view, <Mono>catalogueCheck()</Mono>): <Mono>duplicate_codes</Mono> (per supplier and
+        (Supplier orders setup view, <Mono>catalogueCheck()</Mono>): <Mono>duplicate_codes</Mono> (per supplier and
         code, the quotes with item name and <Mono>pack_label</Mono>), <Mono>duplicate_names</Mono> (items in use
         whose trimmed lower-case names match, each with its category and number of active prices),{' '}
         <Mono>no_price</Mono> (items in use with no active quote of a supplier switched on, up to 500) and{' '}
@@ -468,13 +475,14 @@ export function Section() {
       </P>
       <P>
         <strong>Admin.</strong> <Mono>components/purchasing/catalogue.jsx</Mono>: <Mono>CatalogueCheckModal</Mono>{' '}
-        (each item opens its panel; fetched fresh each time it opens: <Mono>staleTime: 0, gcTime: 0</Mono>),{' '}
-        <Mono>SwitchItemsModal</Mono> (the dry run, also fresh each time, then the switch) and{' '}
-        <Mono>PriceUpdateModal</Mono> (supplier, the CSV of their prices now, a file or pasted lines, Check, then
-        Update; the result scrolled into view in the window's own scroll area). <Mono>pages/Inventory.jsx</Mono>:
-        header buttons Check (<Mono>inv-check</Mono>, view), Update prices and Select (manage; icons only below{' '}
-        <Mono>sm</Mono>), selecting turns rows into tick boxes with a bar (<Mono>inv-select-bar</Mono>: n chosen,
-        Choose all shown, Switch off, Switch on, Done), and <Mono>ItemForm</Mono> warns of another item with the
+        (Check for mistakes: each item opens; fetched fresh each time: <Mono>staleTime: 0, gcTime: 0</Mono>),{' '}
+        <Mono>SwitchItemsModal</Mono> (the dry run, also fresh each time, then the switch; it names the items) and{' '}
+        <Mono>PriceUpdateModal</Mono> (supplier, typed lines or a file, the CSV of their prices now, See what changes, then
+        Update; the boxes stay shut while a check runs, and Update answers nothing in its first moments, so what is saved is what
+        was shown). They open from <Mono>MoreWindow</Mono> behind the page&apos;s one More button (<Mono>inv-more</Mono>;{' '}
+        <Mono>inv-check</Mono> with view, <Mono>inv-price-update</Mono> and <Mono>inv-select</Mono> with manage);
+        selecting turns rows into tick boxes with a bar (<Mono>inv-select-bar</Mono>: n picked,
+        Pick all shown, Switch off, Switch on, Done), and <Mono>ItemForm</Mono> warns of another item with the
         same name (<Mono>inv-twin-name</Mono>, Open it). Pepper: <Mono>check_catalogue</Mono>,{' '}
         <Mono>switch_items</Mono>, <Mono>update_prices_by_code</Mono>, and the price and item change tools refuse
         a code another live product of the supplier has (<Mono>liveCodeOwner()</Mono>, <Mono>codeClash()</Mono>).
@@ -507,7 +515,7 @@ export function Section() {
       <P>
         <strong>Routes</strong> (<Mono>routes/purchasing.js</Mono>). <Mono>GET /venues/:venueId/suppliers</Mono>{' '}
         (read): the suppliers switched on with a live price, and <Mono>codes</Mono> (how many of those prices have
-        a product code). <Mono>POST /orders/:id/reconcile</Mono> (Purchasing Use or Purchasing approval Manage, then{' '}
+        a product code). <Mono>POST /orders/:id/reconcile</Mono> (Supplier orders Use or Order approval Manage, then{' '}
         <Mono>assertEditable()</Mono>; body limit 6 MB):{' '}
         <Mono>{'{ supplier_id, text | file | rows, remove_missing (default true), dry_run }'}</Mono>, exactly one
         source (400): pasted text, a file (base64, up to 4 MB: <Mono>fileText()</Mono> reads a CSV or text file
@@ -522,11 +530,11 @@ export function Section() {
       </P>
       <P>
         <strong>Admin.</strong> <Mono>components/purchasing/basket.jsx</Mono>: <Mono>BasketModal</Mono>, opened by
-        Import basket (<Mono>order-basket</Mono>) on <Mono>OrderForm</Mono> when the order is editable (after the
-        autosave is flushed). The supplier is picked when the order's lines are all one supplier's
+        Bring in a supplier&apos;s basket (<Mono>order-basket</Mono>, behind More) on <Mono>OrderForm</Mono> when the order is
+        editable (after the autosave is flushed). The supplier is picked when the order's lines are all one supplier's
         (<Mono>likelySupplier()</Mono>); suppliers without codes can't be picked; a file (up to 2.9 MB) or pasted
-        text; the Take off toggle; Check (dry run, <Mono>basket-result</Mono> scrolled into view), Apply n changes,
-        Change the basket. A code not found offers Add it to people with Purchasing setup
+        text; the Take off toggle; See what would change (dry run, <Mono>basket-result</Mono> scrolled into view), Make n changes,
+        Change the basket. A code not found offers Add it to people with Supplier orders setup
         (<Mono>meta.can_setup</Mono>): <Mono>AddCodeModal</Mono> picks the inventory item
         (<Mono>ItemPickModal</Mono>), then gives one of the supplier's prices for it the code
         (<Mono>PATCH /inventory/quotes/:id</Mono>) or makes a new price (<Mono>POST /inventory/items/:id/quotes</Mono>{' '}
@@ -565,7 +573,7 @@ export function Section() {
           ['Place order (StockNote review-stock)', 'The date picked for that supplier'],
           ['Splitting a request or a purchase order (split-stock)', 'The second order\'s day'],
           ['Purchase order lines, Add items', 'The order\'s delivery_date'],
-          ['Inventory list and item panel', 'Today'],
+          ['The Items and prices table and an open item', 'Today'],
         ]}
       />
       <P>
@@ -574,9 +582,9 @@ export function Section() {
         back) and <Mono>StockControl</Mono> (the state with Back in stock and Change, or Out of stock?; a form with
         the date, Tomorrow / In a week / In 2 weeks / In 4 weeks and a note). On the order form a line out of
         stock shows <Mono>order-line-stock</Mono> with Pick another price; the pack opens the switch window for
-        anyone who can switch or mark (<Mono>SwitchSupplierModal</Mono>: titled Order X from when they can pick, X:
-        supplier prices when they can't, a <Mono>StockControl</Mono> on each price). The Inventory item panel has a{' '}
-        <Mono>StockControl</Mono> under each active price. Pepper: <Mono>set_out_of_stock</Mono> (by item name or
+        anyone who can switch or mark (<Mono>ItemModal</Mono>: Order it from when they can pick, Who sells it
+        when they can&apos;t, a <Mono>StockControl</Mono> on each price). An open item has a{' '}
+        <Mono>StockControl</Mono> under More on each live price, and always on one out of stock. Pepper: <Mono>set_out_of_stock</Mono> (by item name or
         supplier code, supplier and pack; <Mono>until</Mono> or <Mono>back_in_stock</Mono>; card titled Mark it out
         of stock? / back in stock?, pins the quote); <Mono>order_form</Mono> items and other choices,{' '}
         <Mono>find_inventory_items</Mono> prices say it; <Mono>place_order</Mono> and <Mono>request_order</Mono>{' '}
@@ -605,13 +613,13 @@ export function Section() {
         the quotes to the supplier.
       </P>
       <P>
-        Admin: Change quantities and Add items on <Mono>PoDetail</Mono> (approvers, To send) open one edit
-        mode (<Mono>editQty</Mono> per line, <Mono>added</Mono> = <Mono>{'{ item, quote, qty }'}</Mono>).
-        While it is open the send buttons are hidden, and with prices the totals come from the draft
+        Admin: Change quantities and Add items behind More on <Mono>PoDetail</Mono> (approvers, To send) open one edit
+        mode (<Mono>editQty</Mono>, only the lines changed, <Mono>added</Mono> = <Mono>{'{ item, quote, qty }'}</Mono>).
+        While it is open the next step and More are hidden, leaving asks, and with prices the totals come from the draft
         (<Mono>orderTotals()</Mono>) with the saved total as "Before these changes".{' '}
         <Mono>AddPoItemsModal</Mono> lists one row per quote of the supplier, shows quotes already on the
         order as not pickable and toggles picks; a new line starts at <Mono>fitQty(1)</Mono>, steps by{' '}
-        <Mono>order_multiple</Mono> and warns with <Mono>qtyProblem()</Mono>. Save sends{' '}
+        <Mono>order_multiple</Mono> and warns with <Mono>qtyProblem()</Mono>. Save changes sends the changed{' '}
         <Mono>lines</Mono> and <Mono>add</Mono> together. Pepper's <Mono>change_purchase_order</Mono>{' '}
         searches with <Mono>supplier_id</Mono> and its card says when an add tops up a line already on
         the order. Tests: <Mono>api/test/po-add-items.test.mjs</Mono>.
@@ -629,8 +637,8 @@ export function Section() {
       </P>
       <H3>Invoices on receiving (migration 197)</H3>
       <P>
-        <Mono>POST /api/ai/invoices/read</Mono> (<Mono>routes/documentRead.js</Mono>; Purchasing or
-        Purchasing approval manage + <Mono>ai_assistant</Mono> view, Pepper on) takes the PO and up to 6
+        <Mono>POST /api/ai/invoices/read</Mono> (<Mono>routes/documentRead.js</Mono>; Supplier orders or
+        Order approval manage + <Mono>ai_assistant</Mono> view, Pepper on) takes the PO and up to 6
         photos / PDFs. <Mono>services/invoiceReadAi.js</Mono> sends them to the main model with the
         order's lines as refs <Mono>L1..</Mono> and the supplier's other active quotes as{' '}
         <Mono>C1..</Mono> (up to 300), structured output <Mono>INVOICE_SCHEMA</Mono>, through{' '}
@@ -651,7 +659,7 @@ export function Section() {
         <Mono>invoices</Mono> (applied, without lines) and, for price viewers, <Mono>price_list</Mono>{' '}
         (<Mono>priceListRows()</Mono>: kind <Mono>price</Mono> = the line's quote differs from the invoice
         at this venue, <Mono>new</Mono> = no quote, <Mono>product</Mono> = a substitute whose code or name
-        differs from the ordered quote's). <Mono>POST /pos/:id/price-list</Mono> (Purchasing setup manage):{' '}
+        differs from the ordered quote's). <Mono>POST /pos/:id/price-list</Mono> (Supplier orders setup manage):{' '}
         <Mono>company</Mono> sets the quote's price, <Mono>venue</Mono> the venue price,{' '}
         <Mono>add</Mono> makes a quote for the line's item (product name, code, pack from the body, else
         the invoice, else the ordered quote's pack; refused if the supplier already has it) and points
@@ -666,10 +674,10 @@ export function Section() {
       <P>
         <Mono>purchasing_settings</Mono> (one row per tenant, forced RLS; no row = off) holds{' '}
         <Mono>receive_without_order</Mono> <Mono>off | anyone | approvers</Mono>:{' '}
-        <Mono>GET /api/purchasing/settings</Mono> (any purchasing view), <Mono>PUT</Mono> (Purchasing setup
+        <Mono>GET /api/purchasing/settings</Mono> (any purchasing view), <Mono>PUT</Mono> (Supplier orders setup
         manage, keeps <Mono>updated_by</Mono>). <Mono>mayReceiveWithoutOrder(setting, levels)</Mono> in{' '}
-        <Mono>services/purchasingSvc.js</Mono> is the one rule (anyone = Purchasing or Purchasing approval
-        manage, approvers = Purchasing approval manage); <Mono>GET /meta</Mono> returns{' '}
+        <Mono>services/purchasingSvc.js</Mono> is the one rule (anyone = Supplier orders or Order approval
+        manage, approvers = Order approval manage); <Mono>GET /meta</Mono> returns{' '}
         <Mono>receive_without_order</Mono> and <Mono>can_receive_without_order</Mono>.
       </P>
       <P>
@@ -701,15 +709,16 @@ export function Section() {
         switched-on suppliers with no live price, with <Mono>prices</Mono> (how many).
       </P>
       <P>
-        Admin: <Mono>components/purchasing/noOrder.jsx</Mono> (<Mono>PurchasingSettingsButton</Mono> on the
-        Purchasing page header, <Mono>NoOrderSupplierModal</Mono>, <Mono>noOrderPo()</Mono> = the PO the form
-        works on until saved), the Deliveries tab&apos;s <Mono>no-order-start</Mono> button, ReceiveForm with{' '}
-        <Mono>po.no_order</Mono> (Delivery card with the day and their reference, no status chips, Save held by{' '}
-        <Mono>nothing</Mono>), ExtrasSection&apos;s <Mono>onAdd</Mono> and hand-added lines (
+        Admin: <Mono>components/purchasing/noOrder.jsx</Mono> (<Mono>PurchasingSettingsButton</Mono> in the
+        Deliveries tab&apos;s tools, <Mono>NoOrderSupplierModal</Mono>, <Mono>noOrderPo()</Mono> = the PO the form
+        works on until saved), the Deliveries tab&apos;s <Mono>no-order-start</Mono> button (then{' '}
+        <Mono>?tab=deliveries&amp;new=&lt;supplier id&gt;</Mono>), ReceiveForm with{' '}
+        <Mono>po.no_order</Mono> (When it came with the day and their reference, a stepper on each line and no ticks),
+        ExtrasSection&apos;s <Mono>onAdd</Mono> and hand-added lines (
         <Mono>manualExtra()</Mono>, <Mono>ManualLine</Mono>, <Mono>priceTyped()</Mono> in{' '}
         <Mono>invoice.jsx</Mono>; ItemPickModal&apos;s <Mono>newLabel</Mono> may be a function of the
-        supplier&apos;s packs), <Mono>NoOrderBadge</Mono> on cards and the PO page (no documents, Arrived, Booked
-        in without an order). Pepper&apos;s <Mono>purchase_orders</Mono> says <Mono>no_order</Mono>; it has no
+        supplier&apos;s packs), <Mono>NoOrderBadge</Mono> on cards and the PO page (no documents, Arrived, delivery 21
+        for order 21). Pepper&apos;s <Mono>purchase_orders</Mono> says <Mono>no_order</Mono>; it has no
         tool to book one in. Tests: <Mono>api/test/purchasing-no-order.test.mjs</Mono>; the fixtures switch it
         on and book one in for the tenant sweep.
       </P>
@@ -720,7 +729,7 @@ export function Section() {
         or one of its own units, checked by <Mono>checkUsualUnits()</Mono> against <Mono>unitChoices()</Mono>, 422{' '}
         <Mono>unit_unknown</Mono>), and <Mono>inv_item_units</Mono> (item, <Mono>name</Mono> unique per item by{' '}
         <Mono>lower(btrim(name))</Mono>, <Mono>base_qty</Mono> &gt; 0 in the item&apos;s base unit; forced RLS).
-        Routes in <Mono>routes/inventory.js</Mono>, Purchasing setup manage: <Mono>POST /items/:id/units</Mono>{' '}
+        Routes in <Mono>routes/inventory.js</Mono>, Supplier orders setup manage: <Mono>POST /items/:id/units</Mono>{' '}
         <Mono>{'{ name, base_qty }'}</Mono> (a standard unit of the same kind or a name it has is refused by{' '}
         <Mono>unitNameProblem()</Mono>, 422 <Mono>unit_name</Mono>), <Mono>PATCH /units/:unitId</Mono> (a new name
         is written into the item&apos;s <Mono>recipe_lines.unit</Mono> and its usual units in the same transaction),{' '}
@@ -733,8 +742,8 @@ export function Section() {
         checked against the new kind), and received order lines in the old unit stop counting for Last paid and
         Average paid (<Mono>loadReceipts()</Mono>). The rules are <Mono>toBase()</Mono>,{' '}
         <Mono>unitChoices()</Mono> and <Mono>unitNameProblem()</Mono> in <Mono>shared/costing.js</Mono> (see
-        Recipes and costing). Admin: <Mono>components/purchasing/units.jsx</Mono> (<Mono>UnitsCard</Mono> in the
-        item drawer). The report subject Inventory items offers the yield.
+        Recipes and costing). Admin: <Mono>components/purchasing/units.jsx</Mono> (<Mono>UnitsCard</Mono>, an open
+        item&apos;s Units and yield). The report subject Inventory items offers the yield.
       </P>
       <H3>Barcodes and stock on hand (migration 287, Pepper-first 8B3)</H3>
       <P>
@@ -794,35 +803,57 @@ export function Section() {
       <DataTable
         head={['Page', 'File']}
         rows={[
-          ['/inventory', 'pages/Inventory.jsx: list, item drawer (item form with the same-name warning, supplier prices with star, venue prices, which price each venue orders, history), import, categories; the catalogue check, Update prices and Select (switch several off or on) from components/purchasing/catalogue.jsx.'],
-          ['/suppliers', 'pages/Suppliers.jsx: cards, drawer with Supplier, Ordering, Per venue, Products.'],
-          ['/purchasing/lists', 'pages/OrderLists.jsx: lists (drag), venues, items grouped by category (drag within a category), pars per venue in packs.'],
-          ['/purchasing, /mobile/purchasing', 'pages/Purchasing.jsx, pages/mobile/MobilePurchasing.jsx around PurchasingApp in components/purchasing/ordering.jsx (Order and Deliveries tabs, OrderForm, PoDetail, ReceiveForm; approval: RequestCard, RequestPanel, ReviewModal mode request / place, SplitRequestModal, SendBackModal, SplitPoModal, DeliveryDayPicker). View in the URL: ?order=, ?po=, ?tab=deliveries.'],
+          ['/inventory', 'Items and prices, pages/Inventory.jsx: the table (items/ItemTable.jsx: a row for each supplier price, the one ordered first on top) and, in components/purchasing/items/, ItemDrawer (Prices: Sellers.jsx with PriceWindows.jsx; About it: ItemForm.jsx; Units and yield), MoreWindow, ImportModal, Categories. In the address: ?item=<id> or new, &part=about or units, ?q= the search; ?tab=stock goes to /stock.'],
+          ['/suppliers', 'pages/Suppliers.jsx: the list, and items/SupplierDrawer.jsx with Orders, Closed days, Venues (one venue at a time in a window; the others are sent back whole), Contact and Items. ?supplier=<id> or new.'],
+          ['/purchasing/lists', 'pages/OrderLists.jsx: the lists (drag) beside the open one, its items by category (drag within a category, saved at once), the usual amount for each venue in packs with a Save of its own, name and venues in a window. ?list=<id>.'],
+          ['/purchasing, /mobile/purchasing', 'pages/Purchasing.jsx, pages/mobile/MobilePurchasing.jsx around PurchasingApp in components/purchasing/ordering.jsx (the tabs Order, Deliveries and Returns). Order: orderHome.jsx, orderForm.jsx, orderRow.jsx, orderReview.jsx (ReviewModal mode request / place, SplitRequestModal, SendBackModal, PlacedView), orderSaver.js, suggest.jsx, basket.jsx, stock.jsx. Deliveries: deliveries.jsx, onePo.jsx (PoDetail), changePo.jsx, sendPo.jsx, moveSupplier.jsx, receive.jsx, receiveKeep.js, invoice.jsx, returns.jsx, noOrder.jsx, orderEmail.jsx. In the address: ?order=, ?po= (&book=1 to book it in), ?tab=deliveries (&new=<supplier> for one with no order) or returns, ?return=. An order opened from a link takes the page to its venue (onVenue); another venue picked closes it.'],
         ]}
       />
       <P>
-        Shared UI in <Mono>components/purchasing/shared.jsx</Mono> (<Mono>NumInput</Mono>,{' '}
-        <Mono>QtyStepper</Mono>, <Mono>DayPicker</Mono>, <Mono>DateButton</Mono>, <Mono>Drawer</Mono>,{' '}
+        What those three pages say is <Mono>components/purchasing/itemWords.js</Mono> (test{' '}
+        <Mono>api/test/purchasing-item-words.test.mjs</Mono>): <Mono>sellers(item)</Mono> puts an item&apos;s prices in order (the
+        one <Mono>chooseQuote()</Mono> picks for no one venue, the others from the cheapest, the ones switched off) and marks the
+        cheapest; <Mono>deliverySays()</Mono> is a supplier&apos;s delivery rule as a sentence; <Mono>packWords()</Mono> and{' '}
+        <Mono>perWords()</Mono> are a pack and its price per kg, litre or each. A form over a stored row uses{' '}
+        <Mono>useEdits()</Mono> (<Mono>items/parts.jsx</Mono>), which holds only what was changed.
+      </P>
+      <P>
+        Shared UI in <Mono>components/purchasing/shared.jsx</Mono> (<Mono>NumInput</Mono>, read by <Mono>numberFrom()</Mono> in <Mono>orderWords.js</Mono>,{' '}
+        <Mono>useOpenOrders()</Mono>, <Mono>QtyStepper</Mono>, <Mono>DayPicker</Mono>, <Mono>DateButton</Mono>, <Mono>Drawer</Mono>,{' '}
         <Mono>printHtml()</Mono>). The test data tool's past orders are now purchase orders (see Test Data Tools).
       </P>
-      <H3>Order form lines</H3>
+      <H3>The Order tab and the order form</H3>
       <P>
-        Each <Mono>OrderRow</Mono> shows the item, then the pack next to the quantity (<Mono>PackLabel</Mono>:
-        the quote's <Mono>pack_name</Mono> large with <Mono>pack_size</Mono> under it, both from{' '}
-        <Mono>packParts()</Mono> in <Mono>shared/procurement.js</Mono> via <Mono>quoteView()</Mono>). With more
-        than one quote the pack is the button that opens the supplier switch. Supplier, price per pack, the
-        last order line and the last quantity column (<Mono>LastQty</Mono>, from the item's <Mono>last</Mono>{' '}
-        purchase order line; another pack name under the figure when the last order was a different pack) are
-        off by default and switched on with <strong>Show</strong>, stored per device in{' '}
-        <Mono>maca_purchasing_show</Mono> (<Mono>{'{ supplier, price, last, last_qty }'}</Mono>). Price is
-        offered only when the order has <Mono>show_prices</Mono>; supplier is left out while grouped by
-        supplier. Below <Mono>sm</Mono> Par and remove move beside the item name so the pack, quantity and last
-        figure stay on one line.
+        <Mono>OrderHome</Mono> (<Mono>orderHome.jsx</Mono>) lists what waits (requests, orders still to send from{' '}
+        <Mono>useOpenOrders()</Mono>, drafts with something on them) and then the lists that have no draft, each with the{' '}
+        <Mono>suppliers</Mono> of <Mono>GET /purchasing/lists?venue_id=</Mono> (<Mono>listDeliveries()</Mono>). What the tab,
+        the form, the bar, the review and Ordered say is <Mono>orderWords.js</Mono> (test{' '}
+        <Mono>api/test/purchasing-order-words.test.mjs</Mono>); each open part puts its name, sentence and tools in the page&apos;s
+        header through <Mono>OrdersHead</Mono> (<Mono>head.jsx</Mono>: drawn in place on the phone, only the tools in a form sheet).
+      </P>
+      <P>
+        <Mono>OrderForm</Mono> (<Mono>orderForm.jsx</Mono>) holds only what was changed over the order as read, so a line
+        nobody touched follows the server. <Mono>useOrderSaver(orderId)</Mono> (<Mono>orderSaver.js</Mono>) saves the
+        quantities 700 ms after typing, one request at a time (<Mono>PUT /orders/:id/lines</Mono>), writes them into the
+        query&apos;s copy, sends a refused batch again line by line to find the one refused, keeps what failed and sends it again
+        with the next change, on Try again, when the connection is back and on leaving. <Mono>flush()</Mono> answers whether
+        everything is saved: the review, a basket, Suggest, a split and sending back stop when it isn&apos;t. The review&apos;s days
+        and notes are kept by the form (<Mono>answers</Mono>), so Go back loses none.
+      </P>
+      <P>
+        Each <Mono>OrderRow</Mono> (<Mono>orderRow.jsx</Mono>) shows the item with what is known about it in one line
+        (<Mono>itemFacts()</Mono>), the usual amount as a button (<Mono>packsToPar()</Mono>), the pack with its size and price
+        (<Mono>PackLabel</Mono>: <Mono>pack_name</Mono> and <Mono>pack_size</Mono>, from <Mono>packParts()</Mono> in{' '}
+        <Mono>shared/procurement.js</Mono> via <Mono>quoteView()</Mono>) and the quantity. The pack opens{' '}
+        <Mono>ItemModal</Mono>: the supplier switch, out of stock, and the working of the kept suggestion. More holds how the
+        items are put together and what each shows, stored per device in <Mono>maca_purchasing_show</Mono>{' '}
+        (<Mono>{'{ price, supplier, code, last, last_qty }'}</Mono>; only the price is on to start with, and is offered only
+        when the order has <Mono>show_prices</Mono>). Below <Mono>sm</Mono> the usual amount and Take off sit beside the item&apos;s name.
       </P>
       <H3>Suggest (inventory phase 9a, migration 320)</H3>
       <P>
         <Mono>POST /api/purchasing/orders/:id/suggest</Mono> <Mono>{'{ supplier_id, delivery_date?, item_ids? }'}</Mono>{' '}
-        (<Mono>SuggestBody</Mono>, strict): Purchasing Use or Purchasing approval Manage, the order editable by the caller
+        (<Mono>SuggestBody</Mono>, strict): Supplier orders Use or Order approval Manage, the order editable by the caller
         (<Mono>assertEditable()</Mono>: 409 once placed) and Stock view (403 without: it reads on hand). The supplier
         and the items must be the group&apos;s (404), the items lines of the order on that supplier&apos;s price (422{' '}
         <Mono>suggest_items</Mono>), the day today or later (422 <Mono>delivery_date</Mono>); left out, the day the
@@ -846,7 +877,7 @@ export function Section() {
         qty, base, basis, the delivery after next, when, by whom, summary, words) only with Stock view. The form
         (<Mono>components/purchasing/suggest.jsx</Mono>: <Mono>SuggestModal</Mono>, <Mono>SuggestMark</Mono>,{' '}
         <Mono>SuggestWorking</Mono>, <Mono>orderSuppliers()</Mono>; <Mono>OrderForm</Mono>&apos;s{' '}
-        <Mono>suggested</Mono> map in <Mono>ordering.jsx</Mono>, <Mono>{'{ item_id: { qty, before } }'}</Mono> by{' '}
+        <Mono>suggested</Mono> map in <Mono>orderForm.jsx</Mono>, <Mono>{'{ item_id: { qty, before } }'}</Mono> by{' '}
         <Mono>waitSuggestions()</Mono> in <Mono>shared/forecast.js</Mono>) flushes the autosave, asks, puts each
         suggestion that differs from its line on the line marked (<Mono>data-suggested</Mono>, not saved), and saves it
         only on OK, OK all or a change (<Mono>setQty()</Mono> takes the mark off, with what the line had before; so do{' '}
@@ -861,6 +892,29 @@ export function Section() {
         starts and what submit, a request and Pepper take when no day is given (<Mono>orderDay()</Mono>); its lines&apos; <Mono>stock.on_order</Mono> is what arrives before the delivery after the line&apos;s day
         (<Mono>loadIncoming()</Mono> with <Mono>arrivingBefore()</Mono>, transfers in included) and{' '}
         <Mono>on_order_later</Mono> the rest: up to par takes only the first off.
+      </P>
+      <H3>The Deliveries tab and booking in</H3>
+      <P>
+        <Mono>Deliveries</Mono> (<Mono>deliveries.jsx</Mono>) reads the open orders through <Mono>useOpenOrders()</Mono> and lists
+        them by <Mono>deliveryGroups()</Mono>: due today, late, to send, on their way; Past orders asks for{' '}
+        <Mono>status=received,cancelled</Mono> only once it is opened. Every sentence on this side is{' '}
+        <Mono>components/purchasing/deliveryWords.js</Mono> (test <Mono>api/test/purchasing-delivery-words.test.mjs</Mono>); the
+        row, search box and end bar are <Mono>deliveryParts.jsx</Mono>.
+      </P>
+      <P>
+        <Mono>ReceiveForm</Mono> (<Mono>receive.jsx</Mono>) is a page in the order&apos;s place, at <Mono>?po=&lt;id&gt;&amp;book=1</Mono>{' '}
+        (Back closes it). Each ordered line is ticked, one by one or all at once; <Mono>bookingLeft()</Mono> is what still stops it,
+        and Book it in goes to the first of them rather than being disabled. A line counted by hand (<Mono>changed</Mono>) keeps its
+        count when an invoice is read. Not delivered sets the line to 0.
+      </P>
+      <P>
+        What is typed is kept in <Mono>localStorage</Mono> (<Mono>receiveKeep.js</Mono>, <Mono>maca_booking_in:&lt;po id&gt;</Mono>{' '}
+        or <Mono>new:&lt;venue&gt;:&lt;supplier&gt;</Mono>, a week) until it is saved, with the reading; the order&apos;s page and the
+        list offer Carry on. A save goes out at once also with no connection (<Mono>networkMode: 'always'</Mono>), and again by itself
+        when the connection is back while the form is open. What was sent is kept with it: after a save with no answer the next try
+        first reads the order (or the supplier&apos;s deliveries of that day) and <Mono>sameDelivery()</Mono> tells whether it got
+        there, since posting <Mono>add[]</Mono> or a delivery without an order twice would book it in twice. When the device can&apos;t
+        keep anything, leaving the page asks instead.
       </P>
       <H3>Returns and credit notes (inventory phase 9b, migration 321)</H3>
       <P>
@@ -882,14 +936,14 @@ export function Section() {
         head={['Route', 'What it does']}
         rows={[
           ['GET /pos/:id/returns', 'Any purchasing view. The delivery\'s returns (returnView()s) and, once received, its returnable lines (returnableLines(): received_qty over 0, an item still, returned_qty from returns not cancelled, left), each with returnPrefill() (a damaged line as damaged, a substituted one as wrong_item, all that is left, the receive note) and the price paid with prices; can_start, can_approve, show_prices.'],
-          ['POST /pos/:id/returns', 'Purchasing Use or Purchasing approval Manage (canStart). StartBody { lines: [{ po_line_id, qty, reason, note }], note, returned_at? }. Locks the purchase order FOR UPDATE; 409 not_received unless received; 422 returned_at (returnedAtProblem()), 422 lines (returnLinesProblem(): a line of this delivery once, qty above 0 and no more than left, a reason, Other with a note). Number under an advisory lock (nextReturnNumber()). 201 with the view, sent after the transaction commits.'],
+          ['POST /pos/:id/returns', 'Supplier orders Use or Order approval Manage (canStart). StartBody { lines: [{ po_line_id, qty, reason, note }], note, returned_at? }. Locks the purchase order FOR UPDATE; 409 not_received unless received; 422 returned_at (returnedAtProblem()), 422 lines (returnLinesProblem(): a line of this delivery once, qty above 0 and no more than left, a reason, Other with a note). Number under an advisory lock (nextReturnNumber()). 201 with the view, sent after the transaction commits.'],
           ['GET /returns', 'Any purchasing view. ?venue_id (another group\'s venue is refused by the venue middleware) &supplier_id &po_id &status (csv) &owed=1 (open or sent) &overdue=1 (owed and returned_at at least CREDIT_OVERDUE_DAYS 14 before `at`, default now) &at &limit (500). { returns, can_start, can_approve, show_prices, overdue_days }.'],
           ['GET /returns/:id, GET /returns/:id/file?format=pdf | html', 'Any purchasing view. The file is the supplier\'s copy (returnPdf() through pdfDoc.js, returnHtml()): it always carries the prices, as a purchase order\'s file does, and the name the group trades under with suppliers at the top (supplierDocumentName(): the Legal business name, else the Brand name, else the Account name).'],
-          ['POST /returns/:id/send', 'Purchasing approval Manage. Checked in one transaction (can_email: open or sent), then emailReturn() after it commits: the venue\'s email provider, the supplier\'s email and cc list, the PDF attached; an open return becomes sent (sent_via email); a failure keeps send_error and answers 422 email_failed; no email address 422 no_email.'],
-          ['POST /returns/:id/mark-sent', 'Purchasing approval Manage. MarkSentBody { via, sent_at? } (not in the future, the last 14 days, not before returned_at): an open return only (409 otherwise).'],
-          ['POST /returns/:id/credit', 'Purchasing approval Manage. CreditBody { credit_note_number, credit_note_date? (not after today at the venue), credit_amount? }: open, sent, refused or credited (a correction; credit_changed in the history). An amount from someone without purchasing prices is 403 prices; left out, the stored amount stays.'],
-          ['POST /returns/:id/refuse', 'Purchasing approval Manage. RefuseBody { note } (required): open or sent. The stock move stays.'],
-          ['POST /returns/:id/cancel', 'canStart. CancelBody { note? }: an open return by whoever may start one; a sent one only with Purchasing approval (403 approval); never credited or refused (409). Its moves are gone (status cancelled is left out of returnMoves).'],
+          ['POST /returns/:id/send', 'Order approval Manage. Checked in one transaction (can_email: open or sent), then emailReturn() after it commits: the venue\'s email provider, the supplier\'s email and cc list, the PDF attached; an open return becomes sent (sent_via email); a failure keeps send_error and answers 422 email_failed; no email address 422 no_email.'],
+          ['POST /returns/:id/mark-sent', 'Order approval Manage. MarkSentBody { via, sent_at? } (not in the future, the last 14 days, not before returned_at): an open return only (409 otherwise).'],
+          ['POST /returns/:id/credit', 'Order approval Manage. CreditBody { credit_note_number, credit_note_date? (not after today at the venue), credit_amount? }: open, sent, refused or credited (a correction; credit_changed in the history). An amount from someone without purchasing prices is 403 prices; left out, the stored amount stays.'],
+          ['POST /returns/:id/refuse', 'Order approval Manage. RefuseBody { note } (required): open or sent. The stock move stays.'],
+          ['POST /returns/:id/cancel', 'canStart. CancelBody { note? }: an open return by whoever may start one; a sent one only with Order approval (403 approval); never credited or refused (409). Its moves are gone (status cancelled is left out of returnMoves).'],
         ]}
       />
       <P>
@@ -904,8 +958,8 @@ export function Section() {
         see Approval); sending purchase orders, booking deliveries in and the rest of the purchase-order side
         still need Manage, and Today&apos;s purchasing tasks need Manage too (<Mono>taskLevel()</Mono> in{' '}
         <Mono>services/opsToday.js</Mono>). Today&apos;s <Mono>credit_overdue</Mono> (the purchasing source, through{' '}
-        <Mono>GET /returns?overdue=1</Mono>) belongs to Purchasing approval (<Mono>moduleOf()</Mono>). Admin:{' '}
-        <Mono>components/purchasing/returns.jsx</Mono> (lazy from <Mono>ordering.jsx</Mono>): <Mono>PoReturns</Mono>{' '}
+        <Mono>GET /returns?overdue=1</Mono>) belongs to Order approval (<Mono>moduleOf()</Mono>). Admin:{' '}
+        <Mono>components/purchasing/returns.jsx</Mono> (lazy from <Mono>ordering.jsx</Mono> and <Mono>onePo.jsx</Mono>): <Mono>PoReturns</Mono>{' '}
         under a booked-in delivery&apos;s lines, <Mono>StartReturnModal</Mono>, <Mono>ReturnModal</Mono>,{' '}
         <Mono>ReturnsTab</Mono> (<Mono>?tab=returns&amp;return=</Mono>; the nav record&apos;s tabs order, deliveries,
         returns). Pepper: <Mono>start_return</Mono> (consequential, needs Use, through these routes). Reports:{' '}

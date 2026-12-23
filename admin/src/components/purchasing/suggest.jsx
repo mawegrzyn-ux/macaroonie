@@ -12,20 +12,23 @@
 //
 //   SuggestModal     the order's suppliers, each with when the order would
 //                    arrive and what it has to last until, and its Suggest
-//   SuggestMark      a line's mark while its suggestion waits for OK
+//   SuggestMark      a line's mark while its suggestion waits: OK, and Why
 //   SuggestWorking   a line's suggestion in a sentence, the working behind a tap
 //   SUGGEST_CLASS    the marked line's look
+//
+// What was filled in and why is said once, over the lines (suggestWords() in
+// orderWords.js); a line says only that it is a suggestion.
 //
 // It reads what is on hand, so it shows only with Stock view (the order's
 // sees_stock), and only to someone who can change the order.
 
 import { useState } from 'react'
-import { AlertTriangle, Loader2, Wand2, Check, ChevronDown, ChevronRight } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { Modal, ErrorNote } from '@/components/staff/shared'
-import { btn, fmtDate, DeliveryDayPicker } from '@/components/purchasing/shared'
+import { AlertTriangle, Wand2, Check, ChevronDown, ChevronRight } from 'lucide-react'
+import { Btn, ErrorNote, Modal } from '@/components/kit'
+import { fmtDate, DeliveryDayPicker } from '@/components/purchasing/shared'
 import { fmtNum, deliveryDateChoices, deliveryDayProblem, bankHolidayNote, orderDay } from '@shared/procurement.js'
 import { deliveryAfter, suggestionPacks, SUGGEST_BASES } from '@shared/forecast.js'
+import { packWords } from './deliveryWords'
 
 export const SUGGEST_CLASS = 'border-sky-400 bg-sky-50 ring-1 ring-sky-300'
 
@@ -61,31 +64,29 @@ export function orderSuppliers(order, quoteOf) {
 export function SuggestModal({ suppliers, now, busy, error, onSuggest, onClose }) {
   const [days, setDays] = useState({})
   return (
-    <Modal title="Suggest quantities" onClose={onClose}>
+    <Modal title="Suggest how much to order" onClose={onClose} dirty={false} wide>
       <p className="text-sm text-muted-foreground">
-        Pick the delivery day. Each line gets enough to last until the delivery after it: what sales are forecast to use, plus waste, transfers
-        out and the buffer, less what is on hand and on its way. Items sales never used go up to their par. Nothing is saved until you OK it.
+        Enough to last until the delivery after this one: what sales should use, plus waste, transfers out and the buffer, less what is on hand
+        and on its way. Items sales never used go up to the usual amount. Nothing is saved until you OK it.
       </p>
-      {!suppliers.length && <p className="text-sm text-muted-foreground">No line has a supplier price yet.</p>}
-      <div className="divide-y rounded-lg border" data-testid="suggest-suppliers">
+      {!suppliers.length && <p className="text-sm text-muted-foreground">No item here has a supplier&apos;s price yet.</p>}
+      <div className="divide-y rounded-xl border" data-testid="suggest-suppliers">
         {suppliers.map(s => {
           const arrives = days[s.id] || s.arrives || s.next_delivery
           const after = deliveryAfter(s, arrives)
-          // Nothing is refused here: placing asks for the supplier's agreement. Said now, before the lines are checked.
+          // Nothing is refused here: ordering asks for the supplier's agreement. Said now, before the lines are checked.
           const problem = deliveryDayProblem(s, arrives, now, s.name)
-          const warn = problem ? `${problem.message}. Pick another day, or agree it with them before you place the order` : bankHolidayNote(s, arrives, s.name)
+          const warn = problem ? `${problem.message}. Pick another day, or agree it with them before you order` : bankHolidayNote(s, arrives, s.name)
           return (
-            <div key={s.id} className="flex flex-wrap items-end gap-3 px-3 py-3">
-              <div className="flex-1 min-w-[220px] space-y-2">
-                <p className="text-sm font-medium">{s.name}</p>
-                <DeliveryDayPicker value={arrives} min={now.date} choices={deliveryDateChoices(s)} label={`Delivery day to suggest for, ${s.name}`}
-                  onChange={d => setDays(x => ({ ...x, [s.id]: d }))} />
-                <p className="text-sm text-muted-foreground" data-testid="suggest-until">For delivery {fmtDate(arrives)}, to last until {fmtDate(after)}</p>
-                {warn && <p className="flex items-start gap-1.5 text-sm text-amber-900" data-testid="suggest-day-warning"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{warn}.</p>}
+            <div key={s.id} className="px-4 py-3 space-y-2">
+              <p className="text-base font-semibold">{s.name}</p>
+              <DeliveryDayPicker value={arrives} min={now.date} choices={deliveryDateChoices(s)} label={`Delivery day to suggest for, ${s.name}`}
+                onChange={d => setDays(x => ({ ...x, [s.id]: d }))} />
+              {warn && <p className="flex items-start gap-1.5 text-sm text-amber-900" data-testid="suggest-day-warning"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{warn}.</p>}
+              <div className="flex flex-wrap items-center gap-3">
+                <Btn kind={suppliers.length === 1 ? 'main' : 'plain'} busy={busy === s.id} disabled={!!busy} onClick={() => onSuggest(s, arrives)} data-testid="suggest-supplier"><Wand2 className="w-4 h-4" />Suggest</Btn>
+                <p className="text-sm text-muted-foreground flex-1 min-w-[12rem]" data-testid="suggest-until">To arrive {fmtDate(arrives)} and last until {fmtDate(after)}</p>
               </div>
-              <button type="button" className={cn(btn.outline, 'min-h-[48px]')} disabled={!!busy} onClick={() => onSuggest(s, arrives)} data-testid="suggest-supplier">
-                {busy === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}Suggest
-              </button>
             </div>
           )
         })}
@@ -95,22 +96,20 @@ export function SuggestModal({ suppliers, now, busy, error, onSuggest, onClose }
   )
 }
 
-/** A line's suggestion waiting for the person: what it is from, and OK. */
-export function SuggestMark({ basis, onAccept }) {
+/** A line's suggestion waiting for the person: OK keeps it, Why opens its working. */
+export function SuggestMark({ basis, onAccept, open, onWhy }) {
   return (
-    <span className="inline-flex items-center gap-1 text-[13px] font-medium text-sky-800" data-testid="suggest-mark">
-      <Wand2 className="w-3 h-3" /> {basis === 'par' ? 'Suggested up to par' : 'Suggested from sales'}
-      <button type="button" onClick={onAccept} data-testid="suggest-ok"
-        className="ml-1 inline-flex items-center justify-center gap-0.5 rounded border border-sky-300 bg-background px-3 min-h-[48px] min-w-[48px] text-sky-800 hover:bg-sky-100 touch-manipulation">
-        <Check className="w-3 h-3" /> OK
-      </button>
+    <span className="inline-flex flex-wrap items-center gap-x-2 text-[13px] font-medium text-sky-800" data-testid="suggest-mark">
+      <span className="inline-flex items-center gap-1"><Wand2 className="w-3.5 h-3.5" />{basis === 'par' ? 'Suggested up to the usual amount' : 'Suggested'}</span>
+      <Btn onClick={onAccept} data-testid="suggest-ok" className="h-12 border-sky-300 text-sky-800"><Check className="w-4 h-4" />OK</Btn>
+      {onWhy && <Btn kind="quiet" onClick={onWhy} aria-expanded={!!open} className="h-12 text-sky-800" data-testid="suggest-why">Why</Btn>}
     </span>
   )
 }
 
 /**
  * A line's suggestion in a sentence (the working's summary), the steps
- * behind How. kept: the one kept on the line (not waiting): with when it was
+ * behind How it was worked out. kept: the one kept on the line (not waiting): with when it was
  * made, and Use when the line's quantity is another. quote: the price the
  * line is on now (quotes: the line's prices), so Use orders the amount
  * suggested in the line's own packs, whatever price it was worked out on
@@ -122,30 +121,20 @@ export function SuggestWorking({ s, kept = false, qty, quote = null, quotes = []
   const packs = suggestionPacks(s, quote, quotes)
   const otherPack = !!quote && !!s.quote_id && s.quote_id !== quote.id
   const differs = kept && packs != null && Number(qty) !== packs
+  const Fold = open ? ChevronDown : ChevronRight
   return (
-    <div className="text-[13px] text-sky-900 space-y-1" data-testid="suggest-working">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="flex-1 min-w-[180px]">
-          {kept && <>Suggested {fmtNum(s.qty)}{otherPack && s.pack_label ? ` x ${s.pack_label}` : ''}{s.at ? ` on ${fmtDate(localDay(s.at))}` : ''}: </>}{s.summary}
-        </span>
-        {s.words?.length > 0 && (
-          <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="suggest-how"
-            className="inline-flex items-center gap-1 min-h-[48px] px-2 rounded-lg hover:bg-sky-50 touch-manipulation">
-            {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}How
-          </button>
-        )}
-        {differs && !readOnly && onUse && (
-          <button type="button" className={cn(btn.outline, 'min-h-[48px]')} onClick={() => onUse(packs)} data-testid="suggest-use">
-            Use {fmtNum(packs)}
-          </button>
-        )}
+    <div className="text-sm rounded-lg bg-sky-50 text-sky-900 px-3 py-2 space-y-1" data-testid="suggest-working">
+      <p>{kept && <>Suggested {fmtNum(s.qty)}{otherPack && s.pack_label ? ` × ${packWords(s.pack_label)}` : ''}{s.at ? ` on ${fmtDate(localDay(s.at))}` : ''}: </>}{packWords(s.summary)}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {differs && !readOnly && onUse && <Btn className="h-12 text-foreground" onClick={() => onUse(packs)} data-testid="suggest-use">Use {fmtNum(packs)}</Btn>}
+        {s.words?.length > 0 && <Btn kind="quiet" className="h-12" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="suggest-how"><Fold className="w-4 h-4" />How it was worked out</Btn>}
       </div>
       {open && (
-        <ul className="list-disc pl-5 space-y-0.5 text-sky-900/90" data-testid="suggest-steps">
-          {s.words.map((w, i) => <li key={i}>{w}</li>)}
+        <ul className="list-disc pl-5 space-y-0.5" data-testid="suggest-steps">
+          {s.words.map((w, i) => <li key={i}>{packWords(w)}</li>)}
         </ul>
       )}
-      {open && s.basis && <p className="text-[13px] text-muted-foreground">{SUGGEST_BASES[s.basis]?.hint}</p>}
+      {open && s.basis && <p className="text-[13px]">{SUGGEST_BASES[s.basis]?.hint}</p>}
     </div>
   )
 }

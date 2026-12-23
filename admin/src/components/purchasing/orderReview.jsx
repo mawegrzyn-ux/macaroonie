@@ -1,22 +1,27 @@
 // src/components/purchasing/orderReview.jsx
 //
-// Before an order goes: each supplier's delivery day and note, part to another
-// supplier or day, sending a request back, and what was placed.
+// Before an order goes: each supplier's delivery day and note (ReviewModal), part of a
+// request for another day, sending a request back, and what was just ordered. DayCheck
+// and AgreedWith are the open orders' too (changePo.jsx, onePo.jsx).
 
 import { useEffect, useRef, useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, AlertTriangle, ClipboardList, PackageCheck, Scissors, Undo2, Clock, Phone } from 'lucide-react'
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangle, ClipboardList, Clock, PackageCheck, Phone, Scissors, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Modal, Field, inputCls, ErrorNote, Segmented } from '@/components/staff/shared'
-import { QtyStepper, DeliveryDayPicker, Toggle, btn, money, fmtDate, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
+import { answersNow } from '@/components/kit/rules'
+import { Btn, ErrorNote, Field, Modal, Note, Segmented, inputCls } from '@/components/kit'
+import { QtyStepper, DeliveryDayPicker, Toggle, money, fmtDate, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
 import {
-  fmtNum, poNumberLabel, deliveryDateChoices, addDays, similarOrders, splitProblem, deliveryDayProblem, bankHolidayNote,
+  fmtNum, deliveryDateChoices, addDays, similarOrders, splitProblem, deliveryDayProblem, bankHolidayNote,
   orderDay, deadlineText, nowAt, slotText, outOfStock,
 } from '@shared/procurement.js'
 import { StockBadge, StockNote } from '@/components/purchasing/stock'
 import { PoCard } from './deliveries'
+import { orderNo, orderNoIn, packWords } from './deliveryWords'
+import { OrdersHead } from './head'
 import { whileEmailing, EmailState } from './orderEmail'
+import { count, orderLabel, placedSays, reviewWaits, sendHint, shortOf } from './orderWords'
 
 /**
  * Under a picked delivery day: when to order by for it, or why the
@@ -32,7 +37,7 @@ export function DayCheck({ supplier: s, date, now, agreed, onAgree, asking = fal
     const holiday = bankHolidayNote(s, date, s.name)
     return (
       <div className="space-y-1">
-        <p className="text-sm text-muted-foreground" data-testid="day-deadline">For {fmtDate(date)}: {deadlineText(s, date, now)}</p>
+        <p className="text-sm text-muted-foreground" data-testid="day-deadline">For {fmtDate(date)}, {deadlineText(s, date, now)}.</p>
         {holiday && <p className="flex items-start gap-1.5 text-sm text-amber-900" data-testid="day-holiday"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{holiday}.</p>}
       </div>
     )
@@ -41,10 +46,10 @@ export function DayCheck({ supplier: s, date, now, agreed, onAgree, asking = fal
   return (
     <div className={cn('rounded-lg border px-3 py-2 text-sm space-y-1', past ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900')}
       data-testid="day-problem" data-problem={problem.code}>
-      <p className="flex items-start gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />{problem.message}.</p>
+      <p className="flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{problem.message}.</p>
       {problem.code !== 'closed' && bankHolidayNote(s, date, s.name) && <p>{bankHolidayNote(s, date, s.name)}.</p>}
       {!past && (asking
-        ? <p>The manager agrees it with {s.name}, or picks another day, when placing it.</p>
+        ? <p>The manager agrees it with {s.name}, or picks another day, before ordering.</p>
         : <>
           <Toggle checked={!!agreed} onChange={v => onAgree(v ? { with: '' } : null)} label={`Agreed with ${s.name}`} />
           {agreed && <AgreedWith value={agreed.with} supplierName={s.name} onChange={v => onAgree({ with: v })} />}
@@ -96,16 +101,16 @@ function DeliveryDetails({ supplier: s }) {
   const slot = slotText(s)
   if (!slot && !s.delivery_phone) return null
   return (
-    <p className="text-xs text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5" data-testid="review-delivery-details">
-      {slot && <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" />Delivery slot {slot}</span>}
-      {s.delivery_phone && <span className="inline-flex items-center gap-1"><Phone className="w-3.5 h-3.5" />Driver rings {s.delivery_phone}</span>}
+    <p className="text-sm text-muted-foreground flex flex-wrap gap-x-4 gap-y-0.5" data-testid="review-delivery-details">
+      {slot && <span className="inline-flex items-center gap-1"><Clock className="w-4 h-4" />Comes {slot}</span>}
+      {s.delivery_phone && <span className="inline-flex items-center gap-1"><Phone className="w-4 h-4" />The driver rings {s.delivery_phone}</span>}
     </p>
   )
 }
 
 /**
  * The venue already has an order from this supplier for the day picked:
- * add these lines to it while it waits in To send, or place a separate
+ * add these items to it while it isn't sent yet, or make a separate
  * order. Once it has gone to the supplier only a separate order is
  * possible (a second delivery or a call to them). In a request it's only a
  * note: the approver decides.
@@ -113,83 +118,118 @@ function DeliveryDetails({ supplier: s }) {
 function OpenPoChoice({ po, supplier: s, asking, value, onChange }) {
   const sent = po.status !== 'to_send'
   return (
-    <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950 space-y-2"
+    <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950 space-y-2"
       data-testid="review-open-po" data-status={po.status}>
       <p className="flex items-start gap-1.5">
-        <ClipboardList className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+        <ClipboardList className="w-4 h-4 shrink-0 mt-0.5" />
         <span>
-          {poNumberLabel(po.number)} from {s.name} is already {sent ? 'with them' : 'waiting to be sent'} for {fmtDate(po.delivery_date)}.
-          {asking ? ' The manager decides whether to add to it.' : sent ? ' Adding to it would need a call to them.' : ''}
+          {sent ? `${s.name} already has ${orderNoIn(po.number)} for ${fmtDate(po.delivery_date)}.` : `${orderNo(po.number)} from ${s.name} for ${fmtDate(po.delivery_date)} isn't sent yet.`}
+          {asking ? ' The manager decides whether to add to it.' : sent ? ' Adding to it would need a call to them.' : ' Add these items to it?'}
         </span>
       </p>
       {!asking && (sent ? (
         <Toggle checked={value === 'separate'} onChange={v => onChange(v ? 'separate' : undefined)}
-          label={`Place a second order with ${s.name} for that day`} />
+          label={`Make a second order from ${s.name} for that day`} />
       ) : (
-        <Segmented value={value || null} onChange={onChange}
-          options={[{ value: 'add', label: `Add to ${poNumberLabel(po.number)}` }, { value: 'separate', label: 'Separate order' }]} />
+        <Segmented value={value || null} onChange={onChange} label={`${orderNo(po.number)} is open for that day`}
+          options={[{ value: 'add', label: `Add to ${orderNoIn(po.number)}` }, { value: 'separate', label: 'A separate order' }]} />
       ))}
       {!asking && !(value === 'separate' || (value === 'add' && !sent)) && (
         <p data-testid="review-open-po-ask">
-          {sent ? 'Switch this on, or pick another day, to place the order.' : 'Pick one to place the order.'}
+          {sent ? 'Switch this on, or pick another day.' : 'Pick one before you order.'}
         </p>
       )}
     </div>
   )
 }
 
+/** One supplier's part of an order, in a window. */
+function SupplierPart({ name, right, children }) {
+  return (
+    <section className="rounded-xl border p-4 space-y-3">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h3 className="text-base font-bold flex-1">{name}</h3>
+        <span className="text-sm tabular-nums">{right}</span>
+      </div>
+      {children}
+    </section>
+  )
+}
+
 /**
- * Placing the order (mode place) or sending it for approval (mode
- * request): a delivery day and a note per supplier. A request's days and
- * notes are where placing it starts.
+ * Ordering (mode place) or sending it for approval (mode request): a delivery
+ * day and a note per supplier. A request's days and notes are where ordering it
+ * starts. answers / onAnswers: what was picked and typed here, kept by the order
+ * form, so going back to change a quantity loses none of it:
+ *   { suppliers: { [id]: { delivery_date, agreed, existing, for, notes } }, note, typed }
+ * `for` is the day the quantities were suggested for when a day was picked: once
+ * they are suggested for another, that day is where it starts again.
  */
-export function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced, onRequested }) {
+export function ReviewModal({ order, groups, prices, mode = 'place', answers = {}, onAnswers, onClose, onPlaced, onRequested }) {
   const api = useApi()
   const qc = useQueryClient()
   // What it does follows the order as read now, both ways. On a shared device the order is
   // read again whenever the person changes (a PIN switch, Lock, the device locking itself):
-  // opened to place and the PIN person has no Purchasing approval, it becomes Send for
-  // approval (switched); opened to ask and whoever is on the device now may place, Place order.
+  // opened to order and the PIN person has no Order approval, it becomes Send for
+  // approval (switched); opened to ask and whoever is on the device now may order, Order.
   // Refused for its value with an open order counted in: it asks from there (overValue).
   const [overValue, setOverValue] = useState(false)
   const request = order.can_place && !overValue ? false : order.can_request || overValue ? true : mode === 'request'
   const switched = request && (mode === 'place' || order.place_up_to != null)
   const asked = order.supplier_options || {}
+  const now = nowAt(order.timezone)
+  const suggestedFor = sid => order.suggested_for?.[sid] ?? null
   // A note never written starts as the venue's driver instructions for the
   // supplier; one a request cleared stays empty (noteFor()).
-  const [opts, setOpts] = useState(() => Object.fromEntries(groups.map(g => [g.supplier.id, {
-    delivery_date: orderDay({ suggested: order.suggested_for?.[g.supplier.id], asked: asked[g.supplier.id]?.delivery_date, next: g.supplier.next_delivery }, order.today) || order.today,
-    notes: noteFor(asked[g.supplier.id], g.supplier),
-  }])))
-  const [note, setNote] = useState(order.notes || '')
   // Agreed when the request was split for its day: it stands here.
-  const [agreed, setAgreed] = useState(() => Object.fromEntries(Object.entries(asked).filter(([, o]) => o?.agreed).map(([sid, o]) => [sid, { with: o.agreed.day_agreed_with || '' }])))
-  // An order already open from a supplier for the picked day: add to it, or
-  // place a separate one (supplier id -> 'add' | 'separate'), asked again
-  // when the day changes.
-  const [existing, setExisting] = useState({})
-  const now = nowAt(order.timezone)
-  const set = (sid, k, v) => setOpts(o => ({ ...o, [sid]: { ...o[sid], [k]: v } }))
-  const sById = Object.fromEntries(groups.map(g => [g.supplier.id, g.supplier]))
+  const optOf = g => {
+    const sid = g.supplier.id
+    const a = asked[sid]
+    const kept = answers.suppliers?.[sid] || {}
+    // What was said about a day stands only with that day.
+    const mine = kept.delivery_date && kept.for === suggestedFor(sid) ? kept : null
+    return {
+      delivery_date: mine?.delivery_date || orderDay({ suggested: suggestedFor(sid), asked: a?.delivery_date, next: g.supplier.next_delivery }, order.today) || order.today,
+      agreed: mine ? mine.agreed : a?.agreed ? { with: a.agreed.day_agreed_with || '' } : null,
+      // An order already open from a supplier for the picked day: add to it, or make a separate
+      // one ('add' | 'separate'), asked again when the day changes.
+      existing: mine?.existing,
+      notes: kept.notes ?? noteFor(a, g.supplier),
+    }
+  }
+  const opts = Object.fromEntries(groups.map(g => [g.supplier.id, optOf(g)]))
+  const note = answers.note ?? (order.notes || '')
+  const keep = (sid, changes, typed) => onAnswers(x => ({
+    ...x, typed: x.typed || !!typed, suppliers: { ...x.suppliers, [sid]: { ...x.suppliers?.[sid], ...changes } },
+  }))
+  const setNotes = (sid, notes, typed) => keep(sid, { notes }, typed)
+  const setDay = (sid, changes, typed) => {
+    const { delivery_date, agreed, existing } = opts[sid]
+    keep(sid, { delivery_date, agreed, existing, for: suggestedFor(sid), ...changes }, typed)
+  }
   const openFor = sid => openPoOn(order.open_pos, sid, opts[sid].delivery_date)
-  const suppliers = Object.fromEntries(Object.entries(opts).map(([sid, o]) => [sid, {
-    delivery_date: o.delivery_date, notes: o.notes,
-    ...(!request ? agreedBody(agreed[sid], deliveryDayProblem(sById[sid], o.delivery_date, now)) : {}),
-    ...(!request && openFor(sid) && existing[sid] ? { existing: existing[sid] } : {}),
-  }]))
-  const blocked = groups.some(g => dayBlocked(g.supplier, opts[g.supplier.id].delivery_date, now, agreed[g.supplier.id], request))
-  // Placing waits until every open order on the same day has an answer.
-  const unanswered = !request && groups.some(g => {
+  const suppliers = Object.fromEntries(groups.map(({ supplier: s }) => {
+    const o = opts[s.id]
+    return [s.id, {
+      delivery_date: o.delivery_date, notes: o.notes,
+      ...(!request ? agreedBody(o.agreed, deliveryDayProblem(s, o.delivery_date, now)) : {}),
+      ...(!request && openFor(s.id) && o.existing ? { existing: o.existing } : {}),
+    }]
+  }))
+  const blocked = groups.filter(g => dayBlocked(g.supplier, opts[g.supplier.id].delivery_date, now, opts[g.supplier.id].agreed, request))
+  // Ordering waits until every open order on the same day has an answer.
+  const unanswered = request ? [] : groups.filter(g => {
     const open = openFor(g.supplier.id)
-    const pick = existing[g.supplier.id]
+    const pick = opts[g.supplier.id].existing
     return open && !(pick === 'separate' || (pick === 'add' && open.status === 'to_send'))
   })
+  const waits = reviewWaits({ blocked: blocked.map(g => g.supplier.name), unanswered: unanswered.map(g => g.supplier.name) })
   const send = useMutation({
     mutationFn: () => (request
       ? api.post(`/purchasing/orders/${order.id}/request`, { suppliers, note })
       : api.post(`/purchasing/orders/${order.id}/submit`, { suppliers })),
     onSuccess: r => (request ? onRequested(r) : onPlaced(r)),
-    // Someone placed or sent an order for the same day meanwhile: the order's
+    // Someone made or sent an order for the same day meanwhile: the order's
     // open purchase orders are read again so the question shows. Refused (a
     // PIN switch on a shared device to someone who may only ask): the order
     // and what the person may do are read again, so this offers Send for approval.
@@ -201,105 +241,98 @@ export function ReviewModal({ order, groups, prices, mode = 'place', onClose, on
       if (e?.status === 403) qc.invalidateQueries({ queryKey: ['purchasing-meta'] })
     },
   })
+  // On a phone it opens under the finger that asked for it, this button where that one was: the second tap of a
+  // double tap orders nothing, nor does one as the button turns from Send for approval into Order.
+  const shownAt = useRef(Date.now())
+  const go = () => { if (answersNow(shownAt.current, Date.now())) send.mutate() }
   // A refusal belongs to what was tried: gone once the form offers the other action.
   const first = useRef(request)
-  useEffect(() => { if (request !== first.current) { first.current = request; send.reset() } }, [request]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (request !== first.current) { first.current = request; shownAt.current = Date.now(); send.reset() } }, [request]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Modal title={request ? 'Send for approval' : 'Place order'} onClose={onClose}
+    <Modal title="Review the order" onClose={onClose} dirty={false} wide testid="order-review-window"
       footer={<>
-        <button type="button" className={btn.primary} disabled={send.isPending || blocked || unanswered} onClick={() => send.mutate()} data-testid="review-send">
-          {send.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
-          {request ? 'Send for approval' : `Place ${groups.length} order${groups.length === 1 ? '' : 's'}`}
-        </button>
-        <button type="button" className={btn.outline} onClick={onClose}>Back</button>
+        {send.error && <div className="w-full" data-testid="review-error"><ErrorNote error={send.error} /></div>}
+        {waits && <p className="w-full text-sm text-amber-800" data-testid="review-waits">{waits}</p>}
+        <Btn kind="main" busy={send.isPending} disabled={!!waits || !groups.length} onClick={go} data-testid="review-send">
+          {request ? 'Send for approval' : orderLabel(groups)}
+        </Btn>
+        <Btn onClick={onClose} disabled={send.isPending}>Go back</Btn>
       </>}>
       {switched && (
-        <p className="text-sm rounded-lg bg-blue-50 border border-blue-200 text-blue-900 px-3 py-2" data-testid="review-switched">
-          {overValue ? 'With what is already ordered from them for that day, this is over the value you can place yourself: it goes to a manager for approval.'
-            : order.place_up_to != null ? `This is over the ${money(order.place_up_to)} before VAT you can place yourself: it goes to a manager for approval.`
-              : 'You can\'t place orders yourself: this sends it to a manager for approval.'}
-        </p>
+        <Note tone="info" testid="review-switched">
+          {overValue ? 'With what is already ordered from them for that day, this is over what you can order yourself: it goes to a manager for approval.'
+            : order.place_up_to != null ? `This is over the ${money(order.place_up_to)} before VAT you can order yourself: it goes to a manager for approval.`
+              : 'You can\'t order by yourself: this sends it to a manager for approval.'}
+        </Note>
       )}
       <p className="text-sm text-muted-foreground">
         {request
-          ? 'A manager checks it, can change it, then places it (or sends it back). Pick the day you\'d like each delivery.'
-          : 'One purchase order per supplier. Quantities below a supplier\'s minimum or step are rounded up.'}
+          ? 'A manager checks it and orders it, or sends it back. Pick the day you would like each delivery.'
+          : groups.length === 1 ? 'Check the day and what is on it.' : 'Each supplier gets an order of its own. Check the days and what is on each.'}
       </p>
       {groups.map(g => {
         const s = g.supplier
-        const below = prices && s.min_order && g.totals.subtotal < s.min_order
+        const o = opts[s.id]
+        const short = prices ? shortOf(g) : 0
         const wanted = asked[s.id]?.delivery_date
+        const fitted = g.lines.some(l => l.qty !== l.raw)
         return (
-          <div key={s.id} className="rounded-xl border p-3 space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold flex-1">{s.name}</span>
-              <span className="text-sm text-muted-foreground">{g.lines.length} line{g.lines.length === 1 ? '' : 's'}</span>
-              {prices && <span className="text-sm font-semibold tabular-nums">{money(g.totals.total)}</span>}
-            </div>
-            <ul className="text-xs text-muted-foreground space-y-0.5">
+          <SupplierPart key={s.id} name={s.name} right={<>{count(g.lines.length, 'item')}{prices && <>, <strong>{money(g.totals.total)}</strong> with VAT</>}</>}>
+            <ul className="text-sm divide-y" data-testid="review-lines">
               {g.lines.map(l => (
-                <li key={l.it.item_id}>
-                  {fmtNum(l.qty)} × {l.it.name} <CodeTag code={l.q.supplier_code} /> <span className="opacity-75">({l.q.pack_label})</span>
+                <li key={l.it.item_id} className="flex items-baseline gap-3 py-1.5">
+                  <strong className="w-10 shrink-0 text-right tabular-nums text-base">{fmtNum(l.qty)}</strong>
+                  <span className="flex-1 min-w-0"><span className="font-medium">{l.it.name}</span>, <span className="text-muted-foreground">{packWords(l.q.pack_label)}</span> <CodeTag code={l.q.supplier_code} /></span>
                 </li>
               ))}
             </ul>
-            {below && <p className="text-xs text-amber-800 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />Below their minimum order of {money(s.min_order)}</p>}
-            <div className="flex flex-wrap items-start gap-2">
-              <span className="text-sm h-12 inline-flex items-center">{request ? 'Wanted' : 'Delivery'}</span>
-              <div className="flex-1 min-w-[200px]">
-                <DeliveryDayPicker value={opts[s.id].delivery_date} min={order.today} choices={deliveryDateChoices(s)}
-                  onChange={d => {
-                    set(s.id, 'delivery_date', d)
-                    setAgreed(a => ({ ...a, [s.id]: null }))
-                    setExisting(x => ({ ...x, [s.id]: undefined }))
-                  }} label={`Delivery date for ${s.name}`} />
-              </div>
-            </div>
-            {!request && order.status === 'requested' && wanted && wanted !== opts[s.id].delivery_date && (
+            {fitted && <p className="text-[13px] text-muted-foreground">Amounts below their minimum, or not in their steps, are rounded up.</p>}
+            {short > 0 && <p className="text-sm text-amber-800 flex items-start gap-1.5" data-testid="review-short"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />{money(short)} under their minimum order of {money(s.min_order)} before VAT. They may not deliver it.</p>}
+            <Field label={request ? 'Delivery wanted' : 'Delivery day'} group>
+              <DeliveryDayPicker value={o.delivery_date} min={order.today} choices={deliveryDateChoices(s)}
+                onChange={d => setDay(s.id, { delivery_date: d, agreed: null, existing: undefined })} label={`Delivery date for ${s.name}`} />
+            </Field>
+            {!request && order.status === 'requested' && wanted && wanted !== o.delivery_date && (
               <p className="text-sm text-amber-900" data-testid="review-asked">
-                The restaurant asked for {fmtDate(wanted)}.{order.suggested_for?.[s.id] === opts[s.id].delivery_date ? ' This is the day you suggested for.' : ''}
+                {fmtDate(wanted)} was asked for.{suggestedFor(s.id) === o.delivery_date ? ' This is the day you suggested for.' : ''}
               </p>
             )}
-            {order.suggested_for?.[s.id] && order.suggested_for[s.id] !== opts[s.id].delivery_date && (
+            {suggestedFor(s.id) && suggestedFor(s.id) !== o.delivery_date && (
               <p className="text-sm text-amber-900" data-testid="review-suggested-day">
-                Quantities were suggested for {fmtDate(order.suggested_for[s.id])}. Go back and suggest again for {fmtDate(opts[s.id].delivery_date)}, or check them.
+                The amounts were suggested for {fmtDate(suggestedFor(s.id))}. Go back and suggest again for {fmtDate(o.delivery_date)}, or check them.
               </p>
             )}
-            <DayCheck supplier={s} date={opts[s.id].delivery_date} now={now} asking={request}
-              agreed={agreed[s.id]} onAgree={v => setAgreed(a => ({ ...a, [s.id]: v }))} />
-            <StockNote date={opts[s.id].delivery_date} supplierName={s.name} testId="review-stock"
+            <DayCheck supplier={s} date={o.delivery_date} now={now} asking={request}
+              agreed={o.agreed} onAgree={v => setDay(s.id, { agreed: v }, v?.with)} />
+            <StockNote date={o.delivery_date} supplierName={s.name} testId="review-stock"
               lines={g.lines.map(l => ({ key: l.it.item_id, name: l.it.name, quote: l.q }))} />
             <DeliveryDetails supplier={s} />
-            {similarOrders(g.lines.map(l => ({ item_id: l.it.item_id, base: l.qty * l.q.pack_base_qty })), order.coming_pos, { supplier_id: s.id, date: opts[s.id].delivery_date }).map(p => (
+            {similarOrders(g.lines.map(l => ({ item_id: l.it.item_id, base: l.qty * l.q.pack_base_qty })), order.coming_pos, { supplier_id: s.id, date: o.delivery_date }).map(p => (
               <p key={p.id} className="flex items-start gap-1.5 text-sm text-amber-900" data-testid="review-similar">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>Already ordered? {poNumberLabel(p.number)} from {p.supplier_name} for {fmtDate(p.delivery_date)} has {p.same} of the same {p.of === 1 ? 'item' : `${p.of} items`} in about the same amounts.</span>
+                <span>Already ordered? {orderNo(p.number)} from {p.supplier_name} for {fmtDate(p.delivery_date)} has {p.same} of the same {p.of === 1 ? 'item' : `${p.of} items`} in about the same amounts.</span>
               </p>
             ))}
             {openFor(s.id) && (
-              <OpenPoChoice po={openFor(s.id)} supplier={s} asking={request} value={existing[s.id]}
-                onChange={v => setExisting(x => ({ ...x, [s.id]: v }))} />
+              <OpenPoChoice po={openFor(s.id)} supplier={s} asking={request} value={o.existing}
+                onChange={v => setDay(s.id, { existing: v })} />
             )}
-            {!request && <p className="text-xs text-muted-foreground">{sendHint(s)}</p>}
             <Field label="Note for the supplier (optional)">
-              <textarea className={cn(inputCls, 'min-h-[48px]')} rows={2} value={opts[s.id].notes} data-testid="review-note"
-                onChange={e => set(s.id, 'notes', e.target.value)} placeholder="e.g. Ring the bell at the back door" />
+              <textarea className={cn(inputCls, 'h-auto py-2')} rows={2} value={o.notes} data-testid="review-note"
+                onChange={e => setNotes(s.id, e.target.value, true)} placeholder="For example: ring the bell at the back door" />
             </Field>
-            {s.driver_instructions && opts[s.id].notes !== s.driver_instructions && (
-              <button type="button" className="text-xs underline text-muted-foreground min-h-[48px] touch-manipulation" data-testid="review-note-reset"
-                onClick={() => set(s.id, 'notes', s.driver_instructions)}>
-                Use the driver instructions again
-              </button>
+            {s.driver_instructions && o.notes !== s.driver_instructions && (
+              <Btn kind="quiet" className="h-12" data-testid="review-note-reset" onClick={() => setNotes(s.id, s.driver_instructions)}>Use the driver instructions again</Btn>
             )}
-          </div>
+            {!request && <p className="text-sm text-muted-foreground" data-testid="review-goes">{sendHint(s)}</p>}
+          </SupplierPart>
         )
       })}
       {request && (
         <Field label="Note for the manager (optional)">
-          <textarea className={cn(inputCls, 'min-h-[72px]')} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Busy weekend coming" />
+          <textarea className={cn(inputCls, 'h-auto py-2')} rows={3} value={note} onChange={e => { const v = e.target.value; onAnswers(x => ({ ...x, note: v, typed: true })) }} placeholder="For example: busy weekend coming" data-testid="review-manager-note" />
         </Field>
       )}
-      <ErrorNote error={send.error} />
     </Modal>
   )
 }
@@ -326,7 +359,12 @@ export function SplitRequestModal({ order, groups, onClose, onSplit }) {
   // Both parts of a line must stay orderable: a minimum of 20 doesn't split 10 + 10.
   const splitIssue = l => splitProblem(l.raw, moved(l), l.q)
   const badSplit = groups.some(g => g.lines.some(splitIssue))
-  const badDay = moving.some(g => dayBlocked(g.supplier, days[g.supplier.id], now, agreed[g.supplier.id]))
+  const badDay = moving.filter(g => dayBlocked(g.supplier, days[g.supplier.id], now, agreed[g.supplier.id]))
+  const waits = everything ? 'That moves the whole order. Pick another delivery day when you order it instead.'
+    : !moving.length ? 'Say what moves first.'
+      : badSplit ? 'An amount can\'t be split like that: see beside it.'
+        : sameDay.length ? 'Pick another day than this order\'s.'
+          : reviewWaits({ blocked: badDay.map(g => g.supplier.name) })
   const split = useMutation({
     mutationFn: () => api.post(`/purchasing/orders/${order.id}/split`, {
       lines: groups.flatMap(g => g.lines.filter(l => moved(l) > 0).map(l => ({ item_id: l.it.item_id, qty: moved(l) }))),
@@ -338,49 +376,47 @@ export function SplitRequestModal({ order, groups, onClose, onSplit }) {
     onSuccess: res => onSplit(res, [...new Set(moving.map(g => days[g.supplier.id]))].sort()),
   })
   return (
-    <Modal title="Split for another day" onClose={onClose}
+    <Modal title="Split for another day" onClose={onClose} wide dirty={moving.length > 0} testid="order-split-window"
       footer={<>
-        <button type="button" className={btn.primary} disabled={split.isPending || !moving.length || everything || sameDay.length > 0 || badSplit || badDay}
-          onClick={() => split.mutate()} data-testid="split-order-go">
-          {split.isPending && <Loader2 className="w-4 h-4 animate-spin" />}<Scissors className="w-4 h-4" />Split into two orders
-        </button>
-        <button type="button" className={btn.outline} onClick={onClose}>Back</button>
+        {split.error && <div className="w-full"><ErrorNote error={split.error} /></div>}
+        {waits && <p className="w-full text-sm text-amber-800" data-testid="split-waits">{waits}</p>}
+        <Btn kind="main" busy={split.isPending} disabled={!!waits} onClick={() => split.mutate()} data-testid="split-order-go"><Scissors className="w-4 h-4" />Split into two orders</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
       </>}>
       <p className="text-sm text-muted-foreground">
-        Pick what moves to a second order for another day. Both wait for approval and are placed one by one.
+        Say what moves to a second order for another day. Both wait for approval, and are ordered one by one.
       </p>
       {groups.map(g => {
         const s = g.supplier
         const first = firstDay(s)
         const isMoving = moving.includes(g)
         return (
-          <div key={s.id} className="rounded-xl border p-3 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold flex-1">{s.name}</span>
-              <span className="text-xs text-muted-foreground">This order: {fmtDate(first)}</span>
+          <SupplierPart key={s.id} name={s.name} right={`This order is for ${fmtDate(first)}`}>
+            <div className="divide-y">
+              {g.lines.map(l => (
+                <div key={l.it.item_id} className="flex flex-wrap items-center gap-2 py-2">
+                  <span className="flex-1 min-w-[160px] text-sm">
+                    <span className="font-medium">{l.it.name}</span> <span className="text-muted-foreground">{fmtNum(l.raw)} × {packWords(l.q.pack_label)}</span>
+                    {splitIssue(l) && <span className="block text-red-700" data-testid="split-qty-problem">{splitIssue(l)}</span>}
+                    {outOfStock(l.q, first) && <span className="block mt-0.5"><StockBadge quote={l.q} date={first} /></span>}
+                  </span>
+                  <span className="text-sm text-muted-foreground">Move</span>
+                  <QtyStepper value={moved(l)} step={l.q.order_multiple || 1} max={l.raw} label={l.it.name}
+                    onChange={v => setMove(m => ({ ...m, [l.it.item_id]: Math.min(v, l.raw) }))} />
+                  <Btn className="h-12 min-w-[4.5rem]" onClick={() => setMove(m => ({ ...m, [l.it.item_id]: moved(l) >= l.raw ? 0 : l.raw }))}>
+                    {moved(l) >= l.raw ? 'None' : 'All'}
+                  </Btn>
+                </div>
+              ))}
             </div>
-            {g.lines.map(l => (
-              <div key={l.it.item_id} className="flex flex-wrap items-center gap-2">
-                <span className="flex-1 min-w-[140px] text-sm">
-                  {l.it.name} <CodeTag code={l.q.supplier_code} /> <span className="text-muted-foreground">({fmtNum(l.raw)} {(l.q.pack_name || 'pack').toLowerCase()})</span>
-                  {splitIssue(l) && <span className="block text-xs text-red-700" data-testid="split-qty-problem">{splitIssue(l)}</span>}
-                  {outOfStock(l.q, first) && <span className="block mt-0.5"><StockBadge quote={l.q} date={first} /></span>}
-                </span>
-                <span className="text-xs text-muted-foreground">Move</span>
-                <QtyStepper value={moved(l)} step={l.q.order_multiple || 1} max={l.raw} label={l.it.name}
-                  onChange={v => setMove(m => ({ ...m, [l.it.item_id]: Math.min(v, l.raw) }))} />
-                <button type="button" className={btn.ghost} onClick={() => setMove(m => ({ ...m, [l.it.item_id]: moved(l) >= l.raw ? 0 : l.raw }))}>
-                  {moved(l) >= l.raw ? 'None' : 'All'}
-                </button>
-              </div>
-            ))}
             {isMoving && (
-              <div className="border-t pt-2 space-y-1">
-                <p className="text-sm font-medium">Second order from {s.name}</p>
-                <DeliveryDayPicker value={days[s.id]} min={order.today} choices={deliveryDateChoices(s, 8)} exclude={first}
-                  onChange={d => { setDays(x => ({ ...x, [s.id]: d })); setAgreed(a => ({ ...a, [s.id]: null })) }} label={`Second delivery date for ${s.name}`} />
+              <div className="border-t pt-3 space-y-2">
+                <Field label={`The second order from ${s.name} is for`} group>
+                  <DeliveryDayPicker value={days[s.id]} min={order.today} choices={deliveryDateChoices(s, 8)} exclude={first}
+                    onChange={d => { setDays(x => ({ ...x, [s.id]: d })); setAgreed(a => ({ ...a, [s.id]: null })) }} label={`Second delivery date for ${s.name}`} />
+                </Field>
                 {days[s.id] === first
-                  ? <p className="text-xs text-amber-800">Pick another day than this order's.</p>
+                  ? <p className="text-sm text-amber-800">Pick another day than this order&apos;s.</p>
                   : <DayCheck supplier={s} date={days[s.id]} now={now} agreed={agreed[s.id]} onAgree={v => setAgreed(a => ({ ...a, [s.id]: v }))} />}
                 {days[s.id] !== first && (
                   <StockNote date={days[s.id]} supplierName={s.name} hint={false} testId="split-stock"
@@ -388,11 +424,9 @@ export function SplitRequestModal({ order, groups, onClose, onSplit }) {
                 )}
               </div>
             )}
-          </div>
+          </SupplierPart>
         )
       })}
-      {everything && <p className="text-sm text-amber-800">That moves the whole order: change the delivery days when you place it instead.</p>}
-      <ErrorNote error={split.error} />
     </Modal>
   )
 }
@@ -402,77 +436,59 @@ export function SendBackModal({ order, onClose, onDone }) {
   const [note, setNote] = useState('')
   const send = useMutation({ mutationFn: () => api.post(`/purchasing/orders/${order.id}/return`, { note }), onSuccess: onDone })
   return (
-    <Modal title="Send back" onClose={onClose}
+    <Modal title="Send it back" onClose={onClose} dirty={!!note.trim()} testid="order-send-back-window"
       footer={<>
-        <button type="button" className={btn.primary} disabled={send.isPending || !note.trim()} onClick={() => send.mutate()}>
-          {send.isPending && <Loader2 className="w-4 h-4 animate-spin" />}<Undo2 className="w-4 h-4" />Send back
-        </button>
-        <button type="button" className={btn.outline} onClick={onClose}>Cancel</button>
+        {send.error && <div className="w-full"><ErrorNote error={send.error} /></div>}
+        <Btn kind="main" busy={send.isPending} disabled={!note.trim()} onClick={() => send.mutate()} data-testid="send-back-go"><Undo2 className="w-4 h-4" />Send it back</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
       </>}>
       <p className="text-sm text-muted-foreground">
-        It goes back to {order.requested_by || 'the person who asked'} as a draft to change and send again. Nothing reaches the suppliers.
+        It goes back to {order.requested_by || 'the person who asked'} to change and send again. Nothing reaches the suppliers.
       </p>
-      <Field label="Why it's going back">
-        <textarea className={cn(inputCls, 'min-h-[88px]')} value={note} onChange={e => setNote(e.target.value)}
-          placeholder="e.g. We still have oil: take it off" autoFocus={!IS_TOUCH} />
+      <Field label="Why it is going back">
+        <textarea className={cn(inputCls, 'h-auto py-2')} rows={3} value={note} onChange={e => setNote(e.target.value)}
+          placeholder="For example: we still have oil, take it off" autoFocus={!IS_TOUCH} data-testid="send-back-note" />
       </Field>
-      <ErrorNote error={send.error} />
     </Modal>
   )
 }
 
-function sendHint(s) {
-  if (s.send_method === 'email') return s.email ? `Emailed to ${s.email}` : 'No email address: send it yourself'
-  if (s.send_method === 'print') return 'You print it'
-  if (s.send_method === 'excel') return 'You send the Excel file'
-  return 'You send the PDF'
-}
-
-/** An order just placed: its card and how its email is going, kept up to date together. */
-function PlacedPo({ po, prices, queued, onOpen }) {
+/** What was just ordered: an order for each supplier, what its email is doing, and what each still needs from the person. */
+export function PlacedView({ result, prices, phone, embedded = false, onDone, onOpenPo }) {
   const api = useApi()
-  const { data } = useQuery({ queryKey: ['purchase-order', po.id], queryFn: () => api.get(`/purchasing/pos/${po.id}`), refetchInterval: whileEmailing, enabled: queued, staleTime: 0 })
-  return (
-    <>
-      <PoCard po={data ? { ...po, status: data.status, email_status: data.email?.status ?? null, send_error: data.send_error } : po} prices={prices} onOpen={onOpen} />
-      {queued && data && <EmailState po={data} />}
-    </>
-  )
-}
-
-export function PlacedView({ result, prices, phone, onDone, onOpenPo }) {
   // Lines added to an order already open for the same day (migration 233)
-  // are on that purchase order, not a new one.
+  // are on that order, not a new one.
   const addedTo = new Set(result.added_to || [])
-  const fresh = result.purchase_orders.filter(p => !addedTo.has(p.id)).length
-  const words = [
-    fresh && `${fresh} new purchase order${fresh === 1 ? '' : 's'}`,
-    addedTo.size && `added to ${addedTo.size} already open`,
-  ].filter(Boolean).join(', ')
+  const of = id => result.results.find(x => x.id === id) || {}
+  const queued = result.purchase_orders.filter(p => of(p.id).queued)
+  const reads = useQueries({
+    queries: queued.map(p => ({ queryKey: ['purchase-order', p.id], queryFn: () => api.get(`/purchasing/pos/${p.id}`), refetchInterval: whileEmailing, staleTime: 0 })),
+  })
+  const now = Object.fromEntries(queued.map((p, i) => [p.id, reads[i].data]).filter(([, d]) => d))
+  const says = placedSays(result, now)
   return (
-    <div className={cn('space-y-4', phone ? 'p-3' : 'p-4 max-w-3xl mx-auto')}>
-      <div className="rounded-xl border bg-background p-5 text-center space-y-1">
-        <PackageCheck className="w-8 h-8 mx-auto text-green-600" />
-        <p className="font-semibold">Order placed</p>
-        <p className="text-sm text-muted-foreground" data-testid="placed-summary">{words.charAt(0).toUpperCase() + words.slice(1)}</p>
-      </div>
+    <div className={cn('space-y-4 max-w-3xl', phone && 'p-3')} data-testid="order-placed">
+      <OrdersHead title="Ordered" says={<span data-testid="placed-summary">{says}</span>} />
+      {embedded && <Note tone="done" className="flex items-start gap-2"><PackageCheck className="w-5 h-5 shrink-0" /><span className="font-medium" data-testid="placed-summary">Ordered. {says}</span></Note>}
       {result.purchase_orders.map(p => {
-        const r = result.results.find(x => x.id === p.id) || {}
+        const r = of(p.id)
+        const d = now[p.id]
         return (
           <div key={p.id} className="space-y-1">
-            <PlacedPo po={p} prices={prices} queued={!!r.queued} onOpen={() => onOpenPo(p.id)} />
+            <PoCard po={d ? { ...p, status: d.status, email_status: d.email?.status ?? null, send_error: d.send_error } : p} prices={prices} onOpen={() => onOpenPo(p.id)} />
+            {d && <EmailState po={d} />}
             {addedTo.has(p.id) && (
-              <p className="text-xs text-blue-900 px-1" data-testid="placed-added">
-                Added to {poNumberLabel(p.number)}, already open for {fmtDate(p.delivery_date)}.
+              <p className="text-sm text-sky-900 px-1" data-testid="placed-added">
+                Added to {orderNoIn(p.number)}, already open for {fmtDate(p.delivery_date)}.
               </p>
             )}
-            {r.error && <p className="text-sm text-red-700 px-1">Not emailed: {r.error}. Open it to try again or send it another way.</p>}
+            {r.error && <p className="text-sm text-red-700 px-1" role="alert">Not emailed: {r.error}. Open it to send it another way.</p>}
             {!r.queued && !r.error && p.status === 'to_send' && <p className="text-sm text-amber-800 px-1">Open it to print or download it, then mark it as sent.</p>}
-            {r.below_minimum && <p className="text-sm text-amber-800 px-1">Below the supplier's minimum order.</p>}
+            {r.below_minimum && <p className="text-sm text-amber-800 px-1">It is under the supplier&apos;s minimum order.</p>}
           </div>
         )
       })}
-      <button type="button" className={cn(btn.primary, 'w-full')} onClick={onDone}>See deliveries</button>
+      <Btn kind="main" onClick={onDone} data-testid="placed-done">{embedded ? 'Done' : 'Go to Deliveries'}</Btn>
     </div>
   )
 }

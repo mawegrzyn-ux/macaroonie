@@ -1,164 +1,222 @@
 // src/components/purchasing/deliveries.jsx
 //
-// The Deliveries tab: orders to send, on their way, late and booked in.
+// The Deliveries tab: what is due today and what is late, to book in; the orders
+// still to send; what is on its way; and, behind one tap, the past. A search finds an
+// order in any state. A delivery started here and not saved (receiveKeep.js) comes
+// first, to carry on. Book in without an order (Settings say who may) starts from the
+// supplier; while it is being filled in the tab is that form (?new=<supplier>).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Search, AlertTriangle, ChevronRight, X, PackagePlus } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight, PackageCheck, PackagePlus, Truck } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { inputCls, ErrorNote, Segmented } from '@/components/staff/shared'
-import { PoStatusBadge, btn, money, fmtDate } from '@/components/purchasing/shared'
-import { poNumberLabel, nowAt, deadlinePassed } from '@shared/procurement.js'
-import { NoOrderSupplierModal, noOrderPo } from '@/components/purchasing/noOrder'
+import { useVenues } from '@/components/staff/shared'
+import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, Section } from '@/components/kit'
+import { PoStatusBadge, money, useOpenOrders } from '@/components/purchasing/shared'
+import { nowAt } from '@shared/procurement.js'
+import { NoOrderSupplierModal, PurchasingSettingsButton, noOrderPo } from './noOrder'
 import { EMAIL_MOVING } from './orderEmail'
+import { OrdersHead } from './head'
 import { ReceiveForm, NoOrderBadge } from './receive'
+import { FindBox, Spinner } from './deliveryParts'
+import { cardWords, deliveriesSays, deliveryGroups, nearTime, poLateness, when } from './deliveryWords'
+import { dropKept, keptNew, readKept } from './receiveKeep'
 
-export const when = t => (t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '')
-
-// ── Deliveries tab ──────────────────────────────────────────────
+export { when }
 
 /**
- * A purchase order running late at the venue's time: one still in To send
- * once the supplier's cutoff for its day has passed ('send'), or one sent
- * whose delivery day has gone without being booked in ('book_in'). Null
- * otherwise. The same rules as Today's purchasing tasks.
+ * One order in a list: whose, its state, and what needs doing. `action`: a button beside it; `said`: the list's
+ * title says its state, so the row doesn't.
  */
-function poLateness(po, now = nowAt(po.venue_timezone || po.timezone)) {
-  if (po.status === 'to_send' && deadlinePassed(po, po.delivery_date, now)) return 'send'
-  if (po.status === 'sent' && po.delivery_date < now.date) return 'book_in'
-  return null
-}
-
-export function PoCard({ po, prices, onOpen }) {
-  const late = poLateness(po)
+export function PoCard({ po, prices, onOpen, action, said = false }) {
+  const now = nowAt(po.venue_timezone || po.timezone)
+  const late = poLateness(po, now)
   return (
-    <button type="button" onClick={onOpen} data-testid="po-card" data-late={late || undefined}
-      className="w-full text-left rounded-xl border bg-background p-3 hover:shadow-sm touch-manipulation flex items-center gap-3 min-h-[64px]">
-      <span className="flex-1 min-w-0">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-semibold truncate">{po.supplier_name}</span>
-          <PoStatusBadge status={po.status} />
-          {late === 'send' && <span className="text-[13px] px-1.5 py-0.5 rounded bg-red-100 text-red-900">Past their cutoff</span>}
-          {late === 'book_in' && <span className="text-[13px] px-1.5 py-0.5 rounded bg-red-100 text-red-900">Not booked in</span>}
-          {po.amended_at && po.status === 'to_send' && <span className="text-[13px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-900">Changed</span>}
-          {po.split_from && <span className="text-[13px] px-1.5 py-0.5 rounded bg-muted">Split</span>}
-          {po.no_order && <NoOrderBadge />}
-          {EMAIL_MOVING.includes(po.email_status) && <span className="text-[13px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-900" data-testid="po-card-emailing">Emailing</span>}
-          {po.email_status === 'late' && <span className="text-[13px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">Email not gone yet</span>}
-          {['failed', 'unsure'].includes(po.email_status) && po.send_error && (
-            <span className="text-[13px] px-1.5 py-0.5 rounded bg-red-100 text-red-900 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />{po.email_status === 'failed' ? 'Not emailed' : 'Check the email went'}</span>
-          )}
+    <div className={cn('flex items-center hover:bg-muted office:hover:bg-accent', !said && 'rounded-xl border bg-background')} data-testid="po-card" data-late={late || undefined}>
+      {/* kit-ok: the whole row is one tap target */}
+      <button type="button" onClick={onOpen} data-testid="po-card-open" className="flex-1 min-w-0 text-left pl-4 pr-3 py-3 min-h-[64px] flex items-center gap-3 touch-manipulation">
+        <span className="flex-1 min-w-0">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-base font-semibold break-words">{po.supplier_name}</span>
+            {!said && <PoStatusBadge status={po.status} />}
+            {late === 'send' && <Chip tone="late">Past their cut-off</Chip>}
+            {late === 'book_in' && !said && <Chip tone="late">Not booked in</Chip>}
+            {po.amended_at && po.status === 'to_send' && <Chip tone="due">Changed</Chip>}
+            {po.split_from && <Chip>Split</Chip>}
+            {po.no_order && <NoOrderBadge />}
+            {EMAIL_MOVING.includes(po.email_status) && <Chip tone="info" testid="po-card-emailing">Emailing</Chip>}
+            {po.email_status === 'late' && <Chip tone="due">Email not gone yet</Chip>}
+            {['failed', 'unsure'].includes(po.email_status) && po.send_error && (
+              <Chip tone="late"><AlertTriangle className="w-3.5 h-3.5 mr-1" />{po.email_status === 'failed' ? 'Not emailed' : 'Check the email went'}</Chip>
+            )}
+          </span>
+          <span className="block text-sm text-muted-foreground">{cardWords(po, now, prices ? money : null)}</span>
+          {po.supplier_ref && <span className="block text-[13px] text-muted-foreground break-words" data-testid="po-card-ref">Their reference {po.supplier_ref}</span>}
         </span>
-        <span className="block text-sm text-muted-foreground">
-          {poNumberLabel(po.number)} · {fmtDate(po.delivery_date)} · {po.line_count} line{po.line_count === 1 ? '' : 's'}
-          {prices && po.total != null && <> · {money(po.total)}</>}
-        </span>
-        {po.supplier_ref && <span className="block text-xs text-muted-foreground truncate" data-testid="po-card-ref">Their ref {po.supplier_ref}</span>}
-      </span>
-      <ChevronRight className="w-4 h-4 text-muted-foreground" />
-    </button>
+        {!action && <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
+      </button>
+      {action && <div className="pr-3 sm:pr-4 shrink-0">{action}</div>}
+    </div>
   )
 }
 
-export function Deliveries({ venueId, meta, onOpen }) {
+/** Orders of one kind. mixed: their states differ, so each row says its own. */
+function Orders({ title, hint, pos, total = pos.length, prices, onOpen, action, mixed = false, testid }) {
+  if (!pos.length) return null
+  return (
+    <Section title={title + ' (' + total + ')'} hint={hint} bodyClass={mixed ? 'p-3 space-y-2' : 'p-0'} testid={testid}>
+      <div className={mixed ? 'space-y-2' : 'divide-y'}>
+        {pos.map(p => <PoCard key={p.id} po={p} prices={prices} said={!mixed} onOpen={() => onOpen(p.id)} action={action?.(p)} />)}
+      </div>
+    </Section>
+  )
+}
+
+const PAST_AT_ONCE = 20
+
+export function Deliveries({ venueId, meta, onOpen, onOrder, phone = false }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [showDone, setShowDone] = useState(false)
-  // A delivery without an order (migration 238): 'pick' while choosing the
-  // supplier, then the purchase order the form works on until it's saved.
-  const [noOrder, setNoOrder] = useState(null)
-  // Find an order by the supplier's reference or our PO number, whatever
-  // its state.
+  const [params, setParams] = useSearchParams()
+  const newFor = params.get('new')
+  const { data: venues = [] } = useVenues()
+  const zone = venues.find(v => v.id === venueId)?.timezone
+  const [past, setPast] = useState(false)
+  const [shown, setShown] = useState(PAST_AT_ONCE)
+  const [picking, setPicking] = useState(false)
+  const [supplier, setSupplier] = useState(null)
+  const [kept, setKept] = useState(() => keptNew(venueId))
+  // Find an order by the supplier's reference, our number or a product code, whatever its state.
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
   useEffect(() => {
     const t = setTimeout(() => setQ(search.trim()), 300)
     return () => clearTimeout(t)
   }, [search])
-  const { data: pos = [], isLoading, error } = useQuery({
-    queryKey: ['purchase-orders', venueId, showDone],
-    queryFn: () => api.get(`/purchasing/pos?venue_id=${venueId}&status=${showDone ? 'received,cancelled' : 'to_send,sent'}&limit=200`),
-    enabled: !q,
-    refetchInterval: query => ((query.state.data || []).some(p => EMAIL_MOVING.includes(p.email_status)) ? 3000 : (query.state.data || []).some(p => p.email_status === 'late') ? 15000 : false),
+  const { data: pos, isLoading, error } = useOpenOrders(venueId)
+  const gone = useQuery({
+    queryKey: ['purchase-orders', venueId, true],
+    queryFn: () => api.get(`/purchasing/pos?venue_id=${venueId}&status=received,cancelled&limit=200`), enabled: past && !q,
   })
   const found = useQuery({
     queryKey: ['purchase-orders', venueId, 'search', q],
-    queryFn: () => api.get(`/purchasing/pos?venue_id=${venueId}&q=${encodeURIComponent(q)}&limit=50`),
-    enabled: !!q,
+    queryFn: () => api.get(`/purchasing/pos?venue_id=${venueId}&q=${encodeURIComponent(q)}&limit=50`), enabled: !!q,
   })
-  // The venue's own day, not the browser's (a late night order).
-  const now = nowAt(pos[0]?.venue_timezone)
-  const today = now.date
-  const prices = !!meta?.show_prices
-  const toSend = pos.filter(p => p.status === 'to_send')
-  const sent = pos.filter(p => p.status === 'sent').sort((a, b) => a.delivery_date.localeCompare(b.delivery_date))
-  const due = sent.filter(p => p.delivery_date <= today)
-  const later = sent.filter(p => p.delivery_date > today)
+  // A delivery with no order, opened by its address (the page loaded again): whose it is.
+  const known = supplier?.id === newFor ? supplier : kept.find(k => k.supplier.id === newFor)?.supplier
+  const suppliers = useQuery({
+    queryKey: ['purchasing-venue-suppliers', venueId, 'all'],
+    queryFn: () => api.get(`/purchasing/venues/${venueId}/suppliers?all=1`), enabled: !!newFor && !known,
+  })
+  const from = known || suppliers.data?.find(s => s.id === newFor)
+  // The venue's own day, not the browser's; for the form the day it was when it was opened, past midnight too.
+  const now = nowAt(zone)
+  const showPrices = !!meta?.show_prices
+  const newPo = useMemo(() => (from && venues.length ? noOrderPo({ venueId, supplier: { id: from.id, name: from.name }, showPrices, today: nowAt(zone).date, zone }) : null),
+    [from?.id, from?.name, venueId, showPrices, zone, venues.length > 0])
+  const start = s => { setSupplier({ id: s.id, name: s.name }); setPicking(false); setParams({ tab: 'deliveries', new: s.id }) }
+  const stop = () => { setKept(keptNew(venueId)); setParams({ tab: 'deliveries' }, { replace: true }) }
+
+  if (newFor) {
+    if (!newPo) {
+      return (
+        <>
+          <OrdersHead title="Book in a delivery"><Btn onClick={stop}>All orders</Btn></OrdersHead>
+          {suppliers.error || suppliers.isSuccess ? <ErrorNote error={suppliers.error || new Error('That supplier isn\'t in use any more. Go back and pick another.')} /> : <Spinner />}
+        </>
+      )
+    }
+    return (
+      <ReceiveForm key={newPo.supplier_id} po={newPo} meta={meta} phone={phone} onClose={stop} onSaved={saved => {
+        qc.setQueryData(['purchase-order', saved.id], saved)
+        qc.invalidateQueries({ queryKey: ['purchase-orders'] })
+        qc.invalidateQueries({ queryKey: ['fs-deliveries'] })
+        setParams({ po: saved.id }, { replace: true })
+      }} />
+    )
+  }
+
+  const may = !!meta?.can_order || !!meta?.can_approve
+  const groups = pos ? deliveryGroups(pos, now) : null
+  const waiting = groups ? groups.today.length + groups.late.length : 0
+  const book = po => may && (
+    <Btn kind={waiting === 1 ? 'main' : 'next'} className="px-3 sm:px-4" onClick={() => onOpen(po.id, { book: '1' })} data-testid="po-card-book">
+      <PackageCheck className="w-4 h-4" />{readKept(po.id) ? 'Carry on' : 'Book it in'}
+    </Btn>
+  )
+  const noOrder = meta?.can_receive_without_order && (
+    <Btn onClick={() => setPicking(true)} data-testid="no-order-start" className={cn(phone && 'w-full')}><PackagePlus className="w-4 h-4" />Book in without an order</Btn>
+  )
+  const lists = { prices: showPrices, onOpen }
   return (
-    <div className="space-y-4">
-      {meta?.can_receive_without_order && (
-        <button type="button" className={cn(btn.outline, 'w-full sm:w-auto')} onClick={() => setNoOrder('pick')} data-testid="no-order-start">
-          <PackagePlus className="w-4 h-4" />Book in without an order
-        </button>
+    <div className="space-y-4" data-testid="deliveries-tab">
+      <OrdersHead says={deliveriesSays(groups, now)}>
+        {!phone && <><PurchasingSettingsButton meta={meta} />{noOrder}</>}
+      </OrdersHead>
+      {picking && <NoOrderSupplierModal venueId={venueId} onClose={() => setPicking(false)} onPick={start} />}
+      {kept.length > 0 && meta?.can_receive_without_order && (
+        <Section title="Not saved yet" hint="Started on this device, and still here." bodyClass="p-0" testid="no-order-kept">
+          <div className="divide-y">
+            {kept.map(k => (
+              <div key={k.key} className="px-4 py-3 flex flex-wrap items-center gap-2">
+                <span className="flex-1 min-w-[12rem]">
+                  <span className="block text-base font-semibold">{k.supplier.name}</span>
+                  <span className="block text-sm text-muted-foreground">A delivery with no order, last typed in {nearTime(k.at, now, zone)}</span>
+                </span>
+                <Btn kind="next" onClick={() => start(k.supplier)} data-testid="no-order-carry-on">Carry on</Btn>
+                <ConfirmDelete text="Throw away" label="Throw away" confirmLabel="Yes, throw it away" onConfirm={() => { dropKept(k.key); setKept(keptNew(venueId)) }} />
+              </div>
+            ))}
+          </div>
+        </Section>
       )}
-      {noOrder === 'pick' && (
-        <NoOrderSupplierModal venueId={venueId} onClose={() => setNoOrder(null)}
-          onPick={sup => setNoOrder(noOrderPo({ venueId, supplier: sup, showPrices: meta?.show_prices, today }))} />
-      )}
-      {noOrder && noOrder !== 'pick' && (
-        <ReceiveForm po={noOrder} meta={meta} onClose={() => setNoOrder(null)} onSaved={saved => {
-          qc.setQueryData(['purchase-order', saved.id], saved)
-          qc.invalidateQueries({ queryKey: ['purchase-orders'] })
-          qc.invalidateQueries({ queryKey: ['fs-deliveries'] })
-          setNoOrder(null)
-          onOpen(saved.id)
-        }} />
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        {!q && (
-          <Segmented value={showDone ? 'done' : 'open'} onChange={v => setShowDone(v === 'done')}
-            options={[{ value: 'open', label: 'Open' }, { value: 'done', label: 'Received & cancelled' }]} />
-        )}
-        <label className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input className={cn(inputCls, 'pl-9 pr-10')} value={search} onChange={e => setSearch(e.target.value)} data-testid="po-search"
-            placeholder="Their reference, PO number or a product code" aria-label="Find an order by their reference, PO number or a product code" />
-          {search && (
-            <button type="button" onClick={() => setSearch('')} aria-label="Clear the search"
-              className="absolute right-0 top-0 w-12 h-12 flex items-center justify-center text-muted-foreground touch-manipulation">
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </label>
+      <div className="max-w-md">
+        <FindBox value={search} onChange={setSearch} testid="po-search" placeholder="Find an order" label="Find an order by its number, their reference or a product code" />
+        {search.trim() !== '' && <p className="text-[13px] text-muted-foreground mt-1">By its number, the supplier&apos;s reference or a whole product code.</p>}
       </div>
       <ErrorNote error={q ? found.error : error} />
       {q ? (
-        found.isLoading ? <Loader2 className="w-5 h-5 animate-spin mx-auto my-10 text-muted-foreground" />
-          : <Section title="Found" pos={found.data || []} prices={prices} onOpen={onOpen} empty={`No order with "${q}" as their reference or our PO number.`} />
-      ) : isLoading ? <Loader2 className="w-5 h-5 animate-spin mx-auto my-10 text-muted-foreground" /> : showDone ? (
-        <Section title="Received and cancelled" pos={[...pos].sort((a, b) => b.delivery_date.localeCompare(a.delivery_date))} prices={prices} onOpen={onOpen} empty="Nothing yet." />
+        found.isLoading ? <Spinner /> : found.data && (found.data.length
+          ? <Orders title="Found" pos={found.data} mixed {...lists} />
+          : <p className="text-sm">No order has the number, reference or product code &quot;{q}&quot;.</p>)
       ) : (
         <>
-          {!pos.length && <p className="text-sm text-muted-foreground text-center py-8">No open orders. Place one from the Order tab.</p>}
-          {toSend.length > 0 && <Section title="To send" hint="Placed but not with the supplier yet" pos={toSend} prices={prices} onOpen={onOpen} />}
-          {due.length > 0 && <Section title="Due today or overdue" hint="Book them in when they arrive. Not booked in after their day: check whether it came" pos={due} prices={prices} onOpen={onOpen} />}
-          {later.length > 0 && <Section title="Coming up" pos={later} prices={prices} onOpen={onOpen} />}
+          {isLoading && <Spinner />}
+          {pos && !pos.length && (
+            <EmptyPage icon={Truck} title="Nothing to book in" text="Orders you send show here, ready to book in when they arrive.">
+              {onOrder && <Btn kind="main" onClick={onOrder}>Start an order</Btn>}
+            </EmptyPage>
+          )}
+          {groups && (
+            <>
+              <Orders title="Due today" pos={groups.today} action={book} testid="pos-today" {...lists} />
+              <Orders title="Late" hint="Their day has gone and nobody booked them in. Did they come?" pos={groups.late} action={book} testid="pos-late" {...lists} />
+            </>
+          )}
+          {phone && noOrder}
+          {groups && (
+            <>
+              <Orders title="To send" hint="The supplier doesn't have these yet." pos={groups.toSend} testid="pos-to-send" {...lists} />
+              <Orders title="On their way" pos={groups.coming} testid="pos-coming" {...lists} />
+              <div className="space-y-3">
+                <Btn kind="quiet" className="-ml-3" aria-expanded={past} onClick={() => setPast(!past)} data-testid="pos-past">
+                  Past orders<ChevronDown className={cn('w-4 h-4 transition-transform', past && 'rotate-180')} />
+                </Btn>
+                {past && (gone.isLoading ? <Spinner /> : (
+                  <>
+                    <ErrorNote error={gone.error} />
+                    {gone.data && !gone.data.length && <p className="text-sm text-muted-foreground">Nothing has been booked in or cancelled yet.</p>}
+                    <Orders title="Booked in and cancelled" pos={(gone.data || []).slice(0, shown)} total={gone.data?.length} mixed {...lists} />
+                    {gone.data?.length > shown && <Btn onClick={() => setShown(n => n + PAST_AT_ONCE)}>Show {Math.min(PAST_AT_ONCE, gone.data.length - shown)} more</Btn>}
+                  </>
+                ))}
+              </div>
+            </>
+          )}
         </>
       )}
     </div>
-  )
-}
-
-function Section({ title, hint, pos, prices, onOpen, empty }) {
-  return (
-    <section className="space-y-2">
-      <div>
-        <h3 className="text-sm font-semibold">{title} <span className="text-muted-foreground font-normal">({pos.length})</span></h3>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      {!pos.length && empty && <p className="text-sm text-muted-foreground">{empty}</p>}
-      {pos.map(p => <PoCard key={p.id} po={p} prices={prices} onOpen={() => onOpen(p.id)} />)}
-    </section>
   )
 }

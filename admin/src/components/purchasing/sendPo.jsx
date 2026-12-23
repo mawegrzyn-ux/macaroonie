@@ -1,26 +1,31 @@
 // src/components/purchasing/sendPo.jsx
 //
-// Ways an order reaches its supplier: the quick order codes, the lines to copy into a
-// checkout, and saying it was sent.
+// Ways an order reaches its supplier besides our email: the window to send it another
+// way (paper, PDF, Excel, their website with the lines and codes to copy, the phone)
+// that ends in Mark as sent; the quick order codes; the delivery details to copy.
 
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Loader2, FileSpreadsheet, Check, Copy } from 'lucide-react'
+import { Check, Copy, ExternalLink, FileSpreadsheet, FileText, Phone, Printer } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
-import { Modal, Field, inputCls, ErrorNote, Segmented } from '@/components/staff/shared'
-import { btn } from '@/components/purchasing/shared'
+import { Btn, DateButton, ErrorNote, Field, IconBtn, Modal, Note, Section, Segmented, btnCls, inputCls } from '@/components/kit'
+import { CodeTag } from '@/components/purchasing/shared'
 import { fmtNum, checkoutText, quickOrder, quickOrderCsv } from '@shared/procurement.js'
+import { webLink } from '@shared/links.js'
+import { RowBtn, Rows } from './deliveryParts'
+import { orderNoIn, packWords } from './deliveryWords'
 
+// label: how it went, said afterwards (an order's history); way: the same as a choice.
 export const SENT_VIA = [
-  { key: 'print', label: 'Printed and handed over' },
-  { key: 'pdf', label: 'Sent the PDF' },
-  { key: 'excel', label: 'Uploaded the Excel file' },
-  { key: 'website', label: 'Ordered on their website or app' },
-  { key: 'phone', label: 'Phoned it in' },
-  { key: 'email', label: 'Emailed it myself' },
-  { key: 'other', label: 'Other' },
+  { key: 'print', label: 'Printed and handed over', way: 'On paper' },
+  { key: 'pdf', label: 'Sent the PDF', way: 'The PDF, sent by you' },
+  { key: 'excel', label: 'Uploaded the Excel file', way: 'The Excel file' },
+  { key: 'website', label: 'Ordered on their website or app', way: 'On their website or app' },
+  { key: 'phone', label: 'Phoned it in', way: 'By phone' },
+  { key: 'email', label: 'Emailed it myself', way: 'By an email of your own' },
+  { key: 'other', label: 'Other', way: 'Another way' },
 ]
 
 /** Copy text to the clipboard, falling back to a selected text box. */
@@ -76,60 +81,57 @@ export function QuickOrderModal({ groups, onCsv, onClose }) {
     } catch (e) { setErr(e) } finally { setBusy(null) }
   }
   return (
-    <Modal title="Codes for quick order" onClose={onClose}
-      footer={<button type="button" className={btn.outline} onClick={onClose}>Done</button>}>
-      <p className="text-sm text-muted-foreground">
-        For a supplier's quick order box: their product codes with how many packs, ready to paste. The CSV file has the same lines for websites that take a file.
+    <Modal title="Codes for quick order" onClose={onClose} dirty={false}
+      footer={<Btn onClick={onClose}>Close</Btn>}>
+      <p className="text-sm">
+        Paste these into the quick order box on their website or app: their product codes with how many packs. The CSV file has the same lines, for a website that takes a file.
       </p>
       <Field label="Put the codes" group>
         <Segmented value={sep} onChange={setSep}
-          options={[{ value: 'comma', label: 'On one line' }, { value: 'line', label: 'One a line' }]} />
+          options={[{ value: 'comma', label: 'On one line' }, { value: 'line', label: 'One on each line' }]} />
       </Field>
       {built.map(g => (
-        <section key={g.key} className="rounded-xl border overflow-hidden" data-testid="quick-order-group">
-          {groups.length > 1 && <div className="section-head px-3 py-2 text-sm font-semibold">{g.name}</div>}
-          <div className="p-3 space-y-2">
+        <Section key={g.key} title={groups.length > 1 ? g.name : null} testid="quick-order-group">
+          <div className="space-y-3">
             {g.coded.length > 0 ? (
               <textarea readOnly value={g.text} aria-label={`Codes for ${g.name}`} data-testid="quick-order-text"
                 rows={sep === 'line' ? Math.min(Math.max(g.coded.length, 2), 8) : 3}
                 onFocus={e => e.target.select()}
                 className={cn(inputCls, 'h-auto py-2 font-mono text-sm resize-none')} />
             ) : (
-              <p className="text-sm text-muted-foreground" data-testid="quick-order-none">
-                None of these lines has {g.name}'s product code yet. Add the codes to their prices on the Inventory page.
+              <p className="text-sm" data-testid="quick-order-none">
+                None of these lines has {g.name}&apos;s product code yet. Add the codes to their prices on the Items and prices page.
               </p>
             )}
             {g.coded.length > 0 && (
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={btn.primary} onClick={() => copy(g)} data-testid="quick-order-copy">
+                <Btn kind={groups.length > 1 ? 'next' : 'main'} onClick={() => copy(g)} data-testid="quick-order-copy">
                   {copied === g.key ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied === g.key ? 'Copied' : 'Copy'}
-                </button>
-                <button type="button" className={btn.outline} disabled={busy === g.key} onClick={() => csv(g)} data-testid="quick-order-csv">
-                  {busy === g.key ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}CSV file
-                </button>
+                </Btn>
+                <Btn busy={busy === g.key} onClick={() => csv(g)} data-testid="quick-order-csv"><FileSpreadsheet className="w-4 h-4" />CSV file</Btn>
               </div>
             )}
             {g.noCode.length > 0 && (
-              <div className="text-sm rounded-lg bg-amber-50 border border-amber-200 px-3 py-2" data-testid="quick-order-no-code">
+              <Note testid="quick-order-no-code">
                 <p className="font-medium">No product code, so add {g.noCode.length === 1 ? 'this' : 'these'} by hand:</p>
                 <ul className="mt-1 space-y-0.5">
-                  {g.noCode.map((l, i) => <li key={i}>{l.name} x {fmtNum(l.qty)}</li>)}
+                  {g.noCode.map((l, i) => <li key={i}>{fmtNum(l.qty)} × {l.name}</li>)}
                 </ul>
-              </div>
+              </Note>
             )}
           </div>
-        </section>
+        </Section>
       ))}
-      {failed && <p className="text-sm text-amber-800">This browser didn't let us copy. Tap the codes, select them and copy them by hand.</p>}
+      {failed && <Note>This browser didn&apos;t let us copy. Tap the codes, select them and copy them by hand.</Note>}
       <ErrorNote error={err} />
     </Modal>
   )
 }
 
 /**
- * Copy for checkout: the delivery details a supplier's website or app
- * asks for (checkoutText(), shared/procurement.js), all at once or a line
- * at a time for checkouts with separate boxes.
+ * Delivery details to copy: what a supplier's website or app asks for at its
+ * checkout (checkoutText(), shared/procurement.js), all at once or a line at a
+ * time for checkouts with separate boxes.
  */
 export function CheckoutCopyModal({ po, onClose }) {
   const text = checkoutText(po, po.deliver_to)
@@ -145,33 +147,30 @@ export function CheckoutCopyModal({ po, onClose }) {
     if (ok) { setCopied(key); setTimeout(() => setCopied(c => (c === key ? null : c)), 2000) }
   }
   return (
-    <Modal title="Copy for checkout" onClose={onClose}
+    <Modal title="Delivery details to copy" onClose={onClose} dirty={false}
       footer={<>
-        <button type="button" className={btn.primary} onClick={() => copy(text, 'all')} data-testid="checkout-copy-all">
+        <Btn kind="main" onClick={() => copy(text, 'all')} data-testid="checkout-copy-all">
           {copied === 'all' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied === 'all' ? 'Copied' : 'Copy all'}
-        </button>
-        <button type="button" className={btn.outline} onClick={onClose}>Done</button>
+        </Btn>
+        <Btn onClick={onClose}>Close</Btn>
       </>}>
-      <p className="text-sm text-muted-foreground">
-        For ordering on {po.supplier_name}'s website or app: paste these into their checkout, all together or one box at a time.
+      <p className="text-sm">
+        Paste these into the checkout on {po.supplier_name}&apos;s website or app, all together or one box at a time.
       </p>
-      <div className="rounded-xl border divide-y" data-testid="checkout-lines">
+      <Rows data-testid="checkout-lines">
         {lines.map((l, i) => (
           <div key={i} className="flex items-center gap-2 px-3 py-1.5">
             <div className="flex-1 min-w-0">
-              {l.label && <p className="text-xs text-muted-foreground">{l.label}</p>}
+              {l.label && <p className="text-[13px] text-muted-foreground">{l.label}</p>}
               <p className="text-sm break-words">{l.value}</p>
             </div>
-            <button type="button" onClick={() => copy(l.value, i)} aria-label={`Copy ${l.label || 'this line'}`}
-              className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation">
-              {copied === i ? <Check className="w-4 h-4 text-green-700" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
-            </button>
+            <IconBtn icon={copied === i ? Check : Copy} label={copied === i ? 'Copied' : `Copy ${l.label || 'this line'}`} onClick={() => copy(l.value, i)} className={cn(copied === i && 'text-emerald-700')} />
           </div>
         ))}
-      </div>
-      {failed && <p className="text-sm text-amber-800">This browser didn't let us copy. Select the words above and copy them by hand.</p>}
+      </Rows>
+      {failed && <Note>This browser didn&apos;t let us copy. Select the words above and copy them by hand.</Note>}
       {!po.deliver_to?.address_line1 && (
-        <p className="text-xs text-muted-foreground">No address for {po.venue_name} yet: add it in Website, under the location's Find us, to have it here.</p>
+        <p className="text-[13px] text-muted-foreground">{po.venue_name} has no address yet. Add it on the Website page, under Find us, to have it here.</p>
       )}
     </Modal>
   )
@@ -180,16 +179,19 @@ export function CheckoutCopyModal({ po, onClose }) {
 const SENT_AT_DAYS = 14
 
 /**
- * Mark as sent: how the order reached the supplier, their order reference
- * (needed when the supplier is set to need it, migration 233), and when it
- * went: now, or earlier (up to 14 days back, not before it was made).
+ * Send it another way: pick how it reaches the supplier, get what that takes (the paper, a file, the lines and
+ * codes to copy, their number), then Mark as sent, with their order reference (needed when the supplier is set to
+ * need it, migration 233) and when it went: now, or earlier (up to 14 days back, not before it was made).
+ * file(format): prints or downloads it, busy: the format being made; onQuick, onCheckout: open the two copy windows.
  */
-export function MarkSentModal({ po, onClose, onSaved }) {
+export function MarkSentModal({ po, onClose, onSaved, file, busy, fileError, onQuick, onCheckout }) {
   const api = useApi()
-  const [via, setVia] = useState(po.send_method === 'excel' ? 'excel' : po.send_method === 'pdf' ? 'pdf' : 'print')
+  const [via, setVia] = useState(['excel', 'pdf', 'print'].includes(po.send_method) ? po.send_method : po.supplier_phone ? 'phone' : 'print')
   const [ref, setRef] = useState(po.supplier_ref || '')
   const [earlier, setEarlier] = useState(false)
-  const [at, setAt] = useState('')
+  const [day, setDay] = useState(() => localInput(new Date()).slice(0, 10))
+  const [time, setTime] = useState('')
+  const at = time ? day + 'T' + time : ''
   const needRef = !!po.ref_required && !ref.trim()
   const atProblem = earlier ? sentAtProblem(at, po.created_at) : null
   const save = useMutation({
@@ -198,45 +200,78 @@ export function MarkSentModal({ po, onClose, onSaved }) {
     }),
     onSuccess: onSaved,
   })
+  const site = webLink(po.supplier_website)
+  const print = <Btn busy={busy === 'html'} onClick={() => file('html')}><Printer className="w-4 h-4" />Print it</Btn>
+  const pdf = <Btn busy={busy === 'pdf'} onClick={() => file('pdf')}><FileText className="w-4 h-4" />Download the PDF</Btn>
+  const excel = <Btn busy={busy === 'xlsx'} onClick={() => file('xlsx')}><FileSpreadsheet className="w-4 h-4" />Download the Excel file</Btn>
+  const help = {
+    print, pdf, excel, email: <>{pdf}{excel}</>,
+    website: (
+      <>
+        {site && <a href={site} target="_blank" rel="noopener noreferrer" className={btnCls('plain')}><ExternalLink className="w-4 h-4" />Open their website</a>}
+        <Btn onClick={onQuick} data-testid="send-quick"><Copy className="w-4 h-4" />Codes for quick order</Btn>
+        <Btn onClick={onCheckout} data-testid="send-checkout"><Copy className="w-4 h-4" />Delivery details to copy</Btn>
+      </>
+    ),
+    phone: po.supplier_phone && <a href={'tel:' + po.supplier_phone} className={btnCls('plain')}><Phone className="w-4 h-4" />Ring {po.supplier_phone}</a>,
+  }[via]
+  const lines = ['website', 'phone'].includes(via) ? po.lines.filter(l => !l.added_on_receipt) : []
   return (
-    <Modal title="Mark as sent" onClose={onClose}
+    <Modal title={`Send ${orderNoIn(po.number)} to ${po.supplier_name}`} onClose={onClose} testid="mark-sent" dirty={(ref.trim() !== (po.supplier_ref || '') || (earlier && !!time)) && !save.isPending}
       footer={<>
-        <button type="button" className={btn.primary} disabled={save.isPending || needRef || !!atProblem} onClick={() => save.mutate()} data-testid="mark-sent-save">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Mark as sent
-        </button>
-        <button type="button" className={btn.outline} onClick={onClose}>Cancel</button>
+        <Btn kind="main" busy={save.isPending} disabled={needRef || !!atProblem} onClick={() => save.mutate()} data-testid="mark-sent-save">Mark as sent</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+        {save.error && <div className="basis-full"><ErrorNote error={save.error} /></div>}
       </>}>
-      <p className="text-sm text-muted-foreground">How did the order reach {po.supplier_name}?</p>
-      <div className="space-y-2">
+      <p className="text-sm">How does it reach them? Send it that way, then mark it as sent.</p>
+      <Rows>
         {SENT_VIA.map(v => (
-          <button key={v.key} type="button" onClick={() => setVia(v.key)} data-testid="mark-sent-via" data-via={v.key}
-            className={cn('w-full text-left rounded-xl border px-3 min-h-[48px] text-sm touch-manipulation flex items-center gap-2', via === v.key ? 'border-primary bg-primary/5' : 'hover:bg-muted/40')}>
-            <span className="flex-1">{v.label}</span>{via === v.key && <Check className="w-4 h-4 text-primary" />}
-          </button>
+          <div key={v.key}>
+            <RowBtn on={via === v.key} onClick={() => setVia(v.key)} data-testid="mark-sent-via" data-via={v.key} title={v.way} />
+            {via === v.key && help && (
+              <div className="px-4 pt-3 pb-4 space-y-3">
+                <div className="flex flex-wrap gap-2">{help}</div>
+                {po.account_ref && ['website', 'phone'].includes(via) && <p className="text-sm">Your account with them is {po.account_ref}.</p>}
+                {lines.length > 0 && (
+                  <ul className="rounded-xl border divide-y text-sm max-h-64 overflow-y-auto" data-testid="send-lines">
+                    {lines.map(l => (
+                      <li key={l.id} className="px-3 py-2 flex items-baseline gap-3">
+                        <span className="font-semibold tabular-nums min-w-[2rem] text-right">{fmtNum(l.qty)}</span>
+                        <span className="flex-1 min-w-0">{l.product_name || l.item_name}, {packWords(l.pack_label)}</span>
+                        <CodeTag code={l.supplier_code} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <ErrorNote error={fileError} />
+              </div>
+            )}
+          </div>
         ))}
-      </div>
-      <Field label={po.ref_required ? `${po.supplier_name}'s order reference (needed)` : `${po.supplier_name}'s order reference (optional)`}>
+      </Rows>
+      <Field label={po.ref_required ? `${po.supplier_name}'s order reference` : `${po.supplier_name}'s order reference (optional)`}>
         <input className={inputCls} value={ref} maxLength={100} onChange={e => setRef(e.target.value)} data-testid="mark-sent-ref"
           placeholder="From their confirmation, e.g. S043172591" />
       </Field>
-      {needRef && <p className="text-xs text-amber-800" data-testid="mark-sent-ref-needed">{po.supplier_name} is set to need their reference: type it in from their confirmation.</p>}
-      <Field group label="When it went">
+      {needRef && <p className="text-[13px] text-amber-800" data-testid="mark-sent-ref-needed">{po.supplier_name} is set to need their reference. It is on their confirmation.</p>}
+      <Field group label="When did it go?">
         <Segmented value={earlier ? 'earlier' : 'now'} onChange={v => setEarlier(v === 'earlier')}
           options={[{ value: 'now', label: 'Just now' }, { value: 'earlier', label: 'Earlier' }]} />
       </Field>
       {earlier && (
         <div className="space-y-1">
-          <input type="datetime-local" className={inputCls} value={at} onChange={e => setAt(e.target.value)} data-testid="mark-sent-at"
-            aria-label="When it went" max={localInput(new Date())} min={localInput(new Date(po.created_at))} />
-          {atProblem && <p className="text-xs text-amber-800" data-testid="mark-sent-at-problem">{atProblem}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <DateButton label="The day it went" value={day} onChange={setDay} min={localInput(new Date(po.created_at)).slice(0, 10)} max={localInput(new Date()).slice(0, 10)} />
+            <input type="time" className={cn(inputCls, 'w-32')} value={time} onChange={e => setTime(e.target.value)} data-testid="mark-sent-at" aria-label="The time it went" />
+          </div>
+          {atProblem && <p className="text-[13px] text-amber-800" data-testid="mark-sent-at-problem">{atProblem}.</p>}
         </div>
       )}
-      <ErrorNote error={save.error} />
     </Modal>
   )
 }
 
-/** A Date as a datetime-local value, in the browser's time. */
+/** A Date as YYYY-MM-DDTHH:MM, in the browser's time. */
 function localInput(d) {
   const p = n => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
@@ -244,9 +279,9 @@ function localInput(d) {
 
 /** Why an earlier send time can't be used (the API checks the same), or null. */
 function sentAtProblem(value, createdAt) {
-  if (!value) return 'Pick when it went'
+  if (!value) return 'Say what time it went'
   const t = new Date(value).getTime()
-  if (Number.isNaN(t)) return 'Pick when it went'
+  if (Number.isNaN(t)) return 'Say what time it went'
   if (t > Date.now() + 5 * 60_000) return 'That is in the future'
   if (t < Date.now() - SENT_AT_DAYS * 86_400_000) return `It must be in the last ${SENT_AT_DAYS} days`
   // To the minute, as the API: an order made at 10:00:30 can go at 10:00.

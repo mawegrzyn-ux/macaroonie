@@ -1,140 +1,302 @@
 // src/components/purchasing/receive.jsx
 //
-// Booking a delivery in: what arrived, the checks and temperatures (they write the
-// venue's food safety delivery check), the invoice read first (invoice.jsx).
+// Booking a delivery in, made for somebody at the back door with a driver waiting:
+// what came (everything as ordered in one tap, then change what didn't), the
+// temperatures, the checks, then Book it in, in the bar that stays at the foot. The
+// supplier's invoice can be read first (invoice.jsx). It writes the venue's food
+// safety delivery check. The same form corrects a delivery booked in before, and
+// takes one that came without an order (its lines are what arrived).
+//
+// Everything typed is kept on this device until it is saved (receiveKeep.js), so a
+// phone that sleeps, a page loaded again or a wrong tap loses nothing, and a save whose
+// answer never came is looked up before it is sent again. Book it in is never a dead
+// button: with something left to do it goes to it and says what.
 
-import { useRef, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { Loader2, AlertTriangle, X, Thermometer, Snowflake } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, Circle, PackageCheck, Sparkles, WifiOff } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Field, inputCls, ErrorNote, Segmented } from '@/components/staff/shared'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Btn, Chip, ConfirmDelete, DateButton, ErrorNote, Field, Note, Section, Segmented, inputCls, pickedCls } from '@/components/kit'
+import { answersNow } from '@/components/kit/rules'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
-import { QtyStepper, NumInput, DateButton, StorageBadge, Toggle, btn, money, fmtDate, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
-import {
-  orderTotals, fmtNum, poNumberLabel, receiveStatusFor, deliveryTempOk, RECEIVE_STATUSES, DELIVERY_TEMP_MAX, addDays,
-} from '@shared/procurement.js'
+import { useAiStatus } from '@/components/ai/ChatView'
+import { QtyStepper, NumInput, StorageBadge, money, fmtDate, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
+import { orderTotals, fmtNum, receiveStatusFor, RECEIVE_STATUSES, addDays, nowAt } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import {
   InvoiceReader, readingToForm, extraOf, extraProblem, InvoiceLineNote, ExtrasSection, ItemPickModal, manualExtra,
   priceTyped,
 } from '@/components/purchasing/invoice'
+import { OrdersHead } from './head'
+import { EndBar, useOnline } from './deliveryParts'
+import { TEMP_WORDS, bookingLeft, bookingSays, count, nearTime, packWords, tempProblem } from './deliveryWords'
+import { beforeAgain, dropKept, keep, keepKey, readKept } from './receiveKeep'
 
 // How far back a delivery without an order can be booked in (as the API).
 const NO_ORDER_DAYS = 31
+const COLD = ['chilled', 'frozen']
 
-// ── Receiving ───────────────────────────────────────────────────
+/** The form as it opens: what was ordered, or what was booked in before. Nothing is ticked on an order not booked in yet. */
+function startForm(po) {
+  const prev = po.delivery_check
+  const wasTemp = storage => prev?.items?.find(i => i.temp_c != null && po.lines.find(l => l.item_name === i.name)?.storage === storage)?.temp_c ?? null
+  return {
+    rows: Object.fromEntries(po.lines.map(l => [l.id, {
+      received_qty: l.received_qty ?? (l.added_on_receipt ? 0 : l.qty), status: l.receive_status || null, note: l.receive_note || '',
+      ticked: po.status === 'received', changed: false,
+    }])),
+    chk: {
+      packaging_ok: prev?.packaging_ok ?? true, damage_ok: prev?.damage_ok ?? true, quality_ok: prev?.quality_ok ?? true,
+      accepted: prev?.accepted ?? true, corrective_action: prev?.corrective_action || '',
+      chilled_temp_c: wasTemp('chilled'), frozen_temp_c: wasTemp('frozen'),
+    },
+    notes: po.receive_notes || '', day: po.delivery_date, ref: po.supplier_ref || '',
+    // The invoice Pepper read (migration 197): what it says for each ordered line, its lines that weren't
+    // ordered, the ordered lines it doesn't mention.
+    reading: null, lineInv: {}, extras: [], missing: [],
+  }
+}
 
 function YesNo({ label, value, onChange }) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3 py-1">
       <span className="flex-1 text-sm">{label}</span>
-      <Segmented value={value ? 'yes' : 'no'} onChange={v => onChange(v === 'yes')}
-        options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
+      <Segmented label={label} value={value} onChange={onChange} options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
     </div>
   )
 }
 
-function TempField({ label, icon: Icon, value, onChange, max }) {
+/** The temperature of what came cold: the keypad on a touch screen, a box elsewhere. */
+function TempField({ storage, value, onChange, wanted }) {
   const [keypad, setKeypad] = useState(false)
-  const bad = value != null && value > max
+  const { label, limit } = TEMP_WORDS[storage]
+  const bad = tempProblem(storage, value)
   return (
-    <Field label={<span className="inline-flex items-center gap-1"><Icon className="w-3.5 h-3.5" />{label} (°C, at or below {max})</span>}>
-      {IS_TOUCH ? (
-        <button type="button" onClick={() => setKeypad(true)}
-          className={cn(inputCls, 'text-left tabular-nums', bad && 'border-red-400 bg-red-50')}>{value != null ? `${value}°C` : 'Tap to enter'}</button>
-      ) : (
-        <NumInput value={value} onChange={onChange} allowNegative className={cn(bad && 'border-red-400 bg-red-50')} />
-      )}
+    <div data-part={storage}>
+      <Field group label={<span className="text-sm">{label}, {limit}</span>}>
+        {IS_TOUCH ? (
+          <Btn onClick={() => setKeypad(true)} data-testid={'receive-temp-' + storage} aria-label={label + ': ' + (value != null ? value + ' °C' : 'type it')}
+            className={cn('w-full h-14 text-lg tabular-nums', bad && 'border-red-500 text-red-700', wanted && 'border-amber-500')}>
+            {value != null ? value + ' °C' : 'Tap to type it'}
+          </Btn>
+        ) : (
+          <span className="flex items-center gap-2">
+            <NumInput value={value} onChange={onChange} allowNegative aria-label={label + ' in °C'} data-testid={'receive-temp-' + storage}
+              className={cn('w-28', bad && 'border-red-500 text-red-700', wanted && 'border-amber-500')} />
+            <span className="text-sm">°C</span>
+          </span>
+        )}
+      </Field>
+      {bad && <p className="text-[13px] text-red-700 mt-1" role="alert">{bad}</p>}
       {keypad && <TempKeypadModal label={label} initialValue={value} onClose={() => setKeypad(false)} onConfirm={v => { onChange(v); setKeypad(false) }} />}
-    </Field>
+    </div>
   )
 }
 
-export function ReceiveForm({ po, meta, onClose, onSaved }) {
+/** One ordered line: tick it as it came, or say what was different. */
+function ArrivedLine({ l, r, auto, noOrder, wanted, missing, set, children }) {
+  const status = r.status || auto
+  const [open, setOpen] = useState(false)
+  const came = Number(r.received_qty) || 0
+  // A line that came without being ordered has nothing to be short of.
+  const ordered = l.added_on_receipt ? null : l.qty
+  const off = status !== 'ok' || (ordered != null && came !== ordered)
+  // Not delivered is none of it; any other answer after that starts from what was ordered.
+  const pick = key => set({
+    ...(key === 'missing' ? { received_qty: 0 } : came === 0 && ordered ? { received_qty: ordered } : {}),
+    status: key === 'missing' || (came !== 0 && key === auto) || (came === 0 && key === 'ok') ? null : key, ticked: true, changed: true,
+  })
+  const name = (
+    <>
+      <span className="block text-base font-semibold leading-snug">{l.item_name} <StorageBadge storage={l.storage} />{l.added_on_receipt && <NotOrderedBadge />}</span>
+      {l.product_name && l.product_name !== l.item_name && <span className="block text-[13px]">{l.product_name}</span>}
+      <span className="block text-[13px] text-muted-foreground">{packWords(l.pack_label)} <CodeTag code={l.supplier_code} /></span>
+    </>
+  )
+  if (noOrder) {
+    return (
+      <div className="px-4 py-3 space-y-2" data-testid="receive-line">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex-1 min-w-[160px]">
+            {name}
+            {!(came > 0) && <span className="block text-[13px] text-red-700">Comes off the delivery when you save</span>}
+          </div>
+          <QtyStepper value={r.received_qty} onChange={v => set({ received_qty: v })} label={l.item_name} />
+        </div>
+        {children}
+      </div>
+    )
+  }
+  return (
+    <div className={cn('py-1', wanted && !r.ticked && 'bg-amber-50')} data-testid="receive-line" data-ticked={!!r.ticked}>
+      <div className="flex items-center pr-2 sm:pr-3">
+        {/* kit-ok: the whole line is one tap target, for wet hands */}
+        <button type="button" onClick={() => set({ ticked: !r.ticked })} aria-pressed={!!r.ticked} data-testid="receive-tick"
+          className="flex-1 min-w-0 text-left pl-3 sm:pl-4 pr-2 py-2 min-h-[60px] flex items-center gap-3 touch-manipulation">
+          {r.ticked ? <CheckCircle2 className={cn('w-8 h-8 shrink-0', off ? 'text-amber-600' : 'text-emerald-700')} aria-label="Ticked" /> : <Circle className="w-8 h-8 shrink-0 text-muted-foreground/60" aria-label="Not ticked" />}
+          <span className="flex-1 min-w-0">
+            {name}
+            {off && <span className="block text-[13px] font-medium text-amber-800">{RECEIVE_STATUSES.find(s => s.key === status)?.label}{r.note ? ': ' + r.note : ''}</span>}
+            {missing && <span className="block text-[13px] text-amber-800">Not on the invoice. Did it come?</span>}
+          </span>
+          <span className="text-right shrink-0">
+            <span className={cn('block text-xl font-bold tabular-nums leading-tight', off && 'text-amber-800')}>{fmtNum(came)}</span>
+            {ordered != null && came !== ordered && <span className="block text-[13px] text-muted-foreground tabular-nums">of {fmtNum(ordered)}</span>}
+          </span>
+        </button>
+        <Btn kind="quiet" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="receive-change" aria-label={(open ? 'Done with ' : 'Change ') + l.item_name}>{open ? 'Done' : 'Change'}</Btn>
+      </div>
+      {open && (
+        <div className="pl-4 sm:pl-[3.75rem] pr-4 pb-3 space-y-3" data-testid="receive-changing">
+          <Field group label={'How many came?' + (ordered != null ? ' ' + fmtNum(ordered) + (ordered === 1 ? ' was' : ' were') + ' ordered.' : '')}>
+            <QtyStepper value={r.received_qty} onChange={v => set({ received_qty: v, ticked: true, changed: true })} label={l.item_name} />
+          </Field>
+          <div className="flex flex-wrap gap-2" role="group" aria-label={'How ' + l.item_name + ' came'}>
+            {RECEIVE_STATUSES.map(s => (
+              <Btn key={s.key} aria-pressed={status === s.key} data-testid="receive-status" data-status={s.key} className={cn('px-3', status === s.key && pickedCls)}
+                onClick={() => pick(s.key)}>{s.label}</Btn>
+            ))}
+          </div>
+          {status !== 'ok' && (
+            <Field label={status === 'substituted' ? 'What came instead?' : 'Note (optional)'}>
+              <input className={inputCls} value={r.note} maxLength={500} onChange={e => set({ note: e.target.value })} placeholder={status === 'substituted' ? '' : 'e.g. Credit asked for'} />
+            </Field>
+          )}
+        </div>
+      )}
+      {children && <div className="px-4 sm:pl-[3.75rem] pb-3">{children}</div>}
+    </div>
+  )
+}
+
+export function ReceiveForm({ po, meta, onClose, onSaved, phone = false }) {
   const api = useApi()
-  const prev = po.delivery_check
+  const qc = useQueryClient()
+  const leave = useLeaveQuestion()
+  const online = useOnline()
+  const { data: ai } = useAiStatus()
   const prices = !!po.show_prices
   const canSetup = !!meta?.can_setup
-  // A delivery without an order (migration 238): new (no id yet) or being
-  // corrected. Its lines are what arrived; the day it came can be set.
+  // A delivery without an order (migration 238): new (no id yet) or being corrected. Its lines are what
+  // arrived; the day it came can be set.
   const noOrder = !!po.no_order
   const isNew = noOrder && !po.id
-  const [day, setDay] = useState(po.delivery_date)
-  const [ref, setRef] = useState(po.supplier_ref || '')
+  const key = keepKey(po)
+  const [first] = useState(() => readKept(key))
+  const [f, setF] = useState(() => {
+    const s = startForm(po)
+    return first ? { ...s, ...first.form, rows: { ...s.rows, ...first.form.rows } } : s
+  })
+  const [fresh] = useState(() => JSON.stringify(startForm(po)))
+  const [carriedOn, setCarriedOn] = useState(!!first)
+  const [reader, setReader] = useState(false)
   const [adding, setAdding] = useState(false)
-  const manualKey = useRef(0)
-  const [rows, setRows] = useState(() => Object.fromEntries(po.lines.map(l => [l.id, {
-    received_qty: l.received_qty ?? (l.added_on_receipt ? 0 : l.qty), status: l.receive_status || null, note: l.receive_note || '',
-  }])))
-  const [chk, setChk] = useState(() => ({
-    packaging_ok: prev?.packaging_ok ?? true, damage_ok: prev?.damage_ok ?? true, quality_ok: prev?.quality_ok ?? true,
-    accepted: prev?.accepted ?? true, corrective_action: prev?.corrective_action || '',
-    chilled_temp_c: prev?.items?.find(i => i.temp_c != null && po.lines.find(l => l.item_name === i.name)?.storage === 'chilled')?.temp_c ?? null,
-    frozen_temp_c: prev?.items?.find(i => i.temp_c != null && po.lines.find(l => l.item_name === i.name)?.storage === 'frozen')?.temp_c ?? null,
-  }))
-  const [notes, setNotes] = useState(po.receive_notes || '')
-  // The invoice Pepper read (migration 197): what it says per order line,
-  // the lines that weren't ordered, the order lines it doesn't mention.
-  const [reading, setReading] = useState(null)
-  const [lineInv, setLineInv] = useState({})
-  const [extras, setExtras] = useState([])
-  const [missing, setMissing] = useState([])
-  // A line the form hasn't seen (the order reloaded with lines added on
-  // receipt while the form closes) reads as what was saved for it.
-  const rowOf = l => rows[l.id] || { received_qty: l.received_qty ?? 0, status: l.receive_status || null, note: l.receive_note || '' }
-  const setRow = (id, k, v) => setRows(r => ({ ...r, [id]: { ...r[id], [k]: v } }))
-  const setC = (k, v) => setChk(c => ({ ...c, [k]: v }))
+  const [tried, setTried] = useState(false)
+  const [keptHere, setKeptHere] = useState(true)
+  // The last try had no answer and got there after all, and something was changed since.
+  const [gotThere, setGotThere] = useState(null)
+  const sent = useRef(first?.sent || null)
+  const finished = useRef(false)
+  const here = useRef(true)
+  const openedAt = useRef(Date.now())
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
+  // Book it in was tapped with no connection: it goes by itself when that is back, while the form is open and unchanged.
+  const [waits, setWaits] = useState(false)
+  const top = useRef(null)
+  const now = nowAt(po.timezone)
+  useEffect(() => { top.current?.scrollIntoView({ block: 'start' }) }, [])
+
+  // ── Kept on this device ──
+  const typed = JSON.stringify(f)
+  const touched = typed !== fresh
+  const latest = useRef(f)
+  latest.current = f
+  const remember = () => setKeptHere(keep(key, { form: latest.current, sent: sent.current, status: po.status, supplier: { id: po.supplier_id, name: po.supplier_name } }))
+  useEffect(() => {
+    if (finished.current) return
+    // Why it was refused may not hold any more once something is changed.
+    if (save.error?.status && save.error.status < 500) save.reset()
+    setWaits(false)
+    if (touched || sent.current) remember()
+    else dropKept(key)
+  }, [typed])
+  // Only a device that can't keep it (a private window) has something to lose.
+  useUnsavedWork(touched && !keptHere)
+  const startAgain = () => { sent.current = null; dropKept(key); setF(startForm(po)); setCarriedOn(false); setTried(false); save.reset() }
+
+  // ── What is on the form ──
+  // A line the form hasn't seen (the order read again with lines added on receipt) reads as what was saved for it.
+  const rowOf = l => f.rows[l.id] || { received_qty: l.received_qty ?? 0, status: l.receive_status || null, note: l.receive_note || '', ticked: true }
+  const set = patch => setF(x => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }))
+  const setRow = (l, patch) => set(x => ({ rows: { ...x.rows, [l.id]: { ...rowOf(l), ...x.rows[l.id], ...patch } } }))
+  const setC = patch => set(x => ({ chk: { ...x.chk, ...patch } }))
+  const setExtras = fn => set(x => ({ extras: fn(x.extras) }))
+  const { chk, extras, lineInv, missing, reading } = f
 
   function applyReading(res) {
-    const f = readingToForm(po, res)
-    setReading(res)
-    setRows(r => {
-      const next = { ...r }
-      for (const [id, v] of Object.entries(f.rows)) next[id] = { ...next[id], ...v, note: v.note ?? next[id].note }
-      return next
+    const r = readingToForm(po, res)
+    set(x => {
+      const rows = { ...x.rows }
+      // What somebody counted by hand stays: the invoice says what was charged, not what is on the pallet.
+      for (const [id, v] of Object.entries(r.rows)) if (!rows[id]?.changed) rows[id] = { ...rows[id], ...v, note: v.note ?? rows[id]?.note ?? '', ticked: !!rows[id]?.ticked && v.received_qty === rows[id]?.received_qty && !v.status }
+      return {
+        reading: { invoice: res.invoice }, rows, lineInv: r.lineInv, missing: r.missing,
+        // Products added by hand stay; the invoice's lines come in beside them.
+        extras: [...x.extras.filter(e => e.manual), ...r.extras],
+        ...(isNew && res.invoice.invoice_number && !x.ref ? { ref: String(res.invoice.invoice_number).slice(0, 100) } : {}),
+      }
     })
-    setLineInv(f.lineInv)
-    // Products added by hand stay; the invoice's lines come in beside them.
-    setExtras(xs => [...xs.filter(x => x.manual), ...f.extras])
-    setMissing(f.missing)
-    if (isNew && res.invoice.invoice_number) setRef(r => r || String(res.invoice.invoice_number).slice(0, 100))
+    setReader(false)
   }
+  const readAnother = () => { set(x => ({ reading: null, lineInv: {}, extras: x.extras.filter(e => e.manual), missing: [] })); setReader(true) }
   // A product added by hand to a delivery without an order.
   function addManual(item, quote) {
-    setExtras(xs => [...xs, manualExtra('m' + (++manualKey.current), item, quote)])
+    setExtras(xs => [...xs, manualExtra('m' + (1 + Math.max(0, ...xs.filter(x => x.manual).map(x => Number(x.key.slice(1)) || 0))), item, quote)])
     setAdding(false)
   }
   function unlink(lineId) {
-    const inv = lineInv[lineId]
-    if (!inv) return
-    const lines = reading.invoice.lines
-    setLineInv(m => { const n = { ...m }; delete n[lineId]; return n })
-    setExtras(xs => [...xs, ...[inv.idx, ...(inv.others || [])].map(i => extraOf(lines[i]))])
-    setRows(r => ({ ...r, [lineId]: { ...r[lineId], status: null, note: '' } }))
-    setMissing(m => [...m, lineId])
+    set(x => {
+      const inv = x.lineInv[lineId]
+      if (!inv) return {}
+      const rest = Object.fromEntries(Object.entries(x.lineInv).filter(([id]) => id !== lineId))
+      const lines = x.reading.invoice.lines
+      return {
+        lineInv: rest, extras: [...x.extras, ...[inv.idx, ...(inv.others || [])].map(i => extraOf(lines[i]))],
+        rows: { ...x.rows, [lineId]: { ...x.rows[lineId], status: null, note: '', ticked: false } }, missing: [...x.missing, lineId],
+      }
+    })
   }
   // An invoice line said to have come instead of an ordered line.
-  function cameInstead(lineId, x) {
-    setLineInv(m => ({ ...m, [lineId]: { idx: x.idx, price: x.price, description: x.description, code: x.code, pack_text: x.pack_text, qty: x.qty, substitute: true, others: [] } }))
-    setRows(r => ({ ...r, [lineId]: { ...r[lineId], received_qty: x.qty, status: 'substituted', note: 'Came as ' + x.description } }))
-    setMissing(m => m.filter(id => id !== lineId))
+  function cameInstead(lineId, e) {
+    set(x => ({
+      lineInv: { ...x.lineInv, [lineId]: { idx: e.idx, price: e.price, description: e.description, code: e.code, pack_text: e.pack_text, qty: e.qty, substitute: true, others: [] } },
+      rows: { ...x.rows, [lineId]: { ...x.rows[lineId], received_qty: e.qty, status: 'substituted', note: 'Came as ' + e.description, ticked: true } },
+      missing: x.missing.filter(id => id !== lineId),
+    }))
   }
+  const tickAll = () => set(x => ({ rows: { ...x.rows, ...Object.fromEntries(po.lines.map(l => [l.id, { ...rowOf(l), ...x.rows[l.id], ticked: true }])) } }))
 
   const added = extras.filter(x => x.mode === 'add' && x.item)
   const arrived = [
     ...po.lines.filter(l => Number(rowOf(l).received_qty) > 0),
     ...added.filter(x => x.qty > 0).map(x => ({ storage: x.item.storage })),
   ]
-  const hasChilled = arrived.some(l => l.storage === 'chilled')
-  const hasFrozen = arrived.some(l => l.storage === 'frozen')
-  const tempBad = (hasChilled && !deliveryTempOk('chilled', chk.chilled_temp_c)) || (hasFrozen && !deliveryTempOk('frozen', chk.frozen_temp_c))
+  const has = { chilled: arrived.some(l => l.storage === 'chilled'), frozen: arrived.some(l => l.storage === 'frozen') }
+  const temps = { chilled: chk.chilled_temp_c, frozen: chk.frozen_temp_c }
+  const tempBad = COLD.some(k => has[k] && !!tempProblem(k, temps[k]))
   const problem = !chk.packaging_ok || !chk.damage_ok || !chk.quality_ok || tempBad || !chk.accepted
-  const missingTemp = (hasChilled && chk.chilled_temp_c == null) || (hasFrozen && chk.frozen_temp_c == null)
   // A hand-added line at 0 is simply left out.
   const undecided = extras.filter(x => !(x.manual && !(x.qty > 0)) && extraProblem(x)).length
   // Without an order, something has to have arrived.
   const nothing = noOrder && !po.lines.some(l => Number(rowOf(l).received_qty) > 0) && !added.some(x => x.qty > 0)
+  const rows = po.lines.map(rowOf)
+  const ticked = rows.filter(r => r.ticked).length
+  const left = bookingLeft({ noOrder, lines: rows, extras: undecided, nothing, has, temps, problem, done: chk.corrective_action })
+  const wants = part => tried && left.some(x => x.key === part)
+
+  // ── Saving ──
   const addLine = x => ({
     item_id: x.item.id, quote_id: x.quote_id || null,
     pack: x.quote_id ? null : { name: x.pack.name || 'pack', count: x.pack.count || 1, qty: x.pack.qty, unit: x.pack.unit },
@@ -147,195 +309,242 @@ export function ReceiveForm({ po, meta, onClose, onSaved }) {
   })
   const check = () => ({
     packaging_ok: chk.packaging_ok, damage_ok: chk.damage_ok, quality_ok: chk.quality_ok, accepted: chk.accepted,
-    chilled_temp_c: hasChilled ? chk.chilled_temp_c : null, frozen_temp_c: hasFrozen ? chk.frozen_temp_c : null,
+    chilled_temp_c: has.chilled ? chk.chilled_temp_c : null, frozen_temp_c: has.frozen ? chk.frozen_temp_c : null,
     corrective_action: chk.corrective_action,
   })
-  const save = useMutation({
-    mutationFn: () => (isNew
-      ? api.post(`/purchasing/venues/${po.venue_id}/deliveries`, {
-        supplier_id: po.supplier_id, received_date: day, supplier_ref: ref.trim() || null, notes,
-        ...(reading ? { invoice_id: reading.invoice.id } : {}),
-        lines: added.filter(x => x.qty > 0).map(addLine),
-        check: check(),
-      })
-      : api.post(`/purchasing/pos/${po.id}/receive`, {
-        notes,
-        ...(reading ? { invoice_id: reading.invoice.id } : {}),
-        ...(noOrder && day !== po.delivery_date ? { received_date: day } : {}),
-        lines: po.lines.map(l => {
-          const inv = lineInv[l.id]
-          const r = rowOf(l)
-          return {
-            id: l.id, received_qty: Number(r.received_qty) || 0,
-            status: r.status || (noOrder ? 'ok' : receiveStatusFor(l.qty, r.received_qty)),
-            note: r.note,
-            ...(inv ? { invoice_idx: inv.idx, ...(prices ? { invoice_price: inv.price } : {}) } : {}),
-          }
-        }),
-        add: added.filter(x => x.qty > 0).map(addLine),
-        check: check(),
-      })),
-    onSuccess: onSaved,
+  const toSend = () => (isNew ? {
+    supplier_id: po.supplier_id, received_date: f.day, supplier_ref: f.ref.trim() || null, notes: f.notes,
+    ...(reading ? { invoice_id: reading.invoice.id } : {}),
+    lines: added.filter(x => x.qty > 0).map(addLine),
+    check: check(),
+  } : {
+    notes: f.notes,
+    ...(reading ? { invoice_id: reading.invoice.id } : {}),
+    ...(noOrder && f.day !== po.delivery_date ? { received_date: f.day } : {}),
+    lines: po.lines.map(l => {
+      const inv = lineInv[l.id]
+      const r = rowOf(l)
+      return {
+        id: l.id, received_qty: Number(r.received_qty) || 0,
+        status: r.status || (noOrder ? 'ok' : receiveStatusFor(l.qty, r.received_qty)),
+        note: r.note,
+        ...(inv ? { invoice_idx: inv.idx, ...(prices ? { invoice_price: inv.price } : {}) } : {}),
+      }
+    }),
+    add: added.filter(x => x.qty > 0).map(addLine),
+    check: check(),
   })
+  const save = useMutation({
+    // With no connection it fails at once and says so, rather than spin: what was typed is kept, and it is tried again.
+    networkMode: 'always',
+    mutationFn: async () => {
+      const body = toSend()
+      const there = await beforeAgain(api, po, sent.current)
+      if (there) return { saved: there, asSent: JSON.stringify(body) === JSON.stringify(sent.current.body) }
+      sent.current = { at: Date.now(), body }
+      remember()
+      try {
+        return { saved: await (isNew ? api.post(`/purchasing/venues/${po.venue_id}/deliveries`, body) : api.post(`/purchasing/pos/${po.id}/receive`, body)), asSent: true }
+      } catch (err) {
+        // Refused: nothing was saved. With no answer it may have been, and the next try looks first.
+        if (err?.status && err.status < 500) { sent.current = null; remember() }
+        throw err
+      }
+    },
+    onSuccess: ({ saved, asSent }) => {
+      finished.current = true
+      dropKept(key)
+      if (!here.current) {
+        // Left while it was saving: the page they are on now stays, and hears of it.
+        for (const k of ['purchase-order', 'purchase-orders', 'fs-deliveries']) qc.invalidateQueries({ queryKey: [k] })
+      } else if (asSent) onSaved(saved)
+      else setGotThere(saved)
+    },
+    onError: err => setWaits(!err?.status),
+  })
+  useEffect(() => { if (online && waits && !save.isPending) save.mutate() }, [online])
+  const goTo = part => top.current?.querySelector('[data-part="' + part + '"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  const bookIn = () => {
+    if (finished.current) return
+    if (left.length) { setTried(true); goTo(left[0].key) }
+    else save.mutate()
+  }
+  const noAnswer = save.error && !(save.error.status && save.error.status < 500)
+
   const inv = reading?.invoice
-  const charges = reading ? reading.invoice.lines.filter(l => l.is_charge) : []
+  const charges = inv ? inv.lines.filter(l => l.is_charge) : []
+  const correcting = !isNew && po.status === 'received'
+  const what = correcting ? 'Save the correction' : 'Book it in'
+  const day = noOrder ? f.day : now.date
   return (
-    <div className="fixed inset-0 z-50 bg-page flex flex-col" role="dialog" aria-modal="true" aria-label="Book in delivery">
-      <div className="flex items-center gap-2 px-4 h-14 border-b bg-background shrink-0">
-        <button type="button" onClick={onClose} className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Close"><X className="w-4 h-4" /></button>
-        <div className="flex-1 min-w-0">
-          <p className="font-semibold truncate">{isNew ? 'Without an order' : 'Book in'}: {po.supplier_name}</p>
-          <p className="text-xs text-muted-foreground">
-            {isNew ? 'No purchase order' : noOrder ? `${poNumberLabel(po.number)} · booked in without an order` : `${poNumberLabel(po.number)} · due ${fmtDate(po.delivery_date)}`}
-          </p>
-        </div>
-        <button type="button" className={btn.primary} disabled={save.isPending || missingTemp || undecided > 0 || nothing || (problem && !chk.corrective_action.trim())} onClick={() => save.mutate()} data-testid="receive-save">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
-        </button>
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto p-4 space-y-4">
-          {noOrder && (
-            <section className="rounded-xl border bg-background overflow-hidden" data-testid="no-order-delivery">
-              <div className="section-head px-4 py-2"><h3 className="text-sm font-semibold">Delivery</h3></div>
-              <div className="p-4 grid sm:grid-cols-2 gap-3">
-                <Field label="Arrived on" group>
-                  <DateButton value={day} onChange={setDay} min={addDays(po.today, -NO_ORDER_DAYS)} max={po.today} label="The day it arrived" className="w-full" />
+    <div className={cn('space-y-4 scroll-mt-4', phone && 'pb-44')} role="region" aria-label="Book in delivery" data-testid="receive-form" ref={top}>
+      <OrdersHead title={(correcting ? 'Correct ' : 'Book in ') + po.supplier_name} says={bookingSays(po, now)}>
+        {/* It opens where Book it in was: the second tap of a double tap on that doesn't close it again. */}
+        <Btn onClick={() => { if (answersNow(openedAt.current, Date.now())) leave(onClose) }} data-testid="receive-back">{isNew ? 'All orders' : 'Back to the order'}</Btn>
+      </OrdersHead>
+      {carriedOn && (
+        <Note tone="info" testid="receive-kept">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex-1 min-w-[14rem]">Carrying on from what was typed on this device {nearTime(first.at, now, po.timezone)}.</span>
+            <ConfirmDelete text="Start again" label="Start again" confirmLabel="Yes, start again" onConfirm={startAgain} disabled={save.isPending} />
+          </div>
+        </Note>
+      )}
+      <fieldset disabled={save.isPending || !!gotThere} className="space-y-4 min-w-0">
+        {noOrder && (
+          <Section title="When it came" testid="no-order-delivery">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="It arrived on" group>
+                <DateButton value={f.day} onChange={v => set({ day: v })} min={addDays(po.today, -NO_ORDER_DAYS)} max={po.today} label="The day it arrived" className="w-full" />
+              </Field>
+              {isNew && (
+                <Field label="Their delivery note or invoice number (optional)">
+                  <input className={inputCls} value={f.ref} maxLength={100} onChange={e => set({ ref: e.target.value })} data-testid="no-order-ref" placeholder="e.g. DN-4471" />
                 </Field>
-                {isNew && (
-                  <Field label="Their delivery note or invoice number" hint="Optional: to find it again, or check the invoice">
-                    <input className={inputCls} value={ref} maxLength={100} onChange={e => setRef(e.target.value)} data-testid="no-order-ref" placeholder="e.g. DN-4471" />
-                  </Field>
-                )}
-              </div>
-            </section>
-          )}
-          <section className="rounded-xl border bg-background overflow-hidden">
-            <div className="section-head px-4 py-2"><h3 className="text-sm font-semibold">Invoice or delivery note</h3></div>
-            <div className="p-4 space-y-3">
-              {!inv ? (
-                <InvoiceReader po={po} onRead={applyReading} />
-              ) : (
-                <div className="space-y-2" data-testid="inv-summary">
-                  <p className="text-sm">
-                    {ASSISTANT_NAME} read {inv.supplier_name ? <strong>{inv.supplier_name}</strong> : 'the invoice'}
-                    {inv.invoice_number ? ` no. ${inv.invoice_number}` : ''}{inv.invoice_date ? `, ${fmtDate(inv.invoice_date)}` : ''}
-                    {prices && inv.total != null ? `, total ${money(inv.total)}` : ''}: {inv.lines.filter(l => !l.is_charge).length} lines.
-                    {' '}Check each line below before saving.
-                  </p>
-                  {inv.notes && <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{inv.notes}</p>}
-                  {prices && charges.length > 0 && (
-                    <p className="text-xs text-muted-foreground">Charges on the invoice: {charges.map(c => `${c.description}${c.line_total != null ? ' ' + money(c.line_total) : ''}`).join(', ')}</p>
-                  )}
-                  <button type="button" className={btn.ghost} onClick={() => { setReading(null); setLineInv({}); setExtras(xs => xs.filter(x => x.manual)); setMissing([]) }}>Read another file</button>
-                </div>
               )}
             </div>
-          </section>
+          </Section>
+        )}
 
-          {po.lines.length > 0 && <section className="rounded-xl border bg-background overflow-hidden">
-            <div className="section-head px-4 py-2"><h3 className="text-sm font-semibold">What arrived</h3></div>
-            <div className="divide-y">
-              {po.lines.map(l => {
-                const r = rowOf(l)
-                const auto = noOrder ? 'ok' : receiveStatusFor(l.qty, r.received_qty)
-                const status = r.status || auto
-                return (
-                  <div key={l.id} className="px-4 py-3 space-y-2" data-testid="receive-line">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <div className="flex-1 min-w-[160px]">
-                        <p className="text-sm font-medium">{l.item_name} <StorageBadge storage={l.storage} />{l.added_on_receipt && <NotOrderedBadge />}</p>
-                        {l.product_name && <p className="text-xs">{l.product_name}</p>}
-                        <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5"><CodeTag code={l.supplier_code} />{l.pack_label}{!noOrder && <> · ordered {fmtNum(l.qty)}</>}</p>
-                        {noOrder && !(Number(r.received_qty) > 0) && <p className="text-xs text-red-700">Comes off the delivery when you save</p>}
-                      </div>
-                      <QtyStepper value={r.received_qty} onChange={v => setRow(l.id, 'received_qty', v)} label={l.item_name} />
-                    </div>
-                    {lineInv[l.id] && (
-                      <InvoiceLineNote inv={lineInv[l.id]} line={l} prices={prices}
-                        onPrice={v => setLineInv(m => ({ ...m, [l.id]: { ...m[l.id], price: v } }))}
-                        onUnlink={() => unlink(l.id)} />
-                    )}
-                    {reading && missing.includes(l.id) && (
-                      <p className="text-xs text-amber-800 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" />Not on the invoice: check it arrived</p>
-                    )}
-                    {!noOrder && <div className="flex flex-wrap gap-1.5">
-                      {RECEIVE_STATUSES.map(s => (
-                        <button key={s.key} type="button" onClick={() => setRow(l.id, 'status', s.key === auto ? null : s.key)}
-                          className={cn('h-12 px-3 rounded-full border text-sm touch-manipulation', status === s.key ? (s.key === 'ok' ? 'bg-green-600 text-white border-green-600' : 'bg-amber-500 text-white border-amber-500') : 'hover:bg-muted')}>
-                          {s.label}
-                        </button>
-                      ))}
-                    </div>}
-                    {status !== 'ok' && !noOrder && (
-                      <input className={inputCls} value={r.note} onChange={e => setRow(l.id, 'note', e.target.value)}
-                        placeholder={status === 'substituted' ? 'What came instead?' : 'Note (e.g. credit requested)'} />
-                    )}
-                  </div>
-                )
-              })}
+        {/* The invoice, read first: one line until somebody wants it. */}
+        {inv ? (
+          <Section title="Their invoice">
+            <div className="space-y-2" data-testid="inv-summary">
+              <p className="text-sm">
+                {ASSISTANT_NAME} read {inv.supplier_name ? <strong>{inv.supplier_name}</strong> : 'the invoice'}
+                {inv.invoice_number ? ` number ${inv.invoice_number}` : ''}{inv.invoice_date ? `, ${fmtDate(inv.invoice_date)}` : ''}
+                {prices && inv.total != null ? `, ${money(inv.total)} in all` : ''}: {count(inv.lines.filter(l => !l.is_charge).length, 'line')}.
+                {' '}Check them against what is here.
+              </p>
+              {inv.notes && <Note>{inv.notes}</Note>}
+              {prices && charges.length > 0 && (
+                <p className="text-[13px] text-muted-foreground">Also charged: {charges.map(c => `${c.description}${c.line_total != null ? ' ' + money(c.line_total) : ''}`).join(', ')}.</p>
+              )}
+              <Btn kind="quiet" className="-ml-3" onClick={readAnother}>Read another file</Btn>
             </div>
-          </section>}
+          </Section>
+        ) : reader ? (
+          <Section title="Their invoice or delivery note" actions={<Btn kind="quiet" onClick={() => leave(() => setReader(false))}>Not now</Btn>}>
+            <InvoiceReader po={po} onRead={applyReading} />
+          </Section>
+        ) : ai?.can_chat && (
+          <div className="rounded-xl border bg-background px-4 py-3 flex flex-wrap items-center gap-3">
+            <p className="flex-1 min-w-[12rem] text-sm">Got their invoice? {ASSISTANT_NAME} can fill this in from a photo of it.</p>
+            <Btn onClick={() => setReader(true)} data-testid="inv-open"><Sparkles className="w-4 h-4" />Read the invoice</Btn>
+          </div>
+        )}
 
-          {(extras.length > 0 || noOrder) && (
+        {po.lines.length > 0 && (
+          <div data-part="lines">
+            <Section title="What came" bodyClass="p-0"
+              actions={!noOrder && (ticked < rows.length
+                ? <Btn kind="next" className="w-full sm:w-auto" onClick={tickAll} data-testid="receive-all">
+                    <CheckCircle2 className="w-5 h-5" />{ticked ? 'The rest came as ordered' : reading ? 'It all came as it says' : 'Everything came as ordered'}
+                  </Btn>
+                : <Chip tone="done" testid="receive-all-ticked">All ticked</Chip>)}>
+              <div className="divide-y">
+                {po.lines.map(l => {
+                  const r = rowOf(l)
+                  return (
+                    <ArrivedLine key={l.id} l={l} r={r} noOrder={noOrder} auto={noOrder ? 'ok' : receiveStatusFor(l.qty, r.received_qty)} wanted={wants('lines')}
+                      missing={!!reading && missing.includes(l.id)} set={patch => setRow(l, patch)}>
+                      {lineInv[l.id] && (
+                        <InvoiceLineNote inv={lineInv[l.id]} line={l} prices={prices} came={Number(r.received_qty) || 0}
+                          onPrice={v => set(x => ({ lineInv: { ...x.lineInv, [l.id]: { ...x.lineInv[l.id], price: v } } }))}
+                          onUnlink={() => unlink(l.id)} />
+                      )}
+                    </ArrivedLine>
+                  )
+                })}
+              </div>
+            </Section>
+          </div>
+        )}
+
+        {(extras.length > 0 || noOrder) && (
+          <div data-part="extras">
             <ExtrasSection po={po} extras={extras} setExtras={setExtras} prices={prices} canSetup={canSetup}
               lineInv={lineInv} onCameInstead={cameInstead} onAdd={noOrder ? () => setAdding(true) : null} />
-          )}
-          {adding && (
-            <ItemPickModal po={po} canSetup={canSetup} prices={prices} initialName="" title={`What came from ${po.supplier_name}?`}
-              newLabel={mine => (mine.length ? 'Another pack' : 'As it came packed')}
-              onClose={() => setAdding(false)} onPick={addManual} />
-          )}
+          </div>
+        )}
 
-          <section className="rounded-xl border bg-background overflow-hidden">
-            <div className="section-head px-4 py-2"><h3 className="text-sm font-semibold">Checks</h3></div>
-            <div className="p-4 space-y-3">
-              <YesNo label="Packaging intact and clean" value={chk.packaging_ok} onChange={v => setC('packaging_ok', v)} />
-              <YesNo label="No damage" value={chk.damage_ok} onChange={v => setC('damage_ok', v)} />
-              <YesNo label="Quality and dates OK" value={chk.quality_ok} onChange={v => setC('quality_ok', v)} />
-              {(hasChilled || hasFrozen) && (
-                <div className="grid sm:grid-cols-2 gap-3">
-                  {hasChilled && <TempField label="Chilled goods" icon={Thermometer} value={chk.chilled_temp_c} max={DELIVERY_TEMP_MAX.chilled} onChange={v => setC('chilled_temp_c', v)} />}
-                  {hasFrozen && <TempField label="Frozen goods" icon={Snowflake} value={chk.frozen_temp_c} max={DELIVERY_TEMP_MAX.frozen} onChange={v => setC('frozen_temp_c', v)} />}
-                </div>
-              )}
-              <Toggle checked={chk.accepted} onChange={v => setC('accepted', v)} label="Delivery accepted" />
-              {problem && (
-                <Field label="What was done about it" hint="Needed when a check fails or the delivery isn't accepted">
-                  <input className={cn(inputCls, !chk.corrective_action.trim() && 'border-amber-400')} value={chk.corrective_action}
-                    onChange={e => setC('corrective_action', e.target.value)} placeholder="e.g. Rejected, credit requested" />
-                </Field>
-              )}
-              <Field label="Notes"><input className={inputCls} value={notes} onChange={e => setNotes(e.target.value)} /></Field>
-              <p className="text-xs text-muted-foreground">Saving records the delivery check under Food safety → Deliveries for {fmtDate(noOrder ? day : new Date().toISOString())}.</p>
-              {nothing && <p className="text-sm text-amber-800" data-testid="receive-nothing">Add what arrived{isNew ? ', or read the delivery note' : ''}.</p>}
-              {undecided > 0 && (
-                <p className="text-sm text-amber-800" data-testid="receive-undecided">
-                  {noOrder
-                    ? `${undecided} line${undecided === 1 ? '' : 's'} above ${undecided === 1 ? 'isn\'t' : 'aren\'t'} finished.`
-                    : `${undecided} line${undecided === 1 ? '' : 's'} on the invoice need${undecided === 1 ? 's' : ''} a decision above.`}
-                </p>
-              )}
-              <ErrorNote error={save.error} />
+        {(has.chilled || has.frozen) && (
+          <Section title="How cold is it?" hint="Put the thermometer in or between the packs.">
+            <div className="grid sm:grid-cols-2 gap-4">
+              {COLD.filter(k => has[k]).map(k => <TempField key={k} storage={k} value={temps[k]} wanted={wants(k)} onChange={v => setC({ [k + '_temp_c']: v })} />)}
             </div>
-          </section>
-        </div>
-      </div>
+          </Section>
+        )}
+
+        <Section title="Is it fit to take?" hint={'Kept in Food safety as the delivery check for ' + fmtDate(day) + '.'}>
+          <div>
+            <YesNo label="The packaging is whole and clean" value={chk.packaging_ok} onChange={v => setC({ packaging_ok: v })} />
+            <YesNo label="Nothing is damaged" value={chk.damage_ok} onChange={v => setC({ damage_ok: v })} />
+            <YesNo label="Quality and dates are fine" value={chk.quality_ok} onChange={v => setC({ quality_ok: v })} />
+            <YesNo label="You accept the delivery" value={chk.accepted} onChange={v => setC({ accepted: v })} />
+          </div>
+          {problem && (
+            <div data-part="done">
+              <Field label="What was done about it?">
+                <input className={cn(inputCls, wants('done') && 'border-amber-500')} value={chk.corrective_action} maxLength={2000} data-testid="receive-done-about"
+                  onChange={e => setC({ corrective_action: e.target.value })} placeholder="e.g. Sent back, credit asked for" />
+              </Field>
+            </div>
+          )}
+          <Field label="Note (optional)"><input className={inputCls} value={f.notes} maxLength={2000} onChange={e => set({ notes: e.target.value })} /></Field>
+        </Section>
+      </fieldset>
+      {ai && !ai.can_chat && !inv && <InvoiceReader po={po} onRead={applyReading} />}
+
+      {adding && (
+        <ItemPickModal po={po} canSetup={canSetup} prices={prices} initialName="" title={`What came from ${po.supplier_name}?`}
+          newLabel={mine => (mine.length ? 'Another pack' : 'As it came packed')}
+          onClose={() => setAdding(false)} onPick={addManual} />
+      )}
+
+      <EndBar phone={phone} testid="receive-bar">
+        {gotThere ? (
+          <>
+            <Note className="basis-full" testid="receive-got-there">Your first try got there after all, so it is booked in. What you changed after it isn&apos;t saved: open the order and correct it.</Note>
+            <Btn kind="main" className={cn(phone && 'w-full')} onClick={() => onSaved(gotThere)}>Open the order</Btn>
+          </>
+        ) : (
+          <>
+            {!online && (
+              <p className="basis-full text-sm text-amber-800 flex items-center gap-2" role="status" data-testid="receive-offline">
+                <WifiOff className="w-4 h-4 shrink-0" />{waits ? 'No connection. It is booked in by itself when it is back. Keep this open, or carry on later: nothing is lost.' : 'No connection. Carry on: what you type is kept on this device.'}
+              </p>
+            )}
+            {save.error && (online || !waits) && (
+              <div className="basis-full space-y-1" data-testid="receive-error">
+                <ErrorNote error={save.error} />
+                {noAnswer && keptHere && <p className="text-[13px] text-muted-foreground">What you typed is kept on this device. Trying again never books it in twice.</p>}
+              </div>
+            )}
+            <span role="status" className={cn('text-sm flex-1 min-w-[10rem]', left.length ? (tried ? 'text-amber-800 font-semibold' : 'text-muted-foreground') : 'text-emerald-700 font-medium')} data-testid="receive-left" data-left={left[0]?.key || ''}>
+              {left[0]?.text || (!online && waits ? '' : correcting ? 'Ready to save.' : 'Ready to book in.')}
+            </span>
+            <Btn kind="main" className={cn(phone && 'w-full h-14 text-base')} busy={save.isPending} onClick={bookIn} data-testid="receive-save">
+              {!save.isPending && <PackageCheck className="w-5 h-5" />}{noAnswer && online ? 'Try again' : what}
+            </Btn>
+          </>
+        )}
+      </EndBar>
     </div>
   )
 }
 
 /** A delivery booked in without a purchase order (migration 238). */
 export function NoOrderBadge() {
-  return <span className="text-[11px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-900 whitespace-nowrap" data-testid="no-order-badge">No order</span>
+  return <Chip tone="info" testid="no-order-badge">No order</Chip>
 }
 
 export function NotOrderedBadge() {
-  return <span className="ml-1 text-[11px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 font-normal align-middle">Not ordered</span>
+  return <Chip tone="info" className="ml-1 align-middle">Not ordered</Chip>
 }
 
 export function NewLineBadge() {
-  return <span className="ml-1 text-[11px] px-1.5 py-0.5 rounded bg-green-100 text-green-900 font-normal align-middle">New</span>
+  return <Chip tone="done" className="ml-1 align-middle">New</Chip>
 }
 
 /** A line added on receipt as an ordinary line: what arrived, at the invoice's price and VAT where read. */
