@@ -18,14 +18,14 @@ export default {
         page:       'hsl(var(--page))',
         // What the page lies on, and what a designer shows its preview on. In
         // the office the page is a white tray on it; elsewhere they are one.
-        ground:     'hsl(var(--ground, var(--page)))',
+        ground:     'hsl(var(--ground, var(--page)) / <alpha-value>)',
         border:     'hsl(var(--border))',
         background: 'hsl(var(--background))',
         card:       'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         primary: {
           DEFAULT:    'hsl(var(--primary))',
-          foreground: 'hsl(var(--on-primary, var(--primary-foreground)))',
+          foreground: 'hsl(var(--on-primary, var(--primary-foreground)) / <alpha-value>)',
         },
         red:     status('red', 'late'),
         amber:   status('amber', 'due'),
@@ -46,11 +46,18 @@ export default {
       },
       // The words' own primary: the theme colour darkened until it reads on
       // white, in the office (index.css); the theme colour itself elsewhere.
+      // <alpha-value> is needed on a variable with a fallback: without it
+      // Tailwind leaves out text-primary/70 and the like, without a word.
       textColor: {
         primary: {
-          DEFAULT:    'hsl(var(--primary-ink, var(--primary)))',
-          foreground: 'hsl(var(--on-primary, var(--primary-foreground)))',
+          DEFAULT:    'hsl(var(--primary-ink, var(--primary)) / <alpha-value>)',
+          foreground: 'hsl(var(--on-primary, var(--primary-foreground)) / <alpha-value>)',
         },
+      },
+      // A line in the theme colour, which in the office still shows when that
+      // colour is close to white (officeColours().edge).
+      borderColor: {
+        primary: 'hsl(var(--primary-edge, var(--primary)) / <alpha-value>)',
       },
       // Sizes and corners the office sets for itself (index.css,
       // :root[data-office], docs/OFFICE_UI.md). Each falls back to Tailwind's

@@ -91,13 +91,12 @@ export function Section() {
         use the same grid.
       </InfoBox>
       <P>
-        Each widget's header bar uses <Mono>var(--site-accent-soft)</Mono> background /{' '}
-        <Mono>var(--site-accent)</Mono> border, the same theming Cash Reconciliation's{' '}
-        <Mono>SectionCard</Mono> header uses (see the Cash Reconciliation section) — applied
-        inline via <Mono>style</Mono>, not a Tailwind class, since the value comes from a CSS
-        variable set at runtime by <Mono>SettingsContext.applySiteTheme()</Mono>. This only
-        works if something in the current route tree has actually called{' '}
-        <Mono>applySiteTheme()</Mono> — see the Mobile App section for why{' '}
+        Each widget's header row has the <Mono>section-head</Mono> class (<Mono>index.css</Mono>),
+        like Cash Reconciliation's <Mono>SectionCard</Mono>. In the office that is a plain bold
+        heading on a tile (<Mono>docs/OFFICE_UI.md</Mono>). On the phone it is a band in{' '}
+        <Mono>var(--site-accent-soft)</Mono> with a <Mono>var(--site-accent)</Mono> line, set at
+        runtime by <Mono>SettingsContext.applySiteTheme()</Mono>, so something in the current route
+        tree must have called it — see the Mobile App section for why{' '}
         <Mono>MobileShell.jsx</Mono> needed its own copy of that fetch-and-apply effect.
       </P>
     </section>

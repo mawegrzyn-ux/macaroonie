@@ -529,7 +529,7 @@ export default function ScreenDesigner() {
   const showStrip = (askOpen && canAsk) || !!note || !!pepper.done || (!!pepper.writing && (boardWriting || waitScope === 'block'))
 
   return (
-    <div className="h-full flex flex-col bg-muted/30">
+    <div className="h-full flex flex-col bg-ground">
       <div className="shrink-0 h-14 border-b bg-background flex items-center gap-2 px-4">
         <button onClick={() => navigate('/screens/boards')}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[44px] px-2 touch-manipulation">
@@ -635,7 +635,7 @@ export default function ScreenDesigner() {
 
         <div ref={canvasRef} className={cn('flex-1 min-w-0 overflow-auto p-6 flex', fileDrop.over && 'ring-4 ring-inset ring-primary/50 bg-primary/5')}
           onPointerDown={() => setSel(null)} onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="board-canvas">
-          <div className="relative m-auto shrink-0" data-testid="board-frame"
+          <div className="own-look relative m-auto shrink-0" data-testid="board-frame"
             style={{ width: W * scale, height: H * scale, background: layout.background === 'transparent' ? CHECKER : undefined }}>
             <div ref={boardRef} className={'sl-board sd-board absolute left-0 top-0 shadow-lg' + (playing ? ' sl-play' : '')}
               style={{ ...toReactStyle(boardStyle(layout)), transform: `scale(${scale})`, transformOrigin: '0 0', '--sd-scale': scale }}>

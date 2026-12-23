@@ -8,10 +8,12 @@
 
 export const INK = '#1b2026'
 const WHITE = '#ffffff'
+const BLACK = '#000000'
 // The ground's own grey, before the group's colour is mixed in.
 const GROUND = '#f1f2f4'
-// What WCAG AA asks of words: 4.5 to 1.
+// What WCAG AA asks of words, 4.5 to 1, and of a control's edge, 3 to 1.
 export const READS_AT = 4.5
+export const SEEN_AT = 3
 
 export const isHex = v => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)
 
@@ -40,8 +42,11 @@ export function mix(a, b, t) {
   return toHex(A.map((v, i) => v + (B[i] - v) * t))
 }
 
-/** White or ink for words on this fill, whichever reads better. */
-export const inkOn = fill => (contrast(WHITE, fill) >= contrast(INK, fill) ? WHITE : INK)
+/** White or ink for words on this fill, whichever reads better; black on the mid tones where neither does. */
+export function inkOn(fill) {
+  const best = contrast(WHITE, fill) >= contrast(INK, fill) ? WHITE : INK
+  return contrast(best, fill) >= READS_AT ? best : contrast(WHITE, fill) >= contrast(BLACK, fill) ? WHITE : BLACK
+}
 
 /** The colour darkened until words in it read on `on`. */
 export function textSafe(hex, on = WHITE, target = READS_AT) {
@@ -50,7 +55,10 @@ export function textSafe(hex, on = WHITE, target = READS_AT) {
   return out
 }
 
-/** "H S% L%", the form the colour variables in index.css are kept in. */
+/**
+ * "H S% L%", the form the colour variables in index.css are kept in, to one
+ * decimal: whole numbers moved a colour enough to take it under READS_AT.
+ */
 export function hexToHsl(hex) {
   if (!isHex(hex)) return null
   const [r, g, b] = rgb(hex).map(v => v / 255)
@@ -63,10 +71,11 @@ export function hexToHsl(hex) {
     if (max === r) h = ((g - b) / delta) % 6
     else if (max === g) h = (b - r) / delta + 2
     else h = (r - g) / delta + 4
-    h = Math.round(h * 60)
+    h *= 60
     if (h < 0) h += 360
   }
-  return `${h} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`
+  const one = v => Math.round(v * 10) / 10
+  return `${one(h)} ${one(s * 100)}% ${one(l * 100)}%`
 }
 
 // The dark rail, for a group that picks it (docs/OFFICE_UI.md 5.1).
@@ -97,6 +106,8 @@ export function railColours(theme, accent, kind = 'colour') {
  * What the office draws from a group's theme colour, as #rrggbb:
  *   fill, onFill   the one filled button and the words on it
  *   ink            the theme colour as words, and the focus ring
+ *   edge           the line round the fill: the fill itself, or the ink when the
+ *                  fill is so light it is lost on the page (pale)
  *   ground         behind the page: a light grey with a little of the theme in it
  *   tile           behind things that belong together: the ground, lighter
  *   line           lines inside a tile
@@ -106,12 +117,16 @@ export function officeColours(theme) {
   const dark = textSafe(fill)
   const ground = mix(GROUND, dark, 0.05)
   const ink = textSafe(dark, ground)      // reads on the ground, so on a tile and on white too
+  const tile = mix(ground, WHITE, 0.38)
+  const pale = contrast(fill, tile) < SEEN_AT
   return {
     fill,
     onFill: inkOn(fill),
     ink,
+    edge: pale ? ink : fill,
+    pale,
     ground,
-    tile: mix(ground, WHITE, 0.38),
+    tile,
     line: mix(ground, ink, 0.07),
   }
 }

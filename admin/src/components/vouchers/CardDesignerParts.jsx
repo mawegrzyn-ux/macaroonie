@@ -816,7 +816,7 @@ export function PreviewModal({ layout, design, site, amount, amounts, onAmount, 
           <div className="flex flex-wrap gap-6">
             {['front', 'back'].map(face => layout[face] && (
               <figure key={face} className="space-y-1">
-                <div className="shadow-md border bg-white" data-testid={'vd-preview-' + face}
+                <div className="own-look shadow-md border bg-white" data-testid={'vd-preview-' + face}
                   dangerouslySetInnerHTML={{ __html: renderFaceHtml(layout, ctx, face, { scale, bleed }) }} />
                 <figcaption className="text-xs text-muted-foreground">{face === 'front' ? 'Front' : 'Back'}</figcaption>
               </figure>

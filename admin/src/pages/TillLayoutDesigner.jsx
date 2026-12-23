@@ -901,7 +901,7 @@ function Canvas({ layout, screen, selId, onSelect, showChoices, canEdit, onMove,
 
   return (
     <div ref={ref} className="w-full" data-testid="tl-canvas-wrap">
-      <div className="mx-auto rounded-xl border bg-white overflow-hidden select-none" data-testid="tl-canvas" data-top-bar={topBar ? '1' : '0'}
+      <div className="own-look mx-auto rounded-xl border bg-white overflow-hidden select-none" data-testid="tl-canvas" data-top-bar={topBar ? '1' : '0'}
         style={{ touchAction: 'none', width: width || undefined }} onPointerDown={() => onSelect(null)}>
         {topBar && (
           <div style={{ height: barH }} className="bg-slate-800 text-white/70 flex items-center px-2 overflow-hidden" data-testid="tl-top-bar"

@@ -97,8 +97,9 @@ export function applyTheme(hex, rail = 'colour') {
   const c = officeColours(hex)
   for (const [name, value] of Object.entries({
     '--office-on-fill': hexToHsl(c.onFill), '--office-ink': hexToHsl(c.ink), '--office-ground': hexToHsl(c.ground),
-    '--office-tile': hexToHsl(c.tile), '--office-line': hexToHsl(c.line),
+    '--office-tile': hexToHsl(c.tile), '--office-line': hexToHsl(c.line), '--office-edge': hexToHsl(c.edge),
   })) document.documentElement.style.setProperty(name, value)
+  document.documentElement.toggleAttribute('data-pale-theme', c.pale)
   look = { ...look, theme: hex, rail }
   applyRail()
 }

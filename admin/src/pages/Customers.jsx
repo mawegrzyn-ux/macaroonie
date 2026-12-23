@@ -37,6 +37,8 @@ import { CustomFieldsCard } from '@/components/forms/CustomFields'
 // A header is any first row whose first cell contains "name" (not a real name).
 // With a header, columns after the fifth go as `custom` by their heading: the
 // API fills the group's own fields whose label is that heading (step 9d).
+const fieldCls = 'w-full min-h-[44px] rounded-lg border bg-background px-3 py-2 text-sm touch-manipulation'
+
 function parseCSV(text) {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
   if (!lines.length) return []
@@ -569,20 +571,20 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
         {editing ? (
           <div className="space-y-3">
             <EditField label="Name">
-              <input className="field-input" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
+              <input className={fieldCls} value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
             </EditField>
             <EditField label="Email">
-              <input className="field-input" type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
+              <input className={fieldCls} type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
             </EditField>
             <EditField label="Phone">
-              <input className="field-input" type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+              <input className={fieldCls} type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
             </EditField>
             <EditField label="Notes">
-              <textarea className="field-input" rows={3} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} />
+              <textarea className={fieldCls} rows={3} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} />
             </EditField>
             <EditField label="Historical visit adjustment">
               <input
-                className="field-input"
+                className={fieldCls}
                 type="number"
                 min={0}
                 value={form.visit_count}
@@ -780,7 +782,6 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
           </Section>
         )}
       </div>
-      <style>{`.field-input{width:100%;border:1px solid hsl(var(--border));border-radius:.5rem;padding:.4rem .6rem;font-size:.875rem;background:hsl(var(--background));outline:none}.field-input:focus{border-color:hsl(var(--primary))}`}</style>
     </div>
   )
 }
@@ -819,16 +820,16 @@ function AddCustomerModal({ api, onClose, onCreated }) {
           </div>
           <form onSubmit={handleSubmit} className="p-5 space-y-3">
             <EditField label="Name *">
-              <input className="field-input" autoFocus value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
+              <input className={fieldCls} autoFocus value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
             </EditField>
             <EditField label="Email">
-              <input className="field-input" type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
+              <input className={fieldCls} type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
             </EditField>
             <EditField label="Phone">
-              <input className="field-input" type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+              <input className={fieldCls} type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
             </EditField>
             <EditField label="Notes">
-              <textarea className="field-input" rows={2} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} />
+              <textarea className={fieldCls} rows={2} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} />
             </EditField>
             {error && <p className="text-xs text-destructive">{error}</p>}
             <div className="flex gap-2 pt-1">
@@ -844,7 +845,6 @@ function AddCustomerModal({ api, onClose, onCreated }) {
               </button>
             </div>
           </form>
-          <style>{`.field-input{width:100%;border:1px solid hsl(var(--border));border-radius:.5rem;padding:.4rem .6rem;font-size:.875rem;background:hsl(var(--background));outline:none}.field-input:focus{border-color:hsl(var(--primary))}`}</style>
         </div>
       </div>
     </>
@@ -903,7 +903,7 @@ function ImportModal({ api, onClose, onImported }) {
                 fields fill them in (a required one isn't needed here); other columns are ignored.
               </p>
               <textarea
-                className="field-input font-mono text-xs"
+                className={fieldCls + ' font-mono'}
                 rows={8}
                 placeholder={"name,email,phone,notes,visits\nJane Doe,jane@example.com,+447700900123,,3"}
                 value={text}
@@ -966,7 +966,6 @@ function ImportModal({ api, onClose, onImported }) {
               </button>
             </div>
           )}
-          <style>{`.field-input{width:100%;border:1px solid hsl(var(--border));border-radius:.5rem;padding:.4rem .6rem;font-size:.875rem;background:hsl(var(--background));outline:none}.field-input:focus{border-color:hsl(var(--primary))}`}</style>
         </div>
       </div>
     </>
