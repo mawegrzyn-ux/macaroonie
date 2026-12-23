@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { TRIGGERS, RULE_ACTIONS, MAX_PER_DAY, editableRule, ruleProblem } from '@shared/rules.js'
+import { TRIGGERS, triggerWords, conditionLabel, RULE_ACTIONS, MAX_PER_DAY, editableRule, ruleProblem } from '@shared/rules.js'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 
 const btn = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50'
@@ -43,7 +43,7 @@ function ConditionInput({ id, def, value, onChange }) {
     return (
       <select id={id} className={field} value={v}
         onChange={e => onChange(e.target.value === '' ? undefined : def.type === 'yesno' ? e.target.value === 'yes' : e.target.value)}>
-        <option value="">Any</option>
+        <option value="">{def.any || 'Any'}</option>
         {Object.entries(opts).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
     )
@@ -102,9 +102,9 @@ function RuleEditor({ rule, onDone }) {
         ))}
       </div>
       <div className="space-y-2">
-        <p className="text-sm font-medium">When {t.label.replace(/^./, c => c.toLowerCase())}, if</p>
+        <p className="text-sm font-medium">When {triggerWords(draft)}, if</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          {Object.entries(t.conditions).map(([k, d]) => fieldsIn(k, d.label,
+          {Object.entries(t.conditions).map(([k, d]) => fieldsIn(k, conditionLabel(draft, k),
             <ConditionInput id={'cond-' + rule.id + '-' + k} def={d} value={draft.conditions[k]}
               onChange={v => set({ conditions: { ...draft.conditions, [k]: v } })} />))}
         </div>

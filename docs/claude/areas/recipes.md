@@ -71,6 +71,8 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 - Phase 8b: `src/components/recipes/Allergens.jsx` `CaloriesCard` (keyed by its fingerprint; test ids `calorie-*`), `RecipeCalories` (`recipe-calories*`), the Changed (`&changed=1`, Today's link) and Calories filters, `allergen-change` / `allergen-row-change`, `CALORIE_LAW`; `pages/Recipes.jsx` passes `startChanged`; purchasing's `components/purchasing/units.jsx` `EnergyForm` (`inv-energy*`). Help and Docs `allergen-checks.jsx` (now "Allergens and calories from recipes" / "Allergen and calorie checks").
 - Phase 8a: `src/components/recipes/Allergens.jsx` (the Recipes page's Allergens tab, lazy at `?tab=allergens`, `&check=<dish id>` for one dish (never `?dish=`, which opens the matrix); `CheckDetail`, `AllergenChips`, `StatusBadge`, `LIABILITY`; `RecipeSuggestion`, lazy in `RecipeEditor.jsx`; test ids `allergen-*`, `recipe-allergens`); purchasing's `src/components/purchasing/allergens.jsx` (`QuoteAllergensModal`, lazy from `pages/Inventory.jsx`; `quote-allergens-*`). The nav record takes `tabs` `recipes`, `dishes`, `options`, `allergens`. Help `src/pages/help/allergen-checks.jsx`, Docs `src/pages/docs/allergen-checks.jsx`.
 
+- Wave 7 (23 Dec 2026, stock's migration 405): `shared/costing.js` `costedPart()` (how much of a sold row was costed: `soldMargins()` and `engineer()`), `soldMargins()` by order type and stream; `routes/menuMargins.js` `GET` / `PUT /drinks` (`DrinksBody`, `costing_settings.drink_sections`, `shared/drinks.js`), `components/recipes/DrinksCard.jsx`. The rest is in `stock.md`.
+
 ## Mistakes to avoid
 
 > Append-only: never delete an entry, only correct one that turns out to be wrong. New entries go at the end.

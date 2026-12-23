@@ -18,14 +18,16 @@
 // doing now beats what was picked for the team, beats a gap in the set-up,
 // beats habit), then the rule's own score (higher first), then the label.
 // One suggestion per key. Then the filter every rule goes through: never a
-// page the person can't open (their own menu, navTreeFor()), never one
+// page the person can't open (their own menu, navTreeFor(); a set-up gap may
+// also point at a page they can open that the menu can't show, its parent being
+// hidden from them: strandedLinksFor()), never one
 // they've pinned, never Home itself, never one they dismissed (for HIDE_DAYS;
 // a team suggestion for good). The first MAX_SUGGESTIONS are shown.
 
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { callApi } from '../ai/context.js'
-import { navTreeFor, navLinksOf } from './navTree.js'
+import { navTreeFor, navLinksOf, strandedLinksFor } from './navTree.js'
 import { effectiveRoleId } from './roles.js'
 import { pageLink } from '../../../shared/nav/links.js'
 
@@ -177,7 +179,7 @@ export function suggest(facts, { max = MAX_SUGGESTIONS } = {}) {
   const pages = new Set()
   for (const c of all) {
     if (out.length >= max) break
-    const page = facts.menu?.get(c.path)
+    const page = facts.menu?.get(c.path) || (c.rule === 'setup' ? facts.stranded?.get(c.path) : null)
     if (!page || c.path === '/' || c.path.startsWith('/mobile')) continue
     if (!c.ref && facts.pinned?.has(c.path)) continue
     if (facts.hidden?.has(c.key) || keys.has(c.key)) continue
@@ -213,8 +215,9 @@ export async function gatherFacts(req, ctx, venue, now) {
   const me = req.user.sub
   const since = addDays(now.date, -Math.max(HABIT.weeks * 7, OFTEN.days) - 1)
   const runsFrom = addDays(mondayOf(now.date), -7 * (WEEKLY.weeks - 1))
-  const [tree, roleId, rows] = await Promise.all([
+  const [tree, stranded, roleId, rows] = await Promise.all([
     navTreeFor(req),
+    strandedLinksFor(req),
     effectiveRoleId(req),
     withTenant(req.tenantId, async tx => ({
       pins: await tx`SELECT path FROM home_pins WHERE tenant_id = ${req.tenantId} AND user_sub = ${me}`,
@@ -247,7 +250,7 @@ export async function gatherFacts(req, ctx, venue, now) {
   for (const l of navLinksOf(tree)) if (!menu.has(l.route)) menu.set(l.route, l)
   // A report run most weeks: only one the person can still open (the
   // reports route's own list, as them), and only worth asking when one qualifies.
-  const facts = { now, venueId: venue.id, menu, team, runs: rows.runs, usage: rows.usage, reports: new Map() }
+  const facts = { now, venueId: venue.id, menu, stranded: new Map(stranded.map(l => [l.route, l])), team, runs: rows.runs, usage: rows.usage, reports: new Map() }
   if (menu.has('/reports') && weeklyReportRule({ ...facts, reports: { has: () => true, get: () => '' } }).length) {
     const list = await callApi(ctx, 'GET', '/api/reports').catch(() => null)
     for (const r of [...(list?.reports || []), ...(list?.starters || [])]) facts.reports.set(String(r.id), r.name)
