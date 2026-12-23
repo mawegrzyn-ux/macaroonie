@@ -173,27 +173,39 @@ foot of `admin/src/index.css`:
 
 ## 7. The kit
 
-One set of parts, in one place, that every page uses. A check in CI counts hand-drawn controls in
-each file: the count may fall and never rise, and its message names the part to use instead.
+One set of parts, `admin/src/components/kit/`, that every office page draws with
+(`import { Btn, Field } from '@/components/kit'`). The nine part-made kits there were (staff, till,
+purchasing, menus, vouchers, cash reconciliation, venue set-up, website) hand these on under their
+old names, so a page written before the kit has its look; new code imports from the kit.
 
 | Part | For | Rules |
 |---|---|---|
-| `Btn` | Every button | Kinds: main (filled, one a screen), plain, next (outlined in ink, for the step after the main one), quiet, danger. 52 px; `compact` 48 px in rows |
-| `Field`, `inputCls` | Every labelled box | Label above, hint under, error under in the late colour; a changed box is marked until saved |
-| `Pick` | A choice from a list | The device's own list on touch |
-| `Segmented`, `Tabs` | A few choices; a page's parts | The chosen one is ink on the tile, never the theme colour |
-| `Switch` | On or off | 54 by 32 px in a 48 px tap area, with the word On or Off beside it. A switch never saves by itself: it is part of a section with a Save, or it asks |
-| `Tile`, `Section` | A group of things | Heading above, tile under |
-| `Row` | A list's line | 64 px, the whole row is the tap; a drag grip when the list has an order |
-| `Table` | Figures in columns | Headings stick; the first column stays at 1015 px |
-| `Window` (`Modal`) | Something to finish before going on | Closes on Escape and on a tap outside when nothing is unsaved; keeps the keyboard inside; scrolls within 85% of the height |
-| `Ask` (`ConfirmDelete`) | A question before something that can't be undone | In the page, saying what will happen; "Yes, ..." names the act |
-| `SaveBar` | A section's Save | Says "Saved" after, "Not saved yet" before; the same words everywhere |
-| `LeaveGuard` | Changes not saved | The shell asks before any move away (built 23 Dec 2026 with the damaging faults) |
-| `EmptyPage` | Nothing here yet | Says what the page is for and gives the first step as a button |
-| `ReadOnlyNotice` | View only | One line at the top; controls drawn as locked |
-| `PageHeader` | The page opening (5.3) | Name, sentence, tools; the one-row kind |
-| `Chip` | A status | Colour and the word |
+| `Btn`, `btnCls()` | Every button, and a link drawn as one | `kind`: main (filled, one a screen), plain, next (outlined in ink, for the step after the main one), quiet, danger. `busy` shows a spinner and stops a second tap |
+| `IconBtn` | A bin, a cross, back | Always with a `label` |
+| `Field` with `inputCls`, `Pick`, `NumberBox`, `DateButton` | A labelled box or list | Label above, `hint` under, `error` under in the late colour. `group` when it holds buttons or an editor |
+| `Segmented`, `Tabs` | A few choices; a page's parts | The chosen one is ink on the tile, never the group's colour |
+| `Switch`, `Check` | On or off; a tick with its words | A switch never saves by itself: it asks, or waits for the section's Save |
+| `PageHeader` | How a page opens (5.3) | `title`, `says` (the sentence), tools as children |
+| `Section` | Things that belong together | Heading, `hint`, `actions`; a tile |
+| `PageLink`, `EmptyPage` | The way to another page; nothing here yet | An empty page says what it is for and gives the first step as a button |
+| `Modal`, `Drawer` | Something to finish before going on | Escape and a tap beside it close it; once something was typed or chosen in it, they ask first. The keyboard stays inside; it scrolls within 85% of the height |
+| `SaveRow` | A section's Save | Says Not saved yet, Saved, or Not saved and why, beside the button. `mine={false}` where sections share one save |
+| `Ask`, `ConfirmDelete` | A question before something that can't be undone | In the page; "Yes, ..." names the act. A double tap never answers it |
+| `Note`, `Chip`, `ErrorNote` | A line to read, a status, what went wrong | `tone`: late, due, done, info. A status always has its word |
+| `SortableRows` | A list in an order | The grip, by mouse and by finger |
+
+Control height is `--control-h` (index.css): 48 px in the office for now, so kit and hand-drawn
+controls line up; it goes to 52 px once step 4 has moved the rest.
+
+**What the phone app keeps.** It shares these parts. How a part looks in the office is written with
+the `office:` variant (`tailwind.config.js`), beside the classes it has everywhere else.
+
+**The check.** `node scripts/check-kit.mjs` (CI, the Areas job) counts what each office file draws by
+hand: buttons, boxes, windows, page titles, and a second copy of a part the kit has. A file's count
+may fall and never rise, and a new file starts at none (`scripts/kit-baseline.json`). Its message
+names the part to use. A control the kit has nothing for (a row that is one tap target, a designer's
+handle) says why on the line above: `{/* kit-ok: the whole row is one tap target */}`. After moving
+controls onto the kit, `node scripts/check-kit.mjs --lower` writes the lower counts down.
 
 ## 8. Words
 
@@ -250,7 +262,7 @@ hand-drawn controls from coming back while other sessions keep building.
 |---|---|---|
 | 0 | The seven single taps that did damage, fixed in the old look; the deep dive's twenty faults recorded (items 740 to 759) | Built 23 Dec 2026 |
 | 1 | The look: this document, the colour rules, the typeface, plain section headings, the focus ring, one set of status colours. On for the office only. Rule 12 rewritten | Built 23 Dec 2026 |
-| 2 | One kit: the nine part-made kits folded into one, plus a saved message, an empty page, tabs, a table, a window that closes on Escape. The check | |
+| 2 | One kit: the nine part-made kits folded into one, plus a saved message, an empty page, tabs, a window that closes on Escape. The check. (A table part comes with the first page of figures that needs it.) | Built 23 Dec 2026 |
 | 3 | The shell: the rail, the where bar with one venue for the whole office, find or ask, Home. The floating menu button goes | |
 | 4 | Controls by rule: a script moves hand-drawn buttons and fields onto the kit by what they are for, folder by folder | |
 | 5 to 11 | The pages by hand, in order of use: Service; Money and People; Menus, Stock and Health & safety; Venues and Admin; Home and Reports; Brand & web; Store tech | |

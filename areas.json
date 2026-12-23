@@ -1470,6 +1470,10 @@
     "admin/src/components/TenantSwitcherModal.jsx",
     "admin/src/components/home/**",
     "docs/OFFICE_UI.md",
+    "api/test/shell-kit.test.mjs",
+    "scripts/check-kit.mjs",
+    "scripts/kit-baseline.json",
+    "admin/src/components/kit/**",
     "admin/src/components/layout/**",
     "admin/src/components/mobile/**",
     "admin/src/components/notices/**",
@@ -1566,6 +1570,7 @@
     "api/test/shell-business-details.test.mjs"
    ],
    "public": [
+        "admin/src/components/kit/**",
     "admin/src/components/FileDropArea.jsx",
     "admin/src/components/MobileSuggestModal.jsx",
     "admin/src/components/MobileViewToggle.jsx",
