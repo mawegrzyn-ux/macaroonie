@@ -7,6 +7,7 @@
 // for people with `rota_tips`; each shows on its own. Components live in components/staff/rota.jsx and are shared
 // with the Rota dashboard widgets.
 
+import { useState } from 'react'
 import { useWeekNav } from '@/components/cashRecon/widgets'
 import { useVenues, useVenueChoice } from '@/components/staff/shared'
 import { RotaGrid, RotaPayTable, RotaTipsTable, useRotaPerms, useRotaWeek } from '@/components/staff/rota'
@@ -34,18 +35,19 @@ function Rota() {
   usePepperPage({ venueId, week: ctx.weekStart })
   const perm = usePermission('rota')
   const { data: week } = useRotaWeek(venueId, ctx.weekStart)
+  const [draft, setDraft] = useState(null) // what is on the grid and not saved yet
   const { canEditRota, canSeePay, canEditPay, canSeeTips, canEditTips } = useRotaPerms()
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader title="Rota" says={week ? rotaSentence(week) : ' '}>
+      <PageHeader title="Rota" says={week ? rotaSentence(draft ? { ...week, entries: draft } : week) + (draft ? ' Not saved yet.' : '') : ' '}>
         <ViewOnly perm={perm} />
         {weekNav}
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
         {venueId && (
           <div className="px-4 sm:px-6 pt-1 pb-10 space-y-6">
-            <RotaGrid venueId={venueId} weekStart={ctx.weekStart} canEdit={canEditRota} />
+            <RotaGrid venueId={venueId} weekStart={ctx.weekStart} canEdit={canEditRota} onDraft={setDraft} />
             {(canSeePay || canSeeTips) && (
               <div className={canSeePay && canSeeTips ? 'grid gap-6 xl:grid-cols-2' : 'grid gap-6'}>
                 {canSeePay && (

@@ -14,7 +14,7 @@ import { cashDay, cashWeek, isSales, reconSetup } from '@shared/cashRecon.js'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Check, Chip, Modal, Pick, inputCls } from '@/components/kit'
-import { STATUS_WORDS } from './cashWords'
+import { STATUS_WORDS, amountKeys, readAmount } from './cashWords'
 
 // True inside a part of the cash-up the person can only view (Cash-up = View,
 // or a day that is sent in): boxes become read-only and the ways to change
@@ -27,10 +27,7 @@ export function fmt(amount) {
   return (Math.round(n * 100) < 0 ? '-' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-export function parseNum(v) {
-  const n = parseFloat(v)
-  return isNaN(n) ? 0 : n
-}
+export const parseNum = readAmount
 
 /** Today, by this device's clock. */
 export const todayStr = () => format(new Date(), 'yyyy-MM-dd')
@@ -185,7 +182,8 @@ export function SaveIndicator({ saving, saved, error }) {
 
 /**
  * An amount of money. A text box, not a number one, which a scroll over it
- * changes. It keeps digits, a point and a minus, so "£1,234.50" pastes in.
+ * changes. What is typed stays as typed ("1,234.50", "12,50"): parseNum()
+ * reads it (readAmount() in cashWords.js).
  * `notSaved`: the day's last save was refused, so what it shows isn't saved.
  */
 export function AmountInput({ value, onChange, onBlur, placeholder = '0.00', label, className, notSaved = false }) {
@@ -195,7 +193,7 @@ export function AmountInput({ value, onChange, onBlur, placeholder = '0.00', lab
       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground pointer-events-none">£</span>
       <input type="text" inputMode="decimal" placeholder={placeholder} aria-label={label} value={value} readOnly={readOnly}
         aria-invalid={notSaved || undefined}
-        onChange={e => onChange(e.target.value.replace(/[^0-9.-]/g, ''))}
+        onChange={e => onChange(amountKeys(e.target.value))}
         onBlur={readOnly ? undefined : onBlur}
         className={cn(inputCls, 'h-12 pl-7 text-right text-base tabular-nums',
           readOnly && 'bg-muted/40 focus:ring-0', notSaved && !readOnly && 'border-destructive bg-destructive/5')} />

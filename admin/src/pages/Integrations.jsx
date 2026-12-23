@@ -35,6 +35,7 @@ import { count, goneWords, importsSentence, keptWords, matchWords, speedWords } 
 import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Note, PageHeader, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
 import { inRole } from '@/components/InRole'
 
+const intoView = el => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 const ago = at => at ? formatDistanceToNow(new Date(at), { addSuffix: true }) : 'never'
 const day = d => d ? format(new Date(d + 'T12:00:00'), 'd MMM yyyy') : ''
 
@@ -86,7 +87,7 @@ function Integrations() {
             {signIn.state !== 'busy' && <Btn onClick={signIn.clear} className="w-fit">Close</Btn>}
           </Section>
         )}
-        {adding && <ConnectForm onDone={() => setAdding(false)} />}
+        {adding && <div ref={intoView}><ConnectForm onDone={() => setAdding(false)} /></div>}
         {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
         <ErrorNote error={error} />
         {!isLoading && !error && perm.canView && connections.length === 0 && !adding && (

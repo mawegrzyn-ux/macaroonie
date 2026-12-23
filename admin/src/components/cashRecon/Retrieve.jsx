@@ -48,7 +48,8 @@ function sourceLine(s) {
   return s.label + ': ' + (parts.join('; ') || 'nothing to fill')
 }
 
-export function RetrieveButton({ venueId, dates, onApplied, className }) {
+// `before` finishes what the page still has to save (false: it couldn't, and says so there).
+export function RetrieveButton({ venueId, dates, before, onApplied, className }) {
   const api = useApi()
   const qc = useQueryClient()
   const { canUse } = usePermission('cash_recon')
@@ -65,9 +66,10 @@ export function RetrieveButton({ venueId, dates, onApplied, className }) {
     qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
   }
   async function go() {
-    if (!data.skip_preview) { setStep(0); return }
     setBusy(true); setResult(null)
     try {
+      if (before && (await before()) === false) { setBusy(false); return }
+      if (!data.skip_preview) { setBusy(false); setStep(0); return }
       const r = await api.post(`/venues/${venueId}/cash-recon/retrieve`, { dates })
       setResult(r)
       refresh()

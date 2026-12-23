@@ -44,7 +44,7 @@ import {
 import {
   buildRotaSheet, printRota, saveRotaImage, visibleRotaDates, isClosedDay, ENTRY_STATUSES, STATUS_BY_KEY, statusOf,
 } from '@/components/staff/rotaExport'
-import { Btn, IconBtn } from '@/components/kit'
+import { Ask, Btn, IconBtn } from '@/components/kit'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
 
@@ -181,7 +181,8 @@ function awayNote(st, dates) {
  * shifts with an ON/OFF toggle per cell; hourly mode shows each day's
  * periods and opens an editor for start / end times.
  */
-export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay, dense = false }) {
+// `onDraft(entries | null)`: what is on the grid and not saved yet, for the page's sentence.
+export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay, onDraft, dense = false }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: week, isLoading, error } = useRotaWeek(venueId, weekStart)
@@ -252,6 +253,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
     draftCache.delete(`${cacheKey}|${mode}`)
     draftCache.delete(`${cacheKey}|removed`)
   })
+  useEffect(() => { onDraft?.(dirty ? draft : null) }, [dirty, draft]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // staff id -> { date: off } for days they're off the rota (Staff page).
   const offById = useMemo(() => new Map((week?.staff ?? []).map(s => [s.id, s.off_days ?? {}])), [week])
@@ -411,7 +413,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   return (
     <div className="space-y-3">
       {canEdit ? (
-        <RotaToolbar venueId={venueId} weekStart={weekStart} dirty={dirty} saving={save.isPending}
+        <RotaToolbar venueId={venueId} weekStart={weekStart} dirty={dirty} saving={save.isPending} saved={save.isSuccess}
           onSave={() => save.mutate()} onDiscard={discard} hasEntries={entries.length > 0}
           onClear={() => setDraft([])}
           extra={exportButtons} />
@@ -476,7 +478,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                     {isClosedDay(week, d) && <span className="block text-[10px] font-normal text-muted-foreground">Closed</span>}
                   </th>
                 ))}
-                <th rowSpan={mode === 'day_parts' ? 2 : 1} className="border-l px-2 py-2 font-medium text-right whitespace-nowrap">Week</th>
+                <th rowSpan={mode === 'day_parts' ? 2 : 1} className="sticky right-0 z-10 bg-muted border-l px-2 py-2 font-medium text-right whitespace-nowrap">Week</th>
               </tr>
               {mode === 'day_parts' && (
                 <tr className="bg-muted/60 text-[11px] text-muted-foreground">
@@ -522,7 +524,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                           <td key={`${d}${s.id}`} className={cn('p-0.5 text-center', i === 0 && 'border-l', pepperCell(st.id, d) && FILLED_CLASS)} data-pepper={pepperCell(st.id, d) ? 'yes' : undefined}>
                             <button type="button" disabled={!canEdit} onClick={() => toggle(st.id, d, s.id)}
                               aria-pressed={!!status} aria-label={`${st.name}, ${format(parseISO(d), 'EEEE')} ${s.name}: ${status ? STATUS_BY_KEY[status].name : 'not on'}`}
-                              className={cn(cellW, 'h-11 rounded-md font-semibold touch-manipulation transition-colors',
+                              className={cn(cellW, 'h-11 office:h-12 rounded-md font-semibold touch-manipulation transition-colors',
                                 pepperCell(st.id, d) && 'ring-2 ring-violet-500 ring-offset-1',
                                 label.length > 5 ? 'text-xs tracking-tight' : 'text-sm',
                                 status ? STATUS_CLS[status] : 'bg-muted/50',
@@ -556,7 +558,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                           </td>
                         )
                       })}
-                  <td className="border-l px-2 py-1 text-right text-xs tabular-nums whitespace-nowrap">
+                  <td className="sticky right-0 z-10 bg-background border-l px-2 py-1 text-right text-xs tabular-nums whitespace-nowrap">
                     {fmtHours(minutesFor(st.id) / 60)}
                   </td>
                 </tr>
@@ -575,7 +577,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                       const mins = entries.filter(e => e.work_date === d).reduce((s, e) => s + workedMinutes(e, shiftById), 0)
                       return <td key={d} className="border-l text-center py-1.5 tabular-nums">{mins ? fmtHours(mins / 60) : ''}</td>
                     })}
-                <td className="border-l px-2 py-1.5 text-right tabular-nums font-medium">
+                <td className="sticky right-0 z-10 bg-muted border-l px-2 py-1.5 text-right tabular-nums font-medium">
                   {fmtHours(entries.reduce((s, e) => s + workedMinutes(e, shiftById), 0) / 60)}
                 </td>
               </tr>
@@ -653,12 +655,13 @@ function RemoveConfirm({ name, count, onRemove, onCancel }) {
   )
 }
 
-function RotaToolbar({ venueId, weekStart, dirty, saving, onSave, onDiscard, onClear, hasEntries, extra }) {
+function RotaToolbar({ venueId, weekStart, dirty, saving, saved, onSave, onDiscard, onClear, hasEntries, extra }) {
   const api = useApi()
   const qc = useQueryClient()
   const [copyFrom, setCopyFrom] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [throwing, setThrowing] = useState(false)
   const weeks = useMemo(
     () => Array.from({ length: 8 }, (_, i) => getMonday(subWeeks(parseISO(weekStart), i + 1))),
     [weekStart],
@@ -692,10 +695,11 @@ function RotaToolbar({ venueId, weekStart, dirty, saving, onSave, onDiscard, onC
       )}
       {dirty && (
         <>
-          <Btn onClick={onDiscard}>Undo the changes</Btn>
+          <Btn onClick={() => setThrowing(true)}>Throw away all changes</Btn>
           <span className="text-sm text-amber-800 font-medium" role="status">Not saved yet</span>
         </>
       )}
+      {saved && !dirty && <span className="text-sm text-emerald-700 font-medium" role="status">Saved</span>}
       <div className="flex-1" />
       {extra}
       <select value={copyFrom} onChange={e => { setCopyFrom(e.target.value); setConfirming(false) }} disabled={dirty}
@@ -711,12 +715,16 @@ function RotaToolbar({ venueId, weekStart, dirty, saving, onSave, onDiscard, onC
       )}
       {confirming && (
         <span className="inline-flex items-center gap-1">
-          <span className="text-xs text-muted-foreground">Replace this week&apos;s rota?</span>
+          <span className="text-xs text-muted-foreground">Replace this week&apos;s rota? It saves straight away.</span>
           <Btn kind="danger" onClick={() => copy.mutate()} disabled={copy.isPending}>Yes, replace</Btn>
           <Btn onClick={() => setConfirming(false)}>Cancel</Btn>
         </span>
       )}
-      {dirty && <span className="w-full text-[11px] text-muted-foreground text-right">Save or undo your changes before you copy another week.</span>}
+      {dirty && <span className="w-full text-[11px] text-muted-foreground text-right">Save your changes, or throw them away, before you copy another week.</span>}
+      {throwing && dirty && (
+        <Ask className="w-full" title="Throw away everything changed on this rota?" text="It goes back to what was last saved. To take back one box, tap it again instead." yes="Yes, throw them away" no="Keep them" testid="rota-throw"
+          onYes={() => { setThrowing(false); onDiscard() }} onNo={() => setThrowing(false)} />
+      )}
       {copy.data?.skipped > 0 && !copyFrom && (
         <span className="w-full text-[11px] text-muted-foreground text-right">
           {copy.data.skipped} shift{copy.data.skipped === 1 ? '' : 's'} {copy.data.skipped === 1 ? 'was' : 'were'} not copied: the person is off this week's rota, away on that day, or has left.

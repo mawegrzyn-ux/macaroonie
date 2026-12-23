@@ -65,7 +65,7 @@ function WeekPage({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
        <div className="flex flex-wrap items-center gap-2">
         <WeekNav weekStart={weekStart} onChange={go} />
         <Segmented value={look} label="How the week is shown" onChange={pickLook} options={[{ value: 'grid', label: 'Grid' }, { value: 'days', label: 'Days' }]} />
-        <RetrieveButton venueId={venueId} dates={isoWeekDates(weekStart)} onApplied={() => grid.current?.clear()} />
+        <RetrieveButton venueId={venueId} dates={isoWeekDates(weekStart)} before={() => grid.current?.flush()} onApplied={() => grid.current?.clear()} />
         <IconBtn icon={Settings} label="Cash-up settings" onClick={() => leave(onSettings)} />
         <WeekSubmitButton venueId={venueId} weekStart={weekStart} beforeSubmit={() => grid.current?.flush()} />
        </div>

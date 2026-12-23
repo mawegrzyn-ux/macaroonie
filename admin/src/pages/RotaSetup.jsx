@@ -25,7 +25,8 @@ import {
   RuleChangeList, ruleNames, ruleValue,
 } from '@/components/staff/shared'
 import { TipPotsSection } from '@/components/staff/TipPotsSetup'
-import { Btn, Chip, Section, Check } from '@/components/kit'
+import { Btn, Chip, SaveRow, Section, Check } from '@/components/kit'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { cn } from '@/lib/utils'
 import { inRole } from '@/components/InRole'
 
@@ -102,13 +103,7 @@ function SettingsCard({ settings }) {
         <p className="text-[11px] text-muted-foreground">
           Changing between shifts and hours deletes nothing by itself. Saving a week the new way replaces what that week had the old way.
         </p>
-        <div className="flex items-center gap-3">
-          <Btn kind="main" busy={save.isPending} onClick={() => save.mutate()} disabled={!dirty || save.isPending}>
-             Save
-          </Btn>
-          {save.isSuccess && !dirty && <span className="text-xs text-green-700">Saved</span>}
-        </div>
-        <ErrorNote error={save.error} />
+        <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate()} />
       </div>
     </section>
   )
@@ -141,6 +136,7 @@ function TipRoundingCard({ settings, changes, thisWeek }) {
     ...(roundMode !== savedMode ? { tip_round_mode: roundMode } : {}),
   }
   const dirty = Object.keys(body).length > 0
+  useUnsavedWork(dirty)
   useEffect(() => { if (!dirty) setWeek(null) }, [dirty])
   const rs = useRuleSave(dated => api.patch('/rota/settings', { ...body, ...dated }), {
     thisWeek,
@@ -215,6 +211,7 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
     points:     String(initial?.points ?? '1'),
     is_active:  initial?.is_active ?? true,
   })
+  const [opened] = useState(() => JSON.stringify(form)) // as the window opened: what differs is not saved
   const [week, setWeek] = useState(null) // null = this week
   const [deleting, setDeleting] = useState(false)
   const zeroLength = form.start_time === form.end_time
@@ -239,7 +236,7 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
   const set = patch => { setForm(f => ({ ...f, ...patch })); rs.cancel() }
 
   return (
-    <Modal title={editing ? initial.name : 'Add a shift'} onClose={onClose}
+    <Modal title={editing ? initial.name : 'Add a shift'} onClose={onClose} dirty={!deleting && JSON.stringify(form) !== opened}
       footer={<>
         <RuleSaveButtons rs={rs} week={week} dated={dated} label={editing ? 'Save' : 'Add'}
           disabled={!form.name.trim() || zeroLength || deleting} quiet={deleting} />

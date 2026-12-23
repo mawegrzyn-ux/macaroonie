@@ -8,17 +8,20 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 23 Dec 2026 at about 13:40Z. Merged since the morning's Pepper and kiosk work (#685 to
+Last written: 23 Dec 2026 at about 15:05Z. Merged since the morning's Pepper and kiosk work (#685 to
 #694), each on the owner's "merge when green" with every check green on the merged head:
-- Office, Counter: #696 (seven damaging faults; the deep dive's twenty are items 740 to 759) and #699
-  (step 1, the look: `docs/OFFICE_UI.md`, on for every office page).
+- Office, Counter: #696 (seven damaging faults; the deep dive's twenty are items 740 to 759), #699
+  (the look: `docs/OFFICE_UI.md`), #701 (the kit and its check), #704 (the shell: the rail, one venue
+  for the whole office, the search), #705 (plainer names in the standard menu) and #708 (the Service
+  pages).
 - #698 (core): a role the group made replaces the old one, migration 402.
 - #700: six more downloads in the Office app go through `saveFile()`.
-- Inventory wave 5, margins and prices: #697, migration 402 (two files share the number; that is
-  fine, the runner tracks names).
+- Inventory waves 5 and 6: #697 (margins and prices, migration 402), #706 (counts, waste and
+  transfers, migration 403) and #707 (an approved count undone, migration 404).
 
-Two pieces are being built, each in a session of its own (In flight). The next session starts from
-this file: ask the owner what to work on (SOS step 4); nothing below is to be started without them.
+Main's highest migration is 404. Two pieces are being built, each in a session of its own (In flight).
+The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be
+started without them.
 
 ## Standing instructions
 
@@ -86,9 +89,10 @@ what order, what is not to be touched.
   typeface. The design is `docs/OFFICE_UI.md`, and CLAUDE.md's design rule 12 follows it. Each step is
   merged when green. From #701 on, CI's Areas job runs `scripts/check-kit.mjs`: a new hand-drawn
   button, box, window or page title in the office fails it; use `@/components/kit`.
-- **Plainer names in the standard menu** ("Cash-up" for "Cash recon" and so on): the owner said yes on
-  23 Dec. They come as a small pull request after Counter's shell, and the owner is shown the list of
-  old and new names.
+- **Plainer names in the standard menu** (#705, the owner's yes on 23 Dec, shown the list): Cash recon is
+  Cash-up, Team is Logins, Access is Roles and access and twenty more (`docs/OFFICE_UI.md` 8). Use the
+  names in `shared/nav/`, not older notes' words. A name a group typed stays. Still to come:
+  Purchasing to Supplier orders and Inventory to Items and prices.
 - **The roadmap** is the owner's artifact "Macaroonie roadmap" (a Data artifact: its stories,
   waves and status live in its database). Its stories have ids such as `inventory.<slug>` and
   `bookings.<slug>`; a pull request that builds one names the id in its body, so the roadmap can
@@ -197,13 +201,14 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-- **The office look, Counter** (session_01N2DW2yyEtdEk9vJ78ogTr7): #696 and #699 are merged; #701 (step
-  2, the kit and its check) is open and nearly green. Built behind it: the shell (step 3), then the
-  plainer names. After that one area at a time, controls and pages together: Service (with items 741,
-  744, 745 and 747), Money and People, Menus and Health & safety, Venues and Admin, Home and Reports,
-  Brand & web, Store tech, then recipes, purchasing, stock and margins. It keeps off the stock pages
-  until inventory wave 6 is merged. The owner has before and after pictures of step 1 and is to get
-  them for the shell.
+- **The office look, Counter** (session_01N2DW2yyEtdEk9vJ78ogTr7): steps 1 to 5 are merged, the Service
+  pages last (#708). Being built: Money and People (Cash-up, Sales imports, Till reports, Forecast,
+  Kiosk reports, Staff, Rota). After that one area at a time, controls and pages together: Menus and
+  Health & safety, Venues and Admin, Home and Reports, Brand & web, Store tech, then recipes,
+  purchasing and margins, and stock last. It leaves the stock, Menu margins and Recipes pages alone
+  until inventory wave 7 is merged. The owner has before and after pictures of the look and the shell, and was told that a guest who books
+  by phone with no email now becomes a customer matched by number (#708), that the booking status
+  Checked out reads Left, and that Submit on the cash-up becomes Send in.
 - **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
   `docs/claude/estimates.md`.
 - **Inventory and food cost** (sessions _01N2DW32chTN2oP1ujTexdSh, waves 1 to 3;
@@ -213,16 +218,19 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   recipe editing and reading, with `matrix-own-venues` and `yield-from-pepper-marked`, migration
   400; merged 10:43Z as e8bc8d9), both merged in the owner's name after this session's merge was
   refused by auto mode. Wave 5, margins and prices (#697, migration 402) merged at 13:06Z as
-  ca74170d. Estimate rows IF1 to IF6; outstanding items 530 to 535. Being built since 13:33Z, on the
-  owner's "start wave 6", in session_01N2DW2zS1TbkQE2SpwTffyr (branch claude/inventory-w6):
-  6, counts, waste and transfers (`count-moment`, `count-lists-rota`, `stock-person`,
-  `stock-report-values`, `new-venue-stock-setup`, `waste-options`, `transfers-more`,
-  `transfer-notices`), with `count-undo`: the owner's "Yes" at 09:19Z was to five of the eight ideas,
-  each with its wave, and "Keep the ideas" later was about the three already built. Not started, in this order: 7, usage, variance
-  and food cost; 8, ordering from suppliers; 9, catalogue, invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
+  ca74170d. Wave 6, counts, waste and transfers (session_01N2DW2zS1TbkQE2SpwTffyr, on the owner's "start
+  wave 6"): #706 (migration 403; merged 14:32Z as 991b8d85) and #707, `count-undo` (migration 404;
+  merged 14:57Z as 14431de9), both merged for that session, which was refused. Estimate rows IF1 to
+  IF8; outstanding items 530 to 536. Being built since 15:06Z, on the owner's "yes, start
+  wave 7, merge when green", in session_01N2DW342bAjkpuoPFv8C6sn: 7, usage, variance and food cost
+  (`usage-marks-more`, `late-sales-apart`, `drink-cost`, `weekly-actual-cost`, `sold-margins-more`,
+  `rule-triggers-items`, `setup-gap-no-price`, `dashboard-trading-week`); it sends its pull request's
+  number and head to the starting session, which merges. Not started, one after another, each on the
+  owner's word: 8, ordering from suppliers; 9, catalogue,
+  invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
   labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers: outstanding
-  536 to 559; a migration takes the next number above main's highest when its branch starts
-  (main's highest is 402), checked again before pushing. Its wave branches are removed.
+  537 to 559; a migration takes the next number above main's highest when its branch starts, checked
+  again before pushing. Before a wave starts, agree its files with the office session.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.

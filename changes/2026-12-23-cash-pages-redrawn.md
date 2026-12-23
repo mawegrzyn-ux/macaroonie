@@ -9,3 +9,6 @@
 - **Sales imports** says first when sales may be missing. The rarely used parts (token, webhook, pause, disconnect) are under Connection settings.
 - **Till reports**, **Sales forecast** and **Kiosk reports** open with what they found. In Till reports, Refused changes is now Not saved, and Print queue is Printing.
 - A page that isn't in your role says so. Before, its address opened an empty page that looked like real figures.
+- A figure typed while a receipt is uploading, or while Fill in is reading the till, is no longer lost, and an expense typed and not added holds Send in until you add it or clear it. Sending in a day that doesn't balance asks first.
+- Throwing away changes to the rota or the wages asks first, and leaving a window with changes in it asks too.
+- The week's total stays in sight on a small screen, on the cash-up's grid and on the rota.

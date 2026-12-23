@@ -8,14 +8,14 @@
 import { useContext, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Link2, Pencil, Plus } from 'lucide-react'
+import { ArrowLeft, Link2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { isSales } from '@shared/cashRecon.js'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import {
-  Btn, Check, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, PageHeader, Pick, Section, Segmented, SortableRows, Switch, Tabs, btnCls,
+  Ask, Btn, Check, Chip, ErrorNote, Field, IconBtn, PageHeader, Pick, SaveRow, Section, Segmented, SortableRows, Switch, Tabs, btnCls,
 } from '@/components/kit'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { LoyverseSettings } from '@/components/cashRecon/Loyverse'
@@ -155,13 +155,17 @@ function HowItWorks({ venueId, settings, onSaved }) {
   const api = useApi()
   const { isOwnerOrAdmin, canManage } = usePermission('cash_recon')
   const mine = isOwnerOrAdmin && canManage
-  const mode = settings?.submit_mode ?? 'daily'
-  const save = useMutation({ mutationFn: body => api.patch(`/venues/${venueId}/cash-recon/settings`, body), onSuccess: onSaved })
+  const was = { submit_mode: settings?.submit_mode ?? 'daily', allow_bulk_submit: settings?.allow_bulk_submit ?? false }
+  const [typed, setTyped] = useState({}) // what differs from what is saved, until Save
+  const now = { ...was, ...typed }
+  const mode = now.submit_mode
+  const dirty = now.submit_mode !== was.submit_mode || now.allow_bulk_submit !== was.allow_bulk_submit
+  const save = useMutation({ mutationFn: body => api.patch(`/venues/${venueId}/cash-recon/settings`, body), onSuccess: async () => { await onSaved?.(); setTyped({}) } })
   return (
     <>
       <Section title="When days are sent in" hint="A day that is sent in is locked. An owner or admin can open it again.">
         <div className="space-y-2" data-testid="cash-submit-mode" data-mode={mode}>
-          <Segmented value={mode} label="When days are sent in" disabled={!mine || save.isPending} onChange={v => v !== mode && save.mutate({ submit_mode: v })}
+          <Segmented value={mode} label="When days are sent in" disabled={!mine || save.isPending} onChange={v => setTyped(t => ({ ...t, submit_mode: v }))}
             options={[{ value: 'daily', label: 'Each day', testid: 'cash-submit-mode-daily' }, { value: 'weekly', label: 'Once a week', testid: 'cash-submit-mode-weekly' }]} />
           <p className="text-sm text-muted-foreground">
             {mode === 'weekly'
@@ -174,9 +178,9 @@ function HowItWorks({ venueId, settings, onSaved }) {
             <p className="text-sm font-semibold">Send in empty days with the week</p>
             <p className="text-sm text-muted-foreground mt-0.5">On, Send in the week also sends the open days with nothing entered, as days with no takings. Off, only days with figures go.</p>
           </div>
-          <Switch checked={settings?.allow_bulk_submit ?? false} disabled={!mine || save.isPending} label="Send in empty days with the week" onChange={v => save.mutate({ allow_bulk_submit: v })} />
+          <Switch checked={now.allow_bulk_submit} disabled={!mine || save.isPending} label="Send in empty days with the week" onChange={v => setTyped(t => ({ ...t, allow_bulk_submit: v }))} />
         </div>
-        <ErrorNote error={save.error} />
+        {mine && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(now)} testid="cash-submit-save" />}
       </Section>
       <RetrieveSettings venueId={venueId} onSaved={onSaved} />
     </>
@@ -224,6 +228,7 @@ function SettingsList({ venueId, list, items, onSaved, onOpenTab }) {
     staleTime: 0,
   })
   const change = useMutation({ mutationFn: work => work(), onSettled: onSaved })
+  const [going, setGoing] = useState(null) // the line asked about
 
   return (
     <Section title={list.title} hint={list.hint} testid={'cash-list-' + list.path}
@@ -257,9 +262,12 @@ function SettingsList({ venueId, list, items, onSaved, onOpenTab }) {
                 {!readOnly && (
                   <>
                     <IconBtn icon={Pencil} label={'Change ' + item.name} onClick={() => { change.reset(); setOpen(item.id) }} />
-                    <ConfirmDelete label={'Delete ' + item.name} disabled={change.isPending} onConfirm={() => change.mutate(() => api.delete(`${base}/${item.id}`))}
-                      message={'Delete ' + item.name + '? If past days have it, they keep it and it is switched off instead.'} />
+                    <IconBtn icon={Trash2} label={'Delete ' + item.name} disabled={change.isPending} onClick={() => { change.reset(); setGoing(item.id) }} />
                   </>
+                )}
+                {going === item.id && (
+                  <Ask className="basis-full" title={'Delete ' + item.name + '?'} text="If past days have it, they keep it and it is switched off instead." yes="Yes, delete" busy={change.isPending} testid="cash-item-delete"
+                    onYes={() => { setGoing(null); change.mutate(() => api.delete(`${base}/${item.id}`)) }} onNo={() => setGoing(null)} />
                 )}
               </div>
             ))} />

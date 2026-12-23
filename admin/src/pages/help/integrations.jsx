@@ -102,7 +102,7 @@ export function Section() {
         rows={[
           ['Map to a dish', 'An item (every variant) or one variant becomes one of your dishes, with options if you pick them (Large / Oat: Flat white with Size Large and Milk Oat), more dishes for a bundle, or a combo. A modifier option becomes one of your options, or a dish of its own (a side sold as a modifier).'],
           ['Combination', 'An item (and variant) sold with certain modifiers becomes a combo or a dish: Burger with Make it a meal becomes your Burger meal. The modifiers become part of it.'],
-          ['Option axis', 'A variant option (Size) or a modifier group becomes one of your option groups, value by value, on whichever dish the item maps to. One axis rule maps the size of every item.'],
+          ['A size or a choice', 'A variant option (Size) or a modifier group becomes one of your option groups, value by value, on whichever dish the item maps to. One axis rule maps the size of every item.'],
           ['Ignore', 'Not a sale (a gift card, a deposit): left out of what was sold and of coverage.'],
           ['Keep as sold', 'Reported under the till\'s own name, not as one of your dishes.'],
           ['Pattern', 'Everything whose code is, or starts with, some text (BTL-), whose name contains a word (Bottle), or that is in one of the till\'s categories becomes one dish. Made with Pattern under Rules.'],
@@ -136,7 +136,7 @@ export function Section() {
       <P>
         <strong>Ask Pepper about what&apos;s left</strong> sends up to 40 of the items the suggestions
         didn&apos;t tick, with this venue&apos;s menu, and Pepper proposes a rule for each (a dish, a
-        dish with options, an option axis, ignore or keep as sold) with its reason and how sure it is.
+        dish with options, a size or a choice, ignore or keep as sold) with its reason and how sure it is.
         Accept them as you would suggestions. Pepper only sees names and prices, never anything that
         identifies a record; anything it proposes that isn&apos;t on this venue&apos;s menus is left out.
         It uses your Pepper allowance and needs Pepper switched on.

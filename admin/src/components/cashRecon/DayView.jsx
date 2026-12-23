@@ -17,13 +17,15 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { Btn, ErrorNote, Note, PageHeader, Section } from '@/components/kit'
+import { Ask, Btn, ErrorNote, Note, PageHeader, Section } from '@/components/kit'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { FilledMark, filledClass, useFormFill } from '@/components/forms/fill'
 import { GloriaFoodOrdersButton } from '@/components/cashRecon/GloriaFood'
 import { RetrieveButton } from '@/components/cashRecon/Retrieve'
 import { AmountInput, CashReadOnly, NoteButton, SaveIndicator, StatusBadge, fmt, getMonday, parseNum } from './parts'
 import { balanceWords, daySentence } from './cashWords'
+
+const intoView = el => el?.scrollIntoView({ block: 'nearest' })
 import { DAY_SUBMITTED_YOURS, saveFailedWords } from './submitWords'
 import { ExpensesSection } from './Expenses'
 
@@ -49,6 +51,8 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   const [saveErr, setSaveErr] = useState(false) // or why the last save was refused, saveFailedWords()
   const leave = useLeaveQuestion()
   const saveTimerRef = useRef(null)
+  const waiting = useRef(null)                      // { date, data }: typed and not sent to be saved yet
+  const onItsWay = useRef(Promise.resolve(true))    // the save on its way, so the next follows it
 
   const { data: config, isLoading: configLoading, error: configError } = useQuery({
     queryKey: ['cash-recon-config', venueId],
@@ -151,7 +155,8 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
     wagesPaid: wagesPaidToday,
   }), [setup, values, expenses, wagesPaidToday])
   const hasOther = setup.other.length > 0
-  const started = !!daily?.status || figures.variance !== 0 || figures.expected !== 0
+  const [kept, setKept] = useState(false)
+  const started = !!daily?.status || kept || figures.variance !== 0 || figures.expected !== 0
 
   function buildPayload() {
     return {
@@ -169,42 +174,70 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   // Saves 0.8 s after a box is left, what it held then: built now, so a day
   // changed meanwhile never saves its figures into the one before.
   function triggerSave() {
-    const data = buildPayload()
+    waiting.current = { date, data: buildPayload() }
     clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = setTimeout(async () => {
-      saveTimerRef.current = null
+    saveTimerRef.current = setTimeout(saveNow, 800)
+  }
+  // Saves what waits, after any save on its way; true once nothing is left to
+  // save. The week, a fill from another till and leaving the day all call it
+  // first: a save that landed after them wrote old figures over new ones.
+  function saveNow() {
+    clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = null
+    onItsWay.current = onItsWay.current.then(async () => {
+      if (!waiting.current) return true
+      const { date: day, data } = waiting.current
+      waiting.current = null
       setSaving(true); setSaved(false); setSaveErr(false)
       try {
-        await api.put(`/venues/${venueId}/cash-recon/daily/${date}`, data)
-        qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
-        setSaved(true)
+        await api.put(`/venues/${venueId}/cash-recon/daily/${day}`, data)
+        weekChanged()
+        setSaved(true); setKept(true)
+        return true
       } catch (e) {
         setSaveErr(saveFailedWords(e))
         // Sent in meanwhile: read the day again, so the form shows the saved
         // figures and locks. Any other time what was typed stays, marked.
-        if (e?.status === 422) qc.invalidateQueries({ queryKey: ['cash-recon-daily', venueId, date] })
+        if (e?.status === 422) qc.invalidateQueries({ queryKey: ['cash-recon-daily', venueId, day] })
+        return false
       } finally {
         setSaving(false)
       }
-    }, 800)
+    })
+    return onItsWay.current
   }
+  const weekChanged = () => {
+    qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
+    qc.invalidateQueries({ queryKey: ['cash-recon-week-detail', venueId] })
+  }
+  // Left by the menu or a link: what waits is saved at once.
+  const lastSave = useRef(saveNow)
+  lastSave.current = saveNow
+  useEffect(() => () => { if (waiting.current) lastSave.current() }, [])
 
   const submitMutation = useMutation({
     mutationFn: async action => {
-      clearTimeout(saveTimerRef.current) // cancel any pending save
+      clearTimeout(saveTimerRef.current) // the save below takes its place
       saveTimerRef.current = null
       // Only save first when sending in: a day that is sent in can't be saved.
-      if (action === 'submit') await api.put(`/venues/${venueId}/cash-recon/daily/${date}`, buildPayload())
+      // Refused, the figures are on the screen and nowhere else: leaving asks.
+      if (action === 'submit') {
+        waiting.current = null
+        const data = buildPayload()
+        await onItsWay.current
+        try { await api.put(`/venues/${venueId}/cash-recon/daily/${date}`, data) } catch (e) { setSaveErr(saveFailedWords(e)); throw e }
+      }
       return api.post(`/venues/${venueId}/cash-recon/daily/${date}/${action}`)
     },
     onSuccess: () => {
       setSaveErr(false)
       qc.invalidateQueries({ queryKey: ['cash-recon-daily', venueId, date] })
-      qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
+      weekChanged()
     },
   })
 
-  const currentStatus = daily?.status ?? 'none'
+  // A day saved since it was opened has a report, though it was read without one.
+  const currentStatus = daily?.status ?? (kept ? 'draft' : 'none')
   // The API refuses changes to a day that is sent in: its boxes are read-only,
   // with a line saying why and what to do.
   const isSubmitted = currentStatus === 'submitted'
@@ -219,6 +252,21 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   // tells the host, so Send in never shows ahead of the figures.)
   const ready = config !== undefined && daily !== undefined
   const refused = submitMutation.error
+  // Petty cash typed and not added would be lost with the day locked.
+  const [typing, setTyping] = useState(false)
+  const [holds, setHolds] = useState(false)
+  useEffect(() => { if (!typing) setHolds(false) }, [typing])
+  // Only an owner or admin can open a day again, so one that doesn't balance asks.
+  const [asking, setAsking] = useState(false)
+  const off = balanceWords(figures.variance)
+  const sentAt = useRef(0)
+  const send = () => { setAsking(false); sentAt.current = Date.now(); submitMutation.mutate('submit') }
+  const sendIn = () => { if (typing) setHolds(true); else if (off.state === 'balanced') send(); else setAsking(true) }
+  // Open it again takes Send in's place: the second tap of a double tap doesn't press it.
+  const openAgain = () => { if (Date.now() - sentAt.current > 700) submitMutation.mutate('unsubmit') }
+  const toWeek = async () => { if (await saveNow()) leave(onBack) }
+  // Before a fill: what a save refused goes too.
+  const settle = () => { if (saveErr) waiting.current = { date, data: buildPayload() }; return saveNow() }
 
   useEffect(() => {
     onStateChange?.({
@@ -226,11 +274,11 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
       canSubmit: canUse && ready && !weekly,
       canUnsubmit,
       submitPending: submitMutation.isPending,
-      submit: () => submitMutation.mutate('submit'),
-      unsubmit: () => submitMutation.mutate('unsubmit'),
+      submit: sendIn,
+      unsubmit: openAgain,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStatus, ready, saving, saved, saveErr, isSubmitted, weekly, canUse, canUnsubmit, submitMutation.isPending, onStateChange])
+  }, [currentStatus, ready, saving, saved, saveErr, isSubmitted, weekly, canUse, canUnsubmit, submitMutation.isPending, typing, onStateChange])
 
   if (configError || dailyError) return <div className="p-6"><ErrorNote error={configError || dailyError} /></div>
   if (configLoading || dailyLoading || !ready) {
@@ -270,14 +318,14 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
     <div className="flex flex-col h-full overflow-hidden">
       {!hideHeader && (
         <PageHeader title={format(parseISO(date), 'EEEE d MMMM')} says={<span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1"><StatusBadge status={currentStatus} />{daySentence(figures, { started })}<SaveIndicator saving={saving} saved={saved} error={saveErr} /></span>}>
-          <Btn onClick={() => leave(onBack)}><ArrowLeft className="w-4 h-4" /> The week</Btn>
+          <Btn onClick={toWeek}><ArrowLeft className="w-4 h-4" /> The week</Btn>
           <GloriaFoodOrdersButton venueId={venueId} date={date} />
-          {!isSubmitted && <RetrieveButton venueId={venueId} dates={[date]} />}
+          {!isSubmitted && <RetrieveButton venueId={venueId} dates={[date]} before={settle} />}
           {canUse && !isSubmitted && weekly && <span className="text-sm text-muted-foreground max-w-[14rem]" data-testid="cash-day-weekly-note">Saved as you go. The whole week is sent in from the week.</span>}
           {canUse && !isSubmitted && !weekly && (
-            <Btn kind="main" busy={submitMutation.isPending} onClick={() => submitMutation.mutate('submit')} data-testid="cash-day-submit"><Send className="w-4 h-4" /> Send in the day</Btn>
+            <Btn kind="main" busy={submitMutation.isPending} onClick={sendIn} data-testid="cash-day-submit"><Send className="w-4 h-4" /> Send in the day</Btn>
           )}
-          {canUnsubmit && isSubmitted && <Btn busy={submitMutation.isPending} onClick={() => submitMutation.mutate('unsubmit')} data-testid="cash-day-unsubmit">Open it again</Btn>}
+          {canUnsubmit && isSubmitted && <Btn busy={submitMutation.isPending} onClick={openAgain} data-testid="cash-day-unsubmit">Open it again</Btn>}
         </PageHeader>
       )}
 
@@ -286,6 +334,11 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
           <div className="space-y-3 mb-4 empty:hidden">
             {!canUse && <ReadOnlyNotice what="this day" />}
             {refused && <Note tone="late" testid="cash-day-refused"><span role="alert">{refused.body?.error || 'It wasn\'t sent. Check the connection and try again.'}</span></Note>}
+            {asking && !isSubmitted && (
+              <Ask title={'This day is ' + off.text + '. Send it in?'} text="Once it is sent in, only an owner or admin can open it again. A note on a figure says why." yes="Yes, send it in" no="Go on with it" danger={false} testid="cash-day-ask"
+                busy={submitMutation.isPending} onYes={send} onNo={() => setAsking(false)} />
+            )}
+            {holds && <Note testid="cash-day-holds"><span role="alert" ref={intoView} className="block scroll-my-6">Petty cash is typed and not added yet. Tap Add it, or Cancel, then send in the day.</span></Note>}
             {canUse && isSubmitted && (
               <Note tone="info" testid="cash-day-locked"><span className="flex items-center gap-2"><Lock className="w-4 h-4 shrink-0" />{canUnsubmit ? DAY_SUBMITTED_YOURS : DAY_SUBMITTED}</span></Note>
             )}
@@ -295,7 +348,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
             {hideHeader && (
               <div className="flex flex-wrap justify-end gap-2 empty:hidden">
                 <GloriaFoodOrdersButton venueId={venueId} date={date} />
-                {!isSubmitted && <RetrieveButton venueId={venueId} dates={[date]} />}
+                {!isSubmitted && <RetrieveButton venueId={venueId} dates={[date]} before={settle} />}
               </div>
             )}
           </div>
@@ -331,7 +384,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
               </Section>
 
               {/* An expense saves by itself, and its day with it: the week reads it again. */}
-              <ExpensesSection venueId={venueId} date={date} expenses={expenses} setExpenses={setExpenses} config={config} receiptsOnly={canUse && isSubmitted}
+              <ExpensesSection venueId={venueId} date={date} expenses={expenses} setExpenses={setExpenses} onTyping={setTyping} config={config} receiptsOnly={canUse && isSubmitted}
                 onSaved={() => { qc.invalidateQueries({ queryKey: ['cash-recon-week'] }); qc.invalidateQueries({ queryKey: ['cash-recon-week-detail', venueId, weekOfDay] }) }} />
 
               {/* Read here and changed on the wages page (cash_wage_entries.paid_date). */}
@@ -371,11 +424,11 @@ function Balance({ figures: f, hasOther, started, sticky }) {
           {line('Takings', f.takings)}
           {line('Petty cash', f.expenses, f.expenses !== 0)}
           {line('Wages from the till', f.wages_paid, f.wages_paid !== 0)}
-          {sum('Is there', f.counted)}
+          {sum('Accounted for', f.counted)}
         </div>
         <Note tone={!started ? 'info' : b.state === 'balanced' ? 'done' : b.state === 'short' ? 'late' : 'due'}>
           <span role="status" className="text-lg font-bold" data-balance={b.state}>{started ? b.text : 'Nothing is entered yet'}</span>
-          {started && b.state !== 'balanced' && <span className="block text-sm">Variance {f.variance > 0 ? '+' : ''}{fmt(f.variance)}. Check the figures, or add a note saying why.</span>}
+          {started && b.state !== 'balanced' && <span className="block text-sm">Variance {f.variance > 0 ? '+' : ''}{fmt(f.variance)}. Check the figures, or tap the speech bubble beside one to say why.</span>}
         </Note>
       </Section>
     </aside>

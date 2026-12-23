@@ -29,8 +29,8 @@ test('1: the week says what is sent in and which day is out, and nothing of days
 
 test('1: a day says what was expected and what is there', () => {
   assert.equal(cash.daySentence({}, { started: false }), 'Nothing is entered yet.')
-  assert.equal(cash.daySentence({ expected: 1580.9, counted: 1578.3, variance: -2.6 }, { started: true }), '£2.60 short: £1,580.90 expected, £1,578.30 found.')
-  assert.equal(cash.daySentence({ expected: 100, counted: 100, variance: 0 }, { started: true }), 'It balances: £100.00 expected, and all of it is there.')
+  assert.equal(cash.daySentence({ expected: 1580.9, counted: 1578.3, variance: -2.6 }, { started: true }), '£2.60 short: £1,580.90 expected, £1,578.30 accounted for.')
+  assert.equal(cash.daySentence({ expected: 100, counted: 100, variance: 0 }, { started: true }), 'It balances: £100.00 expected, and all of it is accounted for.')
 })
 
 const ago = at => 'at ' + at.slice(11, 16)
@@ -65,4 +65,13 @@ test('2: a disconnect says every sale kept from it goes', () => {
   assert.equal(imports.goneWords(conn({ venues: [{ checks: 6 }, { checks: 1 }] })),
     'Every sale kept from it goes too: 7 receipts. Its 2 venues are unlinked, and how it fills the cash-up is forgotten. Cash-up days already filled keep their figures.')
   assert.equal(imports.goneWords(conn({ system: 'square', auth_kind: 'oauth', venues: [] })), 'No sales are kept from it yet. Macaroonie gives back its access to the Square account.')
+})
+
+test('1: an amount is read as it was typed: pounds, thousands, and a decimal comma', () => {
+  for (const [typed, want] of [['12.40', 12.4], ['£1,240.50', 1240.5], ['1,240', 1240], ['1,2', 1.2], ['12,50', 12.5], ['1.240,50', 1240.5], ['-3,5', -3.5], ['12,345,678', 12345678], [' 9 ', 9], ['', 0], [null, 0], ['.', 0], ['abc', 0], [7.25, 7.25], [NaN, 0]]) {
+    assert.equal(cash.readAmount(typed), want, JSON.stringify(typed))
+  }
+  // The box keeps the comma until the amount is read: "1,2" on the way to "1,234" is not 1.2 yet.
+  assert.equal(cash.amountKeys('£1,2'), '1,2')
+  assert.equal(cash.amountKeys('12a,5 0'), '12,50')
 })

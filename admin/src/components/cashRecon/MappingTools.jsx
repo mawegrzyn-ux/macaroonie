@@ -537,7 +537,7 @@ export function PepperProposals({ connectionId, venueId, canManage, onSaved }) {
     finally { setBusy(false) }
   }
   const rows = (out?.proposals || []).map(p => ({
-    key: p.key, title: p.title, ticked: p.confidence >= 0.9, sub: p.kind === 'axis' ? 'An option axis' : '',
+    key: p.key, title: p.title, ticked: p.confidence >= 0.9, sub: p.kind === 'axis' ? 'A size or a choice' : '',
     choices: [{ label: p.label, score: p.confidence, reason: p.reason, rule: p.rule }],
   }))
   async function accept(list) {

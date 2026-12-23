@@ -360,7 +360,7 @@ export function PettyCashPanel({ venueId, date, listOnly = false }) {
 
       {isSubmitted && (
         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          This day's report is already submitted. Unsubmit it on the desktop Cash-up page to add or change expenses.
+          This day is already sent in. An owner or admin can open it again on Cash-up in the office.
         </p>
       )}
 
@@ -473,7 +473,7 @@ function WeekExpensesPanel({ venueId, weekStart }) {
 
       {dates.some(d => detail?.days?.[d]?.status === 'submitted') && (
         <p className="text-xs text-muted-foreground">
-          Submitted days are locked. Unsubmit them on the desktop Cash-up page to add or change expenses.
+          A day that is sent in is locked. An owner or admin can open it again on Cash-up in the office.
         </p>
       )}
       {actions.error && <p className="text-xs text-red-700">{actions.error.message || 'Could not save'}</p>}

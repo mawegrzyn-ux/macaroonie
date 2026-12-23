@@ -55,7 +55,7 @@ export function LoyverseSettings({ venueId, config }) {
       <p className="text-sm text-muted-foreground leading-relaxed">
         Fill a day&apos;s income, service charges and takings from this venue&apos;s Loyverse sales instead of
         typing them in. Map each cash-up line to Loyverse figures below (for example Gross sales minus the
-        Gratuity item, or a payment type), then use <strong>Fill from Loyverse</strong> on a day or week.
+        Gratuity item, or a payment type), then tap <strong>Fill in</strong> on a day or a week.
       </p>
       {ready && !canSetup && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
