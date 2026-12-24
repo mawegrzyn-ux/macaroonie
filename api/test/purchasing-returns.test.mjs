@@ -166,7 +166,7 @@ test('emailing the return with its PDF (the mail stood in), a failed email kept 
   assert.equal(failed.json.code, 'email_failed')
   const kept = await ok(owner.get(`/api/purchasing/returns/${r1.id}`))
   assert.equal(kept.status, 'open', 'not sent')
-  assert.match(kept.send_error, /Mail is down|400/)
+  assert.match(kept.send_error, /email provider refused it/)
 
   const sent = await ok(operator.post(`/api/purchasing/returns/${r1.id}/send`), 'emailed')
   assert.deepEqual([sent.status, sent.sent_via, sent.sent_to, sent.send_error], ['sent', 'email', 'returns@brakes.example', null])

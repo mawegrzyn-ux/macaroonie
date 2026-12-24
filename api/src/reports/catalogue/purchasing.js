@@ -272,7 +272,7 @@ export const subjects = [
     list: ['date', 'invoice_number', 'supplier.name', 'venue.name', 'order.number', 'total_value'],
     sort: [{ by: 'read_at', dir: 'desc' }],
     // The pictures and the lines as read: the order's lines carry what was matched.
-    skip: ['files', 'lines', 'kind', 'return_id'],
+    skip: ['files', 'lines', 'return_id'],
   }),
 
   // Inventory phase 9b (migration 321): goods sent back to the supplier, and the credit notes owed for them.

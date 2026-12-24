@@ -449,6 +449,18 @@ export function Section() {
         stays with the order. Items that came without being ordered are marked Not ordered on the order&apos;s page, and for
         people who see prices their total is under the order&apos;s own, which stays as ordered.
       </P>
+      <P>
+        Once it is booked in, the order&apos;s page says under <strong>Does the invoice agree?</strong> whether they charged for what
+        came. It lists what they owe you: packs charged for that didn&apos;t come, a price above the one you ordered at, a line nothing
+        was booked in for, and a delivery charge above the one set on the supplier. It also says when the invoice&apos;s own sums
+        don&apos;t add up. Untick anything you don&apos;t want to ask for, then tap <strong>Ask for £12.40 back</strong>. That makes a{' '}
+        <strong>credit request</strong>: email it, then add their credit note when it comes, as for a return (section 19). Nothing
+        comes off stock. When they credit a price that was too high, what you paid on average comes down.
+      </P>
+      <P>
+        The photos and PDFs of an invoice are private. Only people who see supplier prices can open them, on the order&apos;s page. One
+        that was read and never used to book a delivery in is deleted after 45 days.
+      </P>
 
       <H3>9. Updating the price list from an invoice</H3>
       <P>
@@ -623,8 +635,18 @@ export function Section() {
         <strong>Carry on</strong>, or throw it away. Once it is booked in it is under Past orders, marked{' '}
         <strong>No order</strong>, with what came and its total at the prices paid. It is never sent to the supplier, so
         it has no Print, PDF or Excel copy, and it doesn&apos;t count as the last order. <strong>Correct the delivery</strong>{' '}
-        changes how many came (0 takes an item off), adds items or moves the day. Pepper can show these deliveries but
-        can&apos;t book one in yet.
+        changes how many came (0 takes an item off), adds items or moves the day. You can ask Pepper to book one in
+        (&quot;the cash and carry run is here: 3 boxes of rice and 2 of beans&quot;).
+      </P>
+      <P>
+        <strong>Somewhere it is different?</strong> In the same Settings, add a venue or a supplier and pick who may book in without
+        an order there. A supplier&apos;s own answer comes before a venue&apos;s, and a venue&apos;s before everyone&apos;s: nobody in general, say, but
+        anyone from the cash and carry.
+      </P>
+      <P>
+        Someone who doesn&apos;t see prices, or doesn&apos;t know one, can still book it in. It then waits under{' '}
+        <strong>Waiting for a price</strong> on Deliveries until someone who sees prices opens it and types what each cost. Until then it
+        isn&apos;t in what you pay on average, and is never counted as free.
       </P>
       <H3>15. Barcodes on items and supplier products</H3>
       <P>
@@ -693,8 +715,8 @@ export function Section() {
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Open the delivery (Deliveries, then Past orders). Under what was ordered, <strong>Sent back to</strong> the supplier lists its returns. An item that came damaged, or came as something else, offers <strong>Return it</strong>, filled in: all that is left of it, the reason and the note.</li>
         <li>Or tap <strong>Return items</strong>: tick what goes back, set how many (never more than came, less what other returns took), pick why, add a note (Other needs one), and say whether it goes back <strong>Now</strong> or went back <strong>With the delivery</strong> (the driver took it). Tap <strong>Return</strong>.</li>
-        <li>Tell the supplier: <strong>Email it</strong> sends it with a PDF (what goes back, why, the price paid and the credit you expect), or <strong>Mark as sent</strong> when they heard another way (handed to the driver, phoned, on their website). <strong>PDF</strong> and <strong>Print</strong> give the same paper.</li>
-        <li>When their credit note comes, tap <strong>The credit note came</strong>: its number, its date and the amount before VAT (the amount only for people who see the prices; someone else can add it later). A different amount than expected is said. <strong>They refused it</strong>, with why, when the supplier won&apos;t credit it: the goods stay off stock.</li>
+        <li>Tell the supplier: <strong>Email it</strong> sends it with a PDF (what goes back, why, the price paid and the credit you expect). If your email provider can't be reached it is tried again by itself, four times over about five hours, and the return says so. Or <strong>Mark as sent</strong> when they heard another way (handed to the driver, phoned, on their website). <strong>PDF</strong> and <strong>Print</strong> give the same paper.</li>
+        <li>When their credit note comes, tap <strong>The credit note came</strong>: photograph it for Pepper to read, or type its number, its date and the amount before VAT. Pepper says when it seems to be for something else. (The amount is only for people who see the prices; someone else can add it later.) A different amount than expected is said. <strong>They refused it</strong>, with why, when the supplier won&apos;t credit it: the goods stay off stock.</li>
         <li>Not going back after all? <strong>Cancel the return</strong> (it asks first) puts the stock back as it was. A return the supplier has been told of can only be cancelled by someone with Order approval, and a credited or refused one not at all.</li>
       </ol>
       <DataTable
@@ -710,7 +732,9 @@ export function Section() {
       <P>
         The <strong>Returns</strong> tab (beside Order and Deliveries) says how many credit notes you are owed and lists them first.
         One waiting 14 days or more since the goods went back says so, and is on <strong>Home</strong> as{' '}
-        <em>Chase the credit note</em> for whoever can record it. Who can do what: starting a return (and cancelling one
+        <em>Chase the credit note</em> for whoever can record it. A supplier can have its own number of days: on Suppliers, open it,
+        Orders, <strong>Days their credit notes may take</strong>. <strong>Ask for them again</strong> sends a supplier one email listing every
+        credit note it owes that venue, at most once a day. Who can do what: starting a return (and cancelling one
         not sent yet) needs <strong>Use</strong> or more on Supplier orders. Sending it, the credit note and refused need{' '}
         <strong>Order approval</strong>. Money shows only to people who see supplier prices. Stock shows what went back as{' '}
         <em>returned</em> on the item&apos;s history, and variance takes it out of what was used, so goods sent back

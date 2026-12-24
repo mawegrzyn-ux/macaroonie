@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  bookingLeft, readOver, bookingSays, cardWords, checkSays, deliveriesSays, deliveryGroups, emailSays, itsNo, lineCame, nearDay, nearTime,
+  bookingLeft, creditsBySupplier, invoiceSays, readOver, bookingSays, cardWords, checkSays, deliveriesSays, deliveryGroups, emailSays, itsNo, lineCame, nearDay, nearTime,
   nextStep, orderNo, orderSays, packWords, poLateness, returnSays, returnsSays, tempProblem,
 } from '../../admin/src/components/purchasing/deliveryWords.js'
 import {
@@ -135,8 +135,8 @@ test('what still stops a delivery from being booked in, in the page\'s order', (
 test('returns say what is owed', () => {
   const r = (x = {}) => ({ status: 'sent', credit_expected: 10, line_count: 1, po_number: 9, returned_at: 't', ...x })
   const money = n => '£' + n.toFixed(2)
-  assert.equal(returnsSays([r(), r({ overdue: true })], false, money), '2 credit notes are owed to you, £20.00 before VAT. 1 has waited 14 days or more.')
-  assert.equal(returnsSays([r({ overdue: true })], false), '1 credit note is owed to you. It has waited 14 days or more.')
+  assert.equal(returnsSays([r(), r({ overdue: true })], false, money), '2 credit notes are owed to you, £20.00 before VAT. 1 has waited too long.')
+  assert.equal(returnsSays([r({ overdue: true })], false), '1 credit note is owed to you. It has waited too long.')
   assert.equal(returnsSays([r({ status: 'credited' })], true, money), 'No credit notes are owed to you.')
   assert.equal(returnSays(r({ credit_note_number: 'CN-1' }), () => 'Mon 21 Dec'), '1 item, went back Mon 21 Dec, from order 9, credit note CN-1')
 })
@@ -269,4 +269,18 @@ test('only what somebody ticked or changed is kept, and not once somebody else h
   assert.equal(takenSays({ by: 'Ana', at: '2026-12-23T09:05:00Z', own: true }, now, tz), 'You booked this delivery in today at 09:05: your last try may have got there. What you typed since isn\'t saved.')
   assert.match(takenSays({ changed: true }, now, tz), /nothing is booked in yet\. See what it says now, then carry on: what you typed is kept here\.$/)
   assert.match(takenSays({ changed: true }, now, tz, null), /then book it in\.$/)
+})
+
+test('an invoice beside what came, and what each supplier still owes', () => {
+  const money = n => '£' + n.toFixed(2)
+  const credit = (net, asked = null) => ({ net, asked })
+  const check = (credits, sums = {}) => ({ credits, sums })
+  assert.equal(invoiceSays(check([]), money), 'It charges for what came, at the prices you ordered at.')
+  assert.equal(invoiceSays(check([credit(44), credit(16)]), money), 'It charges £60.00 too much, before VAT.')
+  assert.equal(invoiceSays(check([credit(44, { id: 'x' })], { lines: true, total: false }), money), 'What it charged too much was asked for. Its VAT and total don\'t add up.')
+  assert.equal(invoiceSays(check([credit(undefined)])), 'It charges for things that didn\'t come.')
+  const r = (x = {}) => ({ id: 'r', supplier_id: 's', supplier_name: 'Brakes', supplier_email: 'a@b.c', status: 'sent', credit_expected: 10, overdue: false, ...x })
+  const [first, second] = creditsBySupplier([r({ status: 'open' }), r(), r({ supplier_id: 't', supplier_name: 'Zest', overdue: true, credit_expected: undefined })])
+  assert.deepEqual([first.name, first.overdue, first.total, second.name, second.returns.length, second.total], ['Zest', 1, null, 'Brakes', 1, 10], 'one not sent yet isn\'t theirs to answer')
+  assert.equal(returnSays({ kind: 'claim', returned_at: 'd', invoice_number: 'INV-7', po_number: 10 }, () => 'Mon 21 Dec'), 'Asked for Mon 21 Dec, invoice INV-7, order 10')
 })

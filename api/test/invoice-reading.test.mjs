@@ -115,7 +115,7 @@ test('reading an invoice: the order and the supplier\'s other products reach Cla
   assert.equal(invoice.invoice_date, today)
   assert.equal(invoice.total, 159)
   assert.equal(invoice.files.length, 2)
-  assert.match(invoice.files[0].url, /^\/uploads\/.*\/invoices\//)
+  assert.deepEqual(Object.keys(invoice.files[0]).sort(), ['bytes', 'media_type', 'n', 'name'], 'private: no address')
   const [k, r, c, n, lem, del, bad] = invoice.lines
   const kl = lineOf(po, 'Ketchup'), rl = lineOf(po, 'Rice'), cl = lineOf(po, 'Chicken thighs')
   assert.deepEqual([k.match.kind, k.match.line_id, k.match.how], ['line', kl.id, 'pepper'])
