@@ -150,6 +150,18 @@ const mustBe = (c, status, what) => {
   }
 }
 
+/**
+ * A count dated before one of its items took another in would set the level under what came over
+ * then, and count that twice (migration 410): it is refused. itemIds: null for every item.
+ */
+async function afterMerges(tx, tenantId, at, itemIds = null) {
+  const [m] = await tx`
+    SELECT i.name, k.name AS now FROM inv_items i JOIN inv_items k ON k.id = i.merged_into AND k.tenant_id = i.tenant_id
+     WHERE i.tenant_id = ${tenantId} AND i.merged_at > ${at} ${itemIds ? tx`AND k.id = ANY(${itemIds}::uuid[])` : tx``}
+     ORDER BY i.merged_at DESC LIMIT 1`
+  if (m) throw httpError(422, `${m.name} was made part of ${m.now} after that time, so a count from before it can't be added. Count it as it is now.`, { code: 'merged_since' })
+}
+
 async function countLines(tx, tenantId, countId) {
   return tx`
     SELECT l.id, l.item_id, l.area_id, l.entries, l.qty_base::float8 AS qty_base, l.confirmed_zero, l.counted_by, l.counted_ref, l.updated_at
@@ -261,6 +273,12 @@ export default async function stockCountRoutes(app) {
         const ids = [...new Set(b.lines.map(l => l.item_id))]
         const items = await loadCountItems(tx, req.tenantId, ids)
         if (items.size !== ids.length) throw httpError(404, 'Item not found')
+        // A count sets a level, and a merged item has none of its own any more (migration 410).
+        const [merged] = await tx`
+          SELECT i.name, k.name AS now FROM inv_items i JOIN inv_items k ON k.id = i.merged_into AND k.tenant_id = i.tenant_id
+           WHERE i.id = ANY(${ids}::uuid[]) AND i.tenant_id = ${req.tenantId} LIMIT 1`
+        if (merged) throw httpError(422, `${merged.name} was merged into ${merged.now}: count that instead`, { code: 'merged' })
+        await afterMerges(tx, req.tenantId, at, ids)
         const areaIds = [...new Set(b.lines.map(l => l.area_id).filter(Boolean))]
         if (areaIds.length) {
           const got = await tx`SELECT id FROM stock_areas WHERE tenant_id = ${req.tenantId} AND venue_id = ${req.params.venueId} AND id = ANY(${areaIds}::uuid[])`
@@ -319,6 +337,7 @@ export default async function stockCountRoutes(app) {
       const keyItems = list
         ? (await tx`SELECT item_id FROM stock_key_list_items WHERE list_id = ${list.id} AND tenant_id = ${req.tenantId} ORDER BY sort_order`).map(r => r.item_id)
         : null
+      await afterMerges(tx, req.tenantId, at, keyItems)
       // One sheet per venue at a time, so everyone counting adds to the same one.
       await tx`SELECT pg_advisory_xact_lock(hashtext('stock_count:' || ${req.params.venueId}))`
       const [open] = await tx`SELECT id FROM stock_counts WHERE tenant_id = ${req.tenantId} AND venue_id = ${req.params.venueId} AND status = 'draft' LIMIT 1`
@@ -343,6 +362,7 @@ export default async function stockCountRoutes(app) {
       const c = await loadCount(tx, req.tenantId, req.params.id, 'update')
       mustBe(c, 'draft', 'its details can\'t change')
       const at = b.counted_at ? checkAt(b.counted_at) : c.counted_at
+      if (b.counted_at) await afterMerges(tx, req.tenantId, at, c.key_item_ids)
       const [row] = await tx`
         UPDATE stock_counts SET note = ${b.note !== undefined ? (b.note || null) : c.note}, counted_at = ${at}, updated_at = now()
          WHERE id = ${c.id} AND tenant_id = ${req.tenantId} RETURNING ${tx.unsafe(SHOWN_COLS)}`

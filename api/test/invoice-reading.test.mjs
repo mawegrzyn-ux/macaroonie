@@ -115,7 +115,7 @@ test('reading an invoice: the order and the supplier\'s other products reach Cla
   assert.equal(invoice.invoice_date, today)
   assert.equal(invoice.total, 159)
   assert.equal(invoice.files.length, 2)
-  assert.match(invoice.files[0].url, /^\/uploads\/.*\/invoices\//)
+  assert.deepEqual(Object.keys(invoice.files[0]).sort(), ['bytes', 'media_type', 'n', 'name'], 'private: no address')
   const [k, r, c, n, lem, del, bad] = invoice.lines
   const kl = lineOf(po, 'Ketchup'), rl = lineOf(po, 'Rice'), cl = lineOf(po, 'Chicken thighs')
   assert.deepEqual([k.match.kind, k.match.line_id, k.match.how], ['line', kl.id, 'pepper'])
@@ -271,7 +271,7 @@ test('a receipt for petty cash: the expense form\'s fields, the venue\'s categor
   const res = await ok(operator.post('/api/ai/receipts/read', { venue_id: V, file: { name: 'r.jpg', data: PNG } }))
   assert.deepEqual(res, {
     merchant: 'Tesco Express', description: 'Tesco Express: Bin bags and bleach', date: '2026-10-19',
-    amount: 14.3, vat_amount: 2.38, paid_by_card: true, category_id: cat.id, notes: null,
+    amount: 14.3, vat_amount: 2.38, paid_by_card: true, category_id: cat.id, notes: null, parts: [],
   })
   const sent = JSON.parse(lastBody().messages[0].content[1].text.slice(lastBody().messages[0].content[1].text.indexOf('{')))
   assert.deepEqual(sent.categories, ['Cleaning', 'Food'])

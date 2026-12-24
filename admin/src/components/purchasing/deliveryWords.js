@@ -8,7 +8,6 @@
 import {
   addDays, dayText, deadlinePassed, deadlineText, deliveryTempOk, DELIVERY_TEMP_MAX, fmtNum, itsName, itsNo, nowAt, orderNo, orderNoIn, RECEIVE_STATUSES,
 } from '../../../../shared/procurement.js'
-import { CREDIT_OVERDUE_DAYS } from '../../../../shared/returns.js'
 
 export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
@@ -218,6 +217,41 @@ export function bookingLeft({ noOrder = false, lines = [], extras = 0, nothing =
 /** Is a temperature out of its limit, in words: null while it is fine or not taken. */
 export const tempProblem = (storage, temp) => (deliveryTempOk(storage, temp) ? null : 'Too warm: ' + TEMP_WORDS[storage].label.toLowerCase() + ' should be ' + TEMP_WORDS[storage].limit + '.')
 
+/**
+ * An invoice beside what came, in a sentence. check: one of the order's invoice_checks; money: writes a price, or null
+ * when they aren't seen (then the check only knows what didn't come).
+ */
+export function invoiceSays(check, money = null) {
+  const open = check.credits.filter(c => !c.asked && !c.maybe)
+  const maybe = check.credits.filter(c => !c.asked && c.maybe)
+  const said = []
+  if (open.length) said.push(money ? 'It charges ' + money(open.reduce((n, c) => n + c.net, 0)) + ' too much, before VAT.' : 'It charges for things that didn\'t come.')
+  else if (check.credits.some(c => c.asked)) said.push('What it charged too much was asked for.')
+  for (const w of check.wrong || []) {
+    said.push(w.label + ' asks for ' + (money && w.asked != null ? money(w.asked) : 'a credit') + ' for ' + w.name + (w.now > 0 ? ', and it is ' + money(w.now) + ' now. Cancel it and ask again.' : money ? ', which isn\'t owed any more. Cancel it.' : ', and the delivery was changed since. Look at it again.'))
+  }
+  if (maybe.length) said.push(count(maybe.length, 'line') + ' on it ' + (maybe.length === 1 ? 'was' : 'were') + 'n\'t booked in. Did ' + (maybe.length === 1 ? 'it' : 'they') + ' come?')
+  if (check.sums?.lines === false) said.push('Its lines don\'t add up to its total before VAT.')
+  if (check.sums?.total === false) said.push('Its VAT and total don\'t add up.')
+  if (said.length) return said.join(' ')
+  return money ? 'It charges for what came, at the prices you ordered at.' : 'It charges for what came.'
+}
+
+/** The credits each supplier still owes, longest waiting first: [{ id, name, email, returns, total, overdue, chased_at }]. Those not sent yet aren't theirs to answer. */
+export function creditsBySupplier(returns) {
+  const by = new Map()
+  for (const r of returns || []) {
+    if (r.status !== 'sent') continue
+    const s = by.get(r.supplier_id) || { id: r.supplier_id, name: r.supplier_name, email: r.supplier_email, returns: [], total: 0, overdue: 0, chased_at: null }
+    s.returns.push(r)
+    s.total = r.credit_expected == null || s.total == null ? null : s.total + Number(r.credit_expected)
+    if (r.overdue) s.overdue++
+    if (r.chased_at && (!s.chased_at || r.chased_at > s.chased_at)) s.chased_at = r.chased_at
+    by.set(r.supplier_id, s)
+  }
+  return [...by.values()].sort((a, b) => b.overdue - a.overdue || a.name.localeCompare(b.name))
+}
+
 // ── Returns ────────────────────────────────────────────────────
 
 /** The Returns tab's sentence. list: the returns shown, all: whether settled ones are in it. */
@@ -228,10 +262,11 @@ export function returnsSays(returns, all, money = null) {
   const late = owed.filter(r => r.overdue).length
   const worth = money && owed.every(r => r.credit_expected != null) ? money(owed.reduce((n, r) => n + Number(r.credit_expected), 0)) : null
   return count(owed.length, 'credit note') + (owed.length === 1 ? ' is' : ' are') + ' owed to you' + (worth ? ', ' + worth + ' before VAT' : '') + '.'
-    + (late ? ' ' + (late === owed.length ? (late === 1 ? 'It has' : 'They have') : late + (late === 1 ? ' has' : ' have')) + ' waited ' + CREDIT_OVERDUE_DAYS + ' days or more.' : '')
+    + (late ? ' ' + (late === owed.length ? (late === 1 ? 'It has' : 'They have') : late + (late === 1 ? ' has' : ' have')) + ' waited too long.' : '')
 }
 
-/** What a return's row says: "2 items, went back Mon 21 Dec, from order 10". */
+/** What a return's row says: "2 items, went back Mon 21 Dec, from order 10", or for a credit request "Asked for Mon 21 Dec, invoice INV-7, order 10". */
 export function returnSays(ret, day) {
+  if (ret.kind === 'claim') return cap(['asked for ' + day(ret.returned_at), ret.invoice_number && 'invoice ' + ret.invoice_number, orderNoIn(ret.po_number), ret.credit_note_number && 'credit note ' + ret.credit_note_number].filter(Boolean).join(', '))
   return cap([count(ret.line_count, 'item'), 'went back ' + day(ret.returned_at), 'from ' + orderNoIn(ret.po_number), ret.credit_note_number && 'credit note ' + ret.credit_note_number].filter(Boolean).join(', '))
 }

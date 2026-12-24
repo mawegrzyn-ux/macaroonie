@@ -71,6 +71,7 @@ import { systemSql, withSystem, withTenant } from '../config/db.js'
 import { usageOf, pickMix, itemCost, dishMap, COVERAGE_DAYS } from '../../../shared/costing.js'
 import { isCombo } from '../../../shared/combos.js'
 import { loadSoldLines, loadPickMix, coverageCtx, SOLD_FROM, gloriaDayRows } from './recipeCoverageSvc.js'
+import { itemMerges, ctxBefore } from './itemMerges.js'
 import { costLookup, venueTradingDay, DAY_STARTS_AT } from './stockSvc.js'
 import { closedRanges, dayInRanges, landingPeriod } from './stockVarianceSvc.js'
 import { isDrinkSection, drinkSections, saleKind } from '../../../shared/drinks.js'
@@ -370,11 +371,14 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
   const want = new Set(days)
   const from = days.reduce((a, b) => (a < b ? a : b))
   const to = days.reduce((a, b) => (a > b ? a : b))
-  const [sold, { ctxFor }, moments] = await Promise.all([
+  const [sold, { ctxFor }, moments, merges] = await Promise.all([
     given || loadSoldLines(tx, tenantId, { venueId, from, to, refunds: set.refunds }),
     coverageCtx(tx, tenantId),
     countMoments(tx, tenantId, venueId, from, to),
+    itemMerges(tx, tenantId),
   ])
+  // What sold before an item was merged into another came off that one: its recipes as they named it then.
+  const ctxAt = ctxBefore(merges)
   const lines = sold.filter(l => want.has(l.day))
   // Wave 6 (inventory.count-moment): each day's split, the first count moment strictly after its
   // first sale and before its last. A sale at the count's very moment is inside the count.
@@ -426,7 +430,7 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
       else if (l.channel === 'imported') gaps = [NO_DISH.map(l.mapping)]
       else { leftOut = 'open'; gaps = [l.channel === 'online' ? NO_DISH.online : NO_DISH.open] }
     } else {
-      u = usageOf({ dish_id: l.dish_id, qty: l.qty, options: l.options || [], picks: l.picks ?? null }, scope, ctx)
+      u = usageOf({ dish_id: l.dish_id, qty: l.qty, options: l.options || [], picks: l.picks ?? null }, scope, ctxAt(ctx, t))
       gaps = u.uncosted.map(gapOf)
       if (u.kind === 'service') leftOut = 'service'
       // Gone: on no menu now and no recipe known for it (its link went too), so nothing can be taken off or fixed.

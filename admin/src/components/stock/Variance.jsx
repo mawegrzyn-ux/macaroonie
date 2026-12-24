@@ -269,8 +269,8 @@ function ItemDrawer({ venueId, periodId, row, onClose }) {
       <Section title="The figures" bodyClass="divide-y space-y-0">
         {line('At the start', r.opening == null ? 'Not counted' : qty(r.opening, u), 'variance-opening')}
         {line('Delivered', qty(r.received, u))}
-        {r.transfers_in ? line('In from other venues', qty(r.transfers_in, u)) : null}
-        {r.transfers_out ? line('Sent to other venues, with what was lost on the way', qty(r.transfers_out, u)) : null}
+        {r.transfers_in ? line('In from other venues, or from an item merged into it', qty(r.transfers_in, u)) : null}
+        {r.transfers_out ? line('Sent to other venues or merged into another item, with what was lost on the way', qty(r.transfers_out, u)) : null}
         {r.returns ? line('Returned to suppliers', qty(r.returns, u), 'variance-returns') : null}
         {line('At the end', r.closing == null ? 'Not counted' : qty(r.closing, u))}
         {line('So this was used', r.actual == null ? NOT_KNOWN : qty(r.actual, u), 'variance-actual', true)}

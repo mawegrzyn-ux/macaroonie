@@ -46,6 +46,8 @@ export const SupplierBody = z.object({
   is_active:        z.boolean().optional(),
   ref_required:     z.boolean().optional(),
   no_bank_holidays: z.boolean().optional(),
+  // Days its credit notes may take before they are chased; null: the usual 14 (shared/returns.js creditDays()).
+  credit_days:      z.number().int().min(1).max(180).nullable().optional(),
   // The group's own fields (migration 285): checked against their definitions, never stored as sent.
   custom:           CustomInput.optional(),
 })
@@ -85,7 +87,7 @@ const SUPPLIER_COLS = tx => tx`
   s.id, s.name, s.contact_name, s.phone, s.email, s.cc_emails, s.website, s.account_ref,
   s.send_method, s.email_attachment, s.cutoff_time::text AS cutoff_time, s.lead_days, s.delivery_days,
   s.min_order::float8 AS min_order, s.delivery_charge::float8 AS delivery_charge, s.notes, s.is_active,
-  s.ref_required, s.no_bank_holidays, s.custom, s.created_at, s.updated_at`
+  s.ref_required, s.no_bank_holidays, s.credit_days, s.custom, s.created_at, s.updated_at`
 
 async function loadSupplier(tx, tenantId, id) {
   const [s] = await tx`

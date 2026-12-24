@@ -27,6 +27,7 @@
 //                                        gaps and coverage; money only with costs
 
 import { loadItemQuotes, loadPreferred } from './purchasingSvc.js'
+import { itemMerges, withMerged, nowItem } from './itemMerges.js'
 import { recipeCost, explain, AVERAGE_DAYS, BASIS_KEYS } from '../../../shared/costing.js'
 import { recipesAt } from '../../../shared/recipeHistory.js'
 
@@ -103,6 +104,9 @@ export async function loadCostItems(tx, tenantId, ids = null) {
 export async function loadReceipts(tx, tenantId, itemIds, venueId = null) {
   const out = {}
   if (!itemIds.length) return { receipts: out, since: null }
+  // What was paid for an item merged into one of these is its receipts too (migration 410).
+  const merges = await itemMerges(tx, tenantId)
+  if (merges.length) itemIds = withMerged(merges, itemIds)
   const since = new Date(Date.now() - AVERAGE_DAYS * 86400000).toISOString()
   const venueCut = venueId ? tx`AND po.venue_id = ${venueId}` : tx``
   const rows = await tx`
@@ -115,14 +119,14 @@ export async function loadReceipts(tx, tenantId, itemIds, venueId = null) {
         JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
         LEFT JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = po.tenant_id
        WHERE pl.tenant_id = ${tenantId} AND pl.item_id = ANY(${itemIds}::uuid[])
-         AND pl.received_qty > 0 AND pl.pack_base_qty > 0 AND pl.base_unit = i.base_unit
+         AND pl.received_qty > 0 AND pl.pack_base_qty > 0 AND pl.base_unit = i.base_unit AND NOT pl.price_missing
          AND po.received_at IS NOT NULL AND po.status <> 'cancelled' ${venueCut}
     ), latest AS (
       SELECT DISTINCT ON (venue_id, item_id) id FROM got ORDER BY venue_id, item_id, at DESC, id
     )
     SELECT * FROM got WHERE at >= ${since}::timestamptz OR id IN (SELECT id FROM latest)
      ORDER BY at DESC`
-  for (const r of rows) (out[r.item_id] ||= []).push(r)
+  for (const r of rows) (out[nowItem(merges, r.item_id)] ||= []).push(r)
   // inventory.recipe-page-tidy: the units deliveries were booked in before an item's base unit changed,
   // so a recipe line can say why there is no paid price (itemCost()'s 'old_unit').
   const old = await tx`

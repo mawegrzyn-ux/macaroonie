@@ -19,7 +19,7 @@ import { answersNow } from '@/components/kit/rules'
 import { Ask, Btn, Check, ConfirmDelete, EmptyPage, ErrorNote, Field, Note, Section, Segmented, inputCls } from '@/components/kit'
 import { fmtDate } from '@/components/purchasing/shared'
 import { useVenues } from '@/components/staff/shared'
-import { fitQty, packsToPar, orderTotals, convertQty, nowAt, parStock } from '@shared/procurement.js'
+import { fitQty, fmtNum, packsToPar, orderTotals, convertQty, nowAt, parStock } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { waitSuggestions, unwaitSuggestion, putBackQuantities } from '@shared/forecast.js'
 import { BasketModal } from '@/components/purchasing/basket'
@@ -31,6 +31,7 @@ import { useOrderSaver } from './orderSaver'
 import { deliveryHint, OrderRow, ItemModal, AddItemModal } from './orderRow'
 import { ReviewModal, SplitRequestModal, SendBackModal, PlacedView } from './orderReview'
 import { QuickOrderModal } from './sendPo'
+import { packWords } from './deliveryWords'
 import { barWaits, barWords, count, filledWords, formSays, names, orderName, savesSay, suggestWords, usualWords } from './orderWords'
 
 // ── Order form ──────────────────────────────────────────────────
@@ -219,6 +220,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
   // A change to a line Pepper filled, or Suggest filled, takes its mark off.
   const setQty = (it, qty) => {
     setFilled(null)
+    setSwapped(null)
     if (pepper && it.item_id in pepper) setPepper(p => { const n = { ...p }; delete n[it.item_id]; return n })
     if (it.item_id in suggested) setSuggested(p => unwaitSuggestion(p, it.item_id))
     const q = quoteOf(it)
@@ -313,6 +315,41 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
       setLines(l => { const n = { ...l }; delete n[itemId]; return n })
       qc.invalidateQueries({ queryKey: ['supply-order', orderId] })
     },
+  })
+  // One tap: what stands in for an item that can't come takes its place (inventory.substitutes). What is
+  // typed is saved first, and the quantity sent is the one shown, so nothing is swapped twice.
+  const [swapped, setSwapped] = useState(null)
+  // The order as a swap left it: its two lines are the server's now, every other amount still waiting for OK stays.
+  const settle = (fresh, ids) => {
+    qc.cancelQueries({ queryKey: ['supply-order', orderId] })
+    qc.setQueryData(['supply-order', orderId], fresh)
+    const without = m => (m ? Object.fromEntries(Object.entries(m).filter(([id]) => !ids.includes(id))) : m)
+    setLines(without); setSuggested(without); setPepper(without)
+    qc.invalidateQueries({ queryKey: ['supply-orders'] })
+  }
+  const swapLine = useMutation({
+    mutationFn: async ({ it, to, qty }) => {
+      if (!(await save.flush())) throw new Error("Some items didn't save, so nothing was swapped. Check the connection and try again.")
+      return api.post(`/purchasing/orders/${orderId}/swap`, { item_id: it.item_id, to_item_id: to.item_id, qty })
+    },
+    // The new line is somewhere down its own group: it comes into sight, with Put it back under it.
+    onSuccess: r => { settle(r.order, r.shown.map(l => l.item_id)); setSwapped(r); setSearch(''); setPicked(null); setAdded(r.to_item_id) },
+    onError: () => qc.invalidateQueries({ queryKey: ['supply-order', orderId] }),
+  })
+  // A line still waiting for OK is swapped with the amount it shows, so that amount is saved first.
+  const swapNow = (it, to) => {
+    const qty = qtyOf(it)
+    if (it.item_id in suggested || (pepper && it.item_id in pepper)) setQty(it, qty)
+    swapLine.mutate({ it, to, qty })
+  }
+  const swapBack = useMutation({
+    mutationFn: async () => {
+      if (!(await save.flush())) throw new Error("Some items didn't save, so nothing was put back. Check the connection and try again.")
+      await api.put(`/purchasing/orders/${orderId}/lines`, { lines: swapped.was, shown: swapped.shown })
+      return api.get(`/purchasing/orders/${orderId}`)
+    },
+    onSuccess: fresh => { settle(fresh, swapped.shown.map(l => l.item_id)); setAdded(swapped.was[0].item_id); setSwapped(null) },
+    onError: () => { setSwapped(null); qc.invalidateQueries({ queryKey: ['supply-order', orderId] }) },
   })
   const addItem = useMutation({
     mutationFn: ({ item: i, quote }) => api.put(`/purchasing/orders/${orderId}/lines`, { lines: [{ item_id: i.id, qty: fitQty(1, quote), quote_id: quote?.id ?? null }] }),
@@ -424,7 +461,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
     key: g.supplier.id, name: g.supplier.name,
     lines: g.lines.map(l => ({ code: l.q.supplier_code, name: l.q.product_name || l.it.name, qty: l.qty })),
   }))
-  const errors = [withdraw, decline, removeExtra].map(m => m.error).filter(Boolean)
+  const errors = [withdraw, decline, removeExtra, swapLine, swapBack].map(m => m.error).filter(Boolean)
   // The next item's X comes up under the finger: the second tap of a double tap takes nothing else off.
   const takeOff = it => { if (answersNow(tookOff.current, Date.now())) { tookOff.current = Date.now(); removeExtra.mutate(it.item_id) } }
   const showBar = order.items.length > 0 && (editable || !!mainAction || lineCount > 0)
@@ -538,7 +575,15 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
                     onQty={v => setQty(it, v)} onOpen={() => setItem(it)}
                     onRemove={editable && !it.on_list ? () => takeOff(it) : null} removing={removeExtra.isPending}
                     pepper={waiting.includes(it.item_id)} onPepperOk={() => okPepper(it)}
-                    suggest={it.item_id in suggested} suggestion={suggestionOf(it)} onSuggestOk={() => okSuggest(it)} />
+                    suggest={it.item_id in suggested} suggestion={suggestionOf(it)} onSuggestOk={() => okSuggest(it)}
+                    onSwap={to => swapNow(it, to)} swapping={swapLine.isPending && swapLine.variables?.it.item_id === it.item_id} />
+                  {swapped?.to_item_id === it.item_id && editable && (
+                    <Note tone="done" className="mx-4 mb-3 flex flex-wrap items-center gap-2" testid="order-swapped">
+                      <span className="flex-1 min-w-[200px]">{swapped.to} instead of {swapped.from}: {fmtNum(swapped.qty)} × {packWords(swapped.pack_label)}.</span>
+                      <Btn kind="quiet" className="h-12" busy={swapBack.isPending} onClick={() => swapBack.mutate()} data-testid="order-swap-back"><Undo2 className="w-4 h-4" />Put it back</Btn>
+                      <Btn kind="quiet" className="h-12" onClick={() => setSwapped(null)}>Close</Btn>
+                    </Note>
+                  )}
                 </div>
               ))}
             </div>

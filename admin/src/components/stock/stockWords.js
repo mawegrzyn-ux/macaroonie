@@ -40,6 +40,7 @@ export function movedWords(i) {
     i.used_since ? q(i.used_since) + (i.used_since > 0 ? ' given back by refunds' : ' taken by sales') : null,
     i.wasted_since ? q(i.wasted_since) + ' wasted' : null,
     i.transferred_since ? q(i.transferred_since) + (i.transferred_since > 0 ? ' in from other venues' : ' sent to other venues') : null,
+    i.merged_since ? q(i.merged_since) + (i.merged_since > 0 ? ' in from an item merged into it' : ' gone to the item it was merged into') : null,
     i.returned_since ? q(i.returned_since) + ' returned to suppliers' : null,
     i.adjusted_since ? q(i.adjusted_since) + (i.adjusted_since > 0 ? ' added by an adjustment' : ' taken off by an adjustment') : null,
   ].filter(Boolean)

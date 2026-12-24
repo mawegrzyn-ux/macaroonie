@@ -26,6 +26,7 @@
 //   runPoEmail({ tenantId, emailId }, log)    the job: claim, build, send, record
 //   sweepPoEmails(log, { olderThan, tenantId })
 //   outcomeOf(err)                            'failed' (it didn't go) or 'unsure' (it may have)
+//   worthRetrying(err), reasonOf(err)         used by returns too (purchaseReturnsSvc.js)
 
 import { withTenant, withSystem } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
@@ -82,6 +83,8 @@ const neverLeft = err => {
   return NEVER_LEFT.has(code) || (err?.syscall || err?.cause?.syscall) === 'connect'
     || ['CONNECTION_TIMEOUT', 'GREETING_TIMEOUT'].includes(err?.timeoutType)
 }
+/** Whether trying the same email again by itself could work: it certainly didn't go, and only because the provider couldn't be reached. */
+export const worthRetrying = err => neverLeft(err) && (err?.code || err?.cause?.code) !== 'EAUTH'
 export function outcomeOf(err) {
   if (neverLeft(err)) return 'failed'
   if (err?.command === 'CONN') return 'unsure'

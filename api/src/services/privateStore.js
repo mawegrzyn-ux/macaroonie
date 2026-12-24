@@ -23,6 +23,7 @@
 //   readStream(key)              a stream to read one
 //   sizeOf(key)                  its size in bytes, or null when it isn't there
 //   remove(key)                  delete one (no error when it isn't there)
+//   keysOf(area)                 every key in an area's day folders: [{ key, modified }]
 //   removeDaysBefore(area, ymd)  an area's day folders before a day: files a
 //                                crash left behind, which no row points at
 //   newRecordKey(area, kind, id, ext)   a new key in a record's folder
@@ -37,7 +38,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { env } from '../config/env.js'
 
-const KEY = /^([a-z][a-z0-9-]{0,30})\/(\d{4}-\d{2}-\d{2})\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(csv|xlsx|pdf|json)$/
+const KEY = /^([a-z][a-z0-9-]{0,30})\/(\d{4}-\d{2}-\d{2})\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(csv|xlsx|pdf|json|png|jpg|gif|webp)$/
 const RECORD_KEY = /^([a-z][a-z0-9-]{0,30})\/([a-z][a-z0-9-]{0,30})\/([1-9][0-9]{0,15})\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|gif|webp|pdf|json|txt)$/
 const AREA = /^[a-z][a-z0-9-]{0,30}$/
 const YMD = /^\d{4}-\d{2}-\d{2}$/
@@ -93,6 +94,22 @@ export async function sizeOf(key) {
 
 export async function remove(key) {
   await fsp.rm(pathOf(key), { force: true })
+}
+
+export async function keysOf(area) {
+  if (!AREA.test(area)) throw new Error('Not an area')
+  const dir = path.join(root(), area)
+  const list = async p => fsp.readdir(p).catch(e => { if (e.code === 'ENOENT') return []; throw e })
+  const out = []
+  for (const day of await list(dir)) {
+    if (!YMD.test(day)) continue
+    for (const name of await list(path.join(dir, day))) {
+      const key = area + '/' + day + '/' + name
+      const st = KEY.test(key) ? await fsp.stat(path.join(dir, day, name)).catch(() => null) : null
+      if (st) out.push({ key, modified: st.mtime })
+    }
+  }
+  return out
 }
 
 export async function removeDaysBefore(area, ymd) {

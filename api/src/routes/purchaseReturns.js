@@ -15,6 +15,7 @@
 //   POST /returns/:id/send        email it to the supplier, with the PDF (Order approval)
 //   POST /returns/:id/mark-sent   MarkSentBody: told the supplier another way (Order approval)
 //   POST /returns/:id/credit      CreditBody: their credit note came (Order approval)
+//   POST /suppliers/:id/chase-credits  ChaseBody: one email for every credit it still owes a venue (Order approval)
 //   POST /returns/:id/refuse      RefuseBody: the supplier won't credit it (Order approval)
 //   POST /returns/:id/cancel      CancelBody: not returned after all (an open one: whoever may
 //                                 start a return; a sent one: Order approval)
@@ -37,11 +38,11 @@ import { httpError } from '../middleware/error.js'
 import { PRICES_MODULE, fmtNum, seesPurchasingPrices } from '../../../shared/procurement.js'
 import {
   returnLinesProblem, returnedAtProblem, returnActions, returnTotals, paidPrice, paidVatRate, returnableLines,
-  RETURN_REASON_KEYS, RETURN_STATUSES, RETURN_SENT_VIA, RETURN_NOTE_MAX, MAX_RETURN_LINES, CREDIT_OVERDUE_DAYS, RETURN_BACK_DAYS,
+  RETURN_REASON_KEYS, RETURN_STATUSES, RETURN_SENT_VIA, RETURN_NOTE_MAX, MAX_RETURN_LINES, CREDIT_OVERDUE_DAYS, RETURN_BACK_DAYS, isClaim,
 } from '../../../shared/returns.js'
 import { loadPoLines } from '../services/purchasingSvc.js'
 import {
-  loadReturns, loadReturn, loadReturnLines, returnViews, returnedOnPo, returnableFor, nextReturnNumber, returnFile, emailReturn,
+  loadReturns, loadReturn, loadReturnLines, returnViews, returnedOnPo, returnableFor, nextReturnNumber, returnFile, emailReturn, chaseCredits, sendingNow,
   historyEntry,
 } from '../services/purchaseReturnsSvc.js'
 import { stockPerson } from '../services/stockSvc.js'
@@ -74,7 +75,10 @@ export const CreditBody = z.object({
   credit_note_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   // Before VAT, as on the credit note. Only from someone who sees purchasing prices.
   credit_amount: z.number().min(0).max(10000000).nullable().optional(),
+  // The credit note Pepper read for this return (POST /api/ai/credit-notes/read): kept with it.
+  reading_id: Id.optional(),
 }).strict()
+export const ChaseBody = z.object({ venue_id: Id, return_ids: z.array(Id).min(1).max(100) }).strict()
 export const RefuseBody = z.object({ note: z.string().trim().min(1).max(RETURN_NOTE_MAX) }).strict()
 export const CancelBody = z.object({ note: Note }).strict()
 
@@ -116,8 +120,10 @@ async function oneView(tx, req, id, access) {
 
 /** Refuses an action returnActions() doesn't allow for this return now (409, with the status). */
 function mustAllow(ret, access, flag, words) {
+  // While its email is on the way nobody can say yet whether the supplier has it.
+  if (sendingNow(ret)) throw httpError(409, 'This is being emailed to the supplier right now. Try again in a moment.', { code: 'email_sending' })
   if (!returnActions(ret, access)[flag]) {
-    throw httpError(409, 'This return is ' + RETURN_STATUSES[ret.status].toLowerCase() + ', so it can\'t be ' + words, { code: 'return_status', status: ret.status })
+    throw httpError(409, (isClaim(ret) ? 'This credit request is ' : 'This return is ') + RETURN_STATUSES[ret.status].toLowerCase() + ', so it can\'t be ' + words, { code: 'return_status', status: ret.status })
   }
 }
 
@@ -213,7 +219,7 @@ export default async function purchaseReturnRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const rows = await loadReturns(tx, req.tenantId, {
         venueId: q.venue_id || null, supplierId: q.supplier_id || null, poId: q.po_id || null, statuses,
-        owed: q.owed === '1', overdueBefore: q.overdue === '1' ? new Date(now.getTime() - CREDIT_OVERDUE_DAYS * DAY) : null,
+        owed: q.owed === '1', overdueAt: q.overdue === '1' ? now : null,
         limit: q.limit || 200,
       })
       return {
@@ -231,7 +237,9 @@ export default async function purchaseReturnRoutes(app) {
   // The document the supplier gets, so it always carries the prices (as a purchase order's file does).
   app.get('/returns/:id/file', { preHandler: canRead }, async (req, reply) => {
     const format = req.query?.format === 'html' ? 'html' : 'pdf'
-    await withTenant(req.tenantId, tx => loadReturn(tx, req.tenantId, req.params.id))
+    const ret = await withTenant(req.tenantId, tx => loadReturn(tx, req.tenantId, req.params.id))
+    // A credit request says what the invoice charged, which the invoice itself keeps from the same people.
+    if (isClaim(ret) && !(await returnAccess(req)).prices) throw httpError(403, 'A credit request shows what the supplier charged, and your role doesn\'t see prices', { code: 'prices' })
     const f = await returnFile(req.tenantId, req.params.id, format)
     reply.header('Content-Type', f.contentType)
     reply.header('Content-Disposition', `${format === 'html' ? 'inline' : 'attachment'}; filename="${f.filename}"`)
@@ -245,6 +253,12 @@ export default async function purchaseReturnRoutes(app) {
     // Emailed after the check has committed, never inside a transaction (as purchase orders are).
     await emailReturn(req.tenantId, req.params.id, by)
     return withTenant(req.tenantId, tx => oneView(tx, req, req.params.id, access))
+  })
+
+  app.post('/suppliers/:id/chase-credits', { preHandler: canApprove }, async req => {
+    const b = ChaseBody.parse(req.body || {})
+    const { by } = await stockPerson(req)
+    return chaseCredits(req.tenantId, { supplierId: Id.parse(req.params.id), venueId: b.venue_id, ids: b.return_ids, by })
   })
 
   app.post('/returns/:id/mark-sent', { preHandler: canApprove }, async req => {
@@ -263,7 +277,7 @@ export default async function purchaseReturnRoutes(app) {
       }
       await tx`
         UPDATE purchase_returns
-           SET status = 'sent', sent_at = ${sentAt}, sent_by = ${by}, sent_via = ${b.via}, send_error = NULL,
+           SET status = 'sent', sent_at = ${sentAt}, sent_by = ${by}, sent_via = ${b.via}, send_error = NULL, send_next_at = NULL,
                history = history || ${tx.json([historyEntry('marked_sent', by, RETURN_SENT_VIA[b.via])])}::jsonb, updated_at = now()
          WHERE id = ${ret.id} AND tenant_id = ${req.tenantId}`
       return oneView(tx, req, ret.id, access)
@@ -284,13 +298,19 @@ export default async function purchaseReturnRoutes(app) {
       const [{ today }] = await tx`SELECT (now() AT TIME ZONE COALESCE((SELECT timezone FROM venues WHERE id = ${ret.venue_id} AND tenant_id = ${req.tenantId}), 'Europe/London'))::date::text AS today`
       if (b.credit_note_date && b.credit_note_date > today) throw httpError(422, 'The credit note can\'t be dated after today', { code: 'credit_note_date' })
       const again = ret.status === 'credited'
+      if (b.reading_id) {
+        const [r] = await tx`
+          UPDATE purchase_invoices SET applied_at = now(), applied_by = ${by}
+           WHERE id = ${b.reading_id} AND return_id = ${ret.id} AND kind = 'credit_note' AND tenant_id = ${req.tenantId} RETURNING id`
+        if (!r) throw httpError(404, 'That credit note isn\'t here any more: read it again')
+      }
       const snap = await creditSnapshot(tx, req.tenantId, ret)
       await tx`
         UPDATE purchase_returns
            SET status = 'credited', credit_note_number = ${b.credit_note_number},
                credit_note_date = ${b.credit_note_date ?? null}::date,
                credit_amount = ${b.credit_amount !== undefined ? tx`${b.credit_amount}` : tx`credit_amount`},
-               credited_at = now(), credited_by = ${by},
+               credited_at = now(), credited_by = ${by}, send_next_at = NULL,
                history = history || ${tx.json([historyEntry(again ? 'credit_changed' : 'credited', by, 'credit note ' + b.credit_note_number)])}::jsonb,
                updated_at = now()
          WHERE id = ${ret.id} AND tenant_id = ${req.tenantId}`
@@ -309,7 +329,7 @@ export default async function purchaseReturnRoutes(app) {
       const snap = await creditSnapshot(tx, req.tenantId, ret)
       await tx`
         UPDATE purchase_returns
-           SET status = 'refused', refused_at = now(), refused_by = ${by}, refuse_note = ${b.note},
+           SET status = 'refused', send_next_at = NULL, refused_at = now(), refused_by = ${by}, refuse_note = ${b.note},
                history = history || ${tx.json([historyEntry('refused', by, b.note)])}::jsonb, updated_at = now()
          WHERE id = ${ret.id} AND tenant_id = ${req.tenantId}`
       await creditChanged(tx, req, ret, snap)
@@ -330,7 +350,7 @@ export default async function purchaseReturnRoutes(app) {
       mustAllow(ret, access, 'can_cancel', 'cancelled')
       await tx`
         UPDATE purchase_returns
-           SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${by}, cancel_note = ${b.note || null},
+           SET status = 'cancelled', send_next_at = NULL, cancelled_at = now(), cancelled_by = ${by}, cancel_note = ${b.note || null},
                history = history || ${tx.json([historyEntry('cancelled', by, b.note || null)])}::jsonb, updated_at = now()
          WHERE id = ${ret.id} AND tenant_id = ${req.tenantId}`
       return oneView(tx, req, ret.id, access)

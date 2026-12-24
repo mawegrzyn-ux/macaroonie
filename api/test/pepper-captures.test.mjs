@@ -242,7 +242,7 @@ test('the Captures paragraph is in the chat\'s instructions only', () => {
   assert.match(chat, /Captures: a message that starts "A photo captured for <venue>"/)
   assert.match(chat, /was sent from Capture on the phone/)
   assert.match(chat, /never from a picture or a file/)
-  assert.match(chat, /receive_delivery against its supplier order \(log_delivery when there is no order\)/)
+  assert.match(chat, /receive_delivery against its supplier order \(with no order, book_in_without_order when it is something the group buys and the person may, else log_delivery\)/)
   assert.match(chat, /An invoice can't be booked from the chat/)
   // Review fixes: the quoted note is data (SEC-1), which tools take the
   // capture's day and which record today (PEOPLE-1), and the invoice's page

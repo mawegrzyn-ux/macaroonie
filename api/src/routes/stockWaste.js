@@ -461,7 +461,7 @@ export default async function stockWasteRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const reason = await activeReason(tx, req.tenantId, b.reason_id)
       let ctx = null
-      const p = await planWaste(tx, req.tenantId, req.params.venueId, b, async () => (ctx ||= await wasteCtx(tx, req.tenantId)))
+      const p = await planWaste(tx, req.tenantId, req.params.venueId, b, async () => (ctx ||= (await wasteCtx(tx, req.tenantId)).at(at)))
       const priced = await pricedItems(tx, req.tenantId, req.params.venueId, p.items, at)
       return {
         what: p.what, name: p.name, typed: p.typed, qty: p.qty, unit: p.unit, reason: reason.name, reason_kind: reason.kind,
@@ -491,7 +491,7 @@ export default async function stockWasteRoutes(app) {
       }
       const reason = await activeReason(tx, req.tenantId, b.reason_id)
       let ctx = null
-      const p = await planWaste(tx, req.tenantId, venueId, b, async () => (ctx ||= await wasteCtx(tx, req.tenantId)))
+      const p = await planWaste(tx, req.tenantId, venueId, b, async () => (ctx ||= (await wasteCtx(tx, req.tenantId)).at(at)))
       const day = await venueDay(tx, req.tenantId, venueId, at)
       const priced = await pricedItems(tx, req.tenantId, venueId, p.items, at)
       const [w] = await tx`

@@ -63,7 +63,7 @@ export function ItemForm({ item, canEdit, onSaved, onCreated, onOpenItem }) {
             Another item is called {twin.name}{twin.is_active ? '' : ' (switched off)'}. Staff can&apos;t tell two items with one name apart on an order.
             Give this one another name, or use that one.
           </span>
-          {onOpenItem && <Btn onClick={() => onOpenItem(twin.id)} className="text-foreground" data-testid="inv-twin-open">Open it</Btn>}
+          {onOpenItem && <Btn onClick={() => onOpenItem(twin.merged_into || twin.id)} className="text-foreground" data-testid="inv-twin-open">Open it</Btn>}
         </Note>
       )}
       <Field label="Category" hint="The heading it comes under on lists and orders.">
@@ -89,7 +89,7 @@ export function ItemForm({ item, canEdit, onSaved, onCreated, onOpenItem }) {
         </Field>
       </div>
       <Field label="Notes"><textarea rows={2} className={cn(inputCls, 'h-auto py-2')} value={form.notes} disabled={!canEdit} onChange={e => set('notes', e.target.value)} /></Field>
-      {item && <Check checked={form.is_active} disabled={!canEdit} onChange={v => set('is_active', v)} label="In use" hint="Off: it isn't offered on lists and orders. It keeps its prices and history." />}
+      {item && !item.merged_into && <Check checked={form.is_active} disabled={!canEdit} onChange={v => set('is_active', v)} label="In use" hint="Off: it isn't offered on lists and orders. It keeps its prices and history." />}
       {defs.length > 0 && (
         <div className="pt-4 border-t space-y-3" data-testid="inv-new-own-fields">
           <p className="text-sm font-semibold">Your own fields</p>

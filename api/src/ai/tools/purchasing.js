@@ -46,6 +46,8 @@
 //   cancel_purchase_order                                              purchasing_approve, manage
 //   receive_delivery        what arrived, checks, temperatures; also
 //                           writes the H&S delivery check              purchasing or approve, manage
+//   book_in_without_order   a delivery nobody ordered here, where Supplier
+//                           orders settings let the person (wave 9)     purchasing or approve, manage
 //   start_return            goods from a booked-in delivery back to the
 //                           supplier (inventory phase 9b): the stock comes
 //                           off at once; sending it and its credit note
@@ -570,7 +572,7 @@ async function importFile(ctx, input) {
 /** A price update's body: rows from the conversation, or a CSV / text file attached in this chat. */
 async function priceUpdateBody(ctx, input, supplierId) {
   if (!!input.attached_file === !!input.rows?.length) {
-    throw new ToolError('Give either attached_file (a CSV attached in this chat) or rows of code and price.', 422)
+    throw new ToolError('Give either attached_file (a CSV attached in this chat) or rows of code (or product) and price.', 422)
   }
   if (input.rows?.length) return { body: { supplier_id: supplierId, rows: input.rows }, source: 'the conversation' }
   const { file, source } = await chatTextFile(ctx, input.attached_file, { verb: 'read', rows: 'prices', readOut: 'codes and prices' })
@@ -581,15 +583,15 @@ async function priceUpdateBody(ctx, input, supplierId) {
 function priceUpdateCard(r, source, cur) {
   const lines = [
     r.supplier.name + ', from ' + source + ': ' + plural(r.rows, 'row'),
-    ...r.changes.slice(0, 25).map(c => c.code + ' ' + c.item_name + ': ' + money(c.old_price, cur) + ' to ' + money(c.new_price, cur) +
+    ...r.changes.slice(0, 25).map(c => (c.code ? c.code + ' ' : '') + c.item_name + ': ' + money(c.old_price, cur) + ' to ' + money(c.new_price, cur) +
       (c.pct == null ? '' : ' (' + (c.pct > 0 ? '+' : '') + Math.round(c.pct) + '%)')),
     ...(r.changes.length > 25 ? ['and ' + plural(r.changes.length - 25, 'more change')] : []),
-    ...(r.barcodes || []).slice(0, 10).map(b => b.code + ' ' + b.item_name + ': barcode ' + (b.old || 'none') + ' to ' + b.new),
+    ...(r.barcodes || []).slice(0, 10).map(b => (b.code ? b.code + ' ' : '') + b.item_name + ': barcode ' + (b.old || 'none') + ' to ' + b.new),
     ...((r.barcodes || []).length > 10 ? ['and ' + plural(r.barcodes.length - 10, 'more barcode')] : []),
     ...(r.unchanged ? [plural(r.unchanged, 'price') + ' unchanged'] : []),
   ]
   const warnings = [
-    ...r.changes.filter(c => c.big).slice(0, 10).map(c => c.item_name + ' (' + c.code + ') changes by ' +
+    ...r.changes.filter(c => c.big).slice(0, 10).map(c => c.item_name + (c.code ? ' (' + c.code + ')' : '') + ' changes by ' +
       (c.pct == null ? 'more than it can be compared (it was ' + money(c.old_price, cur) + ')' : Math.abs(Math.round(c.pct)) + '%') + '.'),
     ...(r.unknown.length ? ['Not found at ' + r.supplier.name + ': ' + r.unknown.slice(0, 15).map(u => u.code).join(', ') +
       (r.unknown.length > 15 ? ' and ' + (r.unknown.length - 15) + ' more' : '') + '. Left out.'] : []),
@@ -2086,17 +2088,20 @@ export const purchasingTools = [
   {
     name: 'update_prices_by_code',
     class: 'consequential',
-    title: 'Update a supplier\'s prices by product code',
+    title: 'Update a supplier\'s prices',
     description:
-      'Updates one supplier\'s prices from their new price list, matched to their prices here by product code: rows ' +
-      'of code and price per pack ex VAT (up to 200, read from a PDF, photo or email), or attached_file: a CSV or ' +
-      'text file attached in this chat with Code and Price columns. Only prices change (packs, codes and venues\' ' +
-      'own prices stay); prices without a code can\'t be matched. The card shows every change first, with changes ' +
+      'Updates one supplier\'s prices from their new price list, matched to their prices here by product code, or ' +
+      'for a line with no code by product, the product\'s whole name as the list has it (pack tells two with one name ' +
+      'apart): rows of code or product, and price per pack ex VAT (up to 200, read from a PDF, photo or email), or ' +
+      'attached_file: a CSV or text file attached in this chat with Code (or Item) and Price columns. Only prices ' +
+      'change (packs, codes and venues\' own prices stay). The card shows every change first, with changes ' +
       'of 20% or more marked, codes not found and rows left out.',
     input: z.object({
       supplier:      z.string().min(1).max(200),
       rows:          z.array(z.object({
-        code: z.string().min(1).max(100), price: z.number().min(0).max(10000000),
+        code: z.string().min(1).max(100).optional(), price: z.number().min(0).max(10000000),
+        product: z.string().min(1).max(200).optional().describe('The product\'s name on the list, only when it has no code'),
+        pack: z.string().max(100).optional().describe('Its pack, when two products have one name'),
         barcode: z.string().max(20).optional().describe('The product\'s barcode (GTIN), when the list has one'),
       })).max(200).optional(),
       attached_file: z.string().max(200).optional().describe('File name of a CSV attached in this chat'),
@@ -2879,6 +2884,88 @@ export const purchasingTools = [
     },
   },
   {
+    // inventory.no-order-more: POST /api/purchasing/venues/:id/deliveries, which checks who may.
+    name: 'book_in_without_order',
+    class: 'consequential',
+    title: 'Book in a delivery without an order',
+    description:
+      'Books in a delivery that has no purchase order (phoned in, bought at the cash and carry, sent without one): the ' +
+      'supplier, each item that arrived with its packs, the checks and the probe temperature of chilled and of frozen ' +
+      'goods. Look with purchase_orders first: when there is an order for it, use receive_delivery. An item the supplier ' +
+      'has no price for needs its pack (6 x 2 kg); a price is optional and can be added later on the Supplier orders ' +
+      'page. The checks come only from the person\'s own words. Also saves the delivery check in Food safety.',
+    preconditions: [
+      'Supplier orders settings let this person book in a delivery without an order at this venue from this supplier.',
+      'The items are on Items and prices.',
+    ],
+    input: z.object({
+      supplier:          z.string().min(1).max(200),
+      venue:             VenueText,
+      lines:             z.array(z.object({
+        item:     z.string().min(1).max(200).describe('The item, or the supplier\'s product code'),
+        received: z.number().positive().max(100000).describe('Packs that arrived'),
+        pack:     z.string().max(100).optional().describe('Which of the supplier\'s packs, when it has several'),
+        came_as:  z.object({ count: z.number().positive().max(100000).optional(), size: z.number().positive().max(1000000), unit: PackUnit }).optional()
+          .describe('Only for an item the supplier has no price for: one pack, 6 x 2 kg is count 6, size 2, unit kg'),
+        price:    z.number().min(0).max(1000000).optional().describe('What one pack cost, before VAT, when the person says so'),
+        damaged:  z.boolean().optional(),
+        note:     z.string().max(500).optional(),
+      })).min(1).max(100),
+      date:              DateStr.optional().describe('The day it came; today when left out, up to 31 days back'),
+      supplier_ref:      z.string().max(100).optional().describe('The number on their delivery note or invoice'),
+      packaging_ok:      z.boolean().default(true),
+      damage_ok:         z.boolean().default(true).describe('true when nothing was damaged'),
+      quality_ok:        z.boolean().default(true),
+      chilled_temp_c:    z.number().min(-40).max(40).optional(),
+      frozen_temp_c:     z.number().min(-40).max(40).optional(),
+      accepted:          z.boolean().default(true),
+      corrective_action: z.string().max(2000).optional(),
+      notes:             z.string().max(2000).optional(),
+    }),
+    confirm: true,
+    async describe(ctx, input) {
+      await requireOrderOrApprove(ctx)
+      const p = await noOrderPlan(ctx, input)
+      return {
+        title: 'Book in a delivery from ' + p.supplier.name + '?',
+        lines: [
+          'No order, ' + p.venue.name + ', ' + longDate(p.date) + (input.supplier_ref ? ', their number ' + input.supplier_ref : ''),
+          ...p.lines.map(l => l.name + ': ' + fmtNum(l.body.received_qty) + ' x ' + l.pack + (l.body.status === 'damaged' ? ' (damaged)' : '') + (l.body.note ? ', ' + l.body.note : '') +
+            (l.price ? ', ' + l.price : '')),
+          ...(p.chilled != null ? ['Chilled goods: ' + p.chilled.toFixed(1) + '°C' + (deliveryTempOk('chilled', p.chilled) ? '' : ' (over ' + DELIVERY_TEMP_MAX.chilled + '°C)')] : []),
+          ...(p.frozen != null ? ['Frozen goods: ' + p.frozen.toFixed(1) + '°C' + (deliveryTempOk('frozen', p.frozen) ? '' : ' (over ' + DELIVERY_TEMP_MAX.frozen + '°C)')] : []),
+          p.failed.length ? 'Not OK: ' + p.failed.join(', ') : 'Packaging, damage and quality OK',
+          input.accepted ? 'Accepted' : 'Rejected',
+          ...(input.corrective_action ? ['Corrective action: ' + input.corrective_action] : []),
+          ...(input.notes ? ['Notes: ' + input.notes] : []),
+          'Also saved as the delivery check in Food safety',
+        ],
+        ...(p.warnings.length ? { warningTitle: p.problem ? 'Failed check' : 'Check', warnings: p.warnings } : {}),
+        confirmLabel: 'Book in',
+      }
+    },
+    async run(ctx, input) {
+      await requireOrderOrApprove(ctx)
+      const p = await noOrderPlan(ctx, input)
+      return audited(ctx, 'book_in_without_order', input, async () => {
+        const d = await callApi(ctx, 'POST', '/api/purchasing/venues/' + p.venue.id + '/deliveries', { body: {
+          supplier_id: p.supplier.id, received_date: p.date, supplier_ref: input.supplier_ref ?? null, notes: input.notes ?? null,
+          lines: p.lines.map(l => l.body),
+          check: {
+            packaging_ok: input.packaging_ok, damage_ok: input.damage_ok, quality_ok: input.quality_ok, chilled_temp_c: p.chilled, frozen_temp_c: p.frozen,
+            accepted: input.accepted, corrective_action: input.corrective_action ?? null,
+          },
+        } })
+        const open = p.lines.filter(l => l.unpriced).map(l => l.name)
+        return {
+          delivery: d.number, page: '/purchasing?po=' + d.id,
+          message: 'Booked in, and the delivery check is saved.' + (open.length ? ' No price yet for ' + open.join(', ') + ': someone who sees prices adds it on the Supplier orders page.' : '') +
+            (p.problem && !input.corrective_action ? ' It failed a check with no corrective action: ask what was done about it.' : ''),
+        }
+      })
+    },
+  },
+  {
     // Inventory phase 9b (migration 321): a return to the supplier, through POST /api/purchasing/pos/:id/returns.
     name: 'start_return',
     class: 'consequential',
@@ -3637,6 +3724,71 @@ async function poChangePlan(ctx, input) {
   return { d, body, lines, lineChanges, adds, warnings }
 }
 
+/** The temperatures and checks of what arrived: { chilled, frozen, failed, problem }, asked for when missing. names: [{ name, storage }]. */
+function checksOf(input, names) {
+  const temp = (storage, given, key) => {
+    const some = names.filter(l => l.storage === storage)
+    if (some.length && given === undefined) {
+      throw new ToolError((storage === 'chilled' ? 'Chilled' : 'Frozen') + ' goods arrived (' + some.map(l => l.name).join(', ') + '): what was their probe temperature? (' + key + ')', 422)
+    }
+    return some.length ? given : null
+  }
+  const chilled = temp('chilled', input.chilled_temp_c, 'chilled_temp_c')
+  const frozen = temp('frozen', input.frozen_temp_c, 'frozen_temp_c')
+  const failed = [
+    ...(input.packaging_ok ? [] : ['packaging']), ...(input.damage_ok ? [] : ['damage']), ...(input.quality_ok ? [] : ['quality']),
+    ...(deliveryTempOk('chilled', chilled) ? [] : ['chilled temperature']), ...(deliveryTempOk('frozen', frozen) ? [] : ['frozen temperature']),
+  ]
+  return { chilled, frozen, failed, problem: failed.length > 0 || !input.accepted }
+}
+
+/** A delivery without an order: the supplier (one this person may book in from here), each item on one of its prices or with its own pack. */
+async function noOrderPlan(ctx, input) {
+  const venue = await venueFor(ctx, input.venue)
+  const supplier = pickSupplier(await callApi(ctx, 'GET', '/api/purchasing/venues/' + venue.id + '/suppliers?all=1'), input.supplier)
+  if (!supplier.no_order) {
+    throw new ToolError('You can\'t book in a delivery from ' + supplier.name + ' at ' + venue.name + ' without an order. Supplier orders settings say who may; ' +
+      'someone with Order approval may be able to.', 403)
+  }
+  const seesPrices = (await requireRead(ctx)).prices
+  const lines = []
+  for (const g of input.lines) {
+    // Names, our codes and the suppliers' product codes, as the page's own search finds them.
+    const found = await callApi(ctx, 'GET', '/api/purchasing/venues/' + venue.id + '/catalog?all=1&search=' + encodeURIComponent(g.item.trim()))
+    const coded = found.filter(i => i.quotes.some(q => q.id === i.matched_quote_id && q.supplier_id === supplier.id))
+    const item = coded.length === 1 ? coded[0] : pickItem(found, g.item)
+    const quotes = item.quotes.filter(q => q.supplier_id === supplier.id)
+    const body = { item_id: item.id, received_qty: g.received, status: g.damaged ? 'damaged' : 'ok', note: g.note ?? null }
+    if (g.price !== undefined) {
+      if (!seesPrices) throw new ToolError('Your role doesn\'t see supplier prices, so it can\'t add one: leave the price out and someone who sees them adds it.', 403)
+      body.invoice_price = g.price
+    }
+    let pack
+    if (quotes.length && !g.came_as) {
+      const q = pickQuote(item.name, quotes, null, g.pack ?? (coded.length === 1 ? item.matched_quote_id : undefined))
+      body.quote_id = q.id
+      pack = quoteLabel(q)
+    } else {
+      if (!g.came_as) throw new ToolError(supplier.name + ' has no price for ' + item.name + ': how did it come packed? (came_as: count, size and unit)', 422)
+      const spec = { pack_name: 'pack', pack_count: g.came_as.count ?? 1, pack_qty: g.came_as.size, pack_unit: g.came_as.unit }
+      if (!packBaseQty(spec, item.base_unit)) throw new ToolError('A pack in ' + g.came_as.unit + ' doesn\'t fit ' + item.name + ', which is counted ' + COUNTED[item.base_unit] + '.', 422)
+      body.pack = { name: 'pack', count: spec.pack_count, qty: spec.pack_qty, unit: spec.pack_unit }
+      pack = packLabel(spec)
+    }
+    const unpriced = !body.quote_id && g.price === undefined
+    lines.push({ name: item.name, storage: item.storage, body, pack, unpriced, price: g.price !== undefined ? money(g.price, venue.currency) + ' each before VAT' : unpriced ? 'no price yet' : null })
+  }
+  const date = input.date || venueToday(venue)
+  if (date > venueToday(venue)) throw new ToolError('That date is in the future.', 422)
+  const checks = checksOf(input, lines)
+  const open = (await callApi(ctx, 'GET', '/api/purchasing/pos?venue_id=' + venue.id + '&supplier_id=' + supplier.id + '&status=to_send,sent&limit=5'))
+  const warnings = [
+    ...(open.length ? [supplier.name + ' has ' + open.map(o => orderNoIn(o.number)).join(', ') + ' still to come here. If this is that delivery, book it in on the order instead.'] : []),
+    ...(checks.problem && !input.corrective_action ? ['Add what was done about it (a corrective action).'] : []),
+  ]
+  return { venue, supplier, lines, date, warnings, ...checks }
+}
+
 async function receivePlan(ctx, input) {
   const d = await findPo(ctx, input.po)
   if (!['to_send', 'sent', 'received'].includes(d.status)) throw new ToolError(itsName(d) + ' was cancelled, so it can\'t be booked in.', 409)
@@ -3657,24 +3809,7 @@ async function receivePlan(ctx, input) {
     if (line.received_qty != null) return { line, received: arrivedQty(line.received_qty, line.receive_status), status: line.receive_status || 'ok', note: line.receive_note ?? null }
     return { line, received: line.qty, status: 'ok', note: null }
   })
-  const arrived = lines.filter(l => l.received > 0)
-  const hasChilled = arrived.some(l => l.line.storage === 'chilled')
-  const hasFrozen = arrived.some(l => l.line.storage === 'frozen')
-  if (hasChilled && input.chilled_temp_c === undefined) {
-    throw new ToolError('Chilled goods arrived (' + arrived.filter(l => l.line.storage === 'chilled').map(l => l.line.item_name).join(', ') +
-      '): what was their probe temperature? (chilled_temp_c)', 422)
-  }
-  if (hasFrozen && input.frozen_temp_c === undefined) {
-    throw new ToolError('Frozen goods arrived (' + arrived.filter(l => l.line.storage === 'frozen').map(l => l.line.item_name).join(', ') +
-      '): what was their probe temperature? (frozen_temp_c)', 422)
-  }
-  const chilled = hasChilled ? input.chilled_temp_c : null
-  const frozen = hasFrozen ? input.frozen_temp_c : null
-  const failed = [
-    ...(input.packaging_ok ? [] : ['packaging']), ...(input.damage_ok ? [] : ['damage']), ...(input.quality_ok ? [] : ['quality']),
-    ...(deliveryTempOk('chilled', chilled) ? [] : ['chilled temperature']), ...(deliveryTempOk('frozen', frozen) ? [] : ['frozen temperature']),
-  ]
-  const problem = failed.length > 0 || !input.accepted
+  const { chilled, frozen, failed, problem } = checksOf(input, lines.filter(l => l.received > 0).map(l => ({ name: l.line.item_name, storage: l.line.storage })))
   const warnings = [
     ...(d.status === 'received' ? ['Already booked in: this replaces what was recorded.'] : []),
     ...(problem && !input.corrective_action ? ['Add what was done about it (a corrective action).'] : []),

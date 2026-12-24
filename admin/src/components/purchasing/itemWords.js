@@ -5,7 +5,7 @@
 // (chooseQuote(), unitPrice()); only what is said about them is decided here.
 // Relative imports only: api/test/purchasing-item-words.test.mjs reads this file.
 
-import { BASE_UNITS, chooseQuote, fmtNum, noticeWords, packParts, slotText, unitPrice } from '../../../../shared/procurement.js'
+import { BASE_UNITS, chooseQuote, fmtNum, formatBase, noticeWords, packParts, slotText, unitPrice } from '../../../../shared/procurement.js'
 import { pounds } from '../../../../shared/costing.js'
 
 export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
@@ -125,6 +125,27 @@ export function itemLine(i) {
   ].filter(Boolean).join(', '))
 }
 
+/** What tells two items apart beside their names: "Our code TOM. From Brakes. In 2 recipes, on 1 order list." */
+export function itemMarks(i) {
+  const from = [...new Set(sellers(i).live.map(q => q.supplier_name))]
+  return [
+    i.code ? 'Our code ' + i.code : 'No code of ours',
+    from.length ? 'from ' + names(from, 3) + ', ' + pounds(Math.min(...sellers(i).live.map(q => q.price))) + (sellers(i).live.length > 1 ? ' and up' : '') : 'nobody sells it',
+    i.list_count ? 'on ' + count(i.list_count, 'order list') : 'on no order list',
+  ].map(cap).join('. ') + '.'
+}
+
+/** One item's name, with a mark when the other has the same one: "Basil (from Brakes)". */
+export function nameApart(i, other) {
+  if (i.name.trim().toLowerCase() !== other.name.trim().toLowerCase()) return i.name
+  const of = x => [...new Set(sellers(x).live.map(q => q.supplier_name))]
+  const mine = of(i)
+  const mark = i.code !== other.code && i.code ? 'code ' + i.code
+    : mine.join() !== of(other).join() ? (mine.length ? 'from ' + names(mine, 2) : 'which nobody sells')
+      : i.list_count !== other.list_count ? (i.list_count ? 'on ' + count(i.list_count, 'order list') : 'on no order list') : ''
+  return mark ? i.name + ' (' + mark + ')' : i.name
+}
+
 /** Under the name in an open item: "Vegetables, chilled. Counted by weight." */
 const COUNTED = { g: 'Counted by weight', ml: 'Counted by volume', each: 'Counted one by one' }
 export const itemSubtitle = i => itemLine({ ...i, list_count: 0, code: null }) + '. ' + (COUNTED[i.base_unit] || '') + '.'
@@ -233,3 +254,44 @@ export function listsSays(lists) {
 
 /** A list in the list of lists, and under its name when open: "13 items, for Ealing and Soho". */
 export const listLine = (l, venueNames) => count(l.item_count ?? l.items?.length ?? 0, 'item') + ', ' + (venueNames.length ? 'for ' + names(venueNames) : 'no venue yet')
+
+// ── Two items made one ───────────────────────────────────────
+
+const boxOf = o => (o ? o.supplier + ', ' + o.pack.replace(' · ', ', ') + ' at ' + pounds(o.price) : 'nobody')
+
+/**
+ * What a merge does (POST /inventory/items/:id/merge, dry run), in lines:
+ *   gets   what the kept item takes over
+ *   look   what a person should check before saying yes
+ *   stock  what each venue has of the two and after
+ *   stays  what isn't touched
+ */
+export function mergeSays(p) {
+  const m = p.moves, unit = p.keep.base_unit
+  const gets = [
+    m.prices && (m.prices === 1 ? 'Its price' : 'Its ' + m.prices + ' prices') + ', with the price history' + (m.prices_off ? '. ' + (m.prices === 1 ? 'It comes' : 'They come') + ' switched off, as ' + p.from.name + ' is' : ''),
+    m.recipes.length && 'Its place in ' + count(m.recipes.length, 'recipe') + ': ' + names(m.recipes, 5),
+    m.option_rules && 'Its place in ' + count(m.option_rules, 'option rule'),
+    m.lists.length && 'Its place on ' + names(m.lists, 5),
+    m.open_orders.length && 'Its line on the order being filled in at ' + names(m.open_orders, 5),
+    m.coming.length && 'What is still to come on ' + names(m.coming, 5),
+    p.units.length && 'Its own units: ' + names(p.units, 5),
+    p.filled.length && 'What it doesn\'t have itself: ' + names(p.filled, 6),
+  ].filter(Boolean)
+  const look = [
+    ...p.orders_on.map(o => (o.before && o.before.quote_id !== o.after?.quote_id
+      ? o.venue + ' would order it from ' + boxOf(o.after) + ', not ' + boxOf(o.before) + '.'
+      : o.other && o.other.quote_id !== o.after?.quote_id
+        ? o.venue + ' orders ' + p.from.name + ' from ' + boxOf(o.other) + ' now. It would come from ' + boxOf(o.after) + ', and what uses it would cost at that.'
+        : o.venue + ' would order it from ' + boxOf(o.after) + '.')),
+    ...p.amounts.map(a => a.list + ' has a usual amount for both at ' + a.venue + ': ' + a.kept + ' stays, ' + a.dropped + ' goes.'),
+    p.yield && 'The usable share differs, ' + fmtNum(p.yield.from) + '% against ' + fmtNum(p.yield.keep) + '%. The recipes that used ' + p.from.name + ' keep ' + fmtNum(p.yield.from) + '% on their own line, so they use as much as now.',
+    ...(p.stock || []).filter(s => s.count_it).map(s => s.venue + ' never counted one of them, so what is left of it isn\'t known. Count ' + p.keep.name + ' there afterwards.'),
+  ].filter(Boolean)
+  const amount = q => (q == null ? 'not counted' : formatBase(q, unit))
+  const stock = (p.stock || []).filter(s => s.from != null).map(s => s.venue + ': ' + (s.keep == null ? amount(s.from) + ' comes over' : amount(s.keep) + ' and ' + amount(s.from)) + (s.after == null ? '' : ', ' + amount(s.after) + ' after'))
+  return {
+    gets: gets.length ? gets : ['Nothing: ' + p.from.name + ' has no prices and isn\'t used anywhere.'], look, stock,
+    stays: 'Past orders, deliveries, counts, waste and sales stay under ' + p.from.name + ', which is switched off for good. What is left of it counts as ' + p.keep.name + ' from now on.',
+  }
+}

@@ -43,11 +43,12 @@
 //
 // Individual expenses:
 //   POST   /:venueId/cash-recon/expenses
+//   POST   /:venueId/cash-recon/expenses/several   (all or nothing: a receipt split, a card statement)
 //   PUT    /:venueId/cash-recon/expenses/:expenseId
 //   DELETE /:venueId/cash-recon/expenses/:expenseId
 //
 // Expense receipts:
-//   POST   /:venueId/cash-recon/expenses/:expenseId/receipt
+//   POST   /:venueId/cash-recon/expenses/:expenseId/receipt   (?also=id,id: the parts that share it)
 //   DELETE /:venueId/cash-recon/expenses/:expenseId/receipt
 //
 // Weekly wages:
@@ -66,6 +67,8 @@ import { openDatesOrNull }              from '../services/openDays.js'
 import { reconLinks }                   from '../services/reconLinks.js'
 import { linkedSources, retrieveDays, AUTO_FILL_DAYS } from '../services/reconRetrieve.js'
 import { loadCashDays }                 from '../services/cashReconSvc.js'
+import { saveExpenses, assertExpenseCategories, deleteUnusedReceipts } from '../services/cashExpenseSvc.js'
+import { MAX_AT_ONCE }                  from '../../../shared/cashExpenses.js'
 import { cashWeek, dayHasFigures, weekSubmitPlan, DAY_SUBMITTED } from '../../../shared/cashRecon.js'
 
 // Cash reconciliation permission: view reads, manage changes. Settings and
@@ -193,6 +196,15 @@ export const ExpenseBody = z.object({
   paid_by_card: z.boolean().default(false),
   notes:       z.string().max(1000).nullable().optional(),
 })
+
+// Several in one go. Each brings its own id, made once by the page: a second
+// go after a lost answer finds them there (services/cashExpenseSvc.js).
+const SeveralExpensesBody = z.object({
+  expenses: z.array(ExpenseBody.extend({ id: UUID, amount: z.coerce.number().min(0.01, 'Every expense needs an amount') }))
+    .min(1).max(MAX_AT_ONCE, 'Up to ' + MAX_AT_ONCE + ' expenses at a time')
+    .refine(list => new Set(list.map(e => e.id)).size === list.length, 'The same expense is there twice'),
+})
+const AlsoIds = z.string().max(4000).optional().transform(s => (s ? s.split(',') : [])).pipe(z.array(UUID).max(MAX_AT_ONCE))
 
 const ExpenseEntrySchema = z.object({
   id:          UUID.optional(),
@@ -363,6 +375,22 @@ async function assertExpenseOpen(tx, tenantId, venueId, expenseId, verb) {
   if (!expense) throw httpError(404, 'Expense not found')
   if (expense.status === 'submitted') throw httpError(422, 'Cannot ' + verb + ' an expense on a day that is sent in. An owner or admin can open the day again.')
   return expense
+}
+
+/** The venue's expenses a receipt goes on or comes off; every id must be one of them. */
+async function receiptRows(tx, tenantId, venueId, ids, lock = false) {
+  const rows = await tx`
+    SELECT e.id, e.receipt_url
+      FROM cash_expenses e
+      JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = ${tenantId}
+     WHERE e.id        = ANY(${ids}::uuid[])
+       AND e.tenant_id = ${tenantId}
+       AND r.venue_id  = ${venueId}
+     ORDER BY e.id
+     ${lock ? tx`FOR UPDATE OF e` : tx``}
+  `
+  if (rows.length !== ids.length) throw httpError(404, 'Expense not found')
+  return rows
 }
 
 /**
@@ -1292,6 +1320,7 @@ export default async function cashReconRoutes(app) {
       await assertVenueRows(tx, req.tenantId, venueId, 'cash_income_sources', body.income.map(e => e.source_id), 'Income source')
       await assertVenueRows(tx, req.tenantId, venueId, 'cash_payment_channels', body.takings.map(e => e.channel_id), 'Payment channel')
       await assertVenueRows(tx, req.tenantId, venueId, 'cash_sc_sources', body.sc.map(e => e.source_id), 'Service charge source')
+      await assertExpenseCategories(tx, req.tenantId, venueId, body.expenses.map(e => e.category_id))
 
       // Upsert the report header. A body without `notes` (the week grid
       // saves a day without loading its note) keeps the note it has.
@@ -1591,32 +1620,33 @@ export default async function cashReconRoutes(app) {
     preHandler: PERM.use,
   }, async (req, reply) => {
     const { venueId } = req.params
-    const { date, description, category, category_id, amount, vat_amount, paid_by_card, notes } = ExpenseBody.parse(req.body)
+    const body = ExpenseBody.parse(req.body)
+    parseDate(body.date)
 
-    const [row] = await withTenant(req.tenantId, async tx => {
+    const { expenses: [{ date, ...row }] } = await withTenant(req.tenantId, async tx => {
       await assertVenueOwnership(tx, req.tenantId, venueId)
-
-      const [report] = await tx`
-        INSERT INTO cash_daily_reports (tenant_id, venue_id, report_date)
-        VALUES (${req.tenantId}, ${venueId}, ${date}::date)
-        ON CONFLICT (tenant_id, venue_id, report_date) DO UPDATE
-          SET updated_at = now()
-        RETURNING *
-      `
-      if (report.status === 'submitted') {
-        throw httpError(422, 'This day is sent in, so it takes no more expenses. An owner or admin can open it again.')
-      }
-
-      return tx`
-        INSERT INTO cash_expenses
-               (tenant_id, report_id, description, category, category_id, amount, vat_amount, paid_by_card, notes)
-        VALUES (${req.tenantId}, ${report.id}, ${description},
-                ${category ?? null}, ${category_id ?? null}, ${amount}, ${vat_amount ?? 0}, ${paid_by_card}, ${notes ?? null})
-        RETURNING *
-      `
+      return saveExpenses(tx, req.tenantId, venueId, [body])
     })
 
     return reply.code(201).send(row)
+  })
+
+  // POST /:venueId/cash-recon/expenses/several  { expenses: [{ id, date, ... }] }
+  // All of them or none, in one transaction: a receipt split into parts, the
+  // rows of a card statement (days of their own). Gives { expenses, already }.
+  app.post('/:venueId/cash-recon/expenses/several', {
+    preHandler: PERM.use,
+  }, async (req, reply) => {
+    const { venueId } = req.params
+    const body = SeveralExpensesBody.parse(req.body)
+    body.expenses.forEach(e => parseDate(e.date))
+
+    const saved = await withTenant(req.tenantId, async tx => {
+      await assertVenueOwnership(tx, req.tenantId, venueId)
+      return saveExpenses(tx, req.tenantId, venueId, body.expenses)
+    })
+
+    return reply.code(201).send(saved)
   })
 
   // PUT /:venueId/cash-recon/expenses/:expenseId
@@ -1629,6 +1659,7 @@ export default async function cashReconRoutes(app) {
     const [row] = await withTenant(req.tenantId, async tx => {
       await assertVenueOwnership(tx, req.tenantId, venueId)
       await assertExpenseOpen(tx, req.tenantId, venueId, expenseId, 'change')
+      await assertExpenseCategories(tx, req.tenantId, venueId, [category_id])
 
       const result = await tx`
         UPDATE cash_expenses
@@ -1683,25 +1714,18 @@ export default async function cashReconRoutes(app) {
   // ────────────────────────────────────────────────────────────
 
   // POST /:venueId/cash-recon/expenses/:expenseId/receipt
+  // ?also=id,id: the other parts of a receipt that was split, which show the
+  // same photo. It is stored once.
   app.post('/:venueId/cash-recon/expenses/:expenseId/receipt', {
     preHandler: PERM.use,
   }, async (req, reply) => {
     const { venueId, expenseId } = req.params
+    const ids = [...new Set([UUID.parse(expenseId), ...AlsoIds.parse(req.query?.also)])]
 
-    // Verify the expense belongs to this tenant + venue
-    const expense = await withTenant(req.tenantId, async tx => {
+    // Verify the expenses belong to this tenant + venue
+    await withTenant(req.tenantId, async tx => {
       await assertVenueOwnership(tx, req.tenantId, venueId)
-
-      const [row] = await tx`
-        SELECT e.id, e.receipt_url
-          FROM cash_expenses e
-          JOIN cash_daily_reports r ON r.id = e.report_id
-         WHERE e.id        = ${expenseId}
-           AND e.tenant_id = ${req.tenantId}
-           AND r.venue_id  = ${venueId}
-      `
-      if (!row) throw httpError(404, 'Expense not found')
-      return row
+      await receiptRows(tx, req.tenantId, venueId, ids)
     })
 
     // Read multipart file
@@ -1715,20 +1739,14 @@ export default async function cashReconRoutes(app) {
 
     const buffer = await data.toBuffer()
     const ext = path.extname(data.filename).replace('.', '') || mimetype.split('/')[1]
-
-    // Delete old receipt if present
-    if (expense.receipt_url) {
-      await getStorage().delete(expense.receipt_url).catch(() => null)
-    }
-
     const { url } = await getStorage().put(req.tenantId, 'receipts', ext, mimetype, buffer)
 
-    await withTenant(req.tenantId, tx => tx`
-      UPDATE cash_expenses
-         SET receipt_url = ${url}
-       WHERE id        = ${expenseId}
-         AND tenant_id = ${req.tenantId}
-    `)
+    const old = await withTenant(req.tenantId, async tx => {
+      const rows = await receiptRows(tx, req.tenantId, venueId, ids, true)
+      await tx`UPDATE cash_expenses SET receipt_url = ${url} WHERE id = ANY(${ids}::uuid[]) AND tenant_id = ${req.tenantId}`
+      return rows.map(r => r.receipt_url)
+    })
+    await deleteUnusedReceipts(req.tenantId, old)
 
     return reply.code(200).send({ receipt_url: url })
   })
@@ -1739,21 +1757,10 @@ export default async function cashReconRoutes(app) {
   }, async (req) => {
     const { venueId, expenseId } = req.params
 
-    return withTenant(req.tenantId, async tx => {
+    const { old, updated } = await withTenant(req.tenantId, async tx => {
       await assertVenueOwnership(tx, req.tenantId, venueId)
-
-      const [expense] = await tx`
-        SELECT e.id, e.receipt_url
-          FROM cash_expenses e
-          JOIN cash_daily_reports r ON r.id = e.report_id
-         WHERE e.id        = ${expenseId}
-           AND e.tenant_id = ${req.tenantId}
-           AND r.venue_id  = ${venueId}
-      `
-      if (!expense) throw httpError(404, 'Expense not found')
+      const [expense] = await receiptRows(tx, req.tenantId, venueId, [expenseId], true)
       if (!expense.receipt_url) throw httpError(422, 'Expense has no receipt')
-
-      await getStorage().delete(expense.receipt_url).catch(() => null)
 
       const [updated] = await tx`
         UPDATE cash_expenses
@@ -1762,9 +1769,12 @@ export default async function cashReconRoutes(app) {
            AND tenant_id = ${req.tenantId}
         RETURNING *
       `
-
-      return updated
+      return { old: expense.receipt_url, updated }
     })
+    // The photo itself goes only when no other part of the receipt shows it.
+    await deleteUnusedReceipts(req.tenantId, [old])
+
+    return updated
   })
 
   // ────────────────────────────────────────────────────────────

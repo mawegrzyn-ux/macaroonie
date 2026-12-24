@@ -149,7 +149,7 @@ export default async function stockRoutes(app) {
           units: i.count_units, default_unit: i.default_unit, areas: areasOf.get(i.id) || [],
           on_hand: r.on_hand, counted: r.counted, counted_at: r.counted_at,
           received_since: r.received_since, adjusted_since: r.adjusted_since, used_since: r.used_since,
-          wasted_since: r.wasted_since, transferred_since: r.transferred_since, returned_since: r.returned_since,
+          wasted_since: r.wasted_since, transferred_since: r.transferred_since, merged_since: r.merged_since, returned_since: r.returned_since,
           sales_counted: r.sales_counted, par_base: par, low: stockLow(r.on_hand, par),
           ...(access.sees_values ? { cost_per_base: per, value: per != null && r.on_hand != null ? Math.round(r.on_hand * per * 100) / 100 : null } : {}),
         }

@@ -449,6 +449,20 @@ export function Section() {
         stays with the order. Items that came without being ordered are marked Not ordered on the order&apos;s page, and for
         people who see prices their total is under the order&apos;s own, which stays as ordered.
       </P>
+      <P>
+        Once it is booked in, the order&apos;s page says under <strong>Does the invoice agree?</strong> whether they charged for what
+        came. It lists what they owe you: packs charged for that didn&apos;t come, a price above the one you ordered at, and a delivery
+        charge above the one set on the supplier. A line nothing was booked in for is asked about and not ticked: it may have come
+        and not be stock, like paper towels. What can&apos;t be compared (sold by the kilo, or VAT that isn&apos;t shown) is left out. It
+        also says when the invoice&apos;s own sums don&apos;t add up, and when a delivery you corrected no longer matches what you asked
+        for. Untick anything you don&apos;t want to ask for, then tap <strong>Ask for £12.40 back</strong>. That makes a{' '}
+        <strong>credit request</strong>: email it, then add their credit note when it comes, as for a return (section 19). Nothing
+        comes off stock. When they credit a price that was too high, what you paid on average comes down.
+      </P>
+      <P>
+        The photos and PDFs of an invoice are private. Only people who see supplier prices can open them, on the order&apos;s page. One
+        that was read and never used to book a delivery in is deleted after 45 days.
+      </P>
 
       <H3>9. Updating the price list from an invoice</H3>
       <P>
@@ -502,12 +516,27 @@ export function Section() {
       <P>
         Naming an item like one already there (capitals and spaces at the ends don&apos;t count) shows a warning
         with <strong>Open it</strong>: staff can&apos;t tell two items with one name apart on an order. Rename one,
-        or keep one: add the other&apos;s supplier prices to it and switch the other off.
+        or make the two one if they are the same thing.
+      </P>
+      <P>
+        <strong>The same thing twice?</strong> Open the item you want to keep, then <strong>About it → Make it one with
+        another</strong> (or <strong>Make them one</strong> in Check for mistakes). Pick the other item and read what will happen:
+        its prices with their history, its place in recipes, on order lists, in storage areas and on orders on their way all go to the
+        one you keep. <strong>Look at these first</strong> says where a venue would order from another supplier than now, and where
+        both had a usual amount on one list (the kept item&apos;s stays). What each venue has of the two is added up, and what you
+        paid on average with it. Past orders, deliveries, counts, waste and sales stay under the old name, which is switched off
+        for good, and nothing about it can be changed. It can&apos;t be undone. A stock count can&apos;t be dated before it: count
+        what is there now.
+      </P>
+      <P>
+        It waits when something is in the way, and says what: a stock count not finished, both items on one order not placed yet, a unit
+        with one name and two sizes, or an option that swaps one for the other. An item counted by weight and one
+        counted one by one can&apos;t be made one.
       </P>
       <DataTable
         head={['On Items and prices, under More', 'What it does']}
         rows={[
-          ['Update a supplier\'s prices', 'One supplier\'s new prices matched by their product code. Pick the supplier, then type or paste a code and a price on each line, or choose a CSV or Excel file with a Code and a Price column (their prices now come as one to change). See what changes lists every change, with one of 20% or more marked, and the codes it couldn\'t use (not found, switched off, on two products, unreadable). Update saves them into each price\'s history. A price without a code and a venue\'s own price stay as they are; a collection price column is left out (a price here is for a pack delivered).'],
+          ['Update a supplier\'s prices', 'One supplier\'s new prices matched by their product code, or by the product\'s whole name when it has no code. Pick the supplier, then type or paste a code (or a name) and a price on each line, or choose a CSV or Excel file with a Price column and a Code or an Item column (their prices now come as one to change). Two products with one name are told apart by the Pack column of that file. See what changes lists every change, with one of 20% or more marked, and the codes it couldn\'t use (not found, switched off, on two products, unreadable). Update saves them into each price\'s history. A venue\'s own price stays as it is; a collection price column is left out (a price here is for a pack delivered).'],
           ['Check for mistakes', 'A code on two products, two items in use with one name, items nobody sells (no price from a supplier that is switched on), and prices without a product code. Tap an item to open it. Anyone who can see the page can run it.'],
           ['Switch several items off or on', 'Tap items to pick them (or Pick all shown), then Switch off or Switch on. The window first says what will change, which items are on open orders (they then have to come off before the order can be sent) and which codes another item already uses (switching on waits until that is put right). Switched-off items keep their prices and history.'],
         ]}
@@ -560,6 +589,16 @@ export function Section() {
         ]}
       />
       <P>
+        <strong>What can stand in for it</strong>, on an item&apos;s Prices, lists what to order instead, the best first. When
+        the item can&apos;t come for an order, its line then offers <strong>Order Chicken thigh instead</strong>: one tap puts
+        the same amount of the other item on, in its own packs, and takes this one off. <strong>Put it back</strong> undoes it.
+        The other item has to be counted the same way (both by weight, say).
+      </P>
+      <P>
+        Marking a price out of stock tells the people who order at each venue it catches: one with it on an order not
+        placed yet, or on an order on its way for a day before it is back. For an order waiting for approval, the approvers are told. They get a notice on their devices, by their own notice settings.
+      </P>
+      <P>
         Nothing moves to another supplier by itself and nothing is stopped: staff pick another price (the
         amount is kept), another day, or order anyway. Marking it needs Manage on Supplier orders, Order
         approval or Supplier orders setup, even on an order they can&apos;t change. People with View, and a supervisor
@@ -598,8 +637,18 @@ export function Section() {
         <strong>Carry on</strong>, or throw it away. Once it is booked in it is under Past orders, marked{' '}
         <strong>No order</strong>, with what came and its total at the prices paid. It is never sent to the supplier, so
         it has no Print, PDF or Excel copy, and it doesn&apos;t count as the last order. <strong>Correct the delivery</strong>{' '}
-        changes how many came (0 takes an item off), adds items or moves the day. Pepper can show these deliveries but
-        can&apos;t book one in yet.
+        changes how many came (0 takes an item off), adds items or moves the day. You can ask Pepper to book one in
+        (&quot;the cash and carry run is here: 3 boxes of rice and 2 of beans&quot;).
+      </P>
+      <P>
+        <strong>Somewhere it is different?</strong> In the same Settings, add a venue or a supplier and pick who may book in without
+        an order there. A supplier&apos;s own answer comes before a venue&apos;s, and a venue&apos;s before everyone&apos;s: nobody in general, say, but
+        anyone from the cash and carry.
+      </P>
+      <P>
+        Someone who doesn&apos;t see prices, or doesn&apos;t know one, can still book it in. It then waits under{' '}
+        <strong>Waiting for a price</strong> on Deliveries until someone who sees prices opens it and types what each cost. Until then it
+        isn&apos;t in what you pay on average, and is never counted as free.
       </P>
       <H3>15. Barcodes on items and supplier products</H3>
       <P>
@@ -668,8 +717,8 @@ export function Section() {
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Open the delivery (Deliveries, then Past orders). Under what was ordered, <strong>Sent back to</strong> the supplier lists its returns. An item that came damaged, or came as something else, offers <strong>Return it</strong>, filled in: all that is left of it, the reason and the note.</li>
         <li>Or tap <strong>Return items</strong>: tick what goes back, set how many (never more than came, less what other returns took), pick why, add a note (Other needs one), and say whether it goes back <strong>Now</strong> or went back <strong>With the delivery</strong> (the driver took it). Tap <strong>Return</strong>.</li>
-        <li>Tell the supplier: <strong>Email it</strong> sends it with a PDF (what goes back, why, the price paid and the credit you expect), or <strong>Mark as sent</strong> when they heard another way (handed to the driver, phoned, on their website). <strong>PDF</strong> and <strong>Print</strong> give the same paper.</li>
-        <li>When their credit note comes, tap <strong>The credit note came</strong>: its number, its date and the amount before VAT (the amount only for people who see the prices; someone else can add it later). A different amount than expected is said. <strong>They refused it</strong>, with why, when the supplier won&apos;t credit it: the goods stay off stock.</li>
+        <li>Tell the supplier: <strong>Email it</strong> sends it with a PDF (what goes back, why, the price paid and the credit you expect). If your email provider can't be reached it is tried again by itself, four times over about five hours, and the return says so. Or <strong>Mark as sent</strong> when they heard another way (handed to the driver, phoned, on their website). <strong>PDF</strong> and <strong>Print</strong> give the same paper.</li>
+        <li>When their credit note comes, tap <strong>The credit note came</strong>: photograph it for Pepper to read, or type its number, its date and the amount before VAT. Pepper says when it seems to be for something else. (The amount is only for people who see the prices; someone else can add it later.) A different amount than expected is said. <strong>They refused it</strong>, with why, when the supplier won&apos;t credit it: the goods stay off stock.</li>
         <li>Not going back after all? <strong>Cancel the return</strong> (it asks first) puts the stock back as it was. A return the supplier has been told of can only be cancelled by someone with Order approval, and a credited or refused one not at all.</li>
       </ol>
       <DataTable
@@ -685,7 +734,9 @@ export function Section() {
       <P>
         The <strong>Returns</strong> tab (beside Order and Deliveries) says how many credit notes you are owed and lists them first.
         One waiting 14 days or more since the goods went back says so, and is on <strong>Home</strong> as{' '}
-        <em>Chase the credit note</em> for whoever can record it. Who can do what: starting a return (and cancelling one
+        <em>Chase the credit note</em> for whoever can record it. A supplier can have its own number of days: on Suppliers, open it,
+        Orders, <strong>Days their credit notes may take</strong>. <strong>Ask for them again</strong> sends a supplier one email listing every
+        credit note it owes that venue, at most once a day. Who can do what: starting a return (and cancelling one
         not sent yet) needs <strong>Use</strong> or more on Supplier orders. Sending it, the credit note and refused need{' '}
         <strong>Order approval</strong>. Money shows only to people who see supplier prices. Stock shows what went back as{' '}
         <em>returned</em> on the item&apos;s history, and variance takes it out of what was used, so goods sent back

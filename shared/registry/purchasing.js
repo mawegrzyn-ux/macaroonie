@@ -40,7 +40,7 @@ export const objects = [
     key: 'purchasing.orders', label: 'Supplier order', plural: 'Supplier orders', words: ['purchase order', 'po', 'delivery'],
     table: 'purchase_orders', subjects: ['purchasing.orders', 'purchasing.order_lines'],
     page: '/purchasing',
-    actions: ['send_purchase_order', 'change_purchase_order', 'cancel_purchase_order', 'receive_delivery'],
+    actions: ['send_purchase_order', 'change_purchase_order', 'cancel_purchase_order', 'receive_delivery', 'book_in_without_order'],
   },
   {
     key: 'purchasing.invoices', label: 'Supplier invoice', plural: 'Supplier invoices', words: ['invoice'],
@@ -50,7 +50,7 @@ export const objects = [
   // Inventory phase 9b (migration 321): goods sent back to the supplier, and the credit note owed for them.
   {
     key: 'purchasing.returns', label: 'Return to supplier', plural: 'Returns to suppliers',
-    words: ['return', 'returns', 'credit note', 'credit', 'refund from supplier', 'sent back'],
+    words: ['return', 'returns', 'credit note', 'credit', 'credit request', 'refund from supplier', 'sent back'],
     table: 'purchase_returns', subjects: ['purchasing.returns', 'purchasing.return_lines'],
     page: '/purchasing', open: { page: '/purchasing', with: ['tab'] },
     actions: ['start_return'],

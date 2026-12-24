@@ -39,6 +39,7 @@ import { businessDate } from '../../../shared/pos/reports.js'
 import { orderNo } from '../../../shared/procurement.js'
 import { loadStockMoves, costLookup, DAY_STARTS_AT } from './stockSvc.js'
 import { loadCosting } from './costingSvc.js'
+import { itemMerges, nowItem } from './itemMerges.js'
 
 export const PERIOD_COLS = 'id, venue_id, opening_count_id, closing_count_id, from_at, to_at, status, days_from::text AS days_from, days_to::text AS days_to, figures, closed_by, closed_at, reopened_by, reopened_at, reopen_note, history, created_at, updated_at'
 
@@ -299,6 +300,16 @@ export async function pricesAt(tx, tenantId, venueId, itemIds, at) {
     else missing.push(id)
   }
   if (missing.length) {
+    // A merged item's supplier prices went to the item it became (migration 410): it is priced as that one is.
+    const merges = await itemMerges(tx, tenantId)
+    const became = new Map(missing.map(id => [id, nowItem(merges, id)]).filter(([id, now]) => now !== id))
+    if (became.size) {
+      const theirs = await pricesAt(tx, tenantId, venueId, [...new Set(became.values())], at)
+      for (const [id, now] of became) out.set(id, theirs.get(now) ?? null)
+      missing.splice(0, missing.length, ...missing.filter(id => !became.has(id)))
+    }
+  }
+  if (missing.length) {
     const ctx = await loadCosting(tx, tenantId, venueId, { basis: 'standard', recipes: new Map(), itemIds: missing })
     for (const id of missing) {
       const item = ctx.items.get(id)
@@ -420,7 +431,7 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
           AND (t.from_venue_id = ${v} OR t.to_venue_id = ${v}) AND t.sent_at <= ${to}`,
     // Returns to the supplier (phase 9b, migration 321) not cancelled: the moves behind row.returns.
     tx`SELECT count(DISTINCT r.id)::int AS n FROM purchase_return_lines rl
-         JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
+         JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id AND r.kind = 'return'
         WHERE rl.tenant_id = ${tenantId} AND r.venue_id = ${v} AND rl.item_id = ${item.id} AND r.status <> 'cancelled'
           AND r.returned_at > ${period.from_at} AND r.returned_at <= ${to}`,
   ])

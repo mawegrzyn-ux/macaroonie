@@ -10,7 +10,8 @@
 //
 //   <ReadReceiptButton venueId onRead={(fields, file) => ...} />
 //   fields: { description, amount, vat_amount, paid_by_card, category_id,
-//             date, merchant, notes } (null where the receipt didn't say)
+//             date, merchant, notes, parts } (null where the receipt didn't
+//             say; parts: SplitReceipt.jsx)
 //   applyReceipt(form, fields): the form's values with the read ones laid
 //             over (empty ones left as they were).
 
@@ -58,7 +59,7 @@ export function ReadReceiptButton({ venueId, onRead, disabled, className }) {
       <input ref={camRef} type="file" accept="image/*" capture={photoCapture()} className="sr-only" onChange={pick} />
       <input ref={fileRef} type="file" accept={ACCEPT} className="sr-only" onChange={pick} data-testid="receipt-read-input" />
       <div className="flex flex-wrap gap-2">
-        <Btn kind="next" busy={busy} disabled={disabled} onClick={() => camRef.current?.click()} data-testid="receipt-read" className="flex-1 min-w-[180px]">
+        <Btn kind="next" busy={busy} disabled={disabled} onClick={() => camRef.current?.click()} data-testid="receipt-read" className="flex-1 min-w-[180px] h-auto min-h-[48px] py-2">
           {!busy && <ScanLine className="w-4 h-4" />}
           {busy ? `${ASSISTANT_NAME} is reading the receipt…` : `Photograph the receipt: ${ASSISTANT_NAME} fills this in`}
         </Btn>
