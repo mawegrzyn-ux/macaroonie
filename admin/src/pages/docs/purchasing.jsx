@@ -632,7 +632,8 @@ export function Section() {
         the venue&apos;s usual price, else the first other in stock).{' '}
         <Mono>POST /purchasing/orders/:id/swap</Mono> <Mono>{'{ item_id, to_item_id, qty }'}</Mono> moves the line&apos;s amount
         with <Mono>convertQty()</Mono>, keeps what it replaced in <Mono>supply_order_lines.instead_of</Mono>, and answers with the order and{' '}
-        <Mono>was</Mono>, both lines as they were (Put it back sends them to <Mono>PUT /lines</Mono>). A quantity that isn&apos;t the one
+        <Mono>was</Mono>, both lines as they were (Put it back sends them to{' '}
+        <Mono>PUT /lines</Mono> with <Mono>shown</Mono>, the lines after the swap: 409 when somebody changed them since). A quantity that isn&apos;t the one
         shown is refused (409 <Mono>order_changed</Mono>). <Mono>PUT /quotes/:id/stock</Mono> tells the people with Supplier orders Use at
         each venue with an order it catches (<Mono>outOfStockHits()</Mono>, <Mono>tellPeople()</Mono>), once for a day.
       </P>
