@@ -16,10 +16,6 @@
 //        supplier's other products (match.quote_id, listed in catalogue).
 //        Prices only for people who see purchasing prices.
 //                                  Purchasing or Order approval manage + Pepper
-//   POST /receipts/read  { venue_id, file: { name?, data } }
-//        A petty cash receipt: { merchant, description, date, amount,
-//        vat_amount, paid_by_card, category_id, notes }. Nothing is saved.
-//                                  Cash reconciliation manage + Pepper
 //
 // Files: JPEG, PNG, WebP or GIF photos up to 5 MB each and PDFs up to 10 MB
 // (checked from their first bytes); invoices up to 6 files and 20 MB together.
@@ -35,7 +31,6 @@ import {
   loadPo, loadPoLines, invoiceView, loadVenue, loadPurchasingSettings, mayReceiveWithoutOrder, withoutOrderRefusal,
 } from '../services/purchasingSvc.js'
 import { readInvoice, MAX_CATALOGUE } from '../services/invoiceReadAi.js'
-import { readReceipt } from '../services/receiptReadAi.js'
 import { packLabel, quotePrice } from '../../../shared/procurement.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 
@@ -57,11 +52,6 @@ const InvoiceBody = z.object({
   supplier_id: z.string().uuid().optional(),
   files: z.array(FileIn).min(1, 'Add a photo or a PDF of the invoice').max(MAX_INVOICE_FILES, 'Up to ' + MAX_INVOICE_FILES + ' files at a time'),
 }).refine(b => b.po_id || (b.venue_id && b.supplier_id), 'Say which order, or which venue and supplier, the invoice is for')
-
-const ReceiptBody = z.object({
-  venue_id: z.string().uuid(),
-  file: FileIn,
-})
 
 /** Checked files: [{ name, media_type, data, buffer }] (photos and PDFs only). */
 function checkFiles(list) {
@@ -172,29 +162,5 @@ export default async function documentReadRoutes(app) {
         vat_rate: q.vat_rate, ...(prices ? { price: quotePrice(q, po.venue_id) } : {}),
       })),
     }
-  })
-
-  app.post('/receipts/read', {
-    bodyLimit: b64(MAX_PDF) + 16 * 1024,
-    preHandler: [requirePermission('cash_recon', 'use'), requirePermission('ai_assistant', 'view')],
-    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
-  }, async req => {
-    const body = ReceiptBody.parse(req.body)
-    await pepperOn(req.tenantId)
-    const [file] = checkFiles([body.file])
-    const { categories, currency } = await withTenant(req.tenantId, async tx => {
-      const [v] = await tx`SELECT currency FROM venues WHERE id = ${body.venue_id} AND tenant_id = ${req.tenantId}`
-      if (!v) throw httpError(404, 'Venue not found')
-      const categories = await tx`
-        SELECT id, name FROM cash_expense_categories
-         WHERE venue_id = ${body.venue_id} AND tenant_id = ${req.tenantId} AND is_active
-         ORDER BY sort_order, created_at
-      `
-      return { categories, currency: v.currency || 'GBP' }
-    })
-    return readReceipt({
-      tenantId: req.tenantId, person: { sub: req.user?.sub, email: req.user?.email },
-      file, categories, currency,
-    })
   })
 }

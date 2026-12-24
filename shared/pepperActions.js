@@ -26,6 +26,7 @@ export const USE_LABELS = {
   menu_reader: 'Reading a menu',
   invoice_reader: 'Reading an invoice',
   receipt_reader: 'Reading a receipt',
+  statement_reader: 'Reading a card statement',
   local_info: 'Local info',
   theme_maker: 'Making a look',
   translation: 'Translating a menu',

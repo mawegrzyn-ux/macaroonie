@@ -13,6 +13,8 @@ import { photoCapture } from '@/lib/officeApp'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Ask, Btn, ConfirmDelete, ErrorNote, Field, IconBtn, Section } from '@/components/kit'
 import { ReadReceiptButton, ReceiptNote, applyReceipt } from '@/components/cashRecon/ReceiptRead'
+import { SplitEditor, SplitOffer, startParts } from '@/components/cashRecon/SplitReceipt'
+import { StatementButton } from '@/components/cashRecon/StatementRead'
 import { AmountInput, CardBadge, CashReadOnly, PaidByCardToggle, TextInput, fmt, parseNum } from './parts'
 
 const BLANK = { description: '', category_id: null, amount: '', vat_amount: '', paid_by_card: false, notes: '' }
@@ -64,7 +66,7 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
       {expenses.map(exp => {
         if (open === exp.id) {
           return <ExpenseForm key={exp.id} venueId={venueId} date={date} expense={exp} categories={categories} api={api} base={base}
-            onTyping={onTyping} onKept={keep} onClose={() => setOpen(null)} onDone={saved => { keep(saved); setOpen(null); onSaved?.() }} />
+            onTyping={onTyping} onKept={keep} onClose={() => setOpen(null)} onDone={saved => { saved.forEach(keep); setOpen(null); onSaved?.() }} />
         }
         const cat = catById[exp.category_id]
         return (
@@ -110,7 +112,7 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
             )}
             {!readOnly && exp.receipt_url && <p className="text-xs text-muted-foreground">To delete it, remove the receipt first.</p>}
             {asking === exp.id && (
-              <Ask title={'Remove the receipt for ' + exp.description + '?'} text="The photo is deleted. You can add another." yes="Yes, remove it" testid="receipt-remove-ask"
+              <Ask title={'Remove the receipt for ' + exp.description + '?'} text={expenses.some(e => e.id !== exp.id && e.receipt_url === exp.receipt_url) ? 'The other parts of this receipt keep the photo.' : 'The photo is deleted. You can add another.'} yes="Yes, remove it" testid="receipt-remove-ask"
                 onYes={() => { setAsking(null); removeReceipt(exp.id) }} onNo={() => setAsking(null)} />
             )}
             {error?.id === exp.id && <ErrorNote error={error.error} />}
@@ -120,17 +122,23 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
 
       {readOnly ? null : open === 'new'
         ? <ExpenseForm venueId={venueId} date={date} categories={categories} api={api} base={base}
-            onTyping={onTyping} onKept={keep} onClose={() => setOpen(null)} onDone={made => { keep(made); setOpen(null); onSaved?.() }} />
-        : <Btn onClick={() => { setError(null); setOpen('new') }} data-testid="expense-add"><Plus className="w-4 h-4" /> Add an expense</Btn>}
+            onTyping={onTyping} onKept={keep} onClose={() => setOpen(null)} onDone={made => { made.forEach(keep); setOpen(null); onSaved?.() }} />
+        : (
+          <div className="flex flex-wrap items-start gap-2">
+            <Btn className="h-12" onClick={() => { setError(null); setOpen('new') }} data-testid="expense-add"><Plus className="w-4 h-4" /> Add an expense</Btn>
+            <StatementButton venueId={venueId} categories={categories} date={date} onSaved={rows => { rows.filter(r => r.date === date).forEach(keep); onSaved?.() }} />
+          </div>
+        )}
     </Section>
   )
 }
 
-/** The form of one expense: a new one, or `expense` to change it. The photo goes up once the expense is saved. */
+/** The form of one expense: a new one (or the parts of one receipt), or `expense` to change it. The photo goes up once it is saved. onDone gets a list. */
 function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, onKept, onClose, onDone }) {
   const [form, setForm] = useState(() => (expense ? formOf(expense) : BLANK))
   const [photo, setPhoto] = useState(null) // { file, preview }
   const [read, setRead] = useState(null)   // what Pepper read off the receipt
+  const [split, setSplit] = useState(null) // { on, parts } once it was split; the parts stay when it goes back to one
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [saved, setSaved] = useState(null) // saved, with its photo refused: only the photo is tried again
@@ -142,7 +150,7 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, 
   const ready = form.description?.trim() && String(form.amount).trim() !== ''
   const clearPhoto = () => setPhoto(p => { if (p?.preview) URL.revokeObjectURL(p.preview); return null })
   const pick = f => { if (f) setPhoto({ file: f, preview: URL.createObjectURL(f) }) }
-  const close = () => { clearPhoto(); if (saved) onDone(saved); else onClose() }
+  const close = () => { clearPhoto(); if (saved) onDone([saved]); else onClose() }
 
   async function save() {
     setSaving(true); setError(null)
@@ -153,17 +161,31 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, 
       setSaved(row); onKept(row)
       if (photo?.file) row = { ...row, receipt_url: (await api.upload(`${base}/${row.id}/receipt`, photo.file)).receipt_url }
       clearPhoto()
-      onDone(row)
+      onDone([row])
     } catch (e) {
       setError(row ? new Error('The expense is saved, but not its photo. ' + (e?.body?.error || 'Try the photo again.')) : e)
       setSaving(false)
     }
   }
 
+  const maySplit = !expense && !saved && parseNum(form.amount) > 0
+  const splitUp = () => setSplit(p => ({ on: true, parts: p?.parts ?? startParts({ read, form }) }))
+  if (split?.on) {
+    return (
+      <div className="rounded-lg border-2 border-foreground bg-background p-4" data-testid="expense-form">
+        <SplitEditor venueId={venueId} date={date} total={parseNum(form.amount)} vat={parseNum(form.vat_amount)} file={photo?.file} categories={categories}
+          common={{ paid_by_card: !!form.paid_by_card, notes: form.notes || null }}
+          parts={split.parts} setParts={fn => setSplit(p => ({ ...p, parts: fn(p.parts) }))} onBack={() => setSplit(p => ({ ...p, on: false }))}
+          onKept={rows => rows.forEach(onKept)} onDone={rows => { clearPhoto(); onDone(rows) }} />
+      </div>
+    )
+  }
+
   return (
     <div className="rounded-lg border-2 border-foreground bg-background p-4 space-y-3" data-testid="expense-form">
-      <ReadReceiptButton venueId={venueId} onRead={(r, f) => { setForm(p => applyReceipt(p, r)); pick(f); setRead(r) }} />
+      <ReadReceiptButton venueId={venueId} onRead={(r, f) => { setForm(p => applyReceipt(p, r)); pick(f); setRead(r); setSplit(null) }} />
       <ReceiptNote read={read} date={date} />
+      {maySplit && <SplitOffer read={read} amount={form.amount} categories={categories} onSplit={splitUp} />}
       <Field label="What for"><TextInput value={form.description ?? ''} onChange={v => set({ description: v })} placeholder="Milk, two taxis..." /></Field>
       {categories.length > 0 && (
         <Field label="Category" group>
@@ -200,6 +222,7 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, 
       <ErrorNote error={error} />
       <div className="flex flex-wrap gap-2">
         <Btn kind="main" busy={saving} disabled={!ready} onClick={save} data-testid="expense-save">{expense ? 'Save' : 'Add it'}</Btn>
+        {maySplit && <Btn disabled={saving} onClick={splitUp} data-testid="split-by-hand">Split it into parts</Btn>}
         <Btn disabled={saving} onClick={close}>{saved && !expense ? 'Keep it without the photo' : 'Cancel'}</Btn>
       </div>
     </div>
