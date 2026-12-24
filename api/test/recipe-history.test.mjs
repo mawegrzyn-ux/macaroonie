@@ -19,7 +19,8 @@ const quiet = { info() {}, warn() {}, error() {}, debug() {}, child() { return t
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 const close = (a, b, what) => assert.ok(Math.abs(Number(a) - Number(b)) < 1e-6, `${what}: ${a} against ${b}`)
 const versions = id => sql`SELECT valid_from, content, seeded FROM recipe_versions WHERE recipe_id = ${id} ORDER BY valid_from`
-const day = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+// The venue's days: late on a summer evening London is already on the next one.
+const day = n => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(Date.now() + n * 86400000))
 
 async function pepper(sub, name, input) {
   const { makeContext } = await import('../src/ai/context.js')

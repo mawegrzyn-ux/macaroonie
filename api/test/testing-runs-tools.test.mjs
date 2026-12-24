@@ -58,7 +58,7 @@ test('the fake-clock workflow: read-only, no secrets, inputs never in a shell, i
   assert.match(wf, /selftest:\n    name: [^\n]+\n    if: github\.event_name == 'pull_request'/)
   const paths = /pull_request:\n    paths:\n((?:      - .+\n)+)/.exec(wf)[1].trim().split('\n').map(l => l.replace(/^\s*- /, ''))
   assert.deepEqual(paths.sort(), ['.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh', '.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh',
-    '.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh', '.github/workflows/fake-clock.yml'])
+    '.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh', '.claude/skills/macaroonie-ci-lessons/scripts/moved-clock.c', '.github/workflows/fake-clock.yml'])
   for (const p of paths) assert.ok(fs.existsSync(path.join(REPO_ROOT, p)), p)
   // Each moment is a UTC moment the scripts take; job timeouts within the tool's 60 minutes.
   const moments = [...wf.matchAll(/- \{ id: ([a-z-]+), at: '([^']+)', label: '([^']+)' \}/g)].map(m => [m[1], m[2], m[3]])

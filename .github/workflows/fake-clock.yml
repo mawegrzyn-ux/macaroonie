@@ -4,9 +4,10 @@ name: Fake clock (risky hours)
 # Part 1, wave 2; outstanding 8 in docs/claude/outstanding/infra.md): each
 # night on main every API test file but the cross-tenant sweep runs at five
 # moments of the clock, in four parts each, with node and a Postgres cluster
-# of the job's own both started at that moment under libfaketime
+# of the job's own both started at that moment, node under libfaketime and
+# Postgres under moved-clock.c, so its timers run
 # (.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh, the same
-# script a person runs by hand). Not on pull requests: a test that fails only
+# script a person runs by hand). A file that takes over 15 minutes fails by name. Not on pull requests: a test that fails only
 # at one of these hours is a finding for the Testing page and its mail, never
 # a reason to block someone's change. A pull request that changes this file
 # or the fake-clock scripts runs the scripts' own self-test only
@@ -32,6 +33,7 @@ on:
       - .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh
       - .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh
       - .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh
+      - .claude/skills/macaroonie-ci-lessons/scripts/moved-clock.c
 
 permissions:
   contents: read
@@ -102,7 +104,7 @@ jobs:
       - name: What the fake-clock scripts need
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends faketime redis-tools
+          sudo apt-get install -y -q --no-install-recommends faketime redis-tools gcc libc6-dev
           ls -d /usr/lib/postgresql/16/bin || sudo apt-get install -y -q --no-install-recommends postgresql-16
           ls /usr/lib/*/faketime/libfaketime.so.1
           redis-cli ping
@@ -148,7 +150,7 @@ jobs:
       - name: What the fake-clock scripts need
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends faketime redis-tools
+          sudo apt-get install -y -q --no-install-recommends faketime redis-tools gcc libc6-dev
           ls -d /usr/lib/postgresql/16/bin || sudo apt-get install -y -q --no-install-recommends postgresql-16
           ls /usr/lib/*/faketime/libfaketime.so.1
           redis-cli ping

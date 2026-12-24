@@ -178,13 +178,17 @@ export function Section() {
         after the UK clocks go forward, and <Mono>bst-evening</Mono>: 23:30 UTC on Sunday 27 June
         2027, 00:30 on Monday in London) in four parts each, as a matrix with fail-fast off. Each
         job runs <Mono>fake-clock-sweep.sh</Mono> (skill macaroonie-ci-lessons) as root with
-        libfaketime and a Postgres 16 cluster of its own started at the moment, with
+        libfaketime for node and a Postgres 16 cluster of its own started at the moment (its clock
+        moved by <Mono>moved-clock.c</Mono>, compiled for the run: under libfaketime Postgres&apos;s own
+        timers never fire, so a deadlock or a timeout waited for good), with
         <Mono> FAKE_CLOCK_JSONL</Mono> set, then <Mono>scripts/testing/tests-result.mjs</Mono> with
         <Mono> --moment-id</Mono>, <Mono>--moment-at</Mono>, <Mono>--moment-label</Mono> and
         <Mono> --part</Mono> prints one <Mono>tests</Mono> line that carries its moment. The matrix reaches the
         shell only through <Mono>env</Mono>; permissions are <Mono>contents: read</Mono>, with no
         secrets. A pull request that changes the workflow or its scripts runs only
-        <Mono> fake-clock-selftest.sh</Mono>.
+        <Mono> fake-clock-selftest.sh</Mono>. A test or a file that takes over 15 minutes
+        (<Mono>FAKE_CLOCK_LIMIT</Mono>, in seconds) is stopped and fails by name, and the files after it
+        still run; Node counts it as cancelled, not failed, so the script asks for none of either.
       </P>
       <Code>{CLOCK}</Code>
       <P>

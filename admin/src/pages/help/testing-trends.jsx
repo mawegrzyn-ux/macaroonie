@@ -134,7 +134,8 @@ export function Section() {
         each moment (&ldquo;Clock set to 14 Jan 2027, 03:30 UTC&rdquo;) with its failing tests and
         the part they were in. It is mailed like any other tool:
         once when it starts failing on main, and once when it passes again. A pull request that
-        changes the fake clock&apos;s own set-up runs only a short self-test of it.
+        changes the fake clock&apos;s own set-up runs only a short self-test of it. A test file that
+        takes over 15 minutes is stopped and listed as failed, with &ldquo;test timed out&rdquo;.
       </P>
       <P>
         A test&apos;s own view on the Tests tab says how it did at each moment in the latest
