@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as w from '../../admin/src/components/stock/stockWords.js'
+import * as again from '../../admin/src/components/stock/transferAgain.js'
 
 const when = at => at.slice(0, 10)
 const item = (name, on_hand, low = false) => ({ item_id: name, name, base_unit: 'g', on_hand, low })
@@ -156,4 +157,61 @@ test('a period says where it stands, and why it was opened again', () => {
 test('adjustments leave out what was reversed', () => {
   assert.equal(w.adjustmentsSays([{}, { reversed: true }, { reverses_id: 'x' }]), '1 figure put right here.')
   assert.match(w.adjustmentsSays([]), /^For stock/)
+})
+
+// A transfer of 3 kg of Rice (2 trays) and 1 l of Oil as GET /stock/transfers/:id gives it, with what has arrived.
+const line = (id, name, base_unit, qty_base, received_base = null) => ({ id, name, base_unit, qty_base, received_base })
+const receipt = (id, lines, more = {}) => ({ id, received_by: 'Kim', note: null, final: false, lines: lines.map(([line_id, qty, qty_base]) => ({ line_id, qty, qty_base })), ...more })
+const transfer = (receipts = [], more = {}) => {
+  const sum = id => receipts.flatMap(r => r.lines).filter(l => l.line_id === id).reduce((n, l) => n + l.qty_base, 0) || null
+  return { id: 't', label: 'Transfer 7', from_name: 'Soho', status: 'sent', receipts, lines: [line('r', 'Rice', 'g', 3000, sum('r')), line('o', 'Oil', 'ml', 1000, sum('o'))], ...more }
+}
+
+test('a receipt says what had arrived of each line as the window opened; a part only what came', () => {
+  const was = transfer([receipt('1', [['r', 1, 1000]])])
+  const got = { r: { qty: 2, unit: 'kg' }, o: { qty: 0, unit: 'l' } }
+  assert.deepEqual(again.receiptBody(was, got, { note: ' One short ', final: true }), {
+    lines: [{ line_id: 'r', qty: 2, unit: 'kg', of: 1000 }, { line_id: 'o', qty: 0, unit: 'l', of: 0 }], note: 'One short', final: true,
+  })
+  assert.deepEqual(again.receiptBody(was, got, { note: '', final: false }), { lines: [{ line_id: 'r', qty: 2, unit: 'kg', of: 1000 }], note: null, final: false })
+})
+
+test('no answer is a lost connection or a fault on the way, never a refusal', () => {
+  assert.deepEqual([null, new TypeError('Failed to fetch'), { status: 502 }, { status: 409 }, { status: 422 }].map(again.noAnswer), [false, true, true, false, false])
+})
+
+test('a try whose answer never came is found again, and told from somebody else\'s', () => {
+  const was = transfer()
+  const body = again.receiptBody(was, { r: { qty: 1, unit: 'kg' }, o: { qty: null } }, { final: false })
+  assert.equal(again.sinceOpened(was, was, [body]), null, 'it never got there: it is sent again')
+  const mine = transfer([receipt('1', [['r', 1, 1000]])])
+  const ours = again.sinceOpened(was, mine, [body])
+  assert.equal(ours.how, 'ours')
+  assert.deepEqual(again.sinceWords(mine, ours, when), { title: 'Your last try did get there', text: 'It is saved: 1 kg of Rice arrived. The rest is still on its way.' })
+  // The same without a try of ours, or with another quantity, another note or as the last of it, is somebody else's.
+  assert.equal(again.sinceOpened(was, mine).how, 'changed')
+  for (const other of [receipt('1', [['r', 1.5, 1500]]), receipt('1', [['r', 1, 1000]], { note: 'Wet' }), receipt('1', [['r', 1, 1000], ['o', 1, 1000]])]) {
+    assert.equal(again.sinceOpened(was, transfer([other]), [body]).how, 'changed')
+  }
+  // Typed over after the lost answer: the first try is still the one that got there.
+  assert.equal(again.sinceOpened(was, mine, [body, { ...body, lines: [{ ...body.lines[0], qty: 2 }] }]).how, 'ours')
+  // A receipt that was there as the window opened is not this try.
+  assert.equal(again.sinceOpened(mine, mine, [body]), null)
+})
+
+test('the last of it received with no answer, received or cancelled by somebody else, changed by the sender', () => {
+  const was = transfer()
+  const body = again.receiptBody(was, { r: { qty: 3, unit: 'kg' }, o: { qty: 1, unit: 'l' } })
+  const done = transfer([receipt('1', [['r', 3, 3000], ['o', 1, 1000]], { final: true })], { status: 'received', received_at: '2026-12-24T07:00:00Z', received_by: 'Kim' })
+  const ours = again.sinceOpened(was, done, [body])
+  assert.deepEqual([ours.how, again.sinceWords(done, ours, when).text], ['ours', 'It is saved: Transfer 7 is received.'])
+  const theirs = again.sinceOpened(was, done)
+  assert.deepEqual([theirs.how, ...Object.values(again.sinceWords(done, theirs, when))], ['closed', 'Transfer 7 is received already', 'It was received 2026-12-24 by Kim.'])
+  const gone = transfer([], { status: 'cancelled', cancelled_at: '2026-12-24T07:00:00Z', cancelled_by: null })
+  assert.deepEqual(again.sinceWords(gone, again.sinceOpened(was, gone), when), { title: 'Transfer 7 is cancelled already', text: 'It was cancelled 2026-12-24.' })
+  const edited = { ...was, lines: [line('r2', 'Rice', 'g', 2000)] }
+  assert.equal(again.sinceWords(edited, again.sinceOpened(was, edited), when).text, 'Soho changed what is on it while you had this open. What you typed isn\'t saved yet.')
+  const part = transfer([receipt('1', [['r', 1, 1000]])])
+  assert.equal(again.sinceWords(part, again.sinceOpened(was, part), when).text, '1 kg of Rice was received by Kim while you had this open. What you typed isn\'t saved yet.')
+  assert.deepEqual(again.keptFor({ r: { qty: 3 }, o: { qty: 1 } }, was, part), { o: { qty: 1 } }, 'what was typed on the line that moved goes')
 })

@@ -36,6 +36,7 @@ import { requireOwnVenue } from '../middleware/venue.js'
 import { entriesToBase, entriesText, lostInTransit, stillToCome, transitAge, TRANSFER_STATUSES, COUNT_BACK_DAYS } from '../../../shared/stock.js'
 import { loadCountItems, itemCostsAt } from '../services/stockSvc.js'
 import { stockAccess, stockPerson, venueProblem } from './stock.js'
+import { formatBase } from '../../../shared/procurement.js'
 
 const canView = requirePermission('stock', 'view')
 const canUse = requirePermission('stock', 'use')
@@ -62,8 +63,12 @@ export const TransferBody = z.object({
 // What arrived, each line's quantity in one of the item's units (0: none came). The first and
 // only receipt names every line once; after a part receipt (final: false), the lines that came.
 // final (the default): nothing more is coming, and what didn't arrive is lost in transit.
+// of: how much of the line had arrived, in the item's base unit, when the window or the card was
+// opened (0: none). A receipt adds to it, so one sent again would count twice (assertAsOpened()).
 export const ReceiveBody = z.object({
-  lines: z.array(z.object({ line_id: Id, qty: z.number().min(0).max(100000000), unit: Unit.optional() }).strict()).min(1).max(MAX_LINES),
+  lines: z.array(z.object({
+    line_id: Id, qty: z.number().min(0).max(100000000), unit: Unit.optional(), of: z.number().min(0).max(1000000000000).optional(),
+  }).strict()).min(1).max(MAX_LINES),
   note: Note,
   final: z.boolean().optional(),
 }).strict()
@@ -177,6 +182,25 @@ async function writeLines(tx, tenantId, transferId, from, lines, at) {
   })), 'tenant_id', 'transfer_id', 'item_id', 'sort_order', 'qty', 'unit', 'qty_base', 'cost_per_base')}`
 }
 
+/**
+ * Refuses a receipt made from a transfer that isn't as it was then (given: ReceiveBody's lines; a line without `of`,
+ * anything goes): the last try got there though its answer never came, somebody else received some of it, or the
+ * sender changed its lines. Under loadTransfer()'s lock, so of two at once the second is refused.
+ */
+function assertAsOpened(given, lines) {
+  const again = why => httpError(409, why + ' Look at the transfer again first.', { code: 'changed_meanwhile' })
+  const byId = new Map(lines.map(l => [l.id, l]))
+  for (const g of given) {
+    if (g.of == null) continue
+    const l = byId.get(g.line_id)
+    if (!l) throw again('This transfer was changed while you had it open.')
+    const now = l.received_base || 0
+    if (Math.abs(now - g.of) >= 0.0001) {
+      throw again(`${formatBase(now, l.base_unit)} of ${l.name} has arrived so far, not ${formatBase(g.of, l.base_unit)}: somebody received some of it while you had it open, or your last try did get there.`)
+    }
+  }
+}
+
 const checkToVenue = async (tx, tenantId, id) => {
   const [to] = await tx`SELECT id FROM venues WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!to) throw httpError(404, 'Venue not found')
@@ -281,6 +305,7 @@ export default async function stockTransferRoutes(app) {
       const why = venueProblem(req, t.to_venue_id)
       if (why) throw httpError(403, why, { code: 'venue' })
       const [full] = await withLines(tx, req.tenantId, [t])
+      assertAsOpened(b.lines, full.lines)
       const given = new Map(b.lines.map(l => [l.line_id, l]))
       const known = new Set(full.lines.map(l => l.id))
       if (given.size !== b.lines.length || [...given.keys()].some(id => !known.has(id))) {
