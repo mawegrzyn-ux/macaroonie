@@ -27,7 +27,9 @@
 //   GET    /venues/:venueId/adjustments   the venue's adjustments (last 200); values with Costing view
 //   POST   /venues/:venueId/adjustments   { item_id, qty, unit, reason, note?, adjusted_at? }:
 //                                         qty signed (minus takes stock off), in a unit the
-//                                         item is counted in
+//                                         item is counted in (save_key: sent again after a lost
+//                                         answer, 200 with the one already made, `again`; changed
+//                                         since, 409 saved_before)
 //   POST   /adjustments/:id/reverse       { reason? }: the same quantity the other way, once,
 //                                         dated at the adjustment it reverses (adjusted_at; when
 //                                         it was done is created_at), so a count since then keeps
@@ -39,7 +41,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { entriesToBase, entriesText, COUNT_KINDS, COUNT_BACK_DAYS } from '../../../shared/stock.js'
-import { loadCountItems, loadStockSettings, costLookup, venueRota } from '../services/stockSvc.js'
+import { loadCountItems, loadStockSettings, costLookup, venueRota, saveMark, savedBefore, changedSince } from '../services/stockSvc.js'
 import { stockAccess, who } from './stock.js'
 import { markUsageDirty } from '../services/stockUsageSvc.js'
 
@@ -70,6 +72,8 @@ export const AdjustmentBody = z.object({
   reason: z.string().trim().min(1).max(300),
   note: z.string().trim().max(500).nullable().optional(),
   adjusted_at: z.string().datetime({ offset: true }).optional(),
+  // The window's own key for this save, the same on every try (savedBefore()).
+  save_key: Id.optional(),
 }).strict()
 
 const dupe = err => err?.code === '23505'
@@ -349,7 +353,19 @@ export default async function stockSetupRoutes(app) {
     if (at.getTime() > Date.now() + 5 * 60_000 || at.getTime() < Date.now() - COUNT_BACK_DAYS * 86400_000) {
       throw httpError(422, 'An adjustment is for now or up to ' + COUNT_BACK_DAYS + ' days back', { code: 'adjusted_at' })
     }
+    const mark = saveMark(b)
     const row = await withTenant(req.tenantId, async tx => {
+      const made = await savedBefore(tx, req.tenantId, 'stock_adjustments', req.params.venueId, mark)
+      if (made) {
+        const [a] = await tx`
+          SELECT a.id, a.item_id, a.qty::float8 AS qty, a.unit, a.qty_base::float8 AS qty_base, a.reason, a.note, a.adjusted_at, a.adjusted_by, a.reverses_id, a.created_at,
+                 i.name AS item_name, i.base_unit
+            FROM stock_adjustments a JOIN inv_items i ON i.id = a.item_id AND i.tenant_id = a.tenant_id
+           WHERE a.id = ${made.id} AND a.tenant_id = ${req.tenantId}`
+        const typed = entriesText([{ qty: Math.abs(a.qty), unit: a.unit }])
+        if (!made.same) throw changedSince(a.id, typed + ' of ' + a.item_name + (a.qty < 0 ? ' taken off' : ' added') + ' is saved', 'reverse that one and save it again, or save this as well')
+        return { ...a, typed: (a.qty < 0 ? '-' : '') + typed, again: true }
+      }
       const item = (await loadCountItems(tx, req.tenantId, [b.item_id])).get(b.item_id)
       if (!item) throw httpError(404, 'Item not found')
       const r = entriesToBase([{ qty: Math.abs(b.qty), unit: b.unit }], item.count_units, item)
@@ -358,12 +374,12 @@ export default async function stockSetupRoutes(app) {
       const qtyBase = sign * r.qty_base
       if (!qtyBase) throw httpError(422, 'An adjustment isn\'t zero', { code: 'qty' })
       const [a] = await tx`
-        INSERT INTO stock_adjustments (tenant_id, venue_id, item_id, qty, unit, qty_base, reason, note, adjusted_at, adjusted_by)
-        VALUES (${req.tenantId}, ${req.params.venueId}, ${item.id}, ${b.qty}, ${r.entries[0].label}, ${qtyBase}, ${b.reason}, ${b.note || null}, ${at}, ${me})
+        INSERT INTO stock_adjustments (tenant_id, venue_id, item_id, qty, unit, qty_base, reason, note, adjusted_at, adjusted_by, save_key, save_hash)
+        VALUES (${req.tenantId}, ${req.params.venueId}, ${item.id}, ${b.qty}, ${r.entries[0].label}, ${qtyBase}, ${b.reason}, ${b.note || null}, ${at}, ${me}, ${mark.save_key}, ${mark.save_hash})
         RETURNING id, item_id, qty::float8 AS qty, unit, qty_base::float8 AS qty_base, reason, note, adjusted_at, adjusted_by, reverses_id, created_at`
       return { ...a, item_name: item.name, base_unit: item.base_unit, typed: (sign < 0 ? '-' : '') + entriesText(r.entries) }
     })
-    return reply.code(201).send(row)
+    return reply.code(row.again ? 200 : 201).send(row)
   })
 
   app.post('/adjustments/:id/reverse', { preHandler: canManage }, async (req, reply) => {
@@ -384,6 +400,8 @@ export default async function stockSetupRoutes(app) {
         VALUES (${req.tenantId}, ${a.venue_id}, ${a.item_id}, ${-Number(a.qty)}, ${a.unit}, ${-Number(a.qty_base)},
                 ${b.reason || ('Reversed: ' + a.reason).slice(0, 300)}, ${a.adjusted_at}, ${me}, ${a.id})
         RETURNING id, item_id, qty::float8 AS qty, unit, qty_base::float8 AS qty_base, reason, adjusted_at, adjusted_by, reverses_id, created_at`
+      // Taken back: the same save again is a new one.
+      await tx`UPDATE stock_adjustments SET save_key = NULL WHERE id = ${a.id} AND tenant_id = ${req.tenantId}`
       return r
     })
     return reply.code(201).send(row)

@@ -1423,7 +1423,8 @@ export function Section() {
         help, examples, kind, choices, options, when, start, list and none: a time or a number picked from a list, as New
         supplier&apos;s order by), <Mono>from</Mono>, <Mono>leave</Mono> (every schema
         field is drawn, given or left out with why, or start-up stops), <Mono>attach</Mono>,{' '}
-        <Mono>saved</Mono>. <Mono>forms/plain.js</Mono>: <Mono>fieldList()</Mono> (zod unwrapped: text, email,
+        <Mono>saved</Mono>, <Mono>once</Mono> (the schema&apos;s field the form sends a key of its own in, the same on every
+        try, so a save sent again after a lost answer makes nothing twice). <Mono>forms/plain.js</Mono>: <Mono>fieldList()</Mono> (zod unwrapped: text, email,
         tel, url, textarea, number, int, money, bool, choice, date, time; a uuid picks from the group&apos;s list,
         by name), <Mono>plainFieldsLine()</Mono> (open_form&apos;s description),{' '}
         <Mono>checkPlainValues()</Mono> (Pepper&apos;s values through the route&apos;s own field schemas: a value

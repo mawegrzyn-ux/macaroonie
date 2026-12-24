@@ -7,7 +7,7 @@
 // route can't disagree about a field or its rules. Saving goes through the
 // form's own route, never through here.
 //
-//   GET /:key   -> { key, title, by, read_only, fields, save, attach, from, saved }
+//   GET /:key   -> { key, title, by, read_only, fields, save, once?, attach, from, saved }
 //
 // View on the form's module; below its `edit` level the form is read only
 // (the route refuses a save anyway). The same schema and role give the same
@@ -45,6 +45,7 @@ export default async function plainFormRoutes(app) {
       // The route's own fields, then the group's own (migration 285) on the object it adds.
       fields: [...plainFields(req.params.key), ...customFieldList(await customDefs(req))],
       save: def.save,
+      ...(def.once ? { once: def.once } : {}),
       attach: def.attach || null,
       from: def.from || {},
       saved: def.saved || null,

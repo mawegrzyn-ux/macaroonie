@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { canScan, scanBarcode } from '@/lib/officeApp'
 import { NumInput } from '@/components/purchasing/shared'
 import { Btn, Chip, IconBtn, Note, Pick, inputCls } from '@/components/kit'
+import { noAnswer, savedBefore } from '@/components/kit/rules'
 import { formatBase } from '@shared/procurement.js'
 import { entriesToBase, signedBase, MAX_ENTRIES, COUNT_STATUSES, COUNT_KINDS, WASTE_KINDS, TRANSFER_STATUSES } from '@shared/stock.js'
 import { pounds } from '@shared/costing.js'
@@ -46,6 +47,19 @@ export function StockHead({ says, children }) {
 }
 
 // ── Reading ──────────────────────────────────────────────────
+
+/**
+ * A save that failed may still have got there: with no answer its list (`list`: transfers, waste,
+ * adjustments) is read again and shows it if it did. What the window works on stays as it was until
+ * then, or its sums would count that save twice; once it is known to be saved, everything is read again.
+ */
+export function lookAgain(qc, error, venueId, list) {
+  if (savedBefore(error)) qc.invalidateQueries({ queryKey: ['stock'] })
+  else if (noAnswer(error)) {
+    qc.invalidateQueries({ queryKey: ['stock'], refetchType: 'none' })
+    qc.invalidateQueries({ queryKey: ['stock', venueId, list] })
+  }
+}
 
 export function useStockMeta() {
   const api = useApi()

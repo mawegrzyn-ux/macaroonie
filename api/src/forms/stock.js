@@ -40,14 +40,17 @@ export const forms = {
     leave: {
       revenue_stream_id: 'a dish\'s revenue stream is picked on the Stock page\'s waste form',
       wasted_at: 'waste is logged for now from the form',
+      save_key: 'the form\'s own key (once)',
       options: 'a dish\'s options are picked on the Stock page\'s waste form or told to Pepper',
       picks: 'a meal deal\'s dishes are picked on the Stock page\'s waste form or told to Pepper',
     },
+    once: 'save_key',
     attach: { label: 'Photo', path: '/stock/waste/:id/photo' },
   },
   stock_transfer: {
     schema: TransferBody,
     save: { method: 'POST', path: '/stock/venues/:venue/transfers' },
+    once: 'save_key',
     saved: 'Sent: it arrives when someone at the other venue receives it',
     fields: {
       to_venue_id: { label: 'To', help: 'Another of the group\'s venues.', options: { path: '/venues', label: 'name' } },
@@ -59,6 +62,7 @@ export const forms = {
     leave: {
       lines: 'a transfer of several items is sent on the Stock page or by Pepper',
       sent_at: 'a transfer is sent now from the form',
+      save_key: 'the form\'s own key (once)',
     },
   },
 }

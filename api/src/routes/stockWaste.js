@@ -31,6 +31,8 @@
 //                                             revenue streams, order types, the active reasons
 //   POST   /venues/:venueId/waste/preview     WasteBody: what it would take off (items, value, gaps), nothing saved
 //   POST   /venues/:venueId/waste             WasteBody: logged                                Use
+//                                             (save_key: sent again after a lost answer, 200 with the
+//                                             entry already made, `again`; changed since, 409 saved_before)
 //                                             (phase 6b: then offered to the group's rules, waste_logged)
 //   GET    /venues/:venueId/waste?day=&from=&to=
 //                                             the entries of those trading days (today when none) with the
@@ -59,6 +61,7 @@ import { isCombo } from '../../../shared/combos.js'
 import { itemChoices } from '../../../shared/orderPricing.js'
 import {
   loadCountItems, loadWasteReasons, ensureWasteReasons, venueDay, wasteCtx, loadWastedVoids, itemCostsAt,
+  saveMark, savedBefore, changedSince,
 } from '../services/stockSvc.js'
 import { stockAccess, stockPerson, venueProblem } from './stock.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
@@ -120,6 +123,8 @@ export const WasteBody = z.object({
   wasted_at: z.string().datetime({ offset: true }).optional(),
   options: z.array(WasteOption).max(30).optional(),
   picks: z.array(z.object({ dish_id: Id, options: z.array(WasteOption).max(30).optional() }).strict()).max(20).optional(),
+  // The window's own key for this save, the same on every try (savedBefore()).
+  save_key: Id.optional(),
 }).strict()
 
 /** A dish's options as the cost engine takes them, each one of the dish's own choices (422 otherwise). */
@@ -473,9 +478,17 @@ export default async function stockWasteRoutes(app) {
     const { by, ids } = await stockPerson(req)
     const at = checkAt(b.wasted_at)
     mustBeAt(req, req.params.venueId)
+    const mark = saveMark(b)
     let event = null
     const row = await withTenant(req.tenantId, async tx => {
       const venueId = req.params.venueId
+      const made = await savedBefore(tx, req.tenantId, 'stock_waste', venueId, mark)
+      if (made) {
+        const e = await loadEntry(tx, req.tenantId, made.id)
+        if (!made.same) throw changedSince(e.id, (e.what === 'dish' ? r4(e.qty) + ' x ' : qtyWords(e) + ' of ') + e.name + ' is logged as waste', 'undo that one and log it again, or log this as well')
+        const mine = (await loggedEntries(tx, req.tenantId, venueId, { from: dayText(e.day), to: dayText(e.day) }, null)).find(x => x.id === e.id)
+        return { ...entryView(mine, { access, ids, today: await venueDay(tx, req.tenantId, venueId) }), again: true }
+      }
       const reason = await activeReason(tx, req.tenantId, b.reason_id)
       let ctx = null
       const p = await planWaste(tx, req.tenantId, venueId, b, async () => (ctx ||= (await wasteCtx(tx, req.tenantId)).at(at)))
@@ -483,10 +496,12 @@ export default async function stockWasteRoutes(app) {
       const priced = await pricedItems(tx, req.tenantId, venueId, p.items, at)
       const [w] = await tx`
         INSERT INTO stock_waste (tenant_id, venue_id, wasted_at, day, what, item_id, recipe_id, dish_id, revenue_stream_id, order_type_id,
-                                 name, qty, unit, qty_base, reason_id, reason, reason_kind, value, gaps, note, wasted_by, options, picks)
+                                 name, qty, unit, qty_base, reason_id, reason, reason_kind, value, gaps, note, wasted_by, options, picks,
+                                 save_key, save_hash)
         VALUES (${req.tenantId}, ${venueId}, ${at}, ${day}, ${p.what}, ${p.item_id}, ${p.recipe_id}, ${p.dish_id}, ${p.revenue_stream_id}, ${p.order_type_id},
                 ${p.name.slice(0, 200)}, ${p.qty}, ${String(p.unit).slice(0, 80)}, ${p.qty_base}, ${reason.id}, ${reason.name}, ${reason.kind},
-                ${priced.value}, ${tx.json(p.gaps)}, ${b.note || null}, ${by}, ${p.options ? tx.json(p.options) : null}, ${p.picks ? tx.json(p.picks) : null})
+                ${priced.value}, ${tx.json(p.gaps)}, ${b.note || null}, ${by}, ${p.options ? tx.json(p.options) : null}, ${p.picks ? tx.json(p.picks) : null},
+                ${mark.save_key}, ${mark.save_hash})
         RETURNING ${tx.unsafe(ENTRY_COLS)}`
       if (priced.items.length) {
         await tx`INSERT INTO stock_waste_items ${tx(priced.items.map(i => ({
@@ -500,7 +515,7 @@ export default async function stockWasteRoutes(app) {
       return entryView({ ...w, items: priced.items, reversed: false }, { access, ids, today })
     })
     if (event) fireRulesLater(app, req.tenantId, event, req.log)
-    return reply.code(201).send(row)
+    return reply.code(row.again ? 200 : 201).send(row)
   })
 
   app.get('/venues/:venueId/waste', { preHandler: canView }, async req => {
@@ -568,7 +583,7 @@ export default async function stockWasteRoutes(app) {
       const today = await venueDay(tx, req.tenantId, e.venue_id)
       const may = wasteUndo(e, { today, me: ids, canUse: access.can_count, canManage: access.can_manage })
       if (!may.undo) throw httpError(may.reverse ? 409 : 403, may.reverse ? 'Its trading day is over: reverse it instead' : may.why, { code: may.reverse ? 'day_over' : 'undo' })
-      const [row] = await tx`UPDATE stock_waste SET undone_at = now(), undone_by = ${by} WHERE id = ${e.id} AND tenant_id = ${req.tenantId}
+      const [row] = await tx`UPDATE stock_waste SET undone_at = now(), undone_by = ${by}, save_key = NULL WHERE id = ${e.id} AND tenant_id = ${req.tenantId}
                               RETURNING ${tx.unsafe(ENTRY_COLS)}`
       event = await takenBack(tx, req.tenantId, e, { source: 'undone', key: e.id + ':undone', day: today, by })
       return entryView({ ...row, items: [], reversed: false }, { access, ids, today })
@@ -601,6 +616,8 @@ export default async function stockWasteRoutes(app) {
       await tx`
         INSERT INTO stock_waste_items (tenant_id, waste_id, item_id, qty_base, cost_per_base)
         SELECT tenant_id, ${r.id}, item_id, -qty_base, cost_per_base FROM stock_waste_items WHERE waste_id = ${e.id} AND tenant_id = ${req.tenantId}`
+      // Taken back: the same save again is a new one.
+      await tx`UPDATE stock_waste SET save_key = NULL WHERE id = ${e.id} AND tenant_id = ${req.tenantId}`
       event = await takenBack(tx, req.tenantId, e, { source: 'reversed', key: r.id, day: today, by })
       const [mine] = await loggedEntries(tx, req.tenantId, e.venue_id, { from: dayText(r.day), to: dayText(r.day) }).then(list => list.filter(x => x.id === r.id))
       return entryView(mine || { ...r, items: [], reversed: false }, { access, ids, today })
