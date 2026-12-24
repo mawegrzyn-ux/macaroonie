@@ -141,9 +141,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
   been asked whether to fix it in a small pull request of its own. Build nothing for it without a yes.
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration
   406 ran on 23 Dec. It changed none, and left 757 where the wrong mark can't be shown. The owner has been told.
-- **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768): a
-  delivery corrected on a later day moved its food safety check to that day. The item has the query that
-  counts them. The owner has been offered the count; whether to correct any is theirs.
+- **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768):
+  answered on 24 Dec, "Leave them as they are". No count and no change on the live data.
 - **Old deliveries with Not delivered lines, from before #726**, put those goods into stock. The owner has been
   told how to put one right: open it, Correct the delivery, see that the line says Not delivered with 0, save.
 - **What counts as a drink** (#711): the menu section (the Drinks card's tick, else its name), never the
