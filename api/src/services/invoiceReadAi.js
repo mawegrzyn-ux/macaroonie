@@ -148,6 +148,8 @@ export function toInvoice(raw, { lines = [], catalogue = [] } = {}) {
       line_total: total !== undefined ? round2(total) : null,
       is_charge: isCharge,
       match,
+      // Whether qty_packs is in the matched product's packs, or only the count printed (a supplier who invoices by the kilo).
+      qty_known: packsQty !== undefined,
       qty_packs: packsQty ?? (qty !== undefined && qty >= 0 ? qty : null),
       price_pack: packPrice !== undefined ? round4(packPrice) : unitPrice !== undefined ? round4(unitPrice) : null,
     })

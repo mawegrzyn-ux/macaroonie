@@ -36,6 +36,7 @@ import { useAiStatus } from '@/components/ai/ChatView'
 import { prepareFile, sizeText } from '@/components/ai/attachments'
 import { NumInput, QtyStepper, StorageBadge, money, fmtDate, fileToBase64, useCategories, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
 import { BASE_UNITS, STORAGE, UNITS, unitsForBase, packBaseQty, fmtNum, formatBase } from '@shared/procurement.js'
+import { chargedFor } from '@shared/invoiceMatch.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { photoCapture } from '../../lib/officeApp'
 import { Choices, FindBox, Spinner } from './deliveryParts'
@@ -199,7 +200,7 @@ export function readingToForm(po, res) {
     const sub = ls.some(l => l.match.substitute)
     rows[lineId] = { received_qty: qty, ...(sub ? { status: 'substituted', note: 'Came as ' + first.description } : { status: null }) }
     lineInv[lineId] = {
-      idx: first.idx, price: first.price_pack ?? null, description: first.description, code: first.code,
+      idx: first.idx, price: chargedFor(ls, po.lines.find(x => x.id === lineId)).price, description: first.description, code: first.code,
       pack_text: first.pack_text, qty, substitute: sub, others: ls.slice(1).map(l => l.idx),
     }
   }

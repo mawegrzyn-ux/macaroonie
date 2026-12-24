@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { CheckCircle2, ChevronRight, FileText } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { Btn, Check, Chip, ErrorNote, Modal, Note, NumberBox, SaveRow, Section } from '@/components/kit'
+import { Btn, Check, Chip, ErrorNote, Modal, Note, NumberBox, Pick, SaveRow, Section } from '@/components/kit'
 import { money } from '@/components/purchasing/shared'
 import { fmtNum, itsName } from '@shared/procurement.js'
 import { creditWords } from '@shared/invoiceMatch.js'
@@ -56,12 +56,14 @@ export function InvoiceFiles({ id, files }) {
 
 // ── What an invoice owes ───────────────────────────────────────
 
-function OneCheck({ po, check, mayAsk, onAsked }) {
+function OneCheck({ po, check, mayAsk, maySend, onAsked }) {
   const api = useApi()
   const prices = !!po.show_prices
   const open = check.credits.filter(c => !c.asked)
-  const [off, setOff] = useState([])          // unticked
-  const picked = open.filter(c => !off.includes(c.key))
+  // What may only be something that isn't stock (maybe) starts unticked: never asked for by itself.
+  const [ticks, setTicks] = useState({})
+  const on = c => ticks[c.key] ?? !c.maybe
+  const picked = open.filter(on)
   const ask = useMutation({
     mutationFn: () => api.post(`/purchasing/pos/${po.id}/claims`, { invoice_id: check.invoice_id, items: picked.map(c => ({ key: c.key, net: c.net })) }),
     onSuccess: onAsked,
@@ -80,7 +82,7 @@ function OneCheck({ po, check, mayAsk, onAsked }) {
               <div className="flex-1 min-w-0">
                 {c.asked || !prices || !mayAsk
                   ? <><p className="text-sm font-semibold">{c.name}</p><p className="text-[13px] text-muted-foreground">{prices ? creditWords(c, money) : c.words}</p></>
-                  : <Check checked={!off.includes(c.key)} onChange={v => setOff(l => (v ? l.filter(k => k !== c.key) : [...l, c.key]))} disabled={ask.isPending}
+                  : <Check checked={on(c)} onChange={v => setTicks(t => ({ ...t, [c.key]: v }))} disabled={ask.isPending}
                     label={c.name} hint={creditWords(c, money) + (c.pack_label && c.line_id ? ', ' + packWords(c.pack_label) : '')} />}
               </div>
               {c.asked && <Chip tone={c.asked.status === 'credited' ? 'done' : c.asked.status === 'refused' ? 'late' : 'info'}>{c.asked.status === 'credited' ? 'Credited' : c.asked.status === 'refused' ? 'Refused' : 'Asked for'}</Chip>}
@@ -94,7 +96,7 @@ function OneCheck({ po, check, mayAsk, onAsked }) {
           <Btn kind="next" busy={ask.isPending} disabled={!picked.length} onClick={() => ask.mutate()} data-testid="invoice-ask">
             {picked.length ? `Ask for ${money(sum)} back` : 'Tick what to ask for'}
           </Btn>
-          <p className="text-[13px] text-muted-foreground flex-1 min-w-[14rem]">Before VAT. It makes a credit request to send to {po.supplier_name}. We remind you until their credit note comes.</p>
+          <p className="text-[13px] text-muted-foreground flex-1 min-w-[14rem]">Before VAT. {maySend ? `It makes a credit request to send to ${po.supplier_name}. We remind you until their credit note comes.` : `It makes a credit request. Someone with Order approval then sends it to ${po.supplier_name}.`}</p>
         </div>
       )}
       {!prices && check.credits.length > 0 && <p className="text-[13px] text-muted-foreground">Someone who sees the prices asks for the credit.</p>}
@@ -104,7 +106,7 @@ function OneCheck({ po, check, mayAsk, onAsked }) {
 }
 
 /** onAsked(return): the credit request made. */
-export function InvoiceCheck({ po, mayAsk, onAsked }) {
+export function InvoiceCheck({ po, mayAsk, maySend, onAsked }) {
   const checks = po.invoice_checks || []
   if (!checks.length) return null
   return (
@@ -112,7 +114,7 @@ export function InvoiceCheck({ po, mayAsk, onAsked }) {
       {checks.map(c => (
         <div key={c.invoice_id} className="space-y-2">
           {checks.length > 1 && <h4 className="text-sm font-bold">{c.invoice_number ? 'Invoice ' + c.invoice_number : 'Invoice with no number'}</h4>}
-          <OneCheck po={po} check={c} mayAsk={mayAsk} onAsked={onAsked} />
+          <OneCheck po={po} check={c} mayAsk={mayAsk} maySend={maySend} onAsked={onAsked} />
         </div>
       ))}
     </Section>
@@ -126,6 +128,8 @@ export function PricesToAdd({ po, mayAdd, onSaved }) {
   const api = useApi()
   const missing = po.lines.filter(l => l.price_missing && Number(l.received_qty) > 0)
   const [typed, setTyped] = useState({})
+  const [vat, setVat] = useState({})
+  const vatOf = l => vat[l.id] ?? Number(l.vat_rate) ?? 0
   const given = missing.filter(l => typed[l.id] != null)
   const save = useMutation({
     mutationFn: lines => api.put(`/purchasing/pos/${po.id}/prices`, { lines }),
@@ -146,10 +150,12 @@ export function PricesToAdd({ po, mayAdd, onSaved }) {
             </span>
             <span className="flex items-center gap-2 text-sm">£<NumberBox value={typed[l.id] ?? null} decimals={2} min={0} max={1000000} disabled={save.isPending} className="w-28"
               onChange={v => setTyped(t => ({ ...t, [l.id]: v }))} ariaLabel={`Price of one ${packWords(l.pack_label)} of ${l.item_name}, before VAT`} />each, before VAT</span>
+            <Pick value={String(vatOf(l))} disabled={save.isPending} onChange={v => setVat(t => ({ ...t, [l.id]: Number(v) }))} label={'VAT on ' + l.item_name}
+              options={[...new Set([0, 5, 20, vatOf(l)])].sort((a, b) => a - b).map(r => ({ value: String(r), label: r ? r + '% VAT' : 'No VAT' }))} />
           </div>
         ))}
       </div>
-      <SaveRow dirty={given.length > 0} mutation={save} onSave={() => save.mutate(given.map(l => ({ id: l.id, price: typed[l.id] })))} label={given.length > 1 ? 'Save the prices' : 'Save the price'} testid="prices-save" />
+      <SaveRow dirty={given.length > 0} mutation={save} onSave={() => save.mutate(given.map(l => ({ id: l.id, price: typed[l.id], vat_rate: vatOf(l) })))} label={given.length > 1 ? 'Save the prices' : 'Save the price'} testid="prices-save" />
     </Section>
   )
 }

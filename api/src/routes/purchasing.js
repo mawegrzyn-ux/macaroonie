@@ -76,6 +76,8 @@ import { queuePoEmail, dropPoEmails, assertNotSending, kickPoEmails } from '../s
 import { tellPeople } from '../services/notices.js'
 import { returnedOnPo } from '../services/purchaseReturnsSvc.js'
 import { invoiceChecks } from '../services/invoiceMatchSvc.js'
+import { chargedFor } from '../../../shared/invoiceMatch.js'
+import { returnNumberLabel } from '../../../shared/returns.js'
 import {
   resolveQuotes, loadItemQuotes, loadQuotesById, quoteView, loadVenue, venueNow, loadSuppliersForVenue, createPurchaseOrder,
   loadPo, loadPoLines, poFile, loadSentDetails, emailStatus, nextPoNumber, judgeFirstSend,
@@ -1236,6 +1238,8 @@ const ReceiveBody = z.object({
     status:        z.enum(RECEIVE_STATUSES.map(s => s.key)).optional(),
     note:          optText(500),
     invoice_idx:   invoiceIdx.nullable().optional(),
+    // Every line of the invoice this one is, as the person left them (invoice_idx first).
+    invoice_idxs:  z.array(invoiceIdx).max(50).optional(),
     invoice_price: invoicePrice.optional(),
   })).max(2000),
   // Arrived but not ordered: an inventory item with one of this supplier's
@@ -1304,25 +1308,29 @@ async function receiveInto(tx, req, po, b, prices) {
     if (!l) throw httpError(422, 'That invoice line doesn\'t exist')
     return l
   }
+  const elsewhere = new Set([...b.lines, ...(b.add || [])].flatMap(g => [g.invoice_idx, ...(g.invoice_idxs || [])]).filter(i => i != null))
   // What the invoice said for a line: { invoice_* } columns to write, or {} to leave them.
-  const invoiceFields = (given, fallbackPrice, lineId = null) => {
+  // line: the line it is for: { id?, quote_id, price, pack_base_qty, base_unit }. A price nobody read never replaces one that is there.
+  const invoiceFields = (given, line) => {
+    const lineId = line.id ?? null
     if (!given || given.invoice_idx === undefined) {
-      return prices && given?.invoice_price !== undefined ? { invoice_price: given.invoice_price, ...(given.invoice_price != null ? { price_missing: false } : {}) } : {}
+      return prices && given?.invoice_price != null ? { invoice_price: given.invoice_price } : {}
     }
     if (given.invoice_idx === null) {
       return { invoice_id: null, invoice_name: null, invoice_code: null, invoice_pack: null, invoice_price: null, invoice_vat_rate: null, invoice_qty: null, invoice_idxs: null }
     }
     const il = invLine(given.invoice_idx)
-    const read = il.price_pack ?? fallbackPrice ?? null
     // One product over several lines of the invoice: all of them are what was charged for it.
-    const together = lineId && il.match?.line_id === lineId ? (invoice.lines || []).filter(x => !x.is_charge && x.match?.line_id === lineId) : [il]
-    const packs = together.map(x => (x.qty_packs == null ? null : Number(x.qty_packs)))
+    // Those the page says, else the ones Pepper matched to it that weren't put anywhere else.
+    const together = given.invoice_idxs?.length ? [...new Set([given.invoice_idx, ...given.invoice_idxs])].map(invLine)
+      : lineId && il.match?.line_id === lineId ? (invoice.lines || []).filter(x => !x.is_charge && x.match?.line_id === lineId && (x.idx === il.idx || !elsewhere.has(x.idx))) : [il]
+    const charged = chargedFor(together, line)
+    const price = (prices ? given.invoice_price : null) ?? charged.price ?? (line.quote_id && Number(line.price) > 0 ? Number(line.price) : null)
     return {
-      invoice_qty: packs.includes(null) ? null : Math.max(0, Math.round(packs.reduce((n, x) => n + x, 0) * 1000) / 1000),
+      invoice_qty: charged.qty,
       invoice_idxs: together.map(x => x.idx),
-      ...(il.price_pack != null || (prices && given.invoice_price != null) ? { price_missing: false } : {}),
       invoice_id: invoice.id, invoice_name: il.description, invoice_code: il.code ?? null, invoice_pack: il.pack_text ?? null,
-      invoice_price: prices && given.invoice_price !== undefined ? given.invoice_price : read,
+      ...(price != null ? { invoice_price: price } : {}),
       invoice_vat_rate: il.vat_rate ?? null,
       // The pack as invoiced, for adding it to the price list later.
       ...(il.pack ? { pack_spec: tx.json({ name: 'pack', ...il.pack }) } : {}),
@@ -1376,15 +1384,13 @@ async function receiveInto(tx, req, po, b, prices) {
           quote_id: null, supplier_code: il?.code ?? null, product_name: il?.description ?? null,
           pack_label: packLabel(p), pack_base_qty: pbq, price: il?.price_pack ?? 0, vat_rate: il?.vat_rate ?? 0,
           pack_spec: tx.json({ name: p.pack_name, count: p.pack_count, qty: p.pack_qty, unit: p.pack_unit }),
-          // Nobody said what it cost: someone who sees prices adds it later (PUT /pos/:id/prices).
-          price_missing: il?.price_pack == null && !(prices && a.invoice_price != null),
         }
       }
       const [ins] = await tx`
         INSERT INTO purchase_order_lines ${tx({
           tenant_id: req.tenantId, po_id: po.id, item_id: item.id, item_name: item.name,
           category_name: item.category_name ?? null, storage: item.storage, base_unit: item.base_unit,
-          ...invoiceFields(a, row.price), ...row,
+          ...invoiceFields(a, { ...row, base_unit: item.base_unit }), ...row,
           // Without an order, what arrived is what the delivery is.
           qty: noOrder ? a.received_qty : 0, added_on_receipt: !noOrder, sort_order: sort++,
         })}
@@ -1416,6 +1422,14 @@ async function receiveInto(tx, req, po, b, prices) {
       throw httpError(422, `${fmtNum(n)} of ${l.item_name} went back to the supplier on a return, so at least that many arrived. Cancel the return first to book in fewer.`, { code: 'returned' })
     }
   }
+  if (dropped.length) {
+    const [asked] = await tx`
+      SELECT rl.item_name, r.number, r.status FROM purchase_return_lines rl JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
+       WHERE rl.tenant_id = ${req.tenantId} AND rl.po_line_id = ANY(${dropped.map(l => l.id)}::uuid[]) AND r.status <> 'cancelled' LIMIT 1`
+    if (asked) {
+      throw httpError(422, `${asked.item_name} is on ${returnNumberLabel(asked.number)}, which ${['open', 'sent'].includes(asked.status) ? 'asks the supplier for a credit. Cancel that first to take it off.' : 'is settled, so it stays on the delivery.'}`, { code: 'returned' })
+    }
+  }
   if (noOrder && !kept.length) throw httpError(422, 'Nothing left on the delivery: at least one line has to have arrived')
   for (const l of dropped) await tx`DELETE FROM purchase_order_lines WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
   const arrived = kept.filter(l => l.received_qty > 0)
@@ -1428,7 +1442,7 @@ async function receiveInto(tx, req, po, b, prices) {
   const tempOk = deliveryTempOk('chilled', chilled) && deliveryTempOk('frozen', frozen)
 
   for (const l of kept) {
-    const inv = addedBy.has(l.id) ? {} : invoiceFields(given.get(l.id), Number(l.price), l.id)
+    const inv = addedBy.has(l.id) ? {} : invoiceFields(given.get(l.id), l)
     await tx`
       UPDATE purchase_order_lines SET ${tx({
         received_qty: l.received_qty, receive_status: l.receive_status, receive_note: l.receive_note, ...inv,
@@ -1437,6 +1451,10 @@ async function receiveInto(tx, req, po, b, prices) {
        WHERE id = ${l.id} AND tenant_id = ${req.tenantId}
     `
   }
+  // Nobody said what these cost: no price paid, never £0, until someone who sees prices adds it (PUT /pos/:id/prices).
+  await tx`
+    UPDATE purchase_order_lines SET price_missing = (quote_id IS NULL AND price = 0 AND invoice_price IS NULL)
+     WHERE po_id = ${po.id} AND tenant_id = ${req.tenantId}`
   // Without an order its totals are what arrived, at the invoice's prices where read.
   const own = noOrder ? orderTotals((await loadPoLines(tx, req.tenantId, po.id)).map(l => ({
     qty: Number(l.received_qty), price: Number(l.invoice_price ?? l.price), vat_rate: Number(l.invoice_vat_rate ?? l.vat_rate),

@@ -69,21 +69,38 @@ export async function sweepInvoiceFiles(log = null, { now = new Date(), tenantId
   }
   out.removed = old.length
 
-  const open = await withSystem(tx => tx`
-    SELECT id, files FROM purchase_invoices
-     WHERE files @> '[{}]'::jsonb AND EXISTS (SELECT 1 FROM jsonb_array_elements(files) f WHERE f ? 'url') AND (${tenantId}::uuid IS NULL OR tenant_id = ${tenantId}::uuid)
-     ORDER BY read_at LIMIT 200`)
-  for (const r of open) {
-    const next = []
-    for (const f of r.files) {
-      const buffer = f.url ? await publicBytes(f.url) : null
-      next.push(buffer ? (await keepInvoiceFiles([{ name: f.name, media_type: f.media_type, buffer }]))[0] : f)
+  // Every one of them, a page at a time: one whose file can't be had never holds up the rest.
+  let after = null
+  for (;;) {
+    const open = await withSystem(tx => tx`
+      SELECT id, files, read_at::text AS read_at FROM purchase_invoices i
+       WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(files) f WHERE f ? 'url') AND (${tenantId}::uuid IS NULL OR tenant_id = ${tenantId}::uuid)
+         ${after ? tx`AND (read_at, id) > (${after.read_at}::timestamptz, ${after.id}::uuid)` : tx``}
+       ORDER BY read_at, id LIMIT 200`)
+    if (!open.length) break
+    after = open[open.length - 1]
+    for (const r of open) {
+      const next = []
+      for (const f of r.files) {
+        // Kept here already, and only its public copy wouldn't go last time.
+        const buffer = f.url && !f.key ? await publicBytes(f.url) : null
+        next.push(buffer ? { ...(await keepInvoiceFiles([{ name: f.name, media_type: f.media_type, buffer }]))[0], url: f.url } : f)
+      }
+      if (next.some((f, i) => f !== r.files[i])) {
+        const [mine] = await withSystem(tx => tx`UPDATE purchase_invoices SET files = ${tx.json(next)} WHERE id = ${r.id} AND files = ${tx.json(r.files)} RETURNING id`)
+        // Another process moved it meanwhile: its copies stand.
+        if (!mine) { await dropInvoiceFiles(next.filter((f, i) => f !== r.files[i])); continue }
+      }
+      // The public copy goes, and its address is forgotten only once it is gone for certain.
+      const left = []
+      for (const f of next) {
+        if (!f.url || !f.key) { left.push(f); continue }
+        await getStorage().delete(f.url).catch(() => {})
+        const { url, ...kept } = f
+        if (await getStorage().exists(url).catch(() => null) === false) { left.push(kept); out.moved++ } else { left.push(f); log?.warn?.({ invoice: r.id }, 'A supplier invoice\'s public copy could not be deleted: tried again tomorrow') }
+      }
+      if (left.some((f, i) => f !== next[i])) await withSystem(tx => tx`UPDATE purchase_invoices SET files = ${tx.json(left)} WHERE id = ${r.id} AND files = ${tx.json(next)}`)
     }
-    if (!next.some((f, i) => f !== r.files[i])) continue
-    const [mine] = await withSystem(tx => tx`UPDATE purchase_invoices SET files = ${tx.json(next)} WHERE id = ${r.id} AND files = ${tx.json(r.files)} RETURNING id`)
-    // Another process moved it meanwhile: its copies stand.
-    if (!mine) { await dropInvoiceFiles(next.filter((f, i) => f !== r.files[i])); continue }
-    for (const [i, f] of r.files.entries()) if (f.url && next[i] !== f) { await getStorage().delete(f.url).catch(() => {}); out.moved++ }
   }
 
   // Files whose row is gone (a reading that failed to save, a group deleted).

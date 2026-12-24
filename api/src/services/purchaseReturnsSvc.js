@@ -23,7 +23,7 @@ import { outcomeOf, reasonOf, worthRetrying, STUCK_MINUTES, UNSURE } from './poE
 import { poNumberLabel, fmtNum } from '../../../shared/procurement.js'
 import {
   returnNumberLabel, returnedOf, returnableLines, returnPrefill, returnActions, creditOwed, creditOverdue, daysWaiting,
-  creditDifference, isClaim, reasonLabel, RETURN_STATUSES, RETURN_SENT_VIA, CREDIT_OVERDUE_DAYS,
+  creditDifference, isClaim, reasonLabel, paidPrice, paidVatRate, RETURN_STATUSES, RETURN_SENT_VIA, CREDIT_OVERDUE_DAYS,
 } from '../../../shared/returns.js'
 
 const num = v => (v == null || v === '' ? 0 : Number(v))
@@ -122,15 +122,16 @@ export async function returnableFor(tx, tenantId, poId, { prices = false } = {})
       prefill: returnPrefill(l),
     }
     if (prices) {
-      row.price = l.invoice_price ?? l.price
-      row.vat_rate = l.invoice_vat_rate ?? l.vat_rate
+      row.price = paidPrice(l)
+      row.vat_rate = paidVatRate(l)
+      row.price_missing = !!l.price_missing
     }
     return row
   })
 }
 
 /** An email of it is on its way right now: a claim STUCK_MINUTES old was never finished. */
-const sendingNow = (r, now = new Date()) => !!r.send_started_at && now - new Date(r.send_started_at) < STUCK_MINUTES * 60000
+export const sendingNow = (r, now = new Date()) => !!r.send_started_at && now - new Date(r.send_started_at) < STUCK_MINUTES * 60000
 
 const MONEY_LINE = ['price', 'vat_rate', 'credit_expected']
 
@@ -417,6 +418,11 @@ export async function emailReturn(tenantId, id, sentBy, { auto = false, log = nu
       if (auto) return null
       throw httpError(422, `${ret.supplier_name} has no email address: add it on the Suppliers page, or mark the return sent`, { code: 'no_email' })
     }
+    // Goods nobody knows the price of yet would ask for nothing: the price comes first (PUT /pos/:id/prices fills it in here).
+    const [bare] = await tx`
+      SELECT rl.item_name FROM purchase_return_lines rl JOIN purchase_order_lines pl ON pl.id = rl.po_line_id AND pl.tenant_id = rl.tenant_id
+       WHERE rl.return_id = ${id} AND rl.tenant_id = ${tenantId} AND pl.price_missing LIMIT 1`
+    if (bare) throw httpError(422, `${bare.item_name} came without a price, so the return would ask for nothing. Add its price on the delivery first.`, { code: 'price_missing' })
     await tx`
       UPDATE purchase_returns SET send_started_at = now(), send_next_at = NULL, send_tries = ${auto ? ret.send_tries : 0}, send_asked_by = ${sentBy ?? null}
        WHERE id = ${id} AND tenant_id = ${tenantId}`
@@ -460,7 +466,7 @@ export async function emailReturn(tenantId, id, sentBy, { auto = false, log = nu
            sent_at = now(), sent_by = ${sentBy ?? null}, sent_via = 'email', sent_to = ${to}, send_error = NULL,
            send_started_at = NULL, send_next_at = NULL, send_tries = 0,
            history = history || ${tx.json([historyEntry('emailed', sentBy ?? null, 'to ' + to)])}::jsonb, updated_at = now()
-     WHERE id = ${id} AND tenant_id = ${tenantId} AND status IN ('open', 'sent')`)
+     WHERE id = ${id} AND tenant_id = ${tenantId}`)
   return { status: 'sent' }
 }
 

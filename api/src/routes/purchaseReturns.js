@@ -42,7 +42,7 @@ import {
 } from '../../../shared/returns.js'
 import { loadPoLines } from '../services/purchasingSvc.js'
 import {
-  loadReturns, loadReturn, loadReturnLines, returnViews, returnedOnPo, returnableFor, nextReturnNumber, returnFile, emailReturn, chaseCredits,
+  loadReturns, loadReturn, loadReturnLines, returnViews, returnedOnPo, returnableFor, nextReturnNumber, returnFile, emailReturn, chaseCredits, sendingNow,
   historyEntry,
 } from '../services/purchaseReturnsSvc.js'
 import { stockPerson } from '../services/stockSvc.js'
@@ -120,6 +120,8 @@ async function oneView(tx, req, id, access) {
 
 /** Refuses an action returnActions() doesn't allow for this return now (409, with the status). */
 function mustAllow(ret, access, flag, words) {
+  // While its email is on the way nobody can say yet whether the supplier has it.
+  if (sendingNow(ret)) throw httpError(409, 'This is being emailed to the supplier right now. Try again in a moment.', { code: 'email_sending' })
   if (!returnActions(ret, access)[flag]) {
     throw httpError(409, (isClaim(ret) ? 'This credit request is ' : 'This return is ') + RETURN_STATUSES[ret.status].toLowerCase() + ', so it can\'t be ' + words, { code: 'return_status', status: ret.status })
   }
@@ -235,7 +237,9 @@ export default async function purchaseReturnRoutes(app) {
   // The document the supplier gets, so it always carries the prices (as a purchase order's file does).
   app.get('/returns/:id/file', { preHandler: canRead }, async (req, reply) => {
     const format = req.query?.format === 'html' ? 'html' : 'pdf'
-    await withTenant(req.tenantId, tx => loadReturn(tx, req.tenantId, req.params.id))
+    const ret = await withTenant(req.tenantId, tx => loadReturn(tx, req.tenantId, req.params.id))
+    // A credit request says what the invoice charged, which the invoice itself keeps from the same people.
+    if (isClaim(ret) && !(await returnAccess(req)).prices) throw httpError(403, 'A credit request shows what the supplier charged, and your role doesn\'t see prices', { code: 'prices' })
     const f = await returnFile(req.tenantId, req.params.id, format)
     reply.header('Content-Type', f.contentType)
     reply.header('Content-Disposition', `${format === 'html' ? 'inline' : 'attachment'}; filename="${f.filename}"`)

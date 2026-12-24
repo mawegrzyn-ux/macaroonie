@@ -137,8 +137,22 @@ export default async function purchaseInvoiceRoutes(app) {
       const snap = await creepBefore(tx, req.tenantId, { source: 'delivery', itemIds, venueIds: [po.venue_id] })
       for (const g of b.lines) {
         await tx`
-          UPDATE purchase_order_lines SET invoice_price = ${g.price}, price_missing = false ${g.vat_rate === undefined ? tx`` : tx`, invoice_vat_rate = ${g.vat_rate}`}
+          UPDATE purchase_order_lines SET invoice_price = ${g.price}, price = CASE WHEN quote_id IS NULL THEN ${g.price} ELSE price END, price_missing = false ${g.vat_rate === undefined ? tx`` : tx`, invoice_vat_rate = ${g.vat_rate}`}
            WHERE id = ${g.id} AND tenant_id = ${req.tenantId}`
+      }
+      // Goods of it already going back were on their return with no price: what they are worth is asked for now.
+      const back = await tx`
+        SELECT rl.id, rl.return_id, rl.po_line_id, rl.qty::float8 AS qty FROM purchase_return_lines rl
+          JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
+         WHERE rl.tenant_id = ${req.tenantId} AND rl.po_line_id = ANY(${b.lines.map(g => g.id)}::uuid[]) AND rl.claim_key IS NULL AND r.status IN ('open', 'sent') FOR UPDATE OF r`
+      for (const l of back) {
+        const g = b.lines.find(x => x.id === l.po_line_id)
+        const vat_rate = g.vat_rate ?? Number(by.get(g.id).invoice_vat_rate ?? by.get(g.id).vat_rate)
+        await tx`UPDATE purchase_return_lines SET price = ${g.price}, vat_rate = ${vat_rate}, credit_expected = ${returnTotals([{ qty: l.qty, price: g.price, vat_rate }]).net} WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
+      }
+      for (const id of new Set(back.map(l => l.return_id))) {
+        const t = returnTotals(await tx`SELECT qty::float8 AS qty, price::float8 AS price, vat_rate::float8 AS vat_rate FROM purchase_return_lines WHERE return_id = ${id} AND tenant_id = ${req.tenantId}`)
+        await tx`UPDATE purchase_returns SET credit_expected = ${t.net}, credit_vat = ${t.vat}, updated_at = now() WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       }
       if (po.no_order) {
         const t = orderTotals((await loadPoLines(tx, req.tenantId, po.id)).map(l => ({ qty: Number(l.received_qty), price: Number(l.invoice_price ?? l.price), vat_rate: Number(l.invoice_vat_rate ?? l.vat_rate) })))

@@ -87,9 +87,14 @@ export function returnNumberLabel(n) {
   return 'RT-' + String(n ?? 0).padStart(5, '0')
 }
 
-/** The price paid per pack before VAT: the invoice's where one was read, else the price ordered at. */
+/**
+ * The price paid per pack before VAT: the invoice's where one was read, else the price ordered at;
+ * less what a credit request still asks back of it for charging too much (over_asked), so goods
+ * sent back aren't credited for that part twice.
+ */
 export function paidPrice(l) {
-  return l?.invoice_price != null ? Number(l.invoice_price) : num(l?.price)
+  const price = l?.invoice_price != null ? Number(l.invoice_price) : num(l?.price)
+  return Math.max(0, Math.round((price - num(l?.over_asked)) * 10000) / 10000)
 }
 
 /** The VAT rate paid: the invoice's where one was read, else the line's. */

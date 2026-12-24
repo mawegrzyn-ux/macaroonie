@@ -218,7 +218,9 @@ function StartReturnModal({ po, data: live, prefill = {}, onClose, onSaved, onCh
 export function ReturnModal({ id, onClose, onChanged }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { data: ret, isLoading, error } = useQuery({ queryKey: ['return', id], queryFn: () => api.get(`/purchasing/returns/${id}`) })
+  const { data: ret, isLoading, error } = useQuery({ queryKey: ['return', id], queryFn: () => api.get(`/purchasing/returns/${id}`),
+    // While it is being emailed, or waits to be tried again, it changes by itself.
+    refetchInterval: q => (q.state.data?.sending ? 5000 : q.state.data?.send_next_at ? 30000 : false) })
   const [mode, setMode] = useState(null)
   const [via, setVia] = useState('driver')
   const [credit, setCredit] = useState({ number: '', date: null, amount: null })
@@ -236,7 +238,9 @@ export function ReturnModal({ id, onClose, onChanged }) {
     qc.invalidateQueries({ queryKey: ['returns'] })
     qc.invalidateQueries({ queryKey: ['po-returns'] })
   }
-  const act = useMutation({ mutationFn: ({ path, body }) => api.post(`/purchasing/returns/${id}/${path}`, body || {}), onSuccess: done })
+  const act = useMutation({ mutationFn: ({ path, body }) => api.post(`/purchasing/returns/${id}/${path}`, body || {}), onSuccess: done,
+    // An email that didn't go left its reason, and when it is tried again, on the return.
+    onError: () => { for (const k of [['return', id], ['returns'], ['po-returns']]) qc.invalidateQueries({ queryKey: k }) } })
   const doing = path => act.isPending && act.variables?.path === path
   const file = async format => {
     setFileErr(null)
@@ -256,12 +260,14 @@ export function ReturnModal({ id, onClose, onChanged }) {
   }
   const readIt = r => {
     setReading(r)
-    type(() => setCredit(c => ({ number: r.credit_note_number || c.number, date: r.credit_note_date && r.credit_note_date <= today ? r.credit_note_date : c.date, amount: r.credit_amount ?? c.amount })))
+    type(() => setCredit(c => ({ number: r.credit_note_number || '', date: r.credit_note_date && r.credit_note_date <= today ? r.credit_note_date : null, amount: r.credit_amount ?? null })))
   }
+  const unread = reading ? [!reading.credit_note_number && 'its number', !reading.credit_note_date && 'its date', prices && reading.credit_amount == null && 'its amount before VAT'].filter(Boolean) : []
   const type = fn => { setTyped(true); fn() }
   const owed = ['open', 'sent'].includes(ret.status)
   const off = ret.credit_difference != null && Math.abs(ret.credit_difference) >= 0.005
-  const canEmail = ret.can_email && ret.supplier_email
+  // Not while it is going, or about to be tried again by itself: they would get it twice.
+  const canEmail = ret.can_email && ret.supplier_email && !ret.sending
   // One filled button: tell the supplier, then the credit note.
   const first = ret.status === 'open' ? (canEmail ? 'send' : ret.can_mark_sent ? 'sent' : null) : ret.status === 'sent' && ret.can_credit ? 'credit' : null
   const kind = what => (first === what && !mode ? 'main' : 'plain')
@@ -317,6 +323,7 @@ export function ReturnModal({ id, onClose, onChanged }) {
         )}
       </div>
 
+      {ret.status === 'open' && !ret.can_mark_sent && <Note tone="info" testid="return-who-sends">Someone with Order approval sends it to {ret.supplier_name}. It is under Returns for them.</Note>}
       {!mode && (
         <div className="flex flex-wrap gap-2">
           {canEmail && (
@@ -327,8 +334,8 @@ export function ReturnModal({ id, onClose, onChanged }) {
           {ret.can_mark_sent && <Btn kind={kind('sent')} disabled={act.isPending} onClick={() => go('sent')} data-testid="return-mark-sent"><Send className="w-4 h-4" />Mark as sent</Btn>}
           {ret.can_credit && <Btn kind={kind('credit')} disabled={act.isPending} onClick={startCredit} data-testid="return-credit"><ReceiptText className="w-4 h-4" />{ret.status === 'credited' ? 'Change the credit note' : 'The credit note came'}</Btn>}
           {ret.can_refuse && <Btn disabled={act.isPending} onClick={() => go('refuse')} data-testid="return-refuse"><Ban className="w-4 h-4" />They refused it</Btn>}
-          <Btn kind="quiet" onClick={() => file('pdf')}><FileText className="w-4 h-4" />PDF</Btn>
-          <Btn kind="quiet" onClick={() => file('html')}><Printer className="w-4 h-4" />Print</Btn>
+          {(prices || !claim) && <Btn kind="quiet" onClick={() => file('pdf')}><FileText className="w-4 h-4" />PDF</Btn>}
+          {(prices || !claim) && <Btn kind="quiet" onClick={() => file('html')}><Printer className="w-4 h-4" />Print</Btn>}
         </div>
       )}
 
@@ -347,8 +354,8 @@ export function ReturnModal({ id, onClose, onChanged }) {
         <div className="rounded-xl border bg-background p-4 space-y-3" data-testid="return-credit-form">
           {!reading && <InvoiceReader onRead={readIt} disabled={act.isPending} ask={{ path: '/ai/credit-notes/read', body: { return_id: ret.id }, what: 'credit note', otherwise: 'Fill it in below.' }} />}
           {reading && (
-            <Note tone={reading.warnings.length ? 'due' : 'info'} testid="return-credit-read">
-              {reading.warnings.length ? reading.warnings.join(' ') + ' Check it before you save.' : 'Read. Check it against the paper before you save.'}{reading.notes ? ' ' + reading.notes : ''}
+            <Note tone={reading.warnings.length || unread.length ? 'due' : 'info'} testid="return-credit-read">
+              {[...reading.warnings, ...(unread.length ? ['Pepper couldn\'t find ' + unread.join(' or ') + ': fill it in from the paper.'] : [])].join(' ') || 'Read.'} Check it against the paper before you save.{reading.notes ? ' ' + reading.notes : ''}
             </Note>
           )}
           <Field label="Credit note number">

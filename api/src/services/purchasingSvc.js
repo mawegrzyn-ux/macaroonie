@@ -562,6 +562,9 @@ export async function loadPoLines(tx, tenantId, poId) {
     SELECT l.*, l.pack_base_qty::float8 AS pack_base_qty, l.price::float8 AS price, l.vat_rate::float8 AS vat_rate,
            l.qty::float8 AS qty, l.received_qty::float8 AS received_qty,
            l.invoice_price::float8 AS invoice_price, l.invoice_vat_rate::float8 AS invoice_vat_rate, l.invoice_qty::float8 AS invoice_qty,
+           -- What a credit request asks back of its price for charging too much (paidPrice() in shared/returns.js).
+           (SELECT max(rl.price)::float8 FROM purchase_return_lines rl JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
+             WHERE rl.po_line_id = l.id AND rl.tenant_id = l.tenant_id AND rl.reason = 'overcharged' AND r.status IN ('open', 'sent', 'credited')) AS over_asked,
            -- The supplier's minimum and steps today, while the price is still for the same pack.
            CASE WHEN abs(q.pack_base_qty - l.pack_base_qty) < 0.000001 THEN q.min_qty::float8 END AS min_qty,
            CASE WHEN abs(q.pack_base_qty - l.pack_base_qty) < 0.000001 THEN q.order_multiple::float8 END AS order_multiple,

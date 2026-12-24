@@ -12,7 +12,7 @@ ALTER TABLE purchase_order_lines
   -- added it is no price paid (never £0 in the average).
   ADD COLUMN price_missing boolean NOT NULL DEFAULT false;
 UPDATE purchase_order_lines SET price_missing = true
- WHERE quote_id IS NULL AND price = 0 AND invoice_price IS NULL AND received_qty > 0;
+ WHERE quote_id IS NULL AND price = 0 AND COALESCE(invoice_price, 0) = 0 AND received_qty > 0;
 CREATE INDEX purchase_order_lines_unpriced ON purchase_order_lines (tenant_id, po_id) WHERE price_missing;
 
 -- A credit asked for without anything going back (charged for, never came; charged too much)

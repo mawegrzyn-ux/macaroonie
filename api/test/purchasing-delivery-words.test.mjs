@@ -279,6 +279,8 @@ test('an invoice beside what came, and what each supplier still owes', () => {
   assert.equal(invoiceSays(check([credit(44), credit(16)]), money), 'It charges £60.00 too much, before VAT.')
   assert.equal(invoiceSays(check([credit(44, { id: 'x' })], { lines: true, total: false }), money), 'What it charged too much was asked for. Its VAT and total don\'t add up.')
   assert.equal(invoiceSays(check([credit(undefined)])), 'It charges for things that didn\'t come.')
+  assert.equal(invoiceSays(check([{ net: 6, maybe: true, asked: null }]), money), '1 line on it wasn\'t booked in. Did it come?')
+  assert.equal(invoiceSays({ ...check([credit(60, { id: 'x' })]), wrong: [{ label: 'RT-00003', name: 'Rice', asked: 40, now: 60 }] }, money), 'What it charged too much was asked for. RT-00003 asks for £40.00 for Rice, and it is £60.00 now. Cancel it and ask again.')
   const r = (x = {}) => ({ id: 'r', supplier_id: 's', supplier_name: 'Brakes', supplier_email: 'a@b.c', status: 'sent', credit_expected: 10, overdue: false, ...x })
   const [first, second] = creditsBySupplier([r({ status: 'open' }), r(), r({ supplier_id: 't', supplier_name: 'Zest', overdue: true, credit_expected: undefined })])
   assert.deepEqual([first.name, first.overdue, first.total, second.name, second.returns.length, second.total], ['Zest', 1, null, 'Brakes', 1, 10], 'one not sent yet isn\'t theirs to answer')

@@ -222,10 +222,15 @@ export const tempProblem = (storage, temp) => (deliveryTempOk(storage, temp) ? n
  * when they aren't seen (then the check only knows what didn't come).
  */
 export function invoiceSays(check, money = null) {
-  const open = check.credits.filter(c => !c.asked)
+  const open = check.credits.filter(c => !c.asked && !c.maybe)
+  const maybe = check.credits.filter(c => !c.asked && c.maybe)
   const said = []
   if (open.length) said.push(money ? 'It charges ' + money(open.reduce((n, c) => n + c.net, 0)) + ' too much, before VAT.' : 'It charges for things that didn\'t come.')
-  else if (check.credits.length) said.push('What it charged too much was asked for.')
+  else if (check.credits.some(c => c.asked)) said.push('What it charged too much was asked for.')
+  for (const w of check.wrong || []) {
+    said.push(w.label + ' asks for ' + (money && w.asked != null ? money(w.asked) : 'a credit') + ' for ' + w.name + (w.now > 0 ? ', and it is ' + money(w.now) + ' now. Cancel it and ask again.' : money ? ', which isn\'t owed any more. Cancel it.' : ', and the delivery was changed since. Look at it again.'))
+  }
+  if (maybe.length) said.push(count(maybe.length, 'line') + ' on it ' + (maybe.length === 1 ? 'was' : 'were') + 'n\'t booked in. Did ' + (maybe.length === 1 ? 'it' : 'they') + ' come?')
   if (check.sums?.lines === false) said.push('Its lines don\'t add up to its total before VAT.')
   if (check.sums?.total === false) said.push('Its VAT and total don\'t add up.')
   if (said.length) return said.join(' ')

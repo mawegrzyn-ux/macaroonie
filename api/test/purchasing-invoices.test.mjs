@@ -104,7 +104,7 @@ test('an invoice is held to what came and what was ordered, and its photo is pri
   const [c] = d.invoice_checks
   assert.deepEqual(c.credits.map(x => [x.reason, x.name, x.qty, x.net]), [
     ['short', 'Rice', 2, 44], ['overcharged', 'Rice', 8, 16], ['not_ordered', 'Paper towels', 1, 6], ['charge', 'Delivery charge', 1, 3]])
-  assert.deepEqual([c.credit_net, c.sums, c.agrees], [69, { lines: true, total: true }, false])
+  assert.deepEqual([c.credit_net, c.sums, c.agrees], [63, { lines: true, total: true }, false])
 
   const file = `/api/purchasing/invoices/${invoice.id}/files/0`
   const got = await owner.get(file)
@@ -117,7 +117,7 @@ test('an invoice is held to what came and what was ordered, and its photo is pri
   assert.ok(row.files[0].key && !row.files[0].url)
   assert.equal((await owner.get('/uploads/' + row.files[0].key)).status, 404, 'not under the public folder')
   const seen = (await ok(operator.get('/api/purchasing/pos/' + po.id))).invoice_checks[0]
-  assert.deepEqual([seen.credits.map(x => x.words), JSON.stringify(seen).includes('"net"')], [['Charged for 10, 8 came', 'On the invoice, and nothing was booked in for it'], false], 'without prices: only what didn\'t come')
+  assert.deepEqual([seen.credits.map(x => x.words), JSON.stringify(seen).includes('"net"')], [['Charged for 10, 8 came', 'On the invoice, and nothing was booked in for it. Did it come?'], false], 'without prices: only what didn\'t come')
 })
 
 test('the credit is asked for once, as shown; no stock moves; an overcharge credited comes off the average', async () => {
@@ -142,9 +142,94 @@ test('the credit is asked for once, as shown; no stock moves; an overcharge cred
   const html = (await owner.get(`/api/purchasing/returns/${claim.id}/file?format=html`)).body
   assert.match(html, /Credit request RT-/); assert.match(html, /For your invoice INV-7/); assert.doesNotMatch(html, /Returned/)
   assert.equal((await owner.get(`/api/purchasing/returns/${claim.id}/file`)).status, 200)
+  await failed(operator.get(`/api/purchasing/returns/${claim.id}/file`), 403, 'prices')
   await ok(owner.post(`/api/purchasing/returns/${claim.id}/credit`, { credit_note_number: 'CN-1', credit_amount: 66 }))
   assert.ok(Math.abs(await perPack() - 20) < 1e-6, '£16 of it back on eight sacks')
   assert.equal(await hand(V, rice), before)
+})
+
+/** A delivery of rice (and more) with a reading put in as toInvoice() would write it, booked in as asked. lines: [{ item, quote, qty }]. */
+async function booked({ order = [[rice, quoteRice, 10]], read, head = {}, receive, supplier = sup }) {
+  const o = await ok(owner.post('/api/purchasing/orders', { venue_id: V }))
+  await ok(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: order.map(([i, q, qty]) => ({ item_id: i.id, qty, quote_id: q.id })) }))
+  const p = await poOf((await ok(owner.post(`/api/purchasing/orders/${o.id}/submit`, { separate: true }))).purchase_orders[0].id)
+  const id = i => p.lines.find(l => l.item_id === i.id).id
+  const invoiceId = await reading(p.id, read(id), head, supplier)
+  await ok(owner.post(`/api/purchasing/pos/${p.id}/receive`, { invoice_id: invoiceId, check: CHECK, ...receive(id) }), 'booked in')
+  return { p, id, invoiceId, now: () => poOf(p.id), check: async () => (await poOf(p.id)).invoice_checks[0] }
+}
+const reading = async (poId, lines, head = {}, supplier = sup) => (await sql`INSERT INTO purchase_invoices ${sql({ tenant_id: ids.a, po_id: poId, venue_id: V, supplier_id: supplier.id, files: sql.json([]), prices_include_vat: false, invoice_number: null,
+  ...head, lines: sql.json(lines.map((l, idx) => ({ idx, description: 'Line ' + idx, qty: null, unit_price: null, line_total: null, vat_rate: 0, is_charge: false, match: null, pack: null, qty_packs: null, qty_known: false, price_pack: null, ...l }))) })} RETURNING id`)[0].id
+const onLine = (lineId, qty, price, more = {}) => ({ qty, unit_price: price, qty_packs: qty, qty_known: true, price_pack: price, match: { kind: 'line', line_id: lineId }, ...more })
+const owes = c => c.credits.map(x => [x.reason, x.qty, x.net])
+const claimAll = (p, c, keys = null) => ok(owner.post(`/api/purchasing/pos/${p.id}/claims`, { invoice_id: c.invoice_id, items: c.credits.filter(x => !x.asked && (!keys || keys.includes(x.reason))).map(x => ({ key: x.key, net: x.net })) }))
+
+test('nothing is asked for that isn\'t known: packs not converted, VAT not taken off, no delivery charge agreed', async () => {
+  const kilos = await booked({ order: [[rice, quoteRice, 2]], read: id => [onLine(id(rice), 20, 2, { qty_known: false, pack: { count: 1, qty: 1, unit: 'kg' } })], receive: id => ({ lines: [{ id: id(rice), received_qty: 2, invoice_idx: 0 }] }) })
+  assert.deepEqual(owes(await kilos.check()), [], '20 bags of a kilo are two sacks of ten')
+  const packed = await booked({ order: [[rice, quoteRice, 5]], read: id => [onLine(id(rice), 5, 20, { qty_known: false, pack: { count: 1, qty: 10, unit: 'kg' } })], receive: id => ({ lines: [{ id: id(rice), received_qty: 3, invoice_idx: 0 }] }) })
+  assert.deepEqual(owes(await packed.check()), [['short', 2, 40]], 'the pack printed is the pack ordered')
+  const vat = await booked({ read: id => [onLine(id(rice), 10, 24, { vat_rate: null }), { is_charge: true, description: 'Delivery', line_total: 5, vat_rate: 20 }], head: { prices_include_vat: true, delivery_charge: 6 }, receive: id => ({ lines: [{ id: id(rice), received_qty: 8, invoice_idx: 0 }] }) })
+  const c = await vat.check()
+  assert.deepEqual([owes(c), c.charges], [[], 5])
+  const free = await ok(owner.post('/api/suppliers', { name: 'No charge set', send_method: 'print' }))
+  const q = (await ok(owner.post(`/api/inventory/items/${rice.id}/quotes`, { supplier_id: free.id, pack_name: 'Sack', pack_qty: 10, pack_unit: 'kg', price: 20 }))).quotes.find(x => x.supplier_id === free.id)
+  const d = await booked({ supplier: free, order: [[rice, q, 1]], read: id => [onLine(id(rice), 1, 20)], head: { delivery_charge: 8 }, receive: id => ({ lines: [{ id: id(rice), received_qty: 1, invoice_idx: 0 }] }) })
+  assert.deepEqual(owes(await d.check()), [])
+  await ok(owner.patch('/api/inventory/quotes/' + q.id, { is_active: false }))
+})
+
+test('one product over several lines of the invoice; one the person moved to another item counts there', async () => {
+  const two = id => [onLine(id(rice), 5, 20), onLine(id(rice), 5, 25)]
+  for (const first of [0, 1]) {
+    const b = await booked({ read: two, receive: id => ({ lines: [{ id: id(rice), received_qty: 10, invoice_idx: first, invoice_idxs: [0, 1] }] }) })
+    assert.deepEqual(owes(await b.check()), [['overcharged', 10, 25]], 'whichever is first')
+    assert.equal((await b.now()).lines[0].invoice_price, 22.5)
+  }
+  const moved = await booked({ order: [[rice, quoteRice, 10], [beans, quoteBeans, 5]], read: id => [onLine(id(rice), 10, 20), onLine(id(rice), 5, 10)],
+    receive: id => ({ lines: [{ id: id(rice), received_qty: 10, invoice_idx: 0 }, { id: id(beans), received_qty: 5, invoice_idx: 1, status: 'substituted' }] }) })
+  assert.deepEqual(owes(await moved.check()), [])
+})
+
+test('goods sent back and charged too much are credited once, whichever was asked for first', async () => {
+  const make = () => booked({ read: id => [onLine(id(rice), 10, 22)], receive: id => ({ lines: [{ id: id(rice), received_qty: 10, invoice_idx: 0 }] }) })
+  const back = (b, qty) => ok(owner.post(`/api/purchasing/pos/${b.p.id}/returns`, { lines: [{ po_line_id: b.id(rice), qty, reason: 'damaged' }] }))
+  const a = await make()
+  assert.equal((await back(a, 4)).credit_expected, 88)
+  assert.deepEqual(owes(await a.check()), [['overcharged', 6, 12]])
+  const b = await make()
+  await claimAll(b.p, await b.check())
+  assert.equal((await back(b, 4)).credit_expected, 80, 'the £2 a sack is asked for already')
+})
+
+test('a delivery corrected after asking says the request is wrong, and can\'t empty it', async () => {
+  const b = await booked({ read: id => [onLine(id(rice), 10, 20)], receive: id => ({ lines: [{ id: id(rice), received_qty: 8, invoice_idx: 0 }] }) })
+  const made = await claimAll(b.p, await b.check())
+  const again = async n => { await ok(owner.post(`/api/purchasing/pos/${b.p.id}/receive`, { lines: [{ id: b.id(rice), received_qty: n }], check: CHECK })); return b.check() }
+  let c = await again(10)
+  assert.deepEqual([c.wrong.map(w => [w.label, w.asked, w.now]), c.agrees], [[[made.label, 40, 0]], false])
+  c = await again(7)
+  assert.deepEqual([c.wrong.map(w => [w.asked, w.now]), c.credits[0].asked.net], [[[40, 60]], 40])
+  await ok(owner.post(`/api/purchasing/returns/${made.id}/cancel`, {}))
+  assert.deepEqual(owes(await b.check()), [['short', 3, 60]])
+  assert.equal((await b.check()).credits[0].asked, null)
+  // A line that wasn't ordered, asked about, can't be taken off under the request.
+  const extra = await booked({ order: [[rice, quoteRice, 1]], read: id => [onLine(id(rice), 1, 20), { qty: 6, unit_price: 10, qty_packs: 6, qty_known: true, price_pack: 10, match: { kind: 'quote', quote_id: quoteBeans.id } }],
+    receive: id => ({ lines: [{ id: id(rice), received_qty: 1, invoice_idx: 0 }], add: [{ item_id: beans.id, quote_id: quoteBeans.id, received_qty: 4, invoice_idx: 1 }] }) })
+  await claimAll(extra.p, await extra.check())
+  const line = (await extra.now()).lines.find(l => l.item_id === beans.id).id
+  await failed(owner.post(`/api/purchasing/pos/${extra.p.id}/receive`, { lines: [{ id: line, received_qty: 0 }], check: CHECK }), 422, 'returned')
+})
+
+test('an invoice read again asks for nothing twice, and a line asked about is known by what it is', async () => {
+  const lines = (id, names) => [onLine(id(rice), 1, 20), ...names.map(([description, net]) => ({ description, qty: 1, line_total: net }))]
+  const b = await booked({ order: [[rice, quoteRice, 1]], read: id => lines(id, [['Towels', 6], ['Soap', 9]]), receive: id => ({ lines: [{ id: id(rice), received_qty: 1, invoice_idx: 0 }] }) })
+  const c = await b.check()
+  assert.ok(c.credits.every(x => x.maybe) && c.credit_net === 0, 'only asked about')
+  await ok(owner.post(`/api/purchasing/pos/${b.p.id}/claims`, { invoice_id: c.invoice_id, items: [{ key: c.credits[0].key, net: 6 }] }))
+  const second = await reading(b.p.id, lines(b.id, [['Soap', 9], ['Towels', 6]]))
+  await ok(owner.post(`/api/purchasing/pos/${b.p.id}/receive`, { invoice_id: second, lines: [{ id: b.id(rice), received_qty: 1, invoice_idx: 0 }], check: CHECK }))
+  assert.deepEqual((await b.check()).credits.map(x => [x.name, !!x.asked]), [['Soap', false], ['Towels', true]])
 })
 
 test('readings nobody used go with their files; a file from before is moved in; the rest stay', async () => {
@@ -192,6 +277,18 @@ test('who may book in without an order, by venue and by supplier; a price added 
   await failed(owner.put(`/api/purchasing/pos/${d.id}/prices`, price), 409, 'changed_meanwhile')
   assert.equal((await paid(V2, beans)).find(m => m.kind === 'delivery').cost_per_base, 6 / 5000)
   assert.equal((await poOf(d.id)).subtotal, 12)
+  // A delivery note without prices read afterwards leaves the price that was added.
+  const [{ id: note }] = await sql`INSERT INTO purchase_invoices ${sql({ tenant_id: ids.a, po_id: d.id, venue_id: V2, supplier_id: dear.id, files: sql.json([]), lines: sql.json([{ idx: 0, description: 'Beans', qty: 2, qty_packs: 2, qty_known: true, price_pack: null, is_charge: false, match: { kind: 'line', line_id: d.lines[0].id } }]) })} RETURNING id`
+  const after = await ok(owner.post(`/api/purchasing/pos/${d.id}/receive`, { invoice_id: note, lines: [{ id: d.lines[0].id, received_qty: 2, invoice_idx: 0, invoice_price: null }], check: CHECK }))
+  assert.deepEqual([after.lines[0].invoice_price, after.lines[0].price_missing, after.subtotal], [6, false, 12])
+  // Sent back before anybody knew its price: it isn't emailed asking for nothing, and is worth its price once there is one.
+  const e = await ok(deliver(owner, V2, dear, bare))
+  const gone = await ok(owner.post(`/api/purchasing/pos/${e.id}/returns`, { lines: [{ po_line_id: e.lines[0].id, qty: 1, reason: 'damaged' }] }))
+  await ok(owner.patch('/api/suppliers/' + dear.id, { email: 'cc@carry.example' }))
+  await failed(owner.post(`/api/purchasing/returns/${gone.id}/send`), 422, 'price_missing')
+  await ok(owner.put(`/api/purchasing/pos/${e.id}/prices`, { lines: [{ id: e.lines[0].id, price: 6, vat_rate: 20 }] }))
+  const worth = await ok(owner.get('/api/purchasing/returns/' + gone.id))
+  assert.deepEqual([worth.credit_expected, worth.credit_vat], [6, 1.2])
   // Settings saved without the rules leave them alone.
   assert.equal((await ok(owner.put('/api/purchasing/settings', { receive_without_order: 'off' }))).no_order_rules.length, 2)
 })
@@ -232,6 +329,8 @@ test('a return\'s email that couldn\'t leave is tried again, once; one that may 
   // Left at sending when the process died.
   await sql`UPDATE purchase_returns SET send_started_at = now() - interval '1 minute' WHERE id = ${ret.id}`
   mail = 'ok'; await failed(owner.post(`/api/purchasing/returns/${ret.id}/send`), 409, 'email_sending')
+  await failed(owner.post(`/api/purchasing/returns/${ret.id}/cancel`, {}), 409, 'email_sending')
+  await failed(owner.post(`/api/purchasing/returns/${ret.id}/refuse`, { note: 'no' }), 409, 'email_sending')
   await sql`UPDATE purchase_returns SET send_started_at = now() - interval '20 minutes' WHERE id = ${ret.id}`
   mails.length = 0; assert.equal((await sweepReturnEmails(null, { tenantId: ids.a })).unsure, 1); assert.equal(mails.length, 0)
 })

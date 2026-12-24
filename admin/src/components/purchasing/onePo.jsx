@@ -432,7 +432,7 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
       </Section>
 
       {po.status === 'received' && !editing && <PricesToAdd po={po} mayAdd={canOrder} onSaved={() => { qc.invalidateQueries({ queryKey: ['purchase-order', po.id] }); qc.invalidateQueries({ queryKey: ['purchase-orders'] }) }} />}
-      {po.status === 'received' && <InvoiceCheck po={po} mayAsk={canOrder} onAsked={made => {
+      {po.status === 'received' && <InvoiceCheck po={po} mayAsk={canOrder} maySend={!!meta?.can_approve} onAsked={made => {
         setAskedFor(made.id)
         qc.invalidateQueries({ queryKey: ['purchase-order', po.id] })
         for (const k of ['po-returns', 'returns']) qc.invalidateQueries({ queryKey: [k] })
