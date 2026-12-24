@@ -10,7 +10,9 @@
 #      behind an empty folder in a mount namespace of the check's own);
 #   5. with FAKE_CLOCK_JSONL, the Testing page's reporter writes each test's line with its file
 #      beside the usual output, which still reads as it did (a run and a shard, as
-#      .github/workflows/fake-clock.yml asks).
+#      .github/workflows/fake-clock.yml asks);
+#   6. the cluster's own timers run at the moved clock (a statement_timeout ends its query), and
+#      a file that never ends fails by name at FAKE_CLOCK_LIMIT, the files after it still run.
 #
 #   .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh [<name>]
 #
@@ -146,6 +148,32 @@ $(cat "$jsonl" 2>/dev/null)"
 else
   echo "# skipped 5: no scripts/testing/jsonl-reporter.mjs beside this script's checkout"
 fi
+
+# 6. Postgres's own timers, and a file that never ends.
+cat > "$stub/api/test/timer.test.mjs" <<'EOF'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+test('a statement_timeout ends its query', () => {
+  const r = spawnSync('psql', [process.env.DATABASE_URL, '-c', "SET statement_timeout = '500ms'", '-c', 'SELECT pg_sleep(8)'], { encoding: 'utf8' })
+  assert.match(r.stderr, /statement timeout/)
+})
+EOF
+cat > "$stub/api/test/aa-hangs.test.mjs" <<'EOF'
+import test from 'node:test'
+test('never ends', () => new Promise(() => { setInterval(() => {}, 1000) }))
+EOF
+for moment in "$at" '2020-01-01 00:02:00'; do
+  out=$(cd "$work" && TMPDIR=/tmp "$script" "${name}c" "$moment" test/timer.test.mjs 2>&1); rc=$?
+  ok=0; [ "$rc" = 0 ] && grep -q '^# pass 1$' <<<"$out" && ok=1
+  report "$ok" "Postgres's own timers run at $moment" "exit $rc: $out"
+done
+out=$(cd "$work" && TMPDIR=/tmp FAKE_CLOCK_LIMIT=4 timeout 60 "$script" "${name}c" "$at" test/aa-hangs.test.mjs test/clock.test.mjs 2>&1); rc=$?
+ok=0; [ "$rc" = 1 ] && grep -q '^# pass 1$' <<<"$out" && grep -q '^not ok .*aa-hangs' <<<"$out" && ok=1
+report "$ok" "a file that never ends fails by name, the next one still runs" "exit $rc: $out"
+out=$(cd "$work" && TMPDIR=/tmp FAKE_CLOCK_LIMIT=4 timeout 60 "$script" "${name}c" "$at" --shard 1/1 2>&1); rc=$?
+ok=0; [ "$rc" = 1 ] && grep -q 'aa-hangs' /tmp/fakeclock-"$name"c.log && ok=1
+report "$ok" "a shard with such a file fails too" "exit $rc: $out"
 
 echo "# $checks checks, $failed failed"
 [ "$failed" = 0 ]

@@ -142,10 +142,12 @@ then add a line here.
   the Postgres log and other steps failing with plain 500s in the same window. `shell.md`, "A task
   store route answers 503".
 - [ ] **Reproduce any hour with the fake-clock scripts** (`scripts/` beside this file; root, Postgres
-  16 and Redis; `apt-get install -y faketime` if libfaketime is missing):
+  16, Redis and gcc; `apt-get install -y faketime` if libfaketime is missing):
   - `.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh <name> '2026-11-30 03:30:00' test/<file>.test.mjs`
-    runs API test files with node and a Postgres cluster of the run's own under libfaketime,
-    both starting at that UTC moment and running on (`now()` and `current_date` too). A plain
+    runs API test files with node (under libfaketime) and a Postgres cluster of the run's own
+    (under `moved-clock.c`, or its deadlock check and timeouts never fire), both starting at that
+    UTC moment and running on (`now()` and `current_date` too). A test or file over 15 minutes
+    (`FAKE_CLOCK_LIMIT`, seconds) fails by name. A plain
     `faketime` around node alone fakes only node: Postgres keeps the real clock, a mix CI
     never sees. It refuses a deployed checkout and exits 2 (`scripts/refuse-deployed.sh`).
   - `fake-clock-sweep.sh <name> '<moment>' <part>/<parts>` runs a CI shard the same way.
@@ -158,7 +160,8 @@ then add a line here.
     folder only root can open, such as the session scratchpad.
   - After changing the scripts, run `fake-clock-selftest.sh` (seconds: a stub checkout, no
     migrations): a run at the moment given, a shard, another run's cluster left alone, a
-    root-only TMPDIR, and a missing prerequisite said with exit 2. Point `FAKE_CLOCK_SCRIPT`
+    root-only TMPDIR, a missing prerequisite said with exit 2, Postgres's own timers, and a file
+    that never ends. Point `FAKE_CLOCK_SCRIPT`
     at an older copy to see a check fail before a fix.
 
 **Reports and Pepper's lists**

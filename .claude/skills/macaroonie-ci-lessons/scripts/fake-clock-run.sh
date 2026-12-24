@@ -9,7 +9,8 @@
 #
 # <name>      a-z and 0-9 (up to 20): the run's cluster, database, Redis queue
 #             prefix and log. One per run that goes at the same time as another.
-# <moment>    UTC. The clock starts there and runs on (libfaketime's +Ns offset).
+# <moment>    UTC. The clock starts there and runs on: node's by libfaketime's +Ns offset,
+#             the cluster's by moved-clock.c beside this script (its timers need it).
 # files       relative to api/ (api/test/... is accepted too).
 # --shard     every API test file but tenant-sweep, split as CI splits them
 #             (node's --test-shard), with the spec reporter (fake-clock-sweep.sh).
@@ -22,9 +23,12 @@
 #                     its file), stacked beside the usual output, which reads as it
 #                     did; scripts/testing/tests-result.mjs turns it into the run's
 #                     TESTPLAT-RESULT line (.github/workflows/fake-clock.yml)
+#   FAKE_CLOCK_LIMIT  the seconds a test, or a whole file, may take before it fails by name
+#                     (default 900: the slowest file takes about 9 minutes on GitHub), so one
+#                     that hangs doesn't hold the rest up
 #
 # Needs: root (the cluster runs as the postgres user), Postgres 16's binaries, Redis
-# running, and libfaketime (apt-get install -y faketime). The cluster is in
+# running, libfaketime (apt-get install -y faketime) and a C compiler (gcc). The cluster is in
 # /tmp/fakeclock-pg-<name> whatever TMPDIR is (the postgres user must reach it, and a
 # session scratchpad is root's alone). A cluster an earlier run of the same name left
 # running is stopped first, through its own postmaster.pid; no other run's is touched.
@@ -71,6 +75,9 @@ PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)
 [ -n "$PGBIN" ] || { echo "no Postgres binaries under /usr/lib/postgresql" >&2; exit 2; }
 LIB=$(ls /usr/lib/*/faketime/libfaketime.so.1 2>/dev/null | head -1 || true)
 [ -n "$LIB" ] || { echo "libfaketime is missing: apt-get install -y faketime" >&2; exit 2; }
+command -v cc >/dev/null || { echo "no C compiler (cc): apt-get install -y gcc" >&2; exit 2; }
+limit="${FAKE_CLOCK_LIMIT:-900}"
+[[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "bad FAKE_CLOCK_LIMIT (seconds): $limit" >&2; exit 2; }
 redis-cli ping >/dev/null 2>&1 || { echo "Redis is not running: redis-server --daemonize yes" >&2; exit 2; }
 # The Testing page's reporter beside the usual one (FAKE_CLOCK_JSONL): this script's own
 # checkout's (a stub checkout has none), naming files from the checkout tested.
@@ -124,7 +131,8 @@ cleanup() {
 }
 trap cleanup EXIT
 su postgres -c "$PGBIN/initdb -D $dir -A trust -U postgres >/dev/null" || { echo "initdb failed in $dir" >&2; exit 2; }
-su postgres -c "FAKETIME='$fake' LD_PRELOAD=$LIB $PGBIN/pg_ctl -D $dir -o '-p $port -k $dir -c listen_addresses=localhost -c timezone=UTC' -w -l $dir/log start >/dev/null" \
+cc -shared -fPIC -O1 -o "$dir/moved-clock.so" "$here/moved-clock.c" || { echo "moved-clock.c did not compile" >&2; exit 2; }
+su postgres -c "CLOCK_SHIFT=$offset LD_PRELOAD=$dir/moved-clock.so $PGBIN/pg_ctl -D $dir -o '-p $port -k $dir -c listen_addresses=localhost -c timezone=UTC' -w -l $dir/log start >/dev/null" \
   || { tail -5 "$dir/log" >&2; echo "the cluster did not start (port $port)" >&2; exit 2; }
 # A role that isn't a superuser (superusers skip RLS: CLAUDE.md rule 27).
 { psql -h localhost -p "$port" -U postgres -qAt -c "CREATE ROLE maca_app LOGIN PASSWORD 'maca_app'" >/dev/null &&
@@ -145,17 +153,18 @@ echo "db clock: $(psql "$DATABASE_URL" -qAt -c "SELECT to_char(now() AT TIME ZON
 if [ -n "$shard" ]; then
   mapfile -t files < <(ls test/*.test.mjs | grep -v '^test/tenant-sweep.test.mjs$')
   FAKETIME="$fake" LD_PRELOAD=$LIB FAKETIME_DONT_FAKE_MONOTONIC=1 node --import ./test/support/register.mjs --test --test-force-exit \
-    --test-concurrency=1 --test-reporter=spec "${stack[@]}" --test-shard="$shard" "${files[@]}" >"$log" 2>&1 || true
+    --test-concurrency=1 --test-timeout=$(( limit * 1000 )) --test-reporter=spec "${stack[@]}" --test-shard="$shard" "${files[@]}" >"$log" 2>&1 || true
   # The spec reporter's totals start with U+2139 (information source), written as its escape.
-  LC_ALL=C.UTF-8 grep -P '^\x{2139} (pass|fail) \d+$' "$log" || tail -5 "$log"
+  LC_ALL=C.UTF-8 grep -P '^\x{2139} (pass|fail|cancelled) \d+$' "$log" || tail -5 "$log"
   echo "log: $log"
-  LC_ALL=C.UTF-8 grep -qP '^\x{2139} fail 0$' "$log"
+  # A test or file that ran out of time is "cancelled" to Node, not a failure: neither may be left.
+  LC_ALL=C.UTF-8 grep -qP '^\x{2139} fail 0$' "$log" && LC_ALL=C.UTF-8 grep -qP '^\x{2139} cancelled 0$' "$log"
 else
   # TAP, Node's own choice when its output is a file; named when another reporter is stacked.
   tap=(); [ ${#stack[@]} -gt 0 ] && tap=(--test-reporter=tap)
   FAKETIME="$fake" LD_PRELOAD=$LIB FAKETIME_DONT_FAKE_MONOTONIC=1 node --import ./test/support/register.mjs --test --test-force-exit \
-    --test-concurrency=1 "${tap[@]}" "${stack[@]}" "${files[@]}" >"$log" 2>&1 || true
-  grep -E '^# (pass|fail)|^not ok' "$log" || tail -5 "$log"
+    --test-concurrency=1 --test-timeout=$(( limit * 1000 )) "${tap[@]}" "${stack[@]}" "${files[@]}" >"$log" 2>&1 || true
+  grep -E '^# (pass|fail|cancelled)|^not ok' "$log" || tail -5 "$log"
   echo "log: $log"
-  grep -q '^# fail 0$' "$log"
+  grep -q '^# fail 0$' "$log" && grep -q '^# cancelled 0$' "$log"
 fi
