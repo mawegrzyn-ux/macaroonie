@@ -105,7 +105,7 @@ test('a damaged line starts a return filled in; the stock goes out on the ledger
   const ch = lineOf(d, 'Chicken thighs')
   assert.deepEqual(ch.prefill, { po_line_id: ch.id, qty: 3, reason: 'damaged', note: 'two cases crushed' }, 'the damaged line, filled in')
   assert.equal(lineOf(d, 'Cups').prefill, null)
-  assert.equal(ch.price, undefined, 'no prices without Purchasing setup')
+  assert.equal(ch.price, undefined, 'no prices without Supplier orders setup')
   assert.equal(lineOf(await returnsOf(owner, po.id), 'Chicken thighs').price, 20, 'the price paid, for someone who sees prices')
 
   const before = await onHand()
@@ -157,7 +157,7 @@ test('a damaged line starts a return filled in; the stock goes out on the ledger
 })
 
 test('emailing the return with its PDF (the mail stood in), a failed email kept on it, marking one sent', async () => {
-  assert.equal((await porter.post(`/api/purchasing/returns/${r1.id}/send`)).status, 403, 'sending needs Purchasing approval')
+  assert.equal((await porter.post(`/api/purchasing/returns/${r1.id}/send`)).status, 403, 'sending needs Order approval')
   assert.equal((await viewer.post(`/api/purchasing/returns/${r1.id}/send`)).status, 403)
   failMail = true
   const failed = await operator.post(`/api/purchasing/returns/${r1.id}/send`)

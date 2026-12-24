@@ -32,7 +32,7 @@ export function Section() {
       <H3>Put in each product&apos;s allergens</H3>
       <P>
         Two suppliers&apos; soy sauces can differ, so allergens are kept on each <strong>supplier price</strong>, not on the
-        item. On the <strong>Inventory</strong> page, open an item and tap <strong>Allergens</strong> on a supplier price:
+        item. On the <strong>Items and prices</strong> page, open an item, then <strong>More</strong> on a supplier price and <strong>Allergens</strong>:
         set each of the 14 allergens to Contains, May contain or No, say where it came from (the spec sheet and its date)
         and tap <strong>Save</strong>. Until someone saves them, a product&apos;s allergens are <em>not known yet</em>, never
         &quot;free from&quot;: the row says so in amber.
@@ -43,9 +43,9 @@ export function Section() {
         Pepper answers each of the 14 with contains, may contain, free from or not said, with the words it read. Tap{' '}
         <strong>Use this reading</strong> to put it in the form, check it against the sheet (anything the sheet
         didn&apos;t mention is set to No: look at those), then Save. Nothing is saved until you do, and the file isn&apos;t
-        kept. Putting allergens in needs Purchasing setup manage, and Pepper offers to read a sheet only to people who have it.
+        kept. Putting allergens in needs Supplier orders setup manage, and Pepper offers to read a sheet only to people who have it.
         When the sheet has a nutrition table, Pepper also reads the energy (kcal per 100 g, per 100 ml, or each): tick{' '}
-        <strong>Also save ... as the item&apos;s energy</strong> and it is saved on the inventory item with the allergens, for
+        <strong>Also save ... as the item&apos;s energy</strong> and it is saved on the item with the allergens, for
         the calorie check. It is ticked when the item has no energy yet, and offered only when the sheet&apos;s figure fits how
         the item is counted.
       </P>
@@ -102,7 +102,7 @@ export function Section() {
         aren&apos;t known: make it a dish to check it. A change to one of the deal&apos;s dishes works the deal out again too.
       </P>
       <P>
-        A <strong>Food and drink</strong> dish with no recipe whose <strong>barcode</strong> is an inventory item&apos;s (a
+        A <strong>Food and drink</strong> dish with no recipe whose <strong>barcode</strong> is an item&apos;s on Items and prices (a
         can of drink or a bag of prawn crackers sold as it is bought) is checked by that item&apos;s supplier product, as if
         it were the recipe&apos;s one line. Link a recipe and the recipe is used instead. Dishes typed as Retail goods or
         Services declare no allergens, so they aren&apos;t checked: to check a packaged food, keep it typed as Food and drink.
@@ -166,7 +166,7 @@ export function Section() {
         under <strong>Delivered instead, allergens not known</strong> &quot;a substitute for rice noodles was delivered at
         Soho: its allergens aren&apos;t known&quot;. On the delivery, <strong>Update the price list</strong>,{' '}
         <strong>Add</strong> makes what came a supplier price (from the invoice&apos;s code and name); put its allergens in on
-        the Inventory page and the check uses them, with any difference they make. Or check the label and{' '}
+        the Items and prices page and the check uses them, with any difference they make. Or check the label and{' '}
         <strong>Dismiss</strong> with what you found (there is nothing to accept while nothing differs): the dismissal holds
         until another substitute is delivered or the differences change.
       </P>
@@ -187,8 +187,8 @@ export function Section() {
         energy: they are only as good as those.
       </InfoBox>
       <P>
-        Give each item its <strong>energy</strong> on the Inventory page (open the item, <strong>Units, yield and
-        energy</strong>): kcal per 100 g for an item kept in grams, per 100 ml for one kept in millilitres, or for one item
+        Give each item its <strong>energy</strong> on the Items and prices page (open the item, <strong>Units and
+        yield</strong>): kcal per 100 g for an item kept in grams, per 100 ml for one kept in millilitres, or for one item
         kept in each, of the part that goes into a recipe (after trimming), with where it came from (the label, the spec
         sheet, a food table). Tap <strong>Save</strong>. Empty means not known.
       </P>
@@ -223,8 +223,8 @@ export function Section() {
         suggestion, what differs with the evidence, and what is unknown. It never answers a guest&apos;s allergy question
         from this: &quot;which dishes are free from sesame?&quot; is still answered from what the live menu declares.
         While any ingredient is unknown it says so (&quot;not all known&quot;), never that the dish agrees. Attach a
-        product&apos;s spec sheet in the chat and ask Pepper to read its allergens (Purchasing setup manage): it shows a card
-        with what it read, saves it on the supplier price when you confirm, and links to the Inventory page searched for
+        product&apos;s spec sheet in the chat and ask Pepper to read its allergens (Supplier orders setup manage): it shows a card
+        with what it read, saves it on the supplier price when you confirm, and links to the Items and prices page searched for
         the item.
       </P>
       <P>
@@ -236,7 +236,7 @@ export function Section() {
         <strong>Allergen checks</strong> (with what changed), <strong>Allergen checks by venue</strong> and{' '}
         <strong>Allergens unknown by venue</strong>. Supplier prices also carry each product&apos;s
         allergens. For calories: the starters <strong>Dishes with calorie differences</strong> and <strong>Items with no
-        energy figure</strong>, the subject <strong>Calorie checks</strong>, and the energy fields on Inventory items.
+        energy figure</strong>, the subject <strong>Calorie checks</strong>, and the energy fields on Stock items.
       </P>
     </section>
   )

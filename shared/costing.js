@@ -306,11 +306,11 @@ export function recipeUnitChoices(sub) {
 }
 
 const FIX = {
-  no_price: n => 'Add a supplier price for ' + n + ' on the Inventory page.',
+  no_price: n => 'Add a supplier price for ' + n + ' on the Items and prices page.',
   no_receipts: n => 'Nothing of ' + n + ' has been booked in here yet: cost it at the standard price, or book a delivery in.',
   no_recent: n => 'Nothing of ' + n + ' has been booked in here in the last ' + AVERAGE_DAYS + ' days: cost it on last paid or the standard price, or book a delivery in.',
   old_unit: (n, units, item) => 'The deliveries of ' + n + ' here were booked in ' + ((units || []).join(' or ') || 'another unit') + ', before it was counted in ' + (item?.base_unit || 'its unit now') + ': cost it at the standard price until a delivery is booked in ' + (item?.base_unit || 'its unit now') + '.',
-  no_unit: (n, unit, item) => 'Give ' + n + ' a size for ' + unit + ' (its units on the Inventory page), or use ' + (unitChoices(item).join(', ') || 'its own unit') + '.',
+  no_unit: (n, unit, item) => 'Give ' + n + ' a size for ' + unit + ' (its units on the Items and prices page), or use ' + (unitChoices(item).join(', ') || 'its own unit') + '.',
   sub_unit: (n, unit, sub) => 'Use ' + n + ' in ' + (recipeUnitChoices(sub).join(', ') || 'what it is made in') + '.',
   missing: () => 'Take the line out, or pick what it should be.',
   empty: n => 'Add what goes into ' + n + '.',
@@ -393,7 +393,7 @@ export function recipeCost(recipe, ctx = {}, state = null) {
       const item = get(ctx.items, l.item_id)
       if (!item) {
         row.problem = 'missing'
-        gaps.push(gap(l, i, 'missing', 'This line\'s inventory item is gone', FIX.missing()))
+        gaps.push(gap(l, i, 'missing', 'This line\'s item is gone', FIX.missing()))
         return row
       }
       row.name = item.name

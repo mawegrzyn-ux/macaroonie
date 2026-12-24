@@ -84,9 +84,9 @@ test('deliveryDayProblem: past, not a delivery day, too late', () => {
     { code: 'not_delivery_day', message: 'JJ doesn\'t deliver on Wednesdays (they deliver Tue, Thu)' })
   assert.equal(deliveryDayProblem(jj, '2026-11-03', NOW, 'JJ'), null, 'before today\'s cutoff')
   assert.deepEqual(deliveryDayProblem(jj, '2026-11-03', { date: '2026-11-02', time: '18:00' }, 'JJ'),
-    { code: 'late', message: 'Too late for Tue 3 Nov: JJ\'s cutoff for it was 18:00 today' }, 'at the cutoff it has passed')
+    { code: 'late', message: 'Too late for Tue 3 Nov: JJ\'s cut-off for it was 18:00 today' }, 'at the cutoff it has passed')
   assert.deepEqual(deliveryDayProblem(jj, '2026-11-03', { date: '2026-11-03', time: '07:00' }, 'JJ'),
-    { code: 'late', message: 'Too late for Tue 3 Nov: JJ\'s cutoff for it was 18:00 yesterday' })
+    { code: 'late', message: 'Too late for Tue 3 Nov: JJ\'s cut-off for it was 18:00 yesterday' })
   assert.deepEqual(deliveryDayProblem({ lead_days: 1 }, '2026-11-02', NOW, 'JJ'),
     { code: 'late', message: 'Too late for Mon 2 Nov: it had to be ordered by the end of yesterday' })
   assert.equal(deliveryDayProblem({ lead_days: 0 }, '2026-11-02', { date: '2026-11-02', time: '23:59' }), null, 'same day, no cutoff')
@@ -143,8 +143,8 @@ test('a supplier\'s closed days and bank holidays: skipped by the next delivery,
 test('words that are kept name every day by its date', () => {
   const s = { delivery_days: [], cutoff_time: '18:00', lead_days: 1 }
   const now = { date: '2026-11-02', time: '19:00' }
-  assert.equal(deliveryDayProblem(s, '2026-11-03', now, 'Fresh').message, "Too late for Tue 3 Nov: Fresh's cutoff for it was 18:00 today")
-  assert.equal(deliveryDayProblem(s, '2026-11-03', now, 'Fresh', { dated: true }).message, "Too late for Tue 3 Nov: Fresh's cutoff for it was Mon 2 Nov 18:00")
+  assert.equal(deliveryDayProblem(s, '2026-11-03', now, 'Fresh').message, "Too late for Tue 3 Nov: Fresh's cut-off for it was 18:00 today")
+  assert.equal(deliveryDayProblem(s, '2026-11-03', now, 'Fresh', { dated: true }).message, "Too late for Tue 3 Nov: Fresh's cut-off for it was Mon 2 Nov 18:00")
 })
 
 test('the day an order is for: last suggested for, else asked for, while they can come, else the next delivery', () => {

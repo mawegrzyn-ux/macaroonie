@@ -205,7 +205,7 @@ test('no sales history falls back to the par; no par either: nothing is suggeste
   assert.equal(par.target_base, 12000)
   assert.equal(par.buffer_base, 0, 'the par is the target: no buffer on top')
   assert.equal(par.qty, 2, '9 kg short of par: 2 cases')
-  assert.match(par.summary, /^Up to par 12 kg \(no sales use in 4 weeks\): 9 kg needed, 2 x Case · 5 kg$/)
+  assert.match(par.summary, /^Up to the usual 12 kg \(no sales use in 4 weeks\): 9 kg needed, 2 x Case · 5 kg$/)
   const none = suggestedOrder({ forecast, par_base: null, stock: { on_hand: 3000 }, quote: caseOf5, unit: 'g' })
   assert.equal(none.basis, 'none')
   assert.equal(none.qty, null)

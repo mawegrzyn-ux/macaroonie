@@ -78,7 +78,7 @@ const KIND_ICON = {
 
 const AREA_NAMES = {
   food_safety: 'food safety', checklists: 'checklists', hs_actions: 'the H&S action log',
-  purchasing: 'purchasing', cash: 'the cash-up', wages: 'wages', online_orders: 'online orders',
+  purchasing: 'supplier orders', cash: 'the cash-up', wages: 'wages', online_orders: 'online orders',
   report_alerts: 'report alerts', failed_emails: 'failed booking emails', reviews: 'reviews', screens: 'menu screens',
   devices: 'tills and devices', sold_out: 'sold out dishes', rota: 'the rota', stock: 'stock counts, transfers and variance',
   costing: 'dishes over their cost target', allergen_checks: 'allergen checks to review',

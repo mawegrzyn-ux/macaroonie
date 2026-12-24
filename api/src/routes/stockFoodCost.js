@@ -26,7 +26,7 @@
 //   GET /venues/:venueId/setup-gaps               Home's stock and costing set-up gaps at the venue
 //       (no storage areas, best sellers with no recipe, items in recipes with no price; the Today
 //       feed reads it as the person, services/opsToday.js): only the gaps whose module the person
-//       manages (Stock, Recipes, Purchasing setup), so needs no one module; none for the rest
+//       manages (Stock, Recipes, Supplier orders setup), so needs no one module; none for the rest
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'

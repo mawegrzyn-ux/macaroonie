@@ -450,7 +450,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
           <div className="text-center py-6">
             <Sparkles className="w-8 h-8 mx-auto text-primary mb-2" />
             <p className="font-medium">Ask {ASSISTANT_NAME}</p>
-            <p className="text-sm text-muted-foreground mb-4">Bookings, customers, the rota and staff, cash up and wages, online orders, sold out and the till, H&S checks, menus, purchasing and the website. Attach a photo, screenshot, PDF or CSV to work from.{status?.web_search ? ' ' + ASSISTANT_NAME + ' can look things up on the web too, and shows its sources.' : ''} You confirm every change.</p>
+            <p className="text-sm text-muted-foreground mb-4">Bookings, customers, the rota and staff, cash up and wages, online orders, sold out and the till, H&S checks, menus, supplier orders and the website. Attach a photo, screenshot, PDF or CSV to work from.{status?.web_search ? ' ' + ASSISTANT_NAME + ' can look things up on the web too, and shows its sources.' : ''} You confirm every change.</p>
             <div className="flex flex-col gap-2 max-w-sm mx-auto">
               {suggestions.map(s => (
                 <button key={s} type="button" onClick={() => submit(s)}

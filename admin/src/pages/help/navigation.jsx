@@ -183,7 +183,7 @@ export function Section() {
         Customers, Loyalty, Gift vouchers, Online orders, Allergy check), <strong>Money</strong> (Till reports, Forecast,
         Kiosk reports, Cash-up, Sales imports, Cash dashboard),{' '}
         <strong>Health &amp; safety</strong>,{' '}
-        <strong>Stock</strong> (Purchasing, with Order lists, Inventory and Suppliers under it, Recipes, Stock, Menu margins),{' '}
+        <strong>Stock</strong> (Supplier orders, with Order lists, Items and prices and Suppliers under it, Recipes, Stock, Menu margins),{' '}
         <strong>People</strong> (Staff, Rota, Rota dashboard), <strong>Menus</strong> (Menus with its pages
         under it, the Menu print designer among them, and Promotions),{' '}
         <strong>Brand &amp; web</strong> (Brand &amp; theme, Website, Page builder, Booking widget,

@@ -1,11 +1,12 @@
 // src/components/purchasing/allergens.jsx
 //
 // A supplier product's allergens (inventory phase 8a, migration 316;
-// docs/INVENTORY.md 8.3), edited from the Inventory page's item drawer
+// docs/INVENTORY.md 8.3), opened from a price on Items and prices
 // (lazy): each of the 14 allergens as contains, may contain or no, where the
 // information came from, or "not known yet". Pepper can read them off the
 // product's spec sheet (POST /api/ai/allergens/read): the reading fills the
-// form, and nothing is saved until the person taps Save
+// form when the person says so (the button's own words say what it puts in, the
+// ones the sheet doesn't mention too), and nothing is saved until they tap Save
 // (PUT /api/inventory/quotes/:id/allergens, the whole of it).
 // The Recipes page's Allergens tab checks each dish's declared allergens
 // against these; nothing here changes a dish.
@@ -13,13 +14,13 @@
 // or a spreadsheet, and reads the energy from the nutrition table; ticked, it
 // is saved on the item with the allergens (PATCH /api/inventory/items/:id).
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Loader2, Sparkles, FileText, AlertTriangle } from 'lucide-react'
+import { Loader2, Sparkles, AlertTriangle } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Modal, Field, inputCls, ErrorNote, Segmented } from '@/components/staff/shared'
-import { btn, Toggle, fileToBase64 } from '@/components/purchasing/shared'
+import { Btn, Check, ErrorNote, Field, Modal, Segmented, btnCls, inputCls } from '@/components/kit'
+import { fileToBase64 } from '@/components/purchasing/shared'
 import { STANDARD_ALLERGENS } from '@shared/menuTags.js'
 import { SPEC_LEVELS, SOURCE_MAX } from '@shared/allergenCheck.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
@@ -50,7 +51,7 @@ function formOf(q) {
 
 export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) {
   const api = useApi()
-  const start = useMemo(() => formOf(quote), [quote])
+  const [start] = useState(() => formOf(quote))
   const [f, setF] = useState(start)
   const [reading, setReading] = useState(null)
   // The energy read, saved on the item when ticked: it fits the unit the item is kept in.
@@ -66,10 +67,11 @@ export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) 
       source: f.known ? f.source.trim() || null : null,
     }),
     onSuccess: async saved => {
+      // The item with the energy on it is the later copy of the two.
       if (energy?.fits && energyUse) {
-        await api.patch('/inventory/items/' + item.id, { ...energy.body, kcal_source: (ASSISTANT_NAME + ' read the spec sheet' + (reading.product_name ? ' of ' + reading.product_name : '')).slice(0, 200) })
+        saved = await api.patch('/inventory/items/' + item.id, { ...energy.body, kcal_source: (ASSISTANT_NAME + ' read the spec sheet' + (reading.product_name ? ' of ' + reading.product_name : '')).slice(0, 200) })
       }
-      onSaved(saved); onClose()
+      onSaved(saved)
     },
   })
   const read = useMutation({
@@ -79,68 +81,75 @@ export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) 
     },
     onSuccess: r => { setReading(r); setEnergyUse(item.kcal_per_100g == null && item.kcal_each == null) },
   })
+  const unsaid = reading ? STANDARD_ALLERGENS.filter(a => !['contains', 'may_contain', 'free'].includes(reading.allergens[a.key]?.level)).length : 0
   const useReading = () => {
     const levels = { ...f.levels }
     for (const a of STANDARD_ALLERGENS) {
       const l = reading.allergens[a.key]?.level
       levels[a.key] = l === 'contains' || l === 'may_contain' ? l : 'no'
     }
-    const notSaid = STANDARD_ALLERGENS.filter(a => reading.allergens[a.key]?.level === 'not_said').length
     setF({ known: true, levels, source: (ASSISTANT_NAME + ' read the spec sheet' + (reading.product_name ? ' of ' + reading.product_name : '')).slice(0, SOURCE_MAX) })
-    setReading(r => ({ ...r, used: true, not_said: notSaid }))
+    setReading(r => ({ ...r, used: true }))
   }
   const setLevel = (key, v) => setF(x => ({ ...x, levels: { ...x.levels, [key]: v } }))
   const supplier = quote.supplier_name
 
+  const canSave = dirty || (energy?.fits && energyUse)
   return (
-    <Modal title={`Allergens · ${supplier}${quote.product_name ? ': ' + quote.product_name : ''}`} onClose={onClose}
+    <Modal title={'Allergens in ' + (quote.product_name || item.name) + ' from ' + supplier} onClose={onClose} dirty={canEdit && canSave} testid="quote-allergens-window"
       footer={canEdit ? <>
-        <button type="button" className={btn.primary} disabled={!(dirty || (energy?.fits && energyUse)) || save.isPending} onClick={() => save.mutate()} data-testid="quote-allergens-save">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
-        </button>
-        <button type="button" className={btn.outline} onClick={onClose}>Cancel</button>
+        <Btn kind="main" disabled={!canSave || read.isPending} busy={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })} data-testid="quote-allergens-save">Save</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+        {save.error && <div className="basis-full"><ErrorNote error={save.error} /></div>}
       </> : null}>
-      <p className="text-sm text-muted-foreground">
-        What {supplier}&apos;s {quote.product_name || item.name} contains, from its spec sheet or label. Two suppliers&apos; products can differ,
-        so each price keeps its own. The Recipes page checks each dish&apos;s declared allergens against these; it never changes a dish by itself.
+      <p className="text-sm">
+        From its spec sheet or its label. Another supplier&apos;s can be different, so each price has its own. Every dish made with it is checked
+        against this on the Recipes page; no dish is changed.
       </p>
       {canEdit && ai?.can_chat && (
-        <div className="rounded-lg border p-3 space-y-2" data-testid="quote-allergens-read">
-          <label className={cn(btn.outline, 'h-12 cursor-pointer w-full sm:w-auto')}>
+        <div className="rounded-xl bg-muted p-4 space-y-3" data-testid="quote-allergens-read">
+          <p className="text-sm">{ASSISTANT_NAME} can read the spec sheet for you: a PDF, a photo, Word or a spreadsheet.</p>
+          <label className={cn(btnCls('plain', 'h-12'), read.isPending ? 'opacity-50' : 'cursor-pointer', 'focus-within:ring-2 focus-within:ring-primary/40')}>
             {read.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            {read.isPending ? `${ASSISTANT_NAME} is reading it...` : 'Read the spec sheet (PDF, photo, Word or spreadsheet)'}
+            {read.isPending ? `${ASSISTANT_NAME} is reading it` : reading ? 'Read another' : 'Choose the spec sheet'}
             <input type="file" className="sr-only" accept="application/pdf,image/jpeg,image/png,image/webp,image/gif,.docx,.xlsx,.xls,.csv" multiple
               disabled={read.isPending} onChange={e => { if (e.target.files?.length) read.mutate(e.target.files); e.target.value = '' }}
               data-testid="quote-allergens-file" />
           </label>
           <ErrorNote error={read.error} />
           {reading && (
-            <div className="space-y-2" data-testid="quote-allergens-reading">
-              <p className="text-sm font-medium flex items-center gap-1.5"><FileText className="w-4 h-4" />
-                {ASSISTANT_NAME} read{reading.product_name ? ` ${reading.product_name}` : ''}: {reading.said} of 14 answered
+            <div className="space-y-3" data-testid="quote-allergens-reading">
+              <p className="text-sm font-semibold">
+                {ASSISTANT_NAME} read {reading.product_name || 'it'}: it answers {reading.said} of the 14
               </p>
-              <ul className="grid sm:grid-cols-2 gap-x-3 gap-y-1 text-xs">
+              <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
                 {STANDARD_ALLERGENS.map(a => {
                   const r = reading.allergens[a.key] || { level: 'not_said', words: '' }
                   return (
-                    <li key={a.key} className="flex gap-1.5">
-                      <span className="font-medium w-20 shrink-0">{a.label}</span>
+                    <li key={a.key} className="flex gap-2">
+                      <span className="font-medium w-24 shrink-0">{a.label}</span>
                       <span className={SPEC_TONE[r.level]}>{SPEC_LEVELS[r.level]}{r.words ? ': ' + r.words : ''}</span>
                     </li>
                   )
                 })}
               </ul>
               {reading.energy && (
-                <p className="text-xs" data-testid="quote-allergens-energy">
+                <p className="text-[13px]" data-testid="quote-allergens-energy">
                   Energy: {reading.energy.kcal} kcal {PER_WORDS[reading.energy.per]}{reading.energy.words ? ' (' + reading.energy.words + ')' : ''}
                 </p>
               )}
-              {reading.notes && <p className="text-xs text-amber-800 flex gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0" />{reading.notes}</p>}
+              {reading.notes && <p className="text-[13px] text-amber-800 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" />{reading.notes}</p>}
               {!reading.used ? (
-                <button type="button" className={cn(btn.outline, 'h-12')} onClick={useReading} data-testid="quote-allergens-use">Use this reading</button>
+                <>
+                  <p className="text-sm" data-testid="quote-allergens-use-says">
+                    Use this reading puts these answers in the list below, in place of what is there
+                    {unsaid > 0 && <strong>, and sets the {unsaid === 1 ? 'one' : unsaid} the sheet doesn&apos;t mention to No</strong>}. Nothing is saved until you tap Save.
+                  </p>
+                  <Btn onClick={useReading} data-testid="quote-allergens-use">Use this reading</Btn>
+                </>
               ) : (
-                <p className="text-xs text-sky-800">
-                  Put in below{reading.not_said ? `: ${reading.not_said} the sheet didn't mention are set to No. Check them before you save.` : '. Check it against the sheet, then Save.'}
+                <p className="text-sm text-sky-900" role="status">
+                  It is in the list below. Check it against the sheet{unsaid > 0 ? ', above all the ' + (unsaid === 1 ? 'one' : unsaid) + ' it didn\'t mention, now set to No,' : ''} then tap Save.
                 </p>
               )}
             </div>
@@ -149,34 +158,35 @@ export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) 
       )}
       {energy && (
         energy.fits
-          ? <Toggle checked={energyUse} onChange={setEnergyUse} disabled={!canEdit}
-              label={'Also save ' + energy.kcal + ' kcal ' + PER_WORDS[energy.per] + ' as ' + item.name + '\'s energy' + (item.kcal_per_100g != null || item.kcal_each != null ? ' (in place of what it has)' : '')} />
-          : <p className="text-xs text-amber-800" data-testid="quote-allergens-energy-misfit">The sheet gives energy {PER_WORDS[energy.per]}, but {item.name} is kept in {item.base_unit}: put its energy in on the item by hand.</p>
+          ? <Check checked={energyUse} onChange={setEnergyUse} disabled={!canEdit} label={'Save its energy too: ' + energy.kcal + ' kcal ' + PER_WORDS[energy.per]}
+              hint={'On ' + item.name + ', whoever it comes from.' + (item.kcal_per_100g != null || item.kcal_each != null ? ' It takes the place of the figure it has.' : '')} />
+          : <p className="text-sm text-amber-800" data-testid="quote-allergens-energy-misfit">The sheet gives its energy {PER_WORDS[energy.per]}, but {item.name} is kept in {item.base_unit}. Put it in by hand under Units and yield.</p>
       )}
-      <Toggle checked={!f.known} onChange={v => setF(x => ({ ...x, known: !v }))} disabled={!canEdit} label="Not known yet (shows as a gap in the allergen check)" />
+      <Check checked={!f.known} onChange={v => setF(x => ({ ...x, known: !v }))} disabled={!canEdit} label="Not known yet"
+        hint={f.known ? null : 'The allergen check shows it as something to find out. Take the tick off to fill it in.'} />
       {f.known && (
         <>
-          <div className="divide-y rounded-lg border" data-testid="quote-allergens-list">
+          {!start.known && canEdit && !reading?.used && <p className="text-sm text-amber-800" data-testid="quote-allergens-all-no">Each one starts at No. Go through all 14 before you save.</p>}
+          <div className="divide-y rounded-xl border" data-testid="quote-allergens-list">
             {STANDARD_ALLERGENS.map(a => (
-              <div key={a.key} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+              <div key={a.key} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
                 <span className="text-sm font-medium">{a.label}</span>
-                <Segmented value={f.levels[a.key]} options={CHOICES} onChange={v => setLevel(a.key, v)} disabled={!canEdit} testid={'quote-allergen-' + a.key} />
+                <Segmented value={f.levels[a.key]} options={CHOICES} onChange={v => setLevel(a.key, v)} disabled={!canEdit} label={a.label} testid={'quote-allergen-' + a.key} />
               </div>
             ))}
           </div>
-          <Field label="Where this came from" hint="Optional, e.g. the spec sheet's date or version">
+          <Field label="Where this came from" hint="The spec sheet's date or version, for example.">
             <input className={inputCls} value={f.source} maxLength={SOURCE_MAX} disabled={!canEdit} onChange={e => setF(x => ({ ...x, source: e.target.value }))}
-              placeholder={`${supplier} spec sheet, ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`} />
+              placeholder={canEdit ? `${supplier} spec sheet, ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}` : undefined} />
           </Field>
         </>
       )}
       {quote.allergens_checked_at && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           Last saved {new Date(quote.allergens_checked_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
           {quote.allergens_checked_by ? ` by ${quote.allergens_checked_by}` : ''}.
         </p>
       )}
-      <ErrorNote error={save.error} />
     </Modal>
   )
 }

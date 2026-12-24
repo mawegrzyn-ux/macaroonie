@@ -48,7 +48,7 @@ example). The module pages stay; the chat is the way in.
   shows in under a second, then worded by the AI. `day_briefing` is the start
   point.
 - **H3. Task cards** grouped Late / Now / Next / Later, each with one action
-  button (Log temperatures, Tick checklist, Book in delivery...).
+  button (Log temperatures, Tick checklist, Book it in...).
 - **H4. Suggestion chips** for the person's role, venue and time of day.
 - **H5. A visual module menu** (tiles), ordered by what's relevant now.
 - **H6. Free text,** with voice and attachments (photos, PDFs).

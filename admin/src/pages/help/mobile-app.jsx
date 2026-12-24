@@ -122,9 +122,9 @@ export function Section() {
         <strong> Back to this week</strong>. Each day has its own <strong>Add</strong> button,
         and tapping an expense opens it to edit (snap a receipt photo with your phone's
         camera: the photo shows the full width of the sheet so you can read the receipt, with{' '}
-        <strong>Retake</strong> for another and <strong>Remove</strong>). Submitted days are marked and locked. <strong>Purchasing</strong> is the third: pick a
+        <strong>Retake</strong> for another and <strong>Remove</strong>). Submitted days are marked and locked. <strong>Supplier orders</strong> is the third: pick a
         list, fill in quantities and place the order, then send, print and book in deliveries, the
-        same screens as the desktop Purchasing page. <strong>Cash-up</strong> is the fourth: a plain list of the
+        same screens as the desktop Supplier orders page. <strong>Cash-up</strong> is the fourth: a plain list of the
         week's days with status, income and variance at a glance — tap a day to open the
         full declaration, which also lists the <strong>wages paid today</strong> (they count in
         that day's variance; wages with no Paid on day only count in the week).{' '}
@@ -146,7 +146,7 @@ export function Section() {
       <P>
         <strong>Today</strong> is the first tile: the same list as Home in the office
         (Late, Now, Next, Later) in one column. Fridge, hold, cooking and checklist tasks open
-        their form right there; the rest open the phone&apos;s own page (Purchasing on the order,
+        their form right there; the rest open the phone&apos;s own page (Supplier orders on the order,
         Cash-up, Online orders), or the office site when the phone has no page for it (the H&amp;S
         action log). The other tiles show how many things there are to do in their area today:
         a red number when one of them is late, amber otherwise. The numbers are for the venue

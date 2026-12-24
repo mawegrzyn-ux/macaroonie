@@ -365,7 +365,7 @@ test('Pepper\'s suggested_order: the supplier\'s suggestion with the working, by
   const route = (await ok(owner.get(`/api/stock/venues/${soho}/suggested-order?supplier_id=${brakes.id}`))).lines.find(l => l.item_id === chicken.id)
   assert.equal(c.suggest, route.qty ? route.qty + ' x ' + route.pack_label : 'nothing: on hand and on order cover it', 'the route\'s figure')
   assert.equal(c.why, route.summary)
-  assert.equal(out.lines.find(l => l.item === 'Jasmine rice').basis, 'Up to par')
+  assert.equal(out.lines.find(l => l.item === 'Jasmine rice').basis, 'Up to the usual amount')
   assert.ok(out.not_suggested.some(n => n.item === 'Rapeseed oil'))
   assert.ok(!UUID.test(JSON.stringify(out)), 'no ids for the model')
   const buyer = await pepper('a-fc-buyer', 'suggested_order', { venue: 'Soho', supplier: 'Brakes' }).catch(e => e)

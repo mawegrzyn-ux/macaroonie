@@ -110,7 +110,7 @@ export const starters = [
   starter({
     key: 'stock_suggested_orders_how_good',
     name: 'How good are the suggested orders',
-    about: 'The last 30 days of the order form\'s Suggest for each item: how many lines were suggested and placed, the share placed with the supplier as suggested (as the purchase orders stand), and, for suggestions whose days have passed, what sales really took against the forecast (100% is a forecast that was right). Open an item for its venues and days; add the supplier as a column with Purchasing view. A low share placed as suggested with sales close to the forecast means the suggestions were right and people ordered more or less anyway; sales far off the forecast mean the forecast needs a look (a recipe, a par, an unusual week).',
+    about: 'The last 30 days of the order form\'s Suggest for each item: how many lines were suggested and placed, the share placed with the supplier as suggested (as those orders stand), and, for suggestions whose days have passed, what sales really took against the forecast (100% is a forecast that was right). Open an item for its venues and days; add the supplier as a column with View on Supplier orders. A low share placed as suggested with sales close to the forecast means the suggestions were right and people ordered more or less anyway; sales far off the forecast mean the forecast needs a look (a recipe, a usual amount, an unusual week).',
     period: { relative: 'last_n_days', n: 30 },
     spec: {
       subject: 'stock.suggestions',

@@ -346,8 +346,8 @@ export function mayReceiveWithoutOrder(setting, lv) {
 /** The refusal when the setting doesn't let them. */
 export function withoutOrderRefusal(setting) {
   return setting === 'approvers'
-    ? httpError(403, 'Only someone with Purchasing approval can book in a delivery without an order')
-    : httpError(403, 'Booking in a delivery without an order is switched off (Purchasing settings)')
+    ? httpError(403, 'Only someone with Order approval can book in a delivery without an order')
+    : httpError(403, 'Booking in a delivery without an order is switched off (Supplier orders settings)')
 }
 
 // ── Venues and suppliers ─────────────────────────────────────────
@@ -596,7 +596,7 @@ export async function loadPo(tx, tenantId, poId, { asSent = true } = {}) {
       LEFT JOIN fs_delivery_checks dc ON dc.purchase_order_id = po.id AND dc.tenant_id = ${tenantId}
      WHERE po.id = ${poId} AND po.tenant_id = ${tenantId}
   `
-  if (!po) throw httpError(404, 'Purchase order not found')
+  if (!po) throw httpError(404, 'This order isn\'t here any more')
   // Once it has gone, the order says what the supplier was given, whatever the venue's settings are now.
   // One waiting to go again (amended) takes today's settings: that is the copy they get next.
   if (asSent && po.sent_details && ['sent', 'received'].includes(po.status)) {

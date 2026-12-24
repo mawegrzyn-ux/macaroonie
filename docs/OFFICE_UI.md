@@ -269,11 +269,12 @@ page is for, in the words used on the floor, and no two pages sound alike:
 | Legacy import | Import old records |
 | Issues | Report a problem |
 | Documentation | Developer notes |
+| Purchasing | Supplier orders |
+| Inventory | Items and prices |
 
 Page titles, Help, the search and Pepper use the new names; the search finds each page first by its
-old name too (its record's `asks`; Roles finds Roles and access, then Job roles). A name a group typed itself in the menu stays. Still to come,
-once the recipes and purchasing pages are quiet: Purchasing as Supplier orders, Inventory as Items and
-prices.
+old name too (its record's `asks`; Roles finds Roles and access, then Job roles). A name a group typed itself in the menu stays. The permissions
+follow the pages: Supplier orders, Supplier orders setup, Order approval.
 
 ## 9. A group's colours
 
@@ -315,7 +316,7 @@ hand-drawn controls from coming back while other sessions keep building.
 | 10 | Brand & web: the Website page by parts, publishing, the web address, the page builder, Brand & theme, Media, Reviews and the Booking widget | Built 23 Dec 2026 |
 | 11 | Store tech: tills and their set-up, devices, printing, the kitchen, order flows, kiosks, menu screens, receipts and the designers | Built 23 Dec 2026 |
 | 12 | Recipes, Menu margins and Stock | Built 23 Dec 2026 |
-| 13 | Once the ordering pages are quiet: Purchasing as Supplier orders and Inventory as Items and prices | |
+| 13 | Purchasing as Supplier orders and Inventory as Items and prices, with Order lists, Suppliers and the phone's page | Built 23 Dec 2026 |
 
 **Budgets every step keeps:** the admin's main bundle under 6,291,456 bytes (the typeface is served as
 files, not bundled; heavy parts load lazily); no side scroll at 1015 px; every page still opens for

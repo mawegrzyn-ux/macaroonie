@@ -1,10 +1,14 @@
 // A booking in whose answer never came: did it get there? Trying again must not make
 // a delivery without an order twice (POST /venues/:id/deliveries makes a new one each
 // time, and its stock with it). What was sent is looked for first. An order's own
-// booking in needs no looking: the API knows it by its stamp (receive.jsx's body).
-// No React here: api/test/purchasing-meanwhile.test.mjs.
+// booking in, or its correction, is told by the order's stamp: while that is still the
+// one the body was sent on, nothing arrived and it is sent again.
+// No React here: api/test/purchasing-{meanwhile,delivery-words}.test.mjs.
 //
-//   sameDelivery(po, body)      does this order say what was sent
+//   sameDelivery(po, body)      does this order say the lines and notes that were sent
+//   sameCheck(po, body)         and the food safety check that was sent
+//   gotIn(po, body)             the order as read now is what `body` (receive) made of it
+//   tempsOf(po)                 { chilled, frozen }: the temperatures its check has, or null
 //   madeAlready(api, po, sent)  sent: { at, body }, the last try with no answer -> the
 //                               delivery it made, or null when it never got there
 
@@ -34,6 +38,34 @@ export function sameDelivery(po, body) {
     extras.splice(i, 1)
     return true
   })
+}
+
+/** The temperatures of an order's delivery check: its items carry them, by how each is stored. */
+export function tempsOf(po) {
+  const of = storage => po.delivery_check?.items?.find(i => i.temp_c != null && po.lines.find(l => l.item_name === i.name)?.storage === storage)?.temp_c ?? null
+  return { chilled: of('chilled'), frozen: of('frozen') }
+}
+
+export function sameCheck(po, body) {
+  const now = po?.delivery_check, was = body?.check
+  if (!now || !was) return false
+  const temps = tempsOf(po)
+  const temp = (a, b) => (a == null) === (b == null) && same(a, b)
+  return ['packaging_ok', 'damage_ok', 'quality_ok', 'accepted'].every(k => !!now[k] === !!was[k])
+    && text(now.corrective_action) === text(was.corrective_action) && temp(temps.chilled, was.chilled_temp_c) && temp(temps.frozen, was.frozen_temp_c)
+}
+
+/**
+ * Did a booking in, or a correction, get there? Not while the order's stamp is the one it was sent on:
+ * a correction of a temperature only leaves every line as it was, so the lines alone can't tell. (One that
+ * changed nothing the stamp is made of, an invoice's prices, may have: sending it again only saves the same.)
+ * With another stamp it is ours when all it sent is there; anything else is the API's to refuse (409).
+ */
+export function gotIn(po, body) {
+  if (!po || !body || (body.stamp && po.stamp === body.stamp)) return false
+  return sameDelivery(po, body) && sameCheck(po, body)
+    && (!body.invoice_id || (po.invoices || []).some(i => i.id === body.invoice_id))
+    && (!body.received_date || po.delivery_date === body.received_date)
 }
 
 export async function madeAlready(api, po, sent) {

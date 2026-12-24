@@ -36,7 +36,7 @@ import { itemVariance, periodVariance, keyIntervals, varianceSettings } from '..
 import { saleKind } from '../../../shared/drinks.js'
 import { itemCost } from '../../../shared/costing.js'
 import { businessDate } from '../../../shared/pos/reports.js'
-import { poNumberLabel } from '../../../shared/procurement.js'
+import { orderNo } from '../../../shared/procurement.js'
 import { loadStockMoves, costLookup, DAY_STARTS_AT } from './stockSvc.js'
 import { loadCosting } from './costingSvc.js'
 
@@ -446,7 +446,7 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
   return {
     item: { name: item.name, base_unit: item.base_unit }, row,
     uncosted,
-    corrected: corrected.map(c => ({ label: poNumberLabel(c.number) + (c.supplier ? ' from ' + c.supplier : ''), received_at: c.received_at, changed_at: c.updated_at })),
+    corrected: corrected.map(c => ({ label: orderNo(c.number) + (c.supplier ? ' from ' + c.supplier : ''), received_at: c.received_at, changed_at: c.updated_at })),
     unit_changes: units.map(u => ({ name: u.name, at: u.at })),
     old_unit_deliveries: oldUnits[0]?.n || 0,
     waste: { entries: waste[0]?.n || 0, voids: voids[0]?.n || 0 },

@@ -81,8 +81,8 @@ export function Section() {
       <DataTable
         head={['Route', 'Who', 'What']}
         rows={[
-          ['PUT /api/inventory/quotes/:id/allergens', 'Purchasing setup manage', '{ known, contains, may_contain, source }, whole (strict); known false clears to unknown'],
-          ['POST /api/ai/allergens/read', 'Purchasing setup manage + Pepper', '{ quote_id, files } (photos, PDFs; up to 4, 20 MB): services/allergenReadAi.js readSpec(), askForJson() use allergen_reader, the names as data, no ids; { allergens: { key: { level, words } }, product_name, notes, said }. Nothing saved, the file not kept'],
+          ['PUT /api/inventory/quotes/:id/allergens', 'Supplier orders setup manage', '{ known, contains, may_contain, source }, whole (strict); known false clears to unknown'],
+          ['POST /api/ai/allergens/read', 'Supplier orders setup manage + Pepper', '{ quote_id, files } (photos, PDFs; up to 4, 20 MB): services/allergenReadAi.js readSpec(), askForJson() use allergen_reader, the names as data, no ids; { allergens: { key: { level, words } }, product_name, notes, said }. Nothing saved, the file not kept'],
           ['GET /api/allergen-checks?venue_id=', 'Recipes view', 'every food dish\'s check, worked out and kept; each row\'s state (checkState()); open first, then incomplete; counts (open, incomplete, dismissed, accepted, agree, not_checkable), venues, can_decide'],
           ['GET /api/allergen-checks/dishes/:dishId', 'Recipes view', 'one dish\'s check (404 for a dish on none of the group\'s menus)'],
           ['POST /api/allergen-checks/dishes/:dishId/accept', 'Recipes manage + Menus manage', '{ fingerprint, allergens }: the allergens always named (400 without; 422 nothing when none of them differs now, so ticks left from before accept nothing). GET then PUT /api/menus/:id/allergens as the person (callApi()), the dish\'s whole levels (every tag, rule 13); the draft only, no publish; 409 changed when the fingerprint differs'],
@@ -189,8 +189,8 @@ export function Section() {
         a dish safe or free from anything). Pepper (
         <Mono>api/src/ai/tools/recipes.js</Mono>): <Mono>allergen_check</Mono> (read, Recipes view) and{' '}
         <Mono>read_product_allergens</Mono> (consequential, the card pins the reading; <Mono>modules: [&apos;purchasing_setup&apos;]</Mono>, so
-        the connector, the supplier price record and <Mono>what_can_i_do</Mono> offer it on Purchasing setup manage, what its run
-        checks; its link is <Mono>/inventory?q=</Mono> the item&apos;s name, which the Inventory page searches). In the tab,{' '}
+        the connector, the supplier price record and <Mono>what_can_i_do</Mono> offer it on Supplier orders setup manage, what its run
+        checks; its link is <Mono>/inventory?q=</Mono> the item&apos;s name, which the Items and prices page searches). In the tab,{' '}
         <Mono>CheckDetail</Mono> is keyed by the check&apos;s fingerprint, so what is ticked starts again when the check changes.
         Reports: subject{' '}
         <Mono>recipes.allergen_checks</Mono>, the allergen fields on <Mono>purchasing.prices</Mono>, starters{' '}

@@ -12,19 +12,19 @@
 //                                 ?venue_id= &status= &owed=1 &overdue=1 &at= &supplier_id=
 //   GET  /returns/:id             one return with its lines
 //   GET  /returns/:id/file        the supplier's copy: ?format=pdf | html
-//   POST /returns/:id/send        email it to the supplier, with the PDF (Purchasing approval)
-//   POST /returns/:id/mark-sent   MarkSentBody: told the supplier another way (Purchasing approval)
-//   POST /returns/:id/credit      CreditBody: their credit note came (Purchasing approval)
-//   POST /returns/:id/refuse      RefuseBody: the supplier won't credit it (Purchasing approval)
+//   POST /returns/:id/send        email it to the supplier, with the PDF (Order approval)
+//   POST /returns/:id/mark-sent   MarkSentBody: told the supplier another way (Order approval)
+//   POST /returns/:id/credit      CreditBody: their credit note came (Order approval)
+//   POST /returns/:id/refuse      RefuseBody: the supplier won't credit it (Order approval)
 //   POST /returns/:id/cancel      CancelBody: not returned after all (an open one: whoever may
-//                                 start a return; a sent one: Purchasing approval)
+//                                 start a return; a sent one: Order approval)
 //
 // Starting a return takes the stock out of the venue at once (a 'return' move
 // on the ledger, read by the stock area's loadStockMoves(); variance's returns
 // term reads the same moves). What may be done is returnActions() in
 // shared/returns.js, the same flags the page shows. The person is kept as the
 // stock documents keep them (stockPerson(): the PIN person on a shared device).
-// Money (prices, the credit expected, the amount credited) needs purchasing
+// Money (prices, the credit expected, the amount credited) needs supplier
 // prices (seesPurchasingPrices()); a credit amount is taken only from someone
 // who sees them. Every query filters tenant_id itself; every id in a URL or
 // body is checked to be the group's.
@@ -92,19 +92,19 @@ async function returnAccess(req) {
   }
 }
 
-/** Starting a return (and cancelling an open one): Purchasing Use, or Purchasing approval Manage. */
+/** Starting a return (and cancelling an open one): Purchasing Use, or Order approval Manage. */
 async function canStart(req, reply) {
   if (req.isPlatformAdmin && !req.acting) return
   if (!req.tenantId) return reply.code(400).send({ error: 'No tenant context' })
   const a = await returnAccess(req)
-  if (!a.canStart) return reply.code(403).send({ error: 'Your role can\'t return goods to a supplier: it needs Purchasing (Use) or Purchasing approval.' })
+  if (!a.canStart) return reply.code(403).send({ error: 'Your role can\'t return goods to a supplier: it needs Supplier orders (Use) or Order approval.' })
 }
 
 async function ownPo(tx, tenantId, id, { lock = false } = {}) {
   const [po] = lock
     ? await tx`SELECT id, venue_id, supplier_id, status, received_at, number FROM purchase_orders WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`
     : await tx`SELECT id, venue_id, supplier_id, status, received_at, number FROM purchase_orders WHERE id = ${id} AND tenant_id = ${tenantId}`
-  if (!po) throw httpError(404, 'Purchase order not found')
+  if (!po) throw httpError(404, 'This order isn\'t here any more')
   return po
 }
 
@@ -275,7 +275,7 @@ export default async function purchaseReturnRoutes(app) {
     const access = await returnAccess(req)
     // A price from the browser only from someone who sees purchasing prices (purchasing's rule for invoice prices).
     if (b.credit_amount != null && !access.prices) {
-      throw httpError(403, 'Your role doesn\'t see purchasing prices, so it can\'t record the amount: record the credit note\'s number, and someone who sees prices adds the amount', { code: 'prices' })
+      throw httpError(403, 'Your role doesn\'t see supplier prices, so it can\'t record the amount: record the credit note\'s number, and someone who sees prices adds the amount', { code: 'prices' })
     }
     const { by } = await stockPerson(req)
     return withTenant(req.tenantId, async tx => {
@@ -325,7 +325,7 @@ export default async function purchaseReturnRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const ret = await loadReturn(tx, req.tenantId, req.params.id, { lock: true })
       if (ret.status === 'sent' && !access.canApprove) {
-        throw httpError(403, 'This return has gone to the supplier: only someone with Purchasing approval can cancel it', { code: 'approval' })
+        throw httpError(403, 'This return has gone to the supplier: only someone with Order approval can cancel it', { code: 'approval' })
       }
       mustAllow(ret, access, 'can_cancel', 'cancelled')
       await tx`

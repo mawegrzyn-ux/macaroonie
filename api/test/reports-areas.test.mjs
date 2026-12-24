@@ -408,7 +408,7 @@ test('every starter runs for a role with only its own area, its rows and breakdo
   // The starter list offers a starter to anyone with its subject's module
   // (runsFor), at the level the subject asks for (Pepper's Activity is
   // Manage), so that is all a role may have here: a figure needing another
-  // module (purchasing money needs Purchasing setup) is left out with a note,
+  // module (purchasing money needs Supplier orders setup) is left out with a note,
   // never a refusal.
   const given = s => (s.spec.params.some(x => x.type === 'period') ? { period: { from: '2025-11-01', to: '2026-12-31' } } : {})
   for (const s of STARTERS) {
@@ -425,7 +425,7 @@ test('every starter runs for a role with only its own area, its rows and breakdo
     }
   }
 
-  // Spend by supplier without Purchasing setup: the orders, without the money
+  // Spend by supplier without Supplier orders setup: the orders, without the money
   // or the share of it, each said; the chart has nothing of its own to draw.
   const spend = STARTERS.find(x => x.key === 'purchasing_spend_by_supplier')
   const counts = await run(spend.spec, given(spend), { levels: { purchasing: 'view' } })

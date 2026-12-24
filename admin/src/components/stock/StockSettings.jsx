@@ -288,19 +288,19 @@ function Pars({ venueId, canManage }) {
   const { mine, error, save } = useVenueSettings(venueId)
   const { value, dirty, set, sending } = useEdits(mine && { par_mode: mine.par_mode ?? '' })
   return (
-    <Section title={'Pars on order lists' + (mine ? ' at ' + mine.name : '')} hint="What Fill to par on an order asks for.">
+    <Section title={'Usual amounts on orders' + (mine ? ' at ' + mine.name : '')} hint="What Fill in the usual amounts asks for on an order. An item's usual amount is its par.">
       {!value ? (error ? <ErrorNote error={error} /> : <Spinner />) : (
         <div className="space-y-4">
           <ReadOnlyFieldset disabled={!canManage}>
-            <Field label="Fill to par orders" hint={value.par_mode ? undefined : mine.counted ? 'Stock has been counted here, so now it is up to the par.' : 'Nothing has been counted here yet, so for now it is the whole par.'}>
-              <Pick value={value.par_mode} onChange={v => set({ par_mode: v })} label="Fill to par orders" data-testid="stock-par-mode" className="w-full sm:w-auto" options={[
-                { value: '', label: 'Up to the par once stock is counted here, the whole par before that' },
-                { value: 'up_to', label: 'Up to the par: less what is on hand and on order' },
-                { value: 'order', label: 'The whole par, whatever is on the shelf' },
+            <Field label="It orders" hint={value.par_mode ? undefined : mine.counted ? 'Stock has been counted here, so now it is up to the usual amount.' : 'Nothing has been counted here yet, so for now it is the whole amount.'}>
+              <Pick value={value.par_mode} onChange={v => set({ par_mode: v })} label="What Fill in the usual amounts orders" data-testid="stock-par-mode" className="w-full sm:w-auto" options={[
+                { value: '', label: 'Up to the usual amount once stock is counted here, the whole of it before that' },
+                { value: 'up_to', label: 'Up to the usual amount: less what is on hand and on order' },
+                { value: 'order', label: 'The whole usual amount, whatever is on the shelf' },
               ]} />
             </Field>
           </ReadOnlyFieldset>
-          {canManage && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ rota: rotaBody(rotaOf(mine)), par_mode: value.par_mode || null }, sending(value))} label={<span data-testid="stock-par-mode-save">Save pars</span>} />}
+          {canManage && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ rota: rotaBody(rotaOf(mine)), par_mode: value.par_mode || null }, sending(value))} label={<span data-testid="stock-par-mode-save">Save what it orders</span>} />}
         </div>
       )}
     </Section>

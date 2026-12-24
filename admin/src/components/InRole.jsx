@@ -11,6 +11,8 @@
 //
 // { owners: true }: an owner gets in whatever the role says (Logins, Roles and
 // access), so nobody can shut the page that would put it right.
+// { also: ['purchasing_approve'] }: View on one of these opens the page too
+// (Supplier orders, which somebody who only approves reaches from their tasks).
 
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -45,13 +47,14 @@ function AreaOff({ module, title, isOwner }) {
   )
 }
 
-export function inRole(module, title, Page, { owners = false } = {}) {
+export function inRole(module, title, Page, { owners = false, also = [] } = {}) {
   return function InRole(props) {
     const api = useApi()
     const perm = usePermission(module)
+    const others = also.map(m => usePermission(m))   // the same modules at every draw
     const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
     if (!perm.loaded) return null
-    if (perm.canView || (owners && perm.isOwner)) return <Page {...props} />
+    if (perm.canView || others.some(p => p.canView) || (owners && perm.isOwner)) return <Page {...props} />
     if (me?.enabled_modules && !me.enabled_modules.includes(module)) return <AreaOff module={module} title={title} isOwner={perm.isOwner} />
     return (
       <Closed title={title}>

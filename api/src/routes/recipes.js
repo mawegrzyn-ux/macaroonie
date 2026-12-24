@@ -91,7 +91,7 @@ const LineBody = z.object({
   unit:          z.string().trim().min(1).max(30),
   yield_pct:     z.number().min(1).max(100).nullable().optional(),
   note:          z.string().trim().max(500).nullable().optional(),
-}).refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Each line is an inventory item or a prep recipe')
+}).refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Each line is an item or a prep recipe')
 
 // Every field of a recipe: a save (PUT) sends them all, the ones the page
 // doesn't edit too (rule 13); a new recipe (POST) may leave some out.
@@ -138,7 +138,7 @@ const LeftOutAdd = z.object({
   sub_recipe_id: uuid.nullable().optional(),
   qty:           z.number().positive().max(10000000),
   unit:          z.string().trim().min(1).max(30),
-}).strict().refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Pick an inventory item or a prep recipe')
+}).strict().refine(l => !!l.item_id !== !!l.sub_recipe_id, 'Pick an item or a prep recipe')
 
 const DraftLine = z.object({
   item_id:       uuid.nullable().optional(),
@@ -148,7 +148,7 @@ const DraftLine = z.object({
   unit:          z.string().trim().min(1).max(30),
   yield_pct:     z.number().min(1).max(100).nullable().optional(),
   note:          z.string().trim().max(500).nullable().optional(),
-}).refine(l => [l.item_id, l.sub_recipe_id, l.new_key].filter(Boolean).length === 1, 'Each line is an inventory item or a prep recipe')
+}).refine(l => [l.item_id, l.sub_recipe_id, l.new_key].filter(Boolean).length === 1, 'Each line is an item or a prep recipe')
 const DraftRecipe = z.object({
   key:        z.string().trim().min(1).max(20),
   name:       FIELDS.name,
@@ -220,7 +220,7 @@ async function checkRecipe(tx, tenantId, id, b, all) {
   const itemIds = [...new Set(b.lines.map(l => l.item_id).filter(Boolean))]
   if (itemIds.length) {
     const found = await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND id = ANY(${itemIds}::uuid[])`
-    if (found.length !== itemIds.length) throw httpError(404, 'Inventory item not found')
+    if (found.length !== itemIds.length) throw httpError(404, 'Item not found')
   }
   for (const l of b.lines.filter(x => x.sub_recipe_id)) {
     const sub = all.get(l.sub_recipe_id)
@@ -490,7 +490,7 @@ export default async function recipeRoutes(app) {
       if (b.id && !all.has(b.id)) throw httpError(404, 'Recipe not found')
       const itemIds = [...new Set(b.lines.map(l => l.item_id).filter(Boolean))]
       const found = itemIds.length ? await tx`SELECT id FROM inv_items WHERE tenant_id = ${req.tenantId} AND id = ANY(${itemIds}::uuid[])` : []
-      if (found.length !== itemIds.length) throw httpError(404, 'Inventory item not found')
+      if (found.length !== itemIds.length) throw httpError(404, 'Item not found')
       if (b.lines.some(l => l.sub_recipe_id && !all.has(l.sub_recipe_id))) throw httpError(404, 'Recipe not found')
       const nesting = nestingProblem(b.id || null, b.lines, all, b.name)
       const id = b.id || '00000000-0000-0000-0000-000000000000'
@@ -560,7 +560,7 @@ export default async function recipeRoutes(app) {
   })
 
   // inventory.item-sizes-in-bulk: every unit recipe lines use that their item has no size for, to give
-  // each a size in one place (the own unit is saved through the Inventory page's route).
+  // each a size in one place (the own unit is saved through the Items and prices page's route).
   app.get('/missing-sizes', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => {
     const recipes = await loadRecipes(tx, req.tenantId)
     const itemIds = [...new Set([...recipes.values()].flatMap(r => r.lines.map(l => l.item_id).filter(Boolean)))]

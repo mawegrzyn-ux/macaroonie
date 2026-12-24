@@ -24,7 +24,7 @@ export function Section() {
         rows={[
           ['Owner',    'Everything, and only an owner can invite people, change roles and switch areas on or off.'],
           ['Admin',    'Changes everything except logins, roles and the Side menu (how the menu is laid out).'],
-          ['Operator', 'Runs the day: changes bookings, Cash-up, the rota, online orders, purchasing and the health and safety checks, and can see customers, venues, tables, the schedule and menus.'],
+          ['Operator', 'Runs the day: changes bookings, Cash-up, the rota, online orders, supplier orders and the health and safety checks, and can see customers, venues, tables, the schedule and menus.'],
           ['Viewer',   'Can see bookings, customers, menus, the rota and the health and safety pages. Can\'t change anything.'],
         ]}
       />

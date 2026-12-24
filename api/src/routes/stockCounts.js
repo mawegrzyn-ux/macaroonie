@@ -260,7 +260,7 @@ export default async function stockCountRoutes(app) {
       const row = await withTenant(req.tenantId, async tx => {
         const ids = [...new Set(b.lines.map(l => l.item_id))]
         const items = await loadCountItems(tx, req.tenantId, ids)
-        if (items.size !== ids.length) throw httpError(404, 'Inventory item not found')
+        if (items.size !== ids.length) throw httpError(404, 'Item not found')
         const areaIds = [...new Set(b.lines.map(l => l.area_id).filter(Boolean))]
         if (areaIds.length) {
           const got = await tx`SELECT id FROM stock_areas WHERE tenant_id = ${req.tenantId} AND venue_id = ${req.params.venueId} AND id = ANY(${areaIds}::uuid[])`
@@ -359,7 +359,7 @@ export default async function stockCountRoutes(app) {
       mustBe(c, 'draft', 'lines can\'t change')
       const items = await loadCountItems(tx, req.tenantId, [b.item_id])
       const item = items.get(b.item_id)
-      if (!item) throw httpError(404, 'Inventory item not found')
+      if (!item) throw httpError(404, 'Item not found')
       if (b.area_id) {
         const [a] = await tx`SELECT id FROM stock_areas WHERE id = ${b.area_id} AND tenant_id = ${req.tenantId} AND venue_id = ${c.venue_id}`
         if (!a) throw httpError(404, 'Storage area not found')

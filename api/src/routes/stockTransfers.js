@@ -167,7 +167,7 @@ function bodyLines(b, from) {
 /** Writes a transfer's lines, sized from the items' own units and valued at the sender's average at `at`. */
 async function writeLines(tx, tenantId, transferId, from, lines, at) {
   const items = await loadCountItems(tx, tenantId, lines.map(l => l.item_id))
-  if (items.size !== lines.length) throw httpError(404, 'Inventory item not found')
+  if (items.size !== lines.length) throw httpError(404, 'Item not found')
   const sized = lines.map(l => ({ ...l, item: items.get(l.item_id), ...inBase(items.get(l.item_id), l.qty, l.unit) }))
   // Valued at the sender's average when it is sent.
   const costs = await itemCostsAt(tx, tenantId, from, sized.map(l => l.item_id), at)

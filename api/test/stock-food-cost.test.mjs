@@ -370,7 +370,7 @@ test('Today: the dishes over their cost target (the Menu margins figure, at the 
   // A gap's path is a menu page, its tab apart (Home matches the page against the person's menu).
   assert.deepEqual(feed.gaps.filter(g => g.module !== 'food_safety').map(g => [g.module, g.path, g.tab || null]).sort(),
     [['purchasing_setup', '/inventory', null], ['recipes', '/recipes', 'fix'], ['stock', '/stock', 'settings']])
-  // Home shows them (review fixes: the levels Home filters by hold Recipes and Purchasing setup, and the
+  // Home shows them (review fixes: the levels Home filters by hold Recipes and Supplier orders setup, and the
   // paths are the menu's), to someone who manages the three, with links that open the page at the venue
   // (Inventory sits under Purchasing in the menu, so Purchasing view is needed to reach it at all).
   const stockKeys = ['setup:items_no_price', 'setup:no_stock_areas:' + soho, 'setup:top_sellers_no_recipe:' + soho]
@@ -394,10 +394,10 @@ test('Today: the dishes over their cost target (the Menu margins figure, at the 
   assert.ok(!JSON.stringify(opGaps).includes('Chicken wrap'))
   assert.deepEqual((await ok(operator.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps, [])
   // "No price" as the cost engine prices: a switched-off supplier price is none (rice's, for a moment).
-  assert.match((await ok(owner.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps.find(g => g.key === 'items_no_price').reason, /^1 inventory item used/)
+  assert.match((await ok(owner.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps.find(g => g.key === 'items_no_price').reason, /^1 item used/)
   await ok(owner.patch('/api/inventory/quotes/' + rice.quote.id, { is_active: false }))
   try {
-    assert.match((await ok(owner.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps.find(g => g.key === 'items_no_price').reason, /^2 inventory items used/)
+    assert.match((await ok(owner.get(`/api/stock/venues/${soho}/setup-gaps`))).gaps.find(g => g.key === 'items_no_price').reason, /^2 items used/)
   } finally {
     await ok(owner.patch('/api/inventory/quotes/' + rice.quote.id, { is_active: true }))
   }

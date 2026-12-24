@@ -43,7 +43,7 @@ const KIND_WORDS = {
   device_offline: 'till device offline', sold_out: 'sold out dish', rota_not_ready: 'rota next week',
 }
 const stem = w => { const s = SAME[w] || w; return s.length > 3 && s.endsWith('s') && !s.endsWith('ss') ? s.slice(0, -1) : s }
-const wordsOf = text => String(text ?? '').toLowerCase().replace(/cash-up/g, 'cash up').split(/[^a-z0-9]+/).filter(w => w && !STOP.has(w)).map(stem)
+const wordsOf = text => String(text ?? '').toLowerCase().replace(/cash-up/g, 'cash up').replace(/\bpo-?0*(\d)/g, 'order $1').split(/[^a-z0-9]+/).filter(w => w && !STOP.has(w)).map(stem)
 
 /**
  * The feed's tasks the words name: every word of `text` in the task's title,

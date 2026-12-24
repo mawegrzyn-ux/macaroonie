@@ -296,14 +296,14 @@ function rollUp(entries, venueId, ctx, venueName) {
     const item = get(ctx.items, e.item_id)
     const line = { item_id: e.item_id, item: item?.name || 'An item that is gone', via: e.via, option: e.option }
     if (!item) {
-      gaps.push({ ...line, reason: 'item_gone', text: 'An ingredient of ' + (e.via[0] || 'the recipe') + ' is no longer an inventory item', fix: 'Take the line out of the recipe, or pick what it should be.' })
+      gaps.push({ ...line, reason: 'item_gone', text: 'An ingredient of ' + (e.via[0] || 'the recipe') + ' is no longer on Items and prices', fix: 'Take the line out of the recipe, or pick what it should be.' })
       continue
     }
     const p = productAt(e.item_id, venueId, ctx)
     // The product the venue orders and (phase 8b) what a delivery brought instead lately: both may be in the kitchen.
     const products = []
     if (p.quote) products.push({ quote: p.quote, allergens: p.allergens, sub: null })
-    else gaps.push(gapAt({ ...line, reason: 'no_product', fix: 'Add a supplier price for ' + item.name + ' with its allergens on the Inventory page.' }, venues))
+    else gaps.push(gapAt({ ...line, reason: 'no_product', fix: 'Add a supplier price for ' + item.name + ' with its allergens on the Items and prices page.' }, venues))
     for (const s of substitutesAt(e.item_id, venueId, ctx)) {
       if (s.known && s.quote) {
         if (!p.quote || s.quote.id !== p.quote.id) products.push({ quote: s.quote, allergens: quoteAllergens(s.quote), sub: s })
@@ -322,7 +322,7 @@ function rollUp(entries, venueId, ctx, venueName) {
         ...(pr.sub ? { substitute: { day: pr.sub.day ?? null } } : {}),
       }
       if (!pr.allergens.known) {
-        gaps.push(gapAt({ ...line, ...product, reason: 'unknown', fix: 'Add the allergens of ' + (product.supplier ? product.supplier + '\'s ' : '') + product.product + ' on the Inventory page (from its spec sheet).' }, venues))
+        gaps.push(gapAt({ ...line, ...product, reason: 'unknown', fix: 'Add the allergens of ' + (product.supplier ? product.supplier + '\'s ' : '') + product.product + ' on the Items and prices page (from its spec sheet).' }, venues))
         continue
       }
       for (const [key, lvl] of Object.entries(pr.allergens.levels)) {
@@ -812,7 +812,7 @@ export const CHANGE_KINDS = {
   recipe: 'A recipe changed',
   link: 'Which recipe a dish uses changed',
   option_rule: 'An option\'s rule changed',
-  item: 'An inventory item changed',
+  item: 'An item changed',
   supplier: 'A supplier switched off or on, or deleted',
   // inventory.allergen-hooks-more: a menu saved (a dish added, its options or its declaration
   // changed: the Menus page, the allergen matrix, Pepper's menu tools) and a new venue.
@@ -860,7 +860,7 @@ export function changeWords(change = {}) {
     case 'recipe': return recipes ? recipes + ' changed' : 'A recipe changed'
     case 'link': return 'Which recipe ' + (change.dishes?.length ? few(change.dishes) : 'a dish') + ' uses changed'
     case 'option_rule': return (change.options?.length ? few(change.options) + ': ' : '') + 'an option\'s rule changed'
-    case 'item': return (items || 'An inventory item') + ' changed'
+    case 'item': return (items || 'An item') + ' changed'
     case 'supplier': return (change.supplier || 'A supplier') + (change.deleted ? ' deleted, with its prices' : ' switched ' + (change.on ? 'on' : 'off'))
     case 'venue': return (change.venues?.length ? few(change.venues) : 'A venue') + ' added'
     case 'menu': return 'A menu saved'

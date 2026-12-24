@@ -188,7 +188,7 @@ test('one that hasn\'t gone after a few minutes says so, on the order, the list 
   assert.deepEqual([(await po(p.id)).email.status, await listed()], ['late', 'late'])
   // Today lists the ten soonest: this one is made the soonest.
   await sql`UPDATE purchase_orders SET delivery_date = ${day(0)}::date WHERE id = ${p.id}`
-  assert.match((await today())?.detail || '', /its email hasn't gone yet/)
+  assert.match((await today())?.detail || '', /Its email hasn't gone yet/)
   await ok(owner.post(`/api/purchasing/pos/${p.id}/mark-sent`, { via: 'phone' }))
   mails = []
   await sendPoEmails(ids.a)
@@ -384,7 +384,7 @@ test('people told: an approver when asked, the person who asked when it is place
   } finally { Object.assign(pushSenders, was) }
 })
 
-test('files: no prices without Purchasing setup view, on every kind; the supplier\'s emailed copy keeps them', async () => {
+test('files: no prices without Supplier orders setup view, on every kind; the supplier\'s emailed copy keeps them', async () => {
   mails = []
   const p = await placed([[chicken, brakes, 2]], day(20))
   const file = async (who, format) => {

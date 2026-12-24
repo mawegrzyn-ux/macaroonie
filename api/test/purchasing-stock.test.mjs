@@ -2,7 +2,7 @@
 // Checked here:
 //   - marking it (date, note, who and when) and back in stock (all four
 //     cleared); the date comes back as YYYY-MM-DD everywhere: the
-//     Inventory page's item, the order (its line's price and the other
+//     Items and prices page's item, the order (its line's price and the other
 //     prices), the catalogue pickers and a purchase order's lines;
 //   - nothing moves: a line on the price stays on it, the usual price
 //     stays the usual one, and placing still makes the purchase order on
@@ -90,7 +90,7 @@ test('marking a price out of stock, and back in stock', async () => {
   const [row] = await sql`SELECT out_of_stock_until::text AS until, out_of_stock_note AS note, updated_at FROM inv_quotes WHERE id = ${thighBrakes.id}`
   assert.deepEqual([row.until, row.note], [back, 'Depot short'])
 
-  // On the Inventory page's item, as a date.
+  // On the Items and prices page's item, as a date.
   const item = await ok(owner.get(`/api/inventory/items/${thigh.id}`))
   const q = item.quotes.find(x => x.id === thighBrakes.id)
   assert.deepEqual([q.out_of_stock_until, q.out_of_stock_note, q.out_of_stock_by], [back, 'Depot short', A.owner + '@test.local'])

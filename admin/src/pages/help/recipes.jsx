@@ -40,10 +40,10 @@ export function Section() {
       </P>
       <H3>What goes into a recipe</H3>
       <P>
-        Open a recipe and type in the box under <strong>Ingredients</strong> to add an inventory
-        item or a prep recipe. Give each one how much and in which unit: the standard units for what it is
+        Open a recipe and type in the box under <strong>Ingredients</strong> to add an item from
+        Items and prices or a prep recipe. Give each one how much and in which unit: the standard units for what it is
         (g or kg, ml, cl or l, each), or one of the item&apos;s own units, such as a slice of cheese or a portion
-        of chips (set on the Inventory page, see below). Tap the arrow at the end of an ingredient for a note (diced, to garnish) and
+        of chips (set on the Items and prices page, see below). Tap the arrow at the end of an ingredient for a note (diced, to garnish) and
         for how much of it is <strong>usable</strong>, when this recipe trims it harder than usual. Drag the grip on the left to
         change the order. While you change the ingredients the cost follows straight away, marked{' '}
         <strong>with your changes</strong>; nothing is kept until you press <strong>Save</strong> under them. Leaving with
@@ -94,7 +94,7 @@ export function Section() {
       <P>
         A line that can&apos;t be costed is left out of the cost, marked in yellow and listed under What it costs with how to fix it, so a
         cost is never a confident wrong number. The usual reasons: an item with <strong>no supplier
-        price</strong> (add one on the Inventory page), an item with <strong>no size for a unit</strong>{' '}
+        price</strong> (add one on the Items and prices page), an item with <strong>no size for a unit</strong>{' '}
         (&ldquo;Cheddar has no size for a tbsp&rdquo;: give Cheddar a tbsp among its units, or use grams), a prep
         recipe with nothing in it or that doesn&apos;t say what it makes, or, on Last paid and Average paid,
         something never booked in at that venue (or sent to it from another venue).
@@ -103,21 +103,21 @@ export function Section() {
         were booked in each, before it was counted in g&quot;) so you know to cost it at the standard price until the next delivery. The list over the recipes shows
         only the <strong>Fully costed</strong>, <strong>Partly costed</strong> or <strong>Not costed</strong> ones, with how many there are of each.
       </P>
-      <H3>Units, yield and energy on inventory items</H3>
+      <H3>Units, yield and energy of an item</H3>
       <P>
-        On the <strong>Inventory</strong> page, an item&apos;s drawer has a <strong>Units, yield and energy</strong> card:
+        On the <strong>Items and prices</strong> page, an open item has a <strong>Units and yield</strong> part:
         its yield (what is left after trimming: an onion about 88%), the unit recipes usually use it in and the
         unit it is usually counted in, and its own units, each as so much of what it is counted in (1 slice = 20
         g, 1 each = 150 g for an item kept in grams, 1 tbsp = 15 ml). A unit a recipe uses can&apos;t be deleted
         (the page names the recipes); renaming it renames it in those recipes too. Changing units needs
-        Purchasing setup.
+        Supplier orders setup.
       </P>
       <P>
         On <strong>What to fix</strong> (at the top of the Recipes page, see below), <strong>Units without a size</strong> lists every unit a recipe gives an item in that
         the item has no size for (&quot;Garlic: clove&quot;, a goods dish&apos;s 1 each of an item kept in grams), with the
         recipes using it. Fill in how much one is (1 clove = 5 g) and <strong>Save</strong>: it becomes the item&apos;s own
-        unit, and every recipe using it is costed. Many items&apos; yields and energy can also be put in at once with the
-        inventory import&apos;s <strong>Yield %</strong> and <strong>Energy kcal</strong> columns (per 100 g or 100 ml, or each
+        unit, and every recipe using it is costed. Many items&apos; yields and energy can also be put in at once: the
+        import on Items and prices has the columns <strong>Yield %</strong> and <strong>Energy kcal</strong> (per 100 g or 100 ml, or each
         for an item counted in each); a blank cell leaves an item as it is.
       </P>
       <H3>Who can do what</H3>
@@ -130,7 +130,7 @@ export function Section() {
       />
       <P>
         Owners and admins have both; operators read recipes without costs; viewers have neither. Supplier names
-        and pack prices in the explanation also need Purchasing setup.
+        and pack prices in the explanation also need Supplier orders setup.
       </P>
       <H3>Linking dishes to their recipes</H3>
       <P>
@@ -300,14 +300,14 @@ export function Section() {
         Pepper read the recipes you already have, in three steps: give it your recipes, check what it read, add them. It takes photos of recipe cards (on a phone or tablet,{' '}
         <strong>Take a photo</strong>), a PDF, a spreadsheet (Excel or CSV) or text pasted in. One file can hold
         many recipes, and a workbook is read sheet by sheet. A Word file (.docx) is read too; a photo from an iPhone
-        (HEIC) is turned into a JPEG where your browser can read it, else save it as a JPEG first. Pepper writes out each recipe with its lines and matches each line to your inventory items
+        (HEIC) is turned into a JPEG where your browser can read it, else save it as a JPEG first. Pepper writes out each recipe with its lines and matches each line to your items
         and prep recipes, then you check everything before anything is made.
       </P>
       <P>
         When you check it, each line shows what it was matched to, with the words that were read under it. A line found by Pepper, by the
         item&apos;s code or by its name just says so; one marked <strong>Suggested</strong> waits for you to tap <strong>Use</strong> if it is
         right, and one marked <strong>Not found</strong> matches nothing. For a line not found, <strong>Pick one</strong> from your items
-        and prep recipes, or <strong>Add to the inventory</strong> (people with Purchasing setup access; others
+        and prep recipes, or <strong>Add to Items and prices</strong> (people with Supplier orders setup access; others
         are told to ask). Fix a quantity or unit, <strong>Leave out</strong> a line, or untick a recipe you don&apos;t
         want. A recipe that uses another one read from the same file (a burger and its sauce) is linked to it.
         <strong> Add 3 draft recipes</strong> (the button counts the ticked ones) saves them all at once. Going
@@ -324,7 +324,7 @@ export function Section() {
       <P>
         Open such a draft and <strong>Read but not matched</strong> lists those lines, each with what it
         is most likely (&quot;Add 20 g Garlic&quot;): one tap adds it as an ingredient and takes it out of the notes. A line
-        with no quantity, or nothing in the inventory like it, is added under Ingredients by hand.
+        with no quantity, or nothing on Items and prices like it, is added under Ingredients by hand.
       </P>
       <H3>A recipe for a dish</H3>
       <P>
@@ -350,7 +350,7 @@ export function Section() {
       </P>
       <H3>A typical yield</H3>
       <P>
-        In an inventory item&apos;s <strong>Units, yield and energy</strong> card, <strong>Suggest a typical yield</strong> asks
+        In an open item&apos;s <strong>Units and yield</strong>, <strong>Suggest a typical yield</strong> asks
         Pepper what is usually usable of it once trimmed (a whole salmon about 55 to 60%). It is only a
         suggestion: tap <strong>Use</strong> to put it in the yield, then <strong>Save</strong>. The card then says the
         yield is Pepper&apos;s suggestion, not weighed here, until someone types their own figure. Weighing one before

@@ -99,8 +99,8 @@ export function Section() {
           ['Fridge and freezer temperatures', 'One reading per fridge or freezer per check time, inside its limits.'],
           ['Hot and cold hold checks', 'One reading per hold station per hold check time, inside its limits.'],
           ['Cooking checks', 'Each cooking session gets its required number of checks, with dishes picked at random from your published menus, all at 75°C or above.'],
-          ['Past orders to suppliers', 'One per supplier per delivery day (the venue\'s own delivery days if set) for the items on the venue\'s order lists, most of them, at quantities around the pars.'],
-          ['Delivery checks', 'Books in every received purchase order in the range without a check: the supplier, the items that arrived, and the chilled / frozen temperatures by each item\'s storage (chilled 1-5°C, frozen -22 to -18°C).'],
+          ['Past orders to suppliers', 'One per supplier per delivery day (the venue\'s own delivery days if set) for the items on the venue\'s order lists, most of them, around their usual amounts.'],
+          ['Delivery checks', 'Fills in the check of every delivery booked in, in the range, that has none: the supplier, the items that arrived, and the chilled / frozen temperatures by each item\'s storage (chilled 1-5°C, frozen -22 to -18°C).'],
           ['Checklists and audits', 'Daily, weekly and monthly checklists (the monthly audit included) marked complete with every task ticked. Pick which checklists to include. One that someone had already started is completed and ticked off too.'],
         ]}
       />

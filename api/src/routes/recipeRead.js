@@ -20,7 +20,7 @@
 //                 ingredient (the item drawer's Suggest): { yield_pct, low,
 //                 high, words, sure }. Nothing is saved: the person saves the
 //                 yield with the card's own Save.
-//                                       Purchasing setup or Recipes manage + Pepper
+//                                       Supplier orders setup or Recipes manage + Pepper
 //
 // Files: photos up to 5 MB each, PDFs and spreadsheets up to 10 MB (checked
 // from their first bytes, a CSV by its name), up to 10 files and 20 MB
@@ -175,7 +175,7 @@ export default async function recipeReadRoutes(app) {
     if (body.item_id) {
       const [item] = await withTenant(req.tenantId, tx => tx`
         SELECT name, base_unit FROM inv_items WHERE id = ${body.item_id} AND tenant_id = ${req.tenantId}`)
-      if (!item) throw httpError(404, 'Inventory item not found')
+      if (!item) throw httpError(404, 'Item not found')
       name = item.name
       baseUnit = item.base_unit
     }

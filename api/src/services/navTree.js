@@ -98,7 +98,7 @@ export async function navTreeFor(req) {
 /**
  * The links the caller may open that their menu leaves out only because a page
  * they sit under is hidden from them (Inventory under Purchasing, for someone
- * who manages Purchasing setup and has no Purchasing view): navLinksOf()'s
+ * who manages Supplier orders setup and has no Purchasing view): navLinksOf()'s
  * shape. The menu itself is left as it is; Home's set-up gaps point there.
  */
 export async function strandedLinksFor(req) {

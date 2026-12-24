@@ -217,7 +217,7 @@ export function Section() {
           ['list_suppliers', 'setup view', 'GET /suppliers, /suppliers/:id', 'One supplier: venue settings and up to 150 products'],
           ['order_lists', 'either view (a list\'s items: setup view)', 'GET /purchasing/lists, /lists/:id', 'Pars shown in packs of the company-choice quote'],
           ['order_form', 'either view', 'GET /orders?status=draft, GET /orders/:id, POST /orders', 'Opens the venue\'s draft for the list (named, the venue\'s only list, or without_list); makes an empty draft only with purchasing use or more (requireRead()\'s canOrder), like opening the list on the page. Each supplier says its next delivery day and deadline, how orders go, the delivery slot (slotText()), delivery phone and driver instructions for the venue, whether marking sent needs their reference, open_orders (the venue\'s open purchase orders from them, from loadOrder()\'s open_pos) and quick_order (quickOrder() of its lines at fitQty()); items carry supplier_code, and out_of_stock when their price is out of stock for the supplier\'s next delivery (other_choices say so too). Not a confirm tool'],
-          ['purchase_orders', 'either view', 'GET /pos, /pos/:id', 'po = PO-00012, 12 or an id (resolved with a tenant filter); status open = to_send,sent; supplier_ref searches the supplier\'s reference (q on GET /pos, part of it is enough); late: true lists only purchase orders running late (lateOrders(): still to send once deadlinePassed() for their day at the venue\'s time, or sent and not booked in after their delivery day, as Today flags them). product_code lists POs with that supplier code on a line (q on GET /pos). Rows carry supplier_ref; one PO in full adds its delivery slot and phone, lines\' supplier_code, quick_order and not_in_quick_order (lines without a code). Also a day_briefing part (orders_running_late)'],
+          ['purchase_orders', 'either view', 'GET /pos, /pos/:id', 'po = order 12, PO-00012, 12 or an id (resolved with a tenant filter); answers and cards say Order 12; status open = to_send,sent; supplier_ref searches the supplier\'s reference (q on GET /pos, part of it is enough); late: true lists only purchase orders running late (lateOrders(): still to send once deadlinePassed() for their day at the venue\'s time, or sent and not booked in after their delivery day, as Today flags them). product_code lists POs with that supplier code on a line (q on GET /pos). Rows carry supplier_ref; one PO in full adds its delivery slot and phone, lines\' supplier_code, quick_order and not_in_quick_order (lines without a code). Also a day_briefing part (orders_running_late)'],
           ['add_inventory_item', 'setup manage', 'POST /categories, /items, /items/:id/quotes', 'Up to 5 prices; base unit from counted_in or the first pack unit; unknown category is made, unknown supplier refused'],
           ['update_inventory_item', 'setup manage', 'PATCH /items/:id', 'Only changed fields are sent; counted_in refused while it has quotes'],
           ['add_supplier_price / update_supplier_price', 'setup manage', 'POST /items/:id/quotes, PATCH /quotes/:id, PUT /quotes/:id/venue-prices', 'A price is item + supplier (+ which: supplier code or pack words); a same-pack duplicate is refused; 20% or bigger price changes warn on the card'],
@@ -244,7 +244,7 @@ export function Section() {
         ]}
       />
       <P>
-        Quantities on orders are packs of the chosen quote, as on the Purchasing page. Both
+        Quantities on orders are packs of the chosen quote, as on the Supplier orders page. Both
         chat (each tool&apos;s <Mono>activity</Mono>) and Activity (<Mono>ACTION_LABELS</Mono> in{' '}
         <Mono>shared/pepperActions.js</Mono>, <Mono>changeDetail()</Mono> in{' '}
         <Mono>AiAssistant.jsx</Mono>) label the new tools. The
@@ -853,7 +853,7 @@ export function Section() {
           ['POST /api/ai/themes', 'The theme maker: { target, prompt, image, palette, current, like, count } -> { kits, notes }. ai_assistant view + Manage on the target\'s page; counts like a chat. See Website CMS -> Theme maker.'],
           ['POST /api/ai/menus/read', 'Photos or a PDF of a menu (multipart, up to 10 files) -> { menu, notes } to review; nothing saved. Menus manage + ai_assistant view; counts like a chat. See Menus -> Reading a menu from files.'],
           ['POST /api/ai/menus/import', 'The reviewed menu -> an unpublished menu through createMenuFromSections() (Pepper\'s create_menu plan, up to 600 dishes). Menus manage.'],
-          ['POST /api/ai/invoices/read', 'A supplier invoice while booking a delivery in: { po_id, files } -> { invoice, catalogue }; the files and reading kept in purchase_invoices. A delivery without an order sends { venue_id, supplier_id } instead of po_id (migration 238). Purchasing or Purchasing approval manage + ai_assistant view. See Purchasing -> Invoices on receiving.'],
+          ['POST /api/ai/invoices/read', 'A supplier invoice while booking a delivery in: { po_id, files } -> { invoice, catalogue }; the files and reading kept in purchase_invoices. A delivery without an order sends { venue_id, supplier_id } instead of po_id (migration 238). Purchasing or Order approval manage + ai_assistant view. See Purchasing -> Invoices on receiving.'],
           ['POST /api/ai/receipts/read', 'A petty cash receipt: { venue_id, file } -> { merchant, description, date, amount, vat_amount, paid_by_card, category_id, notes }; nothing saved. Cash-up manage + ai_assistant view (services/receiptReadAi.js). See Cash-up.'],
           ['POST /api/ai/store-openings/wizard, /:id/describe', 'The venue setup wizard: a draft without Pepper; Pepper filling the steps from a description. See New locations.'],
           ['GET/DELETE /api/ai/conversations[/:id], POST /api/ai/chat', 'The caller\'s own chats (user_sub); the list and a chat carry closed (erased, read only), a chat also running (a turn or card holds it). chat { conversation_id?, message, attachments?, page? } returns the whole conversation as display items plus stop_reason and notice; with Accept: text/event-stream it streams (see Streaming above). conversation_id null = a new chat\'s only message was refused and the chat removed. 409 while another turn or a card holds the chat, or when it is closed.'],
@@ -1239,10 +1239,10 @@ export function Section() {
         <Mono>GET /api/ai/review</Mono> (<Mono>routes/ai.js</Mono>; anyone signed in, each part on its own module,{' '}
         <Mono>?count=1</Mono> for Home): the person&apos;s own pending, undecided, unexpired cards in open staff chats
         (<Mono>kind: &apos;card&apos;</Mono> with class, word, before and after, <Mono>together</Mono> = class
-        reversible); with Purchasing approval Manage, supplier orders <Mono>status=requested</Mono> read through{' '}
+        reversible); with Order approval Manage, supplier orders <Mono>status=requested</Mono> read through{' '}
         <Mono>/api/purchasing/orders</Mono> (open <Mono>/purchasing?order=</Mono>, send back through{' '}
         <Mono>POST /api/purchasing/orders/:id/return</Mono> with a note); and invoices read and not applied through{' '}
-        <Mono>GET /api/purchasing/invoices/waiting</Mono> (Purchasing or Purchasing approval Manage;{' '}
+        <Mono>GET /api/purchasing/invoices/waiting</Mono> (Supplier orders or Order approval Manage;{' '}
         <Mono>purchase_invoices</Mono> with no <Mono>applied_at</Mono>, read in the last 14 days, the order still{' '}
         to_send or sent; no prices). Parts left out are named in <Mono>not_included</Mono>. Price lists and menus
         read from a photo aren&apos;t kept as drafts, so they aren&apos;t listed. The page:{' '}
@@ -1354,8 +1354,8 @@ export function Section() {
         record today (<Mono>log_waste</Mono>, <Mono>add_hs_action</Mono>, never its due date), what to offer by
         tool (<Mono>receive_delivery</Mono> against its order, <Mono>log_delivery</Mono> without one,{' '}
         <Mono>add_expense</Mono>, <Mono>import_price_list</Mono>, <Mono>add_hs_action</Mono>,{' '}
-        <Mono>log_waste</Mono>), that an invoice can&apos;t be booked from the chat (it offers Purchasing,
-        whose Book in delivery reads it), that a delivery&apos;s checks and every temperature come only from the
+        <Mono>log_waste</Mono>), that an invoice can&apos;t be booked from the chat (it offers Supplier orders,
+        whose Book it in reads it), that a delivery&apos;s checks and every temperature come only from the
         person&apos;s words, never from a picture or a file, and to say when a card&apos;s record won&apos;t keep the
         photo. The measured-value rule is the prompt&apos;s only: <Mono>checkValues()</Mono> guards{' '}
         <Mono>open_form</Mono> alone, the logging tools and <Mono>receive_delivery</Mono> take a temperature
@@ -1368,7 +1368,7 @@ export function Section() {
       <P>
         <Mono>GET /api/ai/venue-words?venue_id=</Mono> (no table): the venue&apos;s fridge and hold station names
         (Food safety View), dishes of the group&apos;s published menus for that venue or none (Menus View), staff first
-        names (Staff or Rota View) and suppliers, the venue&apos;s first (Purchasing or its set-up View), through{' '}
+        names (Staff or Rota View) and suppliers, the venue&apos;s first (Supplier orders or its set-up View), through{' '}
         <Mono>venueWordList()</Mono> (<Mono>shared/venueWords.js</Mono>: each once, at most <Mono>MAX_WORDS</Mono>{' '}
         300); without a venue, every venue&apos;s. <Mono>snapToWords(text, words)</Mono> after the recogniser: a
         window of the heard words (the word&apos;s own length, one more, one fewer) within{' '}
@@ -1420,7 +1420,8 @@ export function Section() {
         <Mono>PLAIN_FORMS</Mono>, <Mono>plainFields()</Mono>): <Mono>schema</Mono> (the zod object the route
         validates with, exported from the route: <Mono>SupplierBody</Mono>, <Mono>StaffBody</Mono>,{' '}
         <Mono>ExpenseBody</Mono>, <Mono>ExceptionBody</Mono>), <Mono>save</Mono>, <Mono>fields</Mono> (label,
-        help, examples, kind, choices, options, when, start), <Mono>from</Mono>, <Mono>leave</Mono> (every schema
+        help, examples, kind, choices, options, when, start, list and none: a time or a number picked from a list, as New
+        supplier&apos;s order by), <Mono>from</Mono>, <Mono>leave</Mono> (every schema
         field is drawn, given or left out with why, or start-up stops), <Mono>attach</Mono>,{' '}
         <Mono>saved</Mono>. <Mono>forms/plain.js</Mono>: <Mono>fieldList()</Mono> (zod unwrapped: text, email,
         tel, url, textarea, number, int, money, bool, choice, date, time; a uuid picks from the group&apos;s list,
@@ -1468,8 +1469,8 @@ export function Section() {
           ['Report catalogue', 'tenantCatalogue(tenantId) / customCatalogue() (reports/catalogue/index.js): the object\'s subject cloned with cf_<key> fields (fieldSql(), pii on customers and staff); reportPerson() reads it per request (p.catalogue, ctx.catalogue), catalogueView(levels, catalogue) shows it, compileReport() reads env.catalogue for the call (synchronous, put back in finally); a run without one reads it (withCatalogue() in run.js). CATALOGUE itself never changes.'],
           ['Pepper', 'CustomIn and customPlan() (tools/util.js): add_supplier, update_supplier, add_inventory_item, update_inventory_item, add_staff_member, update_staff_member and update_customer take custom by label; open_form takes values.custom for supplier and staff_member; customer_details shows own_fields; what_can_i_do lists own_fields.'],
           ['Pepper\'s instructions (step 9e)', 'ownFieldsFor(req) / ownFieldsText() (ai/prompts.js): the labels, types, choices and required per object the person can view (CUSTOM_OBJECTS[key].module), clipped (60 a label, 10 choices, 1500 in all), labelled as the group\'s data; appended by staffInstructions({ ownFields }) to a new chat\'s stored system prompt (routes/ai.js) and the staff connector\'s instructions (routes/mcp.js). Never in tool descriptions (shared by every group). A field added mid-chat shows from the next chat.'],
-          ['New item and imports (step 9d)', 'CustomFieldInputs and newRowCustom() (components/forms/CustomFields.jsx) draw them on the Inventory page\'s New item (always sends custom, so a required one is required: customValues({ create })). importColumns() / importValues() (shared/customFields.js): a heading equal to a label (any case, spaces squeezed); blank cells leave a field; a bad value goes to the result\'s notes and is left out; required ones never refuse an import, new rows without them are counted in required_missing. POST /api/inventory/import (headings the template doesn\'t know) and POST /api/customers/import (each row\'s custom: { heading: value }; the page sends columns after the fifth).'],
-          ['Admin', 'components/forms/CustomFields.jsx: CustomFieldSettings (Settings, lazy), CustomFieldsCard (Suppliers, Inventory, Customers, Staff), useCustomFields().'],
+          ['New item and imports (step 9d)', 'CustomFieldInputs and newRowCustom() (components/forms/CustomFields.jsx) draw them on the Items and prices page\'s New item (always sends custom, so a required one is required: customValues({ create })). importColumns() / importValues() (shared/customFields.js): a heading equal to a label (any case, spaces squeezed); blank cells leave a field; a bad value goes to the result\'s notes and is left out; required ones never refuse an import, new rows without them are counted in required_missing. POST /api/inventory/import (headings the template doesn\'t know) and POST /api/customers/import (each row\'s custom: { heading: value }; the page sends columns after the fifth).'],
+          ['Admin', 'components/forms/CustomFields.jsx: CustomFieldSettings (Settings, lazy), CustomFieldsCard (Suppliers, Items and prices, Customers, Staff), useCustomFields().'],
         ]}
       />
       <P>

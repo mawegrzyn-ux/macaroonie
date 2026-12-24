@@ -275,7 +275,7 @@ export function Section() {
         <Mono>EntriesEditor</Mono>, <Mono>QtyUnit</Mono>, <Mono>ItemFinder</Mono> and <Mono>HowItWorks</Mono>. Phone:{' '}
         <Mono>pages/mobile/MobileStockCount.jsx</Mono>{' '}
         and the Stock count tile (<Mono>mobile/registry.js</Mono>, areas <Mono>stock</Mono>);{' '}
-        <Mono>pages/mobile/MobileStockWaste.jsx</Mono> and its Waste tile (phase 4b). The Inventory page&apos;s{' '}
+        <Mono>pages/mobile/MobileStockWaste.jsx</Mono> and its Waste tile (phase 4b). The Items and prices page&apos;s{' '}
         <Mono>?tab=stock</Mono> links to <Mono>/stock</Mono>. Test ids: <Mono>stock-row</Mono>,{' '}
         <Mono>stock-count-line</Mono>, <Mono>stock-entry-qty</Mono>, <Mono>stock-count-submit</Mono>,{' '}
         <Mono>stock-count-zero-all</Mono>, <Mono>stock-count-unsaved</Mono>, <Mono>stock-count-refused</Mono>, <Mono>stock-count-approve</Mono>, <Mono>stock-review-row</Mono>,{' '}
@@ -542,7 +542,7 @@ export function Section() {
         till reports view; with no <Mono>start</Mono>, both are this week by <Mono>venueWeek()</Mono>), <Mono>GET /venues/:venueId/cost-targets</Mono> (Costing view), <Mono>GET /overview</Mono>{' '}
         (Stock view; food cost with <Mono>sees_sales</Mono>). <Mono>GET /venues/:venueId/variance?period=latest</Mono>{' '}
         is the newest stored period. <Mono>GET /venues/:venueId/setup-gaps</Mono> (any signed-in person: only the gaps
-        whose module they manage, Stock, Recipes or Purchasing setup) is read by the Today feed for whoever manages one
+        whose module they manage, Stock, Recipes or Supplier orders setup) is read by the Today feed for whoever manages one
         of them (<Mono>STOCK_GAP_MODULES</Mono> in <Mono>services/opsToday.js</Mono>), whatever their Stock level, into
         the feed&apos;s <Mono>gaps</Mono>; Home asks for those modules&apos; levels (<Mono>HOME_MODULES</Mono>) and
         matches each gap&apos;s bare path (<Mono>/stock</Mono> with tab <Mono>settings</Mono>, <Mono>/recipes</Mono>,{' '}
@@ -626,9 +626,9 @@ export function Section() {
         module; no prices; <Mono>delivery_date</Mono> before today 422), <Mono>GET /forecast-settings</Mono> (Stock view),{' '}
         <Mono>PUT /forecast-settings</Mono> <Mono>{'{ buffer_pct }'}</Mono> (Stock manage, whole, 0 to 200). The order
         form&apos;s <Mono>POST /api/purchasing/orders/:id/suggest</Mono> is purchasing&apos;s, on the same{' '}
-        <Mono>suggestFor()</Mono> (see Purchasing). Migration 319: <Mono>stock_settings.buffer_pct</Mono> (default 10;{' '}
+        <Mono>suggestFor()</Mono> (see Supplier orders). Migration 319: <Mono>stock_settings.buffer_pct</Mono> (default 10;{' '}
         <Mono>loadStockSettings()</Mono> gives it). Migration 407: every suggestion kept in{' '}
-        <Mono>supply_order_suggestions</Mono> (see Purchasing; migration 320&apos;s columns moved there).
+        <Mono>supply_order_suggestions</Mono> (see Supplier orders; migration 320&apos;s columns moved there).
       </P>
       <P>
         Admin: the Stock page&apos;s Settings, Limits and orders, <Mono>Buffer</Mono>{' '}
@@ -650,7 +650,7 @@ export function Section() {
       </P>
       <H3>Returns to the supplier on the ledger (phase 9b, migration 321)</H3>
       <P>
-        Purchasing&apos;s returns (<Mono>purchase_returns</Mono>, <Mono>purchase_return_lines</Mono>; see Purchasing,
+        Purchasing&apos;s returns (<Mono>purchase_returns</Mono>, <Mono>purchase_return_lines</Mono>; see Supplier orders,
         Returns and credit notes) are a move source: <Mono>returnMoves</Mono> in <Mono>MOVE_SOURCES</Mono> reads every
         line of a return not cancelled, in the item&apos;s base unit as it is now (as deliveries), as kind{' '}
         <Mono>return</Mono> (<Mono>MOVE_KINDS.return</Mono>, label Returned to the supplier) at the return&apos;s{' '}
@@ -664,7 +664,7 @@ export function Section() {
         <Mono>returns_value</Mono>, money the variance routes strip without Costing view) is minus the return moves in
         (opening, closing], so a closing count that finds what the ledger expected leaves nothing unexplained; an item
         whose only move is a return isn&apos;t quiet; <Mono>itemFacts()</Mono> counts the returns behind it and{' '}
-        <Mono>explainVariance()</Mono> lists <Mono>returned</Mono> evidence (fix: the Purchasing page&apos;s Returns tab).
+        <Mono>explainVariance()</Mono> lists <Mono>returned</Mono> evidence (fix: the Supplier orders page&apos;s Returns tab).
         A cancelled return&apos;s moves disappear (none dated at the cancelling: the goods never left). The work{' '}
         <Mono>stock_variance</Mono> and the subject <Mono>stock.variance</Mono> carry <Mono>returns</Mono>. Tests{' '}
         <Mono>shared/test/returns.test.mjs</Mono>, <Mono>api/test/purchasing-returns.test.mjs</Mono>.

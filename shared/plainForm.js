@@ -4,7 +4,8 @@
 // draws what they say. The field list comes from the API (GET /api/forms/:key,
 // derived from the route's own schema by api/src/forms/plain.js):
 //   [{ key, label, help?, examples?, type, required, min?, max?, maxLength?,
-//      choices?, options?, when?, default?, in?, name? }]
+//      choices?, options?, none?, when?, default?, in?, name? }]
+// (`choices` on a time or a number: picked from that list, sent as what it is)
 // (`in` and `name`: the group's own fields, sent nested under body[in][name])
 //
 //   layoutOf(fields, values)   what is drawn, in order: [{ key, control,
@@ -35,6 +36,7 @@ export function shown(field, values) {
 export function controlOf(field) {
   if (field.type === 'bool') return 'checkbox'
   if (field.type === 'choice') return !field.options && field.choices.length <= BUTTON_CHOICES ? 'buttons' : 'select'
+  if (field.type !== 'choice' && field.choices) return 'select'
   if (field.type === 'date') return 'date'
   if (field.type === 'textarea') return 'textarea'
   return 'input:' + (INPUT_TYPES[field.type] || 'text')
@@ -50,6 +52,16 @@ export function layoutOf(fields, values = {}) {
     help: f.help || '',
     ...(f.choices ? { choices: f.choices.map(c => c.value) } : {}),
   }))
+}
+
+/**
+ * What a list offers: the choices, a value given that isn't one of them (Pepper's 14:10 on a list of
+ * quarters), and the empty choice first unless the field has none.
+ */
+export function selectOptions(field, options, value) {
+  const list = field.options ? options || [] : field.choices
+  const odd = !field.options && value && !list.some(o => o.value === value) ? [{ value, label: value }] : []
+  return [...(field.none === false ? [] : [{ value: '', label: field.none || (field.required ? 'Pick one' : 'None') }]), ...odd, ...list]
 }
 
 /** A row of the group's list picked by a name (Pepper's) or an id (a draft): exact first, then contained. */

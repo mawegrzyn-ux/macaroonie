@@ -458,7 +458,7 @@ export async function generateHsData(tx, tenantId, venueId, opts) {
       ...pos.map(p => ({ id: p.id, d: p.d, vendor: p.vendor, lines: lines.filter(l => l.po_id === p.id) })),
       ...newPos.map(p => ({ id: p.row.id, d: p.row.delivery_date, vendor: p.vendor, lines: p.lines })),
     ]
-    if (!all.length) out.notes.push('No received purchase orders left without a delivery check in this range')
+    if (!all.length) out.notes.push('No delivery booked in is left without a delivery check in this range')
 
     for (const o of all) {
       const arrived = o.lines.filter(l => Number(l.received_qty ?? l.qty) > 0)
@@ -489,7 +489,7 @@ export async function generateHsData(tx, tenantId, venueId, opts) {
         items: tx.json(items),
         accepted: !tempIssue,
         corrective_action: tempIssue ? (anyChilled ? FIXES.delivery[0] : FIXES.delivery[1]) : null,
-        notes: `${items.length} line${items.length === 1 ? '' : 's'} checked against the purchase order`,
+        notes: `${items.length} item${items.length === 1 ? '' : 's'} checked against the order`,
         recorded_by: who(), purchase_order_id: o.id, is_generated: true,
       })
     }

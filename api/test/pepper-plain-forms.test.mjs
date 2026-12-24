@@ -79,6 +79,10 @@ test('the field list each form derives from its schema', () => {
   const sup = Object.fromEntries(plainFields('supplier').map(f => [f.key, f]))
   assert.deepEqual(sup.send_method.choices.map(c => c.value), ['email', 'print', 'excel', 'pdf'])
   assert.deepEqual([sup.lead_days.min, sup.lead_days.max], [0, 30])
+  // Order by and the notice are the supplier page's own lists, in its words.
+  assert.deepEqual([sup.cutoff_time.none, sup.cutoff_time.choices.length, sup.cutoff_time.choices[57].value], ['Any time', 96, '14:15'])
+  assert.deepEqual([sup.lead_days.none, sup.lead_days.default, sup.lead_days.choices.length, sup.lead_days.choices[1].label], [false, 1, 31, 'the day before'])
+  assert.deepEqual(sup.send_method.choices.map(c => c.label), ['Email', 'Print', 'Excel file', 'PDF file'])
   assert.equal(sup.name.maxLength, 200)
   assert.ok(sup.name.help && sup.name.examples.length)
 
@@ -109,6 +113,8 @@ test('a definition the schema doesn\'t back is refused at start-up', () => {
   assert.throws(() => fieldList('t4', { schema: S, fields: { name: { kind: 'money' } }, leave: { tags: 'x', when: 'x' } }), /kind money doesn't fit/)
   assert.throws(() => fieldList('t5', { schema: S, fields: { name: { when: { nope: 1 } } }, leave: { tags: 'x', when: 'x' } }), /when names nope/)
   assert.throws(() => fieldList('t6', { schema: z.object({ on: z.boolean() }), fields: { on: { start: 'yes' } } }), /start "yes" isn't a value the schema takes/)
+  assert.throws(() => fieldList('t7', { schema: z.object({ n: z.number().max(3) }), fields: { n: { list: [{ value: 4, label: 'Four' }] } } }), /list: 4 isn't a value the schema takes/)
+  assert.throws(() => fieldList('t8', { schema: z.object({ n: z.string() }), fields: { n: { list: [] } } }), /a list is for a time or a number/)
 })
 
 test('GET /api/forms/:key: the same list for the same schema and role; read only below the form\'s level', async () => {

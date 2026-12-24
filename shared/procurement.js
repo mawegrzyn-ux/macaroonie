@@ -17,7 +17,7 @@
 import { bankHolidayOn } from './holidays.js'
 
 // Who sees purchasing prices (quotes, order totals, invoice prices): anyone
-// with at least View on Purchasing setup. The one rule (rule 12): the
+// with at least View on Supplier orders setup. The one rule (rule 12): the
 // purchasing routes strip money with it, and a rule's notice leaves an
 // order's total out for people it says no to (Pepper-first step 9a).
 export const PRICES_MODULE = 'purchasing_setup'
@@ -64,10 +64,16 @@ export const SEND_METHODS = [
   { key: 'pdf',   label: 'PDF file' },
 ]
 
+/** Times of the day a supplier's order can be due by, or its driver come: every quarter of an hour. */
+export const ORDER_TIMES = Array.from({ length: 96 }, (_, i) => String(Math.floor(i / 4)).padStart(2, '0') + ':' + String((i % 4) * 15).padStart(2, '0'))
+
+/** Days' notice in words: "the same day", "the day before", "3 days before". */
+export const noticeWords = n => (Number(n) === 0 ? 'the same day' : Number(n ?? 1) === 1 ? 'the day before' : n + ' days before')
+
 export const PO_STATUSES = {
   to_send:   'To send',
   sent:      'Sent',
-  received:  'Received',
+  received:  'Booked in',
   cancelled: 'Cancelled',
 }
 
@@ -319,8 +325,8 @@ export function packsToPar(parBase, quote, stock = null) {
 
 // How a venue's order lists read their pars (stock_venue_settings.par_mode, migration 311).
 export const PAR_MODES = {
-  up_to: { label: 'Order up to par', hint: 'What is on hand and on its way in time is taken off the par.' },
-  order: { label: 'Order the par', hint: 'The par is what to order, whatever is on the shelf.' },
+  up_to: { label: 'Order up to the usual amount', hint: 'What is on hand and on its way in time is taken off it.' },
+  order: { label: 'Order the usual amount', hint: 'It is what to order, whatever is on the shelf.' },
 }
 
 /** A venue's par mode: its setting, else up to par once it has an approved stock count, else the par as it is. */
@@ -395,7 +401,7 @@ export function slotText({ slot_from: from, slot_to: to } = {}) {
 
 /**
  * The delivery details for a supplier's checkout (their website or app),
- * one per line, for "Copy for checkout": account, where and when, the
+ * one per line, for "Delivery details to copy": account, where and when, the
  * phone, the instructions (the order's note, else the venue's driver
  * instructions) and our order number as a reference.
  * po: { number, delivery_date, notes, account_ref, delivery_phone,
@@ -881,7 +887,7 @@ export function deliveryDayProblem(settings = {}, date, now, name = 'The supplie
     return {
       code: 'late',
       message: dl.time
-        ? `Too late for ${dayText(date)}: ${name}'s cutoff for it was ${said}`
+        ? `Too late for ${dayText(date)}: ${name}'s cut-off for it was ${said}`
         : `Too late for ${dayText(date)}: it had to be ordered by ${said}`,
     }
   }
@@ -932,9 +938,16 @@ export function minutesToCutoff(cutoffTime, now) {
   return h * 60 + m - (nh * 60 + nm)
 }
 
+/** An order's number on the paper, the email and the files a supplier or an accountant gets: PO-00010. */
 export function poNumberLabel(n) {
   return 'PO-' + String(n ?? 0).padStart(5, '0')
 }
+/** The same order on a screen, as people say it: "Order 10", and "order 10" in the middle of a sentence. */
+export const orderNo = n => 'Order ' + (n ?? '')
+export const orderNoIn = n => 'order ' + (n ?? '')
+/** An order, or a delivery that came without one: "Order 10" or "Delivery 21"; itsNo() in the middle of a sentence. */
+export const itsName = po => (po.no_order ? 'Delivery ' : 'Order ') + (po.number ?? '')
+export const itsNo = po => (po.no_order ? 'delivery ' : 'order ') + (po.number ?? '')
 
 // ── Stock on hand (migration 287; inventory phase 4a, migrations 305 to 307)
 // The rule is stockOnHand() in shared/stock.js (the stock area), re-exported

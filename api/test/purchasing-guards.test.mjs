@@ -182,7 +182,7 @@ test('a switched-off price, supplier or item shows on the order and stops it bei
   r = await owner.post(`/api/purchasing/orders/${o.id}/submit`, {})
   assert.equal(r.status, 422)
   assert.deepEqual(r.json.off_items, ['Long grain rice'])
-  assert.match(r.json.error, /Long grain rice is switched off in the inventory: take it off the order/)
+  assert.match(r.json.error, /Long grain rice is switched off on Items and prices: take it off the order/)
   await setLines(o, [{ item_id: rice.id, qty: 0 }])
   got = itemOf(await getOrder(o.id), rice)
   assert.equal(got.gone, undefined, 'taken off: nothing to say')
@@ -503,7 +503,7 @@ test('Pepper keeps the amount when switching supplier, and asks about days the s
   const moved = await pepper(A.owner, 'change_purchase_order', { po: jayPo.po, delivery_date: day(2), agreed_with_supplier: true })
   assert.ok(moved.card.warnings.some(w => /^Agreed with Jay Meats/.test(w)))
   assert.equal((await ok(owner.get(`/api/purchasing/pos/${jayPo.po_id}`))).delivery_date, day(2))
-  assert.equal(jayPo.po, poNumberLabel((await ok(owner.get(`/api/purchasing/pos/${jayPo.po_id}`))).number))
+  assert.equal(jayPo.po, 'Order ' + (await ok(owner.get(`/api/purchasing/pos/${jayPo.po_id}`))).number)
 
   // Splitting below the minimum: refused before anything is shown.
   const chickenList = await listOf('Pepper chicken', [chicken])

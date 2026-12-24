@@ -10,7 +10,7 @@ export const objects = [
     forms: ['supplier'],
   },
   {
-    key: 'purchasing.items', label: 'Inventory item', plural: 'Inventory items', words: ['stock item', 'ingredient'],
+    key: 'purchasing.items', label: 'Item', plural: 'Items', words: ['stock item', 'inventory item', 'ingredient'],
     table: 'inv_items', subjects: ['purchasing.items', 'purchasing.categories'],
     page: '/inventory',
     actions: ['add_inventory_item', 'update_inventory_item', 'switch_items'],

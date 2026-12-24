@@ -294,14 +294,14 @@ test('Today: the week\'s theoretical food cost for Costing and Till reports view
   })
 })
 
-test('Home offers items with no price to a Purchasing setup manager without Purchasing view', async () => {
+test('Home offers items with no price to a Supplier orders setup manager without Purchasing view', async () => {
   const saffron = await ok(owner.post('/api/inventory/items', { name: 'Saffron', base_unit: 'g' }))
   await ok(owner.post('/api/recipes', { name: 'Saffron rice', kind: 'dish', status: 'live', lines: [{ item_id: saffron.id, qty: 1, unit: 'g' }] }))
   await asRole({ purchasing_setup: 'manage' }, async () => {
     const home = await ok(viewer.get(`/api/ops/today?venue_id=${soho}`))
     const s = home.suggestions.find(x => x.key === 'setup:items_no_price')
     assert.ok(s, JSON.stringify(home.suggestions))
-    assert.deepEqual([s.link, s.label], ['/inventory', 'Inventory'])
+    assert.deepEqual([s.link, s.label], ['/inventory', 'Items and prices'])
   })
   // Hidden from their role in the menu designer: not offered.
   await asRole({ purchasing_setup: 'manage' }, async () => {

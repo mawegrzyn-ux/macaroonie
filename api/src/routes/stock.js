@@ -31,7 +31,7 @@
 // Stock View reads (no values: a value tells what was paid, so it needs
 // Costing view as well; a delivery's price per base unit and line total are a
 // supplier's price, so they also need purchasing prices, seesPurchasingPrices()
-// on Purchasing setup, as on the purchasing pages and in recipes' explanation).
+// on Supplier orders setup, as on the purchasing pages and in recipes' explanation).
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -169,7 +169,7 @@ export default async function stockRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const { venueId, itemId } = req.params
       const [item] = await tx`SELECT id, name, base_unit, code FROM inv_items WHERE id = ${itemId} AND tenant_id = ${req.tenantId}`
-      if (!item) throw httpError(404, 'Inventory item not found')
+      if (!item) throw httpError(404, 'Item not found')
       const to = q.to ? new Date(new Date(await dayStart(tx, req.tenantId, venueId, q.to, true)).getTime() - 1) : null
       const from = q.from ? await dayStart(tx, req.tenantId, venueId, q.from) : null
       // The balance runs from the first move, so every move up to `to` is read; the rows shown start at `from`.

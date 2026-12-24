@@ -16,7 +16,7 @@
 //   useCustomFields(objectKey)       the group's definitions for one object
 //   CustomFieldInputs({ defs, form, onChange, problems, showProblems })
 //                                    the fields themselves, for a form that makes
-//                                    a row (the Inventory page's New item, step 9d)
+//                                    a row (the Items and prices page's New item, step 9d)
 //                                    and for the card; required ones are marked
 //   newRowCustom(defs, form)         -> { custom, problems }: what a new row sends
 //                                    (only filled fields; the API needs the
@@ -196,7 +196,7 @@ export function CustomFieldSettings() {
   const [open, setOpen] = useState(null)   // { object, def }
   if (isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
   if (error) return <ErrorNote error={error} />
-  if (!data?.objects?.length) return <p className="text-sm text-muted-foreground">Your login doesn&apos;t open customers, staff, suppliers or inventory, so there is nothing to add fields to.</p>
+  if (!data?.objects?.length) return <p className="text-sm text-muted-foreground">Your login doesn&apos;t open customers, staff, suppliers or items, so there is nothing to add fields to.</p>
   return (
     <div className="space-y-4" data-testid="custom-field-settings">
       {data.objects.map(o => {

@@ -4,7 +4,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **16. Purchasing — follow-ups** *(Purchasing shipped with migration 153)*
 - ~~Approval by role only, approvers not told.~~ Built 23 Dec 2026 (migration 408, item 540).
-- ~~Part of an order to another supplier.~~ Built 23 Dec 2026 (Order part elsewhere, item 540). A changed order the supplier already had still relies on them reading the Amended copy (nothing is phoned or confirmed), which now lists what changed.
+- ~~Part of an order to another supplier.~~ Built 23 Dec 2026 (Order part from another supplier, item 540). A changed order the supplier already had still relies on them reading the Amended copy (nothing is phoned or confirmed), which now lists what changed.
 - Stock counts: pars are a usual quantity; stock on hand exists since migration 287 (item 63) but "order to par" doesn't subtract what's on the shelf yet.
 - Invoices and credit notes: no invoice matching against received quantities. ~~No credit tracking for shortages beyond the line note.~~ Returns and their credit notes since inventory phase 9b (migration 321, item 83); a short or missing line is still only the line note (nothing arrived, so nothing goes back: no credit is tracked for it).
 - Costs: nothing feeds Cash Recon or a COGS / recipe costing view yet; `purchase_order_lines` hold the prices paid.
@@ -65,10 +65,8 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **The office's floating shared-device pill sits over the right end of the order form's bottom bar** (seen in the review fixes' browser check at 1280 and 1015 px): its Review & place or Send for approval is covered there; the same action is in the form's top bar. Fixed 23 Dec 2026: the pill moves up while a page has a `[data-bottom-bar]`.
 - **Stop-gap that needed no code**: before this shipped, the owner could set the Supervisor role's Purchasing back to Manage (Access, Roles), which also lets the role send purchase orders and book deliveries in.
 
-**758. After Mark as sent the red "Not emailed" line stays, and raw mail errors are shown** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
-- Purchasing (`admin/src/components/purchasing/ordering.jsx` and the order's page): when emailing a purchase order fails, "Order placed" with its green tick sits above "To send" and a red line of the mail server's raw error; after "Mark as sent" the red line stays on the order.
-- The search box on an empty order only filters the order's own lines, so typing an item's name there finds nothing; adding is "Add item". One act has three names: "Something else", "Other items" and "Other".
-- The empty venue's hint "Set them up under Purchasing, Order lists." is plain text, not a link.
+**758. After Mark as sent the red "Not emailed" line stays, and raw mail errors are shown** *(done 23 Dec 2026, Counter step 13; noted by the office UX deep dive)*
+- An order whose email failed says why in a sentence, with Open it to send it, and nothing once it was marked sent, booked in or cancelled. Finding an item, Order other items and the link to Order lists are put right with it.
 
 
 **539. Purchasing: what the delivery calendar (wave 8) left for later** *(inventory.delivery-calendar, 23 Dec 2026, migration 407)*
@@ -83,9 +81,9 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **Notices** follow each person's switches and quiet hours; a request made in quiet hours isn't told again after them (the count on the Order tab and Today stay). There is no email to approvers.
 - **Order due on Today** needs delivery days on the supplier and two of the last four deliveries on that weekday; a supplier that delivers any day is never due.
 - **A return's email** still goes in the request (`emailReturn()`), and a return's PDF still carries prices for anyone who may open it.
-- **Order part elsewhere** is on placed purchase orders; on a request or a draft the approver changes the line's supplier instead. Pepper can't do it yet.
+- **Order part from another supplier** is on placed purchase orders; on a request or a draft the approver changes the line's supplier instead. Pepper can't do it yet.
 - **The value limit is judged at placing**: moving a placed order's delivery day onto another order's isn't checked again.
-- **Order part elsewhere** takes the other supplier's usual pack for the item: another of their packs can't be picked in the window.
+- **Order part from another supplier** takes the other supplier's usual pack for the item: another of their packs can't be picked in the window.
 - **Orders whose email failed before migration 408** have no email row, so their old message no longer shows (they stay under To send).
 - **An unsure email** can't be checked with the provider: a person asks the supplier.
 - **The similar order hint** compares with the orders coming when the form was read, not with other drafts or requests.
@@ -96,4 +94,7 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - Pepper's split_order and start_return cards don't pin the quantities they showed (a card runs once, so nothing is made twice; somebody else's change between the card and Confirm isn't noticed).
 - **Send for approval sends whatever is on the draft**, also what somebody else changed while its review was open: `POST /orders/:id/request` takes no lines on today's page (placing does). The person who approves sees the amounts as they are.
 - **Goods that come after their delivery was booked in as Not delivered** go into stock as of that first booking in (`purchase_orders.received_at` keeps it): a count taken between the two hides them until the next count. Booking them in when they come needs a moment of its own on the line.
+- **Lines added to an order that isn't sent yet can go on twice after a lost answer**: `PUT /purchasing/pos/:id/lines` tops an item up by `add` each time it is asked. It needs what the page showed (`of`), as a split has.
+- **Suggest reads the supplier from what was typed here** (`lines[id].quote_id` in `orderForm.jsx`), also after somebody else moved the line to another supplier: the amount is worked out for the pack of before.
+- **An added item taken off while its suggested amount waits for OK** leaves Review and order grey until the page is opened again.
 

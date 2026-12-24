@@ -28,7 +28,7 @@ export function Section() {
         approved count plus every delivery booked in, adjustment, waste and transfer since, less what sales took
         off. The venue is the one in the bar at the top. The page has eight tabs: On hand, Usage, Variance, Counts, Waste,
         Transfers, Adjustments and Settings, and the line under its name says how each stands (<em>42 items. 3 are below
-        par.</em>). How a figure is worked out is behind <strong>How this is worked out</strong> at the foot of a tab.
+        the usual amount.</em>). How a figure is worked out is behind <strong>How this is worked out</strong> at the foot of a tab.
       </P>
       <InfoBox type="info">
         Sales are taken off by their recipes. Every few minutes Macaroonie works out what each dish sold on the
@@ -41,12 +41,12 @@ export function Section() {
       <H3>On hand and an item&apos;s history</H3>
       <P>
         <strong>On hand</strong> opens with <strong>To do first</strong>: what is below zero, stock another venue has sent
-        here (Receive), a count half done (Carry on counting), a count waiting for approval, and what is below par (Show them).
+        here (Receive), a count half done (Carry on counting), a count waiting for approval, and what is below its usual amount (Show them).
         There can&apos;t be less than nothing on a shelf, so an item <strong>below zero</strong> has a delivery not booked in, or a
         recipe that takes too much: open its history to see which. Under To do first is
         every item in use at the venue with what is on hand, the storage areas it is kept in, and{' '}
-        <strong>Below zero</strong>, or <strong>Below par</strong> when it is under the venue&apos;s par from its order lists.
-        All items, Below zero, Below par and Not counted narrow the list. An item never counted here says <em>Not counted</em>. With
+        <strong>Below zero</strong>, or <strong>Below the usual</strong> and the amount when there is less than the usual amount on the venue&apos;s order lists (its par).
+        All items, Below zero, Below the usual amount and Not counted narrow the list. An item never counted here says <em>Not counted</em>. With
         Costing view you also see what the stock is worth, at the average the venue paid for what it holds: each
         delivery or transfer in weighs against what was already on hand, and what went back to a supplier leaves at
         what was credited for it. Search by name, code or barcode; in the Macaroonie Office app
@@ -54,7 +54,7 @@ export function Section() {
       </P>
       <P>
         Tap an item for the rest: its last count, what moved it since (deliveries, sales, waste, transfers, adjustments),
-        its par, and its <strong>history</strong>, every delivery, approved count, adjustment, waste, transfer and
+        its usual amount (Par), and its <strong>history</strong>, every delivery, approved count, adjustment, waste, transfer and
         day of sales, newest first, each with what it changed and what was left after it. A day&apos;s sales are one line
         (<em>Sales on Fri 27 Nov</em>) with how much went through the till, online and other tills. A count shows what it found against what was expected
         then (for example <em>-2.1 kg on what was expected</em>). What was left starts at the item&apos;s first count.
@@ -82,7 +82,7 @@ export function Section() {
       <P>
         A day is worked out again by itself when its sales change (a till that syncs late, an order cancelled,
         another till&apos;s line mapped), and every open day of the last two weeks is worked out again when a recipe,
-        a dish&apos;s link or what an option does is saved, when an inventory item&apos;s yield or the size of one of its
+        a dish&apos;s link or what an option does is saved, when an item&apos;s yield or the size of one of its
         units changes, and when a menu is saved. Someone with Stock manage can press <strong>Work these days out again</strong> (under How this is worked out; it
         asks first) to work the days picked out again now, for example after fixing a recipe for an
         older day. A day&apos;s sales are taken off at its last sale; a count taken in the middle of trading splits them
@@ -158,7 +158,7 @@ export function Section() {
       <DataTable
         head={['Who', 'Can']}
         rows={[
-          ['Stock view', 'See on hand, counts, the history and the settings. No values (those need Costing view as well; a delivery\'s value is its supplier\'s price, so it needs purchasing prices too).'],
+          ['Stock view', 'See on hand, counts, the history and the settings. No values (those need Costing view as well; a delivery\'s value is its supplier\'s price, so it needs View on Supplier orders setup too).'],
           ['Stock use', 'Start a count, count, send it in, cancel a count being taken; log waste; send and receive transfers.'],
           ['Stock manage', 'Approve counts, put them back to counting, adjust stock, and set up areas, key-item lists and the settings.'],
         ]}
@@ -232,16 +232,16 @@ export function Section() {
         basmati&rdquo;); if one is missing or in words, Pepper asks you for it rather than working it out.
         &ldquo;We&apos;ve run out&rdquo; counts as none.
       </P>
-      <H3>Ordering up to par</H3>
+      <H3>Ordering up to the usual amount</H3>
       <P>
-        Settings, <strong>Limits and orders</strong>, <strong>Pars on order lists</strong> says what the venue&apos;s order lists
-        order when you fill them to par. <strong>Up to the par</strong>: Fill to par and each line&apos;s Par button order the par
-        less what is on hand and what is on its way in time (orders and transfers in that arrive before the delivery after this
-        one), in whole packs. What comes later is shown but not taken off. <strong>The whole par</strong>: the par is ordered as
-        it is, whatever is on the shelf. Until someone picks one it is the whole par until stock is counted at the venue, and up
-        to the par from then on; the setting says which it is now. On the order form each line shows on hand, on its way and what sales used in the
-        last 7 days, and the form says which way its pars read. Up to par needs <strong>Stock view</strong>, since it
-        uses what is on hand: for someone without it the order form, and Pepper, order the par as it is, and the form
+        Settings, <strong>Limits and orders</strong>, <strong>Usual amounts on orders</strong> says what an order
+        asks for when you tap <strong>Fill in the usual amounts</strong>. <strong>Up to the usual amount</strong>: that button, and each
+        item&apos;s own Needs button, order its usual amount (its par) less what is on hand and what is on its way in time (orders and transfers in that arrive before the delivery after this
+        one), in whole packs. What comes later is shown but not taken off. <strong>The whole usual amount</strong>: it is ordered as
+        it is, whatever is on the shelf. Until someone picks one it is the whole amount until stock is counted at the venue, and up
+        to it from then on; the setting says which it is now. On the order form each line shows on hand, on its way and what sales used in the
+        last 7 days, and the form says which way it goes. Up to the usual amount needs <strong>Stock view</strong>, since it
+        uses what is on hand: for someone without it the order form, and Pepper, order the whole of it, and the form
         says so.
       </P>
       <H3>Adjustments</H3>
@@ -367,7 +367,7 @@ export function Section() {
         Reports have Stock on hand, Stock moves, Stock counts, Count lines (expected, counted, the difference and
         its value) and Stock adjustments (each with its value at what the item cost then, with Costing view), and the starter <strong>Last count&apos;s differences</strong>. In Stock
         moves a delivery&apos;s value is <strong>Paid</strong>, at its supplier&apos;s price, for people who see
-        purchasing prices. A count&apos;s row opens it on the Stock page at its venue.
+        supplier prices. A count&apos;s row opens it on the Stock page at its venue.
       </P>
       <P>
         Tell Pepper <em>we dropped a tray of 12 chicken thighs</em> and it logs the waste with the right item and
@@ -498,7 +498,7 @@ export function Section() {
         weeks are worked out again within minutes; a closed period keeps what it was closed with.
       </P>
       <P>
-        A meal deal counts where its own section does, the drink in it included. An inventory item needs no setting:
+        A meal deal counts where its own section does, the drink in it included. An item needs no setting:
         what it cost is shared by what the dishes that used it were, so lemons used half in curries and half in
         cocktails are half food, half drink. An item nothing sold has used lately counts as food.
       </P>
@@ -569,10 +569,10 @@ export function Section() {
         type where each is worst): the dearest first, and how many are over the limit. It opens Menu margins at the
         venue. Home suggests the set-up still missing to whoever manages it: no storage areas at a venue (Stock, opening
         Stock&apos;s Settings), best sellers with no recipe (Recipes, opening What to fix on the Recipes page),
-        and inventory items used in recipes with no supplier price (Purchasing setup, opening Inventory). An item counts
+        and items used in recipes with no supplier price (Supplier orders setup, opening Items and prices). An item counts
         as having no price when it has no supplier price that is switched on from a supplier that is switched on, and
-        no delivery booked in: the same test Menu margins costs by. Someone who manages Purchasing setup is offered it
-        even when they can&apos;t open Purchasing, the page Inventory sits under in the menu.
+        no delivery booked in: the same test Menu margins costs by. Someone who manages Supplier orders setup is offered it
+        even when they can&apos;t open Supplier orders, the page Items and prices sits under in the menu.
       </P>
       <H3>Rules on food cost and waste</H3>
       <P>
@@ -611,18 +611,18 @@ export function Section() {
         doesn&apos;t change it.
       </P>
       <P>
-        <strong>Suggest</strong> on the order form (Purchasing, see Purchasing in this guide) uses it: for each line from
+        <strong>Suggest</strong> on the order form (see Supplier orders in this guide) uses it: for each line from
         a supplier, the forecast until the <em>delivery after this one</em> (the order arrives on the supplier&apos;s next
         delivery, or the day you pick, and has to last until the one after), plus the <strong>buffer</strong>, less what is
         on hand and what is on its way in time, placed orders and transfers in, in whole packs up to the supplier&apos;s minimum. An item sales
-        never used in the four weeks (cleaning stock, an item with no recipe) is filled up to its par instead; with no
-        par either it isn&apos;t suggested.
+        never used in the four weeks (cleaning stock, an item with no recipe) is filled up to its usual amount instead; with no
+        usual amount either it isn&apos;t suggested.
       </P>
       <DataTable
         head={['Where', 'What']}
         rows={[
           ['Stock, Settings, Limits and orders', 'Suggested orders: how much more than the forecast to order, to be safe (the buffer; 10% unless you change it). Stock manage.'],
-          ['Reports, Suggested orders', 'Every suggestion beside what was placed with the supplier (as the purchase orders stand, after any change, split or cancellation) and what arrived, and, once its days have passed, what was really used against the forecast. The starter How good are the suggested orders sums it up by item (add the supplier as a column with Purchasing view). Stock view shows the suggestions and the forecast; what the restaurant order did with them (its supplier, what was placed and received, who and when) needs Purchasing view as well, as on Restaurant orders.'],
+          ['Reports, Suggested orders', 'Every suggestion beside what was placed with the supplier (as those orders stand, after any change, split or cancellation) and what arrived, and, once its days have passed, what was really used against the forecast. The starter How good are the suggested orders sums it up by item (add the supplier as a column with View on Supplier orders). Stock view shows the suggestions and the forecast; what the restaurant order did with them (its supplier, what was placed and received, who and when) needs View on Supplier orders as well, as Restaurant orders does.'],
           ['Pepper', 'Ask "what should we order from Brakes?": suggested_order gives each item\'s packs and why. It orders nothing; ask it to fill the order with those quantities, then check and place it.'],
         ]}
       />
@@ -632,10 +632,10 @@ export function Section() {
       </InfoBox>
       <H3>Goods returned to the supplier</H3>
       <P>
-        A return to the supplier (Purchasing, a delivery&apos;s <strong>Return items</strong>: see Purchasing, Returns to
+        A return to the supplier (Supplier orders, a delivery&apos;s <strong>Return items</strong>: see Supplier orders, Returns to
         the supplier and credit notes) takes the goods off stock at the venue the moment it is made, or at the
         delivery&apos;s time when they went back with the driver. The item&apos;s page on On hand says what was <em>returned to
-        suppliers</em> since its count, its history shows the return (valued at what was paid, for people who see purchasing prices), a count&apos;s expected
+        suppliers</em> since its count, its history shows the return (valued at what was paid, for people who see supplier prices), a count&apos;s expected
         figure leaves it out, and variance takes it out of what was used. Cancelling a return puts the stock back as it
         was; a refused one stays off (the goods went).
       </P>

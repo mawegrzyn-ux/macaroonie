@@ -62,7 +62,7 @@ export function Section() {
       <H3>Your own fields</H3>
       <P>
         Something you want to note that isn&apos;t there yet, such as a supplier&apos;s payment terms. Under{' '}
-        <strong>Your own fields</strong>, tap <strong>Add a field</strong> beside customers, staff, suppliers or inventory items, name it
+        <strong>Your own fields</strong>, tap <strong>Add a field</strong> beside customers, staff, suppliers or items, name it
         and pick its kind: text, a number, yes or no, a date, or one of a list. Tap a field to change its name, its choices or its
         help, or to delete it. Deleting one takes what was filled in with it. A field keeps its kind once it is made.
       </P>

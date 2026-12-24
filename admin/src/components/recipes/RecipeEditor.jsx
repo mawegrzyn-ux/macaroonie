@@ -473,7 +473,7 @@ function Line({ line, live, item, prep, costs, edit, working, fresh, onChange, o
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex-1 min-w-[9rem]">
           <span className="flex items-center gap-2 font-semibold">
-            {line.sub_recipe_id ? <ChefHat className="w-4 h-4 text-muted-foreground shrink-0" aria-label="A prep recipe" /> : <Package className="w-4 h-4 text-muted-foreground shrink-0" aria-label="An inventory item" />}
+            {line.sub_recipe_id ? <ChefHat className="w-4 h-4 text-muted-foreground shrink-0" aria-label="A prep recipe" /> : <Package className="w-4 h-4 text-muted-foreground shrink-0" aria-label="An item" />}
             <span className="break-words min-w-0">{name}{thing?.is_active === false && <span className="font-normal text-muted-foreground"> (switched off)</span>}</span>
           </span>
           {says && !more && <span className="block text-sm text-muted-foreground break-words">{says}</span>}
@@ -544,8 +544,8 @@ function AddLine({ pickers, recipeId, onAdd }) {
         <div className="rounded-lg border divide-y overflow-hidden bg-background" data-testid="recipe-add-results">
           {!hits.length && (
             <div className="px-3 pt-3 text-sm">
-              <p className="text-muted-foreground">Nothing is called that. Items are added on the Inventory page.</p>
-              <Link to="/inventory" onClick={away.link('/inventory')} className={linkCls}>Open the Inventory page</Link>
+              <p className="text-muted-foreground">Nothing is called that. Items are added on the Items and prices page.</p>
+              <Link to="/inventory" onClick={away.link('/inventory')} className={linkCls}>Open the Items and prices page</Link>
             </div>
           )}
           {hits.map(x => (
@@ -612,7 +612,7 @@ function LeftOut({ recipe, query, blocked, onSaved }) {
                     <Plus className="w-4 h-4" /> Add {l.qty} {unitLabel(l.unit)} {p.name}{p.state === 'matched' ? '' : '?'}
                   </Btn>
                 ))}
-                {Number(l.qty) > 0 && !picks(l).length && <span className="text-sm text-muted-foreground">Nothing in the inventory is like it. Add the item there, then add it under Ingredients.</span>}
+                {Number(l.qty) > 0 && !picks(l).length && <span className="text-sm text-muted-foreground">Nothing on Items and prices is like it. Add it there, then add it under Ingredients.</span>}
               </div>
             </li>
           ))}
@@ -679,7 +679,7 @@ function Costs({ recipe, live, costs, changed, previewed, working, error, venueI
               <li key={i} className="px-3 py-2 text-sm bg-background space-y-1">
                 <p className="font-semibold">{g.text}</p>
                 <p className="text-muted-foreground">{g.fix}</p>
-                {FIX_ITEM[g.reason] && l?.item_id && <Link to={'/inventory?item=' + l.item_id} onClick={away.link('/inventory?item=' + l.item_id)} className={linkCls}>Open it on the Inventory page</Link>}
+                {FIX_ITEM[g.reason] && l?.item_id && <Link to={'/inventory?item=' + l.item_id} onClick={away.link('/inventory?item=' + l.item_id)} className={linkCls}>Open it on the Items and prices page</Link>}
                 {FIX_RECIPE[g.reason] && l?.sub_recipe_id && <Btn onClick={() => onOpen(l.sub_recipe_id)}>Open {l.name}</Btn>}
               </li>
             )

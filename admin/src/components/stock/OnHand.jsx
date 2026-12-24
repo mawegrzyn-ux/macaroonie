@@ -32,7 +32,7 @@ function ItemRow({ i, values, onOpen }) {
         <span className="block text-[13px] text-muted-foreground truncate">{[i.areas?.join(', '), i.code].filter(Boolean).join(', ')}</span>
       </span>
       {i.on_hand < 0 && <Chip tone="late" testid="stock-below-zero">Below zero</Chip>}
-      {i.low && <Chip tone="due" testid="stock-low">Below par ({qty(i.par_base, i.base_unit)})</Chip>}
+      {i.low && <Chip tone="due" testid="stock-low">Below the usual {qty(i.par_base, i.base_unit)}</Chip>}
       <span className="w-24 text-right tabular-nums text-base font-semibold" data-testid="stock-on-hand-qty">
         {i.on_hand == null ? <span className="text-sm font-normal text-muted-foreground">Not counted</span> : qty(i.on_hand, i.base_unit)}
       </span>
@@ -98,7 +98,7 @@ export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
       {/* Without these, Count stock and part of what needs doing would just not be there. */}
       {!error && data && unread && <Note tone="late" testid="stock-part-missing">{unread.what} couldn&apos;t be read, so what needs doing may be missing here. {errorText(unread.why)}</Note>}
       {isLoading ? <Spinner /> : data && !items.length ? (
-        <EmptyPage icon={Boxes} title="No items yet" text="Stock is kept for the items on the Inventory page. Add what you buy there, then count it here." />
+        <EmptyPage icon={Boxes} title="No items yet" text="Stock is kept for the items on the Items and prices page. Add what you buy there, then count it here." />
       ) : data && (
         <>
           <ToDo rows={stockToDo({ counts, transfers, items, can })} onGo={onGo} onShow={which => { setSearch(''); setOnly(which) }} />
@@ -108,7 +108,7 @@ export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
               <Segmented value={showing} onChange={setOnly} label="Which items" testid="stock-which" options={[
                 { value: 'all', label: 'All items' },
                 ...(n.zero ? [{ value: 'zero', label: 'Below zero ' + n.zero }] : []),
-                ...(n.low ? [{ value: 'low', label: 'Below par ' + n.low }] : []),
+                ...(n.low ? [{ value: 'low', label: 'Below the usual amount ' + n.low }] : []),
                 ...(n.never ? [{ value: 'never', label: 'Not counted ' + n.never }] : []),
               ]} />
             )}
@@ -126,7 +126,7 @@ export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
           <HowItWorks testid="stock-note">
             <p>On hand is the last approved count, with every delivery, sale, waste entry, transfer, return and adjustment since. Tap an item to see each one.</p>
             {data.note && <p>{data.note}</p>}
-            <p>Below par is less than the highest par an order list has for the item here.</p>
+            <p>The usual amount is the highest one an order list has for the item here.</p>
             {values && <p>The value is what is on hand at the average this venue paid for what it holds. An item with no price paid here yet has none, and is left out of the total.</p>}
           </HowItWorks>
         </>

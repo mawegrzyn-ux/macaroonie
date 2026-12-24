@@ -142,6 +142,21 @@ test('delivery details per venue: saved, refused when wrong, used for days, the 
   for (const f of ['pdf', 'xlsx']) assert.equal((await owner.get(`/api/purchasing/pos/${po.id}/file?format=${f}`)).status, 200, f)
 })
 
+test('a venue\'s lists say who delivers what is on them and when next, the soonest first; no prices', async () => {
+  const both = await listOf('Both suppliers', [oil, rice])
+  const none = await listOf('Nothing on it', [])
+  const lists = await ok(operator.get('/api/purchasing/lists?venue_id=' + V))
+  const l = lists.find(x => x.id === both.id)
+  assert.equal(l.timezone, 'Europe/London')
+  assert.deepEqual(l.suppliers, [
+    { id: farm.id, name: 'Ref Farm', next_delivery: day(1), cutoff_time: null, lead_days: 1 },
+    { id: jj.id, name: 'JJ Foodservice', next_delivery: day(2), cutoff_time: null, lead_days: 2 },
+  ], 'JJ with this venue\'s two days')
+  assert.deepEqual(lists.find(x => x.id === none.id).suppliers, [])
+  assert.equal((await ok(owner.get('/api/purchasing/lists'))).find(x => x.id === both.id).suppliers, undefined, 'the set-up page\'s lists are every venue\'s')
+  if (otherV) await failed(owner.get('/api/purchasing/lists?venue_id=' + otherV), 404)
+})
+
 test('a note never written takes the driver instructions; one cleared stays empty, through approval too', async () => {
   // Placed with a note cleared on purpose.
   const a = await orderOf([[oil, 1, jj.id]])
@@ -181,7 +196,7 @@ test('placing with an open order already going to that supplier that day: ask, a
   assert.ok(form.open_pos.some(p => p.id === po1.id && p.delivery_date === day(8) && p.status === 'to_send'), 'the form lists it')
   const asked = await failed(place(second.o, { [jj.id]: { delivery_date: day(8) }, [farm.id]: { delivery_date: day(8) } }), 409, 'po_exists')
   assert.deepEqual(asked.conflicts, [{ supplier_id: jj.id, po_id: po1.id, po_number: po1.number, po_status: 'to_send', delivery_date: day(8) }])
-  assert.match(asked.error, /JJ Foodservice already has PO-\d+ for that day \(not sent yet\)/)
+  assert.match(asked.error, /JJ Foodservice already has order \d+ for that day \(not sent yet\)/)
   const [{ n: none }] = await sql`SELECT count(*)::int AS n FROM purchase_orders WHERE supply_order_id = ${second.o.id}`
   assert.equal(none, 0, 'nothing placed, not even the farm\'s')
   assert.equal((await ok(owner.get(`/api/purchasing/orders/${second.o.id}`))).status, 'draft')
@@ -273,7 +288,9 @@ test('marking sent: the supplier\'s reference (required for JJ) and an earlier s
   const byRef = await ok(owner.get('/api/purchasing/pos?q=s0431'))
   assert.deepEqual(byRef.map(p => p.id), [po.id])
   assert.equal(byRef[0].supplier_ref, 'S043172591')
-  assert.deepEqual((await ok(owner.get('/api/purchasing/pos?q=' + poNumberLabel(po.number)))).map(p => p.id), [po.id])
+  for (const q of [poNumberLabel(po.number), 'order ' + po.number, 'Order ' + po.number, String(po.number)]) {
+    assert.ok((await ok(owner.get('/api/purchasing/pos?q=' + encodeURIComponent(q)))).some(p => p.id === po.id), 'found by ' + q)
+  }
   assert.deepEqual(await ok(otherOwner.get('/api/purchasing/pos?q=S043172591')), [])
 })
 
@@ -286,7 +303,7 @@ test('Today: orders still to send after their deadline, deliveries not booked in
   const overdue = (await ok(place(two.o, { [farm.id]: { delivery_date: day(14) } }))).purchase_orders[0]
   await ok(owner.post(`/api/purchasing/pos/${overdue.id}/mark-sent`, { via: 'print' }), 'sent')
   const feed = async () => ok(owner.get(`/api/ops/today?venue_id=${V}&time=10:00`))
-  const card = (d, id) => d.tasks.find(t => t.action?.path === '/purchasing?po=' + id)
+  const card = (d, id) => d.tasks.find(t => t.key === 'po_send:' + id || t.key === 'delivery:' + id)
 
   let d = await feed()
   assert.equal(card(d, toSend.id)?.group, 'now', 'in good time')
@@ -299,14 +316,16 @@ test('Today: orders still to send after their deadline, deliveries not booked in
   const late = card(d, toSend.id)
   assert.equal(late.kind, 'po_to_send')
   assert.equal(late.group, 'late')
-  assert.match(late.detail, /past the order deadline/)
+  assert.match(late.detail, new RegExp('^Order ' + toSend.number + ', for .+\\. It is past the time to order by$'))
+  assert.equal(late.action.path, '/purchasing?po=' + toSend.id)
   const notBooked = card(d, overdue.id)
   assert.equal(notBooked.kind, 'delivery_not_booked')
   assert.equal(notBooked.group, 'late')
-  assert.match(notBooked.detail, /not booked in/)
+  assert.match(notBooked.detail, new RegExp('^Order ' + overdue.number + ', was due .+, not booked in$'))
+  assert.equal(notBooked.action.path, '/purchasing?po=' + overdue.id + '&book=1', 'Book it in opens the booking in')
   // Its delivery day gone too.
   await sql`UPDATE purchase_orders SET delivery_date = ${day(-1)}::date WHERE id = ${toSend.id}`
-  assert.match(card(await feed(), toSend.id).detail, /the delivery day has passed/)
+  assert.match(card(await feed(), toSend.id).detail, /The delivery day has passed/)
   // Booked in (received): gone from Today.
   await sql`UPDATE purchase_orders SET status = 'received', received_at = now() WHERE id = ${overdue.id}`
   assert.equal(card(await feed(), overdue.id), undefined)
@@ -349,9 +368,9 @@ test('Pepper: the venue\'s delivery details, the open-order question, the suppli
   const prior = await orderOf([[oil, 1, jj.id]])
   const po1 = (await ok(place(prior.o, { [jj.id]: { delivery_date: day(15) } }))).purchase_orders[0]
   const deliveries = [{ supplier: 'JJ', date: day(15) }]
-  await refused(pepper(A.owner, 'place_order', { order_id: o.id, deliveries }, { run: false }), /already has PO-\d+ for .* \(not sent yet\)\. Ask the person/)
+  await refused(pepper(A.owner, 'place_order', { order_id: o.id, deliveries }, { run: false }), /already has order \d+ for .* \(not sent yet\)\. Ask the person/)
   const { card, out } = await pepper(A.owner, 'place_order', { order_id: o.id, deliveries: [{ ...deliveries[0], existing_order: 'add_to_it' }] })
-  assert.ok(card.lines.some(l => /07:00-10:00, added to PO-\d+ \(not sent yet\)/.test(l)), card.lines.join(' | '))
+  assert.ok(card.lines.some(l => /07:00-10:00, added to order \d+ \(not sent yet\)/.test(l)), card.lines.join(' | '))
   assert.ok(card.lines.some(l => l === '  Note: Ring the back bell'), 'the default note on the card')
   assert.equal(out.purchase_orders[0].po_id, po1.id)
   assert.equal(out.purchase_orders[0].added_to_it, true)
@@ -415,4 +434,29 @@ test('booked in as Not delivered, none of it arrived, whatever quantity came wit
   const { card } = await pepper(A.owner, 'receive_delivery', { po: poNumberLabel(po.number), lines: [{ item: 'Basmati rice', received: 4, status: 'missing' }] })
   assert.ok(card.lines.includes('Basmati rice: 0 of 4 (Not delivered)'), card.lines.join(' | '))
   assert.equal(await onHand(), 1000, 'corrected: none of it came')
+})
+
+// ── Two people at once (the rest is in purchasing-meanwhile.test.mjs) ─────
+
+test('a delivery that somebody else booked in says who and when, and a changed check counts as corrected', async () => {
+  const { o } = await orderOf([[rice, 4, farm.id]])
+  const [{ id }] = (await ok(place(o, { [farm.id]: { delivery_date: day(17) } }), 'placed')).purchase_orders
+  const opened = await ok(owner.get(`/api/purchasing/pos/${id}`))
+  const receive = (stamp, x = {}) => owner.post(`/api/purchasing/pos/${id}/receive`, {
+    stamp, lines: [{ id: opened.lines[0].id, received_qty: 4 }], check: { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true, ...x },
+  })
+  const theirs = await ok(receive(opened.stamp), 'booked in')
+  const no = await failed(receive(opened.stamp), 409, 'booked_in')
+  assert.deepEqual([no.corrected, no.by], [false, A.owner + '@test.local'])
+  assert.equal(new Date(no.at).getTime(), new Date(theirs.received_at).getTime())
+  // Only an answer of the check is another one.
+  await ok(receive(theirs.stamp, { packaging_ok: false, corrective_action: 'Torn' }), 'the check')
+  assert.equal((await failed(receive(theirs.stamp), 409, 'booked_in')).corrected, true)
+})
+
+test('asking for approval is held to what its review showed', async () => {
+  const { o } = await orderOf([[rice, 2, farm.id]], { who: operator })
+  const ask = qty => operator.post(`/api/purchasing/orders/${o.id}/request`, { suppliers: {}, lines: [{ item_id: rice.id, qty }] })
+  await failed(ask(5), 409, 'order_changed')
+  await ok(ask(2), 'asked')
 })

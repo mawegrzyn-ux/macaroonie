@@ -1,5 +1,5 @@
 // Suggested calories (inventory phase 8b, migration 318, 27 Nov 2026): an
-// item's energy saved on the Inventory page (per 100 g, per 100 ml or each;
+// item's energy saved on the Items and prices page (per 100 g, per 100 ml or each;
 // the other kind refused), one serving of a dish rolled up through a nested
 // prep recipe (a batch's energy over what it makes after its loss, the
 // part used of a trimmed item) and compared with menu_items.calories; an
@@ -95,7 +95,7 @@ test('an item\'s energy: saved for its kind of unit, the other kind refused, sho
   assert.match(e.json.error, /counted in each/)
   assert.equal((await owner.patch('/api/inventory/items/' + rice.id, { kcal_per_100g: 1200 })).status, 400, 'over 900 a 100 g')
   assert.equal((await owner.patch('/api/inventory/items/' + rice.id, { kcal_each: 5 })).status, 422)
-  // Another group's item, and someone without Purchasing setup manage.
+  // Another group's item, and someone without Supplier orders setup manage.
   assert.equal((await bOwner.patch('/api/inventory/items/' + rice.id, { kcal_per_100g: 1 })).status, 404)
   await asRole({ purchasing_setup: 'view', recipes: 'manage', menus: 'manage' }, async () => {
     assert.equal((await viewer.patch('/api/inventory/items/' + rice.id, { kcal_per_100g: 1 })).status, 403)

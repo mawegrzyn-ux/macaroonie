@@ -5,7 +5,7 @@
 // suppliers, inventory items, supplier prices and their changes.
 //
 // Purchasing keeps money in pounds. Prices are shown only to people who see
-// purchasing prices on its pages (Purchasing setup, View): every money field
+// purchasing prices on its pages (Supplier orders setup, View): every money field
 // and figure here needs that module too. A line's amounts follow
 // lineAmounts() in shared/procurement.js (price times packs, rounded to the
 // penny; VAT on that, rounded), so a supplier order's lines add up to its
@@ -115,7 +115,7 @@ export const subjects = [
       day_agreed_at: moment('day_agreed_at', { label: 'Day agreed at' }),
       received_late: yesno({ sql: RECEIVED_LATE }, { label: 'Booked in after its day' }),
       first_sent_at: moment('first_sent_at', { label: 'First sent at', about: 'When the order first went to the supplier; a resend after a change doesn\'t move it.' }),
-      deadline_at: moment('deadline_at', { label: 'Order deadline', about: 'When the order deadline for its delivery day passed, with the supplier\'s cutoff and days\' notice for the venue when the order first went: the cutoff on the deadline day, else the end of that day.' }),
+      deadline_at: moment('deadline_at', { label: 'Order deadline', synonyms: ['cutoff', 'cut-off'], about: 'When the order deadline for its delivery day passed, with the supplier\'s cut-off and days\' notice for the venue when the order first went: the cut-off on the deadline day, else the end of that day.' }),
       sent_late: yesno('sent_late', { label: 'Sent after the deadline', about: 'The order first went to the supplier after the order deadline for its delivery day. Empty for an order never sent and a delivery booked in without an order.' }),
       late_by: duration({ sql: 'CASE WHEN {t}.sent_late THEN ' + LATE_BY + ' END' }, { label: 'How late', about: 'How long after its order deadline the order first went; empty for an order sent in time.' }),
       goods_value: pounds('subtotal', { label: 'Goods' }),
@@ -124,7 +124,7 @@ export const subjects = [
       total_value: pounds('total', { label: 'Total' }),
     },
     measures: {
-      orders: count({ label: 'Orders', where: LIVE, about: 'Supplier orders that weren\'t cancelled, deliveries booked in without an order included.' }),
+      orders: count({ label: 'Orders', synonyms: ['purchase orders', 'POs'], where: LIVE, about: 'Supplier orders that weren\'t cancelled, deliveries booked in without an order included.' }),
       spend: spend('total', { label: 'Spend', where: LIVE, about: 'What the orders that weren\'t cancelled came to, with VAT and delivery charges, at the prices ordered.' }),
       goods: spend('subtotal', { label: 'Goods', where: LIVE, about: 'What the orders that weren\'t cancelled came to before VAT and delivery charges.' }),
       vat: spend('vat', { label: 'VAT', where: LIVE, about: 'The VAT on the orders that weren\'t cancelled.' }),
@@ -217,7 +217,7 @@ export const subjects = [
     },
     links: {
       order: one('purchasing.orders', 'po_id', { label: 'Order' }),
-      item: one('purchasing.items', 'item_id', { label: 'Inventory item' }),
+      item: one('purchasing.items', 'item_id', { label: 'Stock item' }),
       price_row: one('purchasing.prices', 'quote_id', { label: 'Supplier price' }),
       invoice: one('purchasing.invoices', 'invoice_id', { label: 'Invoice' }),
     },
@@ -378,7 +378,7 @@ export const subjects = [
     links: {
       ret: one('purchasing.returns', 'return_id', { label: 'Return' }),
       order_line: one('purchasing.order_lines', 'po_line_id', { label: 'Delivery line' }),
-      item: one('purchasing.items', 'item_id', { label: 'Inventory item' }),
+      item: one('purchasing.items', 'item_id', { label: 'Stock item' }),
     },
     list: ['date', 'ret.number', 'ret.supplier.name', 'item_name', 'pack_label', 'qty', 'reason', 'expected_value'],
     sort: [{ by: 'date', dir: 'desc' }],
@@ -482,7 +482,7 @@ export const subjects = [
 
   subject({
     key: 'purchasing.items',
-    label: 'Inventory items',
+    label: 'Stock items',
     one: 'item',
     area: 'purchasing',
     module: 'purchasing_setup',
@@ -508,7 +508,7 @@ export const subjects = [
       added_at: moment('created_at', { label: 'Added at' }),
     },
     measures: {
-      items: count({ label: 'Items', where: '{t}.is_active', about: 'Items in use.' }),
+      items: count({ label: 'Items', synonyms: ['inventory', 'inventory items'], where: '{t}.is_active', about: 'Items in use.' }),
     },
     links: {
       category: one('purchasing.categories', 'category_id', { label: 'Category' }),
@@ -524,11 +524,11 @@ export const subjects = [
 
   subject({
     key: 'purchasing.categories',
-    label: 'Inventory categories',
+    label: 'Stock item categories',
     one: 'category',
     area: 'purchasing',
     module: 'purchasing_setup',
-    about: 'The categories your inventory items are grouped in.',
+    about: 'The categories your items are grouped in, on Items and prices.',
     from: 'inv_categories',
     name: 'name',
     fields: {

@@ -180,7 +180,7 @@ async function planWaste(tx, tenantId, venueId, b, ctxOf) {
   if (b.what === 'item') {
     if (!b.item_id) throw httpError(422, 'Say which item was wasted', { code: 'item' })
     const item = (await loadCountItems(tx, tenantId, [b.item_id])).get(b.item_id)
-    if (!item) throw httpError(404, 'Inventory item not found')
+    if (!item) throw httpError(404, 'Item not found')
     const r = entriesToBase([{ qty: b.qty, unit: b.unit || item.default_unit }], item.count_units, item)
     if (r.problem) throw httpError(422, r.problem, { code: 'unit' })
     return {

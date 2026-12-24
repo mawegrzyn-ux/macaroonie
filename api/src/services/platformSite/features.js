@@ -107,7 +107,7 @@ export const FEATURE_GROUPS = [
     parts: [
       { id: 'cash', name: 'Cash-up', text: 'Each day\'s takings, petty cash with receipt photos, wages and expenses, with takings from linked tills filled in for you and the variance worked out.' },
       { id: 'rota', name: 'Staff and rota', text: 'The rota for the week, sickness and holidays, pay with adjustments, and tip pots shared out by points.' },
-      { id: 'purchasing', name: 'Purchasing', text: 'The items you buy and each supplier\'s price, order lists with pars, purchase orders sent to suppliers, deliveries booked in and stock counted.' },
+      { id: 'purchasing', name: 'Supplier orders', text: 'The items you buy and each supplier\'s price, order lists with pars, orders sent to suppliers, deliveries booked in and stock counted.' },
       { id: 'hs', name: 'Food safety', text: 'Temperature checks, opening and closing checklists, and an action log for anything that needs fixing, with a picture of every venue.' },
       { id: 'reports', name: 'Reports and dashboards', text: 'Sales, covers, labour, bookings and more, built from a list of fields, with drill-downs to the rows behind each figure and schedules that email them.' },
       { id: 'phone', name: 'The phone app', text: 'Cash-up, wages, supplier orders, safety checks and Pepper from a manager\'s phone.' },

@@ -5,7 +5,7 @@
 // dish's "1 each" of an item kept in grams, "a clove" of garlic), each once
 // with the recipes using it (GET /api/recipes/missing-sizes, missingSizes()
 // in shared/costing.js). Each row gives the unit a size and saves it as the
-// item's own unit (POST /api/inventory/items/:id/units, Purchasing setup
+// item's own unit (POST /api/inventory/items/:id/units, Supplier orders setup
 // manage), so every recipe using it is costed. Shown on What to fix when
 // there are any (Coverage.jsx).
 
@@ -35,7 +35,7 @@ export function MissingSizes() {
   return (
     <Section title="Units without a size" testid="missing-sizes" bodyClass="p-0 space-y-0"
       hint={canManage ? 'Recipes use these units and nobody has said how much one is. Say it once and every recipe using it is costed.'
-        : 'Recipes use these units and nobody has said how much one is. Someone who can manage Purchasing setup gives each a size on the Inventory page.'}>
+        : 'Recipes use these units and nobody has said how much one is. Someone who can manage Supplier orders setup gives each a size on the Items and prices page.'}>
       {units.length > 0 && (
         <ul className="divide-y rounded-xl border overflow-hidden">
           {units.map(u => <SizeRow key={u.item_id + '|' + u.unit} u={u} canManage={canManage} onSaved={setSaved} />)}

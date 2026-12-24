@@ -83,7 +83,7 @@ test('an item\'s yield and own units: added, renamed into its recipe lines, refu
   const spare = await ok(owner.post('/api/inventory/items', { name: 'Spare cheese', base_unit: 'g' }))
   await ok(owner.post('/api/recipes', { name: 'Spare toastie', lines: [{ item_id: spare.id, qty: 10, unit: 'g' }] }))
   assert.deepEqual(await ok(owner.delete('/api/inventory/items/' + spare.id)), { archived: true })
-  // Purchasing setup manage is needed to change units; another group's unit is not found.
+  // Supplier orders setup manage is needed to change units; another group's unit is not found.
   assert.equal((await operator.post(`/api/inventory/items/${cheddar.id}/units`, { name: 'wedge', base_qty: 200 })).status, 403)
   assert.equal((await bOwner.patch('/api/inventory/units/' + unitId, { name: 'x' })).status, 404)
   assert.equal((await bOwner.delete('/api/inventory/units/' + unitId)).status, 404)

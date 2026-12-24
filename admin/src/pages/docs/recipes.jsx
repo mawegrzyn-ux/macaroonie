@@ -15,7 +15,7 @@ export function Section() {
         Inventory phase 1 (<Mono>docs/INVENTORY.md</Mono> 5.1 to 5.5; migrations 298 to 301, 27 Nov 2026). Recipes
         and prep recipes, the cost engine and the Recipes page at <Mono>/recipes</Mono> (main menu under Stock,
         module <Mono>recipes</Mono>). Area notes: <Mono>docs/claude/areas/recipes.md</Mono>. Item units and yield
-        are on the Inventory page (see Purchasing, Units and yield).
+        are on the Items and prices page (see Supplier orders, Units and yield).
       </P>
       <H3>Tables</H3>
       <P>
@@ -27,7 +27,7 @@ export function Section() {
         <Mono>variant_of</Mono> (a variation: the recipe it varies, which is no variation itself; ON DELETE SET
         NULL), <Mono>notes</Mono>, <Mono>is_active</Mono>, <Mono>created_by</Mono>. <Mono>recipe_lines</Mono>:{' '}
         <Mono>recipe_id</Mono> (cascade), <Mono>sort_order</Mono>, exactly one of <Mono>item_id</Mono> (an
-        inventory item) or <Mono>sub_recipe_id</Mono> (a prep recipe; never the line&apos;s own recipe), <Mono>qty</Mono>{' '}
+        item) or <Mono>sub_recipe_id</Mono> (a prep recipe; never the line&apos;s own recipe), <Mono>qty</Mono>{' '}
         &gt; 0, <Mono>unit</Mono> (free text, 1 to 30: a unit the thing doesn&apos;t know is a gap, not a refusal),{' '}
         <Mono>yield_pct</Mono> (the line&apos;s own, else the item&apos;s), <Mono>note</Mono>. Both force RLS. Nothing
         stores a cost. Lines point at items and recipes with plain foreign keys: an item in a recipe is switched off
@@ -38,7 +38,7 @@ export function Section() {
         Migration 299, group <Mono>recipes</Mono> (Recipes and costing): <Mono>recipes</Mono> (View reads recipes
         and methods without costs; Manage changes them; owner and admin manage, operator view, viewer none) and{' '}
         <Mono>costing</Mono> (View shows costs; Manage is for targets and scenarios later; owner and admin manage,
-        others none). Custom roles got recipes View, and costing View only where they had Purchasing setup View or
+        others none). Custom roles got recipes View, and costing View only where they had Supplier orders setup View or
         Manage. A cost tells what suppliers charge, so every money field (routes, reports, Pepper) needs costing
         View; the supplier, pack and pack price inside the explanation also need purchasing prices{' '}
         (<Mono>seesPurchasingPrices()</Mono>).
@@ -181,7 +181,7 @@ export function Section() {
         <Mono>choices</Mono>), or gives <Mono>min</Mono> / <Mono>max</Mono> over its steps&apos; choices
         (<Mono>stepChoices()</Mono>; a step with a condition adds nothing to the least); <Mono>typical</Mono> is the cost at{' '}
         <Mono>typicalPicks()</Mono> (phase 5: each step&apos;s most sold dish from <Mono>ctx.pickMix</Mono>, else its first
-        choice; <Mono>typical_picks</Mono>). Goods with no link offer the inventory item with the same barcode
+        choice; <Mono>typical_picks</Mono>). Goods with no link offer the item with the same barcode
         (<Mono>goods_item</Mono>); a service is <Mono>not_needed</Mono>, never a gap.{' '}
         <Mono>dishMargin()</Mono> / <Mono>menuMargins(menu, scope, ctx, {'{ rates, settings }'})</Mono>: price by{' '}
         <Mono>fromPrice()</Mono> (the till and online price: one price per dish on a menu), VAT by{' '}
@@ -273,7 +273,7 @@ export function Section() {
         <Mono>areas/recipes.js</Mono>): <Mono>POST /read</Mono> <Mono>{'{ files: [{ name, data }], text, hint }'}</Mono>{' '}
         (Recipes manage + Pepper; photos and PDFs by their first bytes, Excel or CSV read to rows by{' '}
         <Mono>sheetRead.js</Mono>, up to 10 files, 20 MB, 60,000 characters of text; nothing saved) and{' '}
-        <Mono>POST /yield</Mono> <Mono>{'{ item_id | name }'}</Mono> (Purchasing setup or Recipes manage + Pepper; nothing
+        <Mono>POST /yield</Mono> <Mono>{'{ item_id | name }'}</Mono> (Supplier orders setup or Recipes manage + Pepper; nothing
         saved). <Mono>POST /api/recipes/drafts</Mono> <Mono>{'{ source, recipes: [{ key, name, kind, ..., lines, left_out }] }'}</Mono>{' '}
         (Recipes manage; <Mono>makeDrafts()</Mono>: one transaction under <Mono>lockRecipes()</Mono>, a line is an item, a
         prep recipe or <Mono>new_key</Mono> (a prep recipe of the same request, made first; a loop is 422{' '}

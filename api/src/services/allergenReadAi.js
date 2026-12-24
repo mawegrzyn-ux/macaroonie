@@ -5,7 +5,7 @@
 // (rule 19), answering each of the 14 UK allergens (STANDARD_ALLERGENS in
 // shared/menuTags.js, the menus' own list) with contains, may contain, free
 // from or not said, and the words it read for each. Nothing is saved here:
-// the Inventory page's allergens card (or Pepper's card) shows the reading
+// the Items and prices page's allergens card (or Pepper's card) shows the reading
 // and the person saves it with PUT /api/inventory/quotes/:id/allergens.
 // The file is not kept: it goes to the model and is gone with the request.
 //

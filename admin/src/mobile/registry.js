@@ -42,7 +42,7 @@ export const MOBILE_MODULES = [
   },
   {
     key: 'purchasing',
-    label: 'Purchasing',
+    label: 'Supplier orders',
     description: 'Order from your lists, send orders and book deliveries in',
     icon: ShoppingCart,
     path: '/mobile/purchasing',

@@ -111,7 +111,7 @@ export function Section() {
           ['Kitchen screens (pos_reports)', 'kitchen.stations, kitchen.tickets (every bump in kds_log), kitchen.remakes, kitchen.orders (the kitchen\'s copy of each order)'],
           ['Self-order kiosks (pos_reports; designs pos_setup)', 'kiosks.visits (every guest visit, kiosk_sessions), kiosks.designs, till.receipts (receipts by QR code or email: opened, emailed, waiting for payment; addresses never read)'],
           ['Loyalty (loyalty_members; rewards and stamp cards loyalty)', 'loyalty.members, loyalty.ledger (every points or stamps change), loyalty.redemptions, loyalty.member_rewards, loyalty.rewards, loyalty.stamp_cards'],
-          ['Purchasing (purchasing; the catalogue purchasing_setup)', 'purchasing.orders (purchase orders, with when each first went, its order deadline and whether it went after it), purchasing.order_lines, purchasing.invoices, purchasing.restaurant_orders, and purchasing.suppliers, purchasing.items, purchasing.categories, purchasing.prices, purchasing.price_changes. Money (prices, goods, spend, VAT, the average order, lines invoiced above their price) needs purchasing_setup on every subject'],
+          ['Supplier orders (purchasing; the catalogue purchasing_setup)', 'purchasing.orders (purchase orders, with when each first went, its order deadline and whether it went after it), purchasing.order_lines, purchasing.invoices, purchasing.restaurant_orders, and purchasing.suppliers, purchasing.items, purchasing.categories, purchasing.prices, purchasing.price_changes. Money (prices, goods, spend, VAT, the average order, lines invoiced above their price) needs purchasing_setup on every subject'],
           ['Stock (stock; values costing, a delivery\'s Paid purchasing_setup)', 'stock.on_hand, stock.moves (the ledger), stock.count_lines (expected against counted; all three worked out for each run by the Stock page\'s own rules, reports/work/stock.js), stock.counts, stock.adjustments; inventory phase 4a moved them here from purchasing (purchasing.stock was stock.on_hand). See Docs, Stock'],
           ['Food safety and H&S (food_safety, checklists, hs_action_log)', 'safety.days (each venue\'s H&S day as the Overview judges it, worked out for each run), safety.fridges, safety.fridge_checks, safety.hold_stations, safety.hold_checks, safety.cooking_sessions, safety.cooking_items, safety.cooking_checks, safety.delivery_checks; safety.checklist_templates, safety.checklist_tasks, safety.checklists, safety.checklist_ticks; safety.action_categories, safety.actions'],
           ['Cash-up (cash_recon)', 'cash.days and cash.weeks (worked out for each run by Cash-up\'s own rule), cash.income, cash.takings, cash.service_charges, cash.expenses, cash.wages, cash.reports, cash.wage_lists, and to group by: cash.income_sources, cash.payment_channels, cash.sc_sources, cash.expense_categories'],
@@ -241,7 +241,7 @@ export function Section() {
         ordered by the visit&apos;s outcome, sales the totals of visits that ordered, left in baskets the order
         value of the ones that didn&apos;t, bounced when a visit ended without opening a dish. Loyalty: a
         member&apos;s points are what their ledger adds up to, as the member page shows them (an erased
-        member&apos;s points are zeroed without a ledger row). Purchasing: a purchase order is on its delivery
+        member&apos;s points are zeroed without a ledger row). Supplier orders: a purchase order is on its delivery
         day; cancelled orders count for nothing in spend. Food safety: a reading is unresolved when it is out of
         range with no corrective action written (any words, as <Mono>computeHsStatus()</Mono> reads it); a
         checklist sits on the first day of its period (<Mono>periodStartFor()</Mono>).
@@ -827,7 +827,7 @@ export function Section() {
         Whether a starter runs is decided by its subject&apos;s module only, at the level the subject asks for
         (View, or Manage on Pepper for use by person and changes), so every starter must run for a
         role with just that: a figure needing another module drops out with a note (Spend by supplier for
-        a role without Purchasing setup shows how many orders). <Mono>reports-areas.test.mjs</Mono> runs every
+        a role without Supplier orders setup shows how many orders). <Mono>reports-areas.test.mjs</Mono> runs every
         starter, its rows and each of its breakdowns that way; the start-up check compiles every starter as
         someone with Manage on every module (<Mono>EVERYTHING</Mono>), as the tests&apos; <Mono>LEVELS</Mono> do.
       </P>

@@ -15,7 +15,7 @@
 // "agrees" (the tab, its counts and Pepper); an accept always names the
 // allergens ticked, and ticks left from before accept nothing; a gap shared
 // by two venues is named at both; read_product_allergens is offered on
-// Purchasing setup manage, not Recipes; its link searches the Inventory page
+// Supplier orders setup manage, not Recipes; its link searches the Items and prices page
 // by the item's name.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -160,7 +160,7 @@ test('a supplier product\'s allergens: saved whole, unknown until checked, shown
   const f = q(cleared, brakes.id)
   assert.deepEqual([f.allergens_checked_at, f.allergens_contains, f.allergens_source], [null, [], null])
   await setAllergens(q(fish, brakes.id), ['fish'])
-  // Refused: a key that isn't one of the 14, both levels at once, a field left out (rule 13), another group's, and without Purchasing setup manage.
+  // Refused: a key that isn't one of the 14, both levels at once, a field left out (rule 13), another group's, and without Supplier orders setup manage.
   assert.equal((await owner.put(`/api/inventory/quotes/${bq.id}/allergens`, { known: true, contains: ['garlic'], may_contain: [], source: null })).status, 400)
   const both = await owner.put(`/api/inventory/quotes/${bq.id}/allergens`, { known: true, contains: ['soya'], may_contain: ['soya'], source: null })
   assert.equal(both.status, 422)
@@ -373,7 +373,7 @@ test('Pepper reads a spec sheet: names as data, no ids, nothing saved until the 
   // Nothing saved by reading.
   const still = q(await ok(owner.get('/api/inventory/items/' + tamarind.id)), brakes.id)
   assert.deepEqual(still.allergens_contains, [])
-  // Refused: not a photo or PDF, another group's product, without Purchasing setup manage.
+  // Refused: not a photo or PDF, another group's product, without Supplier orders setup manage.
   assert.equal((await owner.post('/api/ai/allergens/read', { quote_id: quote.id, files: [{ name: 'a.txt', data: Buffer.from('hello there').toString('base64') }] })).status, 422)
   assert.equal((await owner.post('/api/ai/allergens/read', { quote_id: bQuote.id, files: [{ data: PNG }] })).status, 404)
   assert.equal((await operator.post('/api/ai/allergens/read', { quote_id: quote.id, files: [{ data: PNG }] })).status, 403)
@@ -414,7 +414,7 @@ test('Pepper: allergen_check reads a dish\'s suggestion against its declaration;
   assert.doesNotMatch(JSON.stringify(card.lines), UUID)
   const done = await tool.run(ctx, parseInput(tool, { ...input, ...card.pin }))
   assert.match(done.message, /Saved/)
-  // Its link opens the Inventory page searched by the item's name, never an id the page would read as one.
+  // Its link opens the Items and prices page searched by the item's name, never an id the page would read as one.
   assert.equal(done.page, '/inventory?q=' + encodeURIComponent('King prawns'))
   const saved = q(await ok(owner.get('/api/inventory/items/' + prawns.id)), brakes.id)
   assert.deepEqual(saved.allergens_contains, ['crustaceans'])
@@ -484,12 +484,12 @@ test('another group\'s ids are refused, and who may do what', async () => {
   })
 })
 
-test('read_product_allergens is offered to whoever may save a product\'s allergens: Purchasing setup manage, not Recipes', async () => {
+test('read_product_allergens is offered to whoever may save a product\'s allergens: Supplier orders setup manage, not Recipes', async () => {
   const { toolAllowed, audienceTools } = await import('../src/ai/tools/index.js')
   const { objectActions } = await import('../src/ai/registry.js')
   const { OBJECTS } = await import('../../shared/registry/index.js')
   const tool = audienceTools('staff').find(t => t.name === 'read_product_allergens')
-  assert.ok(toolAllowed(tool, { purchasing_setup: 'manage' }), 'a buyer with Purchasing setup manage')
+  assert.ok(toolAllowed(tool, { purchasing_setup: 'manage' }), 'a buyer with Supplier orders setup manage')
   assert.ok(!toolAllowed(tool, { recipes: 'manage' }), 'not a chef with Recipes manage alone: its run would refuse them')
   assert.ok(!toolAllowed(tool, { purchasing_setup: 'view' }))
   // What the supplier price record says (what_can_i_do): the module and level the tool's run checks.
@@ -510,7 +510,7 @@ test('read_product_allergens is offered to whoever may save a product\'s allerge
       return res.json().result.tools.map(t => t.name)
     })
   }
-  assert.ok((await listed({ ai_assistant: 'use', purchasing_setup: 'manage' })).includes('read_product_allergens'), 'Purchasing setup manage, no Recipes')
+  assert.ok((await listed({ ai_assistant: 'use', purchasing_setup: 'manage' })).includes('read_product_allergens'), 'Supplier orders setup manage, no Recipes')
   const chef = await listed({ ai_assistant: 'use', recipes: 'manage' })
   assert.ok(!chef.includes('read_product_allergens'), 'Recipes manage alone')
   assert.ok(chef.includes('allergen_check'), 'the check itself is theirs')

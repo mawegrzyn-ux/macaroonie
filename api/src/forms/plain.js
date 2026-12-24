@@ -26,6 +26,10 @@
 //              when     { field: value | [values] }: drawn only then
 //              start    the value the form starts from, when not the schema's
 //                       default (checked against the schema)
+//              list     [{ value, label }]: a time or a number picked from a
+//                       list instead of typed (each checked against the
+//                       schema); none: the words of the empty choice, false
+//                       for no empty choice
 //   from     { field: 'date' }: a field the sheet gives (its day), not drawn
 //   leave    { field: 'why' }: the schema's fields the form leaves out
 //   attach   { label, path }: a file sent after the save (path with ':id',
@@ -34,7 +38,7 @@
 //
 // fieldList(def) turns it into the list the renderer draws: [{ key, label,
 // help, examples, type, required, min, max, maxLength, choices, options,
-// when, default }], type one of text, textarea, email, tel, url, number,
+// none, when, default }], type one of text, textarea, email, tel, url, number,
 // int, money, bool, choice, date, time. Deterministic: the same schema gives
 // the same list, and the role only decides read only (the route).
 
@@ -106,6 +110,12 @@ function fieldOf(formKey, key, schema, meta) {
     fail('a ' + (t || 'value') + ' isn\'t a flat field (leave it out of the form, with why)')
   }
   if (meta.when) out.when = meta.when
+  if (meta.list) {
+    if (!['time', 'int', 'number'].includes(out.type)) fail('a list is for a time or a number')
+    for (const { value } of meta.list) if (!schema.safeParse(value).success) fail('list: ' + JSON.stringify(value) + ' isn\'t a value the schema takes')
+    out.choices = meta.list.map(c => ({ value: String(c.value), label: c.label }))
+    if (meta.none !== undefined) out.none = meta.none
+  }
   // A value the form starts from, other than the schema's default: one the schema takes.
   if (meta.start !== undefined) {
     if (!schema.safeParse(meta.start).success) fail('start ' + JSON.stringify(meta.start) + ' isn\'t a value the schema takes')
