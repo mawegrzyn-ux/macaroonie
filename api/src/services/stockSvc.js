@@ -156,7 +156,8 @@ async function deliveryMoves(tx, tenantId, cut) {
       SELECT po.venue_id, pl.item_id, COALESCE(cc.counted_at, po.received_at) AS at, po.received_at AS booked_at, cc.count_id,
              (pl.received_qty * pl.pack_base_qty)::float8 AS qty_base,
              pl.received_qty::float8 AS packs, pl.pack_base_qty::float8 AS pack_base_qty,
-             COALESCE(pl.invoice_price, pl.price)::float8 AS price,
+             -- Booked in without a price: no price paid yet (migration 411), never £0.
+             CASE WHEN pl.price_missing THEN NULL ELSE COALESCE(pl.invoice_price, pl.price) END::float8 AS price,
              po.id AS source_id, po.number, po.no_order, s.name AS supplier_name, po.received_by AS by
         FROM purchase_order_lines pl
         JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
@@ -176,7 +177,7 @@ async function deliveryMoves(tx, tenantId, cut) {
     ) x WHERE true ${cutOf(tx, { from: cut.from, to: cut.to }, null, null, 'x.at')}`
   return rows.map(r => ({
     venue_id: r.venue_id, item_id: r.item_id, at: r.at, kind: 'delivery', qty_base: r.qty_base,
-    cost_per_base: r.price / r.pack_base_qty, packs: r.packs, pack_base_qty: r.pack_base_qty, price: r.price,
+    cost_per_base: r.price == null ? null : r.price / r.pack_base_qty, packs: r.packs, pack_base_qty: r.pack_base_qty, price: r.price,
     source: { type: 'delivery', id: r.source_id, label: itsName(r) + (r.supplier_name ? ' from ' + r.supplier_name : '') + (r.count_id ? ' (booked in while counting: counted with it)' : '') },
     by: r.by, ...(r.count_id ? { booked_at: r.booked_at } : {}),
   }))
@@ -416,7 +417,7 @@ async function returnMoves(tx, tenantId, cut) {
       JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
       JOIN inv_items i ON i.id = rl.item_id AND i.tenant_id = rl.tenant_id
       LEFT JOIN suppliers s ON s.id = r.supplier_id AND s.tenant_id = r.tenant_id
-     WHERE rl.tenant_id = ${tenantId} AND r.status <> 'cancelled' AND rl.base_unit = i.base_unit
+     WHERE rl.tenant_id = ${tenantId} AND r.kind = 'return' AND r.status <> 'cancelled' AND rl.base_unit = i.base_unit
        ${cutOf(tx, cut, 'r.venue_id', 'rl.item_id', 'r.returned_at')}
      ORDER BY r.returned_at, r.number, rl.sort_order`
   return rows.map(r => ({

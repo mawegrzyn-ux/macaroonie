@@ -119,7 +119,7 @@ export async function loadReceipts(tx, tenantId, itemIds, venueId = null) {
         JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
         LEFT JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = po.tenant_id
        WHERE pl.tenant_id = ${tenantId} AND pl.item_id = ANY(${itemIds}::uuid[])
-         AND pl.received_qty > 0 AND pl.pack_base_qty > 0 AND pl.base_unit = i.base_unit
+         AND pl.received_qty > 0 AND pl.pack_base_qty > 0 AND pl.base_unit = i.base_unit AND NOT pl.price_missing
          AND po.received_at IS NOT NULL AND po.status <> 'cancelled' ${venueCut}
     ), latest AS (
       SELECT DISTINCT ON (venue_id, item_id) id FROM got ORDER BY venue_id, item_id, at DESC, id
