@@ -103,7 +103,9 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **Two items counted in different kinds of unit** (weight against one by one) can't be merged: the window says so and what to do by hand. A size to convert by (one is 150 g) would let their prices, recipes and counts follow.
 - **A merge can't be undone**, and takes two items at a time. Pepper can't merge, or set substitutes.
 - **Reports by item** show what was recorded under the old name there, with its own line; only stock, what was paid and the forecast add the two up.
-- **A venue that never counted one of the two**: what is left of that one isn't known, so nothing is carried over and the window asks for a count.
+- **A venue that never counted one of the two**: what is left of that one isn't known, so nothing is carried over and the window asks for a count. One that only ever counted the merged one carries its figure over.
+- **A recipe that had both items** and is rewritten after the merge: sales from before it, worked out again, are told apart by each line's amount and unit, so a line whose amount changed since comes off the kept item.
+- **A merge changes recipe lines and names recipes** for someone with Items and prices Manage, whatever their Recipes access, as deleting or renaming an item already reaches them. For the owner to say if it should need both.
 - **A rule that names an item** (Rules, by the item's name) keeps the old name.
 - **A price list's names** are matched whole: a supplier's spelling that changed isn't found, and nothing suggests a likely one.
 - **Substitutes** are for the group, not a venue, between items counted the same way and one for one (no "use 10% more"). The swap is on an order not placed yet; on one already placed, Order part from another supplier still takes the same item only.

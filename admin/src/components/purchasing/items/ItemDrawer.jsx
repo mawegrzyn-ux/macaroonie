@@ -41,6 +41,7 @@ export function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) 
   const { data: meta } = usePurchasingMeta()
   const [part, setPart] = useState(() => (PARTS.some(p => p.key === params.get('part')) ? params.get('part') : 'prices'))
   const [merging, setMerging] = useState(false)
+  const [merged, setMerged] = useState(null)
   const close = () => leave(onClose)
 
   const refresh = updated => {
@@ -66,14 +67,16 @@ export function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) 
     <Drawer wide title={item.name} subtitle={itemSubtitle(item)} onClose={close} dirty={false}>
       {item.merged_into ? (
         <Note testid="item-merged" className="flex flex-wrap items-center gap-3">
-          <span className="flex-1 min-w-[14rem]">Made part of {item.merged_into_name}. Its past orders, counts and sales are kept here; use {item.merged_into_name} from now on.</span>
+          <span className="flex-1 min-w-[14rem]">Made part of {item.merged_into_name}. What was recorded for it stays under this name; use {item.merged_into_name} from now on.</span>
           <Btn onClick={() => leave(() => onOpenItem(item.merged_into))} className="text-foreground">Open {item.merged_into_name}</Btn>
         </Note>
       ) : !item.is_active && <Note>Switched off: it isn&apos;t offered on lists and orders. Switch it on under About it.</Note>}
-      <Tabs value={part} tabs={PARTS} onChange={k => { if (k !== part) leave(() => setPart(k)) }} label={item.name} testid="item-parts" />
-      {part === 'prices' && <Sellers item={item} venues={venues} canEdit={canEdit} canMark={!!meta?.can_mark_stock} onSaved={refresh} />}
+      {merged && <Note tone="done" testid="merge-done">{merged} Its prices are below.</Note>}
+      {!item.merged_into && <Tabs value={part} tabs={PARTS} onChange={k => { setMerged(null); if (k !== part) leave(() => setPart(k)) }} label={item.name} testid="item-parts" />}
+      {/* One merged into another is only its history: there is nothing here to change or to buy. */}
+      {part === 'prices' && !item.merged_into && <Sellers item={item} venues={venues} canEdit={canEdit} canMark={!!meta?.can_mark_stock} onSaved={refresh} />}
       {part === 'prices' && !item.merged_into && <Substitutes item={item} canEdit={canEdit} onSaved={refresh} />}
-      {part === 'about' && (
+      {part === 'about' && !item.merged_into && (
         <>
           <ItemForm item={item} canEdit={canEdit} onOpenItem={id => leave(() => onOpenItem(id))} onSaved={refresh} />
           <CustomFieldsCard objectKey="purchasing.items" values={item.custom} canEdit={canEdit}
@@ -93,12 +96,12 @@ export function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) 
               <Btn onClick={() => leave(() => setMerging(true))} data-testid="item-merge">Make it one with another</Btn>
             </div>
           )}
-          {merging && <MergeWindow item={item} onClose={() => setMerging(false)} onMerged={id => { setMerging(false); if (id !== item.id) onOpenItem(id) }} />}
+          {merging && <MergeWindow item={item} onClose={() => setMerging(false)} onMerged={(id, said) => { setMerging(false); if (id === item.id) { setMerged(said); setPart('prices') } else onOpenItem(id) }} />}
           {canEdit && <DeleteItem item={item} onDeleted={onClose} />}
         </>
       )}
       {/* Kept across the item's other saves: its parts follow the stored item themselves. */}
-      {part === 'units' && <UnitsCard key={item.id} item={item} canEdit={canEdit} onSaved={refresh} />}
+      {part === 'units' && !item.merged_into && <UnitsCard key={item.id} item={item} canEdit={canEdit} onSaved={refresh} />}
     </Drawer>
   )
 }

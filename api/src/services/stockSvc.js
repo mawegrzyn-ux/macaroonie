@@ -81,7 +81,7 @@ import { returnNumberLabel, RETURN_REASONS } from '../../../shared/returns.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { loadCostItems } from './costingSvc.js'
 import { coverageCtx } from './recipeCoverageSvc.js'
-import { itemMerges, withMerged, nowItem } from './itemMerges.js'
+import { itemMerges, withMerged, nowItem, ctxBefore } from './itemMerges.js'
 
 export const SALES_COUNTED = true
 // A venue's trading day starts at its till's day start, else at 04:00 (the till's own default).
@@ -450,19 +450,28 @@ export const MOVE_SOURCES = [
  * sources; costs: true fills cost_per_base and value (signed pounds; a
  * count's value is left to the caller, which knows its change).
  */
-export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null, ledger = false, mergedBefore = null } = {}) {
+export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null, ledger = false } = {}) {
   if ((venueIds && !venueIds.length) || (itemIds && !itemIds.length)) return []
   // ledger: read for the paid ledger only (quantities and paid-in costs): a till void not yet broken in
   // gives its quantities without a cost and is not kept, as its cost would read this ledger again.
+  const read = cut => Promise.all(MOVE_SOURCES.filter(s => !kinds || kinds.includes(s.kind)).map(s => s.load(tx, tenantId, { venueIds, exceptCountId, ledger, ...cut }))).then(l => l.flat())
   // Items merged into these (migration 410): what is recorded for one after its merge counts for the item it became.
-  const merges = (await itemMerges(tx, tenantId)).filter(m => mergedBefore == null || new Date(m.at) < new Date(mergedBefore))
-  const cut = { venueIds, itemIds: itemIds && merges.length ? withMerged(merges, itemIds) : itemIds, from, to, exceptCountId, ledger }
-  const lists = await Promise.all(MOVE_SOURCES.filter(s => !kinds || kinds.includes(s.kind)).map(s => s.load(tx, tenantId, cut)))
-  let moves = lists.flat()
+  const merges = await itemMerges(tx, tenantId)
+  let moves = await read({ itemIds: itemIds && merges.length ? withMerged(merges, itemIds) : itemIds, from, to })
   if (merges.length) {
     const want = itemIds ? new Set(itemIds) : null
-    moves = moves.map(m => (m.kind === 'count' ? m : { ...m, item_id: nowItem(merges, m.item_id, m.at) }))
-    if (!kinds) moves.push(...await mergeMoves(tx, tenantId, merges, { venueIds, want, from, to, exceptCountId }))
+    const known = list => list.map(m => (m.kind === 'count' ? m : { ...m, item_id: nowItem(merges, m.item_id, m.at) }))
+    moves = known(moves)
+    // The merges between from and to of the items asked for, and every one before them that they build on.
+    const shown = kinds ? [] : merges.filter(g => (!want || want.has(g.from) || want.has(g.to)) && (!from || new Date(g.at) >= ts(from)) && (!to || new Date(g.at) <= ts(to)))
+    if (shown.length) {
+      const ids = withMerged(merges, [...new Set(shown.flatMap(g => [g.from, g.to]))])
+      const last = shown[shown.length - 1].at
+      // Every move of theirs up to the last of these merges, read once however many merges there are.
+      const prior = from || itemIds ? known(await read({ itemIds: ids, from: null, to: last, ledger: true })) : moves
+      const asked = new Set(shown)
+      for (const [g, made] of mergeMoves(merges.filter(g => ids.includes(g.from) && new Date(g.at) <= new Date(last)), prior)) if (asked.has(g)) moves.push(...made)
+    }
     if (want) moves = moves.filter(m => want.has(m.item_id))
   }
   moves.sort((a, b) => new Date(a.at) - new Date(b.at))
@@ -475,32 +484,45 @@ export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = 
  * what was left of the one goes out and comes in on the other, at what was paid for it. Worked
  * out from both ledgers up to then each time, never stored, so a delivery corrected or sales
  * worked out again for a day before the merge still end up on the item that was kept. A venue
- * that never counted the merged item has nothing known to carry (0, with its price); one that
- * never had the kept item takes the other's figure as its count.
+ * that never counted the merged item has nothing known to carry (0, with its price); one where
+ * the kept item was never counted and never came in takes the other's figure as its count, less
+ * what went out under the kept item's name since the other's last count.
+ * merges: oldest first; moves: every one of their items' moves (nowItem() applied).
+ * -> [[merge, its moves]]
  */
-async function mergeMoves(tx, tenantId, merges, { venueIds, want, from, to, exceptCountId }) {
-  const out = []
-  for (const g of merges) {
+function mergeMoves(merges, moves) {
+  const pairs = new Map() // venue|item -> its moves, the ones made here for an earlier merge with them
+  const at = (v, i) => pairs.get(v + '|' + i) || pairs.set(v + '|' + i, []).get(v + '|' + i)
+  const venues = new Set()
+  for (const m of moves) { at(m.venue_id, m.item_id).push(m); venues.add(m.venue_id) }
+  return merges.map(g => {
     const t = new Date(g.at)
-    if ((want && !want.has(g.from) && !want.has(g.to)) || (from && t < ts(from)) || (to && t > ts(to))) continue
-    const prior = await loadStockMoves(tx, tenantId, { venueIds, itemIds: [g.from, g.to], to: t, exceptCountId, ledger: true, mergedBefore: g.at })
-    for (const venueId of new Set(prior.filter(m => m.item_id === g.from).map(m => m.venue_id))) {
-      const of = id => prior.filter(m => m.venue_id === venueId && m.item_id === id)
-      const gone = of(g.from), kept = of(g.to)
+    const out = []
+    for (const venueId of venues) {
+      const of = id => at(venueId, id).filter(m => new Date(m.at) <= t).sort((a, b) => new Date(a.at) - new Date(b.at))
+      const gone = of(g.from)
+      if (!gone.length) continue
+      const kept = of(g.to)
       const left = stockOnHand({ moves: gone }).on_hand
       const paid = paidLedgers(gone)(venueId, g.from).at(null)
       const base = { venue_id: venueId, at: t, cost_per_base: paid?.average ?? null, cost_fixed: true, by: g.by }
-      out.push({ ...base, item_id: g.from, kind: 'merged_out', qty_base: left ? -left : 0, source: { type: 'merge', id: g.to, label: 'Merged into ' + g.to_name } })
-      out.push({
-        ...base, item_id: g.to, kind: 'merged_in', qty_base: left ?? 0, source: { type: 'merge', id: g.from, label: 'Merged in: ' + g.from_name },
-        last_paid: paid?.last ?? null, last_paid_from: paid?.last_from ?? null, last_paid_at: paid?.last_at ?? null,
-      })
-      if (left != null && !kept.length) {
-        out.push({ ...base, cost_per_base: null, item_id: g.to, kind: 'count', qty_base: left, source: { type: 'merge', id: g.from, label: 'Carried over from ' + g.from_name } })
+      const made = [
+        { ...base, item_id: g.from, kind: 'merged_out', qty_base: left ? -left : 0, source: { type: 'merge', id: g.to, label: 'Merged into ' + g.to_name } },
+        {
+          ...base, item_id: g.to, kind: 'merged_in', qty_base: left ?? 0, source: { type: 'merge', id: g.from, label: 'Merged in: ' + g.from_name },
+          last_paid: paid?.last ?? null, last_paid_from: paid?.last_from ?? null, last_paid_at: paid?.last_at ?? null,
+        },
+      ]
+      if (left != null && !kept.some(m => m.kind === 'count' || m.qty_base > 0)) {
+        const counted = gone.filter(m => m.kind === 'count').at(-1)
+        const since = kept.filter(m => new Date(m.at) > new Date(counted.at)).reduce((s, m) => s + m.qty_base, 0)
+        made.push({ ...base, cost_per_base: null, item_id: g.to, kind: 'count', qty_base: Math.round((left + since) * 1e4) / 1e4, source: { type: 'merge', id: g.from, label: 'Carried over from ' + g.from_name } })
       }
+      for (const m of made) at(venueId, m.item_id).push(m)
+      out.push(...made)
     }
-  }
-  return out
+    return [g, out]
+  })
 }
 
 /**
@@ -752,10 +774,14 @@ export async function venueDay(tx, tenantId, venueId, at = new Date()) {
  * draft's definition over what is live: a till sells from the live release,
  * which keeps the draft's ids). Prices aren't needed: what an item cost is
  * the weighted average paid at the venue (costLookup()), never the recipe's standard.
+ * at(moment) gives it as it was then for an item merged into another since.
  */
 export async function wasteCtx(tx, tenantId) {
-  const { ctx } = await coverageCtx(tx, tenantId)
-  return { ...ctx, _memo: new Map() }
+  const [{ ctx }, merges] = await Promise.all([coverageCtx(tx, tenantId), itemMerges(tx, tenantId)])
+  // at(moment): the ctx for something thrown away at a moment, before an item was merged into another (migration 410).
+  const back = ctxBefore(merges)
+  const now = { ...ctx, _memo: new Map() }
+  return { ...now, at: when => back(now, when) }
 }
 
 /**
@@ -856,7 +882,7 @@ export async function loadWastedVoids(tx, tenantId, { venueIds = null, from = nu
         ...itemsOf({
           dish_id: r.dish_id, qty: r.qty, options: line.modifiers || [], picks: line.combo ?? null,
           scope: { venue_id: r.venue_id, revenue_stream_id: r.revenue_stream_id, order_type_id: r.order_type_id },
-        }, engine),
+        }, engine.at ? engine.at(r.at) : engine),
         known,
       })
     }

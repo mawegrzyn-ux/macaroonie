@@ -511,7 +511,8 @@ export function Section() {
         one you keep. <strong>Look at these first</strong> says where a venue would order from another supplier than now, and where
         both had a usual amount on one list (the kept item&apos;s stays). What each venue has of the two is added up, and what you
         paid on average with it. Past orders, deliveries, counts, waste and sales stay under the old name, which is switched off
-        for good. It can&apos;t be undone.
+        for good, and nothing about it can be changed. It can&apos;t be undone. A stock count can&apos;t be dated before it: count
+        what is there now.
       </P>
       <P>
         It waits when something is in the way, and says what: a stock count not finished, both items on one order not placed yet, a unit
@@ -581,7 +582,7 @@ export function Section() {
       </P>
       <P>
         Marking a price out of stock tells the people who order at each venue it catches: one with it on an order not
-        placed yet, or on an order on its way for a day before it is back. They get a notice on their devices, by their own notice settings.
+        placed yet, or on an order on its way for a day before it is back. For an order waiting for approval, the approvers are told. They get a notice on their devices, by their own notice settings.
       </P>
       <P>
         Nothing moves to another supplier by itself and nothing is stopped: staff pick another price (the

@@ -12,9 +12,9 @@ import { useApi } from '@/lib/api'
 import { Ask, Btn, ErrorNote, Modal, Note } from '@/components/kit'
 import { ItemFinder } from '@/components/stock/shared'
 import { Spinner } from '@/components/purchasing/items/parts'
-import { itemSubtitle, mergeSays } from '@/components/purchasing/itemWords'
+import { itemMarks, itemSubtitle, mergeSays, nameApart } from '@/components/purchasing/itemWords'
 
-/** item: the one the window was opened on; withId: the other one, when it is known already. onMerged(id): the item that was kept. */
+/** item: the one the window was opened on; withId: the other one, when it is known already. onMerged(id, said): the item that was kept, and the words that say it worked. */
 export function MergeWindow({ item, withId = null, onMerged, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -60,6 +60,7 @@ export function MergeWindow({ item, withId = null, onMerged, onClose }) {
                 <p className="text-[13px] text-muted-foreground">{label}</p>
                 <p className="text-base font-semibold">{i.name}</p>
                 <p className="text-[13px] text-muted-foreground">{itemSubtitle(i)}</p>
+                <p className="text-[13px]" data-testid="merge-marks">{itemMarks(i)}</p>
               </div>
             ))}
           </div>
@@ -95,9 +96,9 @@ export function MergeWindow({ item, withId = null, onMerged, onClose }) {
               )}
               <p className="text-sm text-muted-foreground">{says.stays}</p>
               {asking && (
-                <Ask testid="merge-ask" title={`Make ${plan.from.name} part of ${plan.keep.name}?`} text="This can't be undone."
+                <Ask testid="merge-ask" title={`Make ${nameApart(from, keep)} part of ${nameApart(keep, from)}?`} text="This can't be undone."
                   yes="Yes, make them one" no="Not yet" busy={run.isPending} onNo={() => setAsking(false)}
-                  onYes={() => run.mutate({ keep: plan.keep.id, from: plan.from.id, stamp: plan.stamp }, { onSuccess: r => onMerged(r.keep.id) })} />
+                  onYes={() => run.mutate({ keep: plan.keep.id, from: plan.from.id, stamp: plan.stamp }, { onSuccess: r => onMerged(r.keep.id, `${r.from.name} is now part of ${r.keep.name}.`) })} />
               )}
             </>
           )}

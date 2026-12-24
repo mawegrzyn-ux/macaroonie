@@ -503,19 +503,22 @@ export function Section() {
         <Mono>merge_refused</Mono> and <Mono>problems</Mono> while something stands in the way. Prices (with history, venue prices and
         allergens), usual suppliers, own units, recipe lines and <Mono>recipe_versions</Mono>, option rules, order lists and pars, storage
         areas, key lists, substitutes, open restaurant orders and purchase orders not booked in move. The other item keeps{' '}
-        <Mono>inv_items.merged_into</Mono>, <Mono>merged_at</Mono> and <Mono>merged_by</Mono> and can&apos;t be switched on again.
+        <Mono>inv_items.merged_into</Mono>, <Mono>merged_at</Mono>, <Mono>merged_by</Mono> and <Mono>merged_uses</Mono> and can&apos;t be changed or switched on again (409{' '}
+        <Mono>merged</Mono>).
       </P>
       <P>
         Recorded stock isn&apos;t rewritten: <Mono>mergeMoves()</Mono> in <Mono>services/stockSvc.js</Mono> works out what was left at the
         merge from both ledgers each time, as <Mono>merged_out</Mono> and <Mono>merged_in</Mono> moves at what was paid, and what is recorded for the
         old item after the merge (a return, a late transfer) counts for the kept one. <Mono>services/itemMerges.js</Mono> is what any
         reader of an item&apos;s history uses (<Mono>itemMerges()</Mono>, <Mono>withMerged()</Mono>, <Mono>nowItem()</Mono>): receipts, the
-        usage forecast, the import by name. Price creep hears it as the source <Mono>merge</Mono>. Tests:{' '}
+        usage forecast, the import by name. Sales, voids and waste from before the merge
+        are broken in with the recipes as they named items then (<Mono>ctxBefore()</Mono>, from <Mono>merged_uses</Mono>), and a count dated before it is
+        refused (422 <Mono>merged_since</Mono>). Price creep hears it as the source <Mono>merge</Mono>. Tests:{' '}
         <Mono>api/test/purchasing-merge.test.mjs</Mono>.
       </P>
       <P>
         <Mono>POST /inventory/price-update</Mono> finds a row with no code by name (<Mono>quotesNamed()</Mono>: the supplier&apos;s name for the
-        product, else the item&apos;s, whole names only, two told apart by the pack). The file of their prices now lists every live price.
+        product, else the item&apos;s, whole names only; another pack or product name in the row is another product). The file of their prices now lists every live price.
       </P>
       <H3>A supplier&apos;s basket (1 Nov 2026, no migration)</H3>
       <P>
