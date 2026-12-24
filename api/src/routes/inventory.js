@@ -234,6 +234,13 @@ async function ownItem(tx, tenantId, id) {
   return i
 }
 
+/** An item that may still be changed: one merged into another is only its history (migration 410). */
+async function ownLiveItem(tx, tenantId, id) {
+  const item = await ownItem(tx, tenantId, id)
+  if (item.merged_into) throw mergedError(item)
+  return item
+}
+
 async function ownQuote(tx, tenantId, id) {
   const [q] = await tx`
     SELECT q.*, q.price::float8 AS price, i.base_unit, i.is_active AS item_active
@@ -811,9 +818,10 @@ const norm = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 function quotesNamed(quotes, r) {
   const first = [r.product && (q => norm(q.product_name) === norm(r.product)), r.item && (q => norm(q.item_name) === norm(r.item)), r.product && (q => norm(q.item_name) === norm(r.product))]
     .filter(Boolean).map(t => quotes.filter(t)).find(l => l.length) || []
-  let found = first
-  if (found.length > 1 && r.item && r.product) { const both = found.filter(q => norm(q.item_name) === norm(r.item)); if (both.length) found = both }
-  if (found.length > 1 && r.pack) { const same = found.filter(q => norm(packLabel(q)) === norm(r.pack)); if (same.length) found = same }
+  // What the row says besides must agree: another product name or another pack is another product.
+  const agrees = q => !(r.product && q.product_name && norm(q.product_name) !== norm(r.product) && norm(q.item_name) !== norm(r.product))
+    && !(r.item && norm(q.item_name) !== norm(r.item)) && !(r.pack && norm(packLabel(q)) !== norm(r.pack))
+  const found = first.filter(agrees)
   // One switched on among some switched off is the one meant.
   const live = found.filter(q => q.is_active && q.item_active)
   return live.length ? live : found
@@ -838,6 +846,7 @@ async function runPriceUpdate(tx, tenantId, supplier, rows, by, { apply }) {
   const out = { supplier: { id: supplier.id, name: supplier.name }, rows: rows.length, changes: [], unchanged: 0,
                 unknown: [], switched_off: [], ambiguous: [], errors: [], barcodes: [], notes: [] }
   const seen = new Map()
+  const priced = new Map() // price -> its row: one product by its code and by its name is given twice too
   for (const r of rows) {
     const typed = String(r.code ?? '').trim()
     // By its code, or, with none (or one typed that is no code here), by its name.
@@ -862,6 +871,8 @@ async function runPriceUpdate(tx, tenantId, supplier, rows, by, { apply }) {
       continue
     }
     const q = live[0]
+    if (priced.has(q.id)) { out.errors.push({ row: r.row, code, error: `Already in row ${priced.get(q.id)}` }); continue }
+    priced.set(q.id, r.row)
     // A barcode beside the price (step 9c): set on the price when it differs; a bad one is noted, the price still goes in.
     const bc = fileBarcode(r.barcode)
     if (bc.note) out.notes.push({ row: r.row, code, note: bc.note })
@@ -997,7 +1008,7 @@ export default async function inventoryRoutes(app) {
         // Its own units are so many of its base unit, and recipes give it in units of that kind.
         if (Number(used.r) > 0) throw httpError(422, 'Take it out of its recipes and remove its own units before changing how it is counted')
       }
-      if (b.is_active === true && item.merged_into) throw mergedError(item)
+      if (item.merged_into) throw mergedError(item)
       // Switching it on: its prices' codes mustn't be other live prices'.
       if (b.is_active === true && !item.is_active) {
         const clash = await itemCodeConflicts(tx, req.tenantId, [item.id])
@@ -1117,7 +1128,7 @@ export default async function inventoryRoutes(app) {
     const { item_ids } = z.object({ item_ids: z.array(uuid).max(10) }).parse(req.body || {})
     const ids = [...new Set(item_ids)]
     return withTenant(req.tenantId, async tx => {
-      const item = await ownItem(tx, req.tenantId, req.params.id)
+      const item = await ownLiveItem(tx, req.tenantId, req.params.id)
       const others = await tx`SELECT id, name, base_unit, merged_into FROM inv_items WHERE id = ANY(${ids}::uuid[]) AND tenant_id = ${req.tenantId}`
       if (others.length !== ids.length) throw httpError(404, 'Item not found')
       for (const o of others) {
@@ -1178,7 +1189,7 @@ export default async function inventoryRoutes(app) {
   app.post('/items/:id/units', { preHandler: canManage }, async req => {
     const b = UnitBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
-      const item = await ownItem(tx, req.tenantId, req.params.id)
+      const item = await ownLiveItem(tx, req.tenantId, req.params.id)
       const units = (await loadUnits(tx, req.tenantId, [item.id])).get(item.id) || []
       const problem = unitNameProblem(b.name, { ...item, units })
       if (problem) throw httpError(422, problem, { code: 'unit_name' })
@@ -1246,7 +1257,7 @@ export default async function inventoryRoutes(app) {
   app.post('/items/:id/quotes', { preHandler: canManage }, async req => {
     const b = QuoteBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
-      const item = await ownItem(tx, req.tenantId, req.params.id)
+      const item = await ownLiveItem(tx, req.tenantId, req.params.id)
       await checkSupplier(tx, req.tenantId, b.supplier_id)
       const v = quoteValues(b, item.base_unit)
       // A code another live price of the supplier has is refused.
@@ -1417,7 +1428,7 @@ export default async function inventoryRoutes(app) {
   app.put('/items/:id/preferred', { preHandler: canManage }, async req => {
     const b = PreferredBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
-      const item = await ownItem(tx, req.tenantId, req.params.id)
+      const item = await ownLiveItem(tx, req.tenantId, req.params.id)
       if (b.venue_id) await checkVenues(tx, req.tenantId, [b.venue_id])
       if (b.quote_id) {
         const [q] = await tx`SELECT id FROM inv_quotes WHERE id = ${b.quote_id} AND item_id = ${item.id} AND tenant_id = ${req.tenantId}`

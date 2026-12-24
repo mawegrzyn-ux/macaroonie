@@ -26,6 +26,7 @@ import { resolveQuotes, itemCodeConflicts } from './purchasingSvc.js'
 import { creepBefore, priceChanged } from './priceCreepSvc.js'
 import { allergensChanged } from './allergenCheckSvc.js'
 import { loadStockOnHand } from './stockSvc.js'
+import { usesOf } from './itemMerges.js'
 import { packLabel, formatBase, orderNoIn, quotePrice } from '../../../shared/procurement.js'
 import { unitChoices } from '../../../shared/costing.js'
 
@@ -141,6 +142,14 @@ export async function mergeItems(tx, req, { keepId, fromId, sees_stock = false }
        AND NOT EXISTS (SELECT 1 FROM inv_item_units k WHERE k.item_id = ${keep.id} AND k.tenant_id = ${tenantId} AND lower(btrim(k.name)) = lower(btrim(u.name)))
     RETURNING name`
 
+  // What named it until now: sales from before the merge, worked out again later, still come off it (ctxBefore()).
+  const rules = await tx`
+    SELECT id, item_id, swap_item_id, also FROM recipe_option_rules
+     WHERE tenant_id = ${tenantId} AND (item_id = ${from.id} OR swap_item_id = ${from.id} OR also @> ${tx.json([{ item_id: from.id }])})`
+  const uses = usesOf(recipes.length ? await tx`
+    SELECT recipe_id, item_id, qty::float8 AS qty, unit FROM recipe_lines
+     WHERE recipe_id = ANY(${recipes.map(r => r.id)}::uuid[]) AND tenant_id = ${tenantId} ORDER BY recipe_id, sort_order, id` : [], rules, from.id, keep.id)
+
   // Recipes. A line with no yield of its own used the item's: it keeps that figure when the two differ. The kept
   // versions the same, so a cost in the past still finds the prices that moved, and nothing reads as a recipe change.
   const lineYield = Math.abs(keep.yield_pct - from.yield_pct) > 1e-9 ? from.yield_pct : null
@@ -161,9 +170,6 @@ export async function mergeItems(tx, req, { keepId, fromId, sees_stock = false }
        WHERE item_id = ${from.id} AND tenant_id = ${tenantId}`
     await tx`UPDATE recipes SET updated_at = now() WHERE id = ANY(${recipes.map(r => r.id)}::uuid[]) AND tenant_id = ${tenantId}`
   }
-  const rules = await tx`
-    SELECT id, item_id, swap_item_id, also FROM recipe_option_rules
-     WHERE tenant_id = ${tenantId} AND (item_id = ${from.id} OR swap_item_id = ${from.id} OR also @> ${tx.json([{ item_id: from.id }])})`
   for (const r of rules) {
     await tx`
       UPDATE recipe_option_rules SET item_id = ${r.item_id === from.id ? keep.id : r.item_id},
@@ -222,6 +228,12 @@ export async function mergeItems(tx, req, { keepId, fromId, sees_stock = false }
   await tx`
     DELETE FROM supply_order_lines l USING supply_orders o
      WHERE o.id = l.order_id AND o.tenant_id = l.tenant_id AND o.status IN ('draft', 'requested') AND l.item_id = ${from.id} AND l.tenant_id = ${tenantId}`
+  // A line that stands in for the merged one now stands in for the kept one (never for itself).
+  await tx`
+    UPDATE supply_order_lines l SET instead_of = CASE WHEN l.item_id = ${keep.id} THEN NULL ELSE ${keep.id}::uuid END
+      FROM supply_orders o
+     WHERE o.id = l.order_id AND o.tenant_id = l.tenant_id AND o.status IN ('draft', 'requested') AND l.tenant_id = ${tenantId}
+       AND (l.instead_of = ${from.id} OR (l.item_id = ${keep.id} AND l.instead_of = ${keep.id}))`
   // What was asked for, shown against the approver's changes; the suggestions made for a line that is gone are no longer its latest.
   await tx`
     UPDATE supply_orders SET requested_lines = (requested_lines - ${from.id}::text) || jsonb_build_object(${keep.id}::text, COALESCE(requested_lines->${keep.id}::text, requested_lines->${from.id}::text))
@@ -245,7 +257,7 @@ export async function mergeItems(tx, req, { keepId, fromId, sees_stock = false }
   await tx`UPDATE inv_items SET ${tx({ ...fill, custom: tx.json(custom) })}, updated_at = now() WHERE id = ${keep.id} AND tenant_id = ${tenantId}`
   // To the millisecond, as the ledger's moves are read, so nothing falls between the two.
   await tx`
-    UPDATE inv_items SET is_active = false, merged_into = ${keep.id}, merged_at = date_trunc('milliseconds', clock_timestamp()), merged_by = ${req.user?.email ?? null}, updated_at = now()
+    UPDATE inv_items SET is_active = false, merged_into = ${keep.id}, merged_at = date_trunc('milliseconds', clock_timestamp()), merged_by = ${req.user?.email ?? null}, merged_uses = ${tx.json(uses)}, updated_at = now()
      WHERE id = ${from.id} AND tenant_id = ${tenantId}`
 
   const picksAfter = await picksBy(tx, tenantId, venues, [keep.id])
@@ -257,9 +269,10 @@ export async function mergeItems(tx, req, { keepId, fromId, sees_stock = false }
     units: units.map(u => u.name).sort(), filled: [...new Set(filled)],
     yield: lineYield == null ? null : { keep: keep.yield_pct, from: from.yield_pct },
     amounts: both.map(b => ({ list: b.list, venue: b.venue, kept: formatBase(b.kept, keep.base_unit), dropped: formatBase(b.dropped, keep.base_unit) })),
-    // Which price each venue orders on: where the kept item's was another one before, or had none.
+    // Which price each venue orders on, where that changes: for the kept item (it had another one, or none), and for
+    // whatever used the other, which orders and costs at the kept item's from now on.
     orders_on: venues.map(v => ({ venue_id: v.id, venue: v.name, before: picksBefore.get(v.id)[keep.id], other: picksBefore.get(v.id)[from.id], after: picksAfter.get(v.id)[keep.id] }))
-      .filter(r => (r.before?.quote_id ?? null) !== (r.after?.quote_id ?? null)),
+      .filter(r => (r.before?.quote_id ?? null) !== (r.after?.quote_id ?? null) || (r.other && r.other.quote_id !== r.after?.quote_id)),
   })
   out.stamp = stampOf(out)
   if (sees_stock) {
@@ -268,7 +281,7 @@ export async function mergeItems(tx, req, { keepId, fromId, sees_stock = false }
     out.stock = venues.map(v => {
       const [k, f, n] = [at(handBefore, v.id, keep.id), at(handBefore, v.id, from.id), at(after, v.id, keep.id)]
       // Stock moved here and never counted: what is left of it isn't known, so the merge can't say either.
-      const count_it = [k, f].some(h => h && h.on_hand == null)
+      const count_it = (!n || n.on_hand == null) && [k, f].some(h => h && h.on_hand == null)
       return k || f ? { venue: v.name, keep: k?.on_hand ?? null, from: f?.on_hand ?? null, after: n?.on_hand ?? null, count_it } : null
     }).filter(Boolean)
   }

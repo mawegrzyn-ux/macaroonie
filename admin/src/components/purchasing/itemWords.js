@@ -125,6 +125,27 @@ export function itemLine(i) {
   ].filter(Boolean).join(', '))
 }
 
+/** What tells two items apart beside their names: "Our code TOM. From Brakes. In 2 recipes, on 1 order list." */
+export function itemMarks(i) {
+  const from = [...new Set(sellers(i).live.map(q => q.supplier_name))]
+  return [
+    i.code ? 'Our code ' + i.code : 'No code of ours',
+    from.length ? 'from ' + names(from, 3) + ', ' + pounds(Math.min(...sellers(i).live.map(q => q.price))) + (sellers(i).live.length > 1 ? ' and up' : '') : 'nobody sells it',
+    i.list_count ? 'on ' + count(i.list_count, 'order list') : 'on no order list',
+  ].map(cap).join('. ') + '.'
+}
+
+/** One item's name, with a mark when the other has the same one: "Basil (from Brakes)". */
+export function nameApart(i, other) {
+  if (i.name.trim().toLowerCase() !== other.name.trim().toLowerCase()) return i.name
+  const of = x => [...new Set(sellers(x).live.map(q => q.supplier_name))]
+  const mine = of(i)
+  const mark = i.code !== other.code && i.code ? 'code ' + i.code
+    : mine.join() !== of(other).join() ? (mine.length ? 'from ' + names(mine, 2) : 'which nobody sells')
+      : i.list_count !== other.list_count ? (i.list_count ? 'on ' + count(i.list_count, 'order list') : 'on no order list') : ''
+  return mark ? i.name + ' (' + mark + ')' : i.name
+}
+
 /** Under the name in an open item: "Vegetables, chilled. Counted by weight." */
 const COUNTED = { g: 'Counted by weight', ml: 'Counted by volume', each: 'Counted one by one' }
 export const itemSubtitle = i => itemLine({ ...i, list_count: 0, code: null }) + '. ' + (COUNTED[i.base_unit] || '') + '.'
@@ -258,11 +279,13 @@ export function mergeSays(p) {
     p.filled.length && 'What it doesn\'t have itself: ' + names(p.filled, 6),
   ].filter(Boolean)
   const look = [
-    ...p.orders_on.map(o => (o.before
+    ...p.orders_on.map(o => (o.before && o.before.quote_id !== o.after?.quote_id
       ? o.venue + ' would order it from ' + boxOf(o.after) + ', not ' + boxOf(o.before) + '.'
-      : o.venue + ' would order it from ' + boxOf(o.after) + '.')),
+      : o.other && o.other.quote_id !== o.after?.quote_id
+        ? o.venue + ' orders ' + p.from.name + ' from ' + boxOf(o.other) + ' now. It would come from ' + boxOf(o.after) + ', and what uses it would cost at that.'
+        : o.venue + ' would order it from ' + boxOf(o.after) + '.')),
     ...p.amounts.map(a => a.list + ' has a usual amount for both at ' + a.venue + ': ' + a.kept + ' stays, ' + a.dropped + ' goes.'),
-    p.yield && 'The usable share differs, ' + fmtNum(p.yield.from) + '% against ' + fmtNum(p.yield.keep) + '%. The recipes that used ' + p.from.name + ' keep ' + fmtNum(p.yield.from) + '% on their own line, so their cost stays.',
+    p.yield && 'The usable share differs, ' + fmtNum(p.yield.from) + '% against ' + fmtNum(p.yield.keep) + '%. The recipes that used ' + p.from.name + ' keep ' + fmtNum(p.yield.from) + '% on their own line, so they use as much as now.',
     ...(p.stock || []).filter(s => s.count_it).map(s => s.venue + ' never counted one of them, so what is left of it isn\'t known. Count ' + p.keep.name + ' there afterwards.'),
   ].filter(Boolean)
   const amount = q => (q == null ? 'not counted' : formatBase(q, unit))

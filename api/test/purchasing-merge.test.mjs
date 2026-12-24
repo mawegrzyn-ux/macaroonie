@@ -7,7 +7,9 @@
 //     merge is corrected or sent back, and for a venue that never had the kept item;
 //   - what stands in the way: another kind of unit, a count not finished, units of two sizes,
 //     both on one order, an option that swaps one for the other; a stale preview is refused;
-//   - a merged item stays off, and an import row by its name goes to the one it became;
+//   - sales from before it, worked out again, still come off the merged item; a period with a merge in it
+//     closes with every item known; many merges are read once; a count from before it is refused;
+//   - a merged item stays off and can't be changed, and an import row by its name goes to the one it became;
 //   - a supplier's new prices for products without a code, by name and pack.
 //   inventory.substitutes
 //   - what stands in for an item, a line swapped to it in one tap with the same amount, never
@@ -17,6 +19,8 @@ import assert from 'node:assert/strict'
 import { as, ok, closeApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { pushSenders } from '../src/services/notices.js'
+import { runVenueUsage, venueToday } from '../src/services/stockUsageSvc.js'
+import { randomUUID } from 'node:crypto'
 import { nowAt, addDays } from '../../shared/procurement.js'
 
 let ids, owner, viewer, other, soho, leeds, brakes, bidfood
@@ -39,6 +43,30 @@ async function deliver(venue, supplier, item, quote, packs) {
   const po = await ok(owner.post(`/api/purchasing/venues/${venue}/deliveries`, { supplier_id: supplier.id, lines: [{ item_id: item.id, quote_id: quote.id, received_qty: packs }], check: CHECK }))
   return ok(owner.get('/api/purchasing/pos/' + po.id))
 }
+const ago = m => new Date(Date.now() - m * 60000).toISOString()
+const countAt = (venue, item, kg, at) => owner.post(`/api/stock/venues/${venue}/counts`, { lines: [{ item_id: item.id, qty: kg, unit: 'kg' }], counted_at: at })
+const newVenue = async name => (await ok(owner.post('/api/venues', { name, slug: name.toLowerCase() + '-mg', timezone: 'Europe/London', currency: 'GBP' }))).id
+/** A dish that uses 200 g of an item (with, when given, the lines beside it). */
+async function dishOf(name, item, more = []) {
+  const r = await ok(owner.post('/api/recipes', { name, kind: 'dish', status: 'live', lines: [{ item_id: item.id, qty: 200, unit: 'g' }, ...more] }))
+  const m = await ok(owner.post('/api/menus', { name, slug: name.toLowerCase().replace(/ /g, '-') }))
+  await ok(owner.patch('/api/menus/' + m.id, { ...(await ok(owner.get('/api/menus/' + m.id))), sections: [{ title: 'S', items: [{ name, price_pence: 900, is_orderable: true, variant_groups: [], variants: [] }] }] }))
+  const d = (await ok(owner.get('/api/menus/' + m.id))).sections[0].items[0]
+  await ok(owner.post(`/api/menus/${m.id}/publish`, {}))
+  await ok(owner.put(`/api/recipe-links/dishes/${d.id}/cell`, { recipe_id: r.id }))
+  return { ...d, recipe: r }
+}
+/** Sold on a till, some minutes ago, all on today's trading day. */
+async function sell(venue, dish, minutesAgo, qty) {
+  const { today } = await venueToday(sql, ids.a, venue)
+  const [day] = await sql`INSERT INTO pos_days (tenant_id, venue_id, business_date, opened_at, closed_at) VALUES (${ids.a}, ${venue}, ${today}::date, now() - interval '3 hours', now()) RETURNING id`
+  const id = 'c-' + randomUUID(), line = 'l-' + randomUUID(), at = new Date(Date.now() - minutesAgo * 60000)
+  await sql`INSERT INTO pos_checks (id, tenant_id, venue_id, day_id, mode, status, opened_at, closed_at, subtotal, total, state, last_seq)
+    VALUES (${id}, ${ids.a}, ${venue}, ${day.id}, 'counter', 'closed', ${at}, ${at}, 0, 0, ${sql.json({ id, lines: [{ id: line, item_id: dish.id, name: dish.name, qty, modifiers: [] }] })}, 1)`
+  await sql`INSERT INTO pos_check_lines (id, tenant_id, venue_id, check_id, day_id, item_id, name, qty, gross, net, vat, status)
+    VALUES (${line}, ${ids.a}, ${venue}, ${id}, ${day.id}, ${dish.id}, ${dish.name}, ${qty}, 9000, 7500, 1500, 'sent')`
+}
+const work = (venue, o = {}) => runVenueUsage(sql, ids.a, venue, o)
 const perKg = async (recipe, venue) => (await ok(owner.get(`/api/recipes/${recipe.id}?venue_id=${venue}&basis=average`))).per_unit
 
 before(async () => {
@@ -148,6 +176,12 @@ test('two items made one: what is used moves, what was recorded stays, stock and
   assert.deepEqual([imp.items_created, imp.items_matched], [0, 1])
   assert.equal((await itemNow(keep.id)).quotes.length, 3)
   await failed(owner.post(`/api/inventory/items/${(await newItem('Passata')).id}/merge`, { from_item_id: from.id, stamp: 'x' }), 409, 'merge_refused')
+  // Nothing about it can be changed any more: a price added to it could never be ordered.
+  await failed(owner.post(`/api/inventory/items/${from.id}/quotes`, { supplier_id: brakes.id, pack_name: 'Box', pack_qty: 1, pack_unit: 'kg', price: 1 }), 409, 'merged')
+  await failed(owner.put(`/api/inventory/items/${from.id}/substitutes`, { item_ids: [] }), 409, 'merged')
+  await failed(owner.post(`/api/inventory/items/${from.id}/units`, { name: 'crate', base_qty: 5000 }), 409, 'merged')
+  await failed(owner.put(`/api/inventory/items/${from.id}/preferred`, { venue_id: null, quote_id: null }), 409, 'merged')
+  await failed(owner.patch(`/api/inventory/items/${from.id}`, { name: 'Tomato 2' }), 409, 'merged')
   await failed(viewer.post(`/api/inventory/items/${keep.id}/merge`, { from_item_id: from.id, dry_run: true }), 403)
   await failed(other.post(`/api/inventory/items/${keep.id}/merge`, { from_item_id: from.id, dry_run: true }), 404)
 })
@@ -162,6 +196,74 @@ test('a third one merged in: what went into the second goes along', async () => 
   close(await hand(soho, b), 0, 'nothing left')
   await count(soho, a, 3)
   close(await hand(soho, a), 3000, 'a count after it is the last word')
+})
+
+test('sales from before a merge, worked out again after it, still come off the item that was used', async () => {
+  const [york, hull] = [await newVenue('York'), await newVenue('Hull')]
+  const [keep, from] = [await newItem('Oats'), await newItem('Porridge oats')]
+  await priced(keep, brakes, 2); await priced(from, bidfood, 3)
+  // The second dish used both: only its line of the merged one goes back to it.
+  const [plain, both] = [await dishOf('Porridge', from), await dishOf('Porridge deluxe', from, [{ item_id: keep.id, qty: 50, unit: 'g' }])]
+  await ok(countAt(york, keep, 10, ago(120))); await sell(york, plain, 60, 10); await sell(york, both, 60, 2); await ok(countAt(york, from, 3, ago(30)))
+  // Hull only ever had the merged one: counted before its sales.
+  await ok(countAt(hull, from, 5, ago(120))); await sell(hull, plain, 60, 10)
+  await work(york, { force: true }); await work(hull, { force: true })
+  close(await hand(york, keep), 9900, 'two of the deluxe took 100 g'); close(await hand(hull, from), 3000, 'Hull before')
+  await merge(keep, from)
+  close(await hand(york, keep), 12900, 'York'); close(await hand(hull, keep), 3000, 'Hull')
+  await work(york, { force: true }); await work(hull, { force: true })
+  close(await hand(york, keep), 12900, 'York, its day worked out again'); close(await hand(hull, keep), 3000, 'Hull the same')
+  await sell(york, plain, 0, 1); await new Promise(r => setTimeout(r, 20)); await work(york, { force: true })
+  close(await hand(york, keep), 12700, 'what sells after it comes off the kept one')
+  // Waste logged for a time before the merge came off the merged one too.
+  const reasons = await ok(owner.get('/api/stock/waste-reasons'))
+  const list = reasons.reasons || reasons
+  await ok(owner.post(`/api/stock/venues/${hull}/waste`, { what: 'dish', dish_id: plain.id, qty: 1, reason_id: list[0].id, wasted_at: ago(20) }))
+  close(await hand(hull, keep), 2800, 'one thrown away before the merge')
+  await failed(countAt(york, keep, 4, ago(60)), 422, 'merged_since')
+  await failed(owner.post(`/api/stock/venues/${york}/counts`, { kind: 'full', counted_at: ago(60) }), 422, 'merged_since')
+})
+
+test('a period with a merge in it closes with every item known', async () => {
+  const bath = await newVenue('Bath')
+  const [keep, from] = [await newItem('Beef'), await newItem('Beef mince')]
+  await priced(keep, brakes, 2); await priced(from, bidfood, 3)
+  const d = await dishOf('Beef bowl', from)
+  const full = async (lines, at) => {
+    const c = await ok(owner.post(`/api/stock/venues/${bath}/counts`, { kind: 'full', ...(at ? { counted_at: at } : {}) }))
+    for (const [i, q] of lines) await ok(owner.put(`/api/stock/counts/${c.id}/lines`, { item_id: i.id, area_id: null, entries: [{ qty: q, unit: 'kg' }] }))
+    await ok(owner.post(`/api/stock/counts/${c.id}/submit`, { all_zero: true }))
+    return ok(owner.post(`/api/stock/counts/${c.id}/approve`, {}))
+  }
+  // Counted at its first moment: a full count takes in every item, so nothing else was merged since then.
+  const start = new Date().toISOString()
+  await full([[keep, 10], [from, 5]], start)
+  await new Promise(r => setTimeout(r, 20)); await sell(bath, d, 0, 10); await work(bath, { force: true })
+  await merge(keep, from)
+  const c = await full([[keep, 13]])
+  const r = await ok(owner.get(`/api/stock/venues/${bath}/variance?period=${c.periods_made[0]}`))
+  const row = i => r.rows.find(x => x.item_id === i.id)
+  assert.equal(r.food_cost.complete, true, JSON.stringify(r.food_cost))
+  assert.deepEqual([row(from).opening, row(from).transfers_out, row(from).closing, row(from).actual, row(from).theoretical, row(from).unexplained], [5000, 3000, 0, 2000, 2000, 0])
+  assert.ok(row(from).price > 0, 'priced as the item it became')
+  assert.deepEqual([row(keep).opening, row(keep).transfers_in, row(keep).closing, row(keep).unexplained], [10000, 3000, 13000, 0])
+})
+
+test('many merged into one are read once each', async () => {
+  const v = await newVenue('Kent'), salt = await newItem('Salt')
+  await count(v, salt, 1)
+  for (let n = 1; n <= 8; n++) { const f = await newItem('Salt ' + n); await count(v, f, 1); await merge(salt, f) }
+  const t = Date.now()
+  close(await hand(v, salt), 9000, 'nine in one')
+  assert.ok(Date.now() - t < 3000, 'took ' + (Date.now() - t) + ' ms')
+})
+
+test('the preview says where whatever used the other item would be ordered from', async () => {
+  const [flour, plain] = [await newItem('Flour'), await newItem('Plain flour')]
+  const dear = await priced(flour, brakes, 20), cheap = await priced(plain, bidfood, 10)
+  await ok(owner.put(`/api/inventory/items/${flour.id}/preferred`, { venue_id: null, quote_id: dear.id }))
+  const o = (await look(flour, plain)).orders_on.find(x => x.venue_id === soho)
+  assert.deepEqual([o.before.quote_id, o.other.quote_id, o.after.quote_id], [dear.id, cheap.id, dear.id])
 })
 
 test('what stands in the way of a merge', async () => {
@@ -201,12 +303,19 @@ test('new prices for products without a code: by their name, by the pack when tw
   assert.match(t.errors[0].error, /Already in row 1/, 'the same product by its other name')
   assert.deepEqual(t.unknown.map(u => u.code), ['Fish'])
   assert.deepEqual(t.ambiguous.map(a => a.items), [['Rice noodles (Box, 1 kg)', 'Rice noodles (Box, 5 kg)']])
+  // A pack or a product name that isn't theirs is another product, never the nearest one.
+  const off = await up({ rows: [{ product: 'Fish sauce', pack: 'Drum, 20 kg', price: 40 }, { product: 'Squid Brand 1kg', pack: 'Box · 1 kg', price: 6 }] })
+  assert.deepEqual([off.unknown.map(u => u.code), off.changes.map(c => c.new_price)], [['Fish sauce'], [6]])
+  // One product by its code and by its name is given twice.
+  const milk = await newItem('Whole milk'); await priced(milk, thai, 1, { supplier_code: 'M1' })
+  const twice = await up({ text: 'M1 2\nWhole milk, 3\n' })
+  assert.deepEqual([twice.changes.map(c => c.new_price), twice.errors.map(e => e.error)], [[2], ['Already in row 1']])
   // The file of their prices now, changed and sent back.
   const csv = (await owner.get(`/api/inventory/price-update/template?supplier_id=${thai.id}`)).body
   const back = csv.replace(',3.00,Rice', ',3.30,Rice').replace(',9.00,Rice', ',9.90,Rice')
   const r = await ok(owner.post('/api/inventory/price-update', { supplier_id: thai.id, file: Buffer.from(back).toString('base64') }))
   assert.deepEqual(r.changes.map(c => [c.quote_id, c.new_price]).sort(), [[small.id, 3.3], [big.id, 9.9]].sort())
-  assert.deepEqual([r.unchanged, r.unknown, r.ambiguous, r.errors], [1, [], [], []])
+  assert.deepEqual([r.unchanged, r.unknown, r.ambiguous, r.errors], [2, [], [], []])
 })
 
 test('a line swapped to what stands in for it in one tap, and people told when a price runs out', async () => {
@@ -247,9 +356,21 @@ test('a line swapped to what stands in for it in one tap, and people told when a
   assert.deepEqual(s.order.items.filter(i => i.qty > 0).map(i => [i.item_id, i.qty, i.instead_of?.name]), [[thigh.id, 5, 'Chicken breast']], '10 kg is 5 of 2 kg')
   await failed(owner.post(`/api/purchasing/orders/${o.id}/swap`, swap), 409, 'order_changed')
   await failed(viewer.post(`/api/purchasing/orders/${o.id}/swap`, swap), 403)
+  // Somebody changes the line meanwhile: putting it back would lose that.
+  await failed(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: s.was, shown: [{ item_id: thigh.id, qty: 4 }] }), 409, 'order_changed')
   // Put it back, and with the stand-in out of stock too there is nothing to swap to.
-  await ok(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: s.was }))
+  await ok(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: s.was, shown: s.shown }))
+  // The stand-in already on the order, on a price that can't come: all of it goes on the one that can.
+  const q2 = await priced(thigh, brakes, 5)
+  await ok(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: [{ item_id: thigh.id, qty: 3, quote_id: qt.id }] }))
   await ok(owner.put(`/api/purchasing/quotes/${qt.id}/stock`, { until: addDays(today, 9) }))
+  const mixed = await ok(owner.post(`/api/purchasing/orders/${o.id}/swap`, swap))
+  assert.deepEqual(mixed.order.items.filter(i => i.qty > 0).map(i => [i.item_id, i.qty, i.quote.id]), [[thigh.id, 16, q2.id]], '6 kg and 10 kg in 1 kg boxes')
+  await ok(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: mixed.was, shown: mixed.shown }))
+  const put_ = (await ok(owner.get(`/api/purchasing/orders/${o.id}`))).items.filter(i => i.qty > 0)
+  assert.deepEqual(put_.map(i => [i.item_id, i.qty, i.instead_of]).sort(), [[breast.id, 2, undefined], [thigh.id, 3, undefined]].sort(), 'both as they were, neither instead of the other')
+  await ok(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: [{ item_id: thigh.id, qty: 0 }] }))
+  await ok(owner.put(`/api/purchasing/quotes/${q2.id}/stock`, { until: addDays(today, 9) }))
   const again = (await ok(owner.get(`/api/purchasing/orders/${o.id}`))).items.find(i => i.item_id === breast.id)
   assert.deepEqual([again.qty, again.substitutes], [2, []])
   await failed(owner.post(`/api/purchasing/orders/${o.id}/swap`, swap), 422, 'substitute_out')

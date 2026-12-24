@@ -6,7 +6,9 @@
 -- used from now on (prices, recipes, order lists, open orders) moves to the item
 -- that is kept; the other is switched off and says which it became. Its counts,
 -- deliveries, waste and sales stay as they were recorded: the stock ledger
--- carries what was left of it over at merged_at (services/stockSvc.js).
+-- carries what was left of it over at merged_at (services/stockSvc.js), and
+-- merged_uses keeps which recipes and option rules named it until then, so sales
+-- from before the merge worked out again still come off it (services/itemMerges.js).
 --
 -- inventory.substitutes: what can be ordered instead of an item, in the order
 -- they are offered, and what a line on an order stands in for.
@@ -15,6 +17,7 @@ ALTER TABLE inv_items
   ADD COLUMN merged_into uuid REFERENCES inv_items(id),
   ADD COLUMN merged_at   timestamptz,
   ADD COLUMN merged_by   text,
+  ADD COLUMN merged_uses jsonb,
   ADD CONSTRAINT inv_items_merged CHECK ((merged_into IS NULL) = (merged_at IS NULL) AND merged_into IS DISTINCT FROM id);
 CREATE INDEX inv_items_merged_into ON inv_items (tenant_id, merged_into) WHERE merged_into IS NOT NULL;
 

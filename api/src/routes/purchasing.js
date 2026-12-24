@@ -515,6 +515,18 @@ function standInQuote(s, suppliers, dayFor) {
   return comes(s.quote) ? s.quote : s.quotes.find(comes) || null
 }
 
+/** What stands in for an item on an order as it is now: [{ ...loadSubstitutes(), to (the price it would go on), comes(quote) }], those that can't come left out. */
+async function standInsFor(tx, tenantId, o, itemId) {
+  const venue = await loadVenue(tx, tenantId, o.venue_id)
+  const stands = (await loadSubstitutes(tx, tenantId, venue.id, [itemId])).get(itemId) || []
+  if (!stands.length) return []
+  const now = venueNow(venue)
+  const suppliers = await loadSuppliersForVenue(tx, tenantId, venue, [...new Set(stands.flatMap(s => s.quotes.map(q => q.supplier_id)))])
+  const suggested = suggestedDays(await loadSuggestions(tx, tenantId, o.id), o, suppliers, now)
+  const dayFor = sid => orderDay({ suggested: suggested[sid], asked: o.supplier_options?.[sid]?.delivery_date, next: suppliers[sid]?.next_delivery }, now.date)
+  return stands.map(s => ({ ...s, to: standInQuote(s, suppliers, dayFor), comes: q => q && standInQuote({ quote: s.quotes.find(x => x.id === q.id), quotes: [] }, suppliers, dayFor) }))
+}
+
 /**
  * The stock beside each line of an order (inventory phase 5, docs/INVENTORY.md
  * 9): on hand at the venue now (stockOnHand() through the stock area's
@@ -699,38 +711,42 @@ function tellLater(req, what) {
 /**
  * The venues with an order this out of stock price catches (inventory.substitutes): a line not placed
  * yet, or an order placed and not booked in for a day before it is back.
- * [{ venue_id, item, supplier, order_id, numbers, stand_in }]
+ * An order waiting for approval is told apart: only an approver can change it.
+ * [{ venue_id, item, supplier, order_id, asked, pos, stand_in }]
  */
 async function outOfStockHits(tx, tenantId, q) {
   const rows = await tx`
-    SELECT o.venue_id, o.id AS order_id, NULL::uuid AS po_id, NULL::int AS number FROM supply_order_lines l
+    SELECT o.venue_id, o.id AS order_id, o.status = 'requested' AS asked, NULL::uuid AS po_id, NULL::int AS number FROM supply_order_lines l
       JOIN supply_orders o ON o.id = l.order_id AND o.tenant_id = l.tenant_id AND o.status IN ('draft', 'requested')
      WHERE l.tenant_id = ${tenantId} AND l.quote_id = ${q.id} AND l.qty > 0
     UNION ALL
-    SELECT po.venue_id, NULL, po.id, po.number FROM purchase_order_lines l
+    SELECT po.venue_id, NULL, false, po.id, po.number FROM purchase_order_lines l
       JOIN purchase_orders po ON po.id = l.po_id AND po.tenant_id = l.tenant_id AND po.status IN ('to_send', 'sent') AND NOT po.no_order
      WHERE l.tenant_id = ${tenantId} AND l.quote_id = ${q.id} AND l.qty > 0 AND po.delivery_date < ${q.out_of_stock_until}::date
-     ORDER BY 4, 2`
+     ORDER BY 5, 2`
   if (!rows.length) return []
   const [names] = await tx`
-    SELECT i.name AS item, s.name AS supplier, (SELECT k.name FROM inv_substitutes x JOIN inv_items k ON k.id = x.substitute_item_id AND k.tenant_id = x.tenant_id AND k.is_active
-                                                 WHERE x.item_id = i.id AND x.tenant_id = i.tenant_id ORDER BY x.sort_order, k.name LIMIT 1) AS stand_in
-      FROM inv_items i, suppliers s WHERE i.id = ${q.item_id} AND i.tenant_id = ${tenantId} AND s.id = ${q.supplier_id} AND s.tenant_id = ${tenantId}`
+    SELECT i.name AS item, s.name AS supplier FROM inv_items i, suppliers s WHERE i.id = ${q.item_id} AND i.tenant_id = ${tenantId} AND s.id = ${q.supplier_id} AND s.tenant_id = ${tenantId}`
   const by = new Map()
   for (const r of rows) {
-    const h = by.get(r.venue_id) || { venue_id: r.venue_id, ...names, quote_id: q.id, order_id: null, pos: [] }
+    const k = r.venue_id + (r.asked ? ':asked' : '')
+    const h = by.get(k) || { venue_id: r.venue_id, asked: r.asked, ...names, quote_id: q.id, order_id: null, stand_in: null, pos: [] }
     if (r.order_id) h.order_id ||= r.order_id
     if (r.po_id && !h.pos.some(p => p.id === r.po_id)) h.pos.push({ id: r.po_id, number: r.number })
-    by.set(r.venue_id, h)
+    by.set(k, h)
+  }
+  // The one its line would be offered: it has a price there and somebody can bring it that day.
+  for (const h of by.values()) {
+    if (h.order_id) h.stand_in = (await standInsFor(tx, tenantId, await ownOrder(tx, tenantId, h.order_id), q.item_id)).find(s => s.to)?.name ?? null
   }
   return [...by.values()]
 }
 
 /** What the people who order there are told. An order still being filled in can swap to what stands in for it; one already placed can't, so only the first says so. */
 function outOfStockNotice(h, until) {
-  const on = [h.order_id && 'the order being filled in', ...h.pos.slice(0, 3).map(p => orderNoIn(p.number)), h.pos.length > 3 && (h.pos.length - 3) + ' more'].filter(Boolean)
+  const on = [h.order_id && (h.asked ? 'an order waiting for approval' : 'the order being filled in'), ...h.pos.slice(0, 3).map(p => orderNoIn(p.number)), h.pos.length > 3 && (h.pos.length - 3) + ' more'].filter(Boolean)
   return {
-    venueId: h.venue_id, module: 'purchasing', level: 'use', tag: 'out-of-stock:' + h.quote_id + ':' + h.venue_id,
+    venueId: h.venue_id, ...(h.asked ? { module: 'purchasing_approve', level: 'manage' } : { module: 'purchasing', level: 'use' }), tag: 'out-of-stock:' + h.quote_id + ':' + h.venue_id + (h.asked ? ':asked' : ''),
     url: h.order_id ? '/purchasing?order=' + h.order_id : '/purchasing?po=' + h.pos[0].id,
     title: `${h.item} is out of stock`,
     body: `${h.supplier} can't deliver it before ${stockDay(until)}. It is on ${on.join(', ')}.${h.order_id && h.stand_in ? ` ${h.stand_in} can go on instead.` : ''}`,
@@ -1086,7 +1102,9 @@ const ParsBody = z.object({
 })
 
 const LinesBody = z.object({
-  lines: z.array(z.object({ item_id: uuid, quote_id: uuid.nullable().optional(), qty: qtyNum })).max(2000),
+  lines: z.array(z.object({ item_id: uuid, quote_id: uuid.nullable().optional(), qty: qtyNum, instead_of: uuid.nullable().optional() })).max(2000),
+  // What the page showed of lines it is about to put back: anything else there now is somebody's change (409).
+  shown: z.array(z.object({ item_id: uuid, qty: qtyNum })).max(10).optional(),
 })
 
 // Suggest quantities for one supplier's lines (inventory phase 9a): the day
@@ -1900,13 +1918,19 @@ export default async function purchasingRoutes(app) {
   // switched off never moves it by itself (loadOrder() shows it instead).
   // A request waiting for approval is changed only by an approver.
   app.put('/orders/:id/lines', { preHandler: canDraftOrApprove }, async req => {
-    const { lines } = LinesBody.parse(req.body || {})
+    const { lines, shown } = LinesBody.parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
       assertEditable(o, who)
       const itemIds = [...new Set(lines.map(l => l.item_id))]
-      await checkItems(tx, req.tenantId, itemIds)
+      await checkItems(tx, req.tenantId, [...new Set([...itemIds, ...lines.map(l => l.instead_of).filter(Boolean)])])
+      if (shown) {
+        const has = new Map((await tx`SELECT item_id, qty::float8 AS qty FROM supply_order_lines WHERE order_id = ${o.id} AND tenant_id = ${req.tenantId}`).map(r => [r.item_id, r.qty]))
+        if (shown.some(s => Math.abs((has.get(s.item_id) || 0) - s.qty) > 0.0005)) {
+          throw httpError(409, 'Somebody changed these lines since, so nothing was put back. Change them by hand.', { code: 'order_changed' })
+        }
+      }
       const quoteIds = [...new Set(lines.map(l => l.quote_id).filter(Boolean))]
       if (quoteIds.length) {
         const qs = await tx`SELECT id, item_id FROM inv_quotes WHERE id = ANY(${quoteIds}::uuid[]) AND tenant_id = ${req.tenantId}`
@@ -1927,11 +1951,11 @@ export default async function purchasingRoutes(app) {
         let quoteId = l.quote_id
         if (unpinned.includes(l)) quoteId = picks.get(l.item_id)?.quote?.id ?? quoteId
         await tx`
-          INSERT INTO supply_order_lines (order_id, item_id, tenant_id, quote_id, qty)
-          VALUES (${o.id}, ${l.item_id}, ${req.tenantId}, ${quoteId ?? null}, ${l.qty})
+          INSERT INTO supply_order_lines (order_id, item_id, tenant_id, quote_id, qty, instead_of)
+          VALUES (${o.id}, ${l.item_id}, ${req.tenantId}, ${quoteId ?? null}, ${l.qty}, ${l.qty > 0 && l.instead_of !== l.item_id ? l.instead_of ?? null : null})
           ON CONFLICT (order_id, item_id) DO UPDATE
             SET qty = EXCLUDED.qty,
-                instead_of = CASE WHEN EXCLUDED.qty > 0 THEN supply_order_lines.instead_of END,
+                instead_of = CASE WHEN EXCLUDED.qty <= 0 THEN NULL WHEN ${l.instead_of === undefined} THEN supply_order_lines.instead_of ELSE EXCLUDED.instead_of END,
                 quote_id = CASE WHEN ${quoteId === undefined} THEN supply_order_lines.quote_id ELSE EXCLUDED.quote_id END
         `
       }
@@ -1949,27 +1973,22 @@ export default async function purchasingRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
       assertEditable(o, who)
-      const venue = await loadVenue(tx, req.tenantId, o.venue_id)
       const [line] = await tx`
-        SELECT l.item_id, l.quote_id, l.qty::float8 AS qty, i.name FROM supply_order_lines l JOIN inv_items i ON i.id = l.item_id AND i.tenant_id = l.tenant_id
+        SELECT l.item_id, l.quote_id, l.qty::float8 AS qty, l.instead_of, i.name FROM supply_order_lines l JOIN inv_items i ON i.id = l.item_id AND i.tenant_id = l.tenant_id
          WHERE l.order_id = ${o.id} AND l.item_id = ${b.item_id} AND l.tenant_id = ${req.tenantId}`
       if (!line || !(line.qty > 0) || Math.abs(line.qty - b.qty) > 0.0005) {
         throw httpError(409, 'This line changed while you had the order open, so nothing was swapped. Look at it again first.', { code: 'order_changed' })
       }
-      const stand = (await loadSubstitutes(tx, req.tenantId, venue.id, [line.item_id])).get(line.item_id)?.find(s => s.item_id === b.to_item_id)
+      const stand = (await standInsFor(tx, req.tenantId, o, line.item_id)).find(s => s.item_id === b.to_item_id)
       if (!stand) throw httpError(404, `That item isn't set to stand in for ${line.name} any more`)
-      const now = venueNow(venue)
-      const suppliers = await loadSuppliersForVenue(tx, req.tenantId, venue, [...new Set(stand.quotes.map(q => q.supplier_id))])
-      const suggested = suggestedDays(await loadSuggestions(tx, req.tenantId, o.id), o, suppliers, now)
-      const to = standInQuote(stand, suppliers, sid => orderDay({ suggested: suggested[sid], asked: o.supplier_options?.[sid]?.delivery_date, next: suppliers[sid]?.next_delivery }, now.date))
+      const to = stand.to
       if (!to) throw httpError(422, `Nobody can deliver ${stand.name} for this order either`, { code: 'substitute_out' })
       const from = line.quote_id ? (await loadQuotesById(tx, req.tenantId, [line.quote_id])).get(line.quote_id) : null
-      const add = convertQty(line.qty, from, to)
-      const [has] = await tx`SELECT quote_id, qty::float8 AS qty FROM supply_order_lines WHERE order_id = ${o.id} AND item_id = ${stand.item_id} AND tenant_id = ${req.tenantId}`
-      // Already on the order: it stays on its own price, with this much more.
+      const [has] = await tx`SELECT quote_id, qty::float8 AS qty, instead_of FROM supply_order_lines WHERE order_id = ${o.id} AND item_id = ${stand.item_id} AND tenant_id = ${req.tenantId}`
+      // Already on the order: this much more of it, on its own price where that can come, else all of it on the one that can.
       const own = has?.qty > 0 && has.quote_id ? (await loadQuotesById(tx, req.tenantId, [has.quote_id])).get(has.quote_id) : null
-      const quote = own || to
-      const qty = own ? fitQty(has.qty + convertQty(line.qty, from, own), own) : add
+      const quote = stand.comes(own) || to
+      const qty = has?.qty > 0 ? fitQty(convertQty(has.qty, own, quote) + convertQty(line.qty, from, quote), quote) : convertQty(line.qty, from, quote)
       await tx`
         INSERT INTO supply_order_lines (order_id, item_id, tenant_id, quote_id, qty, instead_of)
         VALUES (${o.id}, ${stand.item_id}, ${req.tenantId}, ${quote.id}, ${qty}, ${line.item_id})
@@ -1977,9 +1996,13 @@ export default async function purchasingRoutes(app) {
       await tx`UPDATE supply_order_lines SET qty = 0, instead_of = NULL WHERE order_id = ${o.id} AND item_id = ${line.item_id} AND tenant_id = ${req.tenantId}`
       const [u] = await tx`UPDATE supply_orders SET updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId} RETURNING *`
       return {
-        // For Put it back: both lines as they were.
-        was: [{ item_id: line.item_id, qty: line.qty, quote_id: line.quote_id }, { item_id: stand.item_id, qty: has?.qty ?? 0, quote_id: has?.quote_id ?? null }],
-        from: line.name, to: stand.name, qty, pack_label: packLabel(quote),
+        // For Put it back (PUT /orders/:id/lines): both lines as they were, and as they are now.
+        was: [
+          { item_id: line.item_id, qty: line.qty, quote_id: line.quote_id, instead_of: line.instead_of },
+          { item_id: stand.item_id, qty: has?.qty ?? 0, quote_id: has?.quote_id ?? null, instead_of: has?.instead_of ?? null },
+        ],
+        shown: [{ item_id: line.item_id, qty: 0 }, { item_id: stand.item_id, qty }],
+        from: line.name, to: stand.name, to_item_id: stand.item_id, qty, pack_label: packLabel(quote),
         order: await loadOrder(tx, req.tenantId, u, who),
       }
     })

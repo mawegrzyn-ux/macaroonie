@@ -55,6 +55,7 @@ function CheckSection({ title, hint, count, testid, children }) {
 export function CatalogueCheckModal({ canEdit, onOpenItem, onClose }) {
   const api = useApi()
   const [merging, setMerging] = useState(null)
+  const [merged, setMerged] = useState(null)
   // Always what the catalogue holds now: a check from a minute ago, before
   // a code was fixed, would send someone to fix it again.
   const { data, isLoading, error } = useQuery({
@@ -64,11 +65,17 @@ export function CatalogueCheckModal({ canEdit, onOpenItem, onClose }) {
   const itemById = new Map(items.map(i => [i.id, i]))
   const open = id => { onClose(); onOpenItem(id) }
   // The first made is the one kept to start with; the window turns them round.
-  if (merging) return <MergeWindow item={{ id: merging[0].item_id, ...itemById.get(merging[0].item_id) }} withId={merging[1].item_id} onClose={() => setMerging(null)} onMerged={() => setMerging(null)} />
+  if (merging) return <MergeWindow item={{ id: merging[0].item_id, ...itemById.get(merging[0].item_id) }} withId={merging[1].item_id} onClose={() => setMerging(null)} onMerged={(id, said) => { setMerging(null); setMerged({ id, said }) }} />
   const clean = data && !data.duplicate_codes.length && !data.duplicate_names.length && !data.no_price.length
   return (
     <Modal title="Check for mistakes" onClose={onClose} dirty={false} footer={<Btn onClick={onClose}>Done</Btn>}>
       <ErrorNote error={error} />
+      {merged && (
+        <Note tone="done" className="flex flex-wrap items-center gap-3" testid="merge-done">
+          <span className="flex-1 min-w-[14rem]">{merged.said}</span>
+          <Btn className="text-foreground" onClick={() => open(merged.id)}>Open it</Btn>
+        </Note>
+      )}
       {isLoading && <Spinner />}
       {data && (
         <>
