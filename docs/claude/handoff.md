@@ -89,7 +89,7 @@ what order, what is not to be touched.
   Rules check refuses a number at or below main's highest, so a reserved range doesn't work); bookings
   migrations from 390 and outstanding from 560. Nested pages used migration 378 and outstanding
   504 to 514. Outstanding numbers given out on 23 Dec: Pepper 620 to 699, kiosk 700 to 739, the
-  office look 740 to 769 (used up), food safety 770, infra 771 and 772, stock 773, testing 774 (24 Dec). A new session checks main and the open branches
+  office look 740 to 769 (used up), food safety 770, infra 771 and 772, stock 773, testing 774, sim 775 (24 Dec). A new session checks main and the open branches
   before taking a number.
 - **Timing rows in parallel sessions**: nearly every pull request adds a row to
   `docs/claude/estimates.md`, so each merge made the next one clash there and run its checks again.
