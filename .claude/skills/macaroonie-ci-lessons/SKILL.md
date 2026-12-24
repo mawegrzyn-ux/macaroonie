@@ -117,6 +117,9 @@ then add a line here.
     minute earlier was still on the day before (CI on PR #625 at 00:00 UTC on 17 Dec 2026).
     The helper now waits out the venue's last 10 minutes and first 2 before it sells; pin a
     test's day where it can (`t.date`). `infra.md`, "A test file that puts rows on today".
+  - 00:00 to 04:00, for a file that takes its `today` from Stock (the trading day, still
+    yesterday) and expects a supplier's next delivery from it, which goes by the calendar
+    (`nowAt(tz).date`): `purchasing-suggest-placed.test.mjs` on main at 00:21 UTC on 24 Dec 2026.
   - British Summer Time (late March to late October, all day) and the days after a holiday:
     a venue time built as a UTC hour (`new Date(day + 'T06:00:00Z')`: `zonedInstant()`), the
     venue's day taken from the UTC date (London's day before from 23:00 UTC: `todayIn(tz)`), a

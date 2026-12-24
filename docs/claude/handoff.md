@@ -138,7 +138,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
 
 - **nginx restarts on every deploy** (`docs/claude/outstanding/infra.md` item 772): a script doesn't know its own
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
-  been asked whether to fix it in a small pull request of its own. Build nothing for it without a yes.
+  said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
+  finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration
   406 ran on 23 Dec. It changed none, and left 757 where the wrong mark can't be shown. The owner has been told.
 - **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768):
@@ -244,7 +245,7 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   (session_01N2DW342bAjkpuoPFv8C6sn, on the owner's "yes, start wave 7, merge when green"): #711
   (migration 405; merged 16:37Z as c1d25484) with `usage-marks-more`, `late-sales-apart`, `drink-cost`,
   `weekly-actual-cost`, `sold-margins-more`, `rule-triggers-items`, `setup-gap-no-price` and
-  `dashboard-trading-week`. Wave 8, ordering from suppliers (session_01N2DW32chTN2oP1ujTexdSh, on the
+  `dashboard-trading-week`. Wave 8, ordering from suppliers (session_01N2DW33jz2diLFGtpHvLieo, on the
   owner's "start wave 8, merge when green"): #716 (merged 18:13Z as 81ad6126) with `forecast-better`,
   `suggest-on-order-timing`, `suggest-report-placed` and `delivery-calendar`, and #720 (migration 408; merged
   20:03Z as 295a59c1) with `approval-rules`, `split-other-supplier`, `email-po-background`, `po-files-prices`,
