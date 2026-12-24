@@ -27,6 +27,7 @@ for (const [area, mod] of FILES) {
     if (!['POST', 'PUT', 'PATCH'].includes(def.save?.method) || !/^\/[a-z0-9/:_-]+$/.test(def.save?.path || '')) {
       throw new Error('Plain form ' + key + ': save is { method, path }')
     }
+    if (def.once && !def.schema?.shape?.[def.once]) throw new Error('Plain form ' + key + ': once names ' + def.once + ', which its schema doesn\'t have')
     PLAIN_FORMS[key] = { ...def, area }
     fieldList(key, PLAIN_FORMS[key])   // checked at start-up: a field that isn't flat stops it
   }

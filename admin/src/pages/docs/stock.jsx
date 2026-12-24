@@ -669,6 +669,27 @@ export function Section() {
         <Mono>stock_variance</Mono> and the subject <Mono>stock.variance</Mono> carry <Mono>returns</Mono>. Tests{' '}
         <Mono>shared/test/returns.test.mjs</Mono>, <Mono>api/test/purchasing-returns.test.mjs</Mono>.
       </P>
+      <H3>A save sent again after a lost answer (migration 410)</H3>
+      <P>
+        Logging waste, sending stock and an adjustment make a new record each time, so each takes an optional{' '}
+        <Mono>save_key</Mono> (a uuid its window makes, the same on every try): <Mono>POST /venues/:venueId/waste</Mono>,{' '}
+        <Mono>/transfers</Mono> and <Mono>/adjustments</Mono>. The record keeps it with <Mono>save_hash</Mono>, a hash
+        of the parsed body without the key (columns on <Mono>stock_waste</Mono>, <Mono>stock_transfers</Mono> and{' '}
+        <Mono>stock_adjustments</Mono>, unique by group and key). <Mono>savedBefore()</Mono> in{' '}
+        <Mono>services/stockSvc.js</Mono> is asked first in the save&apos;s transaction, under a lock on the key, so of
+        two at once the second waits for the first. The same body again answers 200 with the record already made and{' '}
+        <Mono>again: true</Mono> (201 when it is new); a changed one 409 <Mono>saved_before</Mono> with the
+        record&apos;s <Mono>id</Mono> and what is saved in words (<Mono>changedSince()</Mono>). A record undone, reversed
+        or cancelled lets its key go. With no key nothing is compared: Pepper&apos;s card is its own key, and other
+        callers send none.
+      </P>
+      <P>
+        The office side is the kit&apos;s: <Mono>useSaveKey()</Mono> (the key; <Mono>next()</Mono> once it is saved, or
+        to save this as well) and <Mono>SaveError</Mono> (<Mono>noAnswer()</Mono> and <Mono>savedBefore()</Mono> in{' '}
+        <Mono>components/kit/rules.js</Mono>); <Mono>lookAgain()</Mono> in <Mono>components/stock/shared.jsx</Mono> reads
+        the list again after a lost answer. A plain form&apos;s <Mono>once</Mono> names the field its key goes in
+        (<Mono>stock_waste</Mono>, <Mono>stock_transfer</Mono>).
+      </P>
       <H3>Wave 6: counts, waste and transfers (migration 403)</H3>
       <P>
         Inventory wave 6 (23 Dec 2026; <Mono>docs/INVENTORY.md</Mono> 6.2 to 6.4, 10.3, 10.5). One migration,{' '}

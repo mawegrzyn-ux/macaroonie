@@ -19,11 +19,11 @@ import { Camera, Check, Pencil, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Btn, ErrorNote, Field, IconBtn, Note, Pick, Segmented, inputCls, pickedCls } from '@/components/kit'
+import { Btn, ErrorNote, Field, IconBtn, Note, Pick, SaveError, Segmented, inputCls, pickedCls, useSaveKey } from '@/components/kit'
 import { NumInput } from '@/components/purchasing/shared'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { photoCapture } from '@/lib/officeApp'
-import { ItemFinder, QtyUnit, Spinner, matchItem, pounds, qty, useWasteDay } from '@/components/stock/shared'
+import { ItemFinder, QtyUnit, Spinner, lookAgain, matchItem, pounds, qty, useWasteDay } from '@/components/stock/shared'
 import { names, wasteAmount } from '@/components/stock/stockWords'
 import { WASTE_KINDS, WASTE_KIND_KEYS } from '@shared/stock.js'
 
@@ -152,6 +152,7 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
   const [picks, setPicks] = useState([])
   const [photo, setPhoto] = useState(null)
   const [noting, setNoting] = useState(false)
+  const saveKey = useSaveKey(venueId)
   const [last, setLast] = useState(null)   // the last one saved here, until the next is started or it is undone
   const today = useWasteDay(venueId, null)
   const logged = last && today.data?.entries.some(e => e.id === last.id && e.undone_at) ? null : last
@@ -186,13 +187,14 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
   }
   const save = useMutation({
     mutationFn: async () => {
-      const e = await api.post(`/stock/venues/${venueId}/waste`, body)
+      const e = await api.post(`/stock/venues/${venueId}/waste`, { ...body, save_key: saveKey.now() })
       if (!photo?.file) return { ...e, photo_lost: false }
       // The entry stands without its photo: said, never swallowed.
       try { await api.upload(`/stock/waste/${e.id}/photo`, photo.file) } catch { return { ...e, photo_lost: true } }
       return { ...e, photo_lost: false }
     },
-    onSuccess: e => { reset(); setLast(e); qc.invalidateQueries({ queryKey: ['stock', venueId] }); onSaved?.(e) },
+    onSuccess: e => { saveKey.next(); reset(); setLast(e); qc.invalidateQueries({ queryKey: ['stock', venueId] }); onSaved?.(e) },
+    onError: err => lookAgain(qc, err, venueId, 'waste'),
   })
   const choose = v => { setWhat(v); setPickedId(''); setUnit(''); setAmount(null); setOptions([]); setPicks([]) }
   const pick = x => { setLast(null); save.reset(); setPickedId(x.id); setUnit(''); setOptions([]); setPicks([]) }
@@ -204,6 +206,7 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
       {logged && (
         <Note tone={logged.photo_lost ? 'due' : 'done'} testid="waste-saved">
           <span className="font-semibold inline-flex items-center gap-1"><Check className="w-4 h-4" />Logged: {logged.name}, {wasteAmount(logged)}.</span>{' '}
+          {logged.again && 'Your last try did get there, so it is logged once. '}
           {logged.photo_lost ? 'Its photo didn\'t get through, so it is logged without one.' : 'If it was a mistake, undo it in the list below.'}
         </Note>
       )}
@@ -287,7 +290,7 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
       )}
       <input type="file" accept="image/*" capture={photoCapture()} ref={fileRef} className="hidden" data-testid="waste-photo-input"
         onChange={e => { const f = e.target.files?.[0]; if (f) setPhoto({ file: f, preview: URL.createObjectURL(f) }) }} />
-      <ErrorNote error={save.error} />
+      <SaveError error={save.error} also="Log this as well" busy={save.isPending} onAlso={() => { saveKey.next(); save.mutate() }} />
     </div>
   )
 }

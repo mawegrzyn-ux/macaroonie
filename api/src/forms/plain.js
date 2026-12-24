@@ -34,6 +34,9 @@
 //   leave    { field: 'why' }: the schema's fields the form leaves out
 //   attach   { label, path }: a file sent after the save (path with ':id',
 //            the saved row's id), e.g. a receipt photo
+//   once     the schema's field the form sends a key of its own in, the same
+//            on every try (a uuid the renderer makes): the route answers a
+//            save sent again after a lost answer with the record it made
 //   saved    the line kept when it saves, with {field} for a value
 //
 // fieldList(def) turns it into the list the renderer draws: [{ key, label,
