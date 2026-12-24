@@ -23,10 +23,6 @@
 //        is; POST /purchasing/returns/:id/credit { reading_id } records it.
 //        Amounts only for people who see purchasing prices.
 //                                  Order approval manage + Pepper
-//   POST /receipts/read  { venue_id, file: { name?, data } }
-//        A petty cash receipt: { merchant, description, date, amount,
-//        vat_amount, paid_by_card, category_id, notes }. Nothing is saved.
-//                                  Cash reconciliation manage + Pepper
 //
 // Files: JPEG, PNG, WebP or GIF photos up to 5 MB each and PDFs up to 10 MB
 // (checked from their first bytes); invoices up to 6 files and 20 MB together.
@@ -36,7 +32,7 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission, requireAnyPermission, permissionLevel, permissionLevels } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { pepperOn } from '../services/aiJson.js'
-import { detectFile } from '../ai/attachments.js'
+import { FileIn, checkFiles, b64, MAX_TOTAL } from '../services/readFiles.js'
 import { keepInvoiceFiles, dropInvoiceFiles } from '../services/invoiceFiles.js'
 import { readCreditNote } from '../services/creditNoteReadAi.js'
 import { loadReturn } from '../services/purchaseReturnsSvc.js'
@@ -44,20 +40,10 @@ import {
   loadPo, loadPoLines, invoiceView, loadVenue, loadPurchasingSettings, mayReceiveWithoutOrder, withoutOrderRefusal,
 } from '../services/purchasingSvc.js'
 import { readInvoice, MAX_CATALOGUE } from '../services/invoiceReadAi.js'
-import { readReceipt } from '../services/receiptReadAi.js'
 import { packLabel, quotePrice, noOrderWho, seesPurchasingPrices, PRICES_MODULE } from '../../../shared/procurement.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 
-const MAX_IMAGE = 5 * 1024 * 1024
-const MAX_PDF = 10 * 1024 * 1024
-const MAX_TOTAL = 20 * 1024 * 1024
 const MAX_INVOICE_FILES = 6
-const b64 = n => Math.ceil(n / 3) * 4 + 4
-
-const FileIn = z.object({
-  name: z.string().max(200).optional(),
-  data: z.string().min(8).max(b64(MAX_PDF)).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'A file didn\'t arrive whole'),
-})
 
 const InvoiceBody = z.object({
   po_id: z.string().uuid().optional(),
@@ -66,31 +52,6 @@ const InvoiceBody = z.object({
   supplier_id: z.string().uuid().optional(),
   files: z.array(FileIn).min(1, 'Add a photo or a PDF of the invoice').max(MAX_INVOICE_FILES, 'Up to ' + MAX_INVOICE_FILES + ' files at a time'),
 }).refine(b => b.po_id || (b.venue_id && b.supplier_id), 'Say which order, or which venue and supplier, the invoice is for')
-
-const ReceiptBody = z.object({
-  venue_id: z.string().uuid(),
-  file: FileIn,
-})
-
-/** Checked files: [{ name, media_type, data, buffer }] (photos and PDFs only). */
-function checkFiles(list) {
-  let total = 0
-  const out = list.map((f, i) => {
-    const buffer = Buffer.from(f.data, 'base64')
-    const label = f.name || 'File ' + (i + 1)
-    let kind = null
-    try { kind = detectFile(buffer, f.name || '') } catch { kind = null }
-    if (!kind || (kind.kind !== 'image' && kind.kind !== 'pdf')) throw httpError(422, label + ' isn\'t a photo or a PDF: use JPEG, PNG, WebP, GIF or PDF.')
-    if (buffer.length > (kind.kind === 'pdf' ? MAX_PDF : MAX_IMAGE)) {
-      throw httpError(413, label + ' is too big: photos up to 5 MB, PDFs up to 10 MB.')
-    }
-    total += buffer.length
-    return { name: String(f.name || '').slice(0, 200) || null, media_type: kind.media_type, data: f.data, buffer }
-  })
-  if (total > MAX_TOTAL) throw httpError(413, 'Those files are too big together: up to 20 MB at a time.')
-  return out
-}
-
 
 const CreditNoteBody = z.object({
   return_id: z.string().uuid(),
@@ -217,29 +178,5 @@ export default async function documentReadRoutes(app) {
       reading_id: row.id, credit_note_number: h.invoice_number, credit_note_date: h.invoice_date, matches: read.matches, warnings: read.warnings, notes: h.notes,
       ...(prices ? { credit_amount: h.subtotal, vat: h.vat, total: h.total, lines: read.lines } : {}),
     }
-  })
-
-  app.post('/receipts/read', {
-    bodyLimit: b64(MAX_PDF) + 16 * 1024,
-    preHandler: [requirePermission('cash_recon', 'use'), requirePermission('ai_assistant', 'view')],
-    config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
-  }, async req => {
-    const body = ReceiptBody.parse(req.body)
-    await pepperOn(req.tenantId)
-    const [file] = checkFiles([body.file])
-    const { categories, currency } = await withTenant(req.tenantId, async tx => {
-      const [v] = await tx`SELECT currency FROM venues WHERE id = ${body.venue_id} AND tenant_id = ${req.tenantId}`
-      if (!v) throw httpError(404, 'Venue not found')
-      const categories = await tx`
-        SELECT id, name FROM cash_expense_categories
-         WHERE venue_id = ${body.venue_id} AND tenant_id = ${req.tenantId} AND is_active
-         ORDER BY sort_order, created_at
-      `
-      return { categories, currency: v.currency || 'GBP' }
-    })
-    return readReceipt({
-      tenantId: req.tenantId, person: { sub: req.user?.sub, email: req.user?.email },
-      file, categories, currency,
-    })
   })
 }

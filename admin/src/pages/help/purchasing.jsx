@@ -451,9 +451,11 @@ export function Section() {
       </P>
       <P>
         Once it is booked in, the order&apos;s page says under <strong>Does the invoice agree?</strong> whether they charged for what
-        came. It lists what they owe you: packs charged for that didn&apos;t come, a price above the one you ordered at, a line nothing
-        was booked in for, and a delivery charge above the one set on the supplier. It also says when the invoice&apos;s own sums
-        don&apos;t add up. Untick anything you don&apos;t want to ask for, then tap <strong>Ask for £12.40 back</strong>. That makes a{' '}
+        came. It lists what they owe you: packs charged for that didn&apos;t come, a price above the one you ordered at, and a delivery
+        charge above the one set on the supplier. A line nothing was booked in for is asked about and not ticked: it may have come
+        and not be stock, like paper towels. What can&apos;t be compared (sold by the kilo, or VAT that isn&apos;t shown) is left out. It
+        also says when the invoice&apos;s own sums don&apos;t add up, and when a delivery you corrected no longer matches what you asked
+        for. Untick anything you don&apos;t want to ask for, then tap <strong>Ask for £12.40 back</strong>. That makes a{' '}
         <strong>credit request</strong>: email it, then add their credit note when it comes, as for a return (section 19). Nothing
         comes off stock. When they credit a price that was too high, what you paid on average comes down.
       </P>

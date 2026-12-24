@@ -735,11 +735,14 @@ export function Section() {
       <P>
         <Mono>invoiceMatch()</Mono> in <Mono>shared/invoiceMatch.js</Mono> compares a reading with the lines booked in with it:{' '}
         <Mono>sums</Mono> (its lines against its subtotal, subtotal and VAT against its total; null when it isn&apos;t printed) and{' '}
-        <Mono>credits</Mono> (<Mono>short</Mono>, <Mono>overcharged</Mono>, <Mono>not_ordered</Mono>, <Mono>charge</Mono>). The PO detail carries it as{' '}
+        <Mono>credits</Mono> (<Mono>short</Mono>, <Mono>overcharged</Mono> less what is going back, <Mono>charge</Mono>, and <Mono>not_ordered</Mono>, which is only{' '}
+        <Mono>maybe</Mono>: in no sum, unticked). <Mono>chargedFor()</Mono> says what several lines of a reading charged in the order&apos;s packs;
+        a quantity that wasn&apos;t converted (<Mono>qty_known</Mono>), VAT with no rate and a delivery charge of 0 are never compared. The PO detail carries it as{' '}
         <Mono>invoice_checks</Mono> (<Mono>services/invoiceMatchSvc.js</Mono>; without prices only what was charged for and didn&apos;t come, no
         money). <Mono>POST /purchasing/pos/:id/claims</Mono> <Mono>{'{ invoice_id, items: [{ key, net }], note }'}</Mono> (Supplier orders or Order
         approval Manage, and prices) works them out again under the order&apos;s lock and makes a <Mono>purchase_returns</Mono> row of kind{' '}
-        <Mono>claim</Mono>: 409 <Mono>changed_meanwhile</Mono> for one asked for already or a net that isn&apos;t the one shown. It makes no stock
+        <Mono>claim</Mono>: 409 <Mono>changed_meanwhile</Mono> for one asked for already or a net that isn&apos;t the one shown. An open request that no longer says what is owed is in the check&apos;s{' '}
+        <Mono>wrong</Mono>, a line it names can&apos;t be taken off (422 <Mono>returned</Mono>), and its file needs prices (403). It makes no stock
         move. An overcharge credited comes off the delivery&apos;s own cost in <Mono>deliveryMoves()</Mono>, so the average paid follows. Admin:{' '}
         <Mono>components/purchasing/invoiceCheck.jsx</Mono>. Tests: <Mono>shared/test/invoiceMatch.test.mjs</Mono>,{' '}
         <Mono>api/test/purchasing-invoices.test.mjs</Mono>.

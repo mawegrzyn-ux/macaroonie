@@ -12,6 +12,7 @@ import gloriafoodRoutes from '../routes/gloriafood.js'
 import integrationsRoutes, { salesWebhookRoutes } from '../routes/integrations.js'
 import itemMappingRoutes from '../routes/itemMapping.js'
 import itemMappingAiRoutes from '../routes/itemMappingAi.js'
+import receiptReadRoutes from '../routes/receiptRead.js'
 
 export const routes = [
   [cashReconRoutes, { prefix: '/api/venues' }],
@@ -24,6 +25,8 @@ export const routes = [
   [itemMappingRoutes, { prefix: '/api/integrations/mapping' }],
   // Pepper's mapping proposals (phase 3): under /api/ai/ for the proxy timeout.
   [itemMappingAiRoutes, { prefix: '/api/ai/sales-mapping' }],
+  // Pepper reads receipts and card statements for petty cash.
+  [receiptReadRoutes, { prefix: '/api/ai' }],
   // Sales from other tills' webhooks at the root: POST /webhooks/loyverse/:token, /webhooks/square/:token
   [salesWebhookRoutes, {}],
   // Where Square sends the person back after Sign in with Square (no sign-in on that request).

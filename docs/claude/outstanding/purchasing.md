@@ -26,7 +26,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Quantities are matched in the order's packs: when a supplier invoices in another unit (per kg against a case) the conversion is Pepper's (`qty_in_packs` / `price_per_pack`), not checked here beyond being a number. Pack sizes printed in words ("tray of 30") depend on Pepper reading them.
 - One invoice per booking-in: a second invoice for the same delivery replaces the matches (both readings stay stored). Invoice lines matched to the same order line are summed; their prices aren't averaged (the first line's price is used).
 - ~~Charges aren't recorded or compared; the invoice total isn't checked against the lines; nothing asks for a credit; invoice files have public addresses and unused readings are kept.~~ Built in inventory wave 9 (migration 411): what is left is item 542.
-- Receipt reading doesn't split one receipt into several expenses or read a receipt from a card statement; the category is picked only from the venue's own categories by exact name.
+- ~~Receipt reading doesn't split one receipt into several expenses or read a card statement~~ (built in wave 9: item 544); the category is picked only from the venue's own categories by exact name.
 
 **63. Product codes and stock on hand, step 8B3 follow-ups (Pepper-first, 24 Nov 2026, migration 287)**
 
@@ -112,6 +112,7 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 **542. Purchasing: what matching invoices, private invoice files and deliveries without an order (wave 9) left for later** *(inventory.invoice-matching, inventory.invoice-files, inventory.no-order-more, migration 411)*
 - **Only an invoice Pepper read and the delivery was booked in with is compared.** One typed in, or read after booking in without booking in again, says nothing.
 - **Charges other than delivery** (deposits, fuel) are in the sums but never a credit to ask for; a discount line isn't shared over the products.
+- **An invoice in packs that can't be converted** (by the kilo, no pack printed) is compared for nothing: the order says nothing about that line, rather than guess.
 - **Two invoices for one delivery**: each is held to the lines booked in with it, and only the latest one's unmatched lines are asked about.
 - **The price ordered at** is the order's; a price agreed on the phone since shows as charged too much, to untick.
 - **An overcharge credited** comes off the average paid; the price list isn't changed by it, and a shortage's credit moves nothing.
@@ -124,3 +125,9 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **Chasing is by a person**, one venue at a time, at most once in 12 hours; nothing chases by itself, and a supplier with no email is phoned.
 - **The retry** gives up after four tries (about five hours); after that Today still says the return isn't sent.
 - **Pepper** can't ask for an invoice's credit, record a credit note or chase one (no tools yet).
+
+**544. Cash-up: what splitting receipts and reading card statements (wave 9) left for later** *(inventory.receipt-split, no migration)*
+- **Tested against a stand-in Claude only**: read a few real receipts with two kinds of thing on them, and a real statement, and compare every amount.
+- **An expense saved already** can't be split; a split is offered while adding one. A statement row's words and amount can't be changed before saving, only its category and date.
+- **Statement rows are saved as paid by card with no VAT**: the statement doesn't say it, the receipt does.
+- **Pepper** has no tool in the chat for either.
