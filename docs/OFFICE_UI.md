@@ -193,6 +193,7 @@ old names, so a page written before the kit has its look; new code imports from 
 | `Modal`, `Drawer` | Something to finish before going on | Escape and a tap beside it close it; once something was typed, chosen or added in it, they ask first. A window that knows whether it holds work says so with `dirty` (false for one that saves as it goes). The keyboard stays inside; it scrolls within 85% of the height `saving` while its save is on its way: nothing closes it then, so a refusal is always seen. |
 | `SaveRow` | A section's Save | Says Not saved yet, Saved, or Not saved and why, beside the button. Give it `dirty` and leaving the page while something isn't saved asks first. `mine={false}` where sections share one save |
 | `Ask`, `ConfirmDelete` | A question before something that can't be undone | In the page; "Yes, ..." names the act. A double tap never answers it |
+| `SaveError`, `useSaveKey` | What went wrong with a save that makes something new | The key goes with the save (its route's `save_key`), the same on every try, so one sent again after "No answer" makes nothing twice. `also` and `onAlso` save this as well when an earlier try did get there |
 | `Note`, `Chip`, `ErrorNote` | A line to read, a status, what went wrong | `tone`: late, due, done, info. A status always has its word |
 | `SortableRows` | A list in an order | The grip, by mouse and by finger |
 

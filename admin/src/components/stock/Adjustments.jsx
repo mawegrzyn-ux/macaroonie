@@ -17,8 +17,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PenLine, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Segmented, inputCls, pickedCls } from '@/components/kit'
-import { ItemFinder, QtyUnit, Spinner, StockHead, pounds, qty, signedBase, useStockList, when } from '@/components/stock/shared'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, SaveError, Segmented, inputCls, pickedCls, useSaveKey } from '@/components/kit'
+import { ItemFinder, QtyUnit, Spinner, StockHead, lookAgain, pounds, qty, signedBase, useStockList, when } from '@/components/stock/shared'
 import { adjustmentsSays } from '@/components/stock/stockWords'
 import { entriesToBase } from '@shared/stock.js'
 
@@ -35,13 +35,15 @@ function NewAdjustment({ venueId, onClose }) {
   const [unit, setUnit] = useState('')
   const [reason, setReason] = useState('')
   const [note, setNote] = useState('')
+  const saveKey = useSaveKey(venueId)
   const items = data?.items || []
   const item = items.find(i => i.item_id === itemId) || null
   const save = useMutation({
     mutationFn: () => api.post(`/stock/venues/${venueId}/adjustments`, {
-      item_id: itemId, qty: (sign === 'off' ? -1 : 1) * Number(amount), unit: unit || item.default_unit, reason: reason.trim(), note: note.trim() || null,
+      item_id: itemId, qty: (sign === 'off' ? -1 : 1) * Number(amount), unit: unit || item.default_unit, reason: reason.trim(), note: note.trim() || null, save_key: saveKey.now(),
     }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['stock'] }); onClose() },
+    onError: err => lookAgain(qc, err, venueId, 'adjustments'),
   })
   const ready = item && amount > 0 && reason.trim()
   // What on hand becomes, by the same sizes the API reads (entriesToBase()).
@@ -88,7 +90,8 @@ function NewAdjustment({ venueId, onClose }) {
           </Field>
         </>
       )}
-      <ErrorNote error={error || save.error} />
+      <ErrorNote error={error} />
+      <SaveError error={save.error} busy={save.isPending} onAlso={() => { saveKey.next(); save.mutate() }} />
     </Modal>
   )
 }

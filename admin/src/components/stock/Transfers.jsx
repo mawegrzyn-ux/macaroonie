@@ -22,11 +22,11 @@ import { Truck, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useVenues } from '@/components/staff/shared'
-import { answersNow } from '@/components/kit/rules'
-import { Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, Section, inputCls } from '@/components/kit'
-import { HowItWorks, ItemFinder, QtyUnit, Spinner, StockHead, TransferStatus, pounds, qty, useStockList, useTransfers, when } from '@/components/stock/shared'
+import { answersNow, noAnswer } from '@/components/kit/rules'
+import { Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
+import { HowItWorks, ItemFinder, QtyUnit, Spinner, StockHead, TransferStatus, lookAgain, pounds, qty, useStockList, useTransfers, when } from '@/components/stock/shared'
 import { count, linesWords, sinceSent, transferStory, transfersSays } from '@/components/stock/stockWords'
-import { keptFor, noAnswer, receiptBody, sinceOpened, sinceWords } from '@/components/stock/transferAgain'
+import { keptFor, receiptBody, sinceOpened, sinceWords } from '@/components/stock/transferAgain'
 import { entriesToBase, lostInTransit, toComeEntry } from '@shared/stock.js'
 
 /** Send stock to another venue: the items in their own units. With `editing` (a sent transfer), change it. */
@@ -41,6 +41,7 @@ function SendTransfer({ venueId, editing = null, onDone }) {
   const [lines, setLines] = useState(() => (editing?.lines || []).map(l => ({ item_id: l.item_id, qty: l.qty, unit: l.unit })))
   const [note, setNote] = useState(editing?.note || '')
   const [touched, setTouched] = useState(false)
+  const saveKey = useSaveKey(venueId)
   // A line kept as sent names its unit by label; the picker wants the unit's key.
   useEffect(() => {
     if (!editing || !items.length) return
@@ -55,9 +56,10 @@ function SendTransfer({ venueId, editing = null, onDone }) {
   const send = useMutation({
     mutationFn: () => {
       const body = { to_venue_id: toId, lines: lines.map(l => ({ item_id: l.item_id, qty: Number(l.qty), unit: l.unit })), note: note.trim() || null }
-      return editing ? api.put(`/stock/transfers/${editing.id}`, body) : api.post(`/stock/venues/${venueId}/transfers`, body)
+      return editing ? api.put(`/stock/transfers/${editing.id}`, body) : api.post(`/stock/venues/${venueId}/transfers`, { ...body, save_key: saveKey.now() })
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['stock'] }); onDone() },
+    onError: err => lookAgain(qc, err, venueId, 'transfers'),
   })
   const ready = toId && lines.length && lines.every(l => l.qty > 0)
   const toName = others.find(v => v.id === toId)?.name
@@ -102,7 +104,8 @@ function SendTransfer({ venueId, editing = null, onDone }) {
             <input value={note} onChange={e => change(() => setNote(e.target.value))} maxLength={500} className={inputCls} placeholder="e.g. For the weekend" />
           </Field>
           {!editing && <p className="text-[13px] text-muted-foreground">It leaves your stock now. It is on hand {toName ? 'at ' + toName : 'there'} once they receive it.</p>}
-          <ErrorNote error={error || send.error} />
+          <ErrorNote error={error} />
+          {editing ? <ErrorNote error={send.error} /> : <SaveError error={send.error} also="Send this as well" busy={send.isPending} onAlso={() => { saveKey.next(); send.mutate() }} />}
         </>
       )}
     </Modal>

@@ -19,7 +19,9 @@
 //   GET  /venues/:venueId/transfers        the venue's transfers, out and in: in transit
 //                                          first, then the latest 50
 //   GET  /transfers/:transferId            one transfer with its lines (each item's units)
-//   POST /venues/:venueId/transfers        TransferBody: sent from this venue
+//   POST /venues/:venueId/transfers        TransferBody: sent from this venue (save_key: sent again after
+//                                          a lost answer, 200 with the transfer already made, `again`;
+//                                          changed since, 409 saved_before)
 //   PUT  /transfers/:transferId            TransferBody (wave 6): a sent transfer nothing has arrived
 //                                          of, changed at the sender (its lines replaced whole)
 //   POST /transfers/:transferId/receive    ReceiveBody: what arrived; final (the default) closes it,
@@ -34,7 +36,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { entriesToBase, entriesText, lostInTransit, stillToCome, transitAge, TRANSFER_STATUSES, COUNT_BACK_DAYS } from '../../../shared/stock.js'
-import { loadCountItems, itemCostsAt } from '../services/stockSvc.js'
+import { loadCountItems, itemCostsAt, saveMark, savedBefore, changedSince } from '../services/stockSvc.js'
 import { stockAccess, stockPerson, venueProblem } from './stock.js'
 import { formatBase } from '../../../shared/procurement.js'
 
@@ -50,7 +52,8 @@ const LIST = 50
 const TransferLine = z.object({ item_id: Id, qty: Qty, unit: Unit.optional() }).strict()
 // A transfer from the URL's venue to another of the group's: its lines, or one item (item_id,
 // qty, unit: the plain form "Send stock", api/src/forms/stock.js), a note, and the moment it
-// was sent (now, or up to COUNT_BACK_DAYS back).
+// was sent (now, or up to COUNT_BACK_DAYS back). save_key: the window's own key for this save,
+// the same on every try (savedBefore()); a change (PUT) replaces the transfer whole, so it needs none.
 export const TransferBody = z.object({
   to_venue_id: Id,
   lines: z.array(TransferLine).min(1).max(MAX_LINES).optional(),
@@ -59,6 +62,7 @@ export const TransferBody = z.object({
   unit: Unit.optional(),
   note: Note,
   sent_at: z.string().datetime({ offset: true }).optional(),
+  save_key: Id.optional(),
 }).strict()
 // What arrived, each line's quantity in one of the item's units (0: none came). The first and
 // only receipt names every line once; after a part receipt (final: false), the lines that came.
@@ -169,6 +173,11 @@ function bodyLines(b, from) {
   return lines
 }
 
+/** What a transfer holds, in words: "4 kg of Chicken thighs", "4 kg of Chicken thighs and 2 more items". */
+function linesText([first, ...more]) {
+  return entriesText([first]) + ' of ' + first.name + (more.length ? ' and ' + (more.length === 1 ? entriesText(more) + ' of ' + more[0].name : more.length + ' more items') : '')
+}
+
 /** Writes a transfer's lines, sized from the items' own units and valued at the sender's average at `at`. */
 async function writeLines(tx, tenantId, transferId, from, lines, at) {
   const items = await loadCountItems(tx, tenantId, lines.map(l => l.item_id))
@@ -254,18 +263,25 @@ export default async function stockTransferRoutes(app) {
     if (at.getTime() > Date.now() + 5 * 60_000 || at.getTime() < Date.now() - COUNT_BACK_DAYS * 86400_000) {
       throw httpError(422, 'A transfer is sent now or up to ' + COUNT_BACK_DAYS + ' days back', { code: 'sent_at' })
     }
+    const mark = saveMark(b)
     const row = await withTenant(req.tenantId, async tx => {
+      const made = await savedBefore(tx, req.tenantId, 'stock_transfers', from, mark)
+      if (made) {
+        const [t] = await withLines(tx, req.tenantId, [await loadTransfer(tx, req.tenantId, made.id)])
+        if (!made.same) throw changedSince(t.id, 'Transfer ' + t.number + ' to ' + t.to_name + ' is saved, with ' + linesText(t.lines), 'change or cancel that one, or send this as well')
+        return { ...transferView(t, req, access), again: true }
+      }
       const to = await checkToVenue(tx, req.tenantId, b.to_venue_id)
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'stock_transfer:' + req.tenantId}))`
       const [{ next }] = await tx`SELECT COALESCE(max(number), 0)::int + 1 AS next FROM stock_transfers WHERE tenant_id = ${req.tenantId}`
       const [t] = await tx`
-        INSERT INTO stock_transfers (tenant_id, number, from_venue_id, to_venue_id, status, note, sent_at, sent_by)
-        VALUES (${req.tenantId}, ${next}, ${from}, ${to.id}, 'sent', ${b.note || null}, ${at}, ${by})
+        INSERT INTO stock_transfers (tenant_id, number, from_venue_id, to_venue_id, status, note, sent_at, sent_by, save_key, save_hash)
+        VALUES (${req.tenantId}, ${next}, ${from}, ${to.id}, 'sent', ${b.note || null}, ${at}, ${by}, ${mark.save_key}, ${mark.save_hash})
         RETURNING ${tx.unsafe(T_COLS)}`
       await writeLines(tx, req.tenantId, t.id, from, lines, at)
       return transferView((await withLines(tx, req.tenantId, [t]))[0], req, access)
     })
-    return reply.code(201).send(row)
+    return reply.code(row.again ? 200 : 201).send(row)
   })
 
   // Wave 6 (inventory.transfers-more): a transfer nothing has arrived of yet, changed at the
@@ -361,7 +377,7 @@ export default async function stockTransferRoutes(app) {
         if (got.n) throw httpError(409, 'Some of this transfer has arrived: it was sent, so cancel it as it is (the rest comes back)', { code: 'part_received' })
       }
       const [done] = await tx`
-        UPDATE stock_transfers SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${by}, cancel_mistake = ${!!b.mistake}, updated_at = now()
+        UPDATE stock_transfers SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${by}, cancel_mistake = ${!!b.mistake}, save_key = NULL, updated_at = now()
          WHERE id = ${t.id} AND tenant_id = ${req.tenantId} RETURNING ${tx.unsafe(T_COLS)}`
       return transferView((await withLines(tx, req.tenantId, [done]))[0], req, access)
     })

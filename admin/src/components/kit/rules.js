@@ -108,6 +108,24 @@ export function errorText(error) {
   return said || error?.message || String(error)
 }
 
+// ── A save sent again after a lost answer ──
+// A save that makes something new each time would make it twice. The window sends a key with
+// it, the same on every try (useSaveKey()), and the route answers with what it made already;
+// when what is sent was changed since, it refuses with 409 saved_before and says what is saved.
+
+/** Nobody knows whether the save got there: no answer, or an error on the way back. */
+export const noAnswer = error => !!error && !(error.status && error.status < 500)
+
+/** An earlier try of this save got there, and what was sent now isn't the same. */
+export const savedBefore = error => error?.status === 409 && error.body?.code === 'saved_before'
+
+/** A save's key: a uuid. */
+export const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const n = Math.floor(Math.random() * 16)
+    return (c === 'x' ? n : (n & 3) | 8).toString(16)
+  }))
+
 /** How long the page has to show the saved copy before `dirty` means unsaved again. */
 export const FRESH_COPY_MS = 2000
 

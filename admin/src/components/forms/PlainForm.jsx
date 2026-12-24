@@ -18,6 +18,10 @@
 // each (what the route refused too: its issues, ./plainWords.js) and goes to
 // the first of them.
 //
+// A form that makes something new each time (`once`: its route's key field)
+// sends a key of its own, the same on every try, so a save sent again after a
+// lost answer makes nothing twice (the kit's useSaveKey() and SaveError).
+//
 // Props: formKey; venueId (':venue' in its routes); date (the sheet's day, for
 // a field the form takes from it); onSaved(row, line); onCancel (shows Cancel).
 
@@ -28,7 +32,8 @@ import { cn } from '@/lib/utils'
 import { amountKeys } from '@shared/amounts.js'
 import { useApi } from '@/lib/api'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { Btn, Check, DateButton, ErrorNote, Field, Note, Pick, Segmented, inputCls } from '@/components/kit'
+import { Btn, Check, DateButton, ErrorNote, Field, Note, Pick, SaveError, Segmented, inputCls, useSaveKey } from '@/components/kit'
+import { noAnswer, savedBefore } from '@/components/kit/rules'
 import { useFormFill, FilledMark, filledClass } from './fill'
 import { issuesByField, stopsSaving } from './plainWords'
 import { photoCapture } from '../../lib/officeApp'
@@ -121,6 +126,7 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
   const [file, setFile] = useState(null)
   const [lost, setLost] = useState(false)   // saved, but its photo wasn't
   const fileRef = useRef(null)
+  const saveKey = useSaveKey(venueId)
   const readOnly = !!form.read_only
 
   const change = key => v => {
@@ -159,7 +165,8 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
       const body = bodyOf(fields, values, form.from, date)
       const path = withVenue(form.save.path, venueId)
       const method = form.save.method.toLowerCase()
-      const row = await api[method](path, body)
+      const row = await api[method](path, form.once ? { ...body, [form.once]: saveKey.now() } : body)
+      saveKey.next()
       if (file && form.attach && row?.id) {
         await api.upload(withVenue(form.attach.path, venueId).replace(':id', row.id), file).catch(() => setLost(true))
       }
@@ -176,7 +183,9 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
       const { byField, rest } = issuesByField(err?.body?.issues, visible)
       setRefused(byField)
       if (Object.keys(byField).length) setLook(n => n + 1)
-      setFailed(rest.length ? new Error('Not saved. ' + rest.join('. ') + '.') : Object.keys(byField).length ? null : err)
+      setFailed(rest.length ? Object.assign(new Error('Not saved. ' + rest.join('. ') + '.'), { status: err.status }) : Object.keys(byField).length ? null : err)
+      // It may have got there: wherever it is listed shows it.
+      if (form.once && (noAnswer(err) || savedBefore(err))) qc.invalidateQueries()
     } finally {
       setSaving(false)
     }
@@ -207,7 +216,7 @@ function PlainFields({ form, fill, options, venueId, date, api, qc, onSaved, onC
       )}
       {done && <Note tone="done" testid="plain-saved">Saved: {done}</Note>}
       {lost && <Note tone="late" testid="plain-photo-lost">The photo wasn&apos;t kept. Add it again on the page.</Note>}
-      {failed && <div data-testid="plain-error"><ErrorNote error={failed} /></div>}
+      {failed && <div data-testid="plain-error">{form.once ? <SaveError error={failed} busy={saving} onAlso={() => { saveKey.next(); save() }} /> : <ErrorNote error={failed} />}</div>}
       {!readOnly && (
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <Btn kind="main" onClick={save} busy={saving} data-testid="plain-save">Save</Btn>

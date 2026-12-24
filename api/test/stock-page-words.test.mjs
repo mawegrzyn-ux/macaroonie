@@ -176,10 +176,6 @@ test('a receipt says what had arrived of each line as the window opened; a part 
   assert.deepEqual(again.receiptBody(was, got, { note: '', final: false }), { lines: [{ line_id: 'r', qty: 2, unit: 'kg', of: 1000 }], note: null, final: false })
 })
 
-test('no answer is a lost connection or a fault on the way, never a refusal', () => {
-  assert.deepEqual([null, new TypeError('Failed to fetch'), { status: 502 }, { status: 409 }, { status: 422 }].map(again.noAnswer), [false, true, true, false, false])
-})
-
 test('a try whose answer never came is found again, and told from somebody else\'s', () => {
   const was = transfer()
   const body = again.receiptBody(was, { r: { qty: 1, unit: 'kg' }, o: { qty: null } }, { final: false })

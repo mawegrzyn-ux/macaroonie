@@ -357,6 +357,23 @@ export function Section() {
         card in the late group at the other. On the phone, the <strong>Transfers</strong> tile (and Today&apos;s
         transfer cards) open the same tab in one column.
       </P>
+      <H3>If the connection drops as you save</H3>
+      <P>
+        Logging waste, sending stock and putting a figure right all say <em>No answer</em> when the connection drops
+        before the answer comes back. Tap the button again: it is never saved twice, even if the first try did get
+        there. The same goes for the <strong>Log waste</strong> and <strong>Send stock</strong> forms Pepper opens.
+      </P>
+      <P>
+        If you changed something before trying again, and the first try did get there, nothing more is saved and you
+        are told what is: for example <em>2 kg of Onions is logged as waste</em>. If that was wrong, undo it (or
+        cancel the transfer, or reverse the adjustment) and save again. If you want both, tap{' '}
+        <strong>Log this as well</strong>, <strong>Send this as well</strong> or{' '}
+        <strong>Save this as well</strong>.
+      </P>
+      <P>
+        Once you close the window, or leave the page, what you save next is new. Look in the list first if you
+        aren&apos;t sure the last one got there.
+      </P>
       <H3>Waste on the phone</H3>
       <P>
         In the Macaroonie Office app or on the phone, the <strong>Waste</strong> tile opens the same form in one
