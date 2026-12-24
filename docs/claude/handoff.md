@@ -8,22 +8,14 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 24 Dec 2026 at about 00:20Z. Merged since the file before this one (#685 to #712), each on the owner's
+Last written: 24 Dec 2026 at about 22:45Z. Merged since the file before this one (#730), each on the owner's
 "merge when green" with every check green on the merged head:
-- The office redesign, Counter, is finished: steps 7 to 13 (#717, #718, #721, #722, #723, #727, #729). All 13
-  steps of the plan are live. Its last two names came with #729: Purchasing is **Supplier orders**,
-  Inventory is **Items and prices** (migration 409).
-- Faults the redesign found on the live pages, ahead of it as small pull requests: #719 (uploads, allergen
-  information and allergy answers on the website), #725 (a stock count isn't sent without a line that didn't
-  save; a saved recipe keeps its ingredients), #726 (an order goes out with the amounts on the screen; Not
-  delivered goes into no stock) and #728 (orders, splits, returns and deliveries go by what the person saw;
-  a corrected delivery keeps its food safety check's day and person, and says who corrected it).
-- #714 (menus, migration 406): an allergen stays on live menus when its code changes or it is merged.
-- #715 (hs, migration 406): old food safety readings marked wrongly are put right (Questions waiting).
-- Inventory wave 8, ordering from suppliers: #716 and #720 (migration 408).
-- #724 (infra): the deploy builds first and touches the database last, and deploys queue.
+- Stock: a transfer received twice (#731) and a stock save sent again (#732, migration 410) after a lost answer
+  count once. A form that makes a record uses that save key (`useSaveKey()`, `savedBefore()`).
+- Inventory wave 9: #733 (migration 410, catalogue: `merge-items`, `substitutes`) and #734 (migration 411:
+  `invoice-matching`, `invoice-files`, `no-order-more`, `credit-notes-more`, `receipt-split`).
 
-Main's highest migration is 409 (there are two each of 406, 407 and 408; the runner tracks names). The next
+Main's highest migration is 411 (there are two each of 406, 407, 408 and 410; the runner tracks names). The next
 session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -205,6 +197,9 @@ Questions put to the owner with no answer yet, and the work that stops until the
     default, built in wave 5 (#697);
   - answered on 23 Dec: the waves stay one after another (waves 6 to 9 are not run side by side
     yet);
+  - from wave 9 (24 Dec): merging two items edits recipe lines for someone with Items and prices Manage,
+    whatever their Recipes access (item 541): say whether it should need Recipes too. Reading credit notes,
+    split receipts and card statements (items 543 and 544) hasn't been tried on real papers;
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -250,11 +245,12 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   `suggest-on-order-timing`, `suggest-report-placed` and `delivery-calendar`, and #720 (migration 408; merged
   20:03Z as 295a59c1) with `approval-rules`, `split-other-supplier`, `email-po-background`, `po-files-prices`,
   `delivery-details-more`, `purchasing-buttons-48` and `shared-device-order-form`. Rows IF10 and IF11;
-  outstanding 538 to 540. No inventory work is running. Not started, one after another, each on the owner's
-  word: 9, catalogue, invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11,
-  production and labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers:
-  outstanding 541 to 559; a migration takes the next number above main's highest when its branch starts,
-  checked again before pushing.
+  outstanding 538 to 540. Wave 9, catalogue, invoices and returns (session_01N2DW33XD5gyidAYMe7ZFB5, on the
+  owner's "start wave 9, merge when green"): #733 (merged 22:07Z as a67963c5) and #734 (merged 22:40Z as
+  d5a1cb28). Rows IF12 and IF13; outstanding 541 to 544. No inventory work is running. Not started, one after
+  another, each on the owner's word: 10, Pepper for stock and costing; 11, production and labels; 12, venues
+  per person, central kitchen and franchisor recipes. Its numbers: outstanding 545 to 559; a migration takes the
+  next number above main's highest when its branch starts, checked again before pushing.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.
