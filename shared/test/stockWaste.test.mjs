@@ -7,7 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { itemsOf } from '../stockItems.js'
 import {
-  wasteUndo, wasteTotals, voidReason, transferLineMoves, lostInTransit, stockOnHand, runningBalance, asSentEntry, entriesToBase,
+  wasteUndo, wasteTotals, voidReason, transferLineMoves, lostInTransit, stockOnHand, runningBalance, asSentEntry, toComeEntry, entriesToBase,
   MOVE_KINDS, WASTE_KINDS, WASTE_REASON_SEEDS,
 } from '../stock.js'
 import { pageLink } from '../nav/links.js'
@@ -157,6 +157,15 @@ test('received as sent: in the unit it was sent in while its size is the same, e
   assert.deepEqual(e, { qty: 5000, unit: 'g' })
   assert.equal(lostInTransit(line.qty_base, entriesToBase([e], bigger).qty_base), 0)
   assert.deepEqual(asSentEntry({ ...line, unit: 'crate' }, choices), { qty: 5000, unit: 'g' }, 'a unit it no longer has')
+})
+
+test('a line starts as sent until some of it has arrived, then as what is still to come', () => {
+  const choices = [{ key: 'g', label: 'g', base_qty: 1 }, { key: 'kg', label: 'kg', base_qty: 1000 }, { key: 'tray', label: 'tray', base_qty: 2500 }]
+  const line = { id: 'l1', qty: 2, unit: 'tray', qty_base: 5000, base_unit: 'g', received_base: null }
+  assert.deepEqual(toComeEntry(line, choices), asSentEntry(line, choices))
+  assert.deepEqual(toComeEntry({ ...line, received_base: 0 }, choices), asSentEntry(line, choices), 'none of it came yet')
+  assert.deepEqual(toComeEntry({ ...line, received_base: 2000 }, choices), { qty: 3000, unit: 'g' })
+  assert.equal(toComeEntry({ ...line, received_base: 6000 }, choices).qty, 0, 'more than was sent came: nothing is left to come')
 })
 
 test('the Stock page opens at its Waste and Transfers tabs, and is found by their words', () => {

@@ -50,7 +50,7 @@ import { z } from 'zod'
 import { callApi, staffPermissionLevel, levelAtLeast, ToolError } from '../context.js'
 import { VenueText, venueFor, pickByName, plural, audited, localParts, longDate, saidNumbers, isSaid } from './util.js'
 import { formatBase, UNITS } from '../../../../shared/procurement.js'
-import { entriesToBase, entriesText, unitChoice, signedBase, lostInTransit, asSentEntry, WASTE_KINDS } from '../../../../shared/stock.js'
+import { entriesToBase, entriesText, unitChoice, signedBase, lostInTransit, toComeEntry, WASTE_KINDS } from '../../../../shared/stock.js'
 import { pounds } from '../../../../shared/costing.js'
 import { quantityWords, SUGGEST_BASES } from '../../../../shared/forecast.js'
 
@@ -706,7 +706,8 @@ export const tools = [
     activity: 'Received a stock transfer',
     description:
       'Receives stock sent to a venue from another of the group\'s venues: what arrived of each item, in the person\'s ' +
-      'units. Items left out arrived as sent; an item that didn\'t come at all is 0. What didn\'t arrive stays on the ' +
+      'units. Items left out arrived as sent (once part of the transfer has arrived: what was still to come); an item ' +
+      'that didn\'t come at all is 0. What didn\'t arrive stays on the ' +
       'transfer as lost in transit. transfer: its number (Transfer 12) or the venue it came from, when more than one is on ' +
       'its way. Only what the person says arrived: never assume a difference. Needs Stock use.',
     input: z.object({
@@ -718,6 +719,9 @@ export const tools = [
         unit: z.string().trim().min(1).max(80).optional(),
       })).max(50).optional(),
       note: z.string().trim().max(500).optional(),
+      transfer_id: z.string().uuid().optional().describe('Filled in by the confirm card: leave it out'),
+      planned_lines: z.array(z.object({ line_id: z.string().uuid(), qty: z.number(), unit: z.string().max(80), of: z.number() })).max(200).optional()
+        .describe('Filled in by the confirm card: leave it out'),
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -725,16 +729,20 @@ export const tools = [
       const short = p.lines.filter(l => l.lost > 0)
       return {
         title: 'Receive ' + p.t.label + ' from ' + p.t.from_name + ' at ' + p.venue.name + '?',
-        lines: p.lines.map(l => l.line.name + ': sent ' + formatBase(l.line.qty_base, l.line.base_unit) + ', arrived ' + l.text),
+        lines: p.lines.map(l => l.line.name + ': sent ' + formatBase(l.line.qty_base, l.line.base_unit) +
+          (l.of ? ', ' + formatBase(l.of, l.line.base_unit) + ' has arrived already, now ' : ', arrived ') + l.text),
         ...(short.length ? { warningTitle: 'Short', warnings: short.map(l => l.line.name + ': ' + formatBase(l.lost, l.line.base_unit) + ' short, kept as lost in transit') } : {}),
         confirmLabel: 'Receive',
+        // This transfer and what the card says arrived of it, on top of what had arrived then: once that has
+        // changed the API refuses it (assertAsOpened()), never another transfer or the same stock twice.
+        pin: { transfer_id: p.t.id, planned_lines: bodyOf(p) },
       }
     },
     async run(ctx, input) {
-      const p = await receivePlan(ctx, input)
+      const p = input.transfer_id && input.planned_lines ? null : await receivePlan(ctx, input)
       return audited(ctx, 'receive_transfer', input, async () => {
-        const t = await callApi(ctx, 'POST', `/api/stock/transfers/${p.t.id}/receive`, {
-          body: { lines: p.lines.map(l => ({ line_id: l.line.id, qty: l.qty, unit: l.unit })), ...(input.note ? { note: input.note } : {}) },
+        const t = await callApi(ctx, 'POST', `/api/stock/transfers/${p ? p.t.id : input.transfer_id}/receive`, {
+          body: { lines: p ? bodyOf(p) : input.planned_lines, ...(input.note ? { note: input.note } : {}) },
         })
         return {
           received: t.label, from: t.from_name, at: t.to_name,
@@ -830,7 +838,13 @@ async function sendPlan(ctx, input) {
   return { from, to, lines }
 }
 
-/** What arrived of a transfer on its way to the venue: the person's quantities, as sent for the items they leave out. */
+/** A plan's lines as the API takes them, each with what had arrived of it when it was read (of). */
+const bodyOf = p => p.lines.map(l => ({ line_id: l.line.id, qty: l.qty, unit: l.unit, of: l.of }))
+
+/**
+ * What arrived of a transfer on its way to the venue: the person's quantities; as sent for the items they leave out,
+ * or what was still to come of one some of which has arrived already.
+ */
 async function receivePlan(ctx, input) {
   if (!levelAtLeast(await levelOf(ctx), 'use')) throw new ToolError('You don\'t have permission to receive stock. Ask an owner or admin.', 403)
   const venue = await venueFor(ctx, input.venue)
@@ -854,15 +868,20 @@ async function receivePlan(ctx, input) {
   const lines = t.lines.map(line => {
     const x = given.get(line.id)
     const units = line.units || []
-    // A line not mentioned arrived as sent (asSentEntry(): in the unit it was sent in only while that
-    // unit's size is the same as then, else what left the sender in the base unit).
-    const sent = x ? null : asSentEntry(line, units)
+    const of = line.received_base || 0
+    // A line not mentioned arrived as sent (toComeEntry(): in the unit it was sent in only while that
+    // unit's size is the same as then, else what left the sender in the base unit), or the rest of it did.
+    const sent = x ? null : toComeEntry(line, units)
     const c = unitChoice(units, x ? x.unit || line.base_unit : sent.unit)
     if (!c) throw new ToolError(line.name + ' has no size for ' + (x?.unit || line.base_unit) + '.', 422)
     const qty = x ? x.qty : sent.qty
     const r = entriesToBase([{ qty, unit: c.key }], units, { name: line.name })
     if (r.problem) throw new ToolError(r.problem + '.', 422)
-    return { line, qty, unit: c.key, text: formatBase(r.qty_base ?? 0, line.base_unit) + (x ? '' : ' (as sent)'), lost: lostInTransit(line.qty_base, r.qty_base ?? 0) }
+    const now = r.qty_base ?? 0
+    return {
+      line, of, qty, unit: c.key, text: formatBase(now, line.base_unit) + (x ? '' : of ? ' (what was still to come)' : ' (as sent)'),
+      lost: lostInTransit(line.qty_base, of + now),
+    }
   })
   return { venue, t, lines }
 }

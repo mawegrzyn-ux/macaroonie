@@ -336,6 +336,13 @@ export function Section() {
         whatever never came is then lost on the way, at the sending venue.
       </P>
       <P>
+        If the connection drops as you receive something, the window says <em>No answer</em>. Tap the button again:
+        the same stock is never counted twice. If the first try was saved after all, the window says{' '}
+        <strong>Your last try did get there</strong>, with what it saved. If someone else received part of the transfer
+        while you had it open, or the sending venue changed it, the window says so and nothing of yours is saved yet:
+        tap <strong>Look at it again</strong> and it starts from what is still to come.
+      </P>
+      <P>
         Until anything of it has arrived, the sending venue can <strong>Change it</strong>: where it goes, the items
         and how much. It keeps its number and the time it was sent. <strong>Cancel the transfer</strong> asks which:
         <em> it comes back here</em> (it went and came back: it is back from the moment you cancel), or
@@ -375,7 +382,8 @@ export function Section() {
         back for 10 minutes after (after that, undo it on the Waste tab on its trading day, or someone with Stock
         manage reverses it). Ask <em>what did we waste this week?</em> for waste by reason, kind, item or person. Pepper
         can send stock to another venue (<em>send 2 trays of chicken to Leeds</em>) and receive a transfer (<em>the
-        rice from Soho came, but 2 limes short</em>), each confirmed first. Reports have <strong>Waste</strong> (each
+        rice from Soho came, but 2 limes short</em>), each confirmed first. When part of a transfer has arrived already,
+        what you don&apos;t mention is taken as the rest of it. Reports have <strong>Waste</strong> (each
         item of each entry, till voids marked wasted included) and <strong>Stock transfers</strong> (sent, received
         and what was lost on the way, which the report calls Lost in transit), with the starters <strong>Waste by reason this week</strong> and <strong>Transfers in
         transit</strong>. A row of the Waste report opens the Waste tab on its trading day with that entry picked

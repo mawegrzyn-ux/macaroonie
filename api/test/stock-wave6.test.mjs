@@ -327,3 +327,39 @@ test('an approval undone: back to waiting for approval, on hand without it, its 
   const refused = await owner.post(`/api/stock/counts/${c.id}/undo-approval`, { note: 'Again' })
   assert.deepEqual([refused.status, refused.json.code], [409, 'period_closed'])
 })
+
+test('a receipt says what had arrived when it was opened: sent again after a lost answer, or over somebody else\'s, it is refused and counts once', async () => {
+  const before = (await onHand(leeds))
+  const t = await ok(operator.post(`/api/stock/venues/${soho}/transfers`, { to_venue_id: leeds, lines: [{ item_id: chicken.id, qty: 3, unit: 'kg' }, { item_id: rice.id, qty: 1, unit: 'kg' }] }))
+  const line = n => t.lines.find(l => l.name === n).id
+  const receive = body => operator.post(`/api/stock/transfers/${t.id}/receive`, body)
+  const chick = (qty, of) => ({ line_id: line('Chicken thighs'), qty, unit: 'kg', of })
+  const part = { lines: [chick(1, 0)], final: false }
+  assert.equal((await ok(receive(part))).lines[0].received_base, 1000)
+  // The answer never came, so the same is sent again: nothing arrives twice.
+  const again = await receive(part)
+  assert.deepEqual([again.status, again.json.code], [409, 'changed_meanwhile'])
+  assert.match(again.json.error, /1 kg of Chicken thighs/)
+  assert.match(again.json.error, /your last try did get there/)
+  // Nor when it is closed over a part that arrived since: what is still to come would be counted with what came.
+  const close = await receive({ lines: [chick(3, 0), { line_id: line('Rice'), qty: 1, unit: 'kg', of: 0 }] })
+  assert.deepEqual([close.status, close.json.code], [409, 'changed_meanwhile'])
+  const now = await ok(operator.get('/api/stock/transfers/' + t.id))
+  assert.deepEqual([now.status, now.receipts.length, now.lines.find(l => l.name === 'Chicken thighs').received_base], ['sent', 1, 1000])
+  assert.equal((await onHand(leeds))['Chicken thighs'].on_hand, before['Chicken thighs'].on_hand + 1000)
+  // Somebody else's part of another item is no reason to refuse this one.
+  await ok(receive({ lines: [{ line_id: line('Rice'), qty: 1, unit: 'kg', of: 0 }], final: false }))
+  const done = await ok(receive({ lines: [chick(2, 1000)] }))
+  assert.deepEqual([done.status, ...done.lines.map(l => l.received_base)], ['received', 3000, 1000])
+  assert.equal((await onHand(leeds))['Chicken thighs'].on_hand, before['Chicken thighs'].on_hand + 3000)
+})
+
+test('a transfer the sender changed while it was open at the receiver is looked at again, not refused as a wrong line', async () => {
+  const t = await ok(operator.post(`/api/stock/venues/${soho}/transfers`, { to_venue_id: leeds, item_id: rice.id, qty: 1, unit: 'kg' }))
+  await ok(operator.put('/api/stock/transfers/' + t.id, { to_venue_id: leeds, lines: [{ item_id: rice.id, qty: 2, unit: 'kg' }] }))
+  const was = { line_id: t.lines[0].id, qty: 1, unit: 'kg' }
+  const r = await operator.post(`/api/stock/transfers/${t.id}/receive`, { lines: [{ ...was, of: 0 }] })
+  assert.deepEqual([r.status, r.json.code], [409, 'changed_meanwhile'])
+  assert.equal((await operator.post(`/api/stock/transfers/${t.id}/receive`, { lines: [was] })).status, 422, 'without what was shown, a line that isn\'t there')
+  await ok(operator.post(`/api/stock/transfers/${t.id}/cancel`, {}))
+})

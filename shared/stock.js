@@ -67,6 +67,8 @@
 //   lostInTransit(sent, received)   what didn't arrive (never below zero)
 //   asSentEntry(line, choices)   a line that arrived as sent, typed in: the unit
 //                          it was sent in while its size is the same, else base
+//   toComeEntry(line, choices)   a line as receiving it starts: as sent, or once some
+//                          of it has arrived what is still to come
 //
 // Never import from procurement.js at the top level here (it re-exports
 // stockOnHand(), so the two modules load each other): use its bindings only
@@ -637,6 +639,17 @@ export function asSentEntry(line, choices) {
   const c = unitChoice(choices, line.unit)
   if (c && round4(num(line.qty) * c.base_qty) === round4(num(line.qty_base))) return { qty: round4(num(line.qty)), unit: c.key }
   return { qty: round4(num(line.qty_base)), unit: unitChoice(choices, line.base_unit)?.key || line.base_unit }
+}
+
+/**
+ * A line as receiving it starts, before anyone says otherwise: as sent while
+ * nothing of it has arrived (asSentEntry()), else what is still to come, in
+ * the item's base unit. Never all that was sent again: what arrived would be
+ * counted twice. line: asSentEntry()'s with received_base.
+ */
+export function toComeEntry(line, choices) {
+  if (!num(line.received_base)) return asSentEntry(line, choices)
+  return { qty: stillToCome([line]).get(line.id), unit: unitChoice(choices, line.base_unit)?.key || line.base_unit }
 }
 
 /**

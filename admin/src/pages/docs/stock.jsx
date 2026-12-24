@@ -682,7 +682,15 @@ export function Section() {
         <Mono>received_base</Mono> is the sum of its receipts. <Mono>POST /transfers/:transferId/receive</Mono> takes{' '}
         <Mono>final</Mono> (default true): false adds a receipt and leaves the transfer <Mono>sent</Mono>; true closes
         it (lines nothing came of read 0). The first closing receipt names every line, as before; after a part receipt
-        the lines that came are enough. <Mono>PUT /transfers/:transferId</Mono> (<Mono>TransferBody</Mono>, no{' '}
+        the lines that came are enough. A line&apos;s <Mono>of</Mono> (optional, base units) is what had arrived of it
+        when the window or Pepper&apos;s card was opened: under the row&apos;s lock <Mono>assertAsOpened()</Mono>{' '}
+        answers 409 <Mono>changed_meanwhile</Mono> once that has changed or the line is gone, so a receipt sent again
+        after a lost answer counts once; left out, nothing is compared. The page&apos;s side is{' '}
+        <Mono>components/stock/transferAgain.js</Mono> (<Mono>receiptBody()</Mono>, <Mono>sinceOpened()</Mono>: the
+        transfer read again says whether the last try got there), Pepper&apos;s the card&apos;s{' '}
+        <Mono>pin</Mono> (<Mono>transfer_id</Mono>, <Mono>planned_lines</Mono>). A line starts at{' '}
+        <Mono>toComeEntry()</Mono>: as sent, or what is still to come once some of it has arrived.{' '}
+        <Mono>PUT /transfers/:transferId</Mono> (<Mono>TransferBody</Mono>, no{' '}
         <Mono>sent_at</Mono>) replaces the lines of a sent transfer nothing has arrived of (409{' '}
         <Mono>part_received</Mono> otherwise), at the sender, valued again at the sender&apos;s average at{' '}
         <Mono>sent_at</Mono>; <Mono>edited_at</Mono>/<Mono>edited_by</Mono>. <Mono>POST /transfers/:transferId/cancel</Mono>{' '}

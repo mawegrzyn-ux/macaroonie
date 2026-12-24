@@ -196,7 +196,7 @@ async function pepper(sub, name, input, { run = true } = {}) {
   assert.ok(tool, name)
   const parsed = parseInput(tool, input)
   const card = tool.describe ? await tool.describe(ctx, parsed) : null
-  return { tool, card, out: run ? await tool.run(ctx, parsed) : null }
+  return { tool, card, ctx, out: run ? await tool.run(ctx, parsed) : null }
 }
 
 test('Pepper: send_transfer and receive_transfer, each confirmed first; what isn\'t said arrived as sent; Today\'s task', async () => {
@@ -266,4 +266,28 @@ test('Pepper receives a line not mentioned as what left the sender, whatever its
     await ok(owner.patch('/api/inventory/units/' + tray.id, { base_qty: 2500 }))
     await ok(operator.post(`/api/stock/transfers/${t.id}/cancel`, {}))
   }
+})
+
+test('Pepper receives the rest of a transfer part of which has arrived, and only while it is as its card said', async () => {
+  const line = n => t.lines.find(l => l.name === n).id
+  const part = (n, qty) => ok(operator.post(`/api/stock/transfers/${t.id}/receive`, { lines: [{ line_id: line(n), qty, unit: 'kg' }], final: false }))
+  const t = await ok(operator.post(`/api/stock/venues/${soho}/transfers`, { to_venue_id: leeds, lines: [{ item_id: chicken.id, qty: 5, unit: 'kg' }, { item_id: onion.id, qty: 1, unit: 'kg' }] }))
+  await part('Chicken thighs', 2)
+  // What nobody mentions is what is still to come of it, never all that was sent again.
+  const { card, tool, ctx } = await pepper(A.operator, 'receive_transfer', { venue: 'Leeds', transfer: String(t.number) }, { run: false })
+  assert.deepEqual(card.lines, [
+    'Chicken thighs: sent 5 kg, 2 kg has arrived already, now 3 kg (what was still to come)',
+    'Onions: sent 1 kg, arrived 1 kg (as sent)',
+  ])
+  assert.equal(card.warnings, undefined)
+  const input = { venue: 'Leeds', transfer: String(t.number), ...card.pin }
+  // More of it arrives between the card and Confirm: refused, and nothing is received.
+  await part('Chicken thighs', 1)
+  await assert.rejects(tool.run(ctx, input), /3 kg of Chicken thighs/)
+  assert.equal((await ok(operator.get('/api/stock/transfers/' + t.id))).status, 'sent')
+  const now = await pepper(A.operator, 'receive_transfer', { venue: 'Leeds', transfer: String(t.number), items: [{ item: 'chicken', qty: 1.5, unit: 'kg' }] }, { run: false })
+  assert.match(now.card.warnings[0], /Chicken thighs: 500 g short/)
+  await now.tool.run(now.ctx, { venue: 'Leeds', ...now.card.pin })
+  const done = await ok(operator.get('/api/stock/transfers/' + t.id))
+  assert.deepEqual([done.status, ...done.lines.map(l => [l.received_base, l.lost_base])], ['received', [4500, 500], [1000, 0]])
 })

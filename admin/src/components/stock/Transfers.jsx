@@ -9,6 +9,8 @@
 // here, or it was a mistake and never left), then the history. Send stock is
 // the tab's button: another venue, the items in their own units, a note. The
 // opened transfer is in the address (?transfer=), so Today's card opens it.
+// Receiving works on the transfer as it was when its window opened: a try whose
+// answer never came is never counted twice (transferAgain.js).
 //
 //   Transfers({ venueId, transferId, onOpenTransfer, phone })
 //   API GET/POST /api/stock/venues/:id/transfers, GET/PUT /api/stock/transfers/:id,
@@ -24,7 +26,8 @@ import { answersNow } from '@/components/kit/rules'
 import { Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, Section, inputCls } from '@/components/kit'
 import { HowItWorks, ItemFinder, QtyUnit, Spinner, StockHead, TransferStatus, pounds, qty, useStockList, useTransfers, when } from '@/components/stock/shared'
 import { count, linesWords, sinceSent, transferStory, transfersSays } from '@/components/stock/stockWords'
-import { entriesToBase, lostInTransit, asSentEntry, unitChoice } from '@shared/stock.js'
+import { keptFor, noAnswer, receiptBody, sinceOpened, sinceWords } from '@/components/stock/transferAgain'
+import { entriesToBase, lostInTransit, toComeEntry } from '@shared/stock.js'
 
 /** Send stock to another venue: the items in their own units. With `editing` (a sent transfer), change it. */
 function SendTransfer({ venueId, editing = null, onDone }) {
@@ -106,6 +109,20 @@ function SendTransfer({ venueId, editing = null, onDone }) {
   )
 }
 
+/** What happened to a transfer while its window was open (sinceOpened()): the form's place, and the way on from here. */
+function Since({ now, since, onAgain, onDone }) {
+  const { title, text } = sinceWords(now, since, when)
+  return (
+    <Modal title={title} onClose={onDone} dirty={false} testid="transfer-since"
+      footer={<>
+        {since.how === 'changed' && <Btn kind="main" onClick={onAgain} data-testid="transfer-since-again">Look at it again</Btn>}
+        <Btn kind={since.how === 'changed' ? undefined : 'main'} onClick={onDone} data-testid="transfer-since-close">{since.how === 'changed' ? 'Close' : 'Done'}</Btn>
+      </>}>
+      <p className="text-sm" data-testid="transfer-since-text" data-how={since.how}>{text}</p>
+    </Modal>
+  )
+}
+
 /**
  * A transfer on its way here: what arrived of each line, in the item's own units. Receive closes
  * it (what didn't come is lost on the way); Part of it takes in what came and leaves the rest on
@@ -114,41 +131,53 @@ function SendTransfer({ venueId, editing = null, onDone }) {
 function Receive({ transfer, onDone }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { data: t, error } = useQuery({ queryKey: ['stock', 'transfer', transfer.id], queryFn: () => api.get('/stock/transfers/' + transfer.id) })
+  // Asked for again as the window opens, a copy kept from before never being what it works on.
+  const { data: now, error, isFetchedAfterMount } = useQuery({ queryKey: ['stock', 'transfer', transfer.id], queryFn: () => api.get('/stock/transfers/' + transfer.id), refetchOnMount: 'always' })
+  // As it was when the window opened: what is on screen and what it sends (`of`). `now` is read again under it.
+  const [t, setOpened] = useState(null)
+  if (!t && now && isFetchedAfterMount) setOpened(now)
   const [typed, setTyped] = useState({})
   const [note, setNote] = useState('')
-  // As sent until someone says otherwise: in the unit it was sent in while that unit's size is the same as then, else
-  // what was sent in the base unit (asSentEntry()); after a part receipt, what is still to come in the base unit.
-  const asSent = l => (t.part_received ? { qty: l.to_come_base ?? 0, unit: unitChoice(l.units || [], l.base_unit)?.key || l.base_unit } : asSentEntry(l, l.units || []))
-  // Only what was typed is kept over it: the transfer fetched again never puts the old quantity back.
-  const got = Object.fromEntries((t?.lines || []).map(l => [l.id, { ...asSent(l), ...typed[l.id] }]))
+  const [tries, setTries] = useState([])
+  // As sent until someone says otherwise, or what is still to come of a line some of which has arrived (toComeEntry()).
+  // Only what was typed is kept over it.
+  const got = Object.fromEntries((t?.lines || []).map(l => [l.id, { ...toComeEntry(l, l.units || []), ...typed[l.id] }]))
   const type = (id, patch) => setTyped(x => ({ ...x, [id]: { ...x[id], ...patch } }))
   const receive = useMutation({
-    mutationFn: final => api.post(`/stock/transfers/${t.id}/receive`, {
-      // Closing it names every line (0: nothing more came); a part receipt only what came.
-      lines: t.lines.filter(l => final || Number(got[l.id]?.qty) > 0)
-        .map(l => ({ line_id: l.id, qty: Number(got[l.id]?.qty ?? 0), unit: got[l.id]?.unit })),
-      note: note.trim() || null, final,
-    }),
+    mutationFn: body => api.post(`/stock/transfers/${t.id}/receive`, body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['stock'] }); onDone() },
+    // Did it get there, or did somebody else receive some of it meanwhile? The transfer read again says (sinceOpened()).
+    onError: (err, body) => {
+      if (noAnswer(err)) setTries(x => [...x, body])
+      qc.invalidateQueries({ queryKey: ['stock'] })
+    },
   })
+  const send = final => receive.mutate(receiptBody(t, got, { note, final }))
+  const since = receive.isPending || receive.isSuccess ? null : t && t.status !== 'sent' ? { how: 'closed', receipts: [] } : sinceOpened(t, now, tries)
+  if (since) {
+    return (
+      <Since now={now} since={since} onDone={onDone}
+        onAgain={() => { setTyped(x => keptFor(x, t, now)); setTries([]); receive.reset(); setOpened(now) }} />
+    )
+  }
   const lines = (t?.lines || []).map(l => {
     // The item's own unit sizes and the one rule for what didn't arrive (shared/stock.js), as the API reads them.
     const g = got[l.id]
     const base = g.qty != null ? entriesToBase([{ qty: g.qty, unit: g.unit }], l.units || [], l).qty_base : null
-    return { l, g, short: base != null ? lostInTransit(t.part_received ? l.to_come_base : l.qty_base, base) : 0 }
+    return { l, g, short: base != null ? lostInTransit(l.to_come_base ?? l.qty_base, base) : 0 }
   })
   const short = lines.some(x => x.short > 0)
+  const sending = receive.isPending ? receive.variables.final : null
   return (
     <Modal title={'Receive ' + transfer.label + ' from ' + transfer.from_name} onClose={onDone} dirty={Object.keys(typed).length > 0 || !!note.trim()} saving={receive.isPending} testid="transfer-receive"
       footer={<>
-        <Btn kind="main" busy={receive.isPending && receive.variables !== false} disabled={receive.isPending || !t || t.status !== 'sent' || lines.some(x => x.g.qty == null)} onClick={() => receive.mutate(true)} data-testid="transfer-receive-save">
+        <Btn kind="main" busy={sending === true} disabled={receive.isPending || !t || lines.some(x => x.g.qty == null)} onClick={() => send(true)} data-testid="transfer-receive-save">
           {short ? 'Receive it, the rest is lost' : 'Receive it all'}
         </Btn>
-        <Btn busy={receive.isPending && receive.variables === false} disabled={receive.isPending || !t || t.status !== 'sent' || !lines.some(x => Number(x.g.qty) > 0)} onClick={() => receive.mutate(false)} data-testid="transfer-receive-part">More is still coming</Btn>
+        <Btn busy={sending === false} disabled={receive.isPending || !t || !lines.some(x => Number(x.g.qty) > 0)} onClick={() => send(false)} data-testid="transfer-receive-part">More is still coming</Btn>
       </>}>
-      <ErrorNote error={error} />
-      {!t ? (!error && <Spinner />) : t.status !== 'sent' ? <p className="text-sm">This transfer has been {t.status} already.</p> : (
+      {!receive.error && <ErrorNote error={error} />}
+      {!t ? (!error && <Spinner />) : (
         <>
           <p className="text-sm">Is this what came? Change what differs.</p>
           <div className="rounded-xl border divide-y">
@@ -169,6 +198,7 @@ function Receive({ transfer, onDone }) {
             <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} placeholder="e.g. One tray short" className={inputCls} />
           </Field>
           <ErrorNote error={receive.error} />
+          {tries.length > 0 && receive.error && <p className="text-[13px] text-muted-foreground" data-testid="transfer-try-again">Trying again never counts it twice.</p>}
         </>
       )}
     </Modal>
@@ -238,7 +268,6 @@ function TransferRow({ t, values, open, onOpen, venueId }) {
       {asking && <CancelQuestion t={t} cancel={cancel} onKeep={() => setAsking(false)} />}
       <ErrorNote error={editing ? error : null} />
       {editing && full && <SendTransfer venueId={venueId} editing={full} onDone={() => setEditing(false)} />}
-      {open && receiving && <Receive transfer={t} onDone={() => onOpen(null)} />}
     </div>
   )
 }
@@ -246,6 +275,12 @@ function TransferRow({ t, values, open, onOpen, venueId }) {
 export default function Transfers({ venueId, transferId, onOpenTransfer, phone = false }) {
   const { data, isLoading, error } = useTransfers(venueId)
   const [sending, setSending] = useState(false)
+  // The transfer being received: its window stays until it is closed, also when the list says meanwhile that it is no
+  // longer on its way here (the last try did get there, or somebody else received it): the window says which.
+  const [receiving, setReceiving] = useState(null)
+  const asked = transferId ? data?.incoming.find(t => t.id === transferId && t.can_receive) : null
+  if (asked && receiving?.id !== asked.id) setReceiving(asked)
+  else if (receiving && receiving.id !== transferId) setReceiving(null)
   if (isLoading) return <><StockHead /><Spinner /></>
   if (!data) return <><StockHead /><ErrorNote error={error} /></>
   const values = !!data.sees_values
@@ -271,6 +306,7 @@ export default function Transfers({ venueId, transferId, onOpenTransfer, phone =
         {values && <p>The value is at the sending venue&apos;s average price.</p>}
       </HowItWorks>
       {sending && <SendTransfer venueId={venueId} onDone={() => setSending(false)} />}
+      {receiving && <Receive key={receiving.id} transfer={receiving} onDone={() => onOpenTransfer(null)} />}
     </div>
   )
 }
