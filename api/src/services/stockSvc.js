@@ -66,10 +66,14 @@
 //   days, ctx, stale, since }) (the till's voids marked wasted, with their
 //   items: kept in stock_void_waste the first time, migration 310),
 //   sweepVoidWaste(log) (jobs/stock-voids.js: keeps new voids' items within minutes)
+//   saveMark(body), savedBefore(tx, tenantId, table, venueId, mark), changedSince(id, said, instead): a save
+//   sent again after a lost answer (migration 410) makes no second record
 //   stockPerson(req), who(req): the person a stock document (or purchasing's suggested_by)
 //   is kept under: the PIN person on a shared device, else the account (routes/stock.js re-exports them)
 
+import { createHash } from 'node:crypto'
 import { systemSql, withSystem, withTenant } from '../config/db.js'
+import { httpError } from '../middleware/error.js'
 import { stockOnHand, countUnits, defaultCountUnit, voidReason, transferLineMoves, paidLedgers, WASTE_REASON_SEEDS } from '../../../shared/stock.js'
 import { itemsOf } from '../../../shared/stockItems.js'
 import { varianceSettings } from '../../../shared/variance.js'
@@ -917,3 +921,34 @@ export async function sweepVoidWaste(log = null) {
   }
   return total
 }
+
+// ── A save sent again after a lost answer (migration 410) ───────────────
+// Logging waste, sending stock and an adjustment make a new record each time, so the same
+// one sent again would count twice. Its window makes a key (`save_key`, a uuid) and sends it
+// with every try; the record keeps the key and a hash of what was sent.
+const KEYED = { stock_waste: 'venue_id', stock_transfers: 'from_venue_id', stock_adjustments: 'venue_id' }
+
+/** What a record keeps of the save that made it, from the route's parsed body (its fields are in the schema's order). */
+export function saveMark({ save_key, ...sent }) {
+  return save_key
+    ? { save_key, save_hash: createHash('sha256').update(JSON.stringify(sent)).digest('hex') }
+    : { save_key: null, save_hash: null }
+}
+
+/**
+ * The record this save made already at this venue: { id, same } (same: nothing was changed
+ * since), or null. Asked first in the save's own transaction: one still on its way with the
+ * same key is waited for, so of two at once the second finds the first.
+ */
+export async function savedBefore(tx, tenantId, table, venueId, mark) {
+  if (!mark.save_key) return null
+  await tx`SELECT pg_advisory_xact_lock(hashtext(${'stock_save:' + mark.save_key}))`
+  const [row] = await tx`
+    SELECT id, save_hash FROM ${tx(table)}
+     WHERE tenant_id = ${tenantId} AND ${tx(KEYED[table])} = ${venueId} AND save_key = ${mark.save_key}`
+  return row ? { id: row.id, same: row.save_hash === mark.save_hash } : null
+}
+
+/** The refusal of a save changed since its last try, which did get there: said: what is saved, instead: what to do about it. */
+export const changedSince = (id, said, instead) => httpError(409,
+  'Your last try did get there: ' + said + '. What you changed since isn\'t saved: ' + instead + '.', { code: 'saved_before', id })

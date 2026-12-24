@@ -5,13 +5,50 @@ import { Check as Tick, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn } from './button'
-import { answersNow, askerAgain, errorText, FRESH_COPY_MS, saveState } from './rules'
+import { answersNow, askerAgain, errorText, FRESH_COPY_MS, newKey, noAnswer, savedBefore, saveState } from './rules'
 
 export { errorText }
 
 export function ErrorNote({ error }) {
   if (!error) return null
   return <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert">{errorText(error)}</p>
+}
+
+/**
+ * The key a save that makes something new is sent with, the same on every try, so one sent
+ * again after a lost answer makes nothing twice. `of`: what the save is for (a venue); another
+ * one gets a key of its own. now() is the key, next() lets it go: once it is saved, or to save
+ * something more.
+ */
+export function useSaveKey(of = '') {
+  const [kept] = useState(() => ({ of, key: newKey() }))
+  if (kept.of !== of) Object.assign(kept, { of, key: newKey() })
+  return { now: () => kept.key, next: () => { kept.key = newKey() } }
+}
+
+/**
+ * What went wrong with a save sent with a key (useSaveKey()). No answer: trying again is safe,
+ * and it says so. A last try that did get there, with something changed since: what is saved,
+ * and onAlso saves this as well (also: its words). It comes into view: in a long window it is
+ * below what shows, and a tap on Save would seem to do nothing.
+ */
+export function SaveError({ error, also = 'Save this as well', onAlso, busy }) {
+  const box = useRef(null)
+  useEffect(() => { if (error) box.current?.scrollIntoView({ block: 'nearest' }) }, [error])
+  if (!error) return null
+  return (
+    <div ref={box} className="space-y-2 scroll-my-4">
+      {savedBefore(error)
+        ? (
+          <Note testid="saved-before" className="space-y-2">
+            <p role="alert">{errorText(error)}</p>
+            <Btn busy={busy} onClick={onAlso} data-testid="save-also">{also}</Btn>
+          </Note>
+        )
+        : <ErrorNote error={error} />}
+      {noAnswer(error) && <p className="text-[13px] text-muted-foreground" data-testid="save-again-safe">Trying again never saves it twice.</p>}
+    </div>
+  )
 }
 
 /** A line that needs reading. tone: due (amber), late (red), done (green), info (blue). */

@@ -7,7 +7,6 @@
 // No React here: api/test/stock-page-words.test.mjs.
 //
 //   receiptBody(was, got, { note, final })   what the window sends: got is each line's { qty, unit }
-//   noAnswer(error)              nobody knows whether it got there
 //   sinceOpened(was, now, tries) null while it is as it was opened, else { how, receipts }: how is
 //                                'ours' when one of the tries with no answer (receipt bodies) got
 //                                there, 'closed' when somebody else received the last of it or it was
@@ -27,8 +26,6 @@ export function receiptBody(was, got, { note = '', final = true } = {}) {
     note: note.trim() || null, final,
   }
 }
-
-export const noAnswer = error => !!error && !(error.status && error.status < 500)
 
 const newReceipts = (was, now) => (now.receipts || []).filter(r => !(was.receipts || []).some(x => x.id === r.id))
 
