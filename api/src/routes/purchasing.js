@@ -1780,7 +1780,7 @@ export default async function purchasingRoutes(app) {
         JOIN purchase_orders po ON po.id = i.po_id AND po.tenant_id = ${req.tenantId}
         JOIN venues v ON v.id = po.venue_id AND v.tenant_id = ${req.tenantId}
         JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = ${req.tenantId}
-       WHERE i.tenant_id = ${req.tenantId} AND i.applied_at IS NULL
+       WHERE i.tenant_id = ${req.tenantId} AND i.applied_at IS NULL AND i.kind = 'invoice'
          AND i.read_at > now() - make_interval(days => ${INVOICE_WAIT_DAYS})
          AND po.status IN ('to_send', 'sent')
          ${venueId ? tx`AND po.venue_id = ${venueId}` : tx``}

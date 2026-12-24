@@ -14,6 +14,7 @@
 // real ones, as till test sales are.
 
 import { subject, text, number, money, percent, yesno, choice, date, moment, duration, sum, avg, count, ratio, one, many } from './define.js'
+import { CLAIM_REASONS } from '../../../../shared/invoiceMatch.js'
 import { RETURN_STATUSES, RETURN_REASONS, RETURN_SENT_VIA, CREDIT_OVERDUE_DAYS } from '../../../../shared/returns.js'
 
 const PRICES = 'purchasing_setup'
@@ -33,10 +34,11 @@ const SENT = LIVE + ' AND {t}.sent_late IS NOT NULL'
 const SENT_LATE = LIVE + ' AND {t}.sent_late'
 const PROBLEM = "{t}.receive_status IN ('short', 'damaged', 'substituted', 'missing')"
 // Returns to the supplier (inventory phase 9b, migration 321): a credit is still owed while a return is
-// open or sent; overdue CREDIT_OVERDUE_DAYS (14) after the goods went back (creditOverdue() in shared/returns.js).
+// open or sent; overdue its supplier's days, else CREDIT_OVERDUE_DAYS (14), after the goods went back (creditOverdue() in shared/returns.js).
 const RETURN_LIVE = "{t}.status <> 'cancelled'"
 const OWED = "{t}.status IN ('open', 'sent')"
-const OVERDUE = "(" + OWED + " AND {t}.returned_at <= now() - interval '" + CREDIT_OVERDUE_DAYS + " days')"
+const OVERDUE = "(" + OWED + " AND {t}.returned_at <= now() - make_interval(days => COALESCE((SELECT s.credit_days FROM suppliers s WHERE s.id = {t}.supplier_id AND s.tenant_id = {t}.tenant_id), " + CREDIT_OVERDUE_DAYS + ")))"
+const CLAIM = "{t}.kind = 'claim'"
 const RETURN_OWED = "{ret}.status IN ('open', 'sent')"
 
 const STORAGE = { ambient: 'Cupboard', chilled: 'Chilled', frozen: 'Frozen' }
@@ -62,7 +64,7 @@ export const decisions = {
   settings: [
     // What each venue orders and how; a price at one venue
     'purchasing_settings', 'supplier_venues', 'inv_quote_venue_prices', 'inv_preferred', 'inv_substitutes',
-    'order_lists', 'order_list_items', 'order_list_pars', 'order_list_venues',
+    'no_order_rules', 'order_lists', 'order_list_items', 'order_list_pars', 'order_list_venues',
     // The days a supplier is closed (migration 407).
     'supplier_closures',
   ],
@@ -190,6 +192,8 @@ export const subjects = [
       vat_value: pounds({ sql: VAT }, { label: 'VAT' }),
       total_value: pounds({ sql: '(' + NET + ' + ' + VAT + ')' }, { label: 'Total' }),
       received_value: pounds({ sql: 'round({t}.price * COALESCE({t}.received_qty, 0), 2)' }, { label: 'Goods received' }),
+      invoice_qty: number('invoice_qty', { label: 'Packs invoiced', adds: true }),
+      price_missing: yesno('price_missing', { label: 'Waiting for a price', about: 'Booked in without an order by somebody who didn\'t know what it cost.' }),
       invoice_price: pounds('invoice_price', { label: 'Invoice price per pack', adds: false }),
       price_difference: pounds({ sql: '({t}.invoice_price - {t}.price)' }, { label: 'Invoice price over the order\'s', adds: false }),
       invoice_name: text('invoice_name', { label: 'Name on the invoice' }),
@@ -223,13 +227,14 @@ export const subjects = [
     },
     list: ['date', 'order.number', 'order.supplier.name', 'item_name', 'pack_label', 'qty', 'received_qty', 'receive_status', 'goods_value'],
     sort: [{ by: 'date', dir: 'desc' }],
-    skip: ['pack_spec', 'sort_order', 'added_qty'],
+    skip: ['pack_spec', 'sort_order', 'added_qty', 'invoice_idxs'],
   }),
 
   subject({
     key: 'purchasing.invoices',
     label: 'Supplier invoices',
     one: 'invoice',
+    where: "{t}.kind = 'invoice'",
     area: 'purchasing',
     module: 'purchasing',
     about: 'Invoices and delivery notes Pepper read when deliveries were booked in, as printed on them.',
@@ -267,7 +272,7 @@ export const subjects = [
     list: ['date', 'invoice_number', 'supplier.name', 'venue.name', 'order.number', 'total_value'],
     sort: [{ by: 'read_at', dir: 'desc' }],
     // The pictures and the lines as read: the order's lines carry what was matched.
-    skip: ['files', 'lines'],
+    skip: ['files', 'lines', 'kind', 'return_id'],
   }),
 
   // Inventory phase 9b (migration 321): goods sent back to the supplier, and the credit notes owed for them.
@@ -277,7 +282,7 @@ export const subjects = [
     one: 'return',
     area: 'purchasing',
     module: 'purchasing',
-    about: 'Goods sent back to the supplier from a delivery that was booked in, on the day they went back, with the credit expected for them (the price paid, before VAT) and the supplier\'s credit note once it came. A credit is still owed while a return is open or sent; cancelled returns count nothing.',
+    about: 'Goods sent back to the supplier from a delivery that was booked in, and credits asked for on an invoice that charged too much, on the day they went back or were asked for, with the credit expected for them (the price paid, before VAT) and the supplier\'s credit note once it came. A credit is still owed while a return is open or sent; cancelled returns count nothing.',
     from: 'purchase_returns',
     name: 'number',
     venue: 'venue_id',
@@ -285,9 +290,12 @@ export const subjects = [
     date: { sql: '({t}.returned_at AT TIME ZONE {tz})::date', label: 'Returned on', about: 'The day the goods went back (the day the return was made, or the delivery\'s when they went back with it).' },
     fields: {
       number: text({ sql: "('RT-' || lpad({t}.number::text, 5, '0'))" }, { label: 'Return number' }),
+      kind: choice('kind', { return: 'Goods sent back', claim: 'Credit asked for' }, { label: 'What it is' }),
       status: choice('status', RETURN_STATUSES),
+      chased_at: moment('chased_at', { label: 'Last chased at' }),
+      chased_by: text('chased_by', { label: 'Last chased by' }),
       owed: yesno({ sql: '(' + OWED + ')' }, { label: 'Credit still owed', about: 'Open or sent: the supplier\'s credit note hasn\'t come yet.' }),
-      overdue: yesno({ sql: OVERDUE }, { label: 'Credit overdue', about: 'Still owed ' + CREDIT_OVERDUE_DAYS + ' days or more after the goods went back (Today lists these).' }),
+      overdue: yesno({ sql: OVERDUE }, { label: 'Credit overdue', about: 'Still owed ' + CREDIT_OVERDUE_DAYS + ' days or more (the supplier\'s own number of days where it has one) after the goods went back or the credit was asked for (Today lists these).' }),
       days_waiting: number({ sql: '(CASE WHEN ' + OWED + ' THEN floor(EXTRACT(EPOCH FROM (now() - {t}.returned_at)) / 86400) END)' }, { label: 'Days waiting for the credit', adds: false }),
       note: text('note', { label: 'Note to the supplier' }),
       returned_at: moment('returned_at', { label: 'Went back at' }),
@@ -315,9 +323,11 @@ export const subjects = [
       difference_value: pounds({ sql: '({t}.credit_amount - {t}.credit_expected)' }, { label: 'Credited over expected', adds: false, about: 'Below zero: the supplier credited less than was expected.' }),
     },
     measures: {
-      returns: count({ label: 'Returns', where: RETURN_LIVE, synonyms: ['returned to supplier', 'sent back', 'goods returned'], about: 'Returns to the supplier that weren\'t cancelled.' }),
+      returns: count({ label: 'Returns', where: RETURN_LIVE + " AND {t}.kind = 'return'", synonyms: ['returned to supplier', 'sent back', 'goods returned'], about: 'Returns to the supplier that weren\'t cancelled. Credits asked for with nothing going back are counted apart.' }),
+      claims: count({ label: 'Credit requests', where: RETURN_LIVE + ' AND ' + CLAIM, synonyms: ['credits asked for', 'overcharged', 'short on the invoice'], about: 'Credits asked for because an invoice charged for more than came, or too much.' }),
+      claimed: spend('credit_expected', { label: 'Asked for on invoices', where: RETURN_LIVE + ' AND ' + CLAIM, about: 'What was asked back because an invoice charged for more than came, or too much, before VAT.' }),
       owed_count: count({ label: 'Credits still owed', where: OWED, synonyms: ['credit notes owed', 'waiting for a credit note'], about: 'Returns open or sent: no credit note yet.' }),
-      overdue_count: count({ label: 'Credits overdue', where: OVERDUE, about: 'Credits still owed ' + CREDIT_OVERDUE_DAYS + ' days or more after the goods went back.' }),
+      overdue_count: count({ label: 'Credits overdue', where: OVERDUE, about: 'Credits still owed ' + CREDIT_OVERDUE_DAYS + ' days or more, or longer than the supplier\'s own number of days.' }),
       credited_count: count({ label: 'Credited', where: "{t}.status = 'credited'", about: 'Returns the supplier sent a credit note for.' }),
       refused_count: count({ label: 'Refused', where: "{t}.status = 'refused'", about: 'Returns the supplier wouldn\'t credit.' }),
       cancelled_count: count({ label: 'Cancelled', where: "{t}.status = 'cancelled'", about: 'Returns cancelled: nothing went back.' }),
@@ -335,7 +345,7 @@ export const subjects = [
     list: ['number', 'date', 'venue.name', 'supplier.name', 'status', 'expected_value', 'credit_note_number'],
     sort: [{ by: 'date', dir: 'desc' }],
     // Every step with who and when (the fields above hold the latest of each).
-    skip: ['history', 'updated_at'],
+    skip: ['history', 'updated_at', 'invoice_id', 'send_tries', 'send_next_at', 'send_asked_by', 'send_started_at'],
   }),
 
   subject({
@@ -344,7 +354,7 @@ export const subjects = [
     one: 'return line',
     area: 'purchasing',
     module: 'purchasing',
-    about: 'Each product sent back on a return to the supplier: the packs, why, and the credit expected for them (the price paid, before VAT). Figures leave out cancelled returns.',
+    about: 'Each product sent back on a return to the supplier, or a credit was asked for: the packs, why, and the credit expected for them (before VAT). Figures leave out cancelled returns.',
     from: 'purchase_return_lines',
     name: 'item_name',
     venue: { sql: '{ret}.venue_id' },
@@ -359,7 +369,7 @@ export const subjects = [
       pack_base_qty: number('pack_base_qty', { label: 'Pack holds (g, ml or each)' }),
       qty: number('qty', { label: 'Packs returned', adds: true }),
       qty_base: number('qty_base', { label: 'Returned (g, ml or each)', adds: true }),
-      reason: choice('reason', RETURN_REASONS, { label: 'Why', synonyms: ['return reason', 'damaged', 'short dated', 'wrong item'] }),
+      reason: choice('reason', { ...RETURN_REASONS, ...CLAIM_REASONS }, { label: 'Why', synonyms: ['return reason', 'damaged', 'short dated', 'wrong item'] }),
       note: text('note', { label: 'Note' }),
       price: pounds('price', { label: 'Price paid per pack', adds: false }),
       vat_rate: percent('vat_rate', { label: 'VAT rate' }),
@@ -367,13 +377,15 @@ export const subjects = [
     },
     measures: {
       lines: count({ label: 'Lines returned', where: "{ret}.status <> 'cancelled'", about: 'Lines on returns that weren\'t cancelled.' }),
-      packs: sum('qty', { label: 'Packs returned', where: "{ret}.status <> 'cancelled'", about: 'Packs sent back, on returns that weren\'t cancelled.' }),
+      packs: sum('qty', { label: 'Packs returned', where: "{ret}.status <> 'cancelled' AND {ret}.kind = 'return'", about: 'Packs sent back, on returns that weren\'t cancelled.' }),
       credit_expected: spend('credit_expected', { label: 'Credit expected', where: "{ret}.status <> 'cancelled'", about: 'Packs times the price paid, before VAT, on returns not cancelled.' }),
       credit_owed: spend('credit_expected', { label: 'Credit still owed', where: RETURN_OWED, about: 'The credit expected on lines of returns still open or sent.' }),
       damaged: count({ label: 'Damaged', where: "{t}.reason = 'damaged' AND {ret}.status <> 'cancelled'" }),
       wrong_item: count({ label: 'Wrong item', where: "{t}.reason = 'wrong_item' AND {ret}.status <> 'cancelled'" }),
       short_dated: count({ label: 'Short dated', where: "{t}.reason = 'short_dated' AND {ret}.status <> 'cancelled'" }),
       quality: count({ label: 'Quality', where: "{t}.reason = 'quality' AND {ret}.status <> 'cancelled'" }),
+      charged_short: count({ label: 'Charged for, didn\'t come', where: "{t}.reason = 'short' AND {ret}.status <> 'cancelled'" }),
+      overcharged: count({ label: 'Charged too much', where: "{t}.reason = 'overcharged' AND {ret}.status <> 'cancelled'" }),
     },
     links: {
       ret: one('purchasing.returns', 'return_id', { label: 'Return' }),
@@ -382,7 +394,7 @@ export const subjects = [
     },
     list: ['date', 'ret.number', 'ret.supplier.name', 'item_name', 'pack_label', 'qty', 'reason', 'expected_value'],
     sort: [{ by: 'date', dir: 'desc' }],
-    skip: ['sort_order'],
+    skip: ['sort_order', 'claim_key'],
   }),
 
   subject({
@@ -460,6 +472,7 @@ export const subjects = [
       delivery_charge: pounds('delivery_charge', { label: 'Delivery charge', adds: false }),
       no_bank_holidays: yesno('no_bank_holidays', { label: 'Stops for bank holidays' }),
       ref_required: yesno('ref_required', { label: 'Needs their reference' }),
+      credit_days: number('credit_days', { label: 'Days for a credit note', decimals: 0, about: 'How long its credit notes may take before they are chased (14 when empty).' }),
       active: yesno('is_active', { label: 'In use' }),
       notes: text('notes'),
       added_at: moment('created_at', { label: 'Added at' }),

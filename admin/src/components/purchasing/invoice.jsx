@@ -30,7 +30,7 @@ import { Sparkles, Camera, Upload, FileText, X, Search, AlertTriangle, Plus, Rec
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Btn, Chip, ErrorNote, Field, IconBtn, Modal, Pick, Section, Segmented, btnCls, inputCls } from '@/components/kit'
+import { Btn, Chip, ErrorNote, Field, IconBtn, Modal, Pick, Section, Segmented, inputCls } from '@/components/kit'
 import { FileDropArea } from '@/components/FileDropArea'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { prepareFile, sizeText } from '@/components/ai/attachments'
@@ -39,6 +39,7 @@ import { BASE_UNITS, STORAGE, UNITS, unitsForBase, packBaseQty, fmtNum, formatBa
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { photoCapture } from '../../lib/officeApp'
 import { Choices, FindBox, Spinner } from './deliveryParts'
+import { InvoiceFiles } from './invoiceCheck'
 import { count, packWords, when } from './deliveryWords'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,application/pdf,.pdf'
@@ -58,7 +59,8 @@ function useElapsed(on) {
 
 // ── Reading ─────────────────────────────────────────────────────
 
-export function InvoiceReader({ po, onRead, disabled }) {
+/** ask: another paper to read the same way (a credit note): { path, body, what, otherwise }. */
+export function InvoiceReader({ po, onRead, disabled, ask = null }) {
   const api = useApi()
   const { data: ai } = useAiStatus()
   const [files, setFiles] = useState([])   // { key, file, preview }
@@ -74,8 +76,8 @@ export function InvoiceReader({ po, onRead, disabled }) {
   if (ai && !ai.can_chat) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="inv-no-ai">
-        {ASSISTANT_NAME} can read an invoice for you, but
-        {ai.configured === false ? ' isn\'t set up here yet' : !ai.enabled ? ' is switched off for your group' : ' isn\'t in your role'}. Fill in what came yourself.
+        {ASSISTANT_NAME} can read {ask ? 'it' : 'an invoice'} for you, but
+        {ai.configured === false ? ' isn\'t set up here yet' : !ai.enabled ? ' is switched off for your group' : ' isn\'t in your role'}. {ask ? ask.otherwise : 'Fill in what came yourself.'}
       </p>
     )
   }
@@ -100,6 +102,11 @@ export function InvoiceReader({ po, onRead, disabled }) {
       const payload = []
       for (const f of files) payload.push({ name: f.file.name, data: await fileToBase64(f.file) })
       // A delivery without an order has no order yet: say whose it is instead.
+      if (ask) {
+        onRead(await api.post(ask.path, { ...ask.body, files: payload }))
+        setFiles([])
+        return
+      }
       const res = await api.post('/ai/invoices/read', {
         ...(po.id ? { po_id: po.id } : { venue_id: po.venue_id, supplier_id: po.supplier_id }), files: payload,
       })
@@ -120,7 +127,7 @@ export function InvoiceReader({ po, onRead, disabled }) {
           {files.length === 0 ? (
             <div className="h-20 flex flex-col items-center justify-center text-center text-sm text-muted-foreground gap-1">
               <Receipt className="w-5 h-5" />
-              <span>Photograph the invoice or delivery note, or drop a PDF of it here</span>
+              <span>Photograph the {ask ? ask.what : 'invoice or delivery note'}, or drop a PDF of it here</span>
             </div>
           ) : (
             <ul className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="inv-file-list">
@@ -621,11 +628,7 @@ export function InvoiceList({ invoices, prices }) {
             <span className="block text-[13px] text-muted-foreground">Read {when(inv.read_at)}{inv.read_by ? ` by ${inv.read_by}` : ''}.</span>
           </p>
           <div className="flex flex-wrap gap-2">
-            {inv.files.map((f, i) => (
-              <a key={i} href={f.url} target="_blank" rel="noopener noreferrer" className={btnCls('plain', 'max-w-full')}>
-                <FileText className="w-4 h-4 shrink-0" /><span className="truncate">{f.name || `Page ${i + 1}`}</span>
-              </a>
-            ))}
+            {prices ? <InvoiceFiles id={inv.id} files={inv.files} /> : <p className="text-[13px] text-muted-foreground">It shows prices, so only people who see them can open it.</p>}
           </div>
         </div>
       ))}

@@ -65,7 +65,7 @@ export const ACTION_LABELS = {
   set_out_of_stock: 'Marked a supplier price out of stock or back in stock',
   request_order: 'Sent an order for approval', send_back_order: 'Sent an order back', split_order: 'Split an order',
   send_purchase_order: 'Sent an order to a supplier', change_purchase_order: 'Changed an order to a supplier',
-  cancel_purchase_order: 'Cancelled an order to a supplier', receive_delivery: 'Booked in a delivery',
+  cancel_purchase_order: 'Cancelled an order to a supplier', receive_delivery: 'Booked in a delivery', book_in_without_order: 'Booked in a delivery without an order',
   // Inventory phase 9b (migration 321).
   start_return: 'Returned goods to a supplier',
   create_menu: 'Made a menu', update_menu: 'Changed a menu', duplicate_menu: 'Copied a menu',

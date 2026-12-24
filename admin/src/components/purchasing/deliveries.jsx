@@ -16,6 +16,7 @@ import { useVenues } from '@/components/staff/shared'
 import { Btn, Chip, ConfirmDelete, EmptyPage, ErrorNote, Note, Section } from '@/components/kit'
 import { LoadFailed, PoStatusBadge, money, useOpenOrders } from '@/components/purchasing/shared'
 import { nowAt } from '@shared/procurement.js'
+import { ToPrice } from './invoiceCheck'
 import { NoOrderSupplierModal, PurchasingSettingsButton, noOrderPo } from './noOrder'
 import { EMAIL_MOVING } from './orderEmail'
 import { OrdersHead } from './head'
@@ -223,6 +224,7 @@ export function Deliveries({ venueId, meta, metaError, onOpen, onOrder, phone = 
             <>
               <Orders title="To send" hint="The supplier doesn't have these yet." pos={groups.toSend} testid="pos-to-send" {...lists} />
               <Orders title="On their way" pos={groups.coming} testid="pos-coming" {...lists} />
+              {may && showPrices && <ToPrice venueId={venueId} onOpen={onOpen} />}
               <div className="space-y-3">
                 <Btn kind="quiet" className="-ml-3" aria-expanded={past} onClick={() => setPast(!past)} data-testid="pos-past">
                   Past orders<ChevronDown className={cn('w-4 h-4 transition-transform', past && 'rotate-180')} />

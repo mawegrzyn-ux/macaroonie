@@ -25,6 +25,7 @@ import {
   fitQty, qtyProblem, orderTotals, lineAmounts, fmtNum, poNumberLabel, deliveryDayProblem, bankHolidayNote, nowAt, slotText, outOfStock,
 } from '@shared/procurement.js'
 import { PriceListModal, InvoiceList } from '@/components/purchasing/invoice'
+import { InvoiceCheck, PricesToAdd } from '@/components/purchasing/invoiceCheck'
 import { StockBadge } from '@/components/purchasing/stock'
 import { SENT_VIA, QuickOrderModal, CheckoutCopyModal, MarkSentModal } from './sendPo'
 import { DayCheck, AgreedWith, agreedBody, dayBlocked } from './orderReview'
@@ -59,6 +60,7 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
   const [linesSaved, setLinesSaved] = useState(false)
   // The window over the page: more, sent, add, split, move, checkout, quick, history, prices.
   const [win, setWin] = useState(null)
+  const [askedFor, setAskedFor] = useState(null)   // the credit request just made: opened to send it
   // The question on the page: again (another copy to a supplier who has, or may have, the order), cancel.
   const [ask, setAsk] = useState(null)
   const [busy, setBusy] = useState(null)
@@ -427,10 +429,16 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
         )}
       </Section>
 
+      {po.status === 'received' && !editing && <PricesToAdd po={po} mayAdd={canOrder} onSaved={() => { qc.invalidateQueries({ queryKey: ['purchase-order', po.id] }); qc.invalidateQueries({ queryKey: ['purchase-orders'] }) }} />}
+      {po.status === 'received' && <InvoiceCheck po={po} mayAsk={canOrder} onAsked={made => {
+        setAskedFor(made.id)
+        qc.invalidateQueries({ queryKey: ['purchase-order', po.id] })
+        for (const k of ['po-returns', 'returns']) qc.invalidateQueries({ queryKey: [k] })
+      }} />}
       {/* Returns to the supplier once it is booked in (inventory phase 9b): its own lazy file. */}
       {po.status === 'received' && (
         <Suspense fallback={null}>
-          <PoReturns po={po} />
+          <PoReturns po={po} open={askedFor} onOpened={() => setAskedFor(null)} />
         </Suspense>
       )}
       {po.delivery_check && <CheckSummary check={po.delivery_check} />}

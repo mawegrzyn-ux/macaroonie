@@ -158,6 +158,10 @@ async function deliveryMoves(tx, tenantId, cut) {
              pl.received_qty::float8 AS packs, pl.pack_base_qty::float8 AS pack_base_qty,
              -- Booked in without a price: no price paid yet (migration 411), never £0.
              CASE WHEN pl.price_missing THEN NULL ELSE COALESCE(pl.invoice_price, pl.price) END::float8 AS price,
+             -- What the supplier credited for charging too much (a credit request's line, shared/invoiceMatch.js): never paid in the end.
+             (SELECT sum(CASE WHEN r.credit_amount IS NULL OR r.credit_expected = 0 THEN rl.credit_expected ELSE rl.credit_expected * LEAST(1, r.credit_amount / r.credit_expected) END)
+                FROM purchase_return_lines rl JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
+               WHERE rl.po_line_id = pl.id AND rl.tenant_id = pl.tenant_id AND rl.reason = 'overcharged' AND r.status = 'credited')::float8 AS overcharged,
              po.id AS source_id, po.number, po.no_order, s.name AS supplier_name, po.received_by AS by
         FROM purchase_order_lines pl
         JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
@@ -175,7 +179,7 @@ async function deliveryMoves(tx, tenantId, cut) {
          AND po.received_at IS NOT NULL AND po.status <> 'cancelled' AND pl.base_unit = i.base_unit
          ${cutOf(tx, { ...cut, from: null, to: null }, 'po.venue_id', 'pl.item_id', 'po.received_at')}
     ) x WHERE true ${cutOf(tx, { from: cut.from, to: cut.to }, null, null, 'x.at')}`
-  return rows.map(r => ({
+  return rows.map(r => (r.overcharged && r.price != null ? { ...r, price: Math.max(0, r.price - r.overcharged / r.packs) } : r)).map(r => ({
     venue_id: r.venue_id, item_id: r.item_id, at: r.at, kind: 'delivery', qty_base: r.qty_base,
     cost_per_base: r.price == null ? null : r.price / r.pack_base_qty, packs: r.packs, pack_base_qty: r.pack_base_qty, price: r.price,
     source: { type: 'delivery', id: r.source_id, label: itsName(r) + (r.supplier_name ? ' from ' + r.supplier_name : '') + (r.count_id ? ' (booked in while counting: counted with it)' : '') },

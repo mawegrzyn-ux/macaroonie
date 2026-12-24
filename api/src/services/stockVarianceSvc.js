@@ -431,7 +431,7 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
           AND (t.from_venue_id = ${v} OR t.to_venue_id = ${v}) AND t.sent_at <= ${to}`,
     // Returns to the supplier (phase 9b, migration 321) not cancelled: the moves behind row.returns.
     tx`SELECT count(DISTINCT r.id)::int AS n FROM purchase_return_lines rl
-         JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
+         JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id AND r.kind = 'return'
         WHERE rl.tenant_id = ${tenantId} AND r.venue_id = ${v} AND rl.item_id = ${item.id} AND r.status <> 'cancelled'
           AND r.returned_at > ${period.from_at} AND r.returned_at <= ${to}`,
   ])

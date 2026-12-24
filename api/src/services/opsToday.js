@@ -358,7 +358,7 @@ const SOURCES = {
         action: { path: '/purchasing?po=' + p.id + (mayBook ? '&book=1' : ''), label: 'Book it in' },
       })),
     ]
-    // Credit notes expected and not received CREDIT_OVERDUE_DAYS after the goods went back (inventory
+    // Credit notes expected and not received within the supplier's days (14 as a rule) after the goods went back (inventory
     // phase 9b, migration 321): returns open or sent, oldest first. Money only for people who see prices
     // (the route strips it).
     const overdue = await callApi(ctx, 'GET', `/api/purchasing/returns?venue_id=${v.id}&overdue=1&limit=60`)
@@ -366,7 +366,7 @@ const SOURCES = {
       tasks.push({
         key: 'credit:' + r.id, area: 'purchasing', kind: 'credit_overdue', compliance: false,
         title: 'Chase the credit note from ' + r.supplier_name,
-        detail: r.label + ' · returned ' + shortDate(localParts(new Date(r.returned_at), v.timezone).date) + ' · ' +
+        detail: r.label + (r.kind === 'claim' ? ' · asked for ' : ' · returned ') + shortDate(localParts(new Date(r.returned_at), v.timezone).date) + ' · ' +
           (r.status === 'open' ? 'not sent to them yet' : 'waiting ' + plural(r.days_waiting ?? 0, 'day')) +
           (r.credit_expected != null ? ' · ' + money(r.credit_expected) + ' expected' : ''),
         due: null, group: 'late',

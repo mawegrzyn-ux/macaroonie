@@ -14,9 +14,15 @@
 // out when the return is made (a 'return' move on the ledger, shared/stock.js
 // MOVE_KINDS); a cancelled return moves nothing.
 //
+// A credit request (kind 'claim', inventory wave 9, migration 411) is the same
+// record with nothing going back: what an invoice charged for that never came,
+// or charged too much for (shared/invoiceMatch.js). It is sent, chased and
+// credited as a return is, and moves no stock.
+//
 //   RETURN_REASONS, RETURN_REASON_KEYS, RETURN_STATUSES, RETURN_SENT_VIA
 //   CREDIT_OVERDUE_DAYS 14, RETURN_BACK_DAYS 14, RETURN_NOTE_MAX 500, MAX_RETURN_LINES
 //   returnNumberLabel(n)                       'RT-00012'
+//   isClaim(ret), reasonLabel(reason)          a credit request, and any line's reason in words
 //   returnedOf(lines)                          packs already going back, by delivery line
 //   returnableLines(poLines, returned)         the delivery's lines with what can still go back
 //   returnPrefill(line)                        a damaged (or substituted) line's return, filled in
@@ -25,11 +31,12 @@
 //   paidPrice(poLine)                          the price paid per pack: the invoice's, else the price ordered at
 //   returnTotals(lines)                        { net, vat, total } of the credit expected
 //   returnActions(ret, { canStart, canApprove })  what may be done with a return now
-//   creditOwed(ret), creditOverdue(ret, now, days), daysWaiting(ret, now)
+//   creditOwed(ret), creditDays(supplier), creditOverdue(ret, now, days), daysWaiting(ret, now)
 //   creditDifference(ret)                      the amount credited less the credit expected
 //   returnWords(ret, { prices })               a line about a return, for Today and Pepper
 
 import { lineAmounts, round2 } from './procurement.js'
+import { CLAIM_REASONS } from './invoiceMatch.js'
 
 export const RETURN_REASONS = {
   damaged: 'Damaged',
@@ -70,6 +77,11 @@ const num = v => (v == null || v === '' ? 0 : Number(v))
 const round3 = n => Math.round(Number(n) * 1000) / 1000
 const time = at => (at == null ? null : new Date(at).getTime())
 
+/** A credit asked for with nothing going back (kind 'claim'). */
+export const isClaim = ret => ret?.kind === 'claim'
+/** Why a line is on a return or a credit request, in words. */
+export const reasonLabel = r => RETURN_REASONS[r] || CLAIM_REASONS[r] || r
+
 /** RT-00012. */
 export function returnNumberLabel(n) {
   return 'RT-' + String(n ?? 0).padStart(5, '0')
@@ -87,13 +99,14 @@ export function paidVatRate(l) {
 
 /**
  * Packs already going back for each delivery line, from the lines of
- * returns not cancelled: [{ po_line_id, qty, status? }] -> Map(po_line_id -> packs).
+ * returns not cancelled: [{ po_line_id, qty, status?, kind? }] -> Map(po_line_id -> packs).
  * A line whose return is cancelled (status 'cancelled') is left out.
  */
 export function returnedOf(lines = []) {
   const out = new Map()
   for (const l of lines || []) {
-    if (l.status === 'cancelled') continue
+    // A credit request takes nothing back.
+    if (l.status === 'cancelled' || l.kind === 'claim' || !l.po_line_id) continue
     out.set(l.po_line_id, round3((out.get(l.po_line_id) || 0) + num(l.qty)))
   }
   return out
@@ -214,8 +227,11 @@ export function daysWaiting(ret, now = new Date()) {
   return t == null ? null : Math.max(0, Math.floor((time(now) - t) / DAY))
 }
 
-/** A credit still expected CREDIT_OVERDUE_DAYS (or `days`) or more after the goods went back. */
-export function creditOverdue(ret, now = new Date(), days = CREDIT_OVERDUE_DAYS) {
+/** How long a supplier's credits may take before they are chased: its own number of days, else CREDIT_OVERDUE_DAYS. */
+export const creditDays = supplier => (supplier?.credit_days == null ? CREDIT_OVERDUE_DAYS : Number(supplier.credit_days))
+
+/** A credit still expected creditDays() (the return carries its supplier's credit_days) or more after the goods went back, or it was asked for. */
+export function creditOverdue(ret, now = new Date(), days = creditDays(ret)) {
   if (!creditOwed(ret)) return false
   const t = time(ret.returned_at)
   return t != null && time(now) - t >= days * DAY
@@ -245,7 +261,8 @@ export function returnWords(ret, { prices = false, now = new Date() } = {}) {
   const n = ret.lines?.length ?? ret.line_count ?? null
   const bits = [
     n != null ? n + ' line' + (n === 1 ? '' : 's') : null,
-    ret.returned_at ? 'returned ' + shortDay(ret.returned_at) : null,
+    isClaim(ret) ? 'credit asked for' : null,
+    ret.returned_at ? (isClaim(ret) ? 'made ' : 'returned ') + shortDay(ret.returned_at) : null,
     ret.status === 'open' ? 'not sent to the supplier yet' : null,
     ret.status === 'sent' && ret.sent_at ? 'sent ' + shortDay(ret.sent_at) : null,
     ret.status === 'credited' ? 'credit note ' + (ret.credit_note_number || '') : null,

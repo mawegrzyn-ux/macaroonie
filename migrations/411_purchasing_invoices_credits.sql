@@ -24,9 +24,12 @@ ALTER TABLE purchase_returns
   ADD COLUMN send_tries     integer NOT NULL DEFAULT 0,
   ADD COLUMN send_next_at   timestamptz,
   ADD COLUMN send_asked_by  text,
+  -- An email of it on its way now (claimed first, so it never goes twice).
+  ADD COLUMN send_started_at timestamptz,
   ADD COLUMN chased_at      timestamptz,
   ADD COLUMN chased_by      text;
 CREATE INDEX purchase_returns_send_next ON purchase_returns (send_next_at) WHERE send_next_at IS NOT NULL;
+CREATE INDEX purchase_returns_send_started ON purchase_returns (send_started_at) WHERE send_started_at IS NOT NULL;
 
 ALTER TABLE purchase_return_lines
   ALTER COLUMN po_line_id DROP NOT NULL,
