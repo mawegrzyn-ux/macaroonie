@@ -368,7 +368,7 @@ export function ReceiveForm({ po: live, meta, onClose, onSaved, phone = false })
         id: l.id, received_qty: Number(r.received_qty) || 0,
         status: r.status || (noOrder ? 'ok' : receiveStatusFor(l.qty, r.received_qty)),
         note: r.note,
-        ...(inv ? { invoice_idx: inv.idx, ...(prices ? { invoice_price: inv.price } : {}) } : {}),
+        ...(inv ? { invoice_idx: inv.idx, invoice_idxs: [inv.idx, ...(inv.others || [])], ...(prices ? { invoice_price: inv.price } : {}) } : {}),
       }
     }),
     add: added.filter(x => x.qty > 0).map(addLine),

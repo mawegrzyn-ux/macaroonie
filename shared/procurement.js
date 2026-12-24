@@ -938,6 +938,19 @@ export function minutesToCutoff(cutoffTime, now) {
   return h * 60 + m - (nh * 60 + nm)
 }
 
+/**
+ * Who may book in a delivery without an order from this supplier at this venue
+ * (inventory.no-order-more, migration 411): the supplier's own answer, else the
+ * venue's, else the group's. settings: { receive_without_order, no_order_rules:
+ * [{ venue_id | supplier_id, who }] }.
+ */
+export function noOrderWho(settings, { venueId = null, supplierId = null } = {}) {
+  const rules = settings?.no_order_rules || []
+  return rules.find(r => supplierId && r.supplier_id === supplierId)?.who
+    ?? rules.find(r => venueId && r.venue_id === venueId)?.who
+    ?? settings?.receive_without_order ?? 'off'
+}
+
 /** An order's number on the paper, the email and the files a supplier or an accountant gets: PO-00010. */
 export function poNumberLabel(n) {
   return 'PO-' + String(n ?? 0).padStart(5, '0')

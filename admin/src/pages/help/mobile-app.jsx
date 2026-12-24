@@ -122,7 +122,9 @@ export function Section() {
         <strong> Back to this week</strong>. Each day has its own <strong>Add</strong> button,
         and tapping an expense opens it to edit (snap a receipt photo with your phone's
         camera: the photo shows the full width of the sheet so you can read the receipt, with{' '}
-        <strong>Retake</strong> for another and <strong>Remove</strong>). Submitted days are marked and locked. <strong>Supplier orders</strong> is the third: pick a
+        <strong>Retake</strong> for another and <strong>Remove</strong>). <strong>Split it into parts</strong>{' '}
+        makes one receipt several expenses, and <strong>Read a card statement</strong> turns a statement into
+        expenses to tick (see Cash-up, Petty cash). Submitted days are marked and locked. <strong>Supplier orders</strong> is the third: pick a
         list, fill in quantities and place the order, then send, print and book in deliveries, the
         same screens as the desktop Supplier orders page. <strong>Cash-up</strong> is the fourth: a plain list of the
         week's days with status, income and variance at a glance — tap a day to open the

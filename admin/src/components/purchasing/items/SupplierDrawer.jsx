@@ -31,6 +31,7 @@ import { ClosuresCard } from '@/components/purchasing/closures'
 import { CustomFieldsCard } from '@/components/forms/CustomFields'
 import { Spinner, useEdits } from '@/components/purchasing/items/parts'
 import { ORDER_TIMES, SEND_METHODS, noticeWords } from '@shared/procurement.js'
+import { CREDIT_OVERDUE_DAYS } from '@shared/returns.js'
 import { count, daysWords, deliveryExample, deliverySays, orderBy, packWords, perWords, venueSays } from '@/components/purchasing/itemWords'
 
 const METHOD_TEXT = {
@@ -97,7 +98,7 @@ function useSupplierForm(s, stored, onSaved) {
 function Ordering({ s, canEdit, onSaved }) {
   const { f, set, dirty, save } = useSupplierForm(s, {
     send_method: s.send_method, email_attachment: s.email_attachment, delivery_days: s.delivery_days, cutoff_time: s.cutoff_time ? hhmm(s.cutoff_time) : null,
-    lead_days: s.lead_days, min_order: s.min_order, delivery_charge: s.delivery_charge, ref_required: s.ref_required,
+    lead_days: s.lead_days, min_order: s.min_order, delivery_charge: s.delivery_charge, ref_required: s.ref_required, credit_days: s.credit_days,
   }, onSaved)
   const off = !canEdit
   return (
@@ -132,6 +133,12 @@ function Ordering({ s, canEdit, onSaved }) {
         )}
         <Check checked={!!f.ref_required} disabled={off} onChange={v => set('ref_required', v)} label="They give a reference for each order"
           hint="Staff have to type it in when they mark an order as sent. It is there for chasing the order and checking the invoice." />
+      </Section>
+      <Section title="When something was wrong">
+        <Field label="Days their credit notes may take" hint={`After that we remind you to chase it. Empty: ${CREDIT_OVERDUE_DAYS} days.`}>
+          {off ? <span className="block text-sm font-medium min-h-[1.5rem]">{f.credit_days ?? CREDIT_OVERDUE_DAYS}</span>
+            : <span data-testid="supplier-credit-days"><NumberBox value={f.credit_days} onChange={v => set('credit_days', v)} min={1} max={180} ariaLabel="Days their credit notes may take" className="w-32" /></span>}
+        </Field>
       </Section>
       {canEdit && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(f)} label="Save changes" testid="supplier-ordering-save" />}
     </>

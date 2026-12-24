@@ -54,6 +54,38 @@ export function Section() {
         the expense's receipt. Check the figures and save as usual. If the receipt has another date, the
         form says so; on the phone a new expense can go on that day instead.
       </P>
+      <H3>One receipt, several expenses</H3>
+      <P>
+        A supermarket receipt can hold food and cleaning together. When Pepper finds things for different
+        categories on a receipt, and what they cost makes up the total, the form offers{' '}
+        <strong>Split it into 2</strong> (or more), beside <strong>Keep it as one</strong>. For any other
+        receipt, type the amount and tap <strong>Split it into parts</strong>: no Pepper is needed.
+      </P>
+      <P>
+        Each part has what it was for, its category, its amount and its VAT. The line under them says what is
+        left to share out: <strong>Put the £4.00 left here</strong> gives it to a part that has no amount yet, and{' '}
+        <strong>Add a part</strong> makes another. <strong>Save</strong> works once the parts add up to the
+        receipt. VAT left over is said, and doesn&apos;t stop you. The parts are saved together as expenses of
+        their own, each with the same photo of the receipt. Taking the receipt off one of them leaves it on
+        the others.
+      </P>
+      <H3>Expenses from a card statement</H3>
+      <P>
+        With Pepper switched on, <strong>Read a card statement</strong> (beside Add an expense, and at the top
+        of Expenses on the phone) takes a photo or a PDF of a bank or card statement and lists what was paid.
+        Untick what isn&apos;t the restaurant&apos;s, pick a category where one is missing, and tap{' '}
+        <strong>Save</strong>: each goes on its own day as <strong>Paid by card</strong>, so nothing comes off
+        the till&apos;s cash. The statement itself isn&apos;t kept.
+      </P>
+      <P>
+        A payment that looks like an expense you already have (the same amount, up to three days apart) isn&apos;t
+        ticked and says which one it is; tick it if it is another. Payments in and refunds are left out and
+        counted. A payment on a day that is sent in can&apos;t be saved until an owner or admin opens that day
+        again. A long statement is read up to 100 payments at a time.
+      </P>
+      <P>
+        If the connection drops while either is saving, press <strong>Save</strong> again: nothing is added twice.
+      </P>
       <P>
         If an expense was paid with a card rather than cash from the till, tick{' '}
         <strong>Paid by card</strong> on the expense. It's still recorded, with its receipt

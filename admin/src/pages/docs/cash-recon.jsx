@@ -251,7 +251,42 @@ export function Section() {
         kept only when printed and not above the total; a category only when Pepper names one of the
         venue's exactly. <Mono>ReceiptNote</Mono> says when the receipt has another date; the phone
         form can create the expense on that day (<Mono>onSave(body, photo, date)</Mono>). Nothing is saved
-        by reading.
+        by reading. The route is in <Mono>routes/receiptRead.js</Mono> (Cash-up use + ai_assistant view).
+      </P>
+      <H3>One receipt as several expenses, and card statements</H3>
+      <P>
+        <strong>Parts.</strong> The receipt&apos;s answer also has <Mono>parts</Mono>, [&#123; description, amount,
+        vat_amount, category_id &#125;]. What the model says is checked by <Mono>receiptParts()</Mono>{' '}
+        (<Mono>shared/cashExpenses.js</Mono>): parts of one category are joined, and unless two or more are left
+        that come within 2p of the total the list is empty. A penny or two goes on the biggest part, so what
+        is returned adds up exactly; VAT that doesn&apos;t fit the receipt&apos;s is null.
+      </P>
+      <P>
+        <strong>Statements.</strong> <Mono>POST /api/ai/statements/read</Mono> &#123; venue_id, file &#125;{' '}
+        (<Mono>services/statementReadAi.js</Mono>, use <Mono>statement_reader</Mono>) gives &#123; rows, left_out,
+        unread, cut, notes &#125;; a row is &#123; date, merchant, description, amount, category_id, already, sent_in &#125;.
+        Money out only, at most <Mono>MAX_AT_ONCE</Mono> (100) rows; a date that can&apos;t be read, or is still to
+        come, is null. <Mono>already</Mono> comes from <Mono>matchStatement()</Mono>: the same amount within{' '}
+        <Mono>STATEMENT_DAYS</Mono> (3), the nearest first, each expense one row&apos;s only;{' '}
+        <Mono>payments()</Mono> first joins the parts of a split receipt (same day, same photo). Nothing is saved
+        and the file isn&apos;t kept.
+      </P>
+      <P>
+        <strong>Saving.</strong> <Mono>POST /:venueId/cash-recon/expenses/several</Mono> &#123; expenses &#125; saves up to
+        100 in one transaction and answers &#123; expenses, already &#125;. It and the single{' '}
+        <Mono>POST .../expenses</Mono> share <Mono>saveExpenses()</Mono> (<Mono>services/cashExpenseSvc.js</Mono>).
+        Each expense brings an <Mono>id</Mono> the page made: sent again after a lost answer, the same expenses
+        come back with <Mono>already: true</Mono>; the same ids with other figures are a 409{' '}
+        <Mono>changed_meanwhile</Mono>. A day sent in refuses them all (422 <Mono>day_sent_in</Mono>, naming the
+        days). Every way of saving an expense checks that its category is the venue&apos;s.
+      </P>
+      <P>
+        <strong>The photo.</strong> <Mono>POST .../expenses/:expenseId/receipt?also=id,id</Mono> stores the file
+        once and puts it on all of them. <Mono>deleteUnusedReceipts()</Mono> deletes a file only when no expense
+        shows it any more. Screens: <Mono>components/cashRecon/SplitReceipt.jsx</Mono> (<Mono>SplitOffer</Mono>,{' '}
+        <Mono>SplitEditor</Mono>; whether it adds up is <Mono>splitState()</Mono>&apos;s to say) and{' '}
+        <Mono>StatementRead.jsx</Mono>, in the day&apos;s petty cash and on the phone. Tests:{' '}
+        <Mono>api/test/cash-receipt-split.test.mjs</Mono>, <Mono>shared/test/cashExpenses.test.mjs</Mono>.
       </P>
       <H3>Expense paid by card (migration 100)</H3>
       <P>

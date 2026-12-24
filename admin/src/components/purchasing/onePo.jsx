@@ -25,6 +25,7 @@ import {
   fitQty, qtyProblem, orderTotals, lineAmounts, fmtNum, poNumberLabel, deliveryDayProblem, bankHolidayNote, nowAt, slotText, outOfStock,
 } from '@shared/procurement.js'
 import { PriceListModal, InvoiceList } from '@/components/purchasing/invoice'
+import { InvoiceCheck, PricesToAdd } from '@/components/purchasing/invoiceCheck'
 import { StockBadge } from '@/components/purchasing/stock'
 import { SENT_VIA, QuickOrderModal, CheckoutCopyModal, MarkSentModal } from './sendPo'
 import { DayCheck, AgreedWith, agreedBody, dayBlocked } from './orderReview'
@@ -59,6 +60,7 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
   const [linesSaved, setLinesSaved] = useState(false)
   // The window over the page: more, sent, add, split, move, checkout, quick, history, prices.
   const [win, setWin] = useState(null)
+  const [askedFor, setAskedFor] = useState(null)   // the credit request just made: opened to send it
   // The question on the page: again (another copy to a supplier who has, or may have, the order), cancel.
   const [ask, setAsk] = useState(null)
   const [busy, setBusy] = useState(null)
@@ -197,7 +199,8 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
   ], po.delivery_charge) : null
   const shown = draft || po
   // An item that came without being ordered is shown as it came, at what the invoice charges.
-  const shownAs = l => (l.added_on_receipt ? addedAsLine(l) : l)
+  const shownAs = l => (l.added_on_receipt || (po.no_order && l.invoice_price != null) ? addedAsLine(l) : l)
+  const noPrice = po.lines.some(l => l.price_missing)
   const packName = l => packWords(l.pack_label).split(',')[0].toLowerCase()
 
   // The next step, and the other way when there are two (deliveryWords.js).
@@ -354,7 +357,7 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
                 <p className="text-sm font-semibold">{l.item_name} <StorageBadge storage={l.storage} />{l.added_on_receipt && <NotOrderedBadge />}</p>
                 {l.product_name && l.product_name !== l.item_name && <p className="text-[13px]">{l.product_name}</p>}
                 <p className="text-[13px] text-muted-foreground">{packWords(l.pack_label)} <CodeTag code={l.supplier_code} /></p>
-                {!editing && <p className="text-sm tabular-nums" data-testid="po-line-qty"><strong className="text-base">{fmtNum(shownAs(l).qty)}</strong> × {prices && l.price != null ? money(shownAs(l).price) : packName(l)}</p>}
+                {!editing && <p className="text-sm tabular-nums" data-testid="po-line-qty"><strong className="text-base">{fmtNum(shownAs(l).qty)}</strong> × {prices && l.price != null && !l.price_missing ? money(shownAs(l).price) : packName(l)}</p>}
                 {open && !l.added_on_receipt && outOfStock(l, po.delivery_date) && (
                   <p className="mt-0.5" data-testid="po-line-stock"><StockBadge quote={l} date={po.delivery_date} /></p>
                 )}
@@ -373,7 +376,8 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
                 <QtyStepper value={editQty[l.id] ?? l.qty} onChange={v => setEditQty(e => ({ ...e, [l.id]: v }))} label={l.item_name} disabled={saveQty.isPending}
                   step={l.order_multiple || 1} min={l.min_qty || 0} />
               )}
-              {prices && l.price != null && (
+              {prices && l.price_missing && !editing && <span className="text-sm text-muted-foreground" data-testid="po-line-no-price">No price yet</span>}
+              {prices && l.price != null && !l.price_missing && (
                 <span className="w-24 text-right text-sm font-semibold tabular-nums">
                   {money(lineAmounts(editing && !l.added_on_receipt ? { ...l, qty: editedQty(l) } : shownAs(l)).net)}
                 </span>
@@ -407,7 +411,7 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
             <p>Before VAT {money(shown.subtotal)}</p>
             <p>VAT {money(shown.vat)}</p>
             {po.delivery_charge > 0 && <p>Delivery {money(po.delivery_charge)}</p>}
-            <p className="font-bold text-base">{notOrdered ? 'Order total' : 'Total'} {money(shown.total)}</p>
+            <p className="font-bold text-base">{notOrdered ? 'Order total' : noPrice ? 'Total so far' : 'Total'} {money(shown.total)}</p>
             {draft && Math.abs(draft.total - po.total) >= 0.005 && (
               <p className="text-[13px] text-muted-foreground" data-testid="po-total-before">Before these changes {money(po.total)}</p>
             )}
@@ -427,10 +431,16 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
         )}
       </Section>
 
+      {po.status === 'received' && !editing && <PricesToAdd po={po} mayAdd={canOrder} onSaved={() => { qc.invalidateQueries({ queryKey: ['purchase-order', po.id] }); qc.invalidateQueries({ queryKey: ['purchase-orders'] }) }} />}
+      {po.status === 'received' && <InvoiceCheck po={po} mayAsk={canOrder} maySend={!!meta?.can_approve} onAsked={made => {
+        setAskedFor(made.id)
+        qc.invalidateQueries({ queryKey: ['purchase-order', po.id] })
+        for (const k of ['po-returns', 'returns']) qc.invalidateQueries({ queryKey: [k] })
+      }} />}
       {/* Returns to the supplier once it is booked in (inventory phase 9b): its own lazy file. */}
       {po.status === 'received' && (
         <Suspense fallback={null}>
-          <PoReturns po={po} />
+          <PoReturns po={po} open={askedFor} onOpened={() => setAskedFor(null)} />
         </Suspense>
       )}
       {po.delivery_check && <CheckSummary check={po.delivery_check} />}

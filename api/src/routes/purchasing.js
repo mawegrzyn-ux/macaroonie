@@ -64,7 +64,7 @@ import {
   fitQty, packsToPar, packLabel, quotePrice, outOfStock, dayText as stockDay, orderTotals, receiveStatusFor, arrivedQty, asShown, deliveryTempOk, orderNo, orderNoIn, fmtNum,
   DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty, leftProblem,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
-  PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
+  PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock, noOrderWho,
 } from '../../../shared/procurement.js'
 import { loadStockOnHand, stockPerson } from '../services/stockSvc.js'
 import { suggestFor, loadIncoming } from '../services/stockForecastSvc.js'
@@ -75,6 +75,9 @@ import { allergensChanged } from '../services/allergenCheckSvc.js'
 import { queuePoEmail, dropPoEmails, assertNotSending, kickPoEmails } from '../services/poEmailSvc.js'
 import { tellPeople } from '../services/notices.js'
 import { returnedOnPo } from '../services/purchaseReturnsSvc.js'
+import { invoiceChecks } from '../services/invoiceMatchSvc.js'
+import { chargedFor } from '../../../shared/invoiceMatch.js'
+import { returnNumberLabel } from '../../../shared/returns.js'
 import {
   resolveQuotes, loadItemQuotes, loadQuotesById, quoteView, loadVenue, venueNow, loadSuppliersForVenue, createPurchaseOrder,
   loadPo, loadPoLines, poFile, loadSentDetails, emailStatus, nextPoNumber, judgeFirstSend,
@@ -895,9 +898,11 @@ async function poDetail(tx, tenantId, id, prices) {
     stamp: bookedStamp(po, lines, check),
     invoices: (await tx`
       SELECT *, invoice_date::text AS invoice_date FROM purchase_invoices
-       WHERE po_id = ${id} AND tenant_id = ${tenantId} AND applied_at IS NOT NULL
+       WHERE po_id = ${id} AND tenant_id = ${tenantId} AND kind = 'invoice' AND applied_at IS NOT NULL
        ORDER BY applied_at
     `).map(r => { const { lines: _l, ...head } = invoiceView(r, prices); return head }),
+    // Whether each invoice agrees with what came, and what it owes (shared/invoiceMatch.js).
+    invoice_checks: po.status === 'received' ? await invoiceChecks(tx, tenantId, po, lines, { prices }) : [],
     price_list: prices ? await priceListRows(tx, tenantId, po, lines) : [],
   }
 }
@@ -1233,6 +1238,8 @@ const ReceiveBody = z.object({
     status:        z.enum(RECEIVE_STATUSES.map(s => s.key)).optional(),
     note:          optText(500),
     invoice_idx:   invoiceIdx.nullable().optional(),
+    // Every line of the invoice this one is, as the person left them (invoice_idx first).
+    invoice_idxs:  z.array(invoiceIdx).max(50).optional(),
     invoice_price: invoicePrice.optional(),
   })).max(2000),
   // Arrived but not ordered: an inventory item with one of this supplier's
@@ -1263,6 +1270,9 @@ const SettingsBody = z.object({
   // Someone with Purchasing Manage and no approval may place an order up to this value (ex VAT); null: they always ask.
   // Left out: it stays as it is.
   place_up_to: z.number().positive().max(1000000).nullable().optional(),
+  // Venues and suppliers with an answer of their own, whole (left out: as they are).
+  no_order_rules: z.array(z.object({ venue_id: uuid.nullable().optional(), supplier_id: uuid.nullable().optional(), who: z.enum(RECEIVE_WITHOUT_ORDER) })
+    .refine(r => !!r.venue_id !== !!r.supplier_id, 'Each is for one venue or one supplier')).max(500).optional(),
 })
 
 /**
@@ -1288,7 +1298,7 @@ async function receiveInto(tx, req, po, b, prices) {
   const [supplier] = await tx`SELECT name FROM suppliers WHERE id = ${po.supplier_id} AND tenant_id = ${req.tenantId}`
   let invoice = null
   if (b.invoice_id) {
-    ;[invoice] = await tx`SELECT id, lines FROM purchase_invoices WHERE id = ${b.invoice_id} AND po_id = ${po.id} AND tenant_id = ${req.tenantId}`
+    ;[invoice] = await tx`SELECT id, lines FROM purchase_invoices WHERE id = ${b.invoice_id} AND po_id = ${po.id} AND tenant_id = ${req.tenantId} AND kind = 'invoice'`
     if (!invoice) throw httpError(404, 'Invoice not found for this order')
   }
   const invLine = idx => {
@@ -1298,19 +1308,29 @@ async function receiveInto(tx, req, po, b, prices) {
     if (!l) throw httpError(422, 'That invoice line doesn\'t exist')
     return l
   }
+  const elsewhere = new Set([...b.lines, ...(b.add || [])].flatMap(g => [g.invoice_idx, ...(g.invoice_idxs || [])]).filter(i => i != null))
   // What the invoice said for a line: { invoice_* } columns to write, or {} to leave them.
-  const invoiceFields = (given, fallbackPrice) => {
+  // line: the line it is for: { id?, quote_id, price, pack_base_qty, base_unit }. A price nobody read never replaces one that is there.
+  const invoiceFields = (given, line) => {
+    const lineId = line.id ?? null
     if (!given || given.invoice_idx === undefined) {
-      return prices && given?.invoice_price !== undefined ? { invoice_price: given.invoice_price } : {}
+      return prices && given?.invoice_price != null ? { invoice_price: given.invoice_price } : {}
     }
     if (given.invoice_idx === null) {
-      return { invoice_id: null, invoice_name: null, invoice_code: null, invoice_pack: null, invoice_price: null, invoice_vat_rate: null }
+      return { invoice_id: null, invoice_name: null, invoice_code: null, invoice_pack: null, invoice_price: null, invoice_vat_rate: null, invoice_qty: null, invoice_idxs: null }
     }
     const il = invLine(given.invoice_idx)
-    const read = il.price_pack ?? fallbackPrice ?? null
+    // One product over several lines of the invoice: all of them are what was charged for it.
+    // Those the page says, else the ones Pepper matched to it that weren't put anywhere else.
+    const together = given.invoice_idxs?.length ? [...new Set([given.invoice_idx, ...given.invoice_idxs])].map(invLine)
+      : lineId && il.match?.line_id === lineId ? (invoice.lines || []).filter(x => !x.is_charge && x.match?.line_id === lineId && (x.idx === il.idx || !elsewhere.has(x.idx))) : [il]
+    const charged = chargedFor(together, line)
+    const price = (prices ? given.invoice_price : null) ?? charged.price ?? (line.quote_id && Number(line.price) > 0 ? Number(line.price) : null)
     return {
+      invoice_qty: charged.qty,
+      invoice_idxs: together.map(x => x.idx),
       invoice_id: invoice.id, invoice_name: il.description, invoice_code: il.code ?? null, invoice_pack: il.pack_text ?? null,
-      invoice_price: prices && given.invoice_price !== undefined ? given.invoice_price : read,
+      ...(price != null ? { invoice_price: price } : {}),
       invoice_vat_rate: il.vat_rate ?? null,
       // The pack as invoiced, for adding it to the price list later.
       ...(il.pack ? { pack_spec: tx.json({ name: 'pack', ...il.pack }) } : {}),
@@ -1370,7 +1390,7 @@ async function receiveInto(tx, req, po, b, prices) {
         INSERT INTO purchase_order_lines ${tx({
           tenant_id: req.tenantId, po_id: po.id, item_id: item.id, item_name: item.name,
           category_name: item.category_name ?? null, storage: item.storage, base_unit: item.base_unit,
-          ...invoiceFields(a, row.price), ...row,
+          ...invoiceFields(a, { ...row, base_unit: item.base_unit }), ...row,
           // Without an order, what arrived is what the delivery is.
           qty: noOrder ? a.received_qty : 0, added_on_receipt: !noOrder, sort_order: sort++,
         })}
@@ -1402,6 +1422,14 @@ async function receiveInto(tx, req, po, b, prices) {
       throw httpError(422, `${fmtNum(n)} of ${l.item_name} went back to the supplier on a return, so at least that many arrived. Cancel the return first to book in fewer.`, { code: 'returned' })
     }
   }
+  if (dropped.length) {
+    const [asked] = await tx`
+      SELECT rl.item_name, r.number, r.status FROM purchase_return_lines rl JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
+       WHERE rl.tenant_id = ${req.tenantId} AND rl.po_line_id = ANY(${dropped.map(l => l.id)}::uuid[]) AND r.status <> 'cancelled' LIMIT 1`
+    if (asked) {
+      throw httpError(422, `${asked.item_name} is on ${returnNumberLabel(asked.number)}, which ${['open', 'sent'].includes(asked.status) ? 'asks the supplier for a credit. Cancel that first to take it off.' : 'is settled, so it stays on the delivery.'}`, { code: 'returned' })
+    }
+  }
   if (noOrder && !kept.length) throw httpError(422, 'Nothing left on the delivery: at least one line has to have arrived')
   for (const l of dropped) await tx`DELETE FROM purchase_order_lines WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
   const arrived = kept.filter(l => l.received_qty > 0)
@@ -1414,7 +1442,7 @@ async function receiveInto(tx, req, po, b, prices) {
   const tempOk = deliveryTempOk('chilled', chilled) && deliveryTempOk('frozen', frozen)
 
   for (const l of kept) {
-    const inv = addedBy.has(l.id) ? {} : invoiceFields(given.get(l.id), Number(l.price))
+    const inv = addedBy.has(l.id) ? {} : invoiceFields(given.get(l.id), l)
     await tx`
       UPDATE purchase_order_lines SET ${tx({
         received_qty: l.received_qty, receive_status: l.receive_status, receive_note: l.receive_note, ...inv,
@@ -1423,6 +1451,10 @@ async function receiveInto(tx, req, po, b, prices) {
        WHERE id = ${l.id} AND tenant_id = ${req.tenantId}
     `
   }
+  // Nobody said what these cost: no price paid, never £0, until someone who sees prices adds it (PUT /pos/:id/prices).
+  await tx`
+    UPDATE purchase_order_lines SET price_missing = (quote_id IS NULL AND price = 0 AND invoice_price IS NULL)
+     WHERE po_id = ${po.id} AND tenant_id = ${req.tenantId}`
   // Without an order its totals are what arrived, at the invoice's prices where read.
   const own = noOrder ? orderTotals((await loadPoLines(tx, req.tenantId, po.id)).map(l => ({
     qty: Number(l.received_qty), price: Number(l.invoice_price ?? l.price), vat_rate: Number(l.invoice_vat_rate ?? l.vat_rate),
@@ -1766,7 +1798,7 @@ export default async function purchasingRoutes(app) {
         JOIN purchase_orders po ON po.id = i.po_id AND po.tenant_id = ${req.tenantId}
         JOIN venues v ON v.id = po.venue_id AND v.tenant_id = ${req.tenantId}
         JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = ${req.tenantId}
-       WHERE i.tenant_id = ${req.tenantId} AND i.applied_at IS NULL
+       WHERE i.tenant_id = ${req.tenantId} AND i.applied_at IS NULL AND i.kind = 'invoice'
          AND i.read_at > now() - make_interval(days => ${INVOICE_WAIT_DAYS})
          AND po.status IN ('to_send', 'sent')
          ${venueId ? tx`AND po.venue_id = ${venueId}` : tx``}
@@ -1775,10 +1807,12 @@ export default async function purchasingRoutes(app) {
     `
   }))
 
-  app.get('/venues/:venueId/suppliers', { preHandler: canRead }, async req => withTenant(req.tenantId, async tx => {
+  app.get('/venues/:venueId/suppliers', { preHandler: canRead }, async req => { const lv = await permissionLevels(req, ['purchasing', 'purchasing_approve']); return withTenant(req.tenantId, async tx => {
     await loadVenue(tx, req.tenantId, req.params.venueId)
     const all = req.query.all === '1'
-    return tx`
+    // Whether a delivery without an order from each may be booked in here by the caller.
+    const settings = await loadPurchasingSettings(tx, req.tenantId)
+    const rows = await tx`
       SELECT s.id, s.name,
              count(q.id) FILTER (WHERE btrim(COALESCE(q.supplier_code, '')) <> '')::int AS codes,
              count(q.id)::int AS prices
@@ -1789,7 +1823,8 @@ export default async function purchasingRoutes(app) {
        GROUP BY s.id, s.name
        ORDER BY lower(s.name)
     `
-  }))
+    return all ? rows.map(r => ({ ...r, no_order: mayReceiveWithoutOrder(noOrderWho(settings, { venueId: req.params.venueId, supplierId: r.id }), lv) })) : rows
+  }) })
 
   // Suppliers whose order for the next delivery has to go in today, that the
   // venue usually orders from for that weekday and hasn't yet (orderDue()):
@@ -2870,7 +2905,7 @@ export default async function purchasingRoutes(app) {
     const prices = await showPrices(req)
     const lv = await permissionLevels(req, ['purchasing', 'purchasing_approve'])
     return withTenant(req.tenantId, async tx => {
-      const { receive_without_order: setting } = await loadPurchasingSettings(tx, req.tenantId)
+      const setting = noOrderWho(await loadPurchasingSettings(tx, req.tenantId), { venueId: req.params.venueId, supplierId: b.supplier_id })
       if (!mayReceiveWithoutOrder(setting, lv)) throw withoutOrderRefusal(setting)
       const venue = await loadVenue(tx, req.tenantId, req.params.venueId)
       const [supplier] = await tx`SELECT id, name, is_active FROM suppliers WHERE id = ${b.supplier_id} AND tenant_id = ${req.tenantId}`
@@ -2882,7 +2917,7 @@ export default async function purchasingRoutes(app) {
         const [inv] = await tx`
           SELECT id FROM purchase_invoices
            WHERE id = ${b.invoice_id} AND tenant_id = ${req.tenantId} AND po_id IS NULL
-             AND venue_id = ${venue.id} AND supplier_id = ${supplier.id}
+             AND venue_id = ${venue.id} AND supplier_id = ${supplier.id} AND kind = 'invoice'
         `
         if (!inv) throw httpError(404, 'Invoice not found for this delivery: read it again')
       }
@@ -3067,6 +3102,16 @@ export default async function purchasingRoutes(app) {
           SET receive_without_order = EXCLUDED.receive_without_order, 
               place_up_to = CASE WHEN ${b.place_up_to === undefined} THEN purchasing_settings.place_up_to ELSE EXCLUDED.place_up_to END, updated_by = EXCLUDED.updated_by, updated_at = now()
       `
+      if (b.no_order_rules) {
+        const rules = b.no_order_rules
+        await checkVenues(tx, req.tenantId, rules.map(r => r.venue_id).filter(Boolean))
+        const sups = [...new Set(rules.map(r => r.supplier_id).filter(Boolean))]
+        const [{ n }] = await tx`SELECT count(*)::int AS n FROM suppliers WHERE id = ANY(${sups}::uuid[]) AND tenant_id = ${req.tenantId}`
+        if (n !== sups.length) throw httpError(404, 'Supplier not found')
+        if (new Set(rules.map(r => r.venue_id || r.supplier_id)).size !== rules.length) throw httpError(422, 'A venue or a supplier is there twice')
+        await tx`DELETE FROM no_order_rules WHERE tenant_id = ${req.tenantId}`
+        if (rules.length) await tx`INSERT INTO no_order_rules ${tx(rules.map(r => ({ tenant_id: req.tenantId, venue_id: r.venue_id ?? null, supplier_id: r.supplier_id ?? null, who: r.who })))}`
+      }
       return loadPurchasingSettings(tx, req.tenantId)
     })
   })
@@ -3077,7 +3122,8 @@ export default async function purchasingRoutes(app) {
     const settings = await withTenant(req.tenantId, tx => loadPurchasingSettings(tx, req.tenantId))
     return {
       receive_without_order: settings.receive_without_order,
-      can_receive_without_order: mayReceiveWithoutOrder(settings.receive_without_order, lv),
+      // From some supplier at some venue: which is on each supplier (GET /venues/:id/suppliers?all=1).
+      can_receive_without_order: [settings.receive_without_order, ...settings.no_order_rules.map(r => r.who)].some(w => mayReceiveWithoutOrder(w, lv)),
       show_prices: seesPurchasingPrices(lv[PRICES_MODULE]),
       // Fill in orders and send them for approval (Purchasing Use or more); can_order is
       // the purchase-order side (send, book in), Purchasing Manage.

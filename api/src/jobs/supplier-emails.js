@@ -29,6 +29,10 @@ export function start(log) {
     const { sweepPoEmails } = await import('../services/poEmailSvc.js')
     const r = await sweepPoEmails(log)
     if (r.sent || r.failed || r.unsure) log.info(r, 'Supplier order emails swept')
+    // Returns whose email couldn't leave, tried again (inventory.credit-notes-more).
+    const { sweepReturnEmails } = await import('../services/purchaseReturnsSvc.js')
+    const back = await sweepReturnEmails(log)
+    if (back.sent || back.failed || back.unsure) log.info(back, 'Return emails swept')
   }, { connection, prefix })
 
   worker.on('failed', (job, err) => {

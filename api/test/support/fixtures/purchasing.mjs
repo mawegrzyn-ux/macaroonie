@@ -99,7 +99,7 @@ export async function fill(ctx) {
       }
       // A delivery booked in without an order (migration 238), once the
       // setting allows it.
-      await step('purchasing settings', () => put('/api/purchasing/settings', { receive_without_order: 'anyone' }))
+      await step('purchasing settings', () => put('/api/purchasing/settings', { receive_without_order: 'anyone', no_order_rules: [{ venue_id: V, who: 'anyone' }] }))
       // Stock counts are the stock area's fixtures since inventory phase 4a (fixtures/stock.mjs).
       if (oilQuote) {
         await step('delivery without an order', () => post(`/api/purchasing/venues/${V}/deliveries`, {

@@ -314,7 +314,9 @@ export function invoiceView(row, prices) {
     return out
   })
   const head = {
-    id: row.id, po_id: row.po_id, files: row.files || [], supplier_name: row.supplier_name,
+    id: row.id, po_id: row.po_id,
+    // Private (services/invoiceFiles.js): each is asked for by its place, and only by someone who sees prices.
+    files: (row.files || []).map((f, n) => ({ n, name: f.name ?? null, media_type: f.media_type, bytes: f.bytes })), supplier_name: row.supplier_name,
     invoice_number: row.invoice_number, invoice_date: row.invoice_date, prices_include_vat: row.prices_include_vat,
     notes: row.notes, read_by: row.read_by, read_at: row.read_at, applied_by: row.applied_by, applied_at: row.applied_at,
   }
@@ -330,7 +332,12 @@ export const RECEIVE_WITHOUT_ORDER = ['off', 'anyone', 'approvers']
 /** The group's purchasing settings; no row = the defaults. */
 export async function loadPurchasingSettings(tx, tenantId) {
   const [s] = await tx`SELECT receive_without_order, place_up_to::float8 AS place_up_to FROM purchasing_settings WHERE tenant_id = ${tenantId}`
-  return { receive_without_order: s?.receive_without_order || 'off', place_up_to: s?.place_up_to ?? null }
+  const rules = await tx`
+    SELECT r.venue_id, r.supplier_id, r.who, COALESCE(v.name, s.name) AS name FROM no_order_rules r
+      LEFT JOIN venues v ON v.id = r.venue_id AND v.tenant_id = r.tenant_id
+      LEFT JOIN suppliers s ON s.id = r.supplier_id AND s.tenant_id = r.tenant_id
+     WHERE r.tenant_id = ${tenantId} ORDER BY r.supplier_id IS NOT NULL, lower(COALESCE(v.name, s.name)), r.id`
+  return { receive_without_order: s?.receive_without_order || 'off', place_up_to: s?.place_up_to ?? null, no_order_rules: rules.map(r => ({ ...r })) }
 }
 
 /**
@@ -347,7 +354,7 @@ export function mayReceiveWithoutOrder(setting, lv) {
 export function withoutOrderRefusal(setting) {
   return setting === 'approvers'
     ? httpError(403, 'Only someone with Order approval can book in a delivery without an order')
-    : httpError(403, 'Booking in a delivery without an order is switched off (Supplier orders settings)')
+    : httpError(403, 'Booking in a delivery without an order is switched off here (Supplier orders settings)')
 }
 
 // ── Venues and suppliers ─────────────────────────────────────────
@@ -554,7 +561,10 @@ export async function loadPoLines(tx, tenantId, poId) {
   return tx`
     SELECT l.*, l.pack_base_qty::float8 AS pack_base_qty, l.price::float8 AS price, l.vat_rate::float8 AS vat_rate,
            l.qty::float8 AS qty, l.received_qty::float8 AS received_qty,
-           l.invoice_price::float8 AS invoice_price, l.invoice_vat_rate::float8 AS invoice_vat_rate,
+           l.invoice_price::float8 AS invoice_price, l.invoice_vat_rate::float8 AS invoice_vat_rate, l.invoice_qty::float8 AS invoice_qty,
+           -- What a credit request asks back of its price for charging too much (paidPrice() in shared/returns.js).
+           (SELECT max(rl.price)::float8 FROM purchase_return_lines rl JOIN purchase_returns r ON r.id = rl.return_id AND r.tenant_id = rl.tenant_id
+             WHERE rl.po_line_id = l.id AND rl.tenant_id = l.tenant_id AND rl.reason = 'overcharged' AND r.status IN ('open', 'sent', 'credited')) AS over_asked,
            -- The supplier's minimum and steps today, while the price is still for the same pack.
            CASE WHEN abs(q.pack_base_qty - l.pack_base_qty) < 0.000001 THEN q.min_qty::float8 END AS min_qty,
            CASE WHEN abs(q.pack_base_qty - l.pack_base_qty) < 0.000001 THEN q.order_multiple::float8 END AS order_multiple,

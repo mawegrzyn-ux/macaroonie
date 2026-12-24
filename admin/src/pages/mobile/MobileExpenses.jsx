@@ -18,6 +18,9 @@ import { PaidByCardToggle, CardBadge, useReconWeek, getMonday } from '@/pages/Ca
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { ReadReceiptButton, ReceiptNote } from '@/components/cashRecon/ReceiptRead'
+import { SplitEditor, SplitOffer, startParts } from '@/components/cashRecon/SplitReceipt'
+import { StatementButton } from '@/components/cashRecon/StatementRead'
+import { Btn } from '@/components/kit'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 import { photoCapture } from '../../lib/officeApp'
 
@@ -32,7 +35,7 @@ function fmt(n) {
 // A new expense in a form sheet Pepper filled (components/forms/fill.jsx)
 // starts from Pepper's values (description, amount, VAT, category by name,
 // paid by card, notes), each marked until the person changes it or presses OK.
-function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onDelete, isSaving, isDeleting }) {
+function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onSplit, onDelete, isSaving, isDeleting }) {
   const isEdit = !!initial
   const sheetFill = useFormFill()
   const fill = isEdit ? null : sheetFill
@@ -55,6 +58,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onD
   const [read, setRead] = useState(null)    // what Pepper read off the receipt
   const [onReceiptDay, setOnReceiptDay] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [split, setSplit] = useState(null) // { on, parts } once it was split; the parts stay when it goes back to one
   const fileRef = useRef(null)
 
   useEffect(() => () => { if (photo?.preview) URL.revokeObjectURL(photo.preview) }, [photo])
@@ -74,22 +78,32 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onD
     pickPhoto(file)
     setRead(r)
     setOnReceiptDay(false)
+    setSplit(null)
   }
 
   const canSave = description.trim().length > 0 && amount !== ''
+  const maySplit = !isEdit && !isSaving && Number(amount) > 0
+  const splitUp = () => setSplit(p => ({ on: true, parts: p?.parts ?? startParts({ read, form: { description, category_id: categoryId, amount } }) }))
   const otherDay = !isEdit && read?.date && read.date !== date ? read.date : null
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
       <div className="bg-background rounded-xl shadow-xl w-full max-w-sm max-h-[85vh] overflow-y-auto p-5">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">{isEdit ? 'Edit expense' : 'Add expense'}</h2>
+          <h2 className="text-lg font-semibold">{isEdit ? 'Edit expense' : split?.on ? 'Split the receipt' : 'Add expense'}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 -mr-3 flex items-center justify-center rounded-lg hover:bg-accent touch-manipulation"><X className="w-5 h-5" /></button>
         </div>
 
+        {split?.on ? (
+          <SplitEditor venueId={venueId} date={(onReceiptDay && otherDay) || date} total={Number(amount) || 0} vat={Number(vatAmount) || 0} file={photo?.file} categories={categories}
+            common={{ paid_by_card: paidByCard, notes: notes.trim() || null }}
+            parts={split.parts} setParts={fn => setSplit(p => ({ ...p, parts: fn(p.parts) }))} onBack={() => setSplit(p => ({ ...p, on: false }))}
+            onKept={rows => onSplit(rows, false)} onDone={rows => onSplit(rows, true)} />
+        ) : (
         <div className="space-y-4">
           <ReadReceiptButton venueId={venueId} onRead={takeReceipt} />
           <ReceiptNote read={read} date={date} />
+          {maySplit && <SplitOffer read={read} amount={amount} categories={categories} onSplit={splitUp} />}
           {otherDay && (
             <label className="flex items-center gap-2 text-sm min-h-[44px] touch-manipulation">
               <input type="checkbox" checked={onReceiptDay} onChange={e => setOnReceiptDay(e.target.checked)} className="w-5 h-5" />
@@ -187,6 +201,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onD
             className="w-full bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium min-h-[44px] disabled:opacity-50 touch-manipulation">
             {isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Add expense'}
           </button>
+          {maySplit && <Btn className="w-full h-12" onClick={splitUp} data-testid="split-by-hand">Split it into parts</Btn>}
 
           {isEdit && (
             initial.receipt_url ? (
@@ -212,6 +227,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onD
             )
           )}
         </div>
+        )}
       </div>
     </div>
   )
@@ -251,7 +267,14 @@ function useExpenseActions(venueId, onDone, onSaved = null) {
     mutationFn: ({ id }) => api.delete(`/venues/${venueId}/cash-recon/expenses/${id}`),
     onSuccess: (_, v) => { invalidate(v.date); onDone() },
   })
-  return { create, update, remove, error: create.error || update.error || remove.error }
+  // The parts of one receipt, saved by the split editor itself: kept, then done.
+  const split = (rows, finished) => {
+    invalidate(rows[0].date)
+    if (!finished) return
+    onDone()
+    rows.forEach(r => onSaved?.(r, false))
+  }
+  return { create, update, remove, split, error: create.error || update.error || remove.error }
 }
 
 // Opens ExpenseModal for `target` ({ date, expense | null }) and saves it.
@@ -268,6 +291,7 @@ function ExpenseEditor({ venueId, categories, target, onClose, actions }) {
       onSave={(body, photoFile, onDate) => expense
         ? actions.update.mutate({ id: expense.id, date, body, photoFile })
         : actions.create.mutate({ date: onDate || date, body, photoFile })}
+      onSplit={actions.split}
       onDelete={id => actions.remove.mutate({ id, date })}
       isSaving={actions.create.isPending || actions.update.isPending}
       isDeleting={actions.remove.isPending}
@@ -430,6 +454,8 @@ function WeekExpensesPanel({ venueId, weekStart }) {
         )}
         <p className="text-[11px] text-muted-foreground">{all.length} expense{all.length === 1 ? '' : 's'} this week</p>
       </div>
+
+      {canUse && <StatementButton venueId={venueId} categories={categories} />}
 
       {dates.map(date => {
         const day = detail?.days?.[date]
