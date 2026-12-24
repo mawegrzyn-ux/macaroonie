@@ -105,13 +105,13 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   const list = (moves || []).filter(m => time(m.at) <= toT)
   const before = list.filter(m => time(m.at) <= fromT)
   const open = stockOnHand({ moves: list, at: from })
+  // An item merged into another (inventory.merge-items) is closed at nothing from that moment, as a count of 0 would.
+  const last = kindOf => list.filter(kindOf).reduce((a, m) => (!a || time(m.at) >= time(a.at) ? m : a), null)
+  const gone = last(m => m.kind === 'merged_out')
   // Never in stock before: nothing was there. Moves but no count: not known.
-  const opening = open.on_hand != null ? open.on_hand : before.length ? null : 0
-  let closingMove = null
-  for (const m of list) {
-    const t = time(m.at)
-    if (MOVE_KINDS[m.kind]?.sets && t > fromT && (!closingMove || t >= time(closingMove.at))) closingMove = m
-  }
+  const opening = gone && time(gone.at) <= fromT ? 0 : open.on_hand != null ? open.on_hand : before.length ? null : 0
+  const counted = last(m => MOVE_KINDS[m.kind]?.sets && time(m.at) > fromT)
+  const closingMove = gone && time(gone.at) > fromT ? { at: gone.at, qty_base: 0 } : counted
   const endT = closingMove ? time(closingMove.at) : toT
   const inside = list.filter(m => {
     const t = time(m.at)
@@ -119,8 +119,8 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   })
   const sum = kinds => round4(inside.filter(m => kinds.includes(m.kind) && !m.late).reduce((s, m) => s + num(m.qty_base), 0))
   const received = sum(['delivery'])
-  const transfers_in = sum(['transfer_in'])
-  const transfers_out = round4(-sum(['transfer_out', 'lost_in_transit']))
+  const transfers_in = sum(['transfer_in', 'merged_in'])
+  const transfers_out = round4(-sum(['transfer_out', 'lost_in_transit', 'merged_out']))
   const lost_in_transit = round4(-sum(['lost_in_transit']))
   const waste = round4(-sum(['waste']))
   const adjusted = sum(['adjustment'])

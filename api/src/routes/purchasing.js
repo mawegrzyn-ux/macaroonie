@@ -43,7 +43,10 @@
 //           /quotes/:id/stock, migration 234): anyone who orders, approves
 //           or keeps the catalogue may record what the supplier said.
 //           Orders and purchase orders for a day before it say so; nothing
-//           moves to another price by itself.
+//           moves to another price by itself. Whoever orders at a venue with
+//           an order it catches is told (tellOutOfStock()), and a line swaps
+//           to an item set to stand in for it in one tap (POST
+//           /orders/:id/swap, inventory.substitutes, migration 410).
 //
 // Restaurant staff see prices only with purchasing_setup view. Every query
 // filters tenant_id itself.
@@ -58,7 +61,7 @@ import { httpError }  from '../middleware/error.js'
 import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
-  fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, arrivedQty, asShown, deliveryTempOk, orderNo, orderNoIn, fmtNum,
+  fitQty, packsToPar, packLabel, quotePrice, outOfStock, dayText as stockDay, orderTotals, receiveStatusFor, arrivedQty, asShown, deliveryTempOk, orderNo, orderNoIn, fmtNum,
   DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty, leftProblem,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
   PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
@@ -349,8 +352,9 @@ async function loadOrder(tx, tenantId, order, who) {
   const venue = await loadVenue(tx, tenantId, order.venue_id)
   const listed = order.list_id ? await listItems(tx, tenantId, order.list_id) : []
   const lines = await tx`
-    SELECT item_id, quote_id, qty::float8 AS qty FROM supply_order_lines
-     WHERE order_id = ${order.id} AND tenant_id = ${tenantId}
+    SELECT l.item_id, l.quote_id, l.qty::float8 AS qty, l.instead_of, w.name AS instead_name FROM supply_order_lines l
+      LEFT JOIN inv_items w ON w.id = l.instead_of AND w.tenant_id = l.tenant_id
+     WHERE l.order_id = ${order.id} AND l.tenant_id = ${tenantId}
   `
   const suggestions = await loadSuggestions(tx, tenantId, order.id)
   const suggestionBy = new Map((who.stock ? suggestions : []).map(s => [s.item_id, s]))
@@ -383,7 +387,9 @@ async function loadOrder(tx, tenantId, order, who) {
      ORDER BY l.item_id, po.created_at DESC
   ` : []
   const lastBy = new Map(last.map(l => [l.item_id, l]))
-  const supplierIds = [...new Set([...quotes.values()].flat().map(q => q.supplier_id))]
+  // What can be ordered instead of each, with who sells it here (inventory.substitutes).
+  const stand = await loadSubstitutes(tx, tenantId, venue.id, ids)
+  const supplierIds = [...new Set([...[...quotes.values()].flat(), ...[...stand.values()].flatMap(l => l.flatMap(s => s.quotes))].map(q => q.supplier_id))]
   const suppliers = supplierIds.length ? await loadSuppliersForVenue(tx, tenantId, venue, supplierIds) : {}
   const suggestedFor = suggestedDays(suggestions, order, suppliers, now)
   // The day each supplier's order is for: the one last suggested for, the one it asks for, else its next delivery.
@@ -448,6 +454,11 @@ async function loadOrder(tx, tenantId, order, who) {
       quotes: all.map(q => quoteView(q, venue.id, prices)),
       qty,
       ...(gone ? { gone } : {}),
+      ...(qty > 0 && line?.instead_of ? { instead_of: { item_id: line.instead_of, name: line.instead_name } } : {}),
+      ...(stand.has(r.item_id) ? { substitutes: stand.get(r.item_id).flatMap(s => {
+        const q = standInQuote(s, suppliers, dayFor)
+        return q ? [{ item_id: s.item_id, name: s.name, quote: quoteView(q, venue.id, prices) }] : []
+      }) } : {}),
       ...(asked ? { requested_qty: Number(asked[r.item_id]?.qty ?? 0) } : {}),
       last: lastBy.get(r.item_id) || null,
       // What Suggest last proposed for the line (inventory phase 9a): it reads on hand, so Stock view only.
@@ -480,6 +491,39 @@ async function loadOrder(tx, tenantId, order, who) {
     par_mode: parMode, par_mode_venue: stock.mode, par_mode_setting: stock.setting, stock_counted: stock.counted, sees_stock: who.stock,
     items,
   }
+}
+
+/** What can be ordered instead of these items at a venue: Map item id -> [{ item_id, name, quote (its usual one), quotes }], in the order set. */
+async function loadSubstitutes(tx, tenantId, venueId, itemIds) {
+  const out = new Map()
+  if (!itemIds.length) return out
+  const rows = await tx`
+    SELECT s.item_id AS of, i.id AS item_id, i.name FROM inv_substitutes s
+      JOIN inv_items i ON i.id = s.substitute_item_id AND i.tenant_id = s.tenant_id AND i.is_active
+      JOIN inv_items o ON o.id = s.item_id AND o.tenant_id = s.tenant_id AND o.base_unit = i.base_unit
+     WHERE s.tenant_id = ${tenantId} AND s.item_id = ANY(${itemIds}::uuid[]) ORDER BY s.sort_order, i.name, i.id`
+  if (!rows.length) return out
+  const { picks, quotes } = await resolveQuotes(tx, tenantId, venueId, [...new Set(rows.map(r => r.item_id))])
+  for (const r of rows) out.set(r.of, [...(out.get(r.of) || []), { item_id: r.item_id, name: r.name, quote: picks.get(r.item_id)?.quote || null, quotes: quotes.get(r.item_id) || [] }])
+  return out
+}
+
+/** The price a stand-in is ordered on: the venue's usual one, else the first of its others the supplier can deliver that day; null when none can come. */
+function standInQuote(s, suppliers, dayFor) {
+  const comes = q => q && suppliers[q.supplier_id] && !outOfStock(q, dayFor(q.supplier_id))
+  return comes(s.quote) ? s.quote : s.quotes.find(comes) || null
+}
+
+/** What stands in for an item on an order as it is now: [{ ...loadSubstitutes(), to (the price it would go on), comes(quote) }], those that can't come left out. */
+async function standInsFor(tx, tenantId, o, itemId) {
+  const venue = await loadVenue(tx, tenantId, o.venue_id)
+  const stands = (await loadSubstitutes(tx, tenantId, venue.id, [itemId])).get(itemId) || []
+  if (!stands.length) return []
+  const now = venueNow(venue)
+  const suppliers = await loadSuppliersForVenue(tx, tenantId, venue, [...new Set(stands.flatMap(s => s.quotes.map(q => q.supplier_id)))])
+  const suggested = suggestedDays(await loadSuggestions(tx, tenantId, o.id), o, suppliers, now)
+  const dayFor = sid => orderDay({ suggested: suggested[sid], asked: o.supplier_options?.[sid]?.delivery_date, next: suppliers[sid]?.next_delivery }, now.date)
+  return stands.map(s => ({ ...s, to: standInQuote(s, suppliers, dayFor), comes: q => q && standInQuote({ quote: s.quotes.find(x => x.id === q.id), quotes: [] }, suppliers, dayFor) }))
 }
 
 /**
@@ -661,6 +705,51 @@ async function askForEmails(tx, tenantId, pos, prices, by) {
 function tellLater(req, what) {
   tellPeople(req.tenantId, { area: 'purchasing', url: '/purchasing', ...what })
     .catch(err => req.log.warn({ err: err?.message }, 'Order notice not sent'))
+}
+
+/**
+ * The venues with an order this out of stock price catches (inventory.substitutes): a line not placed
+ * yet, or an order placed and not booked in for a day before it is back.
+ * An order waiting for approval is told apart: only an approver can change it.
+ * [{ venue_id, item, supplier, order_id, asked, pos, stand_in }]
+ */
+async function outOfStockHits(tx, tenantId, q) {
+  const rows = await tx`
+    SELECT o.venue_id, o.id AS order_id, o.status = 'requested' AS asked, NULL::uuid AS po_id, NULL::int AS number FROM supply_order_lines l
+      JOIN supply_orders o ON o.id = l.order_id AND o.tenant_id = l.tenant_id AND o.status IN ('draft', 'requested')
+     WHERE l.tenant_id = ${tenantId} AND l.quote_id = ${q.id} AND l.qty > 0
+    UNION ALL
+    SELECT po.venue_id, NULL, false, po.id, po.number FROM purchase_order_lines l
+      JOIN purchase_orders po ON po.id = l.po_id AND po.tenant_id = l.tenant_id AND po.status IN ('to_send', 'sent') AND NOT po.no_order
+     WHERE l.tenant_id = ${tenantId} AND l.quote_id = ${q.id} AND l.qty > 0 AND po.delivery_date < ${q.out_of_stock_until}::date
+     ORDER BY 5, 2`
+  if (!rows.length) return []
+  const [names] = await tx`
+    SELECT i.name AS item, s.name AS supplier FROM inv_items i, suppliers s WHERE i.id = ${q.item_id} AND i.tenant_id = ${tenantId} AND s.id = ${q.supplier_id} AND s.tenant_id = ${tenantId}`
+  const by = new Map()
+  for (const r of rows) {
+    const k = r.venue_id + (r.asked ? ':asked' : '')
+    const h = by.get(k) || { venue_id: r.venue_id, asked: r.asked, ...names, quote_id: q.id, order_id: null, stand_in: null, pos: [] }
+    if (r.order_id) h.order_id ||= r.order_id
+    if (r.po_id && !h.pos.some(p => p.id === r.po_id)) h.pos.push({ id: r.po_id, number: r.number })
+    by.set(k, h)
+  }
+  // The one its line would be offered: it has a price there and somebody can bring it that day.
+  for (const h of by.values()) {
+    if (h.order_id) h.stand_in = (await standInsFor(tx, tenantId, await ownOrder(tx, tenantId, h.order_id), q.item_id)).find(s => s.to)?.name ?? null
+  }
+  return [...by.values()]
+}
+
+/** What the people who order there are told. An order still being filled in can swap to what stands in for it; one already placed can't, so only the first says so. */
+function outOfStockNotice(h, until) {
+  const on = [h.order_id && (h.asked ? 'an order waiting for approval' : 'the order being filled in'), ...h.pos.slice(0, 3).map(p => orderNoIn(p.number)), h.pos.length > 3 && (h.pos.length - 3) + ' more'].filter(Boolean)
+  return {
+    venueId: h.venue_id, ...(h.asked ? { module: 'purchasing_approve', level: 'manage' } : { module: 'purchasing', level: 'use' }), tag: 'out-of-stock:' + h.quote_id + ':' + h.venue_id + (h.asked ? ':asked' : ''),
+    url: h.order_id ? '/purchasing?order=' + h.order_id : '/purchasing?po=' + h.pos[0].id,
+    title: `${h.item} is out of stock`,
+    body: `${h.supplier} can't deliver it before ${stockDay(until)}. It is on ${on.join(', ')}.${h.order_id && h.stand_in ? ` ${h.stand_in} can go on instead.` : ''}`,
+  }
 }
 
 // ── Purchase orders ─────────────────────────────────────────────
@@ -1010,7 +1099,9 @@ const ParsBody = z.object({
 })
 
 const LinesBody = z.object({
-  lines: z.array(z.object({ item_id: uuid, quote_id: uuid.nullable().optional(), qty: qtyNum })).max(2000),
+  lines: z.array(z.object({ item_id: uuid, quote_id: uuid.nullable().optional(), qty: qtyNum, instead_of: uuid.nullable().optional() })).max(2000),
+  // What the page showed of lines it is about to put back: anything else there now is somebody's change (409).
+  shown: z.array(z.object({ item_id: uuid, qty: qtyNum })).max(10).optional(),
 })
 
 // Suggest quantities for one supplier's lines (inventory phase 9a): the day
@@ -1055,6 +1146,7 @@ const RequestBody = z.object({
 })
 
 // of: the quantity the page showed on the line (assertStill()).
+const SwapBody = z.object({ item_id: uuid, to_item_id: uuid, qty: qtyNum })
 const SplitOrderBody = z.object({
   lines:     z.array(z.object({ item_id: uuid, qty: qtyNum.positive(), of: qtyNum.optional() })).min(1).max(2000),
   suppliers: z.record(uuid, z.object({ delivery_date: date, notes: optText(2000), agreed: z.boolean().optional(), agreed_with: optText(200) })),
@@ -1809,13 +1901,19 @@ export default async function purchasingRoutes(app) {
   // switched off never moves it by itself (loadOrder() shows it instead).
   // A request waiting for approval is changed only by an approver.
   app.put('/orders/:id/lines', { preHandler: canDraftOrApprove }, async req => {
-    const { lines } = LinesBody.parse(req.body || {})
+    const { lines, shown } = LinesBody.parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
       assertEditable(o, who)
       const itemIds = [...new Set(lines.map(l => l.item_id))]
-      await checkItems(tx, req.tenantId, itemIds)
+      await checkItems(tx, req.tenantId, [...new Set([...itemIds, ...lines.map(l => l.instead_of).filter(Boolean)])])
+      if (shown) {
+        const has = new Map((await tx`SELECT item_id, qty::float8 AS qty FROM supply_order_lines WHERE order_id = ${o.id} AND tenant_id = ${req.tenantId}`).map(r => [r.item_id, r.qty]))
+        if (shown.some(s => Math.abs((has.get(s.item_id) || 0) - s.qty) > 0.0005)) {
+          throw httpError(409, 'Somebody changed these lines since, so nothing was put back. Change them by hand.', { code: 'order_changed' })
+        }
+      }
       const quoteIds = [...new Set(lines.map(l => l.quote_id).filter(Boolean))]
       if (quoteIds.length) {
         const qs = await tx`SELECT id, item_id FROM inv_quotes WHERE id = ANY(${quoteIds}::uuid[]) AND tenant_id = ${req.tenantId}`
@@ -1836,15 +1934,60 @@ export default async function purchasingRoutes(app) {
         let quoteId = l.quote_id
         if (unpinned.includes(l)) quoteId = picks.get(l.item_id)?.quote?.id ?? quoteId
         await tx`
-          INSERT INTO supply_order_lines (order_id, item_id, tenant_id, quote_id, qty)
-          VALUES (${o.id}, ${l.item_id}, ${req.tenantId}, ${quoteId ?? null}, ${l.qty})
+          INSERT INTO supply_order_lines (order_id, item_id, tenant_id, quote_id, qty, instead_of)
+          VALUES (${o.id}, ${l.item_id}, ${req.tenantId}, ${quoteId ?? null}, ${l.qty}, ${l.qty > 0 && l.instead_of !== l.item_id ? l.instead_of ?? null : null})
           ON CONFLICT (order_id, item_id) DO UPDATE
             SET qty = EXCLUDED.qty,
+                instead_of = CASE WHEN EXCLUDED.qty <= 0 THEN NULL WHEN ${l.instead_of === undefined} THEN supply_order_lines.instead_of ELSE EXCLUDED.instead_of END,
                 quote_id = CASE WHEN ${quoteId === undefined} THEN supply_order_lines.quote_id ELSE EXCLUDED.quote_id END
         `
       }
       const [u] = await tx`UPDATE supply_orders SET updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId} RETURNING updated_at`
       return { ok: true, updated_at: u.updated_at }
+    })
+  })
+
+  // One tap: an item set to stand in for this line takes its place (inventory.substitutes): the same
+  // amount in its own packs, on its usual price here unless that can't come either. qty and quote_id are
+  // what the line showed: a second go after a lost answer, or somebody else's change, is refused.
+  app.post('/orders/:id/swap', { preHandler: canDraftOrApprove }, async req => {
+    const b = SwapBody.parse(req.body || {})
+    const who = await accessOf(req)
+    return withTenant(req.tenantId, async tx => {
+      const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
+      assertEditable(o, who)
+      const [line] = await tx`
+        SELECT l.item_id, l.quote_id, l.qty::float8 AS qty, l.instead_of, i.name FROM supply_order_lines l JOIN inv_items i ON i.id = l.item_id AND i.tenant_id = l.tenant_id
+         WHERE l.order_id = ${o.id} AND l.item_id = ${b.item_id} AND l.tenant_id = ${req.tenantId}`
+      if (!line || !(line.qty > 0) || Math.abs(line.qty - b.qty) > 0.0005) {
+        throw httpError(409, 'This line changed while you had the order open, so nothing was swapped. Look at it again first.', { code: 'order_changed' })
+      }
+      const stand = (await standInsFor(tx, req.tenantId, o, line.item_id)).find(s => s.item_id === b.to_item_id)
+      if (!stand) throw httpError(404, `That item isn't set to stand in for ${line.name} any more`)
+      const to = stand.to
+      if (!to) throw httpError(422, `Nobody can deliver ${stand.name} for this order either`, { code: 'substitute_out' })
+      const from = line.quote_id ? (await loadQuotesById(tx, req.tenantId, [line.quote_id])).get(line.quote_id) : null
+      const [has] = await tx`SELECT quote_id, qty::float8 AS qty, instead_of FROM supply_order_lines WHERE order_id = ${o.id} AND item_id = ${stand.item_id} AND tenant_id = ${req.tenantId}`
+      // Already on the order: this much more of it, on its own price where that can come, else all of it on the one that can.
+      const own = has?.qty > 0 && has.quote_id ? (await loadQuotesById(tx, req.tenantId, [has.quote_id])).get(has.quote_id) : null
+      const quote = stand.comes(own) || to
+      const qty = has?.qty > 0 ? fitQty(convertQty(has.qty, own, quote) + convertQty(line.qty, from, quote), quote) : convertQty(line.qty, from, quote)
+      await tx`
+        INSERT INTO supply_order_lines (order_id, item_id, tenant_id, quote_id, qty, instead_of)
+        VALUES (${o.id}, ${stand.item_id}, ${req.tenantId}, ${quote.id}, ${qty}, ${line.item_id})
+        ON CONFLICT (order_id, item_id) DO UPDATE SET quote_id = EXCLUDED.quote_id, qty = EXCLUDED.qty, instead_of = EXCLUDED.instead_of`
+      await tx`UPDATE supply_order_lines SET qty = 0, instead_of = NULL WHERE order_id = ${o.id} AND item_id = ${line.item_id} AND tenant_id = ${req.tenantId}`
+      const [u] = await tx`UPDATE supply_orders SET updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId} RETURNING *`
+      return {
+        // For Put it back (PUT /orders/:id/lines): both lines as they were, and as they are now.
+        was: [
+          { item_id: line.item_id, qty: line.qty, quote_id: line.quote_id, instead_of: line.instead_of },
+          { item_id: stand.item_id, qty: has?.qty ?? 0, quote_id: has?.quote_id ?? null, instead_of: has?.instead_of ?? null },
+        ],
+        shown: [{ item_id: line.item_id, qty: 0 }, { item_id: stand.item_id, qty }],
+        from: line.name, to: stand.name, to_item_id: stand.item_id, qty, pack_label: packLabel(quote),
+        order: await loadOrder(tx, req.tenantId, u, who),
+      }
     })
   })
 
@@ -2883,7 +3026,8 @@ export default async function purchasingRoutes(app) {
         throw httpError(422, 'Pick a day within a year. If nobody knows, pick a day to check again', { code: 'stock_until' })
       }
     }
-    return withTenant(req.tenantId, async tx => {
+    const { q, was, hit } = await withTenant(req.tenantId, async tx => {
+      const [old] = await tx`SELECT out_of_stock_until::text AS until FROM inv_quotes WHERE id = ${id} AND tenant_id = ${req.tenantId} FOR UPDATE`
       const [q] = await tx`
         UPDATE inv_quotes SET
           out_of_stock_until = ${until},
@@ -2895,8 +3039,11 @@ export default async function purchasingRoutes(app) {
                   out_of_stock_by, out_of_stock_at
       `
       if (!q) throw httpError(404, 'Price not found')
-      return q
+      return { q, was: old?.until ?? null, hit: until ? await outOfStockHits(tx, req.tenantId, q) : [] }
     })
+    // Said once for a day: marking the same day again, or a nearer one, tells nobody a second time.
+    if (until && !(was && was >= until)) for (const h of hit) tellLater(req, { ...outOfStockNotice(h, until), exceptEmail: (await stockPerson(req)).by })
+    return q
   })
 
   // ── Settings (migration 238) ──

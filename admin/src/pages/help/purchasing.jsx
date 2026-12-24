@@ -502,12 +502,27 @@ export function Section() {
       <P>
         Naming an item like one already there (capitals and spaces at the ends don&apos;t count) shows a warning
         with <strong>Open it</strong>: staff can&apos;t tell two items with one name apart on an order. Rename one,
-        or keep one: add the other&apos;s supplier prices to it and switch the other off.
+        or make the two one if they are the same thing.
+      </P>
+      <P>
+        <strong>The same thing twice?</strong> Open the item you want to keep, then <strong>About it → Make it one with
+        another</strong> (or <strong>Make them one</strong> in Check for mistakes). Pick the other item and read what will happen:
+        its prices with their history, its place in recipes, on order lists, in storage areas and on orders on their way all go to the
+        one you keep. <strong>Look at these first</strong> says where a venue would order from another supplier than now, and where
+        both had a usual amount on one list (the kept item&apos;s stays). What each venue has of the two is added up, and what you
+        paid on average with it. Past orders, deliveries, counts, waste and sales stay under the old name, which is switched off
+        for good, and nothing about it can be changed. It can&apos;t be undone. A stock count can&apos;t be dated before it: count
+        what is there now.
+      </P>
+      <P>
+        It waits when something is in the way, and says what: a stock count not finished, both items on one order not placed yet, a unit
+        with one name and two sizes, or an option that swaps one for the other. An item counted by weight and one
+        counted one by one can&apos;t be made one.
       </P>
       <DataTable
         head={['On Items and prices, under More', 'What it does']}
         rows={[
-          ['Update a supplier\'s prices', 'One supplier\'s new prices matched by their product code. Pick the supplier, then type or paste a code and a price on each line, or choose a CSV or Excel file with a Code and a Price column (their prices now come as one to change). See what changes lists every change, with one of 20% or more marked, and the codes it couldn\'t use (not found, switched off, on two products, unreadable). Update saves them into each price\'s history. A price without a code and a venue\'s own price stay as they are; a collection price column is left out (a price here is for a pack delivered).'],
+          ['Update a supplier\'s prices', 'One supplier\'s new prices matched by their product code, or by the product\'s whole name when it has no code. Pick the supplier, then type or paste a code (or a name) and a price on each line, or choose a CSV or Excel file with a Price column and a Code or an Item column (their prices now come as one to change). Two products with one name are told apart by the Pack column of that file. See what changes lists every change, with one of 20% or more marked, and the codes it couldn\'t use (not found, switched off, on two products, unreadable). Update saves them into each price\'s history. A venue\'s own price stays as it is; a collection price column is left out (a price here is for a pack delivered).'],
           ['Check for mistakes', 'A code on two products, two items in use with one name, items nobody sells (no price from a supplier that is switched on), and prices without a product code. Tap an item to open it. Anyone who can see the page can run it.'],
           ['Switch several items off or on', 'Tap items to pick them (or Pick all shown), then Switch off or Switch on. The window first says what will change, which items are on open orders (they then have to come off before the order can be sent) and which codes another item already uses (switching on waits until that is put right). Switched-off items keep their prices and history.'],
         ]}
@@ -559,6 +574,16 @@ export function Section() {
           ['Items and prices, Add an item', 'Which price is out of stock now.'],
         ]}
       />
+      <P>
+        <strong>What can stand in for it</strong>, on an item&apos;s Prices, lists what to order instead, the best first. When
+        the item can&apos;t come for an order, its line then offers <strong>Order Chicken thigh instead</strong>: one tap puts
+        the same amount of the other item on, in its own packs, and takes this one off. <strong>Put it back</strong> undoes it.
+        The other item has to be counted the same way (both by weight, say).
+      </P>
+      <P>
+        Marking a price out of stock tells the people who order at each venue it catches: one with it on an order not
+        placed yet, or on an order on its way for a day before it is back. For an order waiting for approval, the approvers are told. They get a notice on their devices, by their own notice settings.
+      </P>
       <P>
         Nothing moves to another supplier by itself and nothing is stopped: staff pick another price (the
         amount is kept), another day, or order anyway. Marking it needs Manage on Supplier orders, Order

@@ -570,7 +570,7 @@ async function importFile(ctx, input) {
 /** A price update's body: rows from the conversation, or a CSV / text file attached in this chat. */
 async function priceUpdateBody(ctx, input, supplierId) {
   if (!!input.attached_file === !!input.rows?.length) {
-    throw new ToolError('Give either attached_file (a CSV attached in this chat) or rows of code and price.', 422)
+    throw new ToolError('Give either attached_file (a CSV attached in this chat) or rows of code (or product) and price.', 422)
   }
   if (input.rows?.length) return { body: { supplier_id: supplierId, rows: input.rows }, source: 'the conversation' }
   const { file, source } = await chatTextFile(ctx, input.attached_file, { verb: 'read', rows: 'prices', readOut: 'codes and prices' })
@@ -581,15 +581,15 @@ async function priceUpdateBody(ctx, input, supplierId) {
 function priceUpdateCard(r, source, cur) {
   const lines = [
     r.supplier.name + ', from ' + source + ': ' + plural(r.rows, 'row'),
-    ...r.changes.slice(0, 25).map(c => c.code + ' ' + c.item_name + ': ' + money(c.old_price, cur) + ' to ' + money(c.new_price, cur) +
+    ...r.changes.slice(0, 25).map(c => (c.code ? c.code + ' ' : '') + c.item_name + ': ' + money(c.old_price, cur) + ' to ' + money(c.new_price, cur) +
       (c.pct == null ? '' : ' (' + (c.pct > 0 ? '+' : '') + Math.round(c.pct) + '%)')),
     ...(r.changes.length > 25 ? ['and ' + plural(r.changes.length - 25, 'more change')] : []),
-    ...(r.barcodes || []).slice(0, 10).map(b => b.code + ' ' + b.item_name + ': barcode ' + (b.old || 'none') + ' to ' + b.new),
+    ...(r.barcodes || []).slice(0, 10).map(b => (b.code ? b.code + ' ' : '') + b.item_name + ': barcode ' + (b.old || 'none') + ' to ' + b.new),
     ...((r.barcodes || []).length > 10 ? ['and ' + plural(r.barcodes.length - 10, 'more barcode')] : []),
     ...(r.unchanged ? [plural(r.unchanged, 'price') + ' unchanged'] : []),
   ]
   const warnings = [
-    ...r.changes.filter(c => c.big).slice(0, 10).map(c => c.item_name + ' (' + c.code + ') changes by ' +
+    ...r.changes.filter(c => c.big).slice(0, 10).map(c => c.item_name + (c.code ? ' (' + c.code + ')' : '') + ' changes by ' +
       (c.pct == null ? 'more than it can be compared (it was ' + money(c.old_price, cur) + ')' : Math.abs(Math.round(c.pct)) + '%') + '.'),
     ...(r.unknown.length ? ['Not found at ' + r.supplier.name + ': ' + r.unknown.slice(0, 15).map(u => u.code).join(', ') +
       (r.unknown.length > 15 ? ' and ' + (r.unknown.length - 15) + ' more' : '') + '. Left out.'] : []),
@@ -2086,17 +2086,20 @@ export const purchasingTools = [
   {
     name: 'update_prices_by_code',
     class: 'consequential',
-    title: 'Update a supplier\'s prices by product code',
+    title: 'Update a supplier\'s prices',
     description:
-      'Updates one supplier\'s prices from their new price list, matched to their prices here by product code: rows ' +
-      'of code and price per pack ex VAT (up to 200, read from a PDF, photo or email), or attached_file: a CSV or ' +
-      'text file attached in this chat with Code and Price columns. Only prices change (packs, codes and venues\' ' +
-      'own prices stay); prices without a code can\'t be matched. The card shows every change first, with changes ' +
+      'Updates one supplier\'s prices from their new price list, matched to their prices here by product code, or ' +
+      'for a line with no code by product, the product\'s whole name as the list has it (pack tells two with one name ' +
+      'apart): rows of code or product, and price per pack ex VAT (up to 200, read from a PDF, photo or email), or ' +
+      'attached_file: a CSV or text file attached in this chat with Code (or Item) and Price columns. Only prices ' +
+      'change (packs, codes and venues\' own prices stay). The card shows every change first, with changes ' +
       'of 20% or more marked, codes not found and rows left out.',
     input: z.object({
       supplier:      z.string().min(1).max(200),
       rows:          z.array(z.object({
-        code: z.string().min(1).max(100), price: z.number().min(0).max(10000000),
+        code: z.string().min(1).max(100).optional(), price: z.number().min(0).max(10000000),
+        product: z.string().min(1).max(200).optional().describe('The product\'s name on the list, only when it has no code'),
+        pack: z.string().max(100).optional().describe('Its pack, when two products have one name'),
         barcode: z.string().max(20).optional().describe('The product\'s barcode (GTIN), when the list has one'),
       })).max(200).optional(),
       attached_file: z.string().max(200).optional().describe('File name of a CSV attached in this chat'),

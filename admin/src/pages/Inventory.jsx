@@ -181,7 +181,7 @@ function Inventory() {
       {win === 'more' && <MoreWindow canEdit={canEdit} onPick={pickTool} onClose={() => setWin(null)} />}
       {win === 'import' && <ImportModal onClose={() => setWin(null)} />}
       {win === 'categories' && <CategoriesModal onClose={() => setWin(null)} />}
-      {win === 'check' && <CatalogueCheckModal onOpenItem={setOpenId} onClose={() => setWin(null)} />}
+      {win === 'check' && <CatalogueCheckModal canEdit={canEdit} onOpenItem={setOpenId} onClose={() => setWin(null)} />}
       {win === 'prices' && <PriceUpdateModal suppliers={suppliers} onClose={() => setWin(null)} />}
       {switching !== null && (
         <SwitchItemsModal ids={[...picked]} named={(items || []).filter(i => picked.has(i.id)).map(i => i.name)} on={switching} onClose={() => setSwitching(null)}

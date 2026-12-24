@@ -495,6 +495,31 @@ export function Section() {
         a code another live product of the supplier has (<Mono>liveCodeOwner()</Mono>, <Mono>codeClash()</Mono>).
         Tests: <Mono>api/test/purchasing-catalogue.test.mjs</Mono>.
       </P>
+      <H3>Two items made one (inventory wave 9, migration 410)</H3>
+      <P>
+        <Mono>POST /inventory/items/:id/merge</Mono> <Mono>{'{ from_item_id, dry_run, stamp }'}</Mono> keeps <Mono>:id</Mono>{' '}
+        (<Mono>services/itemMergeSvc.js</Mono>). The dry run is the real run rolled back; the real one needs its{' '}
+        <Mono>stamp</Mono> (409 <Mono>changed_meanwhile</Mono> when it would now do something else) and is refused with{' '}
+        <Mono>merge_refused</Mono> and <Mono>problems</Mono> while something stands in the way. Prices (with history, venue prices and
+        allergens), usual suppliers, own units, recipe lines and <Mono>recipe_versions</Mono>, option rules, order lists and pars, storage
+        areas, key lists, substitutes, open restaurant orders and purchase orders not booked in move. The other item keeps{' '}
+        <Mono>inv_items.merged_into</Mono>, <Mono>merged_at</Mono>, <Mono>merged_by</Mono> and <Mono>merged_uses</Mono> and can&apos;t be changed or switched on again (409{' '}
+        <Mono>merged</Mono>).
+      </P>
+      <P>
+        Recorded stock isn&apos;t rewritten: <Mono>mergeMoves()</Mono> in <Mono>services/stockSvc.js</Mono> works out what was left at the
+        merge from both ledgers each time, as <Mono>merged_out</Mono> and <Mono>merged_in</Mono> moves at what was paid, and what is recorded for the
+        old item after the merge (a return, a late transfer) counts for the kept one. <Mono>services/itemMerges.js</Mono> is what any
+        reader of an item&apos;s history uses (<Mono>itemMerges()</Mono>, <Mono>withMerged()</Mono>, <Mono>nowItem()</Mono>): receipts, the
+        usage forecast, the import by name. Sales, voids and waste from before the merge
+        are broken in with the recipes as they named items then (<Mono>ctxBefore()</Mono>, from <Mono>merged_uses</Mono>), and a count dated before it is
+        refused (422 <Mono>merged_since</Mono>). Price creep hears it as the source <Mono>merge</Mono>. Tests:{' '}
+        <Mono>api/test/purchasing-merge.test.mjs</Mono>.
+      </P>
+      <P>
+        <Mono>POST /inventory/price-update</Mono> finds a row with no code by name (<Mono>quotesNamed()</Mono>: the supplier&apos;s name for the
+        product, else the item&apos;s, whole names only; another pack or product name in the row is another product). The file of their prices now lists every live price.
+      </P>
       <H3>A supplier&apos;s basket (1 Nov 2026, no migration)</H3>
       <P>
         What someone ordered on a supplier's own website, brought into an order by the supplier's product codes.
@@ -597,6 +622,20 @@ export function Section() {
         <Mono>find_inventory_items</Mono> prices say it; <Mono>place_order</Mono> and <Mono>request_order</Mono>{' '}
         cards warn about lines out of stock for their day (<Mono>stockWarnings()</Mono>). Tests:{' '}
         <Mono>api/test/purchasing-stock.test.mjs</Mono>.
+      </P>
+      <H3>Substitutes and who is told (inventory wave 9, migration 410)</H3>
+      <P>
+        <Mono>inv_substitutes</Mono> (<Mono>item_id</Mono>, <Mono>substitute_item_id</Mono>, <Mono>sort_order</Mono>; RLS forced),
+        saved whole by <Mono>PUT /inventory/items/:id/substitutes</Mono> (Supplier orders setup Manage; 422{' '}
+        <Mono>substitute_unit</Mono> for another base unit). <Mono>loadOrder()</Mono> gives each item its{' '}
+        <Mono>substitutes</Mono>, only those somebody can deliver for the order&apos;s day (<Mono>standInQuote()</Mono>:
+        the venue&apos;s usual price, else the first other in stock).{' '}
+        <Mono>POST /purchasing/orders/:id/swap</Mono> <Mono>{'{ item_id, to_item_id, qty }'}</Mono> moves the line&apos;s amount
+        with <Mono>convertQty()</Mono>, keeps what it replaced in <Mono>supply_order_lines.instead_of</Mono>, and answers with the order and{' '}
+        <Mono>was</Mono>, both lines as they were (Put it back sends them to{' '}
+        <Mono>PUT /lines</Mono> with <Mono>shown</Mono>, the lines after the swap: 409 when somebody changed them since). A quantity that isn&apos;t the one
+        shown is refused (409 <Mono>order_changed</Mono>). <Mono>PUT /quotes/:id/stock</Mono> tells the people with Supplier orders Use at
+        each venue with an order it catches (<Mono>outOfStockHits()</Mono>, <Mono>tellPeople()</Mono>), once for a day.
       </P>
       <H3>Changing an order not yet sent</H3>
       <P>

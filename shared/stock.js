@@ -104,6 +104,9 @@ export const MOVE_KINDS = {
   usage: { label: 'Sales' },
   // Phase 9b (migration 321): what went back to the supplier (below zero), at the moment the return was made.
   return: { label: 'Returned to the supplier', paid: true },
+  // inventory.merge-items (migration 410): what was left of an item when it was merged into another.
+  merged_out: { label: 'Merged into another item' },
+  merged_in: { label: 'Merged in from another item' },
 }
 // Units on one line of a count (2 cases + 3 each + 400 g).
 export const MAX_ENTRIES = 6
@@ -148,6 +151,8 @@ export function stockOnHand({ moves = [], at = null } = {}) {
     wasted_since: since.waste || 0,
     transferred_since: round4((since.transfer_out || 0) + (since.transfer_in || 0) + (since.lost_in_transit || 0)),
     since,
+    // Carried over from an item merged into this one (or out of it, into the one it became).
+    merged_since: round4((since.merged_in || 0) + (since.merged_out || 0)),
     // Phase 5: what sales took off since the count (below zero), from usage from sales.
     used_since: since.usage || 0,
     // Phase 9b: what went back to the supplier since the count (below zero).
@@ -216,6 +221,19 @@ export function paidLedger(moves) {
         last = cost
         lastFrom = m.kind
         lastAt = m.at
+      } else if (m.kind === 'merged_in') {
+        // What was left of a merged item weighs in like a transfer; with nothing left, its average is
+        // taken only where this item has none. The last paid is whichever of the two is the later.
+        const held = Math.max(level, 0)
+        if (cost != null && Number.isFinite(cost)) {
+          if (q > 0) average = average == null || held <= 0 ? cost : (held * average + q * cost) / (held + q)
+          else if (average == null) average = cost
+        }
+        if (m.last_paid != null && (lastAt == null || time(m.last_paid_at) > time(lastAt))) {
+          last = Number(m.last_paid)
+          lastFrom = m.last_paid_from
+          lastAt = m.last_paid_at
+        }
       } else if (m.kind === 'return' && q < 0 && average != null && (m.credit_per_base ?? cost) != null) {
         // Out at what it was credited (credit_per_base: the credit note's share, 0 when refused), else
         // at what was paid while the credit is still expected.

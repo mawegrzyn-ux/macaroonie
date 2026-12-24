@@ -46,6 +46,14 @@
 // Price creep doesn't hear of a usual supplier switched (the hourly sweep
 // sees that crossing, as before).
 //
+// Two items made one (inventory.merge-items, migration 410): POST /items/:id/merge
+// { from_item_id, dry_run, stamp } keeps :id (services/itemMergeSvc.js). A merged
+// item stays switched off, and an import row by its name or code goes to the
+// item it became.
+//
+// What can be ordered instead of an item (inventory.substitutes):
+//   PUT /items/:id/substitutes  { item_ids } the whole list, in order
+//
 // Energy (inventory phase 8b, migration 318): an item's kcal per 100 g (per
 // 100 ml for an item kept in ml) or, kept in each, per one, of the part that
 // goes into a recipe; null is unknown (a gap in the calorie check), and a
@@ -55,7 +63,8 @@
 
 import { z }          from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requirePermission } from '../middleware/auth.js'
+import { requireAuth, requirePermission, permissionLevel } from '../middleware/auth.js'
+import { permissionAtLeast } from '../config/modules.js'
 import { httpError }  from '../middleware/error.js'
 import { readSheet }  from '../services/sheetRead.js'
 import { UNITS, packBaseQty, packLabel, csvCell } from '../../../shared/procurement.js'
@@ -70,6 +79,8 @@ import { importColumns, importValues } from '../../../shared/customFields.js'
 import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
 import { markUsageDirty } from '../services/stockUsageSvc.js'
+import { mergeItems } from '../services/itemMergeSvc.js'
+import { nowItem } from '../services/itemMerges.js'
 import { ALLERGEN_KEYS, allergenListProblem, SOURCE_MAX } from '../../../shared/allergenCheck.js'
 import { energyProblem, KCAL_MAX_100G, KCAL_MAX_EACH, KCAL_SOURCE_MAX } from '../../../shared/calorieCheck.js'
 
@@ -223,6 +234,13 @@ async function ownItem(tx, tenantId, id) {
   return i
 }
 
+/** An item that may still be changed: one merged into another is only its history (migration 410). */
+async function ownLiveItem(tx, tenantId, id) {
+  const item = await ownItem(tx, tenantId, id)
+  if (item.merged_into) throw mergedError(item)
+  return item
+}
+
 async function ownQuote(tx, tenantId, id) {
   const [q] = await tx`
     SELECT q.*, q.price::float8 AS price, i.base_unit, i.is_active AS item_active
@@ -264,6 +282,7 @@ async function loadItems(tx, tenantId, itemIds = null) {
     SELECT i.id, i.name, i.category_id, c.name AS category_name, i.base_unit, i.storage, i.code, i.barcode, i.notes,
            i.is_active, i.updated_at, i.custom, i.yield_pct::float8 AS yield_pct, i.yield_source, i.recipe_unit, i.count_unit,
            i.kcal_per_100g::float8 AS kcal_per_100g, i.kcal_each::float8 AS kcal_each, i.kcal_source,
+           i.merged_into, i.merged_at, i.merged_by, (SELECT k.name FROM inv_items k WHERE k.id = i.merged_into AND k.tenant_id = ${tenantId}) AS merged_into_name,
            (SELECT count(DISTINCT rl.recipe_id)::int FROM recipe_lines rl WHERE rl.item_id = i.id AND rl.tenant_id = ${tenantId}) AS recipe_count,
            (SELECT count(*)::int FROM order_list_items li WHERE li.item_id = i.id AND li.tenant_id = ${tenantId}) AS list_count
       FROM inv_items i
@@ -358,6 +377,14 @@ const BASE_FOR = { g: 'g', kg: 'g', ml: 'ml', cl: 'ml', l: 'ml', each: 'each' }
 
 class DryRun extends Error {}
 
+const mergedError = i => httpError(409, `${i.name} was merged into another item, so it stays switched off. Use that one.`, { code: 'merged' })
+
+/** What can be ordered instead of an item, in the order it is offered. */
+const substitutesOf = (tx, tenantId, itemId) => tx`
+  SELECT i.id AS item_id, i.name, i.is_active FROM inv_substitutes s
+    JOIN inv_items i ON i.id = s.substitute_item_id AND i.tenant_id = s.tenant_id
+   WHERE s.item_id = ${itemId} AND s.tenant_id = ${tenantId} ORDER BY s.sort_order, i.name, i.id`
+
 const headerKey = h => HEADERS[String(h).toLowerCase().replace(/[^a-z0-9]/g, '')] || HEADERS[String(h).toLowerCase().replace(/[^a-z]/g, '')] || null
 
 /** The rows by the template's headings; `headings` keeps the others (own fields, step 9d), `_cells` each row as read. */
@@ -395,8 +422,13 @@ async function runImport(tx, tenantId, rows, by, changed = null, energyChanged =
                 quotes_created: 0, quotes_updated: 0, prices_changed: 0, barcodes_set: 0, custom_set: 0, sizes_set: 0,
                 errors: [], notes: [], required_missing: [] }
   const items = await tx`
-    SELECT id, name, code, barcode, base_unit, is_active, yield_pct::float8 AS yield_pct, kcal_per_100g::float8 AS kcal_per_100g, kcal_each::float8 AS kcal_each
-      FROM inv_items WHERE tenant_id = ${tenantId}`
+    SELECT id, name, code, barcode, base_unit, is_active, yield_pct::float8 AS yield_pct, kcal_per_100g::float8 AS kcal_per_100g, kcal_each::float8 AS kcal_each,
+           merged_into, merged_at
+      FROM inv_items WHERE tenant_id = ${tenantId} ORDER BY merged_into IS NULL, id`
+  // The name or code of an item merged into another means the one it became.
+  const merges = items.filter(i => i.merged_into).map(i => ({ from: i.id, to: i.merged_into, at: i.merged_at }))
+  const itemById = new Map(items.map(i => [i.id, i]))
+  const became = i => itemById.get(nowItem(merges, i.id))
   // The group's own fields for inventory items, by column heading = the field's label (step 9d).
   // An import never requires them: rows made without a required one are counted.
   const defs = await loadDefinitions(tx, tenantId, 'purchasing.items')
@@ -410,8 +442,8 @@ async function runImport(tx, tenantId, rows, by, changed = null, energyChanged =
            min_qty::float8 AS min_qty, order_multiple::float8 AS order_multiple
       FROM inv_quotes WHERE tenant_id = ${tenantId}
   `
-  const itemByName = new Map(items.map(i => [i.name.toLowerCase(), i]))
-  const itemByCode = new Map(items.filter(i => i.code).map(i => [i.code.toLowerCase(), i]))
+  const itemByName = new Map(items.map(i => [i.name.toLowerCase(), became(i)]))
+  const itemByCode = new Map(items.filter(i => i.code).map(i => [i.code.toLowerCase(), became(i)]))
   const catByName = new Map(cats.map(c => [c.name.toLowerCase(), c]))
   const supByName = new Map(sups.map(s => [s.name.toLowerCase(), s]))
   let catOrder = cats.length
@@ -718,6 +750,10 @@ const PRICE_HEADERS = {
   priceexvat: 'price', pricedelivery: 'price', deliveryprice: 'price', delivered: 'price', deliveredprice: 'price',
   pricecollection: 'collection', collectionprice: 'collection', collection: 'collection',
   barcode: 'barcode', gtin: 'barcode', ean: 'barcode', upc: 'barcode', eancode: 'barcode', upccode: 'barcode', gtincode: 'barcode',
+  // A product without a code is found by its name (theirs, else the item's), and by its pack when two have one name.
+  product: 'product', productname: 'product', description: 'product', supplierproduct: 'product',
+  item: 'item', itemname: 'item', name: 'item',
+  pack: 'pack', packsize: 'pack', size: 'pack', packlabel: 'pack',
 }
 const PRICE_TEXT = /^(.*?\S)\s*(?:[,;:\t]|\s)\s*[£$€]?\s*(-?\d+(?:\.\d+)?)\s*$/
 
@@ -728,22 +764,25 @@ function priceRowsFromFile(base64) {
   let codeCol = keys.indexOf('code'), priceCol = keys.indexOf('price'), start = 1
   const collectionCol = keys.indexOf('collection')
   const barcodeCol = keys.indexOf('barcode')
-  if (codeCol < 0 || priceCol < 0) {
+  const nameCols = ['product', 'item', 'pack'].map(k => [k, keys.indexOf(k)]).filter(([, c]) => c >= 0)
+  if ((codeCol < 0 && !nameCols.some(([k]) => k !== 'pack')) || priceCol < 0) {
     // No headings: a code, then a price.
-    if (codeCol < 0 && priceCol < 0 && sheet[0].length >= 2 && !Number.isNaN(toNum(sheet[0][1])) && toNum(sheet[0][1]) != null) {
+    if (codeCol < 0 && priceCol < 0 && !nameCols.length && sheet[0].length >= 2 && !Number.isNaN(toNum(sheet[0][1])) && toNum(sheet[0][1]) != null) {
       codeCol = 0; priceCol = 1; start = 0
     } else {
-      throw httpError(422, 'No code and price columns found. Use the headings Code and Price, as in the file of their prices now.')
+      throw httpError(422, 'No price column found with a code or a product name beside it. Use the headings Code, Price and Item, as in the file of their prices now.')
     }
   }
   const rows = []
   let collection = false
   sheet.slice(start).forEach((r, i) => {
-    const code = String(r[codeCol] ?? '').trim()
+    const code = codeCol >= 0 ? String(r[codeCol] ?? '').trim() : ''
     const price = String(r[priceCol] ?? '').trim()
+    const named = start ? Object.fromEntries(nameCols.map(([k, c]) => [k, String(r[c] ?? '').trim()]).filter(([, v]) => v)) : {}
     if (collectionCol >= 0 && String(r[collectionCol] ?? '').trim()) collection = true
     const barcode = barcodeCol >= 0 ? String(r[barcodeCol] ?? '').trim() : ''
-    if (code || price) rows.push({ row: i + start + 1, code, price, ...(barcode ? { barcode } : {}) })
+    // A row with a name and no price says nothing new, as a file of their prices with a few changed does.
+    if (code || price) rows.push({ row: i + start + 1, code, price, ...named, ...(barcode ? { barcode } : {}) })
   })
   return { rows, collection }
 }
@@ -760,11 +799,32 @@ function priceRowsFromText(text) {
       if (first && /\b(code|price|sku|ref)/i.test(t)) { first = false; return }
       rows.push({ row: i + 1, code: t.split(/[,;:\t ]/)[0], price: null, unread: true })
     } else {
-      rows.push({ row: i + 1, code: m[1].replace(/^["']|["']$/g, '').replace(/[\s\-=:]+$/, '').trim(), price: m[2] })
+      const code = m[1].replace(/^["']|["']$/g, '').replace(/[\s\-=:]+$/, '').trim()
+      // What was typed before the price is a code, else a product's whole name.
+      rows.push({ row: i + 1, code, price: m[2], product: code, typed: true })
     }
     first = false
   })
   return rows
+}
+
+const norm = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+
+/**
+ * A supplier's prices a row with no code means: by the supplier's own name for the product, else the
+ * item's; whole names only, never a likeness. More than one is told apart by its pack, as the file of
+ * their prices now gives it.
+ */
+function quotesNamed(quotes, r) {
+  const first = [r.product && (q => norm(q.product_name) === norm(r.product)), r.item && (q => norm(q.item_name) === norm(r.item)), r.product && (q => norm(q.item_name) === norm(r.product))]
+    .filter(Boolean).map(t => quotes.filter(t)).find(l => l.length) || []
+  // What the row says besides must agree: another product name or another pack is another product.
+  const agrees = q => !(r.product && q.product_name && norm(q.product_name) !== norm(r.product) && norm(q.item_name) !== norm(r.product))
+    && !(r.item && norm(q.item_name) !== norm(r.item)) && !(r.pack && norm(packLabel(q)) !== norm(r.pack))
+  const found = first.filter(agrees)
+  // One switched on among some switched off is the one meant.
+  const live = found.filter(q => q.is_active && q.item_active)
+  return live.length ? live : found
 }
 
 async function runPriceUpdate(tx, tenantId, supplier, rows, by, { apply }) {
@@ -773,35 +833,46 @@ async function runPriceUpdate(tx, tenantId, supplier, rows, by, { apply }) {
            q.pack_qty::float8 AS pack_qty, q.pack_unit, q.price::float8 AS price, q.is_active,
            i.is_active AS item_active, i.name AS item_name
       FROM inv_quotes q JOIN inv_items i ON i.id = q.item_id AND i.tenant_id = ${tenantId}
-     WHERE q.tenant_id = ${tenantId} AND q.supplier_id = ${supplier.id} AND btrim(COALESCE(q.supplier_code, '')) <> ''
-     ORDER BY lower(i.name), q.id
+     WHERE q.tenant_id = ${tenantId} AND q.supplier_id = ${supplier.id}
+     ORDER BY lower(i.name), q.pack_base_qty, q.id
   `
   const byCode = new Map()
   for (const q of quotes) {
-    const k = q.supplier_code.trim().toLowerCase()
+    const k = norm(q.supplier_code)
+    if (!k) continue
     if (!byCode.has(k)) byCode.set(k, [])
     byCode.get(k).push(q)
   }
   const out = { supplier: { id: supplier.id, name: supplier.name }, rows: rows.length, changes: [], unchanged: 0,
                 unknown: [], switched_off: [], ambiguous: [], errors: [], barcodes: [], notes: [] }
   const seen = new Map()
+  const priced = new Map() // price -> its row: one product by its code and by its name is given twice too
   for (const r of rows) {
-    const code = String(r.code ?? '').trim()
+    const typed = String(r.code ?? '').trim()
+    // By its code, or, with none (or one typed that is no code here), by its name.
+    const byName = r.typed ? !byCode.has(norm(typed)) : !typed
+    const found = byName ? quotesNamed(quotes, r) : null
+    const code = byName ? (r.product || r.item || '').trim() : typed
     if (r.unread) { out.errors.push({ row: r.row, error: "Couldn't read a code and a price on this line" }); continue }
-    if (!code) { out.errors.push({ row: r.row, error: 'No code' }); continue }
+    if (!code) { out.errors.push({ row: r.row, error: 'No code or product name' }); continue }
     const price = typeof r.price === 'number' ? r.price : toNum(r.price)
     if (price == null || Number.isNaN(price) || price < 0 || price > 10000000) {
       out.errors.push({ row: r.row, code, error: 'Price missing, not a number or below 0' }); continue
     }
-    const key = code.toLowerCase()
+    const key = byName ? 'name:' + (found.length === 1 ? found[0].id : norm(code) + '|' + norm(r.pack)) : code.toLowerCase()
     if (seen.has(key)) { out.errors.push({ row: r.row, code, error: `Already in row ${seen.get(key)}` }); continue }
     seen.set(key, r.row)
-    const all = byCode.get(key) || []
+    const all = byName ? found : byCode.get(key) || []
     const live = all.filter(q => q.is_active && q.item_active)
-    if (!all.length) { out.unknown.push({ row: r.row, code }); continue }
+    if (!all.length) { out.unknown.push({ row: r.row, code, ...(byName ? { by_name: true } : {}) }); continue }
     if (!live.length) { out.switched_off.push({ row: r.row, code, item_name: all[0].item_name }); continue }
-    if (live.length > 1) { out.ambiguous.push({ row: r.row, code, items: [...new Set(live.map(q => q.item_name))] }); continue }
+    if (live.length > 1) {
+      out.ambiguous.push({ row: r.row, code, items: [...new Set(live.map(q => (byName ? q.item_name + ' (' + packLabel(q).replace(' · ', ', ') + ')' : q.item_name)))], ...(byName ? { by_name: true } : {}) })
+      continue
+    }
     const q = live[0]
+    if (priced.has(q.id)) { out.errors.push({ row: r.row, code, error: `Already in row ${priced.get(q.id)}` }); continue }
+    priced.set(q.id, r.row)
     // A barcode beside the price (step 9c): set on the price when it differs; a bad one is noted, the price still goes in.
     const bc = fileBarcode(r.barcode)
     if (bc.note) out.notes.push({ row: r.row, code, note: bc.note })
@@ -829,7 +900,7 @@ const PriceUpdateBody = z.object({
   supplier_id: uuid,
   file:        z.string().max(4_000_000).optional(),
   text:        z.string().max(200_000).optional(),
-  rows:        z.array(z.object({ code: z.string().max(100), price: z.union([z.number(), z.string().max(40)]), barcode: z.string().max(40).optional() })).max(5000).optional(),
+  rows:        z.array(z.object({ code: z.string().max(100).optional(), product: z.string().max(200).optional(), pack: z.string().max(100).optional(), price: z.union([z.number(), z.string().max(40)]), barcode: z.string().max(40).optional() })).max(5000).optional(),
   dry_run:     z.boolean().optional(),
 })
 
@@ -889,6 +960,7 @@ export default async function inventoryRoutes(app) {
   app.get('/items/:id', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => {
     await ownItem(tx, req.tenantId, req.params.id)
     const [item] = await loadItems(tx, req.tenantId, [req.params.id])
+    item.substitutes = await substitutesOf(tx, req.tenantId, item.id)
     item.lists = await tx`
       SELECT l.id, l.name FROM order_list_items li JOIN order_lists l ON l.id = li.list_id AND l.tenant_id = ${req.tenantId}
        WHERE li.item_id = ${req.params.id} AND li.tenant_id = ${req.tenantId} ORDER BY l.name
@@ -936,6 +1008,7 @@ export default async function inventoryRoutes(app) {
         // Its own units are so many of its base unit, and recipes give it in units of that kind.
         if (Number(used.r) > 0) throw httpError(422, 'Take it out of its recipes and remove its own units before changing how it is counted')
       }
+      if (item.merged_into) throw mergedError(item)
       // Switching it on: its prices' codes mustn't be other live prices'.
       if (b.is_active === true && !item.is_active) {
         const clash = await itemCodeConflicts(tx, req.tenantId, [item.id])
@@ -998,6 +1071,9 @@ export default async function inventoryRoutes(app) {
     const [used] = await tx`
       SELECT 1 FROM purchase_order_lines WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId}
       UNION ALL
+      -- Merged with another: what was recorded for one is read through the other.
+      SELECT 1 FROM inv_items WHERE (merged_into = ${item.id} OR (id = ${item.id} AND merged_into IS NOT NULL)) AND tenant_id = ${req.tenantId}
+      UNION ALL
       SELECT 1 FROM recipe_lines WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId}
       UNION ALL
       SELECT 1 FROM stock_count_lines WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId}
@@ -1023,6 +1099,49 @@ export default async function inventoryRoutes(app) {
     return { deleted: true }
   }))
 
+  // Two items that are the same thing made one: :id is kept (mergeItems()). dry_run does all of it and
+  // takes it back, so what it says is what would happen; the real one sends the preview's stamp and is
+  // refused (409 changed_meanwhile) when it would now do something else.
+  app.post('/items/:id/merge', { preHandler: canManage }, async req => {
+    const b = z.object({ from_item_id: uuid, dry_run: z.boolean().optional(), stamp: z.string().max(100).optional() }).parse(req.body || {})
+    if (!b.dry_run && !b.stamp) throw httpError(400, 'Look at what the merge would do first')
+    const sees_stock = permissionAtLeast(await permissionLevel(req, 'stock'), 'view')
+    let out
+    try {
+      await withTenant(req.tenantId, async tx => {
+        const { hooks, ...r } = await mergeItems(tx, req, { keepId: uuid.parse(req.params.id), fromId: b.from_item_id, sees_stock })
+        out = r
+        if (b.dry_run) throw new DryRun()
+        if (r.problems.length) throw httpError(409, r.problems[0], { code: 'merge_refused', problems: r.problems })
+        if (r.stamp !== b.stamp) throw httpError(409, 'Something about these items changed since you looked. Look at what the merge does again.', { code: 'changed_meanwhile' })
+        await hooks()
+      })
+    } catch (err) {
+      if (!(err instanceof DryRun)) throw err
+    }
+    return { ...out, dry_run: !!b.dry_run }
+  })
+
+  // What can be ordered instead of an item, whole and in the order it is offered (the order form swaps to
+  // it in one tap). Counted the same way, so an amount of one is the same amount of the other.
+  app.put('/items/:id/substitutes', { preHandler: canManage }, async req => {
+    const { item_ids } = z.object({ item_ids: z.array(uuid).max(10) }).parse(req.body || {})
+    const ids = [...new Set(item_ids)]
+    return withTenant(req.tenantId, async tx => {
+      const item = await ownLiveItem(tx, req.tenantId, req.params.id)
+      const others = await tx`SELECT id, name, base_unit, merged_into FROM inv_items WHERE id = ANY(${ids}::uuid[]) AND tenant_id = ${req.tenantId}`
+      if (others.length !== ids.length) throw httpError(404, 'Item not found')
+      for (const o of others) {
+        if (o.id === item.id) throw httpError(422, `${item.name} can't stand in for itself`)
+        if (o.merged_into) throw mergedError(o)
+        if (o.base_unit !== item.base_unit) throw httpError(422, `${o.name} is kept in ${o.base_unit} and ${item.name} in ${item.base_unit}, so an order can't be moved from one to the other`, { code: 'substitute_unit' })
+      }
+      await tx`DELETE FROM inv_substitutes WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId}`
+      if (ids.length) await tx`INSERT INTO inv_substitutes ${tx(ids.map((id, i) => ({ tenant_id: req.tenantId, item_id: item.id, substitute_item_id: id, sort_order: i, created_by: req.user?.email ?? null })))}`
+      return { item_id: item.id, substitutes: await substitutesOf(tx, req.tenantId, item.id) }
+    })
+  })
+
   // Several items at once: a category, storage, or switched off / on.
   // dry_run says what would change: how many, the items switched off that
   // open orders have (their lines then ask to be taken off) and, switching
@@ -1040,7 +1159,7 @@ export default async function inventoryRoutes(app) {
       const fields = Object.fromEntries(Object.entries({ category_id: b.category_id, is_active: b.is_active, storage: b.storage })
         .filter(([, v]) => v !== undefined))
       const items = await tx`
-        SELECT id, name, category_id, is_active, storage FROM inv_items
+        SELECT id, name, category_id, is_active, storage, merged_into FROM inv_items
          WHERE id = ANY(${[...new Set(b.ids)]}::uuid[]) AND tenant_id = ${req.tenantId}
          ORDER BY lower(name)
          FOR UPDATE
@@ -1051,6 +1170,8 @@ export default async function inventoryRoutes(app) {
         out.on_open_orders = await openOrderItems(tx, req.tenantId, changing.filter(i => i.is_active).map(i => i.id))
       }
       if (b.is_active === true) {
+        const merged = changing.find(i => i.merged_into)
+        if (merged) throw mergedError(merged)
         out.code_conflicts = await itemCodeConflicts(tx, req.tenantId, changing.filter(i => !i.is_active).map(i => i.id))
         if (out.code_conflicts.length && !b.dry_run) throw itemCodesError(out.code_conflicts)
       }
@@ -1068,7 +1189,7 @@ export default async function inventoryRoutes(app) {
   app.post('/items/:id/units', { preHandler: canManage }, async req => {
     const b = UnitBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
-      const item = await ownItem(tx, req.tenantId, req.params.id)
+      const item = await ownLiveItem(tx, req.tenantId, req.params.id)
       const units = (await loadUnits(tx, req.tenantId, [item.id])).get(item.id) || []
       const problem = unitNameProblem(b.name, { ...item, units })
       if (problem) throw httpError(422, problem, { code: 'unit_name' })
@@ -1136,7 +1257,7 @@ export default async function inventoryRoutes(app) {
   app.post('/items/:id/quotes', { preHandler: canManage }, async req => {
     const b = QuoteBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
-      const item = await ownItem(tx, req.tenantId, req.params.id)
+      const item = await ownLiveItem(tx, req.tenantId, req.params.id)
       await checkSupplier(tx, req.tenantId, b.supplier_id)
       const v = quoteValues(b, item.base_unit)
       // A code another live price of the supplier has is refused.
@@ -1307,7 +1428,7 @@ export default async function inventoryRoutes(app) {
   app.put('/items/:id/preferred', { preHandler: canManage }, async req => {
     const b = PreferredBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
-      const item = await ownItem(tx, req.tenantId, req.params.id)
+      const item = await ownLiveItem(tx, req.tenantId, req.params.id)
       if (b.venue_id) await checkVenues(tx, req.tenantId, [b.venue_id])
       if (b.quote_id) {
         const [q] = await tx`SELECT id FROM inv_quotes WHERE id = ${b.quote_id} AND item_id = ${item.id} AND tenant_id = ${req.tenantId}`
@@ -1337,7 +1458,7 @@ export default async function inventoryRoutes(app) {
   app.get('/check', { preHandler: canView }, async req => withTenant(req.tenantId, tx => catalogueCheck(tx, req.tenantId)))
 
   // ── Prices by product code ──
-  // A supplier's live prices with a code, as a CSV to edit and send back.
+  // A supplier's live prices, as a CSV to edit and send back (one with no code is found by its product, item and pack).
   app.get('/price-update/template', { preHandler: canView }, async (req, reply) => {
     const { supplier_id } = z.object({ supplier_id: uuid }).parse(req.query || {})
     const csv = await withTenant(req.tenantId, async tx => {
@@ -1347,11 +1468,10 @@ export default async function inventoryRoutes(app) {
                q.pack_count::float8 AS pack_count, q.pack_qty::float8 AS pack_qty, q.pack_unit
           FROM inv_quotes q JOIN inv_items i ON i.id = q.item_id AND i.tenant_id = ${req.tenantId} AND i.is_active
          WHERE q.tenant_id = ${req.tenantId} AND q.supplier_id = ${supplier_id} AND q.is_active
-           AND btrim(COALESCE(q.supplier_code, '')) <> ''
-         ORDER BY lower(i.name), lower(q.supplier_code)
+         ORDER BY lower(i.name), lower(q.supplier_code), q.pack_base_qty, q.id
       `
       return [['Code', 'Price', 'Item', 'Product', 'Pack'],
-        ...rows.map(r => [r.supplier_code, priceText(r.price), r.name, r.product_name || '', packLabel(r)])]
+        ...rows.map(r => [r.supplier_code || '', priceText(r.price), r.name, r.product_name || '', packLabel(r)])]
         .map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
     })
     reply.header('Content-Type', 'text/csv; charset=utf-8')
@@ -1367,7 +1487,7 @@ export default async function inventoryRoutes(app) {
     let rows, collection = false
     if (b.file != null) ({ rows, collection } = priceRowsFromFile(b.file))
     else if (b.text != null) rows = priceRowsFromText(b.text)
-    else rows = b.rows.map((r, i) => ({ row: i + 1, code: r.code, price: r.price, ...(r.barcode ? { barcode: r.barcode } : {}) }))
+    else rows = b.rows.map((r, i) => ({ row: i + 1, code: r.code ?? '', price: r.price, product: r.product, pack: r.pack, ...(r.barcode ? { barcode: r.barcode } : {}) }))
     if (!rows.length) throw httpError(422, 'No prices found')
     if (rows.length > 5000) throw httpError(422, 'Update up to 5000 prices at a time')
     return withTenant(req.tenantId, async tx => {

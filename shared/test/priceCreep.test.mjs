@@ -206,7 +206,7 @@ test('causeWords and alertSummary: what moved, no money; how many crossed what s
   const step = (day, before, after) => ({ ...alert('p' + day, V, day), at: day + 'T10:00:00Z', causes: [m('Chicken thighs', Math.round((after - before) / before * 1000) / 10, 0.1, { before, after })] })
   assert.equal(alertSummary([step('2026-12-05', 6.72, 7.2), step('2026-12-01', 6, 6.72)]).words, '2 dishes crossed 35% since 1 Dec: Chicken thighs up 20%')
   assert.equal(dayWords('2026-01-09'), '9 Jan')
-  assert.deepEqual(CREEP_SOURCE_KEYS, ['manual', 'import', 'price_update', 'invoice', 'usual_supplier', 'price_off', 'recipe', 'delivery', 'credit_note'])
+  assert.deepEqual(CREEP_SOURCE_KEYS, ['manual', 'import', 'price_update', 'invoice', 'usual_supplier', 'price_off', 'recipe', 'delivery', 'credit_note', 'merge'])
   // A dish costed by the same engine the page uses: the platter at today's prices.
   close(dishCost('d-platter', {}, { venue_id: V }, ctx()).cost, 3)
 })

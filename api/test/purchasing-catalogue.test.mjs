@@ -258,7 +258,7 @@ test('prices by product code: a file, pasted lines or rows; dry run first; histo
     'NOPE-1,Unknown,9,',                 // not found
     'SAU-01,Sauce,8.25,',                // the sweet chilli's (live), not the old sauce's
     'MEA161,Again,32,',                  // already in row 2
-    ',Nothing,5,',                       // no code
+    ',Nothing,5,',                       // no code: looked for by its name, and not found
     'GIN-7,Ginger,abc,',                 // not a number
     '00123,Tamarind,12,',                // 6 to 12: +100%, marked
   ].join('\r\n')
@@ -272,8 +272,8 @@ test('prices by product code: a file, pasted lines or rows; dry run first; histo
   assert.equal(tamarind.big, true)
   assert.equal(dry.changes.find(c => c.code === 'MEA161').big, false)
   assert.equal(dry.unchanged, 1, JSON.stringify(dry))
-  assert.deepEqual(dry.unknown, [{ row: 4, code: 'NOPE-1' }])
-  assert.deepEqual(dry.errors.map(e => [e.row, e.error]), [[6, 'Already in row 2'], [7, 'No code'], [8, 'Price missing, not a number or below 0']])
+  assert.deepEqual(dry.unknown, [{ row: 4, code: 'NOPE-1' }, { row: 7, code: 'Nothing', by_name: true }])
+  assert.deepEqual(dry.errors.map(e => [e.row, e.error]), [[6, 'Already in row 2'], [8, 'Price missing, not a number or below 0']])
   assert.equal(dry.collection_ignored, true)
   assert.equal((await itemNow(thigh.id)).quotes.find(q => q.id === thighBrakes.id).price, 30, 'a dry run changes nothing')
 
@@ -319,7 +319,7 @@ test('prices by product code: a file, pasted lines or rows; dry run first; histo
   await failed(priceUpdate({ supplier_id: brakes.id, text: 'MEA161, 1' }, viewer), 403)
   assert.equal((await itemNow(thigh.id)).quotes.find(q => q.id === thighBrakes.id).price, 31.5, 'refusals changed nothing')
 
-  // Their prices now, as a CSV to edit: live prices with a code only.
+  // Their prices now, as a CSV to edit: every live price.
   const res = await owner.get(`/api/inventory/price-update/template?supplier_id=${brakes.id}`)
   assert.equal(res.status, 200)
   assert.match(res.headers['content-type'], /text\/csv/)
@@ -327,7 +327,7 @@ test('prices by product code: a file, pasted lines or rows; dry run first; histo
   assert.equal(lines[0], 'Code,Price,Item,Product,Pack')
   assert.ok(lines.includes('MEA161,31.50,Chicken thigh,,Case · 5 kg'), lines.join(' | '))
   assert.ok(lines.some(l => l.startsWith('NAP-250,')), 'the napkins\' coded price (from the invoice)')
-  assert.ok(!lines.some(l => l.includes('500 each')), 'the napkins\' price without a code isn\'t listed')
+  assert.ok(lines.includes(',9.00,Napkins,,Box · 500 each'), 'the napkins\' price without a code is listed too, by its name: ' + lines.join(' | '))
   assert.ok(!lines.some(l => l.includes('Old sauce')), 'switched off, not listed')
   assert.ok(!lines.some(l => l.includes('Wings (second)')), 'switched off, not listed')
   await failed(otherOwner.get(`/api/inventory/price-update/template?supplier_id=${brakes.id}`), 404)
