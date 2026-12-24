@@ -92,13 +92,13 @@ export function invoiceMatch({ invoice, lines = [], deliveryCharge = null, noOrd
       if (used.has(l.idx)) continue
       const net = netOf(l)
       const qty = known(l.qty) && Number(l.qty) > 0 ? Number(l.qty) : 1
-      if (net != null && net > 0) add({ key: 'line:' + l.idx, reason: 'not_ordered', line_id: null, item_id: null, name: l.description, pack_label: l.pack_text || 'pack', qty, price: Math.round((net / qty) * 10000) / 10000, vat_rate: num(l.vat_rate), charged: qty, came: 0 })
+      if (net != null && net > 0) add({ key: 'line:' + l.idx, reason: 'not_ordered', line_id: null, item_id: null, name: l.description, pack_label: l.pack_text || '', qty, price: Math.round((net / qty) * 10000) / 10000, vat_rate: num(l.vat_rate), charged: qty, came: 0 })
     }
   }
   const delivery = chargeLines.find(l => DELIVERY.test(l.description || ''))
   const charged = apart || (delivery ? netOf(delivery) : null)
   if (known(deliveryCharge) && !noOrder && charged != null && charged - Number(deliveryCharge) > 0.0005) {
-    add({ key: 'delivery', reason: 'charge', line_id: null, item_id: null, name: 'Delivery charge', pack_label: 'charge', qty: 1, price: round2(charged - Number(deliveryCharge)), vat_rate: num(delivery?.vat_rate), charged_price: charged, ordered_price: Number(deliveryCharge) })
+    add({ key: 'delivery', reason: 'charge', line_id: null, item_id: null, name: 'Delivery charge', pack_label: '', qty: 1, price: round2(charged - Number(deliveryCharge)), vat_rate: num(delivery?.vat_rate), charged_price: charged, ordered_price: Number(deliveryCharge) })
   }
   const credit_net = round2(credits.reduce((n, c) => n + c.net, 0))
   return { goods, charges, subtotal, vat, total, sums, credits, credit_net, agrees: !credits.length && sums.lines !== false && sums.total !== false }
