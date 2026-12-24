@@ -37,7 +37,7 @@ function goneWords(gone) {
 }
 
 /** canOpen: the item's window has something for this person (another price, out of stock, a suggestion). */
-export function OrderRow({ it, quote, gone, qty, view, counted, showCode, hasPars, hasExtras, readOnly, asked, stockDay, canMark, parMode = 'order', saving, onRetry, onQty, onOpen, onRemove, removing, pepper = false, onPepperOk, suggest = false, suggestion = null, onSuggestOk }) {
+export function OrderRow({ it, quote, gone, qty, view, counted, showCode, hasPars, hasExtras, readOnly, asked, stockDay, canMark, parMode = 'order', saving, onRetry, onQty, onOpen, onRemove, removing, pepper = false, onPepperOk, suggest = false, suggestion = null, onSuggestOk, onSwap = null, swapping = false }) {
   const [why, setWhy] = useState(false)
   const problem = quote && !gone ? qtyProblem(qty, quote) : null
   // A switched-off price still shows its pack (struck through) as the
@@ -53,6 +53,9 @@ export function OrderRow({ it, quote, gone, qty, view, counted, showCode, hasPar
   // Kept from an earlier Suggest and not what is on the line: said among the facts, its working is in the window.
   const kept = suggestion && !suggest ? suggestionPacks(suggestion, quote, it.quotes) : null
   const facts = itemFacts(it, { quote, view, counted, suggested: kept != null && kept !== qty ? kept : null, said: par > 0 && !readOnly && parMode !== 'up_to' })
+  // What was set to stand in for it (inventory.substitutes), offered once it can't come as it is.
+  const stand = !readOnly && qty > 0 && onSwap && (stock || (gone && gone.why !== 'item_off') || !quote) ? it.substitutes?.[0] : null
+  const swap = stand && <Btn className="h-12 text-foreground" busy={swapping} onClick={() => onSwap(stand)} data-testid="order-line-swap">Order {stand.name} instead</Btn>
   const usual = par > 0 && !readOnly && (
     <Btn onClick={() => onQty(par)} aria-pressed={qty === par} title="Put the usual amount on the order" data-testid="order-line-usual"
       className={cn('h-12 px-3', qty === par && 'border-transparent bg-transparent text-emerald-700')}>{qty === par && <Check className="w-4 h-4" />}{usualLabel(par, parMode)}</Btn>
@@ -70,12 +73,15 @@ export function OrderRow({ it, quote, gone, qty, view, counted, showCode, hasPar
             <p className="text-[13px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5"><CodeTag code={quote.supplier_code} />{quote.product_name}</p>
           )}
           {!quote && !gone && <p className="text-[13px] text-amber-800">No supplier sells this here. Ask a manager to add a price.</p>}
+          {!quote && !gone && swap}
+          {it.instead_of && qty > 0 && <p className="text-[13px] font-medium text-sky-900" data-testid="order-line-instead">Instead of {it.instead_of.name}</p>}
           {gone && (
             <div className="text-sm text-red-800 space-y-1" data-testid="order-line-gone">
               <p>{goneWords(gone)}</p>
               {!readOnly && (
                 <div className="flex flex-wrap gap-2">
                   {canSwitch && <Btn className="h-12 text-foreground" onClick={onOpen}>Pick another price</Btn>}
+                  {swap}
                   <Btn className="h-12 text-foreground" onClick={() => onQty(0)}>Take it off</Btn>
                 </div>
               )}
@@ -84,7 +90,12 @@ export function OrderRow({ it, quote, gone, qty, view, counted, showCode, hasPar
           {stock && (
             <div className="space-y-1 mt-1" data-testid="order-line-stock">
               <StockBadge quote={quote} date={stockDay} supplierName={quote.supplier_name} />
-              {canSwitch && <div><Btn className="h-12" onClick={onOpen} data-testid="order-line-stock-switch">Pick another price</Btn></div>}
+              {(canSwitch || swap) && (
+                <div className="flex flex-wrap gap-2">
+                  {swap}
+                  {canSwitch && <Btn className="h-12" onClick={onOpen} data-testid="order-line-stock-switch">Pick another price</Btn>}
+                </div>
+              )}
             </div>
           )}
           {problem && <p className="text-[13px] text-amber-800">{problem}, so {fmtNum(fitQty(qty, quote))} will be ordered.</p>}

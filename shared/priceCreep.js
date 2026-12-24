@@ -62,11 +62,13 @@ export const CREEP_SOURCES = {
   // inventory.alerts-basis-decision: on a paid basis
   delivery: 'A delivery booked in',
   credit_note: 'A credit note',
+  // inventory.merge-items (migration 410)
+  merge: 'Two items merged into one',
 }
 export const CREEP_SOURCE_KEYS = Object.keys(CREEP_SOURCES)
 // Which basis each source moves (inventory.alerts-basis-decision): a supplier's list prices move
 // the standard cost only, what was paid moves last and average paid only, a recipe moves every basis.
-const SOURCE_MOVES = { delivery: 'paid', credit_note: 'paid', recipe: 'any' }
+const SOURCE_MOVES = { delivery: 'paid', credit_note: 'paid', recipe: 'any', merge: 'any' }
 /** The basis price alerts follow, in words (the group setting costing_settings.alerts_basis). */
 export const ALERT_BASES = {
   standard: 'List prices: alerts when a supplier\'s price changes (the price each venue orders on)',

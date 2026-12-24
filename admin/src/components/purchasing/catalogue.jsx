@@ -21,6 +21,7 @@ import { answersNow } from '@/components/kit/rules'
 import { money, fileToBase64, CodeTag } from '@/components/purchasing/shared'
 import { FilePick, Spinner } from '@/components/purchasing/items/parts'
 import { count as plural, names } from '@/components/purchasing/itemWords'
+import { MergeWindow } from '@/components/purchasing/items/MergeWindow'
 
 /** An item named in a list, opening it. */
 function ItemButton({ id, children, onOpen }) {
@@ -51,14 +52,19 @@ function CheckSection({ title, hint, count, testid, children }) {
  * What to put right in the catalogue. onOpenItem(id) opens an item (the
  * window closes first).
  */
-export function CatalogueCheckModal({ onOpenItem, onClose }) {
+export function CatalogueCheckModal({ canEdit, onOpenItem, onClose }) {
   const api = useApi()
+  const [merging, setMerging] = useState(null)
   // Always what the catalogue holds now: a check from a minute ago, before
   // a code was fixed, would send someone to fix it again.
   const { data, isLoading, error } = useQuery({
     queryKey: ['inv-check'], queryFn: () => api.get('/inventory/check'), staleTime: 0, gcTime: 0,
   })
+  const { data: items = [] } = useQuery({ queryKey: ['inv-items'], queryFn: () => api.get('/inventory/items'), enabled: !!canEdit })
+  const itemById = new Map(items.map(i => [i.id, i]))
   const open = id => { onClose(); onOpenItem(id) }
+  // The first made is the one kept to start with; the window turns them round.
+  if (merging) return <MergeWindow item={{ id: merging[0].item_id, ...itemById.get(merging[0].item_id) }} withId={merging[1].item_id} onClose={() => setMerging(null)} onMerged={() => setMerging(null)} />
   const clean = data && !data.duplicate_codes.length && !data.duplicate_names.length && !data.no_price.length
   return (
     <Modal title="Check for mistakes" onClose={onClose} dirty={false} footer={<Btn onClick={onClose}>Done</Btn>}>
@@ -84,7 +90,7 @@ export function CatalogueCheckModal({ onOpenItem, onClose }) {
             ))}
           </CheckSection>
           <CheckSection title="Two items with one name" count={data.duplicate_names.length} testid="check-names"
-            hint="Staff can't tell them apart on an order. Rename one, or keep one: add the other's supplier prices to it and switch the other off.">
+            hint="Staff can't tell them apart on an order. If they are the same thing, make them one. If not, rename one.">
             {data.duplicate_names.map(g => (
               <div key={g.name} className="py-1" data-testid="check-name-group">
                 {g.items.map(i => (
@@ -95,6 +101,7 @@ export function CatalogueCheckModal({ onOpenItem, onClose }) {
                     </span>
                   </ItemButton>
                 ))}
+                {canEdit && <div className="px-4 pb-2 pt-1"><Btn onClick={() => setMerging(g.items)} data-testid="check-merge">Make them one</Btn></div>}
               </div>
             ))}
           </CheckSection>
@@ -258,19 +265,19 @@ export function PriceUpdateModal({ suppliers, onClose }) {
       {!done && (
         <>
           <p className="text-sm">
-            New prices are matched to the ones here by the supplier&apos;s product codes. You see every change before anything is saved.
+            New prices are matched to the ones here by the supplier&apos;s product codes, or by the product&apos;s whole name where there is no code. You see every change before anything is saved.
           </p>
           <Field label="Supplier">
             <Pick className="w-full" value={supplierId} disabled={run.isPending} onChange={v => { setSupplierId(v); reset() }} data-testid="price-update-supplier"
               options={[{ value: '', label: 'Pick one' }, ...active.map(s => ({ value: s.id, label: s.name }))]} />
           </Field>
           {!file && (
-            <Field label="Type or paste a code and a price on each line">
+            <Field label="Type or paste a code, or a product's name, and a price on each line">
               <textarea className={cn(inputCls, 'h-auto py-2 font-mono')} rows={4} value={text} disabled={run.isPending} data-testid="price-update-text"
-                placeholder={'MEA161, 31.50\nPOR106, 42.00'} onChange={e => { setText(e.target.value); reset() }} />
+                placeholder={'MEA161, 31.50\nVine tomatoes, 12.00'} onChange={e => { setText(e.target.value); reset() }} />
             </Field>
           )}
-          <Field label={file ? 'The file' : 'Or a CSV or Excel file with a code and a price column'} group>
+          <Field label={file ? 'The file' : 'Or a CSV or Excel file with a price column, and a code or a product name'} group>
             <span className="flex flex-wrap items-center gap-2">
               <FilePick file={file} onPick={f => { setFile(f); reset() }} accept=".csv,.xlsx,.xls,.txt,text/csv" disabled={run.isPending} testid="price-update-file" />
               {file && <Btn kind="quiet" disabled={run.isPending} onClick={() => { setFile(null); reset() }}>Use typed lines instead</Btn>}
@@ -283,7 +290,7 @@ export function PriceUpdateModal({ suppliers, onClose }) {
             </div>
           )}
           <p className="text-[13px] text-muted-foreground">
-            A price is for one pack, before VAT. A venue&apos;s own price and a price with no code stay as they are.
+            A price is for one pack, before VAT. A venue&apos;s own price stays as it is.
           </p>
         </>
       )}
@@ -307,7 +314,7 @@ function PriceUpdateResult({ result, done }) {
           {r.changes.map(c => (
             <div key={c.quote_id} className={cn('px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-1', c.big && 'bg-amber-50')} data-testid="price-update-change">
               <span className="flex-1 min-w-[160px]">
-                <CodeTag code={c.code} className="mr-1.5" />{c.item_name}
+                {c.code && <CodeTag code={c.code} className="mr-1.5" />}{c.item_name}
                 <span className="block text-[13px] text-muted-foreground">{[c.product_name, c.pack_label?.replace(' · ', ', ')].filter(Boolean).join(', ')}</span>
               </span>
               <span className="tabular-nums">{money(c.old_price)} to <strong>{money(c.new_price)}</strong></span>
@@ -336,8 +343,8 @@ function PriceUpdateResult({ result, done }) {
       )}
       {r.unknown.length > 0 && (
         <Problems title={`Not found at ${r.supplier.name}`} testid="price-update-unknown"
-          note="No price here has these codes. Add the code to the item's price first.">
-          {r.unknown.map(u => <li key={u.row}>Row {u.row}: <CodeTag code={u.code} /></li>)}
+          note="No price here has this code or exactly this name. Add the code to the item's price, or type the name as it is here.">
+          {r.unknown.map(u => <li key={u.row}>Row {u.row}: {u.by_name ? u.code : <CodeTag code={u.code} />}</li>)}
         </Problems>
       )}
       {r.switched_off.length > 0 && (
@@ -347,8 +354,8 @@ function PriceUpdateResult({ result, done }) {
       )}
       {r.ambiguous.length > 0 && (
         <Problems title="On more than one product" testid="price-update-ambiguous"
-          note="Change the code on one of them first. Check for mistakes lists them.">
-          {r.ambiguous.map(u => <li key={u.row}>Row {u.row}: <CodeTag code={u.code} /> {u.items.join(', ')}</li>)}
+          note="Two with one code: change one of the codes first (Check for mistakes lists them). Two with one name: use the file of their prices now, which tells them apart by the pack.">
+          {r.ambiguous.map(u => <li key={u.row}>Row {u.row}: {u.by_name ? u.code + ' is' : <CodeTag code={u.code} />} {u.items.join(', ')}</li>)}
         </Problems>
       )}
       {r.errors.length > 0 && (

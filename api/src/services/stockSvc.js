@@ -19,6 +19,8 @@
 // last paid (inventory.paid-cost-follows-stock). Costs are only worked out when asked for
 // (`costs: true`); values need Costing view, which the routes check.
 //
+// Items merged into another (migration 410) are followed here too: mergeMoves().
+//
 // MOVE_SOURCES is the list of where moves come from. Phase 4b (migration
 // 308) added waste: each logged entry's items taken off at its moment, and
 // each till void marked wasted (pos_check_lines.void_waste, generated test
@@ -79,6 +81,7 @@ import { returnNumberLabel, RETURN_REASONS } from '../../../shared/returns.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { loadCostItems } from './costingSvc.js'
 import { coverageCtx } from './recipeCoverageSvc.js'
+import { itemMerges, withMerged, nowItem } from './itemMerges.js'
 
 export const SALES_COUNTED = true
 // A venue's trading day starts at its till's day start, else at 04:00 (the till's own default).
@@ -447,15 +450,57 @@ export const MOVE_SOURCES = [
  * sources; costs: true fills cost_per_base and value (signed pounds; a
  * count's value is left to the caller, which knows its change).
  */
-export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null, ledger = false } = {}) {
+export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null, ledger = false, mergedBefore = null } = {}) {
   if ((venueIds && !venueIds.length) || (itemIds && !itemIds.length)) return []
   // ledger: read for the paid ledger only (quantities and paid-in costs): a till void not yet broken in
   // gives its quantities without a cost and is not kept, as its cost would read this ledger again.
-  const cut = { venueIds, itemIds, from, to, exceptCountId, ledger }
+  // Items merged into these (migration 410): what is recorded for one after its merge counts for the item it became.
+  const merges = (await itemMerges(tx, tenantId)).filter(m => mergedBefore == null || new Date(m.at) < new Date(mergedBefore))
+  const cut = { venueIds, itemIds: itemIds && merges.length ? withMerged(merges, itemIds) : itemIds, from, to, exceptCountId, ledger }
   const lists = await Promise.all(MOVE_SOURCES.filter(s => !kinds || kinds.includes(s.kind)).map(s => s.load(tx, tenantId, cut)))
-  const moves = lists.flat().sort((a, b) => new Date(a.at) - new Date(b.at))
+  let moves = lists.flat()
+  if (merges.length) {
+    const want = itemIds ? new Set(itemIds) : null
+    moves = moves.map(m => (m.kind === 'count' ? m : { ...m, item_id: nowItem(merges, m.item_id, m.at) }))
+    if (!kinds) moves.push(...await mergeMoves(tx, tenantId, merges, { venueIds, want, from, to, exceptCountId }))
+    if (want) moves = moves.filter(m => want.has(m.item_id))
+  }
+  moves.sort((a, b) => new Date(a.at) - new Date(b.at))
   if (costs) await fillCosts(tx, tenantId, moves)
   return moves
+}
+
+/**
+ * Items merged into another (inventory.merge-items, migration 410): at the moment of the merge,
+ * what was left of the one goes out and comes in on the other, at what was paid for it. Worked
+ * out from both ledgers up to then each time, never stored, so a delivery corrected or sales
+ * worked out again for a day before the merge still end up on the item that was kept. A venue
+ * that never counted the merged item has nothing known to carry (0, with its price); one that
+ * never had the kept item takes the other's figure as its count.
+ */
+async function mergeMoves(tx, tenantId, merges, { venueIds, want, from, to, exceptCountId }) {
+  const out = []
+  for (const g of merges) {
+    const t = new Date(g.at)
+    if ((want && !want.has(g.from) && !want.has(g.to)) || (from && t < ts(from)) || (to && t > ts(to))) continue
+    const prior = await loadStockMoves(tx, tenantId, { venueIds, itemIds: [g.from, g.to], to: t, exceptCountId, ledger: true, mergedBefore: g.at })
+    for (const venueId of new Set(prior.filter(m => m.item_id === g.from).map(m => m.venue_id))) {
+      const of = id => prior.filter(m => m.venue_id === venueId && m.item_id === id)
+      const gone = of(g.from), kept = of(g.to)
+      const left = stockOnHand({ moves: gone }).on_hand
+      const paid = paidLedgers(gone)(venueId, g.from).at(null)
+      const base = { venue_id: venueId, at: t, cost_per_base: paid?.average ?? null, cost_fixed: true, by: g.by }
+      out.push({ ...base, item_id: g.from, kind: 'merged_out', qty_base: left ? -left : 0, source: { type: 'merge', id: g.to, label: 'Merged into ' + g.to_name } })
+      out.push({
+        ...base, item_id: g.to, kind: 'merged_in', qty_base: left ?? 0, source: { type: 'merge', id: g.from, label: 'Merged in: ' + g.from_name },
+        last_paid: paid?.last ?? null, last_paid_from: paid?.last_from ?? null, last_paid_at: paid?.last_at ?? null,
+      })
+      if (left != null && !kept.length) {
+        out.push({ ...base, cost_per_base: null, item_id: g.to, kind: 'count', qty_base: left, source: { type: 'merge', id: g.from, label: 'Carried over from ' + g.from_name } })
+      }
+    }
+  }
+  return out
 }
 
 /**
@@ -523,6 +568,11 @@ export async function loadStockOnHand(tx, tenantId, { venueIds = null, itemIds =
     const k = key(m.venue_id, m.item_id)
     if (!byPair.has(k)) byPair.set(k, [])
     byPair.get(k).push(m)
+  }
+  // An item merged into another holds nothing of its own from then on: it shows only when asked for by name.
+  if (!itemIds) {
+    const gone = new Set((await itemMerges(tx, tenantId)).filter(m => at == null || new Date(m.at) <= new Date(at)).map(m => m.from))
+    if (gone.size) for (const k of [...byPair.keys()]) if (gone.has(k.split('|')[1])) byPair.delete(k)
   }
   if (allItems) {
     const venues = venueIds || (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId}`).map(v => v.id)
@@ -637,7 +687,11 @@ export async function countScope(tx, tenantId, count) {
         UNION
         SELECT u.item_id FROM stock_usage_days u WHERE u.tenant_id = ${tenantId} AND u.venue_id = ${count.venue_id}
       ) x JOIN inv_items i ON i.id = x.item_id AND i.tenant_id = ${tenantId} AND i.is_active`
-    covered = [...new Set([...areas.flatMap(a => a.item_ids), ...seen.map(r => r.item_id)])]
+    // An item merged into one brings its places along: the kept item is on the shelf where the other was.
+    const merges = await itemMerges(tx, tenantId)
+    const kept = merges.length ? (await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND is_active AND id = ANY(${[...new Set(merges.map(m => nowItem(merges, m.from)))]}::uuid[])`).map(r => r.id) : []
+    const been = kept.length ? (await loadStockOnHand(tx, tenantId, { venueIds: [count.venue_id], itemIds: kept })).map(r => r.item_id) : []
+    covered = [...new Set([...areas.flatMap(a => a.item_ids), ...seen.map(r => r.item_id), ...been])]
   }
   const inScope = new Set(covered)
   const inArea = new Set()

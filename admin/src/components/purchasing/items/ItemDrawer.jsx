@@ -15,12 +15,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { useVenues } from '@/components/staff/shared'
 import { useLeaveQuestion, useShellLeave } from '@/components/layout/leaveGuard'
-import { ConfirmDelete, Drawer, ErrorNote, Note, Section, Tabs, btnCls } from '@/components/kit'
+import { Btn, ConfirmDelete, Drawer, ErrorNote, Note, Section, Tabs, btnCls } from '@/components/kit'
 import { usePurchasingMeta } from '@/components/purchasing/shared'
 import { CustomFieldsCard } from '@/components/forms/CustomFields'
 import { UnitsCard } from '@/components/purchasing/units'
 import { ItemForm } from '@/components/purchasing/items/ItemForm'
 import { Sellers } from '@/components/purchasing/items/Sellers'
+import { MergeWindow } from '@/components/purchasing/items/MergeWindow'
+import { Substitutes } from '@/components/purchasing/items/Substitutes'
 import { Spinner } from '@/components/purchasing/items/parts'
 import { itemSubtitle } from '@/components/purchasing/itemWords'
 
@@ -38,6 +40,7 @@ export function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) 
   const { data: venues = [] } = useVenues()
   const { data: meta } = usePurchasingMeta()
   const [part, setPart] = useState(() => (PARTS.some(p => p.key === params.get('part')) ? params.get('part') : 'prices'))
+  const [merging, setMerging] = useState(false)
   const close = () => leave(onClose)
 
   const refresh = updated => {
@@ -61,9 +64,15 @@ export function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) 
   }
   return (
     <Drawer wide title={item.name} subtitle={itemSubtitle(item)} onClose={close} dirty={false}>
-      {!item.is_active && <Note>Switched off: it isn&apos;t offered on lists and orders. Switch it on under About it.</Note>}
+      {item.merged_into ? (
+        <Note testid="item-merged" className="flex flex-wrap items-center gap-3">
+          <span className="flex-1 min-w-[14rem]">Made part of {item.merged_into_name}. Its past orders, counts and sales are kept here; use {item.merged_into_name} from now on.</span>
+          <Btn onClick={() => leave(() => onOpenItem(item.merged_into))} className="text-foreground">Open {item.merged_into_name}</Btn>
+        </Note>
+      ) : !item.is_active && <Note>Switched off: it isn&apos;t offered on lists and orders. Switch it on under About it.</Note>}
       <Tabs value={part} tabs={PARTS} onChange={k => { if (k !== part) leave(() => setPart(k)) }} label={item.name} testid="item-parts" />
       {part === 'prices' && <Sellers item={item} venues={venues} canEdit={canEdit} canMark={!!meta?.can_mark_stock} onSaved={refresh} />}
+      {part === 'prices' && !item.merged_into && <Substitutes item={item} canEdit={canEdit} onSaved={refresh} />}
       {part === 'about' && (
         <>
           <ItemForm item={item} canEdit={canEdit} onOpenItem={id => leave(() => onOpenItem(id))} onSaved={refresh} />
@@ -78,6 +87,13 @@ export function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) 
               </div>
             </Section>
           )}
+          {canEdit && item.is_active && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="flex-1 min-w-[14rem] text-sm text-muted-foreground">You have it twice, under two names? Make the two one: prices, recipes and lists come together.</p>
+              <Btn onClick={() => leave(() => setMerging(true))} data-testid="item-merge">Make it one with another</Btn>
+            </div>
+          )}
+          {merging && <MergeWindow item={item} onClose={() => setMerging(false)} onMerged={id => { setMerging(false); if (id !== item.id) onOpenItem(id) }} />}
           {canEdit && <DeleteItem item={item} onDeleted={onClose} />}
         </>
       )}

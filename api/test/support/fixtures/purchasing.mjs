@@ -29,6 +29,12 @@ export async function fill(ctx) {
   // A second product from the supplier, added to a purchase order below.
   const oil = supplier ? await step('second inventory item', () => post('/api/inventory/items', { name: mark + ' Oil', base_unit: 'ml', storage: 'ambient' })) : null
   const oilQuote = oil ? (await step('second quote', () => post(`/api/inventory/items/${oil.id}/quotes`, { supplier_id: supplier.id, pack_name: 'Tin', pack_qty: 5, pack_unit: 'l', price: 9 })))?.quotes?.[0] : null
+  // What can stand in for the rice (migration 410), and what merging the two would do (a dry run).
+  const brown = item ? await step('third inventory item', () => post('/api/inventory/items', { name: mark + ' Brown rice', base_unit: 'g', storage: 'ambient' })) : null
+  if (brown) {
+    await step('substitutes', () => put(`/api/inventory/items/${item.id}/substitutes`, { item_ids: [brown.id] }))
+    await step('merge (dry run)', () => post(`/api/inventory/items/${item.id}/merge`, { from_item_id: brown.id, dry_run: true }))
+  }
   // Out of stock until a month from now (migration 234), so the sweep sends it again as the other group.
   if (oilQuote) {
     const back = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)

@@ -19,7 +19,7 @@ import { answersNow } from '@/components/kit/rules'
 import { Ask, Btn, Check, ConfirmDelete, EmptyPage, ErrorNote, Field, Note, Section, Segmented, inputCls } from '@/components/kit'
 import { fmtDate } from '@/components/purchasing/shared'
 import { useVenues } from '@/components/staff/shared'
-import { fitQty, packsToPar, orderTotals, convertQty, nowAt, parStock } from '@shared/procurement.js'
+import { fitQty, fmtNum, packsToPar, orderTotals, convertQty, nowAt, parStock } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { waitSuggestions, unwaitSuggestion, putBackQuantities } from '@shared/forecast.js'
 import { BasketModal } from '@/components/purchasing/basket'
@@ -31,6 +31,7 @@ import { useOrderSaver } from './orderSaver'
 import { deliveryHint, OrderRow, ItemModal, AddItemModal } from './orderRow'
 import { ReviewModal, SplitRequestModal, SendBackModal, PlacedView } from './orderReview'
 import { QuickOrderModal } from './sendPo'
+import { packWords } from './deliveryWords'
 import { barWaits, barWords, count, filledWords, formSays, names, orderName, savesSay, suggestWords, usualWords } from './orderWords'
 
 // ── Order form ──────────────────────────────────────────────────
@@ -219,6 +220,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
   // A change to a line Pepper filled, or Suggest filled, takes its mark off.
   const setQty = (it, qty) => {
     setFilled(null)
+    setSwapped(null)
     if (pepper && it.item_id in pepper) setPepper(p => { const n = { ...p }; delete n[it.item_id]; return n })
     if (it.item_id in suggested) setSuggested(p => unwaitSuggestion(p, it.item_id))
     const q = quoteOf(it)
@@ -313,6 +315,25 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
       setLines(l => { const n = { ...l }; delete n[itemId]; return n })
       qc.invalidateQueries({ queryKey: ['supply-order', orderId] })
     },
+  })
+  // One tap: what stands in for an item that can't come takes its place (inventory.substitutes). What is
+  // typed is saved first, and the quantity sent is the one shown, so nothing is swapped twice.
+  const [swapped, setSwapped] = useState(null)
+  const swapLine = useMutation({
+    mutationFn: async ({ it, to }) => {
+      if (!(await save.flush())) throw new Error("Some items didn't save, so nothing was swapped. Check the connection and try again.")
+      return api.post(`/purchasing/orders/${orderId}/swap`, { item_id: it.item_id, to_item_id: to.item_id, qty: qtyNow.current(it.item_id) })
+    },
+    onSuccess: r => { reload(r.order); setSwapped(r) },
+    onError: () => qc.invalidateQueries({ queryKey: ['supply-order', orderId] }),
+  })
+  const swapBack = useMutation({
+    mutationFn: async () => {
+      if (!(await save.flush())) throw new Error("Some items didn't save, so nothing was put back. Check the connection and try again.")
+      await api.put(`/purchasing/orders/${orderId}/lines`, { lines: swapped.was })
+      return api.get(`/purchasing/orders/${orderId}`)
+    },
+    onSuccess: fresh => { reload(fresh); setSwapped(null) },
   })
   const addItem = useMutation({
     mutationFn: ({ item: i, quote }) => api.put(`/purchasing/orders/${orderId}/lines`, { lines: [{ item_id: i.id, qty: fitQty(1, quote), quote_id: quote?.id ?? null }] }),
@@ -424,7 +445,7 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
     key: g.supplier.id, name: g.supplier.name,
     lines: g.lines.map(l => ({ code: l.q.supplier_code, name: l.q.product_name || l.it.name, qty: l.qty })),
   }))
-  const errors = [withdraw, decline, removeExtra].map(m => m.error).filter(Boolean)
+  const errors = [withdraw, decline, removeExtra, swapLine, swapBack].map(m => m.error).filter(Boolean)
   // The next item's X comes up under the finger: the second tap of a double tap takes nothing else off.
   const takeOff = it => { if (answersNow(tookOff.current, Date.now())) { tookOff.current = Date.now(); removeExtra.mutate(it.item_id) } }
   const showBar = order.items.length > 0 && (editable || !!mainAction || lineCount > 0)
@@ -468,6 +489,13 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
           {suggestWaiting.length > 1 && <Btn className="h-12 text-foreground" onClick={okAllSuggest} data-testid="order-suggest-ok-all">OK all {suggestWaiting.length}</Btn>}
           {suggestWaiting.length > 0 ? <Btn kind="quiet" className="h-12" onClick={putBack} data-testid="order-suggest-put-back"><Undo2 className="w-4 h-4" />Put back</Btn>
             : <Btn kind="quiet" className="h-12" onClick={() => setSuggestNote(null)}>Close</Btn>}
+        </Note>
+      )}
+      {swapped && editable && (
+        <Note tone="done" className="flex flex-wrap items-center gap-2" testid="order-swapped">
+          <span className="flex-1 min-w-[240px]">{swapped.to} instead of {swapped.from}: {fmtNum(swapped.qty)} × {packWords(swapped.pack_label)}.</span>
+          <Btn kind="quiet" className="h-12" busy={swapBack.isPending} onClick={() => swapBack.mutate()} data-testid="order-swap-back"><Undo2 className="w-4 h-4" />Put it back</Btn>
+          <Btn kind="quiet" className="h-12" onClick={() => setSwapped(null)}>Close</Btn>
         </Note>
       )}
       {!suggesting && <ErrorNote error={suggestError} />}
@@ -538,7 +566,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
                     onQty={v => setQty(it, v)} onOpen={() => setItem(it)}
                     onRemove={editable && !it.on_list ? () => takeOff(it) : null} removing={removeExtra.isPending}
                     pepper={waiting.includes(it.item_id)} onPepperOk={() => okPepper(it)}
-                    suggest={it.item_id in suggested} suggestion={suggestionOf(it)} onSuggestOk={() => okSuggest(it)} />
+                    suggest={it.item_id in suggested} suggestion={suggestionOf(it)} onSuggestOk={() => okSuggest(it)}
+                    onSwap={to => swapLine.mutate({ it, to })} swapping={swapLine.isPending && swapLine.variables?.it.item_id === it.item_id} />
                 </div>
               ))}
             </div>

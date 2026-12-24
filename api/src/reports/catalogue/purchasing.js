@@ -61,7 +61,7 @@ export const order = 100
 export const decisions = {
   settings: [
     // What each venue orders and how; a price at one venue
-    'purchasing_settings', 'supplier_venues', 'inv_quote_venue_prices', 'inv_preferred',
+    'purchasing_settings', 'supplier_venues', 'inv_quote_venue_prices', 'inv_preferred', 'inv_substitutes',
     'order_lists', 'order_list_items', 'order_list_pars', 'order_list_venues',
     // The days a supplier is closed (migration 407).
     'supplier_closures',
@@ -519,7 +519,7 @@ export const subjects = [
     sort: [{ by: 'name', dir: 'asc' }],
     // custom: the group's own fields (migration 285), offered per group (customCatalogue() in index.js).
     // The usual recipe and count units (migration 298) are set-up for the Recipes page and counts.
-    skip: ['updated_at', 'custom', 'recipe_unit', 'count_unit'],
+    skip: ['updated_at', 'custom', 'recipe_unit', 'count_unit', 'merged_into', 'merged_at', 'merged_by'],
   }),
 
   subject({

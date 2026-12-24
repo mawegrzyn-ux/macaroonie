@@ -261,6 +261,11 @@ export default async function stockCountRoutes(app) {
         const ids = [...new Set(b.lines.map(l => l.item_id))]
         const items = await loadCountItems(tx, req.tenantId, ids)
         if (items.size !== ids.length) throw httpError(404, 'Item not found')
+        // A count sets a level, and a merged item has none of its own any more (migration 410).
+        const [merged] = await tx`
+          SELECT i.name, k.name AS now FROM inv_items i JOIN inv_items k ON k.id = i.merged_into AND k.tenant_id = i.tenant_id
+           WHERE i.id = ANY(${ids}::uuid[]) AND i.tenant_id = ${req.tenantId} LIMIT 1`
+        if (merged) throw httpError(422, `${merged.name} was merged into ${merged.now}: count that instead`, { code: 'merged' })
         const areaIds = [...new Set(b.lines.map(l => l.area_id).filter(Boolean))]
         if (areaIds.length) {
           const got = await tx`SELECT id FROM stock_areas WHERE tenant_id = ${req.tenantId} AND venue_id = ${req.params.venueId} AND id = ANY(${areaIds}::uuid[])`

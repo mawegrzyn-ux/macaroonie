@@ -11,7 +11,7 @@ import { Modal } from '@/components/kit'
 const ROW = 'w-full min-h-[64px] px-4 py-2 flex items-center gap-4 text-left hover:bg-muted touch-manipulation'
 
 const ROWS = [
-  { key: 'prices', icon: RefreshCw, title: 'Update a supplier\'s prices', text: 'All of one supplier\'s new prices at once, by their product codes.', testid: 'inv-price-update', edit: true },
+  { key: 'prices', icon: RefreshCw, title: 'Update a supplier\'s prices', text: 'All of one supplier\'s new prices at once, by their product codes or names.', testid: 'inv-price-update', edit: true },
   { key: 'import', icon: Upload, title: 'Import from a spreadsheet', text: 'New items, suppliers and prices from a file.', testid: 'inv-import', edit: true },
   { key: 'check', icon: ClipboardCheck, title: 'Check for mistakes', text: 'One code on two products, two items with one name, items nobody sells.', testid: 'inv-check' },
   { key: 'select', icon: CheckSquare, title: 'Switch several items off or on', text: 'Pick them in the table, then switch them together.', testid: 'inv-select', edit: true },

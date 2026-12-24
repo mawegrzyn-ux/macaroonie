@@ -44,6 +44,7 @@
 import { venueToday } from './stockUsageSvc.js'
 import { loadStockOnHand, loadStockMoves, venueTradingDay, DAY_STARTS_AT } from './stockSvc.js'
 import { resolveQuotes } from './purchasingSvc.js'
+import { itemMerges, withMerged, nowItem } from './itemMerges.js'
 import { salesOutlookFor } from './salesForecastSvc.js'
 import { openDatesOrNull } from './openDays.js'
 import {
@@ -71,6 +72,9 @@ export async function loadHistory(tx, tenantId, venueId, itemIds, today) {
   const days = historyDays(today)
   const from = days[0], to = days[days.length - 1]
   if (!itemIds.length) return { marked: [], usage: new Map(), channels: new Map(), usedToday: new Map() }
+  // What sales took of an item merged into one of these is its history too (migration 410).
+  const merges = await itemMerges(tx, tenantId)
+  if (merges.length) itemIds = withMerged(merges, itemIds)
   const [marks, rows, now] = await Promise.all([
     tx`SELECT day::text AS day FROM stock_usage_marks
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day BETWEEN ${from}::date AND ${to}::date`,
@@ -82,11 +86,16 @@ export async function loadHistory(tx, tenantId, venueId, itemIds, today) {
   ])
   const usage = new Map(), channels = new Map()
   for (const r of rows) {
-    if (!usage.has(r.item_id)) { usage.set(r.item_id, {}); channels.set(r.item_id, {}) }
-    usage.get(r.item_id)[r.day] = r.qty
-    channels.get(r.item_id)[r.day] = r.channels || {}
+    const id = nowItem(merges, r.item_id)
+    if (!usage.has(id)) { usage.set(id, {}); channels.set(id, {}) }
+    const u = usage.get(id), c = channels.get(id)
+    u[r.day] = round4((u[r.day] || 0) + r.qty)
+    const day = (c[r.day] ||= {})
+    for (const [k, v] of Object.entries(r.channels || {})) day[k] = round4((day[k] || 0) + Number(v || 0))
   }
-  return { marked: marks.map(m => m.day), usage, channels, usedToday: new Map(now.map(r => [r.item_id, r.qty])) }
+  const usedToday = new Map()
+  for (const r of now) usedToday.set(nowItem(merges, r.item_id), round4((usedToday.get(nowItem(merges, r.item_id)) || 0) + r.qty))
+  return { marked: marks.map(m => m.day), usage, channels, usedToday }
 }
 
 /**
