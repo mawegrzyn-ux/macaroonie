@@ -11,13 +11,13 @@
 //   - a supplier's closed days and bank holidays stop or skip a delivery day,
 //     and who agreed one is kept on the order (placing, moving, splitting);
 //   - another group's suppliers are refused.
-// Dates are relative to the venue's day; no supplier here has a cutoff.
+// Dates are relative to the venue's stock day (from 04:00); no supplier here has a cutoff.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
-import { addDays } from '../../shared/procurement.js'
+import { addDays, nowAt } from '../../shared/procurement.js'
 import { historyDays } from '../../shared/forecast.js'
 import { mondayOf } from '../../shared/reports/period.js'
 
@@ -294,5 +294,6 @@ test('closed days and bank holidays: skipped, refused until agreed, and who agre
   assert.equal(split.new_po.day_agreed_by, A.owner + '@test.local')
   assert.equal(split.po.day_agreed_by, null)
   await ok(owner.put(`/api/suppliers/${brakes.id}/closures`, { closures: [] }))
-  assert.equal((await suggested()).next_delivery, addDays(today, 1))
+  // Delivery days go by the calendar. `today` is the stock's day, which is still yesterday until 04:00.
+  assert.equal((await suggested()).next_delivery, addDays(nowAt('Europe/London').date, 1))
 })
