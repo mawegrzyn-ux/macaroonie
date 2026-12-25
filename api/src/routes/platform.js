@@ -55,6 +55,8 @@ const TenantBody = z.object({
   // When true (default), creates the Auth0 organization automatically
   // and enables Username-Password + Google connections on it.
   auto_provision:    z.boolean().default(true),
+  // For practice (migration 414, services/practice.js): emails and real payments don't go out.
+  is_practice:       z.boolean().default(false),
 })
 
 const InterestPatch = z.object({
@@ -69,6 +71,7 @@ const TenantPatch = z.object({
   auth0_org_id:      z.string().nullable().optional(),
   stripe_account_id: z.string().nullable().optional(),
   is_active:         z.boolean().optional(),
+  is_practice:       z.boolean().optional(),
   // Platform fee on web orders, % of the order subtotal (migration 122).
   ordering_fee_percent: z.number().min(0).max(20).optional(),
 })
@@ -265,7 +268,7 @@ export default async function platformRoutes(app) {
     const queryPromise = (async () => {
       const tenants = await sql`
         SELECT id, name, slug, plan, auth0_org_id, stripe_account_id,
-               ordering_fee_percent, is_active, created_at, updated_at,
+               ordering_fee_percent, is_active, is_practice, created_at, updated_at,
                stripe_mode, stripe_own_account_id, stripe_own_account_name, stripe_own_livemode,
                (stripe_own_webhook_id IS NOT NULL AND stripe_own_secret IS NOT NULL) AS stripe_own_ready
           FROM tenants
@@ -340,11 +343,11 @@ export default async function platformRoutes(app) {
     }
 
     const [tenant] = await sql`
-      INSERT INTO tenants (name, slug, plan, auth0_org_id, stripe_account_id, is_active)
+      INSERT INTO tenants (name, slug, plan, auth0_org_id, stripe_account_id, is_active, is_practice)
       VALUES (${body.name}, ${body.slug}, ${body.plan},
               ${auth0OrgId},
               ${body.stripe_account_id ?? null},
-              ${body.is_active})
+              ${body.is_active}, ${body.is_practice})
       RETURNING *
     `
 

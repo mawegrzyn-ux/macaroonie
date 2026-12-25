@@ -8,6 +8,8 @@
 // /pos-api/move hands out a one-time code, carried in #pair=), and
 // disconnecting one from its settings (POST /pos-api/disconnect).
 
+import { kept } from './seat.js'
+
 const HOST = location.hostname.toLowerCase()
 const LABEL = HOST.split('.')[0]
 const ROOT = HOST.split('.').slice(1).join('.')
@@ -53,10 +55,10 @@ const MOVED_KEY = 'maca_moved_to'
 
 /** Where this address's device went (so an old start page still finds it). */
 export function movedTo() {
-  try { return localStorage.getItem(MOVED_KEY) || null } catch { return null }
+  try { return kept.getItem(MOVED_KEY) || null } catch { return null }
 }
 export function setMovedTo(url) {
-  try { url ? localStorage.setItem(MOVED_KEY, url) : localStorage.removeItem(MOVED_KEY) } catch { /* private mode */ }
+  try { url ? kept.setItem(MOVED_KEY, url) : kept.removeItem(MOVED_KEY) } catch { /* private mode */ }
 }
 
 /**

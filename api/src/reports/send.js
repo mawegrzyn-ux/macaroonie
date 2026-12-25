@@ -59,6 +59,7 @@ import { csvOf, hasPersonal } from './export/csv.js'
 import { xlsxOf, XLSX_CELLS } from './export/xlsx.js'
 import { fileName, resultTable } from './export/table.js'
 import { resultJson } from './export/json.js'
+import { isPractice } from '../services/practice.js'
 import { postSigned, pushUrlProblem } from '../services/webPush.js'
 import { unseal } from '../services/vault.js'
 import { CSV_TYPE, XLSX_TYPE, PDF_TYPE, errorText, venuesText } from './export/file.js'
@@ -485,7 +486,8 @@ export async function deliver(p, target, plan, { schedule = null, due = null, lo
     else if (!plan.push.secret) push = { ok: false, status: null, error: 'The web address has no secret: make a new one on the schedule', transient: false }
     else {
       const table = resultTable(copy.result)
-      push = await postSigned(plan.push.url, {
+      // A practice group's figures go nowhere (services/practice.js).
+      push = await isPractice(p.tenantId) ? { ok: true, status: null, transient: false } : await postSigned(plan.push.url, {
         schedule: schedule ? { id: schedule.id, name: schedule.name || null } : null,
         ...resultJson(copy.result, table, { name: plan.name || target.name, end: Math.min(table.rows.length, PUSH_ROWS) }),
       }, plan.push.secret)
@@ -621,7 +623,7 @@ export async function deliver(p, target, plan, { schedule = null, due = null, lo
     const copy = variant === 'outside' ? outCopy : team
     if (!pages.has(variant)) pages.set(variant, htmlFor(variant, copy))
     return sendEmail({
-      provider, credentials, from, to: r.email, replyTo, subject, html: pages.get(variant),
+      tenantId: p.tenantId, provider, credentials, from, to: r.email, replyTo, subject, html: pages.get(variant),
       ...(copy.attach ? { attachments: [{ filename: copy.file.name, contentType: copy.file.type, content: copy.file.buffer }] } : {}),
     })
   })
@@ -733,7 +735,7 @@ export async function tellPaused(schedule, reason, { title = null, log = null } 
     const { provider, credentials } = emailCredentials(sender.settings, env)
     const from = { name: sender.settings?.from_name || sender.business, email: sender.settings?.from_email || env.EMAIL_FROM }
     const outcome = await sendAll(people, r => sendEmail({
-      provider, credentials, from, to: r.email, subject: 'Report schedule paused: ' + name, html,
+      tenantId: schedule.tenant_id, provider, credentials, from, to: r.email, subject: 'Report schedule paused: ' + name, html,
     }))
     for (const o of outcome) if (!o.ok) log?.warn({ err: o.err }, 'A paused schedule notice wasn\'t sent')
     return outcome.filter(o => o.ok).length

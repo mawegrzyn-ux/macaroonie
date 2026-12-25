@@ -236,6 +236,7 @@
   },
   "core": {
    "paths": [
+    "api/src/services/practice.js",
     "admin/src/components/platform/feedbackWords.js",
     "admin/src/components/platform/parts.jsx",
     "admin/src/components/platform/platformWords.js",
@@ -342,6 +343,7 @@
     "scripts/ensure-secrets-key.sh"
    ],
    "public": [
+    "api/src/services/practice.js",
     "admin/src/components/platform/parts.jsx",
     "admin/src/components/platform/platformWords.js",
     "admin/src/components/SharedDevice.jsx"
@@ -1761,6 +1763,7 @@
     "shared/scene/**",
     "shared/test/scene.test.mjs",
     "api/src/routes/scene.js",
+    "api/src/services/sceneSvc.js",
     "api/test/scene.test.mjs",
     "admin/src/components/scene/**",
     "admin/src/pages/LiveRestaurant.jsx",
@@ -1769,6 +1772,7 @@
     "docs/RESTAURANT_SCENE.md"
    ],
    "public": [
+    "api/src/services/sceneSvc.js",
     "shared/nav/scene.js"
    ]
   },
@@ -1886,6 +1890,9 @@
   },
   "till": {
    "paths": [
+    "api/src/services/deviceSeats.js",
+    "api/test/till-device-seats.test.mjs",
+    "pos/src/lib/seat.js",
     "admin/public/installer-192.png",
     "admin/public/installer-512.png",
     "admin/public/installer-apple-touch-icon.png",
@@ -2108,6 +2115,8 @@
     "api/test/till-setup-pages.test.mjs"
    ],
    "public": [
+    "api/src/services/deviceSeats.js",
+    "pos/src/lib/seat.js",
     "admin/src/components/pos/shared.jsx",
     "api/src/services/linkCodes.js",
     "api/src/services/orderFlowSvc.js",

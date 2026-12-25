@@ -168,6 +168,7 @@ test('a mail server that takes the message and hangs up: nobody can tell, over a
   })
   await new Promise(r => server.listen(0, '127.0.0.1', r))
   const send = port => sendEmail({
+    tenantId: null,
     provider: 'smtp', credentials: { host: '127.0.0.1', port, secure: false }, from: { name: 'W', email: 'w@ware.example' },
     to: 'orders@brakes.example', subject: 'x', html: '<p>x</p>', attachments: [],
   }).then(() => null, e => e)

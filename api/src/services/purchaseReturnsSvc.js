@@ -441,7 +441,7 @@ export async function emailReturn(tenantId, id, sentBy, { auto = false, log = nu
       ? `our credit request ${label} from ${escapeHtml(venue.name)}, for your invoice${ret.invoice_number ? ' ' + escapeHtml(ret.invoice_number) : ''} and our order ${poNumberLabel(ret.po_number)}, delivered ${dayText(ret.po_delivery_date)}. Please send a credit note for it`
       : `our return ${label} from ${escapeHtml(venue.name)}: goods from our order ${poNumberLabel(ret.po_number)}, delivered ${dayText(ret.po_delivery_date)}. Please send a credit note for them`
     await sendEmail({
-      ...mail, to, cc: ccOf(data.cc_emails),
+      tenantId, ...mail, to, cc: ccOf(data.cc_emails),
       subject: `${paperTitle(ret)} from ${venue.name}: credit note please`,
       html: `<p>Please find ${about}, quoting ${label}.${mail.replyTo ? ' Reply to this email with any questions.' : ''}</p>${returnHtml(data, { forEmail: true })}`,
       attachments: [{ filename: returnFileName(ret, 'pdf'), contentType: 'application/pdf', content: returnPdf(data) }],
@@ -517,7 +517,7 @@ export async function chaseCredits(tenantId, { supplierId, venueId, ids, by }) {
   try {
     const mail = await mailFrom(tenantId, venue)
     await sendEmail({
-      ...mail, to: supplier.email, cc: ccOf(supplier.cc_emails),
+      tenantId, ...mail, to: supplier.email, cc: ccOf(supplier.cc_emails),
       subject: `Credit notes we are waiting for, ${venue.name}`,
       html: `<div style="font-family:Helvetica,Arial,sans-serif;font-size:14px;color:#111"><p>${rows.length === 1 ? 'We are still waiting for a credit note' : `We are still waiting for ${rows.length} credit notes`} for ${escapeHtml(venue.name)}${company ? ' (' + escapeHtml(company) + ')' : ''}. Please send ${rows.length === 1 ? 'it' : 'them'}, quoting our number${rows.length === 1 ? '' : 's'}.</p>
         <table style="border-collapse:collapse"><tr><th style="${cell}">Our number</th><th style="${cell}">For</th><th style="${cell}">Since</th><th style="${cell};text-align:right">Credit with VAT</th></tr>${table}<tr><td colspan="3" style="${cell}"><strong>Together</strong></td><td style="${cell};text-align:right"><strong>${money(total)}</strong></td></tr></table>

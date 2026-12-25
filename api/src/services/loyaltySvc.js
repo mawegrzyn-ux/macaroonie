@@ -941,7 +941,7 @@ export async function requestSignInCode({ tenantId, brandName, email, log }) {
   if (!parts) return { sent: false }
   const { provider, credentials, from, replyTo } = parts.mail
   renderGuestEmail(parts.built)
-    .then(({ subject, html, text }) => sendEmail({ provider, credentials, from, to: mail, replyTo, subject, html, text }))
+    .then(({ subject, html, text }) => sendEmail({ tenantId, provider, credentials, from, to: mail, replyTo, subject, html, text }))
     .catch(err => log?.warn({ err: err?.message }, 'loyalty code email failed'))
   return { sent: true }
 }
