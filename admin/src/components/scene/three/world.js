@@ -111,7 +111,7 @@ export function makeWorld(canvas, plan) {
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld(true)
     combined.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    const faces = (n, at) => n[0] * (eye[0] - at[0]) + n[1] * (eye[1] - at[1]) > 0
+    const faces = (n, at) => n[0] * (eye[0] - at[0]) + n[1] * (eye[1] - at[1]) + (n[2] ? n[2] * (eye[2] - at[2]) : 0) > 0
     for (const w of room.walls) w.group.visible = faces(w.n, w.mid)
     for (const s of room.slots) s.seen = faces(s.n, s.o)
   }
@@ -123,7 +123,7 @@ export function makeWorld(canvas, plan) {
     /** Which places show a real page, and which tills and kiosks are on. */
     show(live, on) {
       for (const s of room.slots) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
-      for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) ? lit : off
+      for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) || live.has(id) ? lit : off
     },
     turnBy(angle) { want.turn += angle },
     closer(times) { want.near = Math.max(1, Math.min(CLOSEST, want.near * times)) },

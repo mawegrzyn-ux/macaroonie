@@ -62,6 +62,18 @@ export function kioskOf(item) {
   const screen = { wide: wide * 0.872, tall: Math.min(0.59, high * 0.34), drop: 0.02 }
   return { both, wide, high, deep, base: z1, screen, top: z1 + high - screen.drop }
 }
+/**
+ * A till, after the Oracle Workstation 8, seen from its side: each point is
+ * [forward, up] in metres from the middle of its foot, before `scale`. Its
+ * screen lies on the plate from `ridge` down to `front`, `lift` above it.
+ */
+export function tillOf(item) {
+  const tall = item.options?.stand === 'tall'
+  const up = tall ? 0.2 : 0
+  // A little over life size, or it is lost in the picture.
+  return { tall, scale: 1.2, ridge: [-0.07, 0.15 + up], front: [0.15, 0.035 + up], back: [-0.2, 0.006], wide: 0.314, edge: 0.008, lift: 0.0262 }
+}
+
 /** The place of a two sided kiosk's back. Its front keeps the kiosk's own id, so a link stays when a side is added. */
 export const backOf = id => id + ':back'
 
@@ -83,6 +95,20 @@ export function slotsOf(plan) {
       const [n, right] = [f.n, f.right].map(d => d.map(v => v * way))
       const at = [f.mid[0] + right[0] * a1 + n[0] * depth, f.mid[1] + right[1] * a1 + n[1] * depth, hi]
       out.push({ key, item: item.id, wide: a2 - a1, tall: hi - lo, o: at, u: [right[0] * (a2 - a1), right[1] * (a2 - a1), 0], v: [0, 0, lo - hi], n: [n[0], n[1], 0] })
+    }
+    if (item.kind === 'till') {
+      const { scale: s, ridge, front, wide, edge, lift } = tillOf(item)
+      const long = Math.hypot(front[0] - ridge[0], front[1] - ridge[1])
+      const [along, down] = [(front[0] - ridge[0]) / long, (ridge[1] - front[1]) / long]
+      const tall = long - 2 * edge
+      // Its top edge: off the ridge by the frame, and up off the plate.
+      const [ahead, high] = [(ridge[0] + along * edge + down * lift) * s, z1 + (ridge[1] - down * edge + along * lift) * s]
+      const at = [0, 1].map(i => f.mid[i] + f.n[i] * ahead - f.right[i] * wide * s / 2)
+      out.push({
+        key: item.id, item: item.id, wide: wide * s, tall: tall * s, o: [...at, high],
+        u: [f.right[0] * wide * s, f.right[1] * wide * s, 0], v: [f.n[0] * along * tall * s, f.n[1] * along * tall * s, -down * tall * s],
+        n: [f.n[0] * down, f.n[1] * down, along],
+      })
     }
     if (item.kind === 'kiosk') {
       const { both, deep, screen, top } = kioskOf(item)

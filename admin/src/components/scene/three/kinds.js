@@ -7,7 +7,7 @@
 
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { kioskOf, SCREEN_THICK, screenFront } from '@shared/scene/frame.js'
+import { kioskOf, SCREEN_THICK, screenFront, tillOf } from '@shared/scene/frame.js'
 
 const C = {
   steel: 0xc9ced2, steelDark: 0x767d84, black: 0x202026, white: 0xe9e3d8, brass: 0xc08a3e, card: 0xb58a55,
@@ -106,8 +106,7 @@ const KINDS = {
     // A slim platinum slab: on a folded plate with a small screen for the guest,
     // or, with options.stand 'tall', on an upright plate and a base.
     const y = t.z1
-    const s = 1.2 // a little over life size, or it is lost in the picture
-    const tall = t.o.stand === 'tall'
+    const { tall, scale: s, ridge, front, back } = tillOf(t.item)
     /** A plate as wide as `w` between two points of the side view, each [forward, up]. */
     const plate = (w, [z1, y1], [z2, y2], thick, look, x = 0, lift = 0) => {
       const [dz, dy] = [z2 - z1, y2 - y1]
@@ -127,8 +126,6 @@ const KINDS = {
       if (dz < 0) m.rotation.set(-Math.atan2(-dz, -dy), Math.PI, 0, 'YXZ')
       t.faces.push(m)
     }
-    const up = tall ? 0.2 : 0
-    const [ridge, front, back] = [[-0.07, 0.15 + up], [0.15, 0.035 + up], [-0.2, 0.006]]
     if (tall) {
       t.box(0.24 * s, 0.014 * s, 0.26 * s, PLATINUM, 0, y + 0.007 * s, 0, 0.004)
       plate(0.16, [-0.03, 0.014], [-0.03, 0.27], 0.014, PLATINUM)
@@ -141,7 +138,7 @@ const KINDS = {
       face(0.16, a, b, 0.06, -0.021)
     }
     plate(0.33, ridge, front, 0.014, PLATINUM, 0, 0.018)
-    face(0.314, ridge, front, 0, 0.0262)
+    // Its own screen is a slot (slotsOf(), frame.js).
     // The card machine, by the guest.
     t.box(0.08, 0.05, 0.16, BLACK, Math.min(0.36, t.W / 2), y + 0.03, -0.1)
   },

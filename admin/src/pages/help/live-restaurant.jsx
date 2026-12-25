@@ -51,11 +51,29 @@ export function Section() {
         <li>A new floor plan keeps the devices whose places are on it too. The page says how many lose their place before you save.</li>
         <li>You need View on Menu screens to place the menu screens.</li>
       </ul>
+      <H3>Switch a till, kiosk or kitchen screen on here</H3>
+      <P>
+        In a <strong>practice group</strong> you can use the devices in the picture. A practice group is a restaurant group for
+        trying things out: ask Macaroonie to mark one for you. You need Manage on Store tech and a saved floor plan.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Tap a till, a kiosk or a kitchen screen, in the picture or under <strong>Devices you can switch on</strong>, then <strong>Switch it on here</strong>.</li>
+        <li>It opens large and shows a code, as a new device does. Type the code in the box, give it a name and tap <strong>Link it</strong>.</li>
+        <li>It starts. Use it as you would the real one: a till needs a PIN from Till staff and PINs, and a menu to sell from.</li>
+        <li>Close it and it goes on running at its place in the picture. Tap it to use it again.</li>
+      </ol>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>It is a real device of that group. What it sells is in the group&apos;s sales, and its orders go to its kitchen.</li>
+        <li>The two sides of a two sided kiosk are switched on one by one, as two kiosks.</li>
+        <li>It stays linked in this browser. On another computer it shows a new code: type it in and it carries on as the same device.</li>
+        <li><strong>Switch it off</strong> is like pulling its plug. It is still in Store tech, where you can remove it.</li>
+        <li>Menu screens can&apos;t be switched on here yet.</li>
+      </ul>
       <P>
         An older tablet may show a simpler picture, with softer shadows or none. If a browser can&apos;t draw 3D at all, the
         page says so, and the list of screens below still works.
       </P>
-      <InfoBox type="info">Nothing at your venue changes from this page. Taps on a kitchen screen here do nothing.</InfoBox>
+      <InfoBox type="info">Outside a practice group nothing at your venue changes from this page, and taps on a kitchen screen here do nothing.</InfoBox>
     </section>
   )
 }

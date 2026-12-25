@@ -98,9 +98,9 @@ test('a plan that can\'t be drawn says why', () => {
   makeCast(bare, makeWalk(bare)).tick(0.1)
 })
 
-test('the places that take a device are the screens in the picture, and the tills', () => {
+test('the places that take a device are the screens in the picture', () => {
   const places = placesOf(SAMPLE_PLAN)
-  assert.deepEqual(places.filter(p => p.kind !== 'till').map(p => p.place).sort(), slotsOf(SAMPLE_PLAN).map(s => s.key).sort())
+  assert.deepEqual(places.map(p => p.place).sort(), slotsOf(SAMPLE_PLAN).map(s => s.key).sort())
   assert.deepEqual(places.filter(p => p.takes === 'terminal').map(p => p.name), ['Till 1', 'Till 2'])
   assert.equal(places.find(p => p.place === 'menu-screens:2').name, 'Menu screens, 2 of 3 from the left')
 })
