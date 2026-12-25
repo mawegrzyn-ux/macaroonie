@@ -4,7 +4,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **776. The prototype's limits** *(25 Dec 2026)*
 - A venue with more screens than the plan has places has the rest only in the list.
-- Tills and kiosks show their name and whether they are on, not their screens: two tills in one browser share one store (design section 6).
+- Tills and kiosks show whether they are on, not their screens, but for those switched on in the picture (section 8).
 - Table and online orders have no guest. The staff and cooks stand for nobody in particular.
 - Orders are asked for every 3 seconds and boards every 30, with no socket. At most 12 menu screens are drawn. An office with several of these pages open behind one address counts towards the 200 requests a minute.
 - The kitchen link lasts 12 hours; a page left open longer needs a reload.
@@ -26,7 +26,15 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The room is built with a sun and at most 3 lamps, whatever the plan has.
 - Every group is offered the Arena plan, not only the one whose restaurant it is.
 
-**781. Waiting on the owner: devices switched on in the picture, and the store designer** *(25 Dec 2026)*
-- Both are scoped (`docs/RESTAURANT_SCENE.md` sections 8 and 9), not built. To decide: a practice group (recommended) or a practice venue, and which of the two comes first.
+**781. Waiting on the owner: the store designer** *(25 Dec 2026)*
+- Scoped (`docs/RESTAURANT_SCENE.md` section 9), not built.
 - Until the designer is there, a kiosk or its second side is added in the plan's file (`options.sides`).
 - The Arena plan's heights are mostly estimates, and its tables and kiosks stand where they were placed by eye. A venue that saved the first, half plan keeps it until Use the Arena plan is saved again; its links hold.
+
+**782. What switching devices on left** *(25 Dec 2026)*
+- A practice group starts empty: its menus, till staff and PINs, and kitchen set-up are made by hand, and its floor plan opened there. Copying a group's menus, device settings and floor plan into it is the next step of the design (section 8, a).
+- Menu screens can't be switched on: the player (`screen/`) has a store of its own (section 8, d).
+- A kitchen screen linked here has no stations picked: set them in Store tech, Kitchen screens.
+- The link to a device lasts 12 hours. One left on longer goes on working, but shows nothing if its page loads again: switch it off and on.
+- A practice group's emails say they were sent (provider `practice` in the email log). Its report schedules, tasks and platform figures run as any group's (`sim.md` 223).
+- Up to a whole floor of apps can run at once in one browser; how many a tablet takes was not measured.

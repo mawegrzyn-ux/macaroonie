@@ -12,6 +12,7 @@
 // Usage:
 //   const { sendEmail } = await import('./services/emailSvc.js')
 //   await sendEmail({
+//     tenantId,                        // whose email it is; null: the platform's own
 //     provider: 'sendgrid',
 //     credentials: { apiKey: '...' },   // per-venue or from env
 //     from:    { name: 'Wingstop', email: 'noreply@wingstop.com' },
@@ -33,6 +34,7 @@
 
 import { unseal } from './vault.js'
 import { env } from '../config/env.js'
+import { isPractice } from './practice.js'
 
 // ── SendGrid ────────────────────────────────────────────────
 
@@ -318,7 +320,14 @@ const PROVIDERS = {
   smtp:     sendViaSMTP,
 }
 
-export async function sendEmail({ provider = 'sendgrid', credentials, from, to, cc, replyTo, subject, html, text, attachments }) {
+/**
+ * Sends one email. `tenantId` says whose it is (null: the platform's own) and
+ * must be given: a practice group's email is dropped here, answered as sent by
+ * 'practice', so whatever follows a sent email can be tried out there.
+ */
+export async function sendEmail({ tenantId, provider = 'sendgrid', credentials, from, to, cc, replyTo, subject, html, text, attachments }) {
+  if (tenantId === undefined) throw new Error('sendEmail() needs the tenant the email is from (null for the platform\'s own)')
+  if (await isPractice(tenantId)) return { provider: 'practice', providerId: null }
   const fn = PROVIDERS[provider]
   if (!fn) throw new Error(`Unknown email provider: ${provider}`)
   return fn({ credentials, from, to, cc, replyTo, subject, html, text, attachments })

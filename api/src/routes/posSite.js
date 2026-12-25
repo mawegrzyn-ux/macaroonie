@@ -20,7 +20,8 @@
 //                             index.html, sw.js and the manifest never cached)
 //   anything else (GET)       index.html (the app has its own screens)
 //   framing                   helmet's SAMEORIGIN, except the office's previews (a kiosk
-//                             design's, the kitchen bench in look mode): framedPreview()
+//                             design's, the kitchen bench in look mode, a practice group's
+//                             live restaurant): framedPreview()
 
 import fp from 'fastify-plugin'
 import fs from 'node:fs'
@@ -30,6 +31,7 @@ import { platformHostKind, KITCHEN_SUBDOMAIN } from '../services/platformHost.js
 import { env } from '../config/env.js'
 import { receiptPage } from '../services/receiptSvc.js'
 import { androidApp, APK_MIME } from '../services/androidAppSvc.js'
+import { readSeat } from '../services/deviceSeats.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DIST = path.resolve(__dirname, '..', '..', '..', 'pos', 'dist')
@@ -68,14 +70,17 @@ const NO_CACHE = new Set(['/index.html', '/sw.js', '/registerSW.js', '/manifest.
  * designer's preview, with the screens the bench frames in look mode (they
  * carry look=1 too); and one kitchen screen of the live view to watch
  * (?kitchen_live=...&watch=1, the restaurant scene, docs/RESTAURANT_SCENE.md),
- * where no tap changes anything. The plain bench, the live view itself and every device's own page stay unframed.
+ * where no tap changes anything; and a device switched on in the live
+ * restaurant of a practice group (?seat=, services/deviceSeats.js: the token is
+ * checked, and the group). The plain bench, the live view itself and every device's own page stay unframed.
  * A parameter counts only with a value, as App.jsx reads it: an empty one
  * draws the device's own page, which must stay unframed.
  */
-function framedPreview(url) {
+async function framedPreview(url) {
   const q = new URLSearchParams(String(url).split('?')[1] || '')
   const on = k => !!q.get(k)
   return on('kiosk_preview') || (on('kitchen_test') && q.get('look') === '1') || (on('kitchen_live') && q.get('watch') === '1')
+    || (on('seat') && !!await readSeat(q.get('seat')))
 }
 
 function fileFor(urlPath) {
@@ -192,7 +197,7 @@ async function posSite(app) {
     // The app's page (or the note below while there is no build) may be framed
     // by the platform's own hosts for the office's previews (framedPreview()).
     // The app's service worker leaves these pages to the network (pos/vite.config.js).
-    if ((!file || path.extname(file) === '.html') && framedPreview(req.url)) {
+    if ((!file || path.extname(file) === '.html') && await framedPreview(req.url)) {
       reply.raw.removeHeader('x-frame-options')
       reply.removeHeader('x-frame-options')
       const root = env.PUBLIC_ROOT_DOMAIN.toLowerCase()

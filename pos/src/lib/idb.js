@@ -2,7 +2,9 @@
 // unsent events live here so the till works after a reload with the internet
 // down. Falls back to memory when IndexedDB isn't available (private mode).
 
-const DB = 'macaroonie-till'
+import { seated } from './seat.js'
+
+const DB = seated('macaroonie-till')
 const STORE = 'kv'
 let dbPromise = null
 const memory = new Map()

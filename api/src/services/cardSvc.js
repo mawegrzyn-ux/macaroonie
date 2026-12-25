@@ -14,6 +14,7 @@
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { unseal } from './vault.js'
+import { isPractice } from './practice.js'
 import { stripeFor, platformKeys, keyMode, ownNotReadyError } from './stripeConnect.js'
 import { provider, FINAL, CardMachineError, TIMEOUT_MS } from './cardMachines/index.js'
 import { checkTotals } from '../../../shared/pos/pricing.js'
@@ -171,6 +172,7 @@ export async function startSale(device, { check_id = null, payment_id, amount, t
   const tenantId = device.tenant_id
   const reader = await withTenant(tenantId, async tx => {
     const reader = await deviceReader(tx, device)
+    if (reader.provider !== 'test' && await isPractice(tenantId)) throw httpError(422, 'This is a practice group: only the test card machine takes payments here', { code: 'practice' })
     if (device.kind !== 'kiosk') {
       if (!check_id) throw httpError(422, 'Which check is this for?')
       const [c] = await tx`SELECT status, state FROM pos_checks WHERE id = ${check_id} AND tenant_id = ${tenantId} AND venue_id = ${device.venue_id}`

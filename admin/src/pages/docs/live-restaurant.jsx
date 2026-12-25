@@ -14,7 +14,7 @@ export function Section() {
       <H2>Live restaurant</H2>
       <P>
         <Mono>/live-restaurant</Mono> draws a venue in 3D, seen from above, with its real
-        menu boards and kitchen screens in it. It only watches. The design is <Mono>docs/RESTAURANT_SCENE.md</Mono>.
+        menu boards and kitchen screens in it. It only watches, but for the devices switched on in a practice group. The design is <Mono>docs/RESTAURANT_SCENE.md</Mono>.
       </P>
       <H3>Tables (migration 412)</H3>
       <DataTable
@@ -41,6 +41,7 @@ export function Section() {
           ['PUT /api/scene/venues/:venueId/links', 'pos_setup manage', '{ links: [{ place, device_id | screen_id | null }] }. Only the places named change. Each device must be this venue\'s and of the kind the place takes. Menu screens\' places need Screens view.'],
           ['GET /api/scene/venues/:venueId/screens/:id', 'screens view', 'What that menu screen shows (screenConfig(), as the screen itself is told), with the order numbers when a board needs them.'],
           ['POST /api/scene/venues/:venueId/kitchen-link', 'pos_setup view', 'A 12-hour link to the kitchen\'s live view that can never bump, with watch=1.'],
+          ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage, a practice group', '{ place }: a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. 422 in any other group.'],
         ]}
       />
       <H3>Drawing</H3>
@@ -54,11 +55,20 @@ export function Section() {
         It draws at most 30 times a second and only while something moves. A device that takes over 70 ms a frame loses
         sharpness, then shadows (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
       </P>
+      <H3>Devices switched on in the picture (migration 414)</H3>
+      <P>
+        In a practice group (<Mono>tenants.is_practice</Mono>, Docs, Team and platform) <Mono>Seat.jsx</Mono> opens the device&apos;s own app in a frame
+        with <Mono>?seat=</Mono>, a signed token for one venue and place (<Mono>services/deviceSeats.js</Mono>). The app keeps
+        what it stores under the place&apos;s name (<Mono>pos/src/lib/seat.js</Mono>), so several stand in one browser, and sends the token with
+        its code. <Mono>pos_pairings.seat_venue_id</Mono> and <Mono>seat_place</Mono> hold where the code belongs: it links at that venue
+        only, and the device takes its place (<Mono>standAt()</Mono>, <Mono>services/sceneSvc.js</Mono>). The token signs nobody in, and the
+        group&apos;s mark is read again each time it is used.
+      </P>
       <H3>Framing</H3>
       <P>
-        The kitchen app may be framed by the platform&apos;s own addresses only for previews and for
-        {' '}<Mono>?kitchen_live=...&amp;watch=1</Mono> (<Mono>framedPreview()</Mono> in <Mono>posSite.js</Mono>).
-        In that mode <Mono>Live.jsx</Mono> shows one screen, ignores taps and never allows bumping, whatever the link says.
+        The kitchen app may be framed by the platform&apos;s own addresses only for previews, for a
+        device switched on in the picture (a valid <Mono>?seat=</Mono>) and for <Mono>?kitchen_live=...&amp;watch=1</Mono> (<Mono>framedPreview()</Mono> in <Mono>posSite.js</Mono>).
+        With <Mono>watch=1</Mono>, <Mono>Live.jsx</Mono> shows one screen, ignores taps and never allows bumping, whatever the link says.
       </P>
     </section>
   )

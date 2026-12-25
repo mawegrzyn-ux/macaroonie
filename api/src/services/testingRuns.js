@@ -407,7 +407,7 @@ export async function mailAdmins(subject, html, log) {
   let sent = 0
   for (const t of to) {
     try {
-      await sendEmail({ provider, credentials, from: { name: 'Macaroonie testing', email: env.EMAIL_FROM }, to: t, subject, html })
+      await sendEmail({ tenantId: null, provider, credentials, from: { name: 'Macaroonie testing', email: env.EMAIL_FROM }, to: t, subject, html })
       sent++
     } catch (err) { log?.warn?.({ err: err?.message }, 'a testing notice email wasn\'t sent') }
   }

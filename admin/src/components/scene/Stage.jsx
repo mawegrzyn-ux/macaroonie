@@ -5,6 +5,8 @@
 //
 // A canvas stands in front of the real pages and leaves a hole where each
 // screen is, so whatever is in front of a screen hides it, from any side.
+// A device switched on here (Seat.jsx) is laid the same way, and brought to the
+// front of everything, large, to be used: the same frame, only moved.
 // Drag sideways to turn, pinch to come closer; the buttons do the same. Up and
 // down still scrolls the page. It draws only while something moves.
 
@@ -14,24 +16,30 @@ import { IconBtn, Note } from '@/components/kit'
 import { makeWalk } from '@shared/scene/walk.js'
 import { makeCast } from '@shared/scene/people.js'
 import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from './live'
+import { SEAT_WIDE, SeatFrame } from './Seat'
 import { makeWorld } from './three/world.js'
 
 const FRAME_MS = 32
 const REACH = 26 // how far from a screen, in page pixels, a tap still finds it
 const DRAG = 8 // a finger that moved less than this tapped
 const EIGHTH = Math.PI / 4
+// Pages are stacked by how near they are, up to 1000; then the picture, the order numbers, and the device in use.
+const [GLASS, TAGS, FRONT] = [2000, 2001, 2002]
+const EDGE = 12
 
 const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 /** A page laid behind the picture where a screen is: whole and centred, black round it. The picture places it (place() below). */
-function Laid({ slot, w, h, keep, children }) {
+function Laid({ slot, w, h, keep, front = null, children }) {
   const s = Math.min(slot.wide / w, slot.tall / h)
   const [bw, bh] = [slot.wide / s, slot.tall / s]
   const box = useRef(null)
   const { key } = slot
+  // Kept before what is in front is told: put away again, it goes back to its place.
   useLayoutEffect(() => { keep.current(key, box.current, bw, bh); return () => keep.current(key, null) }, [keep, key, bw, bh])
+  useLayoutEffect(() => { keep.front(key, front) }, [keep, key, bw, bh, front])
   return (
-    <div aria-hidden ref={box} style={{ position: 'absolute', left: 0, top: 0, width: bw, height: bh, transformOrigin: '0 0', background: '#000', pointerEvents: 'none', visibility: 'hidden' }}>
+    <div aria-hidden={!front} ref={box} style={{ position: 'absolute', left: 0, top: 0, width: bw, height: bh, transformOrigin: '0 0', background: '#000', pointerEvents: 'none', visibility: 'hidden' }}>
       <div style={{ position: 'absolute', left: 0, top: 0, width: bw, height: bh, transformOrigin: '0 0' }}>
         <div style={{ position: 'absolute', left: (bw - w) / 2, top: (bh - h) / 2, width: w, height: h }}>{children}</div>
       </div>
@@ -47,7 +55,7 @@ function LaidBoard({ data, ...at }) {
 
 const middle = s => s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2)
 
-export default function Stage({ plan, orders, shown, on, kitchenLink, look, onPick }) {
+export default function Stage({ plan, orders, shown, on, kitchenLink, look, using, onPick }) {
   const host = useRef(null)
   const glass = useRef(null)
   const tags = useRef(null)
@@ -95,6 +103,13 @@ export default function Stage({ plan, orders, shown, on, kitchenLink, look, onPi
       for (const s of w.slots) {
         const page = pages.current.get(s.key)
         if (!page) continue
+        if (page.front) {
+          const { left, top, size } = page.front
+          page.size = size
+          Object.assign(page.el.style, { visibility: 'visible', zIndex: String(FRONT), width: page.w * size + 'px', height: page.h * size + 'px', transform: `translate(${left}px, ${top}px)` })
+          page.el.firstChild.style.transform = `scale(${size})`
+          continue
+        }
         page.el.style.visibility = s.seen ? 'visible' : 'hidden'
         if (!s.seen) continue
         // Drawn at about the size it is seen, in steps: a big page squeezed into a small screen turns grainy.
@@ -172,7 +187,7 @@ export default function Stage({ plan, orders, shown, on, kitchenLink, look, onPi
 
   useEffect(() => { if (size?.w && world.current) world.current.start(size.w, size.h) }, [size, slots])
   useEffect(() => {
-    const live = new Set(Object.keys(shown).filter(k => (shown[k].kitchen ? kitchenLink : shown[k].board)))
+    const live = new Set(Object.keys(shown).filter(k => (shown[k].seat || (shown[k].kitchen ? kitchenLink : shown[k].board))))
     world.current?.show(live, on)
     wake.current()
   }, [shown, on, kitchenLink, slots])
@@ -183,6 +198,21 @@ export default function Stage({ plan, orders, shown, on, kitchenLink, look, onPi
     else pages.current.delete(key)
     wake.current()
   })
+  keep.front = (key, front) => {
+    const page = pages.current.get(key)
+    if (page) page.front = front
+    wake.current()
+  }
+  // The device in use, as large as the picture takes under the page's own card, or beside it.
+  const front = useMemo(() => {
+    const slot = using && size && slots.find(s => s.key === using.place)
+    const takes = slot && shown[using.place]?.seat && shown[using.place].takes
+    if (!takes) return null
+    const [w, h] = [SEAT_WIDE[takes], SEAT_WIDE[takes] * slot.tall / slot.wide]
+    const [wide, tall] = [size.w - using.beside, size.h - using.above]
+    const fit = Math.min((wide - 2 * EDGE) / w, (tall - 2 * EDGE) / h)
+    return { left: Math.round((wide - w * fit) / 2), top: using.above + EDGE, size: fit }
+  }, [using, size, slots, shown])
   const turn = by => { world.current?.turnBy(by); wake.current() }
   const closer = by => { world.current?.closer(by); wake.current() }
 
@@ -245,18 +275,23 @@ export default function Stage({ plan, orders, shown, on, kitchenLink, look, onPi
     <div>
       <div ref={host} className="own-look scene-stage" data-testid="scene-stage" style={{ height: failed ? 440 : size?.h || 440 }}>
         {failed && <Note testid="scene-no-3d" className="absolute left-3 bottom-3 z-[5]">This browser can&apos;t draw the restaurant in 3D. Its screens are in the list below.</Note>}
-        <div style={{ position: 'absolute', inset: 0, zIndex: 0 }}>
+        <div style={{ position: 'absolute', inset: 0 }}>
           {slots.map(slot => {
             const there = shown[slot.key]
             if (!there) return null
+            if (there.seat) {
+              const [w, h] = [SEAT_WIDE[there.takes], SEAT_WIDE[there.takes] * slot.tall / slot.wide]
+              const mine = using?.place === slot.key ? front : null
+              return <Laid key={slot.key} slot={slot} keep={keep} w={w} h={h} front={mine}><SeatFrame url={there.seat} name={there.name} w={w} h={h} front={!!mine} /></Laid>
+            }
             if (there.kitchen) return kitchenLink ? <Laid key={slot.key} slot={slot} keep={keep} {...KITCHEN_SIZE}><KitchenScreen link={kitchenLink} id={there.id} name={there.name} /></Laid> : null
             return there.board ? <LaidBoard key={slot.key} slot={slot} keep={keep} data={there.board} /> : null
           })}
         </div>
         <div ref={glass} data-testid="scene-picture" role="img" aria-label="The restaurant seen from above, with its screens and the people in it. Every screen is also in the list below."
           onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up}
-          style={{ position: 'absolute', inset: 0, zIndex: 1, touchAction: 'pan-y', cursor: 'grab' }} />
-        <div ref={tags} aria-hidden style={{ position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none' }} />
+          style={{ position: 'absolute', inset: 0, zIndex: GLASS, touchAction: 'pan-y', cursor: 'grab' }} />
+        <div ref={tags} aria-hidden style={{ position: 'absolute', inset: 0, zIndex: TAGS, pointerEvents: 'none', background: front ? 'rgba(0, 0, 0, .55)' : undefined }} />
         <style>{`
           .scene-stage { position: relative; background: #15131a; border-radius: 14px; overflow: hidden; isolation: isolate; }
           .scene-ticket { position: absolute; left: 0; top: 0; background: #fffaf0; color: #23242f; font: 800 14px/1 ui-sans-serif, system-ui, sans-serif; padding: 5px 8px;
@@ -264,7 +299,7 @@ export default function Stage({ plan, orders, shown, on, kitchenLink, look, onPi
           .scene-ticket[data-ready="yes"] { background: #7ddb9a; }
         `}</style>
       </div>
-      {!failed && (
+      {!failed && !front && (
         <div className="absolute left-3 bottom-3 z-[5] flex gap-1 rounded-xl border bg-background shadow-lg p-1" role="group" aria-label="Move the view" data-testid="scene-view">
           <IconBtn icon={RotateCw} label="Turn left" onClick={() => turn(-EIGHTH)} />
           <IconBtn icon={RotateCcw} label="Turn right" onClick={() => turn(EIGHTH)} />

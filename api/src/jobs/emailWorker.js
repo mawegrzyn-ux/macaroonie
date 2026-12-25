@@ -149,7 +149,7 @@ export async function processEmailJob(job) {
 
   let result
   try {
-    result = await sendEmail({ provider, credentials, from, to: recipientEmail, replyTo, subject, html, text })
+    result = await sendEmail({ tenantId, provider, credentials, from, to: recipientEmail, replyTo, subject, html, text })
   } catch (err) {
     // Log failure + rethrow so BullMQ retries
     await logEmail(tenantId, bookingId, type, recipientEmail, subject, provider, null, 'failed', err.message)

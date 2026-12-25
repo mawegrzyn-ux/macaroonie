@@ -1,6 +1,6 @@
 # The live restaurant (3D scene)
 
-Covers: `/live-restaurant`, a venue in 3D, seen from above, with its real menu boards and kitchen screens on the walls and a guest for each counter order. The floor plan is saved for the venue and each device linked to its place (step 1, 25 Dec 2026). It only watches. The design, and what the rest would be, is `docs/RESTAURANT_SCENE.md`.
+Covers: `/live-restaurant`, a venue in 3D, seen from above, with its real menu boards and kitchen screens on the walls and a guest for each counter order. The floor plan is saved for the venue and each device linked to its place (step 1, 25 Dec 2026). It only watches, but in a practice group its tills, kiosks and kitchen screens can be switched on and used. The design, and what the rest would be, is `docs/RESTAURANT_SCENE.md`.
 
 Key files and mistakes to avoid for this area: read it before changing code here. What shipped and when is in `docs/claude/history/scene.md`, what is left in `docs/claude/outstanding/scene.md`.
 
@@ -13,6 +13,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - `api/src/routes/scene.js`: `/plan` (GET, PUT, DELETE) and `/links` (PUT, only the places named change); `/api/scene/venues/:venueId` (devices, screens, orders without names or dishes), `/screens/:id` (`screenConfig()`, what the screen itself is told), `/kitchen-link` (a live view link with no bumping, and `&watch=1`).
 - `admin/src/pages/LiveRestaurant.jsx`, `admin/src/components/scene/Stage.jsx` (the picture's layers, the loop, fingers and taps), `live.jsx` (`Board`, `KitchenScreen`), `Setup.jsx` (`DraftPlan`, `FloorPlan`, `PlaceLinks`, for Store tech at Manage). The menu record is `shared/nav/scene.js`.
 - The kitchen side is `&watch=1` in `pos/src/kitchen/Live.jsx` and `framedPreview()` in `api/src/routes/posSite.js` (the kitchen area's).
+
+- Devices switched on in the picture (section 8 of the design, migration 414): `admin/src/components/scene/Seat.jsx` (`useSeats()`: the places on in this browser and their addresses; `SeatFrame`, `LinkCode`), `POST /venues/:venueId/seat`, `api/src/services/deviceSeats.js` (`makeSeat()`, `readSeat()`: the token, the till area's), `api/src/services/sceneSvc.js` (`standAt()`: a device linked with a seat's code takes its place), `pos/src/lib/seat.js` (each place's own storage in the app). Only in a practice group (`api/src/services/practice.js`, core). `tillOf()` in `frame.js` is the till's shape for its slot and its drawing.
 
 ## Mistakes to avoid
 
@@ -33,3 +35,6 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - In a headless browser three.js needs `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`, and draws about 3 frames a second there: after 20 slow ones the picture drops its shadows. To see it whole, hand `requestAnimationFrame` a clock of 33 ms a frame.
 - **A wall between two rooms is cut to 1.1 m** (`CUT`, `wallOf()` in `room.js`: a room on both sides, not the same one), or it would hide the room behind it from every side. What hangs flat on a wall (`ON_WALLS`, with `solid: false`) belongs to it: gone while the wall is, and never drawn on a cut one.
 - **The staff-only parts of the Arena stay out of its plan** (the staff passage, inside the cold rooms, the upper floor): the repository is public. The owner's yes is needed to add any.
+- **A switched on device's frame is never drawn twice, moved in the page or given a new address**: each starts the device again, and two of one place would share a store. `Laid` keeps it where it is and `Stage` moves it by style (`page.front`); its address is asked for once (`staleTime: Infinity`, no refetch).
+- **The pages, the picture and the device in use are stacked in one context** (`GLASS`, `TAGS`, `FRONT` in `Stage.jsx`): a wrapper with a `z-index` of its own round the pages would keep the device in use behind the picture.
+- **A seat is offered, framed and given a code only in a practice group**, and each asks `isPractice()` again. A real group must never get one: what such a till sells is real.

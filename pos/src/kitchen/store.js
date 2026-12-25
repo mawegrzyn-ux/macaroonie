@@ -37,6 +37,7 @@ import {
 import { ulid } from '@shared/pos/ids.js'
 import { createDeviceLink, TRY_TIMEOUT_MS } from '@shared/pos/deviceLink.js'
 import * as idb from '../lib/idb.js'
+import { kept } from '../lib/seat.js'
 import { createTransport, OfflineError } from '../lib/transport.js'
 import { startDevicePrinting, hasOwnPrinter } from '../lib/devicePrint.js'
 import { moveDevice, tellDisconnect, setMovedTo } from '../lib/appHost.js'
@@ -55,7 +56,7 @@ const keep = {
   set: (k, v) => (bench ? Promise.resolve() : idb.set(k, v)),
   del: k => (bench ? Promise.resolve() : idb.del(k)),
 }
-const prefsStore = () => (bench ? sessionStorage : localStorage)
+const prefsStore = () => (bench ? sessionStorage : kept)
 
 let state = {
   phase: 'loading',       // 'loading' | 'ready'

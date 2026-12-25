@@ -5,6 +5,7 @@
 // offline spell loses none) and sent every minute, and when the till is put
 // away, to POST /pos-api/till-taps; what was sent comes off the queue. Only
 // counts: nothing about the order, never the time of a tap.
+import { kept } from './seat.js'
 import { TAP_ZONES, TAP_BATCH_MAX, tapCell, addTaps, takeTaps } from '@shared/pos/tillTaps.js'
 
 const STORE_KEY = 'maca_till_taps'
@@ -18,12 +19,12 @@ let sending = false
 let started = null
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {} } catch { return {} }
+  try { return JSON.parse(kept.getItem(STORE_KEY) || '{}') || {} } catch { return {} }
 }
 function save() {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(queue)) } catch { /* private mode or full */ }
+    try { kept.setItem(STORE_KEY, JSON.stringify(queue)) } catch { /* private mode or full */ }
   }, 1500)
 }
 const localDay = () => {

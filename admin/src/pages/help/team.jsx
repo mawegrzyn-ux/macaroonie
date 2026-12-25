@@ -155,6 +155,13 @@ export function Section() {
         and paste its id. To shut a group out, open it, set Switched on to Off and save: it asks first, and
         nothing is deleted.
       </InfoBox>
+      <H3>Practice groups</H3>
+      <P>
+        Tick <strong>For practice only</strong> when you add a restaurant group, or on the group itself, to make it a place
+        to try things out. It sends no emails and takes no real card payments, and its tills, kiosks and kitchen screens can be switched
+        on in its <strong>Live restaurant</strong>. Never tick it for a restaurant that is open: its guests would get no emails.
+      </P>
+
     </section>
   )
 }

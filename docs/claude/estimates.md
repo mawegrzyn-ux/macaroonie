@@ -706,4 +706,10 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| The Workstation 8 till, the K27 Lite kiosk with one side or two; devices switched on in the picture and the store designer scoped; the other half of the Arena plan | none made: styling asked for in the chat | about 35 min (22:10 to 22:50, less the wait for the site) | | | 15 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The kiosk was drawn twice: once from its size alone, then from the maker's photo once the owner allowed the site |
+| The Workstation 8 till, the K27 Lite kiosk with one side or two; devices switched on in the picture and the store designer scoped; the other half of the Arena plan | none made: styling asked for in the chat | about 35 min (22:10 to 22:50, less the wait for the site) | 21 min (PR #750 opened 22:37:03, CI green 22:55:56, merged 22:57:38) | **56 min** | 15 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The kiosk was drawn twice: once from its size alone, then from the maker's photo once the owner allowed the site |
+
+### Devices switched on in the picture (25 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Practice groups, a store for each device in one browser, and a till, kiosk or kitchen screen switched on, linked and used in the picture (`docs/RESTAURANT_SCENE.md` 8, a in part, b, c) | none made before starting | 30 min (22:40 to 23:10) | | | 62 files, migration 414 | claude-opus-5-6 / not shown by the session | no spec round, no review round | Steps a to c in one branch: none is of use without the others |

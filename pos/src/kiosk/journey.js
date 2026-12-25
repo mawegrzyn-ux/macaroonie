@@ -29,6 +29,7 @@
 // and scrolling boxes are put where they were. Touches are drawn by the
 // player over the frame.
 
+import { kept } from '../lib/seat.js'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ulid } from '@shared/pos/ids.js'
 import { diffView, screenFacts } from '@shared/kioskJourney.js'
@@ -426,9 +427,9 @@ function onResize() {
 // ── Kept on the device, sent when it can be ──────────────────────
 
 const store = {
-  get(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback } catch { return fallback } },
-  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true } catch { return false } },
-  del(key) { try { localStorage.removeItem(key) } catch { /* ignore */ } },
+  get(key, fallback) { try { const v = kept.getItem(key); return v ? JSON.parse(v) : fallback } catch { return fallback } },
+  set(key, value) { try { kept.setItem(key, JSON.stringify(value)); return true } catch { return false } },
+  del(key) { try { kept.removeItem(key) } catch { /* ignore */ } },
 }
 
 function saveSoon() {

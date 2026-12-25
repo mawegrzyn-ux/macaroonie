@@ -101,6 +101,7 @@ import {
 import { deviceOrigin } from '../services/platformHost.js'
 import { hubRelease, installScript, hubSetupPage } from '../services/hubRelease.js'
 import { LINK_MINUTES, newLinkCode, linkCodeHash, linkCodeTaken, linkUrl } from '../services/linkCodes.js'
+import { readSeat } from '../services/deviceSeats.js'
 import { dayFigures } from '../../../shared/pos/reports.js'
 import { permissionProblem } from '../../../shared/pos/permissions.js'
 import { withoutVoucherCode, voidProblem } from '../../../shared/pos/checks.js'
@@ -445,7 +446,11 @@ export default async function posApiRoutes(app) {
   // Limits are per address, and a venue's devices share one: room for a
   // dozen being set up at once, each polling every 4 s.
   app.post('/pairings', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async req => {
-    const body = z.object({ app: z.enum(CODE_APPS).optional(), device: LinkDeviceInfo.optional() }).parse(req.body || {})
+    const body = z.object({ app: z.enum(CODE_APPS).optional(), device: LinkDeviceInfo.optional(), seat: z.string().max(1400).optional() }).parse(req.body || {})
+    // Switched on in the live restaurant's picture: the code is for that place (services/deviceSeats.js).
+    const seat = body.seat ? await readSeat(body.seat) : null
+    if (body.seat && !seat) throw httpError(401, 'This device has been open too long: switch it off and on again in the live restaurant')
+    if (seat && body.app && body.app !== seat.app) throw httpError(422, 'Another kind of device stands here')
     const secret = newDeviceSecret()
     await systemSql`DELETE FROM pos_pairings WHERE expires_at < now() - interval '1 day'`
     for (let i = 0; i < 6; i++) {
@@ -453,9 +458,9 @@ export default async function posApiRoutes(app) {
       const hash = linkCodeHash(code)
       if (await linkCodeTaken(systemSql, hash)) continue
       const [row] = await systemSql`
-        INSERT INTO pos_pairings (code_hash, secret_hash, app, device_info, expires_at)
-        VALUES (${hash}, ${sha256(secret)}, ${body.app ?? null}, ${systemSql.json(body.device || {})},
-                now() + make_interval(mins => ${LINK_MINUTES}))
+        INSERT INTO pos_pairings (code_hash, secret_hash, app, device_info, expires_at, seat_venue_id, seat_place)
+        VALUES (${hash}, ${sha256(secret)}, ${body.app ?? seat?.app ?? null}, ${systemSql.json(body.device || {})},
+                now() + make_interval(mins => ${LINK_MINUTES}), ${seat?.venueId ?? null}, ${seat?.place ?? null})
         ON CONFLICT (code_hash) DO NOTHING
         RETURNING id, expires_at`
       if (row) return { id: row.id, code, secret, expires_at: row.expires_at, link_url: linkUrl(code) }

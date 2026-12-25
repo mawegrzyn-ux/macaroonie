@@ -90,7 +90,7 @@ async function mailParts(tx, tenantId, venueId, checkState, token) {
     fields: fieldsFor({ venue, receiptLink: receiptUrl(token) }),
     details: detailsFor({ ops }),
   })
-  return { email, settings: settings || null, venue: venue || null }
+  return { tenantId, email, settings: settings || null, venue: venue || null }
 }
 
 /**
@@ -101,7 +101,7 @@ async function mailParts(tx, tenantId, venueId, checkState, token) {
 async function sendMail(parts, to) {
   const { subject, html, text } = await renderGuestEmail(parts.email)
   const { provider, credentials, from, replyTo } = mailFrom(parts.settings, parts.venue?.name)
-  await sendEmail({ provider, credentials, from, to, replyTo, subject, html, text })
+  await sendEmail({ tenantId: parts.tenantId, provider, credentials, from, to, replyTo, subject, html, text })
 }
 
 /**

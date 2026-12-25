@@ -141,10 +141,15 @@ with Store tech at View (Manage to change it), until the owner says otherwise. *
 step 3:** whether an existing test venue
 becomes the practice venue or each group gets one of its own.
 
-## 8. Switching devices on in the picture (scope, not built)
+## 8. Switching devices on in the picture
 
 The owner's ask (25 Dec 2026): pick a device in the picture, say what it is, have it load its screen
 with a code as a real one does, and type that code into the office to link it.
+
+**Built 25 Dec 2026** (migration 414), for tills, kiosks and kitchen screens, in a practice group: the owner's
+"Go live, then devices". Left: copying a group's menus and floor plan into the practice group, and menu
+screens (outstanding 782). One thing differs from the scope below: the code is typed in beside the device, in the picture, as
+leaving the page for Store tech would switch the device off.
 
 **How it goes for the person**
 

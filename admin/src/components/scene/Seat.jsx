@@ -1,0 +1,87 @@
+// A till, kiosk or kitchen screen switched on in the picture (docs/RESTAURANT_SCENE.md
+// 8), in a practice group: the device's own app in a frame, at its place, with
+// a store of its own (pos/src/lib/seat.js). It is a real device: it shows a
+// code, the code is typed in here, and from then on it sells and bumps as one.
+// The frame stays in the page while the device is on, laid on its screen or
+// brought to the front (Stage.jsx): moved or drawn again it would start afresh.
+
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { Power } from 'lucide-react'
+import { useApi } from '@/lib/api'
+import { Btn, ErrorNote, Field, inputCls } from '@/components/kit'
+
+/** How wide each app's page is; as tall as its screen in the picture makes it. */
+export const SEAT_WIDE = { terminal: 1180, kiosk: 1080, kds: 1280 }
+
+const keyOf = venueId => 'maca_scene_on_' + venueId
+function readOn(venueId) {
+  try { const v = JSON.parse(localStorage.getItem(keyOf(venueId)) || '[]'); return Array.isArray(v) ? v.filter(p => typeof p === 'string') : [] } catch { return [] }
+}
+
+/**
+ * The places switched on in this browser: { urls: { place: address }, error,
+ * turnOn(place), turnOff(place) }. `can` false: none, and what was on waits.
+ */
+export function useSeats(venueId, places, can) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [on, setOn] = useState(() => readOn(venueId))
+  useEffect(() => { try { localStorage.setItem(keyOf(venueId), JSON.stringify(on)) } catch { /* private mode: until the page closes */ } }, [venueId, on])
+  const here = can ? on.filter(p => places.some(x => x.place === p && x.takes !== 'screen')) : []
+  const key = place => ['scene-seat', venueId, place]
+  const { urls, error } = useQueries({
+    queries: here.map(place => ({
+      queryKey: key(place), queryFn: () => api.post(`/scene/venues/${venueId}/seat`, { place }),
+      // Another address would start the device again: only when it is switched on.
+      staleTime: Infinity, gcTime: 0, retry: 1, refetchOnWindowFocus: false, refetchOnReconnect: false,
+    })),
+    combine: list => ({ urls: Object.fromEntries(list.flatMap((q, i) => (q.data ? [[here[i], q.data.url]] : []))), error: list.find(q => q.error)?.error || null }),
+  })
+  const text = JSON.stringify(urls)
+  return {
+    urls: useMemo(() => JSON.parse(text), [text]), error,
+    turnOn: place => setOn(l => (l.includes(place) ? l : [...l, place])),
+    turnOff: place => { setOn(l => l.filter(p => p !== place)); qc.removeQueries({ queryKey: key(place) }) },
+  }
+}
+
+export function SeatFrame({ url, name, w, h, front }) {
+  return <iframe title={name} src={url} tabIndex={front ? 0 : -1} allow="autoplay" data-testid="scene-seat"
+    style={{ width: w, height: h, border: 0, display: 'block', background: '#000', pointerEvents: front ? 'auto' : 'none' }} />
+}
+
+const WORD = { terminal: 'till', kiosk: 'kiosk', kds: 'kitchen screen' }
+
+// A device linked before starts by itself: its code is asked for only when it hasn't.
+const START_MS = 8_000
+
+/** Links the code the device shows: a new device, or the one that stood here before. */
+export function LinkCode({ venueId, place, device }) {
+  const [waiting, setWaiting] = useState(!!device)
+  useEffect(() => { const t = setTimeout(() => setWaiting(false), START_MS); return () => clearTimeout(t) }, [])
+  const api = useApi()
+  const qc = useQueryClient()
+  const [code, setCode] = useState('')
+  const [name, setName] = useState(place.name)
+  const link = useMutation({
+    mutationFn: () => api.post(`/pos/venues/${venueId}/link`, { code: code.trim(), ...(device ? { device_id: device.id } : { name: name.trim() }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['scene', venueId] }),
+  })
+  const ready = code.trim().length >= 4 && (device || name.trim())
+  if (waiting) return <p className="px-4 pb-4 text-sm text-muted-foreground">Starting...</p>
+  return (
+    <form className="px-4 pb-4 space-y-3" onSubmit={e => { e.preventDefault(); if (ready && !link.isPending) link.mutate() }} data-testid="scene-link">
+      <p className="text-sm">{device ? `Link it as ${device.name} again: type the code it shows.` : `Type the code this ${WORD[place.takes]} shows to link it.`}</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Code"><input value={code} onChange={e => setCode(e.target.value.toUpperCase())} maxLength={20} autoComplete="off" autoCapitalize="characters" spellCheck={false} className={inputCls + ' w-32 font-mono'} /></Field>
+        {!device && <Field label="Name"><input value={name} onChange={e => setName(e.target.value)} maxLength={60} className={inputCls + ' w-44'} /></Field>}
+        <Btn kind="main" type="submit" busy={link.isPending} disabled={!ready}>Link it</Btn>
+      </div>
+      <ErrorNote error={link.error} />
+    </form>
+  )
+}
+
+export const SwitchOff = ({ onClick }) => <Btn onClick={onClick}><Power className="w-4 h-4" /> Switch it off</Btn>
+export const SwitchOn = ({ onClick }) => <div className="px-4 pb-4"><Btn kind="main" onClick={onClick}><Power className="w-4 h-4" /> Switch it on here</Btn></div>

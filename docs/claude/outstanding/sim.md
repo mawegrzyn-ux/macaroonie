@@ -13,6 +13,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **223. A simulated-tenant flag** *(the Deployed wave; core first, then each area that sends or counts. Relabelled in S2: was S2; deferred by v3, D-g)*
 - Every run makes a tenant that background jobs, platform alerts and platform figures treat as real. `tenants.is_simulated`, set only by a platform admin, checked by emails, notices and pushes, platform alerts and figures, report schedules and Pepper usage (open question Q3: hidden or labelled on platform pages).
+- Part built (25 Dec 2026, migration 414): `tenants.is_practice` stops emails, report web posts and real card payments (`api/src/services/practice.js`). Left: report schedules, platform alerts and figures, Pepper usage. Use the same mark, not a second one.
 
 **224. Headless tokens** *(the Deployed wave; core. Relabelled in S2: was S2; deferred by v3, D-g)*
 - The simulator signs in with the test-mode bearer (`test:<sub>`) and a `platform_admins` row written with psql by `sim/scripts/local-api.sh`, and acts as owner through platform admin. A machine sign-in for deployed non-production environments, limited to simulated tenants, replaces all three; until then the simulator runs only on a local API. Open question Q1 is answered (design section 6, review round): no route S1 calls treats a platform admin differently from an owner apart from the tenant create, which needs one; the auth middleware lets a platform admin past a module turned off for the tenant, and S1's new tenants have none turned off.

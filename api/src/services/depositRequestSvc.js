@@ -270,7 +270,7 @@ export async function sendRequestEmail(tenantId, requestId, link) {
   let result = null
   let error = null
   try {
-    result = await sendEmail({ provider, credentials, from, to: data.booking.guest_email, replyTo, subject, html, text })
+    result = await sendEmail({ tenantId, provider, credentials, from, to: data.booking.guest_email, replyTo, subject, html, text })
   } catch (err) {
     error = err
   }

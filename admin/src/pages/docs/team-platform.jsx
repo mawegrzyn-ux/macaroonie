@@ -83,8 +83,8 @@ export function Section() {
           ['GET',   '/api/me',                                'Current user + list of available tenants (drives org switcher)'],
           ['GET',   '/api/platform/tenants',                  'List all tenants (active + inactive)'],
           ['GET',   '/api/platform/tenants/stats',            'Aggregate counts (tenants, venues, users, plans)'],
-          ['POST',  '/api/platform/tenants',                  'Create a tenant'],
-          ['PATCH', '/api/platform/tenants/:id',              'Update name/slug/plan/auth0_org_id/is_active/ordering_fee_percent'],
+          ['POST',  '/api/platform/tenants',                  'Create a tenant. is_practice: true makes it a practice group (below).'],
+          ['PATCH', '/api/platform/tenants/:id',              'Update name/slug/plan/auth0_org_id/is_active/ordering_fee_percent/is_practice'],
           ['PUT',   '/api/platform/tenants/:id/stripe-mode',  '{ mode: connect | own } (migration 332): how the group takes card payments, Stripe Connect or its own Stripe account (setStripeMode() in services/stripeConnect.js; back to connect clears its own keys and removes their webhook endpoint). Answers stripeView(), hints only.'],
         ]}
       />
@@ -196,6 +196,14 @@ export function Section() {
         database doesn&apos;t answer (a timeout, a lost connection) or the link fails, the request is
         a 503 (try again), never 401 and never a role taken from the token (Authentication, The
         token check).
+      </P>
+      <H3>Practice groups (migration 414)</H3>
+      <P>
+        <Mono>tenants.is_practice</Mono> marks a group for trying things out. <Mono>isPractice(tenantId)</Mono> in{' '}
+        <Mono>services/practice.js</Mono> is asked at every way out: <Mono>sendEmail()</Mono> drops the email and answers
+        provider <Mono>practice</Mono> (it refuses a call that doesn&apos;t say whose email it is), a report isn&apos;t posted
+        to its web address, <Mono>stripeFor()</Mono> is ready with test keys only, and <Mono>startSale()</Mono> takes the
+        test card machine only. Devices can be switched on in the live restaurant&apos;s picture there (Docs, Live restaurant).
       </P>
     </section>
   )

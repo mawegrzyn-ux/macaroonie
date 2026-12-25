@@ -926,7 +926,7 @@ export async function sendPoEmail(tenantId, poId) {
   const intro = `<p>${amended ? 'Please note our amended order' : 'Please find our order'} ${poNumberLabel(po.number)} for delivery on <strong>${fmtDate(po.delivery_date)}${slotText(po) ? ', ' + escapeHtml(slotText(po)) : ''}</strong> to ${escapeHtml(venue.name)}.${amended ? ' It replaces the copy we sent earlier.' : ''}${splitNote(po, ' ')}${replyTo ? ` Reply to this email with any questions.` : ''}</p>`
   const html = `${intro}${poHtml(data, { forEmail: true })}`
   const subject = `${amended ? 'Amended order' : 'Order'} ${poNumberLabel(po.number)} from ${venue.name} for ${fmtDate(po.delivery_date)}`
-  await sendEmail({ provider, credentials, from, to: po.supplier_email, cc, replyTo, subject, html, attachments })
+  await sendEmail({ tenantId, provider, credentials, from, to: po.supplier_email, cc, replyTo, subject, html, attachments })
   return { to: po.supplier_email, details: sentDetails(data) }
 }
 
