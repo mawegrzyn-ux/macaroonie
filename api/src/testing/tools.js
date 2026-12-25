@@ -46,7 +46,7 @@ export const GITHUB_SITE = 'https://github.com'
 export const TOOL_DEFS = [
   {
     id: 'ci', name: 'CI', suite: 'database', timeoutMin: 40, mail: 'change', result: 'tests', resultJobs: ['api-tests', 'shared-tests', 'areas'],
-    about: 'Every pull request and every push to main: migrations on an empty database, the API tests in four parts and the cross-tenant sweep, the area checks, the unit tests and the deploy\'s builds.',
+    about: 'Every pull request, and every week on main: migrations on an empty database, the API tests in four parts and the cross-tenant sweep, the area checks, the unit tests and the deploy\'s builds. A pull request that changes only notes runs the quick ones, and a newer version of one stops the older version\'s run.',
   },
   {
     id: 'builds', name: 'The deploy\'s builds', suite: 'deploy-builds', job: true, timeoutMin: 40, mail: 'change',

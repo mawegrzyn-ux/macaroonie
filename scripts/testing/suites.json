@@ -75,6 +75,7 @@
       "globs": ["api/test/*.test.mjs"],
       "parts": {
         "total": 4, "alone": ["api/test/tenant-sweep.test.mjs"],
+        "notes": ["api/test/areas-and-jobs.test.mjs", "api/test/platform-site.test.mjs"],
         "slow": {
           "api/test/pepper-eval.test.mjs": 115,
           "api/test/reports-build.test.mjs": 144,
@@ -103,7 +104,7 @@
       "command": "cd api && eval \"$(../scripts/test-env.sh <name>)\" && npm test",
       "needs": ["postgres-redis"],
       "wipes": { "database": "A database of its own: in CI a Postgres container made for the job (macaroonie_test); by hand macaroonie_test_<name>, made by scripts/test-env.sh. Never live." },
-      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "api-tests", "step": "Tests", "trigger": "Every pull request, and every week on main, in four parts and the cross-tenant sweep" },
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "api-tests", "step": "Tests", "trigger": "Every pull request, and every week on main, in four parts and the cross-tenant sweep (a change to notes only runs the few that read them)" },
       "docs": ".claude/skills/macaroonie-test-db/SKILL.md"
     },
     {
@@ -177,7 +178,7 @@
       "command": "part of ci.yml",
       "needs": ["postgres-redis"],
       "wipes": { "database": "The job's own Postgres container (macaroonie)" },
-      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "database", "trigger": "Every pull request, and every week on main" },
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "database", "trigger": "Every pull request that changes more than notes, and every week on main" },
       "checks": [
         { "name": "Every migration on an empty database", "match": "name: Migrate an empty database" },
         { "name": "Migrating again does nothing", "match": "name: Migrate again (nothing to do)" },
@@ -189,7 +190,7 @@
       "id": "deploy-builds", "name": "The deploy's builds", "group": "pipeline", "kind": "steps",
       "command": "part of ci.yml (cd admin && npm run build, then cd pos && npm run build)",
       "needs": [], "wipes": null,
-      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "builds", "trigger": "Every pull request, and every week on main" },
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "builds", "trigger": "Every pull request that changes more than notes, and every week on main" },
       "checks": [
         { "name": "The office and the kiosk designer demo build", "match": "name: The office and the kiosk designer demo" },
         { "name": "The office's main bundle is under 6 MiB", "match": "name: The office's main bundle under 6 MiB" },
