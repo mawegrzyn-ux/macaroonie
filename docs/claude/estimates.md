@@ -675,10 +675,16 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| One tenant filled, copied and put back for each trial, with the copy's own test | 20 min build, 20 merge | 14 min (12:47:08 to 13:01) | | | 14 files, no migration | claude-opus-5-6 / xhigh | | The five files took 5 min here where one of them took 11 before |
+| One tenant filled, copied and put back for each trial, with the copy's own test | 20 min build, 20 merge | 14 min (12:47:08 to 13:01) | 20 min (PR #742 opened 13:02:11, CI green 13:21:34, merged 13:21:57) | **35 min** | 14 files, no migration | claude-opus-5-6 / xhigh | 1 CI round | On GitHub the evaluation files went from 960 to 215 seconds, all the API tests from 59 to 48 minutes. Deploy 2 min 30 s, read to its end. The five files took 5 min here where one of them took 11 before |
 
 ### The live restaurant, step 1: floor plans saved and devices linked (25 Dec 2026)
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | A venue's floor plan in Macaroonie, each device linked to its place, the page's menu link | 45 to 60 min build, 25 merge | 27 min (14:19 to 14:46) | | | 26 files, migration 412 | claude-opus-5-6 / not shown by the session | no spec round, no review round | About 5 min went on the browser check itself: Vite 5 needs `allowedHosts` in its config, and the kit's double tap guard dropped a Save sent within 0.4 s of the last |
+
+### CI stops overtaken runs and skips the slow jobs for notes (25 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A newer push stops the older run; a change to notes only runs the quick checks and the tests that read the notes | 15 min build, 20 merge | BUILD | MERGE | TOTAL | SIZE | claude-opus-5-6 / xhigh | ROUNDS | Which API tests read the notes was found by running the 58 that open files with a log on every read, not only by searching: two of them |
