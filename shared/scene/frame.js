@@ -46,8 +46,8 @@ export const SCREEN_THICK = 0.05
 export const screenFront = depth => (depth > 0.12 ? SCREEN_THICK / 2 : depth / 2)
 
 /**
- * A kiosk in metres, after the Acrelec K27 Lite: a thin upright slab with a 27
- * inch screen on end. The plan says where it stands; its size is the machine's.
+ * A kiosk in metres, after the Acrelec K27 Lite: a 27 inch screen on
+ * end over a small box, on a slim post. The plan says where it stands; its size is the machine's.
  * With options.sides 2 it is two kiosks back to back in one body: two screens,
  * two places, two devices.
  */
@@ -58,7 +58,7 @@ export function kioskOf(item) {
   const wide = Math.min(0.385, W)
   const high = Math.min(1.748, z2 - z1)
   const deep = both ? 0.18 : 0.115
-  const screen = { wide: wide * 0.872, tall: Math.min(0.598, high * 0.5), drop: 0.045 }
+  const screen = { wide: wide * 0.872, tall: Math.min(0.59, high * 0.34), drop: 0.02 }
   return { both, wide, high, deep, base: z1, screen, top: z1 + high - screen.drop }
 }
 /** The place of a two sided kiosk's back. Its front keeps the kiosk's own id, so a link stays when a side is added. */

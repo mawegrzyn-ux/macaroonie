@@ -97,6 +97,7 @@ const METAL = ['metal', C.steelDark]
 const DARK = ['matte', C.black]
 const BLACK = ['satin', C.black]
 const WHITE = ['satin', C.white]
+const GREY = ['satin', 0xb9bcc0]
 const PLATINUM = ['satin', 0xd3d0ca]
 const glow = colour => ['glow', colour]
 
@@ -146,18 +147,23 @@ const KINDS = {
   },
   kiosk(t) {
     const { both, wide, high, deep, base, screen, top } = kioskOf(t.item)
-    // The slab from the floor up, on a flat foot, with a dark glass front as far as the screen goes.
-    t.box(wide + 0.06, 0.012, 0.42, METAL, 0, base + 0.006, 0, 0.004)
-    t.box(wide, high, deep, WHITE, 0, base + high / 2, 0, 0.02)
+    const low = top - screen.tall - screen.drop // where the screen's frame ends
+    const box = high * 0.166
+    const foot = low - box
+    // A foot, a slim post, the box, and the screen in its black frame.
+    t.box(0.3, 0.014, both ? 0.42 : 0.34, BLACK, 0, base + 0.007, 0, 0.004)
+    t.box(0.135, foot - base, 0.07, BLACK, 0, (base + foot) / 2, 0, 0.004)
+    t.box(wide, box, deep * 0.9, GREY, 0, low - box / 2, 0, 0.045)
+    t.box(wide, top + screen.drop - low, deep, BLACK, 0, (top + screen.drop + low) / 2, 0, 0.006)
     for (const way of both ? [1, -1] : [1]) {
-      const z = way * deep / 2
-      const low = top - screen.tall
-      t.box(wide - 0.014, screen.tall + 0.06, 0.006, BLACK, 0, top - screen.tall / 2, z, 0)
-      // Under the screen: the card machine on its bracket, the scanner's window and the receipt slot.
-      t.box(0.085, 0.17, 0.04, BLACK, way * wide * 0.2, low - 0.19, z + way * 0.03).rotation.x = way * -0.25
-      t.box(0.06, 0.05, 0.008, BLACK, way * -wide * 0.22, low - 0.13, z, 0)
-      t.box(0.1, 0.012, 0.008, BLACK, way * -wide * 0.22, low - 0.24, z, 0)
-      t.box(wide * 0.5, 0.008, 0.008, ['glow', 0x7fd3c4], 0, low - 0.06, z, 0)
+      const z = way * deep * 0.45
+      t.box(wide - 0.03, box - 0.035, 0.012, BLACK, 0, low - box / 2, z, 0)
+      // On the box the card machine, to the right, and the scanner's red light; in the post the receipt printer.
+      t.box(0.085, 0.17, 0.035, ['satin', 0x3a3a42], way * wide * 0.29, low - box * 0.48, z + way * 0.022).rotation.x = way * -0.12
+      t.box(0.06, 0.035, 0.01, ['gloss', 0x6f7680], way * wide * 0.29, low - box * 0.3, z + way * 0.044, 0)
+      t.box(0.028, 0.012, 0.008, ['glow', 0xd8322a], 0, low - box * 0.84, z + way * 0.006, 0)
+      t.box(0.125, 0.15, 0.03, ['satin', 0x2c2c33], 0, foot - 0.08, way * 0.045, 0.004)
+      t.box(0.1, 0.008, 0.01, GREY, 0, foot - 0.045, way * 0.061, 0)
     }
   },
   menuScreens(t) {
