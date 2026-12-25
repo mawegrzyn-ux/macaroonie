@@ -39,8 +39,9 @@
 //                  engineering; GP and classes with till reports view)  costing, view
 //   save_scenario  a cost scenario from names: changes for a dish, a section
 //                  or every dish, the figures at the mix on the card, saved
-//                  (or the same-named one changed); pushing prices and
-//                  publishing stay on the pages                     consequential
+//                  (or the same-named one changed)                  consequential
+// Wave 10 (tools/costingChanges.js): pushing a scenario's prices, cost alerts
+// marked seen and allergen differences accepted.
 //
 // Phase 7b (price creep, migration 315):
 //   why_cost_changed  a dish's cost now against its cost at the start of a day:
@@ -74,7 +75,7 @@ import { fmtNum, UNITS } from '../../../../shared/procurement.js'
 import { pounds, perWord, perBaseText, BASIS_KEYS, COVERAGE, BANDS, sameScope, toBase, inRecipeUnit, YIELD_UNITS, readLineKept } from '../../../../shared/costing.js'
 import { moveWords, dayWords } from '../../../../shared/priceCreep.js'
 import { matchIndex, matchThing, normName } from '../../../../shared/itemMatch.js'
-import { averageText } from '../../../../shared/engineering.js'
+import { averageText, classWords } from '../../../../shared/engineering.js'
 import { ALLERGEN_KEYS, ALLERGEN_LABELS, evidenceWords, checkState, DEAL_RULE } from '../../../../shared/allergenCheck.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 
@@ -116,13 +117,14 @@ export const promptLines = [
     'can be costed, and the dishes to cost first).',
   'Menu engineering and what-ifs: menu_engineering (each section\'s dishes from what sold as stars, plough-horses, ' +
     'puzzles and dogs, with GP per unit and what to do with each), save_scenario (price or cost changes on a menu with ' +
-    'the cost % and GP at what really sold before and after, saved for the Scenarios tab; pushing prices into a menu and ' +
-    'publishing are the person\'s steps on the pages).',
+    'the cost % and GP at what really sold before and after, saved for the Scenarios tab; push_scenario_prices puts its prices ' +
+    'in the menu\'s draft, and publishing is a step after that).',
   'Allergens from recipes: allergen_check (a dish\'s declared allergens against what its recipes and the supplier ' +
     'products each venue orders suggest, with the evidence and what is unknown; a check for staff, never an answer for ' +
     'a guest: allergy questions are find_dishes, from what the menu declares), read_product_allergens (a supplier ' +
     'product\'s allergens read off its spec sheet attached in the chat, saved on the supplier price once the person ' +
-    'confirms). Accepting or dismissing a difference is the person\'s step on the Recipes page, Allergens tab.',
+    'confirms). A person decides each difference: accept_allergen_check puts the ones they ' +
+    'name into the declaration, and dismissing is done on the Recipes page, Allergens tab.',
 ]
 
 export const recipeTools = [
@@ -236,8 +238,8 @@ export const recipeTools = [
 
 // ── Dishes and margins (phase 2) ─────────────────────────────
 
-const money = p => (p == null ? null : (p < 0 ? '-£' : '£') + (Math.abs(p) / 100).toFixed(2))
-const pct = p => (p == null ? null : fmtNum(p, 1) + '%')
+export const money = p => (p == null ? null : (p < 0 ? '-£' : '£') + (Math.abs(p) / 100).toFixed(2))
+export const pct = p => (p == null ? null : fmtNum(p, 1) + '%')
 const bandText = b => (b ? BANDS[b].label.toLowerCase() : null)
 
 /** The venue, revenue stream and order type named, as ids for the routes; names for the answer. */
@@ -925,11 +927,13 @@ export const engineeringTools = [
           for (const [k, plural] of Object.entries(CLASS_PLURAL)) row[plural] = s.dishes.filter(d => d.class === k).map(d => d.name)
           const none = s.dishes.filter(d => d.class == null).map(d => d.name)
           if (none.length) row.not_costed = none
+          const unsold = s.dishes.filter(d => d.unsold).map(d => d.name)
+          if (unsold.length) row.sold_nothing = unsold
         }
         row.dishes = s.dishes.slice(0, MAX_DISHES).map(d => ({
           dish: d.name, ...(d.kind === 'deal' ? { meal_deal: true } : {}), units: qtyWords(d.units), share: pct(d.share_pct), popular: d.popular,
           ...(e.sees_sales ? {
-            class: d.class ? e.classes[d.class].label : 'not costed',
+            class: d.class ? classWords(d.class).label : 'not costed',
             gp_per_unit: d.gp_per_unit_pence == null ? null : money(Math.round(d.gp_per_unit_pence)),
             total_gp: money(d.gp_pence), cost_pct: pct(d.cost_pct),
           } : {}),
@@ -963,8 +967,8 @@ export const engineeringTools = [
     description:
       'Saves a what-if on a menu (the Menu margins page\'s Scenarios tab): price or cost changes, each by a percentage or ' +
       'a figure, or set, for a dish, a section or every dish, in order, at a venue (and revenue stream) and order type, ' +
-      'and shows the cost % and gross profit at what really sold before and after. Nothing on the menu changes: pushing a ' +
-      'scenario\'s prices into the menu\'s draft is done on the page (it needs Menus manage), and publishing after that. ' +
+      'and shows the cost % and gross profit at what really sold before and after. Nothing on the menu changes: ' +
+      'push_scenario_prices puts a saved one\'s prices in the menu\'s draft (it needs Menus manage), and publishing comes after that. ' +
       'replace: true changes the scenario of the same name on that menu instead of saving another: its changes become ' +
       'these, and its venue, stream, order type, days and notes stay as saved unless given here. Costing manage.',
     input: z.object({
@@ -1002,7 +1006,7 @@ export const engineeringTools = [
         else await callApi(ctx, 'POST', '/api/cost-scenarios', { body: p.body })
         return {
           saved: input.name, menu: p.menu.name, where: p.where, changes: p.fig.words, figures: scenarioWords(p.fig),
-          message: 'Saved. Nothing on the menu has changed: push its prices into the menu\'s draft from the Scenarios tab, then publish the menu, when you want them.',
+          message: 'Saved. Nothing on the menu has changed: its prices go in the menu\'s draft when you push them, and to guests when the menu is published.',
           page: '/menu-margins?tab=scenarios',
         }
       })
@@ -1125,7 +1129,7 @@ const STATUS_WORDS = {
   incomplete: 'not all known: nothing differs among the ingredients whose allergens are known, but some aren\'t known yet, so the declaration can\'t be confirmed',
   agree: 'agrees: every ingredient\'s allergens are known and match the declaration',
 }
-const LIABILITY = 'The declaration on the menu is what guests are told, and the food business is responsible for it: this is a check, only as good as the supplier data under it. Accepting or dismissing is the person\'s step on the Recipes page, Allergens tab.'
+const LIABILITY = 'The declaration on the menu is what guests are told, and the food business is responsible for it: this is a check, only as good as the supplier data under it. A person decides each difference: never advise which to accept.'
 
 /** A supplier product of an item by name (and its supplier's), through the Items and prices page's routes. */
 async function productFor(ctx, itemText, supplierText) {

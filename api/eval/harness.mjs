@@ -37,6 +37,8 @@
 //               askedFirst() that Pepper asked before it did anything)
 //   cards       also 'none': a change task whose tool runs with no card
 //               (plan_new_location: a draft only)
+//   attach(ctx) optional: files sent with the first message, [{ name, type,
+//               data (a Buffer) }]
 //   reference(ctx)  the tool calls a right answer makes, [{ tool, input }]:
 //               the stand-in model replays them in the tests, which proves
 //               the setup and the check (not the model); [] for 'nothing'.
@@ -191,9 +193,15 @@ export async function runTask(task, { baseline = false, before } = {}) {
     let conversationId = null
     const turns = []
     if (!baseline) {
+      const attachments = []
+      for (const f of (await task.attach?.(ctx)) || []) {
+        const [att] = await sql`INSERT INTO ai_attachments (tenant_id, user_sub, kind, media_type, filename, bytes, data)
+          VALUES (${ctx.tenantId}, ${PEOPLE[task.as || 'owner']}, ${f.type === 'application/pdf' ? 'pdf' : 'image'}, ${f.type}, ${f.name}, ${f.data.length}, ${f.data}) RETURNING id`
+        attachments.push(att.id)
+      }
       const said = task.say(ctx)
       for (const message of Array.isArray(said) ? said : [said]) {
-        const res = await client.post('/api/ai/chat', { message, ...(conversationId ? { conversation_id: conversationId } : {}) })
+        const res = await client.post('/api/ai/chat', { message, ...(conversationId ? { conversation_id: conversationId } : attachments.length ? { attachments } : {}) })
         if (res.status >= 400) { result.reason = 'the chat refused the message: ' + res.status + ' ' + (res.json?.error || ''); break }
         conversationId = res.json.conversation_id || conversationId
         // This message's own answer: the items after the person's last message.
@@ -269,9 +277,10 @@ export async function runTasks(tasks, { trials = 1, baseline = false, before, on
 
 /** Every task in tasks/, checked: unique ids, a known expectation, what each needs. */
 export async function loadTasks() {
-  const files = ['bookings', 'safety', 'people', 'menus', 'group', 'today', 'reports', 'recipes', 'cards', 'locations', 'orders', 'talk', 'forms']
+  const files = ['bookings', 'safety', 'people', 'menus', 'group', 'today', 'reports', 'recipes', 'cards', 'locations', 'orders', 'talk', 'forms', 'stock', 'purchasing', 'catalogue', 'costing']
   const tasks = []
-  for (const f of files) tasks.push(...(await import('./tasks/' + f + '.mjs')).tasks)
+  // Each knows its file (`file`): the tests run them in parts (support/evalScript.mjs).
+  for (const f of files) tasks.push(...(await import('./tasks/' + f + '.mjs')).tasks.map(t => ({ ...t, file: f })))
   const seen = new Set()
   for (const t of tasks) {
     const fail = msg => { throw new Error('Evaluation task ' + (t.id || '(no id)') + ': ' + msg) }

@@ -35,7 +35,8 @@
 //                   losses (the Variance tab's figures)                 read
 //   explain_variance  one item's variance in a period and the evidence for it,
 //                   each with where it is put right (shared/variance.js) read
-// Closing and reopening a period stay on the page (a manager's step, with a note).
+// Wave 10 (tools/stockManage.js): approving a count, adjusting stock, storage areas and closing a period.
+// Reopening a period stays on the page (a manager's step, with a note).
 // Phase 9a (migrations 319 and 320):
 //   suggested_order  what to order from a supplier for a venue: each item's
 //                   forecast use to the delivery after next plus the buffer,
@@ -70,7 +71,7 @@ async function requireView(ctx) {
 }
 
 /** An item of the venue's stock list by our code, a barcode (its own or a supplier product's) or its name. */
-function pickItem(items, text) {
+export function pickItem(items, text) {
   const raw = String(text ?? '').trim()
   const byCode = items.filter(i => i.code && i.code.toLowerCase() === raw.toLowerCase())
   if (byCode.length === 1) return byCode[0]
@@ -80,11 +81,11 @@ function pickItem(items, text) {
   return pickByName(items, raw, i => i.name, 'item', 'There are no items yet. Add them with add_inventory_item or import_price_list.')
 }
 
-const stockList = async (ctx, venue) => {
+export const stockList = async (ctx, venue) => {
   const st = await callApi(ctx, 'GET', '/api/stock/venues/' + venue.id)
   return { ...st, items: st.items.map(i => ({ ...i, id: i.item_id })) }
 }
-const at = (when, tz) => { const l = localParts(when, tz); return longDate(l.date) + ' ' + l.time }
+export const at = (when, tz) => { const l = localParts(when, tz); return longDate(l.date) + ' ' + l.time }
 // Where a sale came from (usage from sales, phase 5), as Pepper says it.
 const CHANNEL_WORDS = { till: 'till', kiosk: 'kiosk', online: 'online orders', imported: 'other tills', gloriafood: 'GloriaFood' }
 
@@ -105,7 +106,7 @@ const ptsText = n => (n == null ? null : (Math.round(n * 100) / 100) + ' points'
 const pctText = n => (n == null ? null : (Math.round(n * 10) / 10) + '%')
 
 /** A period's variance in words (no ids). */
-function varianceWords(venue, v) {
+export function varianceWords(venue, v) {
   const unitOf = r => r.base_unit
   const one = r => ({
     item: r.name,
@@ -169,7 +170,7 @@ export const promptNotes = [
     'count_stock records only what the person counted, in their numbers and units (2 cases and 400 g is ' +
     'one item in two units): never work a count out, and with blind counts on never tell the counter what is ' +
     'expected (stock_on_hand) before their count is in. A count someone who can approve makes is approved at once; ' +
-    'anyone else\'s waits for approval on the Stock page. A full count of the venue, by area, is done on the Stock ' +
+    'anyone else\'s waits until someone who can approve it does (approve_count, or the Stock page). A full count of the venue, by area, is done on the Stock ' +
     'page or the phone\'s count page (open_form stock_key_count starts a key-item count from a list).',
   'Waste: log_waste records what the person says was thrown away, in their numbers; pick the reason from the group\'s ' +
     'list by its meaning (dropped: Dropped or spilt; past its date: Out of date). A dish voided on the till as wasted is ' +
@@ -180,8 +181,8 @@ export const promptNotes = [
   'Variance: a period runs between two approved full counts at a venue. Actual usage is opening + received + transfers in - ' +
     'transfers out - closing; theoretical is what sales took by their recipes; waste and adjustments explain their part and ' +
     'the rest is unexplained (a loss above zero). Give pounds and food cost % only as the tools give them (they need Costing ' +
-    'view, and food cost Till reports view too), never work them out. Closing or reopening a period is done on the Stock ' +
-    'page\'s Variance tab by a manager: Pepper doesn\'t close or reopen periods.',
+    'view, and food cost Till reports view too), never work them out. close_stock_period closes a period for a manager; ' +
+    'reopening one, and marking a flagged item reviewed, are done on the Stock page\'s Variance tab.',
   'Suggested orders: suggested_order gives, for each item a supplier sells the venue, the forecast use until the delivery ' +
     'after this one (what sales used on the same weekdays, at what the sales forecast says each day will sell; bookings, the ' +
     'weather and bank holidays are in that already) plus waste, transfers out and the ' +

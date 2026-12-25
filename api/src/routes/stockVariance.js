@@ -45,6 +45,7 @@ import {
 } from '../services/stockVarianceSvc.js'
 import { computeDays, claimVenue, releaseVenue, venueToday, daysBetween } from '../services/stockUsageSvc.js'
 import { stockAccess, who, venueProblem } from './stock.js'
+import { stampOf } from '../services/stamp.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import { varianceEvent } from '../../../shared/foodCost.js'
 
@@ -106,6 +107,13 @@ function shaped(view, access, reviewsOf = new Map()) {
   }
 }
 
+const r4 = n => (n == null ? null : Math.round(Number(n) * 10000) / 10000)
+/** What closing would freeze, as a stamp: the open period and each item's figures. */
+const periodStamp = (p, view) => stampOf([p.id, new Date(p.from_at).toISOString(), new Date(p.to_at).toISOString(), p.opening_count_id, p.closing_count_id,
+  (view.rows || []).map(r => [r.item_id, ...['opening', 'closing', 'actual', 'theoretical', 'waste', 'unexplained', 'unexplained_value'].map(k => r4(r[k])), !!r.flagged])
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+  r4(view.food_cost?.actual_pct), r4(view.food_cost?.theoretical_pct)])
+
 /** The period asked for at a venue: a stored one (the venue's), the current one, or by default the current else the newest. */
 async function pickPeriod(tx, tenantId, venueId, asked) {
   // Phase 6b: the newest stored period (closed or open), for the top variance items widget.
@@ -160,6 +168,8 @@ export default async function stockVarianceRoutes(app) {
       return {
         period: periodMeta(p, p.id ? new Map([[p.id, reviews]]) : null), frozen: view.frozen,
         ...shaped(view, access, reviews),
+        // Sent back with Close (Pepper's card): refused when the figures are others by then.
+        stamp: p.id && p.status === 'open' ? periodStamp(p, view) : null,
         sees_values: access.sees_values, sees_sales: access.sees_sales, can_manage: access.can_manage,
         can_close: access.can_manage && !!p.id && p.status === 'open',
         can_reopen: access.can_manage && !!p.id && p.status === 'closed',
@@ -263,6 +273,7 @@ export default async function stockVarianceRoutes(app) {
   })
 
   app.post('/periods/:id/close', { preHandler: canManage }, async req => {
+    const b = z.object({ stamp: z.string().max(64).optional() }).parse(req.body || {})
     const access = await stockAccess(req)
     const me = await who(req)
     let event = null
@@ -277,6 +288,9 @@ export default async function stockVarianceRoutes(app) {
       const lease = await claimVenue(tx, req.tenantId, p.venue_id)
       if (!lease) throw httpError(409, 'Usage is being worked out for this venue right now: try again in a minute', { code: 'running' })
       const view = await periodFigures(tx, req.tenantId, p)
+      if (b.stamp && periodStamp(p, view) !== b.stamp) {
+        throw httpError(409, 'This period\'s figures changed since they were shown: look at them again before closing it', { code: 'changed_meanwhile' })
+      }
       const days = await periodDays(tx, req.tenantId, p)
       const frozen = { rows: view.rows, totals: view.totals, food_cost: view.food_cost, drink_cost: view.drink_cost, band: view.band, flagged: view.flagged, settings: view.settings, sales: view.sales, worked_at: view.worked_at }
       const entry = { action: 'closed', by: me, at: new Date().toISOString(), note: null }

@@ -8,13 +8,14 @@ export const objects = [
     table: 'stock_counts', subjects: ['stock.counts', 'stock.count_lines'],
     page: '/stock',
     open: { page: '/stock', with: ['venue', 'tab'] },
-    actions: ['count_stock'],
+    actions: ['count_stock', 'approve_count'],
     forms: ['stock_key_count'],
   },
   {
     key: 'stock.adjustments', label: 'Stock adjustment', plural: 'Stock adjustments', words: ['adjustment', 'write-off', 'correction'],
     table: 'stock_adjustments', subjects: ['stock.adjustments'],
     page: '/stock',
+    actions: ['adjust_stock'],
   },
   {
     key: 'stock.waste', label: 'Waste entry', plural: 'Waste', words: ['wastage', 'spoilage', 'thrown away', 'binned', 'dropped'],
@@ -41,18 +42,20 @@ export const objects = [
     key: 'stock.areas', label: 'Storage area', plural: 'Storage areas', words: ['walk-in', 'dry store', 'shelf', 'count sheet'],
     table: 'stock_areas',
     page: '/stock',
+    actions: ['change_storage_areas'],
   },
   {
     key: 'stock.key_lists', label: 'Key-item list', plural: 'Key-item lists', words: ['key items', 'daily count list'],
     table: 'stock_key_lists',
     page: '/stock',
   },
-  // Phase 6a (migration 312): closed and reopened on the Variance tab by Stock manage; Pepper reads them only.
+  // Phase 6a (migration 312): closed and reopened on the Variance tab by Stock manage; Pepper closes one (wave 10), never reopens it.
   {
     key: 'stock.periods', label: 'Stock period', plural: 'Stock periods', words: ['period between counts', 'variance period', 'close the period'],
     table: 'stock_periods', subjects: ['stock.periods'],
     page: '/stock',
     open: { page: '/stock', with: ['venue', 'tab'] },
+    actions: ['close_stock_period'],
   },
 ]
 

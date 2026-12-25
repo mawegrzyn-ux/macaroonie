@@ -38,7 +38,9 @@
 //   POST /counts/:id/undo-approval      Manage, { note } (wave 6, inventory.count-undo): an approved
 //                                       count back to waiting for approval; refused (409
 //                                       period_closed) while a period it opens or closes is closed
-//   POST /counts/:id/approve            Manage; approvalProblem() (the second person setting);
+//   POST /counts/:id/approve            { stamp? } Manage; approvalProblem() (the second person setting);
+//                                       stamp: the count's `stamp` as it was shown (409 changed_meanwhile
+//                                       when its lines or what was expected are others now: Pepper's card);
 //                                       a full count makes the stock period since the
 //                                       previous approved full count (phase 6a: periods_made,
 //                                       period_note when it is inside a closed period)
@@ -69,6 +71,7 @@ import {
   loadStockOnHand, loadCountItems, loadStockSettings, loadVenueSettings, countScope, itemCostsAt,
 } from '../services/stockSvc.js'
 import { stockAccess, stockPerson, who } from './stock.js'
+import { stampOf } from '../services/stamp.js'
 import { periodsForCount, toReview, undoApprovalProblem, unmakePeriods } from '../services/stockVarianceSvc.js'
 
 // Wave 6 (inventory.stock-person): a till PIN is enough to count on a shared device (start a
@@ -216,8 +219,13 @@ async function countView(tx, req, c, access, mine) {
      ORDER BY counted_at DESC LIMIT 1` : []
   // The people's references (wave 6) and the frozen key list are the server's: names go out, never ids.
   const { started_ref, submitted_ref, approved_ref, key_item_ids, ...shown } = c
+  // What an approval is of: each item's counted and expected quantity (a count sent back and counted again is another).
+  const stamp = c.status === 'submitted' && review ? stampOf([c.id, String(c.submitted_at?.toISOString?.() ?? c.submitted_at),
+    review.rows.map(r => [r.item_id, r.counted, r.expected]).sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    lines.filter(l => l.confirmed_zero).map(l => l.item_id).sort()]) : null
   return {
     ...shown,
+    stamp,
     kind_label: COUNT_KINDS[c.kind]?.label,
     blind, sees_values: access.sees_values,
     settings,
@@ -452,6 +460,7 @@ export default async function stockCountRoutes(app) {
   })
 
   app.post('/counts/:id/approve', { preHandler: canManage }, async req => {
+    const b = z.object({ stamp: z.string().max(64).optional() }).parse(req.body || {})
     const { by: me, ids, ref } = await stockPerson(req)
     const access = await stockAccess(req)
     return withTenant(req.tenantId, async tx => {
@@ -460,6 +469,9 @@ export default async function stockCountRoutes(app) {
       const [lines, settings] = await Promise.all([countLines(tx, req.tenantId, c.id), loadStockSettings(tx, req.tenantId)])
       const problem = approvalProblem(c, lines, ids, settings)
       if (problem) throw httpError(403, problem.message, { code: problem.code })
+      if (b.stamp && (await countView(tx, req, c, access, ids)).stamp !== b.stamp) {
+        throw httpError(409, 'This count changed since it was shown: look at it again before approving it', { code: 'changed_meanwhile' })
+      }
       const [row] = await tx`UPDATE stock_counts SET status = 'approved', approved_by = ${me}, approved_ref = ${ref}, approved_at = now(), updated_at = now()
                               WHERE id = ${c.id} AND tenant_id = ${req.tenantId} RETURNING ${tx.unsafe(SHOWN_COLS)}`
       // Phase 6a: an approved full count closes the period since the previous one (a stock period, open until closed).

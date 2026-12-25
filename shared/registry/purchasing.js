@@ -33,7 +33,7 @@ export const objects = [
     key: 'purchasing.restaurant_orders', label: 'Restaurant order', plural: 'Restaurant orders', words: ['order form', 'stock order', 'order request'],
     table: 'supply_orders', subjects: ['purchasing.restaurant_orders'],
     page: '/purchasing',
-    actions: ['order_form', 'update_order', 'import_supplier_basket', 'place_order', 'request_order', 'send_back_order', 'split_order'],
+    actions: ['order_form', 'update_order', 'import_supplier_basket', 'place_order', 'request_order', 'send_back_order', 'split_order', 'fill_suggested_order'],
     forms: ['order'],
   },
   {
@@ -53,6 +53,6 @@ export const objects = [
     words: ['return', 'returns', 'credit note', 'credit', 'credit request', 'refund from supplier', 'sent back'],
     table: 'purchase_returns', subjects: ['purchasing.returns', 'purchasing.return_lines'],
     page: '/purchasing', open: { page: '/purchasing', with: ['tab'] },
-    actions: ['start_return'],
+    actions: ['start_return', 'send_return', 'record_credit_note'],
   },
 ]
