@@ -86,6 +86,7 @@ import { businessDate } from '../../../shared/pos/reports.js'
 import { loadCostItems } from './costingSvc.js'
 import { coverageCtx } from './recipeCoverageSvc.js'
 import { itemMerges, withMerged, nowItem, ctxBefore } from './itemMerges.js'
+import { loadHolds, heldAt } from './stockBatchSvc.js'
 
 export const SALES_COUNTED = true
 // A venue's trading day starts at its till's day start, else at 04:00 (the till's own default).
@@ -437,6 +438,29 @@ async function returnMoves(tx, tenantId, cut) {
   }))
 }
 
+/**
+ * Prep batches made (inventory.production, migration 414), undone ones left out:
+ * the batch in at what its ingredients cost there then, each ingredient out, at
+ * the moment it was made. Its costs are the document's own (cost_fixed), as a
+ * transfer line's are: one with an ingredient nobody had paid for has none.
+ */
+async function productionMoves(tx, tenantId, cut) {
+  const [made, used] = await Promise.all([
+    tx`
+      SELECT p.id, p.venue_id, p.item_id, p.name, p.made_at AS at, p.made_by AS by, p.qty_base::float8 AS qty_base, p.cost_per_base::float8 AS cost_per_base
+        FROM stock_production p
+       WHERE p.tenant_id = ${tenantId} AND p.undone_at IS NULL ${cutOf(tx, cut, 'p.venue_id', 'p.item_id', 'p.made_at')}
+       ORDER BY p.made_at, p.created_at`,
+    tx`
+      SELECT p.id, p.venue_id, x.item_id, p.name, p.made_at AS at, p.made_by AS by, (-x.qty_base)::float8 AS qty_base, x.cost_per_base::float8 AS cost_per_base
+        FROM stock_production_items x JOIN stock_production p ON p.id = x.production_id AND p.tenant_id = x.tenant_id
+       WHERE x.tenant_id = ${tenantId} AND p.undone_at IS NULL ${cutOf(tx, cut, 'p.venue_id', 'x.item_id', 'p.made_at')}
+       ORDER BY p.made_at, p.created_at`,
+  ])
+  const move = kind => ({ id, name, ...r }) => ({ ...r, kind, cost_fixed: true, source: { type: 'production', id, label: (kind === 'made' ? 'Batch made: ' : 'Went into ') + name } })
+  return [...used.map(move('used_in_prep')), ...made.map(move('made'))]
+}
+
 // Where moves come from. Phase 4b added waste (logged, and the till's voids marked wasted) and transfers.
 export const MOVE_SOURCES = [
   { kind: 'delivery', load: deliveryMoves },
@@ -451,6 +475,8 @@ export const MOVE_SOURCES = [
   { kind: 'usage', load: lateUsageMoves },
   // Phase 9b: returns to the supplier, at the moment each was made.
   { kind: 'return', load: returnMoves },
+  // inventory.production: prep batches made, and what went into them.
+  { kind: 'production', load: productionMoves },
 ]
 
 /**
@@ -716,6 +742,11 @@ export async function countScope(tx, tenantId, count) {
         SELECT l.item_id FROM stock_transfer_lines l JOIN stock_transfers t ON t.id = l.transfer_id AND t.tenant_id = l.tenant_id
          WHERE l.tenant_id = ${tenantId} AND t.to_venue_id = ${count.venue_id} AND t.status IN ('received', 'sent', 'cancelled') AND l.received_base > 0
         UNION
+        SELECT x.item_id FROM stock_production_items x JOIN stock_production p ON p.id = x.production_id AND p.tenant_id = x.tenant_id
+         WHERE x.tenant_id = ${tenantId} AND p.venue_id = ${count.venue_id} AND p.undone_at IS NULL
+        UNION
+        SELECT p.item_id FROM stock_production p WHERE p.tenant_id = ${tenantId} AND p.venue_id = ${count.venue_id} AND p.undone_at IS NULL
+        UNION
         SELECT u.item_id FROM stock_usage_days u WHERE u.tenant_id = ${tenantId} AND u.venue_id = ${count.venue_id}
       ) x JOIN inv_items i ON i.id = x.item_id AND i.tenant_id = ${tenantId} AND i.is_active`
     // An item merged into one brings its places along: the kept item is on the shelf where the other was.
@@ -786,11 +817,13 @@ export async function venueDay(tx, tenantId, venueId, at = new Date()) {
  * at(moment) gives it as it was then for an item merged into another since.
  */
 export async function wasteCtx(tx, tenantId) {
-  const [{ ctx }, merges] = await Promise.all([coverageCtx(tx, tenantId), itemMerges(tx, tenantId)])
+  const [{ ctx }, merges, holds] = await Promise.all([coverageCtx(tx, tenantId), itemMerges(tx, tenantId), loadHolds(tx, tenantId)])
   // at(moment): the ctx for something thrown away at a moment, before an item was merged into another (migration 410).
+  // And with the prep recipes kept as stock then: a batch thrown away is the batch, not its ingredients again.
   const back = ctxBefore(merges)
+  const kept = heldAt(holds)
   const now = { ...ctx, _memo: new Map() }
-  return { ...now, at: when => back(now, when) }
+  return { ...now, at: when => kept(back(now, when), when) }
 }
 
 /**
@@ -1011,7 +1044,7 @@ export async function sweepVoidWaste(log = null) {
 // Logging waste, sending stock and an adjustment make a new record each time, so the same
 // one sent again would count twice. Its window makes a key (`save_key`, a uuid) and sends it
 // with every try; the record keeps the key and a hash of what was sent.
-const KEYED = { stock_waste: 'venue_id', stock_transfers: 'from_venue_id', stock_adjustments: 'venue_id' }
+const KEYED = { stock_waste: 'venue_id', stock_production: 'venue_id', stock_transfers: 'from_venue_id', stock_adjustments: 'venue_id' }
 
 /** What a record keeps of the save that made it, from the route's parsed body (its fields are in the schema's order). */
 export function saveMark({ save_key, ...sent }) {

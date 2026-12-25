@@ -122,6 +122,9 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   const transfers_in = sum(['transfer_in', 'merged_in'])
   const transfers_out = round4(-sum(['transfer_out', 'lost_in_transit', 'merged_out']))
   const lost_in_transit = round4(-sum(['lost_in_transit']))
+  // Prep batches (migration 414): what was made of it here came in, what went into batches went out.
+  const made = sum(['made'])
+  const prepped = round4(-sum(['used_in_prep'])) || 0
   const waste = round4(-sum(['waste']))
   const adjusted = sum(['adjustment'])
   const lateQty = round4(num(late))
@@ -133,13 +136,13 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   // Phase 9b: what went back to the supplier (the 'return' moves, below zero on the ledger).
   const returns = round4(-sum(['return'])) || 0
   const closing = closingMove ? round4(num(closingMove.qty_base)) : null
-  const actual = opening == null || closing == null ? null : round4(opening + received + transfers_in - transfers_out - returns - closing)
+  const actual = opening == null || closing == null ? null : round4(opening + received + transfers_in + made - transfers_out - returns - prepped - closing)
   const variance = actual == null ? null : round4(actual - theoretical)
   const explained = round4(waste - adjusted)
   const unexplained = variance == null ? null : round4(variance - explained)
   const p = price == null || !Number.isFinite(Number(price)) ? null : Number(price)
   return {
-    opening, received, transfers_in, transfers_out, lost_in_transit, returns, closing,
+    opening, received, transfers_in, transfers_out, lost_in_transit, returns, made, prepped, closing,
     closing_at: closingMove?.at ?? null, counted: !!closingMove, opening_known: opening != null,
     actual, theoretical, kinds, late: lateQty, waste, adjusted, explained, variance, unexplained,
     price: p,
@@ -218,7 +221,7 @@ export function periodVariance({ items = [], net_food_pence = null, net_drink_pe
   // The band and an item's share are over food and drink sales together: an item is in both.
   const net = netOf.food == null ? null : netOf.food + netOf.drink
   const quiet = r => !num(r.opening) && !num(r.closing) && !num(r.received) && !num(r.transfers_in) && !num(r.transfers_out)
-    && !num(r.theoretical) && !num(r.waste) && !num(r.adjusted) && !num(r.returns)
+    && !num(r.theoretical) && !num(r.waste) && !num(r.adjusted) && !num(r.returns) && !num(r.made) && !num(r.prepped)
   const rows = (items || []).filter(r => !quiet(r)).map(r => {
     const f = itemFlag(r, s)
     return { ...r, flagged: f.flagged, flag_why: f.why, share_pct: net == null ? null : costShare(r.unexplained_value, net) }

@@ -16,7 +16,7 @@
 //
 //   itemsOf(what, ctx) -> { items: [{ item_id, qty_base }], gaps: [text], recipe }
 
-import { usageOf, recipeUsage, inRecipeUnit, flatPicks } from './costing.js'
+import { usageOf, recipeUsage, heldBatch, inRecipeUnit, flatPicks } from './costing.js'
 import { isCombo } from './combos.js'
 
 const num = v => (v == null || v === '' ? 0 : Number(v))
@@ -52,6 +52,9 @@ export function itemsOf(what, ctx = {}) {
     const recipe = { id: r.id, name: r.name }
     const conv = r.kind === 'prep' ? inRecipeUnit(what.qty, what.unit, r) : { qty: num(what.qty), problem: null }
     if (conv.problem) return { items: [], gaps: [conv.problem], recipe }
+    // Kept as stock (ctx.held): the batch itself comes off, as its ingredients did when it was made.
+    const held = heldBatch(r, conv.qty, ctx)
+    if (held) return { items: held.qty_base ? [{ item_id: held.item_id, qty_base: Math.round(held.qty_base * 10000) / 10000 }] : [], gaps: [], recipe }
     const u = recipeUsage(r, conv.qty, ctx)
     return { items: u.items, gaps: u.uncosted.map(g => g.text), recipe }
   }

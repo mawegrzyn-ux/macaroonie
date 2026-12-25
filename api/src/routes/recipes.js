@@ -63,6 +63,7 @@ import { withTenant } from '../config/db.js'
 import { marksUsageOnChange } from '../services/stockUsageSvc.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
 import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
+import { recipeKeptProblem, followRecipe } from '../services/stockBatchSvc.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
@@ -221,7 +222,11 @@ async function checkRecipe(tx, tenantId, id, b, all) {
   if (itemIds.length) {
     const found = await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND id = ANY(${itemIds}::uuid[])`
     if (found.length !== itemIds.length) throw httpError(404, 'Item not found')
+    const [batch] = await tx`SELECT name FROM inv_items WHERE tenant_id = ${tenantId} AND id = ANY(${itemIds}::uuid[]) AND prep_recipe_id IS NOT NULL LIMIT 1`
+    if (batch) throw httpError(422, batch.name + ' is a prep recipe you keep as stock: add the prep recipe itself, and what sells takes the batch', { code: 'prep_batch' })
   }
+  const kept = id ? await recipeKeptProblem(tx, tenantId, id, b) : null
+  if (kept) throw httpError(422, kept, { code: 'kept_as_stock' })
   for (const l of b.lines.filter(x => x.sub_recipe_id)) {
     const sub = all.get(l.sub_recipe_id)
     if (!sub) throw httpError(404, 'Recipe not found')
@@ -600,6 +605,7 @@ export default async function recipeRoutes(app) {
       // The recipe as it was, for price creep (inventory.cost-alerts-more): a dearer recipe can take a dish over.
       const snap = await creepBefore(tx, req.tenantId, { source: 'recipe', recipeIds: [r.id] })
       await tx`UPDATE recipes SET ${tx(recipeValues(b))}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
+      await followRecipe(tx, req.tenantId, r.id)
       await writeLines(tx, req.tenantId, r.id, b.lines)
       await priceChanged(tx, req, { before: snap, recipeIds: [r.id], itemIds: b.lines.map(l => l.item_id).filter(Boolean), source: 'recipe' })
       // Its lines (or whether it is a checked draft) changed: the allergen and calorie checks of the dishes using it (phase 8b).
@@ -672,6 +678,8 @@ export default async function recipeRoutes(app) {
     const b = ActiveBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
       const r = await ownRecipe(tx, req.tenantId, req.params.recipeId)
+      const kept = b.is_active ? null : await recipeKeptProblem(tx, req.tenantId, r.id)
+      if (kept) throw httpError(422, kept, { code: 'kept_as_stock' })
       const snap = await creepBefore(tx, req.tenantId, { source: 'recipe', recipeIds: [r.id] })
       await tx`UPDATE recipes SET is_active = ${b.is_active}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
       await priceChanged(tx, req, { before: snap, recipeIds: [r.id], source: 'recipe' })
@@ -690,6 +698,8 @@ export default async function recipeRoutes(app) {
       throw httpError(409, `${names.slice(0, 5).join(', ')}${names.length > 5 ? ' and ' + (names.length - 5) + ' more' : ''} ${names.length === 1 ? 'uses' : 'use'} ${r.name}: take it out of ${names.length === 1 ? 'that recipe' : 'those'} first, or switch it off`,
         { code: 'in_use', recipes: names })
     }
+    const kept = await recipeKeptProblem(tx, req.tenantId, r.id)
+    if (kept) throw httpError(409, kept, { code: 'kept_as_stock' })
     // Its links and rules go with it: the dishes they reached are checked again (phase 8b).
     const linked = await tx`SELECT DISTINCT dish_id FROM recipe_links WHERE tenant_id = ${req.tenantId} AND recipe_id = ${r.id}`
     const ruled = await tx`

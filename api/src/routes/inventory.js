@@ -231,6 +231,7 @@ async function ownUnit(tx, tenantId, id) {
 async function ownItem(tx, tenantId, id) {
   const [i] = await tx`SELECT * FROM inv_items WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!i) throw httpError(404, 'Item not found')
+  if (i.prep_recipe_id) throw httpError(422, i.name + ' is a prep batch you keep as stock: its recipe says what it is, and Stock, Prep is where to stop keeping it', { code: 'prep_batch' })
   return i
 }
 
@@ -287,7 +288,7 @@ async function loadItems(tx, tenantId, itemIds = null) {
            (SELECT count(*)::int FROM order_list_items li WHERE li.item_id = i.id AND li.tenant_id = ${tenantId}) AS list_count
       FROM inv_items i
       LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = ${tenantId}
-     WHERE i.tenant_id = ${tenantId}
+     WHERE i.tenant_id = ${tenantId} AND i.prep_recipe_id IS NULL
        ${itemIds ? tx`AND i.id = ANY(${itemIds}::uuid[])` : tx``}
      ORDER BY lower(i.name)
   `
@@ -424,7 +425,7 @@ async function runImport(tx, tenantId, rows, by, changed = null, energyChanged =
   const items = await tx`
     SELECT id, name, code, barcode, base_unit, is_active, yield_pct::float8 AS yield_pct, kcal_per_100g::float8 AS kcal_per_100g, kcal_each::float8 AS kcal_each,
            merged_into, merged_at
-      FROM inv_items WHERE tenant_id = ${tenantId} ORDER BY merged_into IS NULL, id`
+      FROM inv_items WHERE tenant_id = ${tenantId} AND prep_recipe_id IS NULL ORDER BY merged_into IS NULL, id`
   // The name or code of an item merged into another means the one it became.
   const merges = items.filter(i => i.merged_into).map(i => ({ from: i.id, to: i.merged_into, at: i.merged_at }))
   const itemById = new Map(items.map(i => [i.id, i]))
@@ -696,7 +697,7 @@ async function catalogueCheck(tx, tenantId) {
            ) ORDER BY i.created_at, i.id) AS items
       FROM inv_items i
       LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = ${tenantId}
-     WHERE i.tenant_id = ${tenantId} AND i.is_active
+     WHERE i.tenant_id = ${tenantId} AND i.is_active AND i.prep_recipe_id IS NULL
      GROUP BY lower(btrim(i.name))
     HAVING count(*) > 1
      ORDER BY lower(btrim(i.name))
@@ -705,7 +706,7 @@ async function catalogueCheck(tx, tenantId) {
     SELECT i.id AS item_id, i.name, c.name AS category_name
       FROM inv_items i
       LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = ${tenantId}
-     WHERE i.tenant_id = ${tenantId} AND i.is_active
+     WHERE i.tenant_id = ${tenantId} AND i.is_active AND i.prep_recipe_id IS NULL
        AND NOT EXISTS (
          SELECT 1 FROM inv_quotes q JOIN suppliers s ON s.id = q.supplier_id AND s.tenant_id = ${tenantId} AND s.is_active
           WHERE q.item_id = i.id AND q.tenant_id = ${tenantId} AND q.is_active)
@@ -1160,7 +1161,7 @@ export default async function inventoryRoutes(app) {
         .filter(([, v]) => v !== undefined))
       const items = await tx`
         SELECT id, name, category_id, is_active, storage, merged_into FROM inv_items
-         WHERE id = ANY(${[...new Set(b.ids)]}::uuid[]) AND tenant_id = ${req.tenantId}
+         WHERE id = ANY(${[...new Set(b.ids)]}::uuid[]) AND tenant_id = ${req.tenantId} AND prep_recipe_id IS NULL
          ORDER BY lower(name)
          FOR UPDATE
       `

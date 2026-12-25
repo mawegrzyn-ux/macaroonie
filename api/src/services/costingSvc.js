@@ -81,7 +81,8 @@ export async function loadCostItems(tx, tenantId, ids = null) {
            i.code, i.storage, c.name AS category_name,
            i.kcal_per_100g::float8 AS kcal_per_100g, i.kcal_each::float8 AS kcal_each, i.kcal_source
       FROM inv_items i LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = i.tenant_id
-     WHERE i.tenant_id = ${tenantId} ${ids ? tx`AND i.id = ANY(${ids}::uuid[])` : tx``}
+     -- Every item of the group is the ones it buys: a prep batch kept as stock (migration 414) is asked for by its id.
+     WHERE i.tenant_id = ${tenantId} ${ids ? tx`AND i.id = ANY(${ids}::uuid[])` : tx`AND i.prep_recipe_id IS NULL`}
      ORDER BY lower(i.name)`
   const units = items.length ? await tx`
     SELECT id, item_id, name, base_qty::float8 AS base_qty FROM inv_item_units
