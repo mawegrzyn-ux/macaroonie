@@ -6,8 +6,9 @@ screen in the picture is one of the venue's devices, the venue's menu is loaded,
 screens show what the real ones show. Then simulate the staff and the customers, and let a person
 take over a role or play a customer. Each station has its equipment, and the roles are defined.
 
-**Built (25 Dec 2026): the small prototype**, one counter and one kitchen, watching only. Sections
-1 to 4 describe it. Sections 5 to 7 are the design of the rest, not built.
+**Built (25 Dec 2026): the small prototype**, one counter and one kitchen, watching only, and
+**step 1** of section 7: the plan saved in Macaroonie with each device linked to its place. Sections
+1 to 4 describe them. Sections 5 to 7 are the design of the rest.
 
 ## 1. Two uses, kept apart
 
@@ -22,7 +23,7 @@ about how a restaurant works.
 
 ## 2. The prototype
 
-`/live-restaurant` in the office (no menu link yet). It needs Store tech at View; the menu screens
+`/live-restaurant` in the office, under Store tech in the menu. It needs Store tech at View; the menu screens
 need Screens at View as well.
 
 | In the picture | What it is |
@@ -70,9 +71,14 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 | `spots` | Where people stand: the door, the tills' staff side, the wait, the collection point, the cooks |
 | `looks` | The places the page can bring closer |
 
-The prototype keeps an opened plan **in that browser only**. The repository holds a made-up sample
-and must never hold a real restaurant's plan: it is public on GitHub. Which device is
-which screen on the plan is worked out by kind and order. The full build stores both (step 1 below).
+A venue's plan is saved in `scene_plans`, so everyone who may open the page sees it. Store tech at
+Manage opens the file, looks at it and saves it. The repository holds a made-up sample
+and must never hold a real restaurant's plan: it is public on GitHub.
+
+`scene_links` says which device is at which place (`placesOf()`, `shared/scene/places.js`). A place
+with no link takes the next device of its kind, so a venue works at once. A device switched off or
+moved to another venue leaves its place and has it again if it comes back; a new plan drops only
+the links it has no fitting place for.
 
 ## 5. Stations, equipment and roles
 
@@ -110,7 +116,7 @@ serves, so a fryer is seen working while that station has something on.
 
 Each step is useful on its own, and each is a pull request.
 
-1. **The plan in Macaroonie.** A table for a venue's plan and which device is which thing on it,
+1. **The plan in Macaroonie.** *Built 25 Dec 2026, but for the importer (outstanding 779).* A table for a venue's plan and which device is which thing on it,
    a page to open a plan and link the devices, the menu link, and an importer for the 3D app's
    plans. Watching is then finished for a real venue.
 2. **More of the venue.** Kiosk and till screens to look at, table and online orders (a guest at
@@ -124,6 +130,7 @@ Each step is useful on its own, and each is a pull request.
    (`sim/lib/plan.mjs`), moved to `shared/`, driven at a chosen speed through the practice devices.
 5. **Taking over a role, and playing a customer** (section 6).
 
-**Decisions for the owner before step 1:** where real floor plans are kept; whether a tenant's
-staff see the page or only platform admins; and before step 3, whether an existing test venue
+**Decided for step 1:** plans are kept in Macaroonie's database, and a tenant's staff see the page
+with Store tech at View (Manage to change it), until the owner says otherwise. **For the owner before
+step 3:** whether an existing test venue
 becomes the practice venue or each group gets one of its own.
