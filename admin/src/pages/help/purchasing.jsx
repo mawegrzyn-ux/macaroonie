@@ -112,7 +112,8 @@ export function Section() {
         product code, a barcode, a minimum order and a step (half cases). One supplier can have several prices for one
         item (different pack sizes). Under <strong>More</strong> on a price: <strong>Pack and details</strong>,{' '}
         <strong>Venue prices</strong>, <strong>Price history</strong>, <strong>Allergens</strong>, Out of stock, and the
-        bin to delete it.
+        bin to delete it. Its <strong>Allergens</strong> also hold its ingredients as the pack says, which a food label
+        prints (see Stock, Food labels).
       </P>
       <DataTable
         head={['Which price a venue orders', '']}
@@ -680,7 +681,8 @@ export function Section() {
         g needs 100 ÷ 0.88 = about 114 g bought. <strong>In recipes, given in</strong> and <strong>In a stock count,
         counted in</strong> are the units it is usually used and counted in. <strong>Units of its own</strong> are sizes beyond g, kg, ml
         and the rest: 1 slice = 20 g, 1 each = 150 g for an item kept in grams. <strong>Energy</strong> is its kcal, which
-        recipes add up. Each has its own Save. A unit a recipe uses can&apos;t be deleted until the recipe changes (the page names it), and an
+        recipes add up. <strong>On food labels</strong> is what one weighs, for an item counted in each, and whether it is
+        food at all (a box isn&apos;t). Each has its own Save. A unit a recipe uses can&apos;t be deleted until the recipe changes (the page names it), and an
         item in a recipe, or with units of its own, keeps how it is counted. Changing how an item is counted
         clears a usual unit that no longer fits (kg for an item now counted in ml). Deleting an item a recipe uses
         switches it off instead.

@@ -502,6 +502,8 @@ export const subjects = [
     about: 'The things you buy, each with the supplier prices it can be ordered at.',
     from: 'inv_items',
     name: 'name',
+    // A prep recipe kept as stock (migration 414) is made, not bought: the Stock subjects have it.
+    where: '{t}.prep_recipe_id IS NULL',
     fields: {
       name: text('name'),
       code: text('code', { label: 'Our code' }),
@@ -515,6 +517,9 @@ export const subjects = [
       kcal_each: number('kcal_each', { label: 'Energy each (kcal)', decimals: 1, synonyms: ['calorie', 'kcal', 'energy'], about: 'For an item kept in each: kcal for one.' }),
       energy_known: yesno({ sql: "(CASE WHEN {t}.base_unit = 'each' THEN {t}.kcal_each IS NOT NULL ELSE {t}.kcal_per_100g IS NOT NULL END)" }, { label: 'Energy known', synonyms: ['calorie', 'kcal', 'energy', 'nutrition'], about: 'Its energy has been put in. Not known is a gap in the Recipes page\'s calorie check.' }),
       kcal_source: text('kcal_source', { label: 'Energy from', about: 'Where the energy came from: the label, the spec sheet, a food table.' }),
+      // Inventory wave 11 (migration 415): what a food label needs of an item.
+      each_weight_g: number('each_weight_g', { label: 'What one weighs (g)', decimals: 1, about: 'For an item counted in each: it puts a label\'s ingredients in order.' }),
+      not_food: yesno('not_food', { label: 'Not food', about: 'A box or a napkin: never on a food label.' }),
       in_recipes: yesno({ sql: '(EXISTS (SELECT 1 FROM recipe_lines rl WHERE rl.item_id = {t}.id AND rl.tenant_id = {t}.tenant_id))' }, { label: 'In a recipe' }),
       active: yesno('is_active', { label: 'In use' }),
       notes: text('notes'),
@@ -594,6 +599,7 @@ export const subjects = [
       allergens_may_contain: text({ sql: "array_to_string({t}.allergens_may_contain, ', ')" }, { label: 'May contain', synonyms: ['may contain', 'cross contact', 'traces'] }),
       allergens_checked_at: moment('allergens_checked_at', { label: 'Allergens put in at' }),
       allergens_checked_by: text('allergens_checked_by', { label: 'Allergens put in by' }),
+      ingredients_text: text('ingredients_text', { label: 'On a food label', synonyms: ['ingredients'], about: 'How the product is written in a food label\'s ingredients. Empty: a label using it doesn\'t print.' }),
       allergens_source: text('allergens_source', { label: 'Allergens from', about: 'Where the allergens came from: the spec sheet, its date.' }),
       in_recipes: yesno({ sql: '(EXISTS (SELECT 1 FROM recipe_lines rl WHERE rl.item_id = {t}.item_id AND rl.tenant_id = {t}.tenant_id))' }, { label: 'Item in a recipe' }),
     },
