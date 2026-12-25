@@ -40,6 +40,7 @@ import { orderNo } from '../../../shared/procurement.js'
 import { loadStockMoves, costLookup, DAY_STARTS_AT } from './stockSvc.js'
 import { loadCosting } from './costingSvc.js'
 import { itemMerges, nowItem } from './itemMerges.js'
+import { loadHolds, batchCost } from './stockBatchSvc.js'
 
 export const PERIOD_COLS = 'id, venue_id, opening_count_id, closing_count_id, from_at, to_at, status, days_from::text AS days_from, days_to::text AS days_to, figures, closed_by, closed_at, reopened_by, reopened_at, reopen_note, history, created_at, updated_at'
 
@@ -310,10 +311,12 @@ export async function pricesAt(tx, tenantId, venueId, itemIds, at) {
     }
   }
   if (missing.length) {
-    const ctx = await loadCosting(tx, tenantId, venueId, { basis: 'standard', recipes: new Map(), itemIds: missing })
+    const holds = (await loadHolds(tx, tenantId)).filter(h => missing.includes(h.item_id))
+    const ctx = await loadCosting(tx, tenantId, venueId, { basis: 'standard', ...(holds.length ? {} : { recipes: new Map() }), itemIds: missing })
     for (const id of missing) {
       const item = ctx.items.get(id)
-      const s = item ? itemCost(item, venueId, ctx, 'standard').per_base : null
+      // A prep batch nobody has logged making yet costs what its recipe does.
+      const s = holds.some(h => h.item_id === id) ? batchCost(holds, ctx, id).per_base : item ? itemCost(item, venueId, ctx, 'standard').per_base : null
       out.set(id, s == null ? null : { per_base: s, how: 'standard' })
     }
   }
@@ -451,8 +454,9 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
     SELECT sum((u.channels->>'remake')::float8) AS qty FROM stock_usage_days u
       JOIN stock_usage_marks m ON m.tenant_id = u.tenant_id AND m.venue_id = u.venue_id AND m.day = u.day
      WHERE u.tenant_id = ${tenantId} AND u.venue_id = ${v} AND u.item_id = ${item.id} AND m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}`
+  const [kept] = await tx`SELECT prep_recipe_id IS NOT NULL AS batch FROM inv_items WHERE id = ${item.id} AND tenant_id = ${tenantId}`
   return {
-    item: { name: item.name, base_unit: item.base_unit }, row,
+    item: { name: item.name, base_unit: item.base_unit, batch: !!kept?.batch }, row,
     uncosted,
     corrected: corrected.map(c => ({ label: orderNo(c.number) + (c.supplier ? ' from ' + c.supplier : ''), received_at: c.received_at, changed_at: c.updated_at })),
     unit_changes: units.map(u => ({ name: u.name, at: u.at })),

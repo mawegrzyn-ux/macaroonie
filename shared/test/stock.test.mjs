@@ -21,7 +21,7 @@ const packs = [
 
 test('one rule: procurement re-exports the stock rule', () => {
   assert.equal(reExported, stockOnHand)
-  assert.deepEqual(Object.keys(MOVE_KINDS), ['count', 'delivery', 'adjustment', 'waste', 'transfer_out', 'transfer_in', 'lost_in_transit', 'usage', 'return', 'merged_out', 'merged_in'], 'phase 4b added waste and transfers, phase 5 usage from sales, phase 9b returns to the supplier, wave 9 merged items')
+  assert.deepEqual(Object.keys(MOVE_KINDS), ['count', 'delivery', 'adjustment', 'waste', 'transfer_out', 'transfer_in', 'lost_in_transit', 'usage', 'return', 'merged_out', 'merged_in', 'made', 'used_in_prep'], 'phase 4b added waste and transfers, phase 5 usage from sales, phase 9b returns to the supplier, wave 9 merged items, wave 11 prep batches')
 })
 
 test('stockOnHand: the last count sets it, later moves add; a move at the count\'s moment is in the count; as at a moment', () => {

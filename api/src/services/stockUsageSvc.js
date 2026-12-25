@@ -73,6 +73,7 @@ import { usageOf, pickMix, itemCost, dishMap, COVERAGE_DAYS } from '../../../sha
 import { isCombo } from '../../../shared/combos.js'
 import { loadSoldLines, loadPickMix, coverageCtx, SOLD_FROM, gloriaDayRows, remakeMarks } from './recipeCoverageSvc.js'
 import { itemMerges, ctxBefore } from './itemMerges.js'
+import { loadHolds, heldAt, batchCost } from './stockBatchSvc.js'
 import { costLookup, venueTradingDay, DAY_STARTS_AT } from './stockSvc.js'
 import { closedRanges, dayInRanges, landingPeriod } from './stockVarianceSvc.js'
 import { isDrinkSection, drinkSections, saleKind } from '../../../shared/drinks.js'
@@ -400,14 +401,18 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
   const want = new Set(days)
   const from = days.reduce((a, b) => (a < b ? a : b))
   const to = days.reduce((a, b) => (a > b ? a : b))
-  const [sold, { ctxFor }, moments, merges] = await Promise.all([
+  const [sold, { ctxFor }, moments, merges, holds] = await Promise.all([
     given || loadSoldLines(tx, tenantId, { venueId, from, to, refunds: set.refunds }),
     coverageCtx(tx, tenantId),
     countMoments(tx, tenantId, venueId, from, to),
     itemMerges(tx, tenantId),
+    loadHolds(tx, tenantId),
   ])
   // What sold before an item was merged into another came off that one: its recipes as they named it then.
-  const ctxAt = ctxBefore(merges)
+  // And what sold while a prep recipe was kept as stock takes the batch, never its ingredients a second time.
+  const merged = ctxBefore(merges)
+  const kept = heldAt(holds)
+  const ctxAt = (c, t) => kept(merged(c, t), t)
   const lines = sold.filter(l => want.has(l.day))
   // A GloriaFood order rung up on a till too is that till's sale, and a gift card is none: kept with the day's lines, counted nowhere.
   const counted = lines.filter(l => !l.uncounted)
@@ -518,7 +523,8 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
       if (p) costs.set(k, p)
       else {
         const item = ctx.items?.get ? ctx.items.get(itemId) : ctx.items?.[itemId]
-        const s = item ? itemCost(item, venueId, ctx, 'standard').per_base : null
+        // A batch nobody has logged making yet costs what its recipe does.
+        const s = item ? itemCost(item, venueId, ctx, 'standard').per_base : batchCost(holds, ctx, itemId)?.per_base ?? null
         costs.set(k, s == null ? null : { per_base: s, how: 'standard' })
       }
     }
@@ -543,7 +549,8 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
       if (c?.per_base == null) {
         missing = true
         const item = ctx.items?.get ? ctx.items.get(itemId) : null
-        const g = NO_COST(item?.name || 'An item')
+        const batch = item ? null : batchCost(holds, ctx, itemId)
+        const g = batch ? { reason: 'no_cost', text: batch.name + ' is kept as stock, and what a batch costs isn\'t known: no batch logged here, and its recipe has gaps', fix: 'Log a batch on Stock, Prep, or fix the gaps of its recipe on the Recipes page.' } : NO_COST(item?.name || 'An item')
         if (d.gaps.length < MAX_GAPS && !d.gaps.some(x => x.text === g.text)) d.gaps.push(g)
       } else {
         cost += q * c.per_base

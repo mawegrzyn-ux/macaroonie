@@ -1167,7 +1167,15 @@ function qtyGapsOf(rc, recipe, note) {
  * the one with its skin), its share of the batch, or null when not known;
  * tr.eat is the usable share of the batch above (a prep recipe's line yield).
  * Never a fourth walk: the cost, usage, allergens and calories all hear this one.
+ * ctx.held (inventory.production; set only for what comes off stock, by services/
+ * stockBatchSvc.js): the prep recipes kept as stock. One inside another recipe is
+ * its own stock item then, and its ingredients aren't taken again (heldBatch()).
  */
+/** A prep recipe kept as stock (ctx.held: recipe id -> { item_id, per_unit }) as its stock item: { item_id, qty_base }, or null. */
+export function heldBatch(recipe, qty, ctx = {}) {
+  const h = recipe && ctx.held ? get(ctx.held, recipe.id) : null
+  return h && qty != null ? { item_id: h.item_id, qty_base: num(qty) * h.per_unit } : null
+}
 function batchItems(recipe, qty, ctx, add, note, stack = [], tr = null) {
   const rc = recipeCost(recipe, ctx)
   const counting = qty != null
@@ -1187,6 +1195,8 @@ function batchItems(recipe, qty, ctx, add, note, stack = [], tr = null) {
     if (!sub) continue
     const subQty = l.bought_qty != null && f != null ? l.bought_qty * f : null
     if (subQty == null && !tr) continue
+    const held = tr ? null : heldBatch(sub, subQty, ctx)
+    if (held) { add(held.item_id, held.qty_base); continue }
     if (sub.id === recipe.id || stack.includes(sub.id)) {
       if (subQty != null) note({ reason: 'cycle', text: sub.name + ' is inside itself', fix: FIX.cycle(sub.name), recipe_id: recipe.id })
       continue
@@ -1327,6 +1337,8 @@ export function usageOf(sold = {}, scope = {}, ctx = {}, { trace = null } = {}) 
       const sub = get(ctx.recipes, l.sub_recipe_id || l.recipe_id)
       if (!sub) continue
       const tr = trace ? { trace, via: [...via, sub.name], from: l.from, eat: eatOf(l.yield_pct) } : null
+      const held = tr ? null : heldBatch(sub, l.bought == null ? null : l.bought * times, ctx)
+      if (held) { a.add(held.item_id, held.qty_base); continue }
       if (l.bought != null) batchItems(sub, l.bought * times, ctx, a.add, a.note, [dc.recipe.id], tr)
       else if (tr) batchItems(sub, null, ctx, NOOP, NOOP, [dc.recipe.id], tr)
     }

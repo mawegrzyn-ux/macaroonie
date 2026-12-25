@@ -272,6 +272,8 @@ function ItemDrawer({ venueId, periodId, row, onClose }) {
         {r.transfers_in ? line('In from other venues, or from an item merged into it', qty(r.transfers_in, u)) : null}
         {r.transfers_out ? line('Sent to other venues or merged into another item, with what was lost on the way', qty(r.transfers_out, u)) : null}
         {r.returns ? line('Returned to suppliers', qty(r.returns, u), 'variance-returns') : null}
+        {r.made ? line('Made here', qty(r.made, u), 'variance-made') : null}
+        {r.prepped ? line('Used to make batches', qty(r.prepped, u), 'variance-prepped') : null}
         {line('At the end', r.closing == null ? 'Not counted' : qty(r.closing, u))}
         {line('So this was used', r.actual == null ? NOT_KNOWN : qty(r.actual, u), 'variance-actual', true)}
         {line('Sales took, by their recipes' + (r.late ? ' (late sales ' + qty(r.late, u) + ')' : ''), qty(r.theoretical, u), 'variance-theoretical')}

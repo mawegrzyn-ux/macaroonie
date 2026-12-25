@@ -156,6 +156,13 @@ async function checkItems(tx, tenantId, ids) {
   if (!ids?.length) return
   const rows = await tx`SELECT id FROM inv_items WHERE id = ANY(${ids}::uuid[]) AND tenant_id = ${tenantId}`
   if (rows.length !== new Set(ids).size) throw httpError(404, 'Item not found')
+  await noBatches(tx, tenantId, ids)
+}
+
+/** A prep recipe kept as stock (migration 414) is made, never ordered or delivered. */
+async function noBatches(tx, tenantId, ids) {
+  const [b] = await tx`SELECT name FROM inv_items WHERE id = ANY(${ids}::uuid[]) AND tenant_id = ${tenantId} AND prep_recipe_id IS NOT NULL LIMIT 1`
+  if (b) throw httpError(422, b.name + ' is a prep batch you make: log it on Stock, Prep', { code: 'prep_batch' })
 }
 
 async function ownList(tx, tenantId, id) {
@@ -548,10 +555,16 @@ async function orderStock(tx, tenantId, venue, order, ids, today, afterOf) {
     ids.length ? loadStockOnHand(tx, tenantId, { venueIds: [venue.id], itemIds: ids }) : [],
     loadIncoming(tx, tenantId, venue.id, ids, { exceptOrderId: order.id }),
     ids.length ? tx`
-      SELECT item_id, sum(qty_base)::float8 AS qty FROM stock_usage_days
-       WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id} AND item_id = ANY(${ids}::uuid[])
-         AND day BETWEEN ${today}::date - 6 AND ${today}::date
-       GROUP BY item_id` : [],
+      SELECT item_id, sum(qty)::float8 AS qty FROM (
+        SELECT item_id, qty_base AS qty FROM stock_usage_days
+         WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id} AND item_id = ANY(${ids}::uuid[])
+           AND day BETWEEN ${today}::date - 6 AND ${today}::date
+        UNION ALL
+        -- What went into prep batches kept as stock (migration 414) is use too.
+        SELECT x.item_id, x.qty_base FROM stock_production_items x JOIN stock_production p ON p.id = x.production_id AND p.tenant_id = x.tenant_id
+         WHERE x.tenant_id = ${tenantId} AND p.venue_id = ${venue.id} AND p.undone_at IS NULL AND x.item_id = ANY(${ids}::uuid[])
+           AND p.day BETWEEN ${today}::date - 6 AND ${today}::date
+      ) u GROUP BY item_id` : [],
     tx`SELECT par_mode FROM stock_venue_settings WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id}`,
     tx`SELECT EXISTS (SELECT 1 FROM stock_counts WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id} AND status = 'approved') AS yes`,
   ])
@@ -1359,6 +1372,7 @@ async function receiveInto(tx, req, po, b, prices) {
         FROM inv_items i LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = ${req.tenantId}
        WHERE i.id = ANY(${itemIds}::uuid[]) AND i.tenant_id = ${req.tenantId}
     `
+    await noBatches(tx, req.tenantId, itemIds)
     const itemBy = new Map(items.map(i => [i.id, i]))
     const quoteIds = [...new Set(b.add.map(a => a.quote_id).filter(Boolean))]
     const { quotes } = await resolveQuotes(tx, req.tenantId, venue.id, itemIds)
@@ -1754,7 +1768,7 @@ export default async function purchasingRoutes(app) {
                     AND (lower(q2.supplier_code) = lower(${search}) OR q2.barcode = ${scan})
                     ${supplierId ? tx`AND q2.supplier_id = ${supplierId}` : tx``}))` : tx`false`} AS exact
           FROM inv_items i LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = ${req.tenantId}
-         WHERE i.tenant_id = ${req.tenantId} AND i.is_active
+         WHERE i.tenant_id = ${req.tenantId} AND i.is_active AND i.prep_recipe_id IS NULL
            ${search ? tx`AND (i.name ILIKE ${like} OR i.code ILIKE ${search + '%'} OR i.barcode = ${scan} OR EXISTS (
                SELECT 1 FROM inv_quotes q3 WHERE q3.item_id = i.id AND q3.tenant_id = ${req.tenantId} AND q3.is_active
                   AND (q3.supplier_code ILIKE ${like} OR q3.product_name ILIKE ${like} OR q3.barcode = ${scan})

@@ -25,6 +25,19 @@ function fakePrinter({ reply } = {}) {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, jobs, port: server.address().port })))
 }
 
+test('a food label: bold goes on and off inside the line, in both languages, and off at its end', () => {
+  const op = { t: 'text', text: 'Ingredients: WHEAT flour, MILK.', spans: [[13, 5], [26, 4]] }
+  for (const [language, on, off] of [['escpos', CMD.bold(true), CMD.bold(false)], ['star', STAR.bold(true), STAR.bold(false)]]) {
+    const buf = render([op, { t: 'text', text: 'Made today' }], { cols: 42, language })
+    assert.ok(includes(buf, [...on, ...encode('WHEAT'), ...off, ...encode(' flour, '), ...on, ...encode('MILK'), ...off, ...encode('.')]), language)
+    const next = buf.subarray(0, buf.indexOf(Buffer.from('Made today')))
+    assert.ok(next.lastIndexOf(Buffer.from(off)) > next.lastIndexOf(Buffer.from(on)), language + ': bold is off before the next line')
+  }
+  // Wrapped, a word on the second line is still bold.
+  const narrow = render([op], { cols: 24, language: 'escpos' })
+  assert.ok(includes(narrow, [...CMD.bold(true), ...encode('MILK')]))
+})
+
 test('encode: code page 1252 for £, € and accents, ? for the rest', () => {
   assert.deepEqual(encode('£€é—'), [0xa3, 0x80, 0xe9, 0x97])
   assert.deepEqual(encode('a🍜'), [0x61, 0x3f])

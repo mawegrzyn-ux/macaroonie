@@ -9,13 +9,16 @@
 // shared/pos/ticketGraphics.js, as PNG data addresses): the same bitmap the
 // venue hub sends as raster.
 
-import { wrap, pairLines, DEFAULT_COLS } from './tickets.js'
+import { wrap, wrapSpans, pairLines, DEFAULT_COLS } from './tickets.js'
 import { opBitmap, pngDataUrl, DOTS_PER_MM } from './ticketGraphics.js'
 
 // The browser's print page is 72 mm wide: 80 mm paper's 576 dots (48 characters' worth).
 const PAGE_COLS = 48
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+// A text's pieces with the bold ones marked (a food label's allergens: op.spans).
+const boldHtml = pieces => pieces.map(p => (p.bold ? '<b>' + esc(p.text) + '</b>' : esc(p.text))).join('')
 
 /** A ticket as a page for the browser's print dialog (80mm). */
 export function opsHtml(ops) {
@@ -30,7 +33,7 @@ export function opsHtml(ops) {
         op.invert ? 'background:#000;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact' : '',
         op.indent ? 'padding-left:' + op.indent + 'ch' : '',
       ].filter(Boolean).join(';')
-      out.push('<div style="' + style + '">' + esc(op.text) + '</div>')
+      out.push('<div style="' + style + '">' + boldHtml(wrapSpans(op.text, Infinity, op.spans, false)[0]) + '</div>')
     } else if (op.t === 'pair') {
       out.push('<div class="pair" style="' + (op.bold ? 'font-weight:700;' : '') + (op.tall ? 'font-size:1.3em' : '') + '"><span>' + esc(op.left) + '</span><span>' + esc(op.right) + '</span></div>')
     } else if (op.t === 'rule') {
@@ -72,20 +75,21 @@ export const PRINT_CSS = `
  */
 export function previewHtml(ops, cols = DEFAULT_COLS) {
   const rows = []
-  const row = (text, op = {}, pad = 0) => {
+  const row = (text, op = {}, pad = 0, html = null) => {
     const sx = op.wide ? 2 : 1
     const sy = op.tall ? 2 : 1
     const cls = ['tk-l', op.tall && 'tk-tall', op.wide && 'tk-wide', op.bold && 'tk-b', op.invert && 'tk-inv'].filter(Boolean).join(' ')
-    rows.push('<div class="' + cls + '"><span style="margin-left:' + pad + 'ch;width:' + Math.ceil(text.length) + 'ch' + (sx > 1 || sy > 1 ? ';transform:scale(' + sx + ',' + sy + ')' : '') + '">' + esc(text) + '</span></div>')
+    rows.push('<div class="' + cls + '"><span style="margin-left:' + pad + 'ch;width:' + Math.ceil(text.length) + 'ch' + (sx > 1 || sy > 1 ? ';transform:scale(' + sx + ',' + sy + ')' : '') + '">' + (html ?? esc(text)) + '</span></div>')
   }
   for (const op of ops) {
     const width = op.wide ? Math.floor(cols / 2) : cols
     if (op.t === 'text') {
       const indent = op.indent || 0
-      for (const line of wrap(op.text, width - indent)) {
+      for (const pieces of wrapSpans(op.text, width - indent, op.spans, false)) {
+        const line = pieces.map(p => p.text).join('')
         const chars = (indent + line.length) * (op.wide ? 2 : 1)
         const pad = op.align === 'center' ? Math.floor((cols - chars) / 2) : op.align === 'right' ? cols - chars : 0
-        row(' '.repeat(indent) + line, op, Math.max(0, pad))
+        row(' '.repeat(indent) + line, op, Math.max(0, pad), ' '.repeat(indent) + boldHtml(pieces))
       }
     } else if (op.t === 'pair') {
       for (const line of pairLines(op.left, op.right, width)) row(line, op)

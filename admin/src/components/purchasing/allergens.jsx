@@ -23,6 +23,7 @@ import { Btn, Check, ErrorNote, Field, Modal, Segmented, btnCls, inputCls } from
 import { fileToBase64 } from '@/components/purchasing/shared'
 import { STANDARD_ALLERGENS } from '@shared/menuTags.js'
 import { SPEC_LEVELS, SOURCE_MAX } from '@shared/allergenCheck.js'
+import { LABEL_TEXT_MAX, labelTextProblem } from '@shared/foodLabels.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 const CHOICES = [
@@ -41,12 +42,12 @@ function energyFor(e, item) {
   return { ...e, fits, body: e.per === 'each' ? { kcal_each: e.kcal } : { kcal_per_100g: e.kcal } }
 }
 
-/** The form from a stored product: { known, levels: { key: 'contains' | 'may_contain' | 'no' }, source }. */
+/** The form from a stored product: { known, levels: { key: 'contains' | 'may_contain' | 'no' }, source, words }. */
 function formOf(q) {
   const levels = Object.fromEntries(STANDARD_ALLERGENS.map(a => [a.key, 'no']))
   for (const k of q?.allergens_may_contain || []) levels[k] = 'may_contain'
   for (const k of q?.allergens_contains || []) levels[k] = 'contains'
-  return { known: !!q?.allergens_checked_at, levels, source: q?.allergens_source || '' }
+  return { known: !!q?.allergens_checked_at, levels, source: q?.allergens_source || '', words: q?.ingredients_text || '' }
 }
 
 export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) {
@@ -65,6 +66,7 @@ export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) 
       contains: STANDARD_ALLERGENS.filter(a => f.levels[a.key] === 'contains').map(a => a.key),
       may_contain: STANDARD_ALLERGENS.filter(a => f.levels[a.key] === 'may_contain').map(a => a.key),
       source: f.known ? f.source.trim() || null : null,
+      ingredients_text: f.words.trim() || null,
     }),
     onSuccess: async saved => {
       // The item with the energy on it is the later copy of the two.
@@ -88,13 +90,14 @@ export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) 
       const l = reading.allergens[a.key]?.level
       levels[a.key] = l === 'contains' || l === 'may_contain' ? l : 'no'
     }
-    setF({ known: true, levels, source: (ASSISTANT_NAME + ' read the spec sheet' + (reading.product_name ? ' of ' + reading.product_name : '')).slice(0, SOURCE_MAX) })
+    setF(x => ({ ...x, known: true, levels, source: (ASSISTANT_NAME + ' read the spec sheet' + (reading.product_name ? ' of ' + reading.product_name : '')).slice(0, SOURCE_MAX) }))
     setReading(r => ({ ...r, used: true }))
   }
   const setLevel = (key, v) => setF(x => ({ ...x, levels: { ...x.levels, [key]: v } }))
   const supplier = quote.supplier_name
 
-  const canSave = dirty || (energy?.fits && energyUse)
+  const wordsProblem = labelTextProblem(f.words)
+  const canSave = !wordsProblem && (dirty || (energy?.fits && energyUse))
   return (
     <Modal title={'Allergens in ' + (quote.product_name || item.name) + ' from ' + supplier} onClose={onClose} dirty={canEdit && canSave} testid="quote-allergens-window"
       footer={canEdit ? <>
@@ -181,6 +184,11 @@ export function QuoteAllergensModal({ item, quote, canEdit, onClose, onSaved }) 
           </Field>
         </>
       )}
+      <Field label="Its ingredients, as the pack says" error={wordsProblem} hint={wordsProblem ? null : 'For food labels. Copy them from the pack. The allergens above are put in bold for you.'}>
+        <textarea className={cn(inputCls, 'h-auto min-h-[5rem] py-2')} rows={3} value={f.words} maxLength={LABEL_TEXT_MAX} disabled={!canEdit} onChange={e => setF(x => ({ ...x, words: e.target.value }))}
+          placeholder={canEdit ? 'Wheat flour, water, butter (milk), yeast, salt' : undefined} data-testid="quote-label-words" />
+      </Field>
+      {canEdit && !f.words && <Btn onClick={() => setF(x => ({ ...x, words: quote.product_name || item.name }))} data-testid="quote-label-name">It is one thing: write &quot;{quote.product_name || item.name}&quot;</Btn>}
       {quote.allergens_checked_at && (
         <p className="text-[13px] text-muted-foreground">
           Last saved {new Date(quote.allergens_checked_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}

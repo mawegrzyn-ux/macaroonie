@@ -9,7 +9,8 @@
 // reopening a period, why an item is out, reviewing, the variance band;
 // phase 6b: food cost week by week (the Food cost widget; not on Cash Recon since 28 Nov 2026), the stock and costing
 // widgets and the Overview tile, dishes over their cost target on Today,
-// Home's set-up gaps, rules on food cost and waste).
+// Home's set-up gaps, rules on food cost and waste; wave 11: prep batches kept as
+// stock and food labels).
 // Help.jsx gathers every file in this folder
 // (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
@@ -26,7 +27,7 @@ export function Section() {
         <strong>Stock</strong> (main menu, under Stock) shows what you have at each venue and is where you count it.
         Nothing on it is typed in as a stock level: what is on hand is worked out from what happened, the last
         approved count plus every delivery booked in, adjustment, waste and transfer since, less what sales took
-        off. The venue is the one in the bar at the top. The page has eight tabs: On hand, Usage, Variance, Counts, Waste,
+        off. The venue is the one in the bar at the top. The page has nine tabs: On hand, Usage, Variance, Counts, Prep, Waste,
         Transfers, Adjustments and Settings, and the line under its name says how each stands (<em>42 items. 3 are below
         the usual amount.</em>). How a figure is worked out is behind <strong>How this is worked out</strong> at the foot of a tab.
       </P>
@@ -272,6 +273,83 @@ export function Section() {
         made. A count since the adjustment keeps its figure: it counted what was really there. Wasted stock goes on the
         Waste tab, and stock sent to another venue on the Transfers tab, not here.
       </P>
+      <H3>Prep batches kept as stock</H3>
+      <P>
+        Sauces, bases and doughs are made ahead. To begin with none of them is stock: a dish sold takes the ingredients
+        of the sauce in it. On the <strong>Prep</strong> tab, someone with Manage on Stock can <strong>Keep a prep recipe
+        as stock</strong>, at every venue at once. From that moment a dish sold takes the sauce itself, so each batch you
+        make has to be logged, at each venue that makes it. Count what you have of it the same day, at each venue: until
+        its first count, how much there is isn&apos;t known. After that, a venue that logs no batches goes below zero.
+      </P>
+      <P>
+        <strong>Log a batch</strong> (Use on Stock): pick what you made and how much came out, in batches or in kg, l or
+        each. Before you save, it says what goes on stock, what comes off and, with Costing view, what it cost. If more
+        or less came out than the recipe says, type what came out and put how many batches of ingredients went in beside
+        it. A batch made earlier can be logged up to two weeks back, but not before its recipe was kept.
+      </P>
+      <DataTable
+        head={['What happens to a batch', 'What it does to stock']}
+        rows={[
+          ['It is made', 'Its ingredients come off, the batch goes on, at what its ingredients cost at that venue then'],
+          ['A dish with it is sold, or wasted', 'The batch comes off. Its ingredients are not taken a second time'],
+          ['It goes into another batch', 'If both are kept, the second takes the first. Log them both'],
+          ['It is thrown away', 'Log it on the Waste tab as a prep batch: the batch comes off, not its ingredients'],
+          ['It is counted, sent to another venue or valued', 'As any other item. It is in counts, transfers and Variance under its own name'],
+          ['It was logged by mistake', 'Undo in the list: whoever logged it, that day, or Manage on any day. It counts as never made'],
+        ]}
+      />
+      <P>
+        What a batch cost isn&apos;t known when an ingredient has no price or its amount can&apos;t be measured: the
+        batch still goes on, and the page says what is missing. <strong>Stop keeping it</strong> and dishes take its
+        ingredients again from then on; what is left stays on your stock list until a full count finds none, so use it up or log it as
+        waste.
+        What sold while it was kept stays as it was, and a closed period never changes. While a recipe is kept, what it
+        makes stays in the same kind of unit, and it can&apos;t be switched off. One that was ever kept can&apos;t be deleted: switch it off instead. A recipe costs its
+        ingredients whether it is kept or not.
+      </P>
+
+      <H3>Food labels</H3>
+      <InfoBox type="warn">
+        We haven&apos;t checked these labels against the law. Whether one says all it has to, in the way it has to, is for
+        you to confirm where you trade, with your local authority or a food safety adviser, before a guest gets it. A
+        label is only as good as the recipe, the supplier&apos;s information and the menu under it.
+      </InfoBox>
+      <P>
+        <strong>Print a food label</strong> on the Prep tab makes one of two. <strong>A dish for a guest</strong> is for
+        food packed before anyone orders it: its name, its ingredients heaviest first with the allergens in bold
+        capitals (a product made of several things has them in brackets after the item&apos;s name, so give items a name a guest can read), what it may contain, when it was made and its use-by. A <strong>prep batch</strong> has a kitchen
+        label: Kitchen use only, its name, when it was made, its use-by and its allergens. A batch just logged offers its
+        own.
+      </P>
+      <P>
+        A guest&apos;s label prints only when everything on it is known and it says the same as your live menu. Until then
+        the window lists what is missing and where to put it right:
+      </P>
+      <DataTable
+        head={['What it needs', 'Where to put it']}
+        rows={[
+          ['The allergens of every ingredient\'s supplier product', 'Items and prices, the item, the price\'s allergens. Not known is never taken as free'],
+          ['How the product is written in an ingredients list', 'The same window: Its ingredients, as the pack says. Name the cereal or the nut'],
+          ['What one weighs, for an item counted in each', 'Items and prices, the item, Units and yield, On food labels'],
+          ['A quantity it can measure for each line, and a checked recipe', 'The Recipes page'],
+          ['How long it keeps', 'The recipe\'s Keeps for (hours). The use-by can be made sooner on the label, never later'],
+          ['One product for each ingredient', 'After a different product was delivered in place of the usual one, make the new one the product this venue orders if it is the only one in the kitchen, or wait until the usual one comes again'],
+          ['The same allergens as the live menu', 'Recipes, Allergens, then publish the menu'],
+        ]}
+      />
+      <P>
+        Pick the options that went into these (each needs saying what it does, on Recipes, Options), and how they are sold when that changes the recipe. An allergen the menu
+        gives because of an option you didn&apos;t pick goes under may contain, so the label never says less than the
+        menu. Tick <strong>It isn&apos;t food</strong> on a box or a napkin and it is left off. A meal deal is labelled
+        dish by dish.
+      </P>
+      <P>
+        A kitchen label prints with something missing, and says so on itself: <em>Allergens not all known. Ask before you
+        use it for a guest with an allergy</em>. Labels come out of a receipt printer of the venue (Store tech,
+        Printers), each cut apart, up to 30 at a time. Printing needs Use on Stock. Check the first one before you stick
+        any on.
+      </P>
+
       <H3>Waste</H3>
       <P>
         The <strong>Waste</strong> tab is where you log what was thrown away, and see each day&apos;s waste. It takes three

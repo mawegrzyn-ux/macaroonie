@@ -72,6 +72,46 @@ export function Section() {
         DISTINCT). Existing counts became approved full counts with their lines as typed in the base unit. Every
         table has RLS enabled and forced. Migration 305: the module; 307: the menu link after Recipes.
       </P>
+      <H3>Prep batches kept as stock (migration 414)</H3>
+      <P>
+        <Mono>stock_batches</Mono> (tenant, recipe, item, <Mono>held_from</Mono>, <Mono>held_until</Mono>; one open row a
+        recipe) says when each prep recipe was kept. Its stock item is an <Mono>inv_items</Mono> row with{' '}
+        <Mono>prep_recipe_id</Mono> (left out of Items and prices, imports, merges and recipe lines; a trigger refuses a
+        supplier price on it). <Mono>stock_production</Mono> with <Mono>stock_production_items</Mono> is a batch made: the
+        amount as typed and in the base unit, <Mono>cost</Mono> and <Mono>cost_per_base</Mono> (null when an ingredient has
+        no price or couldn&apos;t be measured), <Mono>gaps</Mono>, <Mono>use_by</Mono>, who, undone, and the save key.{' '}
+        <Mono>productionMoves()</Mono> in <Mono>stockSvc.js</Mono> gives the ledger its moves: <Mono>made</Mono> (in, a
+        price paid like a delivery&apos;s, so the item has one weighted average) and <Mono>used_in_prep</Mono> (out).
+      </P>
+      <P>
+        <Mono>services/stockBatchSvc.js</Mono>: <Mono>loadHolds()</Mono> and <Mono>heldAt(holds)(ctx, moment)</Mono> hand the
+        cost engine what was kept at a moment (<Mono>ctx.held</Mono>), so <Mono>usageOf()</Mono>,{' '}
+        <Mono>recipeUsage()</Mono> and <Mono>itemsOf()</Mono> stop at a held batch. Only what comes off stock sets it
+        (usage, waste, tills&apos; voids, batches); recipe costs, margins, allergens and price creep never do. A held batch
+        nobody has made yet is priced by its recipe (<Mono>batchCost()</Mono>). The usage forecast adds what went into
+        batches to an ingredient&apos;s use. <Mono>routes/stockProduction.js</Mono>: <Mono>GET /venues/:id/production</Mono>,{' '}
+        <Mono>POST .../production/preview</Mono> and <Mono>.../production</Mono> (Use), <Mono>POST
+        /production/:id/undo</Mono>, <Mono>PUT /production/recipes/:id</Mono> (Manage, <Mono>{'{ keep }'}</Mono>). Report
+        subject <Mono>stock.production</Mono>; <Mono>made</Mono> and <Mono>prepped</Mono> on Stock moves and Variance.
+      </P>
+      <H3>Food labels (migration 415)</H3>
+      <P>
+        <Mono>shared/foodLabels.js</Mono> is the whole rule: <Mono>dishLabel()</Mono> (a guest&apos;s: <Mono>can_print</Mono>{' '}
+        only with nothing in <Mono>missing</Mono>), <Mono>prepLabel()</Mono> (the kitchen&apos;s) and{' '}
+        <Mono>labelOps()</Mono> (what prints). What is in one is <Mono>madeOf()</Mono> in{' '}
+        <Mono>shared/allergenCheck.js</Mono>: the cost engine&apos;s walk with the allergen check&apos;s roll-up. The words
+        come from <Mono>inv_quotes.ingredients_text</Mono> (saved with the product&apos;s allergens), the order from
+        quantities and <Mono>inv_items.each_weight_g</Mono>; <Mono>inv_items.not_food</Mono> is left off.{' '}
+        <Mono>writtenAs()</Mono> finds the allergens&apos; names in the words and adds in brackets one that isn&apos;t named.
+        A text operation may carry <Mono>spans</Mono> (<Mono>[[start, length]]</Mono>), bold within the line in ESC/POS,
+        Star and the preview (<Mono>wrapSpans()</Mono>); a hub from before it prints the same words, allergens in capitals.
+      </P>
+      <P>
+        <Mono>routes/foodLabels.js</Mono>, under <Mono>/api/stock/venues/:id/labels</Mono>: <Mono>GET /pickers</Mono>,{' '}
+        <Mono>POST /preview</Mono> (View), <Mono>POST /print</Mono> (Use): a <Mono>pos_print_jobs</Mono> row of kind{' '}
+        <Mono>label</Mono> with a cut after each copy, refused (422 <Mono>label_incomplete</Mono>) while anything is
+        missing.
+      </P>
       <H3>Routes (/api/stock)</H3>
       <P>
         <Mono>routes/stock.js</Mono>: <Mono>GET /meta</Mono> (levels, settings, <Mono>me</Mono>),{' '}

@@ -151,3 +151,23 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **A meal deal on GloriaFood** mapped to one of ours is taken off at its typical picks; the options it names aren't read as picks. GloriaFood's own promotions list their dishes one by one, which are mapped as dishes.
 - **Two dishes of the same name on two menus** are suggested but not ticked: pick the one whose recipe link is right. A rule to a dish deleted since leaves it as no longer on a menu, as other tills' rules do.
 - **Pepper** has no tool to map GloriaFood names; `usage_summary` says which aren't.
+
+**550. Stock: what prep batches left for later** *(25 Dec 2026, wave 11, migration 414)*
+- **Keeping a recipe is for the whole group**: a venue that buys its sauce in, or never logs a batch, goes below zero on it. The Prep tab says so before you keep one; there is no choice by venue.
+- **What is left when you stop keeping one** isn't written off or turned back into ingredients: it stays in full counts until one finds none.
+- **Starting to keep one** with some already made: that sauce's ingredients were never taken off, so they show as missing at the next count, once.
+- **Batches have no lots**: two batches in the fridge are one figure, and nothing says which was used first or that one is past its use-by. A use-by passed doesn't take anything off.
+- **Making has no plan**: nothing says how much to make from the forecast, and a batch isn't on Suggest or Today.
+- **Pepper** reads batches (on hand, history, why an item is out, reports) and can't log one, keep one or print a label. The phone has no page for either.
+- **A batch logged for an earlier moment** doesn't cost again what sold in between: those days take the new average when they are next worked out.
+
+**551. Food labels: what they left for later, and what waits on the owner** *(25 Dec 2026, wave 11, migration 415)*
+- **Owner's check: no label has come out of a real printer.** Print one on each kind you have (Epson and Star, 80 mm and 58 mm) and look at the bold, the cut and whether it sticks. The hub prints the allergens in bold only once it has updated itself; before that they are in capitals.
+- **Owner's check: the law.** Nobody has confirmed that a guest's label says what it must, the way it must (Help and the window say so).
+- **The words for a product are typed in**: Pepper's spec reader reads the allergens and the energy, not the ingredients. No list says which items still need words or a weight; each label says its own.
+- **The item's own name is on the label** before a product made of several things: there is no name kept only for labels.
+- **Order is by what goes into the pan**: millilitres count as grams, and nothing allows for water lost in cooking.
+- **Label printers** (a roll of set size) and a label's own design in the print designer aren't built: it prints as a receipt is, on the receipt printers there are. No storage words, address, weight or barcode is on it.
+- **A label printed isn't kept as a record** beyond its print job (`pos_print_jobs`, kind `label`).
+- **A meal deal** is labelled dish by dish; an option that adds more of the same can be picked once.
+

@@ -107,6 +107,9 @@ export const MOVE_KINDS = {
   // inventory.merge-items (migration 410): what was left of an item when it was merged into another.
   merged_out: { label: 'Merged into another item' },
   merged_in: { label: 'Merged in from another item' },
+  // inventory.production (migration 414): a prep batch made, and what went into it, at the same moment.
+  made: { label: 'Made here' },
+  used_in_prep: { label: 'Used to make a batch' },
 }
 // Units on one line of a count (2 cases + 3 each + 400 g).
 export const MAX_ENTRIES = 6
@@ -157,6 +160,9 @@ export function stockOnHand({ moves = [], at = null } = {}) {
     used_since: since.usage || 0,
     // Phase 9b: what went back to the supplier since the count (below zero).
     returned_since: since.return || 0,
+    // Prep batches (migration 414): what was made of it here, and what went into batches (below zero).
+    made_since: since.made || 0,
+    prepped_since: since.used_in_prep || 0,
     sales_counted: true,
   }
 }
@@ -181,8 +187,8 @@ export function runningBalance(moves) {
 // ── What was paid, carried through the ledger (inventory.paid-cost-follows-stock) ──
 
 // Moves that bring stock in at a price: a delivery at what was paid, a transfer in at the
-// sender's average when it was sent. A return goes out at what it was credited (or paid).
-export const PAID_IN = ['delivery', 'transfer_in']
+// sender's average when it was sent, a batch made at what its ingredients cost there. A return goes out at what it was credited (or paid).
+export const PAID_IN = ['delivery', 'transfer_in', 'made']
 
 /**
  * The weighted average paid for one item at one venue, carried through its
@@ -551,6 +557,21 @@ export const WASTE_REASON_SEEDS = [
   { name: 'Sent back by a guest', kind: 'plate' },
   { name: 'Left on the plate', kind: 'plate' },
 ]
+
+/**
+ * Whether a batch made ({ day, made_by, undone_at }) may be undone by this
+ * person: on its trading day by whoever logged it, or by Stock manage on any
+ * day. Undone, it was never made: its moves go from the moment they were, as an
+ * undone waste entry's do. me: every form the person's name takes. -> null, or why not
+ */
+export function productionUndoProblem(p, { today, me, canUse = false, canManage = false } = {}) {
+  if (!p) return 'Batch not found'
+  if (p.undone_at) return 'This was undone already'
+  if (canManage) return null
+  const own = [].concat(me ?? []).filter(Boolean).map(lower).includes(lower(p.made_by))
+  if (canUse && own && p.day === today) return null
+  return canUse && own ? 'Its day is over: someone with Stock manage can undo it' : 'Only whoever logged it today, or someone with Stock manage, can undo it'
+}
 
 /** What a waste entry names: an inventory item, a prep batch or a menu dish. */
 export const WASTE_WHAT = { item: 'Item', recipe: 'Prep batch', dish: 'Dish' }

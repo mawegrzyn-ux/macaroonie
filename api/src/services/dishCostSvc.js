@@ -64,7 +64,7 @@ export async function loadOptionRules(tx, tenantId, { optionId = null, dishId = 
 /** Every option of the option group library with its group: Map id -> option. */
 export async function loadOptionLibrary(tx, tenantId) {
   const rows = await tx`
-    SELECT o.id, o.label, o.price_pence, o.sort_order, g.id AS group_id, g.name AS group_name, g.variation_type,
+    SELECT o.id, o.label, o.price_pence, o.sort_order, o.child_group_id, g.id AS group_id, g.name AS group_name, g.variation_type,
            g.price_mode, g.sort_order AS group_sort
       FROM menu_variant_options o
       JOIN menu_variant_groups g ON g.id = o.group_id AND g.tenant_id = o.tenant_id
