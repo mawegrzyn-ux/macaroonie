@@ -138,6 +138,8 @@ const WALLS = {
   dark: { metres: 3, make: () => { const colour = plaster(27, [66, 64, 76]); return { colour, bump: colour } }, rough: 0.9 },
   panel: { metres: 2.2, make: () => tiles({ seed: 29, cols: 2, rows: 1, base: [214, 217, 219], vary: 3, grout: '#a9adb0', gap: 1.5, grime: 0.03 }), rough: 0.35 },
 }
+// Windows between posts, drawn by room.js; no repeat of their own.
+WALLS.glass = { metres: 1, glass: true, rough: 0.05 }
 const own = (table, name, other) => (Object.hasOwn(table, name) ? name : other)
 
 /** The materials of one room. finish(), floor() and wall() make each once; dispose() lets them all go. */
@@ -176,6 +178,7 @@ export function makeMaterials(renderer) {
     const key = own(table, name, other)
     return once(prefix + key, () => {
       const f = table[key]
+      if (f.glass) return Object.assign(std({ color: 0xa9c4cf, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), { userData: { metres: 1, glass: true } })
       const { colour, bump } = f.make()
       const m = std({ map: texture(colour), roughness: f.rough, ...(bump ? { bumpMap: texture(bump, false), bumpScale: 1.2 } : {}) })
       m.userData.metres = f.metres

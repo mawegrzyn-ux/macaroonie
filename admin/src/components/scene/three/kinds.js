@@ -7,10 +7,10 @@
 
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { KIOSK, SCREEN_THICK, screenFront } from '@shared/scene/frame.js'
+import { kioskOf, SCREEN_THICK, screenFront } from '@shared/scene/frame.js'
 
 const C = {
-  steel: 0xc9ced2, steelDark: 0x767d84, black: 0x202026, white: 0xe9e3d8, brass: 0xc08a3e, leather: 0x7d3223, card: 0xb58a55,
+  steel: 0xc9ced2, steelDark: 0x767d84, black: 0x202026, white: 0xe9e3d8, brass: 0xc08a3e, card: 0xb58a55,
   red: 0xb5301f, amber: 0xe39a2c, green: 0x3f7a45, brown: 0x6f3418, cream: 0xeed79a, terracotta: 0x9a5638, leaf: 0x47773b, fries: 0xe6ad48, oil: 0xd08a1c,
 }
 const FOOD = [C.red, C.amber, C.brown, C.cream, 0x7f9e3a, 0xd8582c, 0xf2ecd9]
@@ -29,7 +29,7 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     return m
   }
   const t = {
-    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent,
+    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [],
     box(w, h, d, [finish, tint], x = 0, y = 0, z = 0, r = 0.012) {
       if (!(w > 0.001 && h > 0.001 && d > 0.001)) return null
       return add(r && Math.min(w, h, d) > r * 2.2 ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d), finish, tint, x, y, z)
@@ -97,25 +97,74 @@ const METAL = ['metal', C.steelDark]
 const DARK = ['matte', C.black]
 const BLACK = ['satin', C.black]
 const WHITE = ['satin', C.white]
+const GREY = ['satin', 0xb9bcc0]
+const PLATINUM = ['satin', 0xd3d0ca]
 const glow = colour => ['glow', colour]
 
 const KINDS = {
   till(t) {
+    // A slim platinum slab: on a folded plate with a small screen for the guest,
+    // or, with options.stand 'tall', on an upright plate and a base.
     const y = t.z1
-    t.box(0.28, 0.025, 0.24, BLACK, 0, y + 0.013, 0)
-    t.box(0.05, 0.22, 0.05, BLACK, 0, y + 0.12, -0.02)
-    const tilt = (m, x) => { if (m) m.rotation.x = x; return m }
-    tilt(t.box(0.42, 0.3, 0.035, BLACK, 0, y + 0.3, 0.02), -0.22)
-    t.device = tilt(new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.26)), -0.22)
-    t.device.position.set(0, y + 0.304, 0.04)
-    tilt(t.box(0.22, 0.14, 0.02, BLACK, 0, y + 0.24, -0.05), 0.15)
-    t.box(0.08, 0.05, 0.16, BLACK, Math.min(0.33, t.W / 2), y + 0.03, -0.1)
+    const s = 1.2 // a little over life size, or it is lost in the picture
+    const tall = t.o.stand === 'tall'
+    /** A plate as wide as `w` between two points of the side view, each [forward, up]. */
+    const plate = (w, [z1, y1], [z2, y2], thick, look, x = 0, lift = 0) => {
+      const [dz, dy] = [z2 - z1, y2 - y1]
+      const long = Math.hypot(dz, dy)
+      const m = t.box(w * s, thick * s, long * s, look, x * s, y + ((y1 + y2) / 2 + lift * dz / long) * s, ((z1 + z2) / 2 - lift * dy / long) * s, 0.004)
+      m.rotation.x = Math.atan2(-dy, dz)
+      return m
+    }
+    /** What shows on a plate's upper side: lit while the till is on. */
+    const face = (w, [z1, y1], [z2, y2], x, lift) => {
+      const [dz, dy] = [z2 - z1, y2 - y1]
+      const long = Math.hypot(dz, dy)
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w * s, (long - 0.016) * s))
+      m.position.set(x * s, y + ((y1 + y2) / 2 + lift * dz / long) * s, ((z1 + z2) / 2 - lift * dy / long) * s)
+      // Its top is the plate's first end; a plate that falls away to the back is read from behind.
+      m.rotation.set(Math.atan2(-dz, -dy), 0, 0)
+      if (dz < 0) m.rotation.set(-Math.atan2(-dz, -dy), Math.PI, 0, 'YXZ')
+      t.faces.push(m)
+    }
+    const up = tall ? 0.2 : 0
+    const [ridge, front, back] = [[-0.07, 0.15 + up], [0.15, 0.035 + up], [-0.2, 0.006]]
+    if (tall) {
+      t.box(0.24 * s, 0.014 * s, 0.26 * s, PLATINUM, 0, y + 0.007 * s, 0, 0.004)
+      plate(0.16, [-0.03, 0.014], [-0.03, 0.27], 0.014, PLATINUM)
+      plate(0.16, [-0.03, 0.27], [0.03, 0.29], 0.014, PLATINUM)
+    } else {
+      plate(0.33, ridge, front, 0.01, PLATINUM)
+      plate(0.33, ridge, back, 0.01, PLATINUM)
+      const [a, b] = [0.1, 0.88].map(k => ridge.map((v, i) => v + (back[i] - v) * k))
+      plate(0.175, a, b, 0.012, PLATINUM, 0.06, -0.014)
+      face(0.16, a, b, 0.06, -0.021)
+    }
+    plate(0.33, ridge, front, 0.014, PLATINUM, 0, 0.018)
+    face(0.314, ridge, front, 0, 0.0262)
+    // The card machine, by the guest.
+    t.box(0.08, 0.05, 0.16, BLACK, Math.min(0.36, t.W / 2), y + 0.03, -0.1)
   },
   kiosk(t) {
-    const from = t.z1 + KIOSK.from - 0.05
-    t.box(t.W, 0.05, Math.max(t.D, 0.4), BLACK, 0, t.z1 + 0.025, 0)
-    t.box(t.W * 0.5, from - t.z1, 0.08, METAL, 0, (t.z1 + from) / 2, 0)
-    t.box(t.W, t.z2 - from, KIOSK.thick, WHITE, 0, (from + t.z2) / 2, 0, 0.03)
+    const { both, wide, high, deep, base, screen, top } = kioskOf(t.item)
+    const low = top - screen.tall - screen.drop // where the screen's frame ends
+    const box = high * 0.166
+    const foot = low - box
+    // A foot, a slim post, the box, and the screen in its black frame.
+    t.box(0.3, 0.014, both ? 0.42 : 0.34, BLACK, 0, base + 0.007, 0, 0.004)
+    t.box(0.135, foot - base, 0.07, BLACK, 0, (base + foot) / 2, 0, 0.004)
+    t.box(wide, box, deep * 0.9, GREY, 0, low - box / 2, 0, 0.045)
+    t.box(wide, top + screen.drop - low, deep, BLACK, 0, (top + screen.drop + low) / 2, 0, 0.006)
+    for (const way of both ? [1, -1] : [1]) {
+      const z = way * deep * 0.45
+      t.box(wide - 0.03, box - 0.035, 0.012, BLACK, 0, low - box / 2, z, 0)
+      // On the box the card machine, to the right, and the scanner's red light; in the post the receipt printer.
+      t.box(0.085, 0.17, 0.035, ['satin', 0x3a3a42], way * wide * 0.29, low - box * 0.48, z + way * 0.022).rotation.x = way * -0.12
+      t.box(0.06, 0.035, 0.01, ['gloss', 0x6f7680], way * wide * 0.29, low - box * 0.3, z + way * 0.044, 0)
+      t.box(0.028, 0.012, 0.008, ['glow', 0xd8322a], 0, low - box * 0.84, z + way * 0.006, 0)
+      t.box(0.125, 0.15, 0.03, ['satin', 0x2c2c33], 0, foot - 0.08, way * 0.045, 0.004)
+      t.box(0.1, 0.008, 0.01, GREY, 0, foot - 0.045, way * 0.061, 0)
+    }
   },
   menuScreens(t) {
     const n = Math.min(t.o.count || 3, 20)
@@ -282,7 +331,7 @@ const KINDS = {
     t.can(0.032, 0.032, 0.08, glow(0xffb766), 0, t.z2 + 0.04, 0, 12)
   },
   slatStool(t) {
-    t.can(t.W / 2, t.W / 2 - 0.02, 0.06, ['satin', C.leather], 0, t.z2 - 0.03, 0, 24)
+    t.can(t.W / 2, t.W / 2 - 0.02, 0.06, ['wood'], 0, t.z2 - 0.03, 0, 24)
     for (let i = 0; i < 4; i += 1) t.can(0.015, 0.015, t.H - 0.05, ['darkWood'], Math.cos(i * 1.571 + 0.8) * t.W * 0.34, (t.z1 + t.z2) / 2 - 0.025, Math.sin(i * 1.571 + 0.8) * t.W * 0.34, 8)
   },
   ringBench(t) {
@@ -324,9 +373,59 @@ const KINDS = {
   },
 }
 KINDS.sinkBench = KINDS.sinkTable
+KINDS.slidingDoors = t => {
+  const mid = (t.z1 + t.z2) / 2
+  const n = Math.max(2, Math.round(t.W / 1))
+  t.box(t.W, 0.14, t.D, METAL, 0, t.z2 - 0.07, 0, 0)
+  for (let i = 0; i < n; i += 1) {
+    const [w, x, z] = [t.W / n, -t.W / 2 + (i + 0.5) * t.W / n, (i % 2 ? 1 : -1) * t.D * 0.2]
+    t.box(w - 0.05, t.H - 0.16, 0.012, ['glass', 0xc4dbe4], x, mid - 0.06, z, 0)
+    for (const s of [-1, 1]) t.box(0.035, t.H - 0.14, 0.03, METAL, x + s * (w / 2 - 0.018), mid - 0.07, z, 0)
+  }
+}
+KINDS.videoWall = t => {
+  for (const x of [-1, 1]) for (const y of [-1, 1]) t.box(t.W / 2 - 0.012, t.H / 2 - 0.012, t.D, ['gloss', 0x15161c], x * t.W / 4, (t.z1 + t.z2) / 2 + y * t.H / 4, 0, 0.004)
+}
+KINDS.insectKiller = t => {
+  t.box(t.W, t.H, t.D, WHITE, 0, (t.z1 + t.z2) / 2, 0)
+  t.box(t.W - 0.06, t.H * 0.4, 0.01, glow(0x8f9cf0), 0, (t.z1 + t.z2) / 2, t.D / 2, 0)
+}
+KINDS.electricCupboard = t => {
+  t.box(t.W, t.H, Math.max(t.D, 0.03), ['satin', 0xc2c5c6], 0, (t.z1 + t.z2) / 2, 0, 0)
+  for (const x of [-1, 1]) t.box(0.02, 0.14, 0.03, BLACK, x * 0.06, (t.z1 + t.z2) / 2, t.D / 2 + 0.02, 0)
+}
+// Open stairs, as far up as the room is drawn (options.flights, checkPlan()).
+KINDS.staircase = t => {
+  const at = mm => mm / 1000 - t.W / 2
+  const flights = t.o.flights || [{ from: 0, to: t.W * 1000, steps: 14, up: [t.z1 * 1000, t.z2 * 1000] }]
+  let last = null
+  for (const f of flights) {
+    const [x1, x2, y1, y2] = [at(f.from), at(f.to), f.up[0] / 1000, f.up[1] / 1000]
+    if (last && x1 - last[0] > 0.05 && last[1] < t.z2) t.box(x1 - last[0] + 0.1, 0.06, t.D, ['darkWood'], (x1 + last[0]) / 2, last[1] - 0.03, 0, 0)
+    const [run, rise] = [(x2 - x1) / f.steps, (y2 - y1) / f.steps]
+    const n = Math.min(f.steps, Math.floor((t.z2 - y1) / rise))
+    for (let i = 0; i < n; i += 1) t.box(run + 0.03, 0.05, t.D - 0.08, ['darkWood'], x1 + (i + 0.5) * run, y1 + (i + 1) * rise - 0.025, 0, 0)
+    if (n > 0) {
+      const [w, h] = [n * run, n * rise]
+      for (const z of [-1, 1]) {
+        for (const [thick, up, look] of [[0.2, 0, METAL], [0.04, 0.95, BLACK]]) {
+          const b = t.box(Math.hypot(w, h), thick, 0.035, look, x1 + w / 2, y1 + h / 2 + up, z * (t.D / 2 - 0.02), 0)
+          b.rotation.z = Math.atan2(h, w)
+        }
+        for (let i = 0; i <= n; i += 3) t.box(0.025, 0.95, 0.025, BLACK, x1 + i * run, y1 + i * rise + 0.475, z * (t.D / 2 - 0.02), 0)
+      }
+    }
+    last = [x2, y2]
+  }
+}
+KINDS.lightRing = t => {
+  const ring = (r, thick, look) => { const g = new THREE.TorusGeometry(r, thick, 8, 72); g.rotateX(Math.PI / 2); t.mesh(g, ...look, 0, t.z1 + 0.06, 0) }
+  ring(t.W / 2, 0.04, glow(0xffe2b0))
+  for (let i = 0; i < 6; i += 1) t.can(0.006, 0.006, t.H, BLACK, Math.cos(i * 1.047) * t.W / 2, (t.z1 + t.z2) / 2 + 0.05, Math.sin(i * 1.047) * t.W / 2, 6)
+}
 KINDS.mat = (t, { flat }) => flat('matte', 0x3a3b45, Math.max(0.012, t.z2))
 KINDS.drain = (t, { flat }) => { flat('metal', 0x6d767d, Math.max(0.012, t.z2)) }
-KINDS.windowBench = (t, { flat }) => { flat('darkWood', undefined, t.z2 - 0.09, t.z1); flat('satin', C.leather, t.z2, t.z2 - 0.09, 0.012) }
+KINDS.windowBench = (t, { flat }) => { flat('darkWood', undefined, t.z2 - 0.09, t.z1); flat('wood', undefined, t.z2, t.z2 - 0.09, 0.012) }
 KINDS.counter = (t, { flat, panels }) => {
   flat('painted', t.accent, t.z2 - 0.05, t.z1)
   panels(['painted', t.accent])

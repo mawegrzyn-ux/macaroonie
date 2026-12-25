@@ -2,8 +2,10 @@
 // device is at each (docs/RESTAURANT_SCENE.md, The plan). One rule for the
 // API, which checks what a place may be linked to, and the page, which draws
 // it. A place's key is the thing's id on the plan, with ':n' for one of a row
-// of menu screens, as buildScene() names its screens.
+// of menu screens and ':back' for a two sided kiosk's back, which is a kiosk of
+// its own (slotsOf(), frame.js).
 
+import { backOf } from './frame.js'
 import { MAX_IN_A_ROW } from './plan.js'
 
 // What each kind of thing takes: a kind of device, or 'screen' for a menu
@@ -17,6 +19,10 @@ export function placesOf(plan) {
   for (const i of plan.items || []) {
     if (!Object.hasOwn(TAKES, i.kind)) continue
     const at = { item: i.id, kind: i.kind, takes: TAKES[i.kind], name: i.name || NAMES[i.kind], faces: i.faces }
+    if (i.kind === 'kiosk' && i.options?.sides === 2) {
+      out.push({ ...at, place: i.id, name: at.name + ', front' }, { ...at, place: backOf(i.id), name: at.name + ', back' })
+      continue
+    }
     if (i.kind !== 'menuScreens') { out.push({ ...at, place: i.id }); continue }
     const n = Math.min(i.options?.count || 3, MAX_IN_A_ROW)
     for (let k = 1; k <= n; k += 1) out.push({ ...at, place: i.id + ':' + k, name: n > 1 ? `${at.name}, ${k} of ${n} from the left` : at.name })

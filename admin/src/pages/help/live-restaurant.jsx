@@ -22,7 +22,8 @@ export function Section() {
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Each <strong>menu screen</strong> and <strong>kitchen screen</strong> shows what the real one shows now.</li>
         <li>Each <strong>guest</strong> is a counter order in your kitchen, with its number over their head. The number turns green when the kitchen finishes the order; the guest collects it and leaves. Table orders and online orders have no guest yet.</li>
-        <li>A <strong>till</strong> or <strong>kiosk</strong> that is on has a lit screen. One that is off is dark.</li>
+        <li>A <strong>till</strong> or <strong>kiosk</strong> that is on has a lit screen. One that is off is dark, and so is one
+          with no device of yours linked. A <strong>two sided kiosk</strong> is two kiosks: its front and its back each take a device.</li>
         <li><strong>Whole floor</strong>, <strong>Counter</strong> and <strong>Kitchen</strong> bring the picture closer.</li>
         <li>Drag the picture sideways to <strong>turn</strong> it, or use the two round arrows. Pinch with two fingers, or tap plus and minus, to come closer or go back.</li>
         <li>Tap a screen, in the picture or in the list below it, to see it large. Tap a guest to see how much of their order is made.</li>
