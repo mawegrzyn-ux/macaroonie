@@ -10,6 +10,9 @@ credential or secret value.
 
 Last written: 24 Dec 2026 at about 23:30Z. Merged since the file before this one (#730), each on the owner's
 "merge when green" with every check green on the merged head:
+- Inventory wave 10 (25 Dec, 01:41Z): #737 (no migration; `pepper-stock-manage`, `pepper-costing-changes`,
+  `pepper-returns-credits`, `pepper-suggest`, `pepper-evals`). Pepper's new cards hold what they showed, and Confirm
+  refuses if it has changed (`cardStamp()` in `api/src/ai/tools/util.js`, `stampOf()` in `api/src/services/stamp.js`).
 - Stock: a transfer received twice (#731) and a stock save sent again (#732, migration 410) after a lost answer
   count once. A form that makes a record uses that save key (`useSaveKey()`, `savedBefore()`).
 - Inventory wave 9: #733 (migration 410, catalogue: `merge-items`, `substitutes`) and #734 (migration 411:
@@ -201,6 +204,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
   - from wave 9 (24 Dec): merging two items edits recipe lines for someone with Items and prices Manage,
     whatever their Recipes access (item 541): say whether it should need Recipes too. Reading credit notes,
     split receipts and card statements (items 543 and 544) hasn't been tried on real papers;
+  - from wave 10 (25 Dec): the 60 evaluation tasks for stock, orders and costing need a run with the live model
+    (item 548), started by the owner;
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -248,9 +253,11 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   `delivery-details-more`, `purchasing-buttons-48` and `shared-device-order-form`. Rows IF10 and IF11;
   outstanding 538 to 540. Wave 9, catalogue, invoices and returns (session_01N2DW33XD5gyidAYMe7ZFB5, on the
   owner's "start wave 9, merge when green"): #733 (merged 22:07Z as a67963c5) and #734 (merged 22:40Z as
-  d5a1cb28). Rows IF12 and IF13; outstanding 541 to 544. No inventory work is running. Not started, one after
-  another, each on the owner's word: 10, Pepper for stock and costing; 11, production and labels; 12, venues
-  per person, central kitchen and franchisor recipes. Its numbers: outstanding 545 to 559; a migration takes the
+  d5a1cb28). Rows IF12 and IF13; outstanding 541 to 544. Wave 10, Pepper for stock, ordering and costing
+  (session_01N2DW2zJfSLA22gc4E5DKk7, on the owner's "Start wave 10"): #737 (merged 01:41Z on 25 Dec as
+  b8516eb5). Row IF14; outstanding 545 to 548. No inventory work is running. Not started, one after
+  another, each on the owner's word: 11, production and labels; 12, venues per person, central kitchen and
+  franchisor recipes. Its numbers: outstanding 549 to 559; a migration takes the
   next number above main's highest when its branch starts, checked again before pushing.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
