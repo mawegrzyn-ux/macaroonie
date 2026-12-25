@@ -65,7 +65,7 @@ what order, what is not to be touched.
   while building it; more may turn up.
 - **The Rules check** (CI, since #663; `scripts/check-rules.mjs`) runs the guard hook's rules on
   every pull request and every push to main, so commits made outside a session are checked too.
-  CI now has 10 checks (`wait-ci.sh` defaults to 10). Run `node scripts/check-rules.mjs origin/main`
+  CI has 11 checks, fewer when only notes changed (`wait-ci.sh` counts none). Run `node scripts/check-rules.mjs origin/main`
   after the last commit, before a push. On main its advice is to leave what the deploy ran.
 - **The admin's main bundle** is about 5,351,000 bytes, some 918 KB under the 6 MiB precache limit
   (6,291,456). Load the next big page or panel lazily (rule 24).
