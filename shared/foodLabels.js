@@ -61,7 +61,8 @@ const WORDS = {
 const FINDERS = KEYS.map(key => ({ key, re: new RegExp('\\b(?:' + WORDS[key].join('|') + ')\\b(?![ -]free\\b)', 'gi') }))
 // Words that give an allergen away without naming it. They never count as naming one: they only say that a
 // product's words and its allergens don't agree, when it is ticked as having none of them.
-const VEGAN = '(?<!(?:vegan|coconut|cocoa|peanut|nut|almond|cashew|shea|soya|soy|oat|plant|dairy-free|apple)[ -])'
+const FREE = '(?<!(?:vegan|plant[- ]based|(?:dairy|egg|milk|gluten|fish)[- ]free)[ -])'
+const VEGAN = FREE + '(?<!(?:coconut|coconut milk|cocoa|peanut|nut|almond|cashew|shea|soya|soy|oat|rice|sunflower|plant|apple)[ -])'
 const HINTS = {
   gluten: ['gluten', 'semolina', 'durum', 'couscous', 'bulgh?ur', 'malt', 'malted', 'breadcrumbs?'],
   crustaceans: ['shellfish', 'scampi'],
@@ -72,7 +73,7 @@ const HINTS = {
   sesame: ['tahini'],
   soya: ['tofu', 'edamame', 'miso', 'tempeh'],
 }
-const HINTED = Object.entries(HINTS).map(([key, words]) => ({ key, re: new RegExp('\\b(?:' + words.join('|') + ')\\b(?![ -]free\\b)', 'i') }))
+const HINTED = Object.entries(HINTS).map(([key, words]) => ({ key, re: new RegExp(FREE + '\\b(?:' + words.join('|') + ')\\b(?![ -]free\\b)', 'i') }))
 // "Gluten" and "nuts" don't tell a guest which cereal or which nut: the product's words have to.
 const WHICH = { gluten: 'which cereal (wheat, rye, barley or oats)', nuts: 'which nut' }
 
@@ -162,7 +163,7 @@ function ingredientsOf(entries, venueId, ctx) {
     const q = products[0]
     const holds = p => JSON.stringify([labelWords(p.ingredients_text), [...(p.allergens_contains || [])].sort(), [...(p.allergens_may_contain || [])].sort()])
     if (products.some(p => holds(p) !== holds(q))) {
-      missing.push({ text: 'Another product came in place of the usual ' + item.name + ' lately, and they aren\'t the same, so which went in isn\'t known', fix: 'It can print once ' + item.name + ' has been delivered as ordered, or when both products have the same words and allergens ' + ITEM_PAGE + '.', item_id: item.id })
+      missing.push({ text: 'Another product came in place of the usual ' + item.name + ' lately, and they aren\'t the same, so which went in isn\'t known', fix: 'If only the new one is in the kitchen, make it the product this venue orders ' + ITEM_PAGE + '. Else it can print once ' + item.name + ' is delivered as ordered.', item_id: item.id })
     }
     const contains = q?.allergens_checked_at ? KEYS.filter(k => (q.allergens_contains || []).includes(k)) : []
     const product = q ? [q.supplier_name, q.product_name || item.name].filter(Boolean).join(': ') : null
@@ -180,7 +181,9 @@ function ingredientsOf(entries, venueId, ctx) {
     if (w.extra.length && q.allergens_checked_at) {
       missing.push({ text: item.name + '\'s words for a label name ' + w.extra.map(k => ALLERGEN_LABELS[k].toLowerCase()).join(' and ') + ', and its allergens don\'t', fix: 'Check the pack. Put its allergens right ' + ITEM_PAGE + ', or write its words another way.', item_id: item.id })
     }
-    const problem = labelTextProblem(q.ingredients_text) || labelTextProblem(item.name)
+    const named = labelTextProblem(item.name)
+    if (named) missing.push({ text: 'The name ' + item.name + ' goes on the label. ' + named, fix: 'Rename the item ' + ITEM_PAGE + '.', item_id: item.id })
+    const problem = labelTextProblem(q.ingredients_text)
     if (problem) missing.push({ text: item.name + ': ' + problem, fix: 'Change its words ' + ITEM_PAGE + '.', item_id: item.id })
     list.push({ item_id: item.id, name: item.name, grams, parts: w.parts })
   }
@@ -235,6 +238,7 @@ export function dishLabel({ dish, live_declared, options = [], also = [], scope 
   }
   // An option with no rule costs nothing and is left alone in a cost; on a label nobody has said what it is.
   const own = get(ctx.recipes, made.recipe?.id)?.lines || []
+  const changed = new Map()   // item -> the option that takes it out or swaps it
   for (const c of itemChoices(dish, {})) {
     for (const o of c.options.filter(x => picked.has(String(x.id)))) {
       const rule = ruleFor(dish.id, { id: o.id }, ctx.rules)?.rule
@@ -242,6 +246,11 @@ export function dishLabel({ dish, live_declared, options = [], also = [], scope 
       if (!rule) missing.push({ text: 'What ' + o.label + ' changes isn\'t said', fix })
       else if (['swap', 'remove'].includes(rule.action) && !own.some(l => l.item_id && l.item_id === rule.item_id)) {
         missing.push({ text: o.label + ' does nothing here: "' + ruleText(rule, ctx) + '", and that isn\'t a line of its recipe', fix })
+      } else if (['swap', 'remove'].includes(rule.action)) {
+        // The first one leaves nothing for the second to change, so what the second brings in would go unsaid.
+        const before = changed.get(rule.item_id)
+        if (before) missing.push({ text: before + ' and ' + o.label + ' both change the ' + (get(ctx.items, rule.item_id)?.name || 'same ingredient'), fix: 'Pick one of them, or write this one by hand.' })
+        else changed.set(rule.item_id, o.label)
       }
       if (get(ctx.options, o.id)?.child_group_id || (dish.variant_groups || []).some(g => (g.options || []).some(x => String(x.option_id ?? x.id) === String(o.id) && x.child_group_id))) {
         missing.push({ text: o.label + ' asks for another choice, which a label can\'t take yet', fix: 'Write this one by hand.' })

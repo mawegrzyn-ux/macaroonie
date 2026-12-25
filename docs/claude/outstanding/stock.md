@@ -165,6 +165,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **Owner's check: no label has come out of a real printer.** Print one on each kind you have (Epson and Star, 80 mm and 58 mm) and look at the bold, the cut and whether it sticks. The hub prints the allergens in bold only once it has updated itself; before that they are in capitals.
 - **Owner's check: the law.** Nobody has confirmed that a guest's label says what it must, the way it must (Help and the window say so).
 - **The words for a product are typed in**: Pepper's spec reader reads the allergens and the energy, not the ingredients. No list says which items still need words or a weight; each label says its own.
+- **The item's own name is on the label** before a product made of several things: there is no name kept only for labels.
 - **Order is by what goes into the pan**: millilitres count as grams, and nothing allows for water lost in cooking.
 - **Label printers** (a roll of set size) and a label's own design in the print designer aren't built: it prints as a receipt is, on the receipt printers there are. No storage words, address, weight or barcode is on it.
 - **A label printed isn't kept as a record** beyond its print job (`pos_print_jobs`, kind `label`).

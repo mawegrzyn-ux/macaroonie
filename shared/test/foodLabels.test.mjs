@@ -188,6 +188,18 @@ test('a picked option nobody has said the meaning of, or whose swap finds nothin
   assert.match(says(make(w, pick)), /asks for another choice/)
 })
 
+test('two picks that change the same ingredient stop it, whichever came first', () => {
+  for (const first of ['swap', 'remove']) {
+    const g = { ...cheese, options: [{ option_id: 'o-a', label: 'A', price_pence: 0 }, { option_id: 'o-b', label: 'B', price_pence: 0 }] }
+    const w = world({ groups: [g] })
+    for (const id of ['o-a', 'o-b']) w.options.set(id, { id, label: id === 'o-a' ? 'A' : 'B', group_id: 'g', group_name: 'Extras', variation_type: 'modification', price_mode: 'extra', price_pence: 0 })
+    const rule = (option_id, action) => ({ ...w.rules[0], id: option_id, option_id, action, item_id: 'ketchup', swap_item_id: action === 'swap' ? 'cheddar' : null, qty: null, unit: null })
+    w.rules = [rule('o-a', first), rule('o-b', first === 'swap' ? 'remove' : 'swap')]
+    assert.match(says(make(w, { options: [{ option_id: 'o-a' }, { option_id: 'o-b' }] })), /A and B both change the Ketchup/)
+    assert.ok(!/both change/.test(says(make(w, { options: [{ option_id: 'o-a' }] }))))
+  }
+})
+
 test('any draft stops a guest\'s label, and an empty recipe inside is never none of the 14', () => {
   const base = world().recipes.get('r')
   assert.match(says(make(world({ recipesOver: { r: { ...base, status: 'draft' } } }))), /Burger is still a draft/)
@@ -205,6 +217,8 @@ test('words that give an allergen away without a tick are said, and look-alikes 
   assert.deepEqual(extra('hazelnut milk chocolate', ['nuts']), ['milk'])
   assert.deepEqual(extra('shellfish stock', ['molluscs']), [])
   assert.deepEqual(extra('cocoa butter, butter beans, coconut cream, cream of tartar, pine nuts, nutmeg, coconut milk, codium'), [])
+  assert.deepEqual(extra('gluten-free breadcrumbs, vegan mayonnaise, egg-free mayonnaise, plant-based cheese, dairy free cheese, vegan mozzarella, coconut milk yoghurt, sunflower butter, rice cream'), [])
+  assert.deepEqual(extra('malt vinegar, celery extract'), ['celery', 'gluten'])
   assert.deepEqual(writtenAs('wholewheat flour', ['gluten']).missing, [])
   assert.equal(labelTextProblem('wheat flour,\nwater,\u202fsalt'), null, 'copied from a pack over several lines')
 })

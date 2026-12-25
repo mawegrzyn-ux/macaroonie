@@ -317,7 +317,7 @@ export function Section() {
       <P>
         <strong>Print a food label</strong> on the Prep tab makes one of two. <strong>A dish for a guest</strong> is for
         food packed before anyone orders it: its name, its ingredients heaviest first with the allergens in bold
-        capitals (a product made of several things has them in brackets after it), what it may contain, when it was made and its use-by. A <strong>prep batch</strong> has a kitchen
+        capitals (a product made of several things has them in brackets after the item&apos;s name, so give items a name a guest can read), what it may contain, when it was made and its use-by. A <strong>prep batch</strong> has a kitchen
         label: Kitchen use only, its name, when it was made, its use-by and its allergens. A batch just logged offers its
         own.
       </P>
@@ -333,7 +333,7 @@ export function Section() {
           ['What one weighs, for an item counted in each', 'Items and prices, the item, Units and yield, On food labels'],
           ['A quantity it can measure for each line, and a checked recipe', 'The Recipes page'],
           ['How long it keeps', 'The recipe\'s Keeps for (hours). The use-by can be made sooner on the label, never later'],
-          ['One product for each ingredient', 'After a different product was delivered in place of the usual one, it waits until the usual one comes again, or until both have the same words and allergens'],
+          ['One product for each ingredient', 'After a different product was delivered in place of the usual one, make the new one the product this venue orders if it is the only one in the kitchen, or wait until the usual one comes again'],
           ['The same allergens as the live menu', 'Recipes, Allergens, then publish the menu'],
         ]}
       />
