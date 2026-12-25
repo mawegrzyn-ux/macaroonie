@@ -49,7 +49,7 @@ lives in that area's file, which is read only when a task touches the area.
 | `docs/claude/outstanding/<area>.md` | What isn't built, known limits and follow-ups, one file per area (`OUTSTANDING.md` is only the index). |
 | `docs/claude/estimates.md` | Each feature step's estimate against what it took (build, merge, model, effort). Add a row for every step you build. |
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
-| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `TESTING.md`, `OFFICE_UI.md` (how the office looks and reads: read it before drawing any office screen). |
+| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `RESTAURANT_SCENE.md`, `TESTING.md`, `OFFICE_UI.md` (how the office looks and reads: read it before drawing any office screen). |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
 | `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`, `frontend-design` (guest-facing designs, and the words on any screen). They point to the notes, never copy them. |
 
@@ -84,6 +84,7 @@ The areas:
 | `docs/claude/areas/shell.md` | AppShell (the rail, the bar, the office's one venue), the navigation designer and menu search, the launcher, Settings, the phone app (/mobile, ops.), Today, platform hosts, shared UI parts, the in-app Help and Docs pages |
 | `docs/claude/areas/infra.md` | Deployment and CI, nginx and certificates, WebSockets and Redis, uploads and storage, the API tests and browser checks |
 | `docs/claude/areas/sim.md` | The restaurant simulator in `sim/`: a black box that runs a venue against a local API through the doors real guests, devices and staff use, then reconciles what Macaroonie reports with its own record (`docs/SIMULATOR.md`) |
+| `docs/claude/areas/scene.md` | The live restaurant (`/live-restaurant`, a prototype that only watches): a venue drawn as isometric pixel art (`shared/scene/`) with its real menu boards and kitchen screens in it and a guest per counter order, the floor plan's format (`docs/RESTAURANT_SCENE.md`) |
 | `docs/claude/areas/testing.md` | The test platform: the Testing page for platform admins, every test run and deploy recorded from GitHub, results, trends and the weekly email, and the Tests list of every test and check with its registry and lister (`docs/TESTING.md`) |
 | `docs/claude/areas/general.md` | React, JSX, CSS, Tailwind and SQL mistakes that are not about one area |
 
