@@ -687,4 +687,4 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| A newer push stops the older run; a change to notes only runs the quick checks and the tests that read the notes | 15 min build, 20 merge | BUILD | MERGE | TOTAL | SIZE | claude-opus-5-6 / xhigh | ROUNDS | Which API tests read the notes was found by running the 58 that open files with a log on every read, not only by searching: two of them |
+| A newer push stops the older run; a change to notes only runs the quick checks and the tests that read the notes | 15 min build, 20 merge | 7 min (20:18:30 to 20:25:47) | 18 min (PR #744 opened 20:25:48, CI green 20:43:44, merged 20:43:59) | **25 min** | 17 files, no migration | claude-opus-5-6 / xhigh | 1 CI round | Which API tests read the notes was found by running the 58 that open files with a log on every read, not only by searching: two of them |
