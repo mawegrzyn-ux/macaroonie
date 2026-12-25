@@ -92,8 +92,8 @@ test.before(async () => {
   await ok(owner.put(`/api/recipe-links/dishes/${burger}/cell`, { recipe_id: burgerR.id }))
   await ok(owner.put('/api/recipe-options/rules', { option_id: cheese.id, dish_id: null, option_label: null, action: 'add', item_id: cheddar.id, sub_recipe_id: null, swap_item_id: null, qty: 20, unit: 'g', factor: null, recipe_id: null, note: null }))
   ;({ today } = await usage.venueToday(sql, ids.a, soho))
-  await ok(owner.put(`/api/gloriafood/venues/${soho}/link`, { method: 'push' }))
-  await ok(owner.put(`/api/gloriafood/venues/${leeds}/link`, { method: 'push' }))
+  await ok(owner.put(`/api/gloriafood/venues/${soho}/link`, { method: 'push', day_starts_at: '04:00' }))
+  await ok(owner.put(`/api/gloriafood/venues/${leeds}/link`, { method: 'push', day_starts_at: '04:00' }))
 })
 test.after(async () => { await closeApp() })
 
@@ -236,7 +236,7 @@ test('a venue with another till: nothing off until someone says, and never twice
   await sweep()
   assert.deepEqual((await used(leeds, beef)).channels, { imported: 1, gloriafood: 1 })
   // Saving the GloriaFood link keeps the answer.
-  await ok(owner.put(`/api/gloriafood/venues/${leeds}/link`, { method: 'push' }))
+  await ok(owner.put(`/api/gloriafood/venues/${leeds}/link`, { method: 'push', day_starts_at: '04:00' }))
   assert.equal((await ok(owner.get('/api/gloriafood/mapping/venues'))).venues.find(v => v.venue_id === leeds).rung_up_on_till, false)
 })
 
