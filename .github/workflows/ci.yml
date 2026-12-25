@@ -94,9 +94,9 @@ jobs:
   # it holds.
   #
   # Split into parallel jobs (docs/PARALLEL_WORK.md 4.4): four parts of the
-  # test files (node's --test-shard, by file) and the cross-tenant sweep, the
-  # slowest file, on its own. Each job has its own Postgres and Redis. The
-  # total work is the same; the answer comes back several times sooner.
+  # test files, dealt out by the time they take (scripts/testing/parts.mjs), and
+  # the cross-tenant sweep on its own. Each job has its own Postgres and Redis.
+  # The total work is the same; the answer comes back several times sooner.
   api-tests:
     name: API tests (${{ matrix.part == 'sweep' && 'cross-tenant sweep' || format('part {0} of 4', matrix.part) }})
     runs-on: ubuntu-latest
@@ -168,18 +168,13 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          if [ "${{ matrix.part }}" = sweep ]; then
-            files=test/tenant-sweep.test.mjs
-            shard=
-          else
-            files=$(ls test/*.test.mjs | grep -v '^test/tenant-sweep.test.mjs$')
-            shard="--test-shard=${{ matrix.part }}/4"
-          fi
+          if [ "$PART" = sweep ]; then files=test/tenant-sweep.test.mjs
+          else files=$(node ../scripts/testing/parts.mjs "$PART/4"); fi
           code=0
           node --import ./test/support/register.mjs --test --test-force-exit \
             --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=../scripts/testing/jsonl-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/tests-api.jsonl" \
-            $shard $files || code=$?
+            $files || code=$?
           node ../scripts/testing/tests-result.mjs --step "api-$PART" "$RUNNER_TEMP/tests-api.jsonl"
           exit $code
 

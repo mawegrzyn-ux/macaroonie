@@ -497,7 +497,7 @@ Four small parts (appendix C has the detail):
    glob needs no edit, and that is how almost every test is added.
 2. **A lister**, `scripts/testing/catalogue.mjs`, in plain Node with no dependencies. It reads the
    code at a commit and finds each test's name and line, its area (through `check-areas.mjs which`,
-   the map CI enforces), its CI part (by Node's shard rule) and its tags. It runs nothing: Node 22 has
+   the map CI enforces), its CI part (`scripts/testing/parts.mjs`; Node's shard rule until 25 Dec 2026) and its tags. It runs nothing: Node 22 has
    no list-only mode, and loading an API test file runs its `before()`, which empties the database. On
    the live server, the platform's job runs it once per new commit in the checkout and writes the rows
    to `test_cases`, which routes under `/api/platform/testing/tests` serve. In CI it fails the `areas`
@@ -683,8 +683,9 @@ document:
   and strings, and reads each name. A call inside a loop becomes one entry, with the number of array
   entries the loop runs over when that number can be read. Their exact names come from a run (C4).
 - **Area.** It calls `node scripts/check-areas.mjs which <files>` once for all files.
-- **CI part.** Node's rule: sort the list without the sweep in code-unit order, and give file i to
-  part (i mod 4) + 1.
+- **CI part.** `partsOf()` in `scripts/testing/parts.mjs`, which CI and the fake clock ask too: the
+  slow files first, the longest to the emptiest part, then the rest in name order (Node's shard rule
+  until 25 Dec 2026, which left one part twice as long as the others).
 - **Wipes and tags.** A file that calls `resetAndSeed(` wipes. The clock helpers named in the
   registry set the tags.
 - **Other kinds.** It counts `Check` calls in the PowerShell scripts, the scenario files and check ids

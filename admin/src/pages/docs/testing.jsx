@@ -25,7 +25,7 @@ node --test scripts/testing/test/*.test.mjs     # the lister's own tests`
 const SUITE = `{
   "id": "api", "name": "API tests", "group": "api", "kind": "node",
   "globs": ["api/test/*.test.mjs"],
-  "parts": { "total": 4, "alone": ["api/test/tenant-sweep.test.mjs"] },
+  "parts": { "total": 4, "alone": ["api/test/tenant-sweep.test.mjs"], "slow": { "api/test/pepper-eval.test.mjs": 591 } },
   "command": "cd api && eval \\"$(../scripts/test-env.sh <name>)\\" && npm test",
   "needs": ["postgres-redis"],
   "wipes": { "database": "A database of its own ..." },
@@ -95,8 +95,7 @@ export function Section() {
         each file (strings, template literals, comments and regex literals skipped), finds each
         top-level test and its line, its area through <Mono>check-areas.mjs which</Mono> (the
         commit&apos;s own copy and <Mono>areas.json</Mono> when listing another commit), its CI
-        part by Node&apos;s shard rule (files sorted by code unit, the sweep alone, file i in part
-        i mod 4 + 1), whether the file calls <Mono>resetAndSeed</Mono> (wipes) and its tags
+        part (below), whether the file calls <Mono>resetAndSeed</Mono> (wipes) and its tags
         (<Mono>skipped</Mono>, <Mono>only</Mono>, <Mono>may skip</Mono>, and the registry&apos;s
         helper tags). A regex literal is told from a division by the token before it: after a
         {' '}<Mono>)</Mono> only when it closes an if, while, for or with head, after a
@@ -104,6 +103,17 @@ export function Section() {
         literal&apos;s <Mono>{'${...}'}</Mono> skip their comments and regex literals the same way.
         Repeated names in one file get &ldquo;(2)&rdquo;, &ldquo;(3)&rdquo;, never a name the file
         has of its own. A listing of the whole repository takes under a second.
+      </P>
+      <P>
+        Which part of CI an API test file runs in is <Mono>partsOf()</Mono> in
+        <Mono> scripts/testing/parts.mjs</Mono> (25 Dec 2026), the one rule for{' '}
+        <Mono>ci.yml</Mono>, <Mono>fake-clock-run.sh --shard</Mono> and this list. A run is as long
+        as its longest part, so the files are dealt out by time: those in the registry&apos;s{' '}
+        <Mono>parts.slow</Mono> (seconds, from 20 up) first, the longest to the emptiest part, then
+        the others, counted as 8 seconds each, in name order. A new file needs nothing.{' '}
+        <Mono>node scripts/testing/parts.mjs 2/4</Mono> prints a part&apos;s files;{' '}
+        <Mono>parts.mjs times &lt;job logs&gt;</Mono> prints a new <Mono>slow</Mono> list from the
+        result lines in CI&apos;s logs.
       </P>
       <P>
         How many tests a row stands for is <Mono>countOf()</Mono>, exported by the lister: a loop

@@ -182,7 +182,8 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         <Mono>node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs</Mono>; job{' '}
         <Mono>api-tests</Mono> runs the API tests (below) as five parallel jobs (22 Nov 2026), each
         with its own Postgres, Redis and empty <Mono>macaroonie_test</Mono> database: parts 1 to 4
-        of the test files (Node&apos;s <Mono>--test-shard=N/4</Mono>, by file) and the cross-tenant
+        of the test files, dealt out by the time they take
+        (<Mono>scripts/testing/parts.mjs</Mono>, 25 Dec 2026) so the four end close together, and the cross-tenant
         sweep on its own; job <Mono>areas</Mono> runs <Mono>scripts/check-areas.mjs</Mono> (files
         no area in <Mono>areas.json</Mono> claims, imports from one area into another&apos;s private
         files that aren&apos;t in <Mono>areas-baseline.json</Mono>) and comments on the pull request
