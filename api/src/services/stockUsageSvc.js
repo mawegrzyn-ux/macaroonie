@@ -342,33 +342,50 @@ export function soldKey(l) {
     sales_pence: Math.round(Number(l.sales_pence) || 0), net_pence: Math.round(Number(l.net_pence) || 0),
     revenue_stream_id: l.revenue_stream_id ?? null, order_type_id: l.order_type_id ?? null,
     options: (l.options || []).filter(Boolean).map(optOf), picks: Array.isArray(l.picks) ? l.picks.filter(Boolean).map(pickOf) : null,
-    mapping: l.mapping ?? null, ...(l.rung ? { rung: true } : {}),
+    mapping: l.mapping ?? null, ...(l.src ? { src: l.src, src_qty: round4(l.src_qty || 0) } : {}), ...(l.uncounted ? { uncounted: true } : {}),
   }
 }
 
 /**
  * What changed between the lines a day was kept with (soldKey()s, from jsonb:
- * its keys in any order) and the ones sold now: those only now as they are,
- * those only then with their quantity and money below zero. Lines alike are
- * told apart by how many there are. A GloriaFood line (or a remake) is the same line by its
- * name and quantity alone: a rule made since, or an answer about the venue's till,
- * never makes late sales of a closed day (D9).
+ * its keys in any order) and the ones sold now: { added (only now, as they are),
+ * gone (only then, their quantity and money below zero), kept (what the day's
+ * mark keeps next) }. Lines alike are told apart by how many there are. A
+ * GloriaFood dish or a remake is known by where it stands in its order (src) and
+ * how many: a rule made since, or an answer about the venue's till, may make
+ * other lines of it, and never makes late sales of a closed day (D9). What it was
+ * counted as stays in the mark, so one cancelled later takes back what it took.
+ * (A line kept before there was a src is found by its name and quantity.)
  */
 export function changedLines(was = [], now = []) {
-  const key = l => {
-    const k = soldKey(l)
-    return JSON.stringify(k.channel === 'gloriafood' || k.channel === 'remake' ? [k.channel, String(k.name).toLowerCase(), k.qty] : k)
+  const key = l => JSON.stringify(soldKey(l))
+  const srcKey = l => l.src + '|' + round4(l.src_qty || 0)
+  const named = l => l.channel + '|' + String(l.name).toLowerCase() + '|' + round4(l.src_qty ?? l.qty ?? 0)
+  const bySrc = c => c === 'gloriafood' || c === 'remake'
+  const put = (map, k, l) => map.set(k, [...(map.get(k) || []), l])
+  const left = new Map(), srcs = new Map(), names = new Map()
+  for (const l of was || []) {
+    if (l.src) put(srcs, srcKey(l), l)
+    else if (bySrc(l.channel)) put(names, named(l), l)
+    else put(left, key(l), l)
   }
-  const left = new Map()
-  for (const l of was || []) { const k = key(l); left.set(k, [...(left.get(k) || []), l]) }
-  const added = []
+  const added = [], kept = []
+  const theirs = new Map() // each source's lines now, together
   for (const l of now || []) {
+    if (l.src) { put(theirs, srcKey(l), l); continue }
     const same = left.get(key(l))
     if (same?.length) same.pop()
     else added.push(l)
+    kept.push(l)
   }
-  const gone = [...left.values()].flat().map(l => ({ ...l, qty: -l.qty, sales_pence: -l.sales_pence, net_pence: -l.net_pence }))
-  return { added, gone }
+  for (const [k, lines] of theirs) {
+    const before = srcs.get(k)
+    const old = before ? null : names.get(named(lines[0]))
+    if (before) { kept.push(...before); srcs.delete(k) } else if (old?.length) kept.push(old.pop())
+    else { added.push(...lines); kept.push(...lines) }
+  }
+  const gone = [...left.values(), ...srcs.values(), ...names.values()].flat().map(l => ({ ...l, qty: -l.qty, sales_pence: -l.sales_pence, net_pence: -l.net_pence }))
+  return { added, gone, kept }
 }
 
 /**
@@ -397,8 +414,8 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
   const kept = heldAt(holds)
   const ctxAt = (c, t) => kept(merged(c, t), t)
   const lines = sold.filter(l => want.has(l.day))
-  // A GloriaFood order rung up on a till too is that till's sale: kept with the day's lines, counted nowhere here.
-  const counted = lines.filter(l => !l.rung)
+  // A GloriaFood order rung up on a till too is that till's sale, and a gift card is none: kept with the day's lines, counted nowhere.
+  const counted = lines.filter(l => !l.uncounted)
   // Wave 6 (inventory.count-moment): each day's split, the first count moment strictly after its
   // first sale and before its last. A sale at the count's very moment is inside the count.
   const span = new Map()
@@ -681,12 +698,14 @@ export async function keepLateUsage(tx, tenantId, venueId, days, { fingerprints 
   for (const l of sold) nowOf.get(l.day)?.push(l)
   const atOf = new Map() // day -> its place on the ledger: its last sale when it was kept
   const changes = new Map() // day -> { added, gone }
+  const keeps = new Map() // day -> the lines its mark keeps from now on
   for (const day of days) {
     const mark = markOf.get(day)
     const last = nowOf.get(day).reduce((t, l) => (l.at && (!t || new Date(l.at) > t) ? new Date(l.at) : t), null)
     atOf.set(day, mark?.last_sale_at || last || now)
     if (mark && mark.sold == null) continue
     const c = changedLines(mark?.sold, nowOf.get(day))
+    keeps.set(day, c.kept)
     if (c.added.length || c.gone.length) changes.set(day, c)
   }
   const late = [...changes].flatMap(([day, c]) => [...c.added, ...c.gone].map(l => ({ ...l, day, at: atOf.get(day), venue_id: venueId })))
@@ -720,7 +739,7 @@ export async function keepLateUsage(tx, tenantId, venueId, days, { fingerprints 
     await tx`
       INSERT INTO stock_usage_marks (tenant_id, venue_id, day, fingerprint, lines, uncosted_lines, last_sale_at, sold)
       VALUES (${tenantId}, ${venueId}, ${day}, ${fp}, ${mark?.lines ?? 0}, 0, ${mark?.last_sale_at || (nowOf.get(day).length ? atOf.get(day) : null)},
-              ${tx.json(nowOf.get(day).map(soldKey))})
+              ${tx.json((keeps.get(day) || nowOf.get(day)).map(soldKey))})
       ON CONFLICT (tenant_id, venue_id, day) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, sold = EXCLUDED.sold`
   }
   return { days: days.length, batches }

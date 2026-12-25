@@ -146,7 +146,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **549. Stock: what remakes and GloriaFood as usage left for later** *(25 Dec 2026, wave 11, migration 413)*
 - **A remake is the whole line of the ticket** (two burgers on one line are two made again): the kitchen screen has no way to say one of two. Remakes logged before the migration have no line and stay out.
-- **A GloriaFood order rung up on Macaroonie's own till** isn't found by itself: the question is asked by itself only where another till is connected (a venue's answer can be given once it is linked; the page shows the question when another till is linked or it was answered). A venue linked to a second till later goes back to asking, for the days worked out from then on.
+- **A GloriaFood order rung up on Macaroonie's own till** isn't found by itself: the Item mapping page asks every venue linked to GloriaFood, and stock waits for the answer only where another till is connected. A venue linked to a second till later goes back to asking, for the days worked out from then on.
 - **Sales by channel and the sales forecast** still add GloriaFood and the other till up when the same orders are on both: the answer is read by usage and coverage only (forecast's `salesByChannel()`).
 - **A meal deal on GloriaFood** mapped to one of ours is taken off at its typical picks; the options it names aren't read as picks. GloriaFood's own promotions list their dishes one by one, which are mapped as dishes.
 - **Two dishes of the same name on two menus** are suggested but not ticked: pick the one whose recipe link is right. A rule to a dish deleted since leaves it as no longer on a menu, as other tills' rules do.

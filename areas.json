@@ -1768,7 +1768,9 @@
     "admin/src/pages/docs/live-restaurant.jsx",
     "docs/RESTAURANT_SCENE.md"
    ],
-   "public": []
+   "public": [
+    "shared/nav/scene.js"
+   ]
   },
   "sim": {
    "paths": [

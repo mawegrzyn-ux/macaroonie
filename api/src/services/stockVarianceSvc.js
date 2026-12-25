@@ -395,7 +395,7 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
          FROM dish_cost_days d
          JOIN stock_usage_marks m ON m.tenant_id = d.tenant_id AND m.venue_id = d.venue_id AND m.day = d.day
         WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${v} AND m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}
-          AND (d.uncosted_qty > 0) AND d.left_out IS NULL AND d.late_id IS NULL
+          AND (d.uncosted_qty > 0) AND d.left_out IS NULL AND d.late_id IS NULL AND d.channel <> 'remake'
         GROUP BY d.dish_id, d.name, d.recipe_name`,
     // Recipes using the item, directly or in a prep recipe inside (two levels are plenty for a name match).
     tx`SELECT DISTINCT r.id, r.name FROM recipes r

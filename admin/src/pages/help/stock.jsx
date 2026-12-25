@@ -95,7 +95,7 @@ export function Section() {
         twice: once with the sale, once for the one made again, with the same options. The Usage tab lists these under
         <strong> Made again by the kitchen</strong>. They count in the week&apos;s food cost, never as dishes sold or in a
         dish&apos;s margin. Don&apos;t log the dropped one as waste as well, or it is counted a third time. A remake takes as many
-        as the ticket&apos;s line had: two burgers on one line are two made again. Remakes from before 26 December 2026
+        as the ticket&apos;s line had: two burgers on one line are two made again. Remakes from before this was added
         stay out.
       </P>
       <H3>GloriaFood orders</H3>
