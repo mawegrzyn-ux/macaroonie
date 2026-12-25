@@ -102,7 +102,7 @@ export default function LabelWindow({ venueId, start = null, onClose }) {
                 </div>
               </Field>
             ))}
-            <Field label="Made" hint="Leave it empty for now.">
+            <Field label="Made" hint="Empty means now.">
               <input type="datetime-local" value={made} onChange={e => change(setMade)(e.target.value)} className={inputCls} data-testid="label-made" />
             </Field>
             <Field label="Use by (optional)" hint="Its recipe says how long it keeps. You can make it sooner, never later.">

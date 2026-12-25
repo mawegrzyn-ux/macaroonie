@@ -86,7 +86,7 @@ function LogBatch({ venueId, kept, onLabel }) {
                   <input inputMode="decimal" className={cn(inputCls, 'w-28')} value={batches ?? ''} onChange={e => setBatches(e.target.value.replace(/[^\d.]/g, ''))} data-testid="prep-batches" />
                 </Field>
               )}
-              <Field label="Made" hint="Leave it empty for now.">
+              <Field label="Made" hint="Empty means now.">
                 <input type="datetime-local" className={cn(inputCls, 'w-auto')} value={at} onChange={e => setAt(e.target.value)} data-testid="prep-at" />
               </Field>
             </div>
