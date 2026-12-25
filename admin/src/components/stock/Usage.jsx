@@ -28,7 +28,6 @@ const CHANNELS = { ...Object.fromEntries(Object.entries(USAGE_CHANNELS).map(([k,
 const CHANNEL_KEYS = Object.keys(USAGE_CHANNELS)
 const LEFT_OUT = { open: 'Typed in on the till, not a dish', service: 'A service, so it needs no recipe', gone: 'No longer on a menu, and no recipe known' }
 const FEW = 5
-const onlyRemade = u => u.channels.every(c => c === 'remake')
 
 /** Each channel's part of a quantity, in words: "till 4 each, online 1 each". */
 function ChannelSplit({ channels, unit }) {
@@ -110,7 +109,7 @@ export default function Usage({ venueId, canManage }) {
                   <div key={u.dish_id || u.name} className="px-4 py-3 text-sm flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="usage-uncosted-row" data-name={u.name}>
                     <span className="flex-1 min-w-[14rem]">
                       <span className="block font-semibold">{u.name}</span>
-                      <span className="block text-[13px] text-muted-foreground">{u.uncosted_qty === u.qty ? u.qty + (onlyRemade(u) ? ' made again' : ' sold') : u.uncosted_qty + ' of ' + u.qty + (onlyRemade(u) ? ' made again' : ' sold')}, {u.channels.map(c => CHANNELS[c] || c).join(', ')}</span>
+                      <span className="block text-[13px] text-muted-foreground">{[u.qty > 0 && (u.uncosted_qty === u.qty ? u.qty + ' sold' : u.uncosted_qty + ' of ' + u.qty + ' sold'), u.remade_qty > 0 && u.remade_qty + ' made again'].filter(Boolean).join(', ')}, {u.channels.filter(c => c !== 'remake' || u.channels.length === 1).map(c => CHANNELS[c] || c).join(', ')}</span>
                       {u.gaps.map(g => <span key={g.text} className="block text-[13px]"><span className="text-amber-800">{g.text}.</span>{g.fix ? ' ' + g.fix : ''}</span>)}
                     </span>
                     {u.dish_id && <Link to={'/recipes?tab=dishes&dish=' + u.dish_id} className={btnCls('plain')}>Open the dish<ArrowRight className="w-4 h-4" /></Link>}

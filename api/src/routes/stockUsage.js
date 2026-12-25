@@ -107,14 +107,16 @@ export default async function stockUsageRoutes(app) {
         if (!d.left_out && !(d.uncosted_qty > 0)) continue
         if (d.left_out) {
           const k = d.left_out + '|' + d.name.toLowerCase()
+          if (d.channel === 'remake') continue
           const l = left.get(k) || left.set(k, { name: d.name, reason: d.left_out, qty: 0 }).get(k)
           l.qty += d.qty
           continue
         }
         const k = d.dish_id || 'name:' + d.name.toLowerCase()
-        const u = unc.get(k) || unc.set(k, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, channels: [], qty: 0, uncosted_qty: 0, gaps: [], days: [] }).get(k)
-        u.qty += d.qty
-        u.uncosted_qty += d.uncosted_qty
+        const u = unc.get(k) || unc.set(k, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, channels: [], qty: 0, uncosted_qty: 0, remade_qty: 0, gaps: [], days: [] }).get(k)
+        // Units sold; one made again and not costed is counted beside them.
+        if (d.channel === 'remake') u.remade_qty += d.uncosted_qty
+        else { u.qty += d.qty; u.uncosted_qty += d.uncosted_qty }
         if (!u.channels.includes(d.channel)) u.channels.push(d.channel)
         if (!u.days.includes(d.day)) u.days.push(d.day)
         for (const g of d.gaps || []) if (u.gaps.length < 5 && !u.gaps.some(x => x.text === g.text)) u.gaps.push(g)

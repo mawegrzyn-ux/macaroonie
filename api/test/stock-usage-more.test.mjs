@@ -120,6 +120,7 @@ test('a dish made again comes off stock again, and is never a unit sold', async 
   assert.equal(JSON.stringify(waste).match(/till_void/g)?.length, 1, 'the void is waste once')
   const u = await ok(owner.get(`/api/stock/venues/${soho}/usage?from=${today}&to=${today}`))
   assert.equal(u.dishes.find(d => d.dish_id === burger).qty, 2)
+  assert.equal(u.uncosted.length, 0)
   assert.equal(u.remakes.find(d => d.dish_id === burger).qty, 3)
   near(u.remakes[0].cost, 3 * 1.8 + 2 * 0.16)
   assert.equal(u.days[0].lines, 1, 'a remake is no line sold')
@@ -258,6 +259,56 @@ test('a closed day: a rule or an answer made since never reaches it, a cancelled
     await sweep()
     assert.equal((await late()).length, 1, 'once')
   } finally { usage.usageHooks.isDayClosed = keep }
+})
+
+test('a closed day: a rule that makes two lines of a dish, or none, changes nothing; what is cancelled is taken back as it was counted', async () => {
+  const day = new Date(Date.parse(today) - 3 * 86400000)
+  const on = day.toISOString().slice(0, 10), at = new Date(on + 'T13:00:00Z')
+  const order = (items, minutes = 0) => gfOrder(soho, items, { at: new Date(at.getTime() + minutes * 60000) })
+  const burgerOf = options => ({ name: 'Beef burger', qty: 1, total_pence: 1200, options })
+  // Two alike but for the cheese, one with an option to come, a voucher sold, and one made again.
+  await order([burgerOf([{ group: 'Extras', name: 'Cheese', qty: 1 }])])
+  const plain = await order([burgerOf([])], 1)
+  const extra = await order([burgerOf([{ group: 'Add', name: 'Another burger', qty: 1 }]), { name: 'Voucher', qty: 1, total_pence: 5000, options: [] }], 2)
+  await sql`INSERT INTO kds_log (tenant_id, venue_id, kind, kitchen_order_id, event_id, at, item_name, order_source, line_id, dish_id, qty)
+            VALUES (${ids.a}, ${soho}, 'remake', ${'gf-' + extra}, ${'e-' + randomUUID()}, ${at}, 'Voucher', 'gloriafood', '1', null, 1)`
+  await sweep()
+  assert.equal((await used(soho, beef, on)).q, 3)
+  const keep = usage.usageHooks.isDayClosed
+  usage.usageHooks.isDayClosed = (venueId, d) => d === on
+  const late = () => sql`SELECT l.net_pence::int AS net, l.lines, (SELECT json_object_agg(i.item_id, i.qty_base::float8) FROM stock_usage_late_items i WHERE i.late_id = l.id) AS items
+                           FROM stock_usage_late l WHERE l.tenant_id = ${ids.a} AND l.day = ${on}::date ORDER BY l.found_at`
+  try {
+    await ok(rule({ what: 'option', group_name: 'Add', name: 'Another burger', target_item_id: burger }))
+    await ok(rule({ name: 'Voucher', action: 'ignore' }))
+    await sweep()
+    assert.equal((await late()).length, 0, 'the rules alone')
+    await order([{ name: 'Water', qty: 1, total_pence: 100, options: [] }], 3)
+    await sweep()
+    let l = await late()
+    assert.deepEqual([l.length, l[0].net, l[0].items], [1, 100, null], 'only the water, which nobody has mapped')
+    await sql`UPDATE gloriafood_orders SET status = 'canceled', updated_at = now() WHERE id = ${plain}`
+    await sweep()
+    l = await late()
+    assert.deepEqual([l.length, l[1].items], [2, { [beef.id]: -1, [bun.id]: -1 }], 'the plain one: no cheese comes back')
+    await sql`UPDATE gloriafood_orders SET status = 'canceled', updated_at = now() WHERE id = ${extra}`
+    await sweep()
+    l = await late()
+    assert.deepEqual([l[2].net, l[2].items], [-6200, { [beef.id]: -1, [bun.id]: -1 }], 'as it was counted, not as it is mapped now')
+  } finally { usage.usageHooks.isDayClosed = keep }
+})
+
+test('a GloriaFood test order made again is nothing; a paused till doesn\'t ask', async () => {
+  const id = await gfOrder(soho, [{ name: 'Beef burger', qty: 1, total_pence: 1200, options: [] }])
+  await sql`UPDATE gloriafood_orders SET source = 'admin' WHERE id = ${id}`
+  await sweep()
+  const before = (await used(soho, beef)).q
+  await remake(soho, { name: 'Burger', source: 'gloriafood', order: 'gf-' + id, line: '0' })
+  await sweep()
+  assert.equal((await used(soho, beef)).q, before)
+  await ok(owner.put(`/api/gloriafood/mapping/venues/${leeds}/till`, { rung_up_on_till: null }))
+  await sql`UPDATE pos_connections SET status = 'paused' WHERE tenant_id = ${ids.a}`
+  assert.equal((await ok(owner.get('/api/gloriafood/mapping/venues'))).venues.find(v => v.venue_id === leeds).takes, 'yes')
 })
 
 test('the mapping: who may, whose ids, and what a rule may name', async () => {

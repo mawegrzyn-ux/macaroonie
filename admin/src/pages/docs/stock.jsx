@@ -428,9 +428,9 @@ export function Section() {
         order&apos;s discounts and tax over its dishes. Routes under <Mono>/api/gloriafood/mapping</Mono>: <Mono>GET /</Mono>,{' '}
         <Mono>GET /venues</Mono>, <Mono>PUT /rules</Mono>, <Mono>DELETE /rules/:gloriaRuleId</Mono>,{' '}
         <Mono>PUT /venues/:venueId/till</Mono> (Cash-up view reads, manage changes).{' '}
-        <Mono>gloriafood_venue_links.rung_up_on_till</Mono>: true, the orders are kept with the day&apos;s lines (<Mono>rung</Mono>) and
+        <Mono>gloriafood_venue_links.rung_up_on_till</Mono>: true, the orders are kept with the day&apos;s lines (<Mono>uncounted</Mono>) and
         counted nowhere; null with another till connected, listed as <Mono>gloriafood_till</Mono> and nothing taken off
-        (<Mono>gfTakes()</Mono>). On a closed day a GloriaFood line is known by its name and quantity, so a rule made
+        (<Mono>gfTakes()</Mono>). On a closed day a GloriaFood line or a remake is known by its place in its order (<Mono>src</Mono>), so a rule made
         since never makes late sales; an order cancelled since does.
       </P>
       <H3>Stock periods and variance (phase 6a)</H3>

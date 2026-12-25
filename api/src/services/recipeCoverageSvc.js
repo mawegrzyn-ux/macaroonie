@@ -210,8 +210,8 @@ export async function loadSold(tx, tenantId, { venueIds = null, from, to, byDay 
  *   gloriafood counted as GloriaFood's own reports count (accepted, not test
  *              orders), on its day; one row per dish its mapping made of an
  *              order's dish, an option no rule names by its words; not mapped:
- *              dish_id null; rung: also rung up on a till (true: that till's
- *              sale, so nothing is counted here). mapping 'ask': nobody has said
+ *              dish_id null; uncounted: true for one also rung up on a till (that
+ *              till's sale) or no sale at all, kept with the day and counted nowhere. mapping 'ask': nobody has said
  *              whether the venue's other till has these orders too
  *   remake     a dish the kitchen made again (kds_log), with the options and
  *              picks of the line it was, for no money
@@ -330,7 +330,7 @@ export async function gloriaDayRows(tx, tenantId, venueId, from, to, { items = t
 /**
  * GloriaFood orders' dishes at a venue on its trading days, each as its mapping
  * has it. Not mapped, kept as sold, or at a venue nobody has answered for: by its
- * name (dish_id null). One that is no sale (ignored) is left out.
+ * name (dish_id null). One that is no sale, or rung up on a till too: uncounted.
  */
 async function loadGloriaLines(tx, tenantId, venueId, from, to) {
   const rows = await gloriaDayRows(tx, tenantId, venueId, from, to)
@@ -341,16 +341,17 @@ async function loadGloriaLines(tx, tenantId, venueId, from, to) {
   for (const g of rows) {
     const base = {
       channel: 'gloriafood', day: g.day, at: g.at, venue_id: venueId, revenue_stream_id: null, order_type_id: map.typeOf(venueId, g),
-      picks: null, refund: false, ...(takes === 'no' ? { rung: true } : {}),
+      picks: null, refund: false,
     }
     for (const d of map.items(venueId, g)) {
-      if (d.state === 'ignored') continue
       const line_id = g.id + ':' + d.index
+      // What the order says, whatever its mapping makes of it: how a closed day knows the line again (changedLines()).
+      const src = { src: line_id, src_qty: d.qty, ...(takes === 'no' || d.state === 'ignored' ? { uncounted: true } : {}) }
       if (takes !== 'yes' || d.state !== 'mapped') {
-        out.push({ ...base, line_id, dish_id: null, name: d.name, qty: d.qty, sales_pence: d.sales_pence, net_pence: d.net_pence, options: [], mapping: takes === 'ask' ? 'ask' : d.state })
+        out.push({ ...base, ...src, line_id, dish_id: null, name: d.name, qty: d.qty, sales_pence: d.sales_pence, net_pence: d.net_pence, options: [], mapping: takes === 'ask' ? 'ask' : d.state })
         continue
       }
-      for (const x of d.dishes) out.push({ ...base, line_id, dish_id: x.dish_id, name: d.name, qty: x.qty, sales_pence: x.sales_pence, net_pence: x.net_pence, options: x.options, mapping: null })
+      for (const x of d.dishes) out.push({ ...base, ...src, line_id, dish_id: x.dish_id, name: d.name, qty: x.qty, sales_pence: x.sales_pence, net_pence: x.net_pence, options: x.options, mapping: null })
     }
   }
   return out
@@ -362,7 +363,7 @@ async function loadGloriaSold(tx, tenantId, venues, from, to, byDay) {
   const sums = new Map()
   for (const { venue_id } of at) {
     for (const l of await loadGloriaLines(tx, tenantId, venue_id, from, to)) {
-      if (l.rung) continue
+      if (l.uncounted) continue
       const picked = l.options.filter(o => o.option_id).map(o => String(o.option_id)).sort()
       const picked_labels = l.options.filter(o => !o.option_id).map(o => ({ group: o.group || null, label: o.label }))
       const day = byDay ? l.day : null
@@ -384,10 +385,11 @@ async function loadGloriaSold(tx, tenantId, venues, from, to, byDay) {
  * deal's picks from the till's check or the online order, a GloriaFood dish by
  * its mapping, as many as the ticket's line had. The dish made first is the sale
  * (or the void marked wasted) itself, so only the one made again is here. Test
- * till sales are left out, and a remake kept before migration 413 (no line).
+ * till sales and GloriaFood's test orders are left out, and a remake kept before
+ * migration 413 (no line).
  */
-async function loadRemakes(tx, tenantId, venueId, from, to) {
-  const rows = await tx`
+async function remakeRows(tx, tenantId, venueId, from, to) {
+  return tx`
     SELECT x.* FROM (
       SELECT k.id, k.at, k.item_name, k.dish_id, k.line_id, COALESCE(k.qty, 1)::float8 AS qty, k.order_source, k.kitchen_order_id,
              ((k.at - (COALESCE(ps.day_starts_at, '04:00') || ':00')::interval) AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::date::text AS day
@@ -395,8 +397,15 @@ async function loadRemakes(tx, tenantId, venueId, from, to) {
         JOIN venues v ON v.id = k.venue_id AND v.tenant_id = k.tenant_id
         LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
        WHERE k.tenant_id = ${tenantId} AND k.venue_id = ${venueId} AND k.kind = 'remake' AND k.line_id IS NOT NULL
+         AND NOT (k.order_source = 'till' AND EXISTS (SELECT 1 FROM pos_check_lines l JOIN pos_checks c ON c.id = l.check_id AND c.tenant_id = l.tenant_id
+                                                       WHERE l.id = k.line_id AND l.tenant_id = k.tenant_id AND c.is_generated))
+         AND NOT (k.order_source = 'gloriafood' AND EXISTS (SELECT 1 FROM gloriafood_orders g WHERE 'gf-' || g.id = k.kitchen_order_id AND g.tenant_id = k.tenant_id AND g.source = 'admin'))
          AND k.at >= ${from}::date - 1 AND k.at < ${to}::date + 3
     ) x WHERE x.day::date BETWEEN ${from}::date AND ${to}::date ORDER BY x.at`
+}
+
+async function loadRemakes(tx, tenantId, venueId, from, to) {
+  const rows = await remakeRows(tx, tenantId, venueId, from, to)
   if (!rows.length) return []
   const of = source => rows.filter(r => r.order_source === source)
   const orderId = r => { const id = String(r.kitchen_order_id).replace(/^(web|gf)-/, ''); return UUID.test(id) ? id : null }
@@ -404,7 +413,7 @@ async function loadRemakes(tx, tenantId, venueId, from, to) {
   const till = of('till'), online = of('online'), gloria = of('gloriafood')
   const [lines, items, orders, map] = await Promise.all([
     till.length ? tx`
-      SELECT l.id, c.is_generated, COALESCE(l.revenue_stream_id, c.revenue_stream_id) AS revenue_stream_id, c.order_type_id,
+      SELECT l.id, COALESCE(l.revenue_stream_id, c.revenue_stream_id) AS revenue_stream_id, c.order_type_id,
              (SELECT j FROM jsonb_array_elements(c.state->'lines') j WHERE j->>'id' = l.id LIMIT 1) AS line
         FROM pos_check_lines l JOIN pos_checks c ON c.id = l.check_id AND c.tenant_id = l.tenant_id
        WHERE l.tenant_id = ${tenantId} AND c.venue_id = ${venueId} AND l.id = ANY(${till.map(r => r.line_id)}::text[])` : [],
@@ -418,12 +427,11 @@ async function loadRemakes(tx, tenantId, venueId, from, to) {
   const out = []
   for (const r of rows) {
     const base = {
-      channel: 'remake', day: r.day, at: r.at, line_id: 'remake:' + r.id, dish_id: r.dish_id, name: r.item_name || 'A dish', qty: r.qty,
+      channel: 'remake', day: r.day, at: r.at, line_id: 'remake:' + r.id, src: 'remake:' + r.id, src_qty: r.qty, dish_id: r.dish_id, name: r.item_name || 'A dish', qty: r.qty,
       sales_pence: 0, net_pence: 0, venue_id: venueId, revenue_stream_id: null, order_type_id: null, options: [], picks: null, mapping: null, refund: false,
     }
     if (r.order_source === 'till') {
       const l = lines.find(x => x.id === r.line_id)
-      if (l?.is_generated) continue
       out.push({
         ...base, revenue_stream_id: l?.revenue_stream_id ?? null, order_type_id: l?.order_type_id ?? null,
         options: Array.isArray(l?.line?.modifiers) ? l.line.modifiers : [], picks: Array.isArray(l?.line?.combo) ? l.line.combo : null,
@@ -436,7 +444,7 @@ async function loadRemakes(tx, tenantId, venueId, from, to) {
       const g = orders.find(x => x.id === orderId(r))
       const d = g ? map.items(venueId, g)[Number(r.line_id)] : null
       const order_type_id = g ? map.typeOf(venueId, g) : null
-      if (d?.state === 'ignored') continue
+      if (d?.state === 'ignored') { out.push({ ...base, dish_id: null, uncounted: true }); continue }
       if (d?.state !== 'mapped') { out.push({ ...base, dish_id: null, name: d?.name || base.name, order_type_id, mapping: 'gloriafood' }); continue }
       for (const x of d.dishes) out.push({ ...base, dish_id: x.dish_id, name: d.name, qty: x.qty, options: x.options, order_type_id })
     }
@@ -444,10 +452,10 @@ async function loadRemakes(tx, tenantId, venueId, from, to) {
   return out
 }
 
-/** Each trading day's remakes at a venue as loadRemakes() reads them, for the usage job's fingerprints: [{ day, n, q, t }]. */
+/** Each trading day's remakes at a venue as the kitchen logged them, before any mapping, for the usage job's fingerprints: [{ day, n, q, t }]. */
 export async function remakeMarks(tx, tenantId, venueId, from, to) {
   const days = new Map()
-  for (const r of await loadRemakes(tx, tenantId, venueId, from, to)) {
+  for (const r of await remakeRows(tx, tenantId, venueId, from, to)) {
     const d = days.get(r.day) || days.set(r.day, { day: r.day, n: 0, q: 0, t: null }).get(r.day)
     d.n++
     d.q += r.qty

@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check as Tick, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { Btn, Chip, ErrorNote, Field, Modal, Note, Pick, Section, Segmented, inputCls } from '@/components/kit'
+import { Btn, Chip, ErrorNote, Field, Modal, Note, Pick, SaveRow, Section, Segmented, inputCls } from '@/components/kit'
 
 const STATES = {
   mapped: { label: 'Mapped', tone: 'done' }, by_words: { label: 'Found by its name', tone: 'done' }, ignored: { label: 'Not a sale', tone: 'plain' },
@@ -41,7 +41,6 @@ export default function GloriaMapping({ venueId, canManage }) {
   })
   const done = () => { qc.invalidateQueries({ queryKey: ['gloriafood-mapping'] }); qc.invalidateQueries({ queryKey: ['stock'] }) }
   const save = useMutation({ mutationFn: rules => api.put('/gloriafood/mapping/rules', { rules }), onSuccess: done })
-  const till = useMutation({ mutationFn: ({ id, value }) => api.put(`/gloriafood/mapping/venues/${id}/till`, { rung_up_on_till: value }), onSuccess: done })
   const names = useMemo(() => {
     const m = new Map()
     for (const d of data?.our_dishes || []) m.set(d.id, d.name + ' (' + d.menu + ')')
@@ -60,18 +59,7 @@ export default function GloriaMapping({ venueId, canManage }) {
 
   return (
     <div className="space-y-4" data-testid="gloria-mapping">
-      {venues.filter(v => v.linked && (v.other_till || v.rung_up_on_till != null)).map(v => (
-        <Section key={v.venue_id} title={'Are ' + v.venue_name + '\'s GloriaFood orders rung up on a till too?'} testid="gloria-till"
-          hint="If they are, the till's sale already takes the stock off, so the GloriaFood order must not.">
-          <div className="space-y-2">
-            {v.takes === 'ask' && <Note>This venue has another till connected. Until you answer, its GloriaFood orders take nothing off stock.</Note>}
-            <Segmented label="Rung up on a till too" value={v.rung_up_on_till == null ? null : v.rung_up_on_till ? 'yes' : 'no'} disabled={!canManage || till.isPending}
-              options={[{ value: 'no', label: 'No, only on GloriaFood' }, { value: 'yes', label: 'Yes, on a till as well' }]}
-              onChange={x => till.mutate({ id: v.venue_id, value: x === 'yes' })} />
-            <ErrorNote error={till.variables?.id === v.venue_id ? till.error : null} />
-          </div>
-        </Section>
-      ))}
+      {venues.filter(v => v.linked).map(v => <RungUp key={v.venue_id} v={v} canManage={canManage} onDone={done} />)}
 
       <Section title="What GloriaFood sells" testid="gloria-things" bodyClass="p-0"
         hint={'Names from the orders of the last ' + data.days + ' days. One that isn\'t mapped takes nothing off stock.'}
@@ -111,6 +99,27 @@ export default function GloriaMapping({ venueId, canManage }) {
       </Section>
       {editing && <Edit t={editing} data={data} venueId={venueId} names={names} onClose={() => setEditing(null)} onDone={() => { done(); setEditing(null) }} />}
     </div>
+  )
+}
+
+const RUNG = [{ value: 'no', label: 'No, only on GloriaFood' }, { value: 'yes', label: 'Yes, on a till as well' }]
+
+/** Whether a venue's GloriaFood orders are rung up on a till as well: until someone says, they are taken to be only where it has no other till. */
+function RungUp({ v, canManage, onDone }) {
+  const api = useApi()
+  const saved = v.rung_up_on_till == null ? null : v.rung_up_on_till ? 'yes' : 'no'
+  const [said, setSaid] = useState(saved)
+  const save = useMutation({ mutationFn: () => api.put(`/gloriafood/mapping/venues/${v.venue_id}/till`, { rung_up_on_till: said === 'yes' }), onSuccess: onDone })
+  return (
+    <Section title={'Are ' + v.venue_name + '\'s GloriaFood orders rung up on a till too?'} testid="gloria-till"
+      hint="On any till, this one included. If they are, the till's sale already takes the stock off, so the GloriaFood order must not.">
+      <div className="space-y-3">
+        {v.takes === 'ask' && <Note>This venue has another till connected. Until you answer, its GloriaFood orders take nothing off stock.</Note>}
+        {saved == null && v.takes === 'yes' && <p className="text-sm text-muted-foreground">Nobody has said, so they are taken to be on GloriaFood only.</p>}
+        <Segmented label="Rung up on a till too" value={said} disabled={!canManage || save.isPending} options={RUNG} onChange={x => { save.reset(); setSaid(x) }} />
+        {canManage && <SaveRow dirty={said !== saved} mutation={save} onSave={() => save.mutate()} label="Save the answer" />}
+      </div>
+    </Section>
   )
 }
 

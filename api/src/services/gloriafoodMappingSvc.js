@@ -22,6 +22,8 @@
 import { countsInRecon, TYPE_LABELS as GF_TYPE_LABELS } from '../../../shared/gloriafood.js'
 import { gfDishRef, gfOptionRef, gfRules, gfPence, gfTakes, mapGfItems } from '../../../shared/gloriafoodMapping.js'
 import { matchIndex, matchThing } from '../../../shared/itemMatch.js'
+import { dishMap, matchOptions } from '../../../shared/costing.js'
+import { menusFor } from './dishCostSvc.js'
 import { loadOurs, venueOurs, RECENT_DAYS } from './itemMappingSvc.js'
 
 // The names an order type is matched by for each GloriaFood order type when
@@ -61,11 +63,11 @@ export async function loadGloriaRules(tx, tenantId) {
       FROM gloriafood_map_rules WHERE tenant_id = ${tenantId} ORDER BY created_at, id`
 }
 
-/** Venue ids that have another till's sales coming in (a venue linked to a connection that isn't switched off). */
+/** Venue ids that have another till's sales coming in (a venue linked to a connection that isn't paused). */
 export async function otherTills(tx, tenantId, venueIds = null) {
   const rows = await tx`
     SELECT DISTINCT l.venue_id FROM pos_connection_venues l JOIN pos_connections c ON c.id = l.connection_id AND c.tenant_id = l.tenant_id
-     WHERE l.tenant_id = ${tenantId} ${venueIds ? tx`AND l.venue_id = ANY(${venueIds}::uuid[])` : tx``}`
+     WHERE l.tenant_id = ${tenantId} AND c.status <> 'paused' ${venueIds ? tx`AND l.venue_id = ANY(${venueIds}::uuid[])` : tx``}`
   return new Set(rows.map(r => r.venue_id))
 }
 
@@ -141,13 +143,14 @@ export async function gloriaThings(tx, tenantId, { venueId = null } = {}) {
       }
     }
   }
-  const mine = await venueOurs(tx, tenantId, venueId)
+  const [mine, menus] = await Promise.all([venueOurs(tx, tenantId, venueId), menusFor(tx, tenantId, 'draft')])
+  const dishes = dishMap(menus)
   const index = matchIndex({ dishes: mine.dishes, options: mine.options })
   const menuOf = new Map(mine.dishes.map(d => [d.id, d.menu]))
-  const same = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase()
   const byWords = t => {
-    const on = [...(onDishes.get(t.ref) || [])].map(r => mine.dishes.find(d => d.id === ruleAt('dish', r)?.target_item_id))
-    return on.length > 0 && on.every(d => d && mine.options.filter(o => d.group_ids.includes(o.group_id) && same(o.label, t.name)).length === 1)
+    // As usage finds it (matchOptions()), on every dish it was ordered with.
+    const on = [...(onDishes.get(t.ref) || [])].map(r => dishes.get(ruleAt('dish', r)?.target_item_id))
+    return on.length > 0 && on.every(d => d && matchOptions(d, [{ group: t.group_name, label: t.name }]).options.length === 1)
   }
   const list = [...things.values()].map(t => {
     const rule = ruleAt(t.what, t.ref)
