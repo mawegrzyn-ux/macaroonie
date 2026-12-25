@@ -29,6 +29,8 @@
 //   dishItems(dishId, scope, ctx)  every item the dish can hold there, with the recipes above each
 //   scopeSuggestion(dishId, scope, ctx)   the suggested allergens there, with evidence and gaps
 //   recipeSuggestion(recipe, venueId, ctx)   a recipe's own (the recipe editor)
+//   madeOf({ dish_id, options } | { recipe, qty }, scope, ctx)   one thing made: what is in it, how much, its allergens (shared/foodLabels.js)
+//   productIn(itemId, venueId, ctx)   the product of an item in the kitchen there
 //   declaredOf(dish, tags)         the dish's declared allergens by standard key
 //   dishCheck(dish, results, declared, names)   the differences, the scope groups, complete
 //   fingerprint(differences, substitutes)   what a decision holds for
@@ -478,6 +480,43 @@ export function recipeSuggestion(recipe, venueId = null, ctx = {}) {
   const r = rollUp(entries, venueId, ctx, venueName)
   const all = [...gaps, ...r.gaps]
   return { venue_id: venueId, levels: r.levels, evidence: r.evidence, gaps: all, items: entries.length, complete: entries.length > 0 && !all.length }
+}
+
+/** The product of an item in the kitchen at a venue: what a delivery brought instead lately, when it is on the list, else the one chooseQuote() picks. */
+export function productIn(itemId, venueId, ctx = {}) {
+  const sub = substitutesAt(itemId, venueId ?? null, ctx).find(s => s.known && s.quote)
+  return sub?.quote || productAt(itemId, venueId, ctx).quote
+}
+
+/**
+ * What one thing made holds (inventory.labels: a food label is of one made
+ * thing, where a check is of everything a dish can be): a dish at a scope with
+ * the options picked, or `qty` of a recipe, on the cost engine's walk, and its
+ * allergens by the same roll-up as the check. -> { recipe, entries: [{ item_id,
+ * via, qty (usable, in the item's base unit, null when not known) }], levels,
+ * evidence, gaps } (gaps: allergens not known, a draft, and anything the walk
+ * couldn't measure or find).
+ */
+export function madeOf({ dish_id = null, options = [], recipe = null, qty = null }, scope = {}, ctx = {}) {
+  const entries = []
+  const gaps = []
+  const drafts = new Set()
+  const trace = {
+    item: e => entries.push({ item_id: e.item_id, via: e.via, option: null, qty: e.qty }),
+    recipe: r => {
+      if (!needsCheck(r) || drafts.has(r.id)) return
+      drafts.add(r.id)
+      gaps.push({ reason: 'draft', recipe_id: r.id, text: DRAFT_TEXT(r), fix: 'Check ' + r.name + ' on the Recipes page and make it live.' })
+    },
+  }
+  const u = recipe
+    ? { ...recipeUsage(recipe, qty, ctx, { trace }), recipe: { id: recipe.id, name: recipe.name } }
+    : usageOf({ dish_id, qty: 1, options, typical: false }, scope, ctx, { trace })
+  for (const g of u.uncosted) if (!(g.reason === 'draft' && drafts.has(g.recipe_id))) gaps.push(g)
+  const venueName = scope.venue_id ? ctx.names?.venues?.[scope.venue_id] || null : null
+  const seen = new Set()
+  const r = rollUp(entries.filter(e => !seen.has(e.item_id) && seen.add(e.item_id)), scope.venue_id ?? null, ctx, venueName)
+  return { recipe: u.recipe || null, entries, levels: r.levels, evidence: r.evidence, gaps: [...gaps, ...r.gaps] }
 }
 
 // ── The declaration ───────────────────────────────────────────

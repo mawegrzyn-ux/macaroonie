@@ -77,6 +77,7 @@ import { barcodeProblem, cleanBarcode } from '../../../shared/catalogue.js'
 import { unitChoices, unitNameProblem } from '../../../shared/costing.js'
 import { importColumns, importValues } from '../../../shared/customFields.js'
 import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
+import { LABEL_TEXT_MAX, labelTextProblem } from '../../../shared/foodLabels.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
 import { markUsageDirty } from '../services/stockUsageSvc.js'
 import { mergeItems } from '../services/itemMergeSvc.js'
@@ -119,6 +120,9 @@ const ItemBody = z.object({
   kcal_per_100g: z.number().min(0).max(KCAL_MAX_100G).nullable().optional(),
   kcal_each:     z.number().min(0).max(KCAL_MAX_EACH).nullable().optional(),
   kcal_source:   optText(KCAL_SOURCE_MAX),
+  // Food labels (migration 415): what one weighs (kept in each), and a box or a napkin, never on a label.
+  each_weight_g: z.number().positive().max(100000).nullable().optional(),
+  not_food:      z.boolean().optional(),
   // The group's own fields (migration 285), checked against their definitions.
   custom:      CustomInput.optional(),
 })
@@ -152,6 +156,8 @@ const QuoteAllergensBody = z.object({
   contains:    z.array(AllergenKey).max(14),
   may_contain: z.array(AllergenKey).max(14),
   source:      z.string().trim().max(SOURCE_MAX).nullable(),
+  // How it is written in a label's ingredients (inventory.labels); left out, it stays as it is.
+  ingredients_text: z.string().trim().max(LABEL_TEXT_MAX).nullable().optional(),
 }).strict()
 
 const VenuePricesBody = z.object({
@@ -177,7 +183,7 @@ const QUOTE_COLS = (tx, tenantId) => tx`
   q.price::float8 AS price, q.vat_rate::float8 AS vat_rate,
   q.min_qty::float8 AS min_qty, q.order_multiple::float8 AS order_multiple, q.updated_at,
   q.out_of_stock_until::text AS out_of_stock_until, q.out_of_stock_note, q.out_of_stock_by, q.out_of_stock_at,
-  q.allergens_contains, q.allergens_may_contain, q.allergens_checked_at, q.allergens_checked_by, q.allergens_source,
+  q.allergens_contains, q.allergens_may_contain, q.allergens_checked_at, q.allergens_checked_by, q.allergens_source, q.ingredients_text,
   s.name AS supplier_name, s.is_active AS supplier_active,
   COALESCE((SELECT jsonb_object_agg(vp.venue_id::text, vp.price::float8)
               FROM inv_quote_venue_prices vp
@@ -282,7 +288,7 @@ async function loadItems(tx, tenantId, itemIds = null) {
   const items = await tx`
     SELECT i.id, i.name, i.category_id, c.name AS category_name, i.base_unit, i.storage, i.code, i.barcode, i.notes,
            i.is_active, i.updated_at, i.custom, i.yield_pct::float8 AS yield_pct, i.yield_source, i.recipe_unit, i.count_unit,
-           i.kcal_per_100g::float8 AS kcal_per_100g, i.kcal_each::float8 AS kcal_each, i.kcal_source,
+           i.kcal_per_100g::float8 AS kcal_per_100g, i.kcal_each::float8 AS kcal_each, i.kcal_source, i.each_weight_g::float8 AS each_weight_g, i.not_food,
            i.merged_into, i.merged_at, i.merged_by, (SELECT k.name FROM inv_items k WHERE k.id = i.merged_into AND k.tenant_id = ${tenantId}) AS merged_into_name,
            (SELECT count(DISTINCT rl.recipe_id)::int FROM recipe_lines rl WHERE rl.item_id = i.id AND rl.tenant_id = ${tenantId}) AS recipe_count,
            (SELECT count(*)::int FROM order_list_items li WHERE li.item_id = i.id AND li.tenant_id = ${tenantId}) AS list_count
@@ -977,14 +983,16 @@ export default async function inventoryRoutes(app) {
       // A new item has no units of its own yet: its usual units are standard ones.
       const usual = { recipe_unit: b.recipe_unit ?? null, count_unit: b.count_unit ?? null }
       checkUsualUnits({ name: b.name, base_unit: b.base_unit || 'each', units: [] }, usual)
+      if (b.each_weight_g != null && (b.base_unit || 'each') !== 'each') throw httpError(422, 'What one weighs is for an item counted in each', { code: 'each_weight' })
       const energy = energyProblem({ name: b.name, base_unit: b.base_unit || 'each' }, b)
       if (energy) throw httpError(422, energy, { code: 'energy' })
       const [i] = await tx`
         INSERT INTO inv_items (tenant_id, name, category_id, base_unit, storage, code, barcode, notes, is_active, yield_pct, recipe_unit, count_unit,
-                               kcal_per_100g, kcal_each, kcal_source)
+                               kcal_per_100g, kcal_each, kcal_source, each_weight_g, not_food)
         VALUES (${req.tenantId}, ${b.name}, ${b.category_id ?? null}, ${b.base_unit || 'each'}, ${b.storage || 'ambient'},
                 ${b.code ?? null}, ${b.barcode ?? null}, ${b.notes ?? null}, ${b.is_active ?? true}, ${b.yield_pct ?? 100},
-                ${usual.recipe_unit}, ${usual.count_unit}, ${b.kcal_per_100g ?? null}, ${b.kcal_each ?? null}, ${b.kcal_source ?? null})
+                ${usual.recipe_unit}, ${usual.count_unit}, ${b.kcal_per_100g ?? null}, ${b.kcal_each ?? null}, ${b.kcal_source ?? null},
+                ${b.each_weight_g ?? null}, ${b.not_food ?? false})
         RETURNING id
       `
       await writeCustom(tx, req.tenantId, 'purchasing.items', i.id, values)
@@ -1038,7 +1046,9 @@ export default async function inventoryRoutes(app) {
       if (fields.base_unit && fields.base_unit !== item.base_unit) {
         if (fields.kcal_per_100g === undefined) fields.kcal_per_100g = null
         if (fields.kcal_each === undefined) fields.kcal_each = null
+        if (baseNow !== 'each') fields.each_weight_g = null
       }
+      if (fields.each_weight_g != null && baseNow !== 'each') throw httpError(422, 'What one weighs is for an item counted in each', { code: 'each_weight' })
       const energyMoved = ['kcal_per_100g', 'kcal_each', 'base_unit'].some(k => fields[k] !== undefined && fields[k] !== (k === 'base_unit' ? item.base_unit : (item[k] == null ? null : Number(item[k]))))
       if (fields.kcal_per_100g !== undefined || fields.kcal_each !== undefined) {
         const energy = energyProblem({ name: fields.name || item.name, base_unit: baseNow }, {
@@ -1395,13 +1405,17 @@ export default async function inventoryRoutes(app) {
     const may = b.known ? [...new Set(b.may_contain)] : []
     const problem = allergenListProblem({ contains, may_contain: may })
     if (problem) throw httpError(422, problem)
+    const words = b.ingredients_text === undefined ? undefined : b.ingredients_text || null
+    const wrong = labelTextProblem(words)
+    if (wrong) throw httpError(422, wrong, { code: 'label_words' })
     const item = await withTenant(req.tenantId, async tx => {
       const q = await ownQuote(tx, req.tenantId, req.params.id)
       await tx`
         UPDATE inv_quotes SET
                allergens_contains = ${contains}::text[], allergens_may_contain = ${may}::text[],
                allergens_checked_at = ${b.known ? tx`now()` : null}, allergens_checked_by = ${b.known ? req.user?.email ?? null : null},
-               allergens_source = ${b.known ? b.source || null : null}, updated_at = now()
+               allergens_source = ${b.known ? b.source || null : null}
+               ${words === undefined ? tx`` : tx`, ingredients_text = ${words}`}, updated_at = now()
          WHERE id = ${q.id} AND tenant_id = ${req.tenantId}`
       // The dishes using it are checked again: a check whose differences change goes on Today (phase 8b).
       const [sup] = await tx`SELECT name FROM suppliers WHERE id = ${q.supplier_id} AND tenant_id = ${req.tenantId}`

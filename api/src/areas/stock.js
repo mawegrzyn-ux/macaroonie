@@ -14,6 +14,7 @@ import stockUsageRoutes from '../routes/stockUsage.js'
 import stockVarianceRoutes from '../routes/stockVariance.js'
 import stockFoodCostRoutes from '../routes/stockFoodCost.js'
 import stockForecastRoutes from '../routes/stockForecast.js'
+import foodLabelRoutes from '../routes/foodLabels.js'
 import stockProductionRoutes from '../routes/stockProduction.js'
 
 export const routes = [
@@ -37,4 +38,6 @@ export const routes = [
   [stockForecastRoutes, { prefix: '/api/stock' }],
   // Prep batches kept as stock: which, batches made, undone (inventory.production, migration 414)
   [stockProductionRoutes, { prefix: '/api/stock' }],
+  // Food labels: a guest's for a dish, a kitchen one for a prep batch, printed through the hub (inventory.labels, migration 415)
+  [foodLabelRoutes, { prefix: '/api/stock' }],
 ]

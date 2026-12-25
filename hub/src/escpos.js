@@ -17,7 +17,7 @@
 // with white dots for its alignment (some printers ignore ESC a for pictures,
 // Star raster has no alignment). An impact printer (impact: true) prints neither.
 
-import { DEFAULT_COLS, wrap, pairLines } from '../../shared/pos/tickets.js'
+import { DEFAULT_COLS, wrap, wrapSpans, pairLines } from '../../shared/pos/tickets.js'
 import { opBitmap, shiftBitmap, bitmapBytes, rowBytes } from '../../shared/pos/ticketGraphics.js'
 
 const ESC = 0x1b
@@ -136,11 +136,24 @@ export function render(ops, { cols = DEFAULT_COLS, language = 'escpos', impact =
     b.push(...encode(text), 0x0a)
     b.push(...C.bold(false), ...C.size(false, false), ...C.invert(false), ...C.align(0))
   }
+  // A line with bold words in it ([{ text, bold }], wrapSpans()): bold goes on and off between them.
+  const boldLine = (indent, pieces, { align = 'left', wide = false, tall = false, invert = false } = {}) => {
+    const whole = indent + pieces.map(p => p.text).join('')
+    if (star) b.push(...C.size(wide, tall), ...C.invert(invert), ...encode(padFor(whole, align, wide ? Math.floor(cols / 2) : cols)))
+    else b.push(...C.align(ALIGN[align] ?? 0), ...C.size(wide, tall), ...C.invert(invert))
+    b.push(...encode(indent))
+    for (const p of pieces) b.push(...C.bold(p.bold), ...encode(p.text))
+    b.push(0x0a, ...C.bold(false), ...C.size(false, false), ...C.invert(false))
+    if (!star) b.push(...C.align(0))
+  }
   for (const op of ops) {
     const width = op.wide ? Math.floor(cols / 2) : cols
     if (op.t === 'text') {
       const indent = ' '.repeat(op.indent || 0)
-      for (const l of wrap(op.text, width - (op.indent || 0))) line(indent + l, op)
+      if (op.spans?.length) {
+        // A food label: the words named in spans are bold within the line.
+        for (const pieces of wrapSpans(op.text, width - (op.indent || 0), op.spans, op.bold)) boldLine(indent, pieces, op)
+      } else for (const l of wrap(op.text, width - (op.indent || 0))) line(indent + l, op)
     } else if (op.t === 'pair') {
       for (const l of pairLines(op.left, op.right, width)) line(l, { bold: op.bold, tall: op.tall })
     } else if (op.t === 'rule') {
