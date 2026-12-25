@@ -25,7 +25,9 @@
 // the dishes over target, Home's set-up gaps, the Overview tile, a stock widget, and the cost
 // targets sweep with the targets low for a moment (cost_target_states). Phase 9a (migrations 319 and
 // 320), late: the buffer saved as it is by default and the stock supplier's suggested order read (the
-// order form's Suggest is purchasing's fixture: a draft's lines suggested and kept).
+// order form's Suggest is purchasing's fixture: a draft's lines suggested and kept). Wave 11 (migrations 414
+// and 415): a prep recipe of its own kept as stock, a batch of it logged and another undone, a second recipe
+// kept and stopped; late, a kitchen label printed on the hub's printer (hub.mjs).
 import { sql, getApp } from '../app.mjs'
 
 export const order = 87
@@ -38,6 +40,7 @@ export const kinds = {
   reasonId: ['waste_reasons'],
   wasteId: ['stock_waste'],
   transferId: ['stock_transfers'],
+  productionId: ['stock_production'],
 }
 
 export async function fill(ctx) {
@@ -144,6 +147,25 @@ export async function fill(ctx) {
     await step('stock transfers', () => get(`/api/stock/venues/${V}/transfers`))
   }
 
+  // Wave 11 (inventory.production): a prep recipe kept as stock, a batch made, one undone; another kept and stopped.
+  const prep = name => post('/api/recipes', { name: ctx.mark + ' ' + name, kind: 'prep', status: 'live', yield_qty: 1, yield_unit: 'kg', shelf_life_hours: 72, lines: [{ item_id: item.id, qty: 1.2, unit: 'kg' }] })
+  const base = await step('stock prep recipe', () => prep('Chicken base'))
+  if (base) {
+    ids.stockBatchRecipe = base.id
+    await step('stock prep keep', () => put('/api/stock/production/recipes/' + base.id, { keep: true }))
+    await step('stock prep preview', () => post(`/api/stock/venues/${V}/production/preview`, { recipe_id: base.id, qty: 1, unit: 'batch' }))
+    const made = await step('stock prep batch', () => post(`/api/stock/venues/${V}/production`, { recipe_id: base.id, qty: 1, unit: 'batch', note: mark + ' for the weekend' }))
+    if (made) ids.stockProduction = made.id
+    const wrong = await step('stock prep batch to undo', () => post(`/api/stock/venues/${V}/production`, { recipe_id: base.id, qty: 500, unit: 'g' }))
+    if (wrong) await step('stock prep undo', () => post(`/api/stock/production/${wrong.id}/undo`, {}))
+    const second = await step('stock second prep recipe', () => prep('Chicken stock'))
+    if (second) {
+      await step('stock second prep keep', () => put('/api/stock/production/recipes/' + second.id, { keep: true }))
+      await step('stock second prep stop', () => put('/api/stock/production/recipes/' + second.id, { keep: false }))
+    }
+    await step('stock prep read', () => get(`/api/stock/venues/${V}/production`))
+  }
+
   // The reads: on hand, the item's ledger, Today's tasks, the counts.
   await step('stock on hand', () => get('/api/stock/venues/' + V))
   await step('stock ledger', () => get(`/api/stock/venues/${V}/items/${item.id}/moves`))
@@ -155,6 +177,18 @@ export async function fillLate(ctx) {
   await fillUsageAndVariance(ctx)
   await fillFoodCost(ctx)
   await fillForecast(ctx)
+  await fillLabels(ctx)
+}
+
+// Food labels (inventory.labels, migration 415), late: after the hub's printer is there. The kitchen label of
+// the batch above, whose ingredient's allergens nobody has said: it prints, and says so on itself.
+async function fillLabels(ctx) {
+  const { V, step, get, post, ids, made } = ctx
+  if (!ids.stockBatchRecipe) return
+  const body = { what: 'recipe', recipe_id: ids.stockBatchRecipe }
+  await step('label pickers', () => get(`/api/stock/venues/${V}/labels/pickers`))
+  await step('label preview', () => post(`/api/stock/venues/${V}/labels/preview`, body))
+  if (made.printer) await step('label print', () => post(`/api/stock/venues/${V}/labels/print`, { ...body, printer_id: made.printer.id, copies: 2 }))
 }
 
 // The forecast and the suggested order (phase 9a, migrations 319 and 320), late: after usage from sales

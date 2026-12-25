@@ -191,6 +191,19 @@ export function reviewSays(c) {
 // ── Waste ────────────────────────────────────────────────────
 
 /** How much of what: "2.5 kg", "1 tray (2.5 kg) of the batch", "2". */
+/** A batch as it was logged: "2 batches (4 kg)" or "3.5 kg". */
+export const batchAmount = b => (b.unit === 'batch' ? count(b.qty, 'batch', 'batches') + ' (' + formatBase(b.qty_base, b.base_unit) + ')' : b.qty + ' ' + b.unit)
+
+/** data: GET /stock/venues/:id/production. */
+export function prepSays(data) {
+  if (!data) return ''
+  if (!data.kept.length) return 'No prep recipes are kept as stock.'
+  const made = data.batches.filter(b => !b.undone_at).length
+  const under = data.kept.filter(k => k.on_hand < 0).length
+  return count(data.kept.length, 'prep recipe') + ' kept as stock, ' + (made ? count(made, 'batch', 'batches') : 'none') + ' made in the last ' + data.days + ' days.'
+    + (under ? ' ' + under + ' ' + is(under) + ' below zero: a batch may not be logged.' : '')
+}
+
 export const wasteAmount = e => (e.what === 'item' ? e.qty + ' ' + e.unit : e.what === 'recipe' ? e.qty + ' ' + e.unit + ' of the batch' : String(e.qty))
 
 /** data: GET /stock/venues/:id/waste for one day. */

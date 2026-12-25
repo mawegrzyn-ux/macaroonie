@@ -351,7 +351,7 @@ Each thing that moves stock is its own record:
 | Adjustment | `stock_adjustments` (a reason is required) | New |
 | Return to supplier | `purchase_returns`, `purchase_return_lines` | Built in phase 9b (migration 321): kind `return` |
 | Usage from sales | `stock_usage_days` | New, section 7 |
-| Production | `stock_production` | New, phase 10 |
+| Production | `stock_production` | Built in wave 11 (25 Dec 2026, migration 414), with `stock_batches` for when a prep recipe was kept |
 
 `loadStockMoves(tx, tenantId, { venueIds, itemIds, from, to })` reads them as one ledger: item,
 venue, time, kind, signed quantity in base units, cost at the time, the record it came from.
@@ -539,7 +539,9 @@ unexplained       = variance - logged waste
   while the differences (allergen, kind, levels) are the same. Checks are worked out when the tab or Pepper asks; 8b
   reopens them on changes and adds the Today item.*
 - **Labels** for food packed before it is ordered (PPDS): the ingredients list with allergens in
-  bold and a use-by from the shelf life, printed through the hub. Phase 10.
+  bold and a use-by from the shelf life, printed through the hub. *Built in wave 11 (migration 415): a guest's label
+  prints only when everything on it is known and it agrees with the live menu; a kitchen label for a batch says what isn't
+  (`shared/foodLabels.js`). Whether it meets the law is for the operator to confirm.*
 
 ## 9. Ordering from stock
 
@@ -1107,7 +1109,7 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
 | D2 | Recipes per group or per venue | One recipe for the group; a venue can have its own version where it really differs. Built in phase 1 as variations (`variant_of`); which one a dish uses per venue, revenue stream and order type comes with the links in phase 2. |
 | D3 | How options change a recipe | Rules on the library option (add, remove, swap, scale, own recipe), with a per-dish exception. |
 | D4 | Stock per storage area or per venue | Per venue. Areas order the count sheet only. |
-| D5 | Prep batches (sauces, marinades) as stock | Not at first: a counted batch is turned into its ingredients by the recipe. Held as stock with production in phase 10. |
+| D5 | Prep batches (sauces, marinades) as stock | Not at first: a counted batch is turned into its ingredients by the recipe. Held as stock with production in phase 10. *Built in wave 11 (migration 414): the group picks which; from then on a dish takes the batch.* |
 | D6 | Allergens from recipes | A check and a suggestion a person accepts, never an automatic declaration. |
 | D7 | Who sees costs | A `costing` module apart from `recipes`, so a kitchen can read methods without seeing margins. |
 | D8 | Currencies | Each venue's own; no exchange rates or base currency. |

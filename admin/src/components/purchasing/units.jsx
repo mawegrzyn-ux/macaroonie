@@ -13,6 +13,8 @@
 //     or per one for an item kept in each) of the part that goes in, and where
 //     it came from. The recipes area's calorie check reads it
 //     (shared/calorieCheck.js); empty is unknown, a gap there.
+//   - On food labels (inventory.labels, migration 415): what one weighs, for an
+//     item kept in each, and whether it is food at all.
 // Each part saves with its own button. A part not changed here follows the item
 // as stored, a changed one keeps its changes until its own Save (and is asked
 // about before another part or the way out drops it). API: routes/inventory.js.
@@ -23,7 +25,7 @@ import { Plus, Sparkles } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Btn, ConfirmDelete, ErrorNote, Field, Note, Pick, SaveRow, Section, inputCls } from '@/components/kit'
+import { Btn, Check, ConfirmDelete, ErrorNote, Field, Note, Pick, SaveRow, Section, inputCls } from '@/components/kit'
 import { NumInput } from '@/components/purchasing/shared'
 import { UNITS, fmtNum } from '@shared/procurement.js'
 import { unitChoices, unitNameProblem, asBought } from '@shared/costing.js'
@@ -38,6 +40,7 @@ export function UnitsCard({ item, canEdit, onSaved }) {
       <YieldForm item={item} canEdit={canEdit} onSaved={onSaved} />
       <OwnUnits item={item} canEdit={canEdit} onSaved={onSaved} />
       <EnergyForm item={item} canEdit={canEdit} onSaved={onSaved} />
+      <LabelForm item={item} canEdit={canEdit} onSaved={onSaved} />
     </div>
   )
 }
@@ -81,6 +84,38 @@ function EnergyForm({ item, canEdit, onSaved }) {
         </div>
       </div>
       {canEdit && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate()} disabled={!!problem} testid="inv-energy-save" />}
+    </Section>
+  )
+}
+
+const labelOfItem = i => ({ each_weight_g: i.each_weight_g ?? null, not_food: !!i.not_food })
+const labelDiffers = (a, b) => (a.each_weight_g ?? null) !== (b.each_weight_g ?? null) || a.not_food !== b.not_food
+
+/** Food labels (inventory.labels): what one weighs puts a list of ingredients in order; a box is never on one. */
+function LabelForm({ item, canEdit, onSaved }) {
+  const api = useApi()
+  const initial = labelOfItem(item)
+  const [f, setF] = useState(initial)
+  const [was, setWas] = useState(initial)
+  if (labelDiffers(was, initial)) {
+    setWas(initial)
+    if (!labelDiffers(f, was)) setF(initial)
+  }
+  const each = item.base_unit === 'each'
+  const wrong = f.each_weight_g != null && !(f.each_weight_g > 0)
+  const save = useMutation({
+    mutationFn: () => api.patch('/inventory/items/' + item.id, { not_food: f.not_food, ...(each ? { each_weight_g: f.each_weight_g } : {}) }),
+    onSuccess: saved => { setF(labelOfItem(saved)); setWas(labelOfItem(saved)); onSaved(saved) },
+  })
+  return (
+    <Section title="On food labels" hint="How each supplier's product is written on a label is with its allergens." testid="inv-label">
+      {each && !f.not_food && (
+        <Field label="What one weighs (g)" error={wrong ? 'More than nothing.' : null} hint={wrong ? null : 'A label lists ingredients heaviest first. Empty: not known.'} className="max-w-xs">
+          <NumInput value={f.each_weight_g} disabled={!canEdit || save.isPending} onChange={v => setF(x => ({ ...x, each_weight_g: v ?? null }))} className={cn(wrong && 'border-destructive')} data-testid="inv-each-weight" />
+        </Field>
+      )}
+      <Check checked={f.not_food} onChange={v => setF(x => ({ ...x, not_food: v }))} disabled={!canEdit || save.isPending} testid="inv-not-food" label="It isn't food" hint="A box or a napkin. It is never on a label." />
+      {canEdit && <SaveRow dirty={labelDiffers(f, initial)} mutation={save} onSave={() => save.mutate()} disabled={wrong} testid="inv-label-save" />}
     </Section>
   )
 }
