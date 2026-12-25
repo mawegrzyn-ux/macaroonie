@@ -669,4 +669,4 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| The API test files shared out by the time they take, in CI, the weekly fake clock and the Tests list | 35 to 45 min build, 20 to 25 merge | 7 min (11:50:46 to 11:56) | | | 19 files, no migration | claude-opus-5-6 / xhigh | | The figures were there already: every CI job prints each file's time in its result line |
+| The API test files shared out by the time they take, in CI, the weekly fake clock and the Tests list | 35 to 45 min build, 20 to 25 merge | 7 min (11:50:46 to 11:56) | 23 min (PR #741 opened 11:56:59, CI green 12:19:15, merged 12:19:40) | **29 min** | 19 files, no migration | claude-opus-5-6 / xhigh | 1 CI round | Deploy 2 min 30 s, read to its end. The parts took 15, 15, 22 and 17 min (11 to 30 before); the 22 was a machine a quarter slower, not a longer share. The figures were there already: every CI job prints each file's time in its result line |
