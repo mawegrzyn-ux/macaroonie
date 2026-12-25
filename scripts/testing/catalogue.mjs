@@ -6,7 +6,7 @@
 // It reads the code at a commit and lists every test and check the registry
 // (scripts/testing/suites.json, C1) names: each node test's name and line,
 // its area (through check-areas.mjs which, the map CI enforces), its CI part
-// (Node's shard rule) and its tags; the Windows checks, the pipeline's steps,
+// (parts.mjs) and its tags; the Windows checks, the pipeline's steps,
 // the simulator's checks, the tools run by hand, the office's test tools and
 // the manual checks (C3: one row each, with their steps, what they prove and
 // the areas whose changes make them due). It runs nothing: Node has no
@@ -38,6 +38,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { partsOf } from './parts.mjs'
 
 export const REGISTRY = 'scripts/testing/suites.json'
 const TEST_FILE = /\.test\.(mjs|js)$/
@@ -608,15 +609,6 @@ export function numbered(rows) {
   })
 }
 
-/** Node's shard rule: the files sorted in code-unit order, file i to part (i mod total) + 1. */
-export function partsOf(files, total = 4, alone = []) {
-  const out = new Map()
-  const sorted = files.filter(f => !alone.includes(f)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-  sorted.forEach((f, i) => out.set(f, String((i % total) + 1)))
-  for (const f of alone) if (files.includes(f)) out.set(f, 'sweep')
-  return out
-}
-
 // ── Manual checks (C3) ──────────────────────────────────────
 
 export const MANUAL_STATUS = ['ready', 'parked', 'to-write', 'not-built']
@@ -877,12 +869,12 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
     }
   }
 
-  // Areas, and the API parts by Node's rule.
+  // Areas, and the API tests' parts (parts.mjs).
   const areas = areasOf(root, tree, files.map(f => f.file).filter((f, i, a) => a.indexOf(f) === i))
   for (const f of files) f.area = areas.get(f.file) ?? null
   for (const s of registry.suites.filter(s => s.parts)) {
     const mine = files.filter(f => f.suite === s.id).map(f => f.file)
-    const parts = partsOf(mine, s.parts.total, s.parts.alone || [])
+    const parts = partsOf(mine, s.parts)
     for (const f of files) if (f.suite === s.id) f.part = parts.get(f.file) ?? null
   }
 

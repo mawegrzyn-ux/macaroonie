@@ -74,8 +74,8 @@ node --import ./test/support/register.mjs --test --test-force-exit --test-concur
   `scripts/test-env.sh <name>` into `eval` (`| grep '^export '`). Before a run, check that no
   earlier run is still going on the same database (`ps -eo pid,args | grep 'test/'`): two runs
   deadlock each other's resets.
-- The whole suite: `npm test` (every file in turn; slow). CI splits it into four parts with
-  `--test-shard=N/4` and runs `test/tenant-sweep.test.mjs` on its own. Run the shards one after
+- The whole suite: `npm test` (every file in turn; slow). CI splits it into four parts of about the
+  same time (`node ../scripts/testing/parts.mjs N/4` from `api/` prints a part's files) and runs `test/tenant-sweep.test.mjs` on its own. Run the shards one after
   another, never side by side, and keep other runs on the same Postgres few (a reviewer
   reproducing a finding, a browser harness): each test process opens its own app (20), system (5)
   and report (4) pools, Postgres allows 100 connections by default, and once they run out fixture

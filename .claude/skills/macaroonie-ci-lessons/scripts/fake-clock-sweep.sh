@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a share of the API test files (node's --test-shard, as CI splits them;
+# Run a share of the API test files (scripts/testing/parts.mjs, as CI splits them;
 # tenant-sweep left out, as CI runs it on its own) with the clock moved to a
 # given moment for node and for a Postgres cluster of the run's own.
 #

@@ -263,7 +263,7 @@ then add a line here.
 
 1. Read the failing job's log. The spec reporter lists every failure at the end.
 2. Run that file locally on a fresh database. If it passes, suspect the clock, a race, or data
-   another test file left behind (CI runs files in shards, in another order). For the clock,
+   another test file left behind (CI runs files in parts, `node scripts/testing/parts.mjs <part>/4` lists one). For the clock,
    rerun it at the moment the job ran (its log's timestamps, UTC) with `fake-clock-run.sh`, or
    the job's shard with `fake-clock-sweep.sh`.
 3. Fix the cause, never the test's expectation alone. Never skip or quarantine a test to get

@@ -13,7 +13,7 @@
 #             the cluster's by moved-clock.c beside this script (its timers need it).
 # files       relative to api/ (api/test/... is accepted too).
 # --shard     every API test file but tenant-sweep, split as CI splits them
-#             (node's --test-shard), with the spec reporter (fake-clock-sweep.sh).
+#             (scripts/testing/parts.mjs), with the spec reporter (fake-clock-sweep.sh).
 #
 # Environment (optional):
 #   FAKE_CLOCK_REPO   the checkout to test (default: the repo this script is in; a
@@ -63,7 +63,8 @@ shard=""
 if [ "$1" = "--shard" ]; then
   shard="${2:?--shard needs <part>/<parts>}"
   [[ "$shard" =~ ^[0-9]+/[0-9]+$ ]] || { echo "bad shard: $shard" >&2; exit 2; }
-  files=()
+  share=$(node "$own/scripts/testing/parts.mjs" "$shard" "$REPO/api") || exit 2
+  mapfile -t files <<<"$share"
 else
   files=("${@#api/}")
 fi
@@ -151,9 +152,8 @@ node scripts/migrate.js >"$log" 2>&1 || { echo "migrate failed: $log" >&2; exit 
 echo "db clock: $(psql "$DATABASE_URL" -qAt -c "SELECT to_char(now() AT TIME ZONE 'UTC', 'Dy YYYY-MM-DD HH24:MI:SS')")  node clock: $(FAKETIME="$fake" LD_PRELOAD=$LIB node -e 'console.log(new Date().toISOString())')"
 
 if [ -n "$shard" ]; then
-  mapfile -t files < <(ls test/*.test.mjs | grep -v '^test/tenant-sweep.test.mjs$')
   FAKETIME="$fake" LD_PRELOAD=$LIB FAKETIME_DONT_FAKE_MONOTONIC=1 node --import ./test/support/register.mjs --test --test-force-exit \
-    --test-concurrency=1 --test-timeout=$(( limit * 1000 )) --test-reporter=spec "${stack[@]}" --test-shard="$shard" "${files[@]}" >"$log" 2>&1 || true
+    --test-concurrency=1 --test-timeout=$(( limit * 1000 )) --test-reporter=spec "${stack[@]}" "${files[@]}" >"$log" 2>&1 || true
   # The spec reporter's totals start with U+2139 (information source), written as its escape.
   LC_ALL=C.UTF-8 grep -P '^\x{2139} (pass|fail|cancelled) \d+$' "$log" || tail -5 "$log"
   echo "log: $log"

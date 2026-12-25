@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { readTests, scan, partsOf, globRe, workflowJobs, numbered, listTests, prLine, summaryText, stepIn, testsUnder, namedPaths, MANUAL_STATUS } from '../catalogue.mjs'
+import { readTests, scan, globRe, workflowJobs, numbered, listTests, prLine, summaryText, stepIn, testsUnder, namedPaths, MANUAL_STATUS } from '../catalogue.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const LISTER = path.join(REPO, 'scripts/testing/catalogue.mjs')
@@ -147,16 +147,6 @@ test('scan keeps line numbers across template literals and multi-line comments',
 
 test('numbered gives a repeated name its place', () => {
   assert.deepEqual(numbered([{ name: 'a' }, { name: 'b' }, { name: 'a' }, { name: 'a' }]).map(r => r.name), ['a', 'b', 'a (2)', 'a (3)'])
-})
-
-test("partsOf follows Node's shard rule: code-unit order, the sweep alone", () => {
-  const files = ['api/test/ab.test.mjs', 'api/test/a-b.test.mjs', 'api/test/aB.test.mjs', 'api/test/a.b.test.mjs', 'api/test/tenant-sweep.test.mjs']
-  const parts = partsOf(files, 2, ['api/test/tenant-sweep.test.mjs'])
-  // '-' (45) < '.' (46) < 'B' (66) < 'b' (98)
-  assert.deepEqual(Object.fromEntries(parts), {
-    'api/test/a-b.test.mjs': '1', 'api/test/a.b.test.mjs': '2', 'api/test/aB.test.mjs': '1', 'api/test/ab.test.mjs': '2',
-    'api/test/tenant-sweep.test.mjs': 'sweep',
-  })
 })
 
 test('globRe reads globs as check-areas.mjs does', () => {

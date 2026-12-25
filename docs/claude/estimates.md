@@ -655,7 +655,7 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 ### The live restaurant, the small prototype (25 Dec 2026)
 
-- Estimated 60 to 90 minutes before starting. **Built in 32 minutes** (00:08 to 00:40Z): drawing rules, the office page, three read-only routes, the kitchen's watch mode, tests, notes and a film of real orders for the owner. claude-opus-5-6 / xhigh, one session, no agents, no review round. No pull request yet, so no merge time.
+- Estimated 60 to 90 minutes before starting. **Built in 32 minutes** (00:08 to 00:40Z): drawing rules, the office page, three read-only routes, the kitchen's watch mode, tests, notes and a film of real orders for the owner. claude-opus-5-6 / xhigh, one session, no agents, no review round. Merged the next morning in 31 minutes (PR #740 opened 08:41:15, CI green 09:11:47, merged 09:12:13), one CI round; deploy 2 min 21 s, read to its end.
 - Tests and browser runs took about 9 of the minutes, the model's own time about 22. Two compactions fell inside it.
 - **For the scale:** the drawing was the unknown and went quickest, because it is plain functions that can be drawn to a picture and looked at every few seconds. The full build's first step (plans stored, devices linked, a menu page) is ordinary office work with a migration: use the usual scale for it, not this one.
 
@@ -664,3 +664,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | The deploy's own login, CI once per change and weekly on main, the fake clock weekly, the Testing page and its words after them | 45 to 60 min build, 20 to 25 merge | 9 min (01:22:35 to 01:31) | 33 min (PR #738 opened 01:31:04, a word fix pushed 01:34:42, CI green 02:03:37, merged 02:04:01) | **41 min** | 41 files, no migration | claude-opus-5-6 / xhigh | 1 CI round, the first head's run stopped by a push | Deploy 2 min 24 s, read to its end. About 9 of the merge's minutes were waiting for machines: the fake clock was started by hand on main just before and took all 20 of the account's places. Start the long run after CI, not before it |
+
+### CI's parts dealt out by time (25 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| The API test files shared out by the time they take, in CI, the weekly fake clock and the Tests list | 35 to 45 min build, 20 to 25 merge | 7 min (11:50:46 to 11:56) | | | 19 files, no migration | claude-opus-5-6 / xhigh | | The figures were there already: every CI job prints each file's time in its result line |
