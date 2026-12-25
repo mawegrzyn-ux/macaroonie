@@ -201,7 +201,7 @@ test('explain_variance: each piece of evidence with its fix, only what bears on 
     old_unit_deliveries: 1,
     waste: { entries: 1, voids: 0 },
     in_transit: [{ label: 'Transfer 4 to Leeds', qty_base: 500, direction: 'out' }],
-    remakes: 2,
+    remakes: 400,
   })
   const kinds = ev.map(e => e.kind)
   assert.deepEqual(kinds, ['uncosted_dishes', 'corrected_deliveries', 'negative', 'unit_changed', 'old_unit_deliveries', 'waste', 'in_transit', 'remakes'])

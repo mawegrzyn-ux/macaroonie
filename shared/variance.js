@@ -308,7 +308,7 @@ export const EVIDENCE_KINDS = {
   returned: { label: 'Returned to the supplier', fix: 'What went back is taken out of what was used, so it isn\'t loss: check the return and its credit note on the Supplier orders page.', page: '/purchasing?tab=returns' },
   lost_in_transit: { label: 'Lost on the way', fix: 'What didn\'t arrive is on the transfer; it isn\'t in this variance.', page: '/stock?tab=transfers' },
   late_sales: { label: 'Late sales from a closed period', fix: 'Sales that reached a closed period late count here: they make this period look better, the closed one worse.', page: '/stock?tab=usage' },
-  remakes: { label: 'Remakes', fix: 'The kitchen logs remakes by dish name, so what they used isn\'t taken off yet: it shows as loss.', page: null },
+  remakes: { label: 'Remakes', fix: 'What the kitchen made again is taken off with the sales, so it isn\'t loss: see why dishes are made again on the Remakes and why report.', page: '/reports' },
 }
 
 const fmt = (n, unit) => {
@@ -344,9 +344,9 @@ const dayText = at => {
  *   waste { entries, voids }        the waste entries and till voids behind row.waste
  *   in_transit [{ label, qty_base, direction }]   transfers of it sent, not received
  *   returns n                       returns to the supplier behind row.returns (phase 9b)
- *   remakes n                       remakes of dishes whose recipe uses it
- * A gap that applies to every item (remakes) is listed only when there were
- * some; the rest only when they bear on this item.
+ *   remakes qty                     what dishes made again took of it, in what
+ *                                   sales took (usage's remake channel)
+ * Each is listed only when it bears on this item.
  */
 export function explainVariance(facts = {}) {
   const { item = {}, row = {}, sees_values: sv = false } = facts
@@ -384,7 +384,7 @@ export function explainVariance(facts = {}) {
   if (transit.length) add('in_transit', transit.slice(0, 4).map(t => t.label + ' (' + fmt(t.qty_base, unit) + (t.direction === 'in' ? ', on its way here' : ', sent from here') + ')').join('; ') + ' not received yet.')
   if (num(row.lost_in_transit) > 0) add('lost_in_transit', fmt(row.lost_in_transit, unit) + ' sent from here didn\'t arrive at the other venue.')
   if (num(row.late) !== 0) add('late_sales', fmt(row.late, unit) + ' of what sales took came from sales that reached a closed period late.')
-  if (num(facts.remakes) > 0) add('remakes', plural(num(facts.remakes), 'remake') + ' of dishes that use ' + (item.name || 'it') + ' were logged in the period, and what remakes use isn\'t taken off yet.')
+  if (num(facts.remakes) > 0) add('remakes', fmt(facts.remakes, unit) + ' of what sales took went into dishes the kitchen made again: it is taken off with them, not counted as loss.')
   return out
 }
 

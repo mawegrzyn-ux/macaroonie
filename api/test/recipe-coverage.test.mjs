@@ -284,6 +284,6 @@ test('gloriaDayRows() with items: false gives each counted order\'s subtotal and
     return [await gloriaDayRows(tx, ids.a, soho, from, to, { items: false }), await gloriaDayRows(tx, ids.a, soho, from, to)]
   })
   assert.deepEqual(lean.map(r => [r.subtotal_pence, r.tax_pence, 'items' in r]), [[2000, 333, false]], 'the counted order\'s own figures, no dishes')
-  assert.deepEqual(full.map(r => [r.items.length, 'subtotal_pence' in r]), [[1, false]], 'by default the dishes, as usage reads them')
+  assert.deepEqual(full.map(r => [r.items.length, r.subtotal_pence]), [[1, 2000]], 'by default the dishes, with what usage shares the order\'s discounts and tax by')
   assert.deepEqual([lean[0].id, lean[0].day, String(lean[0].at)], [full[0].id, full[0].day, String(full[0].at)], 'the same order on the same trading day')
 })

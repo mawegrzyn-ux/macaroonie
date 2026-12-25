@@ -184,7 +184,8 @@ export async function weekFigures(tx, tenantId, venueId, start, { estimate = tru
   const [rows, [win]] = await Promise.all([
     tx`
       SELECT d.day::text AS day, d.item_type, d.left_out, d.drink, sum(d.net_pence)::float8 AS net_pence, sum(d.cost)::float8 AS cost,
-             sum(d.qty)::float8 AS qty, sum(d.uncosted_qty)::float8 AS uncosted_qty
+             -- What the kitchen made again is in the cost (it was used) and never in the units sold.
+             sum(d.qty) FILTER (WHERE d.channel <> 'remake')::float8 AS qty, sum(d.uncosted_qty) FILTER (WHERE d.channel <> 'remake')::float8 AS uncosted_qty
         FROM dish_cost_days d
        WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.day BETWEEN ${start}::date AND ${end}::date
        GROUP BY d.day, d.item_type, d.left_out, d.drink`,
@@ -280,7 +281,7 @@ export async function menuMarginsWeek(tx, tenantId, venueId, from, to) {
         LEFT JOIN menu_sections s ON s.id = d.section_id AND s.tenant_id = d.tenant_id
         LEFT JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
         LEFT JOIN menus was ON was.id = d.menu_id AND was.tenant_id = d.tenant_id
-       WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.day BETWEEN ${from}::date AND ${to}::date
+       WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.day BETWEEN ${from}::date AND ${to}::date AND d.channel <> 'remake'
        GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out, 6, 7, 8, 9`,
     loadCostingSettings(tx, tenantId),
   ])
@@ -313,7 +314,7 @@ export async function setupGaps(tx, tenantId, venueId, { modules = GAP_MODULES }
     wants('recipes') ? tx`
       SELECT d.dish_id, d.name, sum(d.qty)::float8 AS qty, bool_and(d.recipe_id IS NULL) AS no_recipe
         FROM dish_cost_days d
-       WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.left_out IS NULL AND d.dish_id IS NOT NULL
+       WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.left_out IS NULL AND d.dish_id IS NOT NULL AND d.channel <> 'remake'
          AND d.day >= current_date - ${TOP_SELLER_DAYS}::int
        GROUP BY d.dish_id, d.name
        ORDER BY sum(d.qty) DESC, d.name LIMIT ${TOP_SELLERS}` : [],

@@ -168,6 +168,9 @@ test('a recall and a remake rewrite the rows: one row a passage, counted where i
   assert.deepEqual([rows.length, at(rows, a.id, grill).recalled, at(rows, a.id, grill).how], [1, 1, 'alone'])
   await bump(check, pass)
   await tap('kitchen.remake', { order_id: check, station_id: pass.id, item_id: a.id, reason: 'Zdt cold' })
+  // The screen says only which ticket and line: which dish and how many are kept from the ticket (usage takes it off again).
+  const [again] = await sql`SELECT line_id, dish_id, qty::float8 AS qty FROM kds_log WHERE tenant_id = ${ids.a} AND kitchen_order_id = ${check} AND kind = 'remake'`
+  assert.deepEqual([again.line_id, again.dish_id, again.qty], [a.id, (await stored(check)).state.items.find(i => i.id === a.id).item_id, 1])
   assert.equal((await rowsFor(check)).length, 0, 'made again from the start of its way')
   await bump(check, grill)
   await bump(check, pass)

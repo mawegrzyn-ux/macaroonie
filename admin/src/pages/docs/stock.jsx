@@ -353,8 +353,9 @@ export function Section() {
         combo from <Mono>pos_checks.state</Mono>; online: the counted statuses on <Mono>service_date</Mono>, the order
         type the order&apos;s, else Online ordering setup&apos;s for its fulfilment, else the type of that name; imported:{' '}
         <Mono>ext_line_parts</Mono> main, options and extra dishes, VAT out by the line&apos;s tax share, refunds only
-        with <Mono>stock_settings.refunds_return_stock</Mono>; GloriaFood by name, <Mono>gloriaDayRows()</Mono> on
-        the link&apos;s day basis). <Mono>loadPickMix()</Mono> reads the last 30 days&apos; picks of the deals that
+        with <Mono>stock_settings.refunds_return_stock</Mono>; GloriaFood by <Mono>gloriaDayRows()</Mono> on
+        the link&apos;s day basis and its own mapping, below; and what the kitchen made again, channel{' '}
+        <Mono>remake</Mono>). <Mono>loadPickMix()</Mono> reads the last 30 days&apos; picks of the deals that
         need them.
       </P>
       <P>
@@ -409,6 +410,29 @@ export function Section() {
         fixtures recompute late (<Mono>fillLate</Mono>, after the till&apos;s sales).
       </P>
 
+      <H3>Remakes and GloriaFood in usage (migration 413)</H3>
+      <P>
+        <strong>Remakes.</strong> <Mono>kds_log</Mono> has <Mono>line_id</Mono>, <Mono>dish_id</Mono> and <Mono>qty</Mono> on a
+        remake. The kitchen screen&apos;s event names the ticket and its line only; the cloud&apos;s sequencer reads the dish and
+        the quantity from the ticket (<Mono>shared/pos/kitchen.js</Mono>), so an older hub or till bundle sends all it needs
+        to. <Mono>loadRemakes()</Mono> in <Mono>services/recipeCoverageSvc.js</Mono> gives each back with its line&apos;s options and
+        picks as a sold line for no money on channel <Mono>remake</Mono>. A row with no <Mono>line_id</Mono> (from before) is left
+        out. In <Mono>dish_cost_days</Mono> a remake&apos;s cost counts in the week&apos;s food cost; every reader of what sold leaves the
+        channel out (<Mono>channel &lt;&gt; &apos;remake&apos;</Mono>).
+      </P>
+      <P>
+        <strong>GloriaFood.</strong> <Mono>gloriafood_map_rules</Mono> (venue or null, <Mono>what</Mono> dish | option,{' '}
+        <Mono>ref</Mono> the name in lower case, <Mono>action</Mono> map | ignore | keep, targets as plain ids).{' '}
+        <Mono>shared/gloriafoodMapping.js</Mono> hands an order to the item mapping&apos;s <Mono>mapCheck()</Mono> with the names
+        as refs; <Mono>services/gloriafoodMappingSvc.js</Mono> loads the rules and <Mono>gfPence()</Mono> shares the
+        order&apos;s discounts and tax over its dishes. Routes under <Mono>/api/gloriafood/mapping</Mono>: <Mono>GET /</Mono>,{' '}
+        <Mono>GET /venues</Mono>, <Mono>PUT /rules</Mono>, <Mono>DELETE /rules/:gloriaRuleId</Mono>,{' '}
+        <Mono>PUT /venues/:venueId/till</Mono> (Cash-up view reads, manage changes).{' '}
+        <Mono>gloriafood_venue_links.rung_up_on_till</Mono>: true, the orders are kept with the day&apos;s lines (<Mono>uncounted</Mono>) and
+        counted nowhere; null with another till connected, listed as <Mono>gloriafood_till</Mono> and nothing taken off
+        (<Mono>gfTakes()</Mono>). On a closed day a GloriaFood line or a remake is known by its place in its order (<Mono>src</Mono>), so a rule made
+        since never makes late sales; an order cancelled since does.
+      </P>
       <H3>Stock periods and variance (phase 6a)</H3>
       <P>
         Migration 312 (<Mono>docs/INVENTORY.md</Mono> 8.1, decision D9): <Mono>stock_periods</Mono> (tenant, venue,{' '}

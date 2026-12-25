@@ -2587,7 +2587,8 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       item.remade = { ...(item.remade || {}), [station.id]: ((item.remade || {})[station.id] || 0) + 1 }
       o.changed_at = at
       refreshStatus(o, cfg, at, e.id)
-      log.push({ kind: 'remake', station, at, item_name: item.name, reason: String(p.reason || '').trim() || null })
+      // dish_id, line_id and qty: what usage from sales takes off again (inventory.remakes-usage).
+      log.push({ kind: 'remake', station, at, item_name: item.name, dish_id: item.item_id || null, line_id: String(item.id), qty: item.qty ?? 1, reason: String(p.reason || '').trim() || null })
       break
     }
 
