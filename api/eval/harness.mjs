@@ -4,8 +4,9 @@
 // check of the database afterwards: graded by the end state, never by what
 // Pepper says (Anthropic, "Demystifying evals for AI agents", quoted in
 // reports/AI first back office strategy.md). Every trial starts from a clean
-// tenant: the test database is emptied and filled again through the API by
-// the test support (support/seed.mjs, support/fixtures.mjs), then the task's
+// tenant: the test database is emptied and filled through the API by the
+// test support (support/seed.mjs, support/fixtures.mjs) for the first, and
+// put back from a copy of that for the next ones (copy.mjs), then the task's
 // own setup runs.
 //
 // A task (tasks/<area>.mjs, `export const tasks = [...]`):
@@ -55,6 +56,7 @@
 import { as, ok, sql } from '../test/support/app.mjs'
 import { resetAndSeed, A } from '../test/support/seed.mjs'
 import { fillTenant } from '../test/support/fixtures.mjs'
+import { keepCopy, putBack } from './copy.mjs'
 
 export const MARK = 'Oak'
 export const SLUG = 'oak'
@@ -99,27 +101,44 @@ export async function fingerprint(tenantId, watch) {
   return out
 }
 
-/** A clean tenant, filled through the API, with Pepper on for staff. */
-export async function cleanTenant() {
+/** Empties the database and fills a tenant through the API, with Pepper on for staff. */
+async function fillAgain() {
   const seeded = await resetAndSeed()
   const filled = await fillTenant(A.owner, seeded.a, { mark: MARK, slug: SLUG, loyalty: false, reports: false })
   if (filled.failed.length) throw new Error('Filling the tenant failed: ' + filled.failed.join('; '))
-  const tenantId = seeded.a
-  const owner = as(A.owner, tenantId)
-  await ok(owner.patch('/api/ai/settings', { staff_enabled: true }), 'switch Pepper on')
+  await ok(as(A.owner, seeded.a).patch('/api/ai/settings', { staff_enabled: true }), 'switch Pepper on')
+  return { tenantId: seeded.a, ids: filled.ids }
+}
+
+/** What a task is given (ctx above) of a tenant just filled or put back. */
+async function contextOf({ tenantId, ids }) {
   const venues = await sql`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} ORDER BY created_at, name`
   return {
     tenantId,
-    ids: filled.ids,
-    venue: venues.find(v => v.id === filled.ids.venue),
-    venue2: venues.find(v => v.id === filled.ids.venue2),
+    ids,
+    venue: venues.find(v => v.id === ids.venue),
+    venue2: venues.find(v => v.id === ids.venue2),
     today: venueDay(0),
     day: openDay,
-    owner,
+    owner: as(A.owner, tenantId),
     client: role => as(PEOPLE[role] || role, tenantId),
     sql,
     made: {},
   }
+}
+
+/** A clean tenant, filled through the API. */
+export const cleanTenant = async () => contextOf(await fillAgain())
+
+/** The same for one trial of many: filled once, then put back from its copy
+ *  (`now`: the time the copy's age is told by, for the tests). */
+export async function trialTenant({ now } = {}) {
+  let made = await putBack({ now })
+  if (!made) {
+    made = await fillAgain()
+    await keepCopy(made)
+  }
+  return contextOf(made)
 }
 
 /**
@@ -178,9 +197,9 @@ async function usageOf(tenantId, since) {
  * model its script there). Resolves to the trial's result; never throws for
  * a task that fails, only for a harness that can't run.
  */
-export async function runTask(task, { baseline = false, before } = {}) {
+export async function runTask(task, { baseline = false, before, now } = {}) {
   const started = Date.now()
-  const ctx = await cleanTenant()
+  const ctx = await trialTenant({ now })
   const result = { id: task.id, area: task.area, expect: task.expect, pass: false, reason: '', reply: '', tools: [], cards: [] }
   let calls = []
   let since = new Date()

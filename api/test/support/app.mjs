@@ -51,8 +51,14 @@ export async function ok(promise, what = 'request') {
   return res.json
 }
 
+// What else a run opened (a connection of its own) and closeApp() closes.
+const closers = new Set()
+export const onClose = fn => { closers.add(fn) }
+
 export async function closeApp() {
   try { await app?.close() } catch { /* already closed */ }
+  for (const fn of closers) { try { await fn() } catch { /* already closed */ } }
+  closers.clear()
   app = null
   await appSql.end({ timeout: 2 })
   await systemSql.end({ timeout: 2 })

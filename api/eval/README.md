@@ -6,7 +6,7 @@ afterwards, never by what Pepper says, each trial from a clean tenant (Anthropic
 evals for AI agents").
 
 - `harness.mjs`: makes a clean tenant (empties the test database, then `resetAndSeed()` and
-  `fillTenant()` from `api/test/support/` with the mark "Oak": venues "Oak Ware" and
+  `fillTenant()` from `api/test/support/`, once: the next trials start from a copy of it) with the mark "Oak": venues "Oak Ware" and
   "Oak Hertford", the fridge "Oak Walk-in", "Oak Jo Bloggs", the menu "Oak Lunch" with
   "Oak Pad Thai", the supplier "Oak Fresh Co"), runs the task's setup, sends its message(s)
   to Pepper's real chat (`POST /api/ai/chat`), presses Confirm (or Cancel) on every card as a
@@ -18,6 +18,12 @@ evals for AI agents").
   words: 2 about the figures (`tasks/reports.mjs`, step 8A2) and 5 about recipes and costs
   (`tasks/recipes.mjs`, inventory phase 3, with the reader's own model call scripted in
   `readers`). `--only=recipes` runs one area's tasks.
+- `copy.mjs`: the copy. `keepCopy()` keeps every table's rows in temporary tables, `putBack()`
+  writes them in again exactly as they were, in about a second where filling takes ten. The rows
+  keep their ids, so it first waits until nothing is at work in the database, and it clears what
+  the API remembers by id. A copy is used for 10 minutes and never past the turn of an hour (its
+  rows are dated from when it was made), then a tenant is filled again.
+  `api/test/pepper-eval-copy.test.mjs` compares every row of every table.
 - `run.mjs`: the command line. Writes a JSON result to `eval/results/` (not committed).
 
 It lives in `api/eval/` rather than `api/test/`: `npm test` runs every `test/*.test.mjs` on
@@ -102,4 +108,4 @@ prompt cache after the first), and a task takes two to five requests. On the def
 $0.005 to $0.02 a task, so **about $0.15 to $0.70 for 40 tasks**, and three times that for all 119. A chat that moves up to
 Opus 5.5 ($4 / $20) costs about 40 times as much, so with `AI_MODEL_FAST` empty (every chat on
 Opus) reckon **$5 to $15 a run**, and multiply by `--trials`. A run takes some 5 to 15 minutes
-(each trial fills a clean tenant in about 4 seconds, then the model's own time).
+(each trial starts from a clean tenant in about a second, then the model's own time).
