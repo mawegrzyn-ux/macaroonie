@@ -48,6 +48,8 @@ export const SAMPLE_PLAN = {
     { id: 'table-2', kind: 'roundTable', name: 'Table 2', spot: [1350, 7000], size: [700, 700], z: [0, 750] },
     { id: 'stool-1', kind: 'slatStool', name: 'Stool', spot: [2050, 5500], size: [380, 380], z: [0, 460] },
     { id: 'stool-2', kind: 'slatStool', name: 'Stool', spot: [2050, 7000], size: [380, 380], z: [0, 460] },
+    { id: 'plant-1', kind: 'plant', name: 'Plant', spot: [350, 4600], size: [400, 400], z: [0, 1000] },
+    { id: 'plant-2', kind: 'plant', name: 'Plant', spot: [5550, 7800], size: [440, 440], z: [0, 1150] },
   ],
   looks: [{ name: 'Counter', at: [3800, 1400] }, { name: 'Kitchen', at: [7900, 4200] }],
   spots: {

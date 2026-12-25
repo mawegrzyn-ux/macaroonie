@@ -2,7 +2,7 @@
 // the floor with the equipment taken out, and the shortest way over it.
 // Pure arithmetic, in metres (docs/RESTAURANT_SCENE.md).
 
-import { footprintOf } from './build.js'
+import { footprintOf } from './frame.js'
 
 const CELL = 0.2
 const BODY = 0.2 // half a person, kept clear of things

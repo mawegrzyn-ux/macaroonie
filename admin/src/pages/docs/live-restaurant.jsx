@@ -13,7 +13,7 @@ export function Section() {
     <section id="live-restaurant">
       <H2>Live restaurant</H2>
       <P>
-        <Mono>/live-restaurant</Mono> draws a venue as isometric pixel art with its real
+        <Mono>/live-restaurant</Mono> draws a venue in 3D, seen from above, with its real
         menu boards and kitchen screens in it. It only watches. The design is <Mono>docs/RESTAURANT_SCENE.md</Mono>.
       </P>
       <H3>Tables (migration 412)</H3>
@@ -44,9 +44,14 @@ export function Section() {
       />
       <H3>Drawing</H3>
       <P>
-        <Mono>shared/scene/</Mono> turns a plan (JSON, millimetres) into a small canvas with a depth for each pixel,
-        and has no browser code. <Mono>Stage.jsx</Mono> lays the real screens on it with a CSS matrix, then a second
-        canvas with the people and whatever stands in front of a screen.
+        three.js, loaded with this page only. <Mono>shared/scene/frame.js</Mono> has the arithmetic, with no 3D library
+        in it: where a plan&apos;s screens are, how far back the camera stands, and the CSS <Mono>matrix3d</Mono> that lays a
+        page on a screen. <Mono>admin/src/components/scene/three/</Mono> builds the room from the plan and draws it.
+        The real screens lie behind the canvas, which leaves a hole at each, so whatever is in front of one hides it.
+      </P>
+      <P>
+        It draws at most 30 times a second and only while something moves. A device that takes over 70 ms a frame loses
+        sharpness, then shadows (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
       </P>
       <H3>Framing</H3>
       <P>

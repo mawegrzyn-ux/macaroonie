@@ -1,7 +1,7 @@
 // src/routes/scene.js
 //
 // The restaurant scene (docs/RESTAURANT_SCENE.md): what a venue's floor drawn
-// as pixel art needs to show the venue as it is now, its floor plan and which
+// in 3D needs to show the venue as it is now, its floor plan and which
 // device is which thing on it. Nothing here changes a device. /api/scene:
 //
 //   GET /venues/:venueId   the venue's tills, kiosks and kitchen screens
