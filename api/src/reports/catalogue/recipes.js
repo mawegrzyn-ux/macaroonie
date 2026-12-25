@@ -27,6 +27,7 @@ import { subject, text, number, money, percent, yesno, choice, moment, date, sum
 import { CREEP_SOURCES } from '../../../../shared/priceCreep.js'
 import { CHECK_STATUSES } from '../../../../shared/allergenCheck.js'
 import { CALORIE_KINDS } from '../../../../shared/calorieCheck.js'
+import { SALE_CHANNELS } from '../../../../shared/costing.js'
 
 // inventory.allergen-reports: what the allergen check reads (the work subjects' from.tables), and its words.
 const VENUE_STATES = { open: 'Differs', accepted: 'Accepted', dismissed: 'Dismissed', agree: 'Agrees', incomplete: 'Not all known', not_checkable: 'Can\'t check (no recipe)' }
@@ -56,7 +57,7 @@ export const COVERAGE_TABLES = [...DISH_MARGIN_TABLES, 'pos_check_lines', 'pos_c
 export const ENGINEERING_TABLES = ['dish_cost_days', 'menu_sections', 'menu_items', 'menus']
 const CLASS_LABELS = { star: 'Star', plough_horse: 'Plough-horse', puzzle: 'Puzzle', dog: 'Dog', not_costed: 'Not costed', unsold: 'No sales' }
 const SALES = [COSTING, 'pos_reports']
-const CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills' }
+const CHANNELS = SALE_CHANNELS
 const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out (a service, or no longer on a menu)' }
 const FIX_KINDS = { link: 'Link a recipe', recipe: 'Finish the recipe', option: 'Say what an option does', deal: 'Cost the meal deal\'s dishes', map: 'Map it to a menu dish' }
 

@@ -94,10 +94,12 @@ export default async function stockUsageRoutes(app) {
       const unc = new Map()
       const left = new Map()
       const sold = new Map()
+      const remade = new Map()
       for (const d of dishes) {
         // Every dish sold, with each channel's units (and, with Costing view, its theoretical cost).
         const sk = d.dish_id || 'name:' + d.name.toLowerCase()
-        const s = sold.get(sk) || sold.set(sk, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: 0, uncosted_qty: 0, channels: {}, cost: 0, costed: false }).get(sk)
+        // Made again by the kitchen: used, not sold, so listed on its own.
+        const s = d.channel === 'remake' ? remade.get(sk) || remade.set(sk, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: 0, uncosted_qty: 0, channels: {}, cost: 0, costed: false }).get(sk) : sold.get(sk) || sold.set(sk, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: 0, uncosted_qty: 0, channels: {}, cost: 0, costed: false }).get(sk)
         s.qty += d.qty
         s.uncosted_qty += d.uncosted_qty
         s.channels[d.channel] = (s.channels[d.channel] || 0) + d.qty
@@ -124,6 +126,10 @@ export default async function stockUsageRoutes(app) {
         days: marks, items: itemList, by_day: byDay,
         dishes: [...sold.values()].map(d => ({
           dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: d.qty, uncosted_qty: d.uncosted_qty, channels: d.channels,
+          ...(access.sees_values ? { cost: d.costed ? money(d.cost) : null } : {}),
+        })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name)),
+        remakes: [...remade.values()].map(d => ({
+          dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: d.qty, uncosted_qty: d.uncosted_qty,
           ...(access.sees_values ? { cost: d.costed ? money(d.cost) : null } : {}),
         })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name)),
         uncosted: [...unc.values()].sort((a, b) => b.uncosted_qty - a.uncosted_qty || a.name.localeCompare(b.name)),

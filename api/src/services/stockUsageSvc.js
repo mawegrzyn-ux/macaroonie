@@ -13,8 +13,9 @@
 //   - What was sold is read once, by loadSoldLines() in
 //     services/recipeCoverageSvc.js (the same channels coverage reads: till
 //     and kiosk on the till's own trading day, online orders on their
-//     service date, other tills' receipts through the item mapping, GloriaFood
-//     by name; test till sales and voids left out: a void marked wasted is
+//     service date, other tills' receipts and GloriaFood orders through the item
+//     mapping; and what the kitchen made again, channel 'remake', for no
+//     money; test till sales and voids left out: a void marked wasted is
 //     waste by itself). Each sold dish is broken in by usageOf() in
 //     shared/costing.js at its venue, revenue stream and order type.
 //   - A dish taken off every menu since it sold is costed as the newest
@@ -70,7 +71,7 @@
 import { systemSql, withSystem, withTenant } from '../config/db.js'
 import { usageOf, pickMix, itemCost, dishMap, COVERAGE_DAYS } from '../../../shared/costing.js'
 import { isCombo } from '../../../shared/combos.js'
-import { loadSoldLines, loadPickMix, coverageCtx, SOLD_FROM, gloriaDayRows } from './recipeCoverageSvc.js'
+import { loadSoldLines, loadPickMix, coverageCtx, SOLD_FROM, gloriaDayRows, remakeMarks } from './recipeCoverageSvc.js'
 import { itemMerges, ctxBefore } from './itemMerges.js'
 import { costLookup, venueTradingDay, DAY_STARTS_AT } from './stockSvc.js'
 import { closedRanges, dayInRanges, landingPeriod } from './stockVarianceSvc.js'
@@ -199,7 +200,7 @@ const aroundDay = (moments, day) => {
 
 export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds = false } = {}) {
   const v = [venueId]
-  const [till, online, imported, gloria, moments] = await Promise.all([
+  const [till, online, imported, gloria, moments, remakes] = await Promise.all([
     tx`SELECT d.business_date::text AS day, count(*)::int AS n, sum(l.qty)::float8 AS q, max(c.updated_at) AS t
        ${SOLD_FROM.till(tx, tenantId, v, from, to)} GROUP BY 1`,
     tx`SELECT o.service_date::text AS day, count(*)::int AS n, sum(i.qty)::float8 AS q, max(o.updated_at) AS t
@@ -210,6 +211,7 @@ export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds
        ${SOLD_FROM.imported(tx, tenantId, v, from, to, { refunds })} GROUP BY 1`,
     gloriaDayRows(tx, tenantId, venueId, from, to),
     countMoments(tx, tenantId, venueId, from, to),
+    remakeMarks(tx, tenantId, venueId, from, to),
   ])
   const by = new Map()
   const put = (day, k, val) => { if (!by.has(day)) by.set(day, {}); by.get(day)[k] = val }
@@ -223,6 +225,8 @@ export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds
     g.set(r.day, [e[0] + 1, Math.max(e[1], ms(r.updated_at))])
   }
   for (const [day, val] of g) put(day, 'gloriafood', val)
+  // Only a day with remakes has the key, so one kept before they counted reads as it did.
+  for (const r of remakes) put(r.day, 'remake', [r.n, round4(r.q), ms(r.t)])
   // Wave 6: a count around the day splits its sales, so a count made, moved or cancelled works it out again.
   for (const day of daysBetween(from, to)) {
     const near = aroundDay(moments, day)
@@ -306,7 +310,10 @@ const NO_DISH = {
   open: { reason: 'open', text: 'An open item typed in on the till: not a menu dish, so it has no recipe', fix: null },
   online: { reason: 'open', text: 'An online line with no menu dish: nothing to cost', fix: null },
   map: m => ({ reason: 'map', text: m === 'kept' ? 'Another till\'s line kept as sold, not on a menu dish' : m === 'bucket' ? 'Another till\'s line counted under a section, not on a menu dish' : 'Another till\'s line not mapped to a menu dish', fix: 'Map it to a menu dish on the Item mapping page, then link the dish to its recipe.' }),
-  gloriafood: { reason: 'gloriafood', text: 'A GloriaFood order names its dishes only, so no recipe can be found for it', fix: 'GloriaFood orders aren\'t mapped to menu dishes yet: their sales take nothing off stock.' },
+  gloriafood: m => (m === 'ask'
+    ? { reason: 'gloriafood_till', text: 'This venue has another till as well, and nobody has said whether its GloriaFood orders are rung up on it too', fix: 'Say so on the Item mapping page, GloriaFood: until then these orders take nothing off, so nothing is taken off twice.' }
+    : m === 'kept' ? { reason: 'map', text: 'A GloriaFood dish kept as sold, not on a menu dish', fix: 'Map it to a menu dish on the Item mapping page, GloriaFood, if it uses stock.' }
+      : { reason: 'gloriafood', text: 'A GloriaFood order names its dishes only, and this name isn\'t mapped to a menu dish', fix: 'Map it to a menu dish on the Item mapping page, GloriaFood, then link the dish to its recipe.' }),
   gone: { reason: 'gone', text: 'No longer on a menu, and no recipe is linked to it: its sales take nothing off stock', fix: null },
 }
 const NO_COST = name => ({ reason: 'no_cost', text: name + ' has no price here: nothing paid at this venue and no supplier price', fix: 'Add a supplier price for ' + name + ' on the Items and prices page, or book a delivery in.' })
@@ -334,7 +341,7 @@ export function soldKey(l) {
     sales_pence: Math.round(Number(l.sales_pence) || 0), net_pence: Math.round(Number(l.net_pence) || 0),
     revenue_stream_id: l.revenue_stream_id ?? null, order_type_id: l.order_type_id ?? null,
     options: (l.options || []).filter(Boolean).map(optOf), picks: Array.isArray(l.picks) ? l.picks.filter(Boolean).map(pickOf) : null,
-    mapping: l.mapping ?? null,
+    mapping: l.mapping ?? null, ...(l.rung ? { rung: true } : {}),
   }
 }
 
@@ -342,10 +349,15 @@ export function soldKey(l) {
  * What changed between the lines a day was kept with (soldKey()s, from jsonb:
  * its keys in any order) and the ones sold now: those only now as they are,
  * those only then with their quantity and money below zero. Lines alike are
- * told apart by how many there are.
+ * told apart by how many there are. A GloriaFood line (or a remake) is the same line by its
+ * name and quantity alone: a rule made since, or an answer about the venue's till,
+ * never makes late sales of a closed day (D9).
  */
 export function changedLines(was = [], now = []) {
-  const key = l => JSON.stringify(soldKey(l))
+  const key = l => {
+    const k = soldKey(l)
+    return JSON.stringify(k.channel === 'gloriafood' || k.channel === 'remake' ? [k.channel, String(k.name).toLowerCase(), k.qty] : k)
+  }
   const left = new Map()
   for (const l of was || []) { const k = key(l); left.set(k, [...(left.get(k) || []), l]) }
   const added = []
@@ -380,10 +392,12 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
   // What sold before an item was merged into another came off that one: its recipes as they named it then.
   const ctxAt = ctxBefore(merges)
   const lines = sold.filter(l => want.has(l.day))
+  // A GloriaFood order rung up on a till too is that till's sale: kept with the day's lines, counted nowhere here.
+  const counted = lines.filter(l => !l.rung)
   // Wave 6 (inventory.count-moment): each day's split, the first count moment strictly after its
   // first sale and before its last. A sale at the count's very moment is inside the count.
   const span = new Map()
-  for (const l of lines) {
+  for (const l of counted) {
     const t = (l.at ? new Date(l.at) : now).getTime()
     const sp = span.get(l.day) || span.set(l.day, { first: t, last: t }).get(l.day)
     sp.first = Math.min(sp.first, t)
@@ -416,17 +430,19 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
   const dishes = new Map() // key -> row
   const lastAt = new Map() // day -> the day's last sale
   const counts = new Map() // day -> { lines, uncosted }
-  for (const l of lines) {
+  for (const l of counted) {
     const t = l.at ? new Date(l.at) : now
     if (!lastAt.has(l.day) || t > lastAt.get(l.day)) lastAt.set(l.day, t)
     const c = counts.get(l.day) || counts.set(l.day, { lines: 0, uncosted: 0 }).get(l.day)
-    c.lines++
+    // A dish made again is in what sales took, never a line sold.
+    const soldLine = l.channel !== 'remake'
+    if (soldLine) c.lines++
     const scope = { venue_id: venueId, revenue_stream_id: l.revenue_stream_id ?? null, order_type_id: l.order_type_id ?? null }
     let u = null
     let gaps = []
     let leftOut = null
     if (!l.dish_id) {
-      if (l.channel === 'gloriafood') gaps = [NO_DISH.gloriafood]
+      if (l.channel === 'gloriafood' || l.mapping === 'gloriafood') gaps = [NO_DISH.gloriafood(l.mapping)]
       else if (l.channel === 'imported') gaps = [NO_DISH.map(l.mapping)]
       else { leftOut = 'open'; gaps = [l.channel === 'online' ? NO_DISH.online : NO_DISH.open] }
     } else {
@@ -436,7 +452,7 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
       // Gone: on no menu now and no recipe known for it (its link went too), so nothing can be taken off or fixed.
       else if (!onMenu.has(l.dish_id) && !u.recipe) { leftOut = 'gone'; gaps = [NO_DISH.gone] }
     }
-    if (gaps.length && !leftOut) c.uncosted++
+    if (gaps.length && !leftOut && soldLine) c.uncosted++
     const split = splitOf.get(l.day)
     const before = split != null && t.getTime() <= split
     if (before && (!beforeAt.has(l.day) || t > beforeAt.get(l.day))) beforeAt.set(l.day, t)

@@ -127,6 +127,7 @@
   "cash": {
    "paths": [
     "admin/src/components/cashRecon/GloriaFood.jsx",
+    "admin/src/components/cashRecon/GloriaMapping.jsx",
     "admin/src/components/cashRecon/Loyverse.jsx",
     "admin/src/components/cashRecon/MappingTools.jsx",
     "admin/src/components/cashRecon/Retrieve.jsx",
@@ -165,6 +166,7 @@
     "api/src/jobs/sales-sync.js",
     "api/src/routes/cashRecon.js",
     "api/src/routes/gloriafood.js",
+    "api/src/routes/gloriafoodMapping.js",
     "api/src/routes/integrations.js",
     "api/src/routes/itemMapping.js",
     "api/src/routes/itemMappingAi.js",
@@ -173,6 +175,7 @@
     "api/src/routes/square.js",
     "api/src/services/connectors/**",
     "api/src/services/cashExpenseSvc.js",
+    "api/src/services/gloriafoodMappingSvc.js",
     "api/src/services/gloriafoodSvc.js",
     "api/src/services/itemMappingAi.js",
     "api/src/services/itemMappingMake.js",
@@ -204,6 +207,7 @@
     "shared/cashExpenses.js",
     "shared/externalSales.js",
     "shared/gloriafood.js",
+    "shared/gloriafoodMapping.js",
     "shared/itemMapping.js",
     "shared/loyverse.js",
     "shared/test/cashRecon.test.mjs",
@@ -214,6 +218,7 @@
    ],
    "public": [
     "admin/src/components/orders/shared.jsx",
+    "api/src/services/gloriafoodMappingSvc.js",
     "api/src/services/gloriafoodSvc.js",
     "api/src/services/loyverseSvc.js",
     "api/src/services/reconFill.js",

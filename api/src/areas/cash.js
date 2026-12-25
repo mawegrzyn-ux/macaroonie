@@ -9,6 +9,7 @@ import cashReconRoutes from '../routes/cashRecon.js'
 import loyverseRoutes from '../routes/loyverse.js'
 import squareRoutes, { squareReturnRoutes } from '../routes/square.js'
 import gloriafoodRoutes from '../routes/gloriafood.js'
+import gloriafoodMappingRoutes from '../routes/gloriafoodMapping.js'
 import integrationsRoutes, { salesWebhookRoutes } from '../routes/integrations.js'
 import itemMappingRoutes from '../routes/itemMapping.js'
 import itemMappingAiRoutes from '../routes/itemMappingAi.js'
@@ -20,6 +21,8 @@ export const routes = [
   // Square accounts for sales from other tills (phase 5, migration 294).
   [squareRoutes, { prefix: '/api/square' }],
   [gloriafoodRoutes, { prefix: '/api/gloriafood' }],
+  // What GloriaFood's dishes are on our menus, for usage from sales (migration 413).
+  [gloriafoodMappingRoutes, { prefix: '/api/gloriafood/mapping' }],
   [integrationsRoutes, { prefix: '/api/integrations' }],
   // The item mapping (sales import phase 2, migration 292).
   [itemMappingRoutes, { prefix: '/api/integrations/mapping' }],

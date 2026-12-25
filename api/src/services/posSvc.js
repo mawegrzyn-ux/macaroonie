@@ -970,10 +970,11 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
         }
         await tx`
           INSERT INTO kds_log (tenant_id, venue_id, kind, kitchen_order_id, event_id, station_id, station_name, station_kind, at,
-                               seconds, items, item_name, reason, order_source, order_type, order_number)
+                               seconds, items, item_name, reason, order_source, order_type, order_number, line_id, dish_id, qty)
           VALUES (${tenantId}, ${venueId}, ${r.kind}, ${o.id || ''}, ${e.id}, ${r.station?.id || null}, ${r.station?.name || null},
                   ${r.station?.kind || null}, ${r.at}, ${r.seconds ?? null}, ${r.items ?? null}, ${r.item_name ?? null},
-                  ${r.reason ?? null}, ${o.source || null}, ${o.type_name || null}, ${o.number || null})`
+                  ${r.reason ?? null}, ${o.source || null}, ${o.type_name || null}, ${o.number || null},
+                  ${r.line_id ?? null}, ${asUuid(r.dish_id)}, ${r.qty ?? null})`
       }
     },
     async saveJobs(jobs, e) {

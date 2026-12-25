@@ -170,7 +170,7 @@ export async function scenarioView(tx, tenantId, s, { sales = true, scopes = nul
     dishIds.length ? tx`
       SELECT d.dish_id, sum(d.qty)::float8 AS qty FROM dish_cost_days d
        WHERE d.tenant_id = ${tenantId} AND d.day BETWEEN ${range.from}::date AND ${range.to}::date
-         AND d.dish_id = ANY(${dishIds}::uuid[]) AND d.left_out IS NULL
+         AND d.dish_id = ANY(${dishIds}::uuid[]) AND d.left_out IS NULL AND d.channel <> 'remake'
          ${scope.venue_id ? tx`AND d.venue_id = ${scope.venue_id}` : tx``}
          ${scope.revenue_stream_id ? tx`AND d.revenue_stream_id = ${scope.revenue_stream_id}` : tx``}
          ${scope.order_type_id ? tx`AND d.order_type_id = ${scope.order_type_id}` : tx``}

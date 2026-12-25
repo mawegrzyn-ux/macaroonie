@@ -4,8 +4,8 @@
 // sales took off stock at the venue over some days (up to 31). First what to
 // look at: the dishes sold without a full recipe (what took nothing off, or
 // not all of it) with why and how to fix each. Then the items, or the days,
-// with how much came from the till, kiosks, online orders and other tills;
-// then what was left out (open items, services). How it is worked out, up to
+// with how much came from the till, kiosks, online orders, other tills, GloriaFood and
+// remakes; then the dishes the kitchen made again, and what was left out (open items, services). How it is worked out, up to
 // when, and working the days out again (Stock manage) are behind a tap at the
 // end: the job works the last 14 days out every few minutes.
 //
@@ -21,13 +21,14 @@ import { addDay } from '@/components/staff/shared'
 import { Ask, Btn, DateButton, ErrorNote, Note, Section, Segmented, btnCls } from '@/components/kit'
 import { HowItWorks, Spinner, StockHead, pounds, qty, when } from '@/components/stock/shared'
 import { count, dayName, daysWords, usageSays } from '@/components/stock/stockWords'
-import { SALE_CHANNELS } from '@shared/costing.js'
+import { USAGE_CHANNELS } from '@shared/costing.js'
 
 // Inside a sentence: "all from other tills".
-const CHANNELS = { ...Object.fromEntries(Object.entries(SALE_CHANNELS).map(([k, v]) => [k, v.toLowerCase()])), gloriafood: 'GloriaFood' }
-const CHANNEL_KEYS = ['till', 'kiosk', 'online', 'imported']
+const CHANNELS = { ...Object.fromEntries(Object.entries(USAGE_CHANNELS).map(([k, v]) => [k, v.toLowerCase()])), gloriafood: 'GloriaFood' }
+const CHANNEL_KEYS = Object.keys(USAGE_CHANNELS)
 const LEFT_OUT = { open: 'Typed in on the till, not a dish', service: 'A service, so it needs no recipe', gone: 'No longer on a menu, and no recipe known' }
 const FEW = 5
+const onlyRemade = u => u.channels.every(c => c === 'remake')
 
 /** Each channel's part of a quantity, in words: "till 4 each, online 1 each". */
 function ChannelSplit({ channels, unit }) {
@@ -109,10 +110,11 @@ export default function Usage({ venueId, canManage }) {
                   <div key={u.dish_id || u.name} className="px-4 py-3 text-sm flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="usage-uncosted-row" data-name={u.name}>
                     <span className="flex-1 min-w-[14rem]">
                       <span className="block font-semibold">{u.name}</span>
-                      <span className="block text-[13px] text-muted-foreground">{u.uncosted_qty === u.qty ? u.qty + ' sold' : u.uncosted_qty + ' of ' + u.qty + ' sold'}, {u.channels.map(c => CHANNELS[c] || c).join(', ')}</span>
+                      <span className="block text-[13px] text-muted-foreground">{u.uncosted_qty === u.qty ? u.qty + (onlyRemade(u) ? ' made again' : ' sold') : u.uncosted_qty + ' of ' + u.qty + (onlyRemade(u) ? ' made again' : ' sold')}, {u.channels.map(c => CHANNELS[c] || c).join(', ')}</span>
                       {u.gaps.map(g => <span key={g.text} className="block text-[13px]"><span className="text-amber-800">{g.text}.</span>{g.fix ? ' ' + g.fix : ''}</span>)}
                     </span>
                     {u.dish_id && <Link to={'/recipes?tab=dishes&dish=' + u.dish_id} className={btnCls('plain')}>Open the dish<ArrowRight className="w-4 h-4" /></Link>}
+                    {!u.dish_id && u.gaps.some(g => String(g.reason).startsWith('gloriafood') || (g.reason === 'map' && u.channels.includes('gloriafood'))) && <Link to="/integrations/mapping?connection=gloriafood" className={btnCls('plain')}>GloriaFood mapping<ArrowRight className="w-4 h-4" /></Link>}
                     {!u.dish_id && u.channels.includes('imported') && <Link to="/integrations/mapping" className={btnCls('plain')}>Item mapping<ArrowRight className="w-4 h-4" /></Link>}
                   </div>
                 ))}
@@ -141,6 +143,20 @@ export default function Usage({ venueId, canManage }) {
             )}
           </Section>
 
+          {data.remakes?.length > 0 && (
+            <Section title="Made again by the kitchen" hint="Remakes from the kitchen screens. What they used is in the figures above. Don't log them as waste as well." bodyClass="p-0">
+              <div className="divide-y" data-testid="usage-remakes">
+                {data.remakes.map(r => (
+                  <div key={r.dish_id || r.name} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                    <span className="flex-1 min-w-0 font-semibold">{r.name}</span>
+                    <span className="tabular-nums">{r.qty} made again</span>
+                    {values && <span className="tabular-nums w-20 text-right">{r.cost == null ? '' : pounds(r.cost)}</span>}
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
           {data.left_out.length > 0 && (
             <Section title="Left out" hint="Sold, but not something stock is taken off for." bodyClass="p-0">
               <div className="divide-y" data-testid="usage-left-out">
@@ -155,7 +171,7 @@ export default function Usage({ venueId, canManage }) {
           )}
 
           <HowItWorks testid="usage-note">
-            <p>Each dish sold takes its recipe off stock. {count(data.days.reduce((s, d) => s + d.lines, 0), 'line')} sold on these days, {data.days.reduce((s, d) => s + d.uncosted_lines, 0)} of them without a full recipe.</p>
+            <p>Each dish sold takes its recipe off stock, and so does one the kitchen makes again. {count(data.days.reduce((s, d) => s + d.lines, 0), 'line')} sold on these days, {data.days.reduce((s, d) => s + d.uncosted_lines, 0)} of them without a full recipe.</p>
             {data.note && <p>{data.note}</p>}
             {data.last_error && <p className="text-[13px] text-muted-foreground">What the last try said: {data.last_error}</p>}
             {canManage && data.can_recompute && range && !tooLong && (asking ? (
