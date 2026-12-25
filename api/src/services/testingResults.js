@@ -433,7 +433,7 @@ export async function lastTestResults(file, listed) {
 // ── The fake clock's moments per test (C4) ──────────────────────────────
 
 /**
- * The fake clock's runs on main, nightly or started by hand, with their
+ * The fake clock's runs on main, weekly or started by hand, with their
  * result read, as SQL on test_runs: the one choice latestClockRun() and
  * testingTrends.js clockTests() share.
  */
@@ -441,7 +441,7 @@ export const clockRunsOnMain = () => systemSql`
   tool = 'fake-clock' AND NOT fork AND ref = 'main' AND trigger IN ('schedule', 'workflow_dispatch')
   AND finished_at IS NOT NULL AND result ->> 'kind' = 'clock' AND jsonb_typeof(result -> 'moments') = 'array'`
 
-/** The latest fake-clock run on main (nightly or started by hand) with its result read. */
+/** The latest fake-clock run on main (weekly or started by hand) with its result read. */
 export async function latestClockRun() {
   const [run] = await systemSql`
     SELECT id, run_number, sha, created_at, trigger, result FROM test_runs

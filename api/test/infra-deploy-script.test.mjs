@@ -244,6 +244,7 @@ test('one deploy at a time: a second waits, and none is cut off', () => {
 const STAND_IN = `#!/bin/bash
 at() { cat "$1" 2>/dev/null || echo none; }
 where="\${PWD#$SERVER/}"
+[ -z "\${DEPLOY_READ_TOKEN:-}\${GIT_CONFIG_VALUE_0:-}" ] || echo "$(basename "$0") $*" >> $SERVER/saw-the-token
 echo "$(basename "$0") $where $* | code=$(at $SERVER/app/version) office=$(at $SERVER/app/admin/dist/index.html) till=$(at $SERVER/app/pos/dist/index.html)" >> $SERVER/calls
 `
 const STAND_INS = {
@@ -322,9 +323,9 @@ function makeServer(t) {
   const [block] = scriptBlocks(sshWorkflows.find(w => w.file === 'deploy.yml').text)
   const script = withChecks(block.lines).replaceAll('/home/ubuntu/', dir + '/')
   assert.doesNotMatch(script, /\/home\/ubuntu/)
-  const deploy = (fail = '') => {
+  const deploy = (fail = '', token = 'a-read-token') => {
     fs.rmSync(at('calls'), { force: true })
-    const r = spawnSync('bash', ['-c', script], { cwd: at('home'), env: { ...env, FAIL: fail }, encoding: 'utf8' })
+    const r = spawnSync('bash', ['-c', script], { cwd: at('home'), env: { ...env, FAIL: fail, ...(token == null ? {} : { DEPLOY_READ_TOKEN: token }) }, encoding: 'utf8' })
     return { status: r.status, out: r.stdout + r.stderr, calls: (read('calls') || '').split('\n').filter(l => !/^(sudo|curl|sleep) /.test(l)) }
   }
   return { at, read, write, git, release, deploy, exists: f => fs.existsSync(at(f)) }
@@ -419,6 +420,50 @@ test('a deploy builds beside the live app, then changes the code, the database, 
   r = s.deploy()
   assert.equal(r.status, 0, r.out)
   assert.equal(s.read('app/pos/dist-demo/index.html'), 'v5')
+})
+
+test('the fetch signs in to github.com with the job\'s own token, and nothing else ever sees it', (t) => {
+  if (noBash()) return t.skip('no bash or git on this computer')
+  // The workflow hands over GitHub's token for the job, which may only read.
+  const { text } = sshWorkflows.find(w => w.file === 'deploy.yml')
+  assert.match(text, /^permissions:\n {2}contents: read\n\S*\n?/m)
+  assert.doesNotMatch(text, /: *write\b/)
+  assert.match(text, /^ {10}DEPLOY_READ_TOKEN: \$\{\{ github\.token \}\}$/m)
+  assert.match(text, /^ {10}envs: DEPLOY_READ_TOKEN$/m)
+
+  // git itself, writing down what it was called with and the header it would send.
+  const s = makeServer(t)
+  const real = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  s.write('bin/git', `#!/bin/bash
+echo "$*" >> $SERVER/git-calls
+case " $* " in *" fetch "*)
+  for host in github.com example.com; do echo "$host $(${real} config --get-urlmatch http.extraheader https://$host/mawegrzyn-ux/Macaroonie)" >> $SERVER/headers; done ;;
+*) [ -z "\${DEPLOY_READ_TOKEN:-}\${GIT_CONFIG_VALUE_0:-}" ] || echo "git $*" >> $SERVER/saw-the-token ;;
+esac
+exec ${real} "$@"
+`, 0o755)
+  s.release('v2')
+  const token = 'ghs_' + 'x1Y2'.repeat(60)
+  let r = s.deploy('', token)
+  assert.equal(r.status, 0, r.out)
+  assert.equal(s.read('app/version'), 'v2')
+  const basic = Buffer.from('x-access-token:' + token).toString('base64')
+  assert.deepEqual(s.read('headers').split('\n').map(l => l.trim()), ['github.com Authorization: Basic ' + basic, 'example.com'], 'for github.com, and nowhere else')
+  assert.equal(s.read('saw-the-token'), null, 'only the fetch: no install script, build, migration or API')
+  // Nothing of it in what the deploy prints, in git's command lines or in a file it leaves.
+  for (const [what, held] of [['the log', r.out], ['a command line', s.read('git-calls') + r.calls.join('\n')], ['git\'s settings', s.read('app/.git/config')]]) {
+    assert.ok(!held.includes(token) && !held.includes(basic), what)
+  }
+  const left = spawnSync('grep', ['-rlF', '-e', token, '-e', basic, s.at('app'), s.at('app-next'), s.at('home')], { encoding: 'utf8' })
+  assert.equal(left.stdout, '')
+
+  // Without it the deploy stops before anything changes.
+  s.release('v3')
+  r = s.deploy('', null)
+  assert.notEqual(r.status, 0)
+  assert.match(r.out, /DEPLOY_READ_TOKEN/)
+  assert.equal(s.read('app/version'), 'v2')
+  assert.deepEqual(r.calls.filter(Boolean), [])
 })
 
 test('a deploy that fails leaves the live office, the till apps and the running API as they were', (t) => {

@@ -1849,7 +1849,7 @@
     "shared/testing/**"
    ],
    "public": [
-    "admin/src/components/testing/TestsLastNightCard.jsx",
+    "admin/src/components/testing/ScheduledTestsCard.jsx",
     "shared/nav/testing.js"
    ]
   },

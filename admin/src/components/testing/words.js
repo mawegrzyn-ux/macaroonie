@@ -10,10 +10,14 @@ export const RUNS = {
   'every-pr': 'Every pull request',
   'some-prs': 'Pull requests on some paths',
   nightly: 'Nightly',
+  weekly: 'Weekly',
   deploy: 'On deploy',
   'by-hand': 'By hand',
   office: 'In the office',
 }
+
+/** How often a tool's own schedule runs it (tools.js every). */
+export const EVERY = { night: 'Every night', week: 'Every week' }
 
 /**
  * Where a suite or check runs, in two parts: the word for its kind of run

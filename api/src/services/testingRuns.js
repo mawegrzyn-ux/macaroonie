@@ -816,7 +816,7 @@ export async function watchStatus() {
  * last 30 days and the trends (testingTrends.js) share. Only this
  * repository's runs (a fork's are counted apart), only finished ones, by
  * when they were made (from <= created_at < to): runs, passed, failed
- * (FAILED_STATUSES), the same on main (pushes and schedules, never pull
+ * (FAILED_STATUSES), the same on main (pushes, schedules and runs started by hand, never pull
  * requests), and the median and p90 seconds of the runs that passed or
  * failed, from their start to their finish. A Map tool -> row; a tool with
  * no run has none.
@@ -894,7 +894,7 @@ export async function toolsOverview({ now = new Date() } = {}) {
     tools: tools().map(t => {
       const wf = g.workflows?.[t.workflow]
       return {
-        id: t.id, name: t.name, about: t.about, workflow: t.workflow, job: t.jobName, trigger: t.trigger, dispatch: t.dispatch, scheduled: t.scheduled,
+        id: t.id, name: t.name, about: t.about, workflow: t.workflow, job: t.jobName, trigger: t.trigger, dispatch: t.dispatch, every: t.every,
         timeout_min: t.timeoutMin, html: t.html, result: t.result,
         workflow_state: wf?.state || null,
         latest: L.get(t.id) ? shapeRun(L.get(t.id)) : null,
@@ -905,31 +905,33 @@ export async function toolsOverview({ now = new Date() } = {}) {
   }
 }
 
-// How far back "last night" looks: a nightly run made in the last 30 hours.
-// GitHub may start a scheduled run an hour or more late, and the page may be
-// open just before tonight's starts.
-export const LAST_NIGHT_HOURS = 30
+// How far back a scheduled run is looked for: its night or its week, and six
+// hours more. GitHub may start one an hour or more late, and the page may be
+// open just before the next starts.
+export const SCHEDULED_HOURS = { night: 30, week: 7 * 24 + 6 }
 
 /**
- * The Platform page's "Tests last night": each tool that runs on a schedule
- * (tools.js scheduled: the simulator, the fake clock), its latest run that
- * the schedule started in the last 30 hours, never a fork's. With no key
- * nothing is recorded, so key_saved says so rather than "no run".
+ * The Platform page's "Scheduled tests": each tool that runs on a schedule
+ * (tools.js every: CI and the fake clock weekly, the simulator nightly), its
+ * latest run that the schedule started in its last night or week, never a
+ * fork's. With no key nothing is recorded, so key_saved says so rather than
+ * "no run".
  */
-export async function lastNight({ now = new Date() } = {}) {
+export async function scheduledTests({ now = new Date() } = {}) {
   const [key] = await systemSql`SELECT 1 FROM platform_secrets WHERE name = 'github_read_key'`
-  const scheduled = tools().filter(t => t.scheduled)
-  const since = new Date(now.getTime() - LAST_NIGHT_HOURS * 3_600_000)
+  const scheduled = tools().filter(t => t.every)
   const rows = key && scheduled.length ? await systemSql`
     SELECT DISTINCT ON (tool) ${RUN_FIELDS()} FROM test_runs
-    WHERE NOT fork AND trigger = 'schedule' AND tool = ANY(${scheduled.map(t => t.id)})
-      AND created_at > ${since} AND created_at <= ${now}
+    WHERE NOT fork AND trigger = 'schedule' AND tool = ANY(${scheduled.map(t => t.id)}) AND created_at <= ${now}
     ORDER BY tool, created_at DESC, id DESC` : []
   const R = new Map(rows.map(r => [r.tool, r]))
   return {
     key_saved: !!key,
-    since: since.toISOString(),
-    tools: scheduled.map(t => ({ id: t.id, name: t.name, run: R.get(t.id) ? shapeRun(R.get(t.id)) : null })),
+    tools: scheduled.map(t => {
+      const r = R.get(t.id)
+      const inTime = r && now - new Date(r.created_at) < SCHEDULED_HOURS[t.every] * 3_600_000
+      return { id: t.id, name: t.name, every: t.every, run: inTime ? shapeRun(r) : null }
+    }),
   }
 }
 

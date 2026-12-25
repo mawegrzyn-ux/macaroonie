@@ -32,7 +32,7 @@ const TRIGGER = {
   push: 'A push',
   pull_request: 'A pull request',
   pull_request_target: 'A pull request',
-  schedule: 'The nightly schedule',
+  schedule: 'The schedule',
   workflow_dispatch: 'Started by hand',
   workflow_run: 'Another workflow',
   merge_group: 'The merge queue',

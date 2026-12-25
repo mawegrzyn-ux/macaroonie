@@ -39,8 +39,8 @@
 //   GET    trends?days=7|30|90      pass rates, durations, CI's parts and the
 //                                   simulator's p95 over the window (default 30;
 //                                   services/testingTrends.js, as the weekly mail)
-//   GET    last-night               each nightly tool's run of last night, for
-//                                   the Platform page's Services tab
+//   GET    scheduled-tests          each scheduled tool's run of its last night
+//                                   or week, for the Platform page's Services tab
 //
 // Manual checks (Part 2, step C3; migration 376; services/testingManual.js):
 //   GET    manual                   every manual check of the registry: steps,
@@ -71,7 +71,7 @@ import { systemSql } from '../config/db.js'
 import { requireAuth, requirePlatformAdmin, platformAdminInPerson } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { checkedOut, KEEP_GONE_DAYS, RETRY_MS } from '../services/testingList.js'
-import { toolsOverview, listRuns, getRun, runLog, watchStatus, lastNight, STATUSES } from '../services/testingRuns.js'
+import { toolsOverview, listRuns, getRun, runLog, watchStatus, scheduledTests, STATUSES } from '../services/testingRuns.js'
 import { testingTrends, WINDOWS, DEFAULT_DAYS } from '../services/testingTrends.js'
 import { githubKeyInfo, checkGithubKey, saveGithubKey, removeGithubKey } from '../services/testingKey.js'
 import { lastMainRun, lastFileResults, lastTestResults, clockMoments, suiteHasResults } from '../services/testingResults.js'
@@ -82,7 +82,7 @@ import {
 } from '../services/testingManual.js'
 import { readStream, sizeOf } from '../services/privateStore.js'
 
-const RUNS = ['every-pr', 'some-prs', 'nightly', 'deploy', 'by-hand', 'office']
+const RUNS = ['every-pr', 'some-prs', 'nightly', 'weekly', 'deploy', 'by-hand', 'office']
 const NEEDS = ['nothing', 'postgres-redis', 'windows', 'android-sdk', 'hardware', 'paid-model']
 
 const Filters = z.object({
@@ -430,10 +430,10 @@ export default async function testingRoutes(app) {
     return { ...(await testingTrends({ days })), watch: await watchStatus() }
   })
 
-  // ── GET /last-night ───────────────────────────────────────
-  // The Platform page's Services tab: each tool that runs every night, its
-  // run the schedule started in the last 30 hours (or none).
-  app.get('/last-night', async () => lastNight())
+  // ── GET /scheduled-tests ──────────────────────────────────
+  // The Platform page's Services tab: each tool with a schedule of its own,
+  // its run the schedule started in its last night or week (or none).
+  app.get('/scheduled-tests', async () => scheduledTests())
 
   // ── Manual checks (C3) ────────────────────────────────────
   // Every manual check with its last runs and changes since; the commit the

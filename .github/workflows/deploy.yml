@@ -15,6 +15,12 @@ concurrency:
   group: deploy
   cancel-in-progress: false
 
+# What the job's own token may do: read this repository. The server fetches
+# the code with it (below), so the deploy works whether the repository is
+# public or private.
+permissions:
+  contents: read
+
 jobs:
   deploy:
     name: SSH deploy + PM2 reload
@@ -23,6 +29,9 @@ jobs:
     steps:
       - name: Deploy to server
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          # Made by GitHub for this job alone and dead when it ends.
+          DEPLOY_READ_TOKEN: ${{ github.token }}
         with:
           host:        ${{ secrets.SERVER_HOST }}
           username:    ${{ secrets.SERVER_USER }}
@@ -32,6 +41,7 @@ jobs:
           # the server may go on for a while, beside the next deploy: so well
           # above the usual (its default is 10m).
           command_timeout: 20m
+          envs: DEPLOY_READ_TOKEN
           script: |
             set -euo pipefail
             APP=/home/ubuntu/app
@@ -43,7 +53,16 @@ jobs:
             # other, the new code, the database, the new builds and the API's
             # reload. A build that fails ends the deploy with nothing changed.
             echo "── fetching latest code ─────────────────"
+            # Signed in to github.com with the job's own token (read only, dead
+            # when the job ends), for this one fetch: given to git through its
+            # environment, so it is in no address, no file and no git command
+            # line, and taken away again before anything else runs (the
+            # packages' install scripts must never see it).
+            : "${DEPLOY_READ_TOKEN:?the workflow gave no token to fetch the code with}"
+            GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$DEPLOY_READ_TOKEN" | base64 -w0)"
+            export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0 GIT_TERMINAL_PROMPT=0
             git -C $APP fetch --prune origin main
+            unset DEPLOY_READ_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
             SHA=$(git -C $APP rev-parse origin/main)
             # $NEXT is a second working copy of the same repository, only
             # built in, never served from. Made the first time, and again

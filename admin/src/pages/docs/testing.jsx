@@ -72,7 +72,7 @@ export function Section() {
       />
       <P>
         <Mono>needs</Mono>: postgres-redis, windows, android-sdk, hardware, paid-model.
-        <Mono> runs.where</Mono>: every-pr, some-prs, nightly, deploy, by-hand, office.
+        <Mono> runs.where</Mono>: every-pr, some-prs, nightly, weekly, deploy, by-hand, office.
         <Mono> wipes.database</Mono> names the database a suite empties or deletes rows from
         (only the office&apos;s Test data page touches live, and its Clear removes only the rows
         its generator marked). A suite that only writes has <Mono>wipes: null</Mono> and

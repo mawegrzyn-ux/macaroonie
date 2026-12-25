@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadTools, jobNameIn, hasDispatch, hasSchedule, REPO_ROOT, REPOSITORY, runHtml } from '../src/testing/tools.js'
+import { loadTools, jobNameIn, hasDispatch, everyIn, REPO_ROOT, REPOSITORY, runHtml } from '../src/testing/tools.js'
 import { tokenExpiry, writeScopes, nextPage, pageRepositoryId, readTail, apiBase, GITHUB_API } from '../src/testing/github.js'
 import { statusOf, jobsLine, progressOf, isFork, onMain, shapeRun } from '../src/services/testingRuns.js'
 import { CLOCK_MOMENTS } from '../../scripts/testing/github-standin.mjs'
@@ -29,9 +29,10 @@ test('every tool names a suite and a workflow that are in this checkout', () => 
   assert.deepEqual(by('sim').resultJobs, ['Simulator scenarios (s1-small, chain-small)'])
   assert.equal(by('deploy').mail, 'deploy')
   assert.equal(by('sim').dispatch, true)
-  assert.equal(by('ci').dispatch, false)
-  // The nightly tools: the Services tab's line and the weekly mail report these.
-  assert.deepEqual(tools.filter(t => t.scheduled).map(t => t.id), ['sim', 'fake-clock'])
+  assert.equal(by('ci').dispatch, true, 'the full checks can be started by hand on main')
+  // The tools with a schedule: the Services tab's card and the weekly mail report these.
+  // The deploy's builds are a job of CI's run, which says it.
+  assert.deepEqual(tools.filter(t => t.every).map(t => [t.id, t.every]), [['ci', 'week'], ['sim', 'night'], ['fake-clock', 'week']])
   const clock = by('fake-clock')
   assert.equal(clock.workflow, '.github/workflows/fake-clock.yml')
   assert.equal(clock.timeoutMin, 60, 'the design\'s 60 minutes')
@@ -67,13 +68,25 @@ test('the fake-clock workflow: read-only, no secrets, inputs never in a shell, i
   // The stand-in's moments and the registry's checks are the matrix's.
   assert.deepEqual(CLOCK_MOMENTS.map(m => [m.id, m.at, m.label]), moments)
   const suites = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'scripts/testing/suites.json'), 'utf8'))
-  const nightly = (suites.suites || suites).find(x => x.id === 'fake-clock-nightly')
-  assert.deepEqual(nightly.checks.map(c => c.match), moments.map(m => 'id: ' + m[0] + ','))
+  const weekly = (suites.suites || suites).find(x => x.id === 'fake-clock-weekly')
+  assert.deepEqual(weekly.checks.map(c => c.match), moments.map(m => 'id: ' + m[0] + ','))
   // The summer moment is a Sunday in UTC and already Monday in London.
   const bst = new Date(moments.find(m => m[0] === 'bst-evening')[1].replace(' ', 'T') + 'Z')
   assert.equal(bst.getUTCDay(), 0)
   assert.equal(bst.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' }), 'Monday')
   for (const m of wf.matchAll(/timeout-minutes: (\d+)/g)) assert.ok(Number(m[1]) <= 60)
+})
+
+test('each change is checked once, on its pull request; main weekly and by hand, never after each merge', () => {
+  const ci = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')
+  const on = /^on:\n([\s\S]*?)^\S/m.exec(ci)[1].replace(/^\s*#.*\n/gm, '')
+  assert.match(on, /^ {2}pull_request:\n {2}schedule:\n {4}- cron: '(\d+) \d+ \* \* 0'\n {2}workflow_dispatch:\n\s*$/)
+  // The runs on a schedule never start together: they would queue for the same machines.
+  const crons = ['ci', 'sim', 'fake-clock'].map(f => /cron: '([^']+)'/.exec(fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/' + f + '.yml'), 'utf8'))[1])
+  assert.equal(new Set(crons.map(c => c.split(' ')[1])).size, 3, crons.join(', '))
+  // The Rules check reads a pull request's change; the weekly run has none.
+  assert.match(ci, /rules:\n {4}name: [^\n]+\n {4}if: github\.event_name == 'pull_request'\n/)
+  assert.doesNotMatch(ci, /github\.event\.before/)
 })
 
 test('the deploy\'s builds job does what the deploy builds, with no secrets', () => {
@@ -96,9 +109,10 @@ test('job names and Run workflow buttons are read from a workflow\'s text', () =
   assert.equal(jobNameIn(text, 'four'), null)
   assert.equal(hasDispatch(text), true)
   assert.equal(hasDispatch('on:\n  push:\njobs:\n  a:\n    name: workflow_dispatch:\n'), false)
-  assert.equal(hasSchedule(text), false)
-  assert.equal(hasSchedule('on:\n  schedule:\n    - cron: \'1 2 * * *\'\n  push:\njobs:\n'), true)
-  assert.equal(hasSchedule('on:\n  push:\njobs:\n  a:\n    schedule:\n'), false)
+  assert.equal(everyIn(text), null)
+  assert.equal(everyIn('on:\n  schedule:\n    - cron: \'1 2 * * *\'\n  push:\njobs:\n'), 'night')
+  assert.equal(everyIn('on:\n  schedule:\n    # Sundays\n    - cron: "1 2 * * 0"\n  push:\njobs:\n'), 'week')
+  assert.equal(everyIn('on:\n  push:\njobs:\n  a:\n    schedule:\n'), null)
   assert.equal(runHtml(5, 2), 'https://github.com/' + REPOSITORY + '/actions/runs/5/attempts/2')
 })
 

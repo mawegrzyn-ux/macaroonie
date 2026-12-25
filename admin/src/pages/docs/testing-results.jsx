@@ -209,7 +209,7 @@ export function Section() {
       <H3>The fake clock&apos;s moments per test</H3>
       <P>
         <Mono>clockMoments(file, listed)</Mono> reads the latest fake-clock run on main, the
-        nightly one or one started by hand (<Mono>latestClockRun()</Mono>, on
+        weekly one or one started by hand (<Mono>latestClockRun()</Mono>, on
         <Mono> clockRunsOnMain()</Mono>, the WHERE <Mono>clockTests()</Mono> shares: schedule or
         workflow_dispatch, result kind clock) and, for each moment of its result, each listed
         test&apos;s result there by <Mono>resultsIn()</Mono>, the rule the strip uses: the rows are

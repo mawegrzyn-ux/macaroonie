@@ -18,8 +18,8 @@
 //               mail loses that week's mail rather than send it twice.
 //   weeklyReport({ from, to })       the mail's subject, HTML and lines
 //
-// What it says: the week's runs; the nightly tools' runs (the simulator, the
-// fake clock) by how they started; what is failing on main now (each tool's
+// What it says: the week's runs; the runs of the tools with a schedule (CI,
+// the simulator, the fake clock) by how they started; what is failing on main now (each tool's
 // state on main as the mail on a change keeps it), with up to five failing
 // tests each; CI's slowest part; the week's flaky tests (C4,
 // testingTrends.js flakyTests(), the Trends tab's rule), up to ten with a
@@ -40,7 +40,7 @@ const ME = os.hostname() + ':' + process.pid
 
 /** How a run started, in the mail's words. */
 const STARTED = {
-  schedule: 'by the nightly schedule',
+  schedule: 'on the schedule',
   workflow_dispatch: 'started by hand',
   push: 'on a push',
   pull_request: 'on pull requests',
@@ -98,7 +98,7 @@ export function linkText(text, max = 80) {
   return (space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, '') + '\u2026'
 }
 
-/** Each tool's runs by how they started: "7 by the nightly schedule (6 passed, 1 failed)". */
+/** Each tool's runs by how they started: "7 runs on the schedule (6 passed, 1 failed)". */
 function triggerLine(g) {
   const other = g.runs - g.passed - g.failed
   const parts = [g.passed + ' passed', g.failed + ' failed', other ? other + ' other' : null].filter(Boolean)
@@ -122,8 +122,8 @@ export async function weeklyReport({ from, to }) {
   })
 
   sections.push({
-    title: 'Nightly runs',
-    lines: trends.tools.filter(t => t.scheduled).map(t => t.name + ': '
+    title: 'Tools with a schedule',
+    lines: trends.tools.filter(t => t.every).map(t => t.name + ': '
       + (t.triggers.length ? t.triggers.map(triggerLine).join('; ') + '.' : 'no run this week.')),
   })
 

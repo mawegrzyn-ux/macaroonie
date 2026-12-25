@@ -90,14 +90,14 @@ export function Section() {
         rows={[
           ['Unit tests', 'Node tests that need no database: shared rules, till rules, the venue hub, the simulator, the two phone apps, and the Tests list itself', 'Tests'],
           ['API tests', 'The API\u2019s own tests, on a database of their own', 'Tests'],
-          ['Other pipeline checks', 'Checks in the GitHub workflows that are not node tests: the Windows installers, the nightly simulator, the builds, the deploy', 'Checks'],
+          ['Other pipeline checks', 'Checks in the GitHub workflows that are not node tests: the Windows installers, the nightly simulator, the weekly fake clock, the builds, the deploy', 'Checks'],
           ['Run by hand', 'Tools developers and agents run: browser checks, simulator scenarios, the fake clock, Pepper\u2019s evaluation and others', 'Tools'],
           ['Office test tools', 'Test tools in the office for people at a group: Test data, the widget test, the kitchen test bench and others, each with its actions', 'Tools'],
           ['Manual checks', 'Checks a person does by hand and records with evidence: the printer trial, the phone apps on a real phone, the simulator\u2019s acceptance, a browser check of a change and others (Help: Testing: manual checks)', 'Checks'],
         ]}
       />
       <P>
-        Each suite shows where it runs (every pull request, some pull requests, nightly, on
+        Each suite shows where it runs (every pull request, some pull requests, nightly, weekly, on
         deploy, by hand or in the office), what it needs (Postgres and Redis, Windows, real
         hardware, a paid model) and whether it wipes a database. <strong>Wipes a database</strong>{' '}
         means it empties a database or deletes rows from one: the API tests, the browser checks,
@@ -185,7 +185,7 @@ export function Section() {
       </P>
       <P>
         For an API test, the view also says how it did at each of the fake clock&apos;s moments in
-        the latest fake-clock run on main (the nightly one, or one started by hand with Run
+        the latest fake-clock run on main (the weekly one, or one started by hand with Run
         workflow): <strong>Passed</strong>, <strong>Failed</strong> with its error,{' '}
         <strong>Skipped</strong>, <strong>Did not run</strong> when its file failed on loading
         there, <strong>Not known</strong> when that moment did not name all its failures and

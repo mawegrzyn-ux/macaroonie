@@ -2,8 +2,8 @@
 // figures (services/testingTrends.js) worked by hand from runs written here,
 // the weekly mail (services/testingWeekly.js) sent once across ticks and
 // processes, only on Monday morning UK time, never with no key or no run,
-// and its words; the Platform page's "Tests last night"
-// (testingRuns.js lastNight()); and both new routes for platform admins
+// and its words; the Platform page's "Scheduled tests"
+// (testingRuns.js scheduledTests()); and both new routes for platform admins
 // only. Nothing here reaches GitHub: the runs are rows, and mail is caught
 // at SendGrid's address.
 import { test, before, after, beforeEach } from 'node:test'
@@ -15,7 +15,7 @@ const { as, ok, closeApp, sql } = await import('./support/app.mjs')
 const { resetAndSeed, A, B, PLATFORM } = await import('./support/seed.mjs')
 const { testingTrends, percentile, trendsWindow } = await import('../src/services/testingTrends.js')
 const { sendWeeklyReport, weekDue, weeklyReport } = await import('../src/services/testingWeekly.js')
-const { lastNight } = await import('../src/services/testingRuns.js')
+const { scheduledTests } = await import('../src/services/testingRuns.js')
 const { saveGithubKey, removeGithubKey } = await import('../src/services/testingKey.js')
 
 const BASE = '/api/platform/testing'
@@ -241,9 +241,10 @@ test('the weekly mail: never with no key or no run, once across ticks and two pr
   for (const words of [
     'The test platform\'s week: 14 Dec 2026 to 20 Dec 2026.',
     '7 runs finished: 5 passed, 2 failed.',
-    'Nightly runs',
-    'Simulator: 3 runs by the nightly schedule (2 passed, 1 failed); 1 run started by hand (1 passed, 0 failed).',
-    'Fake clock: 1 run by the nightly schedule (0 passed, 1 failed).',
+    'Tools with a schedule',
+    'CI: 2 runs on a push (2 passed, 0 failed).',
+    'Simulator: 3 runs on the schedule (2 passed, 1 failed); 1 run started by hand (1 passed, 0 failed).',
+    'Fake clock: 1 run on the schedule (0 passed, 1 failed).',
     'Failing on main now',
     'Fake clock: 5 moments: 4 passed, 03:30 had 1 failing test (run of 18 Dec 2026).',
     'Failed at 03:30: rota > a week starts on Monday (api/test/rota-week.test.mjs)',
@@ -272,7 +273,7 @@ test('the weekly report of a quiet week says so', async () => {
   const r = await weeklyReport({ from: '2026-12-14T00:00:00Z', to: '2026-12-21T00:00:00Z' })
   assert.equal(r.subject, 'Testing, week of 14 Dec 2026')
   const lines = Object.fromEntries(r.sections.map(s => [s.title, s.lines]))
-  assert.deepEqual(lines['Nightly runs'], ['Simulator: no run this week.', 'Fake clock: no run this week.'])
+  assert.deepEqual(lines['Tools with a schedule'], ['CI: 1 run on pull requests (1 passed, 0 failed).', 'Simulator: no run this week.', 'Fake clock: no run this week.'])
   assert.deepEqual(lines['Failing on main now'], ['Nothing has run on main yet.'])
   assert.deepEqual(lines['Slowest part of CI'], ['No CI run finished this week.'])
   // Once a tool's latest run on main passed, it says so.
@@ -282,25 +283,30 @@ test('the weekly report of a quiet week says so', async () => {
   assert.deepEqual(after.sections.find(s => s.title === 'Failing on main now').lines, ['Nothing: every tool\'s latest run on main passed.'])
 })
 
-test('tests last night: each nightly tool\'s run the schedule started in the last 30 hours', async () => {
+test('scheduled tests: each tool\'s run its schedule started in the last night, or the last week', async () => {
   const now = Date.now()
   const simId = await run({ tool: 'sim', trigger: 'schedule', created: now - 6 * H, secs: 1200, line: '2 scenarios: 2 passed' })
   await run({ tool: 'sim', trigger: 'schedule', created: now - 30 * H - 60_000, secs: 1200, status: 'failed', line: 'older' })
   await run({ tool: 'sim', trigger: 'workflow_dispatch', created: now - 1 * H, secs: 1200, status: 'failed', line: 'by hand' })
   await run({ tool: 'sim', trigger: 'schedule', created: now - 2 * H, secs: 1200, status: 'failed', fork: true })
-  await run({ tool: 'fake-clock', trigger: 'schedule', created: now - 40 * H, secs: 2400, line: 'two nights ago' })
+  const clockId = await run({ tool: 'fake-clock', trigger: 'schedule', created: now - 6 * DAY, secs: 2400, line: 'on Sunday' })
+  await run({ tool: 'fake-clock', trigger: 'schedule', created: now - 13 * DAY, secs: 2400, status: 'failed', line: 'the Sunday before' })
+  // CI's last scheduled run is over a week old: its pull requests' and by-hand runs are not one.
+  await run({ tool: 'ci', trigger: 'schedule', created: now - 7 * DAY - 7 * H, secs: 600 })
+  await run({ tool: 'ci', trigger: 'workflow_dispatch', created: now - 1 * DAY, secs: 600 })
+  await run({ tool: 'ci', trigger: 'pull_request', ref: 'feature', created: now - 1 * H, secs: 600 })
 
   // No key: nothing is recorded, so no run is shown either.
-  const none = await lastNight()
+  const none = await scheduledTests()
   assert.equal(none.key_saved, false)
-  assert.deepEqual(none.tools.map(t => [t.id, t.run]), [['sim', null], ['fake-clock', null]])
+  assert.deepEqual(none.tools.map(t => [t.id, t.every, t.run]), [['ci', 'week', null], ['sim', 'night', null], ['fake-clock', 'week', null]])
 
   await watch()
   const pa = as(PLATFORM, null)
-  const got = await ok(pa.get(BASE + '/last-night'))
+  const got = await ok(pa.get(BASE + '/scheduled-tests'))
   assert.equal(got.key_saved, true)
-  assert.deepEqual(got.tools.map(t => [t.id, t.name, t.run?.id ?? null]), [['sim', 'Simulator', simId], ['fake-clock', 'Fake clock', null]])
-  const sim = got.tools[0].run
+  assert.deepEqual(got.tools.map(t => [t.id, t.name, t.run?.id ?? null]), [['ci', 'CI', null], ['sim', 'Simulator', simId], ['fake-clock', 'Fake clock', clockId]])
+  const sim = got.tools[1].run
   assert.equal(sim.status, 'passed')
   assert.equal(sim.result_line, '2 scenarios: 2 passed')
   assert.equal(sim.trigger, 'schedule')
@@ -324,7 +330,7 @@ test('the trends route: a window of 7, 30 or 90 days, nothing else', async () =>
 })
 
 test('the new routes are for platform admins: a group\'s owner and someone signed out are refused', async () => {
-  for (const url of ['/trends', '/trends?days=7', '/last-night']) {
+  for (const url of ['/trends', '/trends?days=7', '/scheduled-tests']) {
     assert.equal((await as(A.owner, ids.a).get(BASE + url)).status, 403, url + ' as an owner')
     assert.equal((await as(B.owner, ids.b).get(BASE + url)).status, 403, url + ' as another owner')
     assert.equal((await as(null, null).get(BASE + url)).status, 401, url + ' signed out')

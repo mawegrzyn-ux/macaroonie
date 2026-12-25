@@ -15,11 +15,12 @@
 //              GitHub by the job's name in the workflow file
 //   dispatch   whether the workflow has a Run workflow button
 //              (workflow_dispatch in its on: block)
-//   scheduled  whether the workflow runs on a schedule of its own (schedule:
-//              in its on: block): the nightly tools, which the Services
-//              tab's "Tests last night" line and the weekly mail report
-//              (services/testingTrends.js). The schedule is the workflow's
-//              own cron (D4 (b)): nothing here starts a run.
+//   every      how often the workflow's own schedule runs it (its cron, in
+//              its on: block): 'night', 'week', or null with none. The
+//              Services tab's "Scheduled tests" and the weekly mail report
+//              these (services/testingTrends.js); a tool that is a job of
+//              another's workflow has null, since that one says it. The
+//              schedule is the workflow's (D4 (b)): nothing here starts a run.
 //   result     the kind of TESTPLAT-RESULT line its result jobs print
 //              (testing/resultLine.js); read from the suite's job's log, or
 //              from resultJobs (job ids) when given, every matrix job of each
@@ -60,8 +61,8 @@ export const TOOL_DEFS = [
     about: 'The restaurant simulator\'s small scenarios against a local API on GitHub\'s machine, every night on main: checks, mismatches and timings per scenario.',
   },
   {
-    id: 'fake-clock', name: 'Fake clock', suite: 'fake-clock-nightly', timeoutMin: 60, mail: 'change', result: 'clock',
-    about: 'Every night on main: the API tests with the clock moved to the hours where tests that read it break (just after midnight, 03:30 before the trading day starts, a Monday at 00:05, the UK clock change, and 23:30 UTC on a summer Sunday, when London is already on Monday), four parts per moment. A test that fails only at one of those hours shows here, never on a pull request.',
+    id: 'fake-clock', name: 'Fake clock', suite: 'fake-clock-weekly', timeoutMin: 60, mail: 'change', result: 'clock',
+    about: 'Every week on main: the API tests with the clock moved to the hours where tests that read it break (just after midnight, 03:30 before the trading day starts, a Monday at 00:05, the UK clock change, and 23:30 UTC on a summer Sunday, when London is already on Monday), four parts per moment. A test that fails only at one of those hours shows here, never on a pull request.',
   },
   {
     id: 'hub-windows', name: 'Venue hub on Windows', suite: 'hub-windows', timeoutMin: 40, mail: 'change', result: 'checks',
@@ -101,10 +102,16 @@ export function hasDispatch(workflowText) {
   return !!on && /^\s+workflow_dispatch:/m.test(on[1])
 }
 
-/** Whether a workflow file runs on a schedule of its own (schedule: in its on: block). */
-export function hasSchedule(workflowText) {
+/**
+ * How often a workflow file's own schedule runs it (schedule: in its on:
+ * block): 'week' when its cron names days of the week, else 'night'; null
+ * with no schedule.
+ */
+export function everyIn(workflowText) {
   const on = /^on:\s*\n([\s\S]*?)(?=^\S)/m.exec(workflowText + '\nend:')
-  return !!on && /^\s+schedule:/m.test(on[1])
+  if (!on || !/^\s+schedule:/m.test(on[1])) return null
+  const cron = /cron:\s*['"]?([^'"\n]+)/.exec(on[1])?.[1].trim().split(/\s+/) || []
+  return cron[4] && cron[4] !== '*' ? 'week' : 'night'
 }
 
 /**
@@ -138,7 +145,7 @@ export function loadTools(root = REPO_ROOT) {
       suite: def.suite, workflow, file, jobName, resultJobs, script: s.file || null,
       trigger: s.runs.trigger || null,
       dispatch: hasDispatch(text),
-      scheduled: hasSchedule(text),
+      every: def.job ? null : everyIn(text),
       html: GITHUB_SITE + '/' + REPOSITORY + '/actions/workflows/' + file,
     }
   })

@@ -651,3 +651,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 - Seven steps from 14:58Z to 00:07Z, about 9 hours by the clock, built up to three at a time by one session with helper agents while another session checked and merged. The five estimated beforehand came to 14.5 to 19 h; each took 3 h 14 to 4 h 12 from its start to its merge. Four came in inside their estimate or a few minutes over; step 13 went over by more than an hour.
 - The pages themselves took 37 to 65 minutes a step. The review with its fix round took 60 to 100, and the pull request 61 to 83: every one had at least two CI rounds, most of them because the merging session's own check found something.
 - **For the scale:** a redraw of an area's pages is an hour of building and two to three hours of checking. Plan the second CI round (20 to 26 minutes) in from the start, and count the small pull requests for live faults it turns up: five here (#714, #719, #725, #726, #728).
+
+### Ready for a private repository: the deploy signs in, the checks run less often (25 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| The deploy's own login, CI once per change and weekly on main, the fake clock weekly, the Testing page and its words after them | 45 to 60 min build, 20 to 25 merge | | | | | claude-opus-5-6 / xhigh | | Started 25 Dec 01:22:35Z |

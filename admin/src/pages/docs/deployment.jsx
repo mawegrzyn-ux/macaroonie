@@ -127,6 +127,17 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         GitHub keeps only the newest one waiting and shows an older one as cancelled; every deploy takes
         the latest <Mono>main</Mono>, so nothing is left out.
       </P>
+      <P>
+        The server has no GitHub login of its own. For its one <Mono>git fetch</Mono> the workflow
+        hands it the token GitHub makes for the job (<Mono>DEPLOY_READ_TOKEN</Mono>, from{' '}
+        <Mono>github.token</Mono> with <Mono>permissions: contents: read</Mono>, passed by the SSH
+        action&apos;s <Mono>envs</Mono>), as a header for github.com in git&apos;s environment
+        (<Mono>GIT_CONFIG_COUNT</Mono>). It is unset straight after, so no install script sees it;
+        it is in no file, address or git command line, and it stops working when the job ends. So
+        the deploy works the same with a public and a private repository (since 25 Dec 2026). A new
+        server is cloned by hand first: <Mono>setup.sh</Mono> clones without a login, which a
+        private repository refuses.
+      </P>
       <InfoBox type="tip">
         Migrations are <strong>applied automatically</strong> by the deploy workflow
         via <Mono>api/scripts/migrate.js</Mono>. The runner tracks applied files in a
@@ -161,7 +172,10 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         own BullMQ hold sweep (<Mono>holdSweepQueue</Mono>) is the primary sweep either way.
       </P>
       <P>
-        <Mono>.github/workflows/ci.yml</Mono> runs on every pull request and every push to main:
+        <Mono>.github/workflows/ci.yml</Mono> runs on every pull request, every Sunday at 06:41 UTC on main, and by hand (Run workflow on
+        GitHub), not again after each merge (since 25 Dec 2026: a run is over an hour of
+        GitHub&apos;s machines, and a pull request&apos;s run already tests the change merged with
+        main):
         job <Mono>database</Mono> migrates an empty Postgres 16 (no pg_cron) from 001, runs the
         migrations a second time expecting "up to date", then starts the API against it with
         Redis and waits for <Mono>/api/health</Mono>; job <Mono>shared-tests</Mono> runs{' '}
@@ -180,9 +194,10 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         <Mono>COMMIT;</Mono>; no change to or removal of an applied migration; no byte order mark
         or no-break space added to a file; no model id in a commit message or the pull
         request&apos;s title or text. The hook stops these in a Claude Code session; this check
-        catches a commit made anywhere else. Separate from the deploy
+        catches a commit made anywhere else; it runs on pull requests only. Separate from the deploy
         workflow; a failing check doesn&apos;t block a push to main on its own (set up a branch
-        rule in GitHub for that).
+        rule in GitHub for that), and a commit pushed straight to main is only checked by the
+        weekly run or one started by hand.
       </P>
       <H3>Testing: the API tests (api/test)</H3>
       <P>
@@ -252,7 +267,7 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
       <Code>{`# From the developer's laptop:
 git push origin main
 # The GitHub Actions workflow then:
-#   1. SSH to Lightsail, git fetch
+#   1. SSH to Lightsail, git fetch, signed in with the job's own token
 #   2. in /home/ubuntu/app-next, a second working copy (git worktree) that
 #      nothing is served from: the new commit, admin/.env copied from
 #      /home/ubuntu/app, npm install + build (admin, then the till app in
