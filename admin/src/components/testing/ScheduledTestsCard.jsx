@@ -18,6 +18,9 @@ import { clock, ago, EVERY } from './words'
 
 function Line({ tool, keySaved }) {
   const r = tool.run
+  // A run over a day old is a date in both, said once.
+  const when = r && clock(r.created_at)
+  const since = r && ago(r.created_at)
   const unfinished = r && ['queued', 'waiting', 'running'].includes(r.status)
   return (
     <li className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[48px]" data-testid={'scheduled-' + tool.id}>
@@ -30,7 +33,7 @@ function Line({ tool, keySaved }) {
           : (
             <>
               <StatusBadge status={r.status} stuck={r.stuck} size="sm" testid={'scheduled-status-' + tool.id} />
-              <span className="text-xs text-muted-foreground" title={new Date(r.created_at).toLocaleString('en-GB')}>{clock(r.created_at)} ({ago(r.created_at)})</span>
+              <span className="text-xs text-muted-foreground" title={new Date(r.created_at).toLocaleString('en-GB')}>{when}{since !== when && ' (' + since + ')'}</span>
               <span className="flex-1 min-w-[12rem] text-sm break-words" data-testid={'scheduled-line-' + tool.id}>
                 {unfinished ? (r.progress?.step ? 'Now: ' + r.progress.step : 'Not finished yet') : (r.result_line || 'No result line')}
               </span>
