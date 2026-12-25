@@ -29,12 +29,6 @@
 // there are none); One per station: a plain board per board station. The
 // frames follow the numbers themselves (/screen-api/live/*, their own
 // socket); full screen works as for the kitchen screens.
-//
-// &watch=1&full=<screen> shows that one screen and nothing else, and nothing
-// in it can be changed, whatever the link allows: what the office's
-// restaurant scene (docs/RESTAURANT_SCENE.md) puts in its picture. It is the
-// only live view another platform address may frame (framedPreview() in
-// api/src/routes/posSite.js), so it must never let a tap through.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize, Minimize2, Volume2, VolumeX, Wifi, WifiOff, RefreshCw, AlertTriangle, Workflow, Clock, MonitorOff, Hand } from 'lucide-react'
@@ -52,8 +46,6 @@ const SIZES = [
   { key: 'portrait', label: 'Portrait', w: 800, h: 1280 },
 ]
 const PREFS_KEY = 'maca_kds_live'
-// &watch=1: one screen in a frame of the office's, never a tap (the note at the top).
-const WATCHING = new URLSearchParams(location.search).get('watch') === '1'
 // A device that asked within this long is on (it asks every 20 s; last seen is written once a minute).
 const ON_MS = 3 * 60_000
 const VIEW_ONLY = 'This is the live view: nothing changes from here. Tap on the kitchen screen itself.'
@@ -343,9 +335,9 @@ function LivePage({ data, token, reloadSetup, onGone, setupError }) {
   const [prefs, setPrefsState] = useState(loadPrefs)
   const setPrefs = patch => setPrefsState(p => { const next = { ...p, ...patch }; savePrefs(next); return next })
   const hasScreens = (data.screens || []).length > 0
-  const mode = (prefs.mode === 'stations' && !WATCHING) || !hasScreens ? 'stations' : 'setup'
+  const mode = prefs.mode === 'stations' || !hasScreens ? 'stations' : 'setup'
   const size = SIZES.find(s => s.key === prefs.size) || SIZES[0]
-  const sound = !!prefs.sound && !WATCHING
+  const sound = !!prefs.sound
   const screens = useMemo(() => benchScreens({ screens: data.screens, stations: data.config.stations }, mode), [data, mode])
   const boards = useMemo(() => boardCards(data.boards, mode), [data.boards, mode])
   const [, setVersion] = useState(0)
@@ -378,7 +370,7 @@ function LivePage({ data, token, reloadSetup, onGone, setupError }) {
   soundRef.current = sound
 
   // ── Bumping: off at every visit; turning it on asks first ──────────
-  const canBump = !!data.can_bump && !WATCHING
+  const canBump = !!data.can_bump
   const [bumping, setBumpingState] = useState(false)
   const [askBump, setAskBump] = useState(false)
   // The orange bar says what bumping does once, as it goes on, for
@@ -569,7 +561,7 @@ function LivePage({ data, token, reloadSetup, onGone, setupError }) {
     }
   }, [])
   // A screen or board taken out of the setup while full: back to every screen.
-  useEffect(() => { if (!WATCHING && full && !screens.some(s => s.id === full) && !boards.some(b => b.id === full)) exitFull() }, [full, screens, boards]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (full && !screens.some(s => s.id === full) && !boards.some(b => b.id === full)) exitFull() }, [full, screens, boards]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Layout ──────────────────────────────────────────────────────
   const gridRef = useRef(null)
@@ -583,17 +575,6 @@ function LivePage({ data, token, reloadSetup, onGone, setupError }) {
   const stationName = Object.fromEntries(data.config.stations.map(s => [s.id, s.name]))
   const bumpable = data.config.stations.filter(x => BUMP_KINDS.includes(x.kind)).map(x => x.id)
   const open = Object.values(feed.current.orders).filter(o => o.status === 'active').length
-  if (WATCHING) {
-    const shown = screens.find(s => s.id === full) || screens[0]
-    return (
-      <div className="h-full bg-black relative" data-testid="live-watch" ref={gridRef}>
-        {ready && shown && (
-          <iframe title={shown.name} src={'/?kitchen_live=' + encodeURIComponent(token) + '&screen=' + encodeURIComponent(shown.id) + '&watch=1'}
-            tabIndex={-1} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, pointerEvents: 'none' }} />
-        )}
-      </div>
-    )
-  }
   const state = !link.ok
     ? { text: 'Can\'t reach Macaroonie: trying again', cls: 'bg-bad text-white', icon: WifiOff }
     : link.socket === 'open'

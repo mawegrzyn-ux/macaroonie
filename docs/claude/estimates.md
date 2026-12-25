@@ -651,9 +651,3 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 - Seven steps from 14:58Z to 00:07Z, about 9 hours by the clock, built up to three at a time by one session with helper agents while another session checked and merged. The five estimated beforehand came to 14.5 to 19 h; each took 3 h 14 to 4 h 12 from its start to its merge. Four came in inside their estimate or a few minutes over; step 13 went over by more than an hour.
 - The pages themselves took 37 to 65 minutes a step. The review with its fix round took 60 to 100, and the pull request 61 to 83: every one had at least two CI rounds, most of them because the merging session's own check found something.
 - **For the scale:** a redraw of an area's pages is an hour of building and two to three hours of checking. Plan the second CI round (20 to 26 minutes) in from the start, and count the small pull requests for live faults it turns up: five here (#714, #719, #725, #726, #728).
-
-### The live restaurant, the small prototype (25 Dec 2026)
-
-- Estimated 60 to 90 minutes before starting. **Built in 32 minutes** (00:08 to 00:40Z): drawing rules, the office page, three read-only routes, the kitchen's watch mode, tests, notes and a film of real orders for the owner. claude-opus-5-6 / xhigh, one session, no agents, no review round. No pull request yet, so no merge time.
-- Tests and browser runs took about 9 of the minutes, the model's own time about 22. Two compactions fell inside it.
-- **For the scale:** the drawing was the unknown and went quickest, because it is plain functions that can be drawn to a picture and looked at every few seconds. The full build's first step (plans stored, devices linked, a menu page) is ordinary office work with a migration: use the usual scale for it, not this one.

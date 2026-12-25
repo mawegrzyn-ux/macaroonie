@@ -66,16 +66,14 @@ const NO_CACHE = new Set(['/index.html', '/sw.js', '/registerSW.js', '/manifest.
  * design's live preview (?kiosk_preview=, Store tech > Kiosks) and the kitchen
  * test bench in look mode (?kitchen_test=...&look=1), the kitchen screen
  * designer's preview, with the screens the bench frames in look mode (they
- * carry look=1 too); and one kitchen screen of the live view to watch
- * (?kitchen_live=...&watch=1, the restaurant scene, docs/RESTAURANT_SCENE.md),
- * where no tap changes anything. The plain bench, the live view itself and every device's own page stay unframed.
+ * carry look=1 too). The plain bench and every device's own page stay unframed.
  * A parameter counts only with a value, as App.jsx reads it: an empty one
  * draws the device's own page, which must stay unframed.
  */
 function framedPreview(url) {
   const q = new URLSearchParams(String(url).split('?')[1] || '')
   const on = k => !!q.get(k)
-  return on('kiosk_preview') || (on('kitchen_test') && q.get('look') === '1') || (on('kitchen_live') && q.get('watch') === '1')
+  return on('kiosk_preview') || (on('kitchen_test') && q.get('look') === '1')
 }
 
 function fileFor(urlPath) {
