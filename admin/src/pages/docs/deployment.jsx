@@ -175,7 +175,12 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         <Mono>.github/workflows/ci.yml</Mono> runs on every pull request, every Sunday at 06:41 UTC on main, and by hand (Run workflow on
         GitHub), not again after each merge (since 25 Dec 2026: a run is over an hour of
         GitHub&apos;s machines, and a pull request&apos;s run already tests the change merged with
-        main):
+        main). A newer push to a pull request stops the run on the one before it
+        (<Mono>concurrency</Mono>, by the pull request&apos;s number). Job <Mono>scope</Mono> runs
+        first (<Mono>scripts/testing/what-changed.mjs</Mono>): when only notes changed
+        (<Mono>docs/</Mono>, <Mono>changes/</Mono>, Markdown at the top of the repo or in{' '}
+        <Mono>.claude/</Mono>), <Mono>database</Mono> and <Mono>builds</Mono> are skipped and{' '}
+        <Mono>api-tests</Mono> is one short job, the tests that read the notes. Otherwise:
         job <Mono>database</Mono> migrates an empty Postgres 16 (no pg_cron) from 001, runs the
         migrations a second time expecting "up to date", then starts the API against it with
         Redis and waits for <Mono>/api/health</Mono>; job <Mono>shared-tests</Mono> runs{' '}

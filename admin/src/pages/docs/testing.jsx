@@ -113,7 +113,10 @@ export function Section() {
         the others, counted as 8 seconds each, in name order. A new file needs nothing.{' '}
         <Mono>node scripts/testing/parts.mjs 2/4</Mono> prints a part&apos;s files;{' '}
         <Mono>parts.mjs times &lt;job logs&gt;</Mono> prints a new <Mono>slow</Mono> list from the
-        result lines in CI&apos;s logs.
+        result lines in CI&apos;s logs. <Mono>parts.mjs notes</Mono> prints the registry&apos;s{' '}
+        <Mono>parts.notes</Mono>, the API tests that read the repo&apos;s notes: all a pull request
+        that changes only notes runs of them. A new test that reads the notes is added there
+        (<Mono>scripts/testing/test/what-changed.test.mjs</Mono> fails until it is).
       </P>
       <P>
         How many tests a row stands for is <Mono>countOf()</Mono>, exported by the lister: a loop

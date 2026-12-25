@@ -42,13 +42,19 @@ than writing from memory. Check each claim about a review or a test against its 
 
 ## 3. Wait for CI
 
-CI is `.github/workflows/ci.yml`. It has 10 checks:
+CI is `.github/workflows/ci.yml`. It has 11 checks:
+- what the change touches, code or only notes (`scripts/testing/what-changed.mjs`; 20 seconds,
+  and the slow ones wait for it);
 - migrate an empty database and start the API;
 - the shared unit tests;
 - the area map;
 - the repo's rules (`scripts/check-rules.mjs`: migrations, added characters, model ids);
 - the API tests in 4 parts, plus the cross-tenant sweep;
 - the deploy's builds (the office, the kiosk designer demo, the till apps).
+
+**A change to notes only** (`docs/`, `changes/`, Markdown at the top or in `.claude/`) ends in about
+2 minutes: the migrations and the builds show as skipped, and one API job runs the tests that read
+the notes. Skipped is green here. Any other file, one line of it, runs everything.
 
 Path-filtered workflows add checks when the PR touches their paths:
 - `office-app.yml` for `office-app/**`;
@@ -59,16 +65,16 @@ Count them in. A merge that touches only `office-app/` or `android-app/` deploys
 (`deploy.yml` ignores those paths).
 
 A run takes about 12 to 16 minutes, and 60 to 80 minutes of GitHub's machines: push when a round
-is ready, not commit by commit. CI does not run again after the merge (weekly on `main` since 25
+is ready, not commit by commit. A push while CI runs stops that run and starts again on the new
+head (the old head's checks say cancelled). CI does not run again after the merge (weekly on `main` since 25
 Dec 2026), so this run is the change's only one. When `main` has moved in the same area since it
 ran, merge `main` in and let CI run again before merging.
 
 - **In a cloud session:** subscribe to the pull request's activity. CI results arrive as
   events, so end the turn and let them wake you. Never sleep-poll. For a one-off look, use the
   GitHub tool's check runs for the pull request.
-- **Locally, with `gh`:** `.claude/skills/macaroonie-pr-merge/scripts/wait-ci.sh <sha> [checks]`
-  waits for every check on that commit. Pass the total with the path-filtered ones; the
-  default is 10. It exits 0 when all are green, 1 on the first failure, and 3 when `gh` itself
+- **Locally, with `gh`:** `.claude/skills/macaroonie-pr-merge/scripts/wait-ci.sh <sha>`
+  waits until every workflow run on that commit has ended, however many checks they have. It exits 0 when all are green, 1 on the first failure, and 3 when `gh` itself
   fails. Run it in the background.
 
 **When a check fails:**
