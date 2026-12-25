@@ -54,12 +54,15 @@ export default function GloriaMapping({ venueId, canManage }) {
   const open = all.filter(t => t.state === 'unmapped')
   const sure = open.filter(t => t.suggestion?.sure)
   const venues = data.venues.filter(v => !venueId || v.venue_id === venueId)
+  // A venue whose orders wait for the answer comes first; the rest are under the names.
+  const asking = venues.filter(v => v.linked && v.takes === 'ask')
+  const rungUp = v => <RungUp key={v.venue_id} v={v} canManage={canManage} onDone={done} />
   const target = r => (r.action !== 'map' ? '' : [r.target_combo_id || r.target_item_id, ...r.target_option_ids].filter(Boolean).map(id => names.get(id) || 'something no longer on the menu').join(' with '))
   const rows = kind => (show === 'open' ? open : all).filter(t => t.what === kind)
 
   return (
     <div className="space-y-4" data-testid="gloria-mapping">
-      {venues.filter(v => v.linked).map(v => <RungUp key={v.venue_id} v={v} canManage={canManage} onDone={done} />)}
+      {asking.map(rungUp)}
 
       <Section title="What GloriaFood sells" testid="gloria-things" bodyClass="p-0"
         hint={'Names from the orders of the last ' + data.days + ' days. One that isn\'t mapped takes nothing off stock.'}
@@ -97,6 +100,7 @@ export default function GloriaMapping({ venueId, canManage }) {
           </div>
         ))}
       </Section>
+      {venues.filter(v => v.linked && !asking.includes(v)).map(rungUp)}
       {editing && <Edit t={editing} data={data} venueId={venueId} names={names} onClose={() => setEditing(null)} onDone={() => { done(); setEditing(null) }} />}
     </div>
   )
@@ -117,7 +121,7 @@ function RungUp({ v, canManage, onDone }) {
         {v.takes === 'ask' && <Note>This venue has another till connected. Until you answer, its GloriaFood orders take nothing off stock.</Note>}
         {saved == null && v.takes === 'yes' && <p className="text-sm text-muted-foreground">Nobody has said, so they are taken to be on GloriaFood only.</p>}
         <Segmented label="Rung up on a till too" value={said} disabled={!canManage || save.isPending} options={RUNG} onChange={x => { save.reset(); setSaid(x) }} />
-        {canManage && <SaveRow dirty={said !== saved} mutation={save} onSave={() => save.mutate()} label="Save the answer" />}
+        {canManage && (said !== saved || save.isPending || save.isSuccess) && <SaveRow dirty={said !== saved} mutation={save} onSave={() => save.mutate()} label="Save the answer" />}
       </div>
     </Section>
   )
