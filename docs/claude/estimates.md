@@ -675,4 +675,4 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| One tenant filled, copied and put back for each trial, with the copy's own test | 20 min build, 20 merge | 14 min (12:47:08 to 13:01) | | | 14 files, no migration | claude-opus-5-6 / xhigh | | The five files took 5 min here where one of them took 11 before |
+| One tenant filled, copied and put back for each trial, with the copy's own test | 20 min build, 20 merge | 14 min (12:47:08 to 13:01) | 20 min (PR #742 opened 13:02:11, CI green 13:21:34, merged 13:21:57) | **35 min** | 14 files, no migration | claude-opus-5-6 / xhigh | 1 CI round | On GitHub the evaluation files went from 960 to 215 seconds, all the API tests from 59 to 48 minutes. Deploy 2 min 30 s, read to its end. The five files took 5 min here where one of them took 11 before |
