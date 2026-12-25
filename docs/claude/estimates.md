@@ -712,4 +712,4 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| Practice groups, a store for each device in one browser, and a till, kiosk or kitchen screen switched on, linked and used in the picture (`docs/RESTAURANT_SCENE.md` 8, a in part, b, c) | none made before starting | BUILD | | | SIZE | claude-opus-5-6 / not shown by the session | no spec round, no review round | Steps a to c in one branch: none is of use without the others |
+| Practice groups, a store for each device in one browser, and a till, kiosk or kitchen screen switched on, linked and used in the picture (`docs/RESTAURANT_SCENE.md` 8, a in part, b, c) | none made before starting | 30 min (22:40 to 23:10) | | | 62 files, migration 414 | claude-opus-5-6 / not shown by the session | no spec round, no review round | Steps a to c in one branch: none is of use without the others |
