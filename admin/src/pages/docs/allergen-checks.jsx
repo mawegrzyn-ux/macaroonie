@@ -190,7 +190,9 @@ export function Section() {
         <Mono>api/src/ai/tools/recipes.js</Mono>): <Mono>allergen_check</Mono> (read, Recipes view) and{' '}
         <Mono>read_product_allergens</Mono> (consequential, the card pins the reading; <Mono>modules: [&apos;purchasing_setup&apos;]</Mono>, so
         the connector, the supplier price record and <Mono>what_can_i_do</Mono> offer it on Supplier orders setup manage, what its run
-        checks; its link is <Mono>/inventory?q=</Mono> the item&apos;s name, which the Items and prices page searches). In the tab,{' '}
+        checks; its link is <Mono>/inventory?q=</Mono> the item&apos;s name, which the Items and prices page searches). <Mono>accept_allergen_check</Mono> (wave 10,{' '}
+        <Mono>tools/costingChanges.js</Mono>; destructive with a typed word, <Mono>chatOnly</Mono>) sends <Mono>POST /dishes/:id/accept</Mono> with the named
+        allergens and the check&apos;s fingerprint; it can&apos;t run without its card. In the tab,{' '}
         <Mono>CheckDetail</Mono> is keyed by the check&apos;s fingerprint, so what is ticked starts again when the check changes.
         Reports: subject{' '}
         <Mono>recipes.allergen_checks</Mono>, the allergen fields on <Mono>purchasing.prices</Mono>, starters{' '}

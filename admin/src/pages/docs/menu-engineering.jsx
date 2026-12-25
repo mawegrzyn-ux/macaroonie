@@ -81,7 +81,8 @@ export function Section() {
         that menu, starting from the saved one (<Mono>GET /api/cost-scenarios/:id</Mono>, rule 13): its changes become
         the new ones, its venue, stream, order type, days and notes stay unless given, and the card lists what else
         changes. A section with no costed unit has <Mono>average_gp_per_unit</Mono> &quot;not costed&quot;, never
-        £0.00. Activity words in <Mono>shared/pepperActions.js</Mono>, registry object{' '}
+        £0.00. <Mono>push_scenario_prices</Mono> (consequential, wave 10, <Mono>tools/costingChanges.js</Mono>; Costing and Menus manage) shows the
+        push preview&apos;s price list and pushes with its <Mono>stamp</Mono>, into the draft only. Activity words in <Mono>shared/pepperActions.js</Mono>, registry object{' '}
         <Mono>recipes.scenarios</Mono>; engineering is a figure (<Mono>notObjects</Mono>).
       </P>
       <H3>Reports</H3>

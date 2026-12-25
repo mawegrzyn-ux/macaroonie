@@ -625,7 +625,8 @@ cost, GP, plate cost, shrinkage, wastage, stocktake) and re-run the smart builde
   when a period is closed over the venue's band or with flagged items; `waste_logged` when waste is logged.
   A cost or a share of sales is left out of a notice for people who can't see it and never goes into an
   H&S action; a rule on costs needs Costing view to make.*
-- An evaluation file for purchasing and stock (there is none today).
+- An evaluation file for purchasing and stock (there is none today). *Built in wave 10 (25 Dec 2026): `api/eval/tasks/stock.mjs`, `purchasing.mjs`, `catalogue.mjs`, `costing.mjs`.*
+- *Wave 10 (25 Dec 2026): `stock_counts`, `approve_count`, `adjust_stock`, `change_storage_areas`, `close_stock_period`; `mark_cost_alerts_seen`, `push_scenario_prices`, `accept_allergen_check` (a typed sign-off, in the staff chat only); `supplier_returns`, `send_return`, `record_credit_note`; `fill_suggested_order`. Each card is held to what it showed.*
 
 ### 10.5 Copying a venue
 

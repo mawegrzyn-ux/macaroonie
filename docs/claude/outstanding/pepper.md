@@ -390,4 +390,5 @@ Built: cooking checks, a checklist, the cash-up, the wages, sold out and the rot
 - **new_location_plan** grades the draft only: the planner's questions, its answers (answer_location_questions) and create_location aren't covered.
 - **Tips and pay**: one tip add for a past fixture week and one pay bonus this week; moving points, deductions and advances, and set_tip_pot_amounts, have no task.
 - **Not here**: open_form with values (Pepper session B) and the stock, purchasing and costing tools (inventory.pepper-evals).
-
+**548. Pepper: the evaluation tasks for stock, orders and costing haven't been run on the live model** *(inventory.pepper-evals, 25 Dec 2026)*
+- 60 tasks (`api/eval/tasks/stock.mjs`, `costing.mjs`, `purchasing.mjs`, `catalogue.mjs`) pass on their reference calls against the stand-in. The run with the real model is the owner's (`npm run eval -- --live --only=...`), with item 641's.

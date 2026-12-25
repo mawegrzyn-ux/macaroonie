@@ -76,6 +76,10 @@ export function Section() {
         they are. Changes made before recipe history started weren&apos;t kept: before a recipe&apos;s first kept
         version (dated at its last change before then) it is taken as that version, and Pepper says so.
       </P>
+      <P>
+        Tell Pepper &quot;I&apos;ve looked at the cost alerts for Soho, mark them seen&quot; (or one dish&apos;s) and its card lists
+        each one before you confirm. That is for everyone, and can&apos;t be taken back. Snoozed alerts are left alone. Costing manage.
+      </P>
       <H3>Which prices the alerts follow</H3>
       <P>
         On Menu margins, <strong>Cost targets</strong> has <strong>Price alerts</strong>. <strong>The list prices each venue

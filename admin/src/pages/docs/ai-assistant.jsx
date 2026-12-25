@@ -241,7 +241,11 @@ export function Section() {
           ['cancel_purchase_order', 'approve manage', 'POST /pos/:id/cancel', 'Warns to tell the supplier when already sent'],
           ['book_in_without_order', 'purchasing or approve manage', 'POST /venues/:id/deliveries', 'A delivery with no order, where the settings let the person (each supplier\'s no_order from GET /venues/:id/suppliers?all=1): items by name or code on the supplier\'s packs, else came_as; a price only from someone who sees them; warns when the supplier has orders still to come.'],
           ['receive_delivery', 'purchasing or approve manage', 'POST /pos/:id/receive', 'Lines not named arrived as ordered (or keep what an earlier booking-in recorded); chilled/frozen temperature asked for when such goods arrived; writes fs_delivery_checks'],
-          ['start_return', 'purchasing use, or approve manage (needs: use; inventory phase 9b)', 'GET /pos/:id/returns, POST /pos/:id/returns', 'Consequential. The delivery by po (findPo()) or supplier (their latest received at the venue, GET /pos?status=received&limit=1); lines by supplier code or item name among the lines with something left (pickPoLine()), packs default to all left; no lines: the lines the route prefills (damaged as damaged, substituted as wrong_item), else 422; returnLinesProblem() before the card; with_delivery sends returned_at = the delivery\'s received_at. The card shows the credit expected only with prices (show_prices); the result has the return\'s label and page /purchasing?tab=returns, no ids. Sending and the credit note stay on the page'],
+          ['start_return', 'purchasing use, or approve manage (needs: use; inventory phase 9b)', 'GET /pos/:id/returns, POST /pos/:id/returns', 'Consequential. The delivery by po (findPo()) or supplier (their latest received at the venue, GET /pos?status=received&limit=1); lines by supplier code or item name among the lines with something left (pickPoLine()), packs default to all left; no lines: the lines the route prefills (damaged as damaged, substituted as wrong_item), else 422; returnLinesProblem() before the card; with_delivery sends returned_at = the delivery\'s received_at. The card shows the credit expected only with prices (show_prices); the result has the return\'s label and page /purchasing?tab=returns, no ids'],
+          ['supplier_returns (tools/purchasingReturns.js)', 'any purchasing module, view', 'GET /returns', 'Reads returns (kind return only; credit requests for invoices are counted, not listed), by status, owed or overdue; money only with show_prices'],
+          ['send_return', 'approve manage', 'POST /returns/:id/send | mark-sent', 'By number, or a supplier\'s only one waiting. how email sends, the other RETURN_SENT_VIA ways only mark it'],
+          ['record_credit_note', 'approve manage; the amount needs supplier prices', 'POST /returns/:id/credit', 'A credited return is changed only by its number; the date and amount not said are kept'],
+          ['fill_suggested_order', 'purchasing use or approve manage, and stock view', 'POST /orders/:id/suggest (dry_run for the card), PUT /orders/:id/lines with shown', 'The order form\'s Suggest on a draft: kept in supply_order_suggestions on Confirm only, then its quantities put on the lines at the prices suggested'],
         ]}
       />
       <P>
@@ -1109,7 +1113,8 @@ export function Section() {
         <Mono>--only=</Mono>, <Mono>--trials=</Mono>, <Mono>--out=</Mono>) and writes a JSON result to{' '}
         <Mono>api/eval/results/</Mono>. <Mono>api/test/pepper-eval.test.mjs</Mono> proves the harness with the stand-in
         model: every task passes on its reference calls, no change task passes before its message, a wrong value and a
-        made-up reading fail. How to add a task and what a run costs: <Mono>api/eval/README.md</Mono>.
+        made-up reading fail; <Mono>pepper-eval-stock</Mono>, <Mono>-costing</Mono>, <Mono>-purchasing</Mono> and <Mono>-catalogue</Mono> run
+        those areas&apos; tasks (<Mono>test/support/evalScript.mjs</Mono>), and a task may attach files (<Mono>attach</Mono>). How to add a task and what a run costs: <Mono>api/eval/README.md</Mono>.
       </P>
       <P>
         Since 23 Dec 2026 the set has 50 tasks. The ten added: a report saved and one emailed on a schedule

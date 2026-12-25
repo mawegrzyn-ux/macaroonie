@@ -124,10 +124,13 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **One credit note, one return**: a supplier's credit note for several returns is recorded on each by hand, and a statement of account isn't read.
 - **Chasing is by a person**, one venue at a time, at most once in 12 hours; nothing chases by itself, and a supplier with no email is phoned.
 - **The retry** gives up after four tries (about five hours); after that Today still says the return isn't sent.
-- **Pepper** can't ask for an invoice's credit, record a credit note or chase one (no tools yet).
+- **Pepper** can't ask for an invoice's credit, record a credit note or chase one (no tools yet). Since 25 Dec 2026 (wave 10, inventory.pepper-returns-credits) it lists returns, sends them and records a return's credit note; an invoice's credit and chasing are still the page's.
 
 **544. Cash-up: what splitting receipts and reading card statements (wave 9) left for later** *(inventory.receipt-split, no migration)*
 - **Tested against a stand-in Claude only**: read a few real receipts with two kinds of thing on them, and a real statement, and compare every amount.
 - **An expense saved already** can't be split; a split is offered while adding one. A statement row's words and amount can't be changed before saving, only its category and date.
 - **Statement rows are saved as paid by card with no VAT**: the statement doesn't say it, the receipt does.
 - **Pepper** has no tool in the chat for either.
+**547. Purchasing: what Pepper for returns and Suggest (wave 10) left for later** *(inventory.pepper-returns-credits, inventory.pepper-suggest, no migration)*
+- **On the page only**: refusing and cancelling a return, credit requests for an invoice, chasing credits, and reading a credit note from its photo (Pepper takes the number, date and amount the person says).
+- **`fill_suggested_order` works for one supplier at a time**, and refuses at Confirm when a sale or a count since moved an amount it showed.
