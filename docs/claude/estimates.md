@@ -689,8 +689,6 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 |---|---|---|---|---|---|---|---|---|
 | The pixel art replaced by a 3D room: every kind of thing on a plan, people who walk, the real screens on the walls, turning and coming closer | 60 to 90 min build, 25 merge | 22 min (20:41 to 21:03) | | | 26 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The trial picture (about 5 min, before this) had settled the look, so most of it was moved over. Browser checks were the longest part: a headless browser draws 3D at about 3 frames a second |
 
-| A venue's floor plan in Macaroonie, each device linked to its place, the page's menu link | 45 to 60 min build, 25 merge | 27 min (14:19 to 14:46) | | | 26 files, migration 412 | claude-opus-5-6 / not shown by the session | no spec round, no review round | About 5 min went on the browser check itself: Vite 5 needs `allowedHosts` in its config, and the kit's double tap guard dropped a Save sent within 0.4 s of the last |
-
 ### CI stops overtaken runs and skips the slow jobs for notes (25 Dec 2026)
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
