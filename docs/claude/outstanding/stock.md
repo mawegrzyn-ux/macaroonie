@@ -142,3 +142,4 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **`adjust_stock` is dated at Confirm** and takes no day of its own (the page takes one up to 14 days back). Its figure isn't checked against the person's words, as a reason is often said in a second message; the card shows it.
 - **`change_storage_areas` saves in several calls**: one that fails half way says what was saved before it.
 - **A count's stamp has what was expected in it**: when a day's sales are worked out again between the card and Confirm, the card refuses and has to be asked for again. The page approves whatever is there.
+- **A period's days in words are UTC** (`periodWords()`, before this wave): a full count after midnight in summer shows the day before on the Variance tab and in `variance_summary`; the close card uses the venue's clock.

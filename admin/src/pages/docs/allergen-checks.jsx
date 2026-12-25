@@ -192,7 +192,7 @@ export function Section() {
         the connector, the supplier price record and <Mono>what_can_i_do</Mono> offer it on Supplier orders setup manage, what its run
         checks; its link is <Mono>/inventory?q=</Mono> the item&apos;s name, which the Items and prices page searches). <Mono>accept_allergen_check</Mono> (wave 10,{' '}
         <Mono>tools/costingChanges.js</Mono>; destructive with a typed word, <Mono>chatOnly</Mono>) sends <Mono>POST /dishes/:id/accept</Mono> with the named
-        allergens and the check&apos;s fingerprint; it can&apos;t run without its card. In the tab,{' '}
+        allergens and the check&apos;s fingerprint; it can&apos;t run without its card. Accepting over a dismissed check is 409 <Mono>dismissed</Mono>: it is opened again first. In the tab,{' '}
         <Mono>CheckDetail</Mono> is keyed by the check&apos;s fingerprint, so what is ticked starts again when the check changes.
         Reports: subject{' '}
         <Mono>recipes.allergen_checks</Mono>, the allergen fields on <Mono>purchasing.prices</Mono>, starters{' '}

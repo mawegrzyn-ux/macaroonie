@@ -245,7 +245,7 @@ export function Section() {
           ['supplier_returns (tools/purchasingReturns.js)', 'any purchasing module, view', 'GET /returns', 'Reads returns (kind return only; credit requests for invoices are counted, not listed), by status, owed or overdue; money only with show_prices'],
           ['send_return', 'approve manage', 'POST /returns/:id/send | mark-sent', 'By number, or a supplier\'s only one waiting. how email sends, the other RETURN_SENT_VIA ways only mark it'],
           ['record_credit_note', 'approve manage; the amount needs supplier prices', 'POST /returns/:id/credit', 'A credited return is changed only by its number; the date and amount not said are kept'],
-          ['fill_suggested_order', 'purchasing use or approve manage, and stock view', 'POST /orders/:id/suggest (dry_run for the card), PUT /orders/:id/lines with shown', 'The order form\'s Suggest on a draft: kept in supply_order_suggestions on Confirm only, then its quantities put on the lines at the prices suggested'],
+          ['fill_suggested_order', 'purchasing use or approve manage, and stock view', 'POST /orders/:id/suggest (dry_run for the card, then its stamp), PUT /orders/:id/lines with shown', 'The order form\'s Suggest on a draft: kept in supply_order_suggestions on Confirm only, then its quantities put on the lines at the prices suggested'],
         ]}
       />
       <P>

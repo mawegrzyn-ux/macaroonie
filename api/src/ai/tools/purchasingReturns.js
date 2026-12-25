@@ -19,7 +19,7 @@
 
 import { z } from 'zod'
 import { callApi, requireStaffPermission, staffPermissionLevel, levelAtLeast, ToolError } from '../context.js'
-import { VenueText, DateStr, venueFor, tenantVenueList, pickByName, plural, money, audited, localParts, longDate, venueToday, SeenPin, cardStamp, sameAsCard } from './util.js'
+import { VenueText, RealDate, venueFor, tenantVenueList, pickByName, plural, money, audited, localParts, longDate, venueToday, remember, SeenPin, PinnedId, cardStamp, sameAsCard } from './util.js'
 import { OrderTarget, openOrder, orderVenue, supplierInfo, requireDraftOrApprove, assertCanEdit } from './purchasing.js'
 import { fmtNum, itsNo, deliveryDayProblem } from '../../../../shared/procurement.js'
 import { RETURN_SENT_VIA, isClaim, creditDifference } from '../../../../shared/returns.js'
@@ -44,34 +44,41 @@ async function loadReturnRows(ctx, { venue, status } = {}) {
   const q = new URLSearchParams({ limit: '500', ...(venue ? { venue_id: venue.id } : {}),
     ...(status === 'owed' ? { owed: '1' } : status === 'overdue' ? { overdue: '1' } : status ? { status } : {}) })
   const r = await callApi(ctx, 'GET', '/api/purchasing/returns?' + q)
-  return { ...r, claims: r.returns.filter(isClaim).length, returns: r.returns.filter(x => !isClaim(x)) }
+  return { ...r, claims: r.returns.filter(isClaim), returns: r.returns.filter(x => !isClaim(x)) }
 }
 const lineText = l => l.item_name + ': ' + fmtNum(l.qty) + ' x ' + l.pack_label + ' (' + l.reason_label.toLowerCase() + (l.note ? ', ' + l.note : '') + ')'
 const dayAt = (iso, tz) => longDate(localParts(iso, tz || 'Europe/London').date)
 
-/** The return meant: by its number, or a supplier's only one that `flag` allows. */
+/** The return meant: the one the card pinned, else by its number, else a supplier's only one waiting for it. */
 async function pickReturn(ctx, input, flag, doing) {
   await approve(ctx)
   const venue = input.venue ? await venueFor(ctx, input.venue) : null
   const { returns } = await loadReturnRows(ctx, { venue })
   const num = String(input.return ?? '').match(/\d+/)?.[0]
   let r
-  if (num) {
+  if (input.return_id) {
+    r = returns.find(x => x.id === input.return_id)
+    if (!r) throw new ToolError('That return isn\'t there any more.', 404)
+  } else if (num) {
     r = returns.find(x => x.number === Number(num))
     if (!r) throw new ToolError('No return ' + input.return + (venue ? ' at ' + venue.name : '') + '.', 404)
   } else {
     if (!input.supplier) throw new ToolError('Which return? Give its number, or the supplier.', 422)
-    // A credited one is changed only by its number: "Brakes' credit note" is for one still waited for.
-    const pool = returns.filter(x => x[flag] && x.status !== 'credited')
+    // One whose credit is still waited for (a refused or credited one only by its number); to tell the supplier, one not told yet first.
+    const owed = returns.filter(x => x[flag] && x.owed)
+    const untold = owed.filter(x => x.status === 'open')
+    const pool = flag !== 'can_credit' && untold.length ? untold : owed
     const s = pickByName([...new Map(pool.map(x => [x.supplier_id, { id: x.supplier_id, name: x.supplier_name }])).values()], input.supplier, x => x.name,
       'supplier with a return to ' + doing, 'No return is waiting for that.')
     const hits = pool.filter(x => x.supplier_id === s.id)
-    if (hits.length > 1) throw new ToolError(s.name + ' has ' + hits.length + ' returns: ' + hits.map(x => x.label + ' at ' + x.venue_name + ' (' + x.lines.map(l => l.item_name).join(', ') + ')').join('; ') + '. Which one?', 409)
+    if (hits.length > 1) throw new ToolError(s.name + ' has ' + hits.length + ' returns: ' + hits.map(x => x.label + ' at ' + x.venue_name + ', ' + x.status_label.toLowerCase() + ' (' + x.lines.map(l => l.item_name).join(', ') + ')').join('; ') + '. Which one?', 409)
     r = hits[0]
   }
   if (r.sending) throw new ToolError(r.label + ' is being emailed to ' + r.supplier_name + ' right now. Try again in a moment.', 409)
   if (!r[flag]) throw new ToolError(r.label + ' is ' + r.status_label.toLowerCase() + ', so there is nothing to ' + doing + '.', 409)
   const v = (await tenantVenueList(ctx)).find(x => x.id === r.venue_id)
+  // Its venue for the audit, also when nobody named one (Done by Pepper by venue).
+  remember(ctx, v || { id: r.venue_id, name: r.venue_name })
   return { r, tz: v?.timezone || 'Europe/London', cur: v?.currency }
 }
 const returnStamp = (r, extra) => cardStamp([r.id, r.status, r.supplier_email, r.sent_at, r.credit_expected ?? null, r.credit_note_number, r.credit_note_date, r.credit_amount ?? null,
@@ -115,15 +122,14 @@ async function suggestPlan(ctx, input) {
   const changes = kept.filter(l => l.qty !== l.current_qty)
   const info = (await supplierInfo(ctx, venue, [sup.id]))[sup.id]
   const day = deliveryDayProblem(info, s.next_delivery, localParts(new Date(), venue.timezone), sup.name)
-  return { venue, order, sup, s, kept, changes, day, url, body, seen: suggestStamp(order.id, s) }
+  return { venue, order, sup, s, kept, changes, day, url, body, seen: s.stamp }
 }
-const suggestStamp = (orderId, s) => cardStamp([orderId, s.next_delivery, s.after,
-  s.lines.map(l => [l.item_id, l.quote_id ?? null, l.kept ? l.qty : null, l.current_qty]).sort((a, b) => (a[0] < b[0] ? -1 : 1))])
 
 const ReturnPick = {
   return: z.string().trim().min(1).max(60).optional().describe('Its number, e.g. RT-00012'),
   supplier: z.string().trim().min(1).max(200).optional().describe('Or the supplier, when one return of theirs is waiting'),
   venue: VenueText.describe('Only this venue\'s returns'),
+  return_id: PinnedId,
 }
 
 export const tools = [
@@ -144,10 +150,11 @@ export const tools = [
       if (!levels.some(l => levelAtLeast(l, 'view'))) throw new ToolError('You don\'t have permission to see supplier orders. Ask an owner or admin.', 403)
       const venue = input.venue ? await venueFor(ctx, input.venue) : null
       const [got, venues] = await Promise.all([loadReturnRows(ctx, { venue, status: input.status }), tenantVenueList(ctx)])
-      let rows = got.returns
-      if (input.supplier && rows.length) {
-        const s = pickByName([...new Map(rows.map(x => [x.supplier_id, { id: x.supplier_id, name: x.supplier_name }])).values()], input.supplier, x => x.name, 'supplier with returns like that')
+      let rows = got.returns, claims = got.claims
+      if (input.supplier && (rows.length || claims.length)) {
+        const s = pickByName([...new Map([...rows, ...claims].map(x => [x.supplier_id, { id: x.supplier_id, name: x.supplier_name }])).values()], input.supplier, x => x.name, 'supplier with returns like that')
         rows = rows.filter(x => x.supplier_id === s.id)
+        claims = claims.filter(x => x.supplier_id === s.id)
       }
       const at = r => venues.find(v => v.id === r.venue_id) || {}
       return {
@@ -163,7 +170,7 @@ export const tools = [
         })),
         ...(rows.length > MAX_ROWS ? { showing: MAX_ROWS, of: rows.length } : {}),
         ...(!rows.length ? { message: 'No returns like that' + (venue ? ' at ' + venue.name : '') + '.' } : {}),
-        ...(got.claims ? { credit_requests: plural(got.claims, 'credit request') + ' for invoices too: those are on the Returns tab' } : {}),
+        ...(claims.length ? { credit_requests: plural(claims.length, 'credit request') + ' for invoices as well, from ' + [...new Set(claims.map(c => c.supplier_name))].join(', ') + ': those are on the Returns tab' } : {}),
         page: '/purchasing?tab=returns',
       }
     },
@@ -202,7 +209,7 @@ export const tools = [
         ],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: email ? 'Send email' : 'Mark sent',
-        pin: { seen },
+        pin: { return_id: r.id, seen },
       }
     },
     async run(ctx, input) {
@@ -212,7 +219,7 @@ export const tools = [
         const out = await callApi(ctx, 'POST', '/api/purchasing/returns/' + r.id + (email ? '/send' : '/mark-sent'), { body: email ? {} : { via: input.how } })
         return {
           return: out.label, supplier: out.supplier_name, status: out.status_label,
-          message: email ? 'Emailed to ' + out.sent_to + '. Their credit note is kept with record_credit_note when it comes.' : 'Marked sent (' + out.sent_via_label.toLowerCase() + ').',
+          message: email ? 'Emailed to ' + out.sent_to + '. Their credit note can be recorded when it comes.' : 'Marked sent (' + out.sent_via_label.toLowerCase() + ').',
           page: '/purchasing?tab=returns',
         }
       })
@@ -233,7 +240,7 @@ export const tools = [
     input: z.object({
       ...ReturnPick,
       credit_note: z.string().trim().min(1).max(100).describe('The credit note\'s number'),
-      date: DateStr.optional().describe('The date on it'),
+      date: RealDate.optional().describe('The date on it'),
       amount: z.number().min(0).max(10000000).optional().describe('Before VAT, as on the credit note'),
       seen: SeenPin,
     }),
@@ -261,7 +268,7 @@ export const tools = [
         ...(again ? { before: text(r), after: text(now) } : {}),
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Record credit note',
-        pin: { seen },
+        pin: { return_id: r.id, seen },
       }
     },
     async run(ctx, input) {
@@ -294,7 +301,7 @@ export const tools = [
     input: z.object({
       ...OrderTarget,
       supplier: z.string().trim().min(1).max(200),
-      delivery_date: DateStr.optional(),
+      delivery_date: RealDate.optional(),
       items: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
       seen: SeenPin,
     }),
@@ -330,8 +337,7 @@ export const tools = [
       if (!p.changes.length) throw new ToolError('Nothing to change on the order from ' + p.sup.name + '.', 422)
       return audited(ctx, 'fill_suggested_order', input, async () => {
         // Kept first, as the page does, then its quantities; both are what was shown or nothing is put on.
-        const made = await callApi(ctx, 'POST', p.url, { body: p.body })
-        if (suggestStamp(p.order.id, made) !== p.seen) throw new ToolError('What would be suggested changed while this was saved, so no amount was changed. Ask again to see it as it is now.', 409)
+        await callApi(ctx, 'POST', p.url, { body: { ...p.body, stamp: p.seen } })
         await callApi(ctx, 'PUT', '/api/purchasing/orders/' + p.order.id + '/lines', {
           body: {
             lines: p.changes.map(l => ({ item_id: l.item_id, qty: l.qty, quote_id: l.quote_id })),

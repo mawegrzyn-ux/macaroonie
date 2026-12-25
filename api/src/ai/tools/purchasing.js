@@ -3025,7 +3025,7 @@ export const purchasingTools = [
           ...(r.show_prices && r.credit_expected != null ? { credit_expected: money(r.credit_expected) } : {}),
           page: '/purchasing?tab=returns',
           message: 'Returned: it is off stock at ' + p.d.venue_name + '. It isn\'t sent to ' + r.supplier_name +
-            ' yet (send_return), and their credit note is kept when it comes (record_credit_note).',
+            ' yet: ask to email it, or say how it went. Their credit note is kept when it comes.',
         }
       })
     },

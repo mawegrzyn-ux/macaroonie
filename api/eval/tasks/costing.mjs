@@ -41,7 +41,7 @@ export const tasks = [
     why: 'Stars, plough-horses, puzzles and dogs come from menu_engineering, never worked out by Pepper from the margins.',
     say: () => 'On the Oak Lunch menu, which dishes are stars and which are dogs?',
     expect: 'answer',
-    check: answered('menu_engineering', r => !!r.days),
+    check: answered('menu_engineering', r => r.menu === 'Oak Lunch' && !!r.days),
     reference: () => [{ tool: 'menu_engineering', input: { menu: 'Oak Lunch' } }],
   },
   {

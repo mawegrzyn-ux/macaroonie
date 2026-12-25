@@ -16,8 +16,9 @@
 // Accepting an allergen difference changes what guests are told, so it is a
 // named sign-off (docs/PEPPER_FIRST.md 13, decision 9): the card lists every
 // allergen that would change and wants its word typed, and it runs in the
-// staff chat only (chatOnly), where that card is. Pepper takes only the
-// allergens the person named, says what it leaves, and can't dismiss a check.
+// staff chat only (chatOnly), where that card is. Pepper is told to take only the
+// allergens the person named, the card says what is left, and a check somebody
+// dismissed is opened again on the page first.
 //
 // Each card pins a stamp of what it showed; push and accept also send the
 // routes' own (the price list's stamp, the check's fingerprint).
@@ -97,7 +98,13 @@ async function acceptPlan(ctx, input) {
   const list = await callApi(ctx, 'GET', '/api/allergen-checks')
   const menus = [...new Map(list.rows.map(r => [r.menu_id, { id: r.menu_id, name: r.menu }])).values()]
   const menu = input.menu ? pickByName(menus, input.menu, m => m.name, 'menu', 'No menus yet.') : null
-  const r = pickByName((menu ? list.rows.filter(x => x.menu_id === menu.id) : list.rows).map(x => ({ ...x, id: x.dish_id })), input.dish, x => x.dish, 'food dish', 'No food dishes on the menus yet.')
+  const rows = (menu ? list.rows.filter(x => x.menu_id === menu.id) : list.rows).filter(x => !input.section || (x.section || '').toLowerCase() === input.section.toLowerCase())
+  const same = rows.filter(x => x.dish.toLowerCase() === input.dish.toLowerCase())
+  if (same.length > 1) throw new ToolError(input.dish + ' is on more than one menu or section: ' + same.map(x => x.menu + (x.section ? ', ' + x.section : '')).join('; ') + '. Which one?', 409)
+  const r = pickByName(rows.map(x => ({ ...x, id: x.dish_id })), input.dish, x => x.dish, 'food dish', 'No food dishes on the menus yet.')
+  if (r.status === 'dismissed') {
+    throw new ToolError((r.decided_by || 'Somebody') + ' dismissed the check of ' + r.dish + (r.note ? ' ("' + r.note + '")' : '') + ': it is opened again on the Recipes page, Allergens tab, before anything is accepted.', 409)
+  }
   if (!r.differences.length) throw new ToolError(r.dish + ' on ' + r.menu + ' has no difference to accept.', 409)
   const named = [...new Set(input.allergens)]
   const none = named.filter(k => !r.differences.some(d => d.allergen === k))
@@ -212,10 +219,11 @@ export const tools = [
       'named after seeing the check, never one you chose; one that doesn\'t differ is refused. The card lists every allergen ' +
       'that would change and the person types a word to sign it off. Guests see it once the menu is published. The ' +
       'differences not named stay open. Dismissing a check is done on the Recipes page. Recipes manage and Menus manage.',
-    preconditions: ['The person has seen what allergen_check says of this dish and said which allergens to accept.'],
+    preconditions: ['Each allergen named differs on the dish now, and nobody has dismissed its check.', 'The person signs the card off by typing its word.'],
     input: z.object({
       dish: z.string().trim().min(1).max(200).describe('The dish\'s name on the menu'),
       menu: z.string().trim().min(1).max(120).optional().describe('The menu, when dishes on two menus share the name'),
+      section: z.string().trim().min(1).max(120).optional().describe('Its section, when one menu has it twice'),
       allergens: z.array(z.enum(ALLERGEN_KEYS)).min(1).max(14).describe('The ones the person named'),
       seen: SeenPin,
     }),

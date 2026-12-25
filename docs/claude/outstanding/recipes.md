@@ -150,3 +150,4 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **On the page only**: dismissing or reopening an allergen check, everything about calorie checks, Undo of a push, deleting a scenario, a snooze or a note on a cost alert, and publishing the allergens.
 - **`accept_allergen_check` is told to take only the allergens the person named; nothing checks it against their words.** What holds is the card (every change on it), its typed word, and that it runs in the staff chat only.
 - **A card with more than 40 prices or alerts** lists 40 and says how many more; the stamp covers them all.
+- **The staff connector lists `push_scenario_prices` with Costing manage alone** (`toolAllowed()` takes any one module); it refuses without Menus manage.

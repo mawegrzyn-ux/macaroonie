@@ -42,7 +42,7 @@
 //                   forecast use to the delivery after next plus the buffer,
 //                   less on hand and on order, in packs, with the working
 //                   (GET /api/stock/venues/:id/suggested-order)          read
-// Ordering itself stays with the order tools (update_order, place_order) once the person agrees.
+// Putting it on an order is fill_suggested_order (tools/purchasingReturns.js), once the person agrees.
 //
 // The model is given names, never ids (rule 19): items and areas are picked
 // by name, code or barcode, and nothing it returns carries an id.
@@ -188,7 +188,7 @@ export const promptNotes = [
     'weather and bank holidays are in that already) plus waste, transfers out and the ' +
     'group\'s buffer, less what is on hand and on its way in time, in whole packs up to the minimum; an item sales never used is ' +
     'filled up to its par. Give its figures and its why as it says them, never work a quantity out yourself. It orders ' +
-    'nothing: when the person wants it, fill the order with update_order using those quantities, and let them check and place it.',
+    'nothing: when the person wants it on their order, fill_suggested_order does it, and they check and place it.',
 ]
 
 export const tools = [

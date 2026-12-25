@@ -222,7 +222,7 @@ async function countView(tx, req, c, access, mine) {
   // What an approval is of: each item's counted and expected quantity (a count sent back and counted again is another).
   const stamp = c.status === 'submitted' && review ? stampOf([c.id, String(c.submitted_at?.toISOString?.() ?? c.submitted_at),
     review.rows.map(r => [r.item_id, r.counted, r.expected]).sort((a, b) => (a[0] < b[0] ? -1 : 1)),
-    lines.filter(l => l.confirmed_zero).map(l => l.item_id).sort()]) : null
+    lines.filter(l => l.confirmed_zero).map(l => l.item_id).sort(), later?.id ?? null]) : null
   return {
     ...shown,
     stamp,

@@ -103,6 +103,26 @@ test('approve_count: what was counted against what was expected; a count sent ba
   await assert.rejects(card('approve_count', { venue: V.name }), /No count is waiting/)
 })
 
+test('approve_count: the count on the card, though another was sent in since; not over a later count nobody saw', async () => {
+  await count([{ item_id: item['Oak Cheddar'].id, qty: 3, unit: 'kg' }])
+  const first = await card('approve_count', { venue: V.name })
+  assert.ok(first.lines.includes('On hand becomes what was counted'))
+  await count([{ item_id: item['Oak Rice'].id, qty: 6, unit: 'kg' }])
+  await assert.rejects(card('approve_count', { venue: V.name }), /More than one count is waiting .* Which one\?/)
+  await first.confirm()
+  assert.equal(await onHand('Oak Cheddar'), 3000)
+  const rice = await card('approve_count', { venue: V.name })
+  // Somebody with approval counts the rice again meanwhile.
+  await ok(owner.post(`/api/stock/venues/${V.id}/counts`, { lines: [{ item_id: item['Oak Rice'].id, qty: 7, unit: 'kg' }] }))
+  await assert.rejects(rice.confirm(), /changed since/)
+  const again = await card('approve_count', { venue: V.name })
+  assert.ok(again.lines.includes('On hand changes only for items the later count didn\'t have'), again.lines.join(' | '))
+  assert.match((await again.confirm()).message, /changed only for items/)
+  assert.equal(await onHand('Oak Rice'), 7000)
+  await assert.rejects(again.confirm(), /isn't waiting for approval any more/)
+  await ok(owner.post(`/api/stock/venues/${V.id}/counts`, { lines: [{ item_id: item['Oak Cheddar'].id, qty: 3.5, unit: 'kg' }] }))
+})
+
 test('approve_count: a blind count shows nothing expected while it is counted, and the second person rule holds', async () => {
   const s = await ok(owner.get('/api/stock/settings'))
   const body = { second_person_approves: s.second_person_approves, blind_count: s.blind_count, refunds_return_stock: s.refunds_return_stock }
@@ -147,7 +167,7 @@ test('change_storage_areas: new, renamed, filled and ordered; what isn\'t named 
   assert.deepEqual(await areas(), [['Oak Walk-in fridge', had[1][1]], ['Oak Freezer', ['Oak Chicken thighs']], ['Oak Store room', [...had[0][1], 'Oak Rice', 'Oak Oil']]])
   await assert.rejects(c.confirm(), /./, 'the same card again does nothing')
   await assert.rejects(run('change_storage_areas', { venue: V.name, areas: [{ name: 'Oak Cellar', take_out_items: ['Oak Oil'] }] }), /No storage area called/)
-  await assert.rejects(run('change_storage_areas', { venue: V.name, areas: [{ name: 'Oak Freezer', rename_to: 'oak store room' }] }), /two areas/)
+  await assert.rejects(run('change_storage_areas', { venue: V.name, areas: [{ name: 'Oak Freezer', rename_to: 'oak store room' }] }), /another area's name now/)
   // Somebody changed the areas since the card.
   const old = await card('change_storage_areas', { venue: V.name, areas: [{ name: 'Oak Freezer', add_items: ['Oak Oil'] }] })
   const freezer = (await ok(owner.get(`/api/stock/venues/${V.id}/areas`))).find(a => a.name === 'Oak Freezer')
@@ -217,6 +237,15 @@ test('push_scenario_prices: every price now and after, into the draft only, refu
   assert.equal(await price(), was)
 })
 
+test('accept_allergen_check: a check somebody dismissed is opened again first, here and on the route', async () => {
+  const r = (await ok(owner.get('/api/allergen-checks'))).rows.find(x => x.dish === 'Oak Pad Thai')
+  await ok(owner.post(`/api/allergen-checks/dishes/${r.dish_id}/dismiss`, { fingerprint: r.fingerprint, note: 'Label checked' }))
+  await assert.rejects(card('accept_allergen_check', { dish: 'Oak Pad Thai', allergens: ['milk'] }), /dismissed the check of Oak Pad Thai \("Label checked"\)/)
+  const res = await owner.post(`/api/allergen-checks/dishes/${r.dish_id}/accept`, { fingerprint: r.fingerprint, allergens: ['milk'] })
+  assert.deepEqual([res.status, res.json.code], [409, 'dismissed'])
+  await ok(owner.post(`/api/allergen-checks/dishes/${r.dish_id}/reopen`, {}))
+})
+
 test('accept_allergen_check: only what was named, every change on the card, in the staff chat, into the draft', async () => {
   const row = async () => (await ok(owner.get('/api/allergen-checks'))).rows.find(r => r.dish === 'Oak Pad Thai')
   const before = await row()
@@ -240,11 +269,12 @@ test('accept_allergen_check: only what was named, every change on the card, in t
   assert.equal(after.live_declared?.milk, undefined, 'guests are told only once it is published')
 })
 
-/** A return of one pack of rice from the fixtures' delivery. */
+/** A return of one pack from the first of the fixtures' deliveries that has one left to return. */
 async function aReturn() {
-  const po = (await ok(owner.get('/api/purchasing/pos'))).find(p => p.status === 'received' && !p.no_order)
-  const d = await ok(owner.get(`/api/purchasing/pos/${po.id}/returns`))
-  return ok(owner.post(`/api/purchasing/pos/${po.id}/returns`, { lines: [{ po_line_id: d.lines.find(l => l.left > 0).id, qty: 1, reason: 'quality' }] }))
+  for (const po of (await ok(owner.get('/api/purchasing/pos'))).filter(p => p.status === 'received')) {
+    const line = (await ok(owner.get(`/api/purchasing/pos/${po.id}/returns`))).lines.find(l => l.left > 0)
+    if (line) return ok(owner.post(`/api/purchasing/pos/${po.id}/returns`, { lines: [{ po_line_id: line.id, qty: 1, reason: 'quality' }] }))
+  }
 }
 
 test('send_return and record_credit_note: emailed once, credited as said, changed without losing what wasn\'t said', async () => {
@@ -262,13 +292,20 @@ test('send_return and record_credit_note: emailed once, credited as said, change
   assert.match(list.returns[0].credit_expected, /^£/)
 
   await assert.rejects(card('record_credit_note', { return: r.label, credit_note: 'CN 7', date: '2099-01-01' }), /after today/)
+  await assert.rejects(card('record_credit_note', { return: r.label, credit_note: 'CN 7', date: '2026-02-31' }), /no such day/)
   const c = await card('record_credit_note', { supplier: 'Oak Fresh', credit_note: 'CN 7', date: t.today, amount: 1 })
   assert.ok(c.warnings.some(w => /less than expected$/.test(w)), JSON.stringify(c.warnings))
   assert.ok(c.lines.includes('Amount: £1.00 before VAT'), c.lines.join(' | '))
+  // Another return of theirs since: the card still means the one it showed.
+  const other = await aReturn()
+  await assert.rejects(card('record_credit_note', { supplier: 'Oak Fresh', credit_note: 'X' }), /2 returns: .*, open .*, sent /)
   clean(await c.confirm())
+  const [done] = await sql`SELECT venue_id FROM ai_actions WHERE tenant_id = ${t.tenantId} AND tool = 'record_credit_note' ORDER BY created_at DESC LIMIT 1`
+  assert.equal(done.venue_id, V.id, 'Done by Pepper finds it by its venue')
+  await ok(owner.post(`/api/purchasing/returns/${other.id}/cancel`, {}))
   const one = () => ok(owner.get('/api/purchasing/returns/' + r.id))
   assert.deepEqual([(await one()).status, (await one()).credit_note_number, (await one()).credit_amount], ['credited', 'CN 7', 1])
-  await assert.rejects(c.confirm(), /No supplier with a return/)
+  await assert.rejects(c.confirm(), /changed since/)
   // Changed by its number: the date and the amount not said stay.
   const again = await card('record_credit_note', { return: r.label, credit_note: 'CN 70' })
   assert.deepEqual(again.before.length, again.after.length)

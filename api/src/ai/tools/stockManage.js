@@ -21,7 +21,7 @@
 
 import { z } from 'zod'
 import { callApi, requireStaffPermission, ToolError } from '../context.js'
-import { VenueText, DateStr, venueFor, pickByName, plural, audited, localParts, SeenPin, cardStamp, sameAsCard } from './util.js'
+import { VenueText, RealDate, TimeStr, venueFor, pickByName, plural, audited, localParts, longDate, SeenPin, PinnedId, cardStamp, sameAsCard } from './util.js'
 import { pickItem, stockList, at, varianceWords } from './stock.js'
 import { formatBase, UNITS } from '../../../../shared/procurement.js'
 import { entriesToBase, entriesText, unitChoice, signedBase } from '../../../../shared/stock.js'
@@ -46,23 +46,36 @@ export const promptNotes = [
     'Sending a count back, undoing an approval, taking a storage area away and reopening a period are done on the Stock page.',
 ]
 
-/** The count meant, among those of a venue with this status: by its kind, its list or its day. */
-async function pickCount(ctx, venue, input, status = 'submitted') {
-  const list = (await callApi(ctx, 'GET', `/api/stock/venues/${venue.id}/counts`)).filter(c => c.status === status)
-  const what = status === 'submitted' ? 'waiting for approval' : 'being counted'
-  if (!list.length) throw new ToolError('No count is ' + what + ' at ' + venue.name + '.', 404)
+/** The count waiting for approval that is meant: the one the card pinned, else by its kind, its list, its day and time. */
+async function pickCount(ctx, venue, input) {
+  const all = await callApi(ctx, 'GET', `/api/stock/venues/${venue.id}/counts`)
+  if (input.count_id) {
+    const c = all.find(x => x.id === input.count_id)
+    if (c?.status === 'submitted') return c
+    throw new ToolError('That count changed since this card was made: it isn\'t waiting for approval any more, so nothing was done.', 409)
+  }
+  const list = all.filter(c => c.status === 'submitted')
+  if (!list.length) throw new ToolError('No count is waiting for approval at ' + venue.name + '.', 404)
   let hits = list
   if (input.kind) hits = hits.filter(c => (input.kind === 'full' ? c.kind === 'full' : c.kind !== 'full'))
   if (input.list) hits = hits.filter(c => (c.key_list_name || '').toLowerCase().includes(input.list.toLowerCase()))
   if (input.counted_on) hits = hits.filter(c => localParts(c.counted_at, tzOf(venue)).date === input.counted_on)
+  if (input.counted_time) hits = hits.filter(c => localParts(c.counted_at, tzOf(venue)).time === input.counted_time)
   if (hits.length === 1) return hits[0]
   const say = cs => cs.map(c => countName(c) + ', ' + at(c.counted_at, tzOf(venue)) + (c.submitted_by || c.started_by ? ' by ' + (c.submitted_by || c.started_by) : '')).join('; ')
-  throw new ToolError((hits.length ? 'More than one count is ' : 'No count like that is ') + what + ' at ' + venue.name + ': ' + say(hits.length ? hits : list) + '. Which one?', hits.length ? 409 : 404)
+  throw new ToolError((hits.length ? 'More than one count is' : 'No count like that is') + ' waiting for approval at ' + venue.name + ': ' + say(hits.length ? hits : list) + '. Which one?', hits.length ? 409 : 404)
 }
 
-/** One count's differences in words, the biggest first: "Rice: 17.5 kg counted, 20 kg expected (-2.5 kg, -£3.00)". */
+/**
+ * One count's differences in words, the biggest first: by value when every one
+ * has a value this person may see, else by how much of the item it is (a
+ * manager with no Costing view signs a count off too). "Rice: 17.5 kg counted, 20 kg expected (-2.5 kg, -£3.00)".
+ */
 function differences(c) {
-  return (c.review?.rows || []).filter(r => r.diff || r.expected == null).map(r => r.name + ': ' + formatBase(r.counted, r.base_unit) + ' counted, ' +
+  const rows = (c.review?.rows || []).filter(r => r.diff || r.expected == null)
+  const share = r => (r.expected == null ? 1 : Math.abs(r.diff) / Math.max(Math.abs(r.expected), Math.abs(r.counted)))
+  const size = rows.every(r => r.value != null) ? r => Math.abs(r.value) : share
+  return [...rows].sort((a, b) => size(b) - size(a) || a.name.localeCompare(b.name)).map(r => r.name + ': ' + formatBase(r.counted, r.base_unit) + ' counted, ' +
     (r.expected == null ? 'never counted here before' : formatBase(r.expected, r.base_unit) + ' expected (' + signedBase(r.diff, r.base_unit) +
       (r.value != null ? ', ' + pounds(r.value) : '') + ')'))
 }
@@ -71,6 +84,17 @@ const totalsText = c => (c.sees_values && c.review?.totals.valued
 const zerosOf = c => c.lines.filter(l => l.confirmed_zero).map(l => c.items[l.item_id]?.name).filter(Boolean)
 const laterText = (c, venue) => (c.later_count
   ? 'A later count is approved already (' + countName(c.later_count) + ', ' + at(c.later_count.counted_at, tzOf(venue)) + '): what that one counted keeps its figures' : null)
+
+/** What approving a full count does to the stock periods, in words (periodsForCount()), or null. */
+async function periodSays(ctx, venue, c) {
+  if (c.kind !== 'full') return null
+  const { current, periods } = await callApi(ctx, 'GET', `/api/stock/venues/${venue.id}/periods`)
+  const t = new Date(c.counted_at).getTime()
+  const inside = periods.find(p => new Date(p.from_at).getTime() < t && new Date(p.to_at).getTime() > t)
+  if (inside) return inside.status === 'closed' ? 'It is inside a closed stock period, whose figures stand' : 'The open stock period it falls in is split in two here'
+  return current && new Date(current.from_at).getTime() < t ? 'The stock period since the last full count ends here' : null
+}
+const onHandSays = c => (c.later_count ? 'On hand changes only for items the later count didn\'t have' : 'On hand becomes what was counted')
 
 async function approvePlan(ctx, input) {
   await manage(ctx)
@@ -114,6 +138,8 @@ async function areasPlan(ctx, input) {
     if (steps.some(s => lower(s.said) === lower(a.name))) throw new ToolError(a.name + ' is said twice.', 422)
     if (!old && (a.rename_to || a.take_out_items?.length)) throw new ToolError('No storage area called "' + a.name + '" at ' + venue.name + '. There is: ' + (have.map(x => x.name).join(', ') || 'none yet') + '.', 404)
     const name = a.rename_to || old?.name || a.name
+    const taken = a.rename_to && have.find(x => x.id !== old.id && lower(x.name) === lower(name))
+    if (taken) throw new ToolError(taken.name + ' is another area\'s name now: rename that one first, then ' + old.name + '.', 409)
     const adds = (a.add_items || []).map(t => pickItem(st.items, t))
     const outs = (a.take_out_items || []).map(t => pickByName(old.items.map(i => ({ ...i, id: i.item_id })), t, i => i.name, 'item in ' + old.name, old.name + ' has no items.'))
     const now = old ? old.items.map(i => i.item_id) : []
@@ -156,20 +182,26 @@ async function closePlan(ctx, input) {
   if (!open.length) {
     throw new ToolError(periods.length ? venue.name + ' has no open stock period: every one is closed.' : venue.name + ' has no stock period yet: one runs between two approved full counts.', 404)
   }
-  const hits = input.ended_on ? open.filter(p => localParts(p.to_at, tzOf(venue)).date === input.ended_on) : open
+  const end = p => localParts(p.to_at, tzOf(venue))
+  const hits = input.period_id ? open.filter(p => p.id === input.period_id)
+    : open.filter(p => (!input.ended_on || end(p).date === input.ended_on) && (!input.ended_time || end(p).time === input.ended_time))
+  if (input.period_id && !hits.length) throw new ToolError('That period changed since this card was made: it isn\'t open any more, so nothing was done.', 409)
   if (hits.length !== 1) {
-    throw new ToolError((hits.length ? 'More than one period is open at ' : 'No open period ended that day at ') + venue.name + ': ' + open.map(p => p.words).join('; ') + '. Which one, by the day it ended?', hits.length ? 409 : 404)
+    throw new ToolError((hits.length ? 'More than one period is open at ' : 'No open period ended then at ') + venue.name + ', ended ' + open.map(p => at(p.to_at, tzOf(venue))).join('; ') + '. Which one, by when it ended?', hits.length ? 409 : 404)
   }
   const v = await callApi(ctx, 'GET', `/api/stock/venues/${venue.id}/variance?period=${hits[0].id}`)
   if (!v.can_close) throw new ToolError('This period can\'t be closed now.', 409)
-  return { venue, v, seen: v.stamp }
+  // The days on the venue's own clock: a count after midnight ended it that day.
+  const words = longDate(localParts(v.period.from_at, tzOf(venue)).date) + ' to ' + longDate(end(v.period).date)
+  return { venue, v, words, seen: v.stamp }
 }
 
 const CountPick = {
   venue: VenueText,
   kind: z.enum(['full', 'key']).optional().describe('full: a count of everything; key: a key-item list\'s, or a few items'),
   list: z.string().trim().min(1).max(60).optional().describe('The key-item list it counted'),
-  counted_on: DateStr.optional().describe('The day it was counted'),
+  counted_on: RealDate.optional().describe('The day it was counted'),
+  counted_time: TimeStr.optional().describe('The time it was counted, when two were counted that day'),
 }
 
 export const tools = [
@@ -180,7 +212,7 @@ export const tools = [
     activity: 'Looked at stock counts',
     description:
       'A venue\'s stock counts still open: waiting for approval, and being counted. When one is waiting (or one is named by ' +
-      'kind, list or day) it gives each difference between what was counted and what was expected, the biggest first, with ' +
+      'kind, list, day or time) it gives each difference between what was counted and what was expected, the biggest first, with ' +
       'its value for people with Costing view, and whether this person may approve it. Nothing expected is given for a count ' +
       'still being counted. For "what is waiting for me to approve?" or "how did last night\'s count look?".',
     input: z.object(CountPick),
@@ -219,15 +251,16 @@ export const tools = [
     title: 'Approve a stock count',
     description:
       'Approves a stock count that was sent in: on hand becomes what was counted, and a full count ends the stock period ' +
-      'since the one before. The card shows each difference from what was expected. Name the count by kind, list or day when ' +
+      'since the one before. The card shows each difference from what was expected. Name the count by kind, list, day or time when ' +
       'more than one waits. Only when the person asks for it to be approved. Needs Stock manage.',
     preconditions: ['The count was sent in and waits for approval.', 'Where a second person has to approve, the person didn\'t count it.'],
-    input: z.object({ ...CountPick, seen: SeenPin }),
+    input: z.object({ ...CountPick, count_id: PinnedId, seen: SeenPin }),
     confirm: true,
     async describe(ctx, input) {
       const { venue, c, seen } = await approvePlan(ctx, input)
       const diffs = differences(c)
       const zeros = zerosOf(c)
+      const period = await periodSays(ctx, venue, c)
       const warnings = [
         ...(zeros.length ? ['Counted as none left: ' + more(zeros).join(', ')] : []),
         ...(laterText(c, venue) ? [laterText(c, venue)] : []),
@@ -239,11 +272,12 @@ export const tools = [
           'Counted ' + at(c.counted_at, tzOf(venue)) + (c.submitted_by ? ', sent in by ' + c.submitted_by : '') + ': ' + plural(c.review.rows.length, 'item'),
           ...(diffs.length ? more(diffs) : ['Every item is what was expected']),
           ...(totalsText(c) ? [totalsText(c)] : []),
-          'On hand becomes what was counted' + (c.kind === 'full' ? ', and the stock period since the last full count ends here' : ''),
+          onHandSays(c),
+          ...(period ? [period] : []),
         ],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Approve count',
-        pin: { seen },
+        pin: { count_id: c.id, seen },
       }
     },
     async run(ctx, input) {
@@ -253,7 +287,7 @@ export const tools = [
         const r = await callApi(ctx, 'POST', '/api/stock/counts/' + c.id + '/approve', { body: { stamp: seen } })
         return {
           venue: venue.name, count: countName(c), items: c.review.rows.length,
-          message: 'Approved: on hand is what was counted.' + (r.periods_made?.length ? ' It ended a stock period, which close_stock_period can close.' : '') + (r.period_note ? ' ' + r.period_note : ''),
+          message: 'Approved. ' + onHandSays(c).replace('becomes', 'is').replace('changes', 'changed') + '.' + (r.periods_made?.length ? ' It ended a stock period, which can be closed now.' : '') + (r.period_note ? ' ' + r.period_note : ''),
           page: '/stock?tab=counts',
         }
       })
@@ -356,10 +390,15 @@ export const tools = [
         try {
           for (const s of p.steps) {
             let id = s.id
-            if (!id) ids.set(s.name, id = (await callApi(ctx, 'POST', `/api/stock/venues/${p.venue.id}/areas`, { body: { name: s.name } })).id)
+            if (!id) {
+              id = (await callApi(ctx, 'POST', `/api/stock/venues/${p.venue.id}/areas`, { body: { name: s.name } })).id
+              ids.set(s.name, id)
+              done.push(s.name + (s.items ? ', with no items yet' : ''))
+            }
             else if (s.renamed) await callApi(ctx, 'PATCH', '/api/stock/areas/' + id, { body: { name: s.name } })
             if (s.items) await callApi(ctx, 'PUT', '/api/stock/areas/' + id + '/items', { body: { item_ids: s.items } })
-            done.push(s.name)
+            if (s.id) done.push(s.name)
+            else done[done.length - 1] = s.name
           }
           if (p.sorted) await callApi(ctx, 'PUT', `/api/stock/venues/${p.venue.id}/areas/order`, { body: { ids: p.sorted.map(n => ids.get(n)) } })
         } catch (err) {
@@ -377,14 +416,18 @@ export const tools = [
     title: 'Close a stock period',
     description:
       'Closes a venue\'s open stock period (between two approved full counts): its figures freeze, and a sale that turns up ' +
-      'late for its days goes to the next period. The card shows its food cost and what isn\'t explained. ended_on: the day ' +
+      'late for its days goes to the next period. The card shows its food cost and what isn\'t explained, as far as the person may see them. ended_on: the day ' +
       'of its last count, when more than one is open. Look with variance_summary first when the person wants to go through ' +
       'it. Only when they ask for it to be closed. Reopening is on the Stock page, with a note. Needs Stock manage.',
     preconditions: ['The period runs between two approved full counts and is still open.'],
-    input: z.object({ venue: VenueText, ended_on: DateStr.optional(), seen: SeenPin }),
+    input: z.object({
+      venue: VenueText, ended_on: RealDate.optional(),
+      ended_time: TimeStr.optional().describe('The time of that count, when two periods ended that day'),
+      period_id: PinnedId, seen: SeenPin,
+    }),
     confirm: true,
     async describe(ctx, input) {
-      const { venue, v, seen } = await closePlan(ctx, input)
+      const { venue, v, words, seen } = await closePlan(ctx, input)
       const w = varianceWords(venue, v)
       const fc = v.food_cost ? w.food_cost : null
       const lossOf = r => r.item + ': ' + r.unexplained + ' not explained' + (r.value ? ' (' + r.value + ')' : '')
@@ -393,25 +436,25 @@ export const tools = [
         ...(v.unreviewed ? [plural(v.unreviewed, 'item') + ' over the limit and not reviewed yet'] : []),
       ]
       return {
-        title: 'Close the stock period ' + v.period.words + ' at ' + venue.name + '?',
+        title: 'Close the stock period ' + words + ' at ' + venue.name + '?',
         lines: [
-          ...(fc ? ['Food cost: ' + (fc.actual ?? 'not known') + ' actual, ' + (fc.theoretical ?? 'not known') + ' by the recipes'] : []),
+          ...(fc ? ['Food cost by the recipes: ' + (fc.theoretical ?? 'not known'), 'Actual food cost: ' + (fc.actual ?? 'not known')] : ['Its food cost is for people who see costs and till reports']),
           ...(w.unexplained_total ? ['Not explained: ' + w.unexplained_total + ', wasted ' + w.waste_total] : []),
-          ...(w.flagged.length ? more(w.flagged.map(lossOf), 10) : ['No item is over the limit']),
+          ...(v.flagged ? [...w.flagged.slice(0, 10).map(lossOf), ...(v.flagged > 10 ? ['and ' + (v.flagged - 10) + ' more over the limit on the Stock page'] : [])] : ['No item is over the limit']),
           'Its figures freeze as they are now',
         ],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Close period',
-        pin: { seen },
+        pin: { period_id: v.period.id, seen },
       }
     },
     async run(ctx, input) {
-      const { venue, v, seen } = await closePlan(ctx, input)
+      const { venue, v, words, seen } = await closePlan(ctx, input)
       sameAsCard(input, seen, 'The period\'s figures')
       return audited(ctx, 'close_stock_period', input, async () => {
         const r = await callApi(ctx, 'POST', '/api/stock/periods/' + v.period.id + '/close', { body: { stamp: seen } })
         return {
-          venue: venue.name, period: r.period.words, flagged: r.flagged,
+          venue: venue.name, period: words, flagged: r.flagged,
           message: 'Closed.' + (r.unreviewed ? ' ' + plural(r.unreviewed, 'item') + ' over the limit to review on the Stock page, Variance.' : ''),
           page: '/stock?tab=variance',
         }

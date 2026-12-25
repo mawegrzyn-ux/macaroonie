@@ -932,7 +932,7 @@ export function Section() {
       </P>
       <H3>Suggest (inventory phase 9a, migration 320)</H3>
       <P>
-        <Mono>POST /api/purchasing/orders/:id/suggest</Mono> <Mono>{'{ supplier_id, delivery_date?, item_ids?, dry_run? }'}</Mono>{' '}
+        <Mono>POST /api/purchasing/orders/:id/suggest</Mono> <Mono>{'{ supplier_id, delivery_date?, item_ids?, dry_run?, stamp? }'}</Mono>{' '}
         (<Mono>SuggestBody</Mono>, strict): Supplier orders Use or Order approval Manage, the order editable by the caller
         (<Mono>assertEditable()</Mono>: 409 once placed) and Stock view (403 without: it reads on hand). The supplier
         and the items must be the group&apos;s (404), the items lines of the order on that supplier&apos;s price (422{' '}
