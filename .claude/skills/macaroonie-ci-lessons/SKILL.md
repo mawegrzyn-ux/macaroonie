@@ -52,6 +52,9 @@ then add a line here.
   the live release:
   `POST /api/menus/:id/releases/:releaseId/restore`. `recipes.md`, "A fixture that writes a
   menu's draft puts it back".
+- [ ] **A fixture leaves nothing waiting or switched off that a later test counts.** On #749 a food label left in the
+  print queue was collected by `kitchen-printers`' hub, and a prep recipe no longer kept left an inactive stock item
+  that `pepper-eval-catalogue` counted. After a fixture change run both, and every `pepper-eval-*`.
 - [ ] **New id parameters are in the fixture file's `kinds`**, and a row is made for each new
   table. Run `test/tenant-sweep.test.mjs`. `infra.md`.
 
