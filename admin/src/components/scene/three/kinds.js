@@ -7,7 +7,7 @@
 
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { KIOSK } from '@shared/scene/frame.js'
+import { KIOSK, SCREEN_THICK, screenFront } from '@shared/scene/frame.js'
 
 const C = {
   steel: 0xc9ced2, steelDark: 0x767d84, black: 0x202026, white: 0xe9e3d8, brass: 0xc08a3e, leather: 0x7d3223, card: 0xb58a55,
@@ -80,7 +80,14 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     }
   }
   /** A frame round a real screen: its face is just behind the screen's. */
-  t.frame = (w, h, x, y, front, thick = 0.05) => t.box(w, h, thick, ['satin', C.black], x, y, front - thick / 2, 0.008)
+  t.frame = (w, h, x, y) => {
+    const front = screenFront(t.D)
+    const thick = Math.min(SCREEN_THICK, Math.max(0.03, t.D))
+    t.box(w, h, thick, ['satin', C.black], x, y, front - thick / 2, 0.008)
+    // The arm it hangs on, back to where its place on the plan ends.
+    const arm = t.D / 2 + front - thick
+    if (arm > 0.03) t.box(0.05, 0.05, arm, METAL, x, y, -t.D / 2 + arm / 2, 0)
+  }
   t.light = (x, y, z, colour, power, reach) => { t.lights ||= []; t.lights.push({ x, y, z, colour, power, reach }) }
   return t
 }
@@ -112,12 +119,12 @@ const KINDS = {
   },
   menuScreens(t) {
     const n = Math.min(t.o.count || 3, 20)
-    for (let i = 0; i < n; i += 1) t.frame(t.W / n - 0.01, t.H, -t.W / 2 + (i + 0.5) * t.W / n, (t.z1 + t.z2) / 2, t.D / 2, Math.max(0.04, t.D))
+    for (let i = 0; i < n; i += 1) t.frame(t.W / n - 0.01, t.H, -t.W / 2 + (i + 0.5) * t.W / n, (t.z1 + t.z2) / 2)
   },
-  statusScreen(t) { t.frame(t.W, t.H, 0, (t.z1 + t.z2) / 2, t.D / 2, Math.max(0.04, t.D)) },
+  statusScreen(t) { t.frame(t.W, t.H, 0, (t.z1 + t.z2) / 2) },
   screen(t) {
-    t.frame(t.W, t.H, 0, (t.z1 + t.z2) / 2, t.D / 2, Math.max(0.04, t.D))
-    t.box(0.05, 0.24, 0.04, METAL, 0, t.z1 - 0.1, -t.D / 2, 0)
+    t.frame(t.W, t.H, 0, (t.z1 + t.z2) / 2)
+    if (t.D <= 0.12) t.box(0.05, 0.24, 0.04, METAL, 0, t.z1 - 0.1, -t.D / 2, 0)
   },
   cabinet(t) { t.bench(Math.max(1, Math.round(t.W / 0.6)), 1, ['darkWood'], ['marble']) },
   drawerBench(t) { t.bench(Math.max(1, Math.round(t.W / 0.7)), 2) },
@@ -280,7 +287,7 @@ const KINDS = {
   },
   ringBench(t) {
     t.can(t.W / 2, t.W / 2, t.H - 0.08, ['painted', t.accent], 0, (t.z1 + t.z2) / 2 - 0.04, 0, 40)
-    t.can(t.W / 2 + 0.01, t.W / 2 + 0.01, 0.08, ['satin', C.leather], 0, t.z2 - 0.04, 0, 40)
+    t.can(t.W / 2 + 0.01, t.W / 2 + 0.01, 0.08, ['satin', t.accent], 0, t.z2 - 0.04, 0, 40)
     if (t.W > 1.3) t.can(t.W / 2 - 0.5, t.W / 2 - 0.5, 0.06, ['matte', 0x3a2a20], 0, t.z2 + 0.01, 0, 32)
   },
   paintedColumn(t) {

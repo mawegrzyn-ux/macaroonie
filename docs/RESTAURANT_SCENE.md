@@ -74,8 +74,9 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 | `looks` | The places the page can bring closer |
 
 A venue's plan is saved in `scene_plans`, so everyone who may open the page sees it. Store tech at
-Manage opens the file, looks at it and saves it. The repository holds a made-up sample
-and must never hold a real restaurant's plan: it is public on GitHub.
+Manage opens the file, looks at it and saves it. The repository is public on GitHub, so
+a real restaurant's plan goes in it only with the owner's yes for that plan. It holds a made-up sample,
+shown until a venue has a plan, and the Arena plan (allowed 25 Dec 2026), which the page offers ready made.
 
 `scene_links` says which device is at which place (`placesOf()`, `shared/scene/places.js`). A place
 with no link takes the next device of its kind, so a venue works at once. A device switched off or
