@@ -74,7 +74,7 @@ test('every table in the database has one decision, and every decision names a t
   const read = catalogueTables(CATALOGUE)
   assert.deepEqual(read.get('pos_check_lines'), ['till.lines', 'till.voids', 'sales.dishes', 'stock.on_hand', 'stock.moves', 'stock.count_lines', 'stock.adjustments', 'stock.waste', 'stock.variance', 'stock.food_cost', 'recipes.coverage'])
   assert.deepEqual(read.get('cash_staff'), ['till.takers', 'rota.staff_weeks', 'rota.weeks', 'rota.pot_weeks', 'rota.tip_shares', 'staff.people'])
-  assert.deepEqual(read.get('gloriafood_orders'), ['online.sales'])
+  assert.deepEqual(read.get('gloriafood_orders'), ['online.sales', 'recipes.coverage'])
   assert.deepEqual(read.get('kds_log'), ['kitchen.tickets', 'kitchen.remakes'])
   assert.deepEqual(read.get('reviews'), ['website.reviews'])
   assert.deepEqual(read.get('local_info_items'), ['local.weather', 'local.weather_hours', 'local.items'])
