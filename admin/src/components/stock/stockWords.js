@@ -37,6 +37,8 @@ export function movedWords(i) {
   const q = n => formatBase(Math.abs(n), i.base_unit)
   return [
     i.received_since ? q(i.received_since) + ' delivered' : null,
+    i.made_since ? q(i.made_since) + ' made here' : null,
+    i.prepped_since ? q(i.prepped_since) + ' used to make batches' : null,
     i.used_since ? q(i.used_since) + (i.used_since > 0 ? ' given back by refunds' : ' taken by sales') : null,
     i.wasted_since ? q(i.wasted_since) + ' wasted' : null,
     i.transferred_since ? q(i.transferred_since) + (i.transferred_since > 0 ? ' in from other venues' : ' sent to other venues') : null,

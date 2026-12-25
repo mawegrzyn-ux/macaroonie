@@ -14,6 +14,7 @@ import stockUsageRoutes from '../routes/stockUsage.js'
 import stockVarianceRoutes from '../routes/stockVariance.js'
 import stockFoodCostRoutes from '../routes/stockFoodCost.js'
 import stockForecastRoutes from '../routes/stockForecast.js'
+import stockProductionRoutes from '../routes/stockProduction.js'
 
 export const routes = [
   // Stock on hand and each item's ledger (migration 287; inventory phase 4a, migrations 305 to 307)
@@ -34,4 +35,6 @@ export const routes = [
   [stockFoodCostRoutes, { prefix: '/api/stock' }],
   // The forecast and the suggested order per supplier, the buffer (phase 9a, migrations 319 and 320)
   [stockForecastRoutes, { prefix: '/api/stock' }],
+  // Prep batches kept as stock: which, batches made, undone (inventory.production, migration 414)
+  [stockProductionRoutes, { prefix: '/api/stock' }],
 ]

@@ -38,6 +38,13 @@ export const objects = [
     actions: ['send_transfer', 'receive_transfer'],
     forms: ['stock_transfer'],
   },
+  // inventory.production (migration 414): logged and undone on the page only.
+  {
+    key: 'stock.production', label: 'Prep batch made', plural: 'Prep batches made', words: ['production', 'batch', 'prep', 'made a batch', 'batch prep'],
+    table: 'stock_production', subjects: ['stock.production'],
+    page: '/stock',
+    open: { page: '/stock', with: ['venue', 'tab'] },
+  },
   {
     key: 'stock.areas', label: 'Storage area', plural: 'Storage areas', words: ['walk-in', 'dry store', 'shelf', 'count sheet'],
     table: 'stock_areas',

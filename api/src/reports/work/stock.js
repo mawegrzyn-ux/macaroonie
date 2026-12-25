@@ -52,7 +52,9 @@ export const WASTE_TABLES = ['stock_waste', 'stock_waste_items', 'waste_reasons'
 export const TRANSFER_TABLES = ['stock_transfers', 'stock_transfer_lines', 'stock_transfer_receipts', 'stock_transfer_receipt_lines']
 export const STOCK_TABLES = ['stock_counts', 'stock_count_lines', 'stock_adjustments', ...WASTE_TABLES, ...TRANSFER_TABLES, 'stock_usage_days',
   // Phase 6a: late sales on a closed day are moves too.
-  'stock_usage_late', 'stock_usage_late_items']
+  'stock_usage_late', 'stock_usage_late_items',
+  // Migration 414: prep batches made, and what went into them.
+  'stock_production', 'stock_production_items']
 // Phase 6a: variance by period reads the periods, their reviews, the ledger and the days' sales.
 export const VARIANCE_TABLES = [...STOCK_TABLES, 'stock_periods', 'stock_variance_reviews', 'purchase_order_lines', 'purchase_orders', 'dish_cost_days']
 export const MOVE_TABLES = [...STOCK_TABLES, 'purchase_order_lines', 'purchase_orders']
@@ -383,7 +385,7 @@ export const VARIANCE_WORKS = {
       ['tenant_id', 'uuid'], ['id', 'text'], ['period_id', 'uuid'], ['venue_id', 'uuid'], ['date', 'date'],
       ['from_at', 'timestamptz'], ['to_at', 'timestamptz'], ['status', 'text'],
       ['item_id', 'uuid'], ['item_name', 'text'], ['base_unit', 'text'], ['category', 'text'],
-      ['opening', 'numeric'], ['received', 'numeric'], ['transfers_in', 'numeric'], ['transfers_out', 'numeric'], ['returns', 'numeric'], ['closing', 'numeric'],
+      ['opening', 'numeric'], ['received', 'numeric'], ['transfers_in', 'numeric'], ['transfers_out', 'numeric'], ['returns', 'numeric'], ['made', 'numeric'], ['prepped', 'numeric'], ['closing', 'numeric'],
       ['actual', 'numeric'], ['theoretical', 'numeric'], ['late', 'numeric'], ['waste', 'numeric'], ['adjusted', 'numeric'],
       ['variance', 'numeric'], ['unexplained', 'numeric'], ['unexplained_pct', 'numeric'],
       ['price', 'numeric'], ['actual_value', 'numeric'], ['theoretical_value', 'numeric'], ['waste_value', 'numeric'],
@@ -403,7 +405,7 @@ export const VARIANCE_WORKS = {
             tenant_id: tenantId, id: p.id + '|' + r.item_id, period_id: p.id, venue_id: p.venue_id, date: p.date,
             from_at: p.from_at, to_at: p.to_at, status: p.status,
             item_id: r.item_id, item_name: r.name, base_unit: r.base_unit, category: r.category ?? null,
-            opening: r.opening, received: r.received, transfers_in: r.transfers_in, transfers_out: r.transfers_out, returns: r.returns || 0, closing: r.closing,
+            opening: r.opening, received: r.received, transfers_in: r.transfers_in, transfers_out: r.transfers_out, returns: r.returns || 0, made: r.made || 0, prepped: r.prepped || 0, closing: r.closing,
             actual: r.actual, theoretical: r.theoretical, late: r.late || 0, waste: r.waste, adjusted: r.adjusted,
             variance: r.variance, unexplained: r.unexplained, unexplained_pct: r.unexplained_pct,
             price: r.price, actual_value: r.actual_value, theoretical_value: r.theoretical_value, waste_value: r.waste_value,

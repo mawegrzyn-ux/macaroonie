@@ -9,6 +9,7 @@
 //   Usage         what sales took off, dishes sold without a full recipe
 //   Variance      what was used against what sales explain, by period
 //   Counts        starting a count, counting by area, the review, approving
+//   Prep          batches of prep recipes kept as stock, and food labels
 //   Waste         logging waste, a day's waste, the last seven days
 //   Transfers     receiving what is on its way here, sending, the history
 //   Adjustments   a figure put right with a reason (Stock manage)
@@ -20,12 +21,12 @@
 // that count: the tabs wait behind All counts.
 //
 // The address says where it opens: ?venue= &tab= (on-hand | usage | variance |
-// counts | waste | transfers | adjustments | settings) &period= (a stock
+// counts | prep | waste | transfers | adjustments | settings) &period= (a stock
 // period on the Variance tab: Today's variance to review) &count= (a count)
 // &item= (an item's history) &transfer= (a transfer to receive) &date= (the
 // Waste tab's trading day) &waste= (an entry on it: a Waste report's row).
 // API: routes/stock.js, stockCounts.js, stockSetup.js, stockWaste.js,
-// stockTransfers.js, stockUsage.js, stockVariance.js.
+// stockTransfers.js, stockProduction.js, stockUsage.js, stockVariance.js.
 
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -41,6 +42,7 @@ const OnHand = lazy(() => import('@/components/stock/OnHand'))
 const Counts = lazy(() => import('@/components/stock/Counts'))
 const Adjustments = lazy(() => import('@/components/stock/Adjustments'))
 const StockSettings = lazy(() => import('@/components/stock/StockSettings'))
+const Prep = lazy(() => import('@/components/stock/Prep'))
 const Waste = lazy(() => import('@/components/stock/Waste'))
 const Transfers = lazy(() => import('@/components/stock/Transfers'))
 const Usage = lazy(() => import('@/components/stock/Usage'))
@@ -52,6 +54,7 @@ const TABS = [
   { key: 'usage', label: 'Usage' },
   { key: 'variance', label: 'Variance' },
   { key: 'counts', label: 'Counts', use: true },
+  { key: 'prep', label: 'Prep', use: true },
   { key: 'waste', label: 'Waste', use: true },
   { key: 'transfers', label: 'Transfers', use: true },
   { key: 'adjustments', label: 'Adjustments' },
@@ -103,6 +106,7 @@ function Stock() {
                 {tab.key === 'usage' && <Usage venueId={venueId} canManage={canManage} />}
                 {tab.key === 'variance' && <Variance venueId={venueId} askedPeriod={params.get('period')} canManage={canManage} onGo={go} />}
                 {tab.key === 'counts' && <Counts venueId={venueId} countId={params.get('count')} onOpenCount={id => set({ count: id })} />}
+                {tab.key === 'prep' && <Prep venueId={venueId} />}
                 {tab.key === 'waste' && <Waste venueId={venueId} askedDay={params.get('date')} picked={params.get('waste')} />}
                 {tab.key === 'transfers' && <Transfers venueId={venueId} transferId={params.get('transfer')} onOpenTransfer={id => set({ transfer: id })} />}
                 {tab.key === 'adjustments' && <Adjustments venueId={venueId} canManage={canManage} />}
