@@ -16,7 +16,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 
 ## Mistakes to avoid
 
-- **Never commit a real restaurant's floor plan.** The repository is public on GitHub. A venue's plan is saved in the database from the page; only `plans/sample.js`, a made-up one, is in the code. Test pictures of a real plan stay out too.
+- **Never commit a real restaurant's floor plan without the owner's own yes for that plan.** The repository is public on GitHub, and what is pushed stays seen after it goes private. A venue's plan is saved in the database from the page. In the code are `plans/sample.js`, a made-up one, and `plans/arena.js`, a real one the owner may publish (25 Dec 2026, with its cash machine; that yes is for this plan only). Name it "Arena" and nothing more: no brand, no town, no drawings.
 - **Everything in a frame must carry `watch=1`.** `X-Frame-Options: SAMEORIGIN` and `frame-ancestors` look at every page above, so the kitchen screen inside the watched live view is refused inside the office unless its own address carries it. `watch=1` is also what turns bumping off for good, whatever the link allows: never let one through without the other.
 - **A real screen is a hole in the canvas, with the page behind it.** Its face is a material with `NoBlending` and opacity 0; with ordinary blending three.js forces it opaque. Anything drawn over the whole canvas afterwards (post-processing, a background pass) fills the holes.
 - **A guest is one counter order.** `cast.orders()` is given the whole list each time. An order first seen finished brings nobody, or everyone who has just left would walk in again after a reload.

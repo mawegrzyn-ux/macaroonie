@@ -27,7 +27,8 @@ export function Section() {
       <P>
         <Mono>shared/scene/places.js</Mono> says which places a plan has and what each takes
         (<Mono>placesOf()</Mono>), and which device is at each (<Mono>placeDevices()</Mono>: linked ones first, then
-        by kind and order).
+        by kind and order). Plans that come with Macaroonie are in <Mono>shared/scene/plans/index.js</Mono>
+        (<Mono>READY_PLANS</Mono>).
       </P>
       <H3>Routes</H3>
       <DataTable

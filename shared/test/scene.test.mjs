@@ -9,6 +9,7 @@ import { makeCast } from '../scene/people.js'
 import { checkPlan } from '../scene/plan.js'
 import { lostPlaces, placeDevices, placesOf } from '../scene/places.js'
 import { SAMPLE_PLAN } from '../scene/plans/sample.js'
+import { READY_PLANS } from '../scene/plans/index.js'
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, a + ' is not near ' + b)
 
@@ -159,4 +160,21 @@ test('a counter order brings one guest, who collects it and leaves; other orders
   cast.orders([{ ...order, status: 'ready' }])
   run(1)
   assert.equal(guests().length, 0, 'a finished order brings nobody back')
+})
+
+test('a screen on an arm is thin: its face is by its middle, not at the front of the arm\'s reach', () => {
+  const at = depth => slotsOf({ items: [{ id: 's', kind: 'screen', spot: [1000, 1000], size: [500, depth], z: [1500, 1900], faces: 'south' }] })[0].o[1]
+  near(at(60), 1.036)
+  near(at(320), 1.031)
+})
+
+test('every ready made plan is sound, has places for devices, and people can get about in it', () => {
+  for (const plan of READY_PLANS) {
+    assert.equal(checkPlan(plan), null, plan.name)
+    assert.ok(placesOf(plan).length)
+    const walk = makeWalk(plan)
+    const { door, collect, wait } = plan.spots
+    for (const to of [collect, ...wait]) for (const p of walk.path(door.map(v => v / 1000), to.map(v => v / 1000))) assert.ok(walk.isFree(...p), plan.name + ': never through a thing: ' + p)
+  }
+  assert.equal(new Set(READY_PLANS.map(p => p.name)).size, READY_PLANS.length)
 })

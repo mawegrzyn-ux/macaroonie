@@ -50,7 +50,7 @@ export function makePerson(p, material) {
   body.push([new THREE.SphereGeometry(0.108, 16, 10, 0, Math.PI * 2, 0, 1.75).rotateX(-0.42).scale(0.93, 1.15, 1.02), p.hair, 0, y + 0.018, 0.001])
   if (p.long) body.push([ball(0.1, 0.95, 1.7, 0.55), p.hair, 0, y - 0.08, -0.055])
   if (p.cap) {
-    body.push([new THREE.SphereGeometry(0.115, 16, 8, 0, Math.PI * 2, 0, 1.5).scale(0.96, 0.95, 1.04), shade(p.cap, 0.62), 0, y + 0.036, 0.015])
+    body.push([new THREE.SphereGeometry(0.124, 16, 8, 0, Math.PI * 2, 0, 1.55).scale(0.96, 1, 1.03), shade(p.cap, 0.62), 0, y + 0.034, 0.004])
     body.push([new THREE.CylinderGeometry(0.085, 0.085, 0.012, 14, 1, false, -Math.PI / 2, Math.PI), shade(p.cap, 0.45), 0, y + 0.045, 0.1])
   }
   const group = new THREE.Group()

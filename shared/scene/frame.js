@@ -38,6 +38,13 @@ export function footprintOf(item) {
 /** An item's heights in metres: [bottom, top]. */
 export const heightsOf = item => (item.z || [0, 900]).map(v => v * M)
 
+/**
+ * How far in front of its middle a flat screen's face is. A screen on an arm
+ * takes up more depth on the plan than the screen itself: the arm is behind it.
+ */
+export const SCREEN_THICK = 0.05
+export const screenFront = depth => (depth > 0.12 ? SCREEN_THICK / 2 : depth / 2)
+
 /** The kiosk's screen starts this high; the body behind it is this thick (Room's kinds draw it so). */
 export const KIOSK = { from: 0.85, thick: 0.1 }
 
@@ -59,10 +66,10 @@ export function slotsOf(plan) {
       out.push({ key, item: item.id, wide: a2 - a1, tall: hi - lo, o: at, u: [f.right[0] * (a2 - a1), f.right[1] * (a2 - a1), 0], v: [0, 0, lo - hi], n: [f.n[0], f.n[1], 0] })
     }
     if (item.kind === 'kiosk') put(item.id, [-W / 2 + 0.04, W / 2 - 0.04], [z1 + KIOSK.from, z2 - 0.05], KIOSK.thick / 2 + 0.006)
-    if (item.kind === 'statusScreen' || item.kind === 'screen') put(item.id, [-W / 2 + 0.025, W / 2 - 0.025], [z1 + 0.025, z2 - 0.025], D / 2 + 0.006)
+    if (item.kind === 'statusScreen' || item.kind === 'screen') put(item.id, [-W / 2 + 0.025, W / 2 - 0.025], [z1 + 0.025, z2 - 0.025], screenFront(D) + 0.006)
     if (item.kind === 'menuScreens') {
       const n = Math.min(item.options?.count || 3, MAX_IN_A_ROW)
-      for (let i = 0; i < n; i += 1) put(item.id + ':' + (i + 1), [-W / 2 + i * W / n + 0.03, -W / 2 + (i + 1) * W / n - 0.03], [z1 + 0.025, z2 - 0.025], D / 2 + 0.006)
+      for (let i = 0; i < n; i += 1) put(item.id + ':' + (i + 1), [-W / 2 + i * W / n + 0.03, -W / 2 + (i + 1) * W / n - 0.03], [z1 + 0.025, z2 - 0.025], screenFront(D) + 0.006)
     }
   }
   return out

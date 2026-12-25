@@ -9,6 +9,7 @@ import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { Btn, ConfirmDelete, ErrorNote, Field, Note, Pick, SaveRow, Section } from '@/components/kit'
 import { checkPlan } from '@shared/scene/plan.js'
+import { READY_PLANS } from '@shared/scene/plans/index.js'
 import { lostPlaces, placeDevices, placesOf } from '@shared/scene/places.js'
 
 const MAX_FILE = 900_000 // the API takes 1 MB
@@ -64,13 +65,14 @@ export function FloorPlan({ venueId, venue, live, saved, onOpen }) {
     onOpen(plan)
   }
   const has = !!live.plan_version
-  const hint = !has ? `The picture is a made-up restaurant. Open ${venue?.name || 'this venue'}'s own floor plan to see it here.`
+  const hint = !has ? `The picture is a made-up restaurant. Open ${venue?.name || 'this venue'}'s own floor plan, or use a ready made one.`
     : saved ? `${saved.plan.name || 'The floor plan'}, saved ${format(new Date(saved.updated_at), 'd MMM yyyy')}${saved.updated_by ? ' by ' + saved.updated_by : ''}. Everyone who can open this page sees it.` : ''
   return (
     <Section title="Floor plan" hint={hint} testid="scene-plan"
       actions={<>
         <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={open} data-testid="scene-plan-file" />
         <Btn onClick={() => file.current?.click()}><FileUp className="w-4 h-4" /> {has ? 'Open another floor plan' : 'Open a floor plan'}</Btn>
+        {READY_PLANS.map(p => <Btn key={p.name} onClick={() => { remove.reset(); setError(null); onOpen(p) }}>Use the {p.name} plan</Btn>)}
         {has && <ConfirmDelete text="Remove" label="Remove the floor plan" confirmLabel="Yes, remove it" disabled={remove.isPending}
           message="The plan and the devices' places on it go, for everyone." onConfirm={() => { setError(null); remove.mutate() }} />}
       </>}
