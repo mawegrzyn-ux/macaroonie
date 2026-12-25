@@ -44,7 +44,7 @@ export const WALLS = {
     return cell(t, 0.16) < 0.05 || cell(s + (row % 2) * 0.17, 0.34) < 0.05 ? 0x8a4a3a : darker(COLORS.brick, speck(row, Math.floor((s + (row % 2) * 0.17) / 0.34)) * 0.16)
   },
 }
-const pick = (table, name, other) => table[name] ?? table[other]
+const pick = (table, name, other) => (Object.hasOwn(table, name) ? table[name] : table[other])
 
 // ── A thing's own frame ─────────────────────────────────────────
 const M = 0.001
@@ -332,7 +332,7 @@ export function buildScene(plan, { a = 20 } = {}) {
     owners.push(item)
     const id = owners.length - 1
     const t = tools(canvas, item, id, screens, owners)
-    ;(KINDS[item.kind] || plain)(t, { canvas, id, item, theme })
+    ;(Object.hasOwn(KINDS, item.kind) ? KINDS[item.kind] : plain)(t, { canvas, id, item, theme })
   }
   canvas.edges()
   return { view, canvas, owners, screens }

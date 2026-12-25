@@ -8,6 +8,7 @@ import { buildScene, coverOf, itemAt } from '../scene/build.js'
 import { makeWalk } from '../scene/walk.js'
 import { makeCast } from '../scene/people.js'
 import { checkPlan } from '../scene/plan.js'
+import { lostPlaces, placeDevices, placesOf } from '../scene/places.js'
 import { SAMPLE_PLAN } from '../scene/plans/sample.js'
 
 const scene = buildScene(SAMPLE_PLAN, { a: 16 })
@@ -74,6 +75,57 @@ test('a plan that can\'t be drawn says why', () => {
   assert.match(checkPlan(plan({ items: [{ id: 'a', kind: 'till' }] })), /no place/)
   assert.match(checkPlan(plan({ items: [SAMPLE_PLAN.items[0], SAMPLE_PLAN.items[0]] })), /id of its own/)
   assert.match(checkPlan(plan({ items: Array(401).fill(SAMPLE_PLAN.items[0]) })), /at most 400/)
+  // Saved plans are drawn in other people's browsers: nothing that stops the page gets in.
+  const [screens, ...others] = SAMPLE_PLAN.items
+  const row = count => plan({ items: [{ ...screens, options: { count } }, ...others] })
+  assert.match(checkPlan(row(1e9)), /between 1 and 20/)
+  assert.equal(checkPlan(row(6)), null)
+  assert.match(checkPlan(plan({ name: { a: 1 } })), /name/)
+  assert.match(checkPlan(plan({ items: [{ ...screens, name: ['x'] }] })), /name/)
+  assert.match(checkPlan(plan({ items: [null] })), /id of its own/)
+  assert.match(checkPlan(plan({ high: 1e5 })), /high/)
+  assert.match(checkPlan(plan({ looks: [{ name: 'A' }] })), /look at closer/)
+  assert.match(checkPlan(plan({ spots: { wait: [1] } })), /stand/)
+  assert.match(checkPlan(plan({ walls: [{ line: [[0, 0], [1, 1]], z: 'high' }] })), /wall/)
+  assert.match(checkPlan(plan({ rooms: [{ ...SAMPLE_PLAN.rooms[0], zones: [{}] }] })), /room/)
+  // Only what a plan needs: the rest may be left out, and an odd kind is a plain box.
+  const bare = { format: 1, view: [0, 0, 3000, 3000], rooms: [{ outline: [[0, 0], [3000, 0], [3000, 3000]], floor: 'constructor' }], items: [{ id: 'a', kind: 'constructor', at: [0, 0, 500, 500] }] }
+  assert.equal(checkPlan(bare), null)
+  buildScene(bare, { a: 8 })
+  makeCast(bare, makeWalk(bare)).tick(0.1)
+})
+
+test('the places that take a device are the screens the picture draws, and the tills', () => {
+  const places = placesOf(SAMPLE_PLAN)
+  assert.deepEqual(places.filter(p => p.kind !== 'till').map(p => p.place).sort(), scene.screens.map(s => s.key).sort())
+  assert.deepEqual(places.filter(p => p.takes === 'terminal').map(p => p.name), ['Till 1', 'Till 2'])
+  assert.equal(places.find(p => p.place === 'menu-screens:2').name, 'Menu screens, 2 of 3 from the left')
+})
+
+test('a linked device is at its place; the others take what is left by kind and order', () => {
+  const devices = [
+    { id: 't1', takes: 'terminal' }, { id: 't2', takes: 'terminal' }, { id: 'k1', takes: 'kds' }, { id: 'k2', takes: 'kds' },
+    { id: 'm1', takes: 'screen' }, { id: 'n1', takes: 'screen', numbers: true }, { id: 'm2', takes: 'screen' },
+  ]
+  const ids = r => Object.fromEntries(Object.entries(r.at).map(([p, d]) => [p, d.id]))
+  assert.deepEqual(ids(placeDevices(SAMPLE_PLAN, devices)), {
+    'menu-screens:1': 'm1', 'menu-screens:2': 'm2', 'order-status': 'n1', 'till-1': 't1', 'till-2': 't2', 'kitchen-screen-1': 'k1', 'pass-screen': 'k2',
+  })
+  // The first till's place is taken: the other till goes to the one left. A numbers board may hang with the menus.
+  const r = placeDevices(SAMPLE_PLAN, devices, { 'till-1': 't2', 'menu-screens:1': 'n1', 'pass-screen': 'k1' })
+  assert.deepEqual(ids(r), { 'till-1': 't2', 'till-2': 't1', 'menu-screens:1': 'n1', 'menu-screens:2': 'm1', 'menu-screens:3': 'm2', 'pass-screen': 'k1', 'kitchen-screen-1': 'k2' })
+  assert.deepEqual([...r.linked].sort(), ['menu-screens:1', 'pass-screen', 'till-1'])
+  // A device that is gone, or of the wrong kind, counts as not linked.
+  assert.deepEqual(ids(placeDevices(SAMPLE_PLAN, devices, { 'till-1': 'gone', 'till-2': 'k1' })), ids(placeDevices(SAMPLE_PLAN, devices)))
+  // More than the plan has room for.
+  assert.deepEqual(placeDevices({ items: [] }, devices).rest.length, 7)
+})
+
+test('a new plan unlinks only what it has no place for', () => {
+  const links = [{ place: 'till-1', takes: 'terminal' }, { place: 'menu-screens:3', takes: 'screen' }, { place: 'kiosk-1', takes: 'kiosk' }]
+  assert.deepEqual(lostPlaces(SAMPLE_PLAN, links), [])
+  const items = SAMPLE_PLAN.items.filter(i => i.id !== 'kiosk-1').map(i => (i.id === 'menu-screens' ? { ...i, options: { count: 2 } } : i.id === 'till-1' ? { ...i, kind: 'kiosk' } : i))
+  assert.deepEqual(lostPlaces({ ...SAMPLE_PLAN, items }, links), ['till-1', 'menu-screens:3', 'kiosk-1'])
 })
 
 test('every place people go can be walked to, round the furniture', () => {

@@ -13,15 +13,31 @@ export function Section() {
     <section id="live-restaurant">
       <H2>Live restaurant</H2>
       <P>
-        A prototype (25 Dec 2026): <Mono>/live-restaurant</Mono> draws a venue as isometric pixel art with its real
+        <Mono>/live-restaurant</Mono> draws a venue as isometric pixel art with its real
         menu boards and kitchen screens in it. It only watches. The design is <Mono>docs/RESTAURANT_SCENE.md</Mono>.
-        No tables: the floor plan is a file the person opens, kept in <Mono>localStorage</Mono>.
+      </P>
+      <H3>Tables (migration 412)</H3>
+      <DataTable
+        head={['Table', 'Holds']}
+        rows={[
+          ['scene_plans', 'One floor plan a venue (jsonb, passed by checkPlan()), who saved it and when. version is new at every save, so an open page fetches the plan again. No row: the made-up sample is drawn.'],
+          ['scene_links', 'Which device is at a place on the plan: place (the thing\'s id, with :n for one of a row of menu screens) and device_id or screen_id. A device has one place. Goes with its plan, or with a deleted device. A device switched off or at another venue keeps its row, which no route returns until it is back.'],
+        ]}
+      />
+      <P>
+        <Mono>shared/scene/places.js</Mono> says which places a plan has and what each takes
+        (<Mono>placesOf()</Mono>), and which device is at each (<Mono>placeDevices()</Mono>: linked ones first, then
+        by kind and order).
       </P>
       <H3>Routes</H3>
       <DataTable
         head={['Route', 'Access', 'Gives']}
         rows={[
-          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish.'],
+          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view.'],
+          ['GET /api/scene/venues/:venueId/plan', 'pos_setup view', 'The saved plan, its version, when and by whom. 404 with none.'],
+          ['PUT /api/scene/venues/:venueId/plan', 'pos_setup manage', '{ plan }. 422 in words when checkPlan() refuses it. Links with no fitting place on the new plan are removed; unlinked says how many.'],
+          ['DELETE /api/scene/venues/:venueId/plan', 'pos_setup manage', 'Removes the plan and its links.'],
+          ['PUT /api/scene/venues/:venueId/links', 'pos_setup manage', '{ links: [{ place, device_id | screen_id | null }] }. Only the places named change. Each device must be this venue\'s and of the kind the place takes. Menu screens\' places need Screens view.'],
           ['GET /api/scene/venues/:venueId/screens/:id', 'screens view', 'What that menu screen shows (screenConfig(), as the screen itself is told), with the order numbers when a board needs them.'],
           ['POST /api/scene/venues/:venueId/kitchen-link', 'pos_setup view', 'A 12-hour link to the kitchen\'s live view that can never bump, with watch=1.'],
         ]}
