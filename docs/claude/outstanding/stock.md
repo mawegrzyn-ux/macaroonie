@@ -154,7 +154,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **550. Stock: what prep batches left for later** *(25 Dec 2026, wave 11, migration 414)*
 - **Keeping a recipe is for the whole group**: a venue that buys its sauce in, or never logs a batch, goes below zero on it. The Prep tab says so before you keep one; there is no choice by venue.
-- **What is left when you stop keeping one** isn't written off or turned back into ingredients: the page says to use it up or log it as waste first.
+- **What is left when you stop keeping one** isn't written off or turned back into ingredients: it stays in full counts until one finds none.
+- **Starting to keep one** with some already made: that sauce's ingredients were never taken off, so they show as missing at the next count, once.
 - **Batches have no lots**: two batches in the fridge are one figure, and nothing says which was used first or that one is past its use-by. A use-by passed doesn't take anything off.
 - **Making has no plan**: nothing says how much to make from the forecast, and a batch isn't on Suggest or Today.
 - **Pepper** reads batches (on hand, history, why an item is out, reports) and can't log one, keep one or print a label. The phone has no page for either.

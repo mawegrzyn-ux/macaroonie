@@ -90,7 +90,7 @@ test('once it agrees with the live menu it prints: a job for the hub, a cut afte
   const p = await ok(label(dish()))
   assert.equal(says(p.label), '')
   const text = toText(p.ops, 42).replace(/\s+/g, ' ')
-  assert.match(text, /Burger .*Ingredients: WHEAT flour, butter, yeast \(MILK\), rapeseed oil, EGG yolk\. May contain: MUSTARD\..*USE BY/)
+  assert.match(text, /Burger .*Ingredients: Brioche bun \(WHEAT flour, butter, yeast; contains MILK\), Mayonnaise \(rapeseed oil, EGG yolk\)\. May contain: MUSTARD\..*USE BY/)
   const job = await ok(print({ ...dish(), printer_id: printer, copies: 2 }))
   const [row] = await sql`SELECT kind, status, title, ops, venue_id FROM pos_print_jobs WHERE id = ${job.id}`
   assert.deepEqual([row.kind, row.status, row.title, row.venue_id], ['label', 'queued', 'Label: Burger', soho])
@@ -100,6 +100,27 @@ test('once it agrees with the live menu it prints: a job for the hub, a cut afte
   assert.match(says(old.label), /use-by has passed/)
   assert.equal((await print({ ...dish(), printer_id: printer, copies: 31 })).status, 400)
   assert.equal((await label({ ...dish(), options: [{ option_id: 'nope' }] })).json.code, 'option')
+})
+
+test('its choices are the live menu\'s, and an allergen of the group\'s own is on it', async () => {
+  const [tag] = await sql`INSERT INTO menu_dietary_tags (tenant_id, code, label, glyph, colour, kind) VALUES (${ids.a}, 'kiwi', 'Kiwi', 'Ki', '#15803d', 'allergen') RETURNING code`
+  const full = await ok(owner.get('/api/menus/' + menu.id))
+  const d = full.sections[0].items[0]
+  d.dietary = [...d.dietary, tag.code]
+  d.variants = [{ label: 'Chicken', price_pence: 900 }, { label: 'Prawn', price_pence: 1100 }]
+  await ok(owner.patch('/api/menus/' + menu.id, full))
+  await ok(owner.post(`/api/menus/${menu.id}/publish`, {}))
+  const later = await ok(owner.get('/api/menus/' + menu.id))
+  later.sections[0].items[0].variants = []
+  await ok(owner.patch('/api/menus/' + menu.id, later))
+  const p = await ok(label(dish()))
+  assert.match(says(p.label), /comes with a choice/, 'taken out of the draft only: a guest still picks one')
+  const [picker] = (await ok(owner.get(`/api/stock/venues/${soho}/labels/pickers`))).dishes
+  assert.deepEqual(picker.choices[0].options.map(o => o.label), ['Chicken', 'Prawn'])
+  const prawn = await ok(label({ ...dish(), options: [{ option_id: picker.choices[0].options[1].id }] }))
+  assert.match(says(prawn.label), /What Prawn changes isn't said/)
+  await ok(owner.post(`/api/menus/${menu.id}/publish`, {}))
+  assert.match(toText((await ok(label(dish()))).ops, 42), /Also contains: KIWI/)
 })
 
 test('a prep batch\'s kitchen label prints with something not known, and says so', async () => {

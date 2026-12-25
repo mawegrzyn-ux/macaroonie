@@ -248,3 +248,15 @@ test('property: the figures add up for every item, and unexplained is the closin
     }
   }
 })
+
+test('an item used in prep batches is judged over what went into them, and a batch is put right on Prep', () => {
+  const moves = [
+    { kind: 'count', qty_base: 100000, at: '2026-12-01T00:00:00Z' }, { kind: 'used_in_prep', qty_base: -75000, at: '2026-12-05T00:00:00Z' },
+    { kind: 'count', qty_base: 23500, at: '2026-12-08T00:00:00Z' },
+  ]
+  const r = itemVariance({ moves, from: '2026-12-01T00:00:00Z', to: '2026-12-08T00:00:00Z', price: 0.05 })
+  assert.deepEqual([r.prepped, r.unexplained, r.unexplained_pct, r.unexplained_value], [75000, 1500, 2, 75])
+  assert.equal(itemFlag(r).flagged, false, '2% of what was used')
+  const [e] = explainVariance({ item: { name: 'Sauce', base_unit: 'g', batch: true }, row: { price: null, unexplained: 10 } })
+  assert.equal(e.page, '/stock?tab=prep')
+})

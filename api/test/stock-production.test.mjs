@@ -226,6 +226,20 @@ test('its item is never bought, edited, merged or put on a recipe; its recipe st
   assert.ok((await owner.delete('/api/recipes/' + sauce.id)).status >= 400)
 })
 
+test('suggesting, ordering and booking in: an ingredient of a batch is offered, the batch never', async () => {
+  const { supplierItems } = await import('../src/services/stockForecastSvc.js')
+  let offered
+  await assert.rejects(sql.begin(async tx => {
+    await tx`DELETE FROM stock_usage_days WHERE tenant_id = ${ids.a} AND item_id = ${mayo.id}`
+    offered = await supplierItems(tx, ids.a, { id: soho }, sup.id, { today })
+    throw new Error('put back')
+  }), /put back/)
+  assert.ok(offered.some(i => i.item_id === mayo.id), 'only batches use it')
+  assert.equal((await ok(owner.get(`/api/purchasing/venues/${soho}/catalog?all=1&search=sauce`))).length, 0)
+  const booked = await owner.post(`/api/purchasing/venues/${soho}/deliveries`, { supplier_id: sup.id, lines: [{ item_id: sauceItem, received_qty: 1, pack_name: 'Tub', pack_count: 1, pack_qty: 1, pack_unit: 'kg' }], check: { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true } })
+  assert.ok(booked.status >= 400 && booked.status < 500, JSON.stringify(booked.json))
+})
+
 test('stopped, what sells takes the ingredients again, and what sold while it was kept still took the batch', async () => {
   await ok(owner.put('/api/stock/production/recipes/' + sauce.id, { keep: false }))
   const was = await used(soho, sauceItem)
@@ -236,6 +250,23 @@ test('stopped, what sells takes the ingredients again, and what sold while it wa
   near(await used(soho, mayo.id), mayoWas + 60)
   assert.ok(!(await page(soho)).kept.some(k => k.recipe_id === sauce.id))
   assert.equal((await ok(owner.put('/api/stock/production/recipes/' + sauce.id, { keep: true }))).item_id, sauceItem, 'kept again: the same item')
+  // Stopped again: still in the next full count, and gone from the one after a count that finds none.
+  await ok(owner.put('/api/stock/production/recipes/' + sauce.id, { keep: false }))
+  const full = async () => {
+    const c = await ok(owner.post(`/api/stock/venues/${soho}/counts`, { kind: 'full' }))
+    const has = !!(await ok(owner.get('/api/stock/counts/' + c.id))).items?.[sauceItem]
+    await ok(owner.post(`/api/stock/counts/${c.id}/submit`, { all_zero: true }))
+    await ok(owner.post(`/api/stock/counts/${c.id}/approve`, {}))
+    return has
+  }
+  assert.equal(await full(), true, 'what was left is counted, so the period knows its food cost')
+  assert.equal(await full(), false)
+  const r = await ok(owner.get('/api/recipes/' + sauce.id))
+  const rec = r.recipe || r
+  const body = { name: rec.name, category: null, code: rec.code ?? null, kind: 'prep', status: 'live', portions: 1, yield_qty: 2, yield_unit: 'l', loss_pct: 0, shelf_life_hours: 72, method: null, photo_url: null, variant_of: null, notes: null, is_active: true, lines: rec.lines.map(l => ({ item_id: l.item_id, sub_recipe_id: l.sub_recipe_id, qty: l.qty, unit: l.unit })) }
+  assert.equal((await owner.put('/api/recipes/' + sauce.id, body)).json.code, 'kept_as_stock', 'days sold while it was kept still need its unit')
+  await ok(owner.patch(`/api/recipes/${sauce.id}/active`, { is_active: false }))
+  await ok(owner.patch(`/api/recipes/${sauce.id}/active`, { is_active: true }))
   assert.equal((await batch(bVenue, { recipe_id: sauce.id, qty: 1, unit: 'batch' })).status, 404)
   assert.equal((await batch(soho, { recipe_id: sauce.id, qty: 1, unit: 'batch' }, viewer)).status, 403)
 })

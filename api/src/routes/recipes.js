@@ -678,7 +678,7 @@ export default async function recipeRoutes(app) {
     const b = ActiveBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
       const r = await ownRecipe(tx, req.tenantId, req.params.recipeId)
-      const kept = b.is_active ? null : await recipeKeptProblem(tx, req.tenantId, r.id)
+      const kept = b.is_active ? null : await recipeKeptProblem(tx, req.tenantId, r.id, 'off')
       if (kept) throw httpError(422, kept, { code: 'kept_as_stock' })
       const snap = await creepBefore(tx, req.tenantId, { source: 'recipe', recipeIds: [r.id] })
       await tx`UPDATE recipes SET is_active = ${b.is_active}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`

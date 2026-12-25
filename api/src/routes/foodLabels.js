@@ -19,7 +19,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { loadAllergenCtx } from '../services/allergenCheckSvc.js'
-import { declaredOf, dishResults, checksDish } from '../../../shared/allergenCheck.js'
+import { declaredOf, dishResults, checksDish, ALLERGEN_KEYS } from '../../../shared/allergenCheck.js'
 import { dishLabel, prepLabel, labelOps, LABEL_COPIES_MAX } from '../../../shared/foodLabels.js'
 import { itemChoices } from '../../../shared/orderPricing.js'
 import { isCombo } from '../../../shared/combos.js'
@@ -47,7 +47,14 @@ const PrintBody = LabelBody.extend({ printer_id: Id, copies: z.number().int().mi
 
 const wayKey = s => (s.revenue_stream_id || '') + '|' + (s.order_type_id || '')
 
-/** The dishes a label can be for here: on a live menu this venue sells from, with a recipe; a meal deal is labelled dish by dish. */
+/** The ctx with this dish as the live menu has it (its options and choices are what a guest is sold), not the draft. */
+const asLive = (ctx, live) => ({ ...ctx, dishes: new Map(ctx.dishes).set(live.id, live) })
+
+/** Allergens of the group's own on a live dish: tags that aren't one of the 14, which no recipe knows. */
+const ownAllergens = (live, tags) => (live.dietary || []).map(code => tags.find(t => t.code === code))
+  .filter(t => t && t.kind === 'allergen' && !ALLERGEN_KEYS.includes(t.standard_key)).map(t => ({ label: t.label, level: (live.allergen_levels || {})[t.code] || 'contains' }))
+
+/** The dishes a label can be for here, as the live menu has them: on a live menu this venue sells from, with a recipe; a meal deal is labelled dish by dish. */
 function labelDishes(bundle, venueId) {
   const out = []
   for (const menu of bundle.draft) {
@@ -55,8 +62,9 @@ function labelDishes(bundle, venueId) {
     for (const s of menu.sections || []) {
       for (const i of s.items || []) {
         const dish = bundle.ctx.dishes.get(i.id)
-        if (!dish || isCombo(dish) || !checksDish(dish) || !bundle.live.has(i.id)) continue
-        out.push({ dish, menu: menu.name, section: s.title ?? null })
+        const live = bundle.live.get(i.id)
+        if (!dish || !live || [dish, live].some(d => isCombo(d) || !checksDish(d))) continue
+        out.push({ dish: live, menu: menu.name, section: s.title ?? null })
       }
     }
   }
@@ -65,9 +73,9 @@ function labelDishes(bundle, venueId) {
 
 /** The ways a dish is sold here that use another recipe than each other: [{ key, label, scope }], none when it has one. */
 function waysOf(results, names) {
-  const here = results.filter(r => r.recipe?.id)
-  if (new Set(here.map(r => r.recipe.id)).size < 2) return []
-  return here.map(r => ({
+  // One with no recipe counts: a dish linked for take out only has to be asked how these are sold.
+  if (new Set(results.map(r => r.recipe?.id || '')).size < 2) return []
+  return results.filter(r => r.recipe?.id).map(r => ({
     key: wayKey(r.scope) === '|' ? 'usual' : wayKey(r.scope),
     label: (wayKey(r.scope) === '|' ? 'Any other way' : scopeText({ ...r.scope, venue_id: null }, names).replace(/ at every venue$/, '')) + ' (' + r.recipe.name + ')', scope: r.scope,
   }))
@@ -77,7 +85,7 @@ function waysOf(results, names) {
 async function makeLabel(tx, tenantId, venueId, b) {
   const [venue] = await tx`SELECT timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
   const bundle = await loadAllergenCtx(tx, tenantId)
-  const { ctx } = bundle
+  let { ctx } = bundle
   const made_at = b.made_at ? new Date(b.made_at) : new Date()
   if (made_at.getTime() > Date.now() + 5 * 60_000) throw httpError(422, 'It can\'t have been made in the future', { code: 'made_at' })
   if (b.what === 'recipe') {
@@ -95,7 +103,8 @@ async function makeLabel(tx, tenantId, venueId, b) {
     throw httpError(422, isCombo(dish) ? dish.name + ' is a meal deal: print a label for each dish in it'
       : dish.name + ' isn\'t on a live menu at this venue, or isn\'t food. Publish its menu first.', { code: 'not_live' })
   }
-  const live = bundle.live.get(b.dish_id)
+  const live = hit.dish
+  ctx = asLive(ctx, live)
   const known = new Map(itemChoices(hit.dish, {}).flatMap(c => c.options.map(o => [String(o.id), o.label])))
   const options = (b.options || []).map(o => {
     if (!known.has(o.option_id)) throw httpError(422, 'That option isn\'t one of ' + hit.dish.name + '\'s', { code: 'option' })
@@ -109,7 +118,7 @@ async function makeLabel(tx, tenantId, venueId, b) {
     else if (b.way !== 'usual') throw httpError(422, 'That isn\'t a way ' + hit.dish.name + ' is sold here', { code: 'way' })
   }
   const label = dishLabel({
-    dish: { ...hit.dish, name: live.name }, live_declared: declaredOf(live, bundle.tags), options, scope, results, made_at, use_by: b.use_by || null,
+    dish: live, live_declared: declaredOf(live, bundle.tags), also: ownAllergens(live, bundle.tags), options, scope, results, made_at, use_by: b.use_by || null,
   }, ctx)
   // The options' names, so two labels of one dish tell apart on the screen (its ingredients say it in print).
   return { label: { ...label, options: options.map(o => known.get(o.option_id)) }, zone: venue?.timezone }
@@ -138,7 +147,7 @@ export default async function foodLabelRoutes(app) {
         dishes: labelDishes(bundle, venueId).map(({ dish, menu, section }) => ({
           id: dish.id, name: dish.name, menu, section,
           choices: itemChoices(dish, {}).map(c => ({ key: c.key, name: c.name, min: c.min, max: c.max, options: c.options.map(o => ({ id: String(o.id), label: o.label })) })),
-          ways: waysOf(dishResults(dish, bundle.ctx, [venueId]).results, bundle.ctx.names).map(({ scope, ...w }) => w),
+          ways: waysOf(dishResults(dish, asLive(bundle.ctx, dish), [venueId]).results, bundle.ctx.names).map(({ scope, ...w }) => w),
         })).sort((a, b) => a.name.localeCompare(b.name)),
         recipes: [...bundle.ctx.recipes.values()].filter(r => r.kind === 'prep' && r.is_active !== false)
           .map(r => ({ id: r.id, name: r.name, shelf_life_hours: r.shelf_life_hours ?? null })).sort((a, b) => a.name.localeCompare(b.name)),

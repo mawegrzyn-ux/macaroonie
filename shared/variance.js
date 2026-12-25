@@ -150,7 +150,7 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
     adjusted_value: priced(adjusted, p), explained_value: priced(explained, p), returns_value: priced(returns, p),
     variance_value: priced(variance, p), unexplained_value: priced(unexplained, p),
     // Unexplained as a share of what sales took (null with no sales: any loss is all of it).
-    unexplained_pct: unexplained == null || !(theoretical > 0) ? null : round2(unexplained / theoretical * 100),
+    unexplained_pct: unexplained == null || !(theoretical + prepped > 0) ? null : round2(unexplained / (theoretical + prepped) * 100),
     // The lowest the ledger went in the window (below zero: a missed delivery or a recipe too light).
     lowest: lowestOf(list, fromT, endT),
   }
@@ -198,7 +198,9 @@ export function itemFlag(row, settings = VARIANCE_DEFAULTS) {
   if (!row || row.unexplained == null) return { flagged: false, why: row && !row.counted ? 'not_counted' : null }
   if (row.unexplained_value == null) return { flagged: false, why: 'no_price' }
   const pounds = Math.abs(row.unexplained_value)
-  const pct = row.theoretical > 0 ? Math.abs(row.unexplained) / row.theoretical * 100 : Infinity
+  // Over all the documents say was used: sales, and what went into prep batches.
+  const used = num(row.theoretical) + num(row.prepped)
+  const pct = used > 0 ? Math.abs(row.unexplained) / used * 100 : Infinity
   return pounds > s.item_pounds && pct > s.item_pct ? { flagged: true, why: row.unexplained > 0 ? 'loss' : 'gain' } : { flagged: false, why: null }
 }
 
@@ -314,6 +316,13 @@ export const EVIDENCE_KINDS = {
   remakes: { label: 'Remakes', fix: 'What the kitchen made again is taken off with the sales, so it isn\'t loss: see why dishes are made again on the Remakes and why report.', page: '/reports' },
 }
 
+// The same for a prep recipe kept as stock (item.batch): it is made, not bought, so it is put right on Prep.
+const BATCH_FIXES = {
+  no_price: { fix: 'Log a batch of it, or fill in what its recipe is missing (a price, a quantity), so what its variance is worth is known.', page: '/stock?tab=prep' },
+  negative: { fix: 'Most often a batch was made and not logged: log it on the Prep tab, at the time it was made.', page: '/stock?tab=prep' },
+  unit_changed: { fix: 'Check what its recipe makes on the Recipes page.', page: '/recipes' },
+}
+
 const fmt = (n, unit) => {
   const v = round4(n)
   if (v == null) return ''
@@ -337,7 +346,7 @@ const dayText = at => {
  * { kind, label, text, fix, page } (page: where it is put right, no ids:
  * the Stock page adds its own; Pepper gives it as it is). facts (gathered
  * by the API, services/stockVarianceSvc.js):
- *   item { name, base_unit }, row (itemVariance()'s), sees_values,
+ *   item { name, base_unit, batch (a prep recipe kept as stock) }, row (itemVariance()'s), sees_values,
  *   uncosted [{ name, qty, why }]   dishes sold in the period without a full
  *                                   recipe whose name or recipe names the item
  *   corrected [{ label, received_at, changed_at }]   deliveries of it booked in
@@ -356,7 +365,7 @@ export function explainVariance(facts = {}) {
   const unit = item.base_unit
   const out = []
   const add = (kind, text) => {
-    const k = EVIDENCE_KINDS[kind]
+    const k = { ...EVIDENCE_KINDS[kind], ...(item.batch ? BATCH_FIXES[kind] : {}) }
     out.push({ kind, label: k.label, text, fix: k.fix, page: k.page })
   }
   if (row.counted === false) add('not_counted', (item.name || 'It') + ' hasn\'t been counted since the period began, so what was used isn\'t known.')

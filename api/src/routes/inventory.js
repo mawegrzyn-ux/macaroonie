@@ -77,7 +77,7 @@ import { barcodeProblem, cleanBarcode } from '../../../shared/catalogue.js'
 import { unitChoices, unitNameProblem } from '../../../shared/costing.js'
 import { importColumns, importValues } from '../../../shared/customFields.js'
 import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
-import { LABEL_TEXT_MAX, labelTextProblem } from '../../../shared/foodLabels.js'
+import { LABEL_TEXT_MAX, labelTextProblem, labelWords } from '../../../shared/foodLabels.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
 import { markUsageDirty } from '../services/stockUsageSvc.js'
 import { mergeItems } from '../services/itemMergeSvc.js'
@@ -1140,11 +1140,12 @@ export default async function inventoryRoutes(app) {
     const ids = [...new Set(item_ids)]
     return withTenant(req.tenantId, async tx => {
       const item = await ownLiveItem(tx, req.tenantId, req.params.id)
-      const others = await tx`SELECT id, name, base_unit, merged_into FROM inv_items WHERE id = ANY(${ids}::uuid[]) AND tenant_id = ${req.tenantId}`
+      const others = await tx`SELECT id, name, base_unit, merged_into, prep_recipe_id FROM inv_items WHERE id = ANY(${ids}::uuid[]) AND tenant_id = ${req.tenantId}`
       if (others.length !== ids.length) throw httpError(404, 'Item not found')
       for (const o of others) {
         if (o.id === item.id) throw httpError(422, `${item.name} can't stand in for itself`)
         if (o.merged_into) throw mergedError(o)
+        if (o.prep_recipe_id) throw httpError(422, o.name + ' is a prep batch you make, so it can\'t be ordered instead', { code: 'prep_batch' })
         if (o.base_unit !== item.base_unit) throw httpError(422, `${o.name} is kept in ${o.base_unit} and ${item.name} in ${item.base_unit}, so an order can't be moved from one to the other`, { code: 'substitute_unit' })
       }
       await tx`DELETE FROM inv_substitutes WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId}`
@@ -1405,7 +1406,7 @@ export default async function inventoryRoutes(app) {
     const may = b.known ? [...new Set(b.may_contain)] : []
     const problem = allergenListProblem({ contains, may_contain: may })
     if (problem) throw httpError(422, problem)
-    const words = b.ingredients_text === undefined ? undefined : b.ingredients_text || null
+    const words = b.ingredients_text === undefined ? undefined : labelWords(b.ingredients_text) || null
     const wrong = labelTextProblem(words)
     if (wrong) throw httpError(422, wrong, { code: 'label_words' })
     const item = await withTenant(req.tenantId, async tx => {

@@ -84,7 +84,7 @@ test('a guest\'s label: heaviest first, the sauce opened up, ketchup once, the b
   assert.deepEqual(l.may_contain, ['celery'])
   assert.equal(l.use_by.toISOString(), '2026-12-27T12:00:00.000Z')
   const text = toText(labelOps(l, { zone: 'Europe/London' }), 42)
-  assert.match(text.replace(/\s+/g, ' '), /Ingredients: beef, salt, WHEAT flour, water, butter, EGG, yeast \(MILK\), rapeseed oil, pasteurised EGG yolk, MUSTARD, tomatoes, sugar, vinegar\. May contain: CELERY\./)
+  assert.match(text.replace(/\s+/g, ' '), /Ingredients: Beef patty \(beef, salt\), Brioche bun \(WHEAT flour, water, butter, EGG, yeast; contains MILK\), Mayonnaise \(rapeseed oil, pasteurised EGG yolk, MUSTARD\), Ketchup \(tomatoes, sugar, vinegar\)\. May contain: CELERY\./)
   assert.match(text, /USE BY/)
   assert.ok(!/box/i.test(text))
 })
@@ -160,4 +160,61 @@ test('the bold words stay bold wherever the line breaks', () => {
   assert.match(previewHtml([{ t: 'text', text, spans }], 24), /<b>MILK<\/b>/)
   assert.deepEqual(wrapSpans('plain text', 40), [[{ text: 'plain text', bold: false }]])
   assert.equal(labelOps(make(world()), { copies: 3 }).filter(o => o.t === 'cut').length, 3)
+})
+
+// ── What the review of 25 Dec 2026 found: each printed as complete before ──
+
+test('another product delivered in place of the usual one stops it, unless the two are the same', () => {
+  const sub = (contains, text) => { const w = world(); w.substitutes = new Map([['bun|' + V, [{ known: true, quote: { ...quote('bun', text, contains), id: 'q-sub' }, day: '2026-12-24' }]]]); return make(w) }
+  const l = sub(['gluten'], 'wheat flour, water')
+  assert.equal(l.can_print, false)
+  assert.match(says(l), /Another product came in place of the usual Brioche bun/)
+  assert.equal(sub(['gluten', 'milk', 'eggs'], 'wheat flour,  water, butter, egg, yeast').can_print, true)
+})
+
+test('an item marked not food whose product has allergens stops it', () => {
+  const l = make(world({ itemsOver: { bun: item('bun', 'Brioche bun', 'each', { each_weight_g: 60, not_food: true }) } }))
+  assert.equal(l.can_print, false)
+  assert.match(says(l), /marked as not food, and its product has allergens/)
+})
+
+test('a picked option nobody has said the meaning of, or whose swap finds nothing, stops it', () => {
+  const pick = { options: [{ option_id: 'o-cheese', qty: 1 }] }
+  const with_ = rule => { const w = world(); w.rules = rule ? [{ ...w.rules[0], ...rule }] : []; w.options.get('o-cheese').variation_type = 'modification'; w.options.get('o-cheese').price_pence = 0; return make(w, pick) }
+  assert.match(says(with_(null)), /What Cheese changes isn't said/)
+  assert.match(says(with_({ action: 'swap', item_id: 'mayo', swap_item_id: 'cheddar', qty: null, unit: null })), /isn't a line of its recipe/, 'the mayonnaise is inside the sauce')
+  assert.equal(says(with_({ action: 'none', item_id: null, qty: null, unit: null })), '')
+  const w = world(); w.options.get('o-cheese').child_group_id = 'g2'
+  assert.match(says(make(w, pick)), /asks for another choice/)
+})
+
+test('any draft stops a guest\'s label, and an empty recipe inside is never none of the 14', () => {
+  const base = world().recipes.get('r')
+  assert.match(says(make(world({ recipesOver: { r: { ...base, status: 'draft' } } }))), /Burger is still a draft/)
+  const w = world({ recipesOver: { paste: recipe('paste', 'Chilli paste', 'prep', []), dip: recipe('dip', 'Dip', 'prep', [{ item_id: 'ketchup', qty: 100, unit: 'g' }, { sub_recipe_id: 'paste', qty: 1, unit: 'each' }], { shelf_life_hours: 24 }) } })
+  const l = prepLabel({ recipe: w.recipes.get('dip'), made_at: MADE, now: MADE }, V, w)
+  assert.equal(l.allergens_known, false)
+  assert.ok(!/none of the 14/.test(toText(labelOps(l), 42)))
+})
+
+test('words that give an allergen away without a tick are said, and look-alikes left alone', () => {
+  const extra = (t, k = []) => writtenAs(t, k).extra
+  assert.deepEqual(extra('mixed nuts, shellfish, gluten'), ['gluten', 'crustaceans', 'nuts'])
+  assert.deepEqual(extra('wholewheat flour, buttermilk, crabmeat'), ['gluten', 'crustaceans', 'milk'])
+  assert.deepEqual(extra('butter, whey powder, semolina, tahini, anchovies'), ['gluten', 'fish', 'milk', 'sesame'])
+  assert.deepEqual(extra('hazelnut milk chocolate', ['nuts']), ['milk'])
+  assert.deepEqual(extra('shellfish stock', ['molluscs']), [])
+  assert.deepEqual(extra('cocoa butter, butter beans, coconut cream, cream of tartar, pine nuts, nutmeg, coconut milk, codium'), [])
+  assert.deepEqual(writtenAs('wholewheat flour', ['gluten']).missing, [])
+  assert.equal(labelTextProblem('wheat flour,\nwater,\u202fsalt'), null, 'copied from a pack over several lines')
+})
+
+test('an allergen of the group\'s own is printed as the menu says it, and a kitchen label takes a use-by typed in', () => {
+  const l = make(world(), { also: [{ label: 'Kiwi', level: 'contains' }] })
+  assert.equal(l.can_print, true)
+  assert.match(toText(labelOps(l), 42), /Also contains: KIWI\./)
+  const w = world()
+  const k = prepLabel({ recipe: { ...w.recipes.get('sauce'), shelf_life_hours: null }, made_at: MADE, now: MADE, use_by: '2026-12-26T12:00:00Z' }, V, w)
+  assert.equal(k.can_print, true)
+  assert.match(toText(labelOps(k), 42), /USE BY Sat 26 Dec 2026/)
 })

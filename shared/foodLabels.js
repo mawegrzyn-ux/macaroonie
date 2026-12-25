@@ -29,9 +29,9 @@
 //   labelOps(label, { zone, copies })   the lines a printer prints (shared/pos/tickets.js's operations)
 
 import { STANDARD_ALLERGENS } from './menuTags.js'
-import { ALLERGEN_LABELS, madeOf, productIn } from './allergenCheck.js'
+import { ALLERGEN_LABELS, madeOf, productsIn } from './allergenCheck.js'
 import { itemChoices } from './orderPricing.js'
-import { scopeText } from './costing.js'
+import { ruleFor, ruleText, scopeText } from './costing.js'
 
 export const LABEL_TEXT_MAX = 2000
 export const LABEL_COPIES_MAX = 30
@@ -41,14 +41,15 @@ const get = (coll, id) => (coll == null || id == null ? undefined : coll instanc
 // The words that name each allergen outright. A word that only suggests one ("cheese", "cod") isn't here:
 // the allergen's own name is then added after the product, so it is always on the label by name.
 const PLANT = '(?<!(?:coconut|almond|oat|soya|soy|rice|cashew|hazelnut|pea|nut)[ -])'
+const MILK = '(?:' + PLANT + 'milk\\w*|milk(?= chocolate)|buttermilk)'
 const WORDS = {
   celery: ['celery', 'celeriac'],
-  gluten: ['wheat', 'rye', 'barley', 'oats?', 'spelt', 'kamut'],
-  crustaceans: ['crustaceans?', 'prawns?', 'shrimps?', 'crabs?', 'lobsters?', 'crayfish', 'langoustines?', 'krill'],
+  gluten: ['(?:whole-?)?wheat\\w*', 'rye', 'barley', 'oats?', 'oatmeal', 'spelt', 'kamut'],
+  crustaceans: ['crustaceans?', 'prawns?', 'shrimps?', 'crabs?', 'crabmeat', 'lobsters?', 'crayfish', 'langoustines?', 'krill'],
   eggs: ['eggs?'],
   fish: ['fish'],
   lupin: ['lupin'],
-  milk: [PLANT + 'milk'],
+  milk: [MILK],
   molluscs: ['molluscs?', 'mussels?', 'oysters?(?! mushroom)', 'squid', 'octopus', 'clams?', 'scallops?', 'whelks?', 'cockles?', 'cuttlefish'],
   mustard: ['mustard'],
   nuts: ['almonds?', 'hazelnuts?', 'walnuts?', 'cashews?', 'pecans?', 'brazil nuts?', 'pistachios?', 'macadamias?'],
@@ -58,6 +59,20 @@ const WORDS = {
   sulphites: ['sulphites?', 'sulfites?', 'sulphur dioxide', 'sulfur dioxide', 'metabisulphites?', 'metabisulfites?'],
 }
 const FINDERS = KEYS.map(key => ({ key, re: new RegExp('\\b(?:' + WORDS[key].join('|') + ')\\b(?![ -]free\\b)', 'gi') }))
+// Words that give an allergen away without naming it. They never count as naming one: they only say that a
+// product's words and its allergens don't agree, when it is ticked as having none of them.
+const VEGAN = '(?<!(?:vegan|coconut|cocoa|peanut|nut|almond|cashew|shea|soya|soy|oat|plant|dairy-free|apple)[ -])'
+const HINTS = {
+  gluten: ['gluten', 'semolina', 'durum', 'couscous', 'bulgh?ur', 'malt', 'malted', 'breadcrumbs?'],
+  crustaceans: ['shellfish', 'scampi'],
+  eggs: ['albumen', 'mayonnaise', 'meringue'],
+  fish: ['anchov(?:y|ies)', 'cod', 'haddock', 'salmon', 'tuna', 'mackerel', 'sardines?', 'pollock', 'hake', 'trout'],
+  milk: [VEGAN + 'butter(?! beans?)', VEGAN + 'cheese', VEGAN + 'cream(?! of tartar)', VEGAN + 'yogh?urt', 'whey', 'casein\\w*', 'lactose', 'ghee', 'mozzarella', 'cheddar', 'parmesan'],
+  nuts: ['(?<!(?:pine|tiger|coco|kola)[ -]?)nuts?', 'marzipan', 'praline', 'frangipane'],
+  sesame: ['tahini'],
+  soya: ['tofu', 'edamame', 'miso', 'tempeh'],
+}
+const HINTED = Object.entries(HINTS).map(([key, words]) => ({ key, re: new RegExp('\\b(?:' + words.join('|') + ')\\b(?![ -]free\\b)', 'i') }))
 // "Gluten" and "nuts" don't tell a guest which cereal or which nut: the product's words have to.
 const WHICH = { gluten: 'which cereal (wheat, rye, barley or oats)', nuts: 'which nut' }
 
@@ -65,9 +80,12 @@ const WHICH = { gluten: 'which cereal (wheat, rye, barley or oats)', nuts: 'whic
 const PRINTABLE = /^[\x20-\x7e\u00a0-\u00ff\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178]*$/
 const cantPrint = text => [...String(text ?? '')].find(c => !PRINTABLE.test(c)) || null
 
+/** Words as a label has them: a line break copied from a pack, or any odd space, is one space. */
+export const labelWords = text => String(text ?? '').replace(/\s+/g, ' ').trim()
+
 /** Why a product's words can't be kept for a label, or null (empty: not known, which is fine to save). */
 export function labelTextProblem(text) {
-  const t = String(text ?? '').trim()
+  const t = labelWords(text)
   if (!t) return null
   if (t.length > LABEL_TEXT_MAX) return 'That is too long for a label: ' + LABEL_TEXT_MAX + ' characters at most'
   const c = cantPrint(t)
@@ -79,12 +97,14 @@ export function labelTextProblem(text) {
 /**
  * A product's words with its allergens picked out. -> { parts: [{ text, key }]
  * (key: the allergen it names, null for the rest), missing: [key] (gluten or
- * nuts, with no cereal or nut named), extra: [key] (named, and not among the
- * product's allergens) }. An allergen it contains whose name isn't in the
+ * nuts, with no cereal or nut named), extra: [key] (named or given away, and
+ * not among the product's allergens) }. name: the item's, put before a product
+ * made of several things, which go in brackets after it: "Brioche bun (WHEAT
+ * flour, water, yeast; contains MILK)". An allergen it contains whose name isn't in the
  * words is added in brackets, so none is ever left out of the list.
  */
-export function writtenAs(text, contains = []) {
-  const t = String(text ?? '').trim().replace(/\s+/g, ' ').replace(/[.;,\s]+$/, '')
+export function writtenAs(text, contains = [], name = null) {
+  const t = labelWords(text).replace(/[.;,\s]+$/, '')
   const hits = []
   for (const { key, re } of FINDERS) {
     for (const m of t.matchAll(re)) hits.push({ at: m.index, end: m.index + m[0].length, key })
@@ -103,12 +123,17 @@ export function writtenAs(text, contains = []) {
   if (at < t.length) parts.push({ text: t.slice(at), key: null })
   const left = KEYS.filter(k => has.has(k) && !named.has(k))
   const add = left.filter(k => !WHICH[k])
+  const several = !!name && /[,;]/.test(t)
+  if (several) parts.unshift({ text: name + ' (', key: null })
   if (add.length) {
-    parts.push({ text: ' (', key: null })
+    parts.push({ text: several ? '; contains ' : ' (', key: null })
     add.forEach((k, i) => { if (i) parts.push({ text: ', ', key: null }); parts.push({ text: ALLERGEN_LABELS[k], key: k }) })
-    parts.push({ text: ')', key: null })
+    if (!several) parts.push({ text: ')', key: null })
   }
-  return { parts, missing: left.filter(k => WHICH[k]), extra: KEYS.filter(k => named.has(k) && !has.has(k)) }
+  if (several) parts.push({ text: ')', key: null })
+  const hinted = new Set(HINTED.filter(h => h.re.test(t)).map(h => h.key))
+  if (has.has('molluscs')) hinted.delete('crustaceans')   // "shellfish" is either
+  return { parts, missing: left.filter(k => WHICH[k]), extra: KEYS.filter(k => (named.has(k) || hinted.has(k)) && !has.has(k)) }
 }
 
 const ITEM_PAGE = 'on the Items and prices page'
@@ -118,7 +143,7 @@ function ingredientsOf(entries, venueId, ctx) {
   const byItem = new Map()
   for (const e of entries) {
     const item = get(ctx.items, e.item_id)
-    if (!item || item.not_food) continue   // an item that is gone is a gap of madeOf()'s
+    if (!item) continue   // an item that is gone is a gap of madeOf()'s
     const was = byItem.get(item.id) || { item, qty: 0 }
     was.qty = was.qty == null || e.qty == null ? null : was.qty + e.qty
     byItem.set(item.id, was)
@@ -127,7 +152,18 @@ function ingredientsOf(entries, venueId, ctx) {
   const list = []
   for (const { item, qty } of byItem.values()) {
     if (qty === 0) continue
-    const q = productIn(item.id, venueId, ctx)
+    const products = productsIn(item.id, venueId, ctx)
+    if (item.not_food) {
+      if (products.some(p => (p.allergens_contains || []).length || (p.allergens_may_contain || []).length)) {
+        missing.push({ text: item.name + ' is marked as not food, and its product has allergens', fix: 'Put one or the other right ' + ITEM_PAGE + '.', item_id: item.id })
+      }
+      continue
+    }
+    const q = products[0]
+    const holds = p => JSON.stringify([labelWords(p.ingredients_text), [...(p.allergens_contains || [])].sort(), [...(p.allergens_may_contain || [])].sort()])
+    if (products.some(p => holds(p) !== holds(q))) {
+      missing.push({ text: 'Another product came in place of the usual ' + item.name + ' lately, and they aren\'t the same, so which went in isn\'t known', fix: 'It can print once ' + item.name + ' has been delivered as ordered, or when both products have the same words and allergens ' + ITEM_PAGE + '.', item_id: item.id })
+    }
     const contains = q?.allergens_checked_at ? KEYS.filter(k => (q.allergens_contains || []).includes(k)) : []
     const product = q ? [q.supplier_name, q.product_name || item.name].filter(Boolean).join(': ') : null
     // Millilitres stand for grams: close enough to put a list in order, and what a kitchen has.
@@ -139,12 +175,12 @@ function ingredientsOf(entries, venueId, ctx) {
       continue
     }
     if (!q) continue   // no supplier product: a gap of madeOf()'s already
-    const w = writtenAs(q.ingredients_text, contains)
+    const w = writtenAs(q.ingredients_text, contains, item.name)
     for (const k of w.missing) missing.push({ text: item.name + ' contains ' + ALLERGEN_LABELS[k].toLowerCase() + ', and its words for a label don\'t say ' + WHICH[k], fix: 'Name it in its ingredients ' + ITEM_PAGE + ' (its allergens).', item_id: item.id })
     if (w.extra.length && q.allergens_checked_at) {
-      missing.push({ text: item.name + '\'s words for a label name ' + w.extra.map(k => ALLERGEN_LABELS[k].toLowerCase()).join(' and ') + ', and its allergens don\'t', fix: 'Check the pack, and put one or the other right ' + ITEM_PAGE + '.', item_id: item.id })
+      missing.push({ text: item.name + '\'s words for a label name ' + w.extra.map(k => ALLERGEN_LABELS[k].toLowerCase()).join(' and ') + ', and its allergens don\'t', fix: 'Check the pack. Put its allergens right ' + ITEM_PAGE + ', or write its words another way.', item_id: item.id })
     }
-    const problem = labelTextProblem(q.ingredients_text)
+    const problem = labelTextProblem(q.ingredients_text) || labelTextProblem(item.name)
     if (problem) missing.push({ text: item.name + ': ' + problem, fix: 'Change its words ' + ITEM_PAGE + '.', item_id: item.id })
     list.push({ item_id: item.id, name: item.name, grams, parts: w.parts })
   }
@@ -161,11 +197,12 @@ function useBy({ made_at, use_by, recipe, name, now }) {
   const made = new Date(made_at)
   const last = shelf_life_hours > 0 ? new Date(made.getTime() + shelf_life_hours * 3600_000) : null
   const asked = use_by ? new Date(use_by) : null
-  if (!last) return { use_by: null, missing: [{ text: 'How long ' + name + ' keeps isn\'t known', fix: 'Put it in its recipe on the Recipes page (Keeps for).' }] }
-  if (asked && asked > last) return { use_by: last, missing: [{ text: 'That use-by is later than its recipe allows', fix: 'It can be sooner, never later. How long it keeps is in its recipe.' }] }
-  if (asked && asked <= made) return { use_by: last, missing: [{ text: 'That use-by is before it was made', fix: 'Pick a later one.' }] }
+  // With nothing in the recipe a person's own use-by is all there is (a guest's label still stops for it).
+  if (!last) return { use_by: asked && asked > made && asked > new Date(now ?? Date.now()) ? asked : null, missing: [{ text: 'How long ' + name + ' keeps isn\'t known', fix: 'Put it in its recipe on the Recipes page (Keeps for).' }] }
+  if (asked && asked > last) return { use_by: last, bad: true, missing: [{ text: 'That use-by is later than its recipe allows', fix: 'It can be sooner, never later. How long it keeps is in its recipe.' }] }
+  if (asked && asked <= made) return { use_by: last, bad: true, missing: [{ text: 'That use-by is before it was made', fix: 'Pick a later one.' }] }
   const by = asked || last
-  if (by <= new Date(now ?? Date.now())) return { use_by: by, missing: [{ text: 'Its use-by has passed', fix: 'Throw it away and log it as waste, or put right when it was made.' }] }
+  if (by <= new Date(now ?? Date.now())) return { use_by: by, bad: true, missing: [{ text: 'Its use-by has passed', fix: 'Throw it away and log it as waste, or put right when it was made.' }] }
   return { use_by: by, missing: [] }
 }
 
@@ -179,9 +216,11 @@ const foodGaps = (gaps, ctx) => gaps.filter(g => !(['unknown', 'no_product', 'su
  * (declaredOf()), null when it isn't live. results: the check's own answers
  * for every way the dish is sold (dishResults()), so an allergen the menu
  * says because of another option or another venue goes under may contain, and
- * one nothing explains stops the label.
+ * one nothing explains stops the label. also: allergens of the group's own the
+ * live menu gives it, outside the 14 ([{ label, level }]): no recipe knows
+ * them, so they are printed as the menu says them.
  */
-export function dishLabel({ dish, live_declared, options = [], scope = {}, results = [], made_at, use_by = null, now = null }, ctx = {}) {
+export function dishLabel({ dish, live_declared, options = [], also = [], scope = {}, results = [], made_at, use_by = null, now = null }, ctx = {}) {
   const missing = []
   const made = madeOf({ dish_id: dish.id, options }, scope, ctx)
   // How it is sold decides its recipe: with more than one here, which was packed has to be said.
@@ -193,6 +232,21 @@ export function dishLabel({ dish, live_declared, options = [], scope = {}, resul
   const picked = new Set(options.map(o => String(o.option_id)))
   for (const c of itemChoices(dish, {})) {
     if (c.min > 0 && c.options.filter(o => picked.has(String(o.id))).length < c.min) missing.push({ text: dish.name + ' comes with a choice: ' + c.name, fix: 'Pick what went into these.' })
+  }
+  // An option with no rule costs nothing and is left alone in a cost; on a label nobody has said what it is.
+  const own = get(ctx.recipes, made.recipe?.id)?.lines || []
+  for (const c of itemChoices(dish, {})) {
+    for (const o of c.options.filter(x => picked.has(String(x.id)))) {
+      const rule = ruleFor(dish.id, { id: o.id }, ctx.rules)?.rule
+      const fix = 'Say what ' + o.label + ' does on the Recipes page, Options tab.'
+      if (!rule) missing.push({ text: 'What ' + o.label + ' changes isn\'t said', fix })
+      else if (['swap', 'remove'].includes(rule.action) && !own.some(l => l.item_id && l.item_id === rule.item_id)) {
+        missing.push({ text: o.label + ' does nothing here: "' + ruleText(rule, ctx) + '", and that isn\'t a line of its recipe', fix })
+      }
+      if (get(ctx.options, o.id)?.child_group_id || (dish.variant_groups || []).some(g => (g.options || []).some(x => String(x.option_id ?? x.id) === String(o.id) && x.child_group_id))) {
+        missing.push({ text: o.label + ' asks for another choice, which a label can\'t take yet', fix: 'Write this one by hand.' })
+      }
+    }
   }
   missing.push(...foodGaps(made.gaps, ctx))
   const { list, missing: words } = ingredientsOf(made.entries, scope.venue_id ?? null, ctx)
@@ -219,11 +273,16 @@ export function dishLabel({ dish, live_declared, options = [], scope = {}, resul
     if (nowhere.length) missing.push({ text: 'The live menu says it contains ' + lower(nowhere) + ', and nothing in its recipe has it', fix })
     for (const k of said) if (KEYS.includes(k) && !contains.includes(k)) may.add(k)
   }
+  // Whatever the reason, an allergen in it that no word on the label names stops it.
+  const printed = new Set(list.flatMap(i => i.parts.map(p => p.key)).filter(Boolean))
+  const unsaid = contains.filter(k => !printed.has(k))
+  if (unsaid.length && !missing.length) missing.push({ text: 'It has ' + lower(unsaid) + ', and none of its ingredients\' words say so', fix: 'Look at its ingredients\' allergens and words ' + ITEM_PAGE + '.' })
+  for (const a of also) if (cantPrint(a.label)) missing.push({ text: 'A receipt printer can\'t print "' + a.label + '", an allergen the live menu gives it', fix: 'Give that allergen a name it can print, on the menus\' allergens.' })
   const u = useBy({ made_at, use_by, now, recipe: get(ctx.recipes, made.recipe?.id), name: dish.name })
   missing.push(...u.missing)
   const all = once(missing)
   return {
-    kind: 'dish', title: dish.name, recipe: made.recipe, ingredients: list, contains, may_contain: KEYS.filter(k => may.has(k)),
+    kind: 'dish', title: dish.name, recipe: made.recipe, ingredients: list, contains, may_contain: KEYS.filter(k => may.has(k)), also,
     made_at: new Date(made_at), use_by: u.use_by, missing: all, can_print: !all.length,
   }
 }
@@ -235,11 +294,10 @@ export function prepLabel({ recipe, made_at, use_by = null, now = null }, venueI
   const gaps = foodGaps(made.gaps, ctx).filter(g => ['draft', 'empty', 'missing', 'item_gone', 'no_product', 'unknown', 'substitute', 'cycle', 'too_deep'].includes(g.reason))
   if (!made.entries.length && !gaps.length) gaps.push({ text: recipe.name + ' has no ingredients yet', fix: 'Fill in its recipe on the Recipes page.' })
   const u = useBy({ made_at, use_by, now, recipe, name: recipe.name })
-  const wrong = u.use_by && u.missing.length > 0   // a use-by that can't be: never printed
   return {
     kind: 'prep', title: recipe.name, recipe: { id: recipe.id, name: recipe.name }, ingredients: [],
     contains: byLevel(made.levels, 'contains'), may_contain: byLevel(made.levels, 'may_contain'), allergens_known: !gaps.length,
-    made_at: new Date(made_at), use_by: u.use_by, missing: once([...gaps, ...u.missing]), can_print: !wrong,
+    made_at: new Date(made_at), use_by: u.use_by, missing: once([...gaps, ...u.missing]), can_print: !u.bad,
   }
 }
 
@@ -281,6 +339,10 @@ export function labelOps(label, { zone = null, copies = 1 } = {}) {
   } else if (label.contains.length) text(null, labelText('Contains: ', keyParts(label.contains)))
   else text('Contains none of the 14 allergens, by its recipe.')
   if (label.may_contain.length) text(null, labelText('May contain: ', keyParts(label.may_contain)))
+  for (const [level, lead] of [['contains', 'Also contains: '], ['may_contain', 'May also contain: ']]) {
+    const of = (label.also || []).filter(a => (a.level === 'may_contain') === (level === 'may_contain'))
+    if (of.length) text(null, labelText(lead, of.map(a => [{ text: a.label, key: 'own' }])))
+  }
   one.push({ t: 'rule' })
   text('Made ' + whenIn(label.made_at, zone))
   text(label.use_by ? 'USE BY ' + whenIn(label.use_by, zone) : 'USE BY ____________', { bold: true, tall: true })

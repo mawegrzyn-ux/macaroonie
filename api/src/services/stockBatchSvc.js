@@ -17,7 +17,7 @@
 //                             recipe can't be costed in full), or null for an item that is no batch
 //   keepProblem(recipe)       why a prep recipe can't be kept as stock, or null
 //   keepBatch(), stopBatch()  start and stop keeping one
-//   recipeKeptProblem(tx, tenantId, id, next)   why a recipe kept as stock can't be saved so (next null: deleted)
+//   recipeKeptProblem(tx, tenantId, id, next)   why a recipe kept as stock, now or before, can't be saved so (next null: deleted; 'off': switched off)
 //   followRecipe(tx, tenantId, id)   its item takes the recipe's name
 
 import { httpError } from '../middleware/error.js'
@@ -99,14 +99,33 @@ export async function stopBatch(tx, tenantId, recipeId, by) {
   return !!row
 }
 
+/**
+ * One kept before and stopped: what sold while it was kept still takes the batch when its day is worked out
+ * again, in the unit it was kept in, and its batches are in the history. So what it makes stays in that kind
+ * of unit, and it is switched off, never deleted.
+ */
+async function wasKeptProblem(tx, tenantId, recipeId, next) {
+  const [was] = await tx`
+    SELECT i.base_unit, r.name, r.is_active FROM stock_batches b
+      JOIN inv_items i ON i.id = b.item_id AND i.tenant_id = b.tenant_id JOIN recipes r ON r.id = b.recipe_id AND r.tenant_id = b.tenant_id
+     WHERE b.tenant_id = ${tenantId} AND b.recipe_id = ${recipeId} LIMIT 1`
+  if (!was || next === 'off') return null
+  if (!next) return was.name + ' was kept as stock, and its history needs it: switch it off instead'
+  if (next.kind !== 'prep' || !(recipeMakes(next) > 0) || batchBase(next) !== was.base_unit) {
+    return was.name + ' was kept as stock in ' + was.base_unit + ', so what it makes stays in that kind of unit. Make a new recipe for the other'
+  }
+  return null
+}
+
 export async function recipeKeptProblem(tx, tenantId, recipeId, next = null) {
   const [h] = await tx`
     SELECT i.base_unit, r.name FROM stock_batches b
       JOIN inv_items i ON i.id = b.item_id AND i.tenant_id = b.tenant_id JOIN recipes r ON r.id = b.recipe_id AND r.tenant_id = b.tenant_id
      WHERE b.tenant_id = ${tenantId} AND b.recipe_id = ${recipeId} AND b.held_until IS NULL`
-  if (!h) return null
+  if (!h) return wasKeptProblem(tx, tenantId, recipeId, next)
   const stop = ': stop keeping it on Stock, Prep first'
   if (!next) return h.name + ' is kept as stock' + stop
+  if (next === 'off') return h.name + ' is kept as stock, so it can\'t be switched off' + stop
   if (next.kind !== 'prep') return h.name + ' is kept as stock, so it stays a prep recipe' + stop
   if (next.is_active === false) return h.name + ' is kept as stock, so it can\'t be switched off' + stop
   if (!(recipeMakes(next) > 0) || batchBase(next) !== h.base_unit) return h.name + ' is kept as stock in ' + h.base_unit + ', so what it makes stays in that kind of unit' + stop

@@ -278,13 +278,14 @@ export function Section() {
         Sauces, bases and doughs are made ahead. To begin with none of them is stock: a dish sold takes the ingredients
         of the sauce in it. On the <strong>Prep</strong> tab, someone with Manage on Stock can <strong>Keep a prep recipe
         as stock</strong>, at every venue at once. From that moment a dish sold takes the sauce itself, so each batch you
-        make has to be logged, at each venue that makes it. One that logs none goes below zero.
+        make has to be logged, at each venue that makes it. Count what you have of it the same day, at each venue: until
+        its first count, how much there is isn&apos;t known. After that, a venue that logs no batches goes below zero.
       </P>
       <P>
         <strong>Log a batch</strong> (Use on Stock): pick what you made and how much came out, in batches or in kg, l or
         each. Before you save, it says what goes on stock, what comes off and, with Costing view, what it cost. If more
         or less came out than the recipe says, type what came out and put how many batches of ingredients went in beside
-        it. A batch made earlier can be logged up to a week back, but not before its recipe was kept.
+        it. A batch made earlier can be logged up to two weeks back, but not before its recipe was kept.
       </P>
       <DataTable
         head={['What happens to a batch', 'What it does to stock']}
@@ -300,9 +301,10 @@ export function Section() {
       <P>
         What a batch cost isn&apos;t known when an ingredient has no price or its amount can&apos;t be measured: the
         batch still goes on, and the page says what is missing. <strong>Stop keeping it</strong> and dishes take its
-        ingredients again from then on; what is left goes off your stock lists, so use it up or log it as waste first.
+        ingredients again from then on; what is left stays on your stock list until a full count finds none, so use it up or log it as
+        waste.
         What sold while it was kept stays as it was, and a closed period never changes. While a recipe is kept, what it
-        makes stays in the same kind of unit, and it can&apos;t be deleted or switched off. A recipe costs its
+        makes stays in the same kind of unit, and it can&apos;t be switched off. One that was ever kept can&apos;t be deleted: switch it off instead. A recipe costs its
         ingredients whether it is kept or not.
       </P>
 
@@ -315,7 +317,7 @@ export function Section() {
       <P>
         <strong>Print a food label</strong> on the Prep tab makes one of two. <strong>A dish for a guest</strong> is for
         food packed before anyone orders it: its name, its ingredients heaviest first with the allergens in bold
-        capitals, what it may contain, when it was made and its use-by. A <strong>prep batch</strong> has a kitchen
+        capitals (a product made of several things has them in brackets after it), what it may contain, when it was made and its use-by. A <strong>prep batch</strong> has a kitchen
         label: Kitchen use only, its name, when it was made, its use-by and its allergens. A batch just logged offers its
         own.
       </P>
@@ -331,11 +333,12 @@ export function Section() {
           ['What one weighs, for an item counted in each', 'Items and prices, the item, Units and yield, On food labels'],
           ['A quantity it can measure for each line, and a checked recipe', 'The Recipes page'],
           ['How long it keeps', 'The recipe\'s Keeps for (hours). The use-by can be made sooner on the label, never later'],
+          ['One product for each ingredient', 'After a different product was delivered in place of the usual one, it waits until the usual one comes again, or until both have the same words and allergens'],
           ['The same allergens as the live menu', 'Recipes, Allergens, then publish the menu'],
         ]}
       />
       <P>
-        Pick the options that went into these, and how they are sold when that changes the recipe. An allergen the menu
+        Pick the options that went into these (each needs saying what it does, on Recipes, Options), and how they are sold when that changes the recipe. An allergen the menu
         gives because of an option you didn&apos;t pick goes under may contain, so the label never says less than the
         menu. Tick <strong>It isn&apos;t food</strong> on a box or a napkin and it is left off. A meal deal is labelled
         dish by dish.

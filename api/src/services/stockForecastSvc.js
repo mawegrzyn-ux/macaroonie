@@ -310,7 +310,7 @@ export async function suggestFor(tx, tenantId, { venue, supplier, items, deliver
 /**
  * What a supplier sells the venue that the venue orders or sales use: items
  * whose usual price at the venue (chooseQuote()) is this supplier's and that
- * are on one of the venue's active order lists, or that sales used in the
+ * are on one of the venue's active order lists, or that sales or prep batches used in the
  * weeks the forecast looks back over. -> [{ item_id, name, base_unit, quote, par_base }]
  */
 export async function supplierItems(tx, tenantId, venue, supplierId, { today }) {
@@ -325,7 +325,9 @@ export async function supplierItems(tx, tenantId, venue, supplierId, { today }) 
                       JOIN order_list_venues lv ON lv.list_id = l.id AND lv.tenant_id = l.tenant_id AND lv.venue_id = ${venue.id}
                      WHERE li.item_id = i.id AND li.tenant_id = i.tenant_id)
             OR EXISTS (SELECT 1 FROM stock_usage_days u
-                        WHERE u.tenant_id = i.tenant_id AND u.venue_id = ${venue.id} AND u.item_id = i.id AND u.day >= ${from}::date))`
+                        WHERE u.tenant_id = i.tenant_id AND u.venue_id = ${venue.id} AND u.item_id = i.id AND u.day >= ${from}::date)
+            OR EXISTS (SELECT 1 FROM stock_production_items x JOIN stock_production p ON p.id = x.production_id AND p.tenant_id = x.tenant_id
+                        WHERE x.tenant_id = i.tenant_id AND x.item_id = i.id AND p.venue_id = ${venue.id} AND p.undone_at IS NULL AND p.day >= ${from}::date))`
   if (!rows.length) return []
   const ids = rows.map(r => r.item_id)
   const [{ picks }, pars] = await Promise.all([resolveQuotes(tx, tenantId, venue.id, ids), venuePars(tx, tenantId, venue.id, ids)])

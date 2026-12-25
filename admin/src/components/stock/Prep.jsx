@@ -26,7 +26,7 @@ const LabelWindow = lazy(() => import('@/components/stock/LabelWindow'))
 
 function useProduction(venueId) {
   const api = useApi()
-  return useQuery({ queryKey: ['stock', venueId, 'production'], queryFn: () => api.get(`/stock/venues/${venueId}/production`), enabled: !!venueId })
+  return useQuery({ queryKey: ['stock', venueId, 'production'], queryFn: () => api.get(`/stock/venues/${venueId}/production?days=15`), enabled: !!venueId })
 }
 
 /** Logging a batch: which, how much came out, and what it takes off stock. */
@@ -162,7 +162,7 @@ function Kept({ venueId, data }) {
             </div>
             <p className="text-[13px] text-muted-foreground">{k.last_made_at ? 'Last made ' + when(k.last_made_at) + '.' : 'None logged here yet.'}{k.shelf_life_hours ? ' Keeps for ' + count(k.shelf_life_hours, 'hour') + '.' : ''}</p>
             {stopping === k.recipe_id && (
-              <Ask title={'Stop keeping ' + k.name + ' as stock?'} text="At every venue, dishes sold from now on take its ingredients off stock again. What is left of it goes off your stock lists, so use it up or log it as waste first. What was logged stays as it is." yes="Yes, stop" no="Keep it"
+              <Ask title={'Stop keeping ' + k.name + ' as stock?'} text="At every venue, dishes sold from now on take its ingredients off stock again. What is left stays on your stock list until a full count finds none, so use it up or log it as waste. What was logged stays as it is." yes="Yes, stop" no="Keep it"
                 testid="prep-stop-ask" busy={set.isPending} error={set.error} onNo={() => setStopping(null)} onYes={() => set.mutate({ id: k.recipe_id, keep: false })} />
             )}
           </div>
@@ -175,7 +175,7 @@ function Kept({ venueId, data }) {
               </Field>
               <Btn disabled={!other || !!other.problem} busy={set.isPending && !stopping} onClick={() => set.mutate({ id: adding, keep: true })} data-testid="prep-keep">Keep it as stock</Btn>
             </div>
-            {other && <p className={cn('text-sm', other.problem ? 'text-amber-800' : 'text-muted-foreground')}>{other.problem ? other.problem + '.' : 'From now on, at every venue, each batch of it has to be logged here. Dishes sold take the batch, and a venue that logs none goes below zero.'}</p>}
+            {other && <p className={cn('text-sm', other.problem ? 'text-amber-800' : 'text-muted-foreground')}>{other.problem ? other.problem + '.' : 'From now on, at every venue, each batch of it has to be logged here. Dishes sold take the batch. Count what you have of it now, at each venue: until it is counted, how much there is isn\'t known.'}</p>}
             {!stopping && <ErrorNote error={set.error} />}
           </div>
         )}

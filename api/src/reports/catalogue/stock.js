@@ -81,6 +81,9 @@ const SUGGESTIONS = `(
                   THEN COALESCE((SELECT sum(u.qty_base) FROM stock_usage_days u
                                   WHERE u.tenant_id = x.tenant_id AND u.venue_id = o.venue_id AND u.item_id = x.item_id
                                     AND u.day >= x.window_from AND u.day < x.window_to), 0)
+                       + COALESCE((SELECT sum(pi.qty_base) FROM stock_production_items pi JOIN stock_production p ON p.id = pi.production_id AND p.tenant_id = pi.tenant_id
+                                    WHERE pi.tenant_id = x.tenant_id AND p.venue_id = o.venue_id AND pi.item_id = x.item_id AND p.undone_at IS NULL
+                                      AND p.day >= x.window_from AND p.day < x.window_to), 0)
                        - COALESCE((x.working->'days'->0->>'used')::numeric, 0)
              END AS actual_base
         FROM supply_order_suggestions x
@@ -630,7 +633,7 @@ export const subjects = [
       adjusted: number('adjusted', { label: 'Adjusted' }),
       variance: number('variance', { label: 'Variance', synonyms: ['variance'], about: 'Actual less theoretical usage: above zero, more was used than sales explain.' }),
       unexplained: number('unexplained', { label: 'Unexplained', synonyms: ['unexplained loss'], about: 'The variance less waste and adjustments: what the counts found against the documents.' }),
-      unexplained_pct: percent('unexplained_pct', { label: 'Unexplained % of theoretical' }),
+      unexplained_pct: percent('unexplained_pct', { label: 'Unexplained % of what was used', about: 'Of what sales took by their recipes and what went into prep batches.' }),
       unexplained_value: pounds('unexplained_value', { label: 'Unexplained value', synonyms: ['shrinkage'] }),
       variance_value: pounds('variance_value', { label: 'Variance value' }),
       actual_value: pounds('actual_value', { label: 'Actual usage value' }),

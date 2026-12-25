@@ -454,8 +454,9 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
     SELECT sum((u.channels->>'remake')::float8) AS qty FROM stock_usage_days u
       JOIN stock_usage_marks m ON m.tenant_id = u.tenant_id AND m.venue_id = u.venue_id AND m.day = u.day
      WHERE u.tenant_id = ${tenantId} AND u.venue_id = ${v} AND u.item_id = ${item.id} AND m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}`
+  const [kept] = await tx`SELECT prep_recipe_id IS NOT NULL AS batch FROM inv_items WHERE id = ${item.id} AND tenant_id = ${tenantId}`
   return {
-    item: { name: item.name, base_unit: item.base_unit }, row,
+    item: { name: item.name, base_unit: item.base_unit, batch: !!kept?.batch }, row,
     uncosted,
     corrected: corrected.map(c => ({ label: orderNo(c.number) + (c.supplier ? ' from ' + c.supplier : ''), received_at: c.received_at, changed_at: c.updated_at })),
     unit_changes: units.map(u => ({ name: u.name, at: u.at })),
