@@ -14,9 +14,48 @@ on:
     - cron: '41 6 * * 0'
   workflow_dispatch:
 
+# A newer version of a pull request stops the checks still running on the one
+# before it: that answer is out of date, and each run is an hour of GitHub's
+# machines. The weekly run and one started by hand have a group of their own,
+# so nothing stops them.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  # Whether the pull request changes code or only notes (docs/, changes/,
+  # CLAUDE.md...: scripts/testing/what-changed.mjs). With only notes, database
+  # and builds are skipped and api-tests runs one short job, the tests that
+  # read the notes; areas, rules and shared-tests always run. The weekly run
+  # and one started by hand run everything. If this job fails the jobs that
+  # need it are skipped, and its own red check stops a merge.
+  scope:
+    name: Scope (code, or only notes)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+      parts: ${{ steps.scope.outputs.parts }}
+    steps:
+      # The checkout is the pull request merged with main: main is its first
+      # parent, so the change is what differs from that.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: What changed
+        id: scope
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: node scripts/testing/what-changed.mjs $BASE >> "$GITHUB_OUTPUT"
+
   database:
     name: Migrate an empty database + start the API
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
 
     services:
@@ -97,13 +136,16 @@ jobs:
   # test files, dealt out by the time they take (scripts/testing/parts.mjs), and
   # the cross-tenant sweep on its own. Each job has its own Postgres and Redis.
   # The total work is the same; the answer comes back several times sooner.
+  # A change to notes only runs the part 'notes' instead of all five: the few
+  # tests that read them (parts.notes in scripts/testing/suites.json).
   api-tests:
-    name: API tests (${{ matrix.part == 'sweep' && 'cross-tenant sweep' || format('part {0} of 4', matrix.part) }})
+    name: API tests (${{ matrix.part == 'sweep' && 'cross-tenant sweep' || matrix.part == 'notes' && 'the ones that read the notes' || format('part {0} of 4', matrix.part) }})
+    needs: scope
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        part: ['1', '2', '3', '4', 'sweep']
+        part: ${{ fromJSON(needs.scope.outputs.parts) }}
 
     services:
       postgres:
@@ -169,6 +211,7 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           if [ "$PART" = sweep ]; then files=test/tenant-sweep.test.mjs
+          elif [ "$PART" = notes ]; then files=$(node ../scripts/testing/parts.mjs notes)
           else files=$(node ../scripts/testing/parts.mjs "$PART/4"); fi
           code=0
           node --import ./test/support/register.mjs --test --test-force-exit \
@@ -316,6 +359,8 @@ jobs:
   # as its own tool (api/src/testing/tools.js, the registry's deploy-builds).
   builds:
     name: The deploy's builds (office, kiosk designer demo, till apps)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
